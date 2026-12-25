@@ -31,7 +31,7 @@ pub fn record() {
         let script = run::unhex(script);
         for (name, real, _) in TRACK.iter().filter(|it| it.0 == wanted) {
             let answer = run::mix(1, &real(&script));
-            println!("{name} {} {answer}", run::hex(&script));
+            println!("{name}_cases {} {answer} keep", run::hex(&script));
         }
     }
 }

@@ -1,8 +1,8 @@
 // Asks moq's own TypeScript what the scripts of `parity/net/moq-net` ask moq-net's track: `node track.ts MOQ_JS [COUNT]`, where
-// MOQ_JS is the `js` folder of moq. It takes the inputs in `rattle/moq_track/moq.txt`, and COUNT random ones of each kind. With a
+// MOQ_JS is the `js` folder of moq. It takes the inputs in `rattle/moq_track/mir/cases.txt`, and COUNT random ones of each kind. With a
 // script's name and bytes instead, it takes that one and shows all of both.
 //
-// `asked` and `datagrams` have to give the same. `late` doesn't always, and the README says where, so it only counts. The other
+// `asked` and `datagram` have to give the same. `late` doesn't always, and the README says where, so it only counts. The other
 // scripts depend on what each of the two takes for a group in its cache, on when it asks for one, and on its routes.
 
 import { spawnSync } from "node:child_process";
@@ -110,7 +110,7 @@ const asked: Script = async (bytes, tell) => {
 	}
 };
 
-const datagrams: Script = async (bytes, tell) => {
+const datagram: Script = async (bytes, tell) => {
 	const at = reads(bytes);
 	const track = new Datagrams("datagrams", {});
 	const readers: any[] = [];
@@ -405,7 +405,7 @@ const late: Script = async (bytes, tell) => {
 	}
 };
 
-const scripts: Record<string, Script> = { asked, datagrams, late };
+const scripts: Record<string, Script> = { asked, datagram, late };
 
 let clock: any;
 async function run(script: Script, bytes: Uint8Array): Promise<bigint[]> {
@@ -439,7 +439,7 @@ function received(line: string): string {
 	return bytes.toString("hex");
 }
 
-const recorded = readFileSync(new URL("../../rattle/moq_track/moq.txt", import.meta.url), "utf8");
+const recorded = readFileSync(new URL("../../rattle/moq_track/mir/cases.txt", import.meta.url), "utf8");
 let seed = 1n;
 const random = () => {
 	seed = (seed * 6364136223846793005n + 1442695040888963407n) % 2n ** 64n;
@@ -447,7 +447,7 @@ const random = () => {
 };
 for (const [name, script] of Object.entries(scripts)) {
 	if (only && name !== count) continue;
-	const lines = only ? [only] : recorded.split("\n").flatMap((it) => (it.startsWith(`${name} `) ? [it.split(" ")[1]] : []));
+	const lines = only ? [only] : recorded.split("\n").flatMap((it) => (it.startsWith(`${name}_cases `) ? [it.split(" ")[1]] : []));
 	for (let left = only ? 0 : Number(count ?? 0); left > 0; left--) {
 		lines.push(Buffer.from(Array.from({ length: (random() % 90) + 4 }, random)).toString("hex"));
 	}
@@ -461,7 +461,7 @@ for (const [name, script] of Object.entries(scripts)) {
 		let wanted = Array.from({ length: answer.length / 8 }, (_, at) => answer.readBigUInt64LE(at * 8));
 		let words = await run(script, Buffer.from(line, "hex"));
 		// How many bytes it holds in the end, which has no counterpart here.
-		if (name === "datagrams") wanted = wanted.slice(0, -2);
+		if (name === "datagram") wanted = wanted.slice(0, -2);
 		const isSame = () => String(words) === String(wanted);
 		if (isSame()) {
 			same++;

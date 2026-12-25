@@ -7,7 +7,7 @@ use run::{KINDS, source};
 use serde_json::json;
 use std::collections::BTreeMap;
 
-/// The exports of a crate that the interpreter gave the lines of `cases.txt`.
+/// The exports of a crate that the interpreter ran on lines of `cases.txt`.
 #[track_caller]
 fn cases(name: &str, own: &Source) -> Vec<String> {
     let text = std::fs::read_to_string(source(name).join("snek.toml")).expect("a snek.toml");
@@ -47,10 +47,12 @@ fn agrees_with_the_interpreter(name: &str, refused: &[(&str, u64)]) {
             it.lines().filter(|it| !it.contains("\"drop\"")).count()
         })
     };
+    let rows = std::fs::read_to_string(source(name).join("mir/cases.txt")).unwrap_or_default();
+    let is_ours = |it: &&str| cases.iter().any(|name| it.split(' ').next() == Some(name));
     let skips: u64 = refused.iter().map(|it| it.1).sum();
     let skipped: BTreeMap<_, _> = refused.iter().copied().collect();
     let wanted = json!({
-        "calls": lines("calls.txt") as u64 - skips, "cases": cases.len() * lines("cases.txt"), "skipped": skipped,
+        "calls": lines("calls.txt") as u64 - skips, "cases": rows.lines().filter(is_ours).count(), "skipped": skipped,
         "uncalled": [], "wrong": 0, "first": [],
     });
     for (engine, seen) in run::ENGINES

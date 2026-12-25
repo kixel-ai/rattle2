@@ -1,0 +1,112 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use boundary_raw::calls::*;
+use boundary_raw::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn boundary_Vec_Shelf_free(c_self: Option<boundary_Vec_Shelf>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let boundary_Vec_Shelf { handle } = c_self;
+    let _ = call::free(handle);
+}
+
+pub unsafe fn boundary_Vec_Shelf_as_ref(c_self: Option<&boundary_Vec_Shelf>, c_status: Option<&mut i32>) -> boundary_Vec_Shelf_ref
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { missing() };
+    let own = match call::share(&c_self.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Vec_Shelf_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    let (own, lent) = own.lend(|it| it.as_slice());
+    own.end();
+    boundary_Vec_Shelf_ref { lent }
+}
+
+pub unsafe fn boundary_Vec_Shelf_new(c_room: usize) -> Option<boundary_Vec_Shelf>
+    requires { ⊤ }
+{
+    let given = std::vec::Vec::with_capacity(c_room);
+    Some(boundary_Vec_Shelf { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_Vec_Shelf_push(c_self: Option<&boundary_Vec_Shelf>, c_item: Option<&boundary_Shelf>, c_status: Option<&mut i32>)
+    requires { ⊤ }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = match c_item { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            own.undo();
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let a0 = a0.into_value();
+    let given = own.get_mut().push(a0);
+    call::put_back(own);
+    given
+}
+
+pub unsafe fn boundary_Vec_Shelf_pop(c_self: Option<&boundary_Vec_Shelf>, c_status: Option<&mut i32>) -> Option<boundary_Shelf>
+    requires { ⊤ }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = own.get_mut().pop();
+    call::put_back(own);
+    match given { None => None, Some(it) => Some(boundary_Shelf { handle: call::handle(it) }) }
+}
+
+pub unsafe fn boundary_Vec_Shelf_get(c_self: boundary_Vec_Shelf_ref, c_index: usize, c_status: Option<&mut i32>) -> boundary_Shelf_ref
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Shelf_ref { lent: Near::none() };
+        }
+        Ok(it) => it,
+    };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match match it.get(c_index) { None => None, Some(it) => Some(it) } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    });
+    own.end();
+    if !is_some { missing(); }
+    boundary_Shelf_ref { lent: lent.near() }
+}
+

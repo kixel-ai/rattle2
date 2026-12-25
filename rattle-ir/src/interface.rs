@@ -190,6 +190,14 @@ pub struct Shape {
     pub variants: Option<Vec<Variant>>,
 }
 
+impl Shape {
+    /// Whether nothing drops a value that its owner forgets.
+    pub fn is_linear(&self) -> bool {
+        let mut derives = self.derives.iter();
+        self.drop.is_none() && !derives.any(|it| it == "Copy" || it == "Drop")
+    }
+}
+
 /// An `impl` of `From` or `TryFrom`, which is how safe Rust makes a type with an invariant, and reads it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]

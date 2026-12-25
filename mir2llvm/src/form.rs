@@ -49,9 +49,9 @@ impl Form {
     }
 }
 
-impl Emitter<'_, '_> {
-    pub fn layout(&mut self, id: Id) -> Result<Rc<Layout>> {
-        self.types.layout(id, Width::Bits64)
+impl Emitter<'_> {
+    pub fn layout(&self, id: Id) -> Result<Rc<Layout>> {
+        self.unit.layouts.get(id, Width::Bits64)
     }
 
     pub fn form(&mut self, id: Id) -> Result<Rc<Form>> {
@@ -125,8 +125,8 @@ impl Emitter<'_, '_> {
                 }
                 true
             }
-            Type::Named(path, arguments) if self.is_struct(id)? => {
-                let fields = self.types.variants(&path, &arguments)?;
+            Type::Named(..) if self.is_struct(id)? => {
+                let fields = self.types.variants(id)?;
                 for (field, at) in fields[0].iter().zip(&layout.offsets[0]) {
                     if !self.leaves(*field, offset + at, into)? {
                         return Ok(false);
@@ -153,9 +153,9 @@ impl Emitter<'_, '_> {
                     self.pointers(element, offset + index * size, into)?;
                 }
             }
-            Type::Named(path, arguments) => {
+            Type::Named(..) => {
                 let layout = self.layout(id)?;
-                let variants = self.types.variants(&path, &arguments)?;
+                let variants = self.types.variants(id)?;
                 for (fields, offsets) in variants.iter().zip(&layout.offsets) {
                     for (field, at) in fields.iter().zip(offsets) {
                         self.pointers(*field, offset + at, into)?;
@@ -173,8 +173,9 @@ impl Emitter<'_, '_> {
             return Ok(false);
         };
         let definition = self
-            .types
+            .unit
             .program
+            .source
             .definitions
             .get(path)
             .ok_or(format!("the type {path} isn't in the input"))?;

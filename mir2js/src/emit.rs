@@ -5,43 +5,44 @@
 //! what it stores there.
 
 use crate::body::{Body, Kind, Value};
-use crate::bounds::{self, Instance, Known};
+use crate::bounds::{self, Known};
 use crate::fold::{self, Written};
 use crate::form::{Form, Forms, Leaf, Part, Unit};
 use crate::lines::Lines;
 use crate::ops::{self, Literal};
 use rattle_ir::layout::{Layout, Width};
-use rattle_ir::syntax::{Callee, Constant, Format, Function, Generic, Int, Projection, Term};
+use rattle_ir::mono::{
+    CallTarget, ConstantTarget, FuncKind, HeapOp, LoweredUnit, MonoFunc, MonoFuncId, MonoSignature,
+    RuntimeHook, Scope, StaticId, TypeTable,
+};
+use rattle_ir::syntax::{Callee, Constant, Format, Int, Projection, Statement};
 use rattle_ir::typed::facts::{Facts, Sum};
 use rattle_ir::typed::flow::{self, Flow};
 use rattle_ir::typed::vars::{Target, Var, Vars};
-use rattle_ir::types::{Environment, HEAP, Held, Id, Result, Type, Types, lookup};
+use rattle_ir::types::{Environment, Id, Result, Type};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt::Write;
 use std::rc::Rc;
 
-/// Whether Rattle's own heap keeps a freed block of this size. It is only a hint, whose contract allows any answer.
-const HAS_KEPT: &str = "heap::alloc::kept::has";
-/// A number of bytes from the start that are UTF-8, which it finds with vectors. Its contract asks for no more than that, so
-/// 0 is always right, and its caller then goes on without vectors.
-const SKIP_VALID: &str = "core::str::utf8::automaton::skip_valid";
-
 /// The most slots that a new block has as a list of them all.
 pub const LITERAL: u64 = 16;
 
-/// The types of a function's parameters and of its result, and what all pointers in those lead to.
-type Scheme = (Vec<Id>, Id, Vec<Var>);
+/// What a call of a function takes and gives, and what all pointers in that lead to.
+pub struct Scheme<'t> {
+    pub signature: &'t MonoSignature,
+    pub vars: Vec<Var>,
+}
 
 struct Item {
     name: String,
-    instance: Instance,
+    instance: MonoFuncId,
     vars: Vec<Var>,
     is_export: bool,
 }
 
 /// A function for JavaScript to call.
 struct Export {
-    instance: Instance,
+    instance: MonoFuncId,
     vars: Vec<Var>,
     /// Its name there, unless something else calls it for JavaScript.
     name: Option<String>,
@@ -50,8 +51,8 @@ struct Export {
 /// What the module of the library has, after which another module can take it from there.
 pub struct Shared {
     /// By what each is a translation of. Another module has the same MIR, so it can take any of these for its own.
-    functions: HashMap<(Instance, String), String>,
-    known: HashMap<Instance, Rc<Known>>,
+    functions: HashMap<(MonoFuncId, String), String>,
+    known: HashMap<MonoFuncId, Rc<Known>>,
     /// Each with its variable and what that then led to.
     statics: HashMap<String, (String, Var, String)>,
     pub constants: String,
@@ -77,8 +78,9 @@ fn is_shared(path: &str) -> bool {
     crates.iter().any(|it| path.starts_with(it))
 }
 
-pub struct Emitter<'t, 'p> {
-    pub types: &'t mut Types<'p>,
+pub struct Emitter<'t> {
+    pub unit: &'t LoweredUnit<'t>,
+    pub types: &'t TypeTable,
     pub vars: Vars<Unit>,
     /// Whether to check what Rattle proved.
     pub is_debug: bool,
@@ -86,17 +88,17 @@ pub struct Emitter<'t, 'p> {
     pub is_library: bool,
     forms: Forms,
     /// What each function's pointers lead to, and whether that is all known. It isn't while the function calls itself.
-    schemes: HashMap<Instance, (Scheme, bool)>,
+    schemes: HashMap<MonoFuncId, (Vec<Var>, bool)>,
     /// The functions whose schemes aren't known yet, from the first call on. Some may only wait for others that they call back.
-    open: Vec<Instance>,
+    open: Vec<MonoFuncId>,
     /// The first of those that the function at hand gets back to.
     back_to: usize,
     /// What [`Emitter::memory_of`] says of each type.
     memory: HashMap<Id, Option<Var>>,
-    flows: HashMap<String, Rc<Flow>>,
-    functions: HashMap<(Instance, String), String>,
+    flows: HashMap<&'t str, Rc<Flow>>,
+    functions: HashMap<(MonoFuncId, String), String>,
     /// The ranges in each function, once all exports are there.
-    known: HashMap<Instance, Rc<Known>>,
+    known: HashMap<MonoFuncId, Rc<Known>>,
     queue: VecDeque<Item>,
     statics: HashMap<String, (String, Var)>,
     limbs: HashMap<String, String>,
@@ -135,9 +137,12 @@ pub fn index(text: &str, lines: &Lines) -> String {
     }
 }
 
-/// Whether a function isn't translated from its MIR.
-pub fn is_special(path: &str) -> bool {
-    path == HAS_KEPT || path == SKIP_VALID || path.starts_with(HEAP)
+/// The name of a part of a parameter, in a function that isn't translated from its MIR.
+fn parameter(local: usize, part: usize) -> String {
+    match part {
+        0 => format!("_{local}"),
+        _ => format!("_{local}_{part}"),
+    }
 }
 
 /// The end of a path as a name.
@@ -147,10 +152,11 @@ fn short(path: &str) -> String {
     end.chars().map(is_word).collect()
 }
 
-impl<'t, 'p> Emitter<'t, 'p> {
-    pub fn new(types: &'t mut Types<'p>, is_debug: bool) -> Self {
+impl<'t> Emitter<'t> {
+    pub fn new(unit: &'t LoweredUnit<'t>, is_debug: bool) -> Self {
         Emitter {
-            types,
+            unit,
+            types: &unit.program.types,
             vars: Vars::default(),
             is_debug,
             is_library: false,
@@ -177,11 +183,17 @@ impl<'t, 'p> Emitter<'t, 'p> {
     // ---- Types
 
     pub fn form(&mut self, ty: Id) -> Result<Rc<Form>> {
-        self.forms.of(self.types, ty)
+        self.forms.of(self.unit, ty)
     }
 
-    pub fn layout(&mut self, ty: Id) -> Result<Rc<Layout>> {
-        self.types.layout(ty, Width::Bits64)
+    /// The form of an array of this many, whether the program has one or not.
+    pub fn array_form(&mut self, element: Id, count: u64) -> Result<Form> {
+        let own = self.forms.array(self.unit, element, count)?;
+        own.ok_or("no translation for so large an array".into())
+    }
+
+    pub fn layout(&self, ty: Id) -> Result<Rc<Layout>> {
+        self.unit.layouts.get(ty, Width::Bits64)
     }
 
     pub fn unit(&mut self, ty: Id) -> Result<Option<Unit>> {
@@ -251,90 +263,71 @@ impl<'t, 'p> Emitter<'t, 'p> {
 
     // ---- Functions
 
-    pub fn function_of(&self, path: &str) -> Result<&'p Function> {
-        let program = self.types.program;
-        program.functions.get(path).ok_or_else(|| {
-            match path.starts_with('#') {
-                // No crate has it, so it has only a number.
-                true => "no translation for a call of foreign code".into(),
-                false => format!("the function {path} isn't in the input"),
-            }
-        })
+    /// A function that the program has, whose body something here can write.
+    pub fn function_of(&self, id: MonoFuncId) -> Result<&'t MonoFunc<'t>> {
+        let own = &self.unit.program[id];
+        match &own.kind {
+            FuncKind::Body | FuncKind::Heap(_) | FuncKind::Hook(_) => Ok(own),
+            FuncKind::Refused(error) => Err(error.clone()),
+            _ => Err(format!(
+                "no translation for {}, which its crate only declares. The program's own definition of it may be a model",
+                own.path
+            )),
+        }
+    }
+
+    pub fn path(&self, id: MonoFuncId) -> &'t str {
+        self.unit.program[id].path
     }
 
     /// The types of a function's parameters, and of its result.
-    pub fn signature(&mut self, path: &str, arguments: &[Id]) -> Result<(Vec<Id>, Id)> {
-        let function = self.function_of(path)?;
-        let environment = self.types.instantiate(&function.generics, arguments, 0)?;
-        let mut parameters = Vec::new();
-        for &ty in &function.locals[..function.parameters] {
-            parameters.push(self.types.resolve(ty, &environment)?);
-        }
-        let result = self.types.resolve(function.result, &environment)?;
-        Ok((parameters, result))
+    pub fn signature(&self, id: MonoFuncId) -> Result<&'t MonoSignature> {
+        self.function_of(id)?
+            .signature
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
     /// The function that a call is of.
-    pub fn callee(&mut self, callee: &Callee, environment: &Environment) -> Result<Instance> {
-        let known = |generics: &[Generic]| -> Result<Vec<Id>> {
-            generics
-                .iter()
-                .map(|it| match it {
-                    Generic::Known(term) => lookup(environment, *term),
-                    _ => Err("no translation for a `dyn`".into()),
-                })
-                .collect()
-        };
-        match callee {
-            Callee::Function(path, arguments) => Ok((path.clone(), known(arguments)?)),
-            Callee::Method(Generic::Known(term), trait_name, index, more) => {
-                let witness = lookup(environment, *term)?;
-                self.types
-                    .method(witness, trait_name, *index, &known(more)?)
-            }
-            Callee::Method(..) => Err("no translation for a call through a `dyn`".into()),
-            Callee::Indirect(_) => Err("no translation for a call through a pointer".into()),
+    pub fn callee(&self, callee: &Callee, scope: &Scope) -> Result<MonoFuncId> {
+        match scope.call(callee)? {
+            CallTarget::Direct(it) => Ok(it),
+            CallTarget::Dispatch(_) => Err("no translation for a call through a `dyn`".into()),
+            CallTarget::Indirect => Err("no translation for a call through a pointer".into()),
         }
     }
 
-    pub fn flow(&mut self, path: &str) -> Result<Rc<Flow>> {
-        if let Some(it) = self.flows.get(path) {
+    pub fn flow(&mut self, own: &MonoFunc<'t>) -> Result<Rc<Flow>> {
+        if let Some(it) = self.flows.get(own.path) {
             return Ok(it.clone());
         }
-        let function = self.function_of(path)?;
-        let statements = function.body.as_ref().map_err(Clone::clone)?;
-        let it = Rc::new(flow::flow(function, statements)?);
-        self.flows.insert(path.to_string(), it.clone());
+        let statements = own.source.body.as_ref().map_err(Clone::clone)?;
+        let it = Rc::new(flow::flow(own.source, statements)?);
+        self.flows.insert(own.path, it.clone());
         Ok(it)
     }
 
     /// The ranges in a function that some export calls.
-    pub fn known(&self, instance: &Instance) -> Result<Rc<Known>> {
-        let it = self.known.get(instance).cloned();
-        it.ok_or_else(|| format!("nothing is known of a call of {}", instance.0))
+    pub fn known(&self, instance: MonoFuncId) -> Result<Rc<Known>> {
+        let it = self.known.get(&instance).cloned();
+        it.ok_or_else(|| format!("nothing is known of a call of {}", self.path(instance)))
     }
 
     /// What a call of this function takes and gives. Each call may want its pointers to lead to something else.
-    pub fn scheme(&mut self, path: &str, arguments: &[Id]) -> Result<Scheme> {
-        let instance = (path.to_string(), arguments.to_vec());
+    pub fn scheme(&mut self, instance: MonoFuncId) -> Result<Scheme<'t>> {
+        let signature = self.signature(instance)?;
         if !self.schemes.contains_key(&instance) {
-            if arguments.iter().any(|&it| self.types.nests_too_deeply(it)) {
-                return Err(format!(
-                    "no translation for {path}, which needs a copy for each of endless types"
-                ));
-            }
-            let (parameters, result) = self.signature(path, arguments)?;
             let mut vars = Vec::new();
-            for &ty in parameters.iter().chain([&result]) {
+            for &ty in signature.parameters.iter().chain([&signature.result]) {
                 vars.extend(self.fresh_of(ty)?);
             }
-            let scheme = (parameters, result, vars.clone());
-            self.schemes.insert(instance.clone(), (scheme, false));
+            let scheme = vars.clone();
+            self.schemes.insert(instance, (scheme, false));
             let own = self.open.len();
-            self.open.push(instance.clone());
+            self.open.push(instance);
             let outer = std::mem::replace(&mut self.back_to, usize::MAX);
-            self.body(&instance, &vars, None)
-                .map_err(|error| self.within(&instance, error))?;
+            self.body(instance, &vars, None)
+                .map_err(|error| self.within(instance, error))?;
             if self.back_to >= own {
                 // All since then call only each other, so nothing can say more of their pointers.
                 for it in self.open.drain(own..) {
@@ -346,9 +339,8 @@ impl<'t, 'p> Emitter<'t, 'p> {
             }
             self.back_to = self.back_to.min(outer);
         }
-        let ((parameters, result, vars), is_known) = &self.schemes[&instance];
-        let (parameters, result, vars) = (parameters.clone(), *result, vars.clone());
-        let vars = if *is_known {
+        let (vars, is_known) = self.schemes[&instance].clone();
+        let vars = if is_known {
             self.vars.copy(&vars)
         } else {
             let at = self.open.iter().position(|it| *it == instance);
@@ -357,30 +349,35 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 .min(at.ok_or("an unknown function isn't open")?);
             vars
         };
-        Ok((parameters, result, vars))
+        Ok(Scheme { signature, vars })
     }
 
     /// Where an error is. That of a function that this one calls already says so.
-    fn within(&self, (path, arguments): &Instance, error: String) -> String {
+    fn within(&self, instance: MonoFuncId, error: String) -> String {
+        let own = &self.unit.program[instance];
         match error.starts_with("in ")
             && error.contains(": ")
             && !error.starts_with("in a call")
             && !error.starts_with("in what")
         {
             true => error,
-            false => format!("in {path}{}: {error}", self.types.names(arguments)),
+            false => format!(
+                "in {}{}: {error}",
+                own.path,
+                self.types.names(&own.arguments)
+            ),
         }
     }
 
     /// The name of a function whose pointers lead to these, and what it takes and gives. It adds the function to the output,
     /// unless the library has it.
-    pub fn function(&mut self, instance: &Instance, vars: &[Var]) -> Result<(String, Rc<Known>)> {
+    pub fn function(&mut self, instance: MonoFuncId, vars: &[Var]) -> Result<(String, Rc<Known>)> {
         if let Some(shared) = &self.shared {
-            let key = (instance.clone(), self.vars.key(vars));
+            let key = (instance, self.vars.key(vars));
             let found = shared.functions.get(&key);
             if let Some(name) = found {
                 self.taken.insert(name.clone());
-                return Ok((name.clone(), shared.known[instance].clone()));
+                return Ok((name.clone(), shared.known[&instance].clone()));
             }
         }
         let known = self.known(instance)?;
@@ -388,12 +385,13 @@ impl<'t, 'p> Emitter<'t, 'p> {
     }
 
     /// Adds a function that JavaScript can call by this name, itself or through a [shell](crate::shell).
-    pub fn export(&mut self, path: &str, arguments: &[Id], name: &str) -> Result<Scheme> {
-        let scheme = self.scheme(path, arguments)?;
+    pub fn export(&mut self, instance: MonoFuncId, name: &str) -> Result<Scheme<'t>> {
+        let scheme = self.scheme(instance)?;
         // Another export may look at what this one leaves in memory.
-        let mut vars = &scheme.2[..];
+        let mut vars = &scheme.vars[..];
+        let signature = scheme.signature;
         let mut known = HashMap::new();
-        for &ty in scheme.0.iter().chain([&scheme.1]) {
+        for &ty in signature.parameters.iter().chain([&signature.result]) {
             let (own, rest) = vars.split_at(self.form(ty)?.pointers);
             self.lead_by_type(ty, own, &mut known)?;
             vars = rest;
@@ -402,8 +400,8 @@ impl<'t, 'p> Emitter<'t, 'p> {
             return Err(format!("two exports have the name {name}"));
         }
         self.exports.push(Export {
-            instance: (path.to_string(), arguments.to_vec()),
-            vars: scheme.2.clone(),
+            instance,
+            vars: scheme.vars.clone(),
             name: Some(name.to_string()),
         });
         Ok(scheme)
@@ -509,25 +507,29 @@ impl<'t, 'p> Emitter<'t, 'p> {
 
     fn request(
         &mut self,
-        instance: &Instance,
+        instance: MonoFuncId,
         vars: &[Var],
         export: Option<&str>,
     ) -> Result<String> {
         // What this caller learns later is no matter of the function.
         let vars = self.vars.copy(vars);
-        let key = (instance.clone(), self.vars.key(&vars));
+        let key = (instance, self.vars.key(&vars));
         if let Some(name) = self.functions.get(&key) {
             return Ok(name.clone());
         }
         let library = if self.is_library { "std" } else { "f" };
         let name = match export {
             Some(name) => name.to_string(),
-            None => format!("{library}{}_{}", self.functions.len(), short(&instance.0)),
+            None => format!(
+                "{library}{}_{}",
+                self.functions.len(),
+                short(self.path(instance))
+            ),
         };
         self.functions.insert(key, name.clone());
         self.queue.push_back(Item {
             name: name.clone(),
-            instance: instance.clone(),
+            instance,
             vars,
             is_export: export.is_some(),
         });
@@ -538,7 +540,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
     /// order, and what it takes and gives.
     pub fn finish(&mut self) -> Result<Vec<(String, Rc<Known>)>> {
         let exports = std::mem::take(&mut self.exports);
-        let instances: Vec<Instance> = exports.iter().map(|it| it.instance.clone()).collect();
+        let instances: Vec<MonoFuncId> = exports.iter().map(|it| it.instance).collect();
         // Another module can call all that the library shares, with any numbers.
         let is_library = self.is_library;
         let is_any = |path: &str| is_library && is_shared(path);
@@ -547,17 +549,17 @@ impl<'t, 'p> Emitter<'t, 'p> {
         self.vars.settle();
         let mut names = Vec::new();
         for it in &exports {
-            let name = self.request(&it.instance, &it.vars, it.name.as_deref())?;
-            names.push((name, self.known(&it.instance)?));
+            let name = self.request(it.instance, &it.vars, it.name.as_deref())?;
+            names.push((name, self.known(it.instance)?));
         }
         let mut written = Vec::new();
         while let Some(item) = self.queue.pop_front() {
             let before = self.vars.key(&item.vars);
-            self.body(&item.instance, &item.vars, Some((&item, &mut written)))
-                .map_err(|error| self.within(&item.instance, error))?;
+            self.body(item.instance, &item.vars, Some((&item, &mut written)))
+                .map_err(|error| self.within(item.instance, error))?;
             if self.vars.key(&item.vars) != before {
                 let error = "its callers don't know what one of its pointers leads to".to_string();
-                return Err(self.within(&item.instance, error));
+                return Err(self.within(item.instance, error));
             }
         }
         if !self.vars.is_settled() {
@@ -585,7 +587,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
     /// Ends the library's module, and starts another one that can take functions from it.
     pub fn share(&mut self) {
         let mut functions = std::mem::take(&mut self.functions);
-        functions.retain(|((path, _), _), _| is_shared(path));
+        functions.retain(|(it, _), _| is_shared(self.path(*it)));
         let statics = std::mem::take(&mut self.statics).into_iter();
         self.shared = Some(Shared {
             functions,
@@ -604,33 +606,55 @@ impl<'t, 'p> Emitter<'t, 'p> {
     /// Finds what the pointers of a function lead to, and writes it if there is an item to write.
     fn body(
         &mut self,
-        instance: &Instance,
+        instance: MonoFuncId,
         vars: &[Var],
         item: Option<(&Item, &mut Vec<Written>)>,
     ) -> Result<()> {
-        let (path, arguments) = instance;
-        let function = self.function_of(path)?;
-        let environment = self.types.instantiate(&function.generics, arguments, 0)?;
-        if let Some(error) = environment.iter().find_map(|it| it.as_ref().err()) {
-            return Err(format!("a term has no value: {error}"));
+        let own = self.function_of(instance)?;
+        let signature = self.signature(instance)?;
+        if own.kind != FuncKind::Body {
+            let lines = self.special(&own.kind, vars)?;
+            if let Some((item, written)) = item {
+                let known = self.known(instance)?;
+                let mut rest = vars;
+                let (mut parts, mut names) = (Vec::new(), Vec::new());
+                for (local, &ty) in signature.parameters.iter().enumerate() {
+                    let form = self.form(ty)?;
+                    let (own, more) = rest.split_at(form.pointers);
+                    rest = more;
+                    for (number, &part) in form.parts.iter().enumerate() {
+                        names.push(parameter(local, number));
+                        parts.push((part, own));
+                    }
+                }
+                let mut declared = Vec::new();
+                for ((name, (part, vars)), range) in names.iter().zip(parts).zip(&known.parameters)
+                {
+                    let (ty, _) = self.declared(part, vars, range.is_plain())?;
+                    declared.push(format!("{name}: {ty}"));
+                }
+                self.write(own, (item, written), &declared, (rest, &known), &lines)?;
+            }
+            return Ok(());
         }
+        let scope = &own.scope;
+        scope.check_terms()?;
         let mut locals = Vec::new();
-        for &ty in &function.locals {
-            let ty = self.types.resolve(ty, &environment)?;
+        for ty in &scope.locals {
+            let ty = ty.clone()?;
             self.form(ty)?;
             locals.push(ty);
         }
-        let result = self.types.resolve(function.result, &environment)?;
-        let statements = function.body.as_ref().map_err(Clone::clone)?;
+        let statements = own.source.body.as_ref().map_err(Clone::clone)?;
 
-        let flow = self.flow(path)?;
-        let mut own = Vec::new();
+        let flow = self.flow(own)?;
+        let mut leads = Vec::new();
         for &(local, _) in &flow.variables {
-            own.push(self.fresh_of(locals[local])?);
+            leads.push(self.fresh_of(locals[local])?);
         }
         let mut given = vars;
         for &variable in &flow.parameters {
-            for &var in &own[variable] {
+            for &var in &leads[variable] {
                 let (first, rest) = given
                     .split_first()
                     .ok_or("a parameter has other pointers")?;
@@ -638,17 +662,14 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 given = rest;
             }
         }
-        let special = self.special(path, vars, &flow)?;
-        let mut names = Vec::new();
-        let mut declared = Vec::new();
         let mut body = Body {
-            path,
-            environment,
+            path: own.path,
+            scope,
             locals,
             flow: flow.clone(),
             plain: HashMap::new(),
-            vars: own,
-            result,
+            vars: leads,
+            result: signature.result,
             result_vars: given.to_vec(),
             known: None,
             scopes: Vec::new(),
@@ -658,17 +679,14 @@ impl<'t, 'p> Emitter<'t, 'p> {
             lanes: None,
             emitter: self,
         };
-        if special.is_none() {
-            body.run(statements)?;
-        }
-        let Some((item, written)) = item else {
+        body.run(statements)?;
+        let Some(item) = item else {
             return Ok(());
         };
         let known = body.emitter.known(instance)?;
         body.known = Some(known.clone());
-        if special.is_none() {
-            body.run(statements)?;
-        }
+        body.run(statements)?;
+        let (mut names, mut declared) = (Vec::new(), Vec::new());
         for (index, &variable) in flow.parameters.iter().enumerate() {
             let form = body.emitter.form(body.locals[index])?;
             for (number, &part) in form.parts.iter().enumerate() {
@@ -681,11 +699,23 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 names.push(name);
             }
         }
-        let form = body.emitter.form(result)?;
+        let lines = body.lines.print(&names);
+        self.write(own, item, &declared, (given, &known), &lines)
+    }
+
+    /// Adds a function with this body to those that are written. `gives` has what the pointers of its result lead to.
+    fn write(
+        &mut self,
+        own: &MonoFunc,
+        (item, written): (&Item, &mut Vec<Written>),
+        declared: &[String],
+        (gives, known): (&[Var], &Known),
+        lines: &str,
+    ) -> Result<()> {
+        let form = self.form(own.signature.clone()?.result)?;
         let mut results = Vec::new();
         for (&part, range) in form.parts.iter().zip(&known.result) {
-            let is_number = range.is_plain();
-            let (ty, _) = body.emitter.declared(part, &body.result_vars, is_number)?;
+            let (ty, _) = self.declared(part, gives, range.is_plain())?;
             results.push(ty);
         }
         let result = match &results[..] {
@@ -693,17 +723,12 @@ impl<'t, 'p> Emitter<'t, 'p> {
             [one] => one.clone(),
             all => format!("[{}]", all.join(", ")),
         };
-        let lines = match special {
-            Some(it) => it,
-            None => body.lines.print(&names),
-        };
         if lines.contains(rattle_ir::typed::facts::ADDRESS) {
             return Err("no translation for an address as a number".into());
         }
-        let own = body.emitter.types.names(arguments);
         written.push(Written {
             name: item.name.clone(),
-            path: format!("{path}{own}"),
+            path: format!("{}{}", own.path, self.types.names(&own.arguments)),
             is_export: item.is_export,
             text: format!("({}): {result} {{\n{lines}}}\n", declared.join(", ")),
         });
@@ -711,22 +736,12 @@ impl<'t, 'p> Emitter<'t, 'p> {
     }
 
     /// The body of a function that isn't translated from its MIR, and what its pointers lead to.
-    fn special(&mut self, path: &str, vars: &[Var], flow: &Flow) -> Result<Option<String>> {
-        let name = |parameter: usize, part: usize| {
-            let (local, _) = flow.variables[flow.parameters[parameter]];
-            match part {
-                0 => format!("_{local}"),
-                _ => format!("_{local}_{part}"),
-            }
-        };
-        if path == HAS_KEPT {
-            return Ok(Some("\treturn false;\n".into()));
-        }
-        if path == SKIP_VALID {
-            return Ok(Some("\treturn 0;\n".into()));
-        }
-        let Some(operation) = path.strip_prefix(HEAP) else {
-            return Ok(None);
+    fn special(&mut self, kind: &FuncKind, vars: &[Var]) -> Result<String> {
+        let operation = match kind {
+            FuncKind::Hook(RuntimeHook::HasKept) => return Ok("\treturn false;\n".into()),
+            FuncKind::Hook(RuntimeHook::SkipValid) => return Ok("\treturn 0;\n".into()),
+            FuncKind::Heap(it) => *it,
+            it => return Err(format!("nothing writes a function that is {it:?}")),
         };
         // The first parameter is `&self`, and the result is a `Result<raw_pointer, AllocError>`. A size is before its alignment,
         // and that of the old block before the new one's.
@@ -748,38 +763,41 @@ impl<'t, 'p> Emitter<'t, 'p> {
         };
         let unknown = "\tthrow rs.abort(\"memory that nothing says the type of\");\n".to_string();
         match (operation, vars) {
-            ("allocate" | "allocate_zeroed", [_, block]) => {
+            (HeapOp::Allocate | HeapOp::AllocateZeroed, [_, block]) => {
                 let Some((unit, zeros)) = own(*block, self)? else {
-                    return Ok(Some(unknown));
+                    return Ok(unknown);
                 };
-                if operation == "allocate_zeroed" && unit.has_tag() {
+                if operation == HeapOp::AllocateZeroed && unit.has_tag() {
                     return Err("no translation for an enum in memory of zeros".into());
                 }
-                Ok(Some(format!(
+                Ok(format!(
                     "\treturn [0, {}, 0];\n",
-                    new(&unit, &zeros, &name(1, 0))
-                )))
+                    new(&unit, &zeros, &parameter(1, 0))
+                ))
             }
-            ("reallocate", [_, old, block]) => {
+            (HeapOp::Reallocate, [_, old, block]) => {
                 self.vars.unify(*old, *block)?;
                 let Some((unit, zeros)) = own(*block, self)? else {
-                    return Ok(Some(unknown));
+                    return Ok(unknown);
                 };
-                let (from, start) = (name(1, 0), name(1, 1));
-                let (old, new_size) = (name(2, 0), name(3, 0));
+                let (from, start) = (parameter(1, 0), parameter(1, 1));
+                let (old, new_size) = (parameter(2, 0), parameter(3, 0));
                 let slots = unit.slots;
                 let count = format!(
                     "Math.min(rs.units({old}, {0}), rs.units({new_size}, {0}))",
                     unit.bytes
                 );
-                Ok(Some(format!(
+                Ok(format!(
                     "\tconst block = {};\n\trs.copy(block, 0, {from}, {start}, {count} * {slots});\n\treturn [0, block, 0];\n",
                     new(&unit, &zeros, &new_size)
-                )))
+                ))
             }
             // The garbage collector frees it.
-            ("deallocate", [_, _]) => Ok(Some(String::new())),
-            _ => Err(format!("no translation for the allocator's `{operation}`")),
+            (HeapOp::Deallocate, [_, _]) => Ok(String::new()),
+            (it, _) => Err(format!(
+                "no translation for the allocator's `{}` with other pointers",
+                it.name()
+            )),
         }
     }
 
@@ -907,42 +925,30 @@ impl<'t, 'p> Emitter<'t, 'p> {
     }
 
     /// The value of a witness's constant.
-    pub fn constant_of(
-        &mut self,
-        witness: Id,
-        trait_name: &str,
-        index: usize,
-        ty: Id,
-    ) -> Result<Value> {
-        match self.types.constant(witness, trait_name, index)? {
-            Held::Number(number) => {
-                let usize = self.types.intern(Type::Usize);
-                self.scalar(number.into(), usize)
-            }
-            Held::Static(path) => {
-                let item = self.types.program.statics.get(&path);
-                let item = item.ok_or(format!("the static {path} isn't in the input"))?;
-                let environment = self.terms(&item.terms);
+    pub fn constant_of(&mut self, statement: &Statement, scope: &Scope, ty: Id) -> Result<Value> {
+        match scope.constant(statement)? {
+            ConstantTarget::Dispatch(_) => Err("no translation for a constant of a `dyn`".into()),
+            ConstantTarget::Number(number) => self.scalar(number.into(), self.types.known.usize),
+            ConstantTarget::Static(id) => {
+                let own = &self.unit.program[id];
                 let form = self.form(ty)?;
                 if form.parts.iter().any(|it| matches!(it, Part::Array(..))) {
                     return Err(format!(
-                        "no translation for {path}, a constant with an array"
+                        "no translation for {}, a constant with an array",
+                        own.path
                     ));
                 }
-                let (parts, vars) = self.initial(&item.initial, &environment)?;
+                let initial = &self.unit.program.source.statics[own.path].initial;
+                let (parts, vars) = self.initial(initial, &own.environment)?;
                 Ok(Value::constant(ty, parts, vars))
             }
         }
     }
 
-    fn terms(&mut self, terms: &[Term]) -> Environment {
-        let mut environment = Vec::new();
-        self.types.add_terms(terms, &mut environment, 0);
-        environment
-    }
-
     /// The name of a static's block, and what is in there.
-    pub fn static_of(&mut self, path: &str) -> Result<(String, Var)> {
+    pub fn static_of(&mut self, id: StaticId) -> Result<(String, Var)> {
+        let own = &self.unit.program[id];
+        let path = own.path;
         if let Some((name, var)) = self.statics.get(path) {
             return Ok((name.clone(), *var));
         }
@@ -950,13 +956,10 @@ impl<'t, 'p> Emitter<'t, 'p> {
             self.taken.insert(name.clone());
             return Ok((name.clone(), *var));
         }
-        let item = self.types.program.statics.get(path);
-        // An item of Rattle's runtime, such as its arguments, is in no crate, so it has only a number.
-        let item = item.ok_or(format!("no translation for the static {path}"))?;
+        let initial = &self.unit.program.source.statics[path].initial;
         let mut write = || -> Result<(String, Var)> {
-            let environment = self.terms(&item.terms);
-            let ty = self.types.resolve(item.ty, &environment)?;
-            let (slots, vars) = self.initial(&item.initial, &environment)?;
+            let ty = own.ty.clone()?;
+            let (slots, vars) = self.initial(initial, &own.environment)?;
             let var = self.vars.fresh_static();
             let library = if self.is_library { "STD" } else { "S" };
             let name = format!("{library}{}_{}", self.statics.len(), short(path));
@@ -1071,7 +1074,8 @@ impl<'t, 'p> Emitter<'t, 'p> {
             }
             Constant::Table(_) => return Err("no translation for a `dyn`".into()),
             Constant::Static(path, 0) => {
-                let (name, var) = self.static_of(path)?;
+                let own = self.unit.program.static_id(path)?;
+                let (name, var) = self.static_of(own)?;
                 (vec![name, "0".into()], vec![var])
             }
             Constant::Static(path, _) => {

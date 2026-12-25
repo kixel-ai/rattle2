@@ -98,11 +98,7 @@ fn api_of(receiver: &str, params: &[&str], result: &str) -> Result<Api> {
         types: types(),
         conversions: Vec::new(),
     };
-    let yes = Leaf {
-        no_foreign_callback: true,
-        no_block: true,
-    };
-    convert("c", &made, &HashMap::from([("c::f", yes)]))
+    convert("c", &made, &HashMap::from([("c::f", EffectFlags::NONE)]))
 }
 
 fn collected(receiver: &str, params: &[&str], result: &str) -> Result<Function> {
@@ -276,6 +272,20 @@ fn what_is_compared() {
     assert!(has("Vec<Id>", "Vec_Id") && !has("Vec<Mark>", "Vec_Mark"));
     assert!(has("Vec<u8>", "Bytes") && has("String", "String"));
     assert!(!has("Vec<f32>", "Vec_f32"));
+}
+
+/// Rattle aligns 128 bits to 16 bytes, and Rust to only 8 on some targets, so a list of these moves its items to a new block.
+#[test]
+fn a_list_that_is_rebuilt() {
+    let rebuilds = |params: &[&str], result: &str| {
+        let it = collected("", params, result).unwrap_or_else(|error| panic!("{error}"));
+        it.rebuilds
+    };
+    for (item, is_rebuilt) in [("u64", false), ("u128", true), ("i128", true)] {
+        let list = format!("Vec<{item}>");
+        assert_eq!(rebuilds(&[&list], "()"), is_rebuilt, "taking {list}");
+        assert_eq!(rebuilds(&[], &list), is_rebuilt, "giving {list}");
+    }
 }
 
 #[test]

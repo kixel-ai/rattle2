@@ -1,0 +1,101 @@
+//! What a datagram is, by its first byte (RFC 7983), and for STUN and SRT by what follows.
+
+/// What a datagram carries.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Class {
+    /// A QUIC packet, whose fixed bit is set. So no endpoint behind this may grease that bit (RFC 9287).
+    Quic,
+    /// ICE: a STUN binding request with a USERNAME, or the answer to one, which only a WebRTC agent sends from this port.
+    Ice,
+    /// Any other STUN message, such as a public binding query.
+    Stun,
+    Dtls,
+    /// RTP or RTCP.
+    Rtp,
+    /// The handshake request of an SRT caller, which starts like RTP.
+    Srt,
+    /// Nothing that anyone reads here, or nothing at all.
+    Unknown,
+}
+
+const STUN_HEADER: usize = 20;
+const STUN_USERNAME: u16 = 0x0006;
+/// A packet's header, the handshake's eight words, and the peer's address of 16 bytes.
+const SRT_HANDSHAKE: usize = 64;
+
+/// Which class the first byte alone leaves.
+pub fn classify(datagram: &[u8]) -> Class
+    ensures quic { result ≡ types.classify-Class.Quic → specs.starts_quic datagram.now ≡ true }
+    ensures all { specs.starts_quic datagram.now ≡ true → result ≡ types.classify-Class.Quic }
+{
+    let Some(&first) = datagram.first() else { return Class::Unknown };
+    match first {
+        0..=3 => if is_ice(datagram) { Class::Ice } else { Class::Stun },
+        20..=63 => Class::Dtls,
+        64..=127 | 192..=255 => Class::Quic,
+        128 => if is_srt_request(datagram) { Class::Srt } else { Class::Rtp },
+        129..=191 => Class::Rtp,
+        _ => Class::Unknown,
+    }
+}
+
+/// The big-endian word at this place.
+fn word(bytes: &[u8], at: usize) -> u32
+    requires { at + 4 ≤ length bytes.now }
+{
+    u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+}
+
+fn half(bytes: &[u8], at: usize) -> u16
+    requires { at + 2 ≤ length bytes.now }
+{
+    u16::from_be_bytes([bytes[at], bytes[at + 1]])
+}
+
+/// Whether an SRT caller sends this before it is connected: to no socket yet, and either an induction (HSv4, for datagrams) or a
+/// conclusion (HSv5), as libsrt sends them. Only the listener's answer has SRT's magic, so all of the fixed fields count here.
+fn is_srt_request(datagram: &[u8]) -> bool {
+    if datagram.len() < SRT_HANDSHAKE {
+        return false;
+    }
+    // The control bit, no type and no subtype, no information, and no socket.
+    if word(datagram, 0) != 0x8000_0000 || word(datagram, 4) != 0 || word(datagram, 12) != 0 {
+        return false;
+    }
+    match word(datagram, 16) {
+        4 => word(datagram, 20) == 2 && word(datagram, 36) == 1,
+        5 => word(datagram, 36) == u32::MAX,
+        _ => false,
+    }
+}
+
+/// Whether this is a well-formed STUN binding response, or a binding request with a USERNAME.
+fn is_ice(datagram: &[u8]) -> bool {
+    if datagram.len() < STUN_HEADER || word(datagram, 4) != 0x2112_a442 {
+        return false;
+    }
+    if half(datagram, 2) as usize != datagram.len() - STUN_HEADER {
+        return false;
+    }
+    match half(datagram, 0) {
+        0x0101 | 0x0111 => return true,
+        0x0001 => {}
+        _ => return false,
+    }
+    let mut at = STUN_HEADER;
+    while datagram.len() - at >= 4 {
+        let kind = half(datagram, at);
+        let len = half(datagram, at + 2) as usize;
+        let left = datagram.len() - at - 4;
+        if kind == STUN_USERNAME {
+            return len <= left;
+        }
+        // Values are padded to a multiple of four.
+        let padded = len + (4 - len % 4) % 4;
+        if padded > left {
+            return false;
+        }
+        at += 4 + padded;
+    }
+    false
+}

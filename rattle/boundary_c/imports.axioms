@@ -1,0 +1,21 @@
+the proof holds only if C keeps these contracts and none of these functions unwinds, and nothing here is proven of C
+
+axiom boundary_raw::calls::boundary_asked_ask_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn boundary_asked_ask_call(function: &boundary_asked_ask, data: Option<&boundary_asked_ask_data>, p0: boundary_tuple_u16_bool) -> bool;
+
+axiom boundary_raw::calls::boundary_chosen_choose_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn boundary_chosen_choose_call(function: &boundary_chosen_choose, data: Option<&boundary_chosen_choose_data>, p0: boundary_Sample, p1: boundary_tuple_u8_array_u8_2) -> boundary_option_Sample;
+
+axiom boundary_raw::calls::boundary_count_if_test_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn boundary_count_if_test_call(function: &boundary_count_if_test, data: Option<&boundary_count_if_test_data>, p0: u8) -> bool;
+
+axiom boundary_raw::calls::boundary_piped_pipe_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn boundary_piped_pipe_call(function: &boundary_piped_pipe, data: Option<&boundary_piped_pipe_data>, p0: boundary_Bytes) -> Option<boundary_Bytes>;
+
+axiom boundary_raw::calls::boundary_sent_send_call, of the function that its first argument leads to
+    // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.
+    pub safe fn boundary_sent_send_call(function: &boundary_sent_send, data: Option<&boundary_sent_send_data>, p0: boundary_Message, p1: boundary::Column, ok: &mut Option<boundary_Message>, err: &mut Option<boundary_String>) -> bool;

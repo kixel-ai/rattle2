@@ -143,7 +143,7 @@ interpreted = [
 [oracle]
 harness = "parity/archive"
 checkout = "moq.archive"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 500000
 
 [oracle.files."moq.archive"]

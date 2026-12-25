@@ -1,0 +1,302 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn rattle2_moq_auth_Scope_free(c_self: Option<rattle2_moq_auth_Scope>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let rattle2_moq_auth_Scope { handle } = c_self;
+    let _ = call::free(handle);
+}
+
+pub unsafe fn rattle2_moq_auth_Scope_allows(c_self: Option<&rattle2_moq_auth_Scope>, c_claims: Option<&rattle2_moq_auth_Claims>, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (c_claims ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = match c_claims { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            own.undo();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    } };
+    let own = own.into_value();
+    let a0 = a0.into_value();
+    let given = moq_auth::decide::Scope::allows(own, a0);
+    given
+}
+
+pub unsafe fn rattle2_moq_auth_Scope_authorize(c_self: Option<&rattle2_moq_auth_Scope>, c_claims: Option<&rattle2_moq_auth_Claims>, c_path: rattle2_moq_String_ref, c_out: &mut Slot<Option<rattle2_moq_auth_Permissions>>, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (c_claims ≡ None) ⊎ (¬ (IsSome c_path.lent.lent)) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = match c_claims { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            own.undo();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    } };
+    if c_path.lent.is_none() { missing() }
+    let a1 = match c_path.lent.begin() {
+        Err(why) => {
+            a0.undo();
+            own.undo();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let own = own.into_value();
+    let a0 = a0.into_value();
+    let given = moq_auth::decide::Scope::authorize(own, a0, a1.get());
+    a1.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(rattle2_moq_auth_Permissions { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(Some(rattle2_moq_auth_Refused { handle: call::handle(it) }));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_auth_Scope_validate(c_self: Option<&rattle2_moq_auth_Scope>, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    } };
+    let own = own.into_value();
+    let given = moq_auth::decide::Scope::validate(own);
+    match given {
+        Ok(r0) => {
+            true
+        }
+        Err(it) => {
+            c_err.put(Some(rattle2_moq_auth_Refused { handle: call::handle(it) }));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_auth_Scope_debug(c_self: &mut rattle2_moq_auth_Scope_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_String>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = call::debug(own.get());
+    own.end();
+    Some(rattle2_moq_String { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_auth_Scope_from_fields(c_root: Option<&rattle2_moq_String>, c_publish: Option<&rattle2_moq_Vec_String>, c_subscribe: Option<&rattle2_moq_Vec_String>, c_status: Option<&mut i32>) -> Option<rattle2_moq_auth_Scope>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_root ≡ None) ⊎ (c_publish ≡ None) ⊎ (c_subscribe ≡ None) }
+{
+    let a0 = match c_root { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a1 = match c_publish { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            a0.undo();
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a2 = match c_subscribe { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            a1.undo();
+            a0.undo();
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let a1 = a1.into_value();
+    let a2 = a2.into_value();
+    let given = moq_auth::decide::Scope { root: a0, publish: a1, subscribe: a2 };
+    Some(rattle2_moq_auth_Scope { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_auth_Scope_get_root(c_self: &mut rattle2_moq_auth_Scope_ref, c_status: Option<&mut i32>) -> rattle2_moq_String_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_String_ref { lent: Text::none() };
+        }
+        Ok(it) => it,
+    };
+    let (own, lent) = own.lend_text(move |it| it.root.as_str());
+    own.end();
+    rattle2_moq_String_ref { lent: lent }
+}
+
+pub unsafe fn rattle2_moq_auth_Scope_get_publish(c_self: &mut rattle2_moq_auth_Scope_ref, c_status: Option<&mut i32>) -> rattle2_moq_Vec_String_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_Vec_String_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    let (own, lent) = own.lend(move |it| it.publish.as_slice());
+    own.end();
+    rattle2_moq_Vec_String_ref { lent: lent }
+}
+
+pub unsafe fn rattle2_moq_auth_Scope_get_subscribe(c_self: &mut rattle2_moq_auth_Scope_ref, c_status: Option<&mut i32>) -> rattle2_moq_Vec_String_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_Vec_String_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    let (own, lent) = own.lend(move |it| it.subscribe.as_slice());
+    own.end();
+    rattle2_moq_Vec_String_ref { lent: lent }
+}
+
+pub unsafe fn rattle2_moq_auth_Scope_into_fields(c_self: Option<&rattle2_moq_auth_Scope>, c_out0: &mut Slot<Option<rattle2_moq_String>>, c_out1: &mut Slot<Option<rattle2_moq_Vec_String>>, c_out2: &mut Slot<Option<rattle2_moq_Vec_String>>, c_status: Option<&mut i32>)
+    requires { c_out2.old ≡ None }
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let own = own.into_value();
+    let given = { let moq_auth::decide::Scope { root: f0, publish: f1, subscribe: f2 } = own; (f0, f1, f2,) };
+    let (r0, r1, r2,) = given;
+            c_out0.put(Some(rattle2_moq_String { handle: call::handle(r0) }));
+            c_out1.put(Some(rattle2_moq_Vec_String { handle: call::handle(r1) }));
+            c_out2.put(Some(rattle2_moq_Vec_String { handle: call::handle(r2) }));
+}
+
+pub unsafe fn rattle2_moq_auth_Scope_clone(c_self: &mut rattle2_moq_auth_Scope_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_auth_Scope>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().clone();
+    own.end();
+    Some(rattle2_moq_auth_Scope { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_auth_Scope_eq(c_self: &mut rattle2_moq_auth_Scope_ref, c_other: &mut rattle2_moq_auth_Scope_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.begin() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_auth_Scope_hash(c_self: &mut rattle2_moq_auth_Scope_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(own.get());
+    own.end();
+    given
+}
+

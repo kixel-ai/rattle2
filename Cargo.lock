@@ -68,17 +68,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
-name = "autocfg"
-version = "1.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
-
-[[package]]
 name = "av1_sequence"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -103,16 +97,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "43e7eabd7bc4da18c621ff9b7b3c6709f373bc4894616cdc37a72d4cf98b5e88"
 dependencies = [
  "hybrid-array",
-]
-
-[[package]]
-name = "borsh"
-version = "1.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a1f4a482976d8fcdf7c3077aace5d52caadd1a736cd79dbceeb339a934c6706"
-dependencies = [
- "bytes",
- "cfg_aliases",
 ]
 
 [[package]]
@@ -173,10 +157,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "chosen"
-version = "0.0.0"
-
-[[package]]
 name = "clap"
 version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -226,16 +206,9 @@ checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 name = "comb"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
  "record",
 ]
-
-[[package]]
-name = "countme"
-version = "3.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7704b5fdd17b18ae31c4c1da5a2e0305a2bf17b5249300a9ee9ed7b72114c636"
 
 [[package]]
 name = "cpufeatures"
@@ -253,15 +226,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
 dependencies = [
  "cfg-if",
-]
-
-[[package]]
-name = "crossbeam-channel"
-version = "0.5.17"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1"
-dependencies = [
- "crossbeam-utils",
 ]
 
 [[package]]
@@ -335,19 +299,8 @@ name = "doorbell"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
-
-[[package]]
-name = "drop_bomb"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9bda8e21c04aca2ae33ffc2fd8c23134f3cac46db123ba97bd9d3f3b8a4a85e1"
-
-[[package]]
-name = "either"
-version = "1.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "equivalent"
@@ -371,6 +324,7 @@ version = "0.0.0"
 dependencies = [
  "loom",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -378,18 +332,6 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
-
-[[package]]
-name = "ffi-replay"
-version = "0.0.0"
-dependencies = [
- "boundary",
- "moq_wire",
- "serde_json",
- "slab",
- "snek-ffi",
- "snek-std",
-]
 
 [[package]]
 name = "fiat-crypto"
@@ -411,6 +353,7 @@ dependencies = [
  "mir2rs",
  "rand",
  "rand_pcg",
+ "record",
 ]
 
 [[package]]
@@ -460,21 +403,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "h264_cabac_spike"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "record",
+]
+
+[[package]]
+name = "h264_mc_spike"
+version = "0.0.0"
+dependencies = [
+ "h264_mc_spike",
+ "mir2rs",
+ "record",
+]
+
+[[package]]
 name = "h264_transform"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "h264_transform",
  "mir2rs",
  "record",
  "swole",
 ]
-
-[[package]]
-name = "hashbrown"
-version = "0.14.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1"
 
 [[package]]
 name = "hashbrown"
@@ -493,6 +446,7 @@ name = "hls"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -500,6 +454,7 @@ name = "hls_export"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -518,7 +473,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
- "hashbrown 0.17.2",
+ "hashbrown",
 ]
 
 [[package]]
@@ -537,19 +492,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
-name = "itertools"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
-dependencies = [
- "either",
-]
-
-[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "jni-sys"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6377a88cb3910bee9b0fa88d4f42e1d2da8e79915598f65fb0c7ee14c878af2"
+dependencies = [
+ "jni-sys-macros",
+]
+
+[[package]]
+name = "jni-sys-macros"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264"
+dependencies = [
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "jobserver"
@@ -560,12 +525,6 @@ dependencies = [
  "getrandom 0.4.4",
  "libc",
 ]
-
-[[package]]
-name = "jod-thread"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a037eddb7d28de1d0fc42411f501b53b75838d313908078d6698d064f3029b24"
 
 [[package]]
 name = "js-sys"
@@ -597,7 +556,7 @@ version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3fafea5c51de2045cbad74726a14f5511391f256517118bdfaedcc7c92d80c14"
 dependencies = [
- "hashbrown 0.17.2",
+ "hashbrown",
  "siphasher",
 ]
 
@@ -605,16 +564,16 @@ dependencies = [
 name = "kodecs_h264"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
 name = "kodecs_h265"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -622,14 +581,15 @@ name = "kodecs_rtmp_wire"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
 name = "kongest"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -645,6 +605,7 @@ name = "kuic_buffer"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -654,6 +615,22 @@ dependencies = [
  "klaw",
  "mir2rs",
  "rcgen",
+ "record",
+ "rind",
+ "rind-rcgen",
+ "rind-rustls",
+ "rustls",
+ "stand-ins",
+]
+
+[[package]]
+name = "kuic_endpoint"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "rcgen",
+ "record",
+ "rind",
  "rind-rcgen",
  "rind-rustls",
  "rustls",
@@ -665,6 +642,7 @@ name = "kuic_ids"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
  "siphasher",
 ]
 
@@ -674,6 +652,7 @@ version = "0.0.0"
 dependencies = [
  "klaw",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -681,6 +660,7 @@ name = "kuic_streams"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -688,6 +668,7 @@ name = "kuic_wire"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -758,6 +739,7 @@ version = "0.0.0"
 dependencies = [
  "loom",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -809,31 +791,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
-name = "memoffset"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
-dependencies = [
- "autocfg",
-]
-
-[[package]]
-name = "migrate"
-version = "0.0.0"
-dependencies = [
- "ra_ap_syntax",
-]
-
-[[package]]
-name = "miow"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "536bfad37a309d62069485248eeaba1e8d9853aaf951caaeaed0585a95346f08"
-dependencies = [
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "mir2js"
 version = "0.0.0"
 dependencies = [
@@ -861,6 +818,15 @@ dependencies = [
  "rattle-ir",
  "serde_json",
  "tempfile",
+ "toml",
+]
+
+[[package]]
+name = "mir2llvm-tv"
+version = "0.0.0"
+dependencies = [
+ "mir2llvm",
+ "rattle-ir",
  "toml",
 ]
 
@@ -893,8 +859,8 @@ dependencies = [
 name = "moq_archive"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -911,14 +877,15 @@ version = "0.0.0"
 dependencies = [
  "klaw",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
 name = "moq_jitter"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -926,6 +893,7 @@ name = "moq_json"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -933,6 +901,7 @@ name = "moq_model"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -940,6 +909,7 @@ name = "moq_msf"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -955,16 +925,16 @@ dependencies = [
 name = "moq_mux_fmp4"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
 name = "moq_origin"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -972,6 +942,7 @@ name = "moq_priority"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -979,15 +950,16 @@ name = "moq_reconnect"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
 name = "moq_relay"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "klaw",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1004,6 +976,7 @@ version = "0.0.0"
 dependencies = [
  "klaw",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1019,13 +992,13 @@ name = "moq_webrtc"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
 name = "moq_wire"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
  "record",
 ]
@@ -1074,6 +1047,7 @@ name = "opus_range"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1165,6 +1139,7 @@ version = "0.0.0"
 dependencies = [
  "klaw",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1181,77 +1156,6 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
-
-[[package]]
-name = "ra-ap-rustc_lexer"
-version = "0.180.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b905d81feeb517b3e36cdfe7100ce92e77419b14ef687d044c811a1cd9d5bcb3"
-dependencies = [
- "memchr",
- "unicode-ident",
- "unicode-properties",
-]
-
-[[package]]
-name = "ra_ap_edition"
-version = "0.0.373"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "081b577a077c1ae1d79b021c3e4ef882727358385aee0bdda4c845fb028c2c7f"
-
-[[package]]
-name = "ra_ap_parser"
-version = "0.0.373"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a403d232b3ad9ec55c7c539c5b6a6f12a795b327094f9d0291772feb4edbb77"
-dependencies = [
- "drop_bomb",
- "ra-ap-rustc_lexer",
- "ra_ap_edition",
- "ra_ap_stdx",
- "rustc-literal-escaper",
- "tracing",
- "winnow 0.7.15",
-]
-
-[[package]]
-name = "ra_ap_stdx"
-version = "0.0.373"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b36cf5296ddea11ef834f6aef580b3f95d5cbf31988fb4ff8325b78f8bf4f9b"
-dependencies = [
- "crossbeam-channel",
- "crossbeam-utils",
- "itertools",
- "jod-thread",
- "libc",
- "miow",
- "thin-vec",
- "tracing",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "ra_ap_syntax"
-version = "0.0.373"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0a23017172d2bd62ce11c204fcffb57ba8dd1235ece5574d98f3c26bc91e21c"
-dependencies = [
- "either",
- "itertools",
- "ra-ap-rustc_lexer",
- "ra_ap_parser",
- "ra_ap_stdx",
- "rowan",
- "rustc-hash 2.1.5",
- "rustc-literal-escaper",
- "smallvec",
- "smol_str",
- "tracing",
- "triomphe",
- "unicode-ident",
- "unicode-properties",
-]
 
 [[package]]
 name = "rand"
@@ -1285,6 +1189,7 @@ version = "0.0.0"
 dependencies = [
  "mir2rs",
  "rangemap 1.10.0",
+ "record",
 ]
 
 [[package]]
@@ -1346,6 +1251,7 @@ name = "rattle-mux"
 version = "0.0.0"
 dependencies = [
  "moq_mux_core",
+ "record",
 ]
 
 [[package]]
@@ -1406,12 +1312,14 @@ dependencies = [
 name = "rattle2-moq"
 version = "0.0.0"
 dependencies = [
- "chosen",
+ "jni-sys",
  "moq_auth",
  "moq_mux_core",
  "moq_wire",
  "rand",
  "rand_pcg",
+ "record",
+ "rust2-std",
  "serde_json",
  "slab",
  "swole",
@@ -1527,35 +1435,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "rowan"
-version = "0.18.0-alpha.2"
+name = "rust2-std"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aaea44c3d95fde0fcd2f4207a3de502924cc484eecdf76af64895afd4207dec5"
+checksum = "9de68b74b063eca8338ef99226ae2ac57e8649a4280e427a78f254f22df9df71"
 dependencies = [
- "countme",
- "hashbrown 0.14.5",
- "memoffset",
- "rustc-hash 1.1.0",
- "text-size",
+ "bytes",
 ]
-
-[[package]]
-name = "rustc-hash"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08d43f7aa6b08d49f382cde6a7982047c3426db949b1424bc4b7ec9ae12c6ce2"
-
-[[package]]
-name = "rustc-hash"
-version = "2.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
-
-[[package]]
-name = "rustc-literal-escaper"
-version = "0.0.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bfe6f213fb658c8fb95baabd5420393438cf5a98d707f5dd701d9197c705f71e"
 
 [[package]]
 name = "rustc_version"
@@ -1772,16 +1658,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
-name = "smol_str"
-version = "0.3.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eeb7109d23f319619d4cc0de5464613c8b7b1a09db2774a58101459cf6be2f10"
-dependencies = [
- "borsh",
- "serde_core",
-]
-
-[[package]]
 name = "snek"
 version = "0.0.0"
 dependencies = [
@@ -1826,15 +1702,13 @@ dependencies = [
 [[package]]
 name = "snek-std"
 version = "0.0.0"
-dependencies = [
- "loom",
-]
 
 [[package]]
 name = "snek_ledger"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1842,6 +1716,7 @@ name = "snek_plan"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1849,6 +1724,7 @@ name = "snek_schedule"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1856,6 +1732,7 @@ name = "snek_standing"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1949,18 +1826,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "text-size"
-version = "1.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
-
-[[package]]
-name = "thin-vec"
-version = "0.2.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6a4b9ba8738cb4a4f399d37e266becfd475e75eb73425b87a05a2f2039ba63e"
-
-[[package]]
 name = "thread_local"
 version = "1.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2000,7 +1865,7 @@ dependencies = [
  "toml_datetime",
  "toml_parser",
  "toml_writer",
- "winnow 1.0.5",
+ "winnow",
 ]
 
 [[package]]
@@ -2018,7 +1883,7 @@ version = "1.1.7+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
- "winnow 1.0.5",
+ "winnow",
 ]
 
 [[package]]
@@ -2076,12 +1941,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "triomphe"
-version = "0.1.17"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d15f4f5898bcfc5d8a8e45ed30b2f108d710c1a2e5489dbf80e078f707181bc"
-
-[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2092,12 +1951,6 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
-
-[[package]]
-name = "unicode-properties"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
 
 [[package]]
 name = "untrusted"
@@ -2122,6 +1975,7 @@ name = "varint"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -2129,6 +1983,7 @@ name = "wait"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -2302,12 +2157,6 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "winnow"
-version = "0.7.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df79d97927682d2fd8adb29682d1140b343be4ac0f08fd68b7765d9c059d3945"
-
-[[package]]
-name = "winnow"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
@@ -2327,6 +2176,7 @@ name = "worker"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]

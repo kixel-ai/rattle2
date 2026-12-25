@@ -11,15 +11,13 @@
 - **Have `mir2llvm` refuse what only the models may call**, as a crate with `unsafe` could forge a token with it. It refuses their helpers for an object by its layout, and not those for the GIL, an exception or a length, which Rattle may inline or leave out. So try to have each of them call one more declared function that `[c.imports]` doesn't name: that call can't be inlined, and is refused by name.
 - `[c]` names the functions that only CPython has, as `host`, and `just c` refuses any other that is missing.
 - **What that example showed:** a clause about contents is true only of what never changes, such as `bytes`. A borrowed reference out of a list or a dictionary has no owner that keeps it, so import the function that gives a strong one. Nothing says that no exception is set when a function is called, so clear or raise one before the next call. A callee may let go of the GIL or run Python code, so no import is `#[total]`.
-- **Refused by Rattle's compiler beyond [the C functions](/quest/m13/ffi-glue-c.md):** a reference of ours that isn't given back once, and a call without the GIL. The token is `Copy`, so nothing can take it away. Instead, what runs without the GIL is a closure that has to be `Send`, which none that uses the token is.
+- **Refused by Rattle's compiler beyond [the C functions of `snek ffi`](/README.md#other-languages-without-rust2):** a reference of ours that isn't given back once, and a call without the GIL. The token is `Copy`, so nothing can take it away. Instead, what runs without the GIL is a closure that has to be `Send`, which none that uses the token is.
+- **Free-threaded `abi3t` invariants (carried from the TCB audit of `snek-python`):** call `PyObject_GetTypeData(obj, cls)` strictly with `obj`'s own defining class (never a sibling class like `EXPORTER`, per PEP 697), and synchronize module/type initialization under `Py_MOD_GIL_NOT_USED` so concurrent imports cannot overwrite global type pointers. Decided 2026-12-25: ✅ enforce both here in addition to patching `snek-python` in [`ffi-go-nocallback-and-python-abi3t.md`](/quest/m13/ffi-go-nocallback-and-python-abi3t.md) (rejected: skipping the `snek-python` fix).
 - The Python that a caller sees, its stubs and its tests stay as [the extension in Rust](https://github.com/kixel-ai/rattle2/pull/253) has them. Its replay on each CPython, its thread tests, and AddressSanitizer checks are the test.
 - Support [a library of several crates](/README.md#a-library-of-several-crates) in the Rattle+LLVM Python extension (one package with a module per crate) and move [`ffi/test.py`](/ffi/test.py) onto it.
-- `snek ffi` shares what doesn't depend on the language, such as how an argument is borrowed or moved, with the C functions.
+- `snek ffi` shares what doesn't depend on the language, such as how an argument is borrowed or moved, with the C functions. [`snek-ffi/src/rattle.rs`](/snek-ffi/src/rattle.rs) writes those, and this extends it.
+- **C, C++ and Go refuse a value that keeps a borrow of a handle**, such as `boundary`'s `Reader`, and Python has them today. Keep them with a counterpart in [`ffi_runtime`](/rattle/ffi_runtime), or drop them from Python too.
 - Measure the same twelve calls, against that extension.
-
-## Required
-
-- [The C functions of snek ffi in Rattle](/quest/m13/ffi-glue-c.md) - has the generator that this extends
 
 ## Hosts
 

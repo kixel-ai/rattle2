@@ -214,19 +214,10 @@ fn values_cases(bytes: &[u8], seen: &mut [bool; 13]) -> u64 {
 #[test]
 fn values_agree_with_the_interpreter() {
     let cases = include_str!("../../../rattle/boundary/mir/cases.txt");
-    let answers = include_str!("../../../rattle/boundary/mir/values_cases.txt");
-    assert_eq!(cases.lines().count(), answers.lines().count());
     let mut seen = [false; 13];
-    for (case, answer) in cases.lines().zip(answers.lines()) {
-        // Miri would take hours for the long ones.
-        if cfg!(miri) && case.len() > 2 * 12 {
-            continue;
-        }
-        let bytes: Vec<u8> = (0..case.len() / 2)
-            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        let found = values_cases(&bytes, &mut seen);
-        assert_eq!(found.to_string(), answer, "{case}");
+    for case in record::cases(cases, "values_cases") {
+        let found = values_cases(&case.input, &mut seen);
+        assert_eq!(found.to_string(), case.answer, "{}", case.line);
     }
     assert_eq!(seen, [true; 13], "the cases don't reach each operation");
 }

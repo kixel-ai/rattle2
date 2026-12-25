@@ -1,0 +1,7 @@
+// Written by `snek ffi`. Do not edit.
+//! The types that C has for lent, and the callbacks that it passes.
+#![targets("x86_64-linux")]
+#![never_panics]
+
+pub mod calls;
+pub mod types;

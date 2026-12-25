@@ -1,0 +1,79 @@
+# What the gate checks, and each function there that isn't validated. A function that fails, or that no solver settles, is never fine.
+#
+# `untranslated` are exports that `mir2llvm` refuses, so they have no LLVM. `unreached` are functions and statics that nothing
+# validated ever calls or names, where MIR lets it get to: mostly a generic's branch that its arguments rule out. `refused` are those
+# that this has no rule for, and there are none now.
+
+["mir2llvm/tests/local.mir"]
+exports = ["local::next"]
+
+["mir2llvm/tests/small.mir"]
+exports = ["small::exclusive", "small::steps"]
+
+["mir2llvm/tests/wide.mir"]
+exports = ["wide::floats", "wide::signed", "wide::unsigned"]
+
+["rattle/boundary"]
+untranslated = [
+  "boundary::aliases::asked",
+  "boundary::cases::count_if",
+  "boundary::cases::remaining",
+  "boundary::cases::remaining_cases",
+  "boundary::values::chosen",
+  "boundary::values::coded",
+  "boundary::values::piped",
+  "boundary::values::sent",
+  "boundary::values::values_cases",
+]
+unreached = [
+  "LEDGER",
+  "core::mem::swapping::swap_bytes",
+  "core::simd::shuffles::alternate",
+  "core::simd::shuffles::recount",
+  "core::simd::shuffles::reversed",
+  "core::simd::shuffles::rotated",
+  "core::simd::shuffles::woven",
+  "core::slice::views::to_mut_array",
+]
+
+["rattle/h264_transform"]
+unreached = [
+  "core::slice::views::empty_mut",
+  "core::slice::views::to_mut_array",
+]
+
+["rattle/kuic_wire"]
+unreached = [
+  "LEDGER",
+  "core::mem::swapping::swap_bytes",
+  "core::slice::views::to_mut_array",
+]
+
+["rattle/moq_auth"]
+unreached = [
+  "LEDGER",
+  "core::mem::swapping::swap_bytes",
+  "core::slice::views::empty_mut",
+  "core::slice::views::to_mut_array",
+]
+
+["rattle/moq_track"]
+unreached = ["LEDGER"]
+
+["rattle/moq_wire"]
+unreached = [
+  "LEDGER",
+  "core::mem::swapping::swap_bytes",
+  "core::slice::views::to_mut_array",
+]
+
+["rattle/spike"]
+
+["rattle/varint"]
+
+["rattle/wire_simd"]
+unreached = [
+  "core::process::abort",
+  "core::slice::views::empty_mut",
+  "core::slice::views::to_mut_array",
+]

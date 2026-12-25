@@ -8,11 +8,11 @@ use parity_msf::TARGETS;
 use swole::bench;
 
 fn all() -> Vec<Case> {
-    let recorded = include_str!("../../../rattle/moq_msf/moq.txt");
+    let recorded = include_str!("../../../rattle/moq_msf/mir/cases.txt");
     let pair = |(name, real, port, _): (&str, _, _, _)| {
         cases::pair(
             &format!("moq_msf/{name}"),
-            cases::of_kind(recorded, name),
+            cases::of(recorded, name),
             real,
             port,
         )

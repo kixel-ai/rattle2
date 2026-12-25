@@ -84,6 +84,20 @@ export function takeIf(isThere: boolean, it: Vec<string> | RattleString | undefi
 	return own === undefined ? [NOWHERE, 0, 0, 0] : take(own);
 }
 
+/** Whether one is where the other is, or is an element of it or in one. */
+function overlaps(one: Place, other: Place): boolean {
+	if (one.header === other.header) return Math.abs(one.index - other.index) < 4;
+	return one.header[one.index] === other.header || other.header[other.index] === one.header;
+}
+
+/**
+ * Throws if two values that a call borrows overlap, as Rattle lets nothing else use what a `&mut` leads to. It sees a `Vec` or a
+ * `String` in the block of the other, but not one that is deeper, such as in a `Vec` of that `Vec`.
+ */
+export function apart(one: Place | undefined, other: Place | undefined): void {
+	if (one !== undefined && other !== undefined && overlaps(one, other)) fail("a call borrows a Vec or a String that it also has as a &mut");
+}
+
 // Conversions. A caller writes each of them, as each costs something, and no other function here converts a value.
 
 type Array_ =
@@ -115,14 +129,17 @@ export const fromTypedOwned = <T extends string, A extends Array_>(kind: Kind<A>
 	// This is never a subclass, such as Node's `Buffer`, whose methods do something else.
 	vecOf(new kind(array.buffer, array.byteOffset, array.length));
 
-/** The same array, unless it has a NaN, which no float of Rattle's is. */
+/**
+ * The same array, unless it has a NaN. A `float` of Rattle's can be one, with bits that JavaScript may change. Strict arithmetic
+ * may not give one, so most code that takes a `Vec` of floats has no meaning for it.
+ */
 export function withoutNan<A extends Float32Array | Float64Array>(array: A): A {
 	for (let i = 0; i < array.length; i++) if (array[i] !== array[i]) fail(`a NaN at ${i}`);
 	return array;
 }
 
-/** Where the elements are now, without a copy. */
-export function viewTyped<A extends Array_>(kind: Kind<A>, vec: Place): A {
+/** Where the elements or the UTF-8 are now, without a copy. Only for a caller here that doesn't write there. */
+function within<A extends Array_>(kind: Kind<A>, vec: Place): A {
 	const at = header(vec);
 	const count = num(at, vec.index + 3);
 	const block = numbersAt(at, vec.index);
@@ -131,7 +148,14 @@ export function viewTyped<A extends Array_>(kind: Kind<A>, vec: Place): A {
 	return new kind(block.buffer, block.byteOffset + num(at, vec.index + 1) * block.BYTES_PER_ELEMENT, count);
 }
 
-export const toTyped = <A extends Array_>(kind: Kind<A>, vec: Place): A => new kind(viewTyped(kind, vec));
+/** Where the elements are now, without a copy. Not for a `String`, as a write there could leave it with what is no UTF-8. */
+export function viewTyped<A extends Array_>(kind: Kind<A>, vec: VecRef<string>): A {
+	// A cast gets one past the types.
+	if ((vec as Place) instanceof RattleStringRef) return fail("a view of a String, whose bytes only a copy gives");
+	return within(kind, vec);
+}
+
+export const toTyped = <A extends Array_>(kind: Kind<A>, vec: Place): A => new kind(within(kind, vec));
 
 // One of each for all calls, as an engine frees the memory behind one late. A bundler drops them unused.
 const ENCODER = /* @__PURE__ */ new TextEncoder();
@@ -146,5 +170,5 @@ export function fromString(text: string): RattleString {
 
 /** The text as a string of JavaScript's. */
 export function toString(text: RattleStringRef): string {
-	return DECODER.decode(viewTyped(Uint8Array, text));
+	return DECODER.decode(within(Uint8Array, text));
 }

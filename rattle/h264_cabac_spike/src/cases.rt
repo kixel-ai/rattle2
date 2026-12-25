@@ -1,0 +1,75 @@
+//! What Rattle's interpreter runs on each line of `mir/cases.txt`. Tests compare the translation, and the real kodecs-h264.
+
+use crate::engine::{Context, Engine, Terminated};
+
+#[derive(Clone, Copy)]
+struct Hash(u64);
+
+impl Hash {
+    fn add(&mut self, value: u64) {
+        self.0 = (self.0 ^ value).wrapping_mul(0x100000001b3).rotate_left(5);
+    }
+}
+
+/// How many contexts a script has.
+const CONTEXTS: usize = 16;
+
+/// The first byte is how many steps there are, which are next, and then come the contexts and the data. It goes through the steps
+/// four times. A step's low 3 bits say what it decodes, and the others with which context or order.
+pub fn engine_cases(script: &[u8]) -> u64 {
+    let mut hash = Hash(script.len() as u64);
+    if script.is_empty() || script.len() - 1 < script[0] as usize + CONTEXTS {
+        return hash.0;
+    }
+    let count = script[0] as usize;
+    let (steps, rest) = script[1..].split_at(count);
+    let (first, data) = rest.split_at(CONTEXTS);
+    let mut contexts = [Context::new(0); CONTEXTS];
+    for (context, &state) in contexts.iter_mut().zip(first) {
+        *context = Context::new(state);
+    }
+    let Some(mut engine) = Engine::start(data, 0) else {
+        return hash.0;
+    };
+    for _ in 0..4 {
+        for &step in steps {
+            let place = (step >> 3) as usize;
+            match step & 7 {
+                5 => hash.add(engine.bypass() as u64),
+                6 => match engine.exp_golomb((place % 4) as u32) {
+                    Some(value) => hash.add(value as u64),
+                    None => hash.add(u64::MAX),
+                },
+                7 => match engine.terminate() {
+                    Terminated::Next(next) => {
+                        hash.add(2);
+                        engine = next;
+                    }
+                    // As after an `I_PCM`, at the next byte.
+                    Terminated::End(consumed) => {
+                        hash.add(consumed);
+                        let at = consumed.div_ceil(8).min(data.len() as u64) as usize;
+                        let Some(next) = Engine::start(data, at) else {
+                            return hash.0;
+                        };
+                        engine = next;
+                    }
+                },
+                _ => {
+                    let bin = engine.decision(&mut contexts[place % CONTEXTS]);
+                    hash.add(bin as u64);
+                }
+            }
+            hash.add(engine.range() << 9 | engine.offset());
+        }
+    }
+    // As a decoder that waits for more data does.
+    let Some(engine) = Engine::resume(data, engine.consumed(), engine.offset(), engine.range()) else {
+        return hash.0;
+    };
+    hash.add(engine.consumed());
+    for it in contexts.iter() {
+        hash.add(it.state() as u64);
+    }
+    hash.0
+}

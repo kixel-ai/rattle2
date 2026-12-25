@@ -1,0 +1,205 @@
+-- The goals of `routes.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Routing ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_tables.crate.needs as needs
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
+from Rattle.kuic_tables.crate.proofs.Kept use begun, ended, free_none, free_some, freed, led, ended_names, all_names, covered, few_all
+from Rattle.kuic_tables.specs.Lists use length_without, first_listed, removed, kept, whole
+from Rattle.kuic_tables.specs.Routes use Assigned, Unlisted, lists, without, at, owner, same_id, unlisted, held_by, first_in, referent, plus, same_bytes, held, is_some
+from Rattle.kuic_tables.types use routes-Held as Held
+from std.Bool use Bool, cond, true, false
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.List use List, [], ◌++◌, ◌∷◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Lemmas.Traits.Hash use same_nat
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.moq_dial.types use names-Names as Names
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.List use length
+from Rattle.moq_dial.specs.Lemmas use itself
+
+pub routes-unlist-loop-i-preserved {𝓁} : needs.routes-unlist-loop-i-preserved-goal {𝓁}
+routes-unlist-loop-i-preserved known =
+    let (_, free, same) = known.loop-i.invariant in
+    let name = known.args.name.now in
+    elim known.if-eq.branch [
+      | inl way ↦
+        let done = removed name known.element-value.value (grind only (known.element-value.is, known.deref.ensures.value)) free
+          (grind only (way.if-eq.is, known.eq.ensures.value, known.as_slice.ensures.value)) in
+        grind only (done.0, done.1, done.2, same, way.held-is, way.i-is, way.remove.ensures.rest)
+      | inr way ↦
+        let done = kept name known.element-value.value (grind only (known.element-value.is, known.deref.ensures.value)) free
+          (grind only (way.if-eq.is, known.eq.ensures.value, known.as_slice.ensures.value)) in
+        grind only (done, same, way.held-is, way.i-is, way.i.is, known.loop-i-test.is, known.len.ensures.value)
+    ]
+
+pub routes-unlist-returns {𝓁} : needs.routes-unlist-returns-goal {𝓁}
+routes-unlist-returns known =
+    let (_, free, same) = known.loop-i.invariant in
+    known.end-held
+      ∙ sym (whole known.loop-i.held known.loop-i.i known.args.name.now (grind only (known.loop-i-test.is, known.len.ensures.value)) free)
+      ∙ same
+
+pub routes-impl-Routes-free-invariant_of-self {𝓁} : needs.routes-impl-Routes-free-invariant_of-self-goal {𝓁}
+routes-impl-Routes-free-invariant_of-self known =
+    let valid = known.ranges.self-invariant.valid in
+    record { valid = freed valid known.args.name.now (free_none valid known.args.name.now (sym known.take-id.ensures.was ∙ known.in_err-id.is))
+      known.take-id.ensures.is }
+
+pub routes-impl-Routes-free-returns-in_err-id-clause-owners {𝓁} : needs.routes-impl-Routes-free-returns-in_err-id-clause-owners-goal {𝓁}
+routes-impl-Routes-free-returns-in_err-id-clause-owners known =
+    subst (λ o. (id : ℕ) → owner o id ≡ unlisted known.args.name.now (owner known.args.self.old.owners id)) (sym (ap (λ r. r.owners) known.end-self))
+      (free_none known.ranges.self-invariant.valid known.args.name.now (sym known.take-id.ensures.was ∙ known.in_err-id.is))
+
+pub routes-impl-Routes-free-invariant_of-self-2 {𝓁} : needs.routes-impl-Routes-free-invariant_of-self-2-goal {𝓁}
+routes-impl-Routes-free-invariant_of-self-2 known =
+    let valid = known.ranges.self-invariant.valid in
+    let name = known.args.name.now in
+    let id = known.in_ok-id.field-0 in
+    let each : (other : ℕ) → owner known.borrow-get_mut.new other
+        ≡ cond (same_id id other) (unlisted name (owner known.args.self.old.owners id)) (owner known.args.self.old.owners other) =
+      λ other. grind (default_hasher) in
+    record { valid = freed valid name (free_some valid name id (sym known.take-id.ensures.was ∙ known.in_ok-id.is) each) known.take-id.ensures.is }
+
+pub routes-impl-Routes-free-returns-clause-owners {𝓁} : needs.routes-impl-Routes-free-returns-clause-owners-goal {𝓁}
+routes-impl-Routes-free-returns-clause-owners known =
+    let valid = known.ranges.self-invariant.valid in
+    let name = known.args.name.now in
+    let id = known.in_ok-id.field-0 in
+    let each : (other : ℕ) → owner known.borrow-get_mut.new other
+        ≡ cond (same_id id other) (unlisted name (owner known.args.self.old.owners id)) (owner known.args.self.old.owners other) =
+      λ other. grind (default_hasher) in
+    subst (λ o. (other : ℕ) → owner o other ≡ unlisted name (owner known.args.self.old.owners other)) (sym (ap (λ r. r.owners) known.end-self))
+      (free_some valid name id (sym known.take-id.ensures.was ∙ known.in_ok-id.is) each)
+
+-- What the loop left of the names.
+left_names : (rest : List Held) (now was : Names ℕ) (list : List Held) → rest ≡ []
+    → ((name : List ℕ) → cond (lists rest name) none (at now name) ≡ cond (lists list name) none (at was name))
+    → (name : List ℕ) → at now name ≡ cond (lists list name) none (at was name)
+left_names rest now was list done each name = ap (λ l. cond (lists l name) none (at now name)) (sym done) ∙ each name
+
+pub routes-impl-Routes-end-invariant_of-self-2 {𝓁} : needs.routes-impl-Routes-end-invariant_of-self-2-goal {𝓁}
+routes-impl-Routes-end-invariant_of-self-2 known =
+    let own : held_by known.args.self.old.owners known.args.id ≡ known.in-Some.field-0 = grind (default_hasher) in
+    let done : known.loop-it.it-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None-next.is) in
+    record { valid = ended known.ranges.self-invariant.valid known.args.id (known.remove-held.ensures.value default_hasher).1.lookups
+      λ name. left_names known.loop-it.it-iterator known.loop-it.self-names known.args.self.old.names known.in-Some.field-0 done known.loop-it.invariant name
+        ∙ ap (λ l. cond (lists l name) none (at known.args.self.old.names name)) (sym own) }
+
+pub routes-impl-Routes-end-returns-clause-names {𝓁} : needs.routes-impl-Routes-end-returns-clause-names-goal {𝓁}
+routes-impl-Routes-end-returns-clause-names known name =
+    let own : held_by known.args.self.old.owners known.args.id ≡ known.in-Some.field-0 = grind (default_hasher) in
+    let done : known.loop-it.it-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None-next.is) in
+    ap (λ r. at r.names name) known.end-self
+      ∙ left_names known.loop-it.it-iterator known.loop-it.self-names known.args.self.old.names known.in-Some.field-0 done known.loop-it.invariant name
+      ∙ ap (λ l. cond (lists l name) none (at known.args.self.old.names name)) (sym own)
+      ∙ ended_names known.ranges.self-invariant.valid known.args.id name
+
+pub routes-impl-Routes-end-returns-else-remove-clause-names {𝓁} : needs.routes-impl-Routes-end-returns-else-remove-clause-names-goal {𝓁}
+routes-impl-Routes-end-returns-else-remove-clause-names known name =
+    let own : held_by known.args.self.old.owners known.args.id ≡ [] = grind (default_hasher) in
+    ap (λ r. at r.names name) known.end-self
+      ∙ ap (λ l. cond (lists l name) none (at known.args.self.old.names name)) (sym own)
+      ∙ ended_names known.ranges.self-invariant.valid known.args.id name
+
+pub routes-impl-Routes-sizes-returns-clause-bound {𝓁} : needs.routes-impl-Routes-sizes-returns-clause-bound-goal {𝓁}
+routes-impl-Routes-sizes-returns-clause-bound known =
+    let valid = known.ranges.self-invariant.valid in
+    let owners = known.args.self.now.owners in
+    let names = known.len-2.ensures.covered (all_names owners) (covered valid) in
+    let few = few_all owners (known.len.ensures.is_map default_hasher).distinct valid.few in
+    omega only (names, few, known.len-2.ensures.value, known.len.ensures.size)
+
+pub routes-impl-Routes-retire-returns-clause-some {𝓁} : needs.routes-impl-Routes-retire-returns-clause-some-goal {𝓁}
+routes-impl-Routes-retire-returns-clause-some known name is =
+    let valid = known.ranges.self-invariant.valid in
+    let id = known.args.id in
+    let same : known.deref.result.now ≡ name = grind only (is, known.deref.ensures.value) in
+    let first : first_in known.args.role (held_by known.args.self.old.owners id) ≡ some name =
+      sym known.name.ensures.value ∙ ap referent known.in_ok-name.is ∙ ap some (grind only (equal_clones, known.to_vec-name.ensures.value, is)) in
+    ( valid.leads name id (first_listed known.args.role (held_by known.args.self.old.owners id) name first)
+    , subst (λ n. Assigned n none known.args.self.old.names known.args.self.new.names) same known.free.ensures.names
+    , subst (λ n. Unlisted n known.args.self.old.owners known.args.self.new.owners) same known.free.ensures.owners )
+
+-- The owner that gets a name, after the name was freed.
+still_there : (name : List ℕ) (was now : Option (List Held)) (list : List Held) → was ≡ some list → now ≡ unlisted name was
+    → now ≡ some (without name list)
+still_there name was now list is each = each ∙ ap (unlisted name) is
+
+pub routes-impl-Routes-lead-unreachable!abort-allowed {𝓁} : needs.routes-impl-Routes-lead-unreachable!abort-allowed-goal {𝓁}
+routes-impl-Routes-lead-unreachable!abort-allowed known _ =
+    let was : owner known.args.self.old.owners known.args.id ≡ some known.in-Some.field-0.now = grind (default_hasher) in
+    let now = still_there known.args.name.now _ _ _ was (known.free.ensures.owners known.args.id) in
+    let gone : owner known.borrow-free.new.owners known.args.id ≡ none = grind (default_hasher) in
+    absurd (grind only (now, gone))
+
+again : {A : Type 0} (b : Bool) (value was : Option A) → cond b value (cond b none was) ≡ cond b value was
+again true _ _ = refl
+again false _ _ = refl
+
+-- An owner's list after a name was added to it.
+one_more : (id other : ℕ) (own : Held) (old new : List Held) (was : ℕ → Option (List Held)) → was id ≡ some old → new ≡ old ++ [ own ]
+    → cond (same_id id other) (some new) (was other) ≡ plus (same_id id other) own (was other)
+one_more id other own old new was there longer = by_bool (same_id id other)
+    (λ e.
+      let is : was other ≡ some old = ap was (sym (same_nat id other e)) ∙ there in
+      ap (λ b. cond b (some new) (was other)) e ∙ ap some longer ∙ ap (plus true own) (sym is) ∙ ap (λ b. plus b own (was other)) (sym e))
+    λ e. ap (λ b. cond b (some new) (was other)) e ∙ others (was other) ∙ ap (λ b. plus b own (was other)) (sym e)
+  where
+    others : (it : Option (List Held)) → it ≡ plus false own it
+    others none = refl
+    others (some _) = refl
+
+-- What the two last steps do, whose copies of the name are the name.
+steps : (id role : ℕ) (name listed put : List ℕ) (owners more : List (ℕ × List Held)) (names now : Names ℕ) (old new : List Held)
+    → listed ≡ name → put ≡ name → owner owners id ≡ some old → new ≡ old ++ [ record { role = role; name = listed } ]
+    → ((other : ℕ) → owner more other ≡ cond (same_id id other) (some new) (owner owners other))
+    → Assigned put (some id) names now
+    → Assigned name (some id) names now
+      × ((other : ℕ) → owner more other ≡ plus (same_id id other) (record { role = role; name = name }) (owner owners other))
+steps id role name listed put owners more names now old new is_listed is_put there longer each puts =
+    ( subst (λ n. Assigned n (some id) names now) is_put puts
+    , λ other. each other
+      ∙ one_more id other (record { role = role; name = name }) old new (owner owners) there
+        (longer ∙ ap (λ n. old ++ [ record { role = role; name = n } ]) is_listed) )
+
+pub routes-impl-Routes-lead-invariant_of-self {𝓁} : needs.routes-impl-Routes-lead-invariant_of-self-goal {𝓁}
+routes-impl-Routes-lead-invariant_of-self known =
+    let name = known.args.name.now in
+    let id = known.args.id in
+    let list = known.in-Some.field-0.now in
+    let got = known.in-Some-get_mut.field-0 in
+    let was : owner known.args.self.old.owners id ≡ some list = grind (default_hasher) in
+    let now = still_there name _ _ list was (known.free.ensures.owners id) in
+    let done = steps id known.args.role name known.to_vec.result known.to_vec-2.result known.borrow-free.new.owners known.borrow-get_mut.new
+      known.borrow-free.new.names known.borrow-put.new got.old got.new
+      (grind only (equal_clones, known.to_vec.ensures.value)) (grind only (equal_clones, known.to_vec-2.ensures.value))
+      (grind (default_hasher)) known.push.ensures.value (λ other. grind (default_hasher)) known.put.ensures.is in
+    record { valid = led known.ranges-returned-self.self-invariant.valid id (record { role = known.args.role; name = name })
+      (known.free.ensures.names name ∙ ap (λ b. cond b none (at known.args.self.old.names name)) (itself name))
+      (ap is_some now)
+      (subst (λ o. length (held o) < 32) (sym now)
+        (omega only (length_without name list, known.if-len-ge32.is, known.len.ensures.value)))
+      done.1 done.0 }
+
+pub routes-impl-Routes-lead-returns-clause-names {𝓁} : needs.routes-impl-Routes-lead-returns-clause-names-goal {𝓁}
+routes-impl-Routes-lead-returns-clause-names known _ other =
+    let same : known.to_vec-2.result ≡ known.args.name.now = grind only (equal_clones, known.to_vec-2.ensures.value) in
+    ap (λ r. at r.names other) known.end-self ∙ known.put.ensures.is other
+      ∙ ap (λ n. cond (same_bytes n other) (some known.args.id) (at known.borrow-free.new.names other)) same
+      ∙ ap (cond (same_bytes known.args.name.now other) (some known.args.id)) (known.free.ensures.names other)
+      ∙ again (same_bytes known.args.name.now other) (some known.args.id) (at known.args.self.old.names other)
+
+pub routes-impl-Routes-lead-returns-clause-owners {𝓁} : needs.routes-impl-Routes-lead-returns-clause-owners-goal {𝓁}
+routes-impl-Routes-lead-returns-clause-owners known _ other =
+    let name = known.args.name.now in
+    let got = known.in-Some-get_mut.field-0 in
+    let done = steps known.args.id known.args.role name known.to_vec.result known.to_vec-2.result known.borrow-free.new.owners known.borrow-get_mut.new
+      known.borrow-free.new.names known.borrow-put.new got.old got.new
+      (grind only (equal_clones, known.to_vec.ensures.value)) (grind only (equal_clones, known.to_vec-2.ensures.value))
+      (grind (default_hasher)) known.push.ensures.value (λ other. grind (default_hasher)) known.put.ensures.is in
+    ap (λ r. owner r.owners other) known.end-self ∙ done.1 other
+      ∙ ap (plus (same_id known.args.id other) (record { role = known.args.role; name = name })) (known.free.ensures.owners other)

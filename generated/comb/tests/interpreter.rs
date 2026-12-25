@@ -63,15 +63,14 @@ fn answer(case: &[u8]) -> u64 {
     hash.0
 }
 
+const CASES: &str = include_str!("../../../rattle/comb/mir/cases.txt");
+
 #[test]
 fn comb_cases() {
-    let cases = include_str!("../../../rattle/comb/mir/cases.txt");
-    let answers = include_str!("../../../rattle/comb/mir/comb_cases.txt");
-    let list = include_str!("miri/comb_cases.txt");
-    for [case, expected] in chosen::lines(list, &[[cases, answers]], |it| ("", it[0])) {
-        let bytes: Vec<u8> = (0..case.len() / 2)
-            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        assert_eq!(answer(&bytes).to_string(), expected, "{case}");
-    }
+    record::replay(CASES, "comb_cases", answer);
+}
+
+#[test]
+fn no_other_function_has_cases() {
+    record::has_only(CASES, &["comb_cases"]);
 }

@@ -2,34 +2,9 @@
 
 use lock_free::{Secret, audio, pads};
 
-fn agrees(function: fn(&[u8]) -> u64, answers: &str) {
-    let cases = include_str!("../../../rattle/lock_free/mir/cases.txt");
-    assert_eq!(cases.lines().count(), 203);
-    assert_eq!(answers.lines().count(), 203);
-    for (case, answer) in cases.lines().zip(answers.lines()) {
-        // Miri would take minutes for the long ones.
-        if cfg!(miri) && case.len() > 2 * 8 {
-            continue;
-        }
-        let bytes: Vec<u8> = (0..case.len() / 2)
-            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        assert_eq!(function(&bytes).to_string(), answer, "{case}");
-    }
-}
+const CASES: &str = include_str!("../../../rattle/lock_free/mir/cases.txt");
 
-const RING: &str = include_str!("../../../rattle/lock_free/mir/ring_cases.txt");
-const SECRET: &str = include_str!("../../../rattle/lock_free/mir/secret_cases.txt");
-
-#[test]
-fn ring_cases() {
-    agrees(lock_free::ring_cases, RING);
-}
-
-#[test]
-fn secret_cases() {
-    agrees(lock_free::secret_cases, SECRET);
-}
+record::agree! { CASES, lock_free: ring_cases secret_cases }
 
 fn fold(hash: u64, word: u64) -> u64 {
     (hash ^ word).wrapping_mul(0x100000001b3)
@@ -58,7 +33,7 @@ fn ring_from_safe_rust(bytes: &[u8]) -> u64 {
 
 #[test]
 fn ring_cases_from_safe_rust() {
-    agrees(ring_from_safe_rust, RING);
+    record::replay(CASES, "ring_cases", ring_from_safe_rust);
 }
 
 /// Works the blocks out anew, by RFC 2104.
@@ -82,5 +57,5 @@ fn secret_from_safe_rust(bytes: &[u8]) -> u64 {
 
 #[test]
 fn secret_cases_from_safe_rust() {
-    agrees(secret_from_safe_rust, SECRET);
+    record::replay(CASES, "secret_cases", secret_from_safe_rust);
 }

@@ -269,6 +269,112 @@ fn a_vec_of_anything() {
     assert_eq!(error.err().as_deref(), Some(message));
 }
 
+/// What a script does with the package of `no_call_borrows_a_value_twice`.
+const BORROWS: &str = r#"
+import * as c from "./c/index.ts";
+import * as std from "./js_std/index.ts";
+const seen = (run: () => number): string => {
+	try {
+		return String(run());
+	} catch (error) {
+		return String(error).includes("also has as a &mut") ? "refused" : String(error);
+	}
+};
+const [a, b] = [std.Vec_u8_new(), std.Vec_u8_new()];
+const [text, more] = [std.RattleString_from_js("a"), std.RattleString_from_js("b")];
+const lists = c.lists();
+for (let i = 0; i < 2; i++) c.Vec_Vec_u8_push(lists, std.Vec_u8_from_js(Uint8Array.of(i)));
+const at = (i: number): std.VecRef<"u8"> => c.Vec_Vec_u8_at(lists, i)[1] ?? a;
+// Only a `&mut` that a function gives has this class, and `boundary` gives none of a `Vec` in another.
+const mut = (i: number): std.VecRefMut<"u8"> => at(i) as std.VecRefMut<"u8">;
+console.log(JSON.stringify([
+	[seen(() => c.two(a, b)), seen(() => c.two(a, a)), seen(() => c.two(mut(0), mut(1))), seen(() => c.two(mut(1), mut(1)))],
+	[seen(() => c.second(a, b)), seen(() => c.second(a, a)), seen(() => c.first(a, a)), seen(() => c.second(at(0), mut(0)))],
+	[seen(() => c.shared(a, a)), seen(() => c.shared(at(0), at(0)))],
+	[seen(() => c.texts(text, more)), seen(() => c.texts(text, text))],
+	[seen(() => c.maybe(a, 0, undefined)), seen(() => c.maybe(a, 1, b)), seen(() => c.maybe(a, 1, a))],
+	[seen(() => c.within(lists, a)), seen(() => c.within(lists, at(1))), seen(() => c.around(at(1), lists))],
+	[seen(() => c.three(a, b, a)), seen(() => c.three(b, a, a)), seen(() => c.three(a, a, b))],
+]));
+"#;
+
+/// Rattle's own code never lends a value twice if one of the two is a `&mut`, and only the export can see that a caller does.
+#[test]
+fn no_call_borrows_a_value_twice() {
+    const VEC: &str = "\"alloc::vec::Vec\"";
+    const STRING: &str = "\"std::string::String\"";
+    let list = |it: &str| format!("\"{it}Vec<Vec<u8>>\" {VEC} {VEC}");
+    let bytes = |it: &str| format!("\"{it}Vec<u8>\" {VEC}");
+    let text = |it: &str| format!("\"{it}String\" {STRING}");
+    let maybe = format!("\"Option<&mut Vec<u8>>\" {VEC}");
+    let functions = [
+        ("two", vec![bytes("&mut "), bytes("&mut ")]),
+        ("second", vec![bytes("&"), bytes("&mut ")]),
+        ("first", vec![bytes("&mut "), bytes("&")]),
+        ("shared", vec![bytes("&"), bytes("&")]),
+        ("texts", vec![text("&mut "), text("&")]),
+        ("maybe", vec![bytes("&mut "), maybe.clone()]),
+        ("within", vec![list("&mut "), bytes("&")]),
+        ("around", vec![bytes("&"), list("&mut ")]),
+        ("three", vec![bytes("&"), bytes("&"), bytes("&mut ")]),
+    ];
+    let mut mir = String::from(
+        "fn c::lists() -> t4 {
+             term t0 = u8 term t1 = alloc::alloc::Global term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\"
+             term t3 = alloc::vec::Vec<t0, t1, t2> term t4 = alloc::vec::Vec<t3, t1, t2>
+             let _0: t4 _0 = call js_std::vec::new<t3>() return _0
+         }\n",
+    );
+    let mut interface = format!(
+        "crate c \"x86_64-linux\"\npublic_fn c::lists {{\nresult {}\n}}\n",
+        list("")
+    );
+    let mut plain = vec!["c::lists".to_string()];
+    for (name, types) in &functions {
+        let takes: Vec<String> = (types.iter().enumerate())
+            .map(|(at, it)| match *it == maybe {
+                true => format!("_{at}: t1"),
+                false => format!("_{at}: non_null"),
+            })
+            .collect();
+        mir += &format!(
+            "fn c::{name}({}) -> u32 {{
+                 term t0 = non_null term t1 = core::option::Option<t0>
+                 return 7:u32
+             }}\n",
+            takes.join(", ")
+        );
+        interface += &format!("public_fn c::{name} {{\n");
+        for (name, it) in ["x", "y", "z"].iter().zip(types) {
+            interface += &format!("parameter {name} {it}\n");
+        }
+        interface += "result \"u32\"\n}\n";
+        plain.push(format!("c::{name}"));
+    }
+    let own = Source {
+        name: "c".into(),
+        package: rattle_fixtures::package("c", &interface, &mir).expect("a package"),
+        exports: Exports {
+            plain,
+            ..Exports::default()
+        },
+    };
+    let wanted = "[[\"7\",\"refused\",\"7\",\"refused\"],[\"7\",\"refused\",\"refused\",\"refused\"],[\"7\",\"7\"],\
+                  [\"7\",\"refused\"],[\"7\",\"7\",\"refused\"],[\"7\",\"refused\",\"refused\"],\
+                  [\"refused\",\"refused\",\"7\"]]\n";
+    for is_debug in [false, true] {
+        let folder = tempfile::tempdir().expect("a folder");
+        run::packages(Some(&own), is_debug, folder.path());
+        let program = folder.path().join("own.ts");
+        std::fs::write(&program, BORROWS).expect("a file");
+        run::check_types(folder.path(), "own.ts");
+        for engine in run::ENGINES {
+            let printed = run::script(engine, program.to_str().expect("UTF-8"), &[]);
+            assert_eq!(printed, wanted);
+        }
+    }
+}
+
 /// Two crates have to have been proven with the same library, and their packages written with the same one.
 #[test]
 fn another_library_is_refused() {

@@ -1,0 +1,922 @@
+//! What is known on one way through a function's MIR and its LLVM, and how the two are compared.
+//!
+//! Both read one memory, as each change to it is made by both at once. What only LLVM has, its `alloca`s, is apart from that.
+
+use crate::form::{Kind, Leaf};
+use crate::llvm;
+use crate::module::{Module, Symbol};
+use crate::rope::{Piece, Rope};
+use crate::smt::{self, Question};
+use crate::term::{Node, Space, T};
+use rattle_ir::types::{Environment, Id};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
+
+/// Why a way through a function goes no further.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Stop {
+    /// MIR says that nothing gets here.
+    Dead,
+    /// It needs a table that no function named yet.
+    Later(String),
+    /// There is no rule for a construct.
+    Refused(String),
+    /// The two differ.
+    Failed(String),
+}
+
+pub type Step<A> = Result<A, Stop>;
+
+impl From<String> for Stop {
+    fn from(it: String) -> Stop {
+        Stop::Refused(it)
+    }
+}
+
+impl From<&str> for Stop {
+    fn from(it: &str) -> Stop {
+        Stop::Refused(it.into())
+    }
+}
+
+pub fn failed<A>(why: impl Into<String>) -> Step<A> {
+    Err(Stop::Failed(why.into()))
+}
+
+/// A value of MIR's.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    /// A `bool` has one bit.
+    Scalar(T),
+    Lanes(Vec<T>),
+    /// Any other, by its bytes. Those that belong to no part of it are holes.
+    Bytes(Rope),
+}
+
+/// An address in an `alloca`, which MIR has no name for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Private {
+    At(usize, i64),
+    Pick(T, Box<Private>, Box<Private>),
+}
+
+/// What a register of LLVM's has.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reg {
+    Term(T),
+    Private(Private),
+    Undef,
+    Poison,
+    Lanes(Vec<Reg>),
+    Struct(Vec<Reg>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Owner {
+    /// An `alloca`.
+    Own,
+    /// A large argument, which the callee only reads.
+    Argument,
+    /// Where a large result goes.
+    Result,
+}
+
+/// Memory that only this function's LLVM has.
+#[derive(Clone, Debug)]
+pub struct Object {
+    pub owner: Owner,
+    pub size: u64,
+    pub align: u64,
+    pub bytes: Rc<Rope>,
+    /// The address of the memory that MIR has for it, once a `storage` does.
+    pub bound: Option<T>,
+    /// How many bits it has, if those are no bytes. Then it only ever has a whole register, or nothing.
+    pub narrow: Option<u32>,
+}
+
+/// Memory that MIR reads or writes here, so that LLVM may too.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Region {
+    pub space: Option<Space>,
+    pub address: T,
+    pub size: T,
+}
+
+/// Memory of a `storage` around this statement.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Live {
+    pub object: usize,
+    pub address: T,
+    pub size: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Mark {
+    /// MIR read this byte as a number, so it is one.
+    Byte(Space, T, i64),
+    /// Nothing in this term is undefined.
+    Term(T),
+}
+
+#[derive(Clone)]
+pub struct State {
+    pub facts: Vec<T>,
+    pub known: Rc<HashSet<T>>,
+    pub marks: Rc<HashSet<Mark>>,
+    pub space: Space,
+    pub regions: Vec<Region>,
+    pub locals: Vec<Option<Value>>,
+    pub objects: Vec<Object>,
+    pub live: Vec<Live>,
+    /// Writes of bytes that MIR says nothing of. LLVM may leave them out.
+    pub idle: Vec<(T, u64)>,
+    /// Whether LLVM has done a part of one of MIR's writes.
+    pub is_writing: bool,
+    /// The block and the instruction in it that LLVM does next.
+    pub at: (usize, usize),
+}
+
+/// A goal that has to follow from the facts.
+#[derive(Clone, Debug)]
+pub struct Obligation {
+    pub why: String,
+    pub question: Question,
+    /// What each unknown of the question is.
+    pub names: Vec<String>,
+}
+
+/// A local of MIR's: in which copy of a `with_witness`'s body it is, or 0, and its number.
+pub type Key = (usize, usize);
+
+/// What the passes that learn find. The last checks all that it takes from here.
+#[derive(Default)]
+pub struct Notes {
+    /// By local, when it is set and to what.
+    pub sets: HashMap<Key, Vec<(usize, Rope)>>,
+    pub types: HashMap<Key, Id>,
+    /// How often each is set.
+    pub counts: HashMap<Key, usize>,
+    /// By object, when LLVM writes there, and what is there then.
+    pub writes: HashMap<usize, Vec<(usize, Rope)>>,
+    /// The objects in the order of their first writes.
+    pub order: Vec<usize>,
+    /// By a loop's label, the objects that LLVM writes in it.
+    pub loops: HashMap<String, BTreeSet<usize>>,
+    /// Why a pass left out a case, whose table nothing named yet.
+    pub missing: Option<String>,
+    /// The object for each register of a local, or the one for all of it.
+    pub pairs: HashMap<Key, Vec<usize>>,
+}
+
+impl Notes {
+    /// Leaves only what the next pass takes from here.
+    pub fn forgets(&mut self) {
+        *self = Notes {
+            loops: std::mem::take(&mut self.loops),
+            pairs: std::mem::take(&mut self.pairs),
+            ..Notes::default()
+        };
+    }
+}
+
+/// How a local's value lies in the objects for it.
+#[derive(Clone, Copy, Debug)]
+pub enum Part {
+    Leaf(Leaf),
+    Whole(u64),
+}
+
+impl Part {
+    pub fn bytes(&self) -> u64 {
+        match self {
+            Part::Leaf(it) => llvm::stored_bytes(&it.register()).unwrap_or(0),
+            Part::Whole(size) => *size,
+        }
+    }
+}
+
+pub struct Walk<'m, 'p> {
+    pub m: &'m mut Module<'p>,
+    pub code: &'p llvm::Function,
+    pub is_learning: bool,
+    pub registers: Vec<Option<Reg>>,
+    /// The unknowns that stand for bytes that nobody wrote.
+    pub raw: HashSet<T>,
+    pub obligations: Vec<Obligation>,
+    /// How many things both have done that the other can see.
+    pub interval: usize,
+    pub notes: Notes,
+    /// The loops around this statement, and the objects that LLVM writes in each.
+    pub loops: Vec<(String, BTreeSet<usize>)>,
+
+    pub environment: Environment,
+    pub result: Id,
+    pub types: Vec<Id>,
+    pub keys: Vec<Key>,
+    pub arms: usize,
+    pub scopes: Vec<crate::lockstep::Scope>,
+    /// Where LLVM's `noalias` parameters are, and what was read and written through each address.
+    pub exclusive: Vec<T>,
+    pub accesses: Vec<(T, u64, bool)>,
+    /// Lanes at an index that may be past the end, and when they aren't.
+    pub poison: HashMap<T, T>,
+    /// The only object that may be written while a loop that fills one is read.
+    pub filling: Option<usize>,
+}
+
+impl<'p> Walk<'_, 'p> {
+    pub fn start(&mut self) -> State {
+        let space = self.m.terms.space();
+        State {
+            facts: Vec::new(),
+            known: Rc::default(),
+            marks: Rc::default(),
+            space,
+            regions: Vec::new(),
+            locals: Vec::new(),
+            objects: Vec::new(),
+            live: Vec::new(),
+            idle: Vec::new(),
+            is_writing: false,
+            at: (0, 0),
+        }
+    }
+
+    // ---- Facts and goals
+
+    /// Adds what MIR's rules say. It ends the way if it can't be.
+    pub fn given(&mut self, state: &mut State, fact: T) -> Step<()> {
+        if self.m.terms.is_false(fact) {
+            return Err(Stop::Dead);
+        }
+        if self.m.terms.is_true(fact) || state.known.contains(&fact) {
+            return Ok(());
+        }
+        // Both of two are facts of their own.
+        if self.m.terms.width(fact) == 1
+            && let Node::Binary(crate::term::Op::And, a, b) = *self.m.terms.node(fact)
+        {
+            self.given(state, a)?;
+            return self.given(state, b);
+        }
+        Rc::make_mut(&mut state.known).insert(fact);
+        state.facts.push(fact);
+        Ok(())
+    }
+
+    /// The same for an address that is aligned, and so to each smaller power of two.
+    pub fn given_aligned(&mut self, state: &mut State, address: T, align: u64) -> Step<()> {
+        let mut align = align;
+        while align > 1 {
+            let fact = self.m.terms.is_aligned(address, align);
+            self.given(state, fact)?;
+            align /= 2;
+        }
+        Ok(())
+    }
+
+    /// Notes that a goal has to hold here.
+    pub fn must(&mut self, state: &State, goal: T, why: &dyn Fn() -> String) {
+        if self.is_learning || self.m.terms.is_true(goal) || state.known.contains(&goal) {
+            return;
+        }
+        if self.m.terms.width(goal) == 1
+            && let Node::Binary(crate::term::Op::And, a, b) = *self.m.terms.node(goal)
+        {
+            let why = why();
+            self.must(state, a, &|| why.clone());
+            return self.must(state, b, &|| why.clone());
+        }
+        let question = smt::question(&self.m.terms, &state.facts, goal);
+        let names = question
+            .unknowns
+            .iter()
+            .map(|&it| self.m.describe(it))
+            .collect();
+        self.obligations.push(Obligation {
+            why: format!("{}: {}", self.code.name, why()),
+            question,
+            names,
+        });
+    }
+
+    pub fn same(&mut self, state: &State, mir: T, llvm: T, why: &dyn Fn() -> String) -> Step<()> {
+        if mir == llvm {
+            return Ok(());
+        }
+        if self.is_learning {
+            return self.learn(mir, llvm);
+        }
+        let (a, b) = (self.m.terms.width(mir), self.m.terms.width(llvm));
+        if a != b {
+            return failed(format!("{a} bits in MIR are {b} in LLVM: {}", why()));
+        }
+        let goal = self.m.terms.equal(mir, llvm);
+        self.must(state, goal, why);
+        Ok(())
+    }
+
+    /// Finds which name of LLVM's is for what in MIR, from terms that should be equal.
+    fn learn(&mut self, mir: T, llvm: T) -> Step<()> {
+        let mut left = vec![(mir, llvm)];
+        let mut seen = HashSet::new();
+        while let Some((a, b)) = left.pop() {
+            if a == b || !seen.insert((a, b)) {
+                continue;
+            }
+            match (self.m.terms.node(a).clone(), self.m.terms.node(b).clone()) {
+                (Node::Address(a), Node::Address(b)) => self.m.guess(a, b)?,
+                (Node::Load(_, a, _), Node::Load(_, b, _)) => left.push((a, b)),
+                (Node::Sum(a, _), Node::Sum(b, _)) => {
+                    let own: Vec<T> = a.iter().map(|it| it.0).collect();
+                    let other: Vec<T> = b.iter().map(|it| it.0).collect();
+                    let own_rest = own.iter().filter(|it| !other.contains(it));
+                    let other_rest = other.iter().filter(|it| !own.contains(it));
+                    left.extend(own_rest.copied().zip(other_rest.copied()));
+                }
+                (Node::Binary(op, a, b), Node::Binary(other, c, d)) if op == other => {
+                    left.extend([(a, c), (b, d)])
+                }
+                // An index that is unknown yet may be missing.
+                (Node::Sum(terms, _), Node::Address(b)) => {
+                    let is_address = |it: &T| matches!(self.m.terms.node(*it), Node::Address(_));
+                    let own: Vec<T> = terms.iter().map(|it| it.0).filter(is_address).collect();
+                    if let [only] = own[..]
+                        && let Node::Address(a) = *self.m.terms.node(only)
+                    {
+                        self.m.guess(a, b)?;
+                    }
+                }
+                // The two of an equality are in no order.
+                (Node::Equal(a, b), Node::Equal(c, d)) if a == d || b == c => {
+                    left.extend([(a, d), (b, c)])
+                }
+                (Node::Equal(a, b), Node::Equal(c, d))
+                | (Node::Less(_, a, b), Node::Less(_, c, d)) => left.extend([(a, c), (b, d)]),
+                (Node::If(a, b, c), Node::If(d, e, f)) => left.extend([(a, d), (b, e), (c, f)]),
+                (Node::Extract(a, _), Node::Extract(b, _))
+                | (Node::SignExtend(a), Node::SignExtend(b)) => left.push((a, b)),
+                (Node::Concat(a), Node::Concat(b)) | (Node::Unknown(_, a), Node::Unknown(_, b)) => {
+                    left.extend(a.into_iter().zip(b))
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether LLVM's bytes are what MIR says. Where MIR has a hole, any are.
+    pub fn same_bytes(
+        &mut self,
+        state: &State,
+        mir: &Rope,
+        llvm: &Rope,
+        why: &dyn Fn() -> String,
+    ) -> Step<()> {
+        if mir.len() != llvm.len() {
+            return failed(format!(
+                "{} bytes in MIR are {} in LLVM: {}",
+                mir.len(),
+                llvm.len(),
+                why()
+            ));
+        }
+        if mir == llvm {
+            return Ok(());
+        }
+        let (mut at, len) = (0, mir.len());
+        let (mut own, mut other) = (Cursor::new(mir), Cursor::new(llvm));
+        while at < len {
+            let (a_left, a) = own.now();
+            let (b_left, b) = other.now();
+            let mut count = a_left.min(b_left);
+            match (&a, &b) {
+                (Piece::Hole, _) => {}
+                (Piece::Slice(s, x, i), Piece::Slice(z, y, j)) if s == z && x == y && i == j => {}
+                (Piece::Slice(s, x, i), Piece::Slice(z, y, j)) if s == z && count > 16 => {
+                    let own = self.m.terms.plus(*x, *i);
+                    let other = self.m.terms.plus(*y, *j);
+                    self.same(state, own, other, why)?;
+                }
+                (Piece::Fill(a), Piece::Fill(b)) => self.same(state, *a, *b, why)?,
+                (Piece::Narrow(a), Piece::Narrow(b)) if a_left == b_left => {
+                    self.same(state, *a, *b, why)?
+                }
+                (Piece::Cycle(a), Piece::Cycle(b))
+                    if a.len() == b.len() && own.is_even() && other.is_even() =>
+                {
+                    self.same_bytes(state, a, b, why)?;
+                }
+                // It doesn't know yet what a loop writes.
+                (_, Piece::Hole) if self.is_learning => {}
+                (_, Piece::Hole) => {
+                    return failed(format!("LLVM never wrote byte {at}: {}", why()));
+                }
+                (a, b) => {
+                    if a_left.max(b_left) > 4096
+                        && !matches!((a, b), (Piece::Cycle(_), _) | (_, Piece::Cycle(_)))
+                    {
+                        return Err(format!("a large value that two ways write: {}", why()).into());
+                    }
+                    count = count.min(8);
+                    let a = mir.part(&mut self.m.terms, at, count)?;
+                    let b = llvm.part(&mut self.m.terms, at, count)?;
+                    if a.is_hole() {
+                    } else if a.pieces().iter().any(|it| it.1 == Piece::Hole)
+                        || b.pieces().iter().any(|it| it.1 == Piece::Hole)
+                    {
+                        count = 1;
+                        let a = mir.part(&mut self.m.terms, at, 1)?;
+                        if !a.is_hole() {
+                            let b = llvm.part(&mut self.m.terms, at, 1)?;
+                            if b.is_hole() {
+                                if self.is_learning {
+                                    return Ok(());
+                                }
+                                return failed(format!("LLVM never wrote byte {at}: {}", why()));
+                            }
+                            self.same_terms(state, &a, &b, why)?;
+                        }
+                    } else {
+                        self.same_terms(state, &a, &b, why)?;
+                    }
+                }
+            }
+            at += count;
+            own.skip(count);
+            other.skip(count);
+        }
+        Ok(())
+    }
+
+    fn same_terms(
+        &mut self,
+        state: &State,
+        mir: &Rope,
+        llvm: &Rope,
+        why: &dyn Fn() -> String,
+    ) -> Step<()> {
+        let is_narrow = |it: &Rope| {
+            it.pieces()
+                .iter()
+                .any(|it| matches!(it.1, Piece::Narrow(_)))
+        };
+        if is_narrow(mir) || is_narrow(llvm) {
+            return failed(format!("a register that has no bytes: {}", why()));
+        }
+        let a = mir.whole(&mut self.m.terms)?.0;
+        let b = llvm.whole(&mut self.m.terms)?.0;
+        self.same(state, a, b, why)
+    }
+
+    // ---- What is defined
+
+    /// Notes that MIR read all that is in this term, which is undefined if a byte isn't set.
+    pub fn mark(&mut self, state: &mut State, it: T) {
+        let marks = Rc::make_mut(&mut state.marks);
+        for atom in smt::unknowns(&self.m.terms, it) {
+            if let Node::Load(space, address, offset) = *self.m.terms.node(atom) {
+                let bytes = i64::from(self.m.terms.width(atom) / 8);
+                marks.extend((0..bytes).map(|at| Mark::Byte(space, address, offset + at)));
+            }
+        }
+        marks.insert(Mark::Term(it));
+    }
+
+    /// Fails if LLVM computes with bytes that may be undefined.
+    pub fn is_set(&mut self, state: &mut State, it: T) -> Step<()> {
+        if self.is_learning || state.marks.contains(&Mark::Term(it)) {
+            return Ok(());
+        }
+        for atom in smt::unknowns(&self.m.terms, it) {
+            let is_set = match *self.m.terms.node(atom) {
+                Node::Load(space, address, offset) => {
+                    let bytes = i64::from(self.m.terms.width(atom) / 8);
+                    let mut all = 0..bytes;
+                    all.all(|at| {
+                        state
+                            .marks
+                            .contains(&Mark::Byte(space, address, offset + at))
+                    })
+                }
+                _ => !self.raw.contains(&atom),
+            };
+            if !is_set {
+                let name = self.m.describe(atom);
+                return failed(format!(
+                    "LLVM computes with {name}, which may have no value"
+                ));
+            }
+        }
+        Rc::make_mut(&mut state.marks).insert(Mark::Term(it));
+        Ok(())
+    }
+
+    // ---- Memory of LLVM's own
+
+    pub fn object<'s>(&self, state: &'s State, index: usize) -> Step<&'s Object> {
+        let it = state.objects.get(index);
+        it.ok_or_else(|| Stop::Refused("an address in no object".into()))
+    }
+
+    pub fn read_private(
+        &mut self,
+        state: &mut State,
+        from: &Private,
+        size: u64,
+        align: u64,
+    ) -> Step<Rope> {
+        match from {
+            Private::At(index, offset) => {
+                let object = self.object(state, *index)?;
+                let end = u64::try_from(*offset)
+                    .ok()
+                    .and_then(|it| it.checked_add(size));
+                if end.is_none_or(|it| it > object.size) {
+                    return failed(format!(
+                        "LLVM reads {size} bytes at {offset} of an object of {}",
+                        object.size
+                    ));
+                }
+                if object.owner == Owner::Result {
+                    return Err("reading a result's memory".into());
+                }
+                if size > 0
+                    && (object.align % align != 0 || !(*offset as u64).is_multiple_of(align))
+                {
+                    return failed(format!("an object isn't aligned to {align}"));
+                }
+                let bytes = object.bytes.clone();
+                if bytes.len() == size {
+                    return Ok((*bytes).clone());
+                }
+                Ok(bytes.part(&mut self.m.terms, *offset as u64, size)?)
+            }
+            Private::Pick(condition, a, b) => {
+                let a = self.read_private(state, a, size, align)?;
+                let b = self.read_private(state, b, size, align)?;
+                Ok(Rope::pick(&mut self.m.terms, *condition, &a, &b)?)
+            }
+        }
+    }
+
+    pub fn write_private(
+        &mut self,
+        state: &mut State,
+        to: &Private,
+        new: Rope,
+        align: u64,
+    ) -> Step<()> {
+        let Private::At(index, offset) = to else {
+            return Err("writing to one of two objects".into());
+        };
+        let object = self.object(state, *index)?;
+        let end = u64::try_from(*offset).ok();
+        if end
+            .and_then(|it| it.checked_add(new.len()))
+            .is_none_or(|it| it > object.size)
+        {
+            return failed(format!(
+                "LLVM writes {} bytes at {offset} of an object of {}",
+                new.len(),
+                object.size
+            ));
+        }
+        if object.owner == Owner::Argument {
+            return failed("LLVM writes to an argument, which the caller may use again");
+        }
+        if self.filling.is_some_and(|it| it != *index) {
+            return Err("a loop that fills more than one object".into());
+        }
+        if !new.is_empty() && (object.align % align != 0 || !(*offset as u64).is_multiple_of(align))
+        {
+            return failed(format!("an object isn't aligned to {align}"));
+        }
+        if let Some(bits) = object.narrow {
+            let is_whole = match new.pieces() {
+                [(_, Piece::Narrow(it))] => self.m.terms.width(*it) == bits,
+                _ => new.is_hole(),
+            };
+            if !is_whole {
+                return Err(format!("writing something else to memory for {bits} bits").into());
+            }
+        }
+        let mut bytes = object.bytes.clone();
+        if bytes.len() == new.len() {
+            bytes = Rc::new(new);
+        } else {
+            Rc::make_mut(&mut bytes).write(&mut self.m.terms, *offset as u64, &new)?;
+        }
+        self.wrote(state, *index, bytes)
+    }
+
+    fn wrote(&mut self, state: &mut State, index: usize, bytes: Rc<Rope>) -> Step<()> {
+        if self.is_learning {
+            let writes = self.notes.writes.entry(index).or_default();
+            if writes.is_empty() {
+                self.notes.order.push(index);
+            }
+            match writes.last_mut() {
+                Some(last) if last.0 == self.interval => last.1 = (*bytes).clone(),
+                _ => writes.push((self.interval, (*bytes).clone())),
+            }
+            self.loops.iter_mut().for_each(|it| {
+                it.1.insert(index);
+            });
+        } else if let Some(it) = self.loops.iter().find(|it| !it.1.contains(&index)) {
+            return failed(format!(
+                "the loop {} writes to an object that it only wrote to now",
+                it.0
+            ));
+        }
+        state.objects[index].bytes = bytes;
+        Ok(())
+    }
+
+    // ---- Memory of both
+
+    /// What both have read or written, or a call may have, is new after this.
+    pub fn changes(&mut self, state: &mut State) {
+        state.space = self.m.terms.space();
+        self.interval += 1;
+    }
+
+    /// MIR reads or writes here, so there is memory.
+    pub fn touches(&mut self, state: &mut State, space: Option<Space>, address: T, size: u64) {
+        let size = self.m.terms.number(size);
+        let region = Region {
+            space,
+            address,
+            size,
+        };
+        if !state.regions.contains(&region) {
+            state.regions.push(region);
+        }
+    }
+
+    /// Whether LLVM may touch these bytes, and the memory that they are in: one that never changes, or else the shared one.
+    pub fn may_touch(
+        &mut self,
+        state: &State,
+        address: T,
+        size: u64,
+        is_write: bool,
+    ) -> Step<Option<Space>> {
+        let (base, offset) = self.m.terms.split_address(address);
+        let mut all = state.regions.clone();
+        for it in &state.live {
+            let size = self.m.terms.number(it.size);
+            all.push(Region {
+                space: None,
+                address: it.address,
+                size,
+            });
+        }
+        // The last are the likeliest.
+        for it in all.iter().rev() {
+            let (own, start) = self.m.terms.split_address(it.address);
+            let Some(room) = self.m.terms.known(it.size) else {
+                continue;
+            };
+            let inside = offset.wrapping_sub(start);
+            if own == base
+                && let Ok(inside) = u64::try_from(inside)
+                && inside
+                    .checked_add(size)
+                    .is_some_and(|end| u128::from(end) <= room)
+            {
+                if is_write && it.space.is_some() {
+                    return failed("LLVM writes to what never changes");
+                }
+                return Ok(it.space);
+            }
+        }
+        if self.is_learning {
+            return Ok(None);
+        }
+        let mut goal = self.m.terms.bit(false);
+        let needed = self.m.terms.number(size);
+        for it in all.iter().filter(|it| it.space.is_none()) {
+            let inside = self.m.terms.sub(address, it.address);
+            let fits = self.m.terms.at_most(false, needed, it.size);
+            let room = self.m.terms.sub(it.size, needed);
+            let is_inside = self.m.terms.at_most(false, inside, room);
+            let both = self.m.terms.and(fits, is_inside);
+            goal = self.m.terms.or(goal, both);
+        }
+        self.must(state, goal, &|| {
+            format!("LLVM touches {size} bytes where MIR touches nothing")
+        });
+        Ok(None)
+    }
+
+    /// `noalias` says that nothing else touches what is reached through a pointer, if one of both writes.
+    pub fn accessed(&mut self, state: &State, address: T, size: u64, is_write: bool) {
+        if self.exclusive.is_empty() || size == 0 {
+            return;
+        }
+        for (other, own, wrote) in self.accesses.clone() {
+            if !(is_write || wrote) {
+                continue;
+            }
+            for it in self.exclusive.clone() {
+                let has =
+                    |walk: &Self, address: T| smt::unknowns(&walk.m.terms, address).contains(&it);
+                if has(self, address) == has(self, other) {
+                    continue;
+                }
+                // They are apart if neither starts within the other.
+                let first = self.m.terms.sub(address, other);
+                let second = self.m.terms.sub(other, address);
+                let (own, size) = (self.m.terms.number(own), self.m.terms.number(size));
+                let a = self.m.terms.at_most(false, own, first);
+                let b = self.m.terms.at_most(false, size, second);
+                let goal = self.m.terms.and(a, b);
+                self.must(state, goal, &|| {
+                    "`noalias` on a pointer to what another pointer reaches".into()
+                });
+            }
+        }
+        self.accesses.push((address, size, is_write));
+    }
+
+    // ---- Registers and their bytes
+
+    /// The bytes that LLVM has for a register of this type. A bit has none, so it stays what it is.
+    pub fn bytes_of(&mut self, ty: &llvm::Ty, it: &Reg) -> Step<Rope> {
+        let size = llvm::stored_bytes(ty)?;
+        let mut rope = Rope::new();
+        match it {
+            Reg::Term(it) if self.poison.contains_key(it) => {
+                return Err("storing what may be poison".into());
+            }
+            Reg::Term(it) if self.m.terms.width(*it).is_multiple_of(8) => {
+                rope.push_term(&self.m.terms, *it)
+            }
+            Reg::Term(it) => rope.push(size, Piece::Narrow(*it)),
+            Reg::Undef => rope.push(size, Piece::Hole),
+            Reg::Poison => return Err("storing poison".into()),
+            Reg::Private(_) => return Err("the address of an `alloca` in memory".into()),
+            Reg::Lanes(lanes) if ty.lane_bits()? % 8 == 0 => {
+                for lane in lanes {
+                    match lane {
+                        Reg::Term(it) => rope.push_term(&self.m.terms, *it),
+                        Reg::Undef => {
+                            rope.push(size / lanes.len() as u64, Piece::Hole);
+                        }
+                        _ => return Err("a lane that isn't a number".into()),
+                    }
+                }
+            }
+            Reg::Lanes(lanes) => {
+                let mut bits = Vec::new();
+                for lane in lanes {
+                    let Reg::Term(it) = lane else {
+                        return Err("a lane that isn't a number".into());
+                    };
+                    bits.push(*it);
+                }
+                let bits = self.m.terms.concat(&bits);
+                rope.push(size, Piece::Narrow(bits));
+            }
+            Reg::Struct(_) => return Err("a struct in memory".into()),
+        }
+        Ok(rope)
+    }
+
+    /// The register that has these bytes, which a load of this type or a call gives.
+    pub fn register_of(&mut self, ty: &llvm::Ty, bytes: &Rope) -> Step<Reg> {
+        if bytes.is_hole() {
+            return Ok(Reg::Undef);
+        }
+        if let [(_, Piece::Narrow(it))] = bytes.pieces() {
+            let it = *it;
+            let bits = ty.lane_bits()?;
+            if self.m.terms.width(it) != bits * ty.lanes().unwrap_or(1) {
+                return Err("a register read as another type".into());
+            }
+            return Ok(match ty.lanes() {
+                None => Reg::Term(it),
+                Some(count) => {
+                    let lane = |at| Reg::Term(self.m.terms.extract(it, at * bits, bits));
+                    Reg::Lanes((0..count).map(lane).collect())
+                }
+            });
+        }
+        let bits = ty.lane_bits()?;
+        if bits % 8 != 0 {
+            return Err(format!("reading {bits} bits from bytes").into());
+        }
+        if let Some(count) = ty.lanes() {
+            let size = u64::from(bits / 8);
+            let mut lanes = Vec::new();
+            for at in 0..u64::from(count) {
+                let lane = bytes.part(&mut self.m.terms, at * size, size)?;
+                lanes.push(self.term_of(&lane)?);
+            }
+            return Ok(Reg::Lanes(lanes));
+        }
+        self.term_of(bytes)
+    }
+
+    fn term_of(&mut self, bytes: &Rope) -> Step<Reg> {
+        if bytes.is_hole() {
+            return Ok(Reg::Undef);
+        }
+        let (it, holes) = bytes.whole(&mut self.m.terms)?;
+        self.raw.extend(holes);
+        Ok(Reg::Term(it))
+    }
+
+    /// The bytes of a part of a value of MIR's as LLVM's register for it has them.
+    pub fn part_of(&mut self, part: &Part, bytes: &Rope) -> Step<Rope> {
+        let leaf = match part {
+            Part::Whole(_) => return Ok(bytes.clone()),
+            Part::Leaf(leaf) => leaf,
+        };
+        let own = match bytes.len() == leaf.bytes() {
+            true => bytes.clone(),
+            false => bytes.part(&mut self.m.terms, leaf.offset, leaf.bytes())?,
+        };
+        if leaf.scalar.kind != Kind::Bool || own.is_hole() {
+            return Ok(own);
+        }
+        let mut bits = Vec::new();
+        for at in 0..leaf.lanes.unwrap_or(1) {
+            let byte = own
+                .part(&mut self.m.terms, at, 1)?
+                .whole(&mut self.m.terms)?
+                .0;
+            bits.push(self.m.terms.extract(byte, 0, 1));
+        }
+        let bits = self.m.terms.concat(&bits);
+        let mut rope = Rope::new();
+        rope.push(part.bytes(), Piece::Narrow(bits));
+        Ok(rope)
+    }
+
+    /// How the objects for a local of this type have it.
+    pub fn parts_of(&mut self, ty: Id) -> Step<Vec<Part>> {
+        let form = self.m.form(ty)?;
+        Ok(match &form.leaves {
+            Some(leaves) => leaves.iter().map(|&it| Part::Leaf(it)).collect(),
+            None => vec![Part::Whole(form.shape.size)],
+        })
+    }
+
+    pub fn symbol(&mut self, symbol: Symbol) -> T {
+        self.m.address(symbol)
+    }
+}
+
+/// Goes through a rope.
+struct Cursor<'r> {
+    pieces: std::slice::Iter<'r, (u64, Piece)>,
+    now: Option<&'r (u64, Piece)>,
+    /// How many bytes of this piece are behind.
+    inside: u64,
+}
+
+impl<'r> Cursor<'r> {
+    fn new(rope: &'r Rope) -> Cursor<'r> {
+        let mut pieces = rope.pieces().iter();
+        Cursor {
+            now: pieces.next(),
+            pieces,
+            inside: 0,
+        }
+    }
+
+    /// The rest of this piece, or of one round of a cycle.
+    fn now(&self) -> (u64, Piece) {
+        let Some((len, piece)) = self.now else {
+            return (0, Piece::Hole);
+        };
+        let left = len - self.inside;
+        match piece {
+            Piece::Slice(space, address, offset) => (
+                left,
+                Piece::Slice(*space, *address, offset + self.inside as i64),
+            ),
+            _ => (left, piece.clone()),
+        }
+    }
+
+    /// Whether a cycle starts here, or anything else.
+    fn is_even(&self) -> bool {
+        match self.now {
+            Some((_, Piece::Cycle(unit))) => self.inside.is_multiple_of(unit.len()),
+            _ => true,
+        }
+    }
+
+    fn skip(&mut self, count: u64) {
+        self.inside += count;
+        while let Some((len, _)) = self.now
+            && self.inside >= *len
+        {
+            self.inside -= len;
+            self.now = self.pieces.next();
+        }
+    }
+}

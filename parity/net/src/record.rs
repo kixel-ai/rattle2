@@ -91,7 +91,9 @@ fn named(root: &Path) -> Vec<(&'static str, Vec<u8>)> {
 pub fn print() {
     let root = Path::new(".tmp/net/moq/rs/moq-net");
     let mut random = Pcg64Mcg::seed_from_u64(9);
-    let mut inputs: BTreeSet<(&str, Vec<u8>)> = named(root).into_iter().collect();
+    // `record/choose.py` leaves out none of these.
+    let fixed: BTreeSet<(&str, Vec<u8>)> = named(root).into_iter().collect();
+    let mut inputs = fixed.clone();
     // Messages of each kind and version, and of each kind a few that are changed.
     let (pool, _, _) = crate::codec::explore(400_000, 77);
     for ((target, _), known) in &pool as &Pool {
@@ -119,20 +121,29 @@ pub fn print() {
         inputs.insert(("lite", subscribe(&mut random)));
     }
     for (target, data) in &inputs {
-        println!("{target} {} {}", hex(data), answer(target, data));
+        let keep = if fixed.contains(&(*target, data.clone())) {
+            " keep"
+        } else {
+            ""
+        };
+        println!(
+            "{target}_cases {} {}{keep}",
+            hex(data),
+            answer(target, data)
+        );
     }
     let mut streams: Vec<_> = regressions(root, "announce")
         .into_iter()
-        .map(|it| (true, it))
+        .map(|it| (true, it, " keep"))
         .collect();
     for index in 0..40 {
         let compress = index % 3 > 0;
-        streams.push((compress, announce_stream(&mut random, compress)));
+        streams.push((compress, announce_stream(&mut random, compress), ""));
     }
-    for (compress, stream) in streams {
+    for (compress, stream, keep) in streams {
         let version = if compress { 7 } else { 6 };
         println!(
-            "announces {version:02x}{} {}",
+            "announces_cases {version:02x}{} {}{keep}",
             hex(&stream),
             mix(1, &announces(&stream, compress))
         );
@@ -148,8 +159,13 @@ pub fn print_model() {
     let mut script = vec![0; 90];
     random.fill_bytes(&mut script);
     script[..6].copy_from_slice(&[1, 1, 11, 0, 77, 0]);
+    // The interpreter would take too long for what ends in `_long`.
     let (name, run, _) = MODEL[3];
-    println!("{name} {} {}", hex(&script), mix(1, &run(&script)));
+    println!(
+        "{name}_long {} {} keep",
+        hex(&script),
+        mix(1, &run(&script))
+    );
     // More gaps than a record may have, of which all are open, or a quarter is held or given up, with a reader that reports and
     // one that doesn't. They are short, since the interpreter is slow with so many.
     let (name, run, _) = MODEL[4];
@@ -163,6 +179,15 @@ pub fn print_model() {
         let mut script = vec![0; 13];
         random.fill_bytes(&mut script);
         script[..12].copy_from_slice(&[1, 0, 1, silent, 24, 77, 0, 0, 0, 214, pattern, 0]);
-        println!("{name} {} {}", hex(&script), mix(1, &run(&script)));
+        let kind = if pattern == 0b1000_0000 {
+            "long"
+        } else {
+            "cases"
+        };
+        println!(
+            "{name}_{kind} {} {} keep",
+            hex(&script),
+            mix(1, &run(&script))
+        );
     }
 }

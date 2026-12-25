@@ -25,8 +25,8 @@ pub fn main() {
     }
     let (name, work) = words::asked();
     match (name.as_str(), work) {
-        ("kodecs_h264", Work::Record) => record(h264::TARGETS, h264::captures()),
-        ("opus_range", Work::Record) => record(opus::TARGETS, vec![]),
+        ("kodecs_h264", Work::Record) => record(h264::TARGETS, h264::captures(), false),
+        ("opus_range", Work::Record) => record(opus::TARGETS, vec![], false),
         ("kodecs_h264", Work::Compare(count)) => fuzz_all(h264::TARGETS, count),
         ("opus_range", Work::Compare(count)) => fuzz_all(opus::TARGETS, count),
         _ => panic!("this compares no {name}"),

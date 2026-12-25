@@ -1,15 +1,17 @@
 //! What a `Vec` that JavaScript has can be of, and how that is called there.
 
 use crate::config::OfVec;
-use crate::describe::differs;
-use crate::emit::{Emitter, array_type};
+use crate::emit::array_type;
 use crate::form::Leaf;
+use rattle_ir::export::{
+    ExportSchema, ExportedField, ExportedType, ExportedTypeId, Structure, differs,
+};
 use rattle_ir::interface::Interface;
 use rattle_ir::surface::{STRING, Surface};
 use rattle_ir::syntax::Format;
 use rattle_ir::typed::written::id_of;
-use rattle_ir::types::{Id, Result, Type};
-use std::collections::{BTreeMap, BTreeSet};
+use rattle_ir::types::{Id, Result, Type, Types};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// The witnesses that a generic function gets for its `T: Copy`, after `T`.
 const COPY: [&str; 2] = [
@@ -34,8 +36,8 @@ enum Shape {
 
 impl Shape {
     /// It refuses a type without a rule, such as a reference.
-    fn read(emitter: &Emitter, surface: &Surface, id: Id) -> Result<Shape> {
-        let own = emitter.types.get(id);
+    fn read(types: &Types, surface: &Surface, id: Id) -> Result<Shape> {
+        let own = types.get(id);
         let ids = match own {
             Type::Named(_, ids) => &ids[..],
             Type::Array(element, _) => std::slice::from_ref(element),
@@ -43,11 +45,11 @@ impl Shape {
         };
         let part = |surface: &Surface, at: usize| {
             let id = *ids.get(at).ok_or_else(|| differs(surface))?;
-            Shape::read(emitter, surface, id)
+            Shape::read(types, surface, id)
         };
         Ok(match (surface, own) {
             (Surface::Scalar(_) | Surface::Float(_) | Surface::MaybeNan(_), _) => {
-                Shape::Scalar(emitter.types.name(id))
+                Shape::Scalar(types.name(id))
             }
             (Surface::String, _) => Shape::String,
             (Surface::Named { .. }, Type::Named(path, _)) if ids.is_empty() => {
@@ -170,7 +172,10 @@ pub struct Element {
 }
 
 /// The elements whose `Vec`s JavaScript can use, since a package exports the functions for it.
+#[derive(Default)]
 pub struct Elements {
+    /// The name of each in the type of a `Vec`.
+    pub names: HashMap<Id, String>,
     /// Those that the library has.
     library: Vec<Id>,
     /// Those that this package has to have, by their names in the type of a `Vec`: any other one that an export has a `Vec` of.
@@ -183,26 +188,42 @@ impl Elements {
     pub fn new(library: &[Element]) -> Elements {
         Elements {
             library: library.iter().map(|it| it.id).collect(),
-            own: BTreeMap::new(),
+            ..Elements::default()
         }
     }
 
-    /// The name of an element in the type of a `Vec`. This package has the functions for it if the library hasn't.
-    pub fn ty(&mut self, emitter: &Emitter, surface: &Surface, id: Id) -> Result<String> {
-        let shape = Shape::read(emitter, surface, id)?;
-        let ty = shape.ty();
-        if !self.library.contains(&id) {
-            let own = (id, surface.clone(), shape);
-            self.own.entry(ty.clone()).or_insert(own);
+    /// Adds the element of each `Vec` that a caller has for a value of this type. This package has the functions for one if the
+    /// library hasn't.
+    pub fn find(&mut self, types: &Types, schema: &ExportSchema, of: ExportedTypeId) -> Result<()> {
+        let own = schema.ty(of);
+        match own.structure.as_ref().map_err(Clone::clone)? {
+            Structure::Vec(element) => {
+                let element = schema.ty(*element);
+                let shape = Shape::read(types, &element.written, element.ty)?;
+                let ty = shape.ty();
+                self.names.insert(element.ty, ty.clone());
+                if !self.library.contains(&element.ty) {
+                    let own = (element.ty, element.written.clone(), shape);
+                    self.own.entry(ty).or_insert(own);
+                }
+            }
+            Structure::Reference(target) if is_held(schema, *target) => {
+                self.find(types, schema, *target)?;
+            }
+            _ => {
+                for it in variants(own).into_iter().flatten().flatten() {
+                    self.find(types, schema, it)?;
+                }
+            }
         }
-        Ok(ty)
+        Ok(())
     }
 
     /// Those that this package has to have, but for the ones with these names. What a `Vec` of one gives can have a `Vec` of
     /// another one, which is a part of the first.
     pub fn others(
         &self,
-        emitter: &Emitter,
+        types: &Types,
         interface: &Interface,
         done: &BTreeSet<String>,
     ) -> Result<Vec<Element>> {
@@ -218,10 +239,28 @@ impl Elements {
                     name: call_name(surface),
                     js_name: shape.js_name(&paths),
                     is_copy: shape.is_copy(interface)?,
-                    leaf: Leaf::of(emitter.types.get(*id)),
+                    leaf: Leaf::of(types.get(*id)),
                 })
             })
             .collect()
+    }
+}
+
+/// Whether a caller has a value of its own for this type, and not each of its parts.
+pub fn is_held(schema: &ExportSchema, of: ExportedTypeId) -> bool {
+    let own = &schema.ty(of).structure;
+    matches!(own, Ok(Structure::Vec(_) | Structure::String))
+}
+
+/// The types of the fields in each variant of a type whose fields a caller has one by one, which only the language's own are.
+pub fn variants(of: &ExportedType) -> Option<Vec<Vec<ExportedTypeId>>> {
+    let all = |fields: &[ExportedField]| fields.iter().map(|it| it.of).collect();
+    match (&of.written, &of.structure) {
+        (Surface::Tuple(_), Ok(Structure::Struct(fields))) => Some(vec![all(fields)]),
+        (Surface::Option(_) | Surface::Result(..), Ok(Structure::Enum(variants))) => {
+            Some(variants.iter().map(|it| all(&it.fields)).collect())
+        }
+        _ => None,
     }
 }
 
@@ -236,15 +275,15 @@ fn call_name(surface: &Surface) -> String {
 
 impl Element {
     /// The element that the library's `snek.toml` names: a number or a `String`.
-    pub fn read(emitter: &mut Emitter, text: &str, is_copy: bool) -> Result<Element> {
+    pub fn read(types: &mut Types, text: &str, is_copy: bool) -> Result<Element> {
         let surface = match text {
             STRING => Surface::String,
             "f32" => Surface::Float(Format::F32),
             "f64" => Surface::Float(Format::F64),
             name => Surface::Scalar(name.into()),
         };
-        let id = id_of(emitter.types, &surface)?;
-        let shape = Shape::read(emitter, &surface, id)?;
+        let id = id_of(types, &surface)?;
+        let shape = Shape::read(types, &surface, id)?;
         Ok(Element {
             id,
             ty: shape.ty(),
@@ -252,7 +291,7 @@ impl Element {
             js_name: shape.js_name(&BTreeSet::new()),
             surface,
             is_copy,
-            leaf: Leaf::of(emitter.types.get(id)),
+            leaf: Leaf::of(types.get(id)),
         })
     }
 
@@ -263,8 +302,10 @@ impl Element {
     }
 
     /// The generic arguments of a function for it.
-    pub fn arguments(&self, emitter: &mut Emitter, path: &str) -> Result<Vec<Id>> {
-        let count = emitter.function_of(path)?.generics.parameters;
+    pub fn arguments(&self, types: &mut Types, path: &str) -> Result<Vec<Id>> {
+        let own = types.program.functions.get(path);
+        let own = own.ok_or_else(|| format!("the function {path} isn't in the input"))?;
+        let count = own.generics.parameters;
         let mut arguments = vec![self.id];
         if count == 1 {
             return Ok(arguments);
@@ -275,7 +316,7 @@ impl Element {
         }
         for it in COPY {
             let witness = Type::Witness(it.into(), vec![self.id]);
-            arguments.push(emitter.types.intern(witness));
+            arguments.push(types.intern(witness));
         }
         Ok(arguments)
     }
@@ -290,7 +331,7 @@ impl Element {
         let (given, nan, own_nan) = match self.leaf {
             Some(Leaf::Float(_)) => (
                 "rs.withoutNan(array)",
-                " It throws for a NaN, which no float of Rattle's is.",
+                " It throws for a NaN, whose bits JavaScript may change.",
                 ", and nothing there looks for a NaN",
             ),
             _ => ("array", "", ""),

@@ -23,8 +23,8 @@ static snek_status status;
 	do { \
 		CHECK(lib##_contract() == contract && strlen(lib##_status_message(SNEK_STATUS_MOVED)) > 0 && !lib##_status_holder()); \
 		/* Nothing ends what no value lent. */ \
-		const uintptr_t held = lib##_hold((const void *)1, 0, false, &status); \
-		lib##_release((const void *)1, 0, false, held); \
+		const uintptr_t held = lib##_hold(NULL, 0, false, &status); \
+		lib##_release(NULL, 0, false, held); \
 		CHECK(status == 0); \
 	} while (0)
 
@@ -43,6 +43,15 @@ extern "C"
 #endif
 int __sanitizer_install_malloc_and_free_hooks(
 	void (*)(const volatile void *, size_t), void (*)(const volatile void *));
+// Between these, what this thread allocates may leak.
+#ifdef __cplusplus
+extern "C" {
+#endif
+void __lsan_disable(void);
+void __lsan_enable(void);
+#ifdef __cplusplus
+}
+#endif
 // How many times anyone allocated, and how many of those were for `least` bytes or more.
 static size_t allocations, larges, least_large;
 HELPER void allocates(const volatile void *place, size_t size) {
@@ -80,28 +89,27 @@ HELPER uint64_t bits_of_double(double it) {
 	return bits;
 }
 
-// The first cases of a file, which the interpreter answered in another. The crates' own tests try all of them.
-#define CASES 64
+// The cases of a function, each a line with its name, the input and what the interpreter answered.
 HELPER void cases(const char *folder, const char *name, uint64_t (*answer)(const uint8_t *, size_t)) {
-	char path[4096], *line[2] = {NULL, NULL};
-	size_t size[2] = {0, 0}, count = 0;
-	FILE *files[2];
+	char path[4096], *line = NULL;
+	size_t size = 0, count = 0, own = strlen(name);
 	at = name;
 	snprintf(path, sizeof path, "%s/cases.txt", folder);
-	CHECK((files[0] = fopen(path, "r")));
-	snprintf(path, sizeof path, "%s/%s.txt", folder, name);
-	CHECK((files[1] = fopen(path, "r")));
-	for (; count < CASES && getline(&line[0], &size[0], files[0]) > 0; count++) {
-		CHECK(getline(&line[1], &size[1], files[1]) > 0);
-		size_t len = strcspn(line[0], "\n") / 2;
+	FILE *file = fopen(path, "r");
+	CHECK(file);
+	while (getline(&line, &size, file) > 0) {
+		if (strncmp(line, name, own) != 0 || line[own] != ' ') continue;
+		const char *hex = line + own + 1;
+		size_t len = strcspn(hex, " ") / 2;
 		uint8_t *bytes = (uint8_t *)malloc(len + 1);
 		CHECK(bytes);
-		for (size_t i = 0; i < len; i++) CHECK(sscanf(line[0] + 2 * i, "%2hhx", &bytes[i]) == 1);
-		CHECK(answer(bytes, len) == strtoull(line[1], NULL, 10));
+		for (size_t i = 0; i < len; i++) CHECK(sscanf(hex + 2 * i, "%2hhx", &bytes[i]) == 1);
+		CHECK(hex[2 * len] == ' ' && answer(bytes, len) == strtoull(hex + 2 * len, NULL, 10));
 		free(bytes);
+		count++;
 	}
 	CHECK(count > 0);
-	for (int i = 0; i < 2; i++) free(line[i]), fclose(files[i]);
+	free(line), fclose(file);
 }
 // `function` of a library, as `cases` calls it.
 #define ANSWERS(function, library) \

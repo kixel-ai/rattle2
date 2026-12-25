@@ -84,7 +84,7 @@ package = "parity/qmux"
 [oracle]
 harness = "parity/qmux"
 checkout = "moq.qmux"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 1000000
 
 [oracle.files."moq.qmux"]

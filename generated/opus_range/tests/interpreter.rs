@@ -5,55 +5,20 @@ use opus_range::Decoder;
 
 mod script;
 
-fn bytes(hex: &str) -> Box<[u8]> {
-    (0..hex.len() / 2)
-        .map(|it| u8::from_str_radix(&hex[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-        .collect()
-}
+const CASES: &str = include_str!("../../../rattle/opus_range/mir/cases.txt");
 
-/// Rattle's own script gives what the interpreter gave.
-#[test]
-fn range_cases() {
-    let cases = include_str!("../../../rattle/opus_range/mir/cases.txt");
-    let answers = include_str!("../../../rattle/opus_range/mir/range_cases.txt");
-    assert_eq!(cases.lines().count(), answers.lines().count());
-    assert!(answers.lines().count() > 100);
-    for (index, (case, answer)) in cases.lines().zip(answers.lines()).enumerate() {
-        // Miri would take hours for all.
-        if cfg!(miri) && index % 8 != 0 {
-            continue;
-        }
-        assert_eq!(
-            opus_range::range_cases(&bytes(case)).to_string(),
-            answer,
-            "{case}"
-        );
-    }
-}
+record::agree! { CASES, opus_range: range_cases; range }
 
 /// The same calls from safe Rust give what kodecs gave.
 #[test]
-fn real_opus_agrees() {
-    let lines = include_str!("../../../rattle/opus_range/kodecs.txt").lines();
-    let mut count = 0;
-    for (index, line) in lines.enumerate() {
-        count += 1;
-        // Miri would take hours for all.
-        if cfg!(miri) && index % 8 != 4 {
-            continue;
-        }
-        let [_, hex, answer] = line.split(' ').collect::<Vec<_>>()[..] else {
-            panic!("{line} has other than 3 parts")
-        };
-        let input = bytes(hex);
-        let (script, frame) = script::parts(&input);
+fn range() {
+    record::replay(CASES, "range", |input| {
+        let (script, frame) = script::parts(input);
         let answers = script::answers(script, Decoder::new(frame));
         // Rattle's own script says the same.
-        assert_eq!(script::hash(&answers), opus_range::range_cases(&input));
-        let said = script::fnv(answers.iter().flatten().flat_map(|it| it.to_le_bytes()));
-        assert_eq!(said.to_string(), answer, "{line}\n{answers:?}");
-    }
-    assert!(count > 100);
+        assert_eq!(script::hash(&answers), opus_range::range_cases(input));
+        script::fnv(answers.iter().flatten().flat_map(|it| it.to_le_bytes()))
+    });
 }
 
 /// What kodecs asserts, a caller learns from the answer.

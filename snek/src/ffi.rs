@@ -4,14 +4,17 @@
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Args, ValueEnum};
+use snek::manifest::{Manifest, name_of};
 use snek_ffi::lock::Lock;
-use snek_ffi::{Files, Goal, Library};
+use snek_ffi::rattle::names::Names;
+use snek_ffi::{Caller, Files, Library};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Language {
-    /// The C ABI and its header
+    /// The C functions, as Rattle in `rattle/CRATE_c`, and their header
     C,
     /// C++23 over the C ABI, with that
     Cpp,
@@ -29,7 +32,7 @@ pub struct Task {
     /// What to write bindings for
     #[arg(long, value_delimiter = ',', required = true)]
     lang: Vec<Language>,
-    /// Write them there instead of .tmp/ffi/CRATE
+    /// Write all of it there, instead of the C functions to rattle/ and the rest to .tmp/ffi/CRATE
     #[arg(long, value_name = "FOLDER")]
     out: Option<PathBuf>,
     /// Also write what the crate exports now to its api.json, against which each later run compares it. This refuses a change
@@ -39,19 +42,12 @@ pub struct Task {
     /// Let it break them
     #[arg(long, requires = "lock")]
     breaking: bool,
-    /// Have the Rust of a library of several crates be for size
-    #[arg(long)]
-    size: bool,
 }
 
 pub fn run(task: Task) -> Result<()> {
     let repo = Repo::find()?;
     let several = repo.root.join(&task.program);
     let is_several = several.join(snek_ffi::MANIFEST).exists();
-    ensure!(
-        is_several || !task.size,
-        "only a library of several crates has its Rust written here: `snek rs emit --size` writes that of one"
-    );
     ensure!(
         !is_several || !task.lang.contains(&Language::Python),
         "no Python yet for a library of several crates"
@@ -62,22 +58,27 @@ pub fn run(task: Task) -> Result<()> {
         (true, Err(_)) => several,
         (false, it) => repo.root.join("rattle").join(it?),
     };
+    // Git has the C functions, as `snek prove` needs them there.
+    let glue = match &task.out {
+        Some(out) => out.join("rattle"),
+        None => repo.root.join("rattle"),
+    };
     let out = (task.out).unwrap_or_else(|| repo.root.join(".tmp/ffi").join(&task.program));
-    let library = snek_ffi::read(&folder).map_err(|it| anyhow!(it))?;
+    let read = |caller| snek_ffi::read(&folder, caller).map_err(|it| anyhow!(it));
+    let library = read(Caller::C)?;
     locked(
         &folder.join(snek_ffi::lock::FILE),
         &library,
         task.lock,
         task.breaking,
     )?;
-    if is_several {
-        let runtime = repo.root.join("snek-std").display().to_string();
-        let goal = if task.size { Goal::Size } else { Goal::Speed };
-        write(&out, snek_ffi::cargo(&folder, &runtime, goal))?;
-    }
     for lang in task.lang {
         match lang {
-            Language::C => write(&out, snek_ffi::files(&library))?,
+            Language::C => {
+                write(&out, snek_ffi::files(&library))?;
+                let names = names(&repo, &manifest, &library)?;
+                write(&glue, snek_ffi::crossing(&library, &names))?;
+            }
             Language::Cpp => {
                 write(&out, snek_ffi::files(&library))?;
                 write(&out, snek_ffi::cpp::files(&library))?;
@@ -91,12 +92,28 @@ pub fn run(task: Task) -> Result<()> {
                     runtime: repo.root.join("snek-python").display().to_string(),
                     crates: repo.root.join("generated").display().to_string(),
                 };
-                let files = snek_ffi::python::files(&library, &paths);
+                let files = snek_ffi::python::files(&read(Caller::Rust)?, &paths);
                 write(&out.join("python"), files)?;
             }
         }
     }
     Ok(())
+}
+
+/// How another crate names what these have, and those below them.
+fn names(repo: &Repo, manifest: &Manifest, library: &Library) -> Result<Names> {
+    let mut names = Names::default();
+    let mut folders = BTreeSet::new();
+    for name in &library.api.crates {
+        let chain = manifest.chain(manifest.folder(name)?);
+        folders.extend(chain.with_context(|| format!("no crate is named {name}"))?);
+    }
+    for it in folders {
+        let folder = repo.root.join("rattle").join(&it);
+        let added = names.add(name_of(&it), &folder);
+        added.map_err(|it| anyhow!(it))?;
+    }
+    Ok(names)
 }
 
 fn write(out: &Path, files: Result<Files, String>) -> Result<()> {

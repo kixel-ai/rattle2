@@ -325,7 +325,7 @@ public_fn hls_export::export::include_uri {
     result "Vec<u8>" "alloc::vec::Vec"
 }
 public_fn hls_export::export::audio_name {
-    doc The `name` of an `Audio`: the catalog's label for it, if that isn't blank, or else its name there. One of an included broadcast has the
+    doc The `name` of an `Audio`: its `label`, or else its name in the catalog. A label there that is only whitespace is no label, so give `None`. One of an included broadcast has the
     doc name of the `include` before that, as each catalog has names of its own.
     total
     parameter label "Option<&[u8]>"
@@ -391,6 +391,9 @@ public_type hls_export::offer::Binding {
 }
 public_type hls_export::offer::Offer {
     doc A rendition as the catalog has it, and how far it is.
+    doc
+    doc Until the catalog says how long segments are, it has no `Rendition`, but is one of the `Offers` already: enabled, `Open`, and `Live`
+    doc with nothing else. Without it, a multivariant playlist that waits for no include has all, and is empty.
     derive "Debug"
     derive "Clone"
     derive "Copy"

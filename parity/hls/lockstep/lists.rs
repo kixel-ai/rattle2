@@ -7,6 +7,7 @@ use std::task::Poll;
 use moq_net::Timestamp;
 
 use super::super::log::{count, same};
+use super::super::text::port_kind;
 use super::{Producer, Rendition};
 
 impl Producer {
@@ -38,13 +39,35 @@ impl Producer {
 
     /// Whether the multivariant playlist waits, for these or for what the catalog includes.
     pub(in super::super) fn same_whole(&self, includes: port::Included, real: &Poll<()>) {
-        if self.state.read().waiting.is_empty() {
-            let all = self.snapshot();
-            let port = self.port_offers(&all).has_all(includes);
-            same("whether it has all, with includes", &real.is_ready(), &port);
-            let what = "whether it has all, with includes";
-            count(what, if port { "yes" } else { "no" });
+        let port = self.port_wanted().has_all(includes);
+        let what = "whether it has all, with includes";
+        same(what, &real.is_ready(), &port);
+        let is_waiting = !self.state.read().waiting.is_empty();
+        let kind = match port {
+            _ if is_waiting && includes.all > 0 => "no interval yet, and includes",
+            true => "yes",
+            false => "no",
+        };
+        count(what, kind);
+    }
+
+    /// With the tracks that wait for the catalog's interval, of which moq-hls has no rendition yet.
+    fn port_wanted(&self) -> port::Offers {
+        let mut offers = self.port_offers(&self.snapshot());
+        for (kind, _) in self.state.read().waiting.keys() {
+            offers.add(port::Offer {
+                kind: port_kind(*kind),
+                is_enabled: true,
+                binding: port::Binding::Open,
+                standing: port::Standing {
+                    phase: port::Phase::Live,
+                    has_rows: false,
+                    has_older: false,
+                    has_init: false,
+                },
+            });
         }
+        offers
     }
 
     fn port_offers(&self, all: &[Arc<Rendition>]) -> port::Offers {
@@ -88,12 +111,9 @@ impl Producer {
     }
 
     pub(super) fn same_listable(&self, real: bool) {
-        // Those that still wait for their interval aren't in the catalog yet, for the port.
-        if self.state.read().waiting.is_empty() {
-            let all = self.snapshot();
-            let what = "whether any may be listed";
-            self.same_answer(what, &all, real, port::Offers::is_listable);
-        }
+        let what = "whether any may be listed";
+        same(what, &real, &self.port_wanted().is_listable());
+        count(what, if real { "yes" } else { "no" });
     }
 
     pub(super) fn same_video(&self, real: &Poll<()>) {

@@ -143,7 +143,7 @@ pub fn include_uri(parent: &[u8], id: &[u8], identity: &[u8], kind: Kind, name: 
     master::include_uri(parent, id, identity, kind, name, query)
 }
 
-/// The `name` of an `Audio`: the catalog's label for it, if that isn't blank, or else its name there. One of an included broadcast has the
+/// The `name` of an `Audio`: its `label`, or else its name in the catalog. A label there that is only whitespace is no label, so give `None`. One of an included broadcast has the
 /// name of the `include` before that, as each catalog has names of its own.
 pub fn audio_name(label: Option<&[u8]>, include: Option<&[u8]>, name: &[u8]) -> Vec<u8>
     ensures { result ≡ specs.audio_name (specs.text_of label) (specs.text_of include) name.now }

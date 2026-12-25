@@ -26,6 +26,9 @@ pub enum Binding {
 }
 
 /// A rendition as the catalog has it, and how far it is.
+///
+/// Until the catalog says how long segments are, it has no `Rendition`, but is one of the `Offers` already: enabled, `Open`, and `Live`
+/// with nothing else. Without it, a multivariant playlist that waits for no include has all, and is empty.
 #[derive(Debug, Clone, Copy, Drop)]
 pub struct Offer {
     pub kind: Kind,

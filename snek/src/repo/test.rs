@@ -487,12 +487,14 @@ fn another_repository_gets_the_pins_and_the_crates_of_snek() {
     assert_eq!(sources_of_p(&repo), before);
     fs::remove_file(repo.root.join("rattle/record/src/more.rt")).unwrap();
     // It may have other crates below it, whose files are theirs.
-    write(&repo.root.join("rattle/record/q/snek.toml"), b"").unwrap();
-    write(&repo.root.join("rattle/record/q/src/lib.rt"), b"").unwrap();
-    let manifest = repo.manifest().unwrap();
-    let sources = repo.sources().unwrap().of(&manifest, "record/q").unwrap();
-    assert!(sources.contains("  rattle/record/q/src/lib.rt\n"));
-    fs::remove_dir_all(repo.root.join("rattle/record/q")).unwrap();
+    for q in ["record/q", "record/src/q"] {
+        write(&repo.folder(q).join("snek.toml"), b"").unwrap();
+        write(&repo.folder(q).join("src/lib.rt"), b"").unwrap();
+        let manifest = repo.manifest().unwrap();
+        let sources = repo.sources().unwrap().of(&manifest, q).unwrap();
+        assert!(sources.contains(&format!("  rattle/{q}/src/lib.rt\n")));
+        fs::remove_dir_all(repo.folder(q)).unwrap();
+    }
     // Its own goes first, whole.
     write(&repo.root.join("rattle/record/snek.toml"), b"").unwrap();
     write(&repo.root.join("rattle/record/src/lib.rt"), b"// own").unwrap();

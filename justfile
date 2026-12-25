@@ -96,7 +96,7 @@ test-prove: toolchain
 [group('test')]
 test-standalone snek="":
     {{ if snek == "" { "cargo build -q -p snek" } else { "" } }}
-    quest gate snek/tests/standalone.sh {{ if snek == "" { '"${CARGO_TARGET_DIR:-target}/debug/snek"' } else { snek } }}
+    quest gate snek/tests/standalone.sh {{ if snek == "" { '"${CARGO_TARGET_DIR:-target}/debug/snek"' } else { quote(snek) } }}
 
 # Test `snek` with Rattle on a crate that uses those of other repositories, which stand on this host.
 [group('test')]

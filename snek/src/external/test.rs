@@ -335,7 +335,6 @@ fn crates_of_one_name_and_cycles_are_refused() {
     assert!(said.contains("`base` is both"), "{said}");
 }
 
-/// Hosts that prove nothing look only at the commits, and get no repository.
 /// So that no repository has to copy `record`, or to pin ours for it.
 #[test]
 fn a_crate_elsewhere_can_use_what_snek_brings() {
@@ -387,6 +386,7 @@ fn a_crate_elsewhere_can_use_what_snek_brings() {
     ));
 }
 
+/// Hosts that prove nothing look only at the commits, and get no repository.
 #[test]
 fn mir_of_other_commits_is_stale_without_a_fetch() {
     let world = World::new();

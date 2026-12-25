@@ -292,9 +292,15 @@ impl Repo {
             let Some(own) = self.brought(&folder) else {
                 continue;
             };
-            // It may still have other crates below it.
+            // It may still have other crates below it, whose files are theirs.
             let parts = PARTS.map(|it| format!("{folder}/{it}"));
-            files.retain(|it| !parts.iter().any(|part| is_below(it, part)));
+            let is_of_another = |file: &str| {
+                let above = Path::new(file).ancestors().skip(1);
+                above
+                    .take_while(|it| *it != Path::new(&folder))
+                    .any(|it| self.root.join(it).join("snek.toml").exists())
+            };
+            files.retain(|it| !parts.iter().any(|part| is_below(it, part)) || is_of_another(it));
             for (path, bytes) in own {
                 brought.insert(format!("{folder}/{path}"), bytes);
             }

@@ -67,3 +67,16 @@ fn a_root_that_can_change_is_refused() {
         "{refused}"
     );
 }
+
+#[test]
+fn a_bundle_that_is_here_needs_the_pinned_compiler() {
+    let folder = tempfile::tempdir().unwrap();
+    let (_, mut pins) = bundled(folder.path(), "compiler");
+    fs::create_dir_all(&pins.stdlib).unwrap();
+    fs::create_dir_all(&pins.checkout).unwrap();
+    fs::write(pins.stdlib.join("rattle"), "compiler").unwrap();
+    fetch(&pins).unwrap();
+    pins.compiler = Digest::of(b"another");
+    let refused = fetch(&pins).unwrap_err().to_string();
+    assert!(refused.contains("not the pinned"), "{refused}");
+}

@@ -33,7 +33,7 @@ pub fn is_here(pins: &Pins) -> bool {
 /// Each has to have its pinned hash. What is in place never changes, and others may use it.
 pub fn fetch(pins: &Pins) -> Result<()> {
     if is_here(pins) {
-        return Ok(());
+        return check(pins);
     }
     let cache = pins.checkout.parent().context("it is in the cache")?;
     fs::create_dir_all(cache)?;
@@ -45,6 +45,7 @@ pub fn fetch(pins: &Pins) -> Result<()> {
         unpack(&bundle, pins, work.path())?;
         settle(&work.path().join("stdlib"), &pins.stdlib)?;
     }
+    check(pins)?;
     if !pins.checkout.exists() {
         eprintln!("getting Rattle's source");
         let new = work.path().join("new");
@@ -54,14 +55,20 @@ pub fn fetch(pins: &Pins) -> Result<()> {
         let compiler = build.join("rattle");
         // It keeps its mode, which lets it run.
         fs::copy(pins.stdlib.join("rattle"), &compiler)?;
-        let found = hash(&File::open(&compiler)?)?;
-        ensure!(
-            found == pins.compiler,
-            "the compiler in the bundle has the hash {found}, and not the pinned {}",
-            pins.compiler
-        );
         settle(&new, &pins.checkout)?;
     }
+    Ok(())
+}
+
+/// That the compiler in the bundle is the pinned one, also in a bundle that was here for another pin.
+fn check(pins: &Pins) -> Result<()> {
+    let found = hash(&File::open(pins.stdlib.join("rattle"))?)?;
+    ensure!(
+        found == pins.compiler,
+        "the compiler in {} has the hash {found}, and not the pinned {}",
+        pins.stdlib.display(),
+        pins.compiler
+    );
     Ok(())
 }
 

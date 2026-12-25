@@ -657,7 +657,7 @@ impl Feed {
                     let next = engine.next_key(self.track).unwrap_or(0);
                     engine.pass(self.track, end);
                     engine.close_tail(self.track);
-                    let _ = self.look.insert(next.min(end), next.max(end));
+                    let _ = self.look.insert(next.min(end), u64::MAX);
                 }
             }
             Said::Lost(start, end, loss) => {

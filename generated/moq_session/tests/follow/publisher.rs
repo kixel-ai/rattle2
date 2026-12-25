@@ -448,19 +448,16 @@ impl Publisher {
             Anchor::Time(at) => match self.groups.range(..=at).next_back() {
                 Some((key, group)) if !group.is_whole || at < group.end => Some(*key),
                 Some((_, group)) => after(at).map(|it| self.unsettled(group.end, it)),
-                None => after(at),
+                None => after(at).map(|it| self.unsettled(0, it)),
             },
         };
         match from {
             Some(from) if from < range.high() => Some(Some(from)),
             // It has none, and never will.
-            _ if self.end.is_some() => Some(None),
-            _ if (0..range.high().min(1000)).all(|it| self.is_settled(it))
-                && range.high() < 1000 =>
-            {
-                Some(None)
+            _ => {
+                let high = range.high().min(self.end.unwrap_or(u64::MAX));
+                (high < 1000 && (0..high).all(|it| self.is_settled(it))).then_some(None)
             }
-            _ => None,
         }
     }
 

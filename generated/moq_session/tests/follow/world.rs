@@ -189,7 +189,15 @@ impl Follower {
                 self.end.ask(it.reader, want.map(Want::wish));
                 // Once nobody wants the rest of a group that it is in, that may not come.
                 let has = |want: &Option<Want>, key| {
-                    want.is_some_and(|it| it.end.is_none_or(|end| key <= end))
+                    want.is_some_and(|it| {
+                        // One of the newest groups may start after it.
+                        let starts_later = match it.from {
+                            From::Time(at) => key < at,
+                            From::Live(min, _) => min.is_some(),
+                            From::Oldest => false,
+                        };
+                        !starts_later && it.end.is_none_or(|end| key <= end)
+                    })
                 };
                 if let Some((key, _)) = it
                     .inside
@@ -532,7 +540,7 @@ impl World {
             From::Time(at) if want.end.is_some_and(|end| end < at) => None,
             From::Time(at) => {
                 let has = groups.range(..=at).next_back().filter(|it| at < it.1.end);
-                Some(has.map_or(at, |it| *it.0))
+                Some(has.map_or(at, |it| *it.0).max(self.publisher.oldest))
             }
             From::Live(Some(_), _) => live,
         }

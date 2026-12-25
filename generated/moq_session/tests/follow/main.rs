@@ -554,6 +554,17 @@ impl Run {
 
     /// Everything arrives, and the publisher serves all that is asked for.
     fn rest(&mut self) {
+        self.come_to_rest();
+        // What a subscription lacks that the peer ended may still come for so long.
+        let subs = &self.world.publisher.subs;
+        if subs.iter().any(|it| it.is_over && it.is_final) {
+            self.now += 1000;
+            self.tell(Input::Advance(self.now));
+            self.come_to_rest();
+        }
+    }
+
+    fn come_to_rest(&mut self) {
         self.say(|| "rest".into());
         self.world.is_stuck = false;
         self.world.write(&mut self.follower);

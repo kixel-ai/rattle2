@@ -517,6 +517,13 @@ crates=(ffi_plain ffi_handle ffi_part ffi_text ffi_bytes)
 for crate in "${crates[@]}"; do
 	"$snek" ffi "$crate" --lang c >"$work/log" 2>&1 || fail "the C functions of $crate"
 done
+# What an earlier run wrote for more functions goes, unless it is someone's own.
+stale=rattle/ffi_plain_c/proofs/Invariants.antt
+echo '-- By hand.' >"$stale"
+if "$snek" ffi ffi_plain --lang c >"$work/log" 2>&1; then fail "a proof by hand was taken for ours"; fi
+[ -e "$stale" ] || fail "a proof by hand was deleted"
+cp rattle/ffi_bytes_c/proofs/Invariants.antt "$stale"
+"$snek" ffi ffi_plain --lang c >"$work/log" 2>&1 || fail "the C functions of ffi_plain again"
 [ ! -e rattle/ffi_plain_c/proofs/Invariants.antt ] || fail "a proof about the runtime's types for plain values"
 [ ! -e rattle/ffi_handle_c/proofs/Invariants.antt ] || fail "a proof about the runtime's types for a handle alone"
 [ "$(goals ffi_part)" = cross-Packed ] || fail "ffi_part has the proofs of $(goals ffi_part)"

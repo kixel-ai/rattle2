@@ -903,11 +903,11 @@ fn both_make_the_same_of_random_manifests_3() {
 
 #[test]
 fn both_make_the_same_of_random_manifests_4() {
-    random(7);
+    random(9);
 }
 
 /// Words that mean something in one place or another.
-const WORDS: [&str; 39] = [
+const WORDS: [&str; 40] = [
     "deps",
     "rs",
     "c",

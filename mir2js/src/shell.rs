@@ -4,7 +4,8 @@
 use crate::bounds::Known;
 use crate::element::{is_held, variants};
 use crate::emit::Emitter;
-use rattle_ir::export::{ExportedTypeId, Structure, differs};
+use crate::layout::Layouts;
+use rattle_ir::export::{ExportSchema, ExportedField, ExportedTypeId, Structure, differs};
 use rattle_ir::surface::Surface;
 use rattle_ir::typed::vars::{Target, Var};
 use rattle_ir::types::{Id, Result};
@@ -25,6 +26,20 @@ pub enum Piece {
     Owned(Place),
     /// A reference to one, which is two parts.
     Lent(Place),
+    /// The block of a slice or a `&str`. The index there and the count are the two parts after it.
+    View(View),
+}
+
+/// A slice or a `&str`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct View {
+    pub part: usize,
+    /// It is a `&str`, whose bytes nobody may change.
+    pub is_text: bool,
+    #[serde(skip)]
+    element: Id,
+    /// As in a [`Place`].
+    pub when: Vec<(usize, usize)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -36,6 +51,9 @@ pub struct Place {
     pub is_mut: bool,
     /// The type of its elements, unless it is a `String`.
     pub element: Option<String>,
+    /// The type of the `Vec` or the `String` itself.
+    #[serde(skip)]
+    of: Id,
     /// The parts that have to be these numbers of variants for it to be there.
     pub when: Vec<(usize, usize)>,
 }
@@ -52,13 +70,13 @@ impl Place {
             false => format!("{class} | undefined"),
         }
     }
+}
 
-    /// Whether it is there, as a test of the variables with these names.
-    fn test(&self, names: impl Fn(usize) -> String) -> String {
-        let tests = self.when.iter();
-        let tests = tests.map(|(part, variant)| format!("{} === {variant}", names(*part)));
-        tests.collect::<Vec<_>>().join(" && ")
-    }
+/// Whether what needs these variants is there, as a test of the variables with these names.
+fn test(when: &[(usize, usize)], names: impl Fn(usize) -> String) -> String {
+    let tests = when.iter();
+    let tests = tests.map(|(part, variant)| format!("{} === {variant}", names(*part)));
+    tests.collect::<Vec<_>>().join(" && ")
 }
 
 /// What a caller has for a value of this type, whose pointers lead to these. It is there if the parts in `when` are the numbers
@@ -73,12 +91,13 @@ pub fn pieces(
     let schema = &emitter.unit.exports;
     let own = schema.ty(of);
     let form = emitter.form(own.ty)?;
-    let place = |class: &str, is_mut: bool, element: Option<Id>| -> Result<Place> {
+    let place = |class: &str, is_mut: bool, of: Id, element: Option<Id>| -> Result<Place> {
         let name = |it| names.get(&it).cloned();
         Ok(Place {
             part: first,
             class: class.into(),
             is_mut,
+            of,
             element: match element {
                 Some(it) => Some(name(it).ok_or("nothing names the element of a `Vec`")?),
                 None => None,
@@ -94,11 +113,21 @@ pub fn pieces(
         Structure::Vec(element) => {
             let element = schema.ty(*element).ty;
             lead(emitter, vars, element)?;
-            return Ok(vec![Piece::Owned(place("Vec", false, Some(element))?)]);
+            return Ok(vec![Piece::Owned(place(
+                "Vec",
+                false,
+                own.ty,
+                Some(element),
+            )?)]);
         }
         Structure::String => {
             lead(emitter, vars, emitter.types.known.u8)?;
-            return Ok(vec![Piece::Owned(place("RattleString", false, None)?)]);
+            return Ok(vec![Piece::Owned(place(
+                "RattleString",
+                false,
+                own.ty,
+                None,
+            )?)]);
         }
         Structure::Reference(target) if is_held(schema, *target) => {
             let target = schema.ty(*target);
@@ -107,20 +136,24 @@ pub fn pieces(
             let end = if is_mut { "RefMut" } else { "Ref" };
             let place = match target.structure {
                 Ok(Structure::Vec(it)) => {
-                    place(&format!("Vec{end}"), is_mut, Some(schema.ty(it).ty))?
+                    let element = Some(schema.ty(it).ty);
+                    place(&format!("Vec{end}"), is_mut, target.ty, element)?
                 }
-                _ => place(&format!("RattleString{end}"), is_mut, None)?,
+                _ => place(&format!("RattleString{end}"), is_mut, target.ty, None)?,
             };
             return Ok(vec![Piece::Lent(place)]);
         }
-        Structure::Slice(element) => lead(emitter, vars, schema.ty(*element).ty)?,
-        Structure::Text => lead(emitter, vars, emitter.types.known.u8)?,
         _ => {}
     }
     let Some(variants) = variants(own) else {
-        return Ok((0..form.parts.len())
+        let mut pieces: Vec<Piece> = (0..form.parts.len())
             .map(|at| Piece::Part(first + at))
-            .collect());
+            .collect();
+        for it in views(emitter, of, vars, (first, when))? {
+            let at = it.part - first;
+            pieces[at] = Piece::View(it);
+        }
+        return Ok(pieces);
     };
     if form.has_tag != (variants.len() > 1) || form.fields.len() != variants.len() {
         return Err(differs(&own.written));
@@ -145,6 +178,59 @@ pub fn pieces(
         }
     }
     Ok(pieces)
+}
+
+/// The slices and the `&str`s in a value, also in the fields of a crate's own type, of which a caller has each part.
+fn views(
+    emitter: &mut Emitter,
+    of: ExportedTypeId,
+    vars: &[Var],
+    (first, when): (usize, &[(usize, usize)]),
+) -> Result<Vec<View>> {
+    let schema: &ExportSchema = &emitter.unit.exports;
+    let own = schema.ty(of);
+    let view = |is_text: bool, element: Id| View {
+        part: first,
+        is_text,
+        element,
+        when: when.to_vec(),
+    };
+    let types = |fields: &[ExportedField]| fields.iter().map(|it| it.of).collect::<Vec<_>>();
+    let variants = match &own.structure {
+        Ok(Structure::Slice(element)) => {
+            let element = schema.ty(*element).ty;
+            lead(emitter, vars, element)?;
+            return Ok(vec![view(false, element)]);
+        }
+        Ok(Structure::Text) => {
+            let element = emitter.types.known.u8;
+            lead(emitter, vars, element)?;
+            return Ok(vec![view(true, element)]);
+        }
+        Ok(Structure::Struct(fields)) => vec![types(fields)],
+        Ok(Structure::Enum(variants)) => variants.iter().map(|it| types(&it.fields)).collect(),
+        _ => return Ok(Vec::new()),
+    };
+    let form = emitter.form(own.ty)?;
+    if form.fields.len() != variants.len() {
+        return Err(differs(&own.written));
+    }
+    let mut all = Vec::new();
+    for (number, (fields, types)) in form.fields.iter().zip(variants).enumerate() {
+        if fields.len() != types.len() {
+            return Err(differs(&own.written));
+        }
+        let mut when = when.to_vec();
+        if form.has_tag {
+            when.push((first, number));
+        }
+        for (field, of) in fields.iter().zip(types) {
+            let count = emitter.form(field.ty)?.pointers;
+            let vars = &vars[field.pointer..field.pointer + count];
+            all.extend(views(emitter, of, vars, (first + field.part, &when))?);
+        }
+    }
+    Ok(all)
 }
 
 pub struct Parameter {
@@ -180,9 +266,22 @@ fn lead(emitter: &mut Emitter, vars: &[Var], ty: Id) -> Result<()> {
     emitter.vars.leads_to(*var, Target { unit, vars })
 }
 
-/// Whether a caller has more for a value than its parts.
+/// Whether a caller has something else for a value than its parts, or one of them by another type.
 pub fn is_needed(pieces: &[Piece]) -> bool {
-    pieces.iter().any(|it| !matches!(it, Piece::Part(_)))
+    pieces.iter().any(|it| match it {
+        Piece::Part(_) => false,
+        Piece::View(it) => it.is_text,
+        Piece::Owned(_) | Piece::Lent(_) => true,
+    })
+}
+
+/// The TypeScript type of a view's block, which is this for the function.
+fn block_type(view: &View, ty: &str) -> Result<String> {
+    match (view.is_text, ty) {
+        (false, _) => Ok(ty.into()),
+        (true, "rs.Numbers") => Ok("rs.ReadonlyBytes".into()),
+        _ => Err(format!("a `&str` whose bytes are {ty}")),
+    }
 }
 
 /// A name of the source as one that JavaScript lets a parameter have.
@@ -196,15 +295,66 @@ fn safe(name: &str) -> String {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// A `&mut` of a `Vec` or a `String`.
+    Mut,
+    /// A `&` of one.
+    Shared,
+    View,
+}
+
+/// What a call borrows.
+struct Borrow {
+    kind: Kind,
+    /// What says whether it is there, if anything does.
+    test: String,
+    /// The arguments of the runtime's function for its kind.
+    value: String,
+    /// The type of the `Vec` or the `String`, or that of a view's elements.
+    of: Id,
+}
+
+/// The lines that throw if something else overlaps what a `&mut` of a `Vec` or a `String` leads to.
+fn apart(borrows: &[Borrow], layouts: &mut Layouts) -> String {
+    let mut text = String::new();
+    for (at, one) in borrows.iter().enumerate() {
+        for other in &borrows[at + 1..] {
+            if one.kind != Kind::Mut && other.kind != Kind::Mut {
+                continue;
+            }
+            let [one, other] = [one, other].map(|it| {
+                let function = if it.kind == Kind::View {
+                    "view"
+                } else {
+                    "lent"
+                };
+                let value = format!("rs.{function}({}, {})", it.value, layouts.name(it.of));
+                match it.test.is_empty() {
+                    true => value,
+                    false => format!("{} ? {value} : undefined", it.test),
+                }
+            });
+            let _ = writeln!(text, "\trs.apart({one}, {other});");
+        }
+    }
+    text
+}
+
 impl Shell {
     /// Its text, where `inner` is the name of the function that it calls.
-    pub fn write(&self, emitter: &mut Emitter, inner: &str, known: &Known) -> Result<String> {
+    pub fn write(
+        &self,
+        emitter: &mut Emitter,
+        layouts: &mut Layouts,
+        inner: &str,
+        known: &Known,
+    ) -> Result<String> {
         let (mut declared, mut given) = (Vec::new(), Vec::new());
-        let (mut takes, mut looks, mut apart) = (String::new(), String::new(), String::new());
+        let (mut takes, mut looks) = (String::new(), String::new());
         let mut vars = &self.vars[..];
         let mut held = 0;
-        // The name of each value that is lent, and whether it is as a `&mut`.
-        let mut lent: Vec<(String, bool)> = Vec::new();
+        let mut borrows: Vec<Borrow> = Vec::new();
         for it in &self.parameters {
             let form = emitter.form(it.id)?;
             let (own, rest) = vars.split_at(form.pointers);
@@ -222,11 +372,27 @@ impl Shell {
                 name(at.unwrap_or_default())
             };
             for (at, piece) in it.pieces.iter().enumerate() {
-                let name = name(at);
+                let named = &name;
+                let name = named(at);
                 match piece {
                     Piece::Part(part) => {
                         declared.push(format!("{name}: {}", types[*part]));
                         given.push(name);
+                    }
+                    Piece::View(view) => {
+                        let ty = block_type(view, &types[view.part])?;
+                        declared.push(format!("{name}: {ty}"));
+                        let [index, count] = [1, 2].map(|it| named(at + it));
+                        borrows.push(Borrow {
+                            kind: Kind::View,
+                            test: test(&view.when, of),
+                            value: format!("{name}, {index}, {count}"),
+                            of: view.element,
+                        });
+                        given.push(match view.is_text {
+                            true => format!("rs.textBlock({name})"),
+                            false => name,
+                        });
                     }
                     Piece::Owned(place) => {
                         declared.push(format!("{name}: {}", place.ty()));
@@ -235,7 +401,7 @@ impl Shell {
                         let value = match place.when.is_empty() {
                             true => format!("rs.take({name})"),
                             false => {
-                                let test = place.test(of);
+                                let test = test(&place.when, of);
                                 format!("rs.takeIf({test}, {name})")
                             }
                         };
@@ -258,15 +424,19 @@ impl Shell {
                         held += 1;
                         let value = match place.when.is_empty() {
                             true => format!("rs.header({name})"),
-                            false => format!("rs.headerIf({}, {name})", place.test(of)),
+                            false => format!("rs.headerIf({}, {name})", test(&place.when, of)),
                         };
                         let _ = writeln!(looks, "\tconst {own} = {value};");
-                        for (other, is_mut) in &lent {
-                            if *is_mut || place.is_mut {
-                                let _ = writeln!(apart, "\trs.apart({other}, {name});");
-                            }
-                        }
-                        lent.push((name.clone(), place.is_mut));
+                        borrows.push(Borrow {
+                            kind: match place.is_mut {
+                                true => Kind::Mut,
+                                false => Kind::Shared,
+                            },
+                            // It is `undefined` unless it is there.
+                            test: String::new(),
+                            value: name.clone(),
+                            of: place.of,
+                        });
                         given.push(own);
                         given.push(match place.when.is_empty() {
                             true => format!("{name}.index"),
@@ -285,6 +455,7 @@ impl Shell {
         for it in &self.gives {
             let (ty, value) = match it {
                 Piece::Part(at) => (types[*at].clone(), part(*at)),
+                Piece::View(it) => (block_type(it, &types[it.part])?, part(it.part)),
                 Piece::Owned(place) | Piece::Lent(place) => {
                     let ty = place.ty();
                     let class = ty.trim_end_matches(" | undefined");
@@ -299,7 +470,10 @@ impl Shell {
                     };
                     match place.when.is_empty() {
                         true => (ty, value),
-                        false => (ty, format!("{} ? {value} : undefined", place.test(part))),
+                        false => (
+                            ty,
+                            format!("{} ? {value} : undefined", test(&place.when, part)),
+                        ),
                     }
                 }
             };
@@ -326,6 +500,7 @@ impl Shell {
             let _ = writeln!(text, " * {line}");
         }
         let _ = writeln!(text, " * `{}`\n */", self.path);
+        let apart = apart(&borrows, layouts);
         // A value that is taken for one parameter can't also be lent for another.
         let _ = write!(
             text,

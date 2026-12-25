@@ -273,6 +273,7 @@ fn a_vec_of_anything() {
 const BORROWS: &str = r#"
 import * as c from "./c/index.ts";
 import * as std from "./js_std/index.ts";
+import { VecRef } from "./js_std/rs.ts";
 const seen = (run: () => number): string => {
 	try {
 		return String(run());
@@ -296,6 +297,45 @@ console.log(JSON.stringify([
 	[seen(() => c.within(lists, a)), seen(() => c.within(lists, at(1))), seen(() => c.around(at(1), lists))],
 	[seen(() => c.three(a, b, a)), seen(() => c.three(b, a, a)), seen(() => c.three(a, a, b))],
 ]));
+
+const bytes = (...items: number[]): std.Vec<"u8"> => std.Vec_u8_from_js(Uint8Array.from(items));
+const slice = std.Vec_u8_as_slice;
+const [v, w, empty] = [bytes(1, 2, 3), bytes(4), std.Vec_u8_new()];
+const array = Uint8Array.of(1, 2, 3, 4);
+const own = std.Vec_u8_from_js_owned(array.subarray(0, 2));
+const none = [new Uint8Array(0), 0, 0] as const;
+
+// In the last of two lists, after one that is empty.
+const deep = c.deep_lists();
+c.Vec_Vec_Vec_u8_push(deep, c.lists());
+const inner = c.lists();
+for (let i = 0; i < 3; i++) c.Vec_Vec_u8_push(inner, bytes(i, i));
+const popped = c.Vec_Vec_u8_pop(inner)[1] ?? a;
+c.Vec_Vec_Vec_u8_push(deep, inner);
+const leaf = c.Vec_Vec_u8_at(c.Vec_Vec_Vec_u8_at(deep, 1)[1] ?? lists, 1)[1] ?? a;
+
+const maybes = c.maybes();
+c.Vec_Option_Vec_u8_push(maybes, 0, undefined);
+c.Vec_Option_Vec_u8_push(maybes, 1, bytes(5));
+// The number of the variant is before the `Vec`.
+const [, someBlock, someIndex] = c.Vec_Option_Vec_u8_at(maybes, 1);
+const some = new VecRef<"u8">(someBlock, someIndex + 1);
+const pairs = c.pairs();
+c.Vec_Array2_Option_Vec_u8_push(pairs, [0, [], 0, 0, 0, 1, ...bytes(6).header]);
+const [, pairBlock, pairIndex] = c.Vec_Array2_Option_Vec_u8_at(pairs, 0);
+const second = new VecRef<"u8">(pairBlock, pairIndex + 6);
+console.log(JSON.stringify([
+	[seen(() => c.slice(v, ...slice(w))), seen(() => c.slice(v, ...slice(v))), seen(() => c.slice(v, slice(v)[0], 2, 1)), seen(() => c.slice(empty, ...slice(empty)))],
+	[seen(() => c.slice(own, array, 0, 1)), seen(() => c.slice(own, array, 2, 2)), seen(() => c.slice(own, std.Vec_u8_view_js(own), 0, 1))],
+	[seen(() => c.before(...slice(w), v)), seen(() => c.before(...slice(v), v))],
+	[seen(() => c.str(text, ...std.RattleString_as_str(more))), seen(() => c.str(text, ...std.RattleString_as_str(text)))],
+	[seen(() => c.maybe_slice(v, 0, ...none)), seen(() => c.maybe_slice(v, 1, ...slice(w))), seen(() => c.maybe_slice(v, 1, ...slice(v)))],
+	[seen(() => c.deep(deep, v)), seen(() => c.deep(deep, leaf)), seen(() => c.deep(deep, popped))],
+	[seen(() => c.deep_slice(deep, ...slice(v))), seen(() => c.deep_slice(deep, ...slice(leaf))), seen(() => c.deep_slice(deep, ...slice(popped)))],
+	[seen(() => c.in_deep(v, deep)), seen(() => c.in_deep(leaf as std.VecRefMut<"u8">, deep))],
+	[seen(() => c.in_maybes(maybes, ...slice(v))), seen(() => c.in_maybes(maybes, ...slice(some)))],
+	[seen(() => c.in_pairs(pairs, ...slice(v))), seen(() => c.in_pairs(pairs, ...slice(second)))],
+]));
 "#;
 
 /// Rattle's own code never lends a value twice if one of the two is a `&mut`, and only the export can see that a caller does.
@@ -307,6 +347,12 @@ fn no_call_borrows_a_value_twice() {
     let bytes = |it: &str| format!("\"{it}Vec<u8>\" {VEC}");
     let text = |it: &str| format!("\"{it}String\" {STRING}");
     let maybe = format!("\"Option<&mut Vec<u8>>\" {VEC}");
+    let deep = |it: &str| format!("\"{it}Vec<Vec<Vec<u8>>>\" {VEC} {VEC} {VEC}");
+    let maybes = |it: &str| format!("\"{it}Vec<Option<Vec<u8>>>\" {VEC} {VEC}");
+    let pairs = |it: &str| format!("\"{it}Vec<[Option<Vec<u8>>; 2]>\" {VEC} {VEC}");
+    let slice = "\"&[u8]\"".to_string();
+    let str = "\"&str\"".to_string();
+    let maybe_slice = "\"Option<&[u8]>\"".to_string();
     let functions = [
         ("two", vec![bytes("&mut "), bytes("&mut ")]),
         ("second", vec![bytes("&"), bytes("&mut ")]),
@@ -317,29 +363,56 @@ fn no_call_borrows_a_value_twice() {
         ("within", vec![list("&mut "), bytes("&")]),
         ("around", vec![bytes("&"), list("&mut ")]),
         ("three", vec![bytes("&"), bytes("&"), bytes("&mut ")]),
+        ("slice", vec![bytes("&mut "), slice.clone()]),
+        ("before", vec![slice.clone(), bytes("&mut ")]),
+        ("str", vec![text("&mut "), str.clone()]),
+        ("maybe_slice", vec![bytes("&mut "), maybe_slice.clone()]),
+        ("deep", vec![deep("&mut "), bytes("&")]),
+        ("deep_slice", vec![deep("&mut "), slice.clone()]),
+        ("in_deep", vec![bytes("&mut "), deep("&")]),
+        ("in_maybes", vec![maybes("&mut "), slice.clone()]),
+        ("in_pairs", vec![pairs("&mut "), slice.clone()]),
     ];
-    let mut mir = String::from(
-        "fn c::lists() -> t4 {
-             term t0 = u8 term t1 = alloc::alloc::Global term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\"
-             term t3 = alloc::vec::Vec<t0, t1, t2> term t4 = alloc::vec::Vec<t3, t1, t2>
-             let _0: t4 _0 = call js_std::vec::new<t3>() return _0
-         }\n",
-    );
-    let mut interface = format!(
-        "crate c \"x86_64-linux\"\npublic_fn c::lists {{\nresult {}\n}}\n",
-        list("")
-    );
-    let mut plain = vec!["c::lists".to_string()];
+    // Each `Vec` that a function makes, and its element.
+    let makers = [
+        ("lists", "t3", list("")),
+        ("deep_lists", "t4", deep("")),
+        ("maybes", "t5", maybes("")),
+        ("pairs", "t6", pairs("")),
+    ];
+    let mut mir = String::new();
+    let mut interface = String::from("crate c \"x86_64-linux\"\n");
+    let mut plain = Vec::new();
+    for (name, element, ty) in makers {
+        mir += &format!(
+            "fn c::{name}() -> t7 {{
+                 term t0 = u8 term t1 = alloc::alloc::Global term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\"
+                 term t3 = alloc::vec::Vec<t0, t1, t2> term t4 = alloc::vec::Vec<t3, t1, t2>
+                 term t5 = core::option::Option<t3> term t6 = [t5; 2] term t7 = alloc::vec::Vec<{element}, t1, t2>
+                 let _0: t7 _0 = call js_std::vec::new<{element}>() return _0
+             }}\n"
+        );
+        interface += &format!("public_fn c::{name} {{\nresult {ty}\n}}\n");
+        plain.push(format!("c::{name}"));
+    }
     for (name, types) in &functions {
         let takes: Vec<String> = (types.iter().enumerate())
-            .map(|(at, it)| match *it == maybe {
-                true => format!("_{at}: t1"),
-                false => format!("_{at}: non_null"),
+            .map(|(at, it)| {
+                let of = [&maybe, &slice, &str, &maybe_slice].map(|of| of == it);
+                let ty = match of {
+                    [true, ..] => "t1",
+                    [_, true, ..] => "t3",
+                    [_, _, true, _] => "t4",
+                    [.., true] => "t5",
+                    _ => "t0",
+                };
+                format!("_{at}: {ty}")
             })
             .collect();
         mir += &format!(
             "fn c::{name}({}) -> u32 {{
-                 term t0 = non_null term t1 = core::option::Option<t0>
+                 term t0 = non_null term t1 = core::option::Option<t0> term t2 = u8
+                 term t3 = core::slice::RefSlice<t2> term t4 = core::str::RefStr term t5 = core::option::Option<t3>
                  return 7:u32
              }}\n",
             takes.join(", ")
@@ -361,7 +434,10 @@ fn no_call_borrows_a_value_twice() {
     };
     let wanted = "[[\"7\",\"refused\",\"7\",\"refused\"],[\"7\",\"refused\",\"refused\",\"refused\"],[\"7\",\"7\"],\
                   [\"7\",\"refused\"],[\"7\",\"7\",\"refused\"],[\"7\",\"refused\",\"refused\"],\
-                  [\"refused\",\"refused\",\"7\"]]\n";
+                  [\"refused\",\"refused\",\"7\"]]\n\
+                  [[\"7\",\"refused\",\"refused\",\"7\"],[\"refused\",\"7\",\"refused\"],[\"7\",\"refused\"],\
+                  [\"7\",\"refused\"],[\"7\",\"7\",\"refused\"],[\"7\",\"refused\",\"7\"],[\"7\",\"refused\",\"7\"],\
+                  [\"7\",\"refused\"],[\"7\",\"refused\"],[\"7\",\"refused\"]]\n";
     for is_debug in [false, true] {
         let folder = tempfile::tempdir().expect("a folder");
         run::packages(Some(&own), is_debug, folder.path());

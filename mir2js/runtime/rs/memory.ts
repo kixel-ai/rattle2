@@ -13,6 +13,16 @@ export interface Numbers {
 	fill(value: number, start: number, end: number): unknown;
 }
 
+/** The bytes of a `&str`, which have to stay UTF-8. Only TypeScript refuses a write there, as JavaScript can't freeze a typed array. */
+export interface ReadonlyBytes {
+	readonly length: number;
+	readonly [index: number]: number;
+	slice(start: number, end: number): ReadonlyBytes;
+}
+
+/** The bytes of a `&str` for Rattle's code, which never writes there. */
+export const textBlock = (block: ReadonlyBytes): Numbers => block as Numbers;
+
 /** What one slot holds. A pointer takes two: its block, and its index. */
 export type Slot = number | boolean | Limbs | Numbers | Slots;
 

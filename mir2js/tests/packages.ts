@@ -110,13 +110,29 @@ const CHECKS: Record<string, () => void> = {
 	"a Vec of a struct that is Copy"() {
 		const all = boundary.Vec_Sample_new();
 		boundary.Vec_Sample_push(all, true, 5, -1);
-		boundary.Vec_Sample_extend(all, ...boundary.Vec_Sample_as_slice(all));
+		const more = boundary.Vec_Sample_new();
+		boundary.Vec_Sample_push(more, true, 5, -1);
+		throws(() => boundary.Vec_Sample_extend(all, ...boundary.Vec_Sample_as_slice(all)), "also has as a &mut");
+		same(boundary.Vec_Sample_len(all), 1);
+		boundary.Vec_Sample_extend(all, ...boundary.Vec_Sample_as_slice(more));
 		same(boundary.Vec_Sample_set(all, 0, false, std.u64_from_js(2n ** 63n), 7), true);
 		const [isThere, isLast, at, level] = boundary.Vec_Sample_get(all, 0);
 		same([isThere, isLast, std.u64_to_js(at), level], [1, false, 2n ** 63n, 7]);
 		same(boundary.Vec_Sample_get(all, 1), [1, true, 5, -1]);
 		boundary.Vec_Sample_truncate(all, 1);
 		same(boundary.Vec_Sample_get(all, 1)[0], 0);
+	},
+
+	"a slice of what a call changes"() {
+		const all = bytes(1, 2, 3);
+		throws(() => std.Vec_u8_extend(all, ...std.Vec_u8_as_slice(all)), "also has as a &mut");
+		throws(() => std.Vec_u8_extend(all, std.Vec_u8_view_js(all), 0, 1), "also has as a &mut");
+		same(list(all), [1, 2, 3]);
+		std.Vec_u8_extend(all, ...std.Vec_u8_as_slice(bytes(4)));
+		same(list(all), [1, 2, 3, 4]);
+		const text = std.RattleString_from_js("né");
+		throws(() => std.RattleString_push_str(text, ...std.RattleString_as_str(text)), "also has as a &mut");
+		same(std.RattleString_to_js(text), "né");
 	},
 
 	"a value that a function took"() {
@@ -251,6 +267,13 @@ export function mistakes(all: std.Vec<"u8">, one: std.VecRef<"u8">, mut: std.Vec
 	viewTyped(Uint8Array, text);
 	// @ts-expect-error a view of a borrowed String
 	viewTyped(Uint8Array, part);
+	const [block] = std.RattleString_as_str(text);
+	// @ts-expect-error a write to a String's bytes
+	block[0] = 255;
+	// @ts-expect-error a write to all of them
+	block.fill(255);
+	// @ts-expect-error a String's bytes for a slice that a function may write to
+	boundary.reverse(...std.RattleString_as_str(text));
 	// @ts-expect-error a bigint for a number
 	std.Vec_u64_push(std.Vec_u64_new(), 5n);
 }

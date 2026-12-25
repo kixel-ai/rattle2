@@ -4,8 +4,8 @@
 // one as it is, whichever packages the two are in, and only a caller that asks for it pays for a copy.
 
 import { fail } from "./debug.ts";
-import { type Block, NOWHERE, type Slot, type Slots, num, numbersAt } from "./memory.ts";
-import { length } from "./wide.ts";
+import { type Block, NOWHERE, type ReadonlyBytes, type Slots, blockAt, lengthAt, num, numbersAt } from "./memory.ts";
+import { type Wide, length } from "./wide.ts";
 
 /** Where a `Vec` or a `String` is in memory: the four slots of its block, the index there, its capacity and its length. */
 class Place {
@@ -84,18 +84,78 @@ export function takeIf(isThere: boolean, it: Vec<string> | RattleString | undefi
 	return own === undefined ? [NOWHERE, 0, 0, 0] : take(own);
 }
 
-/** Whether one is where the other is, or is an element of it or in one. */
-function overlaps(one: Place, other: Place): boolean {
-	if (one.header === other.header) return Math.abs(one.index - other.index) < 4;
-	return one.header[one.index] === other.header || other.header[other.index] === one.header;
+/** Where a type has a `Vec` in memory. */
+export interface Layout {
+	/** How many slots one value has. */
+	readonly slots: number;
+	/** Each `Vec` in it, if it has any, and each array that has some. */
+	readonly owned?: () => readonly Owned[];
+}
+
+/** A slot, those that have to be these numbers of variants for it to be there, the layout of an element, and an array's length. */
+export type Owned = readonly [slot: number, when: readonly (readonly [slot: number, variant: number])[], of: Layout, count?: number];
+
+/** Values in memory, side by side, and as many more as there is room for. */
+interface Run {
+	readonly block: Block | ReadonlyBytes;
+	readonly index: number;
+	readonly count: number;
+	readonly room: number;
+	readonly of: Layout;
+}
+
+/** The `Vec` or the `String` that a reference leads to, if it is there. */
+export function lent(it: Place | undefined, of: Layout): Run | undefined {
+	return it && { block: it.header, index: it.index, count: 1, room: 1, of };
+}
+
+/** What a slice or a `&str` leads to. */
+export function view(block: Block | ReadonlyBytes, index: number, count: Wide, of: Layout): Run {
+	return { block, index, count: length(count), room: length(count), of };
+}
+
+/** Whether two have a slot in common. Two typed arrays can be views of the same memory. */
+function meets(one: Run, other: Run): boolean {
+	const [slots, others] = [one.room * one.of.slots, other.room * other.of.slots];
+	if (slots === 0 || others === 0) return false;
+	const [a, b] = [one.block, other.block];
+	if (a === b) return one.index < other.index + others && other.index < one.index + slots;
+	if (!ArrayBuffer.isView(a) || !ArrayBuffer.isView(b) || a.buffer !== b.buffer) return false;
+	const [size, otherSize] = [a.byteLength / a.length, b.byteLength / b.length];
+	const [start, otherStart] = [a.byteOffset + one.index * size, b.byteOffset + other.index * otherSize];
+	return start < otherStart + others * otherSize && otherStart < start + slots * size;
+}
+
+/** Whether the other is in what a value has, however deep. It looks at each `Vec` in there, but not at the elements of one that has none. */
+function has(own: Run, other: Run): boolean {
+	const left = [own];
+	for (let run = left.pop(); run !== undefined; run = left.pop()) {
+		if (meets(run, other)) return true;
+		if (run.of.owned === undefined) continue;
+		const owned = run.of.owned();
+		// A slot past the last element may still have what a `Vec` had there before.
+		const block = run.block as Block;
+		for (let i = 0; i < run.count; i++) {
+			const start = run.index + i * run.of.slots;
+			for (const [slot, when, of, count] of owned) {
+				if (!when.every(([tag, variant]) => block[start + tag] === variant)) continue;
+				const at = start + slot;
+				if (count !== undefined) left.push({ block, index: at, count, room: count, of });
+				else left.push({ block: blockAt(block, at), index: num(block, at + 1), count: lengthAt(block, at + 3), room: lengthAt(block, at + 2), of });
+			}
+		}
+	}
+	return false;
 }
 
 /**
- * Throws if two values that a call borrows overlap, as Rattle lets nothing else use what a `&mut` leads to. It sees a `Vec` or a
- * `String` in the block of the other, but not one that is deeper, such as in a `Vec` of that `Vec`.
+ * Throws if two values that a call borrows overlap, as Rattle lets nothing else use what a `&mut` leads to. It sees one that is in the
+ * other's elements, but not one that something else than a `Vec` leads to there, such as a `Box` or a map.
  */
-export function apart(one: Place | undefined, other: Place | undefined): void {
-	if (one !== undefined && other !== undefined && overlaps(one, other)) fail("a call borrows a Vec or a String that it also has as a &mut");
+export function apart(one: Run | undefined, other: Run | undefined): void {
+	if (one === undefined || other === undefined) return;
+	// The first also sees all of what a value without a `Vec` has.
+	if (has(one, other) || (other.of.owned !== undefined && has(other, one))) fail("a call borrows a Vec or a String that it also has as a &mut");
 }
 
 // Conversions. A caller writes each of them, as each costs something, and no other function here converts a value.

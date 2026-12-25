@@ -22,6 +22,7 @@ mod element;
 mod emit;
 mod fold;
 mod form;
+mod layout;
 mod library;
 mod lines;
 mod module;

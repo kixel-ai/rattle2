@@ -48,6 +48,7 @@ export class Values {
 		return pieces.map((piece) => {
 			const [[kind, of]] = Object.entries(piece);
 			if (kind === "part" || kind === "object") return parts[of];
+			if (kind === "view") return parts[of.part];
 			if (!of.when.every(([part, variant]) => parts[part] === variant)) return undefined;
 			const [block, index] = parts.slice(of.part);
 			return kind === "lent" ? new this.rs[of.class](block, index) : new this.rs[of.class](parts.slice(of.part, of.part + 4));
@@ -63,6 +64,10 @@ export class Values {
 			const [[kind, of]] = Object.entries(piece);
 			if (kind === "part" || kind === "object") {
 				parts[of] = values[i];
+				return;
+			}
+			if (kind === "view") {
+				parts[of.part] = values[i];
 				return;
 			}
 			const isThere = of.when.every(([part, variant]) => parts[part] === variant);

@@ -4,6 +4,7 @@ use crate::config::{Exports, OfVec};
 use crate::describe::{Describer, Description, Function};
 use crate::element::{Element, Elements};
 use crate::emit::{Emitter, Scheme};
+use crate::layout::Layouts;
 use crate::shell::{self, Parameter, Shell};
 use rattle_ir::export::{Crossing, ExportId, ExportSchema};
 use rattle_ir::interface::Interface;
@@ -264,11 +265,12 @@ impl<'t> Module<'t> {
             }
         }
         let names = emitter.finish()?;
-        let mut text = String::new();
+        let (mut text, mut layouts) = (String::new(), Layouts::default());
         for (number, shell) in &self.shells {
             let (inner, known) = names.get(*number).ok_or("a shell has no function")?;
-            text += &shell.write(emitter, inner, known)?;
+            text += &shell.write(emitter, &mut layouts, inner, known)?;
         }
+        text += &layouts.write(emitter)?;
         Ok((text, self.describer.description))
     }
 }

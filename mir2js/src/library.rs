@@ -107,7 +107,7 @@ impl Text {
     /// What a program that uses the package sees.
     pub fn index(&self, shells: &str, elements: &[Element]) -> String {
         let mut text = format!(
-            "{HEAD}{}\nexport type {{ RattleString, RattleStringRef, RattleStringRefMut, Vec, VecRef, VecRefMut, Wide }} from \"./rs.ts\";\n\n{shells}",
+            "{HEAD}{}\nexport type {{ ReadonlyBytes, RattleString, RattleStringRef, RattleStringRefMut, Vec, VecRef, VecRefMut, Wide }} from \"./rs.ts\";\n\n{shells}",
             self.import(".", &self.names)
         );
         for element in elements {

@@ -1,7 +1,8 @@
 deps = []
 
-# `snek ffi` reads the exports here. No package has the Rust.
+# `snek ffi` reads the exports here. No package has the Rust, so nothing tests it.
 [rs]
+targets = []
 exports = [
   "lent::cases::impl-Mark::new",
   "lent::cases::impl-Page::bytes",

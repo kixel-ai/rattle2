@@ -7,6 +7,7 @@ members = [
   "migrate",
   "mir2js",
   "mir2llvm",
+  "mir2llvm-tv",
   "mir2rs",
   "mir2wasmgc",
   "model",
@@ -78,6 +79,12 @@ opt-level = 3
 # The build of each generated crate translates its MIR, for each target of `snek test`, and `snek test` does it for the keys of its
 # passes. The tests of `mir2js` and `mir2wasmgc` translate the largest crates. All that takes ten times as long without optimizations.
 [profile.dev.package.mir2js]
+opt-level = 3
+
+[profile.dev.package.mir2llvm]
+opt-level = 3
+
+[profile.dev.package.mir2llvm-tv]
 opt-level = 3
 
 [profile.dev.package.mir2rs]

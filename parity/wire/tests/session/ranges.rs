@@ -1,7 +1,7 @@
 //! A peer of plain bytes asks moq-net's publisher and ours for the same ranges of the same track, and changes them. Both have to say
 //! the same of each group, at the same time. Time is tokio's, and passes at once when nobody has anything to do.
 
-use super::common::{during, origin};
+use super::common::during;
 use super::driver::Driver;
 use super::port::VERSION;
 use super::session_wire::{
@@ -11,7 +11,7 @@ use moq_net::frame::Frame;
 use moq_net::transport::Error as _;
 use moq_net::transport::memory;
 use moq_net::transport::poll::{RecvStream as _, SendOptions, SendStream as _, Session as _};
-use moq_net::{Server, Session, Timescale, Timestamp, Version, group, origin, track};
+use moq_net::{Server, Session, Timescale, Timestamp, Version, cache, group, origin, track};
 use moq_session::{
     Config, Endpoint, Group, Identity, Info, Limits, Origin, Probing, RangeLimits, Rights, Track,
 };
@@ -301,6 +301,8 @@ impl Said {
             };
             if is_old(Some(its)) || is_old(self.streams.get(key)) {
                 self.streams.insert(*key, its.clone());
+                // The name goes with the stream: they may name a group that they reset, which we may send whole.
+                self.lost.remove(key);
                 if let Some(why) = ours.lost.get(key) {
                     self.lost.insert(*key, *why);
                 }
@@ -436,20 +438,13 @@ fn frame(key: u64, is_timed: bool) -> Frame {
     Frame::new(time, payload(key))
 }
 
-/// moq-net says nothing more of a group that is open for so many milliseconds.
-const MINUTE: u64 = 60_000;
-
-fn waits(steps: &[Step]) -> u64 {
-    let time = |it: &Step| match it {
-        Step::Wait(time) => *time,
-        _ => 0,
-    };
-    steps.iter().map(time).sum()
-}
-
 impl Side {
     async fn theirs(is_timed: bool) -> (Side, memory::Session) {
-        let origin = origin();
+        // By default its cache gives up an open group that nobody touched for 30 s, and asks for the rest of it again. Our tracks keep theirs.
+        let mut config = origin::Config::default();
+        config.pool = cache::Pool::new(cache::Config::default());
+        let (origin, driver) = origin::Producer::new(config);
+        tokio::spawn(moq_net::clock::run(driver));
         let route = origin.route("a", origin::RouteOptions::hidden()).unwrap();
         let mut info = track::Info::default().with_max_age(None);
         if is_timed {
@@ -882,8 +877,7 @@ impl Case {
                 }
                 Step::Wait(_) | Step::End | Step::Fin => true,
             });
-        let time = waits(&self.before) + waits(&self.after);
-        is_fair && open.is_empty() && time < MINUTE
+        is_fair && open.is_empty()
     }
 
     /// The first step after which the two publishers said something else, and what.
@@ -1292,6 +1286,49 @@ fn we_answer_as_they_do() {
             ],
             vec![Fin, Wait(6000), Put(7), End],
         ),
+        (
+            // moq-net's cache would give group 5 up by default.
+            "an open group that nobody touches for longer than a cache keeps it",
+            vec![],
+            vec![Asked::ALL],
+            vec![
+                Begin(5),
+                Wait(12_000),
+                Put(11),
+                Wait(36_000),
+                edit(&[], &[from(Anchor::At(2, 1))]),
+                Put(14),
+                Finish(5),
+            ],
+        ),
+        (
+            // moq-net resets group 2 as too old, and names it at the end.
+            "a group that gets too old while the ranges change",
+            vec![Begin(2), Put(4)],
+            vec![
+                from(Anchor::Live(Some(10_850), None)),
+                from(Anchor::Joined(0, 0, Some(0))),
+                Asked::ALL,
+            ],
+            vec![
+                edit(&[1], &[]),
+                edit(
+                    &[0],
+                    &[within(Anchor::Joined(4, 0, None), Anchor::At(3, 0))],
+                ),
+                Wait(12_000),
+                edit(&[2], &[]),
+                edit(
+                    &[],
+                    &[live(0, Some(10_850)), from(Anchor::Joined(0, 0, None))],
+                ),
+                edit(&[5], &[]),
+                edit(&[], &[from(Anchor::At(2, 1))]),
+                Finish(2),
+                Fin,
+                End,
+            ],
+        ),
     ];
     for (name, before, ranges, after) in cases {
         let case = Case {
@@ -1536,12 +1573,7 @@ impl Dice {
                         });
                     }
                 }
-                6 => {
-                    let time = self.pick(&[500, 2000, 12_000]);
-                    if waits(&steps) + time < MINUTE {
-                        steps.push(Step::Wait(time));
-                    }
-                }
+                6 => steps.push(Step::Wait(self.pick(&[500, 2000, 12_000]))),
                 7 => {
                     let end = key + 1 + self.below(3);
                     if (key..end).all(|it| !known.contains(&it)) {

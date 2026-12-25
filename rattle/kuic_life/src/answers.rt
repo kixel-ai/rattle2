@@ -7,6 +7,7 @@ pub struct Answers {
     heard: u64,
     /// The next one that gets an answer.
     next: u64,
+    ghost less: { (heard ≤ next) × (1 ≤ next) },
 }
 
 impl Answers {
@@ -15,7 +16,10 @@ impl Answers {
     }
 
     /// A packet of the peer's came. Says whether it gets an answer.
-    pub fn hear(&mut self) -> bool {
+    pub fn hear(&mut self) -> bool
+        ensures { self.new.heard ≡ min (self.old.heard + 1) (2 ^ 64 - 1) }
+        ensures doubles { (result ≡ leb self.old.next self.new.heard) × (self.new.next ≡ cond result (min (self.old.next * 2) (2 ^ 64 - 1)) self.old.next) }
+    {
         self.heard = self.heard.saturating_add(1);
         if self.heard < self.next {
             return false;

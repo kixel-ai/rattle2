@@ -63,3 +63,8 @@ Features in the pinned Rattle checkout (`~/.cache/rattle2/<commit>/src/rattle`) 
 | Custom `dyn` pointers & `#[macro_derive]` | yes | `#[dyn_form]`, `#[tail_form]`, `#[tail_ref_form]` for custom `dyn`-capable smart pointers; `macro_rules!` can emit contracts/ghost fields and `#[macro_derive(attributes(..))]` provides non-proc derives (`MACROS.md`). |
 | `#![dialect(Rust)]` & `std::lang::rust::native` | yes | Compile `.rt` files with `#![dialect(Rust)]` in Rattle's Rust dialect (panicking arith, loose traits, `cfg`) and opt back into lawful native traits selectively via `std::lang::rust::native`. |
 | Native build levers (PGO, LTO, incremental) | native | `o3`, `whole_program` (LTO), `profile` (PGO), `--processor`, `rattle build --unproved --incremental/--watch`, `tools/frames` (inlined O3 profile symbols), classical axioms (`Prim.Axiom.{lem,ac}`). |
+
+## Exports
+
+- `&[u128]`: `[rs]` can't export a function that takes it for armv7, where Rust aligns its elements less than Rattle does, and `[c]` refuses it on every target.
+- A program's `[rs]` can export a library's functions by name (`origin_judge::lag::budget` in [`moq_origin`](/rattle/moq_origin/snek.toml)), without wrappers.

@@ -86,7 +86,7 @@ const goes = () => {
 	}, PATIENCE);
 };
 
-const server = createServer(async (request, response) => {
+const serve = async (request, response) => {
 	const { pathname } = new URL(request.url, "http://localhost");
 	if (!pathname.startsWith(`/${key}`)) {
 		response.writeHead(404).end();
@@ -122,7 +122,15 @@ const server = createServer(async (request, response) => {
 		const body = readFileSync(file);
 		give(isScript ? "text/javascript" : "application/octet-stream", type === ".ts" ? stripTypeScriptTypes(String(body)) : body);
 	}
-}).listen(0, "127.0.0.1");
+};
+const server = createServer((request, response) =>
+	serve(request, response).catch((it) => {
+		// Only the script that asked fails, such as for TypeScript that Node can't read. The others go on.
+		console.error(`${request.url}: ${it?.stack ?? it}`);
+		if (!response.headersSent) response.writeHead(500);
+		response.end();
+	}),
+).listen(0, "127.0.0.1");
 await once(server, "listening");
 
 const profile = mkdtempSync(join(tmpdir(), "chromium-"));

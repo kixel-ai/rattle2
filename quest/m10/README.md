@@ -10,4 +10,4 @@
 
 - Follow the split of [`rattle/KUIC_PORTING.md`](/rattle/KUIC_PORTING.md), and split its crates again, since each should stay near 1,000 lines and far below 3,000 functions.
 - Cryptography stays behind `kuic`'s traits, whose contracts are assumptions. Time and randomness are arguments.
-- One endpoint's proof says nothing of two that talk. Check single-connection progress in [`kuic-connection.md`](/quest/m10/kuic-connection.md) and full multi-endpoint/congestion/flow-control/endpoint liveness in [`m12`'s protocol-liveness suite](/quest/m12/protocol-liveness/kuic-connection-endpoint.md), and call both tested within their model bounds.
+- One endpoint's proof says nothing of two that talk. Check single-connection progress in [`kuic-connection.md`](/quest/m10/kuic-connection.md), and call it tested within its model bounds.

@@ -8,7 +8,7 @@
 
 - **Node:** port `ffi/node`, which has no C ABI in between, as an addon in Rattle that imports Node-API.
 - **React Native:** rust2 [dropped it](https://github.com/kixel-ai/rust2/pull/1597). Take `ffi/src/jsi.rs`, `ffi/runtime/rt.jsi.hpp`, `ffi/runtime/rt.rn.ts` and the host in `ffi/tests/rn_host.cpp` from [`54aca9e5`](https://github.com/kixel-ai/rust2/tree/54aca9e513c75d4eb2a312d1981ba06377789cd5/ffi), and bring them up to the core's `Api`.
-- **One API:** share one `.d.ts` generator from the `Api` in `snek-ffi` across Node, React Native, and [`mir2js`](/quest/m14/mir2js/unified-api-and-js-std.md): whichever of this quest or [`unified-api-and-js-std.md`](/quest/m14/mir2js/unified-api-and-js-std.md) lands first builds the shared module in `snek-ffi` and the other consumes it directly. Values proven `<= 2^53 - 1` (via `rattle-ir` range facts or `Repr::valid`, such as bounded lengths and offsets) are branded `U53` (`number`); general `usize`/`isize` (64-bit in Rattle) and `u64`/`i64`/`u128`/`i128` are branded `number | Limbs` (as in rust2's `int.ts`), never `bigint`.
+- **One API:** share one `.d.ts` generator from the `Api` in `snek-ffi` across Node, React Native, and the web backend (`snek js` / WasmGC): whichever of this quest or [Wrap and verify MoQ's proven cores for the web](/quest/m14/mir2js-collections-and-moq.md) lands first builds the shared module in `snek-ffi` and the other consumes it directly. Values proven `<= 2^53 - 1` (via `Repr::valid`, such as bounded lengths and offsets) are branded `U53` (`number`); general `usize`/`isize` (64-bit in Rattle) and `u64`/`i64`/`u128`/`i128` are branded `number | Limbs` (as in rust2's `int.ts`), never `bigint`.
 - **No silent conversion:** by [the rule in m13](/quest/m13/README.md), a `String` or a `Vec` is a type of the shared runtime (`js_std`), with zero-copy `Uint8Array` input for `&[u8]` and explicit `.view()` / `.intoUint8Array()` / `.copy()` / `fromString()` conversions.
 - **Unified disposal:** owned handles implement `[Symbol.dispose]()` across all three targets (closing native handles in Node/React Native, and a zero-cost no-op in release / use-after-dispose guard in debug on `snek js`) so `using` code switches between native and plain TypeScript by changing only its import.
 
@@ -32,7 +32,6 @@
 ## Related
 
 - [MoQ's cores in TypeScript](/quest/m14/mir2js-collections-and-moq.md) - shares the TypeScript API
-- [Unified Api TypeScript surface, Symbol.dispose, and layout-erased Vec](/quest/m14/mir2js/unified-api-and-js-std.md) - shares the `snek-ffi` `.d.ts` generator module (whichever lands first builds it and the other consumes it)
 
 ## Hosts
 

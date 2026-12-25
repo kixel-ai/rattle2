@@ -31,10 +31,6 @@ Decided 2026-12-25: ✅ delete all mutant/planted runners, `plant!`/`Mistake` fa
   - Confirm `rg --hidden --glob '!.git' "plant!|planted\.py|planted\.sh|planted\.txt|enum Mistake|MIR2RS_PLANTED|MIR2JS_PLANTED"` has zero hits outside `wasm2lean/` (retired separately) and historical quest commentary.
   - Run `just ci` via `quest gate` and verify every remaining gate passes cleanly (`prove`, `clippy`, `tools`, `mir2llvm`, `mir2js`, `snek-ffi`, `snek-ffi-c`, `snek-ffi-libraries`, `snek-ffi-python`, `crates`, `emit`, `native`, `ffi`, `quest-check`).
 
-## Closes
-
-- [snek-ffi's planted mistakes are tested as one step](https://github.com/kixel-ai/rattle2/issues/280)
-
 ## Related
 
 - [Retire kodecs_h265 and rbsp shadow ports after kodecs graduation](/quest/m9/graduate/retire-kodecs-h265.md) - no longer needs `mir2rs/tests/planted.txt` migration

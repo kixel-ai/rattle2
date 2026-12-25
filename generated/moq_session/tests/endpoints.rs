@@ -528,11 +528,24 @@ fn a_range_starts_and_ends_within_groups() {
     }
 }
 
-/// A start at a time is the group that contains it, which is the newest that doesn't start after it.
+/// A start at a time is the group that contains it, or else the next one. A group without times ends right after its key, as its
+/// GROUP_END says.
 #[test]
 fn a_start_at_a_time_finds_its_group() {
     let keys = [10, 20, 30];
-    for (time, first) in [(9, 0), (10, 0), (19, 0), (20, 1), (29, 1), (30, 2), (99, 2)] {
+    let cases = [
+        (9, 0),
+        (10, 0),
+        (11, 1),
+        (19, 1),
+        (20, 1),
+        (21, 2),
+        (29, 2),
+        (30, 2),
+        (31, 3),
+        (99, 3),
+    ];
+    for (time, first) in cases {
         for is_early in [false, true] {
             let mut end = endpoint();
             let source = end.open_track().unwrap();

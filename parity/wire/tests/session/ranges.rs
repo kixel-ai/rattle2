@@ -160,17 +160,23 @@ impl Peer {
             match it {
                 Answer::Start(id, start, edge) => {
                     let before = said.starts.insert(id, (start, edge));
-                    assert_eq!(before, None, "a second START for {id}");
+                    said.check(before.is_none(), || format!("a second START for {id}"));
                 }
                 Answer::End(end) => {
-                    assert_eq!(said.end, None, "a second END");
+                    said.check(said.end.is_none(), || "a second END".to_string());
                     said.end = Some(end);
                 }
                 Answer::Lost(why, from, end) => {
-                    assert!(!said.starts.is_empty(), "a name before the first START");
+                    said.check(!said.starts.is_empty(), || {
+                        "a name before the first START".to_string()
+                    });
                     for key in from..end {
-                        let before = said.lost.insert(key, why);
-                        assert_eq!(before, None, "{key} is lost twice");
+                        // The first word counts.
+                        if let Some(before) = said.lost.get(&key) {
+                            said.twice.get_or_insert((key, *before, why));
+                        } else {
+                            said.lost.insert(key, why);
+                        }
                     }
                 }
             }
@@ -181,10 +187,10 @@ impl Peer {
             .filter(|it| it.bytes.first() == Some(&0))
         {
             if let Some(slice) = slice(&it.bytes) {
-                assert_eq!(slice.subscription, 3);
+                said.check(slice.subscription == 3, || "another's group".to_string());
                 let key = slice.key;
                 let before = said.streams.insert(key, (slice, it.over));
-                assert!(before.is_none(), "{key} has two streams");
+                said.check(before.is_none(), || format!("{key} has two streams"));
             }
         }
         said
@@ -199,9 +205,19 @@ struct Said {
     lost: BTreeMap<u64, Why>,
     streams: BTreeMap<u64, (Slice, Option<Over>)>,
     over: Option<Over>,
+    /// The first rule that it broke, whatever the other one says.
+    broken: Option<String>,
+    /// A group that it named a second time, and as what.
+    twice: Option<(u64, Why, Why)>,
 }
 
 impl Said {
+    fn check(&mut self, is_right: bool, what: impl FnOnce() -> String) {
+        if !is_right && self.broken.is_none() {
+            self.broken = Some(what());
+        }
+    }
+
     /// Its streams, without what the draft leaves to a publisher.
     fn sent(&self) -> BTreeMap<u64, (Slice, Option<Over>)> {
         let mut streams = self.streams.clone();
@@ -664,6 +680,61 @@ impl Case {
         self.ranges.iter_mut().chain(added.flatten())
     }
 
+    /// Whether each step is one that a publisher and a peer may take, and that [`Dice`] would: so a shorter case differs for the same
+    /// kind of reason.
+    fn is_fair(&self) -> bool {
+        let is_live = |it: &Asked| {
+            it.end == Anchor::None && matches!(it.start, Anchor::Live(..) | Anchor::Joined(..))
+        };
+        let mut known = BTreeSet::new();
+        let mut open = BTreeSet::new();
+        let mut made: BTreeSet<u64> = BTreeSet::new();
+        let mut live: BTreeMap<u64, bool> = BTreeMap::new();
+        let mut next = 0;
+        let mut ask = |live: &mut BTreeMap<u64, bool>, it: &Asked, newest: u64| {
+            live.insert(next, is_live(it));
+            next += 1;
+            match it.start {
+                Anchor::Joined(key, _, age) => {
+                    key <= newest && (age.is_none() || it.end == Anchor::None)
+                }
+                Anchor::Live(_, age) => age.is_none() || it.end == Anchor::None,
+                _ => true,
+            }
+        };
+        if !self.ranges.iter().all(|it| ask(&mut live, it, 0)) {
+            return false;
+        }
+        self.before.iter().chain(&self.after).all(|step| match step {
+            Step::Put(key) | Step::Begin(key) => {
+                if made.is_empty() {
+                    known.extend(0..*key);
+                }
+                if matches!(step, Step::Begin(_)) {
+                    open.insert(*key);
+                }
+                made.insert(*key);
+                known.insert(*key)
+            }
+            Step::Gap(from, end) => (*from..*end).all(|key| known.insert(key)),
+            Step::Frame(key) => open.contains(key),
+            Step::Finish(key) => open.remove(key),
+            // If the newest group is lost, we join at the one before it, and moq-net after it.
+            Step::Abort(key) => open.remove(key) && made.last() > Some(key),
+            Step::Update(edit) => {
+                let newest = known.last().copied().unwrap_or(0);
+                let is_added = edit.add.iter().all(|it| ask(&mut live, it, newest));
+                let is_removed = edit.remove.iter().all(|id| live.remove(id).is_some());
+                let is_retuned = edit.retune.iter().all(|(id, _, _, age)| {
+                    live.get(id)
+                        .is_some_and(|is_live| *is_live || age.is_none())
+                });
+                is_added && is_removed && is_retuned && !live.is_empty()
+            }
+            Step::Wait(_) | Step::End | Step::Fin => true,
+        })
+    }
+
     /// The first step after which the two publishers said something else, and what.
     fn differs(&self) -> Option<String> {
         let Case {
@@ -679,6 +750,17 @@ impl Case {
             ranges.iter().chain(added.flatten())
         };
         let [mut theirs, ours] = both(before, ranges, after);
+        // moq-net may name a group again once an update adds a range that has it, and the draft has each named once.
+        if let Some(twice) = ours.iter().find_map(|it| it.twice) {
+            return Some(format!("ours is lost twice: {twice:?}"));
+        }
+        for (name, all) in [("theirs", &theirs), ("ours", &ours)] {
+            for (at, it) in all.iter().enumerate() {
+                if let Some(broken) = &it.broken {
+                    return Some(format!("after {at}, {name}: {broken}\n  {}", show(it)));
+                }
+            }
+        }
         let joins = asked().any(|it| matches!(it.start, Anchor::Joined(..)));
         let (mut next, mut has_update) = (0, false);
         let (mut known, mut late) = (BTreeSet::new(), BTreeSet::new());
@@ -851,6 +933,12 @@ fn we_answer_as_they_do() {
             ],
         ),
         (
+            "a slice that ends with its group",
+            puts(0..2),
+            vec![within(Anchor::At(0, 0), Anchor::At(1, 1))],
+            vec![End, Fin],
+        ),
+        (
             "another range in place of one",
             puts(0..10),
             vec![Asked::groups(0, 2)],
@@ -979,6 +1067,18 @@ fn we_answer_as_they_do() {
             vec![Put(8), End, Fin],
         ),
         (
+            "a time after the end of a group",
+            vec![Put(10), Gap(11, 20), Put(20)],
+            vec![from(Anchor::Time(19))],
+            vec![Put(40), End, Fin],
+        ),
+        (
+            "an end at a time after the end of a group",
+            vec![Put(10), Gap(11, 20), Put(20)],
+            vec![within(Anchor::Time(10), Anchor::Time(19))],
+            vec![Put(40), End, Fin],
+        ),
+        (
             "a track that ended before",
             vec![Put(0), Put(1), End],
             vec![Asked::groups(1, 4), live(0, None), Asked::groups(7, 9)],
@@ -1077,10 +1177,9 @@ impl Dice {
         };
         live.extend((0..).zip(ranges.iter().map(is_live)));
         let mut next = ranges.len() as u64;
-        let mut known = BTreeSet::new();
+        let (mut known, mut made) = (BTreeSet::new(), BTreeSet::new());
         let mut open = BTreeSet::new();
         let mut steps = Vec::new();
-        let mut has_group = false;
         let (quiet, count) = (self.below(8), 4 + self.below(16));
         for at in 0..count {
             // Most groups come in order.
@@ -1091,6 +1190,7 @@ impl Dice {
                 _ => newest,
             };
             let kind = self.below(if at < quiet { 8 } else { 12 });
+            let before = steps.len();
             match kind {
                 0..=2 if known.insert(key) => steps.push(Step::Put(key)),
                 3 if known.insert(key) => {
@@ -1105,7 +1205,7 @@ impl Dice {
                 5 => {
                     if let Some(key) = open.pop_first() {
                         let is_lost = self.below(3) == 0;
-                        if is_lost && key + 1 == newest {
+                        if is_lost && made.last() == Some(&key) {
                             // If the newest group is lost, we join at the one before it, and moq-net after it.
                             known.insert(newest);
                             steps.push(Step::Put(newest));
@@ -1146,11 +1246,14 @@ impl Dice {
                 }
                 _ => {}
             }
-            if let [.., Step::Put(key) | Step::Begin(key)] = steps[..]
-                && !std::mem::replace(&mut has_group, true)
-            {
-                // `play` calls those before the first group a gap.
-                known.extend(0..key);
+            for it in &steps[before..] {
+                if let Step::Put(key) | Step::Begin(key) = it {
+                    if made.is_empty() {
+                        // `play` calls those before the first group a gap.
+                        known.extend(0..*key);
+                    }
+                    made.insert(*key);
+                }
             }
         }
         let first = steps.iter().position(|it| matches!(it, Step::Update(_)));
@@ -1218,10 +1321,9 @@ fn shrink(mut case: Case) -> Case {
                 }
             }
         }
-        // An update may name a range that isn't there any more, which closes the connection.
-        let smaller = others.into_iter().find(|it| {
-            !it.ranges.is_empty() && it.differs().is_some_and(|it| !it.contains("Closed"))
-        });
+        let smaller = others
+            .into_iter()
+            .find(|it| !it.ranges.is_empty() && it.is_fair() && it.differs().is_some());
         match smaller {
             Some(it) => case = it,
             None => return case,
@@ -1236,6 +1338,7 @@ fn we_answer_anything_as_they_do() {
     let first = number("SEED", 0);
     for seed in first..first + number("SCRIPTS", 300) {
         let case = Dice(seed).case();
+        assert!(case.is_fair(), "{seed}: {case:?}");
         if case.differs().is_some() {
             let case = shrink(case);
             panic!("{seed}: {case:?}\n{}", case.differs().unwrap());

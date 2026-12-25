@@ -39,8 +39,12 @@ struct Wish {
 #[derive(Clone, Copy)]
 struct Stop {
     now: u64,
-    /// The least that it ever was.
-    least: u64,
+    /// The least of those before that its group had got to, so that the stream may have stopped there.
+    reached: u64,
+    /// How many frames may have gone out before the last change.
+    gone: u64,
+    /// The group had ended when it got its stream.
+    was_finished: bool,
 }
 
 /// All that a peer asked for, all that the publisher did, and all that the peer was told. Each number that a call fails with is
@@ -122,9 +126,12 @@ impl Audit {
         }
     }
 
-    pub fn retire(&mut self, id: usize) {
-        if let Some(it) = self.asked.get_mut(id) {
-            it.is_live = false;
+    /// The peer wants none of these any more, all at once.
+    pub fn retire(&mut self, ids: &[u64]) {
+        'ids: for id in ids {
+            if let Some(it) = self.asked.get_mut(usize::try_from(*id).unwrap_or(usize::MAX)) {
+                it.is_live = false;
+            }
         }
         self.restop();
     }
@@ -419,7 +426,8 @@ impl Audit {
         }
         self.sent.insert(key, rank);
         let stop = self.stop(key).unwrap_or(u64::MAX);
-        self.open.insert(key, Stop { now: stop, least: stop });
+        let was_finished = matches!(self.shown.get(&key), Some(it) if it.is_finished);
+        self.open.insert(key, Stop { now: stop, reached: u64::MAX, gone: 0, was_finished });
         Ok(())
     }
 
@@ -445,14 +453,26 @@ impl Audit {
         self.asked.iter().filter(|it| it.covers(key)).map(|it| it.stops(key)).max()
     }
 
+    /// How many frames a group has.
+    fn frames(&self, key: u64) -> u64 {
+        match self.shown.get(&key) {
+            Some(it) => it.frames,
+            None => 0,
+        }
+    }
+
     /// Some ranges may stop elsewhere now.
     fn restop(&mut self) {
         let keys: Vec<u64> = self.open.keys().copied().collect();
         'open: for key in keys {
             let Some(now) = self.stop(key) else { continue };
+            let frames = self.frames(key);
             if let Some(it) = self.open.get_mut(&key) {
+                if frames >= it.now {
+                    it.reached = it.reached.min(it.now);
+                }
+                it.gone = it.gone.max(frames.min(it.now));
                 it.now = now;
-                it.least = it.least.min(now);
             }
         }
     }
@@ -469,9 +489,16 @@ impl Audit {
     /// The stream of a group ended by itself after its frames from `first` to before `frames`, and says that the group did before `end`, if it does.
     pub fn close(&mut self, key: u64, first: u64, frames: u64, end: Option<u64>) -> Result<(), u64> {
         let Some(stop) = self.open.remove(&key) else { return Err(60) };
+        if frames > stop.now.max(stop.gone).max(first) {
+            return Err(67);
+        }
         let Some(end) = end else {
             let is_empty = frames == 0 && matches!(self.shown.get(&key), Some(it) if it.is_finished && it.frames == 0);
-            return if is_empty || frames >= stop.least.max(first) { Ok(()) } else { Err(65) };
+            // Whoever gets the last frame of a group that ended hears that, also if it wanted no more.
+            if stop.was_finished && !is_empty && matches!(self.shown.get(&key), Some(it) if it.frames == frames) {
+                return Err(66);
+            }
+            return if is_empty || frames >= stop.now.min(stop.reached).max(first) { Ok(()) } else { Err(65) };
         };
         if end <= key {
             return Err(61);

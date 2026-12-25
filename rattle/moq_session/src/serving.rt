@@ -128,10 +128,17 @@ fn age(number: usize) -> Option<Duration> {
     }
 }
 
-/// A range around the newest group.
-fn range(script: &mut Script<'_>, next: u64) -> Range {
+/// A range around the newest group, or one that ends within a group that is `under_way`.
+fn range(script: &mut Script<'_>, next: u64, under_way: Option<u64>) -> Range {
     let (how, place, long) = (script.byte(), script.byte(), script.byte());
     let near = next.saturating_add(place as u64 % 16).saturating_sub(10);
+    if let Some(key) = under_way {
+        if place % 4 == 3 {
+            let start = Position { group: key.saturating_sub(place as u64 / 64), frame: 0 };
+            let end = Position { group: key, frame: 1 + long as u64 % 5 };
+            return Range { start: Some(Anchor::Absolute(start)), end: Some(Anchor::Absolute(end)), ..Range::OPEN }.with_policy(policy(how / 32));
+        }
+    }
     let at = Position { group: near, frame: if place / 16 % 4 == 0 { place as u64 / 64 } else { 0 } };
     let max = age(place / 16);
     let start = match how % 8 {
@@ -153,6 +160,11 @@ fn range(script: &mut Script<'_>, next: u64) -> Range {
 
 impl Scene {
     // ---- What the publisher does
+
+    /// The first group that isn't over.
+    fn under_way(&self) -> Option<u64> {
+        Some(self.making.first()?.key)
+    }
 
     fn begin(&mut self, key: u64, frames: usize, is_finished: bool) {
         if key >= KEYS || !self.audit.is_free(key) {
@@ -243,10 +255,11 @@ impl Scene {
     /// Asks for up to 3 other ranges, wants some no more, and wants one otherwise. Something is left to want.
     fn update(&mut self, script: &mut Script<'_>) -> Result<(), u64> {
         let how = script.byte();
+        let under_way = self.under_way();
         let mut add = Vec::new();
         'add: for _ in 0..how % 4 {
             if self.audit.asked().saturating_add(add.len()) < 24 {
-                add.push(range(script, self.audit.next()));
+                add.push(range(script, self.audit.next(), under_way));
             }
         }
         let mut remove = Vec::new();
@@ -268,9 +281,7 @@ impl Scene {
         if let Some(group) = wanted_group {
             self.wanted = Some(self.wanted.unwrap_or(0).max(group));
         }
-        'removed: for id in remove.iter() {
-            self.audit.retire(usize::try_from(*id).unwrap_or(usize::MAX));
-        }
+        self.audit.retire(remove.as_slice());
         'added: for it in add.iter() {
             self.audit.ask(*it);
         }
@@ -538,7 +549,7 @@ pub(crate) fn serve(bytes: &[u8]) -> Result<u64, u64> {
     }
     let mut ranges = Vec::new();
     'ranges: for _ in 0..1 + before / 32 {
-        ranges.push(range(&mut script, scene.audit.next()));
+        ranges.push(range(&mut script, scene.audit.next(), scene.under_way()));
     }
     'asked: for it in ranges.iter() {
         scene.audit.ask(*it);

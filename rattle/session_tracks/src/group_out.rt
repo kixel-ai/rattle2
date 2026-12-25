@@ -321,8 +321,9 @@ impl<F: Framing> GroupOut<F> {
                 return false;
             }
             if self.frames.left() == 0 && self.slice.end.is_some_and(|end| self.next >= end) {
-                // The subscriber wants none of the rest, and nobody says whether there is any.
-                self.finish(false);
+                // The subscriber wants none of the rest, but hears it if there is none.
+                let is_whole = matches!(engine.poll(self.reader, waker), Step::Finished(_));
+                self.finish(is_whole);
                 return false;
             }
             match engine.poll(self.reader, waker) {

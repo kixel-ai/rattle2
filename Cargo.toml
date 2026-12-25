@@ -4,7 +4,6 @@ members = [
   "generated/*",
   "json",
   "kuic_buffer",
-  "migrate",
   "mir2js",
   "mir2llvm",
   "mir2llvm-tv",
@@ -32,8 +31,8 @@ members = [
   "wait",
   "worker",
 ]
-# Checkouts there have workspaces of their own, which Cargo looks for only after it tried one that it already knows.
-exclude = [".tmp"]
+# Both have workspaces of their own. Cargo looks for those of the checkouts in `.tmp` only after it tried one that it already knows.
+exclude = [".tmp", "migrate"]
 resolver = "3"
 
 [workspace.package]

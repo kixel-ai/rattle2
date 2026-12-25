@@ -3,11 +3,13 @@ name = "migrate"
 version = "0.0.0"
 description = "Turns Rust into native Rattle, as far as that is mechanical"
 license = "MIT"
-edition.workspace = true
-publish.workspace = true
+edition = "2024"
+publish = false
 
 [dependencies]
 ra_ap_syntax = "0.0.373"
 
-[lints]
-workspace = true
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[workspace]

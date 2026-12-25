@@ -117,6 +117,11 @@ fn refused(why: &Refused<'_>, out: &mut Vec<u8>) {
             numbers(way, out);
         }
         Refused::NoStandIn(at, name) => named(6, *at, name, out),
+        Refused::TwoCommits(at, path) => named(7, *at, path, out),
+        Refused::OtherSources(at, other, harness) => {
+            named(8, *at, harness, out);
+            number(*other as u64, out);
+        }
     }
 }
 

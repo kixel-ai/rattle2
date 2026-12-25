@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Open
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kuic_core.specs.Lemmas.Dated use dated_drains, dated_flight, dated_new, dated_same
+from Rattle.kuic_core.specs.Lemmas.Lasts use
+    keeps_numbers, lasts, lasts_comes, lasts_moves, lasts_numbers, lasts_refl, lasts_stays, lasts_then, stays_after, stays_before
+from Rattle.kuic_core.specs.Lemmas.Numbers use
+    comes_left, counted_drains, counted_flight, counted_keeps, counted_new, counted_numbers, counted_only, counted_sent, fresh_keys, fresh_new, fresh_numbers,
+    fresh_only, fresh_sent, good, good_left
+from Rattle.kuic_core.specs.Lemmas.Watched use
+    arms_watches, watches_arms, watches_closed, watches_drains, watches_flight, watches_new, watches_set, watches_stays
+from Rattle.kuic_life.specs.Lemmas.Life use stays as life_stays, stays_refl as life_refl, stays_then as life_then
+from Rattle.kuic_loss.specs.Lemmas.Timer use dated_only_data
+from Rattle.kuic_packets_in.specs.Lemmas.Still use acks_later, hears_still
+from Rattle.kuic_route.specs.Lemmas.Moves use stays_dated
+from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_data, same_dates_refl
+from Rattle.kuic_spaces.specs.Lemmas.Numbers use same_numbers_data, same_numbers_refl, same_numbers_then
+
+pub ruleset default_tactic =
+  (acks_later, arms_watches, auto, comes_left, counted_drains, counted_flight, counted_keeps, counted_new, counted_numbers, counted_only, counted_sent, dated_drains,
+   dated_flight, dated_new, dated_only_data, dated_same, fresh_keys, fresh_new, fresh_numbers, fresh_only, fresh_sent, good, good_left, hears_still, keeps_numbers, lasts, lasts_comes,
+   lasts_moves, lasts_numbers, lasts_refl, lasts_stays, lasts_then, life_refl, life_stays, life_then, same_dates_data, same_dates_refl, same_numbers_data,
+   same_numbers_refl, same_numbers_then, stays_after, stays_before, stays_dated, watches_arms, watches_closed, watches_drains, watches_flight, watches_new, watches_set, watches_stays)

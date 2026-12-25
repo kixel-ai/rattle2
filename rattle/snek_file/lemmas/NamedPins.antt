@@ -109,7 +109,7 @@ oracle_ours = inr (refl, tt)
 bench_ours : OfFile Crate Bench
 unfolding is
 bench_ours = inr (refl, tt)
-files_ours : (pin : Ref) → OfFile Crate (FilesOf pin)
+pub files_ours : (pin : Ref) → OfFile Crate (FilesOf pin)
 unfolding is
 files_ours pin = inr (refl, tt)
 

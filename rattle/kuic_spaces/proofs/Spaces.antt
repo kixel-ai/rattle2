@@ -38,7 +38,7 @@ spaces-impl-Spaces-get_mut-returns-clause-dates known =
 
 numbers_of : (old new : spaces-Spaces) (space : SpaceId) (it : Option (MutValue numbers-NumberSpace)) → Lends old new space it
     → elim it [
-      | Some it ↦ it.new.sent.next ≡ it.old.sent.next → SameNumbers old new
+      | Some it ↦ it.new.sent.next ≡ it.old.sent.next → it.new.dedup ≡ it.old.dedup → SameNumbers old new
       | None ↦ SameNumbers old new
     ]
 numbers_of old new space (Some it) lends = lends_numbers old new space it lends

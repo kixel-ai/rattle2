@@ -1,0 +1,173 @@
+-- Which route is the best.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, bool_cmp, is_eq, list_cmp, nat_cmp, text_eq
+from Rattle.kixel_net.types use identity-Identity as Identity
+from Rattle.origin_route.specs.Rank use is_claim, is_less, place, place_cmp
+from Rattle.origin_route.specs.Route use admits, authorizes, serves, stands, tier
+from Rattle.origin_route.types use
+    Serving, Shown, pick-Verdict as Verdict, pick-Want as Want, rank-Place as Place, route-Horizon as Horizon, route-Route as Route
+from Rattle.std.specs.Collections.BTree use BTreeMap, altered, has, lookup, seen
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from native.Bool use ltb
+from native.List use length
+from std.Bool use Bool, cond, false, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub is_open : (text : List ℕ) → Horizon → BTreeMap ℕ (Unit {0}) → Route → Bool
+is_open text reader excluded it =
+    stands it && (authorizes it text && (admits reader it && not (has (nat_cmp it.id) excluded)))
+
+-- ---- Later runs of a publisher
+
+abbrev pub identity_cmp : Identity → Identity → Ordering
+identity_cmp one other = and_then (list_cmp nat_cmp one.text other.text) (and_then (bool_cmp one.minted other.minted) Equal)
+
+abbrev pub named_cmp : ℕ × Identity → ℕ × Identity → Ordering
+named_cmp one other = and_then (nat_cmp one.0 other.0) (and_then (identity_cmp one.1 other.1) Equal)
+
+-- The claim among those that cover one path: how long it is, and the stream that it names.
+abbrev pub claim : Route → ℕ × Identity
+claim it = (tier it, it.says.identity)
+
+abbrev pub newer : (epoch : ℕ) → Option ℕ → ℕ
+newer epoch None = epoch
+newer epoch (Some seen) = cond (ltb seen epoch) epoch seen
+
+abbrev pub note : BTreeMap (ℕ × Identity) ℕ → Route → BTreeMap (ℕ × Identity) ℕ
+note latest it =
+    let epoch = newer it.says.epoch (lookup (named_cmp (claim it)) latest) in
+    cond (ltb 0 it.says.epoch) (altered (named_cmp (claim it)) (Some (claim it, epoch)) (Some epoch) latest) latest
+
+abbrev pub epochs : BTreeMap (ℕ × Identity) ℕ → List (RefValue Route) → BTreeMap (ℕ × Identity) ℕ
+epochs latest [] = latest
+epochs latest (first ∷ rest) = epochs (note latest first.now) rest
+
+abbrev pub is_past : (epoch : ℕ) → Option ℕ → Bool
+is_past _ None = false
+is_past epoch (Some last) = ltb epoch last
+
+abbrev pub is_old : BTreeMap (ℕ × Identity) ℕ → Route → Bool
+is_old latest it = is_past it.says.epoch (lookup (named_cmp (claim it)) latest)
+
+-- ---- The closest way to a claim
+
+abbrev pub shown : Route → ℕ × Identity
+shown it = (it.says.showing, it.says.identity)
+
+abbrev pub closest : BTreeMap (ℕ × Identity) ℕ → BTreeMap (ℕ × Identity) (Unit {0}) → List (RefValue Route)
+    → BTreeMap (ℕ × Identity) (Unit {0})
+closest _ found [] = found
+closest latest found (first ∷ rest) =
+    closest latest
+      (cond (first.now.says.is_primary && (is_claim first.now && not (is_old latest first.now)))
+        (altered (named_cmp (shown first.now)) (Some (shown first.now, tt)) (Some tt) found) found)
+      rest
+
+abbrev pub is_detour : BTreeMap (ℕ × Identity) (Unit {0}) → Route → Bool
+is_detour closest it = not it.says.is_primary && (is_claim it && has (named_cmp (shown it)) closest)
+
+-- ---- What that means
+
+abbrev pub any : (is : Route → Bool) → List (RefValue Route) → Bool
+any _ [] = false
+any is (first ∷ rest) = is first.now || any is rest
+
+-- The other one names the same stream by a claim of the same length, for a later run of its publisher.
+abbrev pub is_later : Route → Route → Bool
+is_later it other = is_eq (named_cmp (claim it) (claim other)) && ltb it.says.epoch other.says.epoch
+
+abbrev pub is_replaced : List (RefValue Route) → Route → Bool
+is_replaced all it = any (is_later it) all
+
+-- The other one is the closest way to the same showing of the same claim.
+abbrev pub is_closer : List (RefValue Route) → Route → Route → Bool
+is_closer all it other =
+    (other.says.is_primary && (is_claim other && not (is_replaced all other))) && is_eq (named_cmp (shown it) (shown other))
+
+abbrev pub is_outdone : List (RefValue Route) → Route → Bool
+is_outdone all it = not it.says.is_primary && (is_claim it && any (is_closer all it) all)
+
+-- ---- The first
+
+abbrev pub only : (is : Route → Bool) → List (RefValue Route) → List (RefValue Route)
+only _ [] = []
+only is (first ∷ rest) = cond (is first.now) (first ∷ only is rest) (only is rest)
+
+abbrev pub is_current : List (RefValue Route) → Route → Bool
+is_current all it = not (is_old (epochs [] all) it) && not (is_detour (closest (epochs [] all) [] all) it)
+
+abbrev pub current : List (RefValue Route) → List (RefValue Route)
+current all = only (is_current all) all
+
+abbrev pub least : (text : List ℕ) → Option (RefValue Route) → List (RefValue Route) → Option (RefValue Route)
+least _ best [] = best
+least text None (first ∷ rest) = least text (Some first) rest
+least text (Some best) (first ∷ rest) =
+    least text (Some (cond (is_less (place_cmp (place text first.now) (place text best.now))) first best)) rest
+
+-- The first so far, with its place.
+abbrev pub held : Option (RefValue Route × Place) → Option (RefValue Route)
+held None = None
+held (Some (it, _)) = Some it
+
+abbrev pub IsPlaced : (text : List ℕ) → Option (RefValue Route × Place) → Type 0
+IsPlaced _ None = Unit {0}
+IsPlaced text (Some (it, at)) = at ≡ place text it.now
+
+abbrev pub first : (text : List ℕ) → List (RefValue Route) → Option (RefValue Route)
+first text all = least text None (current all)
+
+abbrev pub if_serves : (text : List ℕ) → Option (RefValue Route) → Option (RefValue Route)
+if_serves _ None = None
+if_serves text (Some it) = cond (serves it.now text) (Some it) None
+
+abbrev pub best : (text : List ℕ) → List (RefValue Route) → Option (RefValue Route)
+best text all = if_serves text (first text all)
+
+abbrev pub is_same_identity : Identity → Identity → Bool
+is_same_identity one other = text_eq one.text other.text && is_eq (bool_cmp one.minted other.minted)
+
+abbrev pub is_of : Identity → Route → Bool
+is_of identity it = is_same_identity it.says.identity identity
+
+abbrev pub of : List (RefValue Route) → Identity → List (RefValue Route)
+of all identity = only (is_of identity) all
+
+-- ---- What judges found
+
+abbrev pub is_silent : List Verdict → Identity → Bool
+is_silent [] _ = false
+is_silent (first ∷ rest) identity = is_same_identity first.silent identity || is_silent rest identity
+
+abbrev pub against : List Verdict → Identity → Option Verdict
+against [] _ = None
+against (first ∷ rest) identity = cond (is_same_identity first.silent identity) (Some first) (against rest identity)
+
+-- The stream that goes on instead, after at most this many verdicts.
+abbrev pub onward : (left : ℕ) → List Verdict → Identity → Identity
+onward zero _ it = it
+onward (suc left) verdicts it = elim (against verdicts it) [ None ↦ it | Some verdict ↦ onward left verdicts verdict.live ]
+
+abbrev pub wanted : (text : List ℕ) → List (RefValue Route) → Want → Option (RefValue Route)
+wanted text all Shown = first text all
+wanted text all Serving = best text all
+
+abbrev pub is_heard : List Verdict → Route → Bool
+is_heard verdicts it = not (is_silent verdicts it.says.identity)
+
+abbrev pub or_else : Option (RefValue Route) → Option (RefValue Route) → Option (RefValue Route)
+or_else None other = other
+or_else (Some it) _ = Some it
+
+-- What a reader gets in place of the winner.
+abbrev pub instead : (text : List ℕ) → List (RefValue Route) → List Verdict → Want → (winner : RefValue Route) → Option (RefValue Route)
+instead text all verdicts want winner =
+    let next = onward (length verdicts) verdicts winner.now.says.identity in
+    cond (is_same_identity next winner.now.says.identity) (Some winner)
+      (or_else (wanted text (of all next) want) (or_else (wanted text (only (is_heard verdicts) all) want) (Some winner)))
+
+abbrev pub heard : (text : List ℕ) → List (RefValue Route) → List Verdict → Want → Option (RefValue Route)
+heard text all verdicts want = elim (wanted text all want) [ None ↦ None | Some winner ↦ instead text all verdicts want winner ]

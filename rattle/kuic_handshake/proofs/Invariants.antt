@@ -1,0 +1,33 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_handshake.crate.given use crypto-read-given, crypto-write-given, plain-lists-given
+from Rattle.kuic_handshake.specs use NoneNew, lists, place
+from Rattle.kuic_keys.contracts use keyring-Keyring-kept_invariants-Hidden, keyring-Keyring-read-Hidden
+from Rattle.std.contracts use
+    collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden,
+    string-String-read-Hidden
+from RattleGenerated.Prelude use length, ⊤, ◌%◌, ◌-◌, ◌^◌, ◌≡◌, ◌≤◌
+
+abbrev pub plain-lists {𝓁} : plain-lists-given {𝓁, _}
+plain-lists = record {
+  versions = λ now. (lists now.versions.now now.version ≡ lists now.rest.now now.version) × (length now.versions.now % 4 ≡ length now.rest.now % 4);
+  versions-measure = λ now. length now.rest;
+}
+
+-- Each chunk has a byte at least, and a stream has 2^64 at most.
+abbrev pub crypto-read {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ →
+    (generics : _) → crypto-read-given {𝓁, _} generics
+crypto-read generics = record {
+  chunks = λ now. ⊤;
+  chunks-measure = λ now. 2 ^ 64 - now.stream.read;
+}
+
+-- Each step goes on to the next level.
+abbrev pub crypto-write {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → crypto-write-given {𝓁, _} generics
+crypto-write generics = record {
+  levels = λ now. NoneNew now.args.ring.old now.ring.old × (now.ring.old.confirmed ≡ now.args.ring.old.confirmed) × (place now.args.highest.old ≤ place now.highest.old);
+  levels-measure = λ now. 2 - place now.highest;
+}

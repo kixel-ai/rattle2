@@ -1,20 +1,23 @@
 //! `replay LANGUAGE FOLDER`: writes C, C++ or Python to stdout, as LANGUAGE says, that makes each call which Rattle's interpreter
-//! recorded of a crate, and compares each answer. FOLDER is the crate's own in `rattle/`. With `--outline`, it writes what the
-//! header of C or C++ declares instead.
+//! recorded of a crate, and compares each answer. FOLDER is the crate's own in `rattle/`. `python-names` is the Python that passes
+//! each argument by its name. With `--outline`, it writes what the header of C or C++ declares instead.
 //!
-//! It makes them twice: with the plain functions, and with their `_ref` twins. It knows the C ABI and the names in C++, and never
-//! reads the glue.
+//! It knows the C ABI and the names in each language, and never reads the glue.
 //!
 //! `replay go FOLDER OUT` writes the crate's Go package to the Go module in OUT, and a test that makes the same calls with it.
 
+#[path = "../../replay/by_language.rs"]
+mod by_language;
 mod c;
 mod cpp;
 mod go;
 mod python;
 #[path = "../../replay/refused.rs"]
 mod refused;
+mod walk;
 
 use snek_ffi::abi::Abi;
+use snek_ffi::ir::{Function, Int, Type};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -24,13 +27,14 @@ type Error = Box<dyn std::error::Error>;
 const LATER: &str =
     r#"{"call":"Journal::bytes","args":[{"object":"journal of the last"}],"result":"0907"}"#;
 
-/// Leaves out the calls of what no language gets, and what only they made or changed.
-fn leave_out(calls: &mut Vec<serde_json::Value>) -> Result<(), Error> {
+/// Leaves out the calls of what a language doesn't get, and what only they made or changed. It gives how many.
+fn leave_out(calls: &mut Vec<serde_json::Value>, paths: &[&str]) -> Result<usize, Error> {
     let later: serde_json::Value = serde_json::from_str(LATER)?;
-    let names = refused::left_out().map(|it| {
+    let names = paths.iter().map(|it| {
         let mut parts = it.rsplit("::");
         let name = parts.next().unwrap_or_default();
-        match parts.next().and_then(|it| it.strip_prefix("impl-")) {
+        let owner = parts.next().map(|it| it.trim_start_matches("impl-"));
+        match owner.filter(|it| it.starts_with(char::is_uppercase)) {
             Some(owner) => format!("{owner}::{name}"),
             None => name.to_string(),
         }
@@ -49,18 +53,14 @@ fn leave_out(calls: &mut Vec<serde_json::Value>) -> Result<(), Error> {
             .as_str()
             .is_none_or(|it| text.contains(&format!("{{\"object\":\"{it}\"}}")))
     });
-    // Each of them, `later` and the drop of a `Loan`.
-    match before - calls.len() {
-        16 => Ok(()),
-        n => Err(format!("{n} calls of rattle/boundary were left out, and not 16").into()),
-    }
+    Ok(before - calls.len())
 }
 
 fn write() -> Result<(), Error> {
     let mut words = std::env::args().skip(1);
     let mut words = words.by_ref().peekable();
     let is_outline = words.next_if(|it| it == "--outline").is_some();
-    let usage = "replay [--outline] c|cpp FOLDER, replay python FOLDER, or replay go FOLDER OUT";
+    let usage = "replay [--outline] c|cpp FOLDER, replay python|python-names FOLDER, or replay go FOLDER OUT";
     let language = words.next().ok_or(usage)?;
     let folder = PathBuf::from(words.next().ok_or(usage)?);
     let is_boundary = folder.ends_with("boundary");
@@ -70,8 +70,8 @@ fn write() -> Result<(), Error> {
     };
     if is_outline {
         let outline = match language.as_str() {
-            "cpp" => snek_ffi::cpp::outline(&library)?,
             "c" => library.outline()?,
+            "cpp" => snek_ffi::cpp::outline(&library)?,
             _ => return Err(usage.into()),
         };
         print!("{outline}");
@@ -81,34 +81,59 @@ fn write() -> Result<(), Error> {
     let mut calls: Vec<serde_json::Value> = (calls.lines())
         .map(serde_json::from_str)
         .collect::<Result<_, _>>()?;
-    if is_boundary {
-        leave_out(&mut calls)?;
+    // The Python that passes names is no language of its own.
+    let is_named = language == "python-names";
+    let language = language.trim_end_matches("-names");
+    let refused = match is_boundary {
+        true => by_language::refused_by(language),
+        false => &[],
+    };
+    // How many calls are left out. Of `boundary`, that is each of what no language gets, `later` and the drop of a `Loan`.
+    let count = match (is_boundary, language) {
+        (true, "go") => 24,
+        (true, "python") => 27,
+        (true, _) => 19,
+        (false, _) => 0,
+    };
+    let mut left_out = refused.to_vec();
+    left_out.extend(refused::left_out().filter(|_| is_boundary));
+    match leave_out(&mut calls, &left_out)? {
+        n if n == count => {}
+        n => {
+            return Err(format!(
+                "{n} calls of {} were left out, and not {count}",
+                library.name
+            )
+            .into());
+        }
     }
-    let mut answered = Vec::new();
-    for it in std::fs::read_dir(folder.join("mir"))? {
-        let name = it?
-            .file_name()
-            .into_string()
-            .map_err(|_| "a file's name isn't text")?;
-        answered.extend(name.strip_suffix(".txt").map(str::to_string));
+    // The functions that have a file in `mir/` with an answer for each line of `cases.txt`.
+    let mut answered: Vec<&Function> = Vec::new();
+    for it in &library.api.functions {
+        let has_answers = folder.join(format!("mir/{}.txt", it.name())).exists();
+        if has_answers && it.params.len() == 1 && it.ok == Type::Int(Int::U64) {
+            answered.push(it);
+        }
     }
-    let program = match language.as_str() {
+    let abi = Abi::new(&library.api, &library.name)?;
+    let program = match language {
+        "c" => c::program(&abi, &calls, &answered)?,
+        "cpp" => cpp::program(&abi, &calls, &answered)?,
         "go" => {
             let out = PathBuf::from(words.next().ok_or(usage)?);
-            let abi = Abi::new(&library.api, &library.name)?;
-            let mut files = snek_ffi::go::files(&library)?;
-            let test = go::program(&abi, &calls, &answered)?;
-            files.push((format!("{}_test.go", snek_ffi::go::package(&abi)), test));
-            for (path, text) in files {
+            for (path, text) in snek_ffi::go::files_without(&library, refused)? {
                 let path = out.join(path);
                 std::fs::create_dir_all(path.parent().ok_or("no folder")?)?;
                 std::fs::write(path, text)?;
             }
-            return Ok(());
+            let program = go::program(&abi, &calls, &answered)?;
+            let name = format!("{}_replay_test.go", library.name);
+            return Ok(std::fs::write(out.join(name), program)?);
         }
-        "python" => python::program(&library, &calls, &answered)?,
-        "cpp" => cpp::program(&Abi::new(&library.api, &library.name)?, &calls, &answered)?,
-        "c" => c::program(&Abi::new(&library.api, &library.name)?, &calls, &answered)?,
+        "python" => {
+            let api = snek_ffi::collect::with_parts(&library.api)?;
+            python::program(&library.name, &api, refused, &calls, &answered, is_named)?
+        }
         _ => return Err(usage.into()),
     };
     print!("{program}");

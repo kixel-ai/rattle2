@@ -1,10 +1,10 @@
 //! A program with its foreign code: the steps that link that, and the proof that takes its contracts as given.
 
 use crate::crates::Given;
-use crate::library::{Steps, add_steps, compiled, foreign_of};
+use crate::library::{Steps, add_steps, compiled};
 use crate::plan::{Claim, Kind, Place, Plan, Refused};
 use snek_builds::foreign::{
-    Foreign, IMPORTS, Joining, Written, axioms, axioms_of, image, imports, join, link as join_unproved, object, object_of, shims, shims_of, unproved_of,
+    Foreign, IMPORTS, Joining, Written, axioms, axioms_of, foreign_of, image, imports, join, link as join_unproved, object, object_of, shims, shims_of, unproved_of,
 };
 use snek_builds::words::all;
 use snek_key::request::Digest;
@@ -103,11 +103,23 @@ pub fn link(plan: &mut Plan, crates: &[Crate], folder: &[u8], is_program: bool, 
         return Err(Refused::Empty);
     };
     let made = compiled(plan, crates, is_program)?;
-    let whole = plan.push(Kind::Object, &it.name, object(it, &made))?;
+    let whole = whole(plan, it, &made)?;
     let step = plan.push(Kind::Link, &it.name, join_unproved(it, whole, image))?;
     plan.export(all(&[&it.name, b"-unproved"]), step, unproved_of(it));
     plan.aim(folder, Claim::Unproved, vec![whole, step]);
     Ok(())
+}
+
+/// Compiles this crate, the last of these, and all others into one object.
+fn whole(plan: &mut Plan, it: &Crate, made: &[Planned]) -> Result<usize, Refused>
+    ensures steps { specs.Kept plan.old.steps plan.new.steps }
+    ensures aims { plan.new.aims ≡ plan.old.aims }
+{
+    if made.is_empty() {
+        return Err(Refused::Empty);
+    }
+    let last = made.len() - 1;
+    plan.push(Kind::Object, &it.name, object(it, &made[..last], made[last].bodies))
 }
 
 /// The steps that write the names that the crates import, and the Rust that calls Rust, and each file that those write.
@@ -119,10 +131,10 @@ fn written(plan: &mut Plan, crates: &[Crate], is_program: bool) -> Result<(Vec<u
         return Err(Refused::Empty);
     };
     let made = compiled(plan, crates, is_program)?;
-    let whole = plan.push(Kind::Object, &last.name, object(last, &made))?;
+    let whole = whole(plan, last, &made)?;
     let listed = plan.push(Kind::Imports, &last.name, imports(last, whole))?;
     let mut needs = vec![whole, listed];
-    let mut files = vec![Written { name: copy(b"imports.o"), step: listed, path: copy(IMPORTS) }];
+    let mut files = vec![Written { name: copy(b"imports.o"), step: listed, path: copy(&IMPORTS) }];
     'crates: for i in 0..crates.len() {
         let it = &crates[i];
         if it.is_foreign {

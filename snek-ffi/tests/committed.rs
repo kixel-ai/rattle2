@@ -1,11 +1,14 @@
 //! That Git has what `snek ffi` would write now: the lock of each library that has one, and what the C and C++ headers of the crate
 //! of examples declare, for a review to read. Both need the crates' MIR, which `just fetch` gets.
 
+#[path = "../replay/by_language.rs"]
+mod by_language;
 #[path = "../replay/refused.rs"]
 mod refused;
 
 use snek_ffi::Library;
 use snek_ffi::lock::FILE;
+use snek_ffi::{go, python};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -50,6 +53,30 @@ fn shapes_that_no_language_gets() {
         let error = boundary(Some(path)).err();
         let error = error.unwrap_or_else(|| panic!("{path} isn't refused"));
         assert!(error.contains(why), "{path}: {error}");
+    }
+}
+
+/// Go and Python refuse what they have no binding for by its name too, and nothing else of all shapes.
+#[test]
+fn shapes_that_one_language_refuses() {
+    let library = boundary(None).unwrap_or_else(|error| panic!("{error}"));
+    let paths = python::Paths {
+        runtime: String::new(),
+        crates: String::new(),
+    };
+    for language in ["go", "python"] {
+        let write = |left_out: &[&str]| match language {
+            "go" => go::files_without(&library, left_out),
+            _ => python::files_without(&library, &paths, left_out),
+        };
+        let refused = by_language::refused_by(language);
+        assert!(write(refused).is_ok(), "{:?}", write(refused).err());
+        for path in refused {
+            let others: Vec<&str> = refused.iter().copied().filter(|it| it != path).collect();
+            let error = write(&others).err();
+            let error = error.unwrap_or_else(|| panic!("{path} isn't refused in {language}"));
+            assert!(error.contains(path), "{path}: {error}");
+        }
     }
 }
 

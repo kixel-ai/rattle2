@@ -1,0 +1,281 @@
+-- The route that is picked: what stands in its way, and that none is before it.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use
+    all_tied, at_most_itself, at_most_trans, at_most_unless_less, backward, bool_total, int_total, nat_total, text_total, then_total, total_on
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, IsTotalOrder, Less, Ordering, is_eq
+from Rattle.kixel_net.types use identity-Identity as Identity
+from Rattle.origin_route.specs.Lemmas.Sets use Has, any-has, ascends-altered, has-any, has-only, only-has, same-any, same-lookup
+from Rattle.origin_route.specs.Pick use
+    any, best, claim, closest, current, epochs, first, identity_cmp, if_serves, is_closer, is_current, is_detour, is_later, is_old,
+    is_outdone, is_past, is_replaced, least, named_cmp, newer, note, only, shown
+from Rattle.origin_route.specs.Rank use is_claim, is_less, place, place_cmp, rank_cmp
+from Rattle.origin_route.specs.Route use serves
+from Rattle.origin_route.types use rank-Place as Place, rank-Rank as Rank, route-Route as Route
+from Rattle.std.specs.Collections.BTree use Ascends, BTreeMap, altered, has, is_some, lookup
+from Rattle.std.specs.Lemmas.Ordered use lookup-inserted
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from native.Bool use ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Orders
+
+pub identity-total : IsTotalOrder identity_cmp
+identity-total =
+    then_total (total_on (λ (it : Identity). it.text) text_total) (then_total (total_on (λ (it : Identity). it.minted) bool_total) all_tied)
+
+pub named-total : IsTotalOrder named_cmp
+named-total =
+    then_total (total_on (λ (it : ℕ × Identity). it.0) nat_total)
+      (then_total (total_on (λ (it : ℕ × Identity). it.1) identity-total) all_tied)
+
+pub rank-total : IsTotalOrder rank_cmp
+rank-total =
+    then_total (total_on (λ (it : Rank). it.is_unavailable) bool_total)
+      (then_total (total_on (λ (it : Rank). it.is_draining) bool_total)
+        (then_total (total_on (λ (it : Rank). it.is_detour) bool_total)
+          (then_total (total_on (λ (it : Rank). it.priority.field-0) (backward int_total))
+            (then_total (total_on (λ (it : Rank). it.is_anonymous) bool_total)
+              (then_total (total_on (λ (it : Rank). it.cost) nat_total)
+                (then_total (total_on (λ (it : Rank). it.is_remote) bool_total)
+                  (then_total (total_on (λ (it : Rank). it.hops) nat_total) all_tied)))))))
+
+pub place-total : IsTotalOrder place_cmp
+place-total =
+    then_total (total_on (λ (it : Place). it.tier.field-0) (backward nat_total))
+      (then_total (total_on (λ (it : Place). it.is_mute) bool_total)
+        (then_total (total_on (λ (it : Place). it.rank) rank-total)
+          (then_total
+            (then_total (total_on (λ (it : Place). it.tie.0) nat_total)
+              (then_total (total_on (λ (it : Place). it.tie.1) nat_total) all_tied))
+            (then_total (total_on (λ (it : Place). it.id.field-0) (backward nat_total)) all_tied))))
+
+-- ---- Later runs
+
+abbrev Claims : Type 0
+Claims = BTreeMap (ℕ × Identity) ℕ
+
+note-sorted : (latest : Claims) (it : Route) → Ascends named_cmp latest → Ascends named_cmp (note latest it)
+note-sorted latest it sorted = by (ltb 0 it.says.epoch)
+  where
+    by : (on : Bool) → Ascends named_cmp (cond on (altered (named_cmp (claim it))
+          (Some (claim it, newer it.says.epoch (lookup (named_cmp (claim it)) latest)))
+          (Some (newer it.says.epoch (lookup (named_cmp (claim it)) latest))) latest) latest)
+    by true =
+        let epoch = newer it.says.epoch (lookup (named_cmp (claim it)) latest) in
+        ascends-altered named-total (claim it) epoch epoch latest sorted
+    by false = sorted
+
+abbrev is_newer : (sought : ℕ × Identity) (epoch : ℕ) → Route → Bool
+is_newer sought epoch other = is_eq (named_cmp sought (claim other)) && ltb epoch other.says.epoch
+
+past-newer : (epoch it : ℕ) (seen : Option ℕ) → is_past epoch (Some (newer it seen)) ≡ (is_past epoch seen || ltb epoch it)
+past-newer epoch it None = refl
+past-newer epoch it (Some last) = grind
+
+past-note : (sought : ℕ × Identity) (epoch : ℕ) (latest : Claims) (it : Route) → Ascends named_cmp latest
+    → is_past epoch (lookup (named_cmp sought) (note latest it))
+      ≡ (is_past epoch (lookup (named_cmp sought) latest) || is_newer sought epoch it)
+past-note sought epoch latest it sorted = by (ltb 0 it.says.epoch) refl (named_cmp sought (claim it)) refl
+  where
+    new : ℕ
+    new = newer it.says.epoch (lookup (named_cmp (claim it)) latest)
+    by : (on : Bool) → ltb 0 it.says.epoch ≡ on → (same : Ordering) → named_cmp sought (claim it) ≡ same
+        → is_past epoch (lookup (named_cmp sought) (cond on (altered (named_cmp (claim it)) (Some (claim it, new)) (Some new) latest) latest))
+          ≡ (is_past epoch (lookup (named_cmp sought) latest) || (is_eq same && ltb epoch it.says.epoch))
+    by false zero same _ = grind only (zero)
+    by true _ Equal same =
+        ap (is_past epoch) (lookup-inserted named-total (claim it) new sought latest sorted ∙ ap (λ it. cond (is_eq it) (Some new) (lookup (named_cmp sought) latest)) same)
+          ∙ past-newer epoch it.says.epoch (lookup (named_cmp (claim it)) latest)
+          ∙ ap (λ seen. is_past epoch seen || ltb epoch it.says.epoch) (sym (same-lookup named-total sought (claim it) latest same))
+    by true _ Less same =
+        ap (is_past epoch) (lookup-inserted named-total (claim it) new sought latest sorted ∙ ap (λ it. cond (is_eq it) (Some new) (lookup (named_cmp sought) latest)) same)
+          ∙ grind
+    by true _ Greater same =
+        ap (is_past epoch) (lookup-inserted named-total (claim it) new sought latest sorted ∙ ap (λ it. cond (is_eq it) (Some new) (lookup (named_cmp sought) latest)) same)
+          ∙ grind
+
+past-epochs : (sought : ℕ × Identity) (epoch : ℕ) (latest : Claims) (all : List (RefValue Route)) → Ascends named_cmp latest
+    → is_past epoch (lookup (named_cmp sought) (epochs latest all))
+      ≡ (is_past epoch (lookup (named_cmp sought) latest) || any (is_newer sought epoch) all)
+past-epochs sought epoch latest [] _ = grind
+past-epochs sought epoch latest (first ∷ rest) sorted =
+    past-epochs sought epoch (note latest first.now) rest (note-sorted latest first.now sorted)
+      ∙ ap (λ it. it || any (is_newer sought epoch) rest) (past-note sought epoch latest first.now sorted)
+      ∙ grind
+
+-- A route is old if a later run of its publisher is here, and only then.
+pub old-is : (all : List (RefValue Route)) (it : Route) → is_old (epochs [] all) it ≡ is_replaced all it
+old-is all it = past-epochs (claim it) it.says.epoch [] all tt
+
+-- ---- The closest way
+
+abbrev Shown : Type 0
+Shown = BTreeMap (ℕ × Identity) (Unit {0})
+
+abbrev is_near : Claims → Route → Bool
+is_near latest it = it.says.is_primary && (is_claim it && not (is_old latest it))
+
+abbrev closer : Claims → Shown → Route → Shown
+closer latest found it = cond (is_near latest it) (altered (named_cmp (shown it)) (Some (shown it, tt)) (Some tt) found) found
+
+closer-sorted : (latest : Claims) (found : Shown) (it : Route) → Ascends named_cmp found → Ascends named_cmp (closer latest found it)
+closer-sorted latest found it sorted = by (is_near latest it)
+  where
+    by : (on : Bool) → Ascends named_cmp (cond on (altered (named_cmp (shown it)) (Some (shown it, tt)) (Some tt) found) found)
+    by true = ascends-altered named-total (shown it) tt tt found sorted
+    by false = sorted
+
+has-closer : (sought : ℕ × Identity) (latest : Claims) (found : Shown) (it : Route) → Ascends named_cmp found
+    → has (named_cmp sought) (closer latest found it)
+      ≡ (has (named_cmp sought) found || (is_near latest it && is_eq (named_cmp sought (shown it))))
+has-closer sought latest found it sorted = by (is_near latest it)
+  where
+    by : (on : Bool) → has (named_cmp sought) (cond on (altered (named_cmp (shown it)) (Some (shown it, tt)) (Some tt) found) found)
+          ≡ (has (named_cmp sought) found || (on && is_eq (named_cmp sought (shown it))))
+    by true = ap is_some (lookup-inserted named-total (shown it) tt sought found sorted) ∙ grind
+    by false = grind
+
+has-closest : (sought : ℕ × Identity) (latest : Claims) (found : Shown) (all : List (RefValue Route)) → Ascends named_cmp found
+    → has (named_cmp sought) (closest latest found all)
+      ≡ (has (named_cmp sought) found || any (λ other. is_near latest other && is_eq (named_cmp sought (shown other))) all)
+has-closest sought latest found [] _ = grind
+has-closest sought latest found (first ∷ rest) sorted =
+    has-closest sought latest (closer latest found first.now) rest (closer-sorted latest found first.now sorted)
+      ∙ ap (λ it. it || any (λ other. is_near latest other && is_eq (named_cmp sought (shown other))) rest)
+          (has-closer sought latest found first.now sorted)
+      ∙ grind
+
+-- A route is a detour if the closest way to the same claim is here, and only then.
+pub detour-is : (all : List (RefValue Route)) (it : Route) → is_detour (closest (epochs [] all) [] all) it ≡ is_outdone all it
+detour-is all it =
+    ap (λ on. not it.says.is_primary && (is_claim it && on))
+      (has-closest (shown it) (epochs [] all) [] all tt
+        ∙ same-any (λ other. is_near (epochs [] all) other && is_eq (named_cmp (shown it) (shown other))) (is_closer all it)
+            (λ other. ap (λ old. (other.says.is_primary && (is_claim other && not old)) && is_eq (named_cmp (shown it) (shown other)))
+              (old-is all other))
+            all)
+
+pub current-is : (all : List (RefValue Route)) (it : Route)
+    → is_current all it ≡ (not (is_replaced all it) && not (is_outdone all it))
+current-is all it = grind only (old-is all it, detour-is all it)
+
+-- ---- The first of those
+
+mod _ (text : List ℕ) where
+  abbrev pub AtMost : RefValue Route → RefValue Route → Type 0
+  AtMost one other = IsAtMost place_cmp (place text one.now) (place text other.now)
+
+  abbrev pub FirstOf : RefValue Route → List (RefValue Route) → Type 0
+  FirstOf pick list = (it : RefValue Route) → Has it list → AtMost pick it
+
+  abbrev by_place : RefValue Route → RefValue Route → Ordering
+  by_place one other = place_cmp (place text one.now) (place text other.now)
+
+  places : IsTotalOrder by_place
+  places = total_on (λ (it : RefValue Route). place text it.now) place-total
+
+  abbrev Picks : (start : RefValue Route) (list : List (RefValue Route)) (pick : RefValue Route) → Type 0
+  Picks start list pick = ((pick ≡ start) ⊎ Has pick list) × (AtMost pick start × FirstOf pick list)
+
+  some-is : (one other : RefValue Route) → Some one ≡ Some other → one ≡ other
+  some-is one other is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+  from-one : (start : RefValue Route) (list : List (RefValue Route)) (pick : RefValue Route) → least text (Some start) list ≡ Some pick
+      → Picks start list pick
+  from-one start [] pick is =
+      let same = some-is start pick is in
+      (inl (sym same), (subst (λ it. AtMost it start) same (at_most_itself places start), λ _ never. absurd never))
+  from-one start (first ∷ rest) pick is = by (λ start. from-one start rest pick) (by_place first start) refl
+    where
+      rests : (it : Ordering) → by_place first start ≡ it → least text (Some (cond (is_less it) first start)) rest ≡ Some pick
+      rests it cmp = ap (λ it. least text (Some (cond (is_less it) first start)) rest) (sym cmp) ∙ is
+      late : (by_place first start ≡ Less → ⊥) → Picks start rest pick → Picks start (first ∷ rest) pick
+      late not (from, (most, each)) =
+          (elim from [ inl it ↦ inl it | inr it ↦ inr (inr it) ],
+            (most, λ it has. elim has [
+              | inl same ↦ subst (AtMost pick) (sym same)
+                  (at_most_trans places pick start first most (at_most_unless_less places start first not))
+              | inr there ↦ each it there
+            ]))
+      by : ((start : RefValue Route) → least text (Some start) rest ≡ Some pick → Picks start rest pick)
+          → (it : Ordering) → by_place first start ≡ it → Picks start (first ∷ rest) pick
+      by others Less cmp =
+          let (from, (most, each)) = others first (rests Less cmp) in
+          (inr from,
+            (at_most_trans places pick first start most (λ late. grind only (cmp, late)),
+             λ it has. elim has [ inl same ↦ subst (AtMost pick) (sym same) most | inr there ↦ each it there ]))
+      by others Equal cmp = late (λ less. grind only (cmp, less)) (others start (rests Equal cmp))
+      by others Greater cmp = late (λ less. grind only (cmp, less)) (others start (rests Greater cmp))
+
+  pub least-is : (list : List (RefValue Route)) (pick : RefValue Route) → least text None list ≡ Some pick
+      → Has pick list × FirstOf pick list
+  least-is [] pick is = absurd (grind only is)
+  least-is (first ∷ rest) pick is =
+      let (from, (most, each)) = from-one first rest pick is in
+      (from, λ it has. elim has [ inl same ↦ subst (AtMost pick) (sym same) most | inr there ↦ each it there ])
+
+  still-some : (start : RefValue Route) (list : List (RefValue Route)) → least text (Some start) list ≡ None → ⊥
+  still-some start [] is = grind only is
+  still-some start (first ∷ rest) is = still-some (cond (is_less (by_place first start)) first start) rest is
+
+  pub least-none : (list : List (RefValue Route)) → least text None list ≡ None → list ≡ []
+  least-none [] _ = refl
+  least-none (first ∷ rest) is = absurd (still-some first rest is)
+
+  -- What is said of the route that is picked. `Standing` are those that nothing has replaced and no closer way outdoes.
+  abbrev pub Standing : List (RefValue Route) → RefValue Route → Type 0
+  Standing all it = Has it all × (is_replaced all it.now ≡ false) × (is_outdone all it.now ≡ false)
+
+  is-standing : (all : List (RefValue Route)) (it : RefValue Route) → Has it (current all) → Standing all it
+  is-standing all it has =
+      let (there, on) = only-has (is_current all) all it has in
+      (there, grind only (on, current-is all it.now), grind only (on, current-is all it.now))
+
+  standing-is : (all : List (RefValue Route)) (it : RefValue Route) → Standing all it → Has it (current all)
+  standing-is all it (there, new, near) =
+      has-only (is_current all) all it there (grind only (new, near, current-is all it.now))
+
+  -- The first route stands, and no other that stands is before it.
+  pub first-is : (all : List (RefValue Route)) (pick : RefValue Route) → first text all ≡ Some pick
+      → Standing all pick × ((it : RefValue Route) → Standing all it → AtMost pick it)
+  first-is all pick is =
+      let (has, each) = least-is (current all) pick is in
+      (is-standing all pick has, λ it stands. each it (standing-is all it stands))
+
+  -- There is none only if none stands.
+  pub first-none : (all : List (RefValue Route)) → first text all ≡ None → (it : RefValue Route) → Standing all it → ⊥
+  first-none all is it stands = subst (Has it) (least-none (current all) is) (standing-is all it stands)
+
+  -- The best one serves the path too.
+  pub best-is : (all : List (RefValue Route)) (pick : RefValue Route) → best text all ≡ Some pick
+      → (serves pick.now text ≡ true) × (first text all ≡ Some pick)
+  best-is all pick is = by (first text all) is
+    where
+      by : (it : Option (RefValue Route)) → if_serves text it ≡ Some pick → (serves pick.now text ≡ true) × (it ≡ Some pick)
+      by None is = absurd (grind only is)
+      by (Some it) is = on (serves it.now text) refl is
+        where
+          on : (does : Bool) → serves it.now text ≡ does → cond does (Some it) None ≡ Some pick
+              → (serves pick.now text ≡ true) × (Some it ≡ Some pick)
+          on true does is = (ap (λ (it : RefValue Route). serves it.now text) (sym (some-is it pick is)) ∙ does, is)
+          on false _ is = absurd (grind only is)
+
+  -- There is none only if none stands, or the first one hides the others and doesn't serve the path.
+  pub best-none : (all : List (RefValue Route)) → best text all ≡ None
+      → (first text all ≡ None) ⊎ ((it : RefValue Route) × (first text all ≡ Some it) × (serves it.now text ≡ false))
+  best-none all is = by (first text all) is
+    where
+      by : (it : Option (RefValue Route)) → if_serves text it ≡ None
+          → (it ≡ None) ⊎ ((one : RefValue Route) × (it ≡ Some one) × (serves one.now text ≡ false))
+      by None _ = inl refl
+      by (Some it) is = on (serves it.now text) refl is
+        where
+          on : (does : Bool) → serves it.now text ≡ does → cond does (Some it) None ≡ None
+              → (Some it ≡ None) ⊎ ((one : RefValue Route) × (Some it ≡ Some one) × (serves one.now text ≡ false))
+          on true _ is = absurd (grind only is)
+          on false not _ = inr (it, refl, not)

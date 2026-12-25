@@ -20,7 +20,6 @@ members = [
   "slab",
   "snek",
   "snek-ffi",
-  "snek-ffi/rattle2_spike",
   "snek-ffi/replay",
   "snek-ffi/waits",
   "snek-python",
@@ -89,6 +88,9 @@ opt-level = 1
 opt-level = 1
 
 [profile.dev.package.snek_schedule]
+opt-level = 1
+
+[profile.dev.package.snek_standing]
 opt-level = 1
 
 [profile.dev.package.snek_toml]

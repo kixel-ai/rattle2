@@ -3,7 +3,6 @@
 
 use crate::emit::{self, Emitter, Goal, Request};
 use crate::interface::Interface;
-use crate::layout::Width;
 use crate::parse;
 use crate::types::{Id, Type, Types};
 use rattle_ir::surface::Surface;
@@ -52,8 +51,10 @@ pub struct Named {
     pub is_copy: bool,
     pub is_send: bool,
     pub is_sync: bool,
-    /// Its size and alignment, if they are the same for 32 and 64 bits and no byte of a value is padding.
-    pub dense: Option<(u64, u64)>,
+    /// Whether Rattle derives `PartialEq` and `Eq` for it. Rust's type then has both, and a `Hash` that agrees with them.
+    pub is_eq: bool,
+    /// For a `Copy` type, the larger size and the larger alignment of those that it has for 32 and 64 bits.
+    pub room: Option<(u64, u64)>,
 }
 
 /// An impl of `From`, or of `TryFrom`, which has an error.
@@ -106,38 +107,67 @@ impl Emitter<'_, '_> {
             is_copy,
             is_send: shape.is_send,
             is_sync: shape.is_sync,
-            dense: if is_copy { self.dense(id)? } else { None },
-        })
-    }
-
-    fn dense(&mut self, id: Id) -> Result<Option<(u64, u64)>> {
-        let one = self.types.layout(id, Width::Bits32)?;
-        let other = self.types.layout(id, Width::Bits64)?;
-        let is_dense = (one.size, one.align) == (other.size, other.align) && self.is_dense(id)?;
-        Ok(is_dense.then_some((one.size, one.align)))
-    }
-
-    /// Whether each byte of a value is a byte of one of its numbers.
-    fn is_dense(&mut self, id: Id) -> Result<bool> {
-        Ok(match self.types.get(id).clone() {
-            Type::Unit | Type::Bool | Type::Int(_) | Type::Float(_) => true,
-            Type::Array(element, _) => self.is_dense(element)?,
-            Type::Named(path, arguments) => {
-                let variants = self.types.variants(&path, &arguments)?;
-                let [fields] = &variants[..] else {
-                    // Its tag, if it has no more than that.
-                    return Ok(variants.iter().all(Vec::is_empty));
-                };
-                let mut sum = 0;
-                for &it in fields {
-                    if !self.is_dense(it)? {
-                        return Ok(false);
-                    }
-                    sum += self.types.layout(it, Width::Bits64)?.size;
+            is_eq: self.is_eq(id)?,
+            room: match is_copy {
+                true => {
+                    let [one, other] = self.layouts(id)?;
+                    Some((one.size.max(other.size), one.align.max(other.align)))
                 }
-                sum == self.types.layout(id, Width::Bits64)?.size
-            }
-            _ => false,
+                false => None,
+            },
         })
+    }
+
+    /// Whether Rattle derives `==` for a type of the crate, and Rust's compares the same. One that the crate writes itself, or
+    /// that a float has a part in, isn't.
+    pub fn is_eq(&mut self, id: Id) -> Result<bool> {
+        let path = self.path_of(id)?;
+        let derives = &self.interface.types[&path].derives;
+        let is_derived =
+            ["PartialEq", "Eq"].map(|it| derives.iter().any(|own| own == it)) == [true; 2];
+        Ok(is_derived
+            && match &*self.kind(id)? {
+                Kind::Value(it) => it.traits.partial_eq && it.traits.eq,
+                Kind::Opaque(_) => self.is_copy(id)? && self.numbers(id, "")?.is_some(),
+            })
+    }
+
+    /// Each number of an opaque value, from the place that has it, if it has nothing else. A comparison of these reads no
+    /// padding.
+    pub fn numbers(&mut self, id: Id, place: &str) -> Result<Option<Vec<String>>> {
+        let (path, arguments) = match self.types.get(id).clone() {
+            Type::Bool | Type::Int(_) | Type::Usize | Type::Isize => {
+                return Ok(Some(vec![place.to_string()]));
+            }
+            Type::Array(element, _) => {
+                let is_number =
+                    !matches!(self.types.get(element), Type::Named(..) | Type::Array(..));
+                let own = self.numbers(element, "")?;
+                return Ok(own.filter(|_| is_number).map(|_| vec![place.to_string()]));
+            }
+            Type::Named(path, arguments) => (path, arguments),
+            _ => return Ok(None),
+        };
+        let interface: &Interface = self.interface;
+        // A comparison of its own could find two equal that differ here.
+        let is_derived =
+            |it: &crate::interface::Shape| it.derives.iter().any(|it| it == "PartialEq");
+        if !interface.types.get(&path).is_some_and(is_derived) || !self.is_struct(id)? {
+            return Ok(None);
+        }
+        let mut all = Vec::new();
+        for (at, own) in self
+            .types
+            .variants(&path, &arguments)?
+            .concat()
+            .into_iter()
+            .enumerate()
+        {
+            match self.numbers(own, &format!("{place}.f{at}"))? {
+                Some(it) => all.extend(it),
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(all))
     }
 }

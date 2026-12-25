@@ -1,0 +1,369 @@
+//! The state, its timers, and its end.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_base::varint::VarInt;
+use kuic_fields::Side;
+use kuic_keys::{Keyring, OpenKey};
+use kuic_life::{Due, Life, Lost};
+use kuic_loss::{Context, Shared, arm, check_ack_frequency, on_timeout, probe_timeout};
+use kuic_numbers::Random;
+use kuic_packet::{HeaderKey, PacketKey, SpaceId};
+use kuic_packets_in::Kept;
+use kuic_paths::Path;
+use kuic_route::moves::Controllers;
+use kuic_route::{Around, Ids, Route};
+use kuic_timing::{AckFrequencyState, PathTimer, PathTimerTable, earlier};
+use std::time::Duration;
+
+ghost { use Rattle.kuic_keys.specs as key_specs };
+ghost { from Rattle.kuic_life.specs use Later, Waits, is_over, is_silence, waiting };
+ghost { from Rattle.kuic_spaces.specs use SameDates, SameNumbers };
+ghost { from Rattle.kuic_timing.specs use IsFirst, at, earlier, owes_close, path_timer, rank };
+ghost { from native.List use set };
+
+#[keyed_by(HeaderKey, PacketKey)]
+pub struct Core<C, H: HeaderKey, S: PacketKey, O> {
+    pub(crate) side: Side,
+    /// The highest level that there were keys for.
+    pub(crate) highest: SpaceId,
+    /// The handshake is confirmed, and its keys are gone (RFC 9001, section 4.1.2).
+    pub(crate) confirmed: bool,
+    pub(crate) life: Life,
+    pub(crate) route: Route<C>,
+    pub(crate) ring: Keyring<H, S, O>,
+    pub(crate) kept: Kept,
+    /// When more of the handshake last went out before a probe timeout.
+    pub(crate) recovered: Option<Instant>,
+    ghost timed: { specs.Timed route.path },
+    ghost watched: { specs.Watched life.state.phase confirmed route.path },
+    ghost fresh: { specs.Fresh route.id.field-0 ring route.path.spaces },
+    ghost counted: { specs.Counted route.path.tracked route.path.spaces },
+}
+
+/// What the path's timers did.
+#[derive(Copy, Clone)]
+pub struct Fired {
+    /// The path carries less than it did, so datagrams that wait may be too large.
+    pub shrank: bool,
+    /// The path's address is validated, and the peer may be told of it.
+    pub validated: bool,
+}
+
+/// Takes a timer that is due.
+fn takes(timers: &mut PathTimerTable, timer: PathTimer, now: Instant) -> bool
+    ensures { timers.new.table.deadlines ≡ timers.old.table.deadlines ⊎ (timers.new.table.deadlines ≡ set timers.old.table.deadlines (path_timer timer) None) }
+    ensures same { result ≡ false → timers.new ≡ timers.old }
+{
+    if !timers.is_expired(timer, now) {
+        return false;
+    }
+    timers.stop(timer);
+    true
+}
+
+/// The peer waited long enough for its ACK.
+fn wait_over<C: Controller>(path: &mut Path<C>)
+    ensures { path.new ≡ record path.old { spaces = path.new.spaces } }
+    ensures same { SameDates path.old.spaces path.new.spaces × SameNumbers path.old.spaces path.new.spaces }
+{
+    path.spaces.data.acks.on_timeout();
+}
+
+impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Core<C, H, S, O> {
+    /// One that has no keys yet. The first key phase has `first_phase` packets.
+    pub fn new(side: Side, life: Life, route: Route<C>, first_phase: u64) -> Core<C, H, S, O>
+        requires { specs.Empty route.path.tracked }
+        ensures { (result.side ≡ side) × (result.life ≡ life) × (result.route ≡ route) × (result.confirmed ≡ false) }
+    {
+        Core {
+            side,
+            highest: SpaceId::Initial,
+            confirmed: false,
+            life,
+            route,
+            ring: Keyring::new(first_phase),
+            kept: Kept::new(),
+            recovered: None,
+        }
+    }
+
+    pub fn side(&self) -> Side
+        ensures { result ≡ self.now.side }
+    {
+        self.side
+    }
+
+    pub fn highest(&self) -> SpaceId
+        ensures { result ≡ self.now.highest }
+    {
+        self.highest
+    }
+
+    pub fn is_confirmed(&self) -> bool
+        ensures { result ≡ self.now.confirmed }
+    {
+        self.confirmed
+    }
+
+    pub fn has_keys(&self, space: SpaceId) -> bool
+        ensures { result ≡ key_specs.some (key_specs.level self.now.ring space) }
+    {
+        self.ring.has(space)
+    }
+
+    pub fn life(&self) -> &Life
+        ensures { result.now ≡ self.now.life }
+    {
+        &self.life
+    }
+
+    pub fn route(&self) -> &Route<C>
+        ensures { result.now ≡ self.now.route }
+    {
+        &self.route
+    }
+
+    /// The path's connection IDs.
+    pub fn ids_mut(&mut self) -> &mut Ids
+        ensures { self.new ≡ record self.old { route = record self.old.route { ids = result.new } } }
+    {
+        &mut self.route.ids
+    }
+
+    pub fn is_closed(&self) -> bool
+        ensures { result ≡ leb 2 (rank self.now.life.state.phase) }
+    {
+        self.life.state().is_closed()
+    }
+
+    pub fn context(&self, now: Instant) -> Context
+        ensures { result ≡ specs.context now self.now.route.id self.now.side self.now.life.state.phase self.now.confirmed self.now.highest }
+    {
+        Context { now, path: self.route.id, side: self.side, closed: self.is_closed(), confirmed: self.confirmed, highest: self.highest }
+    }
+
+    pub fn probe_timeout(&self, space: SpaceId, frequency: &AckFrequencyState) -> Duration {
+        probe_timeout(&self.route.path, space, frequency)
+    }
+
+    /// How many bytes come around the frames of a 1-RTT packet, at most.
+    pub fn overhead(&self) -> usize {
+        self.ring.overhead_1rtt(self.route.ids.active().as_slice().len() as u8, 4)
+    }
+
+    // ---- Its timers
+
+    /// When to call [`Self::on_timeout`] and [`Self::on_life_timeout`].
+    pub fn next_timeout(&self) -> Option<Instant>
+        ensures {
+            (first : _) × IsFirst self.now.route.path.timers.table.deadlines first
+              × (result ≡ earlier (earlier (earlier self.now.life.idle self.now.life.close) self.now.life.stale) first)
+        }
+    {
+        earlier(self.life.next_timeout(), self.route.path.next_timeout())
+    }
+
+    /// Does what the path's timers ask for by `now`.
+    pub fn on_timeout<R: Random, F: Controllers<C>>(&mut self, now: Instant, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) -> Fired
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        let mut fired = Fired { shrank: false, validated: false };
+        let context = self.context(now);
+        if takes(&mut self.route.path.timers, PathTimer::LossDetection, now) {
+            fired.shrank = on_timeout(&mut self.route.path, context, shared);
+            if let Some(limits) = &around.limits {
+                check_ack_frequency(&self.route.path, limits, shared);
+            }
+        }
+        if takes(&mut self.route.path.timers, PathTimer::PathValidation, now) {
+            // The address that it goes back to may carry less.
+            let before = self.route.path.data.current_mtu();
+            fired.validated = self.route.on_silence(context, shared, around);
+            fired.shrank = fired.shrank || self.route.path.data.current_mtu() < before;
+        }
+        if takes(&mut self.route.path.timers, PathTimer::KeepAlive, now) {
+            self.ask(now, shared.frequency);
+        }
+        if takes(&mut self.route.path.timers, PathTimer::MaxAckDelay, now) {
+            wait_over(&mut self.route.path);
+        }
+        fired
+    }
+
+    /// Does the next thing that the connection's life asks for by `now`. Ask again until nothing is due.
+    pub fn on_life_timeout(&mut self, now: Instant, frequency: &AckFrequencyState) -> Option<Due>
+        ensures lasts { specs.Continues self.old self.new }
+        ensures waits { Waits self.old.life self.new.life }
+        ensures over {
+            is_over result ≡ true
+              → (rank self.new.life.state.phase ≡ 4) × ((timer : _) → at self.new.route.path.timers.table.deadlines (path_timer timer) ≡ None)
+        }
+        ensures rest { result ≡ None → Later self.new.life.idle now × Later self.new.life.close now × Later self.new.life.stale now }
+        ensures fewer { result ≢ None → waiting self.new.life < waiting self.old.life }
+    {
+        let pto = self.probe_timeout(self.highest, frequency);
+        let due = self.life.on_timeout(now, pto)?;
+        if due != Due::Stale {
+            self.silence();
+        }
+        Some(due)
+    }
+
+    /// Sets the timer of loss detection again, once something else than a packet changed what it goes by.
+    pub fn arm(&mut self, now: Instant, frequency: &AckFrequencyState)
+        ensures same { self.new ≡ record self.old { route = record self.old.route { path = record self.old.route.path { timers = self.new.route.path.timers } } } }
+    {
+        let context = self.context(now);
+        arm(&mut self.route.path, context, frequency);
+    }
+
+    /// No packet of the key phase before comes any more.
+    pub fn forget_prev(&mut self)
+        ensures { self.new ≡ record self.old { ring = self.new.ring } }
+    {
+        self.ring.forget_prev();
+    }
+
+    // ---- Asking a peer that says nothing
+
+    /// Sets when to ask the peer whether it's there, and when it counts as stale.
+    pub fn arm_keep_alive(&mut self, frequency: &AckFrequencyState)
+        ensures {
+            self.new ≡ record self.old {
+              life = record self.old.life { stale = self.new.life.stale };
+              route = record self.old.route { path = record self.old.route.path { timers = self.new.route.path.timers } }
+            }
+        }
+    {
+        let pto = self.probe_timeout(SpaceId::Data, frequency);
+        self.life.arm_stale(pto);
+        let sent = self.route.path.spaces.data.time_of_last_ack_eliciting;
+        match self.life.ask_at(sent, pto) {
+            Some(at) => self.route.path.timers.set(PathTimer::KeepAlive, at),
+            None => self.route.path.timers.stop(PathTimer::KeepAlive),
+        }
+    }
+
+    /// Changes how long the peer may say nothing before it is asked.
+    pub fn set_ping_interval(&mut self, interval: Duration, frequency: &AckFrequencyState)
+        ensures lasts { specs.Continues self.old self.new }
+    {
+        if !self.is_closed() {
+            self.life.set_ping_interval(interval);
+            self.arm_keep_alive(frequency);
+        }
+    }
+
+    /// Asks the peer if it said nothing for long enough. The timer may be too early, as only ACKs move it.
+    fn ask(&mut self, now: Instant, frequency: &AckFrequencyState)
+        ensures {
+            self.new ≡ record self.old {
+              route = record self.old.route {
+                path = record self.old.route.path { timers = self.new.route.path.timers; keep_alive_probe = self.new.route.path.keep_alive_probe }
+              }
+            }
+        }
+    {
+        let pto = self.probe_timeout(SpaceId::Data, frequency);
+        let sent = self.route.path.spaces.data.time_of_last_ack_eliciting;
+        let Some(mut at) = self.life.ask_at(sent, pto) else { return };
+        if at.to_nanos() <= now.to_nanos() {
+            self.route.path.keep_alive_probe = true;
+            let Some(again) = self.life.ask_again_at(now, pto) else { return };
+            at = again;
+        }
+        self.route.path.timers.set(PathTimer::KeepAlive, at);
+    }
+
+    // ---- What the path is told
+
+    /// The peer takes datagrams up to this size.
+    pub fn limit_mtu(&mut self, most: u16)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        let data = &mut self.route.path.data;
+        let before = data.mtud.current_mtu();
+        data.mtud.on_peer_max(most);
+        let mtu = data.mtud.current_mtu();
+        if mtu != before {
+            data.congestion.on_mtu_update(mtu);
+        }
+    }
+
+    /// Has the path tell the peer its address, with this number.
+    pub fn report(&mut self, sequence: VarInt)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        self.route.report(sequence);
+    }
+
+    /// Counts until now what held the path back.
+    pub fn observe_congestion(&mut self, now: Instant)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        let is_closed = self.is_closed();
+        self.route.path.observe_congestion(now, is_closed);
+    }
+
+    // ---- Its end
+
+    /// The peer said how long it stays.
+    pub fn set_idle_timeout(&mut self, idle: Option<Duration>)
+        ensures lasts { specs.Continues self.old self.new }
+    {
+        self.life.set_idle_timeout(idle);
+    }
+
+    /// A packet of the peer's came to the closed connection.
+    pub fn on_late_packet(&mut self)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures phase { rank self.new.life.state.phase ≡ rank self.old.life.state.phase }
+    {
+        self.life.on_late_packet();
+    }
+
+    /// No key may seal a close.
+    pub fn give_up_close(&mut self)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures sent { owes_close self.new.life.state.phase ≡ false }
+    {
+        self.life.on_close_sent();
+    }
+
+    /// Ends the connection, and says whether it was open until now. Only the first reason counts.
+    pub fn end(&mut self, lost: Lost, now: Instant, frequency: &AckFrequencyState) -> bool
+        ensures lasts { specs.Continues self.old self.new }
+        ensures waits { Waits self.old.life self.new.life }
+        ensures closes { (2 ≤ rank self.new.life.state.phase) × (is_silence lost ≡ true → rank self.new.life.state.phase ≡ 4) }
+        ensures first { (result ≡ ltb (rank self.old.life.state.phase) 2) × (result ≡ true → self.new.life.lost ≡ Some lost) }
+        ensures stops { result ≡ true → (timer : _) → at self.new.route.path.timers.table.deadlines (path_timer timer) ≡ None }
+    {
+        let pto = self.probe_timeout(self.highest, frequency);
+        let was_open = self.life.end(lost, now, pto);
+        if was_open {
+            self.silence();
+        }
+        was_open
+    }
+
+    /// A closed connection waits for nothing on its path, and reads none of what came too early.
+    fn silence(&mut self)
+        requires { 2 ≤ rank self.old.life.state.phase }
+        ensures { (self.new.life ≡ self.old.life) × (self.new.route.path.spaces ≡ self.old.route.path.spaces) }
+        ensures stops { (timer : _) → at self.new.route.path.timers.table.deadlines (path_timer timer) ≡ None }
+    {
+        self.route.path.stop_timers();
+        self.kept.clear();
+    }
+
+    /// Everything can go.
+    pub fn retire(self) {
+        let Core { ring, life: _, route: _, kept: _, side: _, highest: _, confirmed: _, recovered: _ } = self;
+        ring.retire();
+    }
+}

@@ -1,0 +1,119 @@
+-- What `==` says of a route that is shown.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Same ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.contracts use
+    cmp-scalars-impl-PartialEq-for-bool-members, cmp-scalars-impl-PartialEq-for-i8-members, cmp-scalars-impl-PartialEq-for-u64-members,
+    cmp-scalars-impl-PartialEq-for-usize-members, option-Option-impl-PartialEq-members
+from Rattle.core.specs.Lemmas.Text.Pattern use text_eq-eq
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.kixel_net.contracts use identity-Identity-impl-PartialEq-members
+from Rattle.kixel_net.types use identity-Identity as Identity
+from Rattle.kixel_route.contracts use offer-NodeName-impl-PartialEq-members
+from Rattle.kixel_route.types use offer-NodeName as NodeName
+from Rattle.origin_list.contracts use buffer-Shown-impl-PartialEq-members
+from Rattle.origin_list.types use buffer-Shown as Shown
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, refl, true, ℕ, ℤ, ◌&&◌, ◌∷◌, ◌≡◌
+from std.Path use ap
+
+each-true : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+each-true true b is = (refl, is)
+each-true false b is = absurd (grind only is)
+
+same-bool {𝓁} : (a b : Bool) → (cmp-scalars-impl-PartialEq-for-bool-members {𝓁}).eq a b ≡ true → a ≡ b
+same-bool true true is = refl
+same-bool true false is = absurd (grind only is)
+same-bool false true is = absurd (grind only is)
+same-bool false false is = refl
+
+bool-itself {𝓁} : (a : Bool) → (cmp-scalars-impl-PartialEq-for-bool-members {𝓁}).eq a a ≡ true
+bool-itself true = refl
+bool-itself false = refl
+
+same-nat {𝓁} : (a b : ℕ) → (cmp-scalars-impl-PartialEq-for-u64-members {𝓁}).eq a b ≡ true → a ≡ b
+same-nat a b is = grind only is
+
+same-size {𝓁} : (a b : ℕ) → (cmp-scalars-impl-PartialEq-for-usize-members {𝓁}).eq a b ≡ true → a ≡ b
+same-size a b is = grind only is
+
+same-int {𝓁} : (a b : ℤ) → (cmp-scalars-impl-PartialEq-for-i8-members {𝓁}).eq a b ≡ true → a ≡ b
+same-int a b is = grind only is
+
+same-hops {𝓁} : (a b : List ℕ) → list_eq (cmp-scalars-impl-PartialEq-for-u64-members {𝓁}).eq a b ≡ true → a ≡ b
+same-hops [] [] is = refl
+same-hops [] (y ∷ b) is = absurd (grind only is)
+same-hops (x ∷ a) [] is = absurd (grind only is)
+same-hops (x ∷ a) (y ∷ b) is =
+    let one = each-true ((cmp-scalars-impl-PartialEq-for-u64-members {𝓁}).eq x y) _ is in
+    let first = same-nat {𝓁} x y one.0 in
+    let rest = same-hops {𝓁} a b one.1 in
+    λ i. first i ∷ rest i
+
+same-node {𝓁} : (a b : NodeName) → (offer-NodeName-impl-PartialEq-members {𝓁}).eq a b ≡ true → a ≡ b
+same-node a b is =
+    let all = each-true _ _ is in
+    let id = same-nat {𝓁} a.relay.id b.relay.id (each-true _ true all.0).0 in
+    let marked = same-bool {𝓁} a.marked b.marked (each-true _ true all.1).0 in
+    λ i. record { relay = record { id = id i }; marked = marked i }
+
+maybe-nat {𝓁} : (a b : Option ℕ) → (option-Option-impl-PartialEq-members {𝓁} ℕ (cmp-scalars-impl-PartialEq-for-u64-members {𝓁})).eq a b ≡ true → a ≡ b
+maybe-nat None None is = refl
+maybe-nat None (Some _) is = absurd (grind only is)
+maybe-nat (Some _) None is = absurd (grind only is)
+maybe-nat (Some a) (Some b) is = ap Some (same-nat {𝓁} a b (each-true _ true is).0)
+
+maybe-int {𝓁} : (a b : Option ℤ) → (option-Option-impl-PartialEq-members {𝓁} ℤ (cmp-scalars-impl-PartialEq-for-i8-members {𝓁})).eq a b ≡ true → a ≡ b
+maybe-int None None is = refl
+maybe-int None (Some _) is = absurd (grind only is)
+maybe-int (Some _) None is = absurd (grind only is)
+maybe-int (Some a) (Some b) is = ap Some (same-int {𝓁} a b (each-true _ true is).0)
+
+maybe-node {𝓁} : (a b : Option NodeName)
+    → (option-Option-impl-PartialEq-members {𝓁} NodeName (offer-NodeName-impl-PartialEq-members {𝓁})).eq a b ≡ true → a ≡ b
+maybe-node None None is = refl
+maybe-node None (Some _) is = absurd (grind only is)
+maybe-node (Some _) None is = absurd (grind only is)
+maybe-node (Some a) (Some b) is = ap Some (same-node {𝓁} a b (each-true _ true is).0)
+
+pub same-identity {𝓁} : (one other : Identity) → (identity-Identity-impl-PartialEq-members {𝓁}).eq one other ≡ true → one ≡ other
+same-identity one other is =
+    let all = each-true _ _ is in
+    let text = (text_eq-eq one.text other.text).0 all.0 in
+    let minted = same-bool {𝓁} one.minted other.minted (each-true _ true all.1).0 in
+    λ i. record { text = text i; minted = minted i }
+
+pub identity-itself {𝓁} : (one : Identity) → (identity-Identity-impl-PartialEq-members {𝓁}).eq one one ≡ true
+identity-itself one = both _ _ ((text_eq-eq one.text one.text).1 refl) (both _ true (bool-itself {𝓁} one.minted) refl)
+  where
+    both : (a b : Bool) → a ≡ true → b ≡ true → a && b ≡ true
+    both a b one other = grind only (one, other)
+
+pub same-shown {𝓁} : (one other : Shown) → (buffer-Shown-impl-PartialEq-members {𝓁}).eq one other ≡ true → one ≡ other
+same-shown one other is =
+    let a = each-true _ _ is in
+    let b = each-true _ _ a.1 in
+    let c = each-true _ _ b.1 in
+    let d = each-true _ _ c.1 in
+    let e = each-true _ _ d.1 in
+    let f = each-true _ _ e.1 in
+    let g = each-true _ _ f.1 in
+    let h = each-true _ _ g.1 in
+    let j = each-true _ _ h.1 in
+    let k = each-true _ _ j.1 in
+    let l = each-true _ true k.1 in
+    let identity = same-identity {𝓁} one.identity other.identity a.0 in
+    let epoch = same-nat {𝓁} one.epoch other.epoch b.0 in
+    let hops = same-hops {𝓁} one.hops other.hops c.0 in
+    let cost = same-nat {𝓁} one.cost other.cost d.0 in
+    let auth = maybe-nat {𝓁} one.auth other.auth e.0 in
+    let peer = maybe-nat {𝓁} one.peer other.peer f.0 in
+    let node = maybe-node {𝓁} one.node other.node g.0 in
+    let above = same-size {𝓁} one.above other.above h.0 in
+    let available = same-bool {𝓁} one.is_available other.is_available j.0 in
+    let draining = same-bool {𝓁} one.is_draining other.is_draining k.0 in
+    let priority = maybe-int {𝓁} one.priority other.priority l.0 in
+    λ i. record {
+      identity = identity i; epoch = epoch i; hops = hops i; cost = cost i; auth = auth i; peer = peer i; node = node i; above = above i;
+      is_available = available i; is_draining = draining i; priority = priority i;
+    }

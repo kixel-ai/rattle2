@@ -1,0 +1,99 @@
+-- Lists, what they have, and maps that are sorted by key.
+
+from Rattle.core.specs.Lemmas.Traits.Cmp use flipped
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsTotalOrder, Less, Ordering
+pub from Rattle.kixel_net.specs.Lemmas.Paths use Has
+from Rattle.origin_route.specs.Pick use any, only
+from Rattle.origin_route.types use route-Route as Route
+from Rattle.std.specs.Collections.BTree use Ascends, Each, altered, lookup
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Some route is, if any is.
+pub any-has : (is : Route → Bool) (list : List (RefValue Route)) → any is list ≡ true
+    → (it : RefValue Route) × Has it list × (is it.now ≡ true)
+any-has is [] never = absurd (grind only never)
+any-has is (first ∷ rest) some = by (any-has is rest) (is first.now) refl some
+  where
+    by : (any is rest ≡ true → (it : RefValue Route) × Has it rest × (is it.now ≡ true))
+        → (it : Bool) → is first.now ≡ it → (it || any is rest) ≡ true
+        → (it : RefValue Route) × Has it (first ∷ rest) × (is it.now ≡ true)
+    by _ true here _ = (first, inl refl, here)
+    by more false _ later = let (it, has, on) = more later in (it, inr has, on)
+
+pub has-any : (is : Route → Bool) (list : List (RefValue Route)) (it : RefValue Route) → Has it list → is it.now ≡ true
+    → any is list ≡ true
+has-any is [] it never _ = absurd never
+has-any is (first ∷ rest) it (inl same) on = ap (λ it. it || any is rest) (ap (λ (it : RefValue Route). is it.now) (sym same) ∙ on)
+has-any is (first ∷ rest) it (inr there) on = grind only (has-any is rest it there on)
+
+pub same-any : (one other : Route → Bool) → ((it : Route) → one it ≡ other it) → (list : List (RefValue Route))
+    → any one list ≡ any other list
+same-any one other each [] = refl
+same-any one other each (first ∷ rest) = grind only (each first.now, same-any one other each rest)
+
+-- Those that are left of a list are the ones that are.
+pub only-has : (is : Route → Bool) (list : List (RefValue Route)) (it : RefValue Route) → Has it (only is list)
+    → Has it list × (is it.now ≡ true)
+only-has is [] it never = absurd never
+only-has is (first ∷ rest) it has = by (only-has is rest it) (is first.now) refl has
+  where
+    by : (Has it (only is rest) → Has it rest × (is it.now ≡ true)) → (on : Bool) → is first.now ≡ on
+        → Has it (cond on (first ∷ only is rest) (only is rest)) → Has it (first ∷ rest) × (is it.now ≡ true)
+    by _ true here (inl same) = (inl same, ap (λ (it : RefValue Route). is it.now) same ∙ here)
+    by more true _ (inr there) = let (has, on) = more there in (inr has, on)
+    by more false _ there = let (has, on) = more there in (inr has, on)
+
+pub has-only : (is : Route → Bool) (list : List (RefValue Route)) (it : RefValue Route) → Has it list → is it.now ≡ true
+    → Has it (only is list)
+has-only is [] it never _ = absurd never
+has-only is (first ∷ rest) it (inl same) on =
+    subst (λ on. Has it (cond on (first ∷ only is rest) (only is rest)))
+      (sym (ap (λ (it : RefValue Route). is it.now) (sym same) ∙ on)) (inl same)
+has-only is (first ∷ rest) it (inr there) on = by (is first.now) (has-only is rest it there on)
+  where
+    by : (on : Bool) → Has it (only is rest) → Has it (cond on (first ∷ only is rest) (only is rest))
+    by true has = inr has
+    by false has = has
+
+mod _ {K V : Type 0} {cmp : K → K → Ordering} (order : IsTotalOrder cmp) where
+  each-altered : (P : K → Type 0) (key : K) (added value : V) (list : List (K × V)) → P key → Each (λ (it : K × V). P it.0) list
+      → Each (λ (it : K × V). P it.0) (altered (cmp key) (Some (key, added)) (Some value) list)
+  each-altered P key added value [] here _ = (here, tt)
+  each-altered P key added value (first ∷ rest) here (one, more) =
+      by (each-altered P key added value rest here more) (cmp key first.0) refl
+    where
+      by : Each (λ (it : K × V). P it.0) (altered (cmp key) (Some (key, added)) (Some value) rest) → (it : Ordering)
+          → cmp key first.0 ≡ it → Each (λ (it : K × V). P it.0) (altered (cmp key) (Some (key, added)) (Some value) (first ∷ rest))
+      by _ Less is = rw is (here, (one, more))
+      by _ Equal is = rw is (one, more)
+      by after Greater is = rw is (one, after)
+
+  each-later : (key above : K) (list : List (K × V)) → cmp key above ≡ Less → Each (λ (it : K × V). cmp above it.0 ≡ Less) list
+      → Each (λ (it : K × V). cmp key it.0 ≡ Less) list
+  each-later key above [] _ _ = tt
+  each-later key above (first ∷ rest) less (one, more) =
+      (order.trans key above first.0 less one, each-later key above rest less more)
+
+  -- Keys that tie find the same.
+  pub same-lookup : (one other : K) (list : List (K × V)) → cmp one other ≡ Equal → lookup (cmp one) list ≡ lookup (cmp other) list
+  same-lookup one other [] _ = refl
+  same-lookup one other (first ∷ rest) same = grind only (order.congr one other first.0 same, same-lookup one other rest same)
+
+  -- A map that gets an entry stays sorted.
+  pub ascends-altered : (key : K) (added value : V) (list : List (K × V)) → Ascends cmp list
+      → Ascends cmp (altered (cmp key) (Some (key, added)) (Some value) list)
+  ascends-altered key added value [] _ = (tt, tt)
+  ascends-altered key added value (first ∷ rest) (above, sorted) =
+      by (ascends-altered key added value rest sorted) (cmp key first.0) refl
+    where
+      by : Ascends cmp (altered (cmp key) (Some (key, added)) (Some value) rest) → (it : Ordering) → cmp key first.0 ≡ it
+          → Ascends cmp (altered (cmp key) (Some (key, added)) (Some value) (first ∷ rest))
+      by _ Less is = rw is ((is, each-later key first.0 rest is above), (above, sorted))
+      by _ Equal is = rw is (above, sorted)
+      by after Greater is = rw is
+        (each-altered (λ it. cmp first.0 it ≡ Less) key added value rest (flipped order is) above, after)

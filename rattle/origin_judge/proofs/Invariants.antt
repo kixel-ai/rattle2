@@ -1,0 +1,68 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Traits.Iterator.Counted use IsExact
+from Rattle.origin_judge.crate.given use
+    lag-impl-Lag-settle-given, rival-impl-Judge-has_swept-given, rival-impl-Judge-keep-given, rival-impl-Judge-look-given, rival-impl-Judge-next-given,
+    rival-impl-Judge-weigh-given, rival-seen_by-given, rival-streams-given, rival-watchable-given, sweep-impl-Sweep-is_done-given, sweep-impl-Tour-step-given
+from Rattle.origin_judge.specs.Judge use admitting, all_swept, here, is_watchable, watchable
+from Rattle.origin_judge.types use Not
+from Rattle.origin_route.specs.Pick use only
+from RattleGenerated.Prelude use length, ◌&&◌, ◌+◌, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
+
+abbrev pub lag-impl-Lag-settle {𝓁} : lag-impl-Lag-settle-given {𝓁, _}
+lag-impl-Lag-settle = record { owed = λ now. length now.left + length now.owed-iterator ≤ 256 }
+
+abbrev pub rival-watchable {𝓁} : rival-watchable-given {𝓁, _}
+rival-watchable = record {
+  routes = λ now.
+    now.found ++ only (is_watchable now.args.path.now.text now.args.horizons.now now.args.serving.now) now.routes-iterator
+      ≡ watchable now.args.table.now.nodes now.args.path.now.text now.args.horizons.now now.args.serving.now;
+}
+
+abbrev pub rival-seen_by {𝓁} : rival-seen_by-given {𝓁, _}
+rival-seen_by = record {
+  horizons = λ now. now.found ++ admitting now.args.route.now now.horizons-iterator ≡ admitting now.args.route.now now.args.horizons.now;
+}
+
+abbrev pub rival-streams {𝓁} : rival-streams-given {𝓁, _}
+rival-streams = record {
+  routes = λ now. length now.best + length now.routes-iterator ≤ here now.args.table.now now.args.path.now.text;
+  best = λ now. IsExact now.best-iterator × (length now.ranked + length now.best-iterator.left ≤ here now.args.table.now now.args.path.now.text);
+  ranked = λ now. IsExact now.ranked-iterator × (length now.found + length now.ranked-iterator.left ≤ here now.args.table.now now.args.path.now.text);
+}
+
+abbrev pub rival-impl-Judge-next {𝓁} : rival-impl-Judge-next-given {𝓁, _}
+rival-impl-Judge-next = record { pass = λ now. length now.self.old.pass ≤ length now.args.self.old.pass }
+
+abbrev pub rival-impl-Judge-look {𝓁} : rival-impl-Judge-look-given {𝓁, _}
+rival-impl-Judge-look = record { horizons = λ now. length now.horizons + length now.horizons-iterator ≤ length now.args.probes.now }
+
+abbrev pub rival-impl-Judge-keep {𝓁} : rival-impl-Judge-keep-given {𝓁, _}
+rival-impl-Judge-keep = record { probes = λ now. length now.reached + length now.probes-iterator ≤ length now.args.probes.now }
+
+abbrev pub rival-impl-Judge-weigh {𝓁} : rival-impl-Judge-weigh-given {𝓁, _}
+rival-impl-Judge-weigh = record {
+  probes = λ now.
+    (length now.since + length now.probes-iterator ≤ length now.args.probes.now)
+    × ((length now.reached + length now.probes-iterator ≤ length now.args.probes.now)
+    × (now.turn.old.asked ≡ Not → length now.since ≡ 0));
+}
+
+abbrev pub rival-impl-Judge-has_swept {𝓁} : rival-impl-Judge-has_swept-given {𝓁, _}
+rival-impl-Judge-has_swept = record {
+  swept = λ now. length now.swept + length now.swept-iterator ≤ length now.args.probes.now;
+  asked = λ now. length now.asked + length now.asked-iterator ≤ length now.args.probes.now;
+}
+
+abbrev pub sweep-impl-Sweep-is_done {𝓁} : sweep-impl-Sweep-is_done-given {𝓁, _}
+sweep-impl-Sweep-is_done = record {
+  probes = λ now.
+    (length now.present + length now.probes-iterator ≤ length now.args.probes.now)
+    × (now.is_done && all_swept now.args.self.old.number now.args.self.old.asked now.probes-iterator ≡ all_swept now.args.self.old.number now.args.self.old.asked now.args.probes.now);
+}
+
+abbrev pub sweep-impl-Tour-step {𝓁} : sweep-impl-Tour-step-given {𝓁, _}
+sweep-impl-Tour-step = record { routes = λ now. length now.left + length now.routes-iterator ≤ length now.args.routes.now }

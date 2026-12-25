@@ -10,6 +10,7 @@ from Rattle.snek_file.specs.Lemmas.Means use
     AtSection, HeadHere, Known, Once, SizeHere, TextHere, TextsHere, ValueHere, at_section, head_is, heads_are, listed_is, names_here, rest_is_all, said_is, sets_are, size_here,
     text_here, texts_here, value_here
 from Rattle.snek_file.specs.Lemmas.NamedPins use in_both, pins_are
+from Rattle.snek_file.specs.Lemmas.Ported use ported_are
 from Rattle.snek_file.specs.Lemmas.Once use one_value
 from Rattle.snek_file.specs.Meaning use
     AreBelow, CIs, CrateIs, ForeignIs, Has, IfBelow, InVec, JsOfVec, JsFits, JsIs, KeysAt, LeadsBelow, NamesPin, Neither, RsIs, WantedAt, named
@@ -471,5 +472,6 @@ crate_says file it (all, read, is) =
     let ((rs_alone, c_alone, c_apart), js_fits_it) = apart_roles own _ roles_are in
     let (deps, rs, c, js, foreign, answers) = entry_says lines all own known own_is in
     (lines, says, subst (CrateIs lines) (ok_is _ it is)
-      (deps, rs, c, js, foreign, answers, stand_ins_are lines all known, λ pin. pins_are lines all pin known, rs_alone, c_alone, c_apart, js_fits_it,
+      (deps, rs, c, js, foreign, answers, stand_ins_are lines all known, λ pin. pins_are lines all pin known, λ file. ported_are lines all file known,
+        rs_alone, c_alone, c_apart, js_fits_it,
         foreign_below own _ paths_are, answers_below all own _ own_is oracle_is, one_value Crate lines all known))

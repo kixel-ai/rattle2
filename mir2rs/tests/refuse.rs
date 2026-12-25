@@ -690,7 +690,7 @@ fn structs_with_nothing_to_hide() {
     let ordered = "variant(u8, u32) order [1, 0]";
     let api = takes_struct("&[T]", &format!("{copy}{two}"), ordered).expect("a plain struct");
     for part in [
-        "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n#[repr(C)]\n",
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\n#[repr(C)]\n",
         "pub struct T {\n    pub b: u32,\n    pub a: u8,\n}",
         "offset_of!(T, a) == 4",
     ] {
@@ -781,7 +781,7 @@ fn what_a_type_derives() {
         start.split(')').next().unwrap_or("").to_string()
     };
     let byte = "field \"a\" \"u8\" public";
-    let all = "Clone, Debug, PartialEq, Eq";
+    let all = "Clone, Debug, PartialEq, Eq, Hash";
     assert_eq!(derives(byte, "variant(u8)"), all);
     let float = "field \"a\" \"f32\" public";
     let no_eq = "Clone, Debug, PartialEq";
@@ -790,14 +790,42 @@ fn what_a_type_derives() {
     for (name, left) in [
         ("PartialEq", "Clone, Debug"),
         ("Eq", "Clone, Debug, PartialEq"),
-        ("Debug", "Clone, PartialEq, Eq"),
-        ("Clone", "Debug, PartialEq, Eq"),
+        ("Debug", "Clone, PartialEq, Eq, Hash"),
+        ("Clone", "Debug, PartialEq, Eq, Hash"),
     ] {
         let own = format!("{byte}\nimplements \"{name}\"");
         assert_eq!(derives(&own, "variant(u8)"), left);
         let derived = format!("{own}\nderive \"{name}\"");
         assert_eq!(derives(&derived, "variant(u8)"), all);
     }
+}
+
+/// A type that hides its numbers has the `==` that Rattle derives, one number at a time, as its padding has no value.
+#[test]
+fn what_an_opaque_type_compares() {
+    let equal = |marks: &str, second: &str, variant: &str| {
+        let lines = format!(
+            "derive \"Copy\"\n{marks}field \"a\" \"u8\" private\nfield \"b\" \"{second}\" private\nsend\nsync"
+        );
+        let api = takes_struct("T", &lines, variant).expect("an opaque struct");
+        assert!(api.contains("pub struct T(mir::"), "{api}");
+        let at = api.find("impl PartialEq for T ")?;
+        assert!(api.contains("impl Eq for T {}") && api.contains("core::hash::Hash for T "));
+        let body = api[at..].split_once("-> bool {")?.1;
+        Some(body.split_once('}')?.0.trim().to_string())
+    };
+    let both = "derive \"PartialEq\"\nderive \"Eq\"\n";
+    let numbers = "variant(u8, u64)";
+    assert_eq!(
+        equal(both, "u64", numbers).as_deref(),
+        Some("self.0.f0 == other.0.f0 && self.0.f1 == other.0.f1")
+    );
+    // Rattle derives neither, or only one of them, or the crate wrote its own.
+    let own = "implements \"PartialEq\"\nimplements \"Eq\"\n";
+    for marks in ["", "derive \"PartialEq\"\n", own] {
+        assert_eq!(equal(marks, "u64", numbers), None, "{marks}");
+    }
+    assert_eq!(equal(both, "f64", "variant(u8, f64)"), None);
 }
 
 #[test]

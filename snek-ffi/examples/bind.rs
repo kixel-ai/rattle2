@@ -1,5 +1,11 @@
 //! `bind FOLDER LANGUAGE OUT`: writes the binding of a library as `snek ffi` does, also with a planted mistake, which `snek` never
-//! has. FOLDER is a crate's own in `rattle/`, or that of a crate written by hand with its `Api` in `api.json`.
+//! has. FOLDER is a crate's own in `rattle/`, of which `boundary` is without what the language refuses, or that of a crate written by
+//! hand with its `Api` in `api.json`.
+
+#[path = "../replay/by_language.rs"]
+mod by_language;
+#[path = "../replay/refused.rs"]
+mod refused;
 
 use snek_ffi::{Library, python, read};
 use std::fs;
@@ -9,6 +15,9 @@ use std::process::ExitCode;
 type Error = Box<dyn std::error::Error>;
 
 fn library(folder: &Path) -> Result<(Library, &'static str), Error> {
+    if folder.ends_with("boundary") {
+        return Ok((refused::boundary(folder, None)?, "generated"));
+    }
     if folder.starts_with("rattle") {
         return Ok((read(folder)?, "generated"));
     }
@@ -25,16 +34,22 @@ fn write() -> Result<(), Error> {
     let [folder, language, out] = &words[..] else {
         return Err("bind FOLDER LANGUAGE OUT".into());
     };
-    let (library, crates) = library(Path::new(folder))?;
+    let folder = Path::new(folder);
+    let (library, crates) = library(folder)?;
+    let left_out = match folder.ends_with("boundary") {
+        true => by_language::refused_by(language),
+        false => &[],
+    };
     let here = std::env::current_dir()?;
     let here = |it: &str| here.join(it).display().to_string();
     let files = match language.as_str() {
-        "python" => python::files(
+        "python" => python::files_without(
             &library,
             &python::Paths {
                 runtime: here("snek-python"),
                 crates: here(crates),
             },
+            left_out,
         )?,
         other => return Err(format!("no language {other}").into()),
     };

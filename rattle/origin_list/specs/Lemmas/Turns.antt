@@ -1,0 +1,176 @@
+-- Each change that waits has its turn, whatever is done to it.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use all_tied, by_bool, equals_itself, nat_total, then_total, tied, total_on
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsTotalOrder, Less, Ordering, and_then, is_eq, nat_cmp
+from Rattle.kixel_net.types use path-Path as Path
+from Rattle.origin_list.specs.Buffer use HasTurn, IsOrdered, Order, Queue, mode, mode_at, turn_cmp
+from Rattle.origin_list.types use buffer-Pending as Pending, buffer-Turn as Turn
+from Rattle.origin_route.specs.Lemmas.Sets use same-lookup
+from Rattle.origin_table.specs.Lemmas.Filed use altered-none, path-total, same-id
+from Rattle.origin_table.specs.Table use path_cmp
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, Lends, get_elem?, has, is_some, keyed, keys, lookup, pick
+from Rattle.std.specs.Lemmas.Ordered use lookup-altered, lookup-inserted, lookup-removed
+from RattleGenerated.Prelude use None, Option, Some, length
+from RattleOwnership.References use MutValue
+from std.Bool use Bool, cond, false, true
+from std.List use [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+some-is : {A : Type 0} (one other : A) → Some one ≡ Some other → one ≡ other
+some-is one other is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+abbrev pub at : (number : ℕ) → Path → Turn
+at number name = record { number = number; name = name }
+
+pub turn-total : IsTotalOrder turn_cmp
+turn-total = then_total (total_on (λ (it : Turn). it.number) nat_total) (then_total (total_on (λ (it : Turn). it.name) path-total) all_tied)
+
+-- Two turns tie if their numbers and names do.
+turn-ties : (one other : Turn) → one.number ≡ other.number → is_eq (path_cmp one.name other.name) ≡ true → is_eq (turn_cmp one other) ≡ true
+turn-ties one other number name =
+    ap (λ it. is_eq (and_then it (and_then (path_cmp one.name other.name) Equal)))
+        (ap (nat_cmp one.number) (sym number) ∙ equals_itself nat_total one.number)
+      ∙ ap (λ it. is_eq (and_then it Equal)) (tied (path_cmp one.name other.name) name)
+
+turn-parts : (one other : Turn) → is_eq (turn_cmp one other) ≡ true → (one.number ≡ other.number) × (is_eq (path_cmp one.name other.name) ≡ true)
+turn-parts one other is = by (nat_cmp one.number other.number) refl (path_cmp one.name other.name) is
+  where
+    by : (number : Ordering) → nat_cmp one.number other.number ≡ number → (name : Ordering)
+        → is_eq (and_then number (and_then name Equal)) ≡ true → (one.number ≡ other.number) × (is_eq name ≡ true)
+    by Equal same Equal _ = (same-id one.number other.number same, refl)
+    by Equal _ Less is = absurd (grind only is)
+    by Equal _ Greater is = absurd (grind only is)
+    by Less _ _ is = absurd (grind only is)
+    by Greater _ _ is = absurd (grind only is)
+
+-- ---- Look-ups after a change
+
+pub found-now : {V : Type 0} (old new : BTreeMap Path V) (name : Path) (added : Option (Path × V)) (value : Option V)
+    → (lookup (path_cmp name) old ≡ None → added ≡ keyed name value) → Alters path_cmp old new (path_cmp name) added value
+    → (path : Path) → lookup (path_cmp path) new ≡ cond (is_eq (path_cmp path name)) value (lookup (path_cmp path) old)
+found-now old new name added value fills alters path =
+    ap (lookup (path_cmp path)) alters.1 ∙ lookup-altered path-total name added value path old alters.0.0.ascends fills
+
+-- What the change is at this name, and that nothing else reads otherwise.
+pub mode-here : (old new : Queue) (name : Path) (value : Option Pending)
+    → ((path : Path) → lookup (path_cmp path) new ≡ cond (is_eq (path_cmp path name)) value (lookup (path_cmp path) old)) → mode_at new name ≡ mode value
+mode-here old new name value now =
+    ap mode (now name ∙ ap (λ it. cond (is_eq it) value (lookup (path_cmp name) old)) (equals_itself path-total name))
+
+pub mode-else : (old new : Queue) (name : Path) (value : Option Pending)
+    → ((path : Path) → lookup (path_cmp path) new ≡ cond (is_eq (path_cmp path name)) value (lookup (path_cmp path) old))
+    → (path : Path) → is_eq (path_cmp path name) ≡ false → mode_at new path ≡ mode_at old path
+mode-else old new name value now path apart = ap mode (now path ∙ ap (λ on. cond on value (lookup (path_cmp path) old)) apart)
+
+has-now : (old new : Order) (turn : Turn) → Alters turn_cmp old new (turn_cmp turn) (Some (turn, tt)) (Some tt)
+    → (other : Turn) → has (turn_cmp other) new ≡ is_some (cond (is_eq (turn_cmp other turn)) (Some tt) (lookup (turn_cmp other) old))
+has-now old new turn alters other =
+    ap (λ (it : Order). is_some (lookup (turn_cmp other) it)) alters.1 ∙ ap is_some (lookup-inserted turn-total turn tt other old alters.0.0.ascends)
+
+has-left : (old new : Order) (turn : Turn) → Alters turn_cmp old new (turn_cmp turn) None None
+    → (other : Turn) → has (turn_cmp other) new ≡ is_some (cond (is_eq (turn_cmp other turn)) None (lookup (turn_cmp other) old))
+has-left old new turn alters other =
+    ap (λ (it : Order). is_some (lookup (turn_cmp other) it)) alters.1 ∙ ap is_some (lookup-removed turn-total turn other old alters.0.0.ascends)
+
+-- ---- Steps
+
+-- One more waits, last in turn.
+pub ordered-push : (old new : Queue) (order then : Order) (name : Path) (it : Pending) → lookup (path_cmp name) old ≡ None
+    → Alters path_cmp old new (path_cmp name) (Some (name, it)) (Some it)
+    → Alters turn_cmp order then (turn_cmp (at it.number name)) (Some (at it.number name, tt)) (Some tt) → IsOrdered old order → IsOrdered new then
+ordered-push old new order then name it none adds turns (has-its, only) = (
+    λ path found is. ap is_some refl ∙ has-now order then (at it.number name) turns (at found.number path) ∙ by_bool (is_eq (path_cmp path name))
+      (λ same. let one = some-is it found (sym (now path ∙ ap (λ on. cond on (Some it) (lookup (path_cmp path) old)) same) ∙ is) in
+        ap (λ on. is_some (cond on (Some tt) (lookup (turn_cmp (at found.number path)) order)))
+          (turn-ties (at found.number path) (at it.number name) (ap (λ (it : Pending). it.number) (sym one)) same))
+      (λ apart. let was = has-its path found (sym (now path ∙ ap (λ on. cond on (Some it) (lookup (path_cmp path) old)) apart) ∙ is) in
+        either (is_eq (turn_cmp (at found.number path) (at it.number name))) (lookup (turn_cmp (at found.number path)) order) was),
+    λ turn is. by_bool (is_eq (turn_cmp turn (at it.number name)))
+      (λ same. let (number, tie) = turn-parts turn (at it.number name) same in
+        (it, now turn.name ∙ ap (λ on. cond on (Some it) (lookup (path_cmp turn.name) old)) tie, sym number))
+      (λ apart.
+        let (found, there, number) = only turn (sym (has-now order then (at it.number name) turns turn
+              ∙ ap (λ on. is_some (cond on (Some tt) (lookup (turn_cmp turn) order))) apart) ∙ is) in
+        (found, now turn.name ∙ by_bool (is_eq (path_cmp turn.name name))
+          (λ same. absurd (grind only (sym none ∙ sym (same-lookup path-total turn.name name old (tied (path_cmp turn.name name) same)) ∙ there)))
+          (λ other. ap (λ on. cond on (Some it) (lookup (path_cmp turn.name) old)) other ∙ there), number)))
+  where
+    now : (path : Path) → lookup (path_cmp path) new ≡ cond (is_eq (path_cmp path name)) (Some it) (lookup (path_cmp path) old)
+    now = found-now old new name (Some (name, it)) (Some it) (λ _. refl) adds
+    either : (on : Bool) (found : Option (Unit {0})) → is_some found ≡ true → is_some (cond on (Some tt) found) ≡ true
+    either true _ _ = refl
+    either false _ is = is
+
+pub ordered-remove : (old new : Queue) (order then : Order) (name : Path) (it : Pending) → lookup (path_cmp name) old ≡ Some it
+    → Alters path_cmp old new (path_cmp name) None None → Alters turn_cmp order then (turn_cmp (at it.number name)) None None
+    → IsOrdered old order → IsOrdered new then
+ordered-remove old new order then name it here gives turns (has-its, only) = (
+    λ path found is. by_bool (is_eq (path_cmp path name))
+      (λ same. absurd (grind only (sym (now path ∙ ap (λ on. cond on None (lookup (path_cmp path) old)) same) ∙ is)))
+      (λ apart. has-left order then (at it.number name) turns (at found.number path)
+        ∙ ap (λ on. is_some (cond on None (lookup (turn_cmp (at found.number path)) order)))
+            (by_bool (is_eq (turn_cmp (at found.number path) (at it.number name)))
+              (λ one. absurd (grind only (sym (turn-parts (at found.number path) (at it.number name) one).1 ∙ apart))) (λ other. other))
+        ∙ has-its path found (sym (now path ∙ ap (λ on. cond on None (lookup (path_cmp path) old)) apart) ∙ is)),
+    λ turn is. by_bool (is_eq (turn_cmp turn (at it.number name)))
+      (λ same. absurd (grind only (sym (has-left order then (at it.number name) turns turn
+        ∙ ap (λ on. is_some (cond on None (lookup (turn_cmp turn) order))) same) ∙ is)))
+      (λ apart.
+        let (found, there, number) = only turn (sym (has-left order then (at it.number name) turns turn
+              ∙ ap (λ on. is_some (cond on None (lookup (turn_cmp turn) order))) apart) ∙ is) in
+        (found, now turn.name ∙ by_bool (is_eq (path_cmp turn.name name))
+          (λ same. let one = some-is found it (sym there ∙ same-lookup path-total turn.name name old (tied (path_cmp turn.name name) same) ∙ here) in
+            absurd (grind only (sym (turn-ties turn (at it.number name) (sym number ∙ ap (λ (it : Pending). it.number) one) same) ∙ apart)))
+          (λ other. ap (λ on. cond on None (lookup (path_cmp turn.name) old)) other ∙ there), number)))
+  where
+    now : (path : Path) → lookup (path_cmp path) new ≡ cond (is_eq (path_cmp path name)) None (lookup (path_cmp path) old)
+    now = found-now old new name None None (λ _. refl) gives
+
+-- What waits changes, and keeps its turn.
+pub ordered-lent : (old new : Queue) (order : Order) (name : Path) (it : MutValue Pending) → Lends path_cmp old new (path_cmp name) (Some it)
+    → it.new.number ≡ it.old.number → IsOrdered old order → IsOrdered new order
+ordered-lent old new order name it (here, alters) keeps (has-its, only) = (
+    λ path found is. by_bool (is_eq (path_cmp path name))
+      (λ same. let one = some-is it.new found (sym (now path ∙ ap (λ on. cond on (Some it.new) (lookup (path_cmp path) old)) same) ∙ is) in
+        ap (λ number. has (turn_cmp (at number path)) order) (ap (λ (it : Pending). it.number) (sym one) ∙ keeps)
+          ∙ has-its path it.old (same-lookup path-total path name old (tied (path_cmp path name) same) ∙ here))
+      (λ apart. has-its path found (sym (now path ∙ ap (λ on. cond on (Some it.new) (lookup (path_cmp path) old)) apart) ∙ is)),
+    λ turn is. let (found, there, number) = only turn is in by_bool (is_eq (path_cmp turn.name name))
+      (λ same. let one = some-is found it.old (sym there ∙ same-lookup path-total turn.name name old (tied (path_cmp turn.name name) same) ∙ here) in
+        (it.new, now turn.name ∙ ap (λ on. cond on (Some it.new) (lookup (path_cmp turn.name) old)) same,
+          keeps ∙ ap (λ (it : Pending). it.number) (sym one) ∙ number))
+      (λ apart. (found, now turn.name ∙ ap (λ on. cond on (Some it.new) (lookup (path_cmp turn.name) old)) apart ∙ there, number)))
+  where
+    now : (path : Path) → lookup (path_cmp path) new ≡ cond (is_eq (path_cmp path name)) (Some it.new) (lookup (path_cmp path) old)
+    now = found-now old new name None (Some it.new) (λ none. absurd (grind only (sym here ∙ none))) alters
+
+pub now-lent : (old new : Queue) (name : Path) (it : MutValue Pending) → Lends path_cmp old new (path_cmp name) (Some it)
+    → (path : Path) → lookup (path_cmp path) new ≡ cond (is_eq (path_cmp path name)) (Some it.new) (lookup (path_cmp path) old)
+now-lent old new name it (here, alters) = found-now old new name None (Some it.new) (λ none. absurd (grind only (sym here ∙ none))) alters
+
+-- What waits changes only in whether it is owed.
+pub mode-lent : (old new : Queue) (name : Path) (it : MutValue Pending) → Lends path_cmp old new (path_cmp name) (Some it)
+    → mode (Some it.new) ≡ mode (Some it.old) → (path : Path) → mode_at new path ≡ mode_at old path
+mode-lent old new name it lent keeps path = ap mode (now-lent old new name it lent path) ∙ by_bool (is_eq (path_cmp path name))
+    (λ same. ap (λ on. mode (cond on (Some it.new) (lookup (path_cmp path) old))) same ∙ keeps
+      ∙ sym (ap mode (same-lookup path-total path name old (tied (path_cmp path name) same) ∙ lent.0)))
+    (λ apart. ap (λ on. mode (cond on (Some it.new) (lookup (path_cmp path) old))) apart)
+
+-- ---- Reading
+
+-- With no turn left, nothing waits.
+pub none-waits : (pending : Queue) (order : Order) → None ≡ get_elem? (keys order) 0 → IsOrdered pending order → length pending ≡ 0
+none-waits [] order _ _ = refl
+none-waits (_ ∷ _) (_ ∷ _) none _ = absurd (grind only none)
+none-waits (first ∷ rest) [] none (has-its, _) =
+    absurd (grind only (has-its first.0 first.1 (ap (λ it. pick it None (Some first.1) (lookup (path_cmp first.0) rest)) (equals_itself path-total first.0))))
+
+-- The first turn is that of something that waits.
+pub first-waits : (pending : Queue) (order : Order) (turn : Turn) → Some turn ≡ get_elem? (keys order) 0 → IsOrdered pending order
+    → (mode_at pending turn.name).0 ≡ None → ⊥
+first-waits pending [] turn is _ _ = grind only is
+first-waits pending (first ∷ rest) turn is (_, only) none =
+    let (it, there, _) = only turn (subst (λ (it : Turn). has (turn_cmp it) (first ∷ rest) ≡ true) (sym (some-is turn first.0 is))
+          (ap (λ it. is_some (pick it None (Some first.1) (lookup (turn_cmp first.0) rest))) (equals_itself turn-total first.0))) in
+    grind only (sym (ap (λ found. (mode found).0) there) ∙ none)

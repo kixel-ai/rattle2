@@ -928,6 +928,7 @@ dependencies = [
 name = "moq_origin"
 version = "0.0.0"
 dependencies = [
+ "chosen",
  "mir2rs",
 ]
 
@@ -1054,6 +1055,7 @@ dependencies = [
  "snek_manifest",
  "snek_plan",
  "snek_schedule",
+ "snek_standing",
  "snek_toml",
  "toml",
 ]
@@ -1369,13 +1371,6 @@ dependencies = [
  "serde_json",
  "slab",
  "swole",
-]
-
-[[package]]
-name = "rattle2_spike"
-version = "0.0.0"
-dependencies = [
- "spike",
 ]
 
 [[package]]
@@ -1769,7 +1764,6 @@ dependencies = [
 name = "snek-std"
 version = "0.0.0"
 dependencies = [
- "bytes",
  "loom",
 ]
 
@@ -1810,6 +1804,13 @@ dependencies = [
 
 [[package]]
 name = "snek_schedule"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "snek_standing"
 version = "0.0.0"
 dependencies = [
  "mir2rs",

@@ -1,0 +1,13 @@
+//! What is known of a crate: what this run shows of it, and else what an earlier one did.
+//!
+//! [`settle`](standing::settle) takes a claim for `Conditional` only if the plan has the steps of that proof for these crates, as
+//! [`snek_plan`](../../snek_plan/src/covers.rt) does for `Proven`. [`with_record`](records::with_record) adds what a record of an
+//! earlier run says, which is never that something is proven now.
+
+#![never_panics]
+#![total]
+
+pub mod assumes;
+pub mod names;
+pub mod records;
+pub mod standing;

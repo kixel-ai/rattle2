@@ -1,0 +1,26 @@
+-- The names in a list of axioms.
+from Prim.Native.Nat use ℕ
+from Rattle.snek_ledger.specs.Commands use Text, is_same
+from Rattle.snek_standing.types use names-AXIOM as AXIOM, names-NEWLINE as NEWLINE, names-OF_SYMBOL as OF_SYMBOL
+from RattleGenerated.Prelude use Bool, cond, eqb
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub starts : Text → Text → Bool
+starts text word = is_same word (take (length word) text)
+
+-- What comes before the symbol, or all if none does.
+abbrev pub before : Text → Text
+before [] = []
+before (first ∷ rest) = cond (starts (first ∷ rest) OF_SYMBOL) [] (first ∷ before rest)
+
+abbrev pub name_on : Text → List Text
+name_on line = cond (starts line AXIOM) [ before (drop (length AXIOM) line) ] []
+
+-- Those on what is there of a line, and on all after it.
+abbrev pub names_after : Text → Text → List Text
+names_after line [] = name_on line
+names_after line (first ∷ rest) = cond (eqb first NEWLINE) (name_on line ++ names_after [] rest) (names_after (line ++ [ first ]) rest)
+
+abbrev pub names_in : Text → List Text
+names_in text = names_after [] text

@@ -141,7 +141,7 @@ fn find<C: Controller>(path: &Path<C>, space: SpaceId, now: Instant, due_to_ack:
 
 /// Notes when the next packet is lost, and forgets the losses that surely are ones by now.
 fn settle(spaces: &mut Spaces, space: SpaceId, now: Instant, next: Option<Instant>, age: Duration)
-    ensures { space_specs.SameDates spaces.old spaces.new }
+    ensures { space_specs.SameDates spaces.old spaces.new × space_specs.SameNumbers spaces.old spaces.new }
 {
     if let Some(numbers) = spaces.get_mut(space) {
         numbers.loss_time = next;
@@ -151,7 +151,7 @@ fn settle(spaces: &mut Spaces, space: SpaceId, now: Instant, next: Option<Instan
 
 /// Forgets the oldest losses until those that are found now have room. Their marks may still be in the peer's counts.
 fn make_room(spaces: &mut Spaces, space: SpaceId, now: Instant, generation: u64, window: u64, in_flight: u64)
-    ensures { space_specs.SameDates spaces.old spaces.new }
+    ensures { space_specs.SameDates spaces.old spaces.new × space_specs.SameNumbers spaces.old spaces.new }
 {
     if let Some(numbers) = spaces.get_mut(space) {
         let gone = numbers.lost.make_room(now, window, in_flight);
@@ -166,7 +166,7 @@ fn make_room(spaces: &mut Spaces, space: SpaceId, now: Instant, generation: u64,
 
 /// Keeps a loss, in case that it was none. One that never counted in flight, such as a packet with only an ACK, has none to answer.
 fn record(spaces: &mut Spaces, space: SpaceId, generation: u64, packet: LostPacket)
-    ensures { space_specs.SameDates spaces.old spaces.new }
+    ensures { space_specs.SameDates spaces.old spaces.new × space_specs.SameNumbers spaces.old spaces.new }
 {
     if let Some(numbers) = spaces.get_mut(space) {
         if packet.size != 0 {

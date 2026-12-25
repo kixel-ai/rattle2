@@ -15,22 +15,17 @@ mod test;
 /// The library that the build of each generated crate translates with. Its runtime is tested by itself too.
 pub const TRANSLATOR: &str = "mir2rs";
 
-/// What the tests of `mir2rs` itself read of the crates, some of it while they run.
-const READ_BY_TRANSLATOR: [&str; 10] = [
-    "rattle/boundary/mir/interface.txt",
-    "rattle/loudness/mir/interface.txt",
-    "rattle/loudness/mir/program.sha256",
+/// What the tests of `mir2rs` itself read of the crates.
+const READ_BY_TRANSLATOR: [&str; 8] = [
+    "rattle/boundary/mir/rpkg.sha256",
+    "rattle/boundary/snek.toml",
+    "rattle/loudness/mir/rpkg.sha256",
     "rattle/loudness/snek.toml",
-    "rattle/rbsp/mir/interface.txt",
-    "rattle/rbsp/mir/program.sha256",
+    "rattle/rbsp/mir/rpkg.sha256",
     "rattle/rbsp/snek.toml",
-    "rattle/slab/mir/interface.txt",
-    "rattle/slab/mir/program.sha256",
+    "rattle/slab/mir/rpkg.sha256",
     "rattle/slab/snek.toml",
 ];
-
-/// The mistakes of `planted.py`. A key has the one that it is for.
-const MISTAKES: &str = "mir2rs/tests/planted.txt";
 
 /// What `cargo metadata` prints.
 #[derive(Debug, Deserialize)]
@@ -284,7 +279,6 @@ impl Workspace {
                 found.extend(shared);
             }
         }
-        found.remove(MISTAKES);
         Ok(found)
     }
 
@@ -298,10 +292,7 @@ impl Workspace {
             if let Some(name) = inside.strip_prefix("mir/") {
                 // `mir2rs` reads these.
                 let name = name.rsplit('/').next().unwrap_or(name);
-                return !matches!(
-                    name,
-                    "interface.txt" | "program.sha256" | "shown.mir" | "sources.sha256"
-                );
+                return !matches!(name, "rpkg.sha256" | "shown.mir" | "sources.sha256");
             }
             let is_answers = inside.ends_with(".txt") || inside.ends_with(".s16le");
             (is_answers && !inside.contains('/'))

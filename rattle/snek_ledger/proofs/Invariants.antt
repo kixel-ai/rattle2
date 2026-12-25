@@ -1,14 +1,14 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use None, Option, Some, drop, length, take, true, ◌-◌, ◌++◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use None, Option, Some, drop, false, length, take, true, ◌-◌, ◌++◌, ◌<◌, ◌≡◌, ◌≤◌
 from Rattle.snek_key.types use request-Entry as Entry
 from Rattle.snek_ledger.crate.given use
-    command-proves-given, ledger-copies-given, ledger-find-given, ledger-has_all-given, ledger-impl-Ledger-new-given, ledger-read_all-given,
+    command-proves-given, ledger-are_there-given, ledger-copies-given, ledger-find-given, ledger-has_all-given, ledger-impl-Ledger-new-given, ledger-read_all-given,
     settle-has-given, settle-has_run-given, settle-is_closed-given, settle-marked-given, settle-rests-given, settle-settle-given
 from Rattle.snek_ledger.specs.Steps use ahead
 from Rattle.snek_ledger.specs.Commands use are_known, proves
-from Rattle.snek_ledger.specs.Steps use IsMarked, IsSound, at, find, read_all
+from Rattle.snek_ledger.specs.Steps use IsMarked, IsSound, at, find, read, read_all
 from Rattle.snek_ledger.types use Done
 use Rattle.snek_ledger.types as types
 
@@ -20,7 +20,10 @@ command-proves = record {
 
 abbrev pub ledger-impl-Ledger-new {𝓁} : ledger-impl-Ledger-new-given {𝓁, _}
 ledger-impl-Ledger-new = record {
-  steps = λ now. ((id : _) (files : _) → at now.states id ≡ Some (Done files) → ⊥) × (now.i ≤ length now.steps);
+  steps = λ now.
+    ((id : _) (files : _) → at now.states id ≡ Some (Done files) → ⊥)
+    × ((id : _) (step : _) → id < now.i → at now.steps id ≡ Some step → at now.are_proofs id ≡ Some (proves false step.command))
+    × (length now.are_proofs ≡ now.i) × (now.i ≤ length now.steps);
   steps-measure = λ now. length now.steps - now.i;
 }
 
@@ -40,6 +43,15 @@ abbrev pub ledger-read_all {𝓁} : ledger-read_all-given {𝓁, _}
 ledger-read_all = record {
   inputs = λ now.
     (read_all now.states.now now.inputs.now ≡ ahead now.files (read_all now.states.now (drop now.i now.inputs.now)))
+    × (now.i ≤ length now.inputs.now);
+  inputs-measure = λ now. length now.inputs - now.i;
+}
+
+abbrev pub ledger-are_there {𝓁} : ledger-are_there-given {𝓁, _}
+ledger-are_there = record {
+  inputs = λ now.
+    ((k : _) (input : _) → k < now.i → at now.inputs.now k ≡ Some input
+      → (digest : _) × (read now.states.now input ≡ Some digest))
     × (now.i ≤ length now.inputs.now);
   inputs-measure = λ now. length now.inputs - now.i;
 }
@@ -86,8 +98,6 @@ settle-has_run = record {
 
 abbrev pub settle-marked {𝓁} : settle-marked-given {𝓁, _}
 settle-marked = record {
-  steps = λ now. IsMarked now.needs.now now.marks × (now.i ≤ now.count);
-  steps-measure = λ now. now.count - now.i;
   needs = λ now. IsMarked now.needs.now now.marks × (now.i ≤ length now.needs.now);
   needs-measure = λ now. length now.needs - now.i;
 }

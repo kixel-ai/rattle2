@@ -4,7 +4,7 @@
 
 Every remaining ungraduated `[oracle]` port of `moq` or `kodecs` compares against **one** pinned commit SHA per upstream repository in [`snek.toml`](/snek.toml), and the standalone `moq`-backed and `kodecs`-backed `parity/*` Cargo workspaces (`29` separate `Cargo.lock` files today) collapse into two workspaces (`parity/moq` and `parity/kodecs`), while keeping an explicit tiny baseline table for historical non-main benchmark pins (`moq.ring`, `moq.fanout`, `kodecs.h264-kernels`).
 
-Non-goals: porting `moq` drift already owned by [Catch up with moq](/quest/m9/moq-drift-and-cleanup.md) (which closes [#58](https://github.com/kixel-ai/rattle2/issues/58)), retiring the historical `moq.ring` (unmerged PR #13172) or `kodecs.h264-kernels` benchmark baselines, or migrating graduated crates that already retired their `parity/` harnesses into owning repos.
+Non-goals: porting `moq` drift already owned by [Catch up with moq](/quest/m9/moq-drift-and-cleanup.md), retiring the historical `moq.ring` (unmerged PR #13172) or `kodecs.h264-kernels` benchmark baselines, or migrating graduated crates that already retired their `parity/` harnesses into owning repos.
 
 ## Plan
 
@@ -23,11 +23,6 @@ Decided 2026-12-25: ✅ catch up drifted `[oracle]` `moq` and `kodecs` ports fir
 ## Required
 
 - [Catch up with moq](/quest/m9/moq-drift-and-cleanup.md) - resolves remaining `moq` upstream drift so all `[oracle]` `moq` ports share one commit SHA before workspace collapse
-
-## Related
-
-- [Stop mir2rs::build() from recursively scanning 201 snek.toml files](/quest/m9/workspace-cleanup.md) - companion workspace simplification
-- [Port what changed in moq since our copies: 13 files moved on, one is gone](https://github.com/kixel-ai/rattle2/issues/58) - closed by `moq-drift-and-cleanup.md`
 
 ## Hosts
 

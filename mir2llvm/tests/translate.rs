@@ -5,7 +5,9 @@ mod kit;
 
 use mir2llvm::library::check_axioms;
 use mir2llvm::{AXIOMS, Binding, Facts, Options, Request, Target};
-use rattle_ir::{interface, proof};
+use rattle_ir::interface::Interface;
+use rattle_ir::pkg::Package;
+use rattle_ir::proof;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -24,7 +26,7 @@ fn translate(statement: &str, facts: Facts) -> Result<String, String> {
         facts,
         ..Options::default()
     };
-    mir2llvm::translate(&mir, &request, &options)
+    kit::translate(&mir, &request, &options)
 }
 
 #[track_caller]
@@ -140,7 +142,7 @@ fn to_c(ty: &str, written: &str, types: &str, shapes: &str) -> Result<(), String
         "fn t::f(_0: t{last}) -> u32 {{ term t0 = non_null term t1 = {ty} return 0:u32 }} {types}"
     );
     let function = format!("public_fn t::f {{\nparameter it {written}\nresult \"u32\"\n}}\n");
-    let interface = interface::parse("t", &(function + shapes))?;
+    let interface = rattle_fixtures::interface("t", &(function + shapes))?;
     let object = types.contains("type t::Object");
     let object: BTreeSet<_> = object.then(|| "t::Object".into()).into_iter().collect();
     let made = [true, false].map(|is_opaque| {
@@ -163,7 +165,7 @@ fn to_c(ty: &str, written: &str, types: &str, shapes: &str) -> Result<(), String
                 target,
                 ..Options::default()
             };
-            texts.push(mir2llvm::translate(&mir, &request, &options)?);
+            texts.push(kit::translate(&mir, &request, &options)?);
         }
         Ok(texts)
     });
@@ -239,12 +241,6 @@ fn types_that_c_lacks() {
             pair,
             &shape(&format!("repr \"C\"\ngeneric \"N\"\n{fields}")),
             "in C: C has no generic types",
-        ),
-        (
-            "t::T",
-            pair,
-            &shape(&format!("repr \"C\"\nalias \"Small\"\n{fields}")),
-            "`Small` is a type alias",
         ),
         (
             "t::T",
@@ -334,21 +330,23 @@ fn a_reference_leads_to_what_c_has() {
         ("\"&(dyn Fn(u8))\"", "the callback `&(dyn Fn(u8))`"),
         ("\"&Option<u32>\"", "only an address can be missing"),
         ("\"&Other\"", "the layout of `Other`"),
-        ("\"Alias\"", "the layout of `Alias`"),
-        ("\"u32\"\nalias \"Alias\"", "`Alias` is a type alias"),
+        ("\"Unknown\"", "the layout of `Unknown`"),
     ] {
         let error = to_c(address, written, types, &c).expect_err(message);
         assert!(error.contains(message), "{written}: {error}");
     }
-    // A field's text comes without the paths of its types.
     for (field, message) in [
         ("&u8", None),
         ("*const T", None),
         (
+            "an address",
+            Some("nothing says where a private field leads"),
+        ),
+        (
             "&T",
             Some("`&T` in C: nothing says that C has the layout of `T`"),
         ),
-        ("Alias", Some("the layout of `Alias`")),
+        ("Unknown", Some("the layout of `Unknown`")),
     ] {
         let made = to_c(
             "t::U",
@@ -430,10 +428,184 @@ fn an_opaque_type_is_only_an_address() {
     }
 }
 
+/// What C makes of functions with a `t::Handle`, which is one address and is listed as that.
+fn pointer(function: &str, types: &str, shapes: &str, written: &str) -> Result<String, String> {
+    let interface =
+        rattle_fixtures::interface("t", &format!("public_fn t::f {{\n{written}\n}}\n{shapes}"))?;
+    let binding = Binding {
+        exports: BTreeMap::from([("t::f".into(), "f".into())]),
+        pointers: ["t::Handle".to_string()].into(),
+        ..Binding::default()
+    };
+    let request = Request {
+        binding: Some(&binding),
+        interface: Some(&interface),
+        ..Request::default()
+    };
+    kit::translate(
+        &format!("{function} {types}"),
+        &request,
+        &Options::default(),
+    )
+}
+
+/// C has the address in a handle. It gives that back, and lends it.
+#[test]
+fn a_pointer_is_the_address_in_it() {
+    let types = "type t::Handle { term t0 = t::Shelf variant(t0, unit) } type t::Shelf { variant(raw_pointer) }";
+    let shape = |lines: &str| {
+        format!("public_type t::Handle {{\n{lines}field \"shelf\" \"Shelf\" private\n}}\n")
+    };
+    let plain = shape("");
+    let f = |ty: &str, result: &str, body: &str| {
+        format!("fn t::f(_0: {ty}) -> {result} {{ term t0 = t::Handle {body} }}")
+    };
+    let given = f("t0", "t0", "return _0");
+    let lent = f("non_null", "u32", "return 0:u32");
+    let handle = "\"t::Handle\"";
+    let text = pointer(
+        &given,
+        types,
+        &plain,
+        &format!("parameter it \"Handle\" {handle}\nresult \"Handle\" {handle}"),
+    )
+    .expect("it goes both ways");
+    assert!(text.contains("define ptr @f(ptr %a0)"), "{text}");
+    for written in ["&Handle", "&'_ Handle"] {
+        let written = format!("parameter it \"{written}\" {handle}\nresult \"u32\"");
+        let text = pointer(&lent, types, &plain, &written).expect("a `&` of one");
+        let own = text
+            .split("define i32 @f(ptr %a0)")
+            .nth(1)
+            .expect("C's own");
+        assert!(
+            own.contains("alloca ptr") && own.contains("store ptr %a0, ptr "),
+            "{text}"
+        );
+    }
+    // Null is the one that is missing, if Rattle has no such address either.
+    let option = "type core::option::Option<t0> { variant() variant(t0) }";
+    let some = "fn t::f(_0: usize) -> t1 { term t0 = t::Handle term t1 = core::option::Option<t0> let _1: t1 _1 = construct t1.0() return _1 }";
+    let written = format!("parameter it \"usize\"\nresult \"Option<Handle>\" {handle}");
+    let there = "type t::Handle { variant(non_null) }";
+    let text = pointer(some, &format!("{there} {option}"), &plain, &written).expect("one or null");
+    assert!(text.contains("define ptr @f(i64 %a0)"), "{text}");
+    let error =
+        pointer(some, &format!("{types} {option}"), &plain, &written).expect_err("null may be one");
+    assert!(error.contains("only an address can be missing"), "{error}");
+    let transparent = shape("repr \"transparent\"\n");
+    let around =
+        "type t::Handle { term t0 = t::Shelf variant(t0) } type t::Shelf { variant(non_null) }";
+    let text = pointer(some, &format!("{around} {option}"), &transparent, &written)
+        .expect("the list has the wrapper, and not what is in it");
+    assert!(text.contains("define ptr @f(i64 %a0)"), "{text}");
+    // C's own memory for one has just the address too.
+    let written = format!("parameter it \"&mut MaybeUninit<Handle>\" {handle}\nresult \"u32\"");
+    let text = pointer(&lent, types, &plain, &written).expect("room for one");
+    let own = text
+        .split("define i32 @f(ptr %a0)")
+        .nth(1)
+        .expect("C's own");
+    assert!(!own.contains("alloca ptr"), "{text}");
+
+    for (written, message) in [
+        (
+            "&mut Handle",
+            "C has the address in it, which goes by itself",
+        ),
+        ("&&Handle", "C has the address in it, which goes by itself"),
+        (
+            "&[Handle; 2]",
+            "C has the address in it, which goes by itself",
+        ),
+        ("&'a Handle", "Leave its lifetime out"),
+    ] {
+        let written = format!("parameter it \"{written}\" {handle}\nresult \"u32\"");
+        let error = pointer(&lent, types, &plain, &written).expect_err(message);
+        assert!(error.contains(message), "{written}: {error}");
+    }
+    let back = f("non_null", "non_null", "return _0");
+    let kept = "public_type t::Kept {\nlifetime \"'a\"\nrepr \"transparent\"\nfield \"it\" \"&'a u8\" public\n}\n";
+    for result in ["\"&u8\"", "\"Kept\" \"t::Kept\""] {
+        let written = format!("parameter it \"&Handle\" {handle}\nresult {result}");
+        let kept_types = format!("{types} type t::Kept {{ variant(non_null) }}");
+        let error =
+            pointer(&back, &kept_types, &format!("{plain}{kept}"), &written).expect_err(result);
+        assert!(
+            error.contains("it may lead to the copy of an address"),
+            "{result}: {error}"
+        );
+    }
+    let cell = "type core::cell::UnsafeCell<t0> { variant(t0) }";
+    for (types, shapes, message) in [
+        (
+            "type t::Handle { variant(raw_pointer, u8) }".to_string(),
+            &plain,
+            "it isn't one address, and nothing more",
+        ),
+        (
+            "type t::Handle { variant(usize) }".to_string(),
+            &plain,
+            "it isn't one address, and nothing more",
+        ),
+        (
+            format!(
+                "type t::Handle {{ term t0 = u32 term t1 = core::option::Option<t0> variant(t1) }} {option}"
+            ),
+            &plain,
+            "it isn't one address, and nothing more",
+        ),
+        (
+            format!(
+                "type t::Handle {{ term t0 = raw_pointer term t1 = core::cell::UnsafeCell<t0> variant(t1) }} {cell}"
+            ),
+            &plain,
+            "it may change where a `&` leads to it",
+        ),
+        (
+            types.to_string(),
+            &shape("lifetime \"'a\"\n"),
+            "C has no generic types",
+        ),
+        (
+            types.to_string(),
+            &String::new(),
+            "it isn't a public type of our crates",
+        ),
+    ] {
+        // The same goes for one that no function takes but by a `&`.
+        let taken = f("t0", "u32", "return 0:u32");
+        for (mir, written) in [(&taken, "Handle"), (&lent, "&Handle")] {
+            let source = format!("parameter it \"{written}\" {handle}\nresult \"u32\"");
+            let error = pointer(mir, &types, shapes, &source).expect_err(message);
+            assert!(error.contains(message), "{written}, {types}: {error}");
+        }
+    }
+}
+
+/// Only one side knows how long such a thing is, so the other can't find the second one.
+#[test]
+fn no_slice_of_what_one_side_knows() {
+    let types = "type t::Object { variant(u64) }
+        type core::slice::RefSlice<t0> { variant(non_null, usize) }";
+    let shapes = "public_type t::Object {\nfield \"a\" \"u64\" private\n}\n";
+    for (ty, written) in [
+        ("non_null", "&[Object; 2]"),
+        ("non_null", "&mut [Object; 2]"),
+    ] {
+        let written = format!("\"{written}\" \"t::Object\"");
+        let error = to_c(ty, &written, types, shapes).expect_err(&written);
+        assert!(
+            error.contains("only one side knows the size of a `Object`"),
+            "{written}: {error}"
+        );
+    }
+}
+
 /// The proven crate's own idea of an opaque type isn't C's, so no code may use it.
 #[test]
 fn nothing_looks_into_an_opaque_type() {
-    let interface = interface::parse("t", OPAQUE_SHAPES).expect("an interface");
+    let interface = rattle_fixtures::interface("t", OPAQUE_SHAPES).expect("an interface");
     let bound = |statement: &str, binding: Binding| {
         let mir = format!(
             "fn t::f(_0: non_null) -> non_null {{ term t0 = t::Object let _1: u64 let _2: non_null {statement} return _0 }} {OPAQUE}"
@@ -444,7 +616,7 @@ fn nothing_looks_into_an_opaque_type() {
             interface: Some(&interface),
             ..Request::default()
         };
-        mir2llvm::translate(&mir, &request, &Options::default())
+        kit::translate(&mir, &request, &Options::default())
     };
     let opaque = |it: &str| Binding {
         opaque: [it.to_string()].into(),
@@ -478,6 +650,10 @@ fn nothing_looks_into_an_opaque_type() {
         error.contains("t::Other can't be opaque: this program has no such type"),
         "{error}"
     );
+    let pointer = |it: &str, other: Binding| Binding {
+        pointers: [it.to_string()].into(),
+        ..other
+    };
     let both = Binding {
         handles: handle("t::Object").handles,
         ..opaque("t::Object")
@@ -485,6 +661,14 @@ fn nothing_looks_into_an_opaque_type() {
     for (binding, message) in [
         (handle("t::Other"), "t::Other can't be a handle"),
         (both, "t::Object is opaque, so it can't be a handle"),
+        (
+            pointer("t::Other", Binding::default()),
+            "t::Other can't be a pointer",
+        ),
+        (
+            pointer("t::Object", handle("t::Object")),
+            "t::Object is a pointer, so it can't be opaque or a handle too",
+        ),
     ] {
         let error = bound("", binding).expect_err(message);
         assert!(error.contains(message), "{error}");
@@ -496,9 +680,7 @@ fn nothing_looks_into_an_opaque_type() {
 fn a_model_of_an_object_is_refused() {
     let folder = folder("cpython_models");
     let mut binding = Binding::default();
-    let mir = proof::mir(&folder).expect("its MIR, which `just fetch` gets");
-    let text = proof::interface(&folder).expect("its interface");
-    let interface = interface::parse("cpython_models", &text).expect("an interface");
+    let Package { program, interface } = proof::package(&folder).expect("`just fetch` gets it");
     let exports = ["object", "bytes", "free"].map(|it| format!("cpython_raw::model::{it}"));
     for is_opaque in [false, true] {
         for it in exports.each_ref() {
@@ -508,7 +690,7 @@ fn a_model_of_an_object_is_refused() {
                 interface: Some(&interface),
                 ..Request::default()
             };
-            let made = mir2llvm::translate(&mir, &request, &Options::default());
+            let made = mir2llvm::translate(&program, &request, &Options::default());
             let refusal = "only C knows what is in cpython_raw::Object";
             match made {
                 Ok(_) => assert!(!is_opaque, "{it}"),
@@ -530,9 +712,7 @@ fn folder(name: &str) -> PathBuf {
 fn a_binding_names_what_there_is() {
     let folder = folder("c_abi_models");
     let binding = kit::foreign(&folder).expect("its [c]").binding;
-    let text = proof::interface(&folder).expect("its interface");
-    let interface = interface::parse("c_abi_models", &text).expect("an interface");
-    let mir = proof::mir(&folder).expect("its MIR, which `just fetch` gets");
+    let Package { program, interface } = proof::package(&folder).expect("`just fetch` gets it");
     let translate = |change: &dyn Fn(&mut Binding)| {
         let mut binding = binding.clone();
         change(&mut binding);
@@ -541,7 +721,7 @@ fn a_binding_names_what_there_is() {
             interface: Some(&interface),
             ..Request::default()
         };
-        mir2llvm::translate(&mir, &request, &Options::default())
+        mir2llvm::translate(&program, &request, &Options::default())
     };
     let text = translate(&|_| ()).expect("all of it");
     assert!(text.contains("call i32 @c_abi_first("), "it doesn't call C");
@@ -591,9 +771,7 @@ fn a_binding_names_what_there_is() {
 fn c_gets_a_copy_of_a_large_struct() {
     let folder = folder("c_abi_models");
     let binding = kit::foreign(&folder).expect("its [c]").binding;
-    let text = proof::interface(&folder).expect("its interface");
-    let interface = interface::parse("c_abi_models", &text).expect("an interface");
-    let mir = proof::mir(&folder).expect("its MIR, which `just fetch` gets");
+    let Package { program, interface } = proof::package(&folder).expect("`just fetch` gets it");
     for target in Target::ALL {
         let request = Request {
             binding: Some(&binding),
@@ -604,7 +782,7 @@ fn c_gets_a_copy_of_a_large_struct() {
             target,
             ..Options::default()
         };
-        let text = mir2llvm::translate(&mir, &request, &options).expect("all of it");
+        let text = mir2llvm::translate(&program, &request, &options).expect("all of it");
         let (before, call) = text.split_once(" @c_abi_shifted(").expect("a call");
         let (call, _) = call.split_once('\n').expect("a line");
         let body = before.rsplit_once("define ").expect("a function").1;
@@ -618,32 +796,35 @@ fn c_gets_a_copy_of_a_large_struct() {
 fn each_contract_of_c_has_a_reason() {
     let folder = folder("c_abi_models");
     let binding = kit::foreign(&folder).expect("its [c]").binding;
-    let text = proof::interface(&folder).expect("its interface");
+    let interface = proof::package(&folder)
+        .expect("`just fetch` gets it")
+        .interface;
     let committed = proof::read(&folder.join(AXIOMS)).expect("its axioms");
     let own = tempfile::tempdir().expect("a folder");
-    let check = |interface: &str, axioms: &str| {
+    let check = |interface: &Interface, axioms: &str| {
         std::fs::write(own.path().join(AXIOMS), axioms).expect("a file");
-        let interface = interface::parse("c_abi_models", interface).expect("an interface");
-        check_axioms(own.path(), &binding, &interface)
+        check_axioms(own.path(), &binding, interface)
     };
-    check(&text, &committed).expect("the same");
+    check(&interface, &committed).expect("the same");
 
-    let stronger = text.replacen("ensures { (result.x", "ensures { (result.y", 1);
-    assert_ne!(stronger, text);
+    let mut stronger = interface.clone();
+    let mut lines = stronger.imports.values_mut().flat_map(|it| &mut it.source);
+    let line = lines.find(|it| it.contains("ensures { (result.x"));
+    let line = line.expect("a contract");
+    *line = line.replacen("result.x", "result.y", 1);
     let error = check(&stronger, &committed).expect_err("another contract");
     assert!(error.contains("takes other contracts as given"), "{error}");
     let why = committed.lines().find(|it| it.starts_with("    // Why: "));
     let without = committed.replacen(&format!("{}\n", why.expect("a reason")), "", 1);
-    let error = check(&text, &without).expect_err("no reason");
+    let error = check(&interface, &without).expect_err("no reason");
     assert!(
         error.contains("no line `// Why:` comes after `axiom c_abi_raw::call"),
         "{error}"
     );
-    let error = check(&text, "").expect_err("nothing");
+    let error = check(&interface, "").expect_err("nothing");
     assert!(error.contains("takes other contracts as given"), "{error}");
 
     let none = Binding::default();
-    let interface = interface::parse("c_abi_models", &text).expect("an interface");
     let error = check_axioms(own.path(), &none, &interface).expect_err("a file for nothing");
     assert!(error.contains("nothing is called in C"), "{error}");
 }

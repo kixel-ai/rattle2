@@ -319,18 +319,24 @@ fn a_new_use_below_a_program_makes_its_mir_stale() {
 }
 
 #[test]
-fn a_foreign_declaration_is_seen() {
-    for it in [
-        "unsafe extern \"C\" {",
-        "extern\n\"Rust\" {}",
-        "extern {",
-        "extern /* a comment */ \"C\" {",
-        "extern \"Rattle\" {} extern \"C\" fn f() {}",
-    ] {
-        assert!(declares_foreign(it.as_bytes()), "{it}");
-    }
-    for it in ["unsafe extern \"Rattle\" {", "external \"C\"", "fn f() {}"] {
-        assert!(!declares_foreign(it.as_bytes()), "{it}");
+fn a_source_that_is_gone_is_never_skipped() {
+    let (_folder, repo) = program();
+    let manifest = repo.manifest().unwrap();
+    let git =
+        |words: &[&str]| output(Command::new("git").args(words).current_dir(&repo.root)).unwrap();
+    // The first is read for what the library names, and both for their hashes.
+    for path in ["rattle/a/src/gone.rt", "rattle/p/gone.txt"] {
+        let path = &repo.root.join(path);
+        let before = sources_of_p(&repo);
+        fs::write(path, "").unwrap();
+        git(&["add", "rattle"]);
+        // Gone while `snek` runs, so what it says would be of no one state.
+        let mut sources = repo.sources().unwrap();
+        fs::remove_file(path).unwrap();
+        let error = sources.of(&manifest, "p").unwrap_err().to_string();
+        assert!(error.starts_with("can't read rattle/"), "{error}");
+        // Gone before, though Git still knows it.
+        assert_eq!(sources_of_p(&repo), before);
     }
 }
 

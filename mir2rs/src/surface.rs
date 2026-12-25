@@ -152,16 +152,8 @@ impl Emitter<'_, '_> {
                 }
                 _ => false,
             },
-            (
-                Surface::Named {
-                    name, path: known, ..
-                },
-                Type::Named(path, arguments),
-            ) => {
-                arguments.is_empty()
-                    && self.interface.types.contains_key(&path)
-                    && path.rsplit("::").next() == Some(name)
-                    && known.as_ref().is_none_or(|it| *it == path)
+            (Surface::Named { path: known, .. }, Type::Named(path, arguments)) => {
+                arguments.is_empty() && self.interface.types.contains_key(&path) && *known == path
             }
             (Surface::Reference { target, .. }, Type::NonNull) => {
                 let own = self.target(target)?;
@@ -207,10 +199,7 @@ impl Emitter<'_, '_> {
 
     /// The two count the room for elements without a size differently, and Rust may align a `u128` less.
     fn check_room(&mut self, element: &Surface, id: Id) -> Result<()> {
-        let is_empty = self
-            .layouts(id)?
-            .iter()
-            .any(|it| it.size == plant!(0, "vec-room" => 1));
+        let is_empty = self.layouts(id)?.iter().any(|it| it.size == 0);
         if is_empty || self.is_wide(id) {
             return Err(format!(
                 "no translation for a `Vec` of `{}`, whose elements have no size or are of 128 bits",
@@ -261,7 +250,7 @@ impl Emitter<'_, '_> {
             (Surface::Named { .. }, _) => {
                 let kind = self.kind(id)?;
                 let Kind::Value(it) = &*kind else {
-                    return Ok(plant!(!is_shared, "value-shared" => true) || self.is_copy(id)?);
+                    return Ok(!is_shared || self.is_copy(id)?);
                 };
                 for part in it.variants.iter().flat_map(|(.., parts)| parts) {
                     if !self.is_shallow(&part.surface, part.id, is_shared)? {
@@ -355,7 +344,7 @@ impl Emitter<'_, '_> {
             | Surface::Result(..) => surface.parts().into_iter().any(|it| self.may_borrow(it)),
             // The source may leave its lifetimes out.
             Surface::Named { path, .. } => {
-                let shape = path.as_ref().and_then(|it| self.interface.types.get(it));
+                let shape = self.interface.types.get(path);
                 shape.is_none_or(|it| !it.lifetimes.is_empty() || !it.generics.is_empty())
             }
             Surface::Slice { .. }
@@ -377,7 +366,7 @@ impl Emitter<'_, '_> {
     /// MIR's types for this `Vec`, its header and its allocator. The pin fixes what the header's numbers are: the
     /// capacity, and then the length.
     fn vec_types(&mut self, id: Id) -> Result<[String; 3]> {
-        if plant!(!self.types.has_own_heap(), "other-allocator" => false) {
+        if !self.types.has_own_heap() {
             return Err("no translation for its `Vec`, as the crate has a `#[global_allocator]`, and Rust another".into());
         }
         let changed = || "its `Vec` isn't the one that mir2rs knows".to_string();
@@ -408,7 +397,7 @@ impl Emitter<'_, '_> {
         let own = self.argument(id, 0)?;
         // A stand-in may give another `Vec` than MIR's, and the element's name here makes rustc say so.
         let is_exact = self.is_exact(element, own)?;
-        let (item, items) = match plant!(is_exact, "vec-elements" => true) {
+        let (item, items) = match is_exact {
             true => {
                 self.wrap(element, own);
                 (self.modules.rust(element), value.to_string())
@@ -419,14 +408,10 @@ impl Emitter<'_, '_> {
                 (self.ty(own)?, items)
             }
         };
-        let parts = plant!(
-            format!("rt::vec_parts::<{item}>"),
-            "vec-named" => "rt::vec_parts".to_string(),
-        );
-        let (first, second) = plant!(("capacity", "len"), "vec-order" => ("len", "capacity"));
+        let parts = format!("rt::vec_parts::<{item}>");
         Ok(format!(
             "{{ let (block, capacity, len) = {parts}({items}); \
-             {ty} {{ f0: {header} {{ f0: block, f1: {first}, f2: {second} }}, f1: {global} {{}} }} }}"
+             {ty} {{ f0: {header} {{ f0: block, f1: capacity, f2: len }}, f1: {global} {{}} }} }}"
         ))
     }
 
@@ -487,9 +472,7 @@ impl Emitter<'_, '_> {
                 let own = format!("{ty} {{ f1: {place}.len(), f0: {start}.cast() }}");
                 match &**element {
                     // On armv7, Rust aligns these less than Rattle does.
-                    Surface::Scalar(name)
-                        if name.ends_with(plant!("128", "wide-slice" => "256")) =>
-                    {
+                    Surface::Scalar(name) if name.ends_with("128") => {
                         format!("{{ const _: () = rt::check_layout::<{name}>(16, 16); {own} }}")
                     }
                     _ => own,
@@ -543,7 +526,7 @@ impl Emitter<'_, '_> {
             }
             Surface::Named { name, .. } => {
                 self.wrap(surface, id);
-                let name = self.modules.named(name, Some(&self.path_of(id)?));
+                let name = self.modules.named(name, &self.path_of(id)?);
                 if self.is_value(id) {
                     return Ok(format!("{name}__into_mir({place})"));
                 }
@@ -551,10 +534,7 @@ impl Emitter<'_, '_> {
                     true => format!("{place}.0"),
                     // MIR has the value now, and drops it.
                     false => {
-                        plant!(
-                            format!("core::mem::ManuallyDrop::new({place}).0.get().read()"),
-                            "owned-twice" => format!("{place}.0.get().read()"),
-                        )
+                        format!("core::mem::ManuallyDrop::new({place}).0.get().read()")
                     }
                 }
             }
@@ -591,13 +571,8 @@ impl Emitter<'_, '_> {
                 self.wrap(element, own);
                 let end = if *is_mut { "_mut" } else { "" };
                 let element = self.modules.rust(element);
-                let len = plant!(
-                    "it.f1",
-                    "slice-length" => "it.f1 + 1",
-                    "stand-in-room" => "it.f1 - 1",
-                );
                 format!(
-                    "{{ let it = {value}; core::slice::from_raw_parts{end}(it.f0.cast::<{element}>(), {len}) }}"
+                    "{{ let it = {value}; core::slice::from_raw_parts{end}(it.f0.cast::<{element}>(), it.f1) }}"
                 )
             }
             Surface::Str { .. } => format!(
@@ -626,7 +601,7 @@ impl Emitter<'_, '_> {
                 let own = self.tuple(id)?.unwrap_or_default();
                 let mut fields = Vec::new();
                 for (index, (surface, own)) in surfaces.iter().zip(own).enumerate() {
-                    let value = format!("all.f{}", plant!(index, "tuple-field" => index ^ 1));
+                    let value = format!("all.f{index}");
                     fields.push(self.outgoing(surface, own, &value)?);
                 }
                 format!("{{ let all: {ty} = {value}; ({}) }}", fields.join(", "))
@@ -648,7 +623,7 @@ impl Emitter<'_, '_> {
             }
             Surface::Named { name, .. } => {
                 self.wrap(surface, id);
-                let name = self.modules.named(name, Some(&self.path_of(id)?));
+                let name = self.modules.named(name, &self.path_of(id)?);
                 if self.is_value(id) {
                     return Ok(format!("{name}__from_mir({value})"));
                 }
@@ -663,7 +638,7 @@ impl Emitter<'_, '_> {
                 self.wrap(target, own);
                 let name = match &**target {
                     Surface::Named { name, .. } if !self.is_lent(target, own)? => {
-                        self.modules.named(name, Some(&self.path_of(own)?))
+                        self.modules.named(name, &self.path_of(own)?)
                     }
                     _ => return Err(only_a_parameter(surface)),
                 };
@@ -699,9 +674,9 @@ impl Emitter<'_, '_> {
                 let element = self.target(element)?;
                 Ok(self.types.intern(Type::Array(element, *len)))
             }
-            Surface::Named {
-                path: Some(path), ..
-            } => Ok(self.types.intern(Type::Named(path.clone(), Vec::new()))),
+            Surface::Named { path, .. } => {
+                Ok(self.types.intern(Type::Named(path.clone(), Vec::new())))
+            }
             _ => Err(format!(
                 "no translation for a reference to `{}` here",
                 target.rust()
@@ -743,7 +718,7 @@ impl Emitter<'_, '_> {
                         name: path.rsplit("::").next().unwrap_or(&path).to_string(),
                         lifetimes: Vec::new(),
                         is_self: false,
-                        path: Some(path),
+                        path,
                     }
                 }
                 _ => match self.tuple(id)? {
@@ -779,8 +754,7 @@ impl Emitter<'_, '_> {
     ) -> Result<String> {
         let ty = self.ty(own)?;
         let [narrow, wide] = self.layouts(id)?;
-        let at = plant!(field, "enum-field" => 0);
-        let offset = number(narrow.offsets[variant][at], wide.offsets[variant][at]);
+        let offset = number(narrow.offsets[variant][field], wide.offsets[variant][field]);
         self.outgoing(
             surface,
             own,
@@ -813,35 +787,6 @@ impl Emitter<'_, '_> {
             [fields] if fields.len() == 1 => Ok(fields[0]),
             _ => Err(format!("{path} doesn't have one field")),
         }
-    }
-
-    /// Fills in the path of each of the crate's types in one that has none, which has to be MIR's.
-    pub fn find(&mut self, surface: &mut Surface, id: Id) -> Result<()> {
-        match surface {
-            Surface::Named { path, .. } => *path = Some(self.path_of(id)?),
-            Surface::Array { element, .. } => {
-                if let Type::Array(own, _) = *self.types.get(id) {
-                    self.find(element, own)?;
-                }
-            }
-            Surface::Vec(it) | Surface::Option(it) | Surface::Slice { element: it, .. } => {
-                let own = self.argument(id, 0)?;
-                self.find(it, own)?;
-            }
-            Surface::Result(ok, err) => {
-                let own = [self.argument(id, 0)?, self.argument(id, 1)?];
-                self.find(ok, own[0])?;
-                self.find(err, own[1])?;
-            }
-            Surface::Tuple(all) => {
-                for (it, own) in all.iter_mut().zip(self.tuple(id)?.unwrap_or_default()) {
-                    self.find(it, own)?;
-                }
-            }
-            // MIR has no type behind a reference, so only one that has its path got this far.
-            _ => {}
-        }
-        Ok(())
     }
 
     pub fn wrap(&mut self, surface: &Surface, id: Id) {

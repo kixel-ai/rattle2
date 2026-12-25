@@ -1,13 +1,12 @@
 //! The routes by where they are filed, and what serves a path.
 
-ghost { use Rattle.origin_route.specs as pick };
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use kixel_net::{Identity, Path};
 use kixel_route::prefix::below;
-use origin_route::pick::{self, Verdict, Want, against};
+use origin_index::index::Index;
+use origin_route::pick::{Verdict, against};
 use origin_route::route::{Grant, Horizon, Link, Nodes, Route, Says, Server, depth, has};
 
 use crate::verdicts::Verdicts;
@@ -42,8 +41,8 @@ pub enum End {
 }
 
 #[derive(Drop)]
-struct Filed {
-    route: Route,
+pub(crate) struct Filed {
+    pub(crate) route: Route,
     /// How many segments that is below the prefix that was announced.
     below: usize,
 }
@@ -51,7 +50,9 @@ struct Filed {
 /// Every route, by its prefix and its id.
 #[derive(Drop)]
 pub struct Table {
-    nodes: BTreeMap<Path, BTreeMap<u64, Filed>>,
+    pub(crate) nodes: BTreeMap<Path, BTreeMap<u64, Filed>>,
+    /// What finds them.
+    pub(crate) index: Index,
     prefixes: BTreeMap<u64, Path>,
     /// The relays that took a prefix back while routes there still led through them.
     withdrawn: BTreeMap<Path, BTreeSet<u64>>,
@@ -59,6 +60,7 @@ pub struct Table {
     /// The next id, and the next time.
     next: u64,
     ghost filed: { specs.IsFiled nodes },
+    ghost indexed: { specs.IsIndexed nodes index },
 }
 
 /// The last relay that a route crossed, which sent it.
@@ -77,7 +79,7 @@ impl Table {
     pub fn new() -> Table
         ensures { specs.IsPruned result }
     {
-        Table { nodes: BTreeMap::new(), prefixes: BTreeMap::new(), withdrawn: BTreeMap::new(), verdicts: Verdicts::new(), next: 0 }
+        Table { nodes: BTreeMap::new(), index: Index::new(), prefixes: BTreeMap::new(), withdrawn: BTreeMap::new(), verdicts: Verdicts::new(), next: 0 }
     }
 
     fn tick(&mut self) -> u64
@@ -130,34 +132,6 @@ impl Table {
         found
     }
 
-    /// Those that may serve this reader there.
-    pub fn open(&self, path: &Path, horizon: &Horizon, excluded: &BTreeSet<u64>) -> Vec<&Route>
-        ensures { result ≡ specs.open_at self.now.nodes path.now.text horizon.now excluded.now }
-    {
-        let mut found = Vec::new();
-        let covering = self.covering(path);
-        'routes: for &route in &covering {
-            if pick::is_open(route, path, horizon, excluded) {
-                found.push(route);
-            }
-        }
-        found
-    }
-
-    /// The route that a request for this path goes to.
-    pub fn best(&self, path: &Path, horizon: &Horizon, excluded: &BTreeSet<u64>) -> Option<&Route>
-        ensures { result ≡ specs.best_at self.now path.now.text horizon.now excluded.now }
-    {
-        self.first(path, horizon.nodes, &self.open(path, horizon, excluded), Want::Serving)
-    }
-
-    /// The first of these routes, which all cover the path, for a reader who sees those of these nodes.
-    pub fn first<'a>(&self, path: &Path, nodes: Nodes, these: &[&'a Route], want: Want) -> Option<&'a Route>
-        ensures { result ≡ pick.heard path.now.text these.now (specs.in_force self.now path.now.text nodes) want }
-    {
-        pick::heard(path, these, &self.in_force(path, nodes), want)
-    }
-
     /// How many segments the route is below the prefix that was announced.
     pub fn below(&self, id: u64) -> Option<usize> {
         Some(self.nodes.get(self.prefixes.get(&id)?)?.get(&id)?.below)
@@ -175,20 +149,6 @@ impl Table {
         found
     }
 
-    /// The same among the routes of one identity.
-    pub fn best_of(&self, path: &Path, horizon: &Horizon, excluded: &BTreeSet<u64>, identity: &Identity) -> Option<&Route>
-        ensures { result ≡ specs.best_of_at self.now path.now.text horizon.now excluded.now identity.now }
-    {
-        pick::best(path, &pick::of(&self.open(path, horizon, excluded), identity))
-    }
-
-    /// The others that could take the place of that one, the first one first.
-    pub fn others(&self, path: &Path, horizon: &Horizon, excluded: &BTreeSet<u64>, identity: &Identity, best: Option<u64>) -> Vec<&Route>
-        ensures { length result ≤ length (specs.covering self.now.nodes path.now.text) }
-    {
-        pick::others(path, &pick::of(&self.open(path, horizon, excluded), identity), best)
-    }
-
     /// Whether the route still covers this path, for anyone.
     pub fn covers(&self, path: &Path, id: u64) -> bool
         ensures { result ≡ specs.covers self.now.nodes path.now.text id }
@@ -200,19 +160,6 @@ impl Table {
                         return true;
                     }
                 }
-            }
-        }
-        false
-    }
-
-    /// Whether a route here hides from this relay.
-    pub fn hides_from(&self, path: &Path, peer: u64) -> bool
-        ensures { result ≡ specs.is_hidden_from self.now.nodes path.now.text peer }
-    {
-        let covering = self.covering(path);
-        'routes: for route in &covering {
-            if route.says.via == peer || has(&route.says.hops, peer) {
-                return true;
             }
         }
         false
@@ -277,9 +224,14 @@ impl Table {
         let id = filed.route.id;
         match self.nodes.get_mut(&prefix) {
             Some(node) => {
+                if let Some(old) = node.get(&id) {
+                    self.index.remove(&old.route);
+                }
+                self.index.add(&filed.route);
                 node.insert(id, filed);
             }
             None => {
+                self.index.add(&filed.route);
                 let mut node = BTreeMap::new();
                 node.insert(id, filed);
                 self.nodes.insert(prefix, node);
@@ -319,6 +271,9 @@ impl Table {
         let filed = node.remove(&id)?;
         if node.is_empty() {
             self.nodes.remove(prefix);
+            self.index.forget(prefix);
+        } else {
+            self.index.remove(&filed.route);
         }
         Some(filed)
     }
@@ -533,19 +488,6 @@ impl Table {
 
     // ---- What judges found
 
-    /// Whether a route of this identity stands at the path itself, and if asked, leads to its publisher.
-    fn is_exact(&self, path: &Path, identity: &Identity, is_available: bool) -> bool
-        ensures { result ≡ specs.is_exact self.now.nodes path.now.text identity.now is_available }
-    {
-        let depth = depth(path);
-        'routes: for route in self.at(path) {
-            if route.says.identity == *identity && route.stands() && route.tier() == depth && (!is_available || route.says.is_available) {
-                return true;
-            }
-        }
-        false
-    }
-
     /// Once no route of this identity stands at the path itself, no verdict there names it.
     fn undemote(&mut self, path: &Path, identity: &Identity)
         ensures { specs.IsKept path.now.text self.old self.new }
@@ -558,7 +500,7 @@ impl Table {
     }
 
     /// The verdicts that count here, each with the last stream after the silent one that leads to its publisher. One with none waits.
-    fn in_force(&self, path: &Path, nodes: Nodes) -> Vec<Verdict>
+    pub(crate) fn in_force(&self, path: &Path, nodes: Nodes) -> Vec<Verdict>
         ensures { result ≡ specs.in_force self.now path.now.text nodes }
     {
         let mut found = Vec::new();

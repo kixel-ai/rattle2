@@ -6,24 +6,76 @@ from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, drop_next, same_or_not, take_next
 from Rattle.snek_key.types use request-Entry as Entry
 use Rattle.snek_ledger.crate.needs as needs
-from Rattle.snek_ledger.specs.Commands use Text, is_same
-from Rattle.snek_ledger.specs.Lemmas.Trees use at_pushed, same_some, shown, shown_by_key, was_asked
+from Rattle.snek_ledger.specs.Commands use Text, is_same, proves
+from Rattle.snek_ledger.specs.Lemmas.Proofs use no_less
+from Rattle.snek_ledger.specs.Lemmas.Trees use at_last, at_pushed, read_there, same_some, shown, shown_by_key, still_at, was_asked
 from Rattle.snek_ledger.specs.Runs use Grounded, Run, Shown, any
 from Rattle.snek_ledger.specs.Steps use ahead, ask, at, find, found_in, put, read, read_all
 from Rattle.snek_ledger.types use
     Done, Failed, Missing, Open, ledger-Input as Input, ledger-Ledger as Ledger, ledger-State as State
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, length, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌∷◌, ◌++◌
-from native.List use drop_of_length-le, get_elem?-eq-none, set, take, take_of_length-le
+from native.List use drop_of_length-le, get_elem?-eq-none, lengths, set, take, take_of_length-le
 from std.List use append-nil, append_assoc
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
 pub ledger-impl-Ledger-new-steps-preserved {𝓁} : needs.ledger-impl-Ledger-new-steps-preserved-goal {𝓁}
 ledger-impl-Ledger-new-steps-preserved known =
+    let i = known.steps.i in let steps = known.args.steps in let read = known.steps.are_proofs in
+    let before = known.steps.invariant in
+    let here : at steps i ≡ Some known.element-value.value = ap (λ it. at it i) (sym known.deref.ensures.value) ∙ known.element-value.is in
+    let proof : known.proves.result ≡ proves false known.element-value.value.command =
+      known.proves.ensures.value ∙ ap (proves false) known.deref-2.ensures.value in
     (λ id files is. elim (at_pushed known.steps.states Open id (sym (ap (λ it. at it id) known.push.ensures.value) ∙ is)) [
         | inl before ↦ known.steps.invariant.0 id files before
         | inr same ↦ absurd (grind_qf only same)
       ],
+      λ id step below is. ap (λ it. at it id) known.push-2.ensures.value ∙ elim (same_or_not id i) [
+        | inl same ↦
+          ap (at (read ++ [ known.proves.result ])) (same ∙ sym before.2) ∙ at_last read known.proves.result
+          ∙ ap Some (proof ∙ ap (λ it. proves false it.command) (same_some (sym here ∙ sym (ap (at steps) same) ∙ is)))
+        | inr other ↦ still_at read [ known.proves.result ] id (before.1 id step omega is)
+      ],
+      ap length known.push-2.ensures.value ∙ grind only (lengths, before.2, known.i.is),
       omega)
+
+pub ledger-impl-Ledger-new-invariant_of-result {𝓁} : needs.ledger-impl-Ledger-new-invariant_of-result-goal {𝓁}
+ledger-impl-Ledger-new-invariant_of-result known = record {
+  read = record {
+    each = λ id step is. let below = at_bound known.args.steps id is in known.steps.invariant.1 id step omega is;
+    long = omega
+  }
+}
+
+pub ledger-impl-Ledger-is_proof-returns-then-id-len {𝓁} : needs.ledger-impl-Ledger-is_proof-returns-then-id-len-goal {𝓁}
+ledger-impl-Ledger-is_proof-returns-then-id-len known step is = let below = at_bound known.args.self.now.steps known.args.id is in absurd omega
+
+pub ledger-impl-Ledger-is_proof-returns {𝓁} : needs.ledger-impl-Ledger-is_proof-returns-goal {𝓁}
+ledger-impl-Ledger-is_proof-returns known step is =
+    let it = known.args.self.now in let id = known.args.id in
+    let kept : known.element-value.value ≡ proves false step.command =
+      same_some (sym (ap (λ it. at it id) (sym known.deref.ensures.value) ∙ known.element-value.is) ∙ known.ranges.self-invariant.read.each id step is) in
+    elim known.after-if-deref.branch [
+    | inl way ↦ way.value-is ∙ sym (elim way.after-if-deref-2.branch [
+        | inl plain ↦ no_less known.args.assumes step.command (sym kept ∙ plain.if-deref.is)
+        | inr more ↦
+          ap (λ it. proves it step.command) more.if-assumes.is
+          ∙ ap (proves true) (ap (λ it. it.command) (same_some (sym is ∙ ap (λ it. at it id) (sym more.deref-then-assumes.ensures.value) ∙ more.element-value-2.is))
+            ∙ sym more.deref-then-assumes-2.ensures.value)
+          ∙ sym more.proves.ensures.value ∙ more.if-proves.is
+      ])
+    | inr way ↦ way.value-is ∙ sym (elim way.not-then-assumes.branch [
+        | inl plain ↦ ap (λ it. proves it step.command) plain.if-assumes.is ∙ sym kept ∙ way.if-deref.is
+        | inr more ↦
+          ap (λ it. proves it step.command) more.if-assumes.is
+          ∙ ap (proves true) (ap (λ it. it.command) (same_some (sym is ∙ ap (λ it. at it id) (sym more.deref-then-assumes.ensures.value) ∙ more.element-value-2.is))
+            ∙ sym more.deref-then-assumes-2.ensures.value)
+          ∙ sym more.proves.ensures.value ∙ more.if-proves.is
+      ])
+    ]
+
+pub ledger-are_there-returns {𝓁} : needs.ledger-are_there-returns-goal {𝓁}
+ledger-are_there-returns known _ = read_there known.args.states.now known.args.inputs.now (λ k input is.
+    let below = at_bound known.args.inputs.now k is in known.inputs.invariant.0 k input omega is)
 
 pub ledger-impl-Ledger-asked-returns-then-id-len {𝓁} : needs.ledger-impl-Ledger-asked-returns-then-id-len-goal {𝓁}
 ledger-impl-Ledger-asked-returns-then-id-len known =
@@ -43,7 +95,7 @@ same_done is = cc
 grounded_set : (h : List Run) (old : Ledger) (states : List State) (id : ℕ) (value : State)
     → Grounded h old → states ≡ set old.states id value → id < length old.states
     → ((files : List Entry) → value ≡ Done files → Shown h old.toolchain old.steps any id files)
-    → Grounded h (record { toolchain = old.toolchain; steps = old.steps; states = states })
+    → Grounded h (record { toolchain = old.toolchain; steps = old.steps; states = states; are_proofs = old.are_proofs })
 grounded_set h old states id value grounded is below new k files done =
     let now : at (set old.states id value) k ≡ Some (Done files) = sym (ap (λ it. at it k) is) ∙ done in
     elim (same_or_not k id) [
@@ -101,16 +153,11 @@ pub ledger-impl-Ledger-is_ready-returns {𝓁} : needs.ledger-impl-Ledger-is_rea
 ledger-impl-Ledger-is_ready-returns known yes_it_is =
     elim known.match-deref.branch [
     | inl waits ↦
-      elim waits.match-asked.branch [
-      | inl some ↦
-        let it = known.args.self.now in
-        let asks = sym waits.asked.ensures.value ∙ some.in-Some.is in
-        let step = was_asked it.toolchain (at it.steps known.args.id) (λ step. read_all it.states step.inputs) asks in
-        (omega, at_bound it.steps known.args.id step.2,
-          ap (λ list. at list known.args.id) (sym known.deref.ensures.value) ∙ known.element-value.is ∙ ap Some waits.in-Open.is,
-          (some.in-Some.field-0, asks))
-      | inr none ↦ absurd (grind_qf only (yes_it_is, waits.value-is, none.value-is))
-      ]
+      let it = known.args.self.now in
+      let asks = waits.has_asked.ensures.value (sym waits.value-is ∙ yes_it_is) in
+      let step = was_asked it.toolchain (at it.steps known.args.id) (λ step. read_all it.states step.inputs) asks.1 in
+      (omega, at_bound it.steps known.args.id step.2,
+        ap (λ list. at list known.args.id) (sym known.deref.ensures.value) ∙ known.element-value.is ∙ ap Some waits.in-Open.is, asks)
     | inr other ↦ absurd (grind_qf only (yes_it_is, other.value-is))
     ]
 

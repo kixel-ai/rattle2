@@ -28,6 +28,6 @@ claims-take_both-returns known =
     let (_, fresh, put) = known.put_back-lend.ensures.value in
     let renewed : Happened of known.take-taken.result.1 (renews false fresh) known.seen.result = grind (auto, put) in
     let emptied : Happened from_of known.take-moved.result.1 empties known.move_out-bytes.result.1 =
-        subst (λ it. Happened it known.take-moved.result.1 empties known.move_out-bytes.result.1) known.own.ensures.value known.move_out-bytes.ensures.moves in
+        subst (λ it. Happened it.now.node.now known.take-moved.result.1 empties known.move_out-bytes.result.1) known.own.ensures.value known.move_out-bytes.ensures.moves in
     ((fresh, happened_later {of = of} {one = takes} {other = renews false fresh} (took known.take-taken.ensures.value) renewed),
         happened_later {of = from_of} {one = takes} {other = empties} (took known.take-moved.ensures.value) emptied)

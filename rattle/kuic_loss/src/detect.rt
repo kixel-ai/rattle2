@@ -48,11 +48,12 @@ struct Found {
 
 /// How old a packet is that counts as lost once a later one was acknowledged.
 fn loss_delay(rtt: Duration, threshold: f32) -> Duration {
-    let rtt: MaybeNan<f32> = rtt.as_secs_f32().into();
-    let threshold: MaybeNan<f32> = threshold.into();
+    // As `Duration::mul_f32` does it in Rust, which has more than an `f32`'s precision.
+    let rtt: MaybeNan<f64> = rtt.as_secs_f64().into();
+    let threshold: MaybeNan<f64> = f64::from(threshold).into();
     let product = rtt * threshold;
-    let seconds = f32::from_bits(product.to_bits());
-    let delay = match Duration::try_from_secs_f32(seconds) {
+    let seconds = f64::from_bits(product.to_bits());
+    let delay = match Duration::try_from_secs_f64(seconds) {
         Ok(delay) => delay,
         // `kuic` would panic on such settings.
         Err(_) => if seconds < 0.0 { Duration::ZERO } else { Duration::MAX },

@@ -4,6 +4,8 @@
 //! No contract says that the bytes are read right. Only that comparison does.
 
 use crate::assumes::Role;
+use crate::foreign::declares_foreign;
+use crate::modules::{Read, of_program};
 use crate::names::named;
 use crate::records::{Called, Record, Run, Stale, Status, StepRecord, Was, Why, recorded_run, status};
 use crate::standing::{Assumed, Standing, settle};
@@ -11,6 +13,8 @@ use snek_builds::foreign::{Foreign, Joining};
 use snek_key::request::{Digest, Entry, Keys};
 use snek_ledger::ledger::Source;
 use snek_ledger::replay::{Reader, hashed};
+use snek_plan::covers::Subject;
+use snek_plan::memo::Checked;
 use snek_plan::replay::{files, subject};
 use snek_schedule::replay::{one, schedule};
 use snek_schedule::schedule::Schedule;
@@ -36,7 +40,9 @@ struct Known {
 /// - 7 with what a claim is about, its role, the claim and maybe a record, for what is known of it now,
 /// - 8 with the same but for a record, for what this run shows of it,
 /// - 9 with maybe a hash, and a text, for the names of axioms in it,
-/// - or 10 with a claim, whether the run reused nothing, what came of it, what it was about and maybe a record, for the next record.
+/// - 10 with a claim, whether the run reused nothing, what came of it, what it was about and maybe a record, for the next record,
+/// - or 11 with the files of a crate, each a path and a text whose length has 4 bytes, for whether each declares foreign code and
+///   whether only the crate's program has it.
 pub fn replay(bytes: &[u8]) -> Vec<u8> {
     let mut reader = Reader { bytes, at: 0 };
     let mut out = Vec::new();
@@ -49,7 +55,8 @@ pub fn replay(bytes: &[u8]) -> Vec<u8> {
     // Each takes a byte at least.
     'events: for _ in 0..bytes.len() {
         let done = match reader.peek() {
-            Some(tag) if tag >= 7 => asked(&mut reader, &schedule, &known, &mut out),
+            Some(7 | 8) => claims(&mut reader, &schedule, &known, &mut out),
+            Some(tag) if tag >= 9 => asked(&mut reader, &schedule, &known, &mut out),
             _ => one(&mut reader, &mut schedule, &mut out),
         };
         if done.is_none() {
@@ -87,16 +94,41 @@ fn asked(reader: &mut Reader<'_>, schedule: &Schedule, known: &Known, out: &mut 
         }
         return Some(());
     }
-    if tag >= 10 {
-        let aim = reader.aim()?;
-        let run = Run { called: &known.called, damage: &known.damage, is_afresh: reader.flag()? };
-        let was = was(reader)?;
-        let only = reader.texts()?;
-        let last = if reader.flag()? { Some(record(reader)?) } else { None };
-        writes(&recorded_run(schedule, &aim, run, was, only, &last), out);
-        return Some(());
+    if tag >= 11 {
+        return sources(reader, out);
     }
-    let of = subject(reader)?;
+    let aim = reader.aim()?;
+    let run = Run { called: &known.called, damage: &known.damage, is_afresh: reader.flag()? };
+    let was = was(reader)?;
+    let only = reader.texts()?;
+    let last = if reader.flag()? { Some(record(reader)?) } else { None };
+    writes(&recorded_run(schedule, &aim, run, was, only, &last), out);
+    Some(())
+}
+
+/// Says what is known of each claim up to the next thing that isn't one. The plan stays as it is, so each library is checked once.
+fn claims(reader: &mut Reader<'_>, schedule: &Schedule, known: &Known, out: &mut Vec<u8>) -> Option<()> {
+    let mut plan: Option<Checked<'_>> = None;
+    'claims: for _ in reader.at..reader.bytes.len() {
+        let is_shown = match reader.peek() {
+            Some(7) => false,
+            Some(8) => true,
+            _ => break,
+        };
+        let _ = reader.byte();
+        let of = subject(reader)?;
+        let mut checked = match plan {
+            Some(it) => it,
+            None => Checked::new(&schedule.ledger, &of.logic),
+        };
+        claim(reader, &mut checked, &of, is_shown, known, out)?;
+        plan = Some(checked);
+    }
+    Some(())
+}
+
+/// Says what this run shows of a claim, or what is known of it.
+fn claim(reader: &mut Reader<'_>, plan: &mut Checked<'_>, of: &Subject, is_shown: bool, known: &Known, out: &mut Vec<u8>) -> Option<()> {
     let given = given(reader)?;
     let role = match &given {
         Given::AsLibrary => Role::Library,
@@ -104,12 +136,12 @@ fn asked(reader: &mut Reader<'_>, schedule: &Schedule, known: &Known, out: &mut 
         Given::InImage(it) => Role::Joined(it),
     };
     let aim = reader.aim()?;
-    if tag == 8 {
-        says(&settle(&schedule.ledger, &aim, &of, &role), out);
+    if is_shown {
+        says(&settle(plan, &aim, of, &role), out);
         return Some(());
     }
     let last = if reader.flag()? { Some(record(reader)?) } else { None };
-    match status(&schedule.ledger, &aim, &of, &role, &known.called, &last) {
+    match status(plan, &aim, of, &role, &known.called, &last) {
         Status::Now(it) => says(&it, out),
         Status::Stale(Stale { was, step, changed }) => {
             out.push(20);
@@ -119,6 +151,38 @@ fn asked(reader: &mut Reader<'_>, schedule: &Schedule, known: &Known, out: &mut 
         }
     }
     Some(())
+}
+
+fn sources(reader: &mut Reader<'_>, out: &mut Vec<u8>) -> Option<()> {
+    let count = reader.number()?;
+    let mut files = Vec::new();
+    'files: for _ in 0..count {
+        files.push((reader.text()?, long(reader)?));
+    }
+    let mut read = Vec::new();
+    'read: for it in &files {
+        read.push(Read { path: &it.0, text: &it.1 });
+    }
+    'foreign: for it in &files {
+        out.push(declares_foreign(&it.1) as u8);
+    }
+    'marks: for is_of_program in of_program(&read) {
+        out.push(is_of_program as u8);
+    }
+    Some(())
+}
+
+fn long(reader: &mut Reader<'_>) -> Option<Vec<u8>> {
+    let low = reader.number()?;
+    let count = reader.number()?.checked_mul(65536)?.checked_add(low)?;
+    let end = reader.at.checked_add(count)?;
+    if end > reader.bytes.len() {
+        return None;
+    }
+    let mut out = Vec::new();
+    out.extend_from_copies(&reader.bytes[reader.at..end]);
+    reader.at = end;
+    Some(out)
 }
 
 fn given(reader: &mut Reader<'_>) -> Option<Given> {

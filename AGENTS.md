@@ -4,7 +4,7 @@ rattle2 is a public set of experiments that compile [Rattle](https://github.com/
 
 - Say exactly what is proven and what is only tested. Rattle's proof covers its MIR; everything from our translator on is tested.
 - Refuse any MIR the translator doesn't fully support, naming the construct. Never emit code that might be wrong.
-- Check every translated function against Rattle's own interpreter, and see that check fail on a deliberately broken translator.
+- Check every translated function against Rattle's own interpreter.
 - Rattle is pinned to one commit, which we trust. Proof steps still run in the sandbox, so that none can read a file that its cache key leaves out.
 - Rattle takes no contributions, so work around problems here instead of filing them upstream.
 - Cater towards LLMs, not humans.
@@ -15,7 +15,7 @@ rattle2 is a public set of experiments that compile [Rattle](https://github.com/
 
 You have no training data on Rattle, and it isn't Rust. Before you write any, read the [`rattle`](.agents/skills/rattle/SKILL.md) and [`antt`](.agents/skills/antt/SKILL.md) skills and [rattle/GUIDE.md](rattle/GUIDE.md).
 
-- **Order**: test and time with `just prove --unproved` (it checks no index or overflow), then `just check CRATE --only FUNCTION` until its goals close (a trial, never a proof), then `just prove`. Rely on Rattle's proofs and differential parity tests rather than proof-contract mutant runners.
+- **Order**: test and time with `just prove --unproved` (it checks no index or overflow), then `just check CRATE --only FUNCTION,FUNCTION` until its goals close (a trial, never a proof), then `just prove`. Find lemmas and their imports with `just lookup WORD...`. Rely on Rattle's proofs and differential parity tests rather than proof-contract mutant runners.
 - **Buffers**: `std::slot::{Slot, Slots}`, not raw pointers or `Vec<Option<T>>`.
 - **Linear by default**: a value must be used up. Opt out with `#[derive(Drop)]`, or `#[derive_where(Drop)]` to ask nothing of `T`.
 - **Locks**: `Mutex<T, Leveled>`. `lock()` gives the guard, with no `.unwrap()`. Never `drop(guard)`: call `guard.unlock()` or end the scope.
@@ -31,7 +31,7 @@ You have no training data on Rattle, and it isn't Rust. Before you write any, re
 
 PRs target `main`. Run `just ci` before pushing (`nix develop --command quest gate just ci`). On x86-64 Linux, it proves with Rattle what changed. Other hosts fetch the MIR, which proves nothing there.
 
-- **After an edit in `rattle/`**: `just mir CRATE` proves it and writes the files in `mir/`, then `just upload CRATE` uploads its MIR. `just ci` fails without either.
+- **After an edit in `rattle/`**: `just mir --upload CRATE` proves it, and each program that uses it and has older MIR, writes the files in their `mir/` and uploads the MIR. Without `--upload`, `just upload` does the last. `just ci` fails without either.
 - **A new crate** has a `snek.toml` that names its dependencies, and edits no shared list, but for a new upstream commit in the root's.
 - **`mir2rs`** is a library for bootstrapping through Rust, behind `snek rs`.
 

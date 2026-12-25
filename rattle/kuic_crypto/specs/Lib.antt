@@ -1,0 +1,47 @@
+-- What the toy keys open, and what of a foreign key a contract may name.
+mod specs where
+
+use Rattle.kuic_provider.specs as provider
+from Prim.Native.Nat use ℕ, bit_xor
+from Rattle.kuic_crypto.types use keys-Cipher as Cipher, keys-Mask as Mask, keys-Opener as Opener, tls-Tls as Tls
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, drop, eqb, leb, length, take, true, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌∷◌
+
+abbrev pub sample : Mask → ℕ
+sample Mask.Toy = 16
+sample (Mask.Foreign _ len) = len
+
+abbrev pub tag : Cipher → ℕ
+tag (Cipher.Toy _) = 16
+tag (Cipher.Foreign _ len) = len
+
+abbrev pub step : (sum word : ℕ) → ℕ
+step sum word = bit_xor sum word * 0x100000001b3 % 2 ^ 64
+
+abbrev pub nonce : (secret path number : ℕ) → ℕ
+nonce secret path number = step (step (step 0xcbf29ce484222325 secret) path) number
+
+abbrev pub sum : (sum : ℕ) → List ℕ → ℕ
+sum it [] = it
+sum it (byte ∷ rest) = sum (step it byte) rest
+
+abbrev pub is_sum : (sum : ℕ) → List ℕ → Bool
+is_sum it [] = true
+is_sum it (byte ∷ rest) = eqb byte (it % 0x100) && is_sum (it / 0x100) rest
+
+abbrev pub reveals : (secret path number header_len : ℕ) (packet : List ℕ) → Option ℕ
+reveals secret path number header_len packet =
+    let end = length packet - 16 in
+    cond (leb 16 (length packet - header_len) && is_sum (sum (nonce secret path number) (take end packet)) (drop end packet)) (Some (end - header_len)) None
+
+abbrev pub opens : Opener → (path number header_len : ℕ) (packet : List ℕ) → Option ℕ
+opens (Opener.Toy secret) path number header_len packet = reveals secret path number header_len packet
+opens (Opener.Foreign key) path number header_len packet = provider.opens key.id path number header_len packet
+
+abbrev pub is_retry : (dst_cid packet : List ℕ) → Bool
+is_retry dst_cid packet =
+    let end = length packet - 16 in
+    leb 16 (length packet) && is_sum (sum (sum 0 dst_cid) (take end packet)) (drop end packet)
+
+abbrev pub is_right : Tls → (dst_cid packet : List ℕ) → Bool
+is_right (Tls.Toy _) dst_cid packet = is_retry dst_cid packet
+is_right (Tls.Foreign session _) dst_cid packet = provider.is_right session.id dst_cid packet

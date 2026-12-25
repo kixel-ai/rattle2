@@ -9,7 +9,7 @@ pub struct Names {
 }
 
 impl Names {
-    /// Fails if two items share a name, since the text tells them apart only by that.
+    /// Fails if two items share a name, since a package tells them apart only by that.
     pub fn new(units: &[Unit]) -> Result<Names, String> {
         let mut names = HashMap::new();
         let mut owners: HashMap<String, u64> = HashMap::new();
@@ -24,9 +24,10 @@ impl Names {
         Ok(Names { names })
     }
 
+    /// One that no crate here has gets its number.
     pub fn get(&self, id: ItemId) -> String {
         match self.names.get(&id.to_bits()) {
-            Some(name) => quoted(name),
+            Some(name) => name.clone(),
             None => format!("#{:x}", id.to_bits()),
         }
     }
@@ -49,9 +50,4 @@ fn add(
     }
     names.insert(bits, own);
     Ok(())
-}
-
-pub fn quoted(name: &str) -> String {
-    let is_plain = name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b':');
-    if is_plain { String::from(name) } else { format!("\"{name}\"") }
 }

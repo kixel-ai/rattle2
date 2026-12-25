@@ -1,0 +1,280 @@
+//! `snek lookup`: finds what the libraries of the pinned Rattle have, by name, and says how to import it.
+//!
+//! It reads their sources, and not what AnTT made of them. An import is only printed if every module on its path is `pub`, or
+//! if a module that is passes the name on.
+
+mod antt;
+mod contracts;
+#[cfg(test)]
+mod test;
+
+use crate::repo::{self, Repo};
+use crate::{caches, json};
+use anyhow::{Context, Result, ensure};
+use clap::Args;
+use contracts::Contract;
+use serde::Serialize;
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+/// How many lines of a signature or a contract are printed.
+const LINES: usize = 12;
+
+/// The rank of what has some word only in its text.
+const IN_TEXT: usize = 3;
+
+#[derive(Args)]
+pub struct Lookup {
+    /// What the name has inside, such as `length append`. `-` and `_` are the same, and so are capitals. What has some of
+    /// them only in its module comes last, and what has them only in its text is for when nothing else has
+    #[arg(value_name = "WORD", required = true)]
+    words: Vec<String>,
+    /// Print this many lemmas, and this many contracts
+    #[arg(long, value_name = "COUNT", default_value_t = 10)]
+    limit: usize,
+    /// Print everything as JSON
+    #[arg(long)]
+    json: bool,
+}
+
+/// Something with a name that a proof can import.
+#[derive(Debug, Serialize)]
+struct Lemma {
+    /// The line to paste.
+    import: String,
+    signature: String,
+    /// The sections around it, whose parameters it takes before its own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sections: Vec<String>,
+    /// Its file, below one of [`Folders`].
+    file: String,
+    line: usize,
+}
+
+/// Where the files are, whose paths start with one of these names.
+#[derive(Debug, Serialize)]
+struct Folders {
+    /// The libraries of lemmas that all proofs get, of the pinned bundle.
+    logic: PathBuf,
+    /// The crates of Rattle's own library, of its pinned source.
+    library: PathBuf,
+}
+
+impl Folders {
+    fn shown(&self, file: &Path) -> String {
+        let folders = [("logic", &self.logic), ("library", &self.library)];
+        let inside = folders
+            .iter()
+            .find_map(|(name, folder)| Some(Path::new(name).join(file.strip_prefix(folder).ok()?)));
+        inside.as_deref().unwrap_or(file).display().to_string()
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct Found {
+    folders: Folders,
+    lemmas: Vec<Lemma>,
+    contracts: Vec<Contract>,
+    /// How many of each fit, with those that aren't here.
+    total: (usize, usize),
+}
+
+/// How well something fits, best first, or nothing if some word is nowhere in it.
+fn rank(words: &[String], name: &str, place: &str, text: &str) -> Option<(usize, usize)> {
+    let (name, whole) = (plain(name), words.join("-"));
+    let mut seen = name.clone();
+    let has_all = |seen: &str| words.iter().all(|it| seen.contains(it.as_str()));
+    let rank = if name == whole {
+        0
+    } else if has_all(&seen) {
+        1
+    } else {
+        seen.push(' ');
+        seen.push_str(&plain(place));
+        if has_all(&seen) {
+            2
+        } else {
+            seen.push(' ');
+            seen.push_str(&plain(text));
+            if !has_all(&seen) {
+                return None;
+            }
+            IN_TEXT
+        }
+    };
+    Some((rank, name.chars().count()))
+}
+
+fn plain(text: &str) -> String {
+    text.to_lowercase().replace('_', "-")
+}
+
+/// The first of those that fit best, and how many fit.
+fn best<T>(mut found: Vec<((usize, usize), String, T)>, limit: usize) -> (Vec<T>, usize) {
+    found.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    let total = found.len();
+    let first = found.into_iter().take(limit).map(|it| it.2).collect();
+    (first, total)
+}
+
+/// The crates of Rattle's own library in this folder that a crate can use, which are those that are proved in the other one.
+fn crates(folder: &Path, proved: &Path) -> Result<Vec<(String, PathBuf)>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).with_context(|| format!("can't read {}", folder.display()))? {
+        let path = entry?.path();
+        if let Some(name) = path.file_name().and_then(OsStr::to_str)
+            && proved.join(format!("{name}.rti")).is_file()
+        {
+            found.push((name.to_owned(), path));
+        }
+    }
+    found.sort();
+    ensure!(!found.is_empty(), "{} has no crate", folder.display());
+    Ok(found)
+}
+
+fn find(
+    folders: Folders,
+    proved: &Path,
+    logic: &[String],
+    words: &[String],
+    limit: usize,
+) -> Result<Found> {
+    let words: Vec<String> = words
+        .iter()
+        .flat_map(|it| it.split_whitespace())
+        .map(plain)
+        .collect();
+    ensure!(!words.is_empty(), "say what to look for");
+    let crates = crates(&folders.library, proved)?;
+
+    let mut index = antt::Index::default();
+    // Proofs get just these, from there.
+    for name in logic {
+        index.add(name, &folders.logic.join(name).join("src"))?;
+    }
+    for (name, folder) in &crates {
+        let specs = folder.join("specs");
+        if specs.is_dir() {
+            index.add(&format!("Rattle.{name}.specs"), &specs)?;
+        }
+    }
+    let mut lemmas = Vec::new();
+    for (module, it) in index.importable() {
+        if let Some(rank) = rank(&words, &it.name, module, &it.text) {
+            let lemma = Lemma {
+                import: format!("from {module} use {}", it.name),
+                signature: it.text.clone(),
+                sections: it.sections.clone(),
+                file: folders.shown(&it.file),
+                line: it.line,
+            };
+            lemmas.push((rank, format!("{module} {}", it.name), lemma));
+        }
+    }
+
+    let mut contracts = Vec::new();
+    for (name, folder) in &crates {
+        for mut it in contracts::read(name, &folder.join("src"))? {
+            let place = format!("{} {}", it.module, it.owner.as_deref().unwrap_or_default());
+            if let Some(rank) = rank(&words, &it.name, &place, &it.text) {
+                it.file = folders.shown(Path::new(&it.file));
+                contracts.push((rank, place, it));
+            }
+        }
+    }
+    // What has the words only in its text is for when nothing else has them.
+    let ranks = lemmas.iter().map(|it| it.0.0);
+    let mut ranks = ranks.chain(contracts.iter().map(|it| it.0.0));
+    if ranks.any(|it| it < IN_TEXT) {
+        lemmas.retain(|it| it.0.0 < IN_TEXT);
+        contracts.retain(|it| it.0.0 < IN_TEXT);
+    }
+    let (lemmas, of_lemmas) = best(lemmas, limit);
+    let (contracts, of_contracts) = best(contracts, limit);
+    Ok(Found {
+        folders,
+        lemmas,
+        contracts,
+        total: (of_lemmas, of_contracts),
+    })
+}
+
+fn indented(text: &mut String, block: &str) {
+    for line in block.lines().take(LINES) {
+        text.push_str("    ");
+        text.push_str(line);
+        text.push('\n');
+    }
+    let more = block.lines().count().saturating_sub(LINES);
+    if more > 0 {
+        text.push_str(&format!("    … and {more} more lines\n"));
+    }
+}
+
+impl Found {
+    fn text(&self) -> String {
+        let mut text = format!(
+            "logic is {}\nlibrary is {}\n",
+            self.folders.logic.display(),
+            self.folders.library.display()
+        );
+        for it in &self.lemmas {
+            text.push_str(&format!("\n{}\n", it.import));
+            for section in &it.sections {
+                text.push_str(&format!("    -- first takes what this does: {section}\n"));
+            }
+            indented(&mut text, &it.signature);
+            text.push_str(&format!("    -- {}:{}\n", it.file, it.line));
+        }
+        for it in &self.contracts {
+            let owner = it.owner.as_ref().map(|it| format!(", {it}"));
+            text.push_str(&format!("\n{}{}\n", it.module, owner.unwrap_or_default()));
+            indented(&mut text, &it.text);
+            text.push_str(&format!("    -- {}:{}\n", it.file, it.line));
+        }
+        text.push_str(&format!(
+            "\n{} of {} lemmas and specs, {} of {} contracts",
+            self.lemmas.len(),
+            self.total.0,
+            self.contracts.len(),
+            self.total.1
+        ));
+        let is_cut = (self.lemmas.len(), self.contracts.len()) != self.total;
+        text.push_str(if is_cut {
+            ". More words or --limit give others\n"
+        } else {
+            "\n"
+        });
+        text
+    }
+}
+
+pub fn run(it: &Lookup) -> Result<ExitCode> {
+    let manifest = Repo::find()?.manifest()?;
+    let pins = Repo::pins(manifest.root(), &caches()?)?;
+    ensure!(
+        pins.checkout.exists() && pins.stdlib.exists(),
+        "the pinned Rattle isn't here; run `just toolchain`"
+    );
+    let logic = repo::logic(&pins)?.crates;
+    let folders = Folders {
+        logic: pins.stdlib.join("logic"),
+        library: pins.checkout.join("rattle/library"),
+    };
+    let found = find(
+        folders,
+        &pins.stdlib.join("crates"),
+        &logic,
+        &it.words,
+        it.limit,
+    )?;
+    if it.json {
+        println!("{}", json(&found)?);
+    } else {
+        print!("{}", found.text());
+    }
+    Ok(ExitCode::from(u8::from(found.total == (0, 0))))
+}

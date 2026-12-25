@@ -25,7 +25,7 @@ export function big(value) {
 }
 
 export const bytesOf = (digits) => Uint8Array.from(digits.match(/../g) ?? [], (it) => Number.parseInt(it, 16));
-const digitsOf = (bytes) => Array.from(bytes, (it) => it.toString(16).padStart(2, "0")).join("");
+export const digitsOf = (bytes) => Array.from(bytes, (it) => it.toString(16).padStart(2, "0")).join("");
 
 const isObject = (json) => json !== null && typeof json === "object" && !Array.isArray(json);
 export const isHidden = (json) => isObject(json) && Object.keys(json).length === 1 && typeof json.object === "string";
@@ -264,7 +264,7 @@ export class Values {
 			case "text":
 			case "string": {
 				const [block, index] = parts;
-				return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(block.slice(index, index + Number(big(parts.at(-1))))));
+				return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(block.slice(index, index + Number(big(parts.at(-1))))));
 			}
 			case "object":
 				if (this.foreign.get(parts[0]?.number) !== parts[0]) throw new Error("not the object that went in");

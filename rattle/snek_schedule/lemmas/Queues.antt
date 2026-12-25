@@ -1,0 +1,455 @@
+-- What the counts and queues say of each step stays true as one of them moves on.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some, same_or_not
+from Rattle.core.types use cmp-Reverse as Reverse
+from Rattle.snek_ledger.specs.Lemmas.Trees use same_some
+from Rattle.snek_ledger.specs.Steps use Has, at
+from Rattle.snek_ledger.types use File, ledger-Input as Input, ledger-Ledger as Ledger, ledger-Source as Source, ledger-Step as Step
+use Rattle.snek_ledger.types as ledger
+from Rattle.snek_schedule.specs.Lemmas.Scans use set_itself, stays_ready
+from Rattle.snek_schedule.specs.Marks use
+    AreTold, Entered, IsAfter, IsOrdered, IsQueued, IsReady, Marked, Reads, Told, Waits, any, count, in_turn, is_among, is_from, is_open, is_over,
+    is_running, is_step, is_turn, left, less_by, load, owed, pends, reads_from, times, told, weighs
+from Rattle.snek_schedule.types use Waiting, schedule-Kind as Kind, schedule-Mark as Mark
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, true, ◌||◌
+from native.List use length, lengths, set
+use std.List.Permᴰ as Permᴰ
+from std.List use List, Perm, Permᴰ, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lists
+
+-- Whether any is so doesn't depend on their order.
+pub any_moved : {A : Type 0} (is : A → Bool) (one other : List A) → Permᴰ one other → any is one ≡ any is other
+any_moved is _ _ Permᴰ.nil = refl
+any_moved is _ _ (Permᴰ.cons same moves) = grind only (same, any_moved is _ _ moves)
+any_moved is _ _ (Permᴰ.swap one two) = grind only (one, two)
+any_moved is _ _ (Permᴰ.trans one two) = any_moved is _ _ one ∙ any_moved is _ _ two
+
+pub any_perm : {A : Type 0} (is : A → Bool) (one other : List A) → Perm one other → any is one ≡ any is other
+any_perm is one other moves = ∥∥₁_rec hlevel (λ moves. any_moved is one other moves) moves
+
+or_left : (one other : Bool) → one ≡ true → (one || other) ≡ true
+or_left one other is = grind_qf
+
+or_right : (one other : Bool) → other ≡ true → (one || other) ≡ true
+or_right one other is = grind_qf
+
+or_either : (one other : Bool) → (one || other) ≡ true → (one ≡ true) ⊎ (other ≡ true)
+or_either true other is = inl refl
+or_either false other is = inr is
+
+-- One was added to a queue, or taken from the other.
+pub added_itself : {A : Type 0} (is : A → Bool) (one : A) (less more : List A) → Perm (one ∷ less) more → is one ≡ true → any is more ≡ true
+added_itself is one less more moves so = sym (any_perm is (one ∷ less) more moves) ∙ or_left (is one) (any is less) so
+
+pub added_others : {A : Type 0} (is : A → Bool) (one : A) (less more : List A) → Perm (one ∷ less) more → any is less ≡ true → any is more ≡ true
+added_others is one less more moves so = sym (any_perm is (one ∷ less) more moves) ∙ or_right (is one) (any is less) so
+
+pub added_either : {A : Type 0} (is : A → Bool) (one : A) (less more : List A) → Perm (one ∷ less) more → any is more ≡ true
+    → (is one ≡ true) ⊎ (any is less ≡ true)
+added_either is one less more moves so = or_either (is one) (any is less) (any_perm is (one ∷ less) more moves ∙ so)
+
+pub same_number : (one id : ℕ) → eqb one id ≡ true → id ≡ one
+same_number one id is = grind
+
+pub number_itself : (id one : ℕ) → id ≡ one → eqb one id ≡ true
+number_itself id one is = grind
+
+-- ---- How many files are still to come
+
+pends_set : (marks : List Mark) (id : ℕ) (from to : Mark) (source : Source) → at marks id ≡ Some from → is_over from ≡ false
+    → pends (set marks id to) source + cond (is_over to) (is_from id source) 0 ≡ pends marks source
+pends_set marks id from to (File _) there waits = grind
+pends_set marks id from to (ledger.Step one) there waits = elim (same_or_not one id) [
+  | inl same ↦
+    let now : at (set marks id to) one ≡ Some to = ap (at (set marks id to)) same ∙ at_set_same marks id to (at_bound marks id there) in
+    let before : at marks one ≡ Some from = ap (at marks) same ∙ there in
+    grind only (now, before, same, waits)
+  | inr other ↦ grind only (at_set_other marks id one to other, other)
+]
+
+pub left_set : (marks : List Mark) (id : ℕ) (from to : Mark) (inputs : List Input) → at marks id ≡ Some from → is_over from ≡ false
+    → left (set marks id to) inputs + cond (is_over to) (times id inputs) 0 ≡ left marks inputs
+left_set marks id from to [] there waits = grind
+left_set marks id from to (input ∷ rest) there waits =
+    grind only (pends_set marks id from to input.source there waits, left_set marks id from to rest there waits)
+
+pends_on : (marks : List Mark) (source : Source) → 0 < pends marks source → ((from : ℕ) → source ≡ ledger.Step from → from < length marks)
+    → (from : ℕ) × (source ≡ ledger.Step from) × Marked marks from is_over false
+pends_on marks (File _) some below = absurd (omega some)
+pends_on marks (ledger.Step from) some below =
+    let mark = has_some marks from (below from refl) in
+    (from, refl, (mark.0, mark.1, still mark.0 (ap (λ it. elim it [ None ↦ 1 | Some mark ↦ cond (is_over mark) 0 1 ]) mark.1) some))
+  where
+    still : (mark : Mark) → pends marks (ledger.Step from) ≡ cond (is_over mark) 0 1 → 0 < pends marks (ledger.Step from)
+        → is_over mark ≡ false
+    still mark is some = grind only (is, some)
+
+-- If some file is still to come, then a step before this one is still to end.
+pub left_waits : (marks : List Mark) (inputs : List Input) → 0 < left marks inputs
+    → ((input : Input) (from : ℕ) → Has inputs input → input.source ≡ ledger.Step from → from < length marks)
+    → (from : ℕ) × (input : Input) × Has inputs input × (input.source ≡ ledger.Step from) × Marked marks from is_over false
+left_waits marks [] some below = absurd (omega some)
+left_waits marks (input ∷ rest) some below = elim (some_or_none (pends marks input.source)) [
+  | inl none ↦
+    let it = left_waits marks rest (omega (some, none)) (λ input from has. below input from (suc has.0, has.1)) in
+    (it.0, it.1, (suc it.2.0, it.2.1), it.3, it.4)
+  | inr now ↦
+    let it = pends_on marks input.source now (λ from. below input from (0, refl)) in
+    (it.0, input, (0, refl), it.1, it.2)
+]
+  where
+    some_or_none : (n : ℕ) → (n ≡ 0) ⊎ (0 < n)
+    some_or_none zero = inl refl
+    some_or_none (suc n) = inr omega
+
+-- At the start, all that come from steps are.
+pub left_first : (marks : List Mark) (inputs : List Input) → ((id : ℕ) (mark : Mark) → at marks id ≡ Some mark → mark ≡ Waiting)
+    → left marks inputs ≡ count inputs
+left_first marks [] all = refl
+left_first marks (input ∷ rest) all = grind only (one input.source, left_first marks rest all)
+  where
+    one : (source : Source) → pends marks source ≡ is_step source
+    one (File _) = refl
+    one (ledger.Step from) = go (at marks from) refl
+      where
+        go : (said : Option Mark) → at marks from ≡ said → pends marks (ledger.Step from) ≡ 1
+        go None is = ap (λ it. elim it [ None ↦ 1 | Some mark ↦ cond (is_over mark) 0 1 ]) is
+        go (Some mark) is = ap (λ it. elim it [ None ↦ 1 | Some mark ↦ cond (is_over mark) 0 1 ]) (is ∙ ap Some (all from mark is))
+
+reads_once : (inputs : List Input) (k from : ℕ) (input : Input) → at inputs k ≡ Some input → input.source ≡ ledger.Step from
+    → 0 < times from inputs
+reads_once [] k from input is source = absurd (grind_qf only is)
+reads_once (first ∷ rest) zero from input is source =
+    let same : first.source ≡ ledger.Step from = ap (λ it. it.source) (same_some is) ∙ source in
+    let one : is_from from first.source ≡ 1 = ap (is_from from) same ∙ grind in
+    omega one
+reads_once (first ∷ rest) (suc k) from input is source = omega (reads_once rest k from input is source)
+
+pub waits_for_one : (steps : List Step) (marks : List Mark) (id : ℕ) (step : Step) → IsOrdered steps → length marks ≡ length steps
+    → at steps id ≡ Some step → 0 < left marks step.inputs → Waits steps marks id
+waits_for_one steps marks id step ordered marked is some =
+    let it = left_waits marks step.inputs some (λ input from has is_from.
+      let below = ordered id step is input from has is_from in let own = at_bound steps id is in omega (below, own, marked)) in
+    (it.0, (step, it.1, is, it.2, it.3), it.4)
+
+-- ---- Weights
+
+pub load_set : (budget : ℕ) (kinds : List Kind) (marks : List Mark) (id : ℕ) (kind : Kind) (from to : Mark)
+    → at kinds id ≡ Some kind → at marks id ≡ Some from
+    → load budget kinds (set marks id to) + cond (is_running from) (weighs budget kind.weight) 0
+        ≡ load budget kinds marks + cond (is_running to) (weighs budget kind.weight) 0
+load_set budget [] marks id kind from to is there = absurd (grind_qf only is)
+load_set budget (first ∷ kinds) [] id kind from to is there = absurd (grind_qf only there)
+load_set budget (first ∷ kinds) (mark ∷ marks) zero kind from to is there =
+    let one : first ≡ kind = same_some is in let two : mark ≡ from = same_some there in
+    let same : cond (is_running mark) (weighs budget first.weight) 0 ≡ cond (is_running from) (weighs budget kind.weight) 0 =
+      ap (λ it. cond (is_running it) (weighs budget first.weight) 0) two
+      ∙ ap (λ it. cond (is_running from) (weighs budget it.weight) 0) one in
+    let now : cond (is_running to) (weighs budget first.weight) 0 ≡ cond (is_running to) (weighs budget kind.weight) 0 =
+      ap (λ it. cond (is_running to) (weighs budget it.weight) 0) one in
+    omega (same, now)
+load_set budget (first ∷ kinds) (mark ∷ marks) (suc id) kind from to is there = omega (load_set budget kinds marks id kind from to is there)
+
+pub load_none : (budget : ℕ) (kinds : List Kind) (marks : List Mark)
+    → ((id : ℕ) (mark : Mark) → at marks id ≡ Some mark → is_running mark ≡ false) → load budget kinds marks ≡ 0
+load_none budget [] marks none = refl
+load_none budget (kind ∷ kinds) [] none = refl
+load_none budget (kind ∷ kinds) (mark ∷ marks) none = grind only (none 0 mark refl, load_none budget kinds marks (λ id. none (suc id)))
+
+-- One fits a budget that nothing uses.
+pub weighs_little : (budget weight : ℕ) → 0 < budget → weighs budget weight ≤ budget
+weighs_little budget weight some = grind
+
+-- ---- How many turns there can be
+
+pub owed_set : (waiters : List (List ℕ)) (marks : List Mark) (id : ℕ) (them : List ℕ) (from to : Mark) → at waiters id ≡ Some them
+    → at marks id ≡ Some from → is_over from ≡ false → is_over to ≡ true
+    → owed waiters (set marks id to) + length them ≡ owed waiters marks
+owed_set [] marks id them from to is there waits ends = absurd (grind_qf only is)
+owed_set (first ∷ waiters) [] id them from to is there waits ends = absurd (grind_qf only there)
+owed_set (first ∷ waiters) (mark ∷ marks) zero them from to is there waits ends =
+    let one : length first ≡ length them = ap length (same_some is) in
+    let two : cond (is_over mark) 0 (length first) ≡ length first =
+      ap (λ it. cond (is_over it) 0 (length first)) (same_some there) ∙ ap (λ it. cond it 0 (length first)) waits in
+    let three : cond (is_over to) 0 (length first) ≡ 0 = ap (λ it. cond it 0 (length first)) ends in
+    omega (one, two, three)
+owed_set (first ∷ waiters) (mark ∷ marks) (suc id) them from to is there waits ends =
+    omega (owed_set waiters marks id them from to is there waits ends)
+
+-- ---- The queues
+
+pub Queue : Type 0
+Queue = List (Reverse ℕ)
+
+pub Choices : Type 0
+Choices = List (Reverse (ℕ × ℕ))
+
+-- One step was taken from a queue, or put into one, and has another reason to be nowhere else.
+pub requeued : (it : Ledger) (marks : List Mark) (waiters : List (List ℕ)) (remaining : List ℕ) (turns : List (Reverse ℕ))
+    (now_turns : List (Reverse ℕ)) (ready now_ready : List (Reverse (ℕ × ℕ))) (id : ℕ)
+    → IsQueued it marks waiters remaining turns ready
+    → ((one : ℕ) → one ≢ id → in_turn one turns ≡ true → in_turn one now_turns ≡ true)
+    → ((one : ℕ) → one ≢ id → is_among one ready ≡ true → is_among one now_ready ≡ true)
+    → ((one : ℕ) → is_among one now_ready ≡ true → (is_among one ready ≡ true) ⊎ ((one ≡ id) × IsReady it marks id))
+    → (Marked marks id is_open true → (in_turn id now_turns ≡ true) ⊎ (is_among id now_ready ≡ true) ⊎ Waits it.steps marks id)
+    → IsQueued it marks waiters remaining now_turns now_ready
+requeued it marks waiters remaining turns now_turns ready now_ready id queued turn among fit own = record {
+  waits = queued.waits; known = queued.known; tells = queued.tells;
+  due = λ one opens. elim (same_or_not one id) [
+    | inl same ↦
+      subst (λ one. (in_turn one now_turns ≡ true) ⊎ (is_among one now_ready ≡ true) ⊎ Waits it.steps marks one) (sym same)
+        (own (subst (λ one. Marked marks one is_open true) same opens))
+    | inr other ↦ elim (queued.due one opens) [
+      | inl is ↦ inl (turn one other is)
+      | inr (inl is) ↦ inr (inl (among one other is))
+      | inr (inr waits) ↦ inr (inr waits)
+    ]
+  ];
+  fit = λ one is. elim (fit one is) [
+    | inl before ↦ queued.fit one before
+    | inr new ↦ subst (IsReady it marks) (sym new.0) new.1
+  ]
+}
+
+still_open : (marks : List Mark) (id one : ℕ) (from to : Mark) → at marks id ≡ Some from → one ≢ id → Marked (set marks id to) one is_open true
+    → Marked marks one is_open true
+still_open marks id one from to there other opens = (opens.0, sym (at_set_other marks id one to other) ∙ opens.1, opens.2)
+
+-- Step `id`, which wasn't over, moved on. If it is over now, those that read from it were told.
+pub moves_on : (it book : Ledger) (marks : List Mark) (waiters : List (List ℕ)) (remaining now_left : List ℕ)
+    (turns now_turns : List (Reverse ℕ)) (ready now_ready : List (Reverse (ℕ × ℕ))) (id : ℕ) (them : List ℕ) (from to : Mark)
+    → IsQueued it marks waiters remaining turns ready → length marks ≡ length it.steps → IsOrdered it.steps → Told id it book
+    → at waiters id ≡ Some them → at marks id ≡ Some from → is_over from ≡ false
+    → ((one : ℕ) → at now_left one ≡ less_by (cond (is_over to) (told one them) 0) (at remaining one))
+    → ((one : ℕ) → is_over to ≡ true → 0 < told one them → at now_left one ≡ Some 0 → in_turn one now_turns ≡ true)
+    → ((one : ℕ) → one ≢ id → in_turn one turns ≡ true → in_turn one now_turns ≡ true)
+    → ((one : ℕ) → one ≢ id → Marked marks one is_open true → is_among one ready ≡ true → is_among one now_ready ≡ true)
+    → ((one : ℕ) → is_among one now_ready ≡ true → is_among one ready ≡ true)
+    → (is_open to ≡ true → in_turn id now_turns ≡ true)
+    → IsQueued book (set marks id to) waiters now_left now_turns now_ready
+moves_on it book marks waiters remaining now_left turns now_turns ready now_ready id them from to queued marked ordered news is_them there
+    waits counts woken turn among fewer own = record {
+  waits = grind only (lengths, queued.waits);
+  known = known;
+  tells = λ from one them is. queued.tells from one them is ∙ ap (λ steps. reads_from steps from one) (sym news.steps);
+  due = λ one opens. elim (same_or_not one id) [
+    | inl same ↦
+      let is : to ≡ opens.0 =
+        same_some (sym (at_set_same marks id to (at_bound marks id there)) ∙ sym (ap (at (set marks id to)) same) ∙ opens.1) in
+      inl (subst (λ one. in_turn one now_turns ≡ true) (sym same) (own (ap is_open is ∙ opens.2)))
+    | inr other ↦ elim (queued.due one (still_open marks id one from to there other opens)) [
+      | inl is ↦ inl (turn one other is)
+      | inr (inl is) ↦ inr (inl (among one other (still_open marks id one from to there other opens) is))
+      | inr (inr reads) ↦ go one (is_over to) refl reads
+    ]
+  ];
+  fit = λ one is. stays_ready it book marks id one from to news there waits (queued.fit one (fewer one is))
+}
+  where
+    known : (one : ℕ) (step : Step) → at book.steps one ≡ Some step → at now_left one ≡ Some (left (set marks id to) step.inputs)
+    known one step is =
+        let is_step : at it.steps one ≡ Some step = sym (ap (λ steps. at steps one) news.steps) ∙ is in
+        let reads : told one them ≡ times id step.inputs =
+          queued.tells id one them is_them
+          ∙ ap (λ found. elim found [ None ↦ 0 | Some step ↦ times id step.inputs ]) is_step in
+        counts one ∙ ap (less_by (cond (is_over to) (told one them) 0)) (queued.known one step is_step)
+        ∙ ap Some (fewer_now (is_over to) (left marks step.inputs) (left (set marks id to) step.inputs) (told one them) (times id step.inputs)
+            reads (left_set marks id from to step.inputs there waits))
+      where
+        fewer_now : (ends : Bool) (old new by same : ℕ) → by ≡ same → new + cond ends same 0 ≡ old → old - cond ends by 0 ≡ new
+        fewer_now true old new by same is less = omega (is, less)
+        fewer_now false old new by same is less = omega less
+    Now : ℕ → Type 0
+    Now one = (in_turn one now_turns ≡ true) ⊎ (is_among one now_ready ≡ true) ⊎ Waits book.steps (set marks id to) one
+    go : (one : ℕ) (ends : Bool) → is_over to ≡ ends → Waits it.steps marks one → Now one
+    go one ends is (source, reads, later) =
+        let now : Reads book.steps one source = subst (λ steps. Reads steps one source) (sym news.steps) reads in
+        elim (same_or_not source id) [
+        | inr other ↦ inr (inr (source, now, (later.0, at_set_other marks id source to other ∙ later.1, later.2)))
+        | inl same ↦ at_it ends is now same
+        ]
+      where
+        inside : IsAfter reads.0.inputs one → at it.steps one ≡ Some reads.0
+            → (input : Input) (from : ℕ) → Has reads.0.inputs input → input.source ≡ ledger.Step from → from < length (set marks id to)
+        inside after is_step input from has is_from =
+            let below = after input from has is_from in
+            let own = at_bound it.steps one is_step in
+            omega (below, own, marked, lengths_same)
+          where
+            lengths_same : length (set marks id to) ≡ length marks
+            lengths_same = grind only (lengths)
+        last_one : (n : ℕ) → left (set marks id to) reads.0.inputs ≡ n → is_over to ≡ true → source ≡ id → Now one
+        last_one zero none ends same =
+            let input = reads.1 in let has = reads.3 in
+            let once : 0 < times id reads.0.inputs = reads_once reads.0.inputs has.0 id input has.1 (reads.4 ∙ ap ledger.Step same) in
+            let same_count : told one them ≡ times id reads.0.inputs =
+              queued.tells id one them is_them ∙ ap (λ found. elim found [ None ↦ 0 | Some step ↦ times id step.inputs ]) reads.2 in
+            inl (woken one ends (omega (once, same_count))
+              (known one reads.0 (ap (λ steps. at steps one) news.steps ∙ reads.2) ∙ ap Some none))
+        last_one (suc n) some ends same =
+            let it = left_waits (set marks id to) reads.0.inputs (omega some) (inside (ordered one reads.0 reads.2) reads.2) in
+            inr (inr (it.0, (reads.0, it.1, ap (λ steps. at steps one) news.steps ∙ reads.2, it.2, it.3), it.4))
+        at_it : (ends : Bool) → is_over to ≡ ends → Reads book.steps one source → source ≡ id → Now one
+        at_it false is now same =
+            inr (inr (source, now, (to, ap (at (set marks id to)) same ∙ at_set_same marks id to (at_bound marks id there), is)))
+        at_it true is now same = last_one (left (set marks id to) reads.0.inputs) refl is same
+
+-- ---- Telling
+
+told_pushed : (them : List ℕ) (one id : ℕ) → told id (them ++ [ one ]) ≡ told id them + cond (eqb one id) 1 0
+told_pushed [] one id = grind
+told_pushed (first ∷ rest) one id = grind only (told_pushed rest one id)
+
+less_more : (was : Option ℕ) (by now : ℕ) → Some now ≡ less_by by was → less_by (by + 1) was ≡ Some (now - 1)
+less_more None by now is = absurd (grind_qf only is)
+less_more (Some was) by now is = let it : now ≡ was - by = same_some is in ap Some (omega it)
+
+still_none : (was : Option ℕ) (by more : ℕ) → None ≡ less_by by was → less_by more was ≡ None
+still_none None by more is = refl
+still_none (Some was) by more is = absurd (grind_qf only is)
+
+pub told_one : (them old now next : List ℕ) (turns mid after : List (Reverse ℕ)) (one left_now : ℕ) → AreTold them old now turns mid
+    → at now one ≡ Some left_now → next ≡ set now one (left_now - 1) → ((id : ℕ) → in_turn id mid ≡ true → in_turn id after ≡ true)
+    → (left_now - 1 ≡ 0 → in_turn one after ≡ true) → length after ≤ length mid + 1 → AreTold (them ++ [ one ]) old next turns after
+told_one them old now next turns mid after one left_now before is next_is kept woken few = record {
+  counts = λ id. elim (same_or_not id one) [
+    | inl same ↦
+      let by : told id (them ++ [ one ]) ≡ told id them + 1 = grind only (told_pushed them one id, same) in
+      at_same id same
+      ∙ sym (less_more (at old id) (told id them) left_now (sym is ∙ ap (at now) (sym same) ∙ before.counts id))
+      ∙ ap (λ by. less_by by (at old id)) (sym by)
+    | inr other ↦
+      let by : told id (them ++ [ one ]) ≡ told id them = grind only (told_pushed them one id, other) in
+      at_other id other ∙ before.counts id ∙ ap (λ by. less_by by (at old id)) (sym by)
+  ];
+  woken = λ id some none. elim (same_or_not id one) [
+    | inl same ↦ subst (λ id. in_turn id after ≡ true) (sym same) (woken (same_some (sym (at_same id same) ∙ none)))
+    | inr other ↦
+      let by : told id (them ++ [ one ]) ≡ told id them = grind only (told_pushed them one id, other) in
+      kept id (before.woken id (omega (some, by)) (sym (at_other id other) ∙ none))
+  ];
+  kept = λ id is. kept id (before.kept id is);
+  few = let more : length (them ++ [ one ]) ≡ length them + 1 = grind only (lengths) in omega (few, before.few, more)
+}
+  where
+    at_same : (id : ℕ) → id ≡ one → at next id ≡ Some (left_now - 1)
+    at_same id same = ap (λ it. at it id) next_is ∙ ap (at (set now one (left_now - 1))) same ∙ at_set_same now one (left_now - 1) (at_bound now one is)
+    at_other : (id : ℕ) → id ≢ one → at next id ≡ at now id
+    at_other id other = ap (λ it. at it id) next_is ∙ at_set_other now one id (left_now - 1) other
+
+pub told_none : (them old now : List ℕ) (turns mid : List (Reverse ℕ)) (one : ℕ) → AreTold them old now turns mid → at now one ≡ None
+    → AreTold (them ++ [ one ]) old now turns mid
+told_none them old now turns mid one before is = record {
+  counts = λ id. elim (same_or_not id one) [
+    | inl same ↦
+      let none : at now id ≡ None = ap (at now) same ∙ is in
+      none ∙ sym (still_none (at old id) (told id them) (told id (them ++ [ one ])) (sym none ∙ before.counts id))
+    | inr other ↦
+      let by : told id (them ++ [ one ]) ≡ told id them = grind only (told_pushed them one id, other) in
+      before.counts id ∙ ap (λ by. less_by by (at old id)) (sym by)
+  ];
+  woken = λ id some none. elim (same_or_not id one) [
+    | inl same ↦ absurd (grind_qf only (ap (at now) same ∙ is, none))
+    | inr other ↦
+      let by : told id (them ++ [ one ]) ≡ told id them = grind only (told_pushed them one id, other) in
+      before.woken id (omega (some, by)) none
+  ];
+  kept = before.kept;
+  few = let more : length (them ++ [ one ]) ≡ length them + 1 = grind only (lengths) in omega (before.few, more)
+}
+
+-- ---- Entering
+
+times_pushed : (from : ℕ) (inputs : List Input) (input : Input) → times from (inputs ++ [ input ]) ≡ times from inputs + is_from from input.source
+times_pushed from [] input = omega
+times_pushed from (first ∷ rest) input = omega (times_pushed from rest input)
+
+pub entered_one : (inputs : List Input) (input : Input) (id from : ℕ) (old now next : List (List ℕ)) (before : List ℕ)
+    → Entered inputs id old now → input.source ≡ ledger.Step from → at now from ≡ Some before → next ≡ set now from (before ++ [ id ])
+    → Entered (inputs ++ [ input ]) id old next
+entered_one inputs input id from old now next before was source there next_is =
+    (grind only (lengths, was.0, next_is), λ k them is. elim (same_or_not k from) [
+      | inl same ↦
+        let it = was.1 k before (ap (at now) same ∙ there) in
+        let now_is : before ++ [ id ] ≡ them =
+          same_some (sym (at_set_same now from (before ++ [ id ]) (at_bound now from there))
+            ∙ sym (ap (at (set now from (before ++ [ id ]))) same) ∙ sym (ap (λ it. at it k) next_is) ∙ is) in
+        let more : is_from k input.source ≡ 1 = ap (is_from k) source ∙ grind only same in
+        (it.0, it.1, λ one. ap (told one) (sym now_is) ∙ told_pushed before id one ∙ ap (λ n. n + cond (eqb id one) 1 0) (it.2 one)
+          ∙ together (eqb id one) (told one it.0) (times k inputs) (times k (inputs ++ [ input ]))
+              (times_pushed k inputs input ∙ ap (λ n. times k inputs + n) more))
+      | inr other ↦
+        let it = was.1 k them (sym (at_set_other now from k (before ++ [ id ]) other) ∙ sym (ap (λ it. at it k) next_is) ∙ is) in
+        let more : is_from k input.source ≡ 0 = ap (is_from k) source ∙ grind only other in
+        (it.0, it.1, λ one. it.2 one ∙ ap (λ n. told one it.0 + cond (eqb id one) n 0) (sym (times_pushed k inputs input ∙ omega more)))
+    ])
+  where
+    together : (same : Bool) (told by more : ℕ) → more ≡ by + 1 → told + cond same by 0 + cond same 1 0 ≡ told + cond same more 0
+    together true told by more is = omega is
+    together false told by more is = omega
+
+pub entered_none : (inputs : List Input) (input : Input) (id : ℕ) (old now : List (List ℕ)) → Entered inputs id old now
+    → ((from : ℕ) → from < length now → is_from from input.source ≡ 0) → Entered (inputs ++ [ input ]) id old now
+entered_none inputs input id old now was none = (was.0, λ k them is.
+    let it = was.1 k them is in
+    (it.0, it.1, λ one. it.2 one ∙ ap (λ n. told one it.0 + cond (eqb id one) n 0)
+      (sym (times_pushed k inputs input ∙ omega (none k (at_bound now k is))))))
+
+pub reads_pushed : (steps : List Step) (step : Step) (from id : ℕ)
+    → reads_from (steps ++ [ step ]) from id ≡ reads_from steps from id + cond (eqb (length steps) id) (times from step.inputs) 0
+reads_pushed [] step from zero = grind
+reads_pushed [] step from (suc id) = grind
+reads_pushed (first ∷ rest) step from zero = grind
+reads_pushed (first ∷ rest) step from (suc id) = grind only (reads_pushed rest step from id)
+
+-- ---- What the proofs of the crate ask for
+
+pub less_by_none : (was : Option ℕ) → was ≡ less_by 0 was
+less_by_none None = refl
+less_by_none (Some n) = ap Some omega
+
+-- The queues hold for a ledger that heard of a step that isn't over and isn't open.
+pub hears_too : (it book : Ledger) (marks : List Mark) (waiters : List (List ℕ)) (remaining : List ℕ) (turns : List (Reverse ℕ))
+    (ready : List (Reverse (ℕ × ℕ))) (id : ℕ) (one : Mark) → IsQueued it marks waiters remaining turns ready
+    → length marks ≡ length it.steps → IsOrdered it.steps → Told id it book → at marks id ≡ Some one → is_over one ≡ false → is_open one ≡ false
+    → IsQueued book marks waiters remaining turns ready
+hears_too it book marks waiters remaining turns ready id one queued marked ordered news there waits shut =
+    let them = has_some waiters id (omega (at_bound marks id there, queued.waits)) in
+    subst (λ marks. IsQueued book marks waiters remaining turns ready) (set_itself marks id one there)
+      (moves_on it book marks waiters remaining remaining turns turns ready ready id them.0 one one queued marked ordered news them.1 there waits
+        (λ k. less_by_none (at remaining k) ∙ ap (λ ends. less_by (cond ends (told k them.0) 0) (at remaining k)) (sym waits))
+        (λ k ends. absurd (grind_qf only (ends, waits))) (λ _ _ is. is) (λ _ _ _ is. is) (λ _ is. is) (λ opens. absurd (grind_qf only (opens, shut))))
+
+-- What is left of a queue once its first was taken.
+pub still_in_turn : (turns now : List (Reverse ℕ)) (one : Reverse ℕ) → Perm (one ∷ now) turns
+    → (id : ℕ) → id ≢ one.field-0 → in_turn id turns ≡ true → in_turn id now ≡ true
+still_in_turn turns now one moves id other is = elim (added_either (is_turn id) one now turns moves is) [
+  | inl same ↦ absurd (other (same_number one.field-0 id same))
+  | inr so ↦ so
+]
+
+-- A new schedule's queues.
+pub first_queues : (it : Ledger) (marks : List Mark) (waiters : List (List ℕ)) (remaining : List ℕ) (turns : List (Reverse ℕ))
+    → length marks ≡ length it.steps → length waiters ≡ length it.steps → IsOrdered it.steps
+    → ((id : ℕ) (mark : Mark) → at marks id ≡ Some mark → mark ≡ Waiting)
+    → ((id : ℕ) (step : Step) → at it.steps id ≡ Some step
+        → (at remaining id ≡ Some (count step.inputs)) × (count step.inputs ≡ 0 → in_turn id turns ≡ true))
+    → ((from id : ℕ) (them : List ℕ) → at waiters from ≡ Some them → told id them ≡ reads_from it.steps from id)
+    → IsQueued it marks waiters remaining turns []
+first_queues it marks waiters remaining turns marked waited ordered all counted tells = record {
+  waits = waited ∙ sym marked;
+  known = λ id step is. (counted id step is).0 ∙ ap Some (sym (left_first marks step.inputs all));
+  tells = tells;
+  due = λ id opens.
+    let step = has_some it.steps id (omega (at_bound marks id opens.1, marked)) in
+    go id step.0 step.1 (count step.0.inputs) refl;
+  fit = λ id is. absurd (grind_qf only is)
+}
+  where
+    go : (id : ℕ) (step : Step) → at it.steps id ≡ Some step → (n : ℕ) → count step.inputs ≡ n
+        → (in_turn id turns ≡ true) ⊎ (is_among id [] ≡ true) ⊎ Waits it.steps marks id
+    go id step is zero none = inl ((counted id step is).1 none)
+    go id step is (suc n) some = inr (inr (waits_for_one it.steps marks id step ordered marked is (omega (left_first marks step.inputs all, some))))

@@ -1,8 +1,6 @@
 //! What has no C form and is refused by name, and which facts the glue takes away. The replay checks what crosses.
 
 use super::*;
-use rattle_ir::interface::Written;
-use rattle_ir::surface::{STRING, VEC};
 use std::rc::Rc;
 
 /// A type that hides its fields, with these marks.
@@ -63,20 +61,17 @@ fn a_struct_without_fields() {
     );
 }
 
-/// A type as a signature has it, where MIR has each that has a name in `c`.
+/// A type as a signature has it.
+fn parsed(text: &str) -> Result<Surface> {
+    let mut paths = rattle_fixtures::Paths::default();
+    for it in types() {
+        paths.add(&it.path, it.lifetimes.len());
+    }
+    Surface::read(&paths.read(text, &[])?, None)
+}
+
 fn read(text: &str) -> Surface {
-    let words = text.split(|it: char| !it.is_ascii_alphanumeric());
-    let paths = words.filter_map(|it| match it {
-        "Vec" => Some(VEC.to_string()),
-        "String" => Some(STRING.to_string()),
-        "Option" | "Result" | "MaybeNan" | "Fn" | "FnMut" | "Unconditional" | "Drop" => None,
-        it => (it.starts_with(char::is_uppercase)).then(|| format!("c::{it}")),
-    });
-    let written = Written {
-        text: text.into(),
-        paths: paths.collect(),
-    };
-    Surface::read(&written, None).unwrap_or_else(|error| panic!("{text}: {error}"))
+    parsed(text).unwrap_or_else(|error| panic!("{text}: {error}"))
 }
 
 /// The API of one function, `on TYPE RECEIVER; NAME: TYPE, ...; RESULT`, whose MIR never waits.
@@ -178,7 +173,6 @@ fn what_c_has_no_form_of() {
         "()",
         "Missing isn't one of the crate's types",
     );
-    refuses("", &["Tail"], "()", "`Tail` hides its lifetime");
     let gives = "&mut (dyn FnMut(&[u8]) + Unconditional + Drop)";
     refuses("", &[gives], "()", "its callback takes or gives");
 }
@@ -192,7 +186,7 @@ fn a_borrow_of_what_owns_items() {
         ("&String", "a `&str`"),
         ("Option<&String>", "a `&str`"),
     ] {
-        let error = Surface::parse(text).err();
+        let error = parsed(text).err();
         assert!(
             error.is_some_and(|it| it.contains(better)),
             "{text} isn't refused"
@@ -215,8 +209,7 @@ fn a_field_that_may_borrow() {
         api: Api::default(),
     };
     let mut check = |field: &str| {
-        let surface = Surface::parse(field).unwrap_or_else(|error| panic!("{error}"));
-        let ty = collector.ty(&surface).expect("a type");
+        let ty = collector.ty(&read(field)).expect("a type");
         collector.check_part(&ty, true)
     };
     assert_eq!(check("&'a [u8]"), Ok(()));
@@ -237,6 +230,8 @@ fn what_c_has_a_form_of() {
         "Option<Page>",
         "Option<&str>",
         "&mut (dyn FnMut(Page) + Unconditional + Drop)",
+        // The compiler gives it the lifetime that this leaves out.
+        "Tail",
     ] {
         collected("", &[param], "()").unwrap_or_else(|error| panic!("{param}: {error}"));
     }

@@ -648,6 +648,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "kuic_connection"
+version = "0.0.0"
+dependencies = [
+ "klaw",
+ "mir2rs",
+ "rcgen",
+ "rind-rcgen",
+ "rind-rustls",
+ "rustls",
+ "stand-ins",
+]
+
+[[package]]
 name = "kuic_ids"
 version = "0.0.0"
 dependencies = [
@@ -682,6 +695,12 @@ name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
+name = "leb128fmt"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
 name = "libc"
@@ -822,6 +841,7 @@ dependencies = [
  "comb",
  "kuic_base",
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "record",
  "serde",
@@ -836,8 +856,8 @@ dependencies = [
 name = "mir2llvm"
 version = "0.0.0"
 dependencies = [
- "mir2llvm",
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "serde_json",
  "tempfile",
@@ -848,10 +868,25 @@ dependencies = [
 name = "mir2rs"
 version = "0.0.0"
 dependencies = [
+ "rattle-fixtures",
  "rattle-ir",
  "serde",
  "tempfile",
  "toml",
+]
+
+[[package]]
+name = "mir2wasmgc"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "rattle-fixtures",
+ "rattle-ir",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "wasm-encoder",
 ]
 
 [[package]]
@@ -1049,14 +1084,10 @@ dependencies = [
  "rand",
  "rand_pcg",
  "snek",
- "snek_goals",
  "snek_ledger",
- "snek_maker",
- "snek_manifest",
  "snek_plan",
  "snek_schedule",
  "snek_standing",
- "snek_toml",
  "toml",
 ]
 
@@ -1263,11 +1294,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
 
 [[package]]
+name = "rattle-fixtures"
+version = "0.0.0"
+dependencies = [
+ "rattle-ir",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "rattle-ir"
 version = "0.0.0"
 dependencies = [
+ "rattle-fixtures",
+ "ruzstd",
+ "serde",
+ "serde_json",
  "sha2",
  "tempfile",
+ "zstd",
 ]
 
 [[package]]
@@ -1575,6 +1619,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "ruzstd"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
+
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1642,6 +1692,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "sha1"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]
@@ -1733,6 +1794,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha1",
  "sha2",
  "signal-hook",
  "snek-ffi",
@@ -1746,6 +1808,7 @@ name = "snek-ffi"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "serde",
  "serde_json",
@@ -1768,28 +1831,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "snek_goals"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
-]
-
-[[package]]
 name = "snek_ledger"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
-]
-
-[[package]]
-name = "snek_maker"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
-]
-
-[[package]]
-name = "snek_manifest"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -1811,13 +1853,6 @@ dependencies = [
 
 [[package]]
 name = "snek_standing"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
-]
-
-[[package]]
-name = "snek_toml"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -2148,6 +2183,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "wasm-encoder"
+version = "0.264.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "574848c680febb315739f766586b322da8ef271572c495ff5504c780d5de40ad"
+dependencies = [
+ "leb128fmt",
+ "wasmparser",
+]
+
+[[package]]
+name = "wasmparser"
+version = "0.264.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fef67d509e777f18cd3854c71b8ed194dec928860e306f620077d9b7c9b32224"
+dependencies = [
+ "bitflags",
+ "indexmap",
+ "semver",
 ]
 
 [[package]]

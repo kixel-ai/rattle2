@@ -1,44 +1,24 @@
 ---
 name: antt
-description: Write, check and fix definitions and proofs in AnTT, a cubical type theory with Agda-like syntax. Use for .antt files, antt-project.json, and AnTT errors or goals.
+description: Write, check and fix definitions and proofs in AnTT, a cubical type theory with Agda-like syntax. Use for .antt files, and AnTT errors or goals.
 license: Apache-2.0
 ---
 
 # AnTT
 
-> **Changed by rattle2.** Vendored from [`anthropics/rattle`](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/skills/antt/SKILL.md) @ `3237c1496bb7566637d2bacf51c67d8c984d4e56`, Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Only this note is ours.
->
-> **There is no Bazel or `antt` command here.** `just check path/to/crate` checks a crate's `.antt` files in `rattle/sandbox.sh`, and prints the goal of each `?`. So `antt check`, `info`, `type`, `nf` and `fmt` don't apply. **Never build or run anything from Rattle's checkout outside the sandbox:** ignore the `cargo build` and `find.py` below, and search with `rg`. Paths are in `~/.cache/rattle2/3237c1496bb7566637d2bacf51c67d8c984d4e56/src/antt/`, which `just toolchain` fills. The [`rattle` skill](../rattle/SKILL.md) has the rest.
+AnTT is a proof checker: dependent types, Agda-like syntax, a cubical core. A proof is a term. There are no tactic scripts: `rw`, `simp`, `omega` and `grind` are terms that stand where a proof is expected. Lean and Agda habits give wrong text often, so read the tables below before writing. Adapted from Rattle's own skill ([NOTICE](NOTICE)).
 
-AnTT is a proof checker: dependent types, Agda-like syntax, a cubical core. A proof is a term. There are no tactic scripts: `rw`, `simp`, `omega` and `grind` are terms that stand where a proof is expected. Lean and Agda habits give wrong text often, so read the tables below before writing. Paths here are relative to the AnTT folder, written `ANTT`. Build the checker there with `cargo build --release -p antt`.
+`$A` is `~/.cache/rattle2/3237c1496bb7566637d2bacf51c67d8c984d4e56/src/antt`, which `just toolchain` fills on x86-64 Linux. Read and search it, but never build or run anything there. The [`rattle`](../rattle/SKILL.md) skill has the import block, how goals are named, and the errors that you will hit first.
 
-## Project and loop
+## The loop
 
-`antt-project.json`, beside a folder `src/` whose root module is `src/Lib.antt`:
+AnTT is only checked as part of a crate, in the sandbox: `just check CRATE` prints errors and the goal of each `?`, and `just prove CRATE` gives the verdict. A file is a module only if its parent names it: `pub mod Foo` in `specs/Lib.antt` makes `specs/Foo.antt` the module `Rattle.CRATE.specs.Foo`. Others see only what is `pub`.
 
-```json
-{"name": "demo", "mounts": {"std": "ANTT/lib", "native": "ANTT/lib/native"}, "native-extensions": ["nat"]}
-```
-
-A file is a module only if its parent names it: `pub mod Foo` in `src/Lib.antt` makes `src/Foo.antt` the module `demo.Foo`. A sibling is imported through the library's name, `from demo.Foo use f`, and sees only what is `pub`. `omega` and `grind` need the extension `nat`.
-
-```
-antt check --allow-holes src/Foo.antt   # while working: goals and errors of one file
-antt check src                          # to finish: exit 0 means no hole and no error
-antt info src/Foo.antt:12:7             # goal of a hole, type of a name, where it is defined
-antt type src/Foo.antt NAME             # also an imported name or a path: std.List.map
-antt nf src/Foo.antt NAME               # evaluate a definition
-antt fmt src/Foo.antt                   # format, sort imports
-```
-
-1. Write the signature and `f x y = ?goal`, with the binders on the left. Check, and read the context and the line after `⊢`.
+1. Write the signature and `f x y = ?goal`, with the binders on the left. Check, and read `this hole needs …` and the context below it.
 2. Fill in from the outside, leaving named holes. `{! e !}` tries `e` at a goal; `rw e ?` and `simp L ?` show what is left.
 3. Read the first sentence of a refusal: it mostly says what to write, such as a `use` line, an `unfolding` line or a missing clause.
-4. Finish with `antt check src`. A check of `src/Lib.antt` skips the children that it does not import.
 
-Exit status: 0 accepted, 1 refused, 2 wrong call, 3 a limit was met. A `Parse` or `Layout` error voids the whole file and hides every other error, so fix it first. The cache is trusted; for a verdict on someone else's text, add `--no-cache` and read `antt print --standalone FILE THEOREM`.
-
-In a Rattle crate there is no project file: `bazel run //PACKAGE:NAME.dev` stands for `antt check --allow-holes`, and the step limit can't be raised. The `rattle` skill has the rest.
+A `Parse` or `Layout` error voids the whole file and hides every other error, so fix it first.
 
 ## A worked file
 
@@ -170,7 +150,7 @@ Prefer the native one. Match on `zero` and `suc n` in both. Write an index as `s
 | `variable`, `section` | `mod _ {A : Type 0} (f : A → A) where`, indented |
 | `termination_by` | structural recursion only: add fuel, or `WellFounded.fix` |
 | `example`, `theorem`, `def` | a named signature, then clauses |
-| `postulate` | `axiom`, refused unless the project lists it under `"axioms"` |
+| `postulate` | `axiom`, refused: keep to none |
 
 Slips that AnTT may accept with another meaning:
 
@@ -197,20 +177,19 @@ Each takes a list `(lemma, h x)`. `omega`, `grind`, `grind_qf`, `cc`, `search` a
 | `IsProp T`, `IsSet T`, `Discrete T` | `hlevel`, `hlevel le_prop` (`native.Bridge`) |
 | rewrite under `≤` | `grw (le_trans, h) t` |
 | several tries | `first_of (assumption, omega)`, cheap calls first |
-| ring, field, linarith | functions of `lib/solver`; see the last section of `lib/README.md` |
+| ring, field, linarith | functions of `$A/lib/solver`; see the last section of `$A/lib/README.md` |
 
 Try `omega`, then `grind`, before a proof by hand. In an induction, split by clauses and list the recursive call. "The goal does not follow" comes with values that break it: look there for the missing fact. `omega` treats `f (i + 1)` and `f (suc i)` as two unknowns; `grind` or `ap f omega` joins them. If `simp` rewrites too much in an induction step, use `rw` with the same list and leave out commutativity. To rewrite one occurrence, write `ap (λ x. …) p`.
 
 ## Finding a lemma
 
-There is no `exact?`. Search the mounted sources, then ask for the type:
+There is no `exact?`. `just lookup length append` finds names with both words, and prints each with its import. For a pattern, search the sources:
 
 ```
-rg -L -n '^\s*((instance|unfoldable|abbrev|pub) )*\S*append\S*( \{[^}]*\})? :' ANTT/lib/src ANTT/lib/native/src
-antt type src/Foo.antt std.List.length-append
+rg -L -n '^\s*((instance|unfoldable|abbrev|pub) )*\S*append\S*( \{[^}]*\})? :' $A/lib/src $A/lib/native/src
 ```
 
-Names follow Lean's, respelled: snake case, and a dash between two names. So `add_comm` and `le_refl`, but `zero-add`, `length-append`, `to_list`. Writing a guess is cheap: a `Scope` error offers `use` lines or a near name; pick the module of your type. A lemma that states `A ↔ B` is a pair: `.0` is `A → B`. `lib/README.md` lists the modules. For Mathlib, mount it as `mathlib/GUIDE.md` says and use `mathlib/tools/find.py`.
+Names follow Lean's, respelled: snake case, and a dash between two names. So `add_comm` and `le_refl`, but `zero-add`, `length-append`, `to_list`. Writing a guess is cheap: a `Scope` error offers `use` lines or a near name; pick the module of your type. A lemma that states `A ↔ B` is a pair: `.0` is `A → B`. `$A/lib/README.md` lists the modules.
 
 ## Common errors
 
@@ -236,27 +215,26 @@ A `where` helper needs a signature, takes no `unfolding` line or `abbrev`, and c
 
 ## At a limit
 
-`ResourceLimit` (exit 3) says nothing against the text. The limit is 50,000,000 steps for each declaration.
+`ResourceLimit` says nothing against the text. The limit is 50,000,000 steps for each declaration, and can't be raised.
 
 1. If the refusal shows a `?N`, write that argument.
 2. Read the two types that it was comparing. If they should be equal, prove it as a lemma at variables and rewrite: `refl` computes both sides.
 3. Shorten the `unfolding` line, and move long `where` helpers to the top level.
 4. If a tactic "broke off" or "stopped at its own limit", give it less: `only (…)`, lemmas with arguments, a step stated as a lemma. No flag changes its budget; `steps n` at the end of the call does. Only raise it: below the default, the call drops its last tries.
-5. Raise `--step-limit N` only if the cost grows in proportion to the input. It rechecks the imports.
-6. Don't compute on an indexed value that `subst` or `rw` has moved.
+5. Don't compute on an indexed value that `subst` or `rw` has moved.
 
 ## Where to read more
 
-Search by heading, `rg -n '^#' docs/primer*.md`, and read only that section.
+Search by heading, `rg -n '^#' $A/docs/primer*.md`, and read only that section.
 
 | for | open |
 |---|---|
-| syntax, implicits, classes, records, `data`, modules | `docs/primer.md` §4, then `docs/primer-language.md` |
-| goals, holes, an error's exact meaning | `docs/primer.md` §2, `docs/primer-goals.md` |
-| what a tactic reads and why it refused | `docs/primer-tactics.md` |
-| paths, `IsProp`, `IsSet`, truncations | `docs/primer.md` §5 |
-| arithmetic, bits, bytes, native lists | `docs/primer.md` §6.3, §6.4, §6.10; `lib/native/src/OmegaExamples.antt` |
-| squares, `hcom`, higher inductive types | `docs/primer-cubes.md` |
-| slow checks | `docs/slow-checks.md`, `docs/primer-pitfalls.md` |
-| checked examples to copy | `docs/primer/src/Snippets.antt`, `Toy.antt` |
-| what a verdict means | `docs/what-accepted-says.md` |
+| syntax, implicits, classes, records, `data`, modules | `$A/docs/primer.md` §4, then `$A/docs/primer-language.md` |
+| goals, holes, an error's exact meaning | `$A/docs/primer.md` §2, `$A/docs/primer-goals.md` |
+| what a tactic reads and why it refused | `$A/docs/primer-tactics.md` |
+| paths, `IsProp`, `IsSet`, truncations | `$A/docs/primer.md` §5 |
+| arithmetic, bits, bytes, native lists | `$A/docs/primer.md` §6.3, §6.4, §6.10; `$A/lib/native/src/OmegaExamples.antt` |
+| squares, `hcom`, higher inductive types | `$A/docs/primer-cubes.md` |
+| slow checks | `$A/docs/slow-checks.md`, `$A/docs/primer-pitfalls.md` |
+| checked examples to copy | `$A/docs/primer/src/Snippets.antt`, `Toy.antt` |
+| what a verdict means | `$A/docs/what-accepted-says.md` |

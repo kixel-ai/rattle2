@@ -287,7 +287,7 @@ So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, wi
 | `ietf`: groups with timestamps, subgroups that begin late, and datagrams | 1,577 with that path | 1 | that path, [`track_datagrams`](/rattle/track_datagrams) | |
 | `ietf`: fetches that join or stand alone | 3,780 | 3 | SUBSCRIBE | |
 
-864 more lines are helpers of several parts. `lite` before version 07 isn't planned for now. `moq-net` keeps those versions for clients that are deployed, so a relay on our session couldn't serve them. FETCH is one of them: 07 replaced it by ranges with an end. The rest of `ietf` isn't planned yet either. Mounts and grants of a single path wait for [origins](/quest/m11/moq-origin-resume.md).
+864 more lines are helpers of several parts. `lite` before version 07 isn't planned for now. `moq-net` keeps those versions for clients that are deployed, so a relay on our session couldn't serve them. FETCH is one of them: 07 replaced it by ranges with an end. The rest of `ietf` isn't planned yet either. Mounts and grants of a single path aren't planned either: [our origin](/README.md#origins) leaves mounts out.
 
 **What the path of `ietf` leaves out**, and what a peer sees of that:
 

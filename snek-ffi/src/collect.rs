@@ -9,7 +9,6 @@ use crate::ir::{
 use crate::leaf::{Leaf, Walk};
 use crate::name::{join, single, snake};
 use mir2rs::api::{self, Form as Shape, Kind, Named};
-use rattle_ir::plant;
 use rattle_ir::surface::{Callback, Surface};
 use rattle_ir::syntax::Format;
 use rattle_ir::types;
@@ -23,7 +22,7 @@ pub fn collect(source: &mir2rs::Library) -> Result<Api> {
     let mut types = types::Types::new(&source.program);
     let mut walk = Walk::new(&mut types, &source.stand_ins);
     let leaves: HashMap<&str, Leaf> = (made.functions.iter())
-        .filter(|it| plant!(it.is_total, "leaf-partial" => true))
+        .filter(|it| it.is_total)
         .map(|it| (it.path.as_str(), walk.leaf(&it.path)))
         .collect();
     let mut api = convert(&source.name, &made, &leaves)?;
@@ -118,7 +117,7 @@ impl<'a> Collector<'a> {
                     path,
                     docs,
                     form: Form::Hidden,
-                    sync: plant!(it.is_sync, "object-sync" => true),
+                    sync: it.is_sync,
                     lifetimes: it.lifetimes.len(),
                     methods,
                 });
@@ -220,10 +219,11 @@ impl<'a> Collector<'a> {
                 });
             }
             let number = it.numbers.get(n).filter(|_| is_bare);
-            let own = number.map_or(n as i128, |it| i128::from(*it));
-            let discriminant = plant!(own, "enum-discriminant" => n as i128);
-            if i32::try_from(own).is_err() {
-                return Err(format!("C has no enum constant {own}, which `{name}` is"));
+            let discriminant = number.map_or(n as i128, |it| i128::from(*it));
+            if i32::try_from(discriminant).is_err() {
+                return Err(format!(
+                    "C has no enum constant {discriminant}, which `{name}` is"
+                ));
             }
             variants.push(Variant {
                 name: name.clone(),
@@ -299,16 +299,8 @@ impl<'a> Collector<'a> {
                 let [ok, err] = both.map(Box::new);
                 Type::Result(ok, err)
             }
-            Surface::Named {
-                name, lifetimes, ..
-            } => {
+            Surface::Named { name, .. } => {
                 let path = path_of(surface);
-                let count = self.made(path).map(|it| it.lifetimes.len());
-                if count.is_some_and(|it| it != lifetimes.len()) {
-                    return Err(format!(
-                        "`{name}` hides its lifetime. Write it as `{name}<'_>`"
-                    ));
-                }
                 let found = self.types.get(path).cloned();
                 found.ok_or(format!("{name} isn't one of the crate's types"))?
             }
@@ -484,7 +476,7 @@ impl<'a> Collector<'a> {
         function.total = it.is_total;
         // The walk of its MIR sees nothing of what the glue drops around it.
         let is_dropping = self.is_dropping(owner, &function);
-        let leaf = leaf.filter(|_| plant!(!is_dropping, "leaf-drop" => true));
+        let leaf = leaf.filter(|_| !is_dropping);
         function.no_foreign_callback = leaf.is_some_and(|it| it.no_foreign_callback);
         function.no_block = leaf.is_some_and(|it| it.no_block);
         match owner {
@@ -1158,7 +1150,7 @@ fn last(path: &[String]) -> &str {
 /// Where MIR has this type of the crate, or nothing for any other type.
 fn path_of(surface: &Surface) -> &str {
     match surface {
-        Surface::Named { path, .. } => path.as_deref().unwrap_or_default(),
+        Surface::Named { path, .. } => path,
         _ => "",
     }
 }
@@ -1270,7 +1262,7 @@ impl Lifetimes {
                 .filter(|it| it.0 == name && name != "'static")
                 .map(|it| it.1)
                 .collect();
-            add(plant!(&of[..], "loan-first" => &of[..of.len().min(1)]));
+            add(&of);
         }
         found
     }

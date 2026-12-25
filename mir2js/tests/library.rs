@@ -4,6 +4,7 @@
 mod run;
 
 use mir2js::{Exports, Source, generate};
+use rattle_ir::syntax::{Operand, Rvalue, Statement, Ty};
 use std::path::Path;
 use std::process::Command;
 
@@ -72,6 +73,17 @@ fn between_packages() {
     }
 }
 
+/// Text takes one encoder and one decoder, however many calls there are, and a call that fails leaves nothing for the next.
+#[test]
+fn text_keeps_no_memory() {
+    let folder = tempfile::tempdir().expect("a folder");
+    run::packages(None, false, folder.path());
+    let node: &[&str] = &[run::ENGINES[0], &["--expose-gc"]].concat();
+    for engine in [node, run::ENGINES[1]] {
+        run::script(engine, "text.mjs", &[folder.path()]);
+    }
+}
+
 /// All of the above and each crate's calls once more, in headless Chromium.
 #[test]
 fn in_chromium() {
@@ -83,6 +95,8 @@ fn in_chromium() {
         "comb",
         "kuic_base",
         "moq_auth",
+        "moq_json",
+        "moq_msf",
         "moq_mux_core",
         "moq_route",
         "moq_track",
@@ -130,21 +144,22 @@ fn in_chromium() {
 #[test]
 fn a_function_with_a_caller_elsewhere() {
     let source = |name: &str, function: &str, body: &str| {
-        Source {
-        name: name.into(),
-        mir: format!(
+        let mir = format!(
             "fn js_std::more(_0: u64) -> u64 {{ let _1: u64 _1 = add.wrapping u64 _0, 5:u64 return _1 }}
              fn {name}::{function}(_0: u64) -> u64 {{ let _1: u64 {body} return _1 }}"
-        ),
-        interface: format!(
+        );
+        let interface = format!(
             "crate {name} \"x86_64-linux\"\npublic_fn {name}::{function} {{\n\
              parameter x \"u64\"\nresult \"u64\"\n}}\n"
-        ),
-        exports: Exports {
-            plain: vec![format!("{name}::{function}")],
-            ..Exports::default()
-        },
-    }
+        );
+        Source {
+            name: name.into(),
+            package: rattle_fixtures::package(name, &interface, &mir).expect("a package"),
+            exports: Exports {
+                plain: vec![format!("{name}::{function}")],
+                ..Exports::default()
+            },
+        }
     };
     let library = source("js_std", "seven", "_1 = call js_std::more(7:u64)");
     let own = source("c", "most", "_1 = call js_std::more(_0)");
@@ -214,8 +229,7 @@ fn a_vec_of_anything() {
         }
         Source {
             name: name.into(),
-            mir,
-            interface: interface + TYPES,
+            package: rattle_fixtures::package(name, &(interface + TYPES), &mir).expect("a package"),
             exports: Exports {
                 plain: made.iter().map(|it| format!("{name}::{}", it.0)).collect(),
                 ..Exports::default()
@@ -260,11 +274,13 @@ fn a_vec_of_anything() {
 fn another_library_is_refused() {
     let mut own = boundary();
     let len = own
-        .mir
-        .find("fn \"alloc::vec::impl-Vec-T-A-2::len\"")
-        .expect("a `len`");
-    let end = len + own.mir[len..].find("    return ").expect("its end");
-    own.mir.insert_str(end, "    _1 = 0:usize\n");
+        .package
+        .program
+        .functions
+        .get_mut("alloc::vec::impl-Vec-T-A-2::len");
+    let body = len.expect("a `len`").body.as_mut().expect("its body");
+    let zero = Rvalue::Operand(Operand::Constant(0, Ty::Usize));
+    body.insert(0, Statement::Assign(1, zero));
     let error = generate(run::library(), Some(&own), false).map(|_| ());
     let error = error.expect_err("the two aren't one program");
     assert!(

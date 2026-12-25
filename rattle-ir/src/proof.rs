@@ -1,16 +1,18 @@
-//! The texts that came of a crate's proof: Git has the hash of its MIR, and `snek` keeps the MIR itself.
+//! The package that came of a crate's proof: Git has its hash, and `snek` keeps the package itself.
 
+use crate::pkg::Package;
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 type Result<T> = std::result::Result<T, String>;
 
 /// The file with the hashes of what came of a proof, in the folder of its crate.
-pub const HASH: &str = "mir/program.sha256";
-/// The file with a crate's public items, in its folder.
-pub const INTERFACE: &str = "mir/interface.txt";
+pub const HASH: &str = "mir/rpkg.sha256";
+/// What [`HASH`] calls the package, which it has the hash of before compression.
+pub const PACKAGE: &str = "rpkg.json";
 
-/// Where `snek` keeps the MIR of all checkouts.
+/// Where `snek` keeps the packages of all checkouts.
 pub fn store() -> Result<PathBuf> {
     let set = std::env::var_os("XDG_CACHE_HOME").filter(|it| !it.is_empty());
     let cache = match set {
@@ -22,16 +24,19 @@ pub fn store() -> Result<PathBuf> {
     Ok(cache.join("snek/mir"))
 }
 
-/// The hash that the folder has of this file from its proof.
-fn committed(folder: &Path, file: &str) -> Result<String> {
+/// The name of the file with the package of this hash, on a host and in a release.
+pub fn file_name(hash: &str) -> String {
+    format!("{hash}.rpkg.zst")
+}
+
+/// The hash that this folder has of its package.
+fn committed(folder: &Path) -> Result<String> {
     let path = folder.join(HASH);
     let text = read(&path)?;
     let mut lines = text.lines().filter_map(|it| it.split_once("  "));
-    let hash = lines
-        .find(|it| it.1 == file)
-        .map(|it| it.0)
-        .filter(|it| is_hash(it));
-    let hash = hash.ok_or(format!("{} has no hash of {file}", path.display()))?;
+    let hash = lines.find(|it| it.1 == PACKAGE).map(|it| it.0);
+    let hash = hash.filter(|it| is_hash(it));
+    let hash = hash.ok_or_else(|| format!("{} has no hash of {PACKAGE}", path.display()))?;
     Ok(hash.to_owned())
 }
 
@@ -45,33 +50,33 @@ pub fn hash_of(bytes: &[u8]) -> String {
     hash.iter().map(|it| format!("{it:02x}")).collect()
 }
 
-/// Where the MIR of the crate in this folder is on this host if it is there, and its hash.
-fn stored(folder: &Path) -> Result<(PathBuf, String)> {
-    let hash = committed(folder, "program.mir")?;
-    Ok((store()?.join(format!("{hash}.mir")), hash))
+/// The JSON of the package of the crate in this folder, which has the hash that the folder says.
+pub fn json(folder: &Path) -> Result<Vec<u8>> {
+    json_from(&store()?, folder)
 }
 
-/// The MIR of the crate in this folder, which has the hash that the folder says.
-pub fn mir(folder: &Path) -> Result<String> {
-    let (path, hash) = stored(folder)?;
+/// The same from another store.
+pub fn json_from(store: &Path, folder: &Path) -> Result<Vec<u8>> {
+    let hash = committed(folder)?;
+    let path = store.join(file_name(&hash));
     let help = "`just fetch` gets it, or on x86-64 Linux `just mir` proves it";
-    let bytes =
-        std::fs::read(&path).map_err(|_| format!("this host lacks the MIR {hash}; {help}"))?;
-    if hash_of(&bytes) != hash {
-        return Err(format!("{} is damaged; {help}", path.display()));
-    }
-    String::from_utf8(bytes).map_err(|_| format!("{} isn't UTF-8", path.display()))
+    let packed =
+        std::fs::read(&path).map_err(|_| format!("this host lacks the package {hash}; {help}"))?;
+    unpacked(&packed)
+        .filter(|it| hash_of(it) == hash)
+        .ok_or_else(|| format!("{} is damaged; {help}", path.display()))
 }
 
-/// What the public items of the crate in this folder ask of a caller. This fails if it is of another proof than the MIR.
-pub fn interface(folder: &Path) -> Result<String> {
-    let text = read(&folder.join(INTERFACE))?;
-    if hash_of(text.as_bytes()) == committed(folder, "interface.txt")? {
-        return Ok(text);
-    }
-    Err(format!(
-        "{INTERFACE} didn't come with this MIR; on x86-64 Linux `just mir` writes both"
-    ))
+fn unpacked(packed: &[u8]) -> Option<Vec<u8>> {
+    let mut json = Vec::new();
+    let mut decoder = ruzstd::decoding::StreamingDecoder::new(packed).ok()?;
+    decoder.read_to_end(&mut json).ok()?;
+    Some(json)
+}
+
+/// The package of the crate in this folder.
+pub fn package(folder: &Path) -> Result<Package> {
+    Package::read(&json(folder)?)
 }
 
 /// The text of a file, or why there is none.

@@ -5,16 +5,16 @@
 
 ghost { use Rattle.core.specs.Traits.Clone as clone };
 
+use crate::block::Spot;
 use crate::life::{Ended, Idle, Piece};
-use std::boxed::Box;
 use std::marker::Owns;
 
 /// It is linear: only `end` takes it apart, once its lifetime is over.
 pub struct Kept<T>(*mut T);
 
 unsafe impl<T> Owns for Kept<T> {
-    ghost Value = { specs.kept.Term T };
-    ghost decode = { λ ends model. specs.kept.read (T-decode ends) model };
+    ghost Value = { specs.kept.Stays T };
+    ghost decode = { λ ends model. specs.kept.stays (T-decode ends) model };
     ghost agrees = { true };
     ghost definition = { specs.kept.kept_definition Self-mir T-name };
 }
@@ -50,23 +50,23 @@ impl<U> Clone for Lent<U> {
 impl<T> Kept<T> {
     #[inline]
     #[total]
-    pub fn new(value: Box<T>, idle: &Idle) -> (Kept<T>, Lent<T>)
-        ensures keeps { result.0 ≡ record { atom = idle.now; value = value } }
-        ensures lends { result.1 ≡ result.0 }
+    pub fn new(spot: Spot<T>, idle: &Idle) -> (Kept<T>, Lent<T>)
+        ensures keeps { result.0 ≡ record { atom = idle.now; at = spot.at; value = spot.value } }
+        ensures lends { result.1 ≡ record { atom = idle.now; value = spot.value } }
     {
-        let place = unsafe { Box::into_raw_linear(value) };
+        let Spot(place) = spot;
         (Kept(place), Lent(place))
     }
 
     #[inline]
     #[total]
-    pub fn end(self, ended: Ended) -> Box<T>
+    pub fn end(self, ended: Ended) -> Spot<T>
         requires { ended ≡ self.atom }
-        ensures { result ≡ self.value }
+        ensures { result ≡ record { at = self.at; value = self.value } }
     {
         let Ended(_) = ended;
         let Kept(place) = self;
-        unsafe { Box::from_raw(place) }
+        Spot(place)
     }
 }
 

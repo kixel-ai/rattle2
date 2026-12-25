@@ -32,7 +32,12 @@ agree! {
     pair_cases / 40 peer_cases / 24
 }
 
-const COUNT: u32 = 5000;
+/// Few in a build without optimizations, for which `snek test` sets the variable.
+const COUNT: u32 = if option_env!("SNEK_SMOKE").is_some() {
+    25
+} else {
+    5000
+};
 
 /// So many random scripts, whose length is below `most`.
 fn scripts(seed: u64, count: u32, most: u64, mut each: impl FnMut(&[u8])) {

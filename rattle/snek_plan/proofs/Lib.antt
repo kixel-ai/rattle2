@@ -3,8 +3,10 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Checks
 pub mod Lists
+pub mod Memo
 pub from Checks use *
 pub from Lists use *
+pub from Memo use *
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from std.List use append-nil, append_assoc

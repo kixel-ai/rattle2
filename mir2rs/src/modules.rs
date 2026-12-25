@@ -92,9 +92,8 @@ impl<'t> Modules<'t> {
     }
 
     /// What the module that the emitter writes in calls a type.
-    pub fn named(&self, name: &str, path: Option<&str>) -> String {
-        let home = path.and_then(|it| self.home(it));
-        match home.filter(|it| *it != self.at) {
+    pub fn named(&self, name: &str, path: &str) -> String {
+        match self.home(path).filter(|it| *it != self.at) {
             Some(home) => format!("super::{}::{name}", self.name_of(home)),
             None => name.to_string(),
         }
@@ -171,10 +170,7 @@ impl Emitter<'_, '_> {
             if all.home(&path).is_none() {
                 let first = all.wrapped.iter().find(|it| it.id == id);
                 let names = [first.map_or(at, |it| it.module), at];
-                plant!(
-                    return Err(twice(&path, names.map(|it| all.name_of(it)))),
-                    "library-twice" => drop(names)
-                );
+                return Err(twice(&path, names.map(|it| all.name_of(it))));
             }
         }
         Ok(())

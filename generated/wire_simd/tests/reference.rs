@@ -6,6 +6,9 @@ use wire_simd::{Read, mask, read_varints, scalar_mask, scalar_read_varints};
 type ReadVarints = fn(&[u8], &mut [u64]) -> Read;
 type Mask = fn(&mut [u8], u32);
 
+/// Whether to take few inputs, as Miri does and a build without optimizations. `snek test` sets the variable.
+const IS_SMOKE: bool = cfg!(miri) || option_env!("SNEK_SMOKE").is_some();
+
 /// SplitMix64.
 struct Random(u64);
 
@@ -73,7 +76,7 @@ fn the_examples_of_quic() {
 #[test]
 fn varints_of_every_mix() {
     let mut random = Random(1);
-    for round in 0..if cfg!(miri) { 100 } else { 50_000 } {
+    for round in 0..if IS_SMOKE { 100 } else { 50_000 } {
         // From only short ones to none.
         let short = round % 9;
         let mut bytes = Vec::new();
@@ -112,7 +115,7 @@ fn the_packet_number_of_quic() {
 #[test]
 fn masks_of_every_length() {
     let mut random = Random(2);
-    for length in 0..if cfg!(miri) { 70 } else { 2000 } {
+    for length in 0..if IS_SMOKE { 70 } else { 2000 } {
         let key = random.next() as u32;
         let bytes: Box<[u8]> = (0..length).map(|_| random.next() as u8).collect();
         let turns = key.to_be_bytes().into_iter().cycle();

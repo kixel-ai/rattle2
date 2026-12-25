@@ -8,12 +8,7 @@ use std::{env, fs};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = env::var("OUT_DIR")?;
-    println!("cargo::rerun-if-env-changed=MIR2RS_PLANTED");
-    let has = |feature: &str| env::var_os(format!("CARGO_FEATURE_{feature}")).is_some();
-    let mut crates = vec!["boundary"];
-    crates.extend(has("MOQ_WIRE").then_some("moq_wire"));
-    crates.extend(has("SLAB").then_some("slab"));
-    for name in crates {
+    for name in ["boundary", "moq_wire", "slab"] {
         let folder = Path::new("../../rattle").join(name);
         println!(
             "cargo::rerun-if-changed={}",

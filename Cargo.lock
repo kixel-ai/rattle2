@@ -648,6 +648,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "kuic_connection"
+version = "0.0.0"
+dependencies = [
+ "klaw",
+ "mir2rs",
+ "rcgen",
+ "rind-rcgen",
+ "rind-rustls",
+ "rustls",
+ "stand-ins",
+]
+
+[[package]]
 name = "kuic_ids"
 version = "0.0.0"
 dependencies = [
@@ -682,6 +695,12 @@ name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
+name = "leb128fmt"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
 name = "libc"
@@ -836,7 +855,6 @@ dependencies = [
 name = "mir2llvm"
 version = "0.0.0"
 dependencies = [
- "mir2llvm",
  "mir2rs",
  "rattle-ir",
  "serde_json",
@@ -852,6 +870,19 @@ dependencies = [
  "serde",
  "tempfile",
  "toml",
+]
+
+[[package]]
+name = "mir2wasmgc"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "rattle-ir",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "wasm-encoder",
 ]
 
 [[package]]
@@ -2116,6 +2147,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "wasm-encoder"
+version = "0.264.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "574848c680febb315739f766586b322da8ef271572c495ff5504c780d5de40ad"
+dependencies = [
+ "leb128fmt",
+ "wasmparser",
+]
+
+[[package]]
+name = "wasmparser"
+version = "0.264.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fef67d509e777f18cd3854c71b8ed194dec928860e306f620077d9b7c9b32224"
+dependencies = [
+ "bitflags",
+ "indexmap",
+ "semver",
 ]
 
 [[package]]

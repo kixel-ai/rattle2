@@ -250,7 +250,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             it.queue_tokens();
         }
         if side == Side::Client {
-            if let Err(error) = it.write_crypto(now) {
+            if let Err(error) = it.write_crypto() {
                 it.end(now, Lost::Fault(error));
             }
         }
@@ -287,6 +287,11 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     /// Our address, as the peer sees it.
     pub fn observed(&self) -> Option<&ObservedAddress> {
         self.names.observed.as_ref()
+    }
+
+    /// Whether the handshake completed, which stays so once the connection ended.
+    pub fn is_connected(&self) -> bool {
+        self.names.peer.is_some() && !self.session.is_handshaking()
     }
 
     /// Why it ended, if it did.

@@ -449,7 +449,6 @@ impl Sources<'_> {
             // What a crate's proof, inputs and MIR don't come from.
             let is_other = [
                 "api.json",
-                "bugs.py",
                 "snek.toml",
                 "LICENSE",
                 mir2llvm::AXIOMS,

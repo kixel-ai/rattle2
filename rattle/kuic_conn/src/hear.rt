@@ -178,6 +178,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             self.on_handshake_keys(now);
         }
         let (highest, before) = (self.core.highest(), self.crypto_read(space));
+        let mut close = None;
         'frames: loop {
             let done = match packet.next(&mut self.stats.frames_received) {
                 None => break,
@@ -185,8 +186,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
                 Some(Ok(HandshakeFrame::Ack(ack))) => self.on_ack(now, arrived.at, space, &ack),
                 Some(Ok(HandshakeFrame::Crypto(it))) => self.read_crypto(space, &it),
                 Some(Ok(HandshakeFrame::Close(it))) => {
-                    packet.give_up();
-                    return Err(Lost::of(&Close::Connection(it)));
+                    // The rest of the packet still counts.
+                    close = Some(Lost::of(&Close::Connection(it)));
+                    Ok(())
                 }
                 Some(Err(error)) => Err(error),
             };
@@ -194,6 +196,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
                 packet.give_up();
                 return Err(Lost::Fault(error));
             }
+        }
+        if let Some(lost) = close {
+            let _ = self.core.finish_handshake(packet);
+            return Err(lost);
         }
         self.after_handshake_packet(now, packet, before)?;
         if let Err(error) = self.progress(now, space, highest) {
@@ -220,7 +226,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         } else if space == SpaceId::Handshake && self.core.side() == Side::Server {
             self.core.show_ack(&self.parts.packets);
         }
-        match self.write_crypto(now) {
+        match self.write_crypto() {
             Ok(()) => Ok(()),
             Err(error) => Err(Lost::Fault(error)),
         }
@@ -259,13 +265,17 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         }
         let read = self.core.finish_data(packet, now, self.parts.frequency.max_ack_delay(), self.arrivals.as_mut());
         self.parts.streams.queue_max_streams(&mut self.parts.packets.data.pending);
-        if let Some(lost) = close {
-            return Err(lost);
-        }
+        // A peer that says goodbye from another address gets the answer there.
         if read.is_newest && !read.probes && self.names.may_move && !self.core.route().is_at(arrived.remote, arrived.local) {
             if let Err(error) = self.migrate(now, &arrived) {
-                return Err(Lost::Fault(error));
+                return Err(match close {
+                    Some(lost) => lost,
+                    None => Lost::Fault(error),
+                });
             }
+        }
+        if let Some(lost) = close {
+            return Err(lost);
         }
         self.core.on_heard(now, arrived.remote);
         Ok(())

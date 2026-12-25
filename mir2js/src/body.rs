@@ -5,21 +5,17 @@
 
 use crate::bounds::Known;
 use crate::emit::Emitter;
-use crate::facts::{Facts, Sum};
-use crate::flow::Flow;
 use crate::form::{Form, Leaf, Part, Unit};
 use crate::lines::{Line, Lines, atom};
 use crate::ops::{self, Literal, Number};
 use crate::range::Range;
-use crate::vars::{Target, Var};
-use rattle_ir::plant;
 use rattle_ir::syntax::*;
+use rattle_ir::typed::facts::{ADDRESS, Facts, Sum};
+use rattle_ir::typed::flow::Flow;
+use rattle_ir::typed::vars::{Target, Var};
 use rattle_ir::types::{Environment, Id, Result, Type, lookup};
 use std::collections::HashMap;
 use std::rc::Rc;
-
-/// What stands for an address until nothing reads it. A block has none, so a program that needs the number is refused.
-pub const ADDRESS: &str = "rs.ADDRESS";
 
 /// What a block's slots are to TypeScript.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -429,7 +425,7 @@ impl Body<'_, '_, '_> {
                 let ty = self.resolve(*ty)?;
                 let form = self.form(ty)?;
                 let own = self.emitter.fresh_of(ty)?;
-                if self.flow.is_plain(*local, &form) {
+                if self.flow.is_plain(*local) && form.is_scalars() {
                     let (mut names, mut wide) = (Vec::new(), Vec::new());
                     for (number, &part) in form.parts.iter().enumerate() {
                         let name = format!("_{local}$s{number}");
@@ -483,12 +479,7 @@ impl Body<'_, '_, '_> {
             Statement::Block(body) => self.scope(false, body)?,
             Statement::Loop(body) => self.scope(true, body)?,
             Statement::Exit(depth) => {
-                // A jump back to a loop would never end, so the mistake is only one out of it.
-                let depth = plant!(*depth, "js-exit-depth" => match self.scopes.iter().rev().nth(depth.saturating_sub(1)) {
-                    Some((false, _)) => depth.saturating_sub(1),
-                    _ => *depth,
-                });
-                let scope = self.scopes.iter().rev().nth(depth);
+                let scope = self.scopes.iter().rev().nth(*depth);
                 let &(is_loop, label) = scope.ok_or("an exit leaves the function")?;
                 self.line(match is_loop {
                     true => format!("continue l{label};"),
@@ -799,10 +790,7 @@ impl Body<'_, '_, '_> {
                     let field = form.fields.get(*variant).and_then(|it| it.get(*number));
                     let field = *field.ok_or(format!("a place has no field {variant}.{number}"))?;
                     let own = self.form(field.ty)?.pointers;
-                    at.index.more += plant!(
-                        field.slot,
-                        "js-field-slot" => if *number > 0 { field.slot - 1 } else { field.slot }
-                    );
+                    at.index.more += field.slot;
                     at.ty = field.ty;
                     at.vars = at.vars[field.pointer..field.pointer + own].to_vec();
                     at.whole = None;
@@ -880,10 +868,7 @@ impl Body<'_, '_, '_> {
             _ => at.block.clone(),
         };
         let pointer = self.intern(Type::RawPointer);
-        let index = plant!(at.index.at(0), "js-slice-offset" => match at.index.text {
-            Some(_) => at.index.more.to_string(),
-            None => at.index.at(0),
-        });
+        let index = at.index.at(0);
         Ok(Value::new(pointer, vec![block, index], vec![var]))
     }
 
@@ -1086,15 +1071,14 @@ impl Body<'_, '_, '_> {
             return Err("a vector has no lanes".into());
         };
         self.facts.sets(&names, &[], None);
-        let lanes = plant!(count, "js-lane" => count - 1);
         // What it had before may be an operand.
         if crate::lines::mentions(&each, &names) {
             let next = self.lines.temporary();
             self.declare(&next, form.parts[0], &[], false)?;
-            self.lines.push(Line::Lanes(next.clone(), new, lanes, each));
+            self.lines.push(Line::Lanes(next.clone(), new, count, each));
             self.lines.push(Line::Set(name.clone(), next));
         } else {
-            self.lines.push(Line::Lanes(name.clone(), new, lanes, each));
+            self.lines.push(Line::Lanes(name.clone(), new, count, each));
         }
         Ok(())
     }
@@ -1434,8 +1418,7 @@ impl Body<'_, '_, '_> {
     /// whether those two are at one address isn't known.
     fn same_memory(&self, a: Var, b: Var) -> Result<()> {
         let [a, b] = [a, b].map(|it| self.emitter.vars.target(it).map(|it| &it.unit));
-        let is_one = plant!(a.is_some() && a == b, "js-any-address" => true);
-        match !self.is_final() || is_one {
+        match !self.is_final() || (a.is_some() && a == b) {
             true => Ok(()),
             false => Err("no translation for a comparison of pointers to two types".into()),
         }
@@ -1483,7 +1466,7 @@ impl Body<'_, '_, '_> {
         let mut result = self.zero(ty)?;
         result.wide = vec![false; form.parts.len()];
         if form.has_tag {
-            result.parts[0] = plant!(variant, "js-enum-tag" => variant ^ 1).to_string();
+            result.parts[0] = variant.to_string();
         }
         for (field, mut value) in fields.iter().zip(values) {
             self.same(value.ty, field.ty)?;
@@ -1638,10 +1621,7 @@ impl Body<'_, '_, '_> {
                     self.lines.push(Line::Set(name.clone(), result));
                     let more = format!("Number({})", carry.parts[0]);
                     let [second, again] = ops::overflowing(sign, ty, &name, &more);
-                    (result, over) = (
-                        plant!(second, "js-carry-in" => name),
-                        format!("({over}) !== ({again})"),
-                    );
+                    (result, over) = (second, format!("({over}) !== ({again})"));
                 }
                 self.pair(&named, result, over)?
             }
@@ -1764,15 +1744,13 @@ impl Body<'_, '_, '_> {
                 let new = match intrinsic {
                     Intrinsic::Fetch(op, _) => {
                         let [a, b] = [&old, &value.parts[0]].map(|it| atom(it));
-                        let more = plant!(b, "js-count" => "0".into());
-                        ops::binary(*op, leaf, leaf, &a, &more, self.emitter.is_debug)?
+                        ops::binary(*op, leaf, leaf, &a, &b, self.emitter.is_debug)?
                     }
                     Intrinsic::CompareExchange(_) => {
                         let [a, b] = [&old, &values[1].parts[0]].map(|it| atom(it));
                         let is_debug = self.emitter.is_debug;
                         let test = ops::binary(Binary::Eq, leaf, leaf, &a, &b, is_debug)?;
-                        let is_same = plant!(test, "js-exchange" => "true".into());
-                        format!("{} ? {} : {old}", atom(&is_same), atom(&value.parts[0]))
+                        format!("{} ? {} : {old}", atom(&test), atom(&value.parts[0]))
                     }
                     _ => value.parts[0].clone(),
                 };

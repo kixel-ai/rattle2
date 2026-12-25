@@ -5,7 +5,6 @@ use crate::abi::{Abi, Own, Sig, Ty};
 use crate::call::{Rust, ident, local};
 use crate::ir::{Arg, Closure, Field, Function, Mutability, Type, Variant};
 use crate::name::{escape, member, parameter};
-use rattle_ir::plant;
 
 /// The glue of a library whose header has the hash `contract`: a module to include in a crate that depends on each of the
 /// API's crates by its own name, and on `snek-std`.
@@ -81,7 +80,6 @@ impl Writer<'_> {
     fn write(&mut self, contract: u64) {
         let abi = self.abi;
         let library = &abi.prefix;
-        let release = plant!("rt::release(node, epoch, is_mut, ticket)", "held-forever" => "let _ = (node, epoch, is_mut, ticket);");
         self.line(format!(
             r#"#[unsafe(no_mangle)]
 pub extern "C" fn {library}_contract() -> u64 {{
@@ -106,7 +104,7 @@ pub unsafe extern "C" fn {library}_hold(node: *const c_void, epoch: u64, is_mut:
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn {library}_release(node: *const c_void, epoch: u64, is_mut: bool, ticket: usize) {{
-	unsafe {{ {release} }}
+	unsafe {{ rt::release(node, epoch, is_mut, ticket) }}
 }}
 
 {PLAIN}"#
@@ -275,16 +273,12 @@ pub unsafe extern "C" fn {library}_release(node: *const c_void, epoch: u64, is_m
         }
         let name = self.abi.enumeration(i);
         let own = self.rust.ty(&Type::Enum(i));
-        let number = |it: &Variant| {
-            let own = it.discriminant;
-            plant!(own, "swapped-variants" => own ^ 1)
-        };
         let wrong = "n => rt::fail(w, &::std::format!(\"{n} is no variant\"))";
         if it.is_bare() {
             let arms =
                 |arm: &dyn Fn(&Variant) -> String| it.variants.iter().map(arm).collect::<String>();
             let lower = arms(&|it| format!("{own}::{} => {}, ", ident(&it.name), it.discriminant));
-            let lift = arms(&|it| format!("{} => {own}::{}, ", number(it), ident(&it.name)));
+            let lift = arms(&|it| format!("{} => {own}::{}, ", it.discriminant, ident(&it.name)));
             self.line(format!(
                 "impl Plain for {own} {{\n\ttype C = i32;\n\tfn lower(&self) -> i32 {{ match self {{ {lower}}} }}\n\t\
                  unsafe fn lift(c: i32, w: &str) -> Self {{ match c {{ {lift}{wrong} }} }}\n}}\n"
@@ -383,11 +377,7 @@ pub unsafe extern "C" fn {library}_release(node: *const c_void, epoch: u64, is_m
     fn own(&mut self, i: usize, own: Own, sig: &Sig) {
         let holder = self.rust.holder(i);
         let body = match own {
-            Own::Free => plant!(
-                format!("{holder}::free(c_self)"),
-                "freed-twice" => format!("{holder}::free(c_self); {holder}::free(c_self)"),
-                "never-freed" => "()".to_string(),
-            ),
+            Own::Free => format!("{holder}::free(c_self)"),
             Own::AsRef if self.abi.api.objects[i].form.is_sliced() => {
                 format!("{holder}::lend(c_self, AT, |it| ::std::convert::AsRef::as_ref(it))")
             }

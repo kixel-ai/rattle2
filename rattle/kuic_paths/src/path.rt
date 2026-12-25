@@ -307,6 +307,10 @@ impl<C: Controller> Path<C> {
     /// and an ACK of such a packet says how many marks may be of the old controllers.
     pub fn rebuild_congestion(&mut self, now: Instant, current: C, previous: Option<C>)
         ensures { sent_specs.SameFlight self.old.tracked self.new.tracked }
+        ensures same {
+            (self.new.timers ≡ self.old.timers) × (self.new.«data».validated ≡ self.old.«data».validated)
+              × (self.new.«data».total_sent ≡ self.old.«data».total_sent) × (self.new.«data».total_recvd ≡ self.old.«data».total_recvd)
+        }
         ensures timely { space_specs.SameDates self.old.spaces self.new.spaces }
         ensures numbers { space_specs.SameNumbers self.old.spaces self.new.spaces }
     {

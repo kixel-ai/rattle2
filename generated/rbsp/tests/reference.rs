@@ -2,6 +2,9 @@
 
 use rbsp::find;
 
+/// Whether to take few inputs, as Miri does and a build without optimizations. `snek test` sets the variable.
+const IS_SMOKE: bool = cfg!(miri) || option_env!("SNEK_SMOKE").is_some();
+
 /// SplitMix64.
 struct Random(u64);
 
@@ -22,7 +25,7 @@ impl Random {
 #[test]
 fn start_codes_of_every_place() {
     let mut random = Random(1);
-    for round in 0..if cfg!(miri) { 200 } else { 100_000 } {
+    for round in 0..if IS_SMOKE { 200 } else { 100_000 } {
         // From only 0 and 1, where codes are common, to bytes where they are rare.
         let kinds = [2, 3, 8, 256][round % 4];
         // In a block of its own, so that a sanitizer sees a read past the end.

@@ -3,7 +3,6 @@
 //! lent it. Nothing here is proven: tests check it.
 
 use crate::ir::{Access, Api, Arg, Field, Form, Function, Mutability, Type, Variant};
-use rattle_ir::plant;
 
 /// The Rust of one API.
 #[derive(Clone, Copy)]
@@ -41,8 +40,7 @@ impl Call {
             all.push("drop(takes);".into());
         }
         let value = [format!("let given = {};", self.value)];
-        let order = plant!([&value[..], &self.ends], "early-end" => [&self.ends, &value[..]]);
-        all.extend(order.concat());
+        all.extend([&value[..], &self.ends].concat());
         all.join("\n\t\t")
     }
 }
@@ -138,8 +136,7 @@ impl Rust<'_> {
             pass.push(self.argument(&mut call, &ty, arg, &raw(arg), keeps, at));
         }
         if !call.moves.is_empty() {
-            let commit = plant!("takes.commit();", "used-after-move" => "");
-            call.moves.insert(0, commit.into());
+            call.moves.insert(0, "takes.commit();".into());
         }
         self.take(function, owner, &raw(Arg::Receiver), &mut call);
         call.value = self.value(function, owner, &pass);
@@ -183,13 +180,7 @@ impl Rust<'_> {
                 }
                 false => {
                     call.checks.push(format!("{check};"));
-                    call.moves.push(plant!(
-                        format!("let {name} = {take};"),
-                        "silent-copy" => match self.api.objects[*i].form.is_bytes() {
-                            true => format!("let {name} = {take}.to_vec();"),
-                            false => format!("let {name} = {take};"),
-                        },
-                    ));
+                    call.moves.push(format!("let {name} = {take};"));
                 }
             }
             if self.api.objects[*i].lifetimes > 0 {
@@ -337,10 +328,10 @@ impl Rust<'_> {
                 let Some(Form::Enum(variants)) = form else {
                     return String::new();
                 };
-                let arms = variants.iter().enumerate().map(|(n, it)| {
-                    let number = plant!(n, "wrong-variant" => n ^ 1);
-                    format!("{path}::{} {{ .. }} => {number}, ", ident(&it.name))
-                });
+                let arms = variants
+                    .iter()
+                    .enumerate()
+                    .map(|(n, it)| format!("{path}::{} {{ .. }} => {n}, ", ident(&it.name)));
                 format!("match {all} {{ {}}}", arms.collect::<String>())
             }
             Access::Take(variant) => {
@@ -458,13 +449,10 @@ impl Rust<'_> {
             },
             _ => false,
         };
-        plant!(
-            match is_exclusive {
-                true => format!("{name}.lends_mut()"),
-                false => format!("{name}.lends()"),
-            },
-            "lent-forever" => of_static,
-        )
+        match is_exclusive {
+            true => format!("{name}.lends_mut()"),
+            false => format!("{name}.lends()"),
+        }
     }
 
     /// The `rt::Ref` of the borrow `value`, which slot `n` of a call has.

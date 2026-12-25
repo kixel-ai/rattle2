@@ -141,10 +141,7 @@ impl Library {
                     "no library of several crates for one with a stand-in, as of {name}"
                 ));
             }
-            if plant!(
-                !Types::new(&it.program).has_own_heap(),
-                "library-allocator" => false,
-            ) {
+            if !Types::new(&it.program).has_own_heap() {
                 return Err(
                     "no library of several crates for one with a `#[global_allocator]`".into(),
                 );

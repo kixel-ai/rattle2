@@ -1,9 +1,10 @@
 //! Which programs a changed crate leaves with the MIR of older sources, for `snek prove --write --affected`.
 
+use crate::external;
 use crate::mir;
 use crate::repo::{self, Repo, Sources};
 use anyhow::{Context, Result};
-use snek::manifest::Manifest;
+use snek::manifest::{Manifest, Outside};
 use std::collections::BTreeSet;
 use std::fs;
 
@@ -19,7 +20,26 @@ pub fn is_stale(
 ) -> Result<bool> {
     let place = repo.root.join("rattle").join(folder).join("mir");
     let was = fs::read_to_string(place.join(repo::SOURCES_FILE)).unwrap_or_default();
-    Ok(was != sources.of(manifest, folder)?)
+    let now = sources.of(manifest, folder)?;
+    if manifest.is_resolved() {
+        return Ok(was != now);
+    }
+    // A host that proves nothing never gets the other repositories. Their commits decide what is in them, so it is enough that
+    // the MIR is of those commits.
+    let (outside, here): (Vec<_>, Vec<_>) = was
+        .split_inclusive('\n')
+        .partition(|it| external::is_outside(it));
+    let chain = manifest.declared(folder).context("it is a crate")?;
+    let mut wanted = chain.iter().filter_map(|it| manifest.outside(it));
+    let has = |it: &Outside| {
+        let file = format!("  {}/snek.toml\n", it.from.place());
+        outside.iter().any(|it| it.ends_with(&file))
+    };
+    let is_whole = match wanted.clone().next() {
+        Some(_) => wanted.all(has),
+        None => outside.is_empty(),
+    };
+    Ok(here.concat() != now || !is_whole)
 }
 
 /// The folders of the crates that these words name, and then those of the programs that we translate which use one of them and

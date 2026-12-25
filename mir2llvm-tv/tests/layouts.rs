@@ -134,3 +134,16 @@ fn two_readings_of_the_rules_agree() {
     }
     assert!(compared.iter().all(|it| *it > 500), "{compared:?}");
 }
+
+/// Sizes that no number has are refused, and don't wrap to small ones.
+#[test]
+fn what_is_too_large() {
+    let text = "type t::T0 { term t0 = [u8; 9223372036854775807] variant(t0, t0, t0) }
+        type t::T1 { term t0 = simd [u64; 2305843009213693952] variant(t0) }";
+    let program = rattle_ir::parse::parse(text).expect("it is MIR");
+    let mut types = Types::new(&program);
+    for name in ["t::T0", "t::T1"] {
+        let id = types.intern(Type::Named(name.into(), Vec::new()));
+        assert!(Layouts::default().of(&mut types, id).is_err(), "{name}");
+    }
+}

@@ -221,6 +221,46 @@ fn a_memcpy_between_places_that_overlap() {
     );
 }
 
+/// Another function isn't a copy, whatever its arguments are.
+#[test]
+fn a_call_for_a_copy() {
+    let mir = "fn t::f(_0: non_null, _1: non_null) -> u32 {
+           term t0 = [u64; 8]
+           let _2: t0
+           _2 = load *(_0: t0)
+           store *(_1: t0) = _2
+           return 0:u32
+         }";
+    let module = translate(mir);
+    let from =
+        "call void @llvm.memcpy.p0.p0.i64(ptr align 8 %a1, ptr align 8 %v1, i64 64, i1 false)";
+    assert_eq!(module.matches(from).count(), 1, "{module}");
+    let odd = module.replace(from, "call fastcc void @noop(ptr %a1, ptr %a0, i64 64)");
+    let noop = "define internal fastcc void @noop(ptr %a0, ptr %a1, i64 %a2) #0 {\nentry:\n  ret void\n}\n";
+    let odd = odd.replace("; t::f\n", &format!("{noop}\n; t::f\n"));
+    let all = verdicts(mir, &odd);
+    let found = all
+        .iter()
+        .find(|it| it.path == "t::f")
+        .expect("it is there");
+    assert_eq!(found.kind, Kind::Failed, "{found:?}");
+}
+
+#[test]
+fn noalias_on_what_is_compared() {
+    catches(
+        "fn t::f(_0: non_null, _1: non_null, _2: non_null) -> u32 {
+           let _3: i8
+           _3 = bulk compare_bytes(_0, _1, 1:usize)
+           store *(_2: u8) = 1:u8
+           return 0:u32
+         }",
+        "@f0.f(ptr %a0, ptr %a1, ptr %a2) #0 {",
+        "@f0.f(ptr noalias %a0, ptr %a1, ptr %a2) #0 {",
+        "`noalias`",
+    );
+}
+
 /// The three words of an array, added up. An induction over the rounds has to see each of these.
 const LOOP: &str = "fn t::f(_0: non_null) -> u32 {
    term t0 = [u32; 3]

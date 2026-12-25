@@ -1020,6 +1020,15 @@ impl Walk<'_, '_> {
                 state.at.1 += 1;
             }
             let line = self.next(&mut state)?;
+            // Each way ends, as none goes back.
+            let goes_on = |walk: &mut Self, state: &mut State, to: &str| {
+                let before = state.at.0;
+                walk.goes_to(state, to)?;
+                match state.at.0 > before {
+                    true => Ok(()),
+                    false => Err(Stop::from("a jump back in the allocator")),
+                }
+            };
             match &line.does {
                 Instruction::Return(_) => {
                     let registers = self.registers.clone();
@@ -1032,7 +1041,7 @@ impl Walk<'_, '_> {
                 }
                 Instruction::Jump(to) => {
                     from = Some(state.at.0);
-                    self.goes_to(&mut state, to)?;
+                    goes_on(self, &mut state, to)?;
                 }
                 Instruction::Branch(condition, yes, no) => {
                     let condition = self.number(&mut state, &Type_::Int(1), condition)?;
@@ -1044,7 +1053,7 @@ impl Walk<'_, '_> {
                             Err(Stop::Dead) => continue,
                             it => it?,
                         }
-                        self.goes_to(&mut way, to)?;
+                        goes_on(self, &mut way, to)?;
                         self.explores(way, before, call.clone(), ends)?;
                     }
                     return Ok(());

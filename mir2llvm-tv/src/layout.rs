@@ -75,8 +75,9 @@ fn power(size: u128) -> u128 {
     1 << (8 * size)
 }
 
+/// Whatever is too large for this stays the largest number, which is refused as a size.
 fn round_up(n: u64, align: u64) -> u64 {
-    n + (align - n % align) % align
+    n.saturating_add((align - n % align) % align)
 }
 
 /// Of the items with the highest score, the last.
@@ -109,13 +110,16 @@ fn place(extents: &[Rc<Shape>], order: &[usize], start: u64) -> Vec<u64> {
     for &field in if order.is_empty() { &natural } else { order } {
         at = round_up(at, extents[field].align);
         offsets[field] = at;
-        at += extents[field].size;
+        at = at.saturating_add(extents[field].size);
     }
     offsets
 }
 
 fn fields_end(extents: &[Rc<Shape>], offsets: &[u64]) -> u64 {
-    let ends = extents.iter().zip(offsets).map(|(it, at)| at + it.size);
+    let ends = extents
+        .iter()
+        .zip(offsets)
+        .map(|(it, at)| at.saturating_add(it.size));
     ends.max().unwrap_or(0)
 }
 
@@ -343,7 +347,10 @@ fn with_tag_in_niche(cases: &[Case]) -> Option<Plan> {
             round_up(gap.bytes.end() as u64, it.align)
         }
     };
-    if cases.iter().any(|it| start(it) + it.size > size) {
+    if cases
+        .iter()
+        .any(|it| start(it).saturating_add(it.size) > size)
+    {
         return None;
     }
     let tag_of = |it: &Case| {
@@ -441,7 +448,8 @@ impl Layouts {
             }
             Type::Simd(lane, count) => {
                 let lane = self.within(types, lane, depth + 1)?;
-                let size = lane.size * count;
+                let size = lane.size.checked_mul(count);
+                let size = size.ok_or("a vector is too large")?;
                 Shape::plain(size, size, lane.niche)
             }
             Type::MaybeUninit(inner) => {

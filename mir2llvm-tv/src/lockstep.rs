@@ -1184,6 +1184,12 @@ impl<'m, 'p> Walk<'m, 'p> {
         let first = self.word(state, first)?;
         let second = self.word(state, second)?;
         let size = self.word(state, size)?;
+        if !self.exclusive.is_empty() {
+            let never = self.m.terms.bit(false);
+            self.must(state, never, &|| {
+                "`noalias` in a function that copies or compares".into()
+            });
+        }
         let mut touched = vec![first];
         if bulk != Bulk::Fill {
             touched.push(second);
@@ -1229,12 +1235,6 @@ impl<'m, 'p> Walk<'m, 'p> {
         for (own, it) in [first, second, size].into_iter().zip(arguments) {
             let it = self.number(state, &it.value.0, &it.value.1)?;
             self.same(state, own, it, &|| format!("an operand of `{}`", line.text))?;
-        }
-        if !self.exclusive.is_empty() {
-            let never = self.m.terms.bit(false);
-            self.must(state, never, &|| {
-                "`noalias` in a function that copies".into()
-            });
         }
         state.at.1 += 1;
         self.changes(state);

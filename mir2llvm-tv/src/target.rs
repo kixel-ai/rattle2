@@ -5,6 +5,13 @@ use crate::rope::{Piece, Rope};
 use crate::term::{Arithmetic, Count, Float, Op, T};
 use crate::walk::{Private, Reg, State, Step, Stop, Walk, failed};
 
+/// The functions that only write what their arguments say.
+const WRITERS: [&str; 3] = [
+    "llvm.memcpy.p0.p0.i64",
+    "llvm.memmove.p0.p0.i64",
+    "llvm.memset.p0.i64",
+];
+
 /// Something that LLVM writes to the memory that both programs have.
 pub struct Write {
     pub to: T,
@@ -221,8 +228,9 @@ impl<'p> Walk<'_, 'p> {
             Instruction::Call {
                 callee: Operand::Global(name, 0),
                 arguments,
+                is_fast: false,
                 ..
-            } => {
+            } if WRITERS.contains(&name.as_str()) => {
                 let to = self.number(state, &Ty::Pointer, &arguments[0].value.1)?;
                 let size = arguments.get(2).ok_or("a call that writes no bytes")?;
                 let size = self.number(state, &Ty::Int(64), &size.value.1)?;

@@ -46,6 +46,10 @@ pub fn starts(engine: &Engine, track: Id, ranges: &[Range], main: &Option<Ask>, 
     }
     'since: for it in since.iter() {
         let range = wired(&it.range);
+        if matches!(range.start, Some(Anchor::Live { min: None, .. })) {
+            // Whatever has all that they want starts at the oldest group too.
+            continue;
+        }
         let from = rest(engine, track, fills, it.from);
         let mut is_known = !it.is_sure && !asks(main, &range);
         'wants: for want in wants.iter() {

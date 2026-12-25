@@ -16,7 +16,7 @@ use track_parts::timeline::{Hole, Spot};
 pub struct Since {
     /// They want all from this group on.
     pub from: u64,
-    /// They want none before it. Otherwise nobody knows yet.
+    /// They want none before it. Otherwise nobody knows yet, or they want all that there is.
     pub is_sure: bool,
     pub range: Range,
 }
@@ -104,13 +104,20 @@ impl Engine {
         'readers: for slot in 0..self.readers.slots() {
             let Some(reader) = self.readers.at(slot) else { continue };
             let Some(it) = self.readers.get(reader) else { continue };
-            // One that came before all groups wants whatever came since.
-            let (Some(range), Some(since)) = (it.asks, it.since.or(first)) else { continue };
-            let is_sure = it.is_sure || it.since.is_none();
-            if it.track != track || !matches!(range.start, Start::Live { .. }) {
+            let Some(range) = it.asks else { continue };
+            if it.track != track {
                 continue;
             }
-            let from = since.max(it.next);
+            let (from, is_sure) = match range.start {
+                // It goes back to the oldest group for each reader, wherever the first one here is.
+                Start::Live { min: None, .. } => (it.next, false),
+                Start::Live { .. } => {
+                    // One that came before all groups wants whatever came since.
+                    let Some(since) = it.since.or(first) else { continue };
+                    (since.max(it.next), it.is_sure || it.since.is_none())
+                }
+                _ => continue,
+            };
             let mut is_known = false;
             'found: for other in found.iter_mut() {
                 if other.range == range && other.is_sure == is_sure {

@@ -165,7 +165,8 @@ impl Follower {
                     it.unwanted = Some(key);
                 }
                 it.since = match it.inside {
-                    Some((key, _)) if it.unwanted == Some(key) => Some(key + 1),
+                    // Unless it went on past others meanwhile, which it didn't want either.
+                    Some((key, _)) if it.unwanted == Some(key) => it.next.map(|_| key + 1),
                     _ => it.next,
                 };
                 it.want = *want;

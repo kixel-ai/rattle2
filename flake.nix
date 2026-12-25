@@ -158,6 +158,13 @@
               # For another target than this host.
               MIR2LLVM_CLANG = "${lib.getBin llvm.clang-unwrapped}/bin/clang";
             };
+          # The two solvers that `mir2llvm-tv` races against each other. `just ci` checks `mir2llvm`'s text in this shell.
+          devShells.tv = pkgs.mkShellNoCC {
+            packages = [
+              pkgs.bitwuzla
+              pkgs.z3
+            ];
+          };
           # Also with Android's own loader and C library, which run on any Linux, so that `just platforms` needs neither its SDK nor an
           # emulator. AOSP publishes them as each device has them, under the licences of BSD and Apache.
           devShells.platforms = self.devShells.${system}.llvm.overrideAttrs {

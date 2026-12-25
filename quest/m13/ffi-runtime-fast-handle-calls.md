@@ -4,7 +4,7 @@
 
 Close the ~20 ns / ~100-instruction per-call gap introduced when C glue moved from Rust `snek-std` to proven [`rattle/ffi_runtime`](/rattle/ffi_runtime) (measured at 32 ns / 185 insns vs 12 ns / 85 insns for a field read, 33 ns / 205 insns vs 12 ns / 104 insns for a byte borrow, and 62 ns / 385 insns vs 26 ns / 304 insns for create+free) by adding a proven atomic uncontended shared-reader fast path, reading `Copy` fields under the single check lock, and placing `T_hold`'s `Held` in C caller-supplied stack room instead of a heap `Box`.
 
-Non-goals: porting BRAVO's multi-thread reader table (deferred until a crate actually exhibits high multi-thread contention on one handle) or changing free-during-hold leak semantics (owned by [`ffi-runtime-free-during-hold`](/quest/m13/ffi-runtime-free-during-hold.md)).
+Non-goals: porting BRAVO's multi-thread reader table (deferred until a crate actually exhibits high multi-thread contention on one handle) or changing what a free during a hold does (the node keeps the handle, and the last release frees it).
 
 ## Plan
 
@@ -12,7 +12,7 @@ Follow-up of [PR #333](https://github.com/kixel-ai/rattle2/pull/333).
 
 Decided 2026-12-25:
 - ✅ Land all three targeted single-handle optimizations in `rattle/ffi_runtime` and `snek-ffi` (uncontended atomic shared-reader fast path for scoped `&` calls, single-lock `Copy` field getters, and C-stack `{library}_hold` storage replacing `Box`), proving every changed invariant in AnTT and deferring BRAVO's sharded reader table until multi-thread contention is actually observed (rejected: restoring BRAVO's full sharded reader table upfront without a multi-threaded handle workload; rejected: leaving every FFI handle call taking the mutex twice and heap-allocating `Held`).
-- ✅ Sequence this quest strictly after [`ffi-runtime-free-during-hold`](/quest/m13/ffi-runtime-free-during-hold.md) (so `Held`'s final owner-count and type-erased drop fields are settled once before sizing stack storage and avoiding duplicate `loan.rt` / glue proofs) and expose an exact-sized opaque aligned C struct for caller-allocated `{library}_hold` storage, relying on `<library>_contract` (which already hashes the generated header and `std.h`) and compile-time size/alignment checks to reject any ABI mismatch (rejected: keeping `uintptr_t` + heap `Box` and skipping stack storage; rejected: reserving a fixed oversized byte buffer on the stack when `<library>_contract` already requires header-matched callers).
+- ✅ Expose an exact-sized opaque aligned C struct for caller-allocated `{library}_hold` storage, relying on `<library>_contract` (which already hashes the generated header and `std.h`) and compile-time size/alignment checks to reject any ABI mismatch (rejected: keeping `uintptr_t` + heap `Box` and skipping stack storage; rejected: reserving a fixed oversized byte buffer on the stack when `<library>_contract` already requires header-matched callers).
 
 Implementation:
 
@@ -26,10 +26,6 @@ Implementation:
   - **Proven:** all modified `rattle/ffi_runtime` state-machine / atomic-fast-path / loan invariants and regenerated C glue crates at 64-bit Rattle MIR (`just mir --upload`). **Tested only:** `mir2llvm` codegen, C/C++/Go ABI layout agreement on stack `T_hold`, ASan/TSan replays, and microbenchmarks.
   - Measure and report before/after ns and instruction counts (via `swole` / the benchmark used in [#342](https://github.com/kixel-ai/rattle2/issues/342)) for: (1) read a field of a value, (2) borrow the bytes of a value, and (3) make a handle and free it.
   - Run `just ci` on x86-64 Linux.
-
-## Required
-
-- [Free handle values on last Held release instead of leaking on free-during-hold](/quest/m13/ffi-runtime-free-during-hold.md) - settles `Held`'s owner-count and drop-hook layout in `loan.rt` and C glue before sizing stack-allocated hold storage
 
 ## Closes
 

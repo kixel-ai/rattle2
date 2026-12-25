@@ -52,6 +52,7 @@ static TOTAL: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
 /// Adds an amount to what every thread has deposited, and gives the total.
 #[partial]
+#[never_panics]
 pub fn deposit(amount: u64) -> u64 {
     let mut amounts = TOTAL.lock();
     amounts.push(amount);

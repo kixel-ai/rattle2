@@ -376,6 +376,7 @@ Seven of our ports ran their interpreter's cases in a loop, on a busy host. CPU 
 | `Some LIMIT ↦ ⊤` in a clause | `LIMIT` is a fresh variable that matches anything. Write `result ≡ Some types.LIMIT`. |
 | `a - b` on `ℕ` | It stops at 0, so state `b ≤ a` as well. |
 | `a+b`, `[1, 2]` in AnTT | `a+b` is one name. Write `a + b` and `[ 1, 2 ]`. |
+| `Box<dyn Trait>` in a crate with `#![never_panics]` | A call or drop through it may panic, unless the trait's method has a `spec` with `panics_only_if (Lift ⊥)`. No impl of that may be in such a crate, so put the trait in a crate below and the impl in one above, as [`ffi_parked`](ffi_parked/src/lib.rt) and [`ffi_free`](ffi_free/src/lib.rt) do. Such a type isn't `Hidden` any more, and its `impl Model` needs `ghost reads_ends = { true };`. |
 | `#[never_panics]` on a generic function | It assumes that every method of its bounds never panics, and each caller owes that. If it calls none, write `panics_only_if { ⊥ }`. |
 | `xs.iter().map(\|x\| v.push(*x))` | A captured `&mut` is lost to the proof. Use a `for` loop. |
 | An index loop where `for x in xs` would do | `now.x-iterator` is the list that is left, which `auto` handles by itself. |

@@ -1,0 +1,175 @@
+//! The data that goes in and out of an [`Endpoint`](crate::endpoint::Endpoint), beside that of `kuic_connection`. It has no contract, so that
+//! `kuic`'s side of the comparison runs the same file.
+//!
+//! Lengths of time are in nanoseconds. A `now` counts from any moment, the same one for the whole endpoint, and a `wall` from 1970.
+
+use kuic_connection::edge::VarInt;
+use kuic_connection::types::{Address, Arrived, Invalid, Ip, Says, Start};
+
+/// How the endpoint makes its connection IDs.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Ids {
+    /// Random ones of so many bytes, up to 20. With 0, an address has at most one connection.
+    Random { len: usize, shard: Option<Shard> },
+    /// 8 bytes, of which the last 3 show that `key` made them. So only a client that had one gets a stateless reset. IDs of the older layout
+    /// count too, by `legacy`.
+    Keyed { key: [u8; 16], legacy: Option<u64> },
+}
+
+/// Which of several endpoints behind one address made an ID, which its first byte says.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Shard {
+    pub index: u16,
+    /// Up to 256.
+    pub count: u16,
+    /// How many of those are the same endpoint at other times. `count` is a multiple of it.
+    pub generations: u16,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Settings {
+    pub ids: Ids,
+    /// How long an ID is used, if not for as long as its connection.
+    pub id_lifetime: Option<u64>,
+    /// The longest datagram that the endpoint takes, from 1200 to 65527 bytes.
+    pub max_udp_payload: u16,
+    /// Peers may leave out the fixed bit (RFC 9287).
+    pub grease: bool,
+    /// How long an address waits for its next stateless reset. `kuic` takes 1 ms if the key of those outlasts the process, so that clients
+    /// soon hear of a restart.
+    pub reset_interval: u64,
+    /// None only dials.
+    pub server: Option<Server>,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Server {
+    /// Clients may move to another address.
+    pub may_move: bool,
+    /// Where clients should rather go.
+    pub prefers_v4: Option<([u8; 4], u16)>,
+    pub prefers_v6: Option<([u8; 16], u16)>,
+    /// How long a Retry's token lasts.
+    pub retry_lifetime: u64,
+    /// How long one lasts that is for a later connection, and how many a client gets.
+    pub token_lifetime: u64,
+    pub tokens: u32,
+    /// Accepting an attempt that is this old fails. `kuic` has one setting for this and the connection's own `handshake_timeout`, so give
+    /// both the same.
+    pub handshake_timeout: u64,
+    /// The most attempts at once, and what the datagrams of one and of all may cost. A datagram costs [`OVERHEAD`] beside its bytes.
+    pub max_attempts: usize,
+    pub attempt_buffer: u64,
+    pub total_buffer: u64,
+}
+
+/// What the endpoint keeps of a datagram beside its bytes, at most.
+pub const OVERHEAD: u64 = 256;
+
+/// Why an endpoint can't start.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// An ID has more than 20 bytes.
+    IdLength,
+    /// No byte can say which shard it is, or the generations don't split them evenly.
+    Shard,
+    MaxUdpPayload,
+}
+
+/// What became of a datagram.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Taken {
+    /// It's dropped, or kept for an attempt.
+    Nothing,
+    /// Give it to this connection.
+    Connection(u64),
+    /// Someone wants to connect. Accept, retry, refuse or ignore it.
+    Attempt(u64),
+    /// Send what is in `out` back to where it came from.
+    Answer,
+}
+
+/// What is known of an attempt.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Attempt {
+    pub remote: Address,
+    pub local: Option<Ip>,
+    pub since: u64,
+    /// The client showed that its address is its own.
+    pub is_validated: bool,
+    /// It can be asked for that. It always can if it didn't yet.
+    pub may_retry: bool,
+}
+
+/// A connection to start.
+#[derive(Clone, Debug)]
+#[derive(Drop)]
+pub struct Begun {
+    pub id: u64,
+    /// For `Connection::new`.
+    pub start: Start,
+    /// For [`parameters`](kuic_connection::edge::parameters), which its TLS session needs.
+    pub says: Says,
+}
+
+/// A datagram for a connection.
+#[derive(Clone, Debug)]
+#[derive(Drop)]
+pub struct Datagram {
+    pub bytes: Vec<u8>,
+    pub arrived: Arrived,
+}
+
+/// Why an attempt can't be accepted.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum NoAccept {
+    /// There is no such attempt, or it was accepted already.
+    Unknown,
+    /// Its handshake would have timed out by now, so it's gone.
+    TimedOut,
+    /// Too many connection IDs are in use, so it's gone. Send what is in `out` to its address.
+    NoIds,
+}
+
+/// Why an attempt became no connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Drop)]
+pub enum Unmade {
+    /// Its settings aren't valid. The client was refused.
+    Invalid(Invalid),
+    /// The client's first datagram broke the protocol, which it's told.
+    Fault(Fault),
+    /// No such attempt was accepted.
+    Unknown,
+}
+
+/// Why a connection can't be dialed.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum NoDial {
+    /// Too many connection IDs are in use.
+    NoIds,
+    /// Nobody can be at that address.
+    Address,
+}
+
+/// What went wrong in a handshake, as `Lost::Fault` has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Drop)]
+pub struct Fault {
+    pub code: VarInt,
+    /// The type of the frame that did it.
+    pub frame: Option<VarInt>,
+    pub reason: String,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Sizes {
+    pub connections: usize,
+    pub attempts: usize,
+    /// Both.
+    pub owners: usize,
+    /// All that leads to one of them. At most 32 each.
+    pub names: usize,
+    /// What the datagrams of all attempts cost.
+    pub buffered: u64,
+}

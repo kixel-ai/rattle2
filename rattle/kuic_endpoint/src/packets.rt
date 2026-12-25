@@ -1,0 +1,85 @@
+//! The packets that an endpoint sends itself. Each function replaces what is in `out`.
+
+use crate::ids::word;
+use crate::secret::{Keys, Secret};
+use kuic_base::varint::VarInt;
+use kuic_crypto::Chance;
+use kuic_fields::{ConnectionId, Field, PathId, ResetToken};
+use kuic_frame::Close;
+use kuic_numbers::Random;
+use kuic_packet::{Header, HeaderKey, PacketKey, PacketNumber, VERSION};
+
+ghost { use Rattle.kuic_frame.specs as frame_specs };
+
+/// The most that a stranger's first packet is answered with.
+const MAX_LEN: usize = 1200;
+
+/// Says which versions there are, to whom asked for another.
+pub fn versions(out: &mut Vec<u8>, random: u8, to: ConnectionId, from: ConnectionId, asked: u32) {
+    out.clear();
+    Header::VersionNegotiate { random: random | 0x40, dst_cid: to, src_cid: from }.write(out, &[], 0);
+    // One that is nobody's, so that clients don't come to rely on what is in the list (RFC 9000, section 6.3).
+    let grease: u32 = if asked == 0x0a1a_2a3a { 0x0a1a_2a4a } else { 0x0a1a_2a3a };
+    out.extend_from_slice(&grease.to_be_bytes());
+    out.extend_from_slice(&VERSION.to_be_bytes());
+}
+
+/// Asks a client to come back with a token. `asked` is where its packet went, and `from` where the next should go.
+pub fn retry(out: &mut Vec<u8>, secret: Secret, to: ConnectionId, from: ConnectionId, asked: &ConnectionId, token: &[u8]) {
+    out.clear();
+    Header::Retry { dst_cid: to, src_cid: from, version: VERSION }.write(out, &[], 0);
+    out.extend_from_slice(token);
+    let tag = secret.retry_tag(asked, out);
+    out.extend_from_slice(&tag);
+}
+
+/// Ends a connection that never started, in an Initial packet.
+pub fn close(out: &mut Vec<u8>, keys: Keys, to: ConnectionId, from: ConnectionId, close: &Close<'_>)
+    requires { keys.seal.sent ≡ [] }
+    requires short { length (frame_specs.reason close.now) < 2 ^ 62 }
+{
+    let Some(number) = PacketNumber::new(0, 0) else { unreachable!() };
+    let Keys { hide, show: _, seal, open: _ } = keys;
+    let mut seal = seal;
+    out.clear();
+    let header = Header::Initial { dst_cid: to, src_cid: from, token_at: 0, token_len: 0, number, version: VERSION };
+    let header = header.write(out, &[], MAX_LEN);
+    let tag = seal.tag_len();
+    // No header is that long, but for a frame that says nothing.
+    let room = MAX_LEN.saturating_sub(header.header_len + tag).max(25);
+    close.write(out, room);
+    // Enough for the header's key to look at. A tag of 16 bytes always is.
+    let least = header.header_len + (3 + hide.sample_size()).saturating_sub(tag);
+    if out.len() < least {
+        out.resize(least, 0);
+    }
+    out.resize(out.len() + tag, 0);
+    header.finish(out, &hide, Some((PathId(0), 0, &mut seal)));
+}
+
+/// The least that is before the token, so that it looks like a packet, and how much is enough for that.
+const LEAST: usize = 5;
+const ENOUGH: usize = LEAST + 20;
+
+/// A datagram of so many bytes gets no [`reset`].
+pub const TOO_SHORT: usize = 16 + LEAST;
+
+/// Tells a client that its connection is gone, in fewer bytes than it sent, so that two endpoints can't do this forever. False if those
+/// were too few.
+pub fn reset(out: &mut Vec<u8>, chance: &mut Chance, token: ResetToken, asked: usize) -> bool
+    ensures { result ≡ true → length out.new < asked }
+{
+    if asked <= TOO_SHORT {
+        return false;
+    }
+    let most = asked - 17;
+    let len = if most <= ENOUGH { most } else { ENOUGH + chance.random_to((most - ENOUGH - 1) as u64) as usize };
+    out.clear();
+    'padding: while out.len() < len {
+        out.extend_from_slice(&word(chance).to_le_bytes());
+    }
+    out.truncate(len);
+    out[0] = 0x40 | out[0] >> 2;
+    out.extend_from_slice(&token.0);
+    true
+}

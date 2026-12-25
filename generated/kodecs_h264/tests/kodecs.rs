@@ -20,7 +20,9 @@ fn first() -> Box<[u8]> {
         }
         false
     };
-    inputs.find(|it| has_slice(it)).expect("a stream with a slice")
+    inputs
+        .find(|it| has_slice(it))
+        .expect("a stream with a slice")
 }
 
 /// All that kodecs says of a stream, of which `stream_cases` answers another hash.

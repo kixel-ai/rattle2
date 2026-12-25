@@ -1,0 +1,206 @@
+//! Which stack gets a datagram: an address's pin says so whatever the address sends, and without one the datagram does.
+//!
+//! WebRTC pins an address that ICE has proven, and SRT one whose handshake is done. WebRTC's pin wins, since RTP can start like an
+//! SRT handshake. Strangers can't pin, so what they send leaves nothing here.
+//!
+//! Each datagram costs one SipHash-2-4 of 18 bytes, but none while nothing is pinned.
+
+use crate::classify::{Class, classify};
+use moq_dial::names::{Names, Seeds};
+
+/// A UDP address. An IPv4 address is its IPv4-mapped IPv6 one, so each peer has one form.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Addr {
+    pub ip: u128,
+    pub port: u16,
+}
+
+impl Addr {
+    pub(crate) fn name(self) -> [u8; 18]
+        ensures { result ≡ specs.name_of self }
+    {
+        let mut bytes = [0; 18];
+        bytes[..16].copy_from_slice(&self.ip.to_be_bytes());
+        bytes[16..].copy_from_slice(&self.port.to_be_bytes());
+        bytes
+    }
+}
+
+/// Why a datagram goes nowhere. The caller counts them, and those of the last two reasons itself.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Discard {
+    /// STUN that isn't ICE.
+    Stun,
+    /// Nothing that anyone reads here.
+    Unknown,
+    /// Nobody reads for this stack.
+    Unclaimed,
+    /// The stack's queue is full, or the source has its share of it.
+    Overflow,
+}
+
+/// Where a datagram goes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    Quic,
+    WebRtc,
+    Srt,
+    Discard(Discard),
+}
+
+/// Who a pin is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Holder {
+    WebRtc,
+    /// An SRT listener, by the number that [`Flows::srt_owner`] gave it. Only the pins of the current one count.
+    Srt(u64),
+}
+
+/// How many pins an address has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Pins {
+    pub webrtc: u64,
+    /// Those of this SRT listener. An older one's count for nothing once another one pins the address.
+    pub owner: u64,
+    pub srt: u64,
+}
+
+#[derive(Drop)]
+pub struct Flows {
+    pins: Names<Pins>,
+    /// The SRT listener whose pins count.
+    current: Option<u64>,
+    /// How many SRT listeners there were.
+    owners: u64,
+    // Nothing is kept for an address without a pin.
+    ghost held: { (name : _) → specs.has_pin (specs.at pins name) },
+}
+
+impl Flows {
+    pub fn new(seeds: Seeds) -> Flows
+        ensures { (addr : _) → specs.stack_of result addr ≡ None }
+    {
+        Flows { pins: Names::new(seeds), current: None, owners: 0 }
+    }
+
+    /// How many addresses are pinned, counting those that a former SRT listener has yet to release.
+    pub fn len(&self) -> usize
+        ensures { result ≡ specs.size self.now.pins }
+    {
+        self.pins.len()
+    }
+
+    /// The stack that an address is pinned to.
+    fn stack(&self, from: Addr) -> Option<Route>
+        ensures { result ≡ specs.stack_of self.now from }
+    {
+        let pins = self.pins.get(&from.name())?;
+        if pins.webrtc > 0 {
+            return Some(Route::WebRtc);
+        }
+        if pins.srt > 0 && self.current == Some(pins.owner) { Some(Route::Srt) } else { None }
+    }
+
+    pub fn route(&self, from: Addr, datagram: &[u8]) -> Route
+        ensures pinned { (route : _) → specs.stack_of self.now from ≡ Some route → result ≡ route }
+        ensures quic {
+            specs.stack_of self.now from ≡ None
+            → (result ≡ types.flows-Route.Quic → specs.starts_quic datagram.now ≡ true)
+              × (specs.starts_quic datagram.now ≡ true → result ≡ types.flows-Route.Quic)
+        }
+    {
+        if let Some(route) = self.stack(from) {
+            return route;
+        }
+        match classify(datagram) {
+            Class::Quic => Route::Quic,
+            Class::Ice | Class::Dtls | Class::Rtp => Route::WebRtc,
+            Class::Srt => Route::Srt,
+            Class::Stun => Route::Discard(Discard::Stun),
+            Class::Unknown => Route::Discard(Discard::Unknown),
+        }
+    }
+
+    /// Hands SRT to a new listener. The pins of the one before stop counting at once. None once all numbers were used.
+    pub fn srt_owner(&mut self) -> Option<u64>
+        ensures { self.new.pins ≡ self.old.pins }
+        ensures some { (owner : ℕ) → result ≡ Some owner → (self.new.current ≡ Some owner) × (owner ≡ self.old.owners) }
+    {
+        let owner = self.owners;
+        self.owners = owner.checked_add(1)?;
+        self.current = Some(owner);
+        Some(owner)
+    }
+
+    /// The pins of this SRT listener stop counting, now and later. Nothing happens if another one has replaced it.
+    pub fn retire(&mut self, owner: u64)
+        ensures { (self.new.pins ≡ self.old.pins) × (self.new.owners ≡ self.old.owners) }
+        ensures current { self.new.current ≡ cond (specs.is owner self.old.current) None self.old.current }
+    {
+        if self.current == Some(owner) {
+            self.current = None;
+        }
+    }
+
+    /// Pins an address until its [`release`](Flows::release). False if it did nothing, as for an SRT listener that isn't the
+    /// current one: such a pin must not be released.
+    pub fn pin(&mut self, from: Addr, holder: Holder) -> bool
+        ensures same { (self.new.current ≡ self.old.current) × (self.new.owners ≡ self.old.owners) }
+        ensures refused { result ≡ false → self.new ≡ self.old }
+        ensures pinned { result ≡ true → specs.stack_of self.new from ≢ None }
+        ensures others {
+            (other : _) → specs.same_bytes (specs.name_of from) other ≡ false
+            → specs.at self.new.pins other ≡ specs.at self.old.pins other
+        }
+    {
+        let name = from.name();
+        let was = match self.pins.get(&name) {
+            Some(pins) => *pins,
+            None => Pins { webrtc: 0, owner: 0, srt: 0 },
+        };
+        let next = match holder {
+            Holder::WebRtc => {
+                let Some(webrtc) = was.webrtc.checked_add(1) else { return false };
+                Pins { webrtc, owner: was.owner, srt: was.srt }
+            }
+            Holder::Srt(owner) => {
+                if self.current != Some(owner) {
+                    return false;
+                }
+                let held = if was.owner == owner { was.srt } else { 0 };
+                let Some(srt) = held.checked_add(1) else { return false };
+                Pins { webrtc: was.webrtc, owner, srt }
+            }
+        };
+        self.pins.put(name.to_vec(), next);
+        true
+    }
+
+    /// Gives up one pin of an address. One of a former SRT listener has nothing to give up if another one pinned the address since.
+    pub fn release(&mut self, from: Addr, holder: Holder)
+        ensures same { (self.new.current ≡ self.old.current) × (self.new.owners ≡ self.old.owners) }
+        ensures others {
+            (other : _) → specs.same_bytes (specs.name_of from) other ≡ false
+            → specs.at self.new.pins other ≡ specs.at self.old.pins other
+        }
+        ensures released { specs.at self.new.pins (specs.name_of from) ≡ specs.released holder (specs.at self.old.pins (specs.name_of from)) }
+    {
+        let name = from.name();
+        let was = match self.pins.get(&name) {
+            Some(pins) => *pins,
+            None => return,
+        };
+        let next = match holder {
+            Holder::WebRtc => Pins { webrtc: was.webrtc.saturating_sub(1), owner: was.owner, srt: was.srt },
+            Holder::Srt(owner) => {
+                let srt = if was.owner == owner { was.srt.saturating_sub(1) } else { was.srt };
+                Pins { webrtc: was.webrtc, owner: was.owner, srt }
+            }
+        };
+        if next.webrtc == 0 && next.srt == 0 {
+            self.pins.take(&name);
+        } else {
+            self.pins.put(name.to_vec(), next);
+        }
+    }
+}

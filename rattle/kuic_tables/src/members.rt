@@ -1,0 +1,172 @@
+//! Who is behind each number that a name leads to: an attempt, or a connection that began.
+//!
+//! Every number that [`Routes`] knows is one or the other, and there is none else. So its tables are bounded by the limit of the attempts, and
+//! by how many connections the caller let in.
+
+use crate::attempts::{Attempts, Charged, Limits};
+use crate::routes::Routes;
+use moq_dial::names::Seeds;
+use std::collections::HashMap;
+
+/// How many entries each table has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Sizes {
+    pub attempts: usize,
+    pub connections: usize,
+    /// Both.
+    pub owners: usize,
+    pub names: usize,
+}
+
+#[derive(Drop)]
+pub struct Members<T> {
+    routes: Routes,
+    attempts: Attempts<T>,
+    /// What the caller keeps of each connection. The keys are ours, so they need no seed.
+    connections: HashMap<u64, u64>,
+    ghost valid: { specs.Split routes.owners attempts.attempts connections },
+}
+
+impl<T: Drop> Members<T> {
+    pub fn new(seeds: Seeds, limits: Limits) -> Members<T> {
+        Members { routes: Routes::new(seeds), attempts: Attempts::new(limits), connections: HashMap::new() }
+    }
+
+    /// Starts an attempt. None if there are too many, or all numbers were used.
+    pub fn attempt(&mut self) -> Option<u64> {
+        let id = self.routes.begin()?;
+        if !self.attempts.open(id) {
+            self.routes.end(id);
+            return None;
+        }
+        Some(id)
+    }
+
+    /// Starts a connection, with what the caller keeps of it. None once all numbers were used.
+    pub fn connect(&mut self, kept: u64) -> Option<u64> {
+        let id = self.routes.begin()?;
+        self.connections.insert(id, kept);
+        Some(id)
+    }
+
+    /// Makes an attempt a connection, which keeps its names, and gives what arrived for it.
+    pub fn confirm(&mut self, id: u64, kept: u64) -> Option<Vec<Charged<T>>>
+        ensures { self.new.routes ≡ self.old.routes }
+    {
+        let items = self.attempts.take(id)?;
+        self.connections.insert(id, kept);
+        Some(items)
+    }
+
+    /// Ends an attempt, to which nothing leads from now on. False if there is none.
+    pub fn ignore(&mut self, id: u64) -> bool
+        ensures gone { result ≡ true → (name : _) → specs.at self.new.routes.names name ≢ Some id }
+    {
+        if self.attempts.take(id).is_none() {
+            return false;
+        }
+        self.routes.end(id);
+        true
+    }
+
+    /// Ends a connection, to which nothing leads from now on. False if there is none.
+    pub fn end(&mut self, id: u64) -> bool
+        ensures gone { result ≡ true → (name : _) → specs.at self.new.routes.names name ≢ Some id }
+    {
+        if self.connections.remove(&id).is_none() {
+            return false;
+        }
+        self.routes.end(id);
+        true
+    }
+
+    /// What the caller keeps of a connection. None if there is none.
+    pub fn kept(&self, id: u64) -> Option<u64> {
+        match self.connections.get(&id) {
+            Some(it) => Some(*it),
+            None => None,
+        }
+    }
+
+    /// Keeps something else of a connection. Nothing happens if there is none.
+    pub fn keep(&mut self, id: u64, kept: u64)
+        ensures { self.new.routes ≡ self.old.routes }
+    {
+        if self.connections.contains_key(&id) {
+            self.connections.insert(id, kept);
+        }
+    }
+
+    /// How many there are of each, which is all.
+    pub fn sizes(&self) -> Sizes
+        ensures attempts { result.attempts ≤ self.now.attempts.limits.attempts }
+        ensures owners { result.owners ≡ result.attempts + result.connections }
+        ensures names { result.names ≤ 32 * result.owners }
+    {
+        let routes = self.routes.sizes();
+        Sizes { attempts: self.attempts.len(), connections: self.connections.len(), owners: routes.owners, names: routes.names }
+    }
+
+    // ---- What `Attempts` has
+
+    /// How many attempts there are.
+    pub fn attempts(&self) -> usize {
+        self.attempts.len()
+    }
+
+    pub fn cost(&self) -> u64
+        ensures { result ≤ self.now.attempts.limits.total }
+    {
+        self.attempts.cost()
+    }
+
+    pub fn is_attempt(&self, id: u64) -> bool {
+        self.attempts.is_open(id)
+    }
+
+    /// Keeps an item for an attempt, or drops it.
+    pub fn push(&mut self, id: u64, cost: u64, item: T) -> bool
+        ensures { self.new.routes ≡ self.old.routes }
+    {
+        self.attempts.push(id, cost, item)
+    }
+
+    pub fn first(&self, id: u64) -> Option<&T> {
+        self.attempts.first(id)
+    }
+
+    pub fn first_mut(&mut self, id: u64) -> Option<&mut T>
+    {
+        self.attempts.first_mut(id)
+    }
+
+    // ---- What `Routes` has
+
+    pub fn find(&self, name: &[u8]) -> Option<u64>
+        ensures { result ≡ specs.at self.now.routes.names name.now }
+    {
+        self.routes.find(name)
+    }
+
+    pub fn lead(&mut self, id: u64, role: u64, name: &[u8]) -> bool {
+        self.routes.lead(id, role, name)
+    }
+
+    pub fn count(&self, id: u64, end: u64) -> usize {
+        self.routes.count(id, end)
+    }
+
+    pub fn has_name(&self, id: u64, role: u64) -> bool {
+        self.routes.name(id, role).is_some()
+    }
+
+    /// Makes the name lead nowhere that an owner has in this role. False if it has none.
+    pub fn retire(&mut self, id: u64, role: u64) -> bool
+        ensures gone {
+            result ≡ true → (name : _) → specs.first_in role (specs.held_by self.old.routes.owners id) ≡ Some name
+            → specs.at self.new.routes.names name ≡ None
+        }
+    {
+        self.routes.retire(id, role).is_some()
+    }
+}

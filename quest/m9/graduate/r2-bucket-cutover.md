@@ -1,4 +1,4 @@
-# [XS] Provision mir.moq.dev R2 bucket and cut rattle2 over from GitHub Releases
+# [XS] Cut rattle2 over from GitHub Releases to mir.moq.dev
 
 ## Goal
 

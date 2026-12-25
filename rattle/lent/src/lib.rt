@@ -3,4 +3,4 @@
 #![never_panics]
 
 pub mod cases;
-pub use cases::{Mark, Page, Tally, marked, sum_after, taken};
+pub use cases::{Mark, Page, Scale, Tally, marked, sum_after, taken};

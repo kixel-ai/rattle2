@@ -57,6 +57,24 @@ pub struct lent_Mark_given {
     pub value: MaybeUninit<lent::Mark>,
 }
 
+#[derive(Drop)]
+#[repr(C)]
+pub struct lent_Scale {
+    pub count: u32,
+    pub factor: std::num::MaybeNan<f32>,
+}
+
+#[inline]
+pub fn lower_lent_Scale(it: lent::Scale) -> lent_Scale {
+    let lent::Scale { count: f_count, factor: f_factor } = it;
+    lent_Scale { count: f_count, factor: f_factor }
+}
+
+#[inline]
+pub fn lift_lent_Scale(it: lent_Scale) -> lent::Scale {
+    lent::Scale { count: it.count, factor: it.factor }
+}
+
 pub struct lent_Page {
     pub handle: Handle<lent::Page>,
 }
@@ -94,5 +112,14 @@ pub struct lent_Vec_Mark {
 #[derive(Drop)]
 pub struct lent_Vec_Mark_ref {
     pub lent: Borrow<lent::Mark>,
+}
+
+pub struct lent_String {
+    pub handle: Handle<std::string::String>,
+}
+
+#[derive(Drop)]
+pub struct lent_String_ref {
+    pub lent: Text,
 }
 

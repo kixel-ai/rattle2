@@ -8,6 +8,7 @@ exports = [
   "lent::cases::impl-Page::bytes",
   "lent::cases::impl-Page::new",
   "lent::cases::impl-Page::push",
+  "lent::cases::impl-Scale::count",
   "lent::cases::impl-Tally::add",
   "lent::cases::impl-Tally::new",
   "lent::cases::impl-Tally::page",

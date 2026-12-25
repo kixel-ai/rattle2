@@ -271,12 +271,12 @@ impl Writer<'_> {
                 let zero = self
                     .zero(it)
                     .ok_or("it changes a value that only its crate makes")?;
-                let _ = writeln!(
-                    checks,
-                    "    let mut {name} = {};",
-                    self.lift(it, &format!("std::mem::replace({c}, {zero})"))
-                );
+                // Not before every check passed, as a refused call leaves what C has there.
                 Ok(Pass {
+                    ready: Some(format!(
+                        "let mut {name} = {};",
+                        self.lift(it, &format!("std::mem::replace({c}, {zero})"))
+                    )),
                     end: Some(format!("*{c} = {};", self.lower(it, &name))),
                     ..Pass::plain(format!("&mut {name}"))
                 })

@@ -366,6 +366,26 @@ static void values(void) {
 	CHECK(!boundary_Vec_u32_eq(numbers, boundary_Vec_u32_view((const uint32_t[]){1, 3}, 2), &status) && status == 0);
 }
 
+static void refuses(void) {
+	// A refused call leaves what C lends it as it is.
+	lent_Page *page = lent_Page_new(BYTES(lent, "abc"), &status);
+	lent_Scale scale = {.count = 4, .factor = 2};
+	lent_Scale_count(&scale, lent_Page_as_ref(page), &status);
+	CHECK(status == 0 && scale.count == 7 && scale.factor == 2);
+	lent_Tally *tallied = lent_Tally_new(page, &status);
+	CHECK(status == 0);
+	FAILS(lent_Scale_count(&scale, lent_Page_as_ref(page), &status), SNEK_STATUS_MOVED);
+	CHECK(scale.count == 7 && scale.factor == 2);
+	lent_Tally_free(tallied), lent_Page_free(page);
+	lent_String_ref text;
+	CHECK(lent_String_view("text", 4, &text) && !lent_String_view("\377", 1, &text));
+	CHECK(lent_String_view("text", 4, &text));
+	lent_String *copied = lent_String_clone(text, &status);
+	const lent_String_ref same = lent_String_as_ref(copied, &status);
+	CHECK(lent_String_eq(text, same, &status) && lent_String_hash(text, &status) == lent_String_hash(same, &status) && status == 0);
+	lent_String_free(copied);
+}
+
 // A list that a call only looks at, and one that goes into it.
 static void lists(void) {
 	lent_Vec_Mark *marks = lent_Vec_Mark_new(0);
@@ -458,6 +478,7 @@ int main(void) {
 	at = "borrows", borrows();
 	at = "alone", alone();
 	at = "values", values();
+	at = "refuses", refuses();
 	at = "lists", lists();
 	at = "threads", threads();
 	return 0;

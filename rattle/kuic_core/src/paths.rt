@@ -121,22 +121,6 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         self.carrier = path;
     }
 
-    /// Takes the path after this one into use, by their numbers, or the first. After the last that is the one with the data again. So a
-    /// caller can visit each path, even while that opens or closes others.
-    pub fn visit(&mut self, after: Option<PathId>) -> Option<PathId>
-        ensures lasts { specs.Continues self.old self.new }
-        ensures life { self.new.life ≡ self.old.life }
-        ensures { elim result [ Some next ↦ elim after [ Some it ↦ it.field-0 < next.field-0 | None ↦ ⊤ ] | None ↦ ⊤ ] }
-    {
-        let next = self.after(after);
-        let to = match next {
-            Some(it) => it,
-            None => self.carrier,
-        };
-        self.focus(to);
-        next
-    }
-
     /// Adds a path that sent nothing yet, which isn't in use. Says whether its number was free.
     pub fn add(&mut self, route: Route<C>) -> bool
         requires { specs.Empty route.path.tracked }

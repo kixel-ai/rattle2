@@ -4,6 +4,7 @@ use kio::clock::Instant;
 use kongest::{Controller, Init};
 use kuic_base::varint::VarInt;
 use kuic_fields::Side;
+use kuic_frame::Datagram;
 use kuic_keys::{Keyring, OpenKey};
 use kuic_life::{Due, Life, Lost};
 use kuic_loss::{Context, Role, Shared, arm, check_ack_frequency, on_timeout, probe_timeout};
@@ -14,6 +15,7 @@ use kuic_packets_in::Kept;
 use kuic_paths::{Path, PathData};
 use kuic_route::moves::Controllers;
 use kuic_route::{Around, Ids, Route, Silence};
+use kuic_settings::Config;
 use kuic_timing::ack_frequency::Limits;
 use kuic_timing::{AckFrequencyState, PathTimer, PathTimerTable, earlier};
 use std::time::Duration;
@@ -153,6 +155,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
 
     /// The path's connection IDs.
     pub fn ids_mut(&mut self) -> &mut Ids
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
         ensures { self.new ≡ record self.old { route = record self.old.route { ids = result.new } } }
     {
         &mut self.route.ids
@@ -212,6 +216,15 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
             None => 0,
         };
         self.ring.overhead_1rtt(len, 4)
+    }
+
+    /// The most bytes of a DATAGRAM frame's payload, by what the path carries and what the peer takes, if both ends take any.
+    pub fn max_datagram(&self, config: &Config, most: Option<u64>) -> Option<usize> {
+        config.datagram.receive_buffer?;
+        let mtu = self.route.path.data.current_mtu() as usize;
+        let path = Datagram::max_payload(mtu.saturating_sub(self.overhead()) as u64)?;
+        let peer = Datagram::max_payload(most?)?;
+        usize::try_from(path.min(peer)).ok()
     }
 
     // ---- Its timers
@@ -291,6 +304,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
 
     /// Sets the timer of loss detection again, once something else than a packet changed what it goes by.
     pub fn arm(&mut self, now: Instant, frequency: &AckFrequencyState)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
         ensures same { self.new ≡ record self.old { route = record self.old.route { path = record self.old.route.path { timers = self.new.route.path.timers } } } }
     {
         let context = self.context(now);

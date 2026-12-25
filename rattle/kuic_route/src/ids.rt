@@ -153,11 +153,6 @@ impl Ids {
         self.tell(Event::ForgetToken { path: self.path });
     }
 
-    /// The path's number is spent.
-    pub fn end(&mut self) {
-        self.tell(Event::Gone { path: self.path });
-    }
-
     /// Tells the peer that we use none of these any more.
     fn retire(&mut self, retired: Range<u64>, pending: &mut Retransmits, paths: u64) -> Result<(), TransportError> {
         match pending.retire_range(self.path, retired, paths) {
@@ -266,11 +261,11 @@ impl Ids {
         }
     }
 
-    /// The peer retired an ID of ours, and gets another in its place, unless the path `is_abandoned`.
-    pub fn on_retired_id(&mut self, sequence: u64, is_abandoned: bool, timers: &mut TimerTable) -> Result<(), TransportError> {
+    /// The peer retired an ID of ours, and gets another in its place, unless the path `is_abandoned`. Says whether that is new.
+    pub fn on_retired_id(&mut self, sequence: u64, is_abandoned: bool, timers: &mut TimerTable) -> Result<bool, TransportError> {
         match self.ours.on_cid_retirement(sequence) {
             Err(_) => return Err(violation("RETIRE_CONNECTION_ID for unissued sequence number")),
-            Ok(Retirement::Repeat) => return Ok(()),
+            Ok(Retirement::Repeat) => return Ok(false),
             Ok(Retirement::Retired { replace }) => {
                 self.tell(Event::Retired { path: self.path, sequence });
                 if replace && !is_abandoned {
@@ -280,7 +275,7 @@ impl Ids {
         }
         // It may have been the one that the next ones wait for.
         self.arm_ids(timers);
-        Ok(())
+        Ok(true)
     }
 
     /// Our oldest IDs are to be replaced.

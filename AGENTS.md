@@ -15,7 +15,7 @@ rattle2 is a public set of experiments that compile [Rattle](https://github.com/
 
 You have no training data on Rattle, and it isn't Rust. Before you write any, read the [`rattle`](.agents/skills/rattle/SKILL.md) and [`antt`](.agents/skills/antt/SKILL.md) skills and [rattle/GUIDE.md](rattle/GUIDE.md).
 
-- **Order**: test and time with `just prove --unproved` (it checks no index or overflow), then `just check CRATE --only FUNCTION` until its goals close (a trial, never a proof), then `just prove`. Rely on Rattle's proofs and differential parity tests rather than proof-contract mutant runners.
+- **Order**: test and time with `just prove --unproved` (it checks no index or overflow), then `just check CRATE --only FUNCTION,FUNCTION` until its goals close (a trial, never a proof), then `just prove`. Find lemmas and their imports with `just lookup WORD...`. Rely on Rattle's proofs and differential parity tests rather than proof-contract mutant runners.
 - **Buffers**: `std::slot::{Slot, Slots}`, not raw pointers or `Vec<Option<T>>`.
 - **Linear by default**: a value must be used up. Opt out with `#[derive(Drop)]`, or `#[derive_where(Drop)]` to ask nothing of `T`.
 - **Locks**: `Mutex<T, Leveled>`. `lock()` gives the guard, with no `.unwrap()`. Never `drop(guard)`: call `guard.unlock()` or end the scope.

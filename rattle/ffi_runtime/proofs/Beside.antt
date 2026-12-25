@@ -1,0 +1,164 @@
+-- What a life and the absence of one say of a piece that somebody else has.
+from RattleGenerated.Prelude use ThisTarget
+mod Beside {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, suc, ◌≤◌
+from Rattle.core.specs.Cells.Counting {𝓁} use halved_times
+from RattleContracts.Threads.Keys {𝓁} use key
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    and_scalar, asking_only, calls_down, finding, naming_latest_pointer, only_starred, passing_in, starred_part, with_plain
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use
+    Means, as_tuple, look_at, owned_in, owned_out, tuple_in, tuple_parts, with_a_parameter, without_parameters
+from Rattle.core.specs.Lemmas.Written use asked_possible, with_clause
+use Rattle.ffi_runtime.contracts {𝓁} as contracts
+use Rattle.ffi_runtime.crate.goals {𝓁} as goals
+use Rattle.ffi_runtime.crate.src
+use Rattle.ffi_runtime.types {𝓁} as types
+from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
+from RattleAssertions.Quantifiers use exists
+from RattleAssertions.Shares use Share, whole
+from RattleContracts.Steps use implementing
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.DataType {𝓁} use fields_use, fixed_in, parameter_in, structure_in
+from RattleDescriptions.Derived {𝓁} use arguments_of
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Pointer, Value, aggregate, ptr, to_values
+from RattleOwnership.Alive {𝓁} use alive
+from RattleOwnership.Formula {𝓁} use Definition, fdead, fown, fpoints, fvariable
+from RattleOwnership.Formula.Forms {𝓁} use flent_place
+from RattleOwnership.Meaning {𝓁} use defining, mean, own, shared
+from RattleOwnership.Model use Model, left_of, number_of, right_of
+from RattleOwnership.Name {𝓁} use Name, concrete_of, elastic, item
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Stored.Setting {𝓁} use Defines, included
+from RattleOwnership.Stored.World {𝓁} use world, ◌⇛◌
+from RattleOwnership.References use pointer_model, variant
+from RattleOwnership.Values use first_value, other_values, pointer_of
+from RattleSep.Obtaining use learn
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Steps {𝓁} use assigning, returning, rewriting, typing
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use under, alone, along, assoc, assoc', comm, first, itself, mono, same, add_emp, second, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, for_each_beside
+from RattleSpecs.Proofs.SepScript {𝓁} use basic, begin, by, entailed, finish, have, update, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use goal_contract, known_by
+from RattleOwnership.Lifetime use Lifetime, ◌⊑◌
+from RattleAssertions.Derived {𝓁} use Update
+from RattleOwnership.Proofs.Lifetime use ⊑_trans
+from RattleSep.Places.Laws {𝓁} use points_join, points_split
+from RattleSep.Script {𝓁} use ◌▸◌
+from RattleTypes.Lifetime use meet_left, meet_right, ⊑_refl
+from RattleTypes.Builtin.Owned {𝓁} use data_in
+from RattleTypes.Builtin.Shared {𝓁} use borrow_peek, both_included, freeze_bytes, lent_place, place_lent, readable, ref_in, ref_out
+from RattleTypes.Rules.Borrows {𝓁} use
+    borrow_open, fractured_included, fractured_twice, lend, lend_one, outlives, take_back
+from RattleTypes.Rules.Inclusion {𝓁} use included_trans, included_twice
+from RattleTypes.Rules.Ownership {𝓁} use Shares, share, shared_included, shared_twice
+from RattleTyping.Givens {𝓁} use use_among
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use ap, refl, subst, sym, ◌≡◌
+from RattleTypes.Alive {𝓁} use alive_or_dead
+from RattleTypes.Rules.Inclusion {𝓁} use extend
+from RattleTypes.Stored.World {𝓁} use on_borrows
+
+from RattleAssertions.Quantifiers use truth
+from RattleSep.Ghost {𝓁} use halve, rejoin
+from RattleTypes.Rules.Borrows {𝓁} use borrow_close, fractured_open
+from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use piece_shares
+from Rattle.ffi_runtime.crate.proofs.Life {𝓁} use life_in, same_name, two_names
+from Rattle.ffi_runtime.specs.Life use
+    as_now, atom_in, counter_in, going_on, life_definition, name_in, now_in, out_in, piece_definition, piece_lent,
+    vacant_definition
+from RattleSpecs.Proofs.SepQuantifiers use give
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  abbrev says : Model → Share → Assertion
+  says i q = mean (fvariable (name_in i) q (as_now (atom_in (now_in i)) (counter_in (now_in i))))
+
+  -- For as long as the piece is lent, whatever its variable refutes or settles is so.
+  read_piece : (G : Assertion) (τ : _) (κ : Lifetime) (i : Model) (Q : Assertion) (P : Type 0)
+      → τ.lifetime ⊑ κ
+      → ((q : Share) → Q ∗ says i q ⊢ truth P)
+      → Update (world G) ((Q ∗ mean (piece_lent κ i)) ∗ alive τ) ((Q ∗ truth P) ∗ alive τ)
+  read_piece G τ κ i Q P live law = by do
+      begin [ "all", "alive" ]
+      have [ "all" ] [ "mine", "part" ] (mono itself (second _))
+      update [ "part", "alive" ] [ "opened" ] (
+          fractured_open G τ (record { split = λ q. halve _ _ q _; join = λ q. rejoin _ _ q _ }) live)
+      q ← obtain "opened" itself
+      have [ "opened" ] [ "opened", "part" ] itself
+      known ← learn [ "mine", "part" ] (law q)
+      update [ "opened", "part" ] [ "_", "alive" ] (borrow_close G κ τ _)
+      finish [ "mine", "alive" ] (mono (add_emp ⨾ mono (give known) itself ⨾ comm _ _) itself)
+
+  pub life-impl-Vacant-beside-by_hand : goals.life-impl-Vacant-beside
+  life-impl-Vacant-beside-by_hand G B x uses _ _ =
+      let K = known_by G B.callees goals.life-impl-Vacant-beside-uses uses in
+      let has = use_among G B.callees goals.life-impl-Vacant-beside-uses uses in
+      implementing src.life-impl-Vacant-beside [] (goal_contract contracts.life-impl-Vacant-beside-contract none B x) K refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          let κ = a.ghost.0 0
+          let mine = without_parameters types.life-Vacant-head (λ _. vacant_definition) (has contracts.life-Vacant-ownership refl)
+          let piece = without_parameters types.life-Piece-head (λ _. piece_definition) (has contracts.life-Piece-ownership refl)
+          let m = left_of a.models
+          let i = left_of (right_of a.models)
+          let q = first_value (other_values a.values)
+          have [ "pre" ] [ "mine", "piece" ] (
+              first _ ⨾ mono (owned_out mine _ _ _) (first _ ⨾ ref_out κ types.life-Piece-name i q))
+          last ← obtain "mine" itself
+          let live = ⊑_trans lasts (meet_left κ _)
+          update [ "piece", "alive" ] [ "part", "alive" ] (
+              look_at piece (concrete_of types.life-Piece-name) τ i (pointer_of q) (mean (piece_lent κ i)) live
+                (piece_shares i (pointer_of q) τ.lifetime κ))
+          update [ "mine", "part", "alive" ] [ "mine", "known", "alive" ] (
+              entailed (assoc' _ _ _)
+              ▸ read_piece emp τ κ i (mean (fvariable (number_of m) whole last)) (number_of m ≡ name_in i → ⊥) live
+                  (λ q. two_names (number_of m) (name_in i) q last _)
+              ▸ entailed (assoc _ _ _))
+          known ← obtain "known" itself
+          past_copies refl
+          returning refl
+          leaving [ "mine" ] refl (
+              choosing _ m
+                (choosing _ last itself ⨾ owned_in mine _ _ _ ⨾ with_clause λ _. record { same = refl; none = known }))
+
+  pub life-impl-Life-agrees-by_hand : goals.life-impl-Life-agrees
+  life-impl-Life-agrees-by_hand G B x uses _ _ =
+      let K = known_by G B.callees goals.life-impl-Life-agrees-uses uses in
+      let has = use_among G B.callees goals.life-impl-Life-agrees-uses uses in
+      implementing src.life-impl-Life-agrees [] (goal_contract contracts.life-impl-Life-agrees-contract none B x) K refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          let κ = a.ghost.0 0
+          let mine = without_parameters types.life-Life-head (λ _. life_definition) (has contracts.life-Life-ownership refl)
+          let piece = without_parameters types.life-Piece-head (λ _. piece_definition) (has contracts.life-Piece-ownership refl)
+          let m = left_of a.models
+          let i = left_of (right_of a.models)
+          let q = first_value (other_values a.values)
+          facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+          have [ "pre" ] [ "mine", "piece" ] (
+              first _ ⨾ mono (owned_out mine _ _ _) (first _ ⨾ ref_out κ types.life-Piece-name i q))
+          let live = ⊑_trans lasts (meet_left κ _)
+          update [ "piece", "alive" ] [ "part", "alive" ] (
+              look_at piece (concrete_of types.life-Piece-name) τ i (pointer_of q) (mean (piece_lent κ i)) live
+                (piece_shares i (pointer_of q) τ.lifetime κ))
+          let now = now_in m
+          update [ "mine", "part", "alive" ] [ "mine", "known", "alive" ] (
+              entailed (assoc' _ _ _)
+              ▸ read_piece emp τ κ i (mean (going_on (name_in m) (atom_in now) (counter_in now) (out_in m)))
+                  (as_now (atom_in (now_in i)) (counter_in (now_in i)) ≡ as_now (atom_in now) (counter_in now)) live
+                  (λ q. mono itself (along (λ n. mean (fvariable n q (as_now (atom_in (now_in i)) (counter_in (now_in i))))) facts.1.0)
+                    ⨾ same_name (name_in m) (atom_in now) (counter_in now) (out_in m) q _)
+              ▸ entailed (assoc _ _ _))
+          known ← obtain "known" itself
+          past_copies refl
+          returning refl
+          leaving [ "mine" ] refl (
+              choosing _ m (
+                life_in (name_in m) (atom_in (now_in m)) (counter_in (now_in m)) (out_in m)
+                ⨾ owned_in mine _ _ _
+                ⨾ with_clause λ _. record { same = refl; its_piece = ap atom_in known }))
+

@@ -4,7 +4,7 @@ from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Cells.Counting use fcounted, fpiece
 from RattleAssertions.Shares use Share, whole
 from RattleOwnership.Atom use is_atom_alive
-from RattleOwnership.Formula use Definition, Formula, fatom, fdead, fincluded, fvariable, ◌⋆◌
+from RattleOwnership.Formula use Definition, Formula, fatom, fdead, ffractured, fincluded, fvariable, ◌⋆◌
 from RattleOwnership.Formula.Binders use fsome
 from RattleOwnership.Formula.Forms use ffalse
 from RattleOwnership.Lifetime use Lifetime
@@ -90,9 +90,15 @@ mod _ {𝓁} where
     pinned = none;
   }
 
+  -- Whoever may read a piece knows that its life lasts as long, and what goes on under its name.
+  abbrev pub piece_lent : Lifetime → Model → Formula {𝓁}
+  piece_lent κ m =
+      fincluded κ (lasting (atom_in (now_in m)))
+      ⋆ ffractured κ λ q. fvariable (name_in m) q (as_now (atom_in (now_in m)) (counter_in (now_in m)))
+
   abbrev pub piece_definition : Definition {𝓁}
   piece_definition = record {
     owned = λ m _. let now = now_in m in a_piece (name_in m) (atom_in now) (counter_in now);
-    lent = λ κ m _. fincluded κ (lasting (atom_in (now_in m)));
+    lent = λ κ m _. piece_lent κ m;
     pinned = none;
   }

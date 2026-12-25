@@ -1,0 +1,178 @@
+//! One allocation for a value and all that says who may use it. Its two parts are lent apart from each other: the first one to
+//! whoever owns the block, and the room for as long as each use of the value lasts.
+//!
+//! All that these functions do at run time is to pass a pointer on.
+
+ghost { use Rattle.core.specs.Traits.Clone as clone };
+ghost { use Rattle.core.specs.Unsafe.Slot as slot };
+
+use crate::life::{Ended, Idle, Piece};
+use std::boxed::Box;
+use std::cell::UnsafeCell;
+use std::marker::{Owns, PhantomData};
+use std::ptr::NonNull;
+use std::slot::{Slot, empty_array};
+
+/// What one block holds.
+pub struct Both<A, B> {
+    pub head: A,
+    pub room: B,
+}
+
+/// A place, with what is in it, inside a block that something else frees. It is linear, so the block can't go before it is back.
+pub struct Spot<X>(pub(crate) *mut X);
+
+unsafe impl<X> Owns for Spot<X> {
+    ghost Value = { specs.block.Spot X };
+    ghost decode = { λ ends model. specs.block.spot_of (X-decode ends) model };
+    ghost agrees = { true };
+    ghost definition = { specs.block.spot_definition Self-mir X-name };
+}
+
+unsafe impl<X: Send> Send for Spot<X> {}
+unsafe impl<X: Sync> Sync for Spot<X> {}
+
+/// The right to free a block, once both of its places are back.
+pub struct Hull<A, B>(*mut Both<A, B>);
+
+unsafe impl<A, B> Owns for Hull<A, B> {
+    ghost Value = { specs.block.Hull };
+    ghost decode = { λ _. specs.block.hull_of };
+    ghost definition = { specs.block.hull_definition Self-mir A-name B-name };
+}
+
+unsafe impl<A, B> Send for Hull<A, B> {}
+unsafe impl<A, B> Sync for Hull<A, B> {}
+
+/// A block whose first part is lent for a lifetime. Each of its owners has a copy, and a piece of the lifetime. Whoever has all
+/// of it may end it, and gets the first part back, and the right to free the block. It is never null, so an `Option` of one is as large.
+/// The cell only keeps its parameters from varying.
+pub struct Shelf<A, B>(NonNull<UnsafeCell<Both<A, B>>>);
+
+unsafe impl<A, B> Owns for Shelf<A, B> {
+    ghost Value = { specs.block.Shelf A };
+    ghost decode = { λ ends model. specs.block.shelf_of (A-decode ends) model };
+    ghost agrees = { true };
+    ghost definition = { specs.block.shelf_definition Self-mir A-name B-name };
+}
+
+unsafe impl<A: Send + Sync, B> Send for Shelf<A, B> {}
+unsafe impl<A: Send + Sync, B> Sync for Shelf<A, B> {}
+
+impl<A, B> Copy for Shelf<A, B> {}
+
+impl<A, B> Clone for Shelf<A, B> {
+    ghost is_clone = { clone.Equal };
+    ghost exact = { clone.always };
+
+    #[inline]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<X> Spot<X> {
+    #[inline]
+    #[total]
+    pub fn as_mut(&mut self) -> &mut X
+        ensures now { result.old ≡ self.old.value }
+        ensures then { self.new ≡ record self.old { value = result.new } }
+    {
+        unsafe { &mut *self.0 }
+    }
+}
+
+impl<T> Spot<T> {
+    /// The same place, which may be empty from now on.
+    #[inline]
+    #[total]
+    pub fn into_slot(self) -> Spot<Slot<T>>
+        ensures { result ≡ record { at = self.at; value = Some self.value } }
+    {
+        let (spot, _) = self.as_slot(empty_array());
+        spot
+    }
+
+    /// The array has no bytes. It shows the logic that a slot has a layout.
+    #[inline]
+    #[total]
+    fn as_slot(self, layout: [Slot<T>; 0]) -> (Spot<Slot<T>>, [Slot<T>; 0])
+        ensures { result.0 ≡ record { at = self.at; value = Some self.value } }
+    {
+        let Spot(place) = self;
+        (Spot(place as *mut Slot<T>), layout)
+    }
+}
+
+impl<T> Spot<Slot<T>> {
+    /// The place of the value itself.
+    #[inline]
+    #[total]
+    pub fn filled(self) -> Spot<T>
+        requires { slot.IsFull self.value }
+        ensures { (result.at ≡ self.at) × (self.value ≡ Some result.value) }
+    {
+        let Spot(place) = self;
+        Spot(place as *mut T)
+    }
+}
+
+impl<A, B> Shelf<A, B> {
+    #[inline]
+    #[total]
+    pub fn get<'a>(self, piece: &'a Piece) -> &'a A
+        requires { piece.now.atom ≡ self.atom }
+        ensures { result.now ≡ self.value }
+    {
+        let block = self.0.as_ptr() as *mut Both<A, B>;
+        unsafe { &(*block).head }
+    }
+
+    #[inline]
+    #[total]
+    pub fn end(self, idle: Idle) -> (Spot<A>, Hull<A, B>)
+        requires { idle ≡ self.atom }
+        ensures head { (result.0.value ≡ self.value) × (result.0.at ≡ result.1.head) }
+        ensures room { result.1.room ≡ self.room }
+    {
+        let Idle(_) = idle;
+        let block = self.0.as_ptr() as *mut Both<A, B>;
+        (Spot(unsafe { &raw mut (*block).head }), Hull(block))
+    }
+}
+
+impl<A, B> Hull<A, B> {
+    #[inline]
+    #[total]
+    pub fn open(both: Box<Both<A, B>>) -> (Hull<A, B>, Spot<A>, Spot<B>)
+        ensures head { (result.1.value ≡ both.head) × (result.1.at ≡ result.0.head) }
+        ensures room { (result.2.value ≡ both.room) × (result.2.at ≡ result.0.room) }
+    {
+        let block = unsafe { Box::into_raw_linear(both) };
+        (Hull(block), Spot(unsafe { &raw mut (*block).head }), Spot(unsafe { &raw mut (*block).room }))
+    }
+
+    /// Lends the first part for the lifetime of this piece.
+    #[inline]
+    #[total]
+    pub fn shelve(self, head: Spot<A>, piece: &Piece) -> Shelf<A, B>
+        requires { head.at ≡ self.head }
+        ensures { result ≡ record { atom = piece.now.atom; room = self.room; value = head.value } }
+    {
+        let Spot(_) = head;
+        let Hull(block) = self;
+        Shelf(unsafe { NonNull::new_unchecked(block as *mut UnsafeCell<Both<A, B>>) })
+    }
+
+    #[inline]
+    #[total]
+    pub fn join(self, head: Spot<A>, room: Spot<B>) -> Box<Both<A, B>>
+        requires { (head.at ≡ self.head) × (room.at ≡ self.room) }
+        ensures { result ≡ record { head = head.value; room = room.value } }
+    {
+        let Spot(_) = head;
+        let Spot(_) = room;
+        let Hull(block) = self;
+        unsafe { Box::from_raw(block) }
+    }
+}

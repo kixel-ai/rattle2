@@ -1,0 +1,648 @@
+//! One track, and the feeds that write to it.
+
+ghost { from native.List use get_elem? as item_at };
+
+use crate::command::{Command, Owed};
+use crate::feeds::{Feed, cap, forgo, leave, needs, owed, retire, source_of, writes};
+use crate::sets::{add, both, hull, take};
+use rangemap::set::RangeSet;
+use std::ops::Range;
+
+/// How often a route is asked for the rest of a group. moq-net has the same limit, and also counts the subscription of a new route.
+const ASKS: u32 = 2;
+
+/// The runs of settled groups that are told apart. moq-net has as many, and then ends the reader.
+const MAX_RUNS: usize = 4096;
+
+/// A group that has begun and isn't whole.
+pub struct Open {
+    /// Who writes it, or did last.
+    pub(crate) feed: u64,
+    pub(crate) source: u64,
+    /// How often the route was asked for the rest of it.
+    pub(crate) asks: u32,
+    pub(crate) owed: Owed,
+}
+
+/// Whether a feed may write a group that it brings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Begin {
+    /// Nobody began it.
+    New,
+    /// It goes on where the last feed got to, which writes it no more.
+    Rest,
+    /// It came, this feed isn't to bring it, or another one does and stays.
+    No,
+}
+
+/// What became of each group of a track, and which feed brings what is left.
+///
+/// It is linear, and ends by [`Resume::close`]. Each group that has begun is an [`Owed`] in it.
+pub struct Resume {
+    /// The groups that readers want, also each that one of them is in.
+    pub(crate) wanted: RangeSet,
+    /// Those that came whole, that aren't there, or that were given up. No feed is asked for one again.
+    pub(crate) settled: RangeSet,
+    /// Those of the settled ones that only the routes so far didn't have, so the next one is asked for them.
+    pub(crate) lost: RangeSet,
+    /// What the route doesn't have. It isn't asked for these again.
+    pub(crate) refused: RangeSet,
+    pub(crate) open: Vec<Open>,
+    pub(crate) feeds: Vec<Feed>,
+    /// The source that is asked now. While there is none, the front owes the next one, or `release`.
+    pub(crate) route: Option<u64>,
+    /// The feed of what is to come.
+    pub(crate) live: Option<u64>,
+    /// Where the route took over. No other source brings a group from here on.
+    pub(crate) from: u64,
+    /// No other route comes after this one.
+    pub(crate) is_last: bool,
+    /// The newest group that began.
+    top: Option<u64>,
+    next: u64,
+    is_ended: bool,
+    is_over: bool,
+}
+
+impl Resume {
+    pub fn new() -> Resume
+        ensures { specs.Well result }
+    {
+        Resume {
+            wanted: RangeSet::new(),
+            settled: RangeSet::new(),
+            lost: RangeSet::new(),
+            refused: RangeSet::new(),
+            open: Vec::new(),
+            feeds: Vec::new(),
+            route: None,
+            live: None,
+            from: 0,
+            is_last: false,
+            top: None,
+            next: 0,
+            is_ended: false,
+            is_over: false,
+        }
+    }
+
+    /// The newest group that began.
+    pub fn newest(&self) -> Option<u64> {
+        self.top
+    }
+
+    fn feed(&mut self, source: u64, owes: RangeSet) -> u64
+        ensures {
+            self.new ≡ record self.old {
+                feeds = self.old.feeds ++ [ record { id = result; source = source; owes = owes } ];
+                next = self.new.next
+            }
+        }
+    {
+        let id = self.next;
+        self.next = id.saturating_add(1);
+        self.feeds.push(Feed { id, source, owes });
+        id
+    }
+
+    // ---- The front
+
+    /// The front reads the track from this source now: its `Splice` and its `Reroute`.
+    pub fn splice(&mut self, source: u64, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures route { (self.new.route ≡ Some source) × (self.new.wanted ≡ self.old.wanted) }
+        ensures asked {
+            (key : ℕ) → specs.covers self.new.wanted key ≡ true → specs.covers self.new.settled key ≡ false
+            → (specs.is_owed_by source key self.new.feeds ≡ true)
+              × ((specs.is_asked source key out.new ≡ true) ⊎ (specs.is_owed_by source key self.old.feeds ≡ true))
+        }
+        ensures told { specs.Tells self.old self.new out.new }
+        ensures grows { specs.Grows out.old out.new }
+        ensures ends { specs.Ends self.old self.new }
+    {
+        let from = self.top.unwrap_or(0);
+        self.feeds = cap(std::mem::replace(&mut self.feeds, Vec::new()), from, out);
+        self.route = Some(source);
+        self.from = from;
+        self.live = None;
+        self.refused = RangeSet::new();
+        take(&mut self.settled, &self.lost);
+        self.lost = RangeSet::new();
+        // The route is asked for the rest of each now. A source that served before starts anew.
+        'open: for it in self.open.iter_mut() {
+            it.asks = 1;
+        }
+        if !self.is_ended {
+            self.subscribe(source, out);
+        }
+        // It is asked for what the others may still bring too, also the rest of the groups that they are in.
+        self.settle(out);
+    }
+
+    /// Nobody reads the track now. The groups that nobody wants any more are dropped, and may begin again.
+    pub fn park(&mut self, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
+    {
+        'feeds: for feed in std::mem::replace(&mut self.feeds, Vec::new()) {
+            out.push(Command::Stop { feed: feed.id });
+        }
+        self.unroute();
+        self.settle(out);
+    }
+
+    /// The front is over, so no other source comes.
+    pub fn release(&mut self, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
+    {
+        self.is_last = true;
+        self.settle(out);
+    }
+
+    /// The track has no group from `end` on.
+    pub fn finish(&mut self, end: u64, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures told {
+            (key : ℕ) → key < end → specs.covers self.old.settled key ≡ false → specs.covers self.new.settled key ≡ true
+            → specs.is_told key out.new ≡ true
+        }
+        ensures ends { specs.Ends self.old self.new }
+    {
+        self.settled.insert(&(end..u64::MAX));
+        self.is_ended = true;
+        self.settle(out);
+    }
+
+    // ---- The readers
+
+    /// The readers want these groups now. What a feed gave up is asked for again if it wasn't wanted then.
+    pub fn want(&mut self, wanted: RangeSet, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures wants { self.new.wanted ≡ wanted }
+        ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
+    {
+        self.wanted = wanted;
+        self.settle(out);
+    }
+
+    /// A reader wants these groups that came or were given up, and that the engine doesn't have any more.
+    pub fn reopen(&mut self, groups: &Range<u64>, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
+    {
+        self.settled.remove(groups);
+        self.settle(out);
+    }
+
+    // ---- The routes
+
+    /// This source is gone. The front says which one comes next, or that none does.
+    pub fn gone(&mut self, source: u64, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures route { self.new.route ≢ Some source }
+        ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
+    {
+        self.feeds = leave(std::mem::replace(&mut self.feeds, Vec::new()), source);
+        if self.route == Some(source) {
+            self.unroute();
+        }
+        self.settle(out);
+    }
+
+    /// A feed brings this group. Only what this allows may be written. Of a group that has begun, call it once the feed has more than what
+    /// came: by then, the one that wrote it is behind, and the source that is asked now may take over.
+    pub fn begin(&mut self, feed: u64, key: u64) -> Begin
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures once {
+            result ≡ types.resume-Begin.New
+            → (specs.covers self.old.settled key ≡ false) × (specs.is_open key self.old.open ≡ false)
+              × (specs.is_writer feed key self.new.open ≡ true)
+        }
+        ensures alone {
+            result ≡ types.resume-Begin.Rest
+            → (specs.covers self.old.settled key ≡ false) × (specs.is_open key self.old.open ≡ true)
+              × (specs.is_writer feed key self.new.open ≡ true)
+        }
+        ensures allowed { result ≢ types.resume-Begin.No → specs.is_written feed key self.old.feeds ≡ true }
+        ensures settles { self.new.settled ≡ self.old.settled }
+    {
+        if self.settled.contains(key) || !writes(&self.feeds, feed, key) {
+            return Begin::No;
+        }
+        let Some(source) = source_of(&self.feeds, feed) else { return Begin::No };
+        let Some(index) = self.find(key) else {
+            self.open.push(Open { feed, source, asks: 0, owed: Owed::new(key) });
+            self.top = Some(self.top.unwrap_or(0).max(key));
+            return Begin::New;
+        };
+        let (last, writer) = (self.open[index].feed, self.open[index].source);
+        if last == feed {
+            return Begin::No;
+        }
+        if writes(&self.feeds, last, key) {
+            if self.route != Some(source) || writer == source {
+                self.refuse(feed, key);
+                return Begin::No;
+            }
+            // Who waits for a route that was replaced isn't left there.
+            self.refuse(last, key);
+        }
+        let it = &mut self.open[index];
+        if writer != source {
+            it.asks = 1;
+        }
+        it.feed = feed;
+        it.source = source;
+        Begin::Rest
+    }
+
+    /// No source is asked now.
+    fn unroute(&mut self)
+        ensures rest { self.new ≡ record self.old { route = None; live = None; refused = [] } }
+        ensures under { specs.IsUnder self.new }
+    {
+        self.route = None;
+        self.live = None;
+        self.refused = RangeSet::new();
+    }
+
+    /// This feed doesn't bring this group any more.
+    fn refuse(&mut self, feed: u64, key: u64)
+        ensures is { specs.Forgoes self.old self.new }
+        ensures written {
+            (id other : ℕ) → (eqb id feed && eqb other key) ≡ false
+            → specs.is_written id other self.new.feeds ≡ specs.is_written id other self.old.feeds
+        }
+        ensures owed { (other : ℕ) → other ≢ key → specs.is_owed other self.new.feeds ≡ specs.is_owed other self.old.feeds }
+    {
+        let mut less = RangeSet::new();
+        less.insert(&(key..key.saturating_add(1)));
+        self.feeds = forgo(std::mem::replace(&mut self.feeds, Vec::new()), feed, &less);
+    }
+
+    /// Nor any of these.
+    fn forgo(&mut self, feed: u64, groups: &Range<u64>)
+        ensures { specs.Forgoes self.old self.new }
+    {
+        let mut less = RangeSet::new();
+        less.insert(groups);
+        self.feeds = forgo(std::mem::replace(&mut self.feeds, Vec::new()), feed, &less);
+    }
+
+    fn find(&self, key: u64) -> Option<usize>
+        ensures {
+            elim result [
+                Some index ↦ (index < length self.now.open) × (it : _) × (item_at self.now.open index ≡ Some it) × (it.owed.group ≡ key)
+                | None ↦ specs.is_open key self.now.open ≡ false
+            ]
+        }
+    {
+        let mut index = 0;
+        'open: while index < self.open.len() {
+            if self.open[index].owed.group() == key {
+                return Some(index);
+            }
+            index += 1;
+        }
+        None
+    }
+
+    /// Where the group is, if this feed writes it.
+    fn written(&self, feed: u64, key: u64) -> Option<usize>
+        ensures {
+            elim result [
+                Some index ↦ (index < length self.now.open) × (it : _) × (item_at self.now.open index ≡ Some it) × (it.owed.group ≡ key)
+                  × (it.feed ≡ feed) × (specs.is_written feed key self.now.feeds ≡ true)
+                | None ↦ ⊤
+            ]
+        }
+    {
+        let index = self.find(key)?;
+        if self.open[index].feed == feed && writes(&self.feeds, feed, key) { Some(index) } else { None }
+    }
+
+    /// Whether this feed writes the group. One that ended it, or that was replaced, doesn't.
+    pub fn is_writer(&self, feed: u64, key: u64) -> bool {
+        self.written(feed, key).is_some()
+    }
+
+    /// The group is whole, and its last frame came. False if this feed doesn't write it.
+    ///
+    /// If a source ended it and may not have had all of it, as one that was replaced meanwhile, that is a [`Resume::cut`].
+    pub fn whole(&mut self, feed: u64, key: u64, out: &mut Vec<Command>) -> bool
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures writes { result ≡ true → specs.is_written feed key self.old.feeds ≡ true }
+        ensures told {
+            (other : ℕ) → other ≢ key → specs.covers self.old.settled other ≡ false → specs.covers self.new.settled other ≡ true
+            → specs.is_told other out.new ≡ true
+        }
+        ensures done { result ≡ true → key < 2 ^ 64 - 1 → specs.covers self.new.settled key ≡ true }
+        ensures ends { specs.Ends self.old self.new }
+    {
+        let Some(index) = self.written(feed, key) else { return false };
+        let Open { feed: _, source: _, asks: _, owed } = self.open.remove(index);
+        owed.settle();
+        self.settled.insert(&(key..key.saturating_add(1)));
+        self.settle(out);
+        true
+    }
+
+    /// The group ended before it was whole, or its stream did. The rest is asked for again. False if this feed doesn't write it.
+    pub fn cut(&mut self, feed: u64, key: u64, out: &mut Vec<Command>) -> bool
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures writes { result ≡ true → specs.is_written feed key self.old.feeds ≡ true }
+        ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
+    {
+        let Some(index) = self.written(feed, key) else { return false };
+        let it = &mut self.open[index];
+        let is_verdict = self.route == Some(it.source);
+        let was_asked = it.asks >= ASKS;
+        if is_verdict && !was_asked {
+            it.asks += 1;
+        }
+        self.refuse(feed, key);
+        if is_verdict && was_asked {
+            self.refused.insert(&(key..key.saturating_add(1)));
+        }
+        self.settle(out);
+        true
+    }
+
+    /// These were never made, or nobody waits for them any more.
+    pub fn skip(&mut self, groups: &Range<u64>, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures told {
+            (key : ℕ) → specs.among groups.now key ≡ false → specs.covers self.old.settled key ≡ false → specs.covers self.new.settled key ≡ true
+            → specs.is_told key out.new ≡ true
+        }
+        ensures ends { specs.Ends self.old self.new }
+    {
+        self.settled.insert(groups);
+        self.settle(out);
+    }
+
+    /// The live feed starts at this group, so the source is asked for what is before.
+    pub fn start(&mut self, feed: u64, first: u64, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
+    {
+        if self.live == Some(feed) {
+            self.forgo(feed, &(0..first));
+            self.settle(out);
+        }
+    }
+
+    /// The feed doesn't bring these. If its source is the one that is asked now, then that isn't asked again.
+    pub fn drop(&mut self, feed: u64, groups: &Range<u64>, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
+    {
+        let source = source_of(&self.feeds, feed);
+        if source.is_some() && source == self.route {
+            self.refused.insert(groups);
+        }
+        self.forgo(feed, groups);
+        self.settle(out);
+    }
+
+    /// The feed ended, and brings nothing more. After the feed of what is to come, that is up to another source. After any other one, its
+    /// source isn't asked again for what the feed still owed.
+    pub fn end(&mut self, feed: u64, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
+        ensures refuses {
+            (key : ℕ) → specs.covers self.new.refused key ≡ true
+            → (specs.covers self.old.refused key ≡ true) ⊎ (specs.is_written feed key self.old.feeds ≡ true)
+        }
+    {
+        if self.live == Some(feed) {
+            self.forgo(feed, &(0..u64::MAX));
+            self.unroute();
+            self.settle(out);
+        } else {
+            // Its source may still be asked for all that this feed wasn't.
+            if source_of(&self.feeds, feed) == self.route {
+                let owes = owed(&self.feeds, feed);
+                add(&mut self.refused, &owes);
+            }
+            self.forgo(feed, &(0..u64::MAX));
+            self.settle(out);
+        }
+    }
+
+    // ---- What follows
+
+    /// Has the route bring what is to come.
+    fn subscribe(&mut self, source: u64, out: &mut Vec<Command>)
+        requires { (self.old.route ≡ Some source) × specs.IsUnder self.old }
+        ensures under { specs.IsUnder self.new }
+        ensures asked {
+            (key : ℕ) → specs.is_owed_by source key self.new.feeds ≡ true
+            → (specs.is_owed_by source key self.old.feeds ≡ true) ⊎ (specs.is_asked source key out.new ≡ true)
+        }
+        ensures rest { self.new ≡ record self.old { feeds = self.new.feeds; live = self.new.live; next = self.new.next } }
+        ensures grows { specs.Grows out.old out.new }
+    {
+        let from = self.from;
+        let mut owes = RangeSet::new();
+        owes.insert(&(from..u64::MAX));
+        let feed = self.feed(source, owes);
+        self.live = Some(feed);
+        out.push(Command::Subscribe { feed, source, from });
+    }
+
+    /// Asks this source for all of these at once.
+    fn ask(&mut self, source: u64, groups: RangeSet, out: &mut Vec<Command>)
+        requires { self.old.route ≡ Some source }
+        ensures asked {
+            (key : ℕ) → specs.covers groups key ≡ true
+            → (specs.is_owed_by source key self.new.feeds ≡ true) × (specs.is_asked source key out.new ≡ true)
+        }
+        ensures still {
+            (of : Option ℕ) (key : ℕ) → specs.is_owed_of of key self.old.feeds ≡ true → specs.is_owed_of of key self.new.feeds ≡ true
+        }
+        ensures under { specs.IsUnder self.old → specs.IsUnder self.new }
+        ensures rest { self.new ≡ record self.old { feeds = self.new.feeds; next = self.new.next } }
+        ensures grows { specs.Grows out.old out.new }
+    {
+        if let Some(run) = hull(&groups) {
+            let feed = self.feed(source, groups);
+            out.push(Command::Fill { feed, source, first: run.start, end: run.end });
+        }
+    }
+
+    /// Gives these up.
+    fn lose(&mut self, groups: &RangeSet, out: &mut Vec<Command>)
+        ensures settled {
+            (key : ℕ) → specs.covers self.new.settled key ≡ (specs.covers groups.now key || specs.covers self.old.settled key)
+        }
+        ensures told { (key : ℕ) → specs.covers groups.now key ≡ true → specs.is_told key out.new ≡ true }
+        ensures rest { self.new ≡ record self.old { settled = self.new.settled } }
+        ensures grows { specs.Grows out.old out.new }
+    {
+        'runs: for run in groups.iter() {
+            out.push(Command::Lose { first: run.start, end: run.end });
+        }
+        add(&mut self.settled, groups);
+    }
+
+    /// Gives up the lowest gap if there are too many. The runs of what the routes didn't have are as many, and what they lost then stays lost.
+    fn trim(&mut self, out: &mut Vec<Command>)
+        ensures told { specs.Tells self.old self.new out.new }
+        ensures keeps { specs.Settles self.old self.new }
+        ensures fewer { (key : ℕ) → specs.covers self.new.refused key ≡ true → specs.covers self.old.refused key ≡ true }
+        ensures rest { self.new ≡ record self.old { settled = self.new.settled; lost = self.new.lost; refused = self.new.refused } }
+        ensures grows { specs.Grows out.old out.new }
+    {
+        if self.lost.len() > MAX_RUNS {
+            self.lost = RangeSet::new();
+        }
+        if self.refused.len() > MAX_RUNS {
+            self.refused = RangeSet::new();
+        }
+        if self.settled.len() <= MAX_RUNS {
+            return;
+        }
+        let Some(gap) = self.settled.gaps(&(0..u64::MAX)).next() else { return };
+        let mut lost = RangeSet::new();
+        lost.insert(&gap);
+        self.lose(&lost, out);
+    }
+
+    /// Asks for what is missing, gives up what no route brings, and ends what nobody wants.
+    fn settle(&mut self, out: &mut Vec<Command>)
+        requires { specs.IsUnder self.old }
+        ensures well { specs.Well self.new }
+        ensures told { specs.Tells self.old self.new out.new }
+        ensures serves { specs.Serves self.old self.new out.new }
+        ensures rest { specs.SameRoute self.old self.new }
+        ensures keeps { specs.Settles self.old self.new }
+        ensures grows { specs.Grows out.old out.new }
+        ensures ends { specs.Ends self.old self.new }
+        ensures fewer { (key : ℕ) → specs.covers self.new.refused key ≡ true → specs.covers self.old.refused key ≡ true }
+    {
+        self.trim(out);
+        match self.route {
+            Some(source) => self.supply(source, out),
+            None => if self.is_last {
+                let lost = needs(&self.wanted, &self.settled, &self.feeds, None);
+                self.lose(&lost, out);
+            },
+        }
+        self.tidy(out);
+    }
+
+    /// Asks the route for all that is wanted and that it doesn't owe or lack. What it lacks and nobody else owes is given up.
+    fn supply(&mut self, source: u64, out: &mut Vec<Command>)
+        requires { (self.old.route ≡ Some source) × specs.IsUnder self.old }
+        ensures under { specs.IsUnder self.new }
+        ensures asked {
+            (key : ℕ) → specs.covers self.new.wanted key ≡ true → specs.covers self.new.settled key ≡ false
+            → specs.is_owed key self.new.feeds ≡ true
+        }
+        ensures told { specs.Tells self.old self.new out.new }
+        ensures serves { specs.Serves self.old self.new out.new }
+        ensures keeps { specs.Settles self.old self.new }
+        ensures rest {
+            self.new ≡ record self.old {
+                settled = self.new.settled;
+                lost = self.new.lost;
+                feeds = self.new.feeds;
+                next = self.new.next
+            }
+        }
+        ensures grows { specs.Grows out.old out.new }
+    {
+        let unowed = needs(&self.wanted, &self.settled, &self.feeds, None);
+        let lost = both(&unowed, &self.refused);
+        let mut needed = needs(&self.wanted, &self.settled, &self.feeds, Some(source));
+        take(&mut needed, &self.refused);
+        self.ask(source, needed, out);
+        add(&mut self.lost, &lost);
+        self.lose(&lost, out);
+    }
+
+    /// Ends the feeds that nothing is wanted of, and drops the groups that nobody brings or wants.
+    fn tidy(&mut self, out: &mut Vec<Command>)
+        requires {
+            specs.IsUnder self.old × (
+                (key : ℕ) → specs.covers self.old.wanted key ≡ true → specs.covers self.old.settled key ≡ false
+                → specs.Waits self.old ⊎ (specs.is_owed key self.old.feeds ≡ true)
+            )
+        }
+        ensures well { specs.Well self.new }
+        ensures still {
+            (of : Option ℕ) (key : ℕ) → specs.covers self.old.wanted key ≡ true → specs.covers self.old.settled key ≡ false
+            → specs.is_owed_of of key self.old.feeds ≡ true → specs.is_owed_of of key self.new.feeds ≡ true
+        }
+        ensures rest { self.new ≡ record self.old { feeds = self.new.feeds; «open» = self.new.«open»; is_over = self.new.is_over } }
+        ensures grows { specs.Grows out.old out.new }
+        ensures ends { specs.Ends self.old self.new }
+    {
+        let mut missing = self.wanted.clone();
+        take(&mut missing, &self.settled);
+        let live = if self.is_ended { None } else { self.live };
+        self.feeds = retire(std::mem::replace(&mut self.feeds, Vec::new()), live, &missing, out);
+        self.reap(&missing, out);
+        if self.is_ended && !self.is_over && missing.is_empty() && self.feeds.is_empty() && self.open.is_empty() {
+            self.is_over = true;
+            out.push(Command::End);
+        }
+    }
+
+    /// Drops each group that no feed writes and that isn't `missing`.
+    fn reap(&mut self, missing: &RangeSet, out: &mut Vec<Command>)
+        ensures held { specs.AreKept missing.now self.new.feeds self.new.open }
+        ensures rest { self.new ≡ record self.old { «open» = self.new.«open» } }
+        ensures grows { specs.Grows out.old out.new }
+    {
+        let mut open = std::mem::replace(&mut self.open, Vec::new());
+        'open: while let Some(it) = open.pop() {
+            let key = it.owed.group();
+            if missing.contains(key) || writes(&self.feeds, it.feed, key) {
+                self.open.push(it);
+            } else {
+                let Open { feed: _, source: _, asks: _, owed } = it;
+                out.push(Command::Drop(owed));
+            }
+        }
+        open.destroy_empty();
+    }
+
+    /// Nobody needs the track any more. Drops each group that isn't whole.
+    pub fn close(self, out: &mut Vec<Command>) {
+        let Resume { wanted: _, settled: _, lost: _, refused: _, mut open, feeds, route: _, live: _, from: _, is_last: _, top: _, next: _, is_ended: _, is_over: _ } = self;
+        'feeds: for feed in feeds {
+            out.push(Command::Stop { feed: feed.id });
+        }
+        'open: while let Some(it) = open.pop() {
+            let Open { feed: _, source: _, asks: _, owed } = it;
+            out.push(Command::Drop(owed));
+        }
+        open.destroy_empty();
+    }
+}

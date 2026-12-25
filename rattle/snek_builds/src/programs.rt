@@ -124,7 +124,7 @@ fn root_of(it: &Crate, as_program: bool) -> Vec<u8> {
 
 /// What `entry` writes.
 fn entry_of(it: &Crate) -> Vec<u8> {
-    in_proofs(&it.name, b".entry.mir")
+    in_proofs(&it.name, b".entry.json")
 }
 
 /// Prints the MIR of the function with this path and of all that it calls, with no proof.
@@ -153,7 +153,7 @@ pub fn marks(crates: &[Crate], functions: Digest, lines: usize, mirtext: usize) 
     let Some(last) = crates.last() else {
         return Draft::new();
     };
-    let (marked, places) = (in_proofs(&last.name, b".marked.mir"), in_proofs(&last.name, b".lines"));
+    let (marked, places) = (in_proofs(&last.name, b".marked.json"), in_proofs(&last.name, b".lines"));
     let script = all(&[
         b"/proofs/lines /tmp/marked ",
         &places,
@@ -220,8 +220,8 @@ pub fn print(crates: &[Crate], folders: &[&[u8]], made: &[Planned], wanted: &Wan
         Some((last, others)) => say_all(&mut draft, &[*last, &join(others, b" ")]),
         None => {}
     }
-    say_list(&mut draft, &wanted.shown);
     say_list(&mut draft, &wanted.exports);
+    say_list(&mut draft, &wanted.shown);
     say_list(&mut draft, &wanted.interpreted);
     match &wanted.calls {
         Some(calls) => draft.say(calls),

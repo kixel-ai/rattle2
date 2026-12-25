@@ -34,7 +34,7 @@ Paths are those of rust2's [`4c9ccf9e`](https://github.com/kixel-ai/rust2/tree/4
 | `nightly/extract` | Dropped. Rattle's interface (`.rpkg.zst`) replaces it |
 | `nightly/ts` | Its runtime moves to [`mir2js`](/quest/m14/README.md), and its compiler is dropped |
 | `ffi/wasm`, `ffi/js`, `web/` | Dropped for `mir2js`, which needs no WebAssembly |
-| `driver/pub`, `driver/lean` | Dropped, for Rattle and [`mir2llvm` translation validation](/quest/m12/mir2llvm-tv.md). rust2 [deleted both](https://github.com/kixel-ai/rust2/pull/1596) already |
+| `driver/pub`, `driver/lean` | Dropped, for Rattle and [`mir2llvm` translation validation](/README.md#each-function-against-its-mir). rust2 [deleted both](https://github.com/kixel-ai/rust2/pull/1596) already |
 | `go/`, the translator to pure Go | Dropped, as Go stays covered by cgo. rust2 [deleted it](https://github.com/kixel-ai/rust2/pull/1353) already |
 | `bench/build`, `bench/generation` | Dropped. They time rust2's own builds |
 | `sh/` | Dropped. It is rust2's own CI, and `snek` and `swole` do that work here |

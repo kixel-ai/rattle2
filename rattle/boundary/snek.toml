@@ -18,6 +18,7 @@ exports = [
   "boundary::vectors",
   "boundary::zoo",
   "boundary::levels",
+  "boundary::aliases::asked",
   "boundary::aliases::halvings",
   "boundary::aliases::logged",
   "boundary::aliases::longest",
@@ -141,6 +142,7 @@ codec = "stand_ins::codec"
 # The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]` but for these. A test in `mir2js` says why it refuses each.
 [js]
 refused = [
+  "boundary::aliases::asked",
   "boundary::count_if",
   "boundary::deposit",
   "boundary::operators",

@@ -124,6 +124,7 @@
 {"call":"Code::gap","args":["03c8"],"result":197}
 {"call":"coded","args":["010203","09080706","40"],"result":[2987344464,"3038306130342e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e080a040600",{"Ok":"6"}]}
 {"call":"count_if","args":["010503",{"callback":[[1,false],[5,true],[3,true]]}],"result":"2"}
+{"call":"asked","args":[[7,true],[9,false],{"callback":[[[7,true],true],[[9,false],false]]}],"result":[true,false]}
 {"call":"chosen","args":[[{"is_last":false,"at":"1","level":2},{"is_last":false,"at":"3","level":-4}],{"callback":[[{"is_last":false,"at":"1","level":2},[0,"0007"],null],[{"is_last":false,"at":"3","level":-4},[1,"0107"],{"is_last":false,"at":"4","level":-4}]]}],"result":[{"is_last":false,"at":"4","level":-4}]}
 {"call":"piped","args":["010503",{"callback":[["01","0101"],["05","0505"],["03","0303"]]}],"result":"010105050303"}
 {"call":"sent","args":[{"name":"a","key":"01010101","body":"","samples":[],"kind":"Plain","route":null},{"callback":[[{"name":"a","key":"01010101","body":"","samples":[],"kind":"Plain","route":null},3,{"Ok":{"name":"a","key":"01010101","body":"","samples":[],"kind":"Plain","route":null}}]]}],"result":{"name":"a","key":"01010101","body":"","samples":[],"kind":"Plain","route":null}}

@@ -6,6 +6,10 @@ publish.workspace = true
 build = "../build.rs"
 license = "MIT OR Apache-2.0"
 
+[package.metadata]
+# The folder in rattle/ whose Rust this is.
+rattle = "kongest/facade"
+
 [lib]
 path = "../lib.rs"
 

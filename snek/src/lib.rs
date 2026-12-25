@@ -28,6 +28,7 @@ pub mod goals;
 pub mod ledger;
 pub mod manifest;
 pub mod modules;
+pub mod names;
 pub mod plan;
 pub mod session;
 #[cfg(test)]

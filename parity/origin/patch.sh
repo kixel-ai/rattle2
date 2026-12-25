@@ -22,7 +22,15 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 		printf '\n#[path = "%s"]\npub mod %s;\n' "$PWD/parity/origin/moq-net/$name.rs" "$name" >>"$crate/$front"
 	done
 	printf '\npub use front::real as front_parity;\n' >>"$crate/src/model/mod.rs"
-	printf '\npub mod parity {\n\tpub use crate::model::{front_parity as front, origin_parity as origin};\n}\n' >>"$crate/src/lib.rs"
+	printf '\npub mod parity {\n\tpub use crate::model::{front_parity as front, origin_parity as origin, resume_parity as resume};\n}\n' >>"$crate/src/lib.rs"
+	printf '\n#[path = "%s"]\npub mod real;\n' "$PWD/parity/origin/moq-net/resume.rs" >>"$crate/src/model/resume.rs"
+	printf '\npub use resume::real as resume_parity;\n' >>"$crate/src/model/mod.rs"
+	# moq has these for its own tests only.
+	gate='#[cfg(any(test, feature = "_fuzz"))]'
+	replace src/model/track.rs "$gate"$'\nimpl Info {' 'impl Info {'
+	for of in "&self) -> Consumer {"$'\n\t\tConsumer' "&self) -> Consumer {"$'\n\t\tself.request'; do
+		replace src/model/track/routed.rs "$gate"$'\n\tpub(crate) fn consume('"$of" 'pub(crate) fn consume('"$of"
+	done
 	replace $front $'pub(super) struct Front {\n' $'pub(super) struct Front {\n\ttwin: lockstep::Twin,\n'
 	replace $front $'\t\tSelf {\n\t\t\tserving: None,\n' $'\t\tSelf {\n\t\t\ttwin: Default::default(),\n\t\t\tserving: None,\n'
 	# `lockstep.rs` has this name, and calls both.

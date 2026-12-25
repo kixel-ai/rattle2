@@ -1,0 +1,64 @@
+//! Sets of group keys, by runs.
+
+use rangemap::set::RangeSet;
+use std::ops::Range;
+
+/// Adds these keys.
+pub(crate) fn add(set: &mut RangeSet, more: &RangeSet)
+    ensures { (key : ℕ) → specs.covers set.new key ≡ (specs.covers more.now key || specs.covers set.old key) }
+{
+    'runs: for run in more.iter() {
+        set.insert(&run);
+    }
+}
+
+/// Takes these keys out.
+pub(crate) fn take(set: &mut RangeSet, less: &RangeSet)
+    ensures { (key : ℕ) → specs.covers set.new key ≡ (not (specs.covers less.now key) && specs.covers set.old key) }
+{
+    'runs: for run in less.iter() {
+        set.remove(&run);
+    }
+}
+
+/// Only the keys that are in the other too.
+pub(crate) fn both(set: &RangeSet, other: &RangeSet) -> RangeSet
+    ensures { (key : ℕ) → specs.covers result key ≡ (specs.covers other.now key && specs.covers set.now key) }
+{
+    let mut outside = set.clone();
+    take(&mut outside, other);
+    let mut kept = set.clone();
+    take(&mut kept, &outside);
+    kept
+}
+
+/// Whether both have a key.
+pub(crate) fn meet(one: &RangeSet, other: &RangeSet) -> bool
+    ensures { result ≡ false → (key : ℕ) → specs.covers one.now key ≡ true → specs.covers other.now key ≡ false }
+{
+    'runs: for run in one.iter() {
+        if other.overlaps(&run) {
+            return true;
+        }
+    }
+    false
+}
+
+/// From the first key to after the last one.
+pub(crate) fn hull(set: &RangeSet) -> Option<Range<u64>>
+    ensures {
+        elim result [
+            Some it ↦ (key : ℕ) → specs.covers set.now key ≡ true → specs.among it key ≡ true
+            | None ↦ (key : ℕ) → specs.covers set.now key ≡ false
+        ]
+    }
+{
+    let mut all: Option<Range<u64>> = None;
+    'runs: for run in set.iter() {
+        all = Some(match all {
+            Some(it) => it.start.min(run.start)..it.end.max(run.end),
+            None => run,
+        });
+    }
+    all
+}

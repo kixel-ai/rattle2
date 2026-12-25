@@ -1,0 +1,247 @@
+-- `Exclusive`, by hand.
+from RattleGenerated.Prelude use ThisTarget
+mod Exclusives {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
+use Rattle.core.contracts {𝓁} as core
+from Rattle.core.specs.Unsafe.Slot.Owning use decode
+from RattleSep.Places.Arrays {𝓁} use element_layout
+use Rattle.core.types {𝓁} as core_types
+from Rattle.core.specs.Lemmas.Unsafe.Memory.Slots {𝓁} use Slot, are_slots, full_by_clause, full_in, full_out
+use Rattle.ffi_runtime.contracts {𝓁} as contracts
+use Rattle.ffi_runtime.crate.contracts {𝓁} as private_contracts
+use Rattle.ffi_runtime.crate.goals {𝓁} as goals
+use Rattle.ffi_runtime.crate.src
+from Rattle.ffi_runtime.specs.Exclusives use around, definition
+from Rattle.core.specs.Lemmas.Threads.Threadless {𝓁} use in_core
+from Rattle.core.specs.Lemmas.Written use asked_possible, fact_of, to_clause, with_clause
+from RattleContracts.Forms.Facts use by_fact
+from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use piece_shares, right_is_smaller, spot_means
+from Rattle.ffi_runtime.specs.Block use Shelf, Spot, fover, head_in, hull_definition, returns, room_in, shelves, shelf_definition, shelf_of, spot_definition, spot_of
+from Rattle.ffi_runtime.specs.Kept use holding
+from Rattle.ffi_runtime.specs.Life use atom_in, idle_definition, is_going_on, lasting, name_in, now_in, piece_definition, piece_lent
+use Rattle.ffi_runtime.mir as mir
+use Rattle.ffi_runtime.types {𝓁} as types
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use Means, as_tuple, known_struct, look_at, owned_in, owned_out, tuple_in, tuple_parts, with_a_parameter, without_parameters
+from Rattle.std.specs.Lemmas.Threadless {𝓁} use in_std
+from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌at◌, ◌∗◌, ◌-∗◌, ◌⊢◌
+from RattleAssertions.Quantifiers use exists, truth
+from RattleAssertions.Shares use Share, whole
+from RattleContracts.Steps use implementing
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.DataType {𝓁} use DataType, fields_use, fixed_in, invariant_in, owning_fields, parameter_in, structure_in
+from RattleDescriptions.Derived {𝓁} use arguments_of
+from RattleDescriptions.Reader use AgreeBelow, model_size
+from RattleLanguage.Syntax use raw_pointer
+from RattleLanguage.Types use Concrete, scalar
+from RattleLanguage.Value use Pointer, Value, aggregate, ptr, to_values
+from RattleOwnership.Builtin {𝓁} use HasBuiltins, Mut, variant_names
+from RattleOwnership.Meaning {𝓁} use own, place
+from RattleOwnership.Model use Model, left_of, nil, number, number_of, pair, right_of
+from RattleOwnership.Name {𝓁} use Name, concrete_of, elastic, item
+from RattleOwnership.Place {𝓁} use points, remainder
+from RattleOwnership.Proofs.Lifetime use ⊑_static, ⊑_trans
+from RattleOwnership.References use HasBlock, mut, mut_name, mut_now, pointer_from, pointer_model, variant, variant_number
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Stored.Setting {𝓁} use Defines
+from RattleOwnership.Values use HasVariants, IsPlace, IsVariant, field_pointer, first_value, hides_niche, other_values, pointer_of, type_align, type_size
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Fields {𝓁} use points_field
+from RattleSep.Places.Laws {𝓁} use points_join, points_place, points_split
+from RattleSep.Statements.Accesses {𝓁} use loading_from
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Effects {𝓁} use addressing, known_variant
+from RattleSep.Statements.Scalars use as_raw
+from RattleSep.Statements.Steps {𝓁} use typing, assigning, returning, rewriting
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, alone, along, assoc, assoc', at_mono, at_objective, at_split, comm, emp_objective, first, forget, itself, mono, second, under, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, for_each_beside, give, picking
+from RattleSpecs.Proofs.SepScript {𝓁} use basic, begin, by, cases, exact, finish, from, have, update, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use goal_contract, known_by
+from RattleStatements.Proofs.DataType {𝓁} use OwnsJust, owns_its_fields
+from RattleStatements.Use {𝓁} use calls_function
+from RattleTypes.Builtin {𝓁} use Data
+from RattleTypes.Observing use observed_always
+from RattleSep.Statements.Known use Known
+use Rattle.alloc.contracts {𝓁} as alloc
+from Rattle.alloc.specs.Heap use allocation
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    asking_only, calls_down, naming_latest_pointer, passing_in, starred_part, with_plain
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use bounded_callee
+from Rattle.core.specs.Unsafe.Memory use value_at
+from RattleOwnership.Meaning {𝓁} use mean
+from RattleTypes.Builtin.Mutable {𝓁} use mut_open, mut_shape
+from RattleTypes.Builtin.Owned {𝓁} use data_in, data_places, fields_place, place_fields, place_in, place_variant
+from RattleTypes.Lifetime use meet_left, meet_right, ⊑_append, ⊑_refl
+from RattleSpecs.Proofs.SepDerived {𝓁} use on_left, on_right, release
+from RattleStatements.Proofs.DataType {𝓁} use parameters_vary, same_fixed_part
+from RattleStatements.Proofs.Variance {𝓁} use as_equal
+from RattleTypes.Builtin.Shared {𝓁} use
+    borrow_peek, both_included, freeze_bytes, lend_shared, readable, ref_in, ref_out, shared_back
+from RattleTypes.Rules.Invariants {𝓁} use invariant_access, invariant_new, invariant_twice
+from RattleTypes.Rules.Borrows {𝓁} use fractured_included, fractured_twice
+from RattleTypes.Rules.Ownership {𝓁} use shared_included, shared_twice
+from RattleTypes.Pin {𝓁} use never_pinned
+from RattleGenerated.Logic.Types.Markers {𝓁} use HasHead
+from RattleSpecs.Markers {𝓁} use CopyLaws
+from RattleContracts.Copy {𝓁} use start_reading
+from RattleOwnership.Lifetime use Lifetime
+from RattleOwnership.Formula {𝓁} use Formula, feither, fown, fpoints
+from RattleOwnership.Alive {𝓁} use alive, atom_alive, dead
+from RattleOwnership.Tokens use Token, entire
+from RattleOwnership.Stored.World {𝓁} use ◌⇛◌
+from RattleTypes.Setting {𝓁} use invariant
+from RattleSep.Derived {𝓁} use acquire
+from RattleSep.Places.Typing use field_inside
+from RattleTypes.Alive {𝓁} use alive_or_dead_at, atom_ends, dead_by_atom, dead_twice
+from RattleOwnership.Values use HasLayout
+from native.List use get_elem?
+from Rattle.alloc.specs.Lemmas.Blocks {𝓁} use allocation_defining
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use and_scalar, only_starred
+from Rattle.core.specs.Lemmas.Steps.Calling {𝓁} use with_ghost
+from RattleOwnership.Stored.Setting {𝓁} use included
+from RattleSep.Script {𝓁} use both_twice, refute, update_at, without_world
+from RattleTypes.Builtin.Pointers {𝓁} use decoded_pointer, pointer_kept, points_has_block
+from RattleTypes.Rules.Threadless {𝓁} use by_shape
+from RattleTypes.Slice.References {𝓁} use mut_onto
+from RattleTyping.Givens {𝓁} use use_among
+from std.Option use none, some
+from native.Decide use ℕ_discrete
+from RattleLanguage.Target use address_space
+from RattleTriples.Memory {𝓁} use byte_at, bytes_at
+from RattleAssertions.Ghost {𝓁} use each_below
+from RattleTriples.Locations use offset_by
+from std.Bool use Bool
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.List use List, [], ◌∷◌
+
+from RattleSep.Places.Fields {𝓁} use points_field
+from RattleSep.Statements.Effects {𝓁} use addressing_part
+from RattleSpecs.Proofs.SepScript {𝓁} use entailed
+from RattleSep.Script {𝓁} use ◌▸◌
+from RattleAssertions.Quantifiers use for_any
+from RattleSpecs.Proofs.SepAssertion {𝓁} use applied
+
+pub exclusive-Exclusive-threads-by_hand : goals.exclusive-Exclusive-threads
+exclusive-Exclusive-threads-by_hand D _ _ =
+    let instance declarations = D in
+    (λ is_send. hlevel (by_shape, is_send, in_core, in_std),
+      λ is_send. hlevel (by_shape, is_send, in_core, in_std),
+      λ is_send _. hlevel (by_shape, is_send, in_core, in_std))
+
+pub exclusive-Exclusive-agrees-by_hand : goals.exclusive-Exclusive-agrees
+exclusive-Exclusive-agrees-by_hand _ _ _ _ _ _ agrees = agrees
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  means : Defines types.exclusive-Exclusive-head.id
+        (λ a. definition (fixed_in a).self (parameter_in types.exclusive-Exclusive-head a 0))
+      → (T : Name)
+      → Means types.exclusive-Exclusive-head.id (arguments_of (types.exclusive-Exclusive-name T))
+          (definition (concrete_of (types.exclusive-Exclusive-name T)) T)
+  means defines T = with_a_parameter types.exclusive-Exclusive-head.id definition T defines
+
+  pub exclusive-impl-Exclusive-T-new-by_hand : goals.exclusive-impl-Exclusive-T-new
+  exclusive-impl-Exclusive-T-new-by_hand G B x uses _ _ =
+      let all = goals.exclusive-impl-Exclusive-T-new-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      implementing src.exclusive-impl-Exclusive-T-new [ concrete_of x.T.name ]
+        (goal_contract contracts.exclusive-impl-Exclusive-T-new-contract none B x) K refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          let T = x.T.name
+          let m = left_of a.models
+          let Self = concrete_of (types.exclusive-Exclusive-name T)
+          have [ "pre" ] [ "value" ] (first _ ⨾ first _)
+          past_copies refl
+          assigning refl
+          assigning refl
+          returning refl
+          leaving [ "value" ] refl (
+              choosing _ m (
+                choosing _ ((first_value a.values, _), refl) itself
+                ⨾ owned_in (means (has contracts.exclusive-Exclusive-ownership refl) T) Self m _
+                ⨾ with_clause λ _. refl))
+
+  pub exclusive-impl-Exclusive-T-into_inner-by_hand : goals.exclusive-impl-Exclusive-T-into_inner
+  exclusive-impl-Exclusive-T-into_inner-by_hand G B x uses _ _ =
+      let all = goals.exclusive-impl-Exclusive-T-into_inner-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      implementing src.exclusive-impl-Exclusive-T-into_inner [ concrete_of x.T.name ]
+        (goal_contract contracts.exclusive-impl-Exclusive-T-into_inner-contract none B x) K refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          let T = x.T.name
+          let m = left_of a.models
+          let Self = concrete_of (types.exclusive-Exclusive-name T)
+          have [ "pre" ] [ "value" ] (
+              first _ ⨾ first _ ⨾ owned_out (means (has contracts.exclusive-Exclusive-ownership refl) T) Self m _)
+          z ← obtain "value" itself
+          rewriting 0 refl (sym z.1)
+          past_copies refl
+          assigning refl
+          past_copies refl
+          returning refl
+          leaving [ "value" ] refl (choosing _ m (with_clause λ _. refl))
+
+  pub exclusive-impl-Exclusive-T-get_mut-by_hand : goals.exclusive-impl-Exclusive-T-get_mut
+  exclusive-impl-Exclusive-T-get_mut-by_hand G B x uses _ _ =
+      let all = goals.exclusive-impl-Exclusive-T-get_mut-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      implementing src.exclusive-impl-Exclusive-T-get_mut [ concrete_of x.T.name ]
+        (goal_contract contracts.exclusive-impl-Exclusive-T-get_mut-contract none B x) K refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          let T = x.T.name
+          let Outer = types.exclusive-Exclusive-name T
+          let Self = concrete_of Outer
+          let κ = a.ghost.0 0
+          let m = left_of a.models
+          let now = mut_now m
+          let self = first_value a.values
+          let l = pointer_of self
+          let it = means (has contracts.exclusive-Exclusive-ownership refl) T
+          let marker = concrete_of (core_types.marker-PhantomData-name (core_types.cell-UnsafeCell-name T))
+          let only = known_variant {types = [ concrete_of T, marker ]} K Self 0 refl
+          have [ "pre" ] [ "self" ] (first _ ⨾ first _)
+          is_mut ← learn [ "self" ] (mut_shape κ Outer m self)
+          have [ "self" ] [ "self" ] (along (λ y. own (Mut κ Outer) y self) is_mut)
+          update [ "self", "alive" ] [ "opened", "self" ]
+              (mut_open emp τ Outer (mut_name m) now self (⊑_trans lasts (meet_left κ _)))
+          v ← obtain "self" itself
+          have [ "self" ] [ "cell", "value" ] (mono itself (owned_out it Self now v))
+          z ← obtain "value" itself
+          is_place ← learn [ "cell" ] (points_place _ whole _ _)
+          have [ "cell" ] [ "field", "back" ] (
+              along (points Self whole l) (sym z.1)
+              ⨾ points_field whole l only (z.0.0, (z.0.1, tt)) 0 refl)
+          let p = field_pointer Self 0 0 l
+          addressing refl is_place
+          update [ "opened", "field", "value", "back" ] [ "all" ] (
+              entailed (mono itself (assoc' _ _ _ ⨾ mono (choosing _ z.0.0 itself) itself))
+              ▸ mut_onto emp
+                (for_any λ w. points (concrete_of T) whole p w
+                  -∗ points Self whole l (aggregate Self 0 (to_values [ w, z.0.1 ])))
+                κ τ Outer (mut_name m) self T now p (λ w. w)
+                λ w. by do
+                  from [ "field", "back" ]
+                  u ← obtain "field" itself
+                  have [ "field" ] [ "field", "value" ] itself
+                  have [ "back", "field" ] [ "cell" ] (mono (picking _ u) itself ⨾ applied _)
+                  exact [ "cell", "value" ] (
+                      choosing _ (around Self (u, z.0.1)) (mono itself (choosing _ ((u, z.0.1), refl) itself ⨾ owned_in it Self w _))))
+          ε ← obtain "all" itself
+          have [ "all" ] [ "result", "link", "alive" ] itself
+          past_copies refl
+          returning refl
+          leaving [ "result", "link" ] refl (
+              choosing _ (mut ε now) (
+                mono itself (
+                  to_clause λ π e. record { now = refl; then = ap (x.T.decode π) e })))

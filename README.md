@@ -60,6 +60,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `moq_dialer` decides the same as moq's own policy | **Tested**, [as below](#reconnecting), in moq's own tests and in every state of its model |
 | [`moq_front`](#fronts), what moq decides about a broadcast that several routes reach, always has a route that serves, one that is asked, or a reason to wait, and so has each track that somebody reads | **Proven** by Rattle, about its MIR, [as below](#fronts) |
 | `moq_front` decides the same as moq's own, but for three lines | **Tested**, [as below](#fronts), on random scripts and in moq's own tests |
+| [moq's origin](#origins) serves a path by a route that stands, that the reader may see, and that no other such route comes before. Each front hears which of its routes are gone, and a listing's reader hears what the listing shows | **Proven** by Rattle, about the MIR of five crates, [as below](#origins) |
+| That origin decides the same as moq's own, with the routes that a listing picks and what a judge concludes | **Tested**, [as below](#origins), on random scripts and in moq's own tests |
 | What a track of an [MSF catalog](#msf-catalogs) is, and that a name stands for one track. Init data that is written is read again | **Proven** by Rattle, about [`moq_msf`](rattle/moq_msf)'s MIR, [as below](#msf-catalogs) |
 | `moq_msf` decides the same as moq's Rust. moq's TypeScript [doesn't always](#where-moqs-rust-and-typescript-differ) | **Tested**, [as below](#msf-catalogs) |
 | A reader of a [JSON track](#json-tracks) has the writer's value after each frame, from any snapshot on, whatever it lost before | **Proven** by Rattle, about the MIR of [`moq_json`](rattle/moq_json) and what it uses, [as below](#json-tracks). So has a reader of [a stream or a window](#streams-and-windows) the writer's entries, in order. That JSON text says the same as what they take is only **tested** |
@@ -93,7 +95,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`snek_goals`](#the-goals-in-rattle) reads what Rattle prints of a crate that it refuses. Each line is there once and in order, and says what it is read as. A goal is read, or its line is shown as one that can't be | **Proven** by Rattle, about its MIR, for any text, [as below](#the-goals-in-rattle) |
 | [`snek_manifest`](#the-manifest-in-rattle) reads the root's `snek.toml` and each crate's. No line of one is lost, an unknown key and one that is there twice are refused, and what is read is what the lines set. The chain of each crate has all that it uses, each after what it uses itself | **Proven** by Rattle, about its MIR, for any bytes, [as below](#the-manifest-in-rattle) |
 | [`snek_maker`](#what-makes-the-plan-in-rattle) makes the plan, for every mode. It takes one step for two only if both run, read, write and see the same, a step reads only what one before it writes, and each crate that is to be proven gets a claim | **Proven** by Rattle, about its MIR, for any crates, [as below](#what-makes-the-plan-in-rattle) |
-| The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, `snek_schedule`, `snek_goals`, `snek_manifest` for the TOML that it takes, and `snek_maker`, whose plans have the same steps and keys | **Tested**, [as below](#the-schedule-in-rattle) |
+| [`snek_standing`](#the-standing-in-rattle) calls a crate `conditional` only if the plan is also a whole proof of the crates that it is given, with the foreign code that was asked for, and names what that takes as given. No record of an earlier run makes a crate `proven` or `conditional` | **Proven** by Rattle, about its MIR, for any plan and any record, [as below](#the-standing-in-rattle) |
+| The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, `snek_standing`, `snek_schedule`, `snek_goals`, `snek_manifest` for the TOML that it takes, and `snek_maker`, whose plans have the same steps and keys | **Tested**, [as below](#the-schedule-in-rattle) |
 | [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics. Before a worker hears of a peer it [gives its rights up](#locked-down), and then makes only [the system calls that it lists](rattle/native_relay/specs/Lib.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [as below](#native-relay) |
 | Linux then refuses such a thread files, TCP connections and ports, but not UDP | **Tested** on Linux 6.18, [as below](#locked-down) |
 | It forwards the bytes that it was sent, to those who asked for them | **Tested** over loopback, [as below](#native-relay) |
@@ -3199,7 +3202,7 @@ What [`moq-net`](https://github.com/moq-dev/moq/blob/ed17f7d78b3229b9f5ecf359b1d
 
 ## Fronts
 
-What [`moq-net`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/front.rs) decides about one broadcast that several routes reach: which route serves it, which copy each of its tracks is read from, and what a reader gets next when a route changes, drains, refuses or closes. Rust has the table of routes and does all I/O. It tells the front what happens, and each step gives a list of commands. The front has one owner and no lock, and times are arguments. moq doesn't use it yet.
+What [`moq-net`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/front.rs) decides about one broadcast that several routes reach: which route serves it, which copy each of its tracks is read from, and what a reader gets next when a route changes, drains, refuses or closes. [The origin](#origins) has the table of routes, and Rust does all I/O. The front is told what happens, and each step gives a list of commands. It has one owner and no lock, and times are arguments. moq doesn't use it yet.
 
 | Crate | Decides | Ports |
 |---|---|---|
@@ -3219,11 +3222,11 @@ What [`moq-net`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da73
 | **A copy that has ended isn't read again.** Each step of a track reads only copies that it had, or the one that has just answered | **Proven** for each step of a track, and not for a front over many |
 | **Each source, question and reader is settled once.** They are linear, so code that forgets one doesn't compile | **Proven** |
 | **It decides the same as moq's front, and knows the same after each step**, but for the lines [below](#where-a-front-differs) | **Tested** by `just parity moq_origin`, which runs the port [beside moq's](parity/origin/moq-net/lockstep.rs) on 200,000 random scripts, and in the 2,433 tests that `moq-net` has for its model. Of 21 mistakes that we planted by hand, the proof refuses 5 and the comparison sees 15. The last one, which keeps an older error of a track, changes nothing that we found |
-| The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 recorded scripts](rattle/moq_origin/moq.txt) and [2,702 inputs](rattle/moq_origin/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
+| The Rust answers as Rattle's interpreter and as moq | **Tested** on 1,500 of the [recorded scripts](rattle/moq_origin/moq.txt) and 2,702 of the [inputs](rattle/moq_origin/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
 
-**This holds only if Rust does its part:** it reads the table when told to, and says which route is the best and which are gone. It says of each source when it closes, and answers each question. It does the commands in their order. It also says when a copy lags behind the one that `Watch` named, which moq judges in [`standby.rs`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/standby.rs).
+**This holds only if its caller does its part:** it reads the table when told to, and says which route is the best and which are gone, for which there is [the origin](#origins). It says of each source when it closes, and answers each question. It does the commands in their order. It also says when a copy lags behind the one that `Watch` named, which moq judges in [`standby.rs`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/standby.rs).
 
-**The proof doesn't say** that a route is the best one, which commands a step gives, or that a track should move. It has no groups either. That a reader gets each group once is for [what comes next](quest/m11/moq-origin-resume.md).
+**The proof doesn't say** which commands a step gives, or that a track should move. It has no groups either. That a reader gets each group once is for [what comes next](quest/m11/moq-origin-resume.md).
 
 **What a peer can make it cost.** Peers name tracks and announce routes, so [`Config`](rattle/moq_front/src/config.rt) bounds both:
 
@@ -3244,6 +3247,69 @@ An event of one track looks at each other route, and at the lists of that track 
 - It says when nobody waits for an answer any more, and what becomes of the readers and of those who asked for the broadcast when it ends. moq's caller finds out by asking.
 - It bounds the tracks and the other routes, and moq's callers do.
 - A track that somebody reads can't be forgotten. moq's callers never try.
+
+## Origins
+
+What [`moq-net`'s origin](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/origin.rs) decides: which route serves a path, which [front](#fronts) a request gets, and who hears of a change. Rust does all I/O, asks the routes, and says what came of it. Times are arguments, and nothing has a lock. moq doesn't use it yet.
+
+| Crate | Decides | Ports |
+|---|---|---|
+| [`origin_route`](rattle/origin_route) | Whom a route may serve, who may see it, how routes rank for a path, and which is the best | `origin.rs` |
+| [`origin_table`](rattle/origin_table) | Which routes there are, and which streams a judge found silent | `origin.rs` |
+| [`origin_fronts`](rattle/origin_fronts) | Which front a request gets, what each front reads of the table, and whether an answer still counts | `origin.rs` |
+| [`origin_list`](rattle/origin_list) | What a listing shows, and what its reader has yet to hear | `announced.rs`, `follow.rs` and `origin.rs` |
+| [`origin_judge`](rattle/origin_judge) | That the copy which is read lags, or that its stream is silent while another one goes on | `standby.rs`, `rival.rs` and `origin.rs` |
+
+[`moq_origin`](rattle/moq_origin) has what [safe Rust calls](rattle/moq_origin/src/routes.rt), and runs scripts.
+
+| | |
+|---|---|
+| **No panic or overflow, and every step ends** (`#![total]`) | **Proven** |
+| **The best route.** It stands, covers the path, may serve it, is one that the reader sees, and isn't among those that failed. No later run of its publisher and no closer way to its claim replaces it, and [none such comes before it](rattle/origin_route/specs/Rank.antt). There is none only if no route is left, or if the first one serves nobody there and hides the others. A judge's verdict puts another one in its place, but never leaves a path without | **Proven**, but for the verdict's choice of another, which is just what [the specification](rattle/origin_route/specs/Pick.antt) says |
+| **A change stays at its prefix.** An announcement, an update, a withdrawal and a retraction file just the route that they should. The other routes there change at most in whether they may serve, and since when. Every front at or below the prefix is told, and any other would get the route that it had | **Proven** |
+| **A request gets a front of the route that would serve it**, or hears why not: no route, a handler that stands back for what is published here, or no room | **Proven** |
+| **A front hears just which of the routes that it left out are gone**, and the best of the others. `moq_front` relies on that | **Proven** |
+| **Whether an answer still counts.** One for a front's best route comes too late if the route or the front has another stream by now, or the path has another stream or a later run. If the route has left, it still counts as long as nothing better has come. One for another route of the front, or for a judge's rival, comes too late if the route has left or has another stream, or whoever asked wants another one. A later run doesn't matter to these | **Proven** to be [what the specification says](rattle/origin_fronts/specs/Fronts.antt), and **tested** to be what moq does |
+| **A listing's reader hears what the listing shows now.** It hears of a start only if it knew no stream by the name, of a restart only for another one, and of an end only of the one that it knew. Once nothing waits, it knows the stream that is shown | **Proven**, of the routes that the listing picked |
+| **It decides the same as moq's origin** | **Tested** by `just parity moq_origin`, on 200,000 random scripts, and beside moq's in the 2,433 tests that `moq-net` has for its model |
+| The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 more recorded scripts](rattle/moq_origin/moq.txt), and 1,802 inputs, in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
+
+**Only tested:** which routes a listing picks, and when it is in sync. Which other routes a front hears of, and in what order. `follow`. When a copy lags, which streams a judge watches, that it takes turns at all, and when it calls one silent. When a route goes stale, and which verdicts are dropped.
+
+**We planted mistakes**, to see what each check is worth:
+
+| In | Mistakes | Seen by |
+|---|---|---|
+| The code alone | 48 | The proof refuses 39. The recorded answers see 8 of the others, which are about what is only tested: a listing that picks nothing or is in sync at once, a judge with no turns, no streams or a late deadline, a front that hears of no other route or doesn't ask for them once it has a source, and a relay forgotten too early. [A test](generated/moq_origin/tests/late.rs) sees the last, a listing that shows routes after the origin's end |
+| The code and its specification alike | 24 | Lemmas about the specification refuse 2, one of which let an earlier run of a publisher serve. The proof of an update refuses a third only because it names a step that is gone. The recorded answers see 15, and the tests of late answers there the other 6, which nothing saw before |
+| The Rust that `mir2rs` makes | 43 | The recorded answers see 39, more random scripts one, moq's own tests one, and the tests of late answers one. A judge that keeps probes which have left only costs memory, which its proof bounds |
+
+**What a peer can make it cost.** A pick ranks every route that covers the path, for about 460 instructions each, and peers choose how many there are. moq does so too for claims above the path, for about 890 each, but not for those at it. Instructions by Valgrind, with this many claims at one prefix:
+
+| | 1 | 100 | 1,000 |
+|---|---|---|---|
+| The best route for a path below them | 2,509 | 51,252 | 463,144 |
+| moq's | 3,940 | 92,210 | 894,579 |
+| moq's, if a listing has just that path as its root | 4,396 | 7,089 | 32,421 |
+| The best route for their own path | 2,139 | 48,923 | 442,833 |
+| moq's | 2,576 | 2,728 | 2,798 |
+| A request | 6,256 | 55,999 | 461,443 |
+| Opening a listing | 10,319 | 71,543 | 571,943 |
+| One more announcement, with no listing or front | 4,680 | 4,761 | 4,776 |
+
+An announcement or a withdrawal costs that little only while no relay has taken the prefix back. Then it goes over the hops of every route there, as an update does. A request picks once, twice if it names another stream than the best route's, and three times if a handler serves that. A change picks once for each listing that it reaches, and up to three times for each front. So [an index](quest/m11/moq-origin-resume.md) comes first, before anything uses this.
+
+| List | Bound |
+|---|---|
+| The fronts, and what finds them | `Bounds::fronts`, **proven** |
+| What waits for a listing's reader | One change for each name that it knows or is shown, **proven** |
+| What a lag has yet to see | 256 runs of frames, **proven** |
+| What a judge keeps | Its probes, and the routes at its path, **proven** |
+| The other routes that a front has heard of | As many as covered its path when that list last changed, **proven** |
+| The relays that took a prefix back | As many as the routes there have hops, so none where no route is left, **proven** |
+| The routes and their hops, the verdicts, the listings and the judges | The caller's. One limit for all would let a peer keep the others out, so each session has to limit its peer |
+
+**Left out:** the rule by which a claim of moq-lite-07 replaces a route of moq-lite-06 while relays migrate, that version's holds and quarantine, mounts, interests, replay, and feeds of frame headers.
 
 ## MSF catalogs
 
@@ -4395,7 +4461,7 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is, with [a check of its plans](#the-plan-in-rattle), [its schedule](#the-schedule-in-rattle), [what reads each `snek.toml`](#the-manifest-in-rattle) and [what makes the plan](#what-makes-the-plan-in-rattle): its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [160 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is, with [a check of its plans](#the-plan-in-rattle), [what it says of a crate](#the-standing-in-rattle), [its schedule](#the-schedule-in-rattle), [what reads each `snek.toml`](#the-manifest-in-rattle) and [what makes the plan](#what-makes-the-plan-in-rattle): its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [160 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
 
 ### The ledger in Rattle
 
@@ -4424,7 +4490,39 @@ These are single runs. The MIR had the same bytes each time.
 | Whoever names the logic | The names of the libraries that a proof may import, in their order |
 | All that the ledger trusts, but for the plan | The same |
 
-**What is only tested** is that those steps are the ones that `snek` runs. [Another test](parity/tests/plan/main.rs) spoils plans, crates and claims, and has `snek` make the plan again for the crates as they are then. The Rattle has to say what `snek` says, but `proven` only if the two plans are the same. An answer that isn't `proven` rests on the ledger alone, and so does `conditional`. This found that the Rust called `specs/specs/It.antt` just `It.antt`, which no crate here has.
+**What is only tested** is that those steps are the ones that `snek` runs. [Another test](parity/tests/plan/main.rs) spoils plans, crates and claims, and has `snek` make the plan again for the crates as they are then. The Rattle has to say what `snek` says, but `proven` only if the two plans are the same. An answer that isn't `proven` rests on the ledger alone, but for `conditional`, whose plan [`snek_standing`](#the-standing-in-rattle) checks. This found that the Rust called `specs/specs/It.antt` just `It.antt`, which no crate here has.
+
+### The standing in Rattle
+
+[`snek_standing`](rattle/snek_standing) says what is known of a crate: what a run shows, what of it may be `conditional` and on which axioms, and what the record of an earlier run adds. **The Rust [`ledger`](snek/src/ledger.rs) and [`explain`](snek/src/explain.rs) still decide.**
+
+**`conditional`** needs a plan that is a whole proof, as [`proven` does](#the-plan-in-rattle), of the crates and in the role that were asked for: a library, a program with foreign code of its own, or one that is added to an image. A plan that isn't is `Wrong`, which is never `unknown` or `stale`. For any plan and any history of runs:
+
+| Theorem | If it says `conditional`, then |
+|---|---|
+| [`nothing_is_stale`](rattle/snek_standing/lemmas/Current.antt) | A process that finished read each file of the crates' proofs as it is now, and its command was that of a step of the proof |
+| `the_list_is_its` | The list of axioms that the claim names was written by the verdict of this program, which may take those of its foreign crates, or those that were asked for, and no others |
+| `the_image_is_current` | The program's own image was linked by the script that was asked for, from each source as it is now |
+
+Each has the ledger's one exception, two texts with the same SHA-256.
+
+**Names of axioms** come from that list, once its hash is the one that the verdict wrote. [`every_axiom`](rattle/snek_standing/lemmas/Axioms.antt) says that the name on each line of the form that Rattle prints is among them. That Rattle prints this form is what we read in its lists, and nothing proves it.
+
+**A record of an earlier run** is only words:
+
+| Theorem | It says |
+|---|---|
+| [`never_makes_proven`, `never_makes_conditional`](rattle/snek_standing/lemmas/Records.antt) | If a crate is shown as either, then the plan of this run says so by itself, whatever the record has |
+| `nothing_changed` | If no change is named, then the compiler, the command and every file are those of then, and none is gone |
+| `none_is_left_out`, `each_is_one` | A new record has each step that the claim needs and whose inputs were there, and no other |
+
+| It trusts | For |
+|---|---|
+| Whoever asks | The crates, their role and their foreign code, which it takes from what was asked for and never from the plan |
+| Whoever hashes the list of axioms | That the hash is that of this text |
+| All that the plan's check trusts | The same |
+
+**What is only tested** is that it says `conditional`, `stale` and each reason when it should. [A test](parity/tests/standing/main.rs) gives the same to both: every crate here in every mode that proves, random crates with foreign code whose plans, roles, claims and files are spoiled, several runs after another with damaged records, and damaged lists of axioms. It found that the Rust ended a line of such a list at `\r\n` too, which it no longer does. We planted 20 mistakes: 11 in the Rattle, 5 in it and its specification alike, and 4 in the Rust. The proof refused 12 of them, and the comparison saw the other 8. How a record is written to a file, and what `snek` prints of one, is still only in Rust.
 
 ### The schedule in Rattle
 
@@ -4496,6 +4594,8 @@ Four crates read the root's `snek.toml` and each crate's, and say what the plan 
 | [`crate_says`](rattle/snek_file/lemmas/Says.antt), [`root_says`](rattle/snek_file/lemmas/SaysRoot.antt) | Each thing that is read of a file is [what a line sets](rattle/snek_file/specs/Meaning.antt), below which header, and what is said to be missing isn't set anywhere. So a file with `[foreign]` can't come to one without it, or to another list of axioms. One whose `[js]` has exports of its own has no `[rs]`, `[c]` or `[foreign]`. No key has two values, no path of `[foreign]` or of `answers` leads out of its folder, and each pin is a commit |
 | [`whole_goes_together`](rattle/snek_manifest/lemmas/Together.antt) | If all is well, then each name can be one and is there once, each pin and each crate that a file names is there, and each chain has [what its crate uses, all of it, each once and after what it uses itself](rattle/snek_manifest/specs/Chains.antt). Each stand-in is for a crate in that chain |
 | [`wrong_is_there`](rattle/snek_manifest/lemmas/Together.antt) | If something is refused, then just that is wrong. A cycle is one |
+| [`sources_fit`, `two_commits`, `other_sources`](rattle/snek_manifest/lemmas/Sources.antt) | If all is well, then no file is ported from two commits or has two hashes, and all crates that name one harness name the same sources of it. If one of these is refused, then two crates do say such things |
+| [`ported_are`](rattle/snek_file/lemmas/Ported.antt) | The files that a crate ports are exactly those that its lines name, each with its commit and hash |
 
 | It trusts | For |
 |---|---|
@@ -4504,7 +4604,7 @@ Four crates read the root's `snek.toml` and each crate's, and say what the plan 
 
 **What is only tested** is that Rust takes and refuses the same, that a fault has the right line, the rules of `[oracle]`, of the benchmarks and of an upstream's `url`, where the paths of these and of `[c]` lead, and the costs. [A test](parity/tests/manifest/main.rs) compares both on every `snek.toml` here, as they are and damaged, on random sets with one thing wrong, and on every table with every key, kind of value and short path. It found that the Rust read a benchmark's pair of three names as one of the first two, which it now refuses. No file had one.
 
-**Only the Rust refuses** two crates whose `[oracle]` name one harness with other sources, and one file that is ported from two commits. That is about comparisons alone, and no proof depends on it. The native one can't [take over](quest/m12/snek-native-rattle.md) before it refuses them too.
+Which harness a crate builds is told by the tables of its file, and no theorem says that of its lines. For [what goes together](parity/tests/manifest/sources.rs) we planted 11 mistakes: 5 in the Rattle, 4 in it and its specification alike, and 2 in the Rust. The proof refused 7 of them, and the comparison saw the other 4.
 
 **It reads less TOML than Rust does,** and refuses the rest with its line and a reason. Nothing of it is skipped:
 
@@ -4536,12 +4636,12 @@ From the manifest, the hashes of the crates' files and a mode, [`snek_maker`](ra
 
 | Mistake | Seen by |
 |---|---|
-| A step lacks an input, so an entry could be stale under a key that never changes | For `proven`, [`snek_plan`](#the-plan-in-rattle). For the rest, the comparison alone, though such a step mostly fails, since its sandbox has only what its key names |
+| A step lacks an input, so an entry could be stale under a key that never changes | For `proven`, [`snek_plan`](#the-plan-in-rattle), and for `conditional`, `snek_standing`. For the rest, the comparison alone, though such a step mostly fails, since its sandbox has only what its key names |
 | Two steps are taken for one | `made`, and in a `proven` crate `snek_plan` too |
-| A command is wrong | For `proven`, `snek_plan`. For the rest, the comparison alone |
+| A command is wrong | For `proven`, `snek_plan`, and for `conditional`, `snek_standing`. For the rest, the comparison alone |
 | A program passes for a library | `snek_plan`, if whoever asks takes the role from the mode, and not from the plan |
 | A crate is left out | `claimed`, as long as whoever asks looks for a claim of each |
-| A `conditional` crate is planned wrong | The comparison alone |
+| A `conditional` crate is planned wrong | [`snek_standing`](#the-standing-in-rattle), if whoever asks takes the role from what was asked for |
 
 **What is only tested** is that the steps, commands, keys, claims and exports are those of the Rust, and that both refuse the same crates. [A test](parity/tests/maker/main.rs) has both plan every crate here in every mode, and all in one plan. It changes each input that a key depends on, one at a time, and sees that both change the same keys, and that no two steps share one. It also takes random and damaged sets of crates. We planted 26 mistakes: 18 in the Rattle, two in it and its specification alike, and 6 in the Rust. The proof refused 6 of them, and the comparison saw the other 20.
 

@@ -1,0 +1,131 @@
+//! How routes rank for a path. The least is the best.
+
+use std::cmp::{Ordering, Reverse};
+
+use kixel_net::{Identity, Path};
+
+use crate::route::{Link, Route, has, is_same};
+
+/// How good a route is, whatever the path.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Rank {
+    pub is_unavailable: bool,
+    pub is_draining: bool,
+    /// Another way to its broadcast is closer.
+    pub is_detour: bool,
+    pub priority: Reverse<i8>,
+    /// A relay on its way is unknown, so nobody can say that it is no loop.
+    pub is_anonymous: bool,
+    pub cost: u64,
+    /// It isn't published here.
+    pub is_remote: bool,
+    pub hops: usize,
+}
+
+/// Where a route stands for a path.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Place {
+    /// The longest claim is first, whatever else a shorter one has.
+    pub tier: Reverse<usize>,
+    /// Nobody answers for the path. The route still hides those of shorter claims.
+    pub is_mute: bool,
+    pub rank: Rank,
+    /// Every relay breaks a tie alike where it can, and spreads the paths over a pool. Else the oldest is first.
+    pub tie: (u64, u64),
+    /// Then the latest is.
+    pub id: Reverse<u64>,
+}
+
+/// FNV-1a of both texts, one after the other. Relays of other versions have to agree, so it may never change.
+fn fnv(seed: u64, path: &str, identity: &str) -> u64
+    requires { seed < 18446744073709551616 }
+    ensures { result ≡ specs.fnv seed (path.now ++ identity.now) }
+{
+    let mut hash = seed;
+    'path: for &byte in path.as_bytes() {
+        hash = (hash ^ byte as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    'identity: for &byte in identity.as_bytes() {
+        hash = (hash ^ byte as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    hash
+}
+
+/// How a claim's identity ranks for a path, which every node that knows the claim gets alike.
+fn rendezvous(path: &Path, identity: &Identity) -> u64
+    ensures { result ≡ specs.rendezvous path.now.text identity.now.text }
+{
+    fnv(0xcbf2_9ce4_8422_2325, path.as_str(), identity.as_str())
+}
+
+/// The same for an identity that a publisher named, before moq-lite-07.
+fn spread(path: &Path, identity: &Identity) -> u64
+    ensures { result ≡ specs.spread path.now.text identity.now.text }
+{
+    fnv(0x420c_0dec_b00b, path.as_str(), identity.as_str())
+}
+
+/// The lowest priority of a link on the way.
+pub fn priority(route: &Route) -> i8
+    ensures { result ≡ specs.priority route.now }
+{
+    match route.says.lowest {
+        Some(lowest) => if lowest < route.priority { lowest } else { route.priority },
+        None => route.priority,
+    }
+}
+
+/// How good the route is.
+pub fn rank(route: &Route) -> Rank
+    ensures { result ≡ specs.rank route.now }
+{
+    let says = &route.says;
+    // A claim ranks as one hop to its node.
+    let is_claim = says.node.is_some();
+    Rank {
+        is_unavailable: !says.is_available,
+        is_draining: says.is_draining,
+        is_detour: !says.is_primary,
+        priority: Reverse(priority(route)),
+        is_anonymous: !is_claim && has(&says.hops, 0),
+        cost: says.cost,
+        is_remote: !route.is_local,
+        hops: if is_claim { 1 } else { says.hops.len() },
+    }
+}
+
+/// How a tie with another route of its rank goes.
+fn tie(path: &Path, route: &Route) -> (u64, u64)
+    ensures { result ≡ specs.tie path.now.text route.now }
+{
+    // No other node ranks one that entered here at this very path, so there the latest wins: its publisher has restarted.
+    if route.link == Link::Local && is_same(&route.prefix, path) {
+        return (0, 0);
+    }
+    let identity = &route.says.identity;
+    match &route.says.node {
+        Some(node) => (rendezvous(path, identity), node.relay.get()),
+        // No other node has an identity that a session made up. The oldest route stays, or its readers would all move.
+        None => if identity.is_minted() { (0, route.since) } else { (spread(path, identity), route.since) },
+    }
+}
+
+/// Where the route stands for a path that it covers.
+pub fn place(path: &Path, route: &Route) -> Place
+    ensures { result ≡ specs.place path.now.text route.now }
+{
+    Place {
+        tier: Reverse(route.tier()),
+        is_mute: !route.serves(path),
+        rank: rank(route),
+        tie: tie(path, route),
+        id: Reverse(route.id),
+    }
+}
+
+/// Whether the first is before the second.
+pub fn is_before(one: &Place, other: &Place) -> bool
+    ensures { result ≡ specs.is_less (specs.place_cmp one.now other.now) }
+{
+    matches!(one.cmp(other), Ordering::Less)
+}

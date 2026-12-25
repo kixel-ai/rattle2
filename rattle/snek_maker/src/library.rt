@@ -97,17 +97,6 @@ pub fn claim_of(it: &Crate, crates: &[Crate]) -> Claim {
     if foreign.is_empty() { Claim::Proven(None) } else { Claim::Conditional(foreign, None) }
 }
 
-/// The names of those that may declare foreign functions.
-pub fn foreign_of(crates: &[Crate]) -> Vec<Vec<u8>> {
-    let mut out = Vec::new();
-    'crates: for it in crates {
-        if it.is_foreign {
-            out.push(copy(&it.name));
-        }
-    }
-    out
-}
-
 pub fn add_all(to: &mut Vec<Vec<u8>>, words: &[Vec<u8>]) {
     'words: for it in words {
         to.push(copy(it));

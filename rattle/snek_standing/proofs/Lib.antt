@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Assumes
+pub from Assumes use *
+pub mod Names
+pub from Names use *
+pub mod Records
+pub from Records use *
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

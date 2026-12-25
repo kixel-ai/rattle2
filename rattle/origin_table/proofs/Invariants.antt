@@ -1,0 +1,84 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Traits.Iterator.Counted use IsExact
+from Rattle.kixel_net.specs.Path use heads, texts
+from Rattle.origin_route.specs.Pick use any, is_open, only
+from Rattle.origin_route.specs.Route use depth
+from Rattle.origin_table.crate.given use
+    table-impl-Table-at-given, table-impl-Table-covering-given, table-impl-Table-covers-given,
+    table-impl-Table-hides_from-given, table-impl-Table-prune-given, table-impl-Table-in_force-given, table-impl-Table-is_exact-given, table-impl-Table-open-given,
+    table-impl-Table-restale-given, table-impl-Table-retire-given
+from Rattle.origin_table.specs.Table use
+    IsKept, OnlyFlags, at, counting, covering, gather, hops_in, if_leads, is_through, last_after, leads, routes, stands_in, verdicts_at
+from Rattle.std.specs.Collections.BTree use seen
+from RattleGenerated.Prelude use None, length, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
+
+abbrev pub table-impl-Table-at {𝓁} : table-impl-Table-at-given {𝓁, _}
+table-impl-Table-at = record {
+  routes = λ now. IsExact now.routes-iterator × (now.found ++ routes now.routes-iterator.left ≡ at now.args.self.now.nodes now.args.prefix.now.text);
+}
+
+abbrev pub table-impl-Table-covering {𝓁} : table-impl-Table-covering-given {𝓁, _}
+table-impl-Table-covering = record {
+  above = λ now. now.found ++ gather now.args.self.now.nodes (texts now.above-iterator) ≡ covering now.args.self.now.nodes now.args.path.now.text;
+  routes = λ now.
+    IsExact now.routes-iterator
+    × (now.found ++ (routes now.routes-iterator.left ++ gather now.args.self.now.nodes (texts now.above-iterator))
+      ≡ covering now.args.self.now.nodes now.args.path.now.text);
+}
+
+abbrev pub table-impl-Table-open {𝓁} : table-impl-Table-open-given {𝓁, _}
+table-impl-Table-open = record {
+  routes = λ now.
+    now.found ++ only (is_open now.args.path.now.text now.args.horizon.now now.args.excluded.now) now.routes-iterator
+      ≡ only (is_open now.args.path.now.text now.args.horizon.now now.args.excluded.now) (covering now.args.self.now.nodes now.args.path.now.text);
+}
+
+abbrev pub table-impl-Table-covers {𝓁} : table-impl-Table-covers-given {𝓁, _}
+table-impl-Table-covers = record {
+  above = λ now. stands_in now.args.self.now.nodes (texts now.above-iterator) now.args.id ≡ stands_in now.args.self.now.nodes (heads now.args.path.now.text) now.args.id;
+}
+
+abbrev pub table-impl-Table-is_exact {𝓁} : table-impl-Table-is_exact-given {𝓁, _}
+table-impl-Table-is_exact = record {
+  routes = λ now.
+    any (leads now.depth now.identity.now now.args.is_available) now.routes-iterator
+      ≡ any (leads now.depth now.identity.now now.args.is_available) (at now.args.self.now.nodes now.path.now.text);
+}
+
+abbrev pub table-impl-Table-in_force {𝓁} : table-impl-Table-in_force-given {𝓁, _}
+table-impl-Table-in_force = record {
+  verdicts = λ now.
+    (now.verdicts.now ≡ verdicts_at now.args.self.now.verdicts now.args.path.now.text)
+    × (now.found ++ counting (at now.args.self.now.nodes now.args.path.now.text) (depth now.args.path.now.text) now.verdicts.now now.verdicts-iterator
+      ≡ counting (at now.args.self.now.nodes now.args.path.now.text) (depth now.args.path.now.text) now.verdicts.now now.verdicts.now);
+  onward = λ now.
+    (now.onward-end ≡ length now.verdicts.now)
+    × (last_after (at now.args.self.now.nodes now.args.path.now.text) (depth now.args.path.now.text) now.verdicts.now (now.onward-end - now.onward-counter) now.live.now (seen now.reached)
+      ≡ last_after (at now.args.self.now.nodes now.args.path.now.text) (depth now.args.path.now.text) now.verdicts.now (length now.verdicts.now) now.verdict.now.live
+          (if_leads (at now.args.self.now.nodes now.args.path.now.text) (depth now.args.path.now.text) now.verdict.now.live None));
+}
+
+abbrev pub table-impl-Table-retire {𝓁} : table-impl-Table-retire-given {𝓁, _}
+table-impl-Table-retire = record { routes = λ _. Unit {0}; copies = λ now.
+    (now.self.old.prefixes ≡ now.args.self.old.prefixes) × IsKept now.args.prefix.now.text now.args.self.old now.self.old
+      × OnlyFlags now.args.prefix.now.text now.args.self.old.nodes now.self.old.nodes × (now.self.old.withdrawn ≡ now.args.self.old.withdrawn) }
+
+abbrev pub table-impl-Table-restale {𝓁} : table-impl-Table-restale-given {𝓁, _}
+table-impl-Table-restale = record { routes = λ _. Unit {0}; changed = λ now.
+    (now.self.old.prefixes ≡ now.args.self.old.prefixes) × IsKept now.args.prefix.now.text now.args.self.old now.self.old
+      × OnlyFlags now.args.prefix.now.text now.args.self.old.nodes now.self.old.nodes × (now.self.old.withdrawn ≡ now.args.self.old.withdrawn) }
+
+abbrev pub table-impl-Table-hides_from {𝓁} : table-impl-Table-hides_from-given {𝓁, _}
+table-impl-Table-hides_from = record {
+  routes = λ now. any (is_through now.args.peer) now.routes-iterator ≡ any (is_through now.args.peer) (covering now.args.self.now.nodes now.args.path.now.text);
+}
+
+abbrev pub table-impl-Table-prune {𝓁} : table-impl-Table-prune-given {𝓁, _}
+table-impl-Table-prune = record {
+  routes = λ now. length now.left + hops_in now.routes-iterator ≤ hops_in (at now.args.self.old.nodes now.args.prefix.now.text);
+  hops = λ now. length now.left + (length now.hops-iterator + hops_in now.routes-iterator) ≤ hops_in (at now.args.self.old.nodes now.args.prefix.now.text);
+}

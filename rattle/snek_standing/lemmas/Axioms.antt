@@ -1,0 +1,98 @@
+-- That no axiom in a verdict's list goes without a name.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
+from Rattle.snek_ledger.specs.Commands use Text, is_same
+from Rattle.snek_ledger.specs.Steps use Has, at
+from Rattle.snek_standing.specs.Names use before, name_on, names_after, names_in, starts
+from Rattle.snek_standing.types use names-AXIOM as AXIOM, names-NEWLINE as NEWLINE, names-OF_SYMBOL as OF_SYMBOL
+from RattleGenerated.Prelude use Some, cond, eqb, false, true, ⊤
+from native.List use drop, length, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- None of these is that one.
+abbrev pub Lacks : ℕ → Text → Type 0
+Lacks _ [] = ⊤
+Lacks one (first ∷ rest) = (eqb first one ≡ false) × Lacks one rest
+
+-- What comes before a line, and what after it.
+abbrev pub IsAbove : Text → Type 0
+IsAbove above = (above ≡ []) ⊎ ((lines : Text) × (above ≡ lines ++ [ NEWLINE ]))
+
+abbrev pub IsBelow : Text → Type 0
+IsBelow below = (below ≡ []) ⊎ ((lines : Text) × (below ≡ NEWLINE ∷ lines))
+
+-- A line that names an axiom, as Rattle prints it. No name of Rattle's has a comma.
+abbrev pub a_line : Text → Text → Text
+a_line name symbol = AXIOM ++ (name ++ (OF_SYMBOL ++ symbol))
+
+lacks_both : (one : ℕ) (a b : Text) → Lacks one a → Lacks one b → Lacks one (a ++ b)
+lacks_both one [] b _ more = more
+lacks_both one (first ∷ rest) b lacks more = (lacks.0, lacks_both one rest b lacks.1 more)
+
+-- A line that ends is read by itself.
+ended : (line text below : Text) → names_after line (text ++ NEWLINE ∷ below) ≡ names_after line text ++ names_after [] below
+ended line [] below = refl
+ended line (first ∷ rest) below = go (eqb first NEWLINE) (ended [] rest below) (ended (line ++ [ first ]) rest below)
+  where
+    go : (is : _)
+        → names_after [] (rest ++ NEWLINE ∷ below) ≡ names_after [] rest ++ names_after [] below
+        → names_after (line ++ [ first ]) (rest ++ NEWLINE ∷ below) ≡ names_after (line ++ [ first ]) rest ++ names_after [] below
+        → cond is (name_on line ++ names_after [] (rest ++ NEWLINE ∷ below)) (names_after (line ++ [ first ]) (rest ++ NEWLINE ∷ below))
+          ≡ cond is (name_on line ++ names_after [] rest) (names_after (line ++ [ first ]) rest) ++ names_after [] below
+    go true alone _ =
+        ap (λ it. name_on line ++ it) alone ∙ sym (append_assoc (name_on line) (names_after [] rest) (names_after [] below))
+    go false _ on = on
+
+-- What has no end of a line in it is one.
+one_line : (line text : Text) → Lacks NEWLINE text → names_after line text ≡ name_on (line ++ text)
+one_line line [] _ = ap name_on (sym (append-nil line))
+one_line line (first ∷ rest) lacks =
+    ap (λ it. cond it (name_on line ++ names_after [] rest) (names_after (line ++ [ first ]) rest)) lacks.0
+    ∙ one_line (line ++ [ first ]) rest lacks.1 ∙ ap name_on (append_assoc line [ first ] rest)
+
+its_name : (name symbol : Text) → Lacks 44 name → before (name ++ (OF_SYMBOL ++ symbol)) ≡ name
+its_name [] symbol _ = refl
+its_name (first ∷ rest) symbol lacks =
+    ap (λ it. cond it [] (first ∷ before (rest ++ (OF_SYMBOL ++ symbol)))) (other (rest ++ (OF_SYMBOL ++ symbol)))
+    ∙ ap (λ it. first ∷ it) (its_name rest symbol lacks.1)
+  where
+    other : (tail : Text) → starts (first ∷ tail) OF_SYMBOL ≡ false
+    other tail = grind only lacks.0
+
+middle : (a b : List Text) (it : Text) → Has (a ++ it ∷ b) it
+middle [] b it = (0, refl)
+middle (first ∷ rest) b it = let there = middle rest b it in (suc there.0, there.1)
+
+-- Wherever a line of the text names an axiom, that name is among those that are read of it. `named` gives just those.
+pub every_axiom : (above name symbol below : Text) → IsAbove above → IsBelow below
+    → Lacks NEWLINE name → Lacks NEWLINE symbol → Lacks 44 name
+    → Has (names_in (above ++ (a_line name symbol ++ below))) name
+every_axiom above name symbol below is_above is_below plain_name plain_symbol no_comma =
+    elim is_above [
+    | inl none ↦ subst (λ above. Has (names_in (above ++ (a_line name symbol ++ below))) name) (sym none) here.2
+    | inr (lines, is) ↦
+      subst (λ all. Has all name)
+        (sym (ap (λ above. names_in (above ++ (a_line name symbol ++ below))) is
+          ∙ ap names_in (append_assoc lines [ NEWLINE ] (a_line name symbol ++ below))
+          ∙ ended [] lines (a_line name symbol ++ below) ∙ ap (λ it. names_in lines ++ it) here.1))
+        (middle (names_in lines) here.0 name)
+    ]
+  where
+    plain : Lacks NEWLINE (a_line name symbol)
+    plain =
+        let rest : Lacks NEWLINE (name ++ (OF_SYMBOL ++ symbol)) =
+          lacks_both NEWLINE name (OF_SYMBOL ++ symbol) plain_name (lacks_both NEWLINE OF_SYMBOL symbol (grind) plain_symbol) in
+        lacks_both NEWLINE AXIOM (name ++ (OF_SYMBOL ++ symbol)) (grind) rest
+    alone : names_in (a_line name symbol) ≡ [ name ]
+    alone = one_line [] (a_line name symbol) plain ∙ ap (λ it. [ it ]) (its_name name symbol no_comma)
+    here : (rest : List Text) × (names_in (a_line name symbol ++ below) ≡ name ∷ rest) × Has (names_in (a_line name symbol ++ below)) name
+    here = elim is_below [
+      | inl none ↦
+        let same = ap (λ below. names_in (a_line name symbol ++ below)) none ∙ ap names_in (append-nil (a_line name symbol)) ∙ alone in
+        ([], same, subst (λ all. Has all name) (sym same) (0, refl))
+      | inr (lines, is) ↦
+        let same = ap (λ below. names_in (a_line name symbol ++ below)) is ∙ ended [] (a_line name symbol) lines ∙ ap (λ it. it ++ names_in lines) alone in
+        (names_in lines, same, subst (λ all. Has all name) (sym same) (0, refl))
+      ]

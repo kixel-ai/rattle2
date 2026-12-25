@@ -1,0 +1,107 @@
+-- What a change of one id leaves at its prefix.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, nat_total, tied
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.kixel_net.types use path-Path as Path
+from Rattle.origin_table.specs.Lemmas.Filed use by-text, path-total, same-id
+from Rattle.origin_table.specs.Table use IsFlagged, Node, Nodes, OnlyFlags, Sets, filed_at, flagged, or_empty, path_cmp
+from Rattle.origin_table.types use table-Filed as Filed
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, Lends, keyed, lookup
+from Rattle.std.specs.Lemmas.Ordered use lookup-altered
+from RattleGenerated.Prelude use None, Option, Some, length
+from RattleOwnership.References use MutValue
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- One node
+
+abbrev pub NodeSets : (id : ℕ) → Option Filed → (old new : Node) → Type 0
+NodeSets id now old new = (lookup (nat_cmp id) new ≡ now) × ((other : ℕ) → is_eq (nat_cmp other id) ≡ false → lookup (nat_cmp other) new ≡ lookup (nat_cmp other) old)
+
+pub node-sets : {V : Type 0} (old new : BTreeMap ℕ V) (id : ℕ) (value : Option V) → Alters nat_cmp old new (nat_cmp id) (keyed id value) value
+    → (lookup (nat_cmp id) new ≡ value) × ((other : ℕ) → is_eq (nat_cmp other id) ≡ false → lookup (nat_cmp other) new ≡ lookup (nat_cmp other) old)
+node-sets old new id value alters = (
+    now id ∙ ap (λ it. cond (is_eq it) value (lookup (nat_cmp id) old)) (equals_itself nat_total id),
+    λ other apart. now other ∙ ap (λ on. cond on value (lookup (nat_cmp other) old)) apart)
+  where
+    now : (other : ℕ) → lookup (nat_cmp other) new ≡ cond (is_eq (nat_cmp other id)) value (lookup (nat_cmp other) old)
+    now other = ap (lookup (nat_cmp other)) alters.1 ∙ lookup-altered nat_total id (keyed id value) value other old alters.0.0.ascends (λ _. refl)
+
+-- ---- The node of a prefix
+
+at-path : (nodes : Nodes) (path : Path) (id : ℕ) → filed_at nodes path.text id ≡ lookup (nat_cmp id) (or_empty (lookup (path_cmp path) nodes))
+at-path nodes path id = ap (λ (it : Option Node). lookup (nat_cmp id) (or_empty it)) (by-text path nodes)
+
+-- The prefix has this node now.
+pub sets-by : (old new : Nodes) (path : Path) (id : ℕ) (now : Option Filed) (was node : Node) → or_empty (lookup (path_cmp path) old) ≡ was
+    → or_empty (lookup (path_cmp path) new) ≡ node → NodeSets id now was node → Sets path.text id now old new
+sets-by old new path id now was node was-is node-is (here, others) = (
+    at-path new path id ∙ ap (lookup (nat_cmp id)) node-is ∙ here,
+    λ other apart. at-path new path other ∙ ap (lookup (nat_cmp other)) node-is ∙ others other apart
+      ∙ sym (at-path old path other ∙ ap (lookup (nat_cmp other)) was-is))
+
+pub path-now : {V : Type 0} (old new : BTreeMap Path V) (path : Path) (added : Option (Path × V)) (value : Option V)
+    → (lookup (path_cmp path) old ≡ None → added ≡ keyed path value) → Alters path_cmp old new (path_cmp path) added value → lookup (path_cmp path) new ≡ value
+path-now old new path added value fills alters =
+    ap (lookup (path_cmp path)) alters.1 ∙ lookup-altered path-total path added value path old alters.0.0.ascends fills
+      ∙ ap (λ it. cond (is_eq it) value (lookup (path_cmp path) old)) (equals_itself path-total path)
+
+pub path-lent : {V : Type 0} (old new : BTreeMap Path V) (path : Path) (it : MutValue V) → Lends path_cmp old new (path_cmp path) (Some it)
+    → lookup (path_cmp path) new ≡ Some it.new
+path-lent old new path it (is, alters) = path-now old new path None (Some it.new) (λ none. absurd (grind only (is, none))) alters
+
+pub empty-has-none : (node : Node) (id : ℕ) → length node ≡ 0 → lookup (nat_cmp id) node ≡ None
+empty-has-none [] _ _ = refl
+empty-has-none (_ ∷ _) _ is = absurd (grind only is)
+
+-- An empty node goes with its prefix.
+pub sets-emptied : (id : ℕ) (now : Option Filed) (was node : Node) → length node ≡ 0 → NodeSets id now was node → NodeSets id now was []
+sets-emptied id now was node none (here, others) =
+    (sym (empty-has-none node id none) ∙ here, λ other apart. sym (empty-has-none node other none) ∙ others other apart)
+
+pub none-there : (nodes : Nodes) (path : Path) (id : ℕ) → lookup (path_cmp path) nodes ≡ None → filed_at nodes path.text id ≡ None
+none-there nodes path id none = at-path nodes path id ∙ ap (λ (it : Option Node). lookup (nat_cmp id) (or_empty it)) none
+
+pub filed-there : (nodes : Nodes) (path : Path) (id : ℕ) (node : Node) → lookup (path_cmp path) nodes ≡ Some node
+    → filed_at nodes path.text id ≡ lookup (nat_cmp id) node
+filed-there nodes path id node is = at-path nodes path id ∙ ap (λ (it : Option Node). lookup (nat_cmp id) (or_empty it)) is
+
+pub sets-same : (text : List ℕ) (id : ℕ) (nodes : Nodes) → filed_at nodes text id ≡ None → Sets text id None nodes nodes
+sets-same text id nodes none = (none, λ _ _. refl)
+
+-- ---- One after the other
+
+pub sets-then : (text : List ℕ) (id : ℕ) (one two : Option Filed) (old mid new : Nodes) → Sets text id one old mid → Sets text id two mid new → Sets text id two old new
+sets-then text id one two old mid new (_, first) (here, second) = (here, λ other apart. second other apart ∙ first other apart)
+
+pub flags-same : (found : Option Filed) → IsFlagged found found
+flags-same None = refl
+flags-same (Some was) = (was.route.since, was.route.is_stale, was.route.is_retired, refl)
+
+pub flags-one-then : (one two three : Option Filed) → IsFlagged one two → IsFlagged two three → IsFlagged one three
+flags-one-then None two three none next = subst (λ (it : Option Filed). IsFlagged it three) none next
+flags-one-then (Some was) two three (since, is_stale, is_retired, is) next =
+    subst (λ (it : Option Filed). IsFlagged it three) is next
+
+pub flags-then : (text : List ℕ) (old mid new : Nodes) → OnlyFlags text old mid → OnlyFlags text mid new → OnlyFlags text old new
+flags-then text old mid new first second id = flags-one-then (filed_at old text id) (filed_at mid text id) (filed_at new text id) (first id) (second id)
+
+pub flags-none : (text : List ℕ) (old new : Nodes) → new ≡ old → OnlyFlags text old new
+flags-none text old new same id = subst (λ (it : Nodes). IsFlagged (filed_at old text id) (filed_at it text id)) (sym same) (flags-same (filed_at old text id))
+
+-- One route is taken out, and put back with other flags.
+pub flags-sets : (text : List ℕ) (id : ℕ) (was : Filed) (since : ℕ) (is_stale is_retired : Bool) (old mid new : Nodes) → filed_at old text id ≡ Some was
+    → Sets text id None old mid → Sets text id (Some (flagged was since is_stale is_retired)) mid new → OnlyFlags text old new
+flags-sets text id was since is_stale is_retired old mid new there (_, first) (here, second) other = by_bool (is_eq (nat_cmp other id))
+    (λ same. subst (λ (it : ℕ). IsFlagged (filed_at old text it) (filed_at new text it)) (sym (same-id other id (tied (nat_cmp other id) same)))
+      (subst (λ (it : Option Filed). IsFlagged it (filed_at new text id)) (sym there) (since, is_stale, is_retired, here)))
+    (λ apart. subst (IsFlagged (filed_at old text other)) (sym (second other apart ∙ first other apart)) (flags-same (filed_at old text other)))
+
+-- It is gone, and then only flags change.
+pub gone-then : (text : List ℕ) (id : ℕ) (old mid new : Nodes) → Sets text id None old mid → OnlyFlags text mid new
+    → (filed_at new text id ≡ None) × ((other : ℕ) → is_eq (nat_cmp other id) ≡ false → IsFlagged (filed_at old text other) (filed_at new text other))
+gone-then text id old mid new (none, others) flags = (
+    subst (λ (it : Option Filed). IsFlagged it (filed_at new text id)) none (flags id),
+    λ other apart. subst (λ (it : Option Filed). IsFlagged it (filed_at new text other)) (others other apart) (flags other))

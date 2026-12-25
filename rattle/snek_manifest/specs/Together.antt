@@ -3,20 +3,21 @@
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.snek_file.specs.Meaning use Has
 from Rattle.snek_file.specs.Root use has_dot
-from Rattle.snek_file.types use root-Pin as Pin, root-Root as Root
+from Rattle.snek_file.types use root-Pin as Pin, root-Root as Root, sources-Build as Build, sources-File as File
 from Rattle.snek_manifest.specs.Chains use IsChain, IsCycle
 from Rattle.snek_manifest.specs.Crates use Uses, name_of, names_from, packages_from
+from Rattle.snek_manifest.specs.Sources use files_of
 from Rattle.snek_manifest.types use
-    BadName, Cycle, NameTwice, NoDep, NoPin, NoStandIn, PackageTwice, crates-Crate as Crate, crates-Manifest as Manifest,
+    BadName, Cycle, NameTwice, NoDep, NoPin, NoStandIn, OtherSources, PackageTwice, TwoCommits, crates-Crate as Crate, crates-Manifest as Manifest,
     crates-Refused as Refused
 from Rattle.snek_tables.specs.Keys use Bytes, Ref
 from Rattle.snek_tables.specs.Sections use Apart, IsAgain
 from Rattle.snek_tables.specs.Words use is_name
-from RattleGenerated.Prelude use Some, ⊤
+from RattleGenerated.Prelude use None, Option, Some, ⊤
 from native.List use get_elem?, length
 from std.Bool use false, true
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use ◌≢◌, ◌⊎◌
+from std.Logic use ◌↔◌, ◌≢◌, ◌⊎◌
 from std.Path use ◌≡◌
 
 -- `UPSTREAM.PIN`, where the first dot ends the first.
@@ -56,6 +57,33 @@ ChainsAre crates uses at (it ∷ rest) (chain ∷ chains) =
       × ChainsAre crates uses (at + 1) rest chains
 ChainsAre _ _ _ _ _ = ⊥
 
+-- What this folder is built from has no file of two commits.
+abbrev pub OneCommit : List File → Build → Type 0
+OneCommit files it =
+    it.checkout ≡ None → (a b : File) → Has a files → Has b files → Has a.pin it.ported → Has b.pin it.ported → a.path ≡ b.path → a ≡ b
+
+abbrev pub AreSame : List File → Option Ref → Option Ref → List Ref → List Ref → Type 0
+AreSame _ (Some it) (Some other) _ _ = it ≡ other
+AreSame files None None pins others = (file : File) → Has file files → Has file.pin pins ↔ Has file.pin others
+AreSame _ _ _ _ _ = ⊥
+
+-- Both are built from the same commit, or from the same files.
+abbrev pub SameSources : List File → Build → Build → Type 0
+SameSources files a b = AreSame files a.checkout b.checkout a.ported b.ported
+
+-- Every folder in parity/ that a crate names can be built, and all crates that name it say the same of it.
+abbrev pub SourcesFit : List Crate → Type 0
+SourcesFit crates =
+    ((it : Crate) (build : Build) → Has it crates → Has build it.file.builds → OneCommit (files_of crates) build)
+      × ((it them : Crate) (a b : Build) → Has it crates → Has them crates → Has a it.file.builds → Has b them.file.builds
+        → b.harness ≡ a.harness → SameSources (files_of crates) a b)
+
+-- It is built from this file of two commits.
+abbrev pub IsTorn : List File → Ref → Build → Type 0
+IsTorn files path it =
+    (it.checkout ≡ None) × (a : File) × (b : File) × Has a files × Has b files × Has a.pin it.ported × Has b.pin it.ported
+      × (a.path ≡ path) × (b.path ≡ path) × (a ≢ b)
+
 abbrev pub NamesFine : List Crate → Type 0
 NamesFine [] = ⊤
 NamesFine (it ∷ rest) = (is_name (name_of it.folder.now) ≡ true) × NamesFine rest
@@ -63,7 +91,7 @@ NamesFine (it ∷ rest) = (is_name (name_of it.folder.now) ≡ true) × NamesFin
 abbrev pub GoTogether : Root → List Crate → Manifest → Type 0
 GoTogether root crates it =
     (it.root ≡ root) × (it.crates ≡ crates) × NamesFine crates × Apart (names_from 0 crates) × Apart (packages_from 0 crates)
-      × PinsThere root crates × ((uses : Uses) × AreUses crates crates uses × ChainsAre crates uses 0 crates it.chains)
+      × PinsThere root crates × SourcesFit crates × ((uses : Uses) × AreUses crates crates uses × ChainsAre crates uses 0 crates it.chains)
 
 abbrev pub One : List Crate → ℕ → (Crate → Type 0) → Type 0
 One crates at P = (it : Crate) × (get_elem? crates at ≡ Some it) × P it
@@ -75,6 +103,11 @@ IsReason _ crates (NameTwice at) = IsAgain (names_from 0 crates) at
 IsReason _ crates (PackageTwice at) = IsAgain (packages_from 0 crates) at
 IsReason root crates (NoPin at name) =
     One crates at (λ it. Has name it.file.pins × ((pin : Pin) → Has pin root.pins → ¬ Names pin name.now))
+IsReason _ crates (TwoCommits at path) =
+    One crates at (λ it. (build : Build) × Has build it.file.builds × IsTorn (files_of crates) path build)
+IsReason _ crates (OtherSources at other harness) =
+    One crates at (λ it. (a : Build) × Has a it.file.builds × (a.harness ≡ harness)
+      × One crates other (λ them. (b : Build) × Has b them.file.builds × (b.harness ≡ harness) × (¬ SameSources (files_of crates) a b)))
 IsReason _ crates (NoDep at dep) =
     One crates at (λ it. Has dep it.file.entry.deps × ((other : ℕ) → ¬ IsAt crates dep other))
 IsReason _ crates (Cycle way) = (uses : Uses) × AreUses crates crates uses × IsCycle uses way

@@ -1,6 +1,7 @@
 -- What has to hold in the file of a crate, beyond which keys it has.
 from Prim.Native.Nat use ℕ
 from Rattle.snek_file.specs.Entry use and_then, entry, find, is_there, listed, names, need, text, texts, unless, value
+from Rattle.snek_file.specs.Sources use builds, is_set, ported
 from Rattle.snek_tables.specs.Keys use Bytes, Ref, all, is_hex, is_none
 from Rattle.snek_tables.specs.Sections use IsRead
 from Rattle.snek_tables.specs.Words use is_name, is_path
@@ -56,9 +57,6 @@ is_path_if (Some it) = is_path it.now
 
 abbrev pub is_path_at : List Row → Bytes → Bool
 is_path_at rows key = is_path_if (text rows key)
-
-abbrev pub is_set : List Row → Bytes → Bool
-is_set rows key = is_there (value rows key)
 
 abbrev pub differ : Bool → Bool → Bool
 differ true it = not it
@@ -137,7 +135,7 @@ checked sections =
     and_then (unless (all is_path_ref (listed sections C (bytes "sources"))) 0 NoPath) (λ _.
     and_then (oracle_if (find sections Oracle)) (λ _.
     and_then (others sections) (λ _.
-      Ok (record { entry = entry; stand_ins = names_if (find sections StandIns); pins = pins sections })))))))
+      Ok (record { entry = entry; stand_ins = names_if (find sections StandIns); pins = pins sections; builds = builds sections; ported = ported sections })))))))
 
 -- The file of a crate says this.
 abbrev pub IsCrate : Bytes → Checked → Type 0

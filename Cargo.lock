@@ -928,6 +928,7 @@ dependencies = [
 name = "moq_origin"
 version = "0.0.0"
 dependencies = [
+ "chosen",
  "mir2rs",
 ]
 
@@ -1054,6 +1055,7 @@ dependencies = [
  "snek_manifest",
  "snek_plan",
  "snek_schedule",
+ "snek_standing",
  "snek_toml",
  "toml",
 ]
@@ -1802,6 +1804,13 @@ dependencies = [
 
 [[package]]
 name = "snek_schedule"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "snek_standing"
 version = "0.0.0"
 dependencies = [
  "mir2rs",

@@ -1,0 +1,10 @@
+//! The routes of moq-net's origin: what each says, whom it may serve and who may see it, how they rank, and which is the best.
+//!
+//! `origin_table` keeps them, and asks here with those that cover a path.
+
+#![total]
+#![never_panics]
+
+pub mod pick;
+pub mod rank;
+pub mod route;

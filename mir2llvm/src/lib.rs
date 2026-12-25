@@ -72,47 +72,6 @@ impl Facts {
     };
 }
 
-/// A mistake that a test plants. A build without `planted` has none to make.
-#[cfg(feature = "planted")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Mistake {
-    /// `<=` for `<`.
-    LessOrEqual,
-    /// Each field after the first is a byte further on.
-    FieldOffset,
-    /// A shuffle takes the neighbor of each lane.
-    LaneOrder,
-    /// `nsw` on an operator that wraps.
-    SignedWrap,
-    /// `exact` on a division that may have a remainder.
-    ExactDivision,
-    /// A tag's `!range` leaves out the last.
-    ShortRange,
-    /// `noalias` on each parameter that was a `&mut`, and on what the test names, whether or not they are the only way there.
-    NoAlias,
-    /// An element is the next one.
-    Bounds,
-    /// Nothing is freed.
-    Leak,
-    /// C passes a slice's length before its address.
-    SwappedSlice,
-    /// Values cross to C and back as another platform passes them.
-    OtherRules,
-    /// C's name of an export has a letter too many.
-    WrongSymbol,
-    /// A library shows all that it has.
-    NotHidden,
-    /// A library for Android is only for pages of 4 KiB.
-    SmallPage,
-    /// Debug information has the line after each.
-    NextLine,
-    /// Debug information has another file for each function.
-    OtherFile,
-    /// Debuggers call each parameter like the one after it.
-    NextName,
-}
-
 /// How to translate.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
@@ -127,24 +86,7 @@ pub struct Options {
     /// Writes what debuggers and crash reports ask for, and the tables that go up the stack where a system needs them. The code is the
     /// same.
     pub has_debug: bool,
-    #[cfg(feature = "planted")]
-    pub mistake: Option<Mistake>,
 }
-
-/// The second, or the first in a build with `planted` where the options have that mistake.
-macro_rules! planted {
-    ($options:expr, $Mistake:ident $(if $condition:expr)? => $wrong:expr, $right:expr) => {{
-        #[cfg(feature = "planted")]
-        let is_planted = $options.mistake == Some($crate::Mistake::$Mistake) $(&& $condition)?;
-        #[cfg(not(feature = "planted"))]
-        let is_planted = {
-            let _ = &$options;
-            false
-        };
-        if is_planted { $wrong } else { $right }
-    }};
-}
-use planted;
 
 /// What to translate.
 #[derive(Clone, Copy, Debug, Default)]

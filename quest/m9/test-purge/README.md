@@ -10,7 +10,6 @@ Non-goals: weakening Rattle's 64-bit MIR proofs, deleting `parity/` harnesses be
 
 Three independently landable quests execute in parallel with zero cross-quest blockers:
 
-- **Delete mutant/planted runners and fault hooks:** remove every `planted` / `bugs.py` CI gate, `plant!`/`Mistake` hook, and mutant runner across `mir2rs`, `mir2js`, `mir2llvm`, `rattle-ir`, `snek`, `snek-ffi`, `ffi`, `cpython_bytes`, and `mir2wasm`, and drop the mutant-runner clause from [`AGENTS.md`](/AGENTS.md).
 - **Single target-tagged minimal fixtures:** replace Cartesian `mir/cases.txt` + `mir/*_cases.txt` + verbatim `moq.txt`/`kodecs.txt` copies + duplicate `generated/*/tests/{moq,kodecs}.rs` replays with one compact target-tagged fixture per crate (`<fn> <hex> [<oracle_answer>]`) verified against Rattle's interpreter during `just mir`.
 - **CI compile & FFI matrix cleanup:** slim `mir2rs/src/test/simd.rs` in place (cutting its ~6,700 `-O3` monomorphizations while keeping cross-target runtime execution intact), pin and cache legacy `[tests.ffi]` until `m14` deletes `rust2`, narrow `snek-ffi/python/test.sh` and `snek-ffi/libraries.sh` overlap, and delete orphaned `rattle/wasm/tests/random_modules.py`.
 

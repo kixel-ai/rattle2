@@ -87,7 +87,7 @@ impl Emitter<'_, '_> {
             done += 1;
             let (name, id, at) = (wrapped.name.clone(), wrapped.id, wrapped.module);
             self.modules.at = at;
-            let others = self.modules.wrapped[..plant!(done - 1, "crate-names" => 0)].iter();
+            let others = self.modules.wrapped[..done - 1].iter();
             let mut others = others.filter(|it| it.module == at && it.name == name);
             if let Some(other) = others.next().map(|it| it.id) {
                 return Err(self.one_name(other, id, at)?);
@@ -186,8 +186,7 @@ impl Emitter<'_, '_> {
             let is_callback = matches!(surface, Surface::Callback(_));
             has_callback |= is_callback;
             places.push(format!("{}{name}", if is_callback { "mut " } else { "" }));
-            let at = plant!(names.len(), "name-order" => 0);
-            names.insert(at, parameter.name.clone());
+            names.push(parameter.name.clone());
             parameters.push(format!(
                 "{}: {}",
                 parameter.name,
@@ -205,7 +204,7 @@ impl Emitter<'_, '_> {
             if has_callback {
                 return Err("its result could keep the callback".into());
             }
-            if plant!(!before.is_empty(), "vec-kept" => false) {
+            if !before.is_empty() {
                 return Err("its result could keep a value that MIR only has for the call".into());
             }
         }
@@ -312,10 +311,7 @@ impl Emitter<'_, '_> {
         let back = match is_mut {
             true => {
                 let value = self.outgoing(target, own, &name)?;
-                plant!(
-                    Some(format!("core::ptr::write({place}, {value}); ")),
-                    "vec-lost" => None,
-                )
+                Some(format!("core::ptr::write({place}, {value}); "))
             }
             false => None,
         };
@@ -337,8 +333,7 @@ impl Emitter<'_, '_> {
             Kind::Opaque(None) => String::new(),
         };
         let is_copy = self.is_copy(id)?;
-        let is_plain = plant!(is_copy, "owned-linear" => is_copy || shape.drop.is_none());
-        let destructor = match (is_plain, &shape.drop) {
+        let destructor = match (is_copy, &shape.drop) {
             (true, _) => None,
             (false, Some(path)) => Some(self.destructor(path)?),
             (false, None) => return Err(LINEAR.into()),
@@ -363,10 +358,7 @@ impl Emitter<'_, '_> {
             inside = self.modules.inside()
         );
         if let Some(function) = destructor {
-            let call = plant!(
-                format!("mir::{function}(self.0.get().cast())"),
-                "owned-leak" => "let _ = self.0.get();".to_string(),
-            );
+            let call = format!("mir::{function}(self.0.get().cast())");
             let _ = write!(
                 text,
                 "impl{generics} Drop for {name}{generics} {{\n    #[inline]\n    fn drop(&mut self) {{\n        \
@@ -374,10 +366,7 @@ impl Emitter<'_, '_> {
                  unsafe {{ {call} }}\n    }}\n}}\n\n"
             );
         }
-        for (marker, is_proved) in [
-            ("Send", plant!(shape.is_send, "owned-send" => true)),
-            ("Sync", plant!(shape.is_sync, "owned-sync" => true)),
-        ] {
+        for (marker, is_proved) in [("Send", shape.is_send), ("Sync", shape.is_sync)] {
             if is_proved {
                 let _ = write!(
                     text,
@@ -395,11 +384,10 @@ impl Emitter<'_, '_> {
     /// The `==` that Rattle derives for a type of numbers, and a hash of the same ones.
     fn equal_text(&mut self, name: &str, generics: &str, id: Id) -> Result<String> {
         let all = self.numbers(id, "self.0")?.unwrap_or_default();
-        let equal: Vec<String> =
-            (plant!(&all[..], "equal-part" => all.get(1..).unwrap_or_default()))
-                .iter()
-                .map(|it| format!("{it} == {}", it.replacen("self", "other", 1)))
-                .collect();
+        let equal: Vec<String> = all
+            .iter()
+            .map(|it| format!("{it} == {}", it.replacen("self", "other", 1)))
+            .collect();
         let equal = match equal.is_empty() {
             true => "{ let _ = other; true }".to_string(),
             false => equal.join(" && "),
@@ -451,7 +439,7 @@ impl Emitter<'_, '_> {
         let path = self.path_of(id)?;
         let interface: &Interface = self.interface;
         let name = path.split("::").next().unwrap_or_default();
-        if plant!(self.stand_ins.contains_key(name), "crate-stand-in" => false) {
+        if self.stand_ins.contains_key(name) {
             return Err(format!(
                 "{path} is of a crate that a Rust module stands in for"
             ));
@@ -471,12 +459,7 @@ impl Emitter<'_, '_> {
         if let Some(variants) = &shape.variants {
             return Ok(Kind::Value(self.value(id, &path, shape, variants)?));
         }
-        if shape.fields.is_empty()
-            || shape
-                .fields
-                .iter()
-                .any(|it| plant!(!it.is_public, "value-hidden" => it.name.is_empty()))
-        {
+        if shape.fields.is_empty() || shape.fields.iter().any(|it| !it.is_public) {
             return Ok(Kind::Opaque(None));
         }
         let is_tuple = shape.fields[0].name == "0";
@@ -485,7 +468,7 @@ impl Emitter<'_, '_> {
             docs: Vec::new(),
             form: if is_tuple { Form::Tuple } else { Form::Named },
             fields: shape.fields.clone(),
-            ghosts: plant!(shape.ghosts.clone(), "value-ghost" => Vec::new()),
+            ghosts: shape.ghosts.clone(),
         };
         Ok(match self.value(id, &path, shape, &[only]) {
             Ok(it) => Kind::Value(it),
@@ -507,9 +490,7 @@ impl Emitter<'_, '_> {
             return Err("its own `Owns` can be an invariant, which safe Rust could break".into());
         }
         for variant in variants {
-            if let Some(ghost) =
-                plant!(variant.ghosts.first(), "enum-invariant" => variant.ghosts.get(1))
-            {
+            if let Some(ghost) = variant.ghosts.first() {
                 return Err(format!(
                     "{} has the invariant `{ghost}`, which safe Rust could break",
                     whole(&variant.name)
@@ -521,11 +502,7 @@ impl Emitter<'_, '_> {
             _ if is_copy => {}
             None => return Err(LINEAR.into()),
             // Rust then drops what each field has, as this does.
-            Some(it)
-                if plant!(
-                    *it == format!("{path}::impl-Drop::drop"),
-                    "enum-drop" => !it.is_empty(),
-                ) => {}
+            Some(it) if *it == format!("{path}::impl-Drop::drop") => {}
             Some(_) => {
                 return Err("it has a destructor of its own, which Rust wouldn't run".into());
             }
@@ -587,13 +564,13 @@ impl Emitter<'_, '_> {
         }
 
         // The crate's own comparison may be another one than Rust would derive.
-        for name in plant!(shape.implements.iter(), "crate-derives" => [].iter()) {
+        for name in &shape.implements {
             if shape.derives.contains(name) {
                 continue;
             }
             match name.as_str() {
                 "PartialEq" => {
-                    traits.partial_eq = plant!(false, "value-equal" => traits.partial_eq);
+                    traits.partial_eq = false;
                     traits.eq = false;
                 }
                 "Eq" => traits.eq = false,
@@ -609,8 +586,7 @@ impl Emitter<'_, '_> {
             _ => (0..count).collect(),
         };
         // Fields that have only numbers keep their order, and so do two that Rust drops, in the order that it declares them.
-        let is_ordered = plant!(order.is_sorted(), "value-layout" => true)
-            || (variants[0].form == Form::Named && owners < plant!(2, "value-drops" => 3));
+        let is_ordered = order.is_sorted() || (variants[0].form == Form::Named && owners < 2);
         Ok(Value {
             variants: found,
             order: (is_exact && is_ordered).then_some(order),
@@ -666,18 +642,10 @@ impl Emitter<'_, '_> {
             let names = (0..parts.len()).map(|it| format!("f{it}")).collect();
             let value_of_mir = self.construct(id, index, &incoming)?;
             let _ = writeln!(into, "        {} => {value_of_mir},", whole(&rust, names));
-            let number = plant!(
-                index,
-                "enum-variant" => index ^ 1,
-                "variant-swap" => if index ^ 1 < value.variants.len() { index ^ 1 } else { index },
-            );
-            let _ = writeln!(from, "        {number} => {},", whole(&rust, outgoing));
+            let _ = writeln!(from, "        {index} => {},", whole(&rust, outgoing));
             if let Some(variants) = &shape.variants {
                 let number = match has_numbers {
-                    true => format!(
-                        " = {}",
-                        plant!(numbers[index], "enum-number" => numbers[index] + 1)
-                    ),
+                    true => format!(" = {}", numbers[index]),
                     false => String::new(),
                 };
                 declared += &docs(&variants[index].docs, "    ");
@@ -702,7 +670,7 @@ impl Emitter<'_, '_> {
                 continue;
             }
             let order = match &value.order {
-                Some(it) => plant!(it.clone(), "value-order" => (0..it.len()).collect()),
+                Some(it) => it.clone(),
                 None => (0..parts.len()).collect(),
             };
             for at in order {
@@ -1000,12 +968,9 @@ impl Emitter<'_, '_> {
             let mut is_same = fields.len() == callback.parameters.len();
             let own = callback.parameters.iter().zip(fields.iter().copied());
             for (surface, id) in own.chain([(&*callback.result, method.result)]) {
-                let found = plant!(
-                    self.is_same(surface, id),
-                    "callback-refused" => Ok(self.is_same(surface, id).unwrap_or(false)),
-                );
                 is_same = is_same
-                    && found
+                    && self
+                        .is_same(surface, id)
                         .map_err(|error| format!("a callback's `{}`: {error}", surface.rust()))?;
             }
             if !is_same {
@@ -1013,7 +978,7 @@ impl Emitter<'_, '_> {
             }
             let mut arguments = Vec::new();
             for (at, (surface, &field)) in callback.parameters.iter().zip(&fields).enumerate() {
-                let value = format!("a1.f{}", plant!(at, "callback-field" => 0));
+                let value = format!("a1.f{at}");
                 arguments.push(self.outgoing(surface, field, &value)?);
             }
             let result = self.incoming(&callback.result, method.result, "result")?;
@@ -1055,9 +1020,7 @@ impl Emitter<'_, '_> {
         let result = self
             .stand_in_surface(own_result)
             .and_then(|it| match it {
-                Surface::Slice { .. } if plant!(true, "stand-in-slice" => false) => {
-                    Err("nothing says how long its slice lives".into())
-                }
+                Surface::Slice { .. } => Err("nothing says how long its slice lives".into()),
                 _ => self.incoming(&it, own_result, "result"),
             })
             .map_err(|error| format!("a stand-in can't give its result: {error}"))?;
@@ -1155,7 +1118,7 @@ fn check_name(index: usize, name: &str) -> Result<()> {
         && name
             .chars()
             .all(|it| it.is_ascii_alphanumeric() || it == '_')
-        && plant!(name, "name-plain" => "a").contains(|it| it != '_');
+        && name.contains(|it| it != '_');
     if is_plain {
         return Ok(());
     }
@@ -1178,10 +1141,7 @@ fn docs(lines: &[String], indent: &str) -> String {
         let line = match (fence, end) {
             (Some(it), None) => {
                 end = fence;
-                plant!(
-                    format!("{spaces}{it}text"),
-                    "doc-code" => format!("{spaces}{it}"),
-                )
+                format!("{spaces}{it}text")
             }
             (Some(it), Some(other)) if it == other => {
                 end = None;

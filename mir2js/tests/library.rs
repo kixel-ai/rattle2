@@ -73,6 +73,17 @@ fn between_packages() {
     }
 }
 
+/// Text takes one encoder and one decoder, however many calls there are, and a call that fails leaves nothing for the next.
+#[test]
+fn text_keeps_no_memory() {
+    let folder = tempfile::tempdir().expect("a folder");
+    run::packages(None, false, folder.path());
+    let node: &[&str] = &[run::ENGINES[0], &["--expose-gc"]].concat();
+    for engine in [node, run::ENGINES[1]] {
+        run::script(engine, "text.mjs", &[folder.path()]);
+    }
+}
+
 /// All of the above and each crate's calls once more, in headless Chromium.
 #[test]
 fn in_chromium() {
@@ -84,6 +95,8 @@ fn in_chromium() {
         "comb",
         "kuic_base",
         "moq_auth",
+        "moq_json",
+        "moq_msf",
         "moq_mux_core",
         "moq_route",
         "moq_track",

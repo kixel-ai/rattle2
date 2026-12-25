@@ -32,7 +32,7 @@ const METADATA: &str = r#"{
   ]}
 }"#;
 
-const FILES: [&str; 32] = [
+const FILES: [&str; 31] = [
     "app/Cargo.toml",
     "app/benches/fast.rs",
     "app/run.sh",
@@ -50,7 +50,6 @@ const FILES: [&str; 32] = [
     "mir2rs/src/lib.rs",
     "mir2rs/src/rt.rs",
     "mir2rs/src/test.rs",
-    "mir2rs/tests/planted.txt",
     "rattle-ir/src/proof.rs",
     "rattle/deep/low/answers.txt",
     "rattle/deep/low/mir/calls.txt",
@@ -150,7 +149,7 @@ fn a_key_has_each_file_that_a_test_reads() {
     ]));
     assert_eq!(workspace.inputs("app").unwrap(), app);
     let own = workspace.inputs("mir2rs").unwrap();
-    assert!(own.contains("rattle/slab/snek.toml") && !own.contains("mir2rs/tests/planted.txt"));
+    assert!(own.contains("rattle/slab/snek.toml"));
 }
 
 #[test]

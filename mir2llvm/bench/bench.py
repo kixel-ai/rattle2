@@ -41,8 +41,6 @@ FACTS = {
     "casts": ["--facts", "casts"],
     "values": ["--facts", "values"],
     "all": ["--facts", "all"],
-    # It isn't true, and shows what there would be to gain.
-    "all and noalias": ["--facts", "all", "--mistake", "no-alias"],
 }
 
 

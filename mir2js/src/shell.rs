@@ -5,7 +5,6 @@ use crate::bounds::Known;
 use crate::describe::differs;
 use crate::element::Elements;
 use crate::emit::Emitter;
-use rattle_ir::plant;
 use rattle_ir::surface::{STRING, Surface};
 use rattle_ir::syntax::Int;
 use rattle_ir::typed::vars::{Target, Var};
@@ -91,8 +90,7 @@ impl Elements {
             }
             Surface::Reference { target, is_mut, .. } if is_held(target) => {
                 let own = id_of(emitter.types, target)?;
-                let is_mut = plant!(*is_mut, "js-any-reference" => false);
-                let class = if is_mut { "RefMut" } else { "Ref" };
+                let class = if *is_mut { "RefMut" } else { "Ref" };
                 let place = self.place(emitter, target, own, first, when, class)?;
                 lead(emitter, vars, own)?;
                 return Ok(vec![Piece::Lent(place)]);
@@ -264,8 +262,7 @@ impl Shell {
                                 (_, 1) => "num",
                                 _ => "lengthAt",
                             };
-                            let slot = plant!(at, "js-shell-order" => [0, 1, 3, 2][at]);
-                            given.push(format!("rs.{read}({own}, {slot})"));
+                            given.push(format!("rs.{read}({own}, {at})"));
                         }
                     }
                     Piece::Lent(place) => {

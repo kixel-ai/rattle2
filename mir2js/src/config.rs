@@ -77,7 +77,7 @@ impl Source {
         Ok(Source {
             name: name.ok_or("a crate's folder has no name")?.into(),
             exports: Exports::read(folder)?,
-            package: package(folder)?,
+            package: proof::package(folder)?,
         })
     }
 
@@ -90,13 +90,6 @@ impl Source {
         instead::put(&mut program)?;
         Ok(program)
     }
-}
-
-fn package(folder: &Path) -> Result<pkg::Package> {
-    #[cfg(not(feature = "planted"))]
-    return proof::package(folder);
-    #[cfg(feature = "planted")]
-    return crate::planted::package(&proof::json(folder)?);
 }
 
 impl Exports {

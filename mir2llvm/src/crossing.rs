@@ -8,7 +8,6 @@ use crate::code::{Code, Kind, POINTER, Scalar, U64};
 use crate::emit::Emitter;
 use crate::form::Form;
 use crate::value::{self, at};
-use crate::{Target, planted};
 use rattle_ir::interface::{self, MUT_SLICE, SLICE, Shape, Signature};
 use rattle_ir::layout::Layout;
 use rattle_ir::types::{Id, Result, Type};
@@ -61,12 +60,8 @@ impl<'t> Emitter<'t, '_> {
         for it in &crossings {
             values.extend(it.values.iter().cloned());
         }
-        let target = planted!(self.options, OtherRules => match self.options.target {
-            Target::WindowsX64 => Target::LinuxX64,
-            _ => Target::WindowsX64,
-        }, self.options.target);
         Ok(Boundary {
-            convention: abi::convention(target, &values, result.as_ref())?,
+            convention: abi::convention(self.options.target, &values, result.as_ref())?,
             parameters: crossings,
         })
     }
@@ -94,8 +89,7 @@ impl<'t> Emitter<'t, '_> {
         };
         Ok(Crossing {
             ty,
-            values: planted!(self.options, SwappedSlice => vec![one(U64), one(POINTER)],
-                vec![one(POINTER), one(U64)]),
+            values: vec![one(POINTER), one(U64)],
             slice: Some(self.layout(element)?.align),
         })
     }
@@ -512,9 +506,7 @@ impl<'t> Emitter<'t, '_> {
                     arguments.extend(ours(&mut code, &form, way, &registers));
                 }
             }
-            if let (Some(align), [first, second]) = (it.slice, &taken[..]) {
-                let (address, len) =
-                    planted!(self.options, SwappedSlice => (second, first), (first, second));
+            if let (Some(align), [address, len]) = (it.slice, &taken[..]) {
                 // C may give null for a slice without elements, and Rattle has no such slice.
                 let is_null = code.value(format_args!("icmp eq ptr {address}, null"));
                 let address = code.value(format_args!(
@@ -560,15 +552,13 @@ impl<'t> Emitter<'t, '_> {
                 value::returns(&mut code, &typed);
             }
         }
-        let symbol =
-            planted!(self.options, WrongSymbol => format!("{symbol}_"), symbol.to_string());
         let text = format!(
             "\n; {path}\ndefine {} @{symbol}({}) #0 {{\nentry:\n{}}}\n",
             result_text(way),
             own.join(", "),
             code.text
         );
-        Ok(self.defined(None, &symbol, &symbol, text))
+        Ok(self.defined(None, symbol, symbol, text))
     }
 
     // ---- We call C
@@ -605,8 +595,6 @@ impl<'t> Emitter<'t, '_> {
             let registers: Vec<_> = (next..next + count).map(|it| format!("%a{it}")).collect();
             next += count;
             for (index, way) in ways.by_ref().take(it.values.len()).enumerate() {
-                let index =
-                    planted!(self.options, SwappedSlice if it.slice.is_some() => 1 - index, index);
                 let values = match it.slice {
                     Some(_) => vec![registers[index].clone()],
                     None => theirs(&mut code, &form, way, &registers),

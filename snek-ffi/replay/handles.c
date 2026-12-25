@@ -1,6 +1,4 @@
 // What C may do with handles, borrows and threads that no recorded call does, and what it may not.
-//
-// `leak`, `double` and `double-moved` make a mistake that AddressSanitizer has to see, or a test that passes with it says nothing.
 
 #include "boundary.h"
 #include "lent.h"
@@ -456,31 +454,16 @@ static void threads(void) {
 	boundary_Journal_free(shared);
 }
 
-int main(int argc, char **argv) {
-	const char *mode = argc == 2 ? argv[1] : "";
-	at = mode;
-	if (strcmp(mode, "leak") == 0) {
-		CHECK(boundary_Journal_new());
-	} else if (strcmp(mode, "double") == 0) {
-		boundary_Journal *journal = boundary_Journal_new();
-		boundary_Journal_free(journal);
-		boundary_Journal_free(journal);
-	} else if (strcmp(mode, "double-moved") == 0) {
-		boundary_Bytes *bytes = boundary_Bytes_zeroed(2);
-		boundary_Event_free(boundary_Event_new_data(bytes, &status));
-		boundary_Bytes_free(bytes);
-		boundary_Bytes_free(bytes);
-	} else {
-		RUNTIME(lent, LENT_CONTRACT);
-		at = "moves", moves();
-		at = "stays", stays();
-		at = "holds", holds();
-		at = "lends", lends();
-		at = "borrows", borrows();
-		at = "alone", alone();
-		at = "values", values();
-		at = "lists", lists();
-		at = "threads", threads();
-	}
+int main(void) {
+	RUNTIME(lent, LENT_CONTRACT);
+	at = "moves", moves();
+	at = "stays", stays();
+	at = "holds", holds();
+	at = "lends", lends();
+	at = "borrows", borrows();
+	at = "alone", alone();
+	at = "values", values();
+	at = "lists", lists();
+	at = "threads", threads();
 	return 0;
 }

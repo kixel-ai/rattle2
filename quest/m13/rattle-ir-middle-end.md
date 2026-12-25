@@ -11,7 +11,7 @@ Non-goals: migrating `mir2rs` onto the middle-end (kept untouched for stability 
 Decided 2026-12-25: ✅ share the MIR optimization middle-end across `mir2llvm` and `mir2js` (including a proven scalar-peer hook in `rattle-ir` for [#239](https://github.com/kixel-ai/rattle2/issues/239)) while keeping `mir2rs` untouched during `crates.io` graduation and bypassing `rattle-ir::opt` on `mir2wasm --covered` (rejected: migrating `mir2rs` onto `rattle-ir::opt` now; dropping scalar fallback for [#239](https://github.com/kixel-ai/rattle2/issues/239)).
 
 - **Monomorphized IR and structural deduplication (`rattle_ir::mono`):**
-  - Lift monomorphization and layout-aware structural partition refinement (inspired by `mir2rs/src/fold.rs`, operating cleanly on IR AST rather than text markers) into `rattle-ir` so `mir2llvm` and `mir2js` stop emitting duplicate functions for generic instantiations that differ only in type names (`moq_wire`, `moq_route`, `moq_track`, `rangemap`).
+  - Lift monomorphization and layout-aware structural partition refinement (inspired by `mir2rs/src/fold.rs` and replacing `mir2js/src/fold.rs`, operating cleanly on IR AST rather than text markers) into `rattle-ir` so `mir2llvm` and `mir2js` stop emitting duplicate functions for generic instantiations that differ only in type names (`moq_wire`, `moq_route`, `moq_track`, `rangemap`).
 - **Four structured-CFG MIR passes (`rattle_ir::opt`, behind `--no-mir-opt`):**
   1. **Non-escaping `with_storage` SROA + dead drop-flag / copy-const folding:** exploit MIR's structured control flow (`block`/`loop`/`cond`/`switch`) to promote non-escaping `with_storage` slots to SSA-like locals and fold constant boolean drop flags (`cond _flag { call drop(...) }`), cutting LLVM `alloca` churn (`1,904` `with_storage` and `1,881` drops in `moq_wire`) and JS array/object allocations in `mir2js`.
   2. **Tiny-leaf & no-op-drop inlining:** inline `#[inline(always)]` and tiny single-block leaves (`<=8` statements, e.g., `RefSlice::len`, newtype getters, and empty `Drop::drop` glue — `43%` of `moq_wire`'s functions are `<=10` statements).
@@ -25,6 +25,7 @@ Decided 2026-12-25: ✅ share the MIR optimization middle-end across `mir2llvm` 
 ## Related
 
 - [Call a proven loop in place of lanes where a target has no vector registers](https://github.com/kixel-ai/rattle2/issues/239) - shares this proven scalar-peer mechanism (stays open for `mir2rs` while `mir2rs` remains untouched during graduation)
+- [Automated translation validation for mir2llvm](/quest/m12/mir2llvm-tv/README.md) - translation validation can also cover MIR-to-MIR optimization steps once live
 - [Per-crate CGU splitting, stable symbols, and ThinLTO caching in mir2llvm](/quest/m13/llvm-cgu-thinlto.md) - orthogonal build-time multiplier for `mir2llvm`
 - [WebAssembly (wasm32) codec backend in mir2llvm](/quest/m13/llvm-wasm32.md) - consumes shared ranges and scalar-peer selection
 - [Compile MoQ's proven cores to TypeScript](/quest/m14/mir2js-collections-and-moq.md) - benefits from smaller, faster `mir2js` output

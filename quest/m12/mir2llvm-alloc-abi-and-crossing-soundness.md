@@ -43,7 +43,6 @@ Implementation:
 - [Close mir2llvm, runtime.c, and mir2llvm-tv UB and float-rounding gaps](/quest/m12/mir2llvm-soundness-and-tv.md) - complementary `mir2llvm` and `mir2llvm-tv` soundness fixes
 - [Replace mir2llvm IR text rewriting with typed emission, fix atomic pointer Fetch, and add SIMD fallback diagnostics](/quest/m12/mir2llvm-builder-and-simd-diagnostics.md) - edits `mir2llvm/src/emit.rs` too
 - [Upgrade mir2llvm-tv diagnostics, solver error reporting, and typed LLVM opcodes](/quest/m12/mir2llvm-tv-diagnostics.md) - edits `mir2llvm-tv` too
-- [Align snek/std.h status contract with Rattle C glue, fix C view NULL/alignment UB, and refresh contract hashes](/quest/m13/ffi-std-header-contract.md) - C header half of `*_view(NULL, len)` fail-closed behavior
 
 ## Hosts
 

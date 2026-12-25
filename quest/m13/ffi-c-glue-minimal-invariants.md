@@ -4,7 +4,7 @@
 
 Fix `snek ffi CRATE --lang c` ([`snek-ffi/src/rattle.rs`](/snek-ffi/src/rattle.rs)) so generated `<crate>_c` Rattle crates prove cleanly with `snek prove` even when the source crate exports only plain-value functions or uses only a subset of `ffi_runtime`'s `cross::Packed`, `cross::Single`, and `object::Shared` types, and add automated regression tests covering plain-value and partial-subset crates.
 
-Non-goals: changing `rattle/ffi_runtime` contracts or C ABI behavior (covered by [`ffi-std-header-contract`](/quest/m13/ffi-std-header-contract.md), [`ffi-runtime-free-during-hold`](/quest/m13/ffi-runtime-free-during-hold.md), and [`ffi-runtime-fast-handle-calls`](/quest/m13/ffi-runtime-fast-handle-calls.md)).
+Non-goals: changing `rattle/ffi_runtime` contracts or C ABI behavior (covered by `ffi-std-header-contract`, [`ffi-runtime-free-during-hold`](/quest/m13/ffi-runtime-free-during-hold.md), and [`ffi-runtime-fast-handle-calls`](/quest/m13/ffi-runtime-fast-handle-calls.md)).
 
 ## Plan
 

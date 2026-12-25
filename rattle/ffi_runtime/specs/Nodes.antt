@@ -1,0 +1,173 @@
+-- How what a node keeps under its lock stands for a state of the machine, and what each step promises.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from Rattle.core.specs.Threads.Algebra.Halves use count
+from Rattle.core.specs.Threads.Algebra.Parts use Owned
+from Rattle.ffi_runtime.specs.Gate use
+    Event, Phase, Refusal, State, alone, bit, encode, fills, holds, is_borrowed, is_exclusive, is_loan, is_moved, is_outlived,
+    lent, limit, moved, refuses, replay, shares, taken, takes
+from Rattle.ffi_runtime.specs.Life use Life, Piece
+from Rattle.ffi_runtime.types use
+    Alone, Borrowed, Ends, Exclusive, Full, Lent, Moved, Outlived, Shares, Taken, gate-Fill, gate-Gate, gate-Hold, gate-Phase,
+    gate-Rest, gate-Start, gate-Take, gate-Status as Status, gate-Turn as Turn
+from Rattle.history.specs use Log
+from RattleOwnership.Model use Model
+from RattleGenerated.Prelude use min, ◌≢◌
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The generated types take what contracts see of our own ones.
+abbrev pub Gate : Type 0
+Gate = gate-Gate Life ℕ
+
+abbrev pub Holds : Type 0
+Holds = gate-Phase Life ℕ
+
+abbrev pub Rest : Type 0
+Rest = gate-Rest ℕ
+
+abbrev pub Start : Type 0
+Start = gate-Start ℕ Life Piece ℕ
+
+abbrev pub Take : Type 0
+Take = gate-Take ℕ Life ℕ
+
+abbrev pub Hold : Type 0
+Hold = gate-Hold ℕ Life Piece ℕ
+
+abbrev pub Fill : Type 0
+Fill = gate-Fill ℕ Life ℕ
+
+-- ---- What the two pairs of halves count
+
+-- Whoever has the value alone has the other half of this, so it can tell what the gate's phase is.
+abbrev pub turn_code : (atom : ℕ) → Phase → ℕ
+turn_code atom (taken loan) = 3 * atom + 1 + bit loan
+turn_code atom alone = 3 * atom + 3
+turn_code _ _ = 0
+
+-- What the value is lent as, and for which lifetime. It is 0 once the value is gone.
+abbrev pub link_code : (atom : ℕ) (loan : Bool) → ℕ
+link_code atom loan = 2 * atom + 1 + bit loan
+
+abbrev pub IsTurn : Turn → (mine link : ℕ) → (lends : ℕ) → Type 0
+IsTurn turn mine link lends = (turn.mine.name ≡ mine) × (turn.link.name ≡ link) × (count turn.link ≡ lends)
+
+-- ---- What is under the lock
+
+abbrev pub phase_of : Holds → Phase
+phase_of (Moved _ _) = moved
+phase_of (Lent loan uses _ _) = lent loan uses
+phase_of (Alone _) = alone
+phase_of (Taken loan _) = taken loan
+
+abbrev pub life_name : Holds → ℕ
+life_name (Moved name _) = name
+life_name (Lent _ _ life _) = life.name
+life_name (Alone name) = name
+life_name (Taken _ name) = name
+
+-- What it has to give back to whoever comes next.
+abbrev pub KeepsTurn : Holds → (atom mine link : ℕ) → Type 0
+KeepsTurn (Moved _ turn) atom mine link = IsTurn turn mine link 0
+KeepsTurn (Lent loan uses life turn) atom mine link =
+    IsTurn turn mine link (link_code atom loan) × (life.atom ≡ atom) × (life.out ≡ uses)
+KeepsTurn _ _ _ _ = Unit {0}
+
+abbrev pub Counts : (epoch : ℕ) → State → Type 0
+Counts epoch now = epoch ≡ min now.epoch limit
+
+abbrev pub IsState : (epoch : ℕ) → Holds → (own : Owned) → (link : ℕ) → State → Type 0
+IsState epoch phase own link now =
+    Counts epoch now × (phase_of phase ≡ now.phase) × (count own ≡ turn_code now.atom now.phase)
+      × KeepsTurn phase now.atom own.name link
+
+abbrev pub IsGate : (epoch : ℕ) → Holds → (own : Owned) → (Model × Owned) → Log → Type 0
+IsGate epoch phase own link log = IsState epoch phase own link.1.name (replay log.items)
+
+abbrev pub IsRest : (epoch : ℕ) → (own : Owned) → Log → Type 0
+IsRest epoch own log = Counts epoch (replay log.items) × (count own ≡ 0)
+
+-- ---- What a step promises
+
+-- They never change, so whoever has a part of what goes with a node knows that it is of that node.
+pub record Names : Type 0 where
+  pub log : ℕ
+  pub life : ℕ
+  pub turn : ℕ
+  pub link : ℕ
+
+abbrev pub names : Gate → Names
+names gate = record {
+  log = gate.log.name; life = life_name gate.phase; turn = gate.own.name; link = gate.link.1.name;
+}
+
+abbrev pub rest_names : Rest → Names
+rest_names rest = record { log = rest.log.name; life = rest.name; turn = rest.own.name; link = rest.link.1.name }
+
+abbrev pub now : Gate → State
+now gate = replay gate.log.items
+
+-- This happened to it, and nothing else.
+abbrev pub Leads : Gate → Event → Gate → Type 0
+Leads old event new = (names new ≡ names old) × (new.log.items ≡ old.log.items ++ [ encode event ])
+
+abbrev pub LeadsTo : Gate → Event → Rest → Type 0
+LeadsTo old event new = (rest_names new ≡ names old) × (new.log.items ≡ old.log.items ++ [ encode event ])
+
+abbrev pub status_of : Refusal → Status
+status_of is_moved = Moved
+status_of is_exclusive = Exclusive
+status_of is_borrowed = Borrowed
+status_of is_outlived = Outlived
+
+abbrev pub Refuses : Option Refusal → Option Status → Type 0
+Refuses none answer = answer ≡ none
+Refuses (some why) answer = answer ≡ some (status_of why)
+
+-- Whoever may share the value for as long as nothing ends its lifetime.
+abbrev pub a_piece : Gate → Piece
+a_piece gate = record { name = (names gate).life; atom = (now gate).atom }
+
+abbrev pub Starts : Gate → (fresh : ℕ) → Start → Type 0
+Starts old fresh (gate-Start.Refused new status) =
+    Leads old (shares fresh) new × Refuses (refuses (now old) (shares fresh)) (some status)
+Starts old fresh (gate-Start.Goes new piece) =
+    Leads old (shares fresh) new × (refuses (now old) (shares fresh) ≡ none) × (piece ≡ a_piece new)
+Starts old fresh (Ends rest turn ended begun) =
+    LeadsTo old (shares fresh) rest × (refuses (now old) (shares fresh) ≡ none) × (is_loan (now old).phase ≡ true)
+      × IsTurn turn (names old).turn (names old).link (link_code (now old).atom true)
+      × (ended ≡ (now old).atom) × (begun ≡ fresh)
+
+-- Whoever has this turn has the value or a loan alone, since it was in that phase.
+abbrev pub Whose : Names → Turn → (atom : ℕ) → Phase → (lends : ℕ) → Type 0
+Whose of turn atom phase lends = IsTurn turn of.turn of.link lends × (count turn.mine ≡ turn_code atom phase)
+
+abbrev pub Takes : Gate → Take → Type 0
+Takes old (gate-Take.Refused new status) = Leads old takes new × Refuses (refuses (now old) takes) (some status)
+Takes old (gate-Take.Goes new turn idle) =
+    Leads old takes new × (refuses (now old) takes ≡ none) × (idle ≡ (now old).atom)
+      × Whose (names old) turn idle (taken (is_loan (now old).phase)) (link_code idle (is_loan (now old).phase))
+
+abbrev pub IsHold : Gate → (at : ℕ) (exclusive : Bool) → Hold → Type 0
+IsHold old at exclusive (gate-Hold.Refused new status) =
+    Leads old (holds at exclusive) new × Refuses (refuses (now old) (holds at exclusive)) (some status)
+IsHold old at exclusive (Shares new piece) =
+    Leads old (holds at exclusive) new × (refuses (now old) (holds at exclusive) ≡ none) × (exclusive ≡ false)
+      × (piece ≡ a_piece new)
+IsHold old at exclusive (gate-Hold.Goes new turn idle) =
+    Leads old (holds at exclusive) new × (refuses (now old) (holds at exclusive) ≡ none) × (exclusive ≡ true)
+      × (idle ≡ (now old).atom) × Whose (names old) turn idle alone (link_code idle true)
+
+abbrev pub Fills : Gate → (fresh : ℕ) → Fill → Type 0
+Fills old fresh (Full new idle) = (new ≡ old) × ((now old).phase ≢ moved) × (idle ≡ fresh)
+Fills old fresh (gate-Fill.Goes new turn idle) =
+    LeadsTo old (fills fresh) new × ((now old).phase ≡ moved) × (idle ≡ fresh)
+      × IsTurn turn (names old).turn (names old).link 0
+
+-- The turn says that the value is lent for this lifetime, as the log does.
+abbrev pub Lends : Rest → Turn → (fresh uses : ℕ) → Type 0
+Lends rest turn fresh uses =
+    IsTurn turn rest.own.name rest.link.1.name (link_code fresh false)
+      × ((replay rest.log.items).phase ≡ lent false uses) × ((replay rest.log.items).atom ≡ fresh)

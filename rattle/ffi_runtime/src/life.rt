@@ -1,12 +1,16 @@
 //! Lifetimes as values. One begins and ends when safe code says so, and not with a scope: whoever has a `Piece` of it may
 //! use what was lent for it, and it can't end before all pieces are back.
 //!
+//! A name, a lifetime of which nobody has a piece, and one that ended may be lost, as then nobody uses it again. A piece may
+//! not, so that whoever got one gives it back.
+//!
 //! None of this exists at run time. Each function that is proved by hand is a law of the logic, or two.
 
 use std::marker::{Owns, PhantomData};
 
 /// A name under which one life after the other can go on. A contract sees the name. It is the only one of its name, and
 /// there is no life of that name while there is this.
+#[derive(Drop)]
 pub struct Vacant(PhantomData<()>);
 
 unsafe impl Owns for Vacant {
@@ -16,6 +20,7 @@ unsafe impl Owns for Vacant {
 }
 
 /// A lifetime that goes on, and of which there are no pieces yet. A contract sees which it is.
+#[derive(Drop)]
 pub struct Idle(PhantomData<()>);
 
 unsafe impl Owns for Idle {
@@ -25,6 +30,7 @@ unsafe impl Owns for Idle {
 }
 
 /// The lifetime is over, and with it every `&` that was lent for it.
+#[derive(Drop)]
 pub struct Ended(pub(crate) PhantomData<()>);
 
 unsafe impl Owns for Ended {
@@ -42,7 +48,7 @@ unsafe impl Owns for Life {
     ghost definition = { specs.life.life_definition };
 }
 
-/// It is linear, like all of these, so a piece that is out is one that somebody still has.
+/// It is linear, so a piece that is out is one that somebody still has.
 pub struct Piece(PhantomData<()>);
 
 unsafe impl Owns for Piece {
@@ -69,24 +75,15 @@ impl Vacant {
         Vacant(PhantomData)
     }
 
-    /// There aren't two of one name.
+    /// While there is this, there is no life of its name, so no piece either.
     #[inline]
     #[total]
-    pub fn apart(self, other: Vacant) -> (Vacant, Vacant)
-        ensures same { (result.0 ≡ self) × (result.1 ≡ other) }
-        ensures apart { self ≡ other → ⊥ }
+    pub fn without(self, piece: Piece) -> Vacant
+        ensures same { result ≡ self }
+        ensures none { self ≢ piece.name }
     {
-        (self, other)
-    }
-
-    /// Nor is there a piece of its name.
-    #[inline]
-    #[total]
-    pub fn beside(self, piece: Piece) -> (Vacant, Piece)
-        ensures same { (result.0 ≡ self) × (result.1 ≡ piece) }
-        ensures apart { self ≡ piece.name → ⊥ }
-    {
-        (self, piece)
+        let Piece(_) = piece;
+        self
     }
 }
 

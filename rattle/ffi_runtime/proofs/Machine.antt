@@ -1,0 +1,33 @@
+-- What the machine does, step by step.
+from Rattle.ffi_runtime.specs.Gate use
+    Event, Refusal, State, advance, after, decode, empties, encode, fills, holds, leaves, next, refuses, releases, renews, replay, retires, returns,
+    shares, start, takes, unless
+from RattleOwnership.Model use Model
+from std.Bool use false, true
+from std.List use List, [], foldl, foldl-append, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub read_back : (event : Event) → decode (encode event) ≡ event
+read_back (fills _) = refl
+read_back (shares _) = refl
+read_back leaves = refl
+read_back takes = refl
+read_back returns = refl
+read_back (renews false _) = refl
+read_back (renews true _) = refl
+read_back empties = refl
+read_back (holds _ false) = refl
+read_back (holds _ true) = refl
+read_back releases = refl
+read_back retires = refl
+
+pub replay_next : (items : List Model) (event : Event) → replay (items ++ [ encode event ]) ≡ next (replay items) event
+unfolding replay
+replay_next items event = foldl-append advance start items [ encode event ] ∙ ap (next (replay items)) (read_back event)
+
+pub refused : {now : State} {event : Event} {why : Refusal} → refuses now event ≡ some why → next now event ≡ now
+refused {now} {event} is = ap (λ it. unless it now (after now event)) is
+
+pub allowed : {now : State} {event : Event} → refuses now event ≡ none → next now event ≡ after now event
+allowed {now} {event} is = ap (λ it. unless it now (after now event)) is

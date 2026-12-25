@@ -1,4 +1,8 @@
+pub mod Gate
 pub mod Kept
 pub mod Life
+pub mod Nodes
+pub use Rattle.ffi_runtime.specs.Gate as gate
 pub use Rattle.ffi_runtime.specs.Kept as kept
 pub use Rattle.ffi_runtime.specs.Life as life
+pub use Rattle.ffi_runtime.specs.Nodes as nodes

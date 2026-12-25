@@ -133,65 +133,27 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
         leaving [ "name" ] refl
             (choosing _ (number name) (choosing _ nil itself ⨾ owned_in vacant _ _ _ ⨾ with_plain λ _. tt))
 
-  pub life-impl-Vacant-apart-by_hand : goals.life-impl-Vacant-apart
-  life-impl-Vacant-apart-by_hand G B x uses _ _ =
-      let K = known_by G B.callees goals.life-impl-Vacant-apart-uses uses in
-      let has = use_among G B.callees goals.life-impl-Vacant-apart-uses uses in
-      implementing src.life-impl-Vacant-apart [] (goal_contract contracts.life-impl-Vacant-apart-contract none B x) K refl refl λ g _ _ _ _. do
-        let vacant =
-            without_parameters types.life-Vacant-head (λ _. vacant_definition) (has contracts.life-Vacant-ownership refl)
-        let one = left_of g.0.models
-        let other = left_of (right_of g.0.models)
-        have [ "pre" ] [ "one", "other" ]
-            (first _ ⨾ mono (owned_out vacant _ _ _) (first _ ⨾ owned_out vacant _ _ _))
-        last ← obtain "one" itself
-        other_last ← obtain "other" itself
-        differ ← learn [ "one", "other" ] (two_names (number_of one) (number_of other) whole last other_last)
-        past_copies refl
-        assigning refl
-        returning refl
-        let Result =
-            ((contracts.life-impl-Vacant-apart-contract.at_generics S.declarations x).callable.stated g.0.ghost).result
-        let both = variant 0 [ one, other ]
-        leaving [ "one", "other" ] refl (
-            choosing _ both (
-              mono (choosing _ last itself ⨾ owned_in vacant _ _ _) (choosing _ other_last itself ⨾ owned_in vacant _ _ _ ⨾ alone)
-              ⨾ data_in ⦃B = G.runtime.builtins⦄
-                  (structure_in (as_tuple Result 2) S.declarations (tuple_parts Result).1) both
-                  (aggregate (concrete_of Result) 0 (to_values [ first_value g.0.values, first_value (other_values g.0.values) ])) refl
-              ⨾ tuple_in Result 2 (has (fields_use (as_tuple Result 2)) refl) both _
-              ⨾ with_clause λ _. record { same = (refl, refl); apart = differ }))
-
-  pub life-impl-Vacant-beside-by_hand : goals.life-impl-Vacant-beside
-  life-impl-Vacant-beside-by_hand G B x uses _ _ =
-      let K = known_by G B.callees goals.life-impl-Vacant-beside-uses uses in
-      let has = use_among G B.callees goals.life-impl-Vacant-beside-uses uses in
-      implementing src.life-impl-Vacant-beside [] (goal_contract contracts.life-impl-Vacant-beside-contract none B x) K refl refl λ g _ _ _ _. do
+  pub life-impl-Vacant-without-by_hand : goals.life-impl-Vacant-without
+  life-impl-Vacant-without-by_hand G B x uses _ _ =
+      let K = known_by G B.callees goals.life-impl-Vacant-without-uses uses in
+      let has = use_among G B.callees goals.life-impl-Vacant-without-uses uses in
+      implementing src.life-impl-Vacant-without [] (goal_contract contracts.life-impl-Vacant-without-contract none B x) K refl refl λ g _ _ _ _. do
         let vacant =
             without_parameters types.life-Vacant-head (λ _. vacant_definition) (has contracts.life-Vacant-ownership refl)
         let piece =
             without_parameters types.life-Piece-head (λ _. piece_definition) (has contracts.life-Piece-ownership refl)
         let one = left_of g.0.models
-        let piece_m = left_of (right_of g.0.models)
+        let other = left_of (right_of g.0.models)
         have [ "pre" ] [ "one", "piece" ]
             (first _ ⨾ mono (owned_out vacant _ _ _) (first _ ⨾ owned_out piece _ _ _))
         last ← obtain "one" itself
         differ ← learn [ "one", "piece" ]
-            (name_is_taken (number_of one) (name_in piece_m) (atom_in (now_in piece_m)) (counter_in (now_in piece_m)) last)
+            (name_is_taken (number_of one) (name_in other) (atom_in (now_in other)) (counter_in (now_in other)) last)
         past_copies refl
-        assigning refl
         returning refl
-        let Result =
-            ((contracts.life-impl-Vacant-beside-contract.at_generics S.declarations x).callable.stated g.0.ghost).result
-        let both = variant 0 [ one, piece_m ]
-        leaving [ "one", "piece" ] refl (
-            choosing _ both (
-              mono (choosing _ last itself ⨾ owned_in vacant _ _ _) (owned_in piece _ _ _ ⨾ alone)
-              ⨾ data_in ⦃B = G.runtime.builtins⦄
-                  (structure_in (as_tuple Result 2) S.declarations (tuple_parts Result).1) both
-                  (aggregate (concrete_of Result) 0 (to_values [ first_value g.0.values, first_value (other_values g.0.values) ])) refl
-              ⨾ tuple_in Result 2 (has (fields_use (as_tuple Result 2)) refl) both _
-              ⨾ with_clause λ _. record { same = (refl, refl); apart = differ }))
+        leaving [ "one" ] refl (
+            choosing _ one
+              (choosing _ last itself ⨾ owned_in vacant _ _ _ ⨾ with_clause λ _. record { same = refl; none = differ }))
 
   pub life-impl-Idle-new-by_hand : goals.life-impl-Idle-new
   life-impl-Idle-new-by_hand G B x uses _ _ =

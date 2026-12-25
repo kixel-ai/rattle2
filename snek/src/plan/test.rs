@@ -522,6 +522,7 @@ fn what_was_planned_before_is_planned_the_same() {
     let mut less = logic();
     less.crates.pop();
     let before = kept.steps.len();
-    kept.add(&[library("a")], &PROVE, &less, &tools(), None).unwrap();
+    kept.add(&[library("a")], &PROVE, &less, &tools(), None)
+        .unwrap();
     assert!(kept.steps.len() > before);
 }

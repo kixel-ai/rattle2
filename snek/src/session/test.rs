@@ -269,7 +269,10 @@ fn what_runs_stays_within_the_budget() {
         }
         assert_eq!(most, light, "{budget}");
         assert!((1..=heavy).contains(&heaviest), "{heaviest} of {heavy}");
-        assert!(plan.steps().all(|it| matches!(session.state(it.0), State::Passed(_))));
+        assert!(
+            plan.steps()
+                .all(|it| matches!(session.state(it.0), State::Passed(_)))
+        );
     }
 }
 

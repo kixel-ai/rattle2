@@ -78,7 +78,10 @@ fn copies_go_before_entries_when_it_is_too_large() {
     assert_eq!((would.copies, would.freed, copies(&root)), (2, 3, 3));
     assert_eq!(tidy(&root, limits(3), 4), would);
     assert_eq!((copies(&root), count(&root)), (1, (1, 3)));
-    assert_eq!(open(&root, 5).look(key, Trust::Bytes), Found::Whole(outputs));
+    assert_eq!(
+        open(&root, 5).look(key, Trust::Bytes),
+        Found::Whole(outputs)
+    );
 }
 
 #[test]
@@ -163,7 +166,10 @@ fn what_no_checkout_uses_goes_and_can_be_built_again() {
     assert_eq!(store.look(used, Trust::Bytes), Found::Whole(used_outputs));
     assert_eq!(keep(&store, "old", &["shared", "only old"]).1, old_outputs);
     drop(store);
-    assert_eq!(open(&root, 31).look(old, Trust::Bytes), Found::Whole(old_outputs));
+    assert_eq!(
+        open(&root, 31).look(old, Trust::Bytes),
+        Found::Whole(old_outputs)
+    );
 }
 
 #[test]
@@ -173,7 +179,10 @@ fn what_was_used_longest_ago_goes_first_when_it_is_too_large() {
         keep(&open(&root, at as u64), name, &[name]);
     }
     let a = Digest::of(b"a");
-    assert!(matches!(open(&root, 5).look(a, Trust::Bytes), Found::Whole(_)));
+    assert!(matches!(
+        open(&root, 5).look(a, Trust::Bytes),
+        Found::Whole(_)
+    ));
     let all = collect(root.path(), days(99), day(6), true).unwrap();
     assert_eq!((all.entries, all.freed), (0, 0));
     let limits = Limits {
@@ -191,7 +200,10 @@ fn a_live_run_keeps_what_it_looked_up_and_what_it_made() {
     let root = TempDir::new().unwrap();
     let (key, outputs) = keep(&open(&root, 0), "looked up", &["one", "two"]);
     let reader = open(&root, 1);
-    assert_eq!(reader.look(key, Trust::Bytes), Found::Whole(outputs.clone()));
+    assert_eq!(
+        reader.look(key, Trust::Bytes),
+        Found::Whole(outputs.clone())
+    );
     let writer = open(&root, 1);
     let (made, _) = keep(&writer, "made", &["three"]);
     // Another run makes something else with the same key, so no entry names what the reader found, and only its pins
@@ -317,7 +329,10 @@ fn runs_and_collections_at_once_never_lose_what_is_used() {
                                 Found::Nothing => {
                                     misses.store(true, Ordering::Relaxed);
                                     let (key, outputs) = keep(&store, &name, &["shared", &name]);
-                                    assert_eq!(store.look(key, Trust::Bytes), Found::Whole(outputs));
+                                    assert_eq!(
+                                        store.look(key, Trust::Bytes),
+                                        Found::Whole(outputs)
+                                    );
                                 }
                                 found => panic!("{found:?}"),
                             }
@@ -384,7 +399,10 @@ fn what_an_interrupted_collection_left_goes_the_next_time() {
     drop(store);
     // It deletes entries first.
     fs::remove_file(root.path().join("steps").join(one.to_string())).unwrap();
-    assert_eq!(open(&root, 0).look(two, Trust::Bytes), Found::Whole(outputs));
+    assert_eq!(
+        open(&root, 0).look(two, Trust::Bytes),
+        Found::Whole(outputs)
+    );
     let done = tidy(&root, days(99), 0);
     assert_eq!((done.entries, done.objects), (0, 1));
     assert!(object(&root, "shared").exists() && !object(&root, "one").exists());
@@ -457,7 +475,10 @@ fn a_dry_run_says_the_same_and_deletes_nothing() {
     );
     let (key, outputs) = keep(&open(&root, 0), "a", &["a", "b"]);
     let would = collect(root.path(), NOTHING, day(1), true).unwrap();
-    assert_eq!(open(&root, 0).look(key, Trust::Bytes), Found::Whole(outputs));
+    assert_eq!(
+        open(&root, 0).look(key, Trust::Bytes),
+        Found::Whole(outputs)
+    );
     assert_eq!((would.entries, would.objects, would.left), (1, 2, 0));
     assert_eq!(tidy(&root, NOTHING, 1), would);
 }
@@ -471,7 +492,10 @@ fn a_damaged_entry_holds_no_object() {
     fs::File::open(&path).unwrap().set_modified(day(0)).unwrap();
     let done = tidy(&root, days(1), 1);
     assert_eq!((done.entries, done.objects), (0, 1));
-    assert!(matches!(open(&root, 1).look(key, Trust::Bytes), Found::Damaged(_)));
+    assert!(matches!(
+        open(&root, 1).look(key, Trust::Bytes),
+        Found::Damaged(_)
+    ));
     assert_eq!(tidy(&root, days(1), 2).entries, 1);
 }
 

@@ -68,11 +68,11 @@ pub struct Reading {
 }
 
 impl Reading {
-    /// Before the first byte is read.
-    pub fn start(file: &File) -> Result<Self> {
+    /// Before the first byte is read, at this time.
+    pub fn start(file: &File, now: SystemTime) -> Result<Self> {
         let stamp = Stamp::of(&file.metadata()?);
         Ok(Reading {
-            stamp: stamp.filter(|it| it.is_settled(SystemTime::now())),
+            stamp: stamp.filter(|it| it.is_settled(now)),
         })
     }
 

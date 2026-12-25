@@ -28,9 +28,9 @@ use std::time::SystemTime;
 use tempfile::NamedTempFile;
 
 mod collect;
-mod verify;
 #[cfg(test)]
 pub mod test;
+mod verify;
 
 pub use collect::{Limits, collect};
 
@@ -328,7 +328,7 @@ impl Store {
 
     /// Writes what an object has, if that has its hash, and notes whether it did.
     fn unpack(&self, packed: &File, digest: Digest, to: &mut impl Write) -> Result<()> {
-        let reading = Reading::start(packed)?;
+        let reading = Reading::start(packed, SystemTime::now())?;
         if let Err(error) = unpack(packed, digest, to) {
             self.seen.forget(digest);
             return Err(error);

@@ -22,7 +22,9 @@ fn checkout() -> (TempDir, Repo, Store) {
 #[test]
 fn a_crate_is_its_four_folders() {
     let (_folder, repo, store) = checkout();
-    let found = repo.read(&repo.root.join("rattle/a"), Reader::Run(&store)).unwrap();
+    let found = repo
+        .read(&repo.root.join("rattle/a"), Reader::Run(&store))
+        .unwrap();
     assert_eq!(found.folder, "rattle/a");
     let files: Vec<_> = found
         .files
@@ -39,11 +41,15 @@ fn a_crate_is_its_four_folders() {
     assert!(!found.is_foreign);
     let foreign = repo.root.join("rattle/a/src/foreign.rt");
     fs::write(foreign, "unsafe extern \"C\" {}").unwrap();
-    let found = repo.read(&repo.root.join("rattle/a"), Reader::Run(&store)).unwrap();
+    let found = repo
+        .read(&repo.root.join("rattle/a"), Reader::Run(&store))
+        .unwrap();
     assert!(found.is_foreign);
     assert!(found.of_program.is_empty());
     fs::write(repo.root.join("rattle/a/src/main.rt"), "mod foreign;").unwrap();
-    let found = repo.read(&repo.root.join("rattle/a"), Reader::Run(&store)).unwrap();
+    let found = repo
+        .read(&repo.root.join("rattle/a"), Reader::Run(&store))
+        .unwrap();
     let of_program: Vec<_> = found.of_program.iter().collect();
     assert_eq!(of_program, ["src/foreign.rt", "src/main.rt"]);
 }
@@ -68,14 +74,22 @@ fn a_look_reads_what_a_run_does_and_sees_each_edit() {
     assert!(repo.seen().get(noted, stamp()).is_some());
     assert_eq!(look(), run());
     // The same size, and the same time as before for whoever asks.
-    for (path, text) in [(&proof, "module g"), (&folder.join("src/lib.rt"), "fn g() {}")] {
+    for (path, text) in [
+        (&proof, "module g"),
+        (&folder.join("src/lib.rt"), "fn g() {}"),
+    ] {
         let was = fs::metadata(path).unwrap();
         fs::write(path, text).unwrap();
         let file = File::options().write(true).open(path).unwrap();
         file.set_modified(was.modified().unwrap()).unwrap();
         assert_eq!(was.len(), text.len() as u64);
         let found = look();
-        assert!(found.files.values().any(|it| *it == Digest::of(text.as_bytes())));
+        assert!(
+            found
+                .files
+                .values()
+                .any(|it| *it == Digest::of(text.as_bytes()))
+        );
         assert_eq!(found, run());
     }
 }

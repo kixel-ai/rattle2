@@ -46,7 +46,11 @@ impl Store {
             match Entry::parse(key, &bytes) {
                 Ok(entry) => {
                     let objects = entry.objects().into_iter().map(|it| self.object(it));
-                    lacking.extend(objects.filter(|it| !it.exists()).map(|it| (it, path.clone())));
+                    lacking.extend(
+                        objects
+                            .filter(|it| !it.exists())
+                            .map(|it| (it, path.clone())),
+                    );
                 }
                 Err(error) => done.damaged.push(self.shown(&path, &error)),
             }

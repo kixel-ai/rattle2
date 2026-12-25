@@ -68,14 +68,13 @@ fn a_file_that_changes_as_it_is_read_is_not_noted() {
     fs::write(&path, "one").unwrap();
     let file = File::open(&path).unwrap();
     // It was just written, so another write could leave the same times.
-    let reading = Reading {
-        stamp: stamp(&path).filter(|it| it.is_settled(SystemTime::UNIX_EPOCH)),
-    };
+    let written = fs::metadata(&path).unwrap().modified().unwrap();
+    let reading = Reading::start(&file, written).unwrap();
     assert_eq!(reading.end(&file).unwrap(), None);
     settle(&path);
-    let reading = Reading::start(&file).unwrap();
+    let reading = Reading::start(&file, SystemTime::now()).unwrap();
     assert_eq!(reading.end(&file).unwrap(), stamp(&path));
-    let reading = Reading::start(&file).unwrap();
+    let reading = Reading::start(&file, SystemTime::now()).unwrap();
     fs::write(&path, "two").unwrap();
     assert_eq!(reading.end(&file).unwrap(), None);
 }

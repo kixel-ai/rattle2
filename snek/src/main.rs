@@ -605,7 +605,8 @@ impl Host {
             }
             let own = match mode {
                 Mode::Prove { executable } => {
-                    let (own, missing) = self.proving(chain, *executable, Reader::Run(&self.store))?;
+                    let (own, missing) =
+                        self.proving(chain, *executable, Reader::Run(&self.store))?;
                     let named = crates.last().map_or("", |it| &it.folder);
                     ensure!(
                         missing.is_empty(),
@@ -628,8 +629,7 @@ impl Host {
         }
 
         let toolchain = self.toolchain.clone();
-        let mut session =
-            Session::weighted(&plan, toolchain, policy, drive::BUDGET, drive::weight);
+        let mut session = Session::weighted(&plan, toolchain, policy, drive::BUDGET, drive::weight);
         let printed = drive::run(
             &mut session,
             &self.repo,

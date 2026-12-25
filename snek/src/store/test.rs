@@ -384,10 +384,16 @@ fn runs_at_once_do_not_disturb_each_other() {
                 start.wait();
                 for _ in 0..50 {
                     let store = open(root.path());
-                    assert!(matches!(store.look(key, Trust::Bytes), Found::Nothing | Found::Whole(_)));
+                    assert!(matches!(
+                        store.look(key, Trust::Bytes),
+                        Found::Nothing | Found::Whole(_)
+                    ));
                     store.add_bytes(b"a").unwrap();
                     store.keep(key, "a.step", &expected).unwrap();
-                    assert_eq!(store.look(key, Trust::Bytes), Found::Whole(expected.clone()));
+                    assert_eq!(
+                        store.look(key, Trust::Bytes),
+                        Found::Whole(expected.clone())
+                    );
                 }
             });
         }

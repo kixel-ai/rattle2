@@ -16,7 +16,7 @@ Decided 2026-12-25:
   - The untrusted Rust `snek` CLI parses `snek.toml` (including `[external.*]`, `crates_dir`, `mir_url`, `[rs]`/`[js]`/`[c]`/`[oracle]`), resolves transitive crate folders, builds the candidate step plan, formats Rattle error goals (`report.rs`), and invokes `snek-runner` with the candidate plan and the user's requested command/mode and target crates.
   - **`snek-runner` builds `Subject` and `Role` itself and trusts nothing from the candidate plan:**
     1. Reads and SHA-256-hashes every crate's actual files under `src/`, `specs/`, `lemmas/`, and `proofs/` directly from disk, runs the proven `declares_foreign` check (setting `is_foreign`) and proven `modules::of_program` check (setting `File.is_of_program`, refusing the flag for any file outside `src/` or any file the library names), assembles each `Crate` (`files`, `below`, logic names) into `Subject`, and takes `Role` solely from the requested CLI mode — never from the candidate plan or its claims.
-    2. Drives `snek_schedule::Schedule` (with weighted concurrency budgets matching [snek-scale-status.md](/quest/m9/snek-scale-status.md)) and executes each uncached step directly via `bwrap` (matching [`snek/src/sandbox.rs`](/snek/src/sandbox.rs)'s atomic `ld.so.cache` publication and canonical sealed-spec digest, resetting ignored signals in the ~40-line `posix_spawn`/`waitpid` C shim whose contract is an audited axiom), writing outputs to its content-addressed cache and recording receipts in `snek_ledger`.
+    2. Drives `snek_schedule::Schedule` (with weighted concurrency budgets matching [`snek/src/drive.rs`](/snek/src/drive.rs)) and executes each uncached step directly via `bwrap` (matching [`snek/src/sandbox.rs`](/snek/src/sandbox.rs)'s atomic `ld.so.cache` publication and canonical sealed-spec digest, resetting ignored signals in the ~40-line `posix_spawn`/`waitpid` C shim whose contract is an audited axiom), writing outputs to its content-addressed cache and recording receipts in `snek_ledger`.
     3. Settles every requested `(Subject, Role)` strictly via `snek_standing::settle` (for `prove`) or `snek_standing::with_record` (for `status`), exiting with 2 on `Wrong` (a bug in the untrusted Rust planner) and never recording an invalid plan.
 - **Performance & coexistence:**
   - Keep hashing and cache unpacking fast in Rattle (`snek_schedule`, `snek_plan`, and `snek_ledger` scale to 500+ crates via [snek-rattle-scale.md](/quest/m12/snek-rattle-scale.md)).
@@ -32,7 +32,6 @@ Decided 2026-12-25:
 
 ## Related
 
-- [Sub-second snek status, O(V+E) weighted Rust scheduler, and multi-crate check](/quest/m9/snek-scale-status.md) - fast metadata `status` and `O(V + E)` weighted Rust baseline
 - [Foreign calls](/README.md#foreign-calls) - how a verdict with foreign code is built and audited
 - [Decide in Rattle what snek reads before a plan](https://github.com/kixel-ai/rattle2/pull/278) - superseded by the 6-crate kernel split
 

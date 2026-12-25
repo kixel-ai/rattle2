@@ -4,7 +4,7 @@
 
 Eliminate multi-turn proof-debugging overhead in `just check`: print compact goal facts inline, accept comma-separated `--only` with prefix suggestions on miss, and add `snek lookup <term>` indexing the pinned Rattle/AnTT stdlib's lemmas and contracts.
 
-Non-goals: multi-crate `snek check` dependency resolution (owned by [`snek-scale-status`](/quest/m9/snek-scale-status.md)), changing Rattle's compiler or proof semantics, or altering `just prove`'s verdict/cache guarantees.
+Non-goals: multi-crate `snek check` dependency resolution (done), changing Rattle's compiler or proof semantics, or altering `just prove`'s verdict/cache guarantees.
 
 ## Plan
 
@@ -21,7 +21,6 @@ Non-goals: multi-crate `snek check` dependency resolution (owned by [`snek-scale
 
 ## Related
 
-- [Sub-second snek status, O(V+E) weighted Rust scheduler, and multi-crate check](/quest/m9/snek-scale-status.md) - owns the multi-crate `snek check` dependency fix ([#273](https://github.com/kixel-ai/rattle2/issues/273))
 - [Package snek as a standalone multi-repo toolchain](/quest/m9/graduate/snek-standalone.md) - downstream repos inherit the improved `snek check` and `snek lookup`
 - [Trim m12 native Rattle TCB to the 6 proven kernel crates](/quest/m12/snek-kernel-trim.md) - retires `snek_goals` from the verified kernel
 

@@ -13,6 +13,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::SystemTime;
 use tempfile::NamedTempFile;
 
 use crate::seen::{Reading, Seen, Stamp};
@@ -88,7 +89,7 @@ pub fn looked(path: &Path, seen: &Seen) -> Result<Digest> {
         return Ok(digest);
     }
     let file = File::open(path)?;
-    let reading = Reading::start(&file)?;
+    let reading = Reading::start(&file, SystemTime::now())?;
     let digest = hash(&file)?;
     seen.note(name, reading.end(&file)?, digest);
     Ok(digest)
@@ -669,11 +670,7 @@ fn read_into(
 }
 
 /// Gives each file at or below this path, with where it is.
-fn walk(
-    root: &Path,
-    path: &str,
-    each: &mut impl FnMut(&str, &Path) -> Result<()>,
-) -> Result<()> {
+fn walk(root: &Path, path: &str, each: &mut impl FnMut(&str, &Path) -> Result<()>) -> Result<()> {
     let whole = root.join(path);
     let failed = || format!("can't read {}", whole.display());
     let kind = fs::symlink_metadata(&whole)

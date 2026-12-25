@@ -12,7 +12,7 @@ Decided 2026-12-25: ✅ upgrade the kept verified kernel crates (`snek_schedule`
 
 - **`rattle/snek_schedule` (`O(S^2)` -> `O(V + E)` + weighted concurrency budget):**
   - Replace the full `0..self.marks.len()` scan in [`Schedule::next`](/rattle/snek_schedule/src/schedule.rt) with precomputed producer-to-consumer `waiters`, per-step unresolved input counters (`remaining`), and rank-bucketed ready queues.
-  - Extend `Schedule` and its `IsSound` invariant from a flat `running <= jobs` count to a step-weighted budget (`running_weight <= budget`, matching the heavy vs light step weights in [snek-scale-status.md](/quest/m9/snek-scale-status.md) so `m12` keeps weighted parallelism after cutover), and extend `parity/tests/schedule` to compare both uniform and weighted schedules step-for-step against Rust `Session`.
+  - Extend `Schedule` and its `IsSound` invariant from a flat `running <= jobs` count to a step-weighted budget (`running_weight <= budget`, matching the heavy vs light step weights in [`snek/src/drive.rs`](/snek/src/drive.rs) so `m12` keeps weighted parallelism after cutover), and extend `parity/tests/schedule` to compare both uniform and weighted schedules step-for-step against Rust `Session`.
   - Keep every soundness theorem in `rattle/snek_schedule/specs/Story.antt` and `Ledger` proven by Rattle (tying `remaining`, `running_weight`, and queue membership to `marks` via a ghost invariant so an invalid queue entry or budget overrun is ruled out by proof).
 - **`rattle/snek_plan` (`O(C^2 * I^2)` -> linear in unique steps & sorted inputs):**
   - Replace quadratic `are_in`/`are_apart` in [`covers.rt`](/rattle/snek_plan/src/covers.rt) with `O(I)` single-pass scans over sorted inputs, and memoize verified library `Planned` step-tuples across claims in one plan so shared dependencies are verified once per run while keeping `Covers` proven.
@@ -24,7 +24,6 @@ Decided 2026-12-25: ✅ upgrade the kept verified kernel crates (`snek_schedule`
 
 ## Related
 
-- [Sub-second snek status, O(V+E) weighted Rust scheduler, and multi-crate check](/quest/m9/snek-scale-status.md) - matching `O(V + E)` scheduler in Rust `snek`
 - [Trim m12 native Rattle TCB to the 6 proven kernel crates](/quest/m12/snek-kernel-trim.md) - retires `snek_maker` and `snek_manifest`
 - [Move snek's proof kernel to a native Rattle runner](/quest/m12/snek-native-rattle.md) - requires this quest before switching the default on x86-64 Linux
 

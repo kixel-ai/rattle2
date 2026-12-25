@@ -238,10 +238,7 @@ fn many_crates_are_read_as_each_is() {
         .unwrap();
     assert_eq!(all.len(), 5);
     for (folder, read) in &all {
-        assert_eq!(
-            *read,
-            it.repo.read(folder, Reader::Run(&it.store)).unwrap()
-        );
+        assert_eq!(*read, it.repo.read(folder, Reader::Run(&it.store)).unwrap());
     }
     fs::remove_dir_all(it.repo.root.join("rattle/alone")).unwrap();
     let error = it.crates().read_all(&chains, Reader::Run(&it.store));

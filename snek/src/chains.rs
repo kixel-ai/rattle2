@@ -108,7 +108,10 @@ impl<'a> Crates<'a> {
         let (folders, known) = (Mutex::new(folders.into_iter()), Mutex::default());
         let each = || -> Result<()> {
             loop {
-                let next = folders.lock().unwrap_or_else(PoisonError::into_inner).next();
+                let next = folders
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .next();
                 let Some(folder) = next else { return Ok(()) };
                 let read = self.repo.read(folder, reader)?;
                 let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);

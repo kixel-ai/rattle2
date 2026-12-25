@@ -785,7 +785,8 @@ fn crosses(
     shapes: &str,
     binding: Binding,
 ) -> Result<String, String> {
-    let mir = format!("fn t::f(_0: t0) -> u32 {{ term t0 = {ty} return 0:u32 }} {types}");
+    let last = ty.matches(" term ").count();
+    let mir = format!("fn t::f(_0: t{last}) -> u32 {{ term t0 = {ty} return 0:u32 }} {types}");
     let source = format!("public_fn t::f {{\nparameter it {written}\nresult \"u32\"\n}}\n{shapes}");
     let interface = rattle_fixtures::interface("t", &source)?;
     let binding = Binding {
@@ -866,6 +867,161 @@ fn a_borrow_is_the_struct_of_four() {
     let written = "\"&'a T\" \"t::T\"";
     let error = crosses("non_null", written, good, &shape(""), binding()).expect_err("a lifetime");
     assert!(error.contains("Leave its lifetime out"), "{error}");
+}
+
+/// C may give null for no elements, and with a length the process ends before ours gets it.
+#[test]
+fn no_elements_are_at_null() {
+    let slice = "type core::slice::RefSlice<t0> { variant(non_null, usize) }
+        type core::slice::MutSlice<t0> { variant(non_null, usize) } type t::T { variant(raw_pointer, usize, raw_pointer, u64) }
+        type t::U { term t0 = t::T variant(t0) }";
+    let shape = "public_type t::T {\nfield \"a\" \"u8\" private\n}\n\
+        public_type t::U {\nrepr \"transparent\"\nfield \"a\" \"T\" public\n}\n";
+    for (ty, written) in [
+        ("u32 term t1 = core::slice::RefSlice<t0>", "\"&[u32]\""),
+        ("u32 term t1 = core::slice::MutSlice<t0>", "\"&mut [u32]\""),
+        ("t::T", "\"T\" \"t::T\""),
+        ("t::U", "\"U\" \"t::U\""),
+        ("non_null", "\"&T\" \"t::T\""),
+        ("non_null", "\"&mut T\" \"t::T\""),
+    ] {
+        let binding = Binding {
+            borrows: ["t::T".to_string()].into(),
+            ..Binding::default()
+        };
+        let text = crosses(ty, written, slice, shape, binding).expect(written);
+        let body = from_c(&text);
+        let (stop, call) = (body.find("@mir2llvm_abort()"), body.find("call fastcc"));
+        assert!(stop.is_some() && stop < call, "{written}: {body}");
+        assert!(body.contains("icmp ne i64 "), "{written}: {body}");
+        // Only the address of a slice needs one, as a borrow at null is none.
+        let has_other = body.contains("inttoptr (i64 4 to ptr)");
+        assert_eq!(has_other, written.contains('['), "{written}: {body}");
+    }
+}
+
+/// Nothing looks for null in a struct, so a slice is no field there, and no element.
+#[test]
+fn a_slice_is_only_a_parameter() {
+    for (path, written) in [("RefSlice", "&[u8]"), ("MutSlice", "&mut [u8]")] {
+        let slice = format!("type core::slice::{path}<t0> {{ variant(non_null, usize) }}");
+        let within = format!("term t0 = u8 term t1 = core::slice::{path}<t0>");
+        let field = format!("field \"a\" \"{written}\" public\n");
+        let own = |repr: &str, rest: &str| {
+            format!("public_type t::T {{\nrepr \"{repr}\"\n{rest}{field}}}\n")
+        };
+        let array = format!("field \"a\" \"[{written}; 2]\" public\n");
+        for (types, shapes) in [
+            (
+                format!("type t::T {{ {within} variant(t1) }}"),
+                own("C", ""),
+            ),
+            (
+                format!("type t::T {{ {within} variant(t1) }}"),
+                own("transparent", ""),
+            ),
+            (
+                format!("type t::T {{ {within} variant(t1) tag u32 }}"),
+                own("u32", "enum\nvariant \"A\" tuple\n"),
+            ),
+            (
+                format!("type t::T {{ {within} term t2 = [t1; 2] variant(t2) }}"),
+                format!("public_type t::T {{\nrepr \"C\"\n{array}}}\n"),
+            ),
+        ] {
+            for (ty, reference) in [("t::T", "T"), ("non_null", "&T")] {
+                let reference = format!("\"{reference}\" \"t::T\"");
+                let types = format!("{types} {slice}");
+                let error = to_c(ty, &reference, &types, &shapes).expect_err(&types);
+                assert!(
+                    error.contains("a slice is a parameter there"),
+                    "{reference} {types} {shapes}: {error}"
+                );
+            }
+        }
+    }
+}
+
+/// An export without a binding extends what each target's C does.
+#[test]
+fn an_export_extends_as_its_target_does() {
+    // As `clang` has it, for `bool`, `i8`, `u8`, `i16`, `u16` and a number that fills its register.
+    let all = ["zeroext", "signext", "zeroext", "signext", "zeroext", ""];
+    let only_bool = ["zeroext", "", "", "", "", ""];
+    for target in Target::ALL {
+        let expected = match target {
+            Target::LinuxX64
+            | Target::AndroidX64
+            | Target::MacX64
+            | Target::MacArm64
+            | Target::IosArm64
+            | Target::IosSimulatorArm64 => all,
+            Target::WindowsX64 => only_bool,
+            _ => [""; 6],
+        };
+        let types = [
+            ("bool", "i1"),
+            ("i8", "i8"),
+            ("u8", "i8"),
+            ("i16", "i16"),
+            ("u16", "i16"),
+            ("u32", "i32"),
+        ];
+        for ((ty, llvm), extension) in types.into_iter().zip(expected) {
+            let mir = format!("fn t::f(_0: {ty}) -> {ty} {{ return _0 }}");
+            let request = Request {
+                exports: &["t::f".to_string()],
+                ..Request::default()
+            };
+            let options = Options {
+                target,
+                ..Options::default()
+            };
+            let text = kit::translate(&mir, &request, &options).expect(ty);
+            let space = if extension.is_empty() { "" } else { " " };
+            let result = format!("define {extension}{space}{llvm} @t_f(");
+            let parameter = format!("({llvm} {extension}{space}%a0)");
+            let found = text.lines().find(|it| it.contains("@t_f("));
+            let found = found.expect("C's own");
+            assert!(
+                found.starts_with(&result) && found.contains(&parameter),
+                "{target:?} {ty}: {found}"
+            );
+        }
+    }
+}
+
+/// With `is_checked`, an amount of the width or more stops the program, before a cast could make it one that fits.
+#[test]
+fn a_funnel_shift_is_by_less_than_the_width() {
+    let shift = "_2 = load *(_1: u32) _2 = intrinsic funnel_shl(_2, _2, _0)";
+    let values = Facts {
+        values: true,
+        ..Facts::default()
+    };
+    let text = |facts, is_checked| {
+        let mir =
+            format!("fn t::f(_0: usize, _1: non_null) -> u32 {{ let _2: u32 {shift} return _2 }}");
+        let request = Request {
+            exports: &["t::f".to_string()],
+            ..Request::default()
+        };
+        let options = Options {
+            facts,
+            is_checked,
+            ..Options::default()
+        };
+        kit::translate(&mir, &request, &options).expect(shift)
+    };
+    let checked = text(values, true);
+    let test = checked.find("icmp ule i64 %").expect("a test of all of it");
+    assert!(checked[test..].contains(", 31\n"), "{checked}");
+    let places = [", 31\n", "@mir2llvm_holds(", "trunc ", "@llvm.fshl"];
+    let places = places.map(|it| checked[test..].find(it).expect(it));
+    assert!(places.is_sorted(), "{checked}");
+    for other in [text(values, false), text(Facts::default(), true)] {
+        assert!(!other.contains("icmp ule"), "{other}");
+    }
 }
 
 /// C copies such a value as numbers, which have to be just as many bytes and aligned as they are.

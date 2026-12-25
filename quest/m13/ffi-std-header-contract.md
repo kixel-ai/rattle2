@@ -24,7 +24,7 @@ Implementation:
   - Check [`snek-std/include/snek/std.hpp`](/snek-std/include/snek/std.hpp) and [`snek-ffi/src/header.rs`](/snek-ffi/src/header.rs) / [`snek-ffi/src/go.rs`](/snek-ffi/src/go.rs) to confirm no wrapper comment or caller relies on the old zeroed-return or abort-message promise.
 - **Fix `Own::View` and `Own::ViewMut` in [`snek-ffi/src/header.rs`](/snek-ffi/src/header.rs):**
   - Replace `{ ptr ? ptr : (const {item} *)(const void *)"", len, NULL, 0 }` (and the `ViewMut` equivalent) with `{ ptr ? ptr : (len == 0 ? (const {item} *)(uintptr_t)SNEK_ALIGNOF({item}) : NULL), len, NULL, 0 }` (and `({item} *)` for `ViewMut`).
-  - This guarantees `(NULL, 0)` views are properly aligned for element types with `alignof(item) > 1` (eliminating C/UBSan alignment UB and Rattle misaligned-slice UB) while `(NULL, len > 0)` leaves `ptr == NULL` so required borrows abort immediately via `missing()` instead of reading or writing `.rodata` out-of-bounds (and `Option` borrows abort once [`mir2llvm-alloc-abi-and-crossing-soundness.md`](/quest/m12/mir2llvm-alloc-abi-and-crossing-soundness.md) adds the `Lent::Borrow` `(node == NULL, ptr == NULL, len != 0)` check).
+  - This guarantees `(NULL, 0)` views are properly aligned for element types with `alignof(item) > 1` (eliminating C/UBSan alignment UB and Rattle misaligned-slice UB) while `(NULL, len > 0)` leaves `ptr == NULL` so required borrows abort immediately via `missing()` instead of reading or writing `.rodata` out-of-bounds (and `Option` borrows abort once `mir2llvm-alloc-abi-and-crossing-soundness.md` adds the `Lent::Borrow` `(node == NULL, ptr == NULL, len != 0)` check).
 - **Regenerate checked-in glue crates and contract hashes:**
   - Because `snek-ffi/src/header.rs` hashes `snek-std/include/snek/std.h` and the header body into each library's `<library>_contract` hash, regenerate all checked-in Rattle C glue crates, re-prove them on x86-64 Linux, and refresh/upload their MIR via `just mir --upload`.
 - **Verification (proven vs tested):**
@@ -39,7 +39,6 @@ Implementation:
 ## Related
 
 - [Break Cargo and snek-ffi lock convoys with prebuilt snek setup and per-task target dirs](/quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md) - changes the scripts of `snek-ffi` too
-- [Fix mir2llvm allocator elision, target-blind scalar ABI extensions, C crossing null slices, and checked funnel shifts](/quest/m12/mir2llvm-alloc-abi-and-crossing-soundness.md) - adds the matching `mir2llvm/src/crossing.rs` abort on `{ NULL, len > 0, NULL, 0 }` `Option` borrows
 
 ## Hosts
 

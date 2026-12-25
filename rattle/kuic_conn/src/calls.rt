@@ -288,4 +288,27 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         self.parts.streams.waits.wake_for(Wake::Transmit);
         Ok(())
     }
+
+    /// Changes the congestion controllers, also those of now.
+    pub fn set_congestion(&mut self, now: Instant, controllers: F)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+    {
+        self.controllers = controllers;
+        self.core.set_congestion(now, &self.parts.frequency, &mut self.random, &mut self.controllers);
+        self.probe.restart();
+        // The new window and pacer may let go what the old ones held back.
+        self.parts.streams.waits.wake_for(Wake::Transmit);
+    }
+
+    /// Fills what the application leaves of this rate, in bytes a second, with data that is in flight, while the controller looks for more.
+    /// 0 is off, as at first.
+    pub fn set_probe_target(&mut self, bytes_per_second: u64)
+        ensures core { self.new.core ≡ self.old.core }
+    {
+        self.probe.set_target(bytes_per_second);
+    }
+
+    pub fn probe_target(&self) -> u64 {
+        self.probe.target()
+    }
 }

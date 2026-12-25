@@ -1,0 +1,174 @@
+//! Which congestion controller a connection has.
+
+use kio::clock::Instant;
+use kongest::bbr3::{self, Bbr3};
+use kongest::cubic::{self, Cubic};
+use kongest::{Ack, Ce, Controller, Delivery, Init, Loss, Metrics, Packet, Sent};
+use kuic_route::moves::Controllers;
+use std::num::NonZeroU64;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Each with `kongest`'s own settings.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Algorithm {
+    Bbr3,
+    /// BBR3 that drains its queue when the RTT grows.
+    Kbr,
+    Cubic,
+    /// Always the same window, in bytes, and no pace, for tests.
+    Fixed(u64),
+}
+
+/// One controller. A `dyn` one couldn't be copied for another address without a call that may allocate anything.
+#[derive(Drop)]
+pub enum Control {
+    Bbr3(Bbr3),
+    Cubic(Cubic),
+    Fixed(u64),
+}
+
+impl Control {
+    pub fn new(algorithm: Algorithm, init: Init) -> Control {
+        match algorithm {
+            Algorithm::Bbr3 => Control::Bbr3(Bbr3::new(Arc::new(bbr3::Config::default()), init)),
+            Algorithm::Kbr => Control::Bbr3(Bbr3::new(Arc::new(bbr3::Config::kbr()), init)),
+            Algorithm::Cubic => Control::Cubic(Cubic::new(Arc::new(cubic::Config::default()), init)),
+            Algorithm::Fixed(window) => Control::Fixed(window),
+        }
+    }
+
+    fn duplicate(&self) -> Control {
+        match self {
+            Control::Bbr3(it) => Control::Bbr3(it.clone()),
+            Control::Cubic(it) => Control::Cubic(it.clone()),
+            Control::Fixed(window) => Control::Fixed(*window),
+        }
+    }
+}
+
+/// Calls the controller, or gives this for one that is always the same. What a controller leaves to the trait's default isn't called: nobody
+/// says that a default ends.
+macro_rules! each {
+    ($self:ident, $it:ident => $call:expr, $fixed:expr) => {
+        match $self {
+            Control::Bbr3($it) => $call,
+            Control::Cubic($it) => $call,
+            Control::Fixed(_) => $fixed,
+        }
+    };
+}
+
+impl Controller for Control {
+    fn on_sent(&mut self, sent: Sent, packet: &mut Packet) {
+        each!(self, it => it.on_sent(sent, packet), {})
+    }
+
+    fn on_cwnd_limited(&mut self) {
+        if let Control::Bbr3(it) = self {
+            it.on_cwnd_limited();
+        }
+    }
+
+    fn on_app_limited(&mut self, in_flight: u64, delivery: &mut Delivery) {
+        if let Control::Bbr3(it) = self {
+            it.on_app_limited(in_flight, delivery);
+        }
+    }
+
+    fn on_probe_filled(&mut self, in_flight: u64, delivery: &mut Delivery) {
+        if let Control::Bbr3(it) = self {
+            it.on_probe_filled(in_flight, delivery);
+        }
+    }
+
+    fn on_ack(&mut self, ack: &Ack<'_>, delivery: &mut Delivery) {
+        each!(self, it => it.on_ack(ack, delivery), {})
+    }
+
+    fn on_loss(&mut self, loss: Loss<'_>, delivery: &Delivery) {
+        each!(self, it => it.on_loss(loss, delivery), {})
+    }
+
+    fn on_ce(&mut self, ce: Ce) {
+        each!(self, it => it.on_ce(ce), {})
+    }
+
+    fn on_spurious_loss(&mut self) {
+        each!(self, it => it.on_spurious_loss(), {})
+    }
+
+    fn on_mtu_update(&mut self, new_mtu: u16) {
+        each!(self, it => it.on_mtu_update(new_mtu), {})
+    }
+
+    fn on_ack_frequency_update(&mut self, ack_eliciting_threshold: u64, requested_max_ack_delay: Duration) {
+        if let Control::Bbr3(it) = self {
+            it.on_ack_frequency_update(ack_eliciting_threshold, requested_max_ack_delay);
+        }
+    }
+
+    fn needs_dense_acks(&self) -> bool {
+        each!(self, it => it.needs_dense_acks(), false)
+    }
+
+    fn window(&self) -> u64 {
+        match self {
+            Control::Bbr3(it) => it.window(),
+            Control::Cubic(it) => it.window(),
+            Control::Fixed(window) => *window,
+        }
+    }
+
+    fn pace(&mut self, now: Instant, bytes: u64) -> Option<Instant> {
+        each!(self, it => it.pace(now, bytes), None)
+    }
+
+    fn burst(&self) -> Option<u64> {
+        match self {
+            Control::Bbr3(it) => it.burst(),
+            _ => None,
+        }
+    }
+
+    fn metrics(&self) -> Metrics {
+        match self {
+            Control::Bbr3(it) => it.metrics(),
+            Control::Cubic(it) => it.metrics(),
+            Control::Fixed(window) => Metrics::new(*window),
+        }
+    }
+
+    fn probes(&self) -> bool {
+        match self {
+            Control::Bbr3(it) => it.probes(),
+            _ => false,
+        }
+    }
+
+    fn paces_probe(&self) -> bool {
+        false
+    }
+
+    fn on_probe_target(&mut self, bytes_per_second: Option<NonZeroU64>) {}
+
+    #[partial]
+    #[never_panics]
+    fn clone_box(&self) -> Box<dyn Controller> {
+        Box::new(self.duplicate())
+    }
+}
+
+/// What makes the controller of each new address.
+#[derive(Copy, Clone)]
+pub struct Controls(pub Algorithm);
+
+impl Controllers<Control> for Controls {
+    fn start(&mut self, init: Init) -> Control {
+        Control::new(self.0, init)
+    }
+
+    fn copy(&mut self, from: &Control) -> Control {
+        from.duplicate()
+    }
+}

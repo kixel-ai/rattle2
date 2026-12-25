@@ -2254,12 +2254,12 @@ slab::Bytes copy = chunk.clone();
 - a result that borrows what borrows itself or isn't `Sync`, and a `&mut` in a result of anything but bytes
 - a type that keeps a borrow, inside another type or of what it got as a `&mut`
 - a callback that takes or gives a borrow, and an optional callback
-- an optional `&mut`, and an optional borrow of a plain value
+- an optional `&mut`, an optional borrow of a plain value, and one in a field
 - a `&Vec<T>` or a `&String`, where a `&[T]` or a `&str` is fine
 - an `Option` in an `Option`, or a `Result` in another type, if it has memory
 - a struct without fields, an array without items, and two names that are the same in C
 
-Five crates never crossed, as each has a function whose result borrows in such a way: `comb`, `kodecs_h264`, `kodecs_h265`, `kodecs_rtmp_wire` and `moq_json`. `boundary` has more shapes than any other crate, to test `mir2rs`. [Eleven of its exports](snek-ffi/replay/refused.rs) are refused, [each by its reason](snek-ffi/tests/committed.rs), and the tests here replay the rest.
+Five crates never crossed, as each exports one of those shapes: `comb`, `kodecs_h264`, `kodecs_h265`, `kodecs_rtmp_wire` and `moq_json`. `boundary` has more shapes than any other crate, to test `mir2rs`. [Eleven of its exports](snek-ffi/replay/refused.rs) are refused, [each by its reason](snek-ffi/tests/committed.rs), and the tests here replay the rest.
 
 rust2 has futures, callback traits and constants too, which we left out, as no proven crate exports any.
 

@@ -400,7 +400,10 @@ impl<'a> Collector<'a> {
                 Err(format!("it has {name}, which borrows, inside another type"))
             }
             Type::Object(_) => Ok(()),
-            Type::Ref(Mutability::Not, it) if is_borrowing && !it.is_plain() => Ok(()),
+            Type::Ref(Mutability::Not, it) if is_borrowing && !it.is_plain() => match ty {
+                Type::Option(_) => Err("C has no optional borrow in a field".into()),
+                _ => Ok(()),
+            },
             _ => Err(NO_NESTED.into()),
         }
     }
@@ -672,9 +675,7 @@ impl<'a> Collector<'a> {
                 Type::Ref(_, it) if matches!(**it, Type::Closure(_)) => {
                     Err("C has no optional callback".into())
                 }
-                Type::Ref(Mutability::Not, it) if it.is_plain() => {
-                    Err("C has no optional borrow of a plain value".into())
-                }
+                Type::Ref(Mutability::Not, it) if it.is_plain() => Err(NO_OPTIONAL.into()),
                 Type::Ref(Mutability::Mut, _) => Err("C has no optional `&mut`".into()),
                 _ => Ok(ty),
             },
@@ -693,6 +694,7 @@ impl<'a> Collector<'a> {
         let (Type::Object(i) | Type::Slice(i)) = **it else {
             return match (m, ty) {
                 (Mutability::Mut, _) => Err("it borrows a plain value as a `&mut`".into()),
+                (_, Type::Option(_)) => Err(NO_OPTIONAL.into()),
                 _ => Ok(()),
             };
         };
@@ -1095,6 +1097,7 @@ fn kinds(path: &[String], variants: &[Variant]) -> Enum {
 
 const NO_UNIT: &str = "C has no value for a `()` in it";
 const NO_NESTED: &str = "it has a reference inside another type";
+const NO_OPTIONAL: &str = "C has no optional borrow of a plain value";
 
 fn number(name: &str) -> Param {
     Param {

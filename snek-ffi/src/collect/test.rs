@@ -131,6 +131,10 @@ fn what_c_has_no_form_of() {
         "()",
         "C has no optional borrow of a plain value",
     );
+    for result in ["Option<&Mark>", "(Option<&Mark>, u8)"] {
+        let why = "C has no optional borrow of a plain value";
+        refuses("&Page", &[], result, why);
+    }
     refuses(
         "",
         &["Vec<Tail<'_>>"],
@@ -158,6 +162,51 @@ fn what_c_has_no_form_of() {
     refuses("", &["Tail"], "()", "`Tail` hides its lifetime");
     let gives = "&mut (dyn FnMut(&[u8]) + Unconditional + Drop)";
     refuses("", &[gives], "()", "its callback takes or gives");
+}
+
+/// A borrow of a list or of text only has the address of its items, so neither may reach the glue as a `&Vec<T>` or a `&String`.
+#[test]
+fn a_borrow_of_what_owns_items() {
+    for (text, better) in [
+        ("&Vec<u8>", "a `&[u8]`"),
+        ("Option<&Vec<u8>>", "a `&[u8]`"),
+        ("&String", "a `&str`"),
+        ("Option<&String>", "a `&str`"),
+    ] {
+        let error = Surface::parse(text).err();
+        assert!(
+            error.is_some_and(|it| it.contains(better)),
+            "{text} isn't refused"
+        );
+    }
+}
+
+/// What borrows with a field keeps what lent it, so there has to be a borrow in it.
+#[test]
+fn a_field_that_may_borrow() {
+    let made = api::Api {
+        functions: Vec::new(),
+        types: Vec::new(),
+        conversions: Vec::new(),
+    };
+    let mut collector = Collector {
+        name: "c",
+        made: &made,
+        types: HashMap::new(),
+        api: Api::default(),
+    };
+    let mut check = |field: &str| {
+        let surface = Surface::parse(field).unwrap_or_else(|error| panic!("{error}"));
+        let ty = collector.ty(&surface).expect("a type");
+        collector.check_part(&ty, true)
+    };
+    assert_eq!(check("&'a [u8]"), Ok(()));
+    for field in ["Option<&'a [u8]>", "Option<&'a str>"] {
+        assert_eq!(
+            check(field),
+            Err("C has no optional borrow in a field".into())
+        );
+    }
 }
 
 /// A list that is borrowed, and a callback that gets a handle, have one now.

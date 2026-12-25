@@ -6,12 +6,14 @@ from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
 from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
 use Rattle.moq_dial.crate.needs as needs
 from Rattle.kuic_tokens.specs.Hashes use siphash
-from Rattle.moq_dial.specs.Lemmas use first_there, given, lent
+from Rattle.moq_dial.specs.Lemmas use first_there, given, lent, no_more_names, tagged_lent, tagged_still
 from Rattle.moq_dial.specs.Names use at, same_name, size
 from Rattle.std.contracts use collections-hash_map-map-HashMap-kept_invariants-Hidden, collections-hash_map-map-HashMap-read-Hidden
 from Rattle.std.specs.Collections.Hashed use lookup
+from Prim.Native.Nat use ◌≤◌
+from native.List use length
 from std.Option use none, some
-from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ {𝓁} ⦃the-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}⦄
     ⦃the-kept : collections-hash_map-map-HashMap-kept_invariants-Hidden {𝓁}⦄ where
@@ -50,3 +52,28 @@ mod _ {𝓁} ⦃the-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}�
         (grind only (known.keys.ensures.keys, next, known.in_ok-next.is))
         (ap (λ key. lookup known.args.self.old.map (same_name key)) same
           ∙ sym (known.remove.ensures.value default_hasher).0 ∙ nothing))
+
+  pub names-impl-Names-V-len-returns-clause-covered : needs.names-impl-Names-V-len-returns-clause-covered-goal {𝓁}
+  names-impl-Names-V-len-returns-clause-covered _ known list covers =
+      let it = known.args.self.now in
+      subst (λ n. n ≤ length list) (sym known.len.ensures.size)
+        (no_more_names it.seeds it.map list (known.len.ensures.is_map default_hasher).distinct known.ranges.self-invariant.tagged covers)
+
+  pub names-impl-Names-V-put-invariant_of-self : needs.names-impl-Names-V-put-invariant_of-self-goal {𝓁}
+  names-impl-Names-V-put-invariant_of-self _ known =
+      let old = known.args.self.old in
+      let tag = known.tag-tag.ensures.value ∙ ap (siphash old.seeds.key0 old.seeds.key1) (known.deref.ensures.value) in
+      record { tagged = tagged_still old.seeds known.args.name known.tag-tag.result tag (some known.args.value) old.map known.borrow-insert.new
+        (known.insert.ensures.value default_hasher).1.lookups known.ranges.self-invariant.tagged }
+
+  pub names-impl-Names-V-take-invariant_of-self : needs.names-impl-Names-V-take-invariant_of-self-goal {𝓁}
+  names-impl-Names-V-take-invariant_of-self _ known =
+      let old = known.args.self.old in
+      record { tagged = tagged_still old.seeds known.args.name.now known.tag-tag.result known.tag-tag.ensures.value none old.map known.borrow-remove.new
+        (known.remove.ensures.value default_hasher).1.lookups known.ranges.self-invariant.tagged }
+
+  pub names-impl-Names-V-get_mut-invariant_of-self : needs.names-impl-Names-V-get_mut-invariant_of-self-goal {𝓁}
+  names-impl-Names-V-get_mut-invariant_of-self _ known =
+      let old = known.args.self.old in
+      record { tagged = tagged_lent old.seeds known.args.name.now known.tag-tag.result known.tag-tag.ensures.value old.map known.borrow-get_mut.new
+        known.get_mut.result (known.get_mut.ensures.value default_hasher) known.ranges.self-invariant.tagged }

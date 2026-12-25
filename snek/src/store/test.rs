@@ -124,6 +124,8 @@ fn a_look_by_stamps_sees_all_that_was_written_to() {
     let entry = root.path().join("steps").join(key.to_string());
     for path in [&entry, &object(texts[0]), &object(texts[1])] {
         let bytes = fs::read(path).unwrap();
+        // A kernel's clock may give a write that comes at once the same time.
+        crate::seen::test::settle(path);
         flip(path, bytes.len() / 2);
         assert!(!is_seen(root.path(), key, &outputs), "{}", path.display());
         fs::write(path, &bytes[..bytes.len() - 1]).unwrap();

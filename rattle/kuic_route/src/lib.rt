@@ -1,0 +1,18 @@
+//! A path of a connection, with the connection IDs that name it on both sides (RFC 9000, sections 5.1, 8.2 and 9).
+//!
+//! It follows `Route`, `migrate`, `validation_timeout` and `received_new_cid` of `kuic::connection`. A connection with several paths has
+//! one [`Route`] for each.
+//!
+//! - [`route`] is the path with all that is its own.
+//! - [`ids`] is what the peer's frames about connection IDs do, and what we ask the endpoint for.
+//! - [`moves`] is the address that a path is at: how the peer shows that it is there, how it moves, and how the path goes back.
+
+#![never_panics]
+#![total]
+
+pub mod ids;
+pub mod moves;
+pub mod route;
+
+pub use moves::{Answer, Around};
+pub use route::{Event, Route};

@@ -1,0 +1,239 @@
+//! The address that a path is at.
+
+use kio::clock::Instant;
+use kongest::{Controller, Init};
+use kuic_base::varint::VarInt;
+use kuic_fields::Side;
+use kuic_loss::{Context, Shared, arm, check_ack_frequency};
+use kuic_numbers::Random;
+use kuic_paths::address::{Challenge, Report};
+use kuic_paths::responses::{canonical, same_local};
+use kuic_paths::{Path, PathData};
+use kuic_probe::MtuDiscovery;
+use kuic_resend::Streams;
+use kuic_settings::Config;
+use kuic_settings::transport;
+use kuic_timing::PathTimer;
+use kuic_timing::ack_frequency::Limits;
+use std::net::{IpAddr, SocketAddr};
+use std::time::Duration;
+
+use crate::route::Route;
+
+/// Where the congestion controllers of new addresses come from.
+pub trait Controllers<C> {
+    fn start(&mut self, init: Init) -> C;
+    /// A copy, for an address that is likely behind the same network.
+    fn copy(&mut self, from: &C) -> C;
+}
+
+/// What a move needs of its connection, besides what loss recovery does.
+#[derive_where(Drop)]
+pub struct Around<'a, R, F> {
+    pub random: &'a mut R,
+    pub controllers: &'a mut F,
+    /// The longest datagram that the peer takes.
+    pub max_udp_payload: u16,
+    /// What the peer allows of ACK_FREQUENCY, if it knows that frame.
+    pub limits: Option<Limits>,
+}
+
+/// What a PATH_RESPONSE did.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// Nobody asked for it, or it came from elsewhere.
+    None,
+    /// The address is the peer's. It's asked again in a datagram of full size, as the last one was short (RFC 9000, section 8.2.1).
+    Again,
+    /// The path carries what it has to, both ways. The peer may be told its address.
+    Validated,
+    /// The address that the path left is the peer's too.
+    Previous,
+}
+
+/// The first datagrams to an address, by our settings.
+pub fn first_mtu(config: &Config) -> MtuDiscovery {
+    let mtu = config.first_mtu();
+    if config.mtu_discovery { MtuDiscovery::new(mtu, config.min_mtu, transport::MtuDiscovery::default()) } else { MtuDiscovery::disabled(mtu, config.min_mtu) }
+}
+
+fn token<R: Random>(random: &mut R) -> u64 {
+    random.random_to(u64::MAX)
+}
+
+/// How long an address gets to answer: three probe timeouts (RFC 9000, section 8.2.4).
+fn patience<C: Controller>(path: &Path<C>, delay: Duration) -> Duration {
+    path.data.rtt.validation_pto_base().saturating_add(delay).saturating_mul(3)
+}
+
+impl<C: Controller> Route<C> {
+    /// Whether a datagram came to and from where the path is.
+    pub fn is_at(&self, remote: SocketAddr, local: Option<IpAddr>) -> bool {
+        self.path.data.remote == remote && same_local(local, self.local)
+    }
+
+    /// Whether the path tells the peer its address next, with this number.
+    pub fn report(&mut self, sequence: VarInt) {
+        self.path.data.report = Report::Pending(sequence);
+    }
+
+    /// A PATH_RESPONSE came.
+    pub fn on_response<R: Random>(&mut self, answer: u64, remote: SocketAddr, local: Option<IpAddr>, context: Context, shared: &mut Shared<'_>, random: &mut R) -> Answer {
+        let is_at = self.is_at(remote, local);
+        let answers = |challenge: Option<Challenge>| match challenge {
+            Some(it) => it.token == answer,
+            None => false,
+        };
+        if is_at && answers(self.path.data.challenge) {
+            let is_short = match self.path.data.challenge {
+                Some(it) => it.short,
+                None => false,
+            };
+            self.path.data.validated = true;
+            if let Some(previous) = self.path.previous_data() {
+                previous.challenge = None;
+            }
+            if is_short {
+                self.path.data.challenge = Some(Challenge::new(token(random)));
+                let wait = patience(&self.path, shared.frequency.max_ack_delay_for_pto());
+                self.path.timers.set(PathTimer::PathValidation, context.now.saturating_add(wait));
+            } else {
+                self.settle();
+            }
+            // There may have been no timer while the address could get nothing more.
+            arm(&mut self.path, context, shared.frequency);
+            return if is_short { Answer::Again } else { Answer::Validated };
+        }
+        let is_previous = match self.path.previous() {
+            Some(it) => it.data.remote == remote && same_local(local, it.local) && answers(it.data.challenge),
+            None => false,
+        };
+        if !is_previous {
+            return Answer::None;
+        }
+        if let Some(previous) = self.path.previous_data() {
+            previous.challenge = None;
+        }
+        Answer::Previous
+    }
+
+    /// The path stays where it is. What went to the address before is still tracked: its ACKs come here.
+    fn settle(&mut self) {
+        self.path.timers.stop(PathTimer::PathValidation);
+        self.path.data.challenge = None;
+        let _ = self.path.stay();
+    }
+
+    /// The address didn't answer in time. Says whether it's validated, though it carries only the least that it has to.
+    pub fn on_silence<R: Random, F: Controllers<C>>(&mut self, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) -> bool {
+        // A server asks an address that is validated only whether it carries the full size.
+        if context.side == Side::Server && self.path.data.validated {
+            let least = shared.config.min_mtu;
+            let mut mtud = if shared.config.mtu_discovery {
+                MtuDiscovery::new(least, least, transport::MtuDiscovery::default())
+            } else {
+                MtuDiscovery::disabled(least, least)
+            };
+            mtud.on_peer_max(around.max_udp_payload);
+            self.path.data.mtud = mtud;
+            self.path.data.congestion.on_mtu_update(mtud.current_mtu());
+            self.settle();
+            return true;
+        }
+        if !self.go_back(context, shared, around) {
+            self.path.data.challenge = None;
+        }
+        false
+    }
+
+    /// The peer moved, as its newest packet came from elsewhere (RFC 9000, section 9.3).
+    pub fn migrate<R: Random, F: Controllers<C>>(&mut self, remote: SocketAddr, local: Option<IpAddr>, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) {
+        // It's back where it was, so it never left, as when someone sent a copy of its packet from elsewhere (section 9.3.3).
+        let is_back = match self.path.previous() {
+            Some(it) => it.data.remote == remote && same_local(local, it.local),
+            None => false,
+        };
+        if is_back {
+            self.go_back(context, shared, around);
+            return;
+        }
+        let mut data = self.address(remote, context.now, shared.config, around);
+        data.challenge = Some(Challenge::new(token(around.random)));
+        data.first_packet = self.path.spaces.data.sent.next();
+        let delay = shared.frequency.max_ack_delay_for_pto();
+        let before = patience(&self.path, delay);
+        // What went to an address that never answered is given up, with that address.
+        let left = self.path.data.first_packet;
+        let keep = if self.path.data.challenge.is_none() { Some(self.theirs.active()) } else { None };
+        let is_kept = keep.is_some();
+        let has_previous = self.path.previous().is_some();
+        if !self.path.migrate(context.now, data, self.local, keep) {
+            return;
+        }
+        if is_kept {
+            if let Some(previous) = self.path.previous_data() {
+                previous.challenge = Some(Challenge::new(token(around.random)));
+            }
+        }
+        self.local = local;
+        self.moved(context, shared, around);
+        if is_kept {
+            self.give_up(0, left, shared);
+        } else {
+            self.give_up(if has_previous { left } else { 0 }, u64::MAX, shared);
+        }
+        let wait = patience(&self.path, delay).max(before);
+        self.path.timers.set(PathTimer::PathValidation, context.now.saturating_add(wait));
+        arm(&mut self.path, context, shared.frequency);
+    }
+
+    /// Goes back to the address before, if there is one, and gives up all since. Says whether it did.
+    fn go_back<R: Random, F: Controllers<C>>(&mut self, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) -> bool {
+        let Some((first, local)) = self.path.fall_back(context.now, self.local) else { return false };
+        self.local = local;
+        self.moved(context, shared, around);
+        // Nobody counts it in flight, so nobody would find it lost.
+        self.give_up(first, u64::MAX, shared);
+        arm(&mut self.path, context, shared.frequency);
+        true
+    }
+
+    /// What is measured at a new address. If only the port changed, that is likely a new binding of a NAT, and the network the same
+    /// (RFC 9000, section 9.4).
+    fn address<R: Random, F: Controllers<C>>(&mut self, remote: SocketAddr, now: Instant, config: &Config, around: &mut Around<'_, R, F>) -> PathData<C> {
+        let data = &self.path.data;
+        if canonical(remote.ip()) == canonical(data.remote.ip()) {
+            let congestion = around.controllers.copy(&data.congestion);
+            return PathData::from_previous(remote, data, congestion);
+        }
+        let mut mtud = first_mtu(config);
+        mtud.on_peer_max(around.max_udp_payload);
+        let init = Init { now, mtu: mtud.current_mtu(), rtt: config.initial_rtt, seed: around.random.random_to(u64::MAX) };
+        PathData::new(remote, config.initial_rtt, config.packet_threshold, mtud, around.controllers.start(init))
+    }
+
+    /// The path is at another address, which has another controller.
+    fn moved<R: Random, F: Controllers<C>>(&mut self, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) {
+        if let Some(request) = shared.frequency.latest() {
+            self.path.data.congestion.on_ack_frequency_update(request.ack_eliciting_threshold, request.max_ack_delay);
+        }
+        self.expect_reset();
+        if let Some(limits) = &around.limits {
+            check_ack_frequency(&self.path, limits, shared);
+        }
+    }
+
+    /// Forgets the packets with these numbers, and sends again what they carried.
+    fn give_up(&mut self, low: u64, high: u64, shared: &mut Shared<'_>) {
+        'packets: while let Some((number, packet)) = self.path.give_up(low, high) {
+            // The data of a probe is that of other packets, which are lost by themselves.
+            if !packet.bandwidth_probe {
+                'frames: for frame in &packet.stream_frames {
+                    shared.streams.retransmit(*frame);
+                }
+            }
+            shared.frequency.on_lost(self.id, number);
+            shared.packets.data.pending.requeue(packet.retransmits, shared.streams);
+        }
+    }
+}

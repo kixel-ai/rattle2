@@ -1,0 +1,336 @@
+//! The state of a connection, and the deadlines that end it.
+
+use kio::clock::Instant;
+use kuic_fields::Side;
+use kuic_settings::Config;
+use kuic_settings::transport::ping_interval;
+use kuic_timing::keep_alive::{Jitter, Liveness};
+use kuic_timing::state::{Handshake, Phase, State};
+use std::time::Duration;
+
+use crate::answers::Answers;
+use crate::lost::Lost;
+
+/// How long things may take. None is forever.
+#[derive(Copy, Clone)]
+pub struct Limits {
+    pub handshake: Duration,
+    /// Without a packet, by our settings.
+    pub ours: Option<Duration>,
+    /// The same, also by the peer's.
+    pub idle: Option<Duration>,
+    /// How long the peer may say nothing before it is asked whether it's there.
+    pub ping: Option<Duration>,
+}
+
+/// What a deadline that passed did.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Due {
+    /// The connection is over, as nothing came for too long.
+    Ended,
+    /// The time to answer the peer's last packets is over.
+    Drained,
+    /// The peer counts as stale.
+    Stale,
+}
+
+#[derive(Drop)]
+pub struct Life {
+    state: State<()>,
+    lost: Option<Lost>,
+    limits: Limits,
+    /// When the connection ends unless the peer says something.
+    idle: Option<Instant>,
+    /// When a closed connection may be forgotten.
+    close: Option<Instant>,
+    /// When the peer counts as stale. It may be too early.
+    stale: Option<Instant>,
+    /// What we send next that the peer has to acknowledge puts off the end too: once after each packet that came.
+    may_restart: bool,
+    answers: Answers,
+    pub liveness: Liveness,
+    jitter: Jitter,
+}
+
+fn longer(a: Duration, b: Duration) -> Duration {
+    if a < b { b } else { a }
+}
+
+fn shorter(a: Duration, b: Duration) -> Duration {
+    if b < a { b } else { a }
+}
+
+impl Life {
+    /// `cid` is the ID that the client's first Initial went to.
+    pub fn new(now: Instant, config: &Config, side: Side, cid: &[u8], handshake: Handshake) -> Life {
+        let limits = Limits { handshake: config.handshake_timeout, ours: config.idle_timeout, idle: config.idle_timeout, ping: config.limits.ping_interval };
+        Life {
+            state: State::new(handshake),
+            lost: None,
+            limits,
+            idle: None,
+            close: None,
+            stale: None,
+            may_restart: true,
+            answers: Answers::new(),
+            liveness: Liveness::new(now),
+            jitter: Jitter::new(cid, side),
+        }
+    }
+
+    pub fn state(&self) -> &State<()> {
+        &self.state
+    }
+
+    /// How far the handshake is, until it completes.
+    pub fn handshake_mut(&mut self) -> Option<&mut Handshake> {
+        self.state.handshake_mut()
+    }
+
+    /// Why it ended, if it did.
+    pub fn lost(&self) -> Option<&Lost> {
+        self.lost.as_ref()
+    }
+
+    /// When to call [`Self::on_timeout`].
+    pub fn next_timeout(&self) -> Option<Instant> {
+        earlier(earlier(self.idle, self.close), self.stale)
+    }
+
+    /// Whether the connection is over, though nobody noticed yet. It takes no packet any more.
+    pub fn is_idle(&self, now: Instant) -> bool {
+        match self.idle {
+            Some(at) => at.to_nanos() <= now.to_nanos(),
+            None => false,
+        }
+    }
+
+    // ---- What puts off its end
+
+    /// How long it may be idle now: as long as a handshake may take, and then what both ends agreed on, but three probe timeouts, so that a
+    /// lost packet can be sent again (RFC 9000, section 10.1).
+    fn patience(&self, pto: Duration) -> Option<Duration> {
+        if self.state.is_handshake() {
+            return Some(self.limits.handshake);
+        }
+        match self.limits.idle {
+            Some(idle) => Some(longer(idle, pto.saturating_mul(3))),
+            None => None,
+        }
+    }
+
+    fn restart(&mut self, now: Instant, pto: Duration) {
+        if self.state.is_closed() {
+            return;
+        }
+        self.idle = match self.patience(pto) {
+            Some(it) => now.checked_add(it),
+            None => None,
+        };
+    }
+
+    /// A packet came that a key opened, and that wasn't a copy. Nothing else is the peer's word. Says whether the peer counts as stale no
+    /// longer. `pto` is the probe timeout of the packet's level, and `slow` that of 1-RTT.
+    pub fn on_packet(&mut self, now: Instant, pto: Duration, slow: Duration) -> bool {
+        if self.state.is_closed() {
+            return false;
+        }
+        if self.liveness.heard.to_nanos() < now.to_nanos() {
+            self.liveness.heard = now;
+        }
+        self.restart(now, pto);
+        self.may_restart = true;
+        let Some(interval) = self.stale_interval(slow) else { return false };
+        if !self.liveness.on_heard(now, interval) {
+            return false;
+        }
+        self.arm_stale(slow);
+        true
+    }
+
+    /// The client starts its handshake again, as a Retry said, which it does once.
+    pub fn on_retry(&mut self, now: Instant, pto: Duration) {
+        self.restart(now, pto);
+    }
+
+    /// Something went out that the peer has to acknowledge.
+    pub fn on_asked(&mut self, now: Instant, pto: Duration) {
+        if self.may_restart {
+            self.may_restart = false;
+            self.restart(now, pto);
+        }
+    }
+
+    /// The peer said how long it stays.
+    pub fn set_idle_timeout(&mut self, idle: Option<Duration>) {
+        self.limits.idle = idle;
+    }
+
+    /// The handshake is complete.
+    pub fn establish(&mut self, now: Instant, pto: Duration) {
+        if !self.state.is_handshake() {
+            return;
+        }
+        self.state.establish();
+        self.liveness = Liveness::new(now);
+        self.restart(now, pto);
+    }
+
+    // ---- Asking a peer that says nothing
+
+    fn interval(&self, idle: Option<Duration>, pto: Duration) -> Option<Duration> {
+        if !self.state.is_established() {
+            return None;
+        }
+        let idle = match idle {
+            Some(it) => Some(longer(it, pto.saturating_mul(3))),
+            None => None,
+        };
+        Some(ping_interval(self.limits.ping, idle))
+    }
+
+    /// The peer counts as stale after twice as long. It can't make that sooner.
+    fn stale_interval(&self, pto: Duration) -> Option<Duration> {
+        self.interval(self.limits.ours, pto)
+    }
+
+    /// How long the peer may say nothing before it is asked, once the handshake is complete.
+    pub fn ask_interval(&self, pto: Duration) -> Option<Duration> {
+        let interval = self.interval(self.limits.idle, pto)?;
+        match (self.limits.ours, self.stale_interval(pto)) {
+            // What both agreed on is no longer than ours.
+            (Some(_), _) => Some(interval),
+            (None, Some(stale)) => Some(shorter(interval, stale)),
+            (None, None) => None,
+        }
+    }
+
+    /// When to ask the peer. `sent` is when something last went out that it has to acknowledge.
+    pub fn ask_at(&self, sent: Option<Instant>, pto: Duration) -> Option<Instant> {
+        let interval = self.ask_interval(pto)?;
+        let after = self.jitter.probe_after(interval);
+        let heard = self.liveness.heard.checked_add(after)?;
+        let due = match self.liveness.outbound_due(interval) {
+            Some(it) if it.to_nanos() < heard.to_nanos() => it,
+            _ => heard,
+        };
+        let Some(sent) = sent else { return Some(due) };
+        let again = sent.checked_add(after)?;
+        Some(if due.to_nanos() < again.to_nanos() { again } else { due })
+    }
+
+    /// When to ask again, once that was done.
+    pub fn ask_again_at(&self, now: Instant, pto: Duration) -> Option<Instant> {
+        now.checked_add(self.jitter.probe_after(self.ask_interval(pto)?))
+    }
+
+    /// The peer heard us at `heard_us` or later. `remaining` says whether it still has to acknowledge something. Says whether the peer
+    /// counts as stale no longer.
+    pub fn on_ack(&mut self, now: Instant, heard_us: Instant, remaining: bool, pto: Duration) -> bool {
+        if self.state.is_closed() {
+            return false;
+        }
+        let ended = self.liveness.on_ack_progress(now, heard_us, true, remaining);
+        self.arm_stale(pto);
+        ended
+    }
+
+    pub fn arm_stale(&mut self, pto: Duration) {
+        self.stale = match self.stale_interval(pto) {
+            Some(interval) => self.liveness.stale_deadline(interval),
+            None => None,
+        };
+    }
+
+    // ---- Its end
+
+    /// How long a closed connection answers: three probe timeouts, but no longer than an idle one would have lived (RFC 9000, section 10.2).
+    fn farewell(&self, pto: Duration) -> Duration {
+        let limit = match (self.state.is_handshake(), self.limits.idle) {
+            (false, Some(idle)) => idle,
+            _ => self.limits.handshake,
+        };
+        shorter(pto.saturating_mul(3), limit)
+    }
+
+    /// Ends the connection, and says whether it was open until now. Only the first reason counts. `pto` is the probe timeout of the highest
+    /// level.
+    ///
+    /// The peer is told if we closed. If it did, all that we may still send is one packet that says that we heard.
+    pub fn end(&mut self, lost: Lost, now: Instant, pto: Duration) -> bool {
+        let was_open = !self.state.is_closed();
+        if was_open {
+            self.idle = None;
+            self.stale = None;
+            self.close = Some(now.saturating_add(self.farewell(pto)));
+        }
+        match &lost {
+            Lost::Closed { .. } | Lost::Fault(_) => self.state.close((), true),
+            Lost::ApplicationClosed { .. } | Lost::ConnectionClosed { .. } => {
+                // In the handshake the peer knows that its close may be lost, and sends it at each level.
+                let is_told = was_open && self.state.is_established() || self.state.owes_close();
+                self.state.start_draining(is_told);
+            }
+            Lost::Reset | Lost::VersionMismatch => self.state.start_draining(false),
+            Lost::HandshakeTimeout | Lost::TimedOut => {
+                let _ = self.state.drain();
+                self.close = None;
+            }
+        }
+        if was_open {
+            self.lost = Some(lost);
+        }
+        was_open
+    }
+
+    /// A packet of the peer's came to the closed connection. Some of them get our close again.
+    pub fn on_late_packet(&mut self) {
+        if matches!(self.state.phase(), Phase::Closed { .. }) && self.answers.hear() {
+            self.state.answer(true);
+        }
+    }
+
+    /// The close went out, or there is no key that may seal it.
+    pub fn on_close_sent(&mut self) {
+        self.state.close_sent();
+    }
+
+    /// Does what is due by now. Ask again until nothing is.
+    pub fn on_timeout(&mut self, now: Instant, pto: Duration) -> Option<Due> {
+        let is_due = |at: Option<Instant>| match at {
+            Some(at) => at.to_nanos() <= now.to_nanos(),
+            None => false,
+        };
+        if is_due(self.idle) {
+            let lost = if self.state.is_handshake() { Lost::HandshakeTimeout } else { Lost::TimedOut };
+            self.end(lost, now, pto);
+            return Some(Due::Ended);
+        }
+        if is_due(self.close) {
+            self.close = None;
+            let _ = self.state.drain();
+            return Some(Due::Drained);
+        }
+        if !is_due(self.stale) {
+            return None;
+        }
+        self.stale = None;
+        let interval = self.stale_interval(pto)?;
+        let at = self.liveness.stale_deadline(interval)?;
+        // Only an ACK moves the timer, so it may be too early.
+        if at.to_nanos() > now.to_nanos() {
+            self.stale = Some(at);
+            return None;
+        }
+        self.liveness.on_timeout(now, interval);
+        Some(Due::Stale)
+    }
+}
+
+fn earlier(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(if b.to_nanos() < a.to_nanos() { b } else { a }),
+        (Some(it), None) | (None, Some(it)) => Some(it),
+        (None, None) => None,
+    }
+}

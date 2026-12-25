@@ -1,0 +1,97 @@
+//! The bytes that both sides of TLS say in CRYPTO frames, and the keys that come of them.
+
+use kuic_frame::{Code, Crypto, TransportError};
+use kuic_keys::{Keyring, LevelKeys, OpenKey, PacketKeys};
+use kuic_packet::{HeaderKey, PacketKey, SpaceId};
+use kuic_spaces::PacketSpaces;
+
+use crate::session::Session;
+
+/// How far a level is in the handshake.
+fn rank(space: SpaceId) -> u8 {
+    match space {
+        SpaceId::Initial => 0,
+        SpaceId::Handshake => 1,
+        SpaceId::Data => 2,
+    }
+}
+
+/// The level at which the peer's next message comes. `highest` is the highest that has keys. A server may have those of 1-RTT before the
+/// handshake is complete, and still waits for a message in a Handshake packet.
+pub fn expected(is_complete: bool, highest: SpaceId) -> SpaceId {
+    match (is_complete, highest) {
+        (true, _) => SpaceId::Data,
+        (false, SpaceId::Initial) => SpaceId::Initial,
+        (false, _) => SpaceId::Handshake,
+    }
+}
+
+/// Takes a CRYPTO frame of a level, and gives TLS all that it can read by now. Says whether it's known since then what was negotiated.
+///
+/// A level before the `expected` one has nothing new to say (RFC 9001, section 4.1.3), and no level more than its window holds.
+pub fn read<H, S: PacketKey, O, N: Session<H, S, O>>(
+    packets: &mut PacketSpaces,
+    session: &mut N,
+    space: SpaceId,
+    expected: SpaceId,
+    frame: &Crypto<'_>,
+) -> Result<bool, TransportError> {
+    let Some(packets) = packets.get_mut(space) else { return Ok(false) };
+    let stream = &mut packets.crypto_stream;
+    let offset = frame.offset.into_inner();
+    let end = offset.saturating_add(frame.bytes.len() as u64);
+    if rank(space) < rank(expected) && end > stream.bytes_read() {
+        return Err(TransportError::new(Code::PROTOCOL_VIOLATION, "new data at unexpected encryption level"));
+    }
+    if !stream.insert(offset, frame.bytes) {
+        return Err(TransportError::new(Code::CRYPTO_BUFFER_EXCEEDED, ""));
+    }
+    let mut is_known = false;
+    'chunks: while let Some(chunk) = stream.read(usize::MAX) {
+        is_known |= session.read(space, &chunk)?;
+    }
+    Ok(is_known)
+}
+
+/// Queues all that TLS has for the peer, and installs the keys that it gives. `highest` is the highest level that has keys. `hello` gets a
+/// copy of a client's first message, to be sent again after a Retry.
+pub fn write<H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: Session<H, S, O>>(
+    ring: &mut Keyring<H, S, O>,
+    packets: &mut PacketSpaces,
+    session: &mut N,
+    highest: &mut SpaceId,
+    mut hello: Option<&mut Option<Vec<u8>>>,
+) -> Result<(), TransportError> {
+    'levels: loop {
+        let space = *highest;
+        let mut bytes = Vec::new();
+        let keys = session.write(&mut bytes);
+        if !bytes.is_empty() {
+            if let (SpaceId::Initial, Some(hello)) = (space, hello.take()) {
+                if hello.is_none() {
+                    *hello = Some(bytes.clone());
+                }
+            }
+            queue(packets, space, bytes);
+        }
+        let Some(keys) = keys else { return Ok(()) };
+        let next = match space {
+            SpaceId::Initial => SpaceId::Handshake,
+            SpaceId::Handshake => SpaceId::Data,
+            SpaceId::Data => {
+                let LevelKeys { hide: _, show: _, packet: PacketKeys { seal: _, open: _, limits: _ } } = keys;
+                return Err(TransportError::new(Code::INTERNAL_ERROR, "TLS gave keys of a level after the last"));
+            }
+        };
+        ring.install(next, keys, session);
+        *highest = next;
+    }
+}
+
+/// Queues what TLS says at a level, after all that it said there before.
+fn queue(packets: &mut PacketSpaces, space: SpaceId, bytes: Vec<u8>) {
+    let Some(packets) = packets.get_mut(space) else { return };
+    let offset = packets.crypto_offset;
+    packets.crypto_offset = offset.saturating_add(bytes.len() as u64);
+    packets.pending.queue_crypto(kuic_resend::Crypto { offset, data: bytes });
+}

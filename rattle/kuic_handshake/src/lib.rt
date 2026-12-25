@@ -1,0 +1,21 @@
+//! The handshake of a connection (RFC 9001, and RFC 9000, section 7), besides its packets.
+//!
+//! It follows `read_crypto`, `write_crypto`, `process_decrypted_packet` and `handle_peer_params` of `kuic::connection`.
+//!
+//! - [`session`] is what a connection asks of TLS.
+//! - [`crypto`] is the bytes that both sides of TLS say, and the keys that come of them.
+//! - [`plain`] judges the packets that no key protects, a Retry and a Version Negotiation. Anyone may have sent them.
+//! - [`params`] is the peer's transport parameters: whether they are of this connection, and what is kept of them.
+
+#![never_panics]
+#![total]
+
+pub mod crypto;
+pub mod params;
+pub mod plain;
+pub mod session;
+
+pub use crypto::{expected, read, write};
+pub use params::{Ids, Peer};
+pub use plain::{Asked, Retry, refuses_version, retry};
+pub use session::Session;

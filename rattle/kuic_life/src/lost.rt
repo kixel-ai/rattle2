@@ -1,0 +1,41 @@
+//! Why a connection ended.
+
+use kuic_base::varint::VarInt;
+use kuic_frame::{ApplicationClose, Close, Code, ConnectionClose, FrameType, TransportError};
+
+#[derive(Drop)]
+pub enum Lost {
+    /// Our application closed it.
+    Closed { code: VarInt, reason: Vec<u8> },
+    /// The peer broke the protocol, or we can't go on.
+    Fault(TransportError),
+    /// The peer's application closed it.
+    ApplicationClosed { code: VarInt, reason: Vec<u8> },
+    /// The peer's transport did.
+    ConnectionClosed { code: Code, frame: Option<FrameType>, reason: Vec<u8> },
+    /// The peer lost the connection's state.
+    Reset,
+    /// The server knows no version of ours.
+    VersionMismatch,
+    HandshakeTimeout,
+    TimedOut,
+}
+
+impl Lost {
+    /// What the peer's close says.
+    pub fn of(close: &Close<'_>) -> Lost {
+        match close {
+            Close::Application(it) => Lost::ApplicationClosed { code: it.code, reason: it.reason.to_vec() },
+            Close::Connection(it) => Lost::ConnectionClosed { code: it.code, frame: it.frame, reason: it.reason.to_vec() },
+        }
+    }
+
+    /// What the peer is told, if it was this end that closed.
+    pub fn close(&self) -> Option<Close<'_>> {
+        match self {
+            Lost::Closed { code, reason } => Some(Close::Application(ApplicationClose { code: *code, reason })),
+            Lost::Fault(it) => Some(Close::Connection(ConnectionClose { code: it.code, frame: it.frame, reason: it.reason.as_bytes() })),
+            _ => None,
+        }
+    }
+}

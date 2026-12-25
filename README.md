@@ -4706,10 +4706,10 @@ What is left are the sources that a run reads, and its notes for `just status`. 
 
 | `snek status`, nothing changed, medians on a 32-core desktop, busy with other work | Before | Now |
 |---|---|---|
-| This repository, 219 crates | 52.2 s | @OURS@ |
-| [500 crates](snek/scale.py) that a script makes up, 8,430 steps | over @OLD@ | @SCALE@ |
+| This repository, 215 crates | 52.2 s | 0.16 s |
+| [500 crates](snek/scale.py) that a script makes up, 8,430 steps | 359 s, one run | 0.33 s |
 
-**Light steps don't wait for heavy ones.** As many steps run at once as fit into the memory and the cores of five of the largest theorems, by [weights](snek/src/drive.rs) that we measured.
+**Light steps don't wait for heavy ones.** As many steps run at once as fit into the memory and the cores of five of the largest theorems, by [weights](snek/src/drive.rs) that we measured. With nothing proven yet, `moq_session` and `moq_mux_core` took 75 s before and 58 s with that, in two runs of each.
 
 **The cache stays small.** A run that added to it deletes, at its end, what no run used for 30 days, and then, while more than 20 GB are left, first unpacked copies and then steps, from what was used longest ago. `SNEK_CACHE_DAYS` and `SNEK_CACHE_GB` change that, or `--cache-days` and `--cache-gb`. A day of heavy work adds about 1 GB, and copies of what later runs use of that, which are about 5 times as large. All that our tree needs today is 0.6 GB of copies, beside 3.7 GB of compressed files from some days of work. A run pins what it looks up or makes until it ends, however it does, so another run never deletes that, and the cache can be larger until then. What was deleted is only a miss: its step runs again. We **tested** this with runs and deletions side by side, and with a run that is killed.
 

@@ -11,7 +11,8 @@ use track_engine::read::{Ended, Step};
 use track_ledger::table::Id;
 use track_parts::owed::Moment;
 
-/// How many runs of groups it tells apart, as moq-net does.
+/// How many runs of groups it tells apart. Above that it folds the lowest, where moq-net ends the subscription if so many gaps
+/// are open. The engine closes gaps above the same number itself, so it is mostly late groups that get there.
 const RUNS_MAX: u64 = 4096;
 /// What a run costs in memory, for the ledger. moq-net's `RUN_OVERHEAD`.
 const RUN_BYTES: u64 = 112;

@@ -309,10 +309,15 @@ impl Group {
         self.times.end
     }
 
-    /// The first time at which the next group may start.
+    /// The first time at which the next group may start. That is after its latest frame, or as late as that if the two may `touch`
+    /// and that isn't its first.
     #[total]
-    pub fn next(&self) -> u64 {
-        let next = if self.times.first.is_some() { self.times.latest.saturating_add(1) } else { 0 };
+    pub fn next(&self, touch: bool) -> u64 {
+        let latest = self.times.latest;
+        let next = match self.times.first {
+            Some(first) => if touch && latest > first { latest } else { latest.saturating_add(1) },
+            None => 0,
+        };
         next.max(self.times.end.unwrap_or(0))
     }
 

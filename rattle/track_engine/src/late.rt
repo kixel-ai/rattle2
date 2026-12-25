@@ -67,14 +67,15 @@ impl Engine {
     }
 
     /// Whether a frame of this time, the group's first if it `starts`, is after all groups below and before those above. What
-    /// isn't is the publisher's mistake.
+    /// isn't is the publisher's mistake. A peer's later frames may be as late as the one above.
     #[total]
     pub(crate) fn fits(&mut self, id: Id, time: u64, starts: bool) -> bool {
         let Some(cached) = self.groups.get(id) else { return false };
         let (track, key) = (cached.track, cached.key);
         let Some(it) = self.tracks.get(track) else { return false };
         let room = it.came.room(key);
-        if room.ceiling.is_some_and(|above| time >= above) {
+        let touches = it.received && !starts;
+        if room.ceiling.is_some_and(|above| if touches { time > above } else { time >= above }) {
             return false;
         }
         if starts {
@@ -229,7 +230,7 @@ impl Engine {
 /// The first time at which a group after this one may start.
 #[total]
 fn next_time(track: &Track, cached: &Cached) -> u64 {
-    let next = cached.group.next();
+    let next = cached.group.next(track.received);
     // One that ended without a frame started where its key says.
     if cached.group.started().is_none() && track.came.is_bound(cached.key) { next.max(cached.key.saturating_add(1)) } else { next }
 }

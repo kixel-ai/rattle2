@@ -4,6 +4,7 @@ mod record;
 #[path = "../../scripts.rs"]
 pub mod run;
 pub mod scripts;
+mod track;
 #[path = "../../words.rs"]
 mod words;
 
@@ -14,12 +15,17 @@ use words::Work;
 
 /// Compares a crate with moq's own on that many random inputs of each kind, or records inputs and what the real crates answer,
 /// for the tests that can't download them. With `again NAME BYTES`, compares that script once more, and with `only NAME COUNT` that
-/// many random ones of that kind.
+/// many random ones of that kind. With `trace NAME`, gives what the real crates answer to each line of the input.
 pub fn run() {
     let words: Vec<_> = std::env::args().skip(1).collect();
     if run::again(
         &words,
-        &[&scripts::SCRIPTS, &scripts::MODEL, &scripts::ROUTES],
+        &[
+            &scripts::SCRIPTS,
+            &scripts::MODEL,
+            &scripts::ROUTES,
+            &scripts::TRACK,
+        ],
     ) {
         return;
     }
@@ -42,6 +48,8 @@ pub fn run() {
             run::fuzz(&scripts::MODEL, count, 160);
             flate::fuzz(count / 4);
         }
+        ("moq_track", Work::Record) => track::record(),
+        ("moq_track", Work::Compare(count)) => track::compare(count),
         _ => panic!("this compares no {name}"),
     }
 }

@@ -346,7 +346,6 @@ kuic-packets *args: toolchain
 
 # Compare how many bytes the translated crates and those they port add to a wasm32 program. It gets moq from GitHub.
 size:
-    rattle/snek.sh upstream parity/wire
     rattle/snek.sh upstream parity/net
     quest gate parity/size/size.sh
 
@@ -364,10 +363,10 @@ flate-native *tracks: toolchain
 
 # Ask moq's TypeScript what the scripts of rattle/moq_track ask moq-net's track, on the recorded inputs and this many random ones of each kind.
 track-js count="20000":
-    rattle/snek.sh upstream parity/wire
-    parity/npm.sh wire pako
-    quest gate cargo build --profile cache --manifest-path parity/wire/Cargo.toml
-    quest gate node --disable-warning=ExperimentalWarning parity/js/track.ts .tmp/wire/moq/js {{ count }}
+    rattle/snek.sh upstream parity/net
+    parity/npm.sh net pako
+    quest gate cargo build --profile cache --manifest-path parity/net/Cargo.toml
+    quest gate node --disable-warning=ExperimentalWarning parity/js/track.ts .tmp/net/moq/js {{ count }}
 
 # List where moq's Rust and TypeScript read an MSF catalog differently, on moq's fuzz seeds and this many random ones.
 msf-js count="200000":

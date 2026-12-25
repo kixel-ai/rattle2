@@ -3,6 +3,7 @@
 //! A deleted entry is a miss, after which its step runs again. So this can cost time, and never changes what is proven.
 
 use super::{Entry, Lease, PINS, UNPACKED, gate, leases, sweep};
+use crate::mir::Kind;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use snek::Digest;
@@ -131,16 +132,14 @@ pub fn collect(root: &Path, limits: Limits, now: SystemTime, is_dry: bool) -> Re
             fs::remove_file(root.join("roots").join(flake.to_string()))?;
         }
     }
-    // Whoever needs that MIR again proves or fetches it.
+    // Whoever needs such a file again makes or fetches it.
     let mirs = root.join("mir");
-    let mirs = if mirs.exists() {
-        files(&mirs, ".mir")?
-    } else {
-        Vec::new()
-    };
-    for (digest, meta) in mirs {
-        if is_old(meta.modified()?, limits, now) {
-            fs::remove_file(root.join("mir").join(format!("{digest}.mir")))?;
+    let kinds = Kind::ALL.into_iter().filter(|_| mirs.exists());
+    for suffix in kinds.map(|it| format!(".{}", it.extension())) {
+        for (digest, meta) in files(&mirs, &suffix)? {
+            if is_old(meta.modified()?, limits, now) {
+                fs::remove_file(mirs.join(format!("{digest}{suffix}")))?;
+            }
         }
     }
     Ok(collected)

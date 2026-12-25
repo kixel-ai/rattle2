@@ -1,6 +1,7 @@
 //! Which statement of MIR each line of the Rust is from.
 
-use mir2rs::{Map, functions, marks};
+use mir2rs::Map;
+use rattle_ir::marks::{functions, marks};
 
 /// `twin` is `add` with another name, and `generic` has an instance for each of two types.
 const MIR: &str = "\
@@ -140,8 +141,12 @@ fn a_function_with_another_text_has_no_marks() {
 #[test]
 fn a_programs_own_large_constant_is_no_mark() {
     let mir = MIR.replace("41:u32", "14695981039346656037:u64");
+    let own = marks(&mir, &mir).expect("it's MIR");
+    assert_eq!(own["c::generic"].len(), 5);
+    // One that could be a mark leaves its function without any.
+    let mir = mir.replace("42:u32", "9223372036854775813:usize");
     let marks = marks(&mir, &mir).expect("it's MIR");
-    assert_eq!(marks["c::generic"].len(), 5);
+    assert!(!marks.contains_key("c::generic") && marks.contains_key("c::add"));
 }
 
 #[test]

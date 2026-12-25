@@ -20,12 +20,15 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::process::ExitCode;
 use std::thread::Builder;
+use syntax::{Item, ItemKind, Parameter, PatternKind};
 
 /// As in `compiler/cli/src/mir_file.rt`: the limits and `main`, then the crates and an optimizer's hints.
 type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
 
-/// What `make.py` adds to where a statement starts in its file.
+/// What `make.py` adds to where a statement starts in its file, and to its length times 2^32.
 const MARK: u64 = 1 << 63;
+/// The end of all marks.
+const MARKS_END: u64 = MARK + (1 << 60);
 
 /// The crates that may use what is only for the standard library.
 const LIBRARY: [&str; 7] = ["core", "os", "access", "heap", "global", "alloc", "std"];
@@ -160,8 +163,8 @@ impl<'a> Lines<'a> {
         None
     }
 
-    /// Adds a line with the function's id and name, and if its marks lead to a file, one with its path, and one with each
-    /// mark that has a line, and that line.
+    /// Adds a line with the function's id and name, and if its marks lead to a file, one with its path, one with the line of its
+    /// name, one with the names of its parameters, and one with each mark that has a line, and that line.
     fn function(&self, id: ItemId, name: &str, body: Body<'_>, text: &mut String) {
         let mut marks = Vec::new();
         find_marks(body, &mut marks);
@@ -178,38 +181,86 @@ impl<'a> Lines<'a> {
         let mut path = None;
         let mut lines = String::new();
         for mark in marks {
-            let mut span = Span::new((mark - MARK) as u32, 0);
-            let mut file = file;
+            let (start, length) = ((mark - MARK) as u32, ((mark - MARK) >> 32) as u32);
             let own = match &expansion {
                 Some(it) => it.file.file().items().get(0).map_or(whole, |it| it.span()),
                 None => whole,
             };
             // The compiler made the statement, as for a derive, and gave it no place.
-            if span.start() < own.start() || span.start() - own.start() > own.len() {
+            if start < own.start() || start - own.start() > own.len() {
                 continue;
             }
-            if let Some(it) = &expansion {
-                span = it.place(span);
-                file = it.parent;
+            let place = |at: u32| {
+                let span = Span::new(at, 1);
+                match &expansion {
+                    Some(it) => self.place(it.parent, it.place(span)),
+                    None => self.place(file, span),
+                }
+            };
+            let Some((own, source, mut span)) = place(start) else { continue };
+            // What a block does as it ends, such as a drop, has the whole block for a place. It is written where the block ends.
+            if length > 1
+                && source.find_snippet(0, span) == Some("{")
+                && let Some((_, _, end)) = place(start + (length - 1))
+                && source.find_snippet(0, end) == Some("}")
+            {
+                span = end;
             }
-            while let Some(it) = self.expansions.get(&file.to_bits()) {
-                span = it.place(span);
-                file = it.parent;
-            }
-            let Some((own, source)) = self.sources.get(&file.to_bits()) else { continue };
-            path = Some(*own);
+            path = Some(own);
             lines.push_str(&format!("{mark} {}\n", source.line(0, span)));
         }
         if let Some(path) = path {
-            text.push_str(&format!("fn {:x} {name}\n{path}\n{lines}", id.to_bits()));
+            let (line, names) = match self.session.written(id) {
+                Some((file, it)) => self.head(file, it),
+                None => (String::from("-"), String::new()),
+            };
+            text.push_str(&format!("fn {:x} {name}\n{path}\n{line}\nnames{names}\n{lines}", id.to_bits()));
         }
+    }
+
+    /// Where a span of a module or of an expansion is in the file of a module.
+    fn place(&self, file: ItemId, span: Span) -> Option<(&'a str, &'a SourceFile, Span)> {
+        let (mut file, mut span) = (file, span);
+        while let Some(it) = self.expansions.get(&file.to_bits()) {
+            span = it.place(span);
+            file = it.parent;
+        }
+        let (path, source) = self.sources.get(&file.to_bits())?;
+        Some((*path, *source, span))
+    }
+
+    /// The line of a function's name, or a `-`, and each parameter's name after a space, with a `mut` before one that may change, or a
+    /// `_` for a pattern. A closure has neither, as the item is the function that it is in.
+    fn head(&self, file: ItemId, item: Item<'_>) -> (String, String) {
+        let ItemKind::Function(function) = item.kind() else {
+            return (String::from("-"), String::new());
+        };
+        let mut names = String::new();
+        for index in 0..function.parameters().len() {
+            let mut is_mutable = false;
+            let name = match function.parameters().element(index) {
+                Parameter::Receiver { name, .. } => Some(name),
+                Parameter::Pattern { pattern, .. } => match pattern.kind() {
+                    PatternKind::Path(path) => path.as_ident(),
+                    PatternKind::Binding { by_reference: false, access, name } => {
+                        is_mutable = access.is_mutable();
+                        Some(name)
+                    }
+                    _ => None,
+                },
+            };
+            names.push_str(if is_mutable { " mut " } else { " " });
+            names.push_str(name.map_or("_", |it| it.as_str()));
+        }
+        let line = self.place(file, function.name().span()).map(|(_, source, span)| source.line(0, span));
+        (line.map_or(String::from("-"), |it| it.to_string()), names)
     }
 }
 
 fn find_marks(body: Body<'_>, marks: &mut Vec<u64>) {
     for statement in body {
         match statement {
-            Statement::Assign(_, Rvalue::Operand(Operand::Constant(_, bits))) if bits >= MARK && bits - MARK < 1 << 32 => marks.push(bits),
+            Statement::Assign(_, Rvalue::Operand(Operand::Constant(_, bits))) if bits >= MARK && bits < MARKS_END => marks.push(bits),
             Statement::WithStorage(_, _, body) | Statement::WithWitness(_, _, _, _, body) | Statement::Block(body) | Statement::Loop(body) => {
                 find_marks(body, marks)
             }

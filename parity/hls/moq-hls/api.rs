@@ -11,7 +11,13 @@ use super::{Kind, mpd, nanos, segments};
 use crate::open::{put, put_option};
 
 pub(crate) use super::rendition::open::{Config, Export, Replaced};
+pub(crate) use crate::server::asked::{put_query, put_range, put_route};
 pub(crate) use moq_net::Timestamp;
+
+/// The tags that a script has.
+pub(crate) fn tag(it: u8) -> &'static [u8] {
+    super::rendition::open::tag(it).as_bytes()
+}
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).expect("the script gives UTF-8")

@@ -3,10 +3,10 @@
 use crate::arms;
 use crate::emit::{Dispatch, Emitter, Method, Purpose, number};
 use crate::fold;
-use crate::map;
 use crate::ops::{self, Scalar};
 use crate::syntax::*;
 use crate::types::{Environment, Id, Result, Type, lookup};
+use rattle_ir::marks;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write;
 
@@ -118,7 +118,7 @@ pub fn text(
         text: String::new(),
         depth: 1,
         lanes: None,
-        numbers: map::numbers(statements),
+        numbers: marks::numbers(statements),
         statement: None,
     };
     body.check_terms()?;

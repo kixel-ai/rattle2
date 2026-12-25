@@ -8,6 +8,7 @@
 //! - [`types`] fills in every generic argument, and [`layout`] says where a type's parts lie in memory.
 //! - [`join`] makes one program of two that share crates.
 //! - [`arms`] says which arms of a `with_witness` can be reached.
+//! - [`marks`] says which statement each mark of `rattle/lines` is of, and [`lines`] where that is written.
 //! - [`interface`] reads the public items, and [`surface`] the types in their signatures.
 
 #![cfg_attr(
@@ -22,6 +23,8 @@ pub mod arms;
 pub mod interface;
 mod join;
 pub mod layout;
+pub mod lines;
+pub mod marks;
 pub mod parse;
 pub mod proof;
 pub mod surface;

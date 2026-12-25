@@ -83,7 +83,9 @@ pub const TARGETS: [Target; 8] = [
         real: moq_hls::open::requests,
         port: port::requests,
         input: inputs::text,
-        marks: &["waits", " delta", "bytes ", "media", "init", "segment", " of "],
+        marks: &[
+            "waits", " delta", "bytes ", "media", "init", "segment", " of ",
+        ],
     },
 ];
 

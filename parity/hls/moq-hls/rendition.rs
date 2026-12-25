@@ -931,7 +931,9 @@ impl Replaced {
             one.poll_playable(waiter).is_ready(),
             one.poll_represented(waiter).is_ready(),
             one.is_enabled() && one.is_advertised(),
-            one.lineage().iter().any(|it| it.live.poll_rows(waiter).is_ready()),
+            one.lineage()
+                .iter()
+                .any(|it| it.live.poll_rows(waiter).is_ready()),
             one.poll_init(waiter).is_ready(),
         ] {
             out.push(it.into());

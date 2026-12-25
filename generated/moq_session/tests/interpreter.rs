@@ -29,7 +29,7 @@ macro_rules! agree {
 }
 
 agree! {
-    pair_cases / 24 peer_cases / 24 announce_cases / 120 life_cases / 24 list_cases / 48 feed_cases / 24
+    pair_cases / 24 peer_cases / 24 announce_cases / 120 life_cases / 24 list_cases / 48 frame_cases / 48 feed_cases / 24
 }
 
 const COUNT: u32 = 5000;
@@ -94,6 +94,31 @@ fn any_listing_comes_to_rest() {
     scripts(14, COUNT, 500, |script| {
         assert_ne!(moq_session::list_cases(script), 0, "{script:?}");
     });
+}
+
+/// The same of one track of any kind: with times or not, compressed or not, with payloads or headers alone. A failure also means that a
+/// frame came that was never written, or with another time, size or byte, or that one is missing that wasn't too old.
+#[test]
+#[cfg_attr(miri, ignore = "the recorded cases are enough")]
+fn any_frames_arrive_as_they_were_written() {
+    let count = if cfg!(debug_assertions) { 1000 } else { COUNT };
+    scripts(14, count, 400, |script| {
+        let hash = moq_session::frame_cases(script);
+        assert!(hash >= 100, "{hash} from {script:?}");
+    });
+}
+
+/// A long group on a timed track, whose stream ends after those of up to 120 later ones, while the messages that no group is
+/// between them are still on their way.
+#[test]
+#[cfg_attr(miri, ignore = "takes too long")]
+fn a_slow_group_outlives_many_that_follow() {
+    for steps in 80..130 {
+        let mut script = vec![2, 0, 0, 0, 0, 2, 200, 2, 200, 2, 200];
+        script.resize(2 * steps, 0);
+        let hash = moq_session::frame_cases(&script);
+        assert!(hash >= 100, "{hash} after {steps} steps");
+    }
 }
 
 /// Random datagrams that get lost, repeated and swapped, while the rights to them come and go, and so do their subscriptions. A failure

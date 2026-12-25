@@ -283,7 +283,7 @@ cancellation-sim: toolchain
 ffi-measure:
     quest gate ffi/measure.sh
 
-# Check that TypeScript, Python and C each notice a swapped parameter name and a wrong discriminant.
+# Check that TypeScript and Python each notice a swapped parameter name and a wrong discriminant.
 ffi-bugs:
     quest gate ffi/planted.sh
 
@@ -344,7 +344,7 @@ paths: toolchain
 kongest: toolchain
     quest gate rattle/kongest.sh
 
-# Run rattle/kuic_packets_out and rattle/kuic_packets_in through what a connection asks of them, unproved and in Rattle's interpreter, and that many random connections. `record` writes down what the first two print, and `bulk` times packets.
+# Run rattle/kuic_conn and what it sends and reads with, unproved and in Rattle's interpreter, and that many random connections. `record` writes down what the first two print, and `bulk` times packets.
 kuic-packets *args: toolchain
     quest gate rattle/kuic_packets.sh {{ args }}
 

@@ -1,2 +1,4 @@
 -- What the proofs of this crate share.
+pub mod Fewer
 pub mod Map
+pub mod Moves

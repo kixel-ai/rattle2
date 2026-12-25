@@ -1,3 +1,4 @@
+pub from Rattle.moq_data.specs.Flate use bound
 from RattleGenerated.Prelude use Bool, true, ⊤, ◌≡◌
 from Rattle.session_tracks.types use Again, Crowded, Failed, Full, Idle, Open, publish-Pumped
 

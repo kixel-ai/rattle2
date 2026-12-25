@@ -1,0 +1,25 @@
+-- What the invariants of a `Core` say of all that its path ever sent.
+mod Once {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_core.specs.State {𝓁} use Counted, Empty
+from Rattle.kuic_loss.specs {𝓁} use History, sends
+from Rattle.kuic_loss.specs.Lemmas.Once {𝓁} use each_once
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_out.specs.Lemmas.Span {𝓁} use spans_history
+from Rattle.kuic_sent.specs {𝓁} use Value, sent
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from Rattle.kuic_spaces.types use spaces-Spaces
+from RattleGenerated.Prelude use List, Option, [], ◌≡◌, ◌≤◌
+
+-- Since a path sent nothing, its calls make the `History` that `kuic_loss` counts by, so `each_once` holds of it: no number was sent twice,
+-- and each packet left once or is in flight still.
+pub history : (tracked : flight-Outstanding) (spaces : spaces-Spaces) → Counted tracked spaces → (space : SpaceId)
+    → (start : flight-Outstanding) × (sent start space ≡ [])
+      × (steps : List (flight-Outstanding × Option (ℕ × Value))) × History space 0 start steps tracked × ((n : ℕ) → sends n steps ≤ 1)
+unfolding Counted Empty
+history tracked spaces (start, empty, each) space =
+    let (after, spans, _) = each space in
+    let (steps, is) = spans_history space 0 after start tracked spans in
+    let (_, _, once) = each_once space 0 start tracked steps (empty space) is in
+    (start, empty space, steps, is, λ n. (once n).1)

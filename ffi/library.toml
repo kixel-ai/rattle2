@@ -1,0 +1,40 @@
+# The library that `ffi` is for C and C++: what each of these proven crates has for others to call. `snek ffi ffi --lang c` writes
+# it.
+name = "rattle2_moq"
+
+# moq-lite's messages.
+[[crates]]
+crate = "moq_wire"
+module = "wire"
+exports = ["moq_wire::messages::read", "moq_wire::messages::write"]
+
+# The cache of a relay's frames.
+[[crates]]
+crate = "slab"
+exports = ["slab::cache::*"]
+
+# What a token, a key's scope and an auth server's grant allow, and for how long. Signatures, JSON, HTTP and clocks stay in the
+# language that calls this.
+[[crates]]
+crate = "moq_auth"
+module = "auth"
+exports = ["moq_auth::decide::*"]
+
+# Annex B and AV1 streams, fragmented MP4, and timestamps.
+[[crates]]
+crate = "moq_mux_core"
+module = "mux"
+exports = [
+  "moq_mux_core::annexb::from_length_prefixed",
+  "moq_mux_core::annexb::is_config_record",
+  "moq_mux_core::annexb::rbsp",
+  "moq_mux_core::annexb::to_length_prefixed",
+  "moq_mux_core::annexb::impl-Codec::*",
+  "moq_mux_core::av1::is_av1c",
+  "moq_mux_core::av1::impl-Splitter::*",
+  "moq_mux_core::av1::impl-TemporalUnit::*",
+  "moq_mux_core::fmp4::impl-Defaults::*",
+  "moq_mux_core::fmp4::impl-Track::*",
+  "moq_mux_core::time::*",
+  "moq_mux_core::whole::*",
+]

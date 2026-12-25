@@ -68,7 +68,7 @@
 {"call":"Splitter::push","args":[{"object":"splitter"},"120032023007",{"object":"second time"}],"result":{"Ok":null}}
 {"call":"Splitter::next","args":[{"object":"splitter"}],"result":{"object":"unit of time"}}
 {"call":"TemporalUnit::bytes","args":[{"object":"unit of time"}],"result":"12000a0301020332021009"}
-{"call":"TemporalUnit::at","args":[{"object":"unit of time"}],"result":{"object":"first time"}}
+{"call":"TemporalUnit::at","args":[{"object":"unit of time"}],"result":{"object":"second time"}}
 {"call":"TemporalUnit::is_keyframe","args":[{"object":"unit of time"}],"result":true}
 {"call":"Splitter::flush","args":[{"object":"splitter"},{"object":"second time"}],"result":null}
 {"call":"Splitter::next","args":[{"object":"splitter"}],"result":{"object":"last unit"}}

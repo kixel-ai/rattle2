@@ -1,0 +1,239 @@
+//! The connection IDs of a path.
+
+use kio::clock::Instant;
+use kuic_cids::queue::Inserted;
+use kuic_cids::state::Retirement;
+use kuic_cids::{CidQueue, CidState};
+use kuic_fields::{ConnectionId, PathId, ResetToken, Side};
+use kuic_frame::{Code, NewConnectionId, TransportError};
+use kuic_resend::{IssuedCid, Retransmits};
+use kuic_timing::{Timer, TimerTable};
+use std::collections::VecDeque;
+use std::net::SocketAddr;
+use std::ops::Range;
+
+/// What the endpoint has to do for a path.
+#[derive(Copy, Clone)]
+pub enum Event {
+    /// To issue so many more of our IDs, for [`Ids::on_new_ids`].
+    NeedIds { path: PathId, count: u32 },
+    /// To route no more to the ID of ours with this number, which the peer retired.
+    Retired { path: PathId, sequence: u64 },
+    /// To end the connection if this token comes from this address.
+    ResetToken { path: PathId, remote: SocketAddr, token: ResetToken },
+}
+
+#[derive(Drop)]
+pub struct Ids {
+    path: PathId,
+    /// Where the path is, for the tokens of stateless resets.
+    remote: SocketAddr,
+    /// Ours, which the peer sends to.
+    ours: CidState,
+    theirs: CidQueue,
+    /// What a stateless reset from the peer has, for the ID that we send to.
+    reset_token: Option<ResetToken>,
+    events: VecDeque<Event>,
+}
+
+fn violation(reason: &str) -> TransportError {
+    TransportError::new(Code::PROTOCOL_VIOLATION, reason)
+}
+
+impl Ids {
+    /// `cid` is the peer's ID to send to.
+    pub fn new(path: PathId, remote: SocketAddr, ours: CidState, cid: ConnectionId) -> Ids
+        ensures { result.path ≡ path }
+    {
+        Ids { path, remote, ours, theirs: CidQueue::new(cid), reset_token: None, events: VecDeque::new() }
+    }
+
+    pub fn path(&self) -> PathId
+        ensures { result ≡ self.now.path }
+    {
+        self.path
+    }
+
+    pub fn ours(&self) -> &CidState {
+        &self.ours
+    }
+
+    /// The peer's ID to send to.
+    pub fn active(&self) -> ConnectionId {
+        self.theirs.active()
+    }
+
+    pub fn reset_token(&self) -> Option<&ResetToken> {
+        self.reset_token.as_ref()
+    }
+
+    /// The token for the ID that we send to from now on.
+    pub fn set_reset_token(&mut self, token: ResetToken) {
+        self.reset_token = Some(token);
+        self.expect_reset();
+    }
+
+    /// The path is at another address.
+    pub(crate) fn on_moved(&mut self, remote: SocketAddr) {
+        self.remote = remote;
+        self.expect_reset();
+    }
+
+    /// Has the endpoint look for the token from the path's address, once either is new.
+    fn expect_reset(&mut self) {
+        if let Some(token) = self.reset_token {
+            self.tell(Event::ResetToken { path: self.path, remote: self.remote, token });
+        }
+    }
+
+    fn tell(&mut self, event: Event) {
+        self.events.push_back(event);
+    }
+
+    /// What the endpoint has to do next.
+    pub fn next_event(&mut self) -> Option<Event> {
+        self.events.pop_front()
+    }
+
+    // ---- The peer's
+
+    /// The peer chose its ID, in its first packet or in a Retry. That says nothing once it issued others.
+    pub fn name(&mut self, cid: ConnectionId) {
+        if self.theirs.active_seq() == 0 {
+            self.theirs.update_initial_cid(cid);
+        }
+    }
+
+    /// The ID that goes with the address which the server prefers. It counts as issued with the number 1.
+    pub fn prefer(&mut self, frame: &NewConnectionId) {
+        let _ = self.theirs.insert(frame);
+    }
+
+    /// Tells the peer that we use none of these any more.
+    fn retire(&mut self, retired: Range<u64>, pending: &mut Retransmits, paths: u64) -> Result<(), TransportError> {
+        match pending.retire_range(self.path, retired, paths) {
+            Ok(()) => Ok(()),
+            Err(_) => Err(TransportError::new(Code::CONNECTION_ID_LIMIT_ERROR, "queued too many retired CIDs")),
+        }
+    }
+
+    /// The peer issued an ID. `paths` is how many paths the connection may have.
+    pub fn on_new_id(&mut self, frame: &NewConnectionId, side: Side, pending: &mut Retransmits, paths: u64) -> Result<(), TransportError> {
+        if self.theirs.active().is_empty() {
+            return Err(violation("NEW_CONNECTION_ID when CIDs aren't in use"));
+        }
+        let sequence = frame.sequence().into_inner();
+        match self.theirs.insert(frame) {
+            Err(_) => return Err(TransportError::new(Code::CONNECTION_ID_LIMIT_ERROR, "")),
+            Ok(Inserted::Queued) => {}
+            Ok(Inserted::Advanced { retired, reset_token }) => {
+                self.retire(retired, pending, paths)?;
+                self.set_reset_token(reset_token);
+            }
+            // The peer may not know that it was retired, as when it retired more at once than there may be.
+            Ok(Inserted::Stale) => return self.retire(sequence..sequence + 1, pending, paths),
+        }
+        // A server that still uses what the client chose goes to the next one, whose token it knows. A later one would retire those between,
+        // which are on their way.
+        if side == Side::Server && self.theirs.active_seq() == 0 {
+            if let Some((reset_token, retired)) = self.theirs.next_in_order() {
+                self.retire(retired, pending, paths)?;
+                self.set_reset_token(reset_token);
+            }
+        }
+        Ok(())
+    }
+
+    /// Goes to an ID that wasn't used yet, if there is one, so that nobody can tell that the peer is the same (RFC 9000, section 9.5).
+    pub fn switch_id(&mut self, pending: &mut Retransmits, paths: u64) -> Result<(), TransportError> {
+        let Some((reset_token, retired)) = self.theirs.next() else { return Ok(()) };
+        self.retire(retired, pending, paths)?;
+        self.set_reset_token(reset_token);
+        Ok(())
+    }
+
+    /// The same because our own address changed. That may close nothing, so it's only done if there is room for all that it may retire.
+    pub fn switch_id_if_room(&mut self, pending: &mut Retransmits, paths: u64) {
+        if pending.retire_room(paths) >= kuic_cids::queue::LEN as u64 {
+            let _ = self.switch_id(pending, paths);
+        }
+    }
+
+    // ---- Ours
+
+    /// Asks the endpoint for IDs, up to as many as the peer wants at once.
+    pub fn ask_ids(&mut self, most: u32) {
+        let count = self.ours.ask(most);
+        if count > 0 {
+            self.tell(Event::NeedIds { path: self.path, count });
+        }
+    }
+
+    /// The peer wants up to `limit` IDs at once.
+    pub fn issue_first(&mut self, limit: u16) {
+        if self.ours.cid_len() == 0 {
+            return;
+        }
+        self.ours.allow(limit);
+        self.ask_ids(limit as u32);
+    }
+
+    /// The endpoint issued these, of `asked` that it was asked for, the first with the sequence number after the last. More than that are
+    /// dropped.
+    pub fn on_new_ids(&mut self, asked: u32, ids: &[IssuedCid], now: Instant, pending: &mut Retransmits, timers: &mut TimerTable) {
+        let asked = asked.min(self.ours.requested());
+        let count = u32::try_from(ids.len()).unwrap_or(u32::MAX).min(asked);
+        if self.ours.issued() >= (1 << 62) - count as u64 {
+            return;
+        }
+        self.ours.new_cids(asked, count, now);
+        // The last in the queue goes first.
+        let mut left = count as usize;
+        'ids: while left > 0 {
+            left -= 1;
+            pending.new_cids.push(ids[left]);
+        }
+        if timers.get(Timer::PushNewCid).is_none_or(|at| at <= now) {
+            self.arm_ids(timers);
+        }
+    }
+
+    /// The peer retired an ID of ours, and gets another in its place.
+    pub fn on_retired_id(&mut self, sequence: u64, timers: &mut TimerTable) -> Result<(), TransportError> {
+        match self.ours.on_cid_retirement(sequence) {
+            Err(_) => return Err(violation("RETIRE_CONNECTION_ID for unissued sequence number")),
+            Ok(Retirement::Repeat) => return Ok(()),
+            Ok(Retirement::Retired { replace }) => {
+                self.tell(Event::Retired { path: self.path, sequence });
+                if replace {
+                    self.tell(Event::NeedIds { path: self.path, count: 1 });
+                }
+            }
+        }
+        // It may have been the one that the next ones wait for.
+        self.arm_ids(timers);
+        Ok(())
+    }
+
+    /// Our oldest IDs are to be replaced.
+    pub fn on_ids_expired(&mut self, now: Instant, timers: &mut TimerTable) {
+        if self.ours.next_timeout().is_some_and(|at| at <= now) && self.ours.on_cid_timeout() {
+            self.tell(Event::NeedIds { path: self.path, count: 1 });
+        }
+        self.arm_ids(timers);
+    }
+
+    fn arm_ids(&self, timers: &mut TimerTable) {
+        match self.ours.next_timeout() {
+            Some(at) => timers.set(Timer::PushNewCid, at),
+            None => timers.stop(Timer::PushNewCid),
+        }
+    }
+
+    /// Drops the frames for IDs that the peer retired before they were sent, or before they were sent again. So no more wait than are active.
+    pub fn forget_retired(&self, pending: &mut Retransmits) {
+        if !pending.new_cids.is_empty() {
+            pending.new_cids.retain(|it| it.path != self.path || self.ours.is_active(it.sequence));
+        }
+    }
+}

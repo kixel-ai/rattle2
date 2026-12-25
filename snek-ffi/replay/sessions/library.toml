@@ -1,0 +1,28 @@
+# Two real crates whose functions share a type of a third: a stream that a session of moq-lite gives goes into one of moq-transport.
+# It has only what the tests call.
+name = "sessions"
+
+[[crates]]
+crate = "session_edge"
+module = "edge"
+exports = ["session_edge::impl-Stream::serial"]
+
+[[crates]]
+crate = "moq_session"
+module = "lite"
+exports = [
+  "moq_session::edge::impl-Endpoint::accept",
+  "moq_session::edge::impl-Endpoint::bytes",
+  "moq_session::edge::impl-Endpoint::new",
+  "moq_session::edge::impl-Endpoint::recv",
+]
+
+[[crates]]
+crate = "moq_ietf_session"
+module = "ietf"
+exports = [
+  "moq_ietf_session::edge::impl-Endpoint::accept",
+  "moq_ietf_session::edge::impl-Endpoint::bytes",
+  "moq_ietf_session::edge::impl-Endpoint::new",
+  "moq_ietf_session::edge::impl-Endpoint::recv",
+]

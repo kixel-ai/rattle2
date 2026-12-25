@@ -1,0 +1,41 @@
+-- One call after the other.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_life.specs.Life use Stays, Waits
+from Rattle.kuic_life.types use life-Life
+from Rattle.kuic_timing.specs use rank
+from Rattle.kuic_timing.types use state-Phase
+from RattleGenerated.Prelude use None, inl, refl, true, ◌≡◌, ◌≤◌, ◌⊎◌
+
+most : (it : state-Phase Unit) → rank it ≤ 4
+most (state-Phase.Handshake _) = omega
+most state-Phase.Established = omega
+most (state-Phase.Closed _ _) = omega
+most (state-Phase.Draining _) = omega
+most state-Phase.Drained = omega
+
+-- What makes one.
+pub stays : (old new : life-Life) → rank old.state.phase ≤ rank new.state.phase
+    → (2 ≤ rank old.state.phase → (new.lost ≡ old.lost) × (new.close ≡ old.close ⊎ rank new.state.phase ≡ 4)) → Stays old new
+unfolding Stays
+stays old new rises kept = (rises, kept)
+
+pub waits : (old new : life-Life) → new.idle ≡ old.idle ⊎ new.idle ≡ None → (new.may_restart ≡ true → old.may_restart ≡ true)
+    → (2 ≤ rank old.state.phase → new.state ≡ old.state ⊎ 3 ≤ rank new.state.phase) → Waits old new
+unfolding Waits
+waits old new idle once quiet = (idle, once, quiet)
+
+pub stays_refl : (it : life-Life) → Stays it it
+unfolding Stays
+stays_refl it = (omega, λ _. (refl, inl refl))
+
+pub stays_then : (one two three : life-Life) → Stays one two → Stays two three → Stays one three
+unfolding Stays
+stays_then one two three first second = grind (first, second, most three.state.phase)
+
+pub waits_refl : (it : life-Life) → Waits it it
+unfolding Waits
+waits_refl it = (inl refl, λ is. is, λ _. inl refl)
+
+pub waits_then : (one two three : life-Life) → Waits one two → Waits two three → Waits one three
+unfolding Waits
+waits_then one two three first second = grind (first, second)

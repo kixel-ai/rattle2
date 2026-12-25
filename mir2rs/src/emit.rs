@@ -10,8 +10,9 @@ use crate::fold::{self, Item as Written};
 use crate::interface::Interface;
 use crate::layout::{Layout, Width};
 use crate::map::Map;
+use crate::modules::{Module, Modules};
 use crate::ops::{self, Scalar};
-use crate::surface::{Callback, Kind, Wrapped};
+use crate::surface::Kind;
 use crate::syntax::{Constant, Inline, Term, Ty};
 use crate::types::{Environment, HEAP, Held, Id, Result, Type, Types, pick};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -83,12 +84,9 @@ pub struct Emitter<'t, 'p> {
     pub interface: &'t Interface,
     /// The Rust module that takes the place of each of these crates.
     pub stand_ins: &'t BTreeMap<String, String>,
-    pub wrapped: Vec<Wrapped>,
+    pub modules: Modules<'t>,
     /// The impls in the interface that have become Rust.
     pub converted: BTreeSet<usize>,
-    /// Rust's closures. Each has a function in the library that calls it, once MIR does.
-    pub externals: Vec<Callback>,
-    pub callers: BTreeMap<usize, String>,
     /// The library's items so far.
     pub api: Api,
     /// What each public type of the crate is in Rust. `None` while that is being decided.
@@ -125,7 +123,7 @@ pub struct Request<'t> {
     pub interface: &'t Interface,
     pub stand_ins: &'t BTreeMap<String, String>,
     /// What safe Rust can call.
-    pub exports: &'t [String],
+    pub modules: &'t [Module],
     /// What only unsafe Rust can.
     pub entries: &'t [String],
     pub goal: Goal,
@@ -153,10 +151,8 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
             fits: &mut fits,
             interface: request.interface,
             stand_ins: request.stand_ins,
-            wrapped: Vec::new(),
+            modules: Modules::new(request.modules),
             converted: BTreeSet::new(),
-            externals: Vec::new(),
-            callers: BTreeMap::new(),
             api: Api::default(),
             kinds: HashMap::new(),
             entries: request.entries,
@@ -173,7 +169,7 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
             goal: request.goal,
             has_vectors: false,
         };
-        let mut library = emitter.library(request.exports)?;
+        emitter.library()?;
         for path in request.entries {
             emitter.function(path, &[])?;
         }
@@ -181,15 +177,15 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
             let item = emitter.item(item)?;
             emitter.items.push(item);
         }
-        if !request.exports.is_empty() && emitter.thread_locals.0.contains_key(DROPPED_AT_EXIT) {
+        if !request.modules.is_empty() && emitter.thread_locals.0.contains_key(DROPPED_AT_EXIT) {
             let why = "no translation for a thread local with a drop, which a thread of Rust's wouldn't run";
             return Err(why.to_string());
         }
-        let check = match request.exports {
+        let check = match request.modules {
             [] => String::new(),
             _ => emitter.target_check()?,
         };
-        library.extend(emitter.callers.values().map(String::as_str));
+        let library = emitter.modules_text()?;
         let mut items = std::mem::take(&mut emitter.definitions);
         items.append(&mut emitter.items);
         let api = std::mem::take(&mut emitter.api);

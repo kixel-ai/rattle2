@@ -1,0 +1,19 @@
+//! How long a connection lives, and how it ends (RFC 9000, section 10).
+//!
+//! It follows `reset_idle_timeout`, `arm_keep_alive`, `close_common`, `set_close_timer` and `finish_closing` of `kuic::connection`.
+//!
+//! - [`life`] is the state, with the deadlines that only it may change: when an idle connection ends, when a closed one does, and when a
+//!   peer counts as stale.
+//! - [`lost`] is why a connection ended.
+//! - [`answers`] is how often a closed connection says so again.
+
+#![never_panics]
+#![total]
+
+pub mod answers;
+pub mod life;
+pub mod lost;
+
+pub use answers::Answers;
+pub use life::{Due, Life, Limits};
+pub use lost::Lost;

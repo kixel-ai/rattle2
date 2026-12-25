@@ -82,7 +82,7 @@ impl<const N: usize> Table<N> {
 
 /// The earlier of two deadlines, if there are any.
 #[inline]
-fn earlier(a: Option<Instant>, b: Option<Instant>) -> Option<Instant>
+pub fn earlier(a: Option<Instant>, b: Option<Instant>) -> Option<Instant>
     ensures { result ≡ specs.earlier a b }
 {
     match (a, b) {

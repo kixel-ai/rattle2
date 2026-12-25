@@ -111,6 +111,7 @@ impl Span {
     #[inline]
     pub fn within(&self, from: u64, last: u64) -> Option<(u64, u64)>
         ensures { elim result [ Some it ↦ (from ≤ it.0) × (it.0 ≤ it.1) × (it.1 ≤ last) | None ↦ ⊤ ] }
+        ensures all { (key : ℕ) → from ≤ key → key ≤ last → specs.in_span self.now key ≡ elim result [ Some it ↦ leb it.0 key && leb key it.1 | None ↦ false ] }
     {
         let end = self.placed.end.checked_sub(1)?;
         let (first, to) = (self.low.max(from), end.min(last));

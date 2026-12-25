@@ -68,7 +68,7 @@ pub struct Publication {
     /// When something gets too late, in the engine's ticks.
     pub(crate) due: u64,
     /// The groups whose streams are open, and how many there may be.
-    pub(crate) open: Vec<u64>,
+    pub(crate) opened: Vec<u64>,
     most: usize,
     /// What a stream of its groups ended without.
     lost: Vec<Lost>,
@@ -78,7 +78,7 @@ pub struct Publication {
     is_retuned: bool,
     /// The subscriber wants a new group, of this key or a later one.
     wanted: Option<u64>,
-    ghost few: { length lost + length open ≤ tracks.group_out-GROUPS_MAX },
+    ghost few: { length lost + length opened ≤ tracks.group_out-GROUPS_MAX },
 }
 
 /// Both of them, and all between.
@@ -106,7 +106,7 @@ impl Publication {
             holes: None,
             stale: None,
             due: u64::MAX,
-            open: Vec::new(),
+            opened: Vec::new(),
             most: most.min(GROUPS_MAX),
             lost: Vec::new(),
             is_through: false,
@@ -175,17 +175,17 @@ impl Publication {
         ensures { specs.Grows (specs.account_of self.old) (specs.account_of self.new) }
     {
         let mut at = 0;
-        'open: while at < self.open.len() {
-            if self.open[at] == key {
+        'find: while at < self.opened.len() {
+            if self.opened[at] == key {
                 break;
             }
             at += 1;
         }
-        if at >= self.open.len() {
+        if at >= self.opened.len() {
             return;
         }
         // What it leaves there is the room for what is lost.
-        self.open.swap_remove(at);
+        self.opened.swap_remove(at);
         let next = key.saturating_add(1);
         let end = told.or(if lost.is_some() { engine.closes(self.track, key) } else { None }).unwrap_or(next).max(next);
         self.account.cover(next, end - 1);
@@ -230,6 +230,9 @@ impl Publication {
             self.finish();
             return Ok(Pumped::Idle);
         }
+        if self.account.is_full() {
+            return self.make_room();
+        }
         let (Some(is_over), Some(next)) = (engine.is_over(self.track), engine.next_key(self.track)) else { return Ok(Pumped::Gone) };
         self.wait(engine, waker);
         self.heed(engine);
@@ -253,12 +256,15 @@ impl Publication {
             return Ok(Pumped::Again);
         }
         if let Some(key) = self.find(engine, next) {
+            if self.account.is_full() {
+                return self.make_room();
+            }
             return self.open(engine, waker, key, has_room);
         }
-        if is_over && self.open.is_empty() && !self.name_rest(next)? {
+        if is_over && self.opened.is_empty() && !self.name_rest(next)? {
             return Ok(Pumped::Again);
         }
-        if (is_over || self.answers.is_heard()) && self.open.is_empty() && self.is_served(if is_over { next } else { u64::MAX }) {
+        if (is_over || self.answers.is_heard()) && self.opened.is_empty() && self.is_served(if is_over { next } else { u64::MAX }) {
             self.is_through = is_over;
             self.finish();
         }
@@ -359,7 +365,7 @@ impl Publication {
     fn finish(&mut self)
         ensures { specs.SameBooks self.old self.new }
     {
-        let is_all = self.open.is_empty() && self.lost.is_empty() && self.answers.is_heard();
+        let is_all = self.opened.is_empty() && self.lost.is_empty() && self.answers.is_heard();
         if is_all && (self.answers.is_started() || self.answers.is_ended()) {
             self.answers.finish();
         }
@@ -389,11 +395,30 @@ impl Publication {
         Ok(())
     }
 
+    /// Whether it may name one more run of groups.
+    pub(crate) fn has_room(&self) -> bool {
+        self.answers.pipe().room() >= ANSWER_MAX && !self.account.is_full()
+    }
+
+    /// One more group may be a run too many, so the lowest gap between groups of a range is given up, with a word. Without one,
+    /// the subscription ends, and the subscriber may ask again.
+    fn make_room(&mut self) -> Result<Pumped, StreamError>
+        ensures { elim result [ Ok it ↦ specs.Opens self.old it self.new | Err _ ↦ specs.Goes self.old self.new ] }
+    {
+        if self.account.is_closed() {
+            return Err(StreamError::TooFarBehind);
+        }
+        let Some((first, to)) = self.ranges.lowest_gap(&self.account) else { return Err(StreamError::TooFarBehind) };
+        self.name(first, to, Cause::Drop)?;
+        Ok(Pumped::Again)
+    }
+
     /// Names these groups up to the last, of which nothing was said yet.
     pub(crate) fn name(&mut self, from: u64, last: u64, cause: Cause) -> Result<(), StreamError>
         ensures { specs.Goes self.old self.new }
     {
-        let Some((first, to)) = self.account.name(from, last) else { return Ok(()) };
+        let Some(named) = self.account.name(from, last) else { return Ok(()) };
+        let (first, to) = named.into_run();
         self.tell(Groups { start: first, end: to.saturating_add(1) }, cause)
     }
 
@@ -422,13 +447,7 @@ impl Publication {
                 return Ok(Pumped::Again);
             }
         }
-        if self.account.is_full() {
-            // One more may be too many, so the lowest gap is given up, with a word.
-            let Some((first, to)) = self.account.lowest_gap() else { return Err(StreamError::TooFarBehind) };
-            self.name(first, to, Cause::Drop)?;
-            return Ok(Pumped::Again);
-        }
-        let count = self.open.len() + self.lost.len();
+        let count = self.opened.len() + self.lost.len();
         // Some are left for the most urgent ones, so that others which can't be written don't keep them waiting.
         let kept = if wanted.policy.priority < self.ranges.top().priority { self.most / 4 } else { 0 };
         if count >= self.most.saturating_sub(kept) || count >= GROUPS_MAX {
@@ -438,18 +457,21 @@ impl Publication {
             return Ok(Pumped::Crowded);
         }
         let Some(reader) = engine.open_reader(self.track, Some(key), u64::MAX, budget) else { return Ok(Pumped::Gone) };
-        if engine.poll(reader, waker) != Step::Group(key) {
-            // It was there a moment ago.
-            engine.close_reader(reader);
-            self.name(key, key, Cause::Drop)?;
-            return Ok(Pumped::Again);
+        match engine.poll(reader, waker) {
+            Step::Group(it) if it == key => {}
+            _ => {
+                // It was there a moment ago.
+                engine.close_reader(reader);
+                self.name(key, key, Cause::Drop)?;
+                return Ok(Pumped::Again);
+            }
         }
         if !self.account.send(key) {
             engine.close_reader(reader);
             return Err(StreamError::Internal);
         }
         self.seen.insert(key, key);
-        self.open.push(key);
+        self.opened.push(key);
         Ok(Pumped::Open { reader, key, slice: self.ranges.slice(key), wanted })
     }
 
@@ -477,7 +499,7 @@ impl Publication {
             holes: _,
             stale: _,
             due: _,
-            open: _,
+            opened: _,
             most: _,
             lost: _,
             is_through: _,

@@ -3,6 +3,7 @@
 //! An update costs what it names. What it does to the ranges is worked out once by [`Ranges::settle`], however many updates came
 //! by then, and then one look at a group costs a look at each range.
 
+use crate::account::Account;
 use crate::budget::{Budget, Share};
 use crate::span::Span;
 use moq_coding::Order;
@@ -99,6 +100,7 @@ impl Ranges {
     /// Takes in what the updates changed. A range that stays keeps where it starts, and its answer.
     pub fn settle(&mut self) -> Settled
         ensures { (self.new.most ≡ self.old.most) × (self.new.share ≡ self.old.share) }
+        ensures answers { specs.AllHad self.old.spans self.new.spans }
     {
         if !self.is_changed {
             return Settled::Same;
@@ -263,6 +265,22 @@ impl Ranges {
         found
     }
 
+    /// The lowest groups that one of them has and of which nothing was said, though something was said of others of its groups
+    /// both before and after them.
+    pub fn lowest_gap(&self, account: &Account) -> Option<(u64, u64)>
+        ensures { elim result [ Some it ↦ it.0 ≤ it.1 | None ↦ ⊤ ] }
+    {
+        let mut lowest: Option<(u64, u64)> = None;
+        'spans: for span in self.spans.as_slice() {
+            let Some((first, last)) = span.within(0, u64::MAX) else { continue };
+            let Some(gap) = account.lowest_gap(first, last) else { continue };
+            if lowest.is_none_or(|it| gap.0 < it.0) {
+                lowest = Some(gap);
+            }
+        }
+        lowest
+    }
+
     /// Which of these keys ranges have, but none wants any more.
     pub fn stale(&self, from: u64, last: u64) -> RangeInclusiveSet {
         let mut stale = RangeInclusiveSet::new();
@@ -285,7 +303,9 @@ impl Ranges {
     }
 
     /// The largest max age of the ranges that have this group, and up to which key they are the same ones.
-    pub fn patience(&self, key: u64) -> (Option<Duration>, u64) {
+    pub fn patience(&self, key: u64) -> (Option<Duration>, u64)
+        ensures { key ≤ result.1 }
+    {
         let mut max_age = Some(Duration::ZERO);
         let mut last = u64::MAX;
         'spans: for span in self.spans.as_slice() {

@@ -18,6 +18,23 @@ pub struct Account {
     ghost bounded: { length keys ≤ types.account-RUNS_MAX },
 }
 
+/// Groups that were just added as lost. It is linear, so whoever has it can only say so.
+pub struct Named {
+    first: u64,
+    last: u64,
+    ghost some: { first ≤ last },
+}
+
+impl Named {
+    /// From the first up to the last.
+    pub fn into_run(self) -> (u64, u64)
+        ensures { result ≡ (self.first, self.last) }
+    {
+        let Named { first, last } = self;
+        (first, last)
+    }
+}
+
 impl Account {
     pub fn new() -> Account
         ensures { (result.keys ≡ []) × (result.is_closed ≡ false) }
@@ -33,10 +50,20 @@ impl Account {
         self.keys.len()
     }
 
-    /// Whether the next group may be one run too many, so that the [lowest gap](Account::lowest_gap) has to go first.
+    /// Whether the next group may be one run too many, so that a [gap](Account::lowest_gap) has to go first.
     #[inline]
-    pub fn is_full(&self) -> bool {
-        self.keys.len() >= RUNS_MAX
+    pub fn is_full(&self) -> bool
+        ensures { result ≡ (self.now.is_closed || leb types.account-RUNS_MAX (length self.now.keys)) }
+    {
+        self.is_closed || self.keys.len() >= RUNS_MAX
+    }
+
+    /// Whether it was one run too many, so that it can't tell any more what was said.
+    #[inline]
+    pub fn is_closed(&self) -> bool
+        ensures { result ≡ self.now.is_closed }
+    {
+        self.is_closed
     }
 
     #[inline]
@@ -107,11 +134,11 @@ impl Account {
         Some((*gap.start(), *gap.end()))
     }
 
-    /// Names the first run of these groups of which nothing was said, which the caller has to do then.
-    pub fn name(&mut self, from: u64, last: u64) -> Option<(u64, u64)>
+    /// The first run of these groups of which nothing was said, which the caller has to name now.
+    pub fn name(&mut self, from: u64, last: u64) -> Option<Named>
         ensures {
             elim result [
-                Some it ↦ (from ≤ it.0) × (it.0 ≤ it.1) × (it.1 ≤ last) × specs.None it.0 (it.1 + 1) self.old × specs.All from (it.1 + 1) self.new
+                Some it ↦ (from ≤ it.first) × (it.last ≤ last) × specs.None it.first (it.last + 1) self.old × specs.All from (it.last + 1) self.new
                 | None ↦ specs.All from (last + 1) self.new
             ]
         }
@@ -119,7 +146,7 @@ impl Account {
     {
         let (first, end) = self.missing(from, last)?;
         self.add(first, end);
-        Some((first, end))
+        Some(Named { first, last: end })
     }
 
     /// Whether something was said of all of them.
@@ -129,10 +156,19 @@ impl Account {
         self.missing(from, last).is_none()
     }
 
-    /// The lowest run between two others.
-    pub fn lowest_gap(&self) -> Option<(u64, u64)> {
-        let from = (*self.keys.first()?.end()).checked_add(1)?;
-        let next = self.keys.overlapping(&(from..=u64::MAX)).next()?;
-        Some((from, (*next.start()).checked_sub(1)?))
+    /// The lowest of these groups of which nothing was said, up to the next one of which something was, if there are some both
+    /// before and after them.
+    pub fn lowest_gap(&self, from: u64, last: u64) -> Option<(u64, u64)>
+        ensures { elim result [ Some it ↦ (from ≤ it.0) × (it.0 ≤ it.1) × (it.1 ≤ last) | None ↦ ⊤ ] }
+    {
+        if from > last {
+            return None;
+        }
+        let first = (*self.keys.overlapping(&(from..=last)).next()?.end()).checked_add(1)?;
+        if first < from || first > last {
+            return None;
+        }
+        let end = (*self.keys.overlapping(&(first..=last)).next()?.start()).checked_sub(1)?;
+        if first <= end && end <= last { Some((first, end)) } else { None }
     }
 }

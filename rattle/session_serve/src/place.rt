@@ -45,7 +45,7 @@ fn skip(engine: &Engine, track: Id, key: u64, end: u64) -> u64 {
         if hole.from > at {
             break;
         }
-        match engine.group_in(track, at, hole.end - 1, demand::Order::Ascending) {
+        match engine.group_in(track, at, hole.end.saturating_sub(1), demand::Order::Ascending) {
             Some(here) if here == at => break,
             Some(here) => at = here,
             None => at = hole.end,

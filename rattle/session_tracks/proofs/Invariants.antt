@@ -4,6 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.session_tracks.crate.given use
     group_in-head-given, group_in-impl-GroupIn-hear-given, group_in-pieces-given, group_out-impl-GroupOut-F-pump-given,
     subscribe-impl-Subscription-skip-given
+from Rattle.rangemap.contracts use set-Set-read-Hidden
 from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
 from RattleGenerated.Prelude use length, ◌≤◌
 
@@ -27,7 +28,7 @@ group_in-impl-GroupIn-hear = record {
 
 abbrev pub group_out-impl-GroupOut-F-pump {𝓁} :
     ⦃the-map : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-deque : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄
-    → (generics : _) → group_out-impl-GroupOut-F-pump-given {𝓁, _} generics
+    → ⦃the-set : set-Set-read-Hidden {𝓁}⦄ → (generics : _) → group_out-impl-GroupOut-F-pump-given {𝓁, _} generics
 group_out-impl-GroupOut-F-pump _ = record { chunks = λ _. 0 ≤ 0; }
 
 abbrev pub subscribe-impl-Subscription-skip {𝓁} : subscribe-impl-Subscription-skip-given {𝓁, _}

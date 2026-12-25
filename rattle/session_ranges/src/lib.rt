@@ -4,6 +4,7 @@
 
 pub mod account;
 pub mod budget;
+pub mod once;
 pub mod ranges;
 pub mod seen;
 pub mod span;

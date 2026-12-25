@@ -1,6 +1,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Served
+pub from Served use
+    end-impl-Publication-is_served-spans-2-preserved,
+    end-impl-Publication-is_served-spans-2-preserved-2,
+    end-impl-Publication-is_served-returns
+
 from Rattle.core.specs.Lemmas.Auto use auto
 
 pub ruleset default_tactic = auto

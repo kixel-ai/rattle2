@@ -6,6 +6,7 @@
 
 mod end;
 mod find;
+pub mod once;
 mod place;
 pub mod publish;
 mod sweep;

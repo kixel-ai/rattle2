@@ -131,7 +131,7 @@ fn age(number: usize) -> Option<Duration> {
 /// A range around the newest group.
 fn range(script: &mut Script<'_>, next: u64) -> Range {
     let (how, place, long) = (script.byte(), script.byte(), script.byte());
-    let near = (next + place as u64 % 16).saturating_sub(10);
+    let near = next.saturating_add(place as u64 % 16).saturating_sub(10);
     let at = Position { group: near, frame: if place / 16 % 4 == 0 { place as u64 / 64 } else { 0 } };
     let max = age(place / 16);
     let start = match how % 8 {
@@ -255,13 +255,13 @@ impl Scene {
             self.wanted = Some(self.wanted.unwrap_or(0).max(group));
         }
         'removed: for id in remove.iter() {
-            self.audit.retire(*id as usize);
+            self.audit.retire(usize::try_from(*id).unwrap_or(usize::MAX));
         }
         'added: for it in add.iter() {
             self.audit.ask(*it);
         }
         'retuned: for (id, it) in retune.iter() {
-            self.audit.retune(*id as usize, it.policy, it.max);
+            self.audit.retune(usize::try_from(*id).unwrap_or(usize::MAX), it.policy, it.max);
         }
         let msg = SubscribeUpdate { wanted_group, priority: 0, max_delay: None, ranges: RangeEdit::Edit { remove, add, retune }, order: Order::Descending };
         let mut w = Encoder::new(Vec::new(), VERSION.form());
@@ -548,7 +548,7 @@ pub(crate) fn serve(bytes: &[u8]) -> Result<u64, u64> {
             5 => scene.begin(more as u64 % next.max(1), op / 16 % 4, op / 64 != 0),
             6 => {
                 if scene.audit.is_free(next) {
-                    let from = (next + more as u64 % 16).saturating_sub(12);
+                    let from = next.saturating_add(more as u64 % 16).saturating_sub(12);
                     let to = from.saturating_add(more as u64 / 16 % 6);
                     scene.end.declare_gap(source, from, to);
                     scene.audit.skip(from, to);

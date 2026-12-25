@@ -1,10 +1,11 @@
 //! What both halves of a session say in the same way.
 
-use moq_lite::{Anchor, Range, Version};
+use moq_coding::Timescale;
+use moq_lite::{Anchor, Range};
 use std::time::Duration;
+use track_parts::owed::Moment;
 
-/// The one version that a session speaks.
-pub const VERSION: Version = Version::Lite07;
+pub use session_frames::VERSION;
 
 /// A tick of the engine, in milliseconds.
 const TICK: u64 = 100;
@@ -75,6 +76,37 @@ pub fn ticks(max_age: Option<Duration>) -> u64 {
             let millis = it.as_secs().saturating_mul(1000).saturating_add((it.subsec_nanos() / 1_000_000) as u64);
             if millis == 0 { 0 } else { millis.div_ceil(TICK).saturating_add(1) }
         }
+    }
+}
+
+/// The same, and how far a track's media may be past a group: no less than `max_age`, in the units of its times.
+pub fn patience(max_age: Option<Duration>, scale: Option<Timescale>) -> Moment {
+    let media = match (max_age, scale) {
+        (Some(it), Some(scale)) => {
+            let units = it.as_millis().saturating_mul(scale.as_u64() as u128).div_ceil(1000);
+            u64::try_from(units).unwrap_or(u64::MAX)
+        }
+        _ => u64::MAX,
+    };
+    Moment { wall: ticks(max_age), media }
+}
+
+/// How long a group may take once there is a later one.
+#[derive(Clone, Copy)]
+pub struct Limit {
+    /// As its subscriber said it, which is what it is told if that is over.
+    pub max_age: Option<Duration>,
+    /// The same on both of the engine's clocks.
+    pub budget: Moment,
+}
+
+impl Limit {
+    pub fn new(max_age: Option<Duration>, scale: Option<Timescale>) -> Limit {
+        Limit { max_age, budget: patience(max_age, scale) }
+    }
+
+    pub fn none() -> Limit {
+        Limit { max_age: None, budget: Moment::never() }
     }
 }
 

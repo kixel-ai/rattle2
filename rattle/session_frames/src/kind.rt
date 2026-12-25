@@ -1,0 +1,26 @@
+//! What the frames of a track have.
+
+use moq_lite::{Compression, TrackInfo};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Kind {
+    /// Each has a time.
+    pub is_timed: bool,
+    /// Each is a slice of its group's DEFLATE stream, behind its inflated size.
+    pub is_compressed: bool,
+    /// The stream has their headers alone.
+    pub is_meta: bool,
+}
+
+impl Kind {
+    /// The frames of a track, or their headers alone.
+    pub fn of(info: &TrackInfo, is_meta: bool) -> Kind {
+        Kind { is_timed: info.timescale.is_some(), is_compressed: info.compression != Compression::None, is_meta }
+    }
+
+    /// A stream has their lengths and bytes, and nothing else.
+    #[inline]
+    pub fn is_plain(self) -> bool {
+        !self.is_timed && !self.is_compressed && !self.is_meta
+    }
+}

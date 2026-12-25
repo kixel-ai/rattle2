@@ -85,16 +85,43 @@ impl Asked {
         }
     }
 
-    /// Whether a group is too late for it, whose next one came at `passed`.
-    pub fn is_late(&self, passed: Option<u64>, now: u64) -> bool {
-        let (Some(max), Some(passed)) = (self.max_age(), passed) else { return false };
-        is_past(passed, max, now)
+    /// Whether a group that is so late is too late for it.
+    pub fn is_late(&self, lag: Lag, now: u64) -> bool {
+        match self.max_age() {
+            Some(max) => lag.is_past(max, now),
+            None => false,
+        }
     }
+}
+
+/// How late a group is.
+#[derive(Clone, Copy)]
+pub(crate) struct Lag {
+    /// When the next one came.
+    pub passed: Option<u64>,
+    /// How far the newest frame is past what it can still give, if their track has times.
+    pub behind: Option<u64>,
+}
+
+impl Lag {
+    pub fn is_past(self, age: Duration, now: u64) -> bool {
+        let Some(passed) = self.passed else { return false };
+        is_past(passed, age, now) || self.behind.is_some_and(|it| it >= units(age))
+    }
+}
+
+/// A track with times counts them as the engine does its ticks.
+pub(crate) fn units(age: Duration) -> u64 {
+    millis(age).div_ceil(TICK)
+}
+
+fn millis(age: Duration) -> u64 {
+    age.as_secs().saturating_mul(1000).saturating_add((age.subsec_nanos() / 1_000_000) as u64)
 }
 
 /// Whether what came in the tick `at` surely was here for so long.
 pub fn is_past(at: u64, age: Duration, now: u64) -> bool {
-    let millis = age.as_secs().saturating_mul(1000).saturating_add((age.subsec_nanos() / 1_000_000) as u64);
+    let millis = millis(age);
     // It may have come at the end of its tick.
     let ticks = if millis == 0 { 0 } else { millis.div_ceil(TICK).saturating_add(1) };
     at.saturating_add(ticks) <= now

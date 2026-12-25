@@ -17,6 +17,31 @@ const STEPS: u32 = 8;
 /// How many groups that came out of order a join looks at.
 const LOOKS: u32 = 64;
 
+/// How late a group is, by either clock.
+#[derive(Clone, Copy)]
+pub struct Lag {
+    /// When the next group came, or `u64::MAX` if none did.
+    pub passed: u64,
+    /// How far the track's newest frame is past what the group can still give. `None` if it isn't, or if nobody can tell.
+    pub behind: Option<u64>,
+}
+
+impl Lag {
+    #[inline]
+    #[total]
+    pub fn none() -> Lag {
+        Lag { passed: u64::MAX, behind: None }
+    }
+
+    /// Whether whoever waits for so long gave it up by `now`.
+    #[inline]
+    #[total]
+    pub fn is_past(self, budget: Moment, now: u64) -> bool {
+        self.passed != u64::MAX && self.passed.saturating_add(budget.wall) <= now
+            || budget.media != u64::MAX && matches!(self.behind, Some(it) if it >= budget.media)
+    }
+}
+
 impl Engine {
     /// The publisher never makes the groups from `from` to before `end`. One that is here stays.
     #[total]
@@ -62,7 +87,7 @@ impl Engine {
 
     /// The lowest group that came, or the one that the publisher said it starts with. `None` if nobody knows yet.
     #[total]
-    pub fn starts_at(&self, track: Id) -> Option<u64> {
+    pub fn lowest(&self, track: Id) -> Option<u64> {
         self.tracks.get(track)?.line.first()
     }
 
@@ -74,12 +99,6 @@ impl Engine {
             Some(it) => it.age,
             None => Moment::at(u64::MAX),
         }
-    }
-
-    /// Where a group ended that is here, if that is known.
-    #[total]
-    pub fn closes(&self, track: Id, key: u64) -> Option<u64> {
-        self.groups.get(self.tracks.get(track)?.line.get(key)?)?.group.closes()
     }
 
     /// The group that is here and whose time this key is in, though not its first, and where it ended.
@@ -142,6 +161,14 @@ impl Engine {
             }
         }
         high.max(low)
+    }
+
+    /// How late a group is.
+    #[total]
+    pub fn lag(&self, track: Id, key: u64) -> Lag {
+        let Some(it) = self.tracks.get(track) else { return Lag::none() };
+        let Some(passed) = it.came.passed(key, u64::MAX) else { return Lag::none() };
+        Lag { passed, behind: self.behind(it, key) }
     }
 
     /// Whether whoever waits for so long gave up on this key, group or none.

@@ -171,6 +171,37 @@ impl Engine {
         }
     }
 
+    /// Where a group that is here ends, if its publisher said so.
+    #[total]
+    pub fn closes(&self, track: Id, key: u64) -> Option<u64> {
+        self.groups.get(self.tracks.get(track)?.line.get(key)?)?.group.closes()
+    }
+
+    /// Whether a group is here and its frames have times.
+    #[total]
+    pub fn has_times(&self, group: Id) -> bool {
+        match self.groups.get(group) {
+            Some(cached) => cached.group.started().is_some(),
+            None => false,
+        }
+    }
+
+    /// Whether a group is here and may still get frames.
+    #[total]
+    pub fn is_open(&self, group: Id) -> bool {
+        match self.groups.get(group) {
+            Some(cached) => cached.group.is_open(),
+            None => false,
+        }
+    }
+
+    /// The group that a reader is in, and the place there of the chunk that `poll` gave last.
+    #[total]
+    pub fn place(&self, reader: Id) -> Option<(Id, u64)> {
+        let it = self.readers.get(reader)?;
+        Some((it.group?, it.position.checked_sub(1)?))
+    }
+
     /// The key of the group that came first of all. `None` if none did.
     #[total]
     pub fn first_key(&self, track: Id) -> Option<u64> {

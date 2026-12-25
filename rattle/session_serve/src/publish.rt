@@ -6,17 +6,19 @@ use crate::place::{Start, largest, place};
 use lite_parts::talk::{ANSWER_MAX, Answers, Cause};
 use moq_coding::StreamError;
 use moq_coding::coding::DecodeError;
-use moq_lite::{Groups, Range, RangeEdit};
+use moq_lite::{Groups, Range, RangeEdit, TrackInfo};
+use session_frames::kind::Kind;
 use session_ranges::account::Account;
 use session_ranges::budget::{Budget, Share};
 use session_ranges::ranges::{Ranges, Settled, Stand, Wanted};
 use session_ranges::seen::Seen;
 use session_tracks::group_out::GROUPS_MAX;
-use session_tracks::wire::{From, Slice, VERSION, ticks};
+use session_tracks::wire::{From, Slice, VERSION};
 use std::time::Duration;
 use track_demand::demand;
 use track_engine::engine::Engine;
 use track_engine::find::Verdict;
+use track_engine::outcome::Lag;
 use track_engine::read::Step;
 use track_ledger::table::Id;
 use track_parts::owed::Moment;
@@ -55,11 +57,15 @@ pub struct Publication {
     /// The subscriber's name for it.
     pub id: u64,
     pub track: Id,
+    /// What its streams have of the frames.
+    pub kind: Kind,
     pub(crate) ranges: Ranges,
     pub(crate) account: Account,
     pub(crate) seen: Seen,
     /// Waits for any change of the track.
     waiter: Option<Id>,
+    /// One more than the newest group that it has seen.
+    looked: u64,
     /// How many changes of the track it has looked at.
     pub(crate) changes: u64,
     /// Between which keys groups may be gone, and which ones may be too late.
@@ -91,17 +97,22 @@ pub(crate) fn hull(one: Option<(u64, u64)>, from: u64, last: u64) -> Option<(u64
 
 impl Publication {
     /// Serves the ranges of a SUBSCRIBE, of which there may be `ranges_most` beyond the first, with `most` groups at once.
-    pub fn new(engine: &Engine, answers: Answers, id: u64, track: Id, ranges: &[Range], ranges_most: usize, most: usize) -> Publication
+    pub fn new(
+        engine: &Engine, answers: Answers, id: u64, track: Id, info: &TrackInfo, is_meta: bool, ranges: &[Range], ranges_most: usize,
+        most: usize,
+    ) -> Publication
         ensures { specs.account_of result ≡ specs.fresh }
     {
         Publication {
             answers,
             id,
             track,
-            ranges: Ranges::new(ranges, ranges_most),
+            kind: Kind::of(info, is_meta),
+            ranges: Ranges::new(ranges, info.timescale, ranges_most),
             account: Account::new(),
             seen: Seen::new(),
             waiter: None,
+            looked: 0,
             changes: engine.changes(track),
             holes: None,
             stale: None,
@@ -161,11 +172,11 @@ impl Publication {
         if next > 0 && group >= next { Some(group) } else { None }
     }
 
-    /// How a group that is under way is wanted now, whose next one came at `passed`.
-    pub fn wanted(&self, key: u64, passed: u64, now: u64) -> Wanted {
-        match self.ranges.stand(key, passed, now) {
+    /// How a group that is under way is wanted now, which is so late.
+    pub fn wanted(&self, key: u64, lag: Lag, now: u64) -> Wanted {
+        match self.ranges.stand(key, lag, now) {
             Stand::Wanted(it) => it,
-            Stand::Old(max_age) => Wanted { policy: self.ranges.top(), max_age, holds: u64::MAX },
+            Stand::Old(limit) => Wanted { policy: self.ranges.top(), limit, holds: Moment::never() },
             Stand::Free => self.ranges.rest(),
         }
     }
@@ -175,8 +186,9 @@ impl Publication {
         self.ranges.slice(key)
     }
 
-    /// The stream of one of its groups ended. It `told` before which key no other group is, or that one is lost, and why.
-    pub fn end_group(&mut self, engine: &Engine, key: u64, told: Option<u64>, lost: Option<Cause>)
+    /// The stream of one of its groups ended. It `told` before which key no other group is, or that one is lost, and why. If it
+    /// `is_cut`, the subscriber may not have heard what it told.
+    pub fn end_group(&mut self, engine: &Engine, key: u64, told: Option<u64>, lost: Option<Cause>, is_cut: bool)
         ensures { specs.Grows (specs.account_of self.old) (specs.account_of self.new) }
     {
         let mut at = 0;
@@ -192,12 +204,24 @@ impl Publication {
         // What it leaves there is the room for what is lost.
         self.opened.swap_remove(at);
         let next = key.saturating_add(1);
-        let end = told.or(if lost.is_some() { engine.closes(self.track, key) } else { None }).unwrap_or(next).max(next);
+        let is_cut = is_cut || lost.is_some();
+        let end = told.or(if is_cut { engine.closes(self.track, key) } else { None }).unwrap_or(next).max(next);
+        // A name is said once, so this ends before what has one.
+        let end = match self.account.missing(next, end - 1) {
+            Some((first, last)) if is_cut => if first == next { last + 1 } else { next },
+            None if is_cut => next,
+            _ => end,
+        };
         self.account.cover(next, end - 1);
-        if let Some(cause) = lost {
-            self.lost.push(Lost { groups: Groups { start: key, end }, cause });
+        match lost {
+            Some(cause) => self.lost.push(Lost { groups: Groups { start: key, end }, cause }),
+            None if is_cut && end > next => self.lost.push(Lost { groups: Groups { start: next, end }, cause: Cause::Drop }),
+            None => {}
         }
         // The keys up to the next group may have waited for that.
+        if self.kind.is_timed {
+            return self.look_after(engine, end, end - 1);
+        }
         let last = engine.next_key(self.track).unwrap_or(end);
         if last > end {
             let after = engine.group_in(self.track, end, u64::MAX, demand::Order::Ascending).unwrap_or(last);
@@ -254,6 +278,11 @@ impl Publication {
         ensures { elim result [ Ok it ↦ specs.Opens self.old it self.new | Err _ ↦ specs.Goes self.old self.new ] }
     {
         self.heed(engine);
+        if next > self.looked {
+            self.looked = next;
+            // The media went on, so those that can't write may be too old now.
+            self.is_retuned = self.is_retuned || !self.opened.is_empty() && self.is_measured(engine);
+        }
         if is_over && next == 0 {
             // That answers all ranges.
             self.say_end(0)?;
@@ -289,6 +318,11 @@ impl Publication {
         Ok(Pumped::Idle)
     }
 
+    /// Whether a group may get too late by how far the media is past it.
+    fn is_measured(&self, engine: &Engine) -> bool {
+        self.ranges.is_measured() || engine.keeps_for(self.track).media != u64::MAX
+    }
+
     /// Takes in what the updates changed.
     fn settle(&mut self) -> Result<(), StreamError>
         ensures { specs.Goes self.old self.new }
@@ -309,6 +343,9 @@ impl Publication {
                 self.is_through = false;
                 // Some may wait only for groups now that the others didn't give up.
                 self.stale = Some((0, u64::MAX));
+                if self.kind.is_timed {
+                    self.holes = Some((0, u64::MAX));
+                }
             }
         }
         Ok(())
@@ -336,7 +373,7 @@ impl Publication {
             if span.is_answered() {
                 continue;
             }
-            let start = match place(engine, self.track, &span, next, is_over) {
+            let start = match place(engine, self.track, self.ranges.scale(), &span, next, is_over) {
                 Start::Wait => continue,
                 Start::At(key) => Some(key),
                 Start::Nowhere => None,
@@ -448,25 +485,25 @@ impl Publication {
     fn open(&mut self, engine: &mut Engine, waker: u64, key: u64, has_room: bool) -> Result<Pumped, StreamError>
         ensures { elim result [ Ok it ↦ specs.Opens self.old it self.new | Err _ ↦ specs.Goes self.old self.new ] }
     {
-        let passed = if self.ranges.is_timed() { engine.passed(self.track, key) } else { u64::MAX };
-        let wanted = match self.ranges.stand(key, passed, engine.now()) {
+        let lag = if self.ranges.is_timed() { engine.lag(self.track, key) } else { Lag::none() };
+        let wanted = match self.ranges.stand(key, lag, engine.now()) {
             Stand::Wanted(it) => it,
-            Stand::Old(max_age) => {
-                self.name(key, key, self.why_late(engine, max_age))?;
+            Stand::Old(limit) => {
+                self.name_group(engine, key, self.why_late(engine, limit))?;
                 return Ok(Pumped::Again);
             }
             // It was one of theirs a moment ago.
             Stand::Free => return Err(StreamError::Internal),
         };
-        let budget = ticks(wanted.max_age);
-        match engine.verdict(self.track, key, u64::MAX, Moment::at(budget)) {
+        let budget = wanted.limit.budget;
+        match engine.verdict(self.track, key, u64::MAX, budget) {
             Verdict::Fresh => {}
             Verdict::Late => {
-                self.name(key, key, self.why_late(engine, wanted.max_age))?;
+                self.name_group(engine, key, self.why_late(engine, wanted.limit))?;
                 return Ok(Pumped::Again);
             }
             Verdict::LateForAll => {
-                self.name(key, key, Cause::Drop)?;
+                self.name_group(engine, key, Cause::Drop)?;
                 return Ok(Pumped::Again);
             }
         }
@@ -479,13 +516,16 @@ impl Publication {
         if !has_room {
             return Ok(Pumped::Crowded);
         }
-        let Some(reader) = engine.open_reader(self.track, Some(key), u64::MAX, budget) else { return Ok(Pumped::Gone) };
+        let Some(reader) = engine.open_reader(self.track, Some(key), u64::MAX, budget.wall) else { return Ok(Pumped::Gone) };
+        if budget.media != u64::MAX {
+            engine.set_budget(reader, budget);
+        }
         match engine.poll(reader, waker) {
             Step::Group(it) if it == key => {}
             _ => {
                 // It was there a moment ago.
                 engine.close_reader(reader);
-                self.name(key, key, Cause::Drop)?;
+                self.name_group(engine, key, Cause::Drop)?;
                 return Ok(Pumped::Again);
             }
         }
@@ -515,10 +555,12 @@ impl Publication {
             answers,
             id: _,
             track: _,
+            kind: _,
             ranges,
             account: _,
             seen: _,
             waiter,
+            looked: _,
             changes: _,
             holes: _,
             stale: _,

@@ -3,8 +3,9 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.session_tracks.crate.given use
     group_in-head-given, group_in-impl-GroupIn-hear-given, group_in-pieces-given, group_out-impl-GroupOut-F-pump-given,
-    subscribe-impl-Subscription-skip-given
+    subscribe-impl-Subscription-mend-given, subscribe-impl-Subscription-mend_all-given, subscribe-impl-Subscription-skip-given
 from Rattle.rangemap.contracts use set-Set-read-Hidden
+from Rattle.session_frames.types use pack-SIZE_MAX
 from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
 from RattleGenerated.Prelude use length, ◌≤◌
 
@@ -22,7 +23,7 @@ group_in-head = record {
 
 abbrev pub group_in-impl-GroupIn-hear {𝓁} : group_in-impl-GroupIn-hear-given {𝓁, _}
 group_in-impl-GroupIn-hear = record {
-  rest = λ _. 0 ≤ 0;
+  rest = λ now. length now.self.old.owed ≤ pack-SIZE_MAX;
   rest-measure = λ now. now.left;
 }
 
@@ -30,6 +31,15 @@ abbrev pub group_out-impl-GroupOut-F-pump {𝓁} :
     ⦃the-map : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-deque : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄
     → ⦃the-set : set-Set-read-Hidden {𝓁}⦄ → (generics : _) → group_out-impl-GroupOut-F-pump-given {𝓁, _} generics
 group_out-impl-GroupOut-F-pump _ = record { chunks = λ _. 0 ≤ 0; }
+
+abbrev pub subscribe-impl-Subscription-mend {𝓁} : subscribe-impl-Subscription-mend-given {𝓁, _}
+subscribe-impl-Subscription-mend = record { coming = λ _. 0 ≤ 0; }
+
+abbrev pub subscribe-impl-Subscription-mend_all {𝓁} : subscribe-impl-Subscription-mend_all-given {𝓁, _}
+subscribe-impl-Subscription-mend_all = record {
+  torn = λ _. 0 ≤ 0;
+  torn-measure = λ now. length now.torn.keys;
+}
 
 abbrev pub subscribe-impl-Subscription-skip {𝓁} : subscribe-impl-Subscription-skip-given {𝓁, _}
 subscribe-impl-Subscription-skip = record { runs = λ _. 0 ≤ 0; }

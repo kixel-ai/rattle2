@@ -205,7 +205,10 @@ impl<R: Role, N> Stream<R, N> {
             }
             if self.is_moved {
                 self.is_moved = false;
-                return Some(Told::Prefer { priority: self.urgency.0, order: self.urgency.1 });
+                // That means nothing for one that ended.
+                if !matches!(self.role.pipe(), Some(it) if it.is_told()) {
+                    return Some(Told::Prefer { priority: self.urgency.0, order: self.urgency.1 });
+                }
             }
             if let Some(news) = self.news.take() {
                 return Some(Told::News(news));

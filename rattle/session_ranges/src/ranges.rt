@@ -6,22 +6,24 @@
 use crate::account::Account;
 use crate::budget::{Budget, Share};
 use crate::span::Span;
-use moq_coding::Order;
+use moq_coding::{Order, Timescale};
 use moq_coding::coding::DecodeError;
 use moq_lite::{LiveRanges, Policy, Range, RangeEdit};
 use rangemap::set::RangeInclusiveSet;
-use session_tracks::wire::{Slice, VERSION};
+use session_tracks::wire::{Limit, Slice, VERSION};
 use std::time::Duration;
+use track_engine::outcome::Lag;
+use track_parts::owed::Moment;
 
 /// How a group is wanted.
 #[derive(Clone, Copy)]
 pub struct Wanted {
     /// Of the most urgent range that still wants it, newest first if two such disagree.
     pub policy: Policy,
-    /// The largest max age of those that have it. `None` if one of them has none.
-    pub max_age: Option<Duration>,
-    /// For how many ticks after the next group came all of that holds.
-    pub holds: u64,
+    /// The largest limit of those that have it.
+    pub limit: Limit,
+    /// How late it may be for all of that to hold.
+    pub holds: Moment,
 }
 
 /// What the ranges make of a group.
@@ -29,8 +31,8 @@ pub struct Wanted {
 pub enum Stand {
     /// None has it.
     Free,
-    /// Those that have it don't want it any more. The largest of their max ages.
-    Old(Option<Duration>),
+    /// Those that have it don't want it any more. The largest of their limits.
+    Old(Limit),
     Wanted(Wanted),
 }
 
@@ -45,6 +47,8 @@ pub enum Settled {
 
 pub struct Ranges {
     live: LiveRanges,
+    /// In which units its track's times are.
+    scale: Option<Timescale>,
     /// The most urgent first, as [`urgency`] says.
     spans: Vec<Span>,
     /// How many there may be.
@@ -63,20 +67,26 @@ pub fn urgency(policy: &Policy, key: u64) -> (i8, i64) {
     (policy.priority, if policy.order == Order::Ascending { -1 - key } else { key })
 }
 
-fn is_none_wider(one: Option<Duration>, other: Option<Duration>) -> bool {
-    match (one, other) {
+fn shortest() -> Limit {
+    Limit::new(Some(Duration::ZERO), None)
+}
+
+/// The larger one, or the first if they are the same.
+fn wider(one: Limit, other: Limit) -> Limit {
+    let is_first = match (one.max_age, other.max_age) {
         (Some(one), Some(other)) => one >= other,
         (None, _) => true,
         (Some(_), None) => false,
-    }
+    };
+    if is_first { one } else { other }
 }
 
 impl Ranges {
     /// The ranges of a SUBSCRIBE, of which there may be `most` beyond the first.
-    pub fn new(ranges: &[Range], most: usize) -> Ranges
+    pub fn new(ranges: &[Range], scale: Option<Timescale>, most: usize) -> Ranges
         ensures { (result.spans ≡ []) × (result.most ≡ most) }
     {
-        Ranges { live: LiveRanges::new(VERSION, ranges), spans: Vec::new(), most, is_changed: true, share: Share::new() }
+        Ranges { live: LiveRanges::new(VERSION, ranges), scale, spans: Vec::new(), most, is_changed: true, share: Share::new() }
     }
 
     /// Has the session's budget count them. False if that is too much, and then the subscription has to end.
@@ -124,12 +134,12 @@ impl Ranges {
             }
             if at < old.len() && old[at].id == *id {
                 let mut span = old[at];
-                span.retune(range);
+                span.retune(range, self.scale);
                 spans.push(span);
                 at += 1;
                 continue;
             }
-            let Some(span) = Span::new(*id, range) else { return Settled::Refused };
+            let Some(span) = Span::new(*id, range, self.scale) else { return Settled::Refused };
             came.push(*id);
             spans.push(span);
         }
@@ -151,7 +161,7 @@ impl Ranges {
     pub fn into_share(self) -> Share
         ensures { result ≡ self.share }
     {
-        let Ranges { live: _, spans: _, most: _, is_changed: _, share } = self;
+        let Ranges { live: _, scale: _, spans: _, most: _, is_changed: _, share } = self;
         share
     }
 
@@ -199,48 +209,55 @@ impl Ranges {
 
     /// Whether some group gets too old for one of them. If none does, nobody has to ask the engine when the next one came.
     pub fn is_timed(&self) -> bool {
-        self.spans.as_slice().iter().any(|it| it.budget != u64::MAX)
+        self.spans.as_slice().iter().any(|it| !it.limit().budget.is_never())
     }
 
-    /// What they make of a group, whose next one came at `passed`, or `u64::MAX` if none did.
-    pub fn stand(&self, key: u64, passed: u64, now: u64) -> Stand {
+    /// Whether one of them gives up a group by how far the media is past it.
+    pub fn is_measured(&self) -> bool {
+        self.scale.is_some() && self.spans.as_slice().iter().any(|it| it.limit().budget.media != u64::MAX)
+    }
+
+    /// In which units its track's times are.
+    #[inline]
+    pub fn scale(&self) -> Option<Timescale> {
+        self.scale
+    }
+
+    /// What they make of a group that is so late.
+    pub fn stand(&self, key: u64, lag: Lag, now: u64) -> Stand {
         let mut is_theirs = false;
-        let mut max_age = Some(Duration::ZERO);
-        let mut best: Option<(Policy, u64)> = None;
+        let mut limit = shortest();
+        let mut best: Option<(Policy, Moment)> = None;
         'spans: for span in self.spans.as_slice() {
             if !span.covers(key) {
                 continue;
             }
             is_theirs = true;
-            if is_none_wider(span.max_age(), max_age) {
-                max_age = span.max_age();
-            }
-            if !span.wants(passed, now) {
+            limit = wider(span.limit(), limit);
+            if !span.wants(lag, now) {
                 continue;
             }
             // The most urgent come first, and of those the ones that go newest first.
             best = match best {
-                None => Some((span.policy, span.budget)),
-                Some((policy, holds)) if policy == span.policy => Some((policy, holds.min(span.budget))),
+                None => Some((span.policy, span.limit().budget)),
+                Some((policy, holds)) if policy == span.policy => Some((policy, holds.min(span.limit().budget))),
                 best => best,
             };
         }
         match best {
-            Some((policy, holds)) => Stand::Wanted(Wanted { policy, max_age, holds }),
-            None => if is_theirs { Stand::Old(max_age) } else { Stand::Free },
+            Some((policy, holds)) => Stand::Wanted(Wanted { policy, limit, holds }),
+            None => if is_theirs { Stand::Old(limit) } else { Stand::Free },
         }
     }
 
     /// How a group goes on that is under way, though no range has it any more: as all of them ask, and for as long as the most
     /// patient one waits.
     pub fn rest(&self) -> Wanted {
-        let mut max_age = Some(Duration::ZERO);
+        let mut limit = shortest();
         'spans: for span in self.spans.as_slice() {
-            if is_none_wider(span.max_age(), max_age) {
-                max_age = span.max_age();
-            }
+            limit = wider(span.limit(), limit);
         }
-        Wanted { policy: self.live.top(), max_age, holds: u64::MAX }
+        Wanted { policy: self.live.top(), limit, holds: Moment::never() }
     }
 
     /// Which frames of a group those want that have it: from the first that any wants to the last. The subscriber gets no
@@ -318,26 +335,24 @@ impl Ranges {
         stale
     }
 
-    /// The largest max age of the ranges that have this group, and up to which key they are the same ones.
-    pub fn patience(&self, key: u64) -> (Option<Duration>, u64)
+    /// The largest limit of the ranges that have this group, and up to which key they are the same ones.
+    pub fn patience(&self, key: u64) -> (Limit, u64)
         ensures { key ≤ result.1 }
     {
-        let mut max_age = Some(Duration::ZERO);
+        let mut limit = shortest();
         let mut last = u64::MAX;
         'spans: for span in self.spans.as_slice() {
             if !span.is_answered() {
                 continue;
             }
             if span.covers(key) {
-                if is_none_wider(span.max_age(), max_age) {
-                    max_age = span.max_age();
-                }
+                limit = wider(span.limit(), limit);
                 last = last.min(span.end().saturating_sub(1));
             } else if span.low() > key {
                 last = last.min(span.low().saturating_sub(1));
             }
         }
-        (max_age, last.max(key))
+        (limit, last.max(key))
     }
 
     /// This group came after a later one, so those that are through with what was here have to look at it.

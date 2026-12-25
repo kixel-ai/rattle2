@@ -1,6 +1,6 @@
 //! What was said to a peer of each group.
 
-use crate::asked::{Asked, is_past, rank};
+use crate::asked::{Asked, Lag, is_past, rank, units};
 pub use crate::asked::Rank;
 use moq_lite::{Anchor, Edge, Groups, Largest, Policy, Position, Range, SubscribeResponse, SubscribeStart};
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +12,10 @@ pub struct Shown {
     came: u64,
     pub frames: u64,
     pub is_finished: bool,
+    /// The time of its last frame, if its track has times.
+    latest: u64,
+    /// Where it ends, if its publisher said so.
+    end: Option<u64>,
     /// It was aborted.
     pub is_lost: bool,
 }
@@ -74,6 +78,12 @@ pub struct Audit {
     has_started: bool,
     /// The publisher may have forgotten any group.
     is_lossy: bool,
+    /// The frames have times.
+    is_timed: bool,
+    /// For how long the publisher keeps a group once there is a later one.
+    keeps: Option<Duration>,
+    /// Those that were too late for that at some time.
+    late: BTreeSet<u64>,
 }
 
 impl Audit {
@@ -93,7 +103,15 @@ impl Audit {
             end: None,
             has_started: false,
             is_lossy,
+            is_timed: false,
+            keeps: None,
+            late: BTreeSet::new(),
         }
+    }
+
+    /// The same for a track whose frames have times, and whose publisher keeps a group for so long.
+    pub fn timed(is_lossy: bool, keeps: Option<Duration>) -> Audit {
+        Audit { is_timed: true, keeps, ..Audit::new(is_lossy) }
     }
 
     // ---- What the peer asks for
@@ -165,27 +183,56 @@ impl Audit {
         !self.shown.contains_key(&key) && !self.skipped.contains(&key) && !self.is_over
     }
 
+    /// The next group that is there after this key, by which one before it has to end.
+    pub fn above(&self, key: u64) -> u64 {
+        match self.shown.range(key.saturating_add(1)..).find(|(_, it)| !it.is_lost) {
+            Some((key, _)) => *key,
+            None => u64::MAX,
+        }
+    }
+
+    /// Whether a group at this key would be after all frames of the one before it.
+    pub fn fits(&self, key: u64) -> bool {
+        match self.shown.range(..=key).rev().find(|(_, it)| !it.is_lost) {
+            Some((_, it)) => it.latest < key && it.end.unwrap_or(0) <= key,
+            None => true,
+        }
+    }
+
     pub fn show(&mut self, key: u64) {
-        self.shown.insert(key, Shown { came: self.now, frames: 0, is_finished: false, is_lost: false });
+        self.shown.insert(key, Shown { came: self.now, frames: 0, is_finished: false, latest: key, end: None, is_lost: false });
         self.next = self.next.max(key.saturating_add(1));
         self.look();
     }
 
-    pub fn frame(&mut self, key: u64) {
+    /// One more frame of a group, at this time if there are any.
+    pub fn frame(&mut self, key: u64, time: u64) {
         if let Some(it) = self.shown.get_mut(&key) {
             it.frames = it.frames.saturating_add(1);
+            it.latest = time;
+        }
+        if self.is_timed {
+            self.look();
         }
     }
 
-    pub fn finish(&mut self, key: u64) {
+    /// The group ends, and where, if its publisher says so.
+    pub fn finish(&mut self, key: u64, end: Option<u64>) {
         if let Some(it) = self.shown.get_mut(&key) {
             it.is_finished = true;
+            it.end = end;
+        }
+        if self.is_timed {
+            self.look();
         }
     }
 
     pub fn abort(&mut self, key: u64) {
         if let Some(it) = self.shown.get_mut(&key) {
             it.is_lost = true;
+        }
+        if self.is_timed {
+            self.look();
         }
     }
 
@@ -197,6 +244,11 @@ impl Audit {
                 self.skipped.insert(key);
             }
         }
+    }
+
+    /// The publisher went on with a group at this key, so it has none between its newest one and that.
+    pub fn pass(&mut self, key: u64) {
+        self.skip(self.next, key);
     }
 
     pub fn finish_track(&mut self) {
@@ -211,17 +263,50 @@ impl Audit {
     /// Remembers what is too late now.
     fn look(&mut self) {
         let (now, next) = (self.now, self.next);
-        let mut came = Vec::new();
+        let mut lags = Vec::new();
         'keys: for key in 0..next {
-            came.push(self.passed(key));
+            lags.push(self.lag(key));
         }
         'asked: for it in self.asked.iter_mut() {
-            'late: for (key, passed) in came.iter().enumerate() {
-                if it.is_late(*passed, now) {
+            'late: for (key, lag) in lags.iter().enumerate() {
+                if it.is_late(*lag, now) {
                     it.late.insert(key as u64);
                 }
             }
         }
+        if let Some(keeps) = self.keeps {
+            'late: for (key, lag) in lags.iter().enumerate() {
+                if lag.is_past(keeps, now) {
+                    self.late.insert(key as u64);
+                }
+            }
+        }
+    }
+
+    /// How late a group is. A key in the time of one that ended is as late as that one.
+    fn lag(&self, key: u64) -> Lag {
+        let key = self.owner(key);
+        Lag { passed: self.passed(key), behind: if self.is_timed { self.behind(key) } else { None } }
+    }
+
+    /// The group that has this key in its time, if one ended after it, or else the key.
+    fn owner(&self, key: u64) -> u64 {
+        match self.shown.range(..=key).rev().find(|(_, it)| !it.is_lost) {
+            Some((group, it)) if matches!(it.end, Some(end) if end > key) => *group,
+            _ => key,
+        }
+    }
+
+    /// How far the newest frame is past what a group can still give, if a later group has a frame.
+    fn behind(&self, key: u64) -> Option<u64> {
+        let has_time = |it: &Shown| !it.is_lost && it.frames > 0;
+        let (first, _) = self.shown.range(key.saturating_add(1)..).find(|(_, it)| has_time(it))?;
+        let (_, newest) = self.shown.iter().rev().find(|(_, it)| has_time(it))?;
+        let end = match self.shown.get(&key) {
+            Some(it) if !it.is_lost => it.end,
+            _ => None,
+        };
+        newest.latest.checked_sub(end.unwrap_or(*first))
     }
 
     /// When the group after this one came.
@@ -285,15 +370,12 @@ impl Audit {
         let low = match it.range.start {
             Some(Anchor::Absolute(at)) => at.group,
             Some(Anchor::Joined { at, max: _ }) => at.group,
-            // The group that has this time, if there is one. One that ended has no time after its key.
-            Some(Anchor::Time(at)) => match self.shown.range(..=at).rev().find(|(_, it)| !it.is_lost) {
-                Some((key, it)) => if it.is_finished && *key < at { key.saturating_add(1) } else { *key },
-                None => at,
-            },
+            Some(Anchor::Time(at)) => self.at_time(at),
             Some(Anchor::Live { min: Some(Duration::ZERO), max: _ }) => match self.shown.iter().rev().find(|(_, it)| !it.is_lost) {
                 Some((key, _)) => *key,
                 None => 0,
             },
+            Some(Anchor::Live { min: Some(min), max: _ }) if self.is_timed => self.at_time(self.edge().saturating_sub(units(min))),
             // The newest one that was here by then, or else the first.
             Some(Anchor::Live { min: Some(min), max: _ }) => {
                 let was_here = |it: &Shown| !it.is_lost && is_past(it.came, min, self.now);
@@ -317,7 +399,7 @@ impl Audit {
                 start
             }
             None => {
-                let is_settled = self.is_over || end <= self.next || (low..end.min(self.next.saturating_add(100))).all(|key| self.is_gone(key));
+                let is_settled = self.is_over || end <= self.next || (low..end.min(self.next.saturating_add(100))).all(|key| self.is_gone(key) || self.owner(key) != key);
                 if !is_settled && low < end {
                     return Err(9);
                 }
@@ -335,6 +417,29 @@ impl Audit {
         self.has_started = true;
         self.restop();
         Ok(())
+    }
+
+    /// Where a range from this time on starts: with the group that has it, if there is one, or right after that if it ended by then.
+    fn at_time(&self, at: u64) -> u64 {
+        match self.shown.range(..=at).rev().find(|(_, it)| !it.is_lost) {
+            Some((key, it)) => match it.end {
+                Some(end) if *key < at && end <= at => end.max(key.saturating_add(1)),
+                _ => *key,
+            },
+            None => at,
+        }
+    }
+
+    /// The time that the track is at.
+    fn edge(&self) -> u64 {
+        let key = match self.shown.iter().rev().find(|(_, it)| !it.is_lost) {
+            Some((key, _)) => *key,
+            None => 0,
+        };
+        match self.shown.iter().rev().find(|(_, it)| !it.is_lost && it.frames > 0) {
+            Some((_, it)) => key.max(it.latest),
+            None => key,
+        }
     }
 
     fn largest(&self) -> Edge {
@@ -365,13 +470,20 @@ impl Audit {
                 }
                 continue;
             }
-            let theirs: Vec<Asked> = self.asked.iter().filter(|it| it.covers(key)).cloned().collect();
+            // A group is named with all of its time.
+            let owner = self.owner(key);
+            if self.sent.contains_key(&owner) {
+                continue;
+            }
+            let owner = if owner >= groups.start { owner } else { key };
+            let theirs: Vec<Asked> = self.asked.iter().filter(|it| it.covers(key) || it.covers(owner)).cloned().collect();
             if theirs.is_empty() {
                 return Err(34);
             }
+            let is_kept = !self.late.contains(&key);
             let is_right = match why {
                 Why::Skip => self.skipped.contains(&key),
-                Why::Drop => self.is_lossy || !self.is_here(key) && (self.shown.contains_key(&key) || self.is_over && !self.skipped.contains(&key)),
+                Why::Drop => self.is_lossy || !is_kept || !self.is_here(key) && (self.shown.contains_key(&key) || owner != key || self.is_over && !self.skipped.contains(&key)),
                 Why::Old(max_age) => {
                     // The most patient one says for how long it waited, and none waits still.
                     let most = theirs.iter().map(|it| it.max_age()).max();
@@ -392,15 +504,16 @@ impl Audit {
     // ---- What the peer sees of the groups' streams
 
     fn wish(&self, key: u64) -> Wish {
-        let passed = self.passed(key);
+        let lag = self.lag(key);
+        let is_kept = !matches!(self.keeps, Some(it) if lag.is_past(it, self.now));
         // A publisher that forgot what came after a group may think that it was later.
-        let mut wish = Wish { rank: None, is_vague: self.is_lossy, is_covered: false };
+        let mut wish = Wish { rank: None, is_vague: self.is_lossy || is_kept && self.late.contains(&key), is_covered: false };
         'asked: for it in self.asked.iter() {
             if !it.covers(key) {
                 continue;
             }
             wish.is_covered = true;
-            if it.is_late(passed, self.now) {
+            if !is_kept || it.is_late(lag, self.now) {
                 continue;
             }
             wish.is_vague |= it.late.contains(&key);
@@ -505,22 +618,24 @@ impl Audit {
         let Some(end) = end else {
             let is_empty = frames == 0 && matches!(self.shown.get(&key), Some(it) if it.is_finished && it.frames == 0);
             // Whoever gets the last frame of a group that ended hears that, also if it wanted no more.
-            if stop.was_finished && !is_empty && matches!(self.shown.get(&key), Some(it) if it.frames == frames) {
+            if stop.was_finished && !is_empty && matches!(self.shown.get(&key), Some(it) if it.frames == frames && it.end.is_some()) {
                 return Err(66);
             }
-            return if is_empty || frames >= stop.now.min(stop.reached).max(first) { Ok(()) } else { Err(65) };
+            let is_all = matches!(self.shown.get(&key), Some(it) if it.is_finished && it.end.is_none() && it.frames.max(first) == frames);
+            return if is_empty || is_all || frames >= stop.now.min(stop.reached).max(first) { Ok(()) } else { Err(65) };
         };
         if end <= key {
             return Err(61);
         }
         match self.shown.get(&key) {
             // It may start past its last one.
-            Some(it) if it.is_finished && it.frames.max(first) == frames => {}
+            Some(it) if it.end == Some(end) && it.frames.max(first) == frames => {}
             _ => return Err(62),
         }
         'keys: for key in key.saturating_add(1)..end.min(self.next.saturating_add(1000)) {
-            let is_named = self.named.contains(&key) && !self.skipped.contains(&key);
-            if self.shown.contains_key(&key) || is_named || !self.covered.insert(key) {
+            // One that was lost before may be in there.
+            let is_named = self.named.contains(&key) && !self.skipped.contains(&key) && !self.shown.contains_key(&key);
+            if self.is_here(key) || is_named || !self.covered.insert(key) {
                 return Err(63);
             }
         }
@@ -544,7 +659,7 @@ impl Audit {
     pub fn check_ranks(&self) -> Result<(), u64> {
         'open: for (key, _) in self.open.iter() {
             let wish = self.wish(*key);
-            if wish.is_vague {
+            if wish.is_vague || self.is_overtaken(*key) {
                 continue;
             }
             let wanted = match wish.rank {
@@ -557,6 +672,24 @@ impl Audit {
             }
         }
         Ok(())
+    }
+
+    /// Whether the media made a group late for someone. Its stream hears of that once there is another group, or once it goes on.
+    fn is_overtaken(&self, key: u64) -> bool {
+        let lag = self.lag(key);
+        let is_overtaken = |age: Option<Duration>| match age {
+            Some(age) => lag.is_past(age, self.now) && !Lag { behind: None, ..lag }.is_past(age, self.now),
+            None => false,
+        };
+        is_overtaken(self.keeps) || self.asked.iter().any(|it| it.covers(key) && is_overtaken(it.max_age()))
+    }
+
+    /// Whether the open stream of a group before this key may still say that it goes on for as long.
+    fn is_undecided(&self, key: u64) -> bool {
+        self.is_timed && match self.shown.range(..key).rev().find(|(_, it)| !it.is_lost) {
+            Some((group, it)) => self.open.contains_key(group) && it.end.is_none_or(|end| end > key),
+            None => false,
+        }
     }
 
     /// Whether nothing waits, as there was room for all.
@@ -576,13 +709,13 @@ impl Audit {
                 return Err(81);
             }
             // Where groups came out of order, one is named no later than all those before it.
-            if self.asked.iter().filter(|it| it.covers(*key)).all(|it| (it.answer.flatten().unwrap_or(0)..*key).all(|key| it.is_late(self.passed(key), self.now))) {
+            if self.asked.iter().filter(|it| it.covers(*key)).all(|it| (it.answer.flatten().unwrap_or(0)..*key).all(|key| it.is_late(self.lag(key), self.now))) {
                 return Err(82);
             }
         }
         'gone: for key in 0..self.next {
             let is_told = self.sent.contains_key(&key) || self.named.contains(&key) || self.covered.contains(&key);
-            if !is_told && self.is_gone(key) && self.asked.iter().any(|it| it.covers(key)) {
+            if !is_told && self.is_gone(key) && !self.is_undecided(key) && self.asked.iter().any(|it| it.covers(key)) {
                 return Err(86);
             }
         }

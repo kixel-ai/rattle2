@@ -7,20 +7,26 @@ use crate::stream::{News, Notice, Role, theirs};
 use session_control::answer::Answer;
 use session_control::probe::Report;
 use session_tracks::subscribe::Outcome;
-use session_tracks::wire::VERSION;
+use session_tracks::wire::{VERSION, patience};
 use moq_coding::coding::{DecodeError, Decoder};
 use moq_coding::{SessionError, StreamError};
 use moq_lite::message::decode;
-use moq_lite::{Compression, ProbeLevel, SubscribeResponse, Track, TrackInfo};
+use moq_lite::{ProbeLevel, SubscribeResponse, Track, TrackInfo};
 use track_engine::engine::Engine;
 use session_lists::hearing::TRACKS;
+use session_frames::kind::Kind;
 use lite_parts::announce::ANNOUNCE;
 use session_parts::inbox::Inbox;
 use session_parts::pipe::{Pipe, Silent};
 use lite_parts::talk::{Answers, Once};
 use session_parts::timers::Alarm;
 use session_streams::stream::Role as _;
+use std::time::Duration;
 use track_ledger::table::Id;
+use track_parts::owed::Moment;
+
+/// How long a publisher may take to name what it left out behind a group that this side lost. `moq-net` waits as long.
+const GRACE: Duration = Duration::from_secs(1);
 
 /// What a message did.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -183,7 +189,7 @@ impl Session {
         }
         if group.frame_start != 0 {
             self.cut(id, StreamError::NotSupported);
-            self.lose_group(engine, at, group.key);
+            self.tear_group(engine, at, group.key);
             return &[];
         }
         if let Some(stream) = self.streams.get_mut(id) {
@@ -196,15 +202,57 @@ impl Session {
     }
 
     /// Waits no more for a group.
-    fn lose_group(&mut self, engine: &mut Engine, subscription: Id, key: u64) {
+    pub(crate) fn lose_group(&mut self, engine: &mut Engine, subscription: Id, key: u64) {
         if let Some(it) = self.subscription(subscription) {
             it.account(engine, key, key.saturating_add(1));
         }
         self.settle(engine, subscription);
     }
 
+    /// The same for one that this side gave up, before or without hearing where it ends.
+    pub(crate) fn tear_group(&mut self, engine: &mut Engine, subscription: Id, key: u64) {
+        let at = self.timers.now().saturating_add(GRACE);
+        let open = self.open_groups(subscription);
+        if let Some(it) = self.subscription(subscription) {
+            it.account(engine, key, key.saturating_add(1));
+            it.tear(engine, key, at, open.as_slice());
+        }
+        self.settle(engine, subscription);
+    }
+
+    /// The groups of a subscription whose streams said which they are, and go on.
+    fn open_groups(&self, subscription: Id) -> Vec<u64> {
+        let mut open = Vec::new();
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let Some(stream) = self.streams.get(id) else { continue };
+            if let Role::GroupIn(group) = &stream.role {
+                if group.subscription == subscription {
+                    open.push(group.key);
+                }
+            }
+        }
+        open
+    }
+
     /// Ends a subscription that has all it is owed.
     fn settle(&mut self, engine: &mut Engine, id: Id) {
+        let now = self.timers.now();
+        let is_mending = match self.subscription(id) {
+            Some(it) => it.is_mending(),
+            None => false,
+        };
+        if is_mending {
+            let open = self.open_groups(id);
+            if let Some(it) = self.subscription(id) {
+                match it.mend_all(engine, now, open.as_slice()) {
+                    Some(at) => {
+                        self.timers.set(Alarm::Stream(id), at);
+                    }
+                    None => self.timers.clear(Alarm::Stream(id)),
+                }
+            }
+        }
         let is_settled = match self.subscription(id) {
             Some(it) => it.is_settled(),
             None => false,
@@ -223,21 +271,12 @@ impl Session {
             // The engine says when there is room.
             return bytes.len();
         }
-        let at = group.subscription;
-        let key = group.key;
-        let track = match self.subscription(at) {
-            Some(it) => if it.is_ready() { Some(it.track) } else { None },
-            None => return 0,
-        };
-        let Some(stream) = self.streams.get_mut(id) else { return 0 };
-        let Some(track) = track else {
-            // The track may be of a kind that we can't read, or an earlier group may be on its way.
-            stream.rereads = false;
-            stream.is_waiting = !bytes.is_empty();
-            return bytes.len();
-        };
-        if !self.begin(engine, id, track) {
-            return 0;
+        let (at, key) = (group.subscription, group.key);
+        // One that began is of a subscription that goes on, as the end of that ends its groups too.
+        if !group.is_begun() {
+            if let Some(left) = self.wait_to_begin(engine, id, at, bytes) {
+                return left;
+            }
         }
         let Some(stream) = self.streams.get_mut(id) else { return 0 };
         stream.is_waiting = false;
@@ -255,7 +294,7 @@ impl Session {
             }
             Err(Broken::Group(error)) => {
                 self.drop_group(engine, id, error);
-                self.lose_group(engine, at, key);
+                self.tear_group(engine, at, key);
             }
             Err(Broken::Track) => {
                 self.conclude(engine, at, Outcome::Refused(StreamError::MalformedTrack.to_code()));
@@ -264,8 +303,25 @@ impl Session {
         0
     }
 
+    /// Starts a group once its subscription is ready for it. Until then, or if it can't, gives how many bytes are left.
+    fn wait_to_begin(&mut self, engine: &mut Engine, id: Id, at: Id, bytes: &[u8]) -> Option<usize> {
+        let (track, kind) = match self.subscription(at) {
+            Some(it) => (it.track, it.ready()),
+            None => return Some(0),
+        };
+        let Some(kind) = kind else {
+            // Nobody knows what its frames have, or an earlier group may be on its way.
+            if let Some(stream) = self.streams.get_mut(id) {
+                stream.rereads = false;
+                stream.is_waiting = !bytes.is_empty();
+            }
+            return Some(bytes.len());
+        };
+        if self.begin(engine, id, track, kind) { None } else { Some(0) }
+    }
+
     /// Starts a group in the engine, once. False if there is no use in the rest of it.
-    fn begin(&mut self, engine: &mut Engine, id: Id, track: Id) -> bool {
+    fn begin(&mut self, engine: &mut Engine, id: Id, track: Id, kind: Kind) -> bool {
         let Some(stream) = self.streams.get_mut(id) else { return false };
         let Role::GroupIn(group) = &mut stream.role else { return false };
         if group.is_begun() {
@@ -273,13 +329,17 @@ impl Session {
         }
         let (at, key) = (group.subscription, group.key);
         let from = engine.next_key(track).unwrap_or(0);
-        if !group.begin(engine, track) {
+        if !group.begin(engine, track, kind) {
             self.cut(id, StreamError::Evicted);
-            self.lose_group(engine, at, key);
+            self.tear_group(engine, at, key);
             return false;
         }
         if let Some(it) = self.subscription(at) {
             it.skip(engine, from, key);
+            if it.is_mending() {
+                // What was lost before it ends here at the latest.
+                self.settle(engine, at);
+            }
         }
         true
     }
@@ -415,23 +475,29 @@ impl Session {
         }
         self.streams.touch(id);
         let Some(it) = self.subscription(at) else { return Ok(Heard::More) };
-        if it.has_info {
+        if it.told.is_some() {
             return Err(SessionError::ProtocolViolation);
         }
-        if msg.timescale.is_some() || msg.compression != Compression::None {
-            // The engine has no times yet.
-            self.conclude(engine, at, Outcome::Refused(StreamError::NotSupported.to_code()));
-            return Ok(Heard::More);
+        let track = it.track;
+        let age = patience(msg.max_age, msg.timescale);
+        it.told = Some(msg);
+        // What the publisher gives up isn't kept here either.
+        if age.wall != u64::MAX || age.media != u64::MAX {
+            engine.set_age(track, age);
         }
-        it.has_info = true;
+        if msg.timescale.is_some() {
+            engine.receive(track);
+        }
         self.release(at);
+        // Only now is it known whether a group that was lost may have covered others.
+        self.settle(engine, at);
         Ok(Heard::More)
     }
 
     /// Reads a subscription's groups, if they had to wait until now.
     fn release(&mut self, at: Id) {
         let is_ready = match self.subscription(at) {
-            Some(it) => it.is_ready(),
+            Some(it) => it.ready().is_some(),
             None => false,
         };
         if !is_ready {
@@ -504,7 +570,7 @@ impl Session {
             Role::InfoIn(_, at) => {
                 let at = *at;
                 let has_info = match self.subscription(at) {
-                    Some(it) => it.has_info,
+                    Some(it) => it.told.is_some(),
                     None => true,
                 };
                 if !has_info {
@@ -563,11 +629,9 @@ impl Session {
         let Role::GroupIn(group) = &stream.role else { return };
         let at = group.subscription;
         let Some(it) = self.subscription(at) else { return };
-        if !it.is_ready() {
-            return;
-        }
+        let Some(kind) = it.ready() else { return };
         let track = it.track;
-        if !self.begin(engine, id, track) {
+        if !self.begin(engine, id, track, kind) {
             return;
         }
         let Some(stream) = self.streams.get_mut(id) else { return };
@@ -576,14 +640,17 @@ impl Session {
             return;
         }
         stream.is_ending = false;
-        let (key, span) = (group.key, group.span);
+        let (key, end) = (group.key, group.end);
         if !group.is_whole(&stream.inbox) {
             self.conclude(engine, at, Outcome::Refused(StreamError::MalformedTrack.to_code()));
             return;
         }
-        group.finish(engine);
+        if !group.finish(engine) {
+            self.tear_group(engine, at, key);
+            return;
+        }
         if let Some(it) = self.subscription(at) {
-            it.account(engine, key, key.saturating_add(span));
+            it.account(engine, key, end);
         }
         self.settle(engine, at);
     }
@@ -618,7 +685,7 @@ impl Session {
             Role::InfoIn(_, at) => {
                 let at = *at;
                 let has_info = match self.subscription(at) {
-                    Some(it) => it.has_info,
+                    Some(it) => it.told.is_some(),
                     None => true,
                 };
                 if !has_info {
@@ -756,7 +823,11 @@ impl Session {
             // They only answer what comes.
             Role::Token(_, _) | Role::GoawayIn(_, _) | Role::GoawayOut(_) | Role::Listed(_) | Role::DatagramsAsked(_) => {}
             Role::Fresh(_) | Role::Over(_) | Role::SetupOut(_) | Role::SetupIn(_) | Role::InfoOut(_) => {}
-            Role::InfoIn(_, _) | Role::Asked(_) | Role::Subscription(_) | Role::Group | Role::RoutesIn => {}
+            // Maybe the time of a lost group is up.
+            Role::Subscription(it) => if it.is_mending() {
+                self.settle(engine, id);
+            }
+            Role::InfoIn(_, _) | Role::Asked(_) | Role::Group | Role::RoutesIn => {}
         }
     }
 
@@ -765,9 +836,10 @@ impl Session {
         let Some(stream) = self.streams.take(id) else { return };
         self.timers.clear(Alarm::Stream(id));
         if let Role::GroupOut(group, _) = &stream.role {
-            let (at, key, told, lost) = (group.publication, group.key(), group.told, group.lost);
+            let (at, key, told, lost) = (group.publication, group.key(), group.frames.told(), group.lost);
+            let is_cancelled = group.is_cancelled;
             if let Some(it) = self.publication(at) {
-                it.end_group(engine, key, told, lost);
+                it.end_group(engine, key, told, lost, is_cancelled);
             }
             self.streams.touch(at);
         }

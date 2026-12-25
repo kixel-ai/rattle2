@@ -10,9 +10,9 @@ from Rattle.session_serve.crate.given use
     place-skip-given,
     publish-impl-Publication-answer-given, publish-impl-Publication-end_group-given, publish-impl-Publication-name_lost-given,
     sweep-impl-Publication-heed-given, sweep-impl-Publication-name_holes-given, sweep-impl-Publication-name_stale-given,
-    sweep-impl-Publication-next_hole-given
+    sweep-impl-Publication-next_hole-given, sweep-impl-Publication-opened_before-given
 from Rattle.session_serve.specs use AllTold, Few, Goes, SameBooks
-from RattleGenerated.Prelude use None, Some, length, true, ◌≡◌
+from RattleGenerated.Prelude use None, Some, length, true, ⊤, ◌<◌, ◌≡◌
 
 abbrev pub end-impl-Publication-is_served {𝓁} : end-impl-Publication-is_served-given {𝓁, _}
 end-impl-Publication-is_served = record {
@@ -68,7 +68,7 @@ publish-impl-Publication-name_lost = record {
 
 abbrev pub sweep-impl-Publication-heed {𝓁} : sweep-impl-Publication-heed-given {𝓁, _}
 sweep-impl-Publication-heed = record {
-  changes = λ now. SameBooks now.args.self.old now.self.old;
+  changes = λ now. SameBooks now.args.self.old now.self.old × Few now.self.old;
   changes-measure = λ now. now.count - now.self.changes;
 }
 
@@ -88,4 +88,9 @@ abbrev pub sweep-impl-Publication-next_hole {𝓁} : sweep-impl-Publication-next
 sweep-impl-Publication-next_hole = record {
   holes = λ now. now.args.at ≤ now.at;
   holes-measure = λ now. now.steps;
+}
+
+abbrev pub sweep-impl-Publication-opened_before {𝓁} : sweep-impl-Publication-opened_before-given {𝓁, _}
+sweep-impl-Publication-opened_before = record {
+  opened = λ now. elim now.last [ Some it ↦ it < now.args.key | None ↦ ⊤ ];
 }

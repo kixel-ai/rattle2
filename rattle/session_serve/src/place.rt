@@ -1,8 +1,10 @@
 //! Where a range starts, and what else its answer says.
 
 use moq_lite::{Edge, Largest, Position};
+use moq_coding::Timescale;
 use session_ranges::span::Span;
-use session_tracks::wire::{From, ticks};
+use session_tracks::wire::{From, patience, ticks};
+use std::time::Duration;
 use track_demand::demand;
 use track_engine::engine::Engine;
 use track_ledger::table::Id;
@@ -54,8 +56,16 @@ fn skip(engine: &Engine, track: Id, key: u64, end: u64) -> u64 {
     at
 }
 
+/// The group that has this time. If all that are here are later, a range from it starts with the first of them.
+fn at_time(engine: &Engine, track: Id, time: u64) -> u64 {
+    match engine.containing(track, time) {
+        Some(it) => it,
+        None => engine.group_in(track, time, u64::MAX, demand::Order::Ascending).unwrap_or(time),
+    }
+}
+
 /// Where a range starts. `next` is one more than the newest key that the track had. If no more groups come, this never waits.
-pub(crate) fn place(engine: &Engine, track: Id, span: &Span, next: u64, is_over: bool) -> Start
+pub(crate) fn place(engine: &Engine, track: Id, scale: Option<Timescale>, span: &Span, next: u64, is_over: bool) -> Start
     ensures over { is_over ≡ true → result ≢ types.place-Start.Wait }
 {
     if span.end() == 0 {
@@ -64,13 +74,14 @@ pub(crate) fn place(engine: &Engine, track: Id, span: &Span, next: u64, is_over:
     let from = match span.start() {
         // An empty track says so at once, but for a live join, which can't tell where that will be.
         From::Oldest if next == 0 && !is_over => return if span.is_oldest() { Start::At(0) } else { Start::Wait },
-        From::Oldest => engine.starts_at(track),
+        From::Oldest => engine.lowest(track),
         From::Group(key) => Some(key),
-        // The group that has this time. If all that are here are later, it starts with the first of them.
-        From::Time(at) => match engine.containing(track, at) {
-            Some(it) => Some(it),
-            None => Some(engine.group_in(track, at, u64::MAX, demand::Order::Ascending).unwrap_or(at)),
-        },
+        From::Time(at) => Some(at_time(engine, track, at)),
+        // By the media, or if that has no times, by when the groups came.
+        From::Live(min) if scale.is_some() && min != Duration::ZERO => {
+            let back = patience(Some(min), scale).media;
+            engine.edge(track).map(|edge| at_time(engine, track, edge.saturating_sub(back)))
+        }
         From::Live(min) => engine.joins_at(track, ticks(Some(min))),
     };
     let Some(from) = from else { return if is_over { Start::Nowhere } else { Start::Wait } };

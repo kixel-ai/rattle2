@@ -1,21 +1,31 @@
 //! One group's stream from a publisher, which goes to the engine as it comes.
 
+ghost { use Rattle.session_frames.types as sizes };
+
 use crate::wire::VERSION;
 use moq_coding::StreamError;
 use moq_coding::coding::{DecodeError, Decoder};
-use track_engine::engine::{Engine, Taken};
+use session_frames::kind::Kind;
+use session_frames::pack::{check, size, sized};
+use session_frames::times::Times;
 use session_parts::inbox::Inbox;
+use track_engine::engine::{Engine, Taken};
 use track_ledger::table::Id;
+use track_parts::group::Frame;
 
 /// Where the stream is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum At {
     /// Before a frame.
     Frame,
+    /// Before the time of a frame whose length says so much.
+    Delta(u64),
+    /// Before its inflated size.
+    Size(u64),
+    /// Before what this side writes of it itself, which found no room yet, and so many bytes that are still to come.
+    Owed(u64),
     /// So many bytes of a frame are missing.
     Body(u64),
-    /// Before the end of a frame without bytes, which found no room.
-    Empty,
     /// Before how far the group reaches.
     Span,
     /// After that.
@@ -29,12 +39,21 @@ pub struct GroupIn {
     /// Until it is `begin`, nothing of it is read.
     group: Option<Id>,
     pub key: u64,
-    /// How many keys it covers.
-    pub span: u64,
+    /// It covers the keys before this one.
+    pub end: u64,
+    /// Where its publisher says that it ends, if that is more than what the engine takes for granted.
+    closes: Option<u64>,
+    kind: Kind,
+    times: Times,
+    /// The frame's time.
+    time: Option<u64>,
+    /// What is still to be written of a frame before its bytes.
+    owed: Vec<u8>,
     at: At,
     /// It has a whole frame.
     has_frames: bool,
     is_finished: bool,
+    ghost small: { length owed ≤ sizes.pack-SIZE_MAX },
 }
 
 /// Why a group's stream can't go on.
@@ -75,7 +94,20 @@ fn pieces<'a>(inbox: &mut Inbox, bytes: &'a [u8]) -> (Option<u64>, &'a [u8]) {
 
 impl GroupIn {
     pub fn new(subscription: Id, key: u64) -> GroupIn {
-        GroupIn { subscription, group: None, key, span: 1, at: At::Frame, has_frames: false, is_finished: false }
+        GroupIn {
+            subscription,
+            group: None,
+            key,
+            end: key.saturating_add(1),
+            closes: None,
+            kind: Kind { is_timed: false, is_compressed: false, is_meta: false },
+            times: Times::new(key, 0),
+            time: None,
+            owed: Vec::new(),
+            at: At::Frame,
+            has_frames: false,
+            is_finished: false,
+        }
     }
 
     /// Whether the engine has it, or had.
@@ -83,9 +115,15 @@ impl GroupIn {
         self.group.is_some()
     }
 
-    /// Starts it in the engine, once. False if that has it, or has no room for it.
-    pub fn begin(&mut self, engine: &mut Engine, track: Id) -> bool {
+    /// Whether it is this one of the engine's, and still comes.
+    pub fn is_of(&self, group: Id) -> bool {
+        self.group == Some(group) && !self.is_finished
+    }
+
+    /// Starts it in the engine, once. False if that has it, or has no room for it. Its frames are of this `kind`.
+    pub fn begin(&mut self, engine: &mut Engine, track: Id, kind: Kind) -> bool {
         if self.group.is_none() {
+            self.kind = kind;
             self.group = engine.begin(track, self.key);
         }
         self.group.is_some()
@@ -95,11 +133,13 @@ impl GroupIn {
     /// when to go on.
     pub fn hear(&mut self, engine: &mut Engine, inbox: &mut Inbox, bytes: &[u8]) -> Result<usize, Broken> {
         let mut rest = bytes;
-        if self.at == At::Empty && !self.end_empty(engine)? {
-            return Ok(rest.len());
+        if let At::Owed(more) = self.at {
+            if !self.pay(engine, more)? {
+                return Ok(rest.len());
+            }
         }
-        let mut left = bytes.len();
-        // Each round takes a byte at least.
+        let mut left = bytes.len().saturating_mul(2);
+        // Each round takes a byte at least, but one that finds a whole size, which comes once for each frame.
         'rest: while left > 0 && !rest.is_empty() {
             left -= 1;
             match self.at {
@@ -110,10 +150,48 @@ impl GroupIn {
                         None => {}
                         // Each group has a frame.
                         Some(0) => if self.has_frames { self.at = At::Span } else { return Err(Broken::Track) },
-                        Some(1) => if !self.end_empty(engine)? {
+                        // One that is here whole, and is nothing but its bytes, goes on at once.
+                        Some(record) if self.kind.is_plain() && record > 1 && record - 1 <= rest.len() as u64 => {
+                            let count = (record - 1) as usize;
+                            let (body, more) = rest.split_at(count);
+                            rest = more;
+                            let taken = self.write(engine, body, 0)?;
+                            if taken < count {
+                                self.at = At::Body((count - taken) as u64);
+                                return Ok((count - taken).saturating_add(rest.len()));
+                            }
+                            self.has_frames = true;
+                        }
+                        Some(record) => if !self.start(engine, record - 1)? {
                             return Ok(rest.len());
                         }
-                        Some(record) => self.at = At::Body(record - 1),
+                    }
+                }
+                At::Delta(len) => {
+                    let (delta, more) = number(inbox, rest);
+                    rest = more;
+                    if let Some(delta) = delta {
+                        if !self.date(engine, Some(delta), len)? {
+                            return Ok(rest.len());
+                        }
+                    }
+                }
+                At::Size(len) => {
+                    let whole = if inbox.is_empty() { size(rest) } else { None };
+                    if let Some((size, count)) = whole {
+                        // The engine takes it with the bytes behind it, as they are.
+                        allow(size, len)?;
+                        self.at = At::Body(len.saturating_add(count as u64));
+                    } else {
+                        let (size, more) = number(inbox, rest);
+                        rest = more;
+                        if let Some(size) = size {
+                            allow(size, len)?;
+                            self.owed = sized(size);
+                            if !self.pay(engine, len)? {
+                                return Ok(rest.len());
+                            }
+                        }
                     }
                 }
                 At::Body(len) => {
@@ -133,31 +211,96 @@ impl GroupIn {
                     let (delta, more) = number(inbox, rest);
                     rest = more;
                     if let Some(delta) = delta {
-                        self.span = delta.max(1);
+                        let Some(end) = self.times.hear_end(delta) else { return Err(Broken::Track) };
+                        // Without times, one that covers its own key alone says nothing new.
+                        self.closes = if self.kind.is_timed || delta > 1 { Some(end) } else { None };
+                        self.end = self.end.max(end);
                         self.at = At::Over;
                     }
                 }
                 At::Over => return Err(Broken::Track),
-                // It ended above.
-                At::Empty => return Err(Broken::Group(StreamError::Internal)),
+                // That was written above.
+                At::Owed(_) => return Err(Broken::Group(StreamError::Internal)),
             }
         }
         Ok(0)
     }
 
-    /// Ends a frame without bytes. False if there is no room for that.
-    fn end_empty(&mut self, engine: &mut Engine) -> Result<bool, Broken> {
-        self.at = At::Empty;
+    /// Goes on behind the length of a frame. False if there is no room for what the engine has to have of it.
+    #[inline]
+    fn start(&mut self, engine: &mut Engine, len: u64) -> Result<bool, Broken> {
+        if self.kind.is_plain() {
+            if len == 0 {
+                return self.pay(engine, 0);
+            }
+            self.at = At::Body(len);
+            return Ok(true);
+        }
+        if !self.kind.is_timed {
+            return self.body(engine, len);
+        }
+        if self.times.is_implicit() {
+            return self.date(engine, None, len);
+        }
+        self.at = At::Delta(len);
+        Ok(true)
+    }
+
+    /// The same behind its delta, if it has one.
+    fn date(&mut self, engine: &mut Engine, delta: Option<u64>, len: u64) -> Result<bool, Broken> {
+        self.time = self.times.hear(delta);
+        if self.time.is_none() {
+            return Err(Broken::Track);
+        }
+        self.body(engine, len)
+    }
+
+    /// The same behind its time.
+    fn body(&mut self, engine: &mut Engine, len: u64) -> Result<bool, Broken> {
+        if self.kind.is_meta {
+            // That is all there is of it.
+            self.owed = sized(len);
+            return self.pay(engine, 0);
+        }
+        if self.kind.is_compressed {
+            self.at = At::Size(len);
+            return Ok(true);
+        }
+        if len == 0 {
+            return self.pay(engine, 0);
+        }
+        self.at = At::Body(len);
+        Ok(true)
+    }
+
+    /// Writes what is owed of a frame, of which `left` bytes are still to come. That may be nothing but its end. False if there
+    /// is no room for it.
+    fn pay(&mut self, engine: &mut Engine, left: u64) -> Result<bool, Broken> {
+        self.at = At::Owed(left);
         let Some(group) = self.group else { return Err(Broken::Group(StreamError::Internal)) };
-        match engine.write(group, &[], 0) {
+        match engine.write_frame(group, Frame { bytes: self.owed.as_slice(), left, time: self.time }) {
             Some(Taken::All) => {
-                self.at = At::Frame;
-                self.has_frames = true;
+                self.owed = Vec::new();
+                self.has_frames = self.has_frames || left == 0;
+                self.at = if left == 0 { At::Frame } else { At::Body(left) };
                 Ok(true)
             }
-            Some(Taken::Part(_)) => Ok(false),
-            None => Err(Broken::Group(StreamError::Evicted)),
+            Some(Taken::Part(count)) => {
+                if count > 0 {
+                    let rest = self.owed.as_slice().split_at(count.min(self.owed.len())).1.to_vec();
+                    self.owed = rest;
+                }
+                Ok(false)
+            }
+            None => Err(self.refused(engine, group)),
         }
+    }
+
+    /// Why the engine takes no more of it.
+    #[cold]
+    fn refused(&self, engine: &Engine, group: Id) -> Broken {
+        // One that is still there only refuses a time, for the lengths are right.
+        Broken::Group(if self.kind.is_timed && engine.came(group).is_some() { StreamError::TimestampMismatch } else { StreamError::Evicted })
     }
 
     /// Whether the engine has no room for what came. Then `waker` comes out of it once `hear` may go on.
@@ -170,16 +313,20 @@ impl GroupIn {
 
     /// Whether it has something to write also if no more bytes come.
     pub fn is_owing(&self) -> bool {
-        self.at == At::Empty && !self.is_finished
+        matches!(self.at, At::Owed(_)) && !self.is_finished
     }
 
     /// Gives how many bytes the engine took.
     fn write(&mut self, engine: &mut Engine, bytes: &[u8], left: u64) -> Result<usize, Broken> {
         let Some(group) = self.group else { return Err(Broken::Group(StreamError::Internal)) };
-        match engine.write(group, bytes, left) {
+        let taken = match self.time {
+            None => engine.write(group, bytes, left),
+            time => engine.write_frame(group, Frame { bytes, left, time }),
+        };
+        match taken {
             Some(Taken::All) => Ok(bytes.len()),
             Some(Taken::Part(count)) => Ok(count),
-            None => Err(Broken::Group(StreamError::Evicted)),
+            None => Err(self.refused(engine, group)),
         }
     }
 
@@ -193,17 +340,33 @@ impl GroupIn {
         }
     }
 
-    /// The stream ended between two frames. Only GROUP_END says that there are no others.
-    pub fn finish(&mut self, engine: &mut Engine) {
+    /// The stream ended between two frames. Only GROUP_END says that there are no others. False if the group can't end where
+    /// that says, for another one starts before.
+    pub fn finish(&mut self, engine: &mut Engine) -> bool {
         self.is_finished = true;
-        if let Some(group) = self.group {
-            if self.at == At::Over { engine.finish(group) } else { engine.cut(group) };
-        }
+        let Some(group) = self.group else { return true };
+        match (self.at, self.closes) {
+            // One that was evicted meanwhile ends there all the same.
+            (At::Over, Some(end)) => return engine.came(group).is_none() || engine.finish_at(group, end),
+            (At::Over, None) => engine.finish(group),
+            _ => engine.cut(group),
+        };
+        true
     }
 
     /// The stream ended. False if that was in the middle of something.
     pub fn is_whole(&self, inbox: &Inbox) -> bool {
         inbox.is_empty() && matches!(self.at, At::Frame | At::Over)
+    }
+}
+
+/// Whether a slice of `len` bytes may be of a frame of this size. Nothing of a frame goes to the engine before that.
+fn allow(size: u64, len: u64) -> Result<(), Broken>
+    ensures { result ≡ Ok tt → (size ≤ sizes.pack-FRAME_MAX) × (len ≤ specs.bound size) }
+{
+    match check(size, len) {
+        Ok(()) => Ok(()),
+        Err(error) => Err(Broken::Group(error)),
     }
 }
 

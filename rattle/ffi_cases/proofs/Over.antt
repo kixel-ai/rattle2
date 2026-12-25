@@ -1,0 +1,130 @@
+-- That a borrow is over once what lent it changed or went.
+from RattleGenerated.Prelude use ThisTarget
+mod Over ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.ffi_cases.crate.needs use
+    claims-a_change_ends_borrows-returns-goal, claims-a_free_ends_borrows-returns-goal, claims-change-returns-goal,
+    claims-change-returns-in-Closes-goal
+from Rattle.ffi_cases.specs.Claims use HasChanged, IsOver
+from Prim.Native.Nat use ℕ
+from Rattle.ffi_runtime.specs.Gate use Event, empties, encode, holds, is_outlived, leaves, refuses, renews, replay, retires, takes
+from Rattle.ffi_runtime.specs.Handles use Last
+from Rattle.ffi_runtime.specs.Lemmas.Logs use EndsBorrows, happened_later, last_goes_on, outlived, took
+from Rattle.ffi_runtime.specs.Nodes use Extends, Happened, IsLend, Lend, Names, Refuses
+from Rattle.ffi_runtime.specs.Objects use Began, Closes, Object, Shared
+from Rattle.ffi_runtime.specs.Refs use Ref, Using, UsesPart
+from Rattle.ffi_runtime.types use gate-Status, object-End
+from Rattle.history.specs use Log
+from RattleGenerated.Prelude use Err, Ok, Option, Result, inl, inr, None, Some
+from RattleOwnership.Model use Model
+from native.List use length, take, take-length
+from std.Bool use false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What a use through the borrow is answered then.
+abbrev pub Refused : Result (Using ℕ) gate-Status → Type 0
+Refused (Ok _) = ⊥
+Refused (Err status) = status ≡ gate-Status.Outlived
+
+refused : {it : Ref ℕ} {since seen : Log} {event : Event} (answer : Result (Using ℕ) gate-Status)
+    → IsLend it.lend.node.now it.lend.epoch it.lend.seen
+    → EndsBorrows event
+    → Happened it.lend.node.now it.lend.seen event since
+    → UsesPart it since answer seen
+    → Refused answer
+refused {it} {event} (Ok _) (named, counts, _) ends happened (_, _, _, goes_on, (goes, _, _)) =
+    let is = outlived {of = it.lend.node.now} {event = event} false named counts ends happened goes_on in
+    absurd (grind only (is, goes))
+refused {it} {event} (Err status) (named, counts, _) ends happened (past, _, _, goes_on, why) =
+    let is = outlived {of = it.lend.node.now} {event = event} false named counts ends happened goes_on in
+    let same = subst (λ it. Refuses it (some status)) is why in
+    grind only (same)
+
+-- The value lent it before that, whatever others did between.
+lent_before : {of : Names} {shared : Shared (List ℕ)} {lent : Ref ℕ} {since first left last : Log} {event : Event}
+    → Began of since (Ok shared) first
+    → lent.lend ≡ shared.of.lend
+    → Happened shared.of.lend.node.now first leaves left
+    → Happened of left event last
+    → Happened lent.lend.node.now lent.lend.seen event last
+lent_before {of} {shared} {lent} {since} {first} {left} {last} {event} (_, _, _, _, (_, node_is, seen_is)) lender leaving changed =
+    let leaving_of = subst (λ it. Happened it first leaves left) node_is leaving in
+    let later : Happened of first event last = happened_later {of = of} {one = leaves} {other = event} leaving_of changed in
+    let by_node = subst (λ it. Happened it first event last) (sym node_is) later in
+    let by_seen = subst (λ it. Happened shared.of.lend.node.now it event last) (sym seen_is) by_node in
+    subst (λ (it : Lend). Happened it.node.now it.seen event last) (sym lender) by_seen
+
+changed_by : {of : Names} {since first last : Log} {value : Option Log} (event : Event)
+    → EndsBorrows event
+    → Happened of since takes first
+    → Happened of first event last
+    → value ≡ some last
+    → HasChanged of since value
+changed_by {of} {since} event ends before then is =
+    subst (HasChanged of since) (sym is) (event, ends, happened_later {of = of} {one = takes} {other = event} before then)
+
+pub claims-change-returns-in-Closes {𝓁} : claims-change-returns-in-Closes-goal {𝓁}
+claims-change-returns-in-Closes known =
+    let of = known.args.object.now.node.now in
+    elim known.after-match-closed.branch [
+      inl way ↦
+        let closed : Happened of known.args.since empties known.close-closed.result.1 =
+            subst (λ it. Closes of known.args.since it known.close-closed.result.1) (way.in-Ok.is ∙ ap Ok way.in-Some.is) known.close-closed.ensures.value in
+        subst (HasChanged of known.args.since) (sym way.value-is) (empties, (λ _. refl), closed)
+      | inr way ↦ subst (HasChanged of known.args.since) (sym way.value-is) tt
+    ]
+
+pub claims-change-returns {𝓁} : claims-change-returns-goal {𝓁}
+claims-change-returns known =
+    let of = known.args.object.now.node.now in
+    let first = took {of = of} known.take-taken.ensures.value in
+    let seen = known.take-taken.result.1 in
+    elim known.match-how-2.branch [
+      inl way ↦
+        let (_, fresh, put) = way.put_back.ensures.value in
+        changed_by {of = of} (renews false fresh) (λ _. refl) first put (way.value-is ∙ ap some way.seen.ensures.value)
+      | inr (inl way) ↦
+        let (_, fresh, put) = way.put_back-in-LendsAsMut.ensures.value in
+        changed_by {of = of} (renews true fresh) (λ _. refl) first put (way.value-is ∙ ap some way.seen-in-LendsAsMut.ensures.value)
+      | inr (inr way) ↦
+        let moved = subst (λ it. Happened it seen empties way.move_out-_bytes.result.1) known.own-owned.ensures.value way.move_out-_bytes.ensures.moves in
+        changed_by {of = of} empties (λ _. refl) first moved way.value-is
+    ]
+
+pub claims-a_change_ends_borrows-returns {𝓁} : claims-a_change_ends_borrows-returns-goal {𝓁}
+claims-a_change_ends_borrows-returns known =
+    let of = known.args.object.now.node.now in
+    let first = known.share-shared.result.1 in
+    let (event, ends, changed) = subst (HasChanged of known.end-seen.result) known.in-Some.is known.change-seen.ensures.value in
+    let began = subst (λ it. Began of known.args.since it first) known.in-Ok.is known.share-shared.ensures.value in
+    let left = subst (λ (it : Shared (List ℕ)). Happened it.of.lend.node.now first leaves known.end-seen.result) known.lend-shared.ensures.same known.end-seen.ensures.value in
+    let happened = lent_before {shared = known.in-Ok.field-0} {lent = known.lend-shared.result.1} {event = event} began known.lend-shared.ensures.lender left changed in
+    let answer = refused {it = known.lend-shared.result.1} {event = event} known.hold-held.result.0 known.lend-shared.range-field-1-invariant.lends ends happened known.hold-held.ensures.value in
+    elim known.match-held.branch [
+      inl way ↦ subst IsOver (sym way.value-is) (ap some (subst Refused way.in-Err-held.is answer))
+      | inr way ↦ absurd (subst Refused way.in-Ok-held.is answer)
+    ]
+
+pub claims-a_free_ends_borrows-returns {𝓁} : claims-a_free_ends_borrows-returns-goal {𝓁}
+claims-a_free_ends_borrows-returns known =
+    let of = known.args.handle.object.node.now in
+    let first = known.share-shared.result.1 in
+    let lent = known.lend-shared.result.1 in
+    let (then, freed, last) = known.free-end.ensures.value in
+    let began = subst (λ (it : Object (List ℕ)). Began it.node.now known.args.since known.share-shared.result.0 first) known.object.ensures.value known.share-shared.ensures.value in
+    let began_ok = subst (λ it. Began of known.args.since it first) known.in-Ok.is began in
+    let left = subst (λ (it : Shared (List ℕ)). Happened it.of.lend.node.now first leaves known.end-seen.result) known.lend-shared.ensures.same known.end-seen.ensures.value in
+    let happened = lent_before {shared = known.in-Ok.field-0} {lent = lent} {event = retires} began_ok known.lend-shared.ensures.lender left freed in
+    let its_node : lent.lend.node.now ≡ of = ap (λ (it : Lend). it.node.now) known.lend-shared.ensures.lender ∙ began_ok.4.1 in
+    let its_last = subst (λ it. Last it then known.free-end.result.0 known.free-end.result.1) (sym its_node) last in
+    let (past, is, before, goes_on, by) = known.hold-held.ensures.value in
+    let after : Extends then (record { name = lent.lend.node.now.log; items = past }) =
+        last_goes_on {of = lent.lend.node.now} known.free-end.result.0 its_last goes_on in
+    let answer = refused {it = lent} {event = retires} known.hold-held.result.0 known.lend-shared.range-field-1-invariant.lends (λ _. refl) happened (past, is, before, after, by) in
+    elim known.match-held.branch [
+      inl way ↦ subst IsOver (sym way.value-is) (ap some (subst Refused way.in-Err-held.is answer))
+      | inr way ↦ absurd (subst Refused way.in-Ok-held.is answer)
+    ]

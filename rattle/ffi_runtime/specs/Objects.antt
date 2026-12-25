@@ -4,8 +4,8 @@ from Rattle.core.specs.Threads.Algebra.Parts use Owned
 from Rattle.ffi_runtime.specs.Kept use Term
 from Rattle.ffi_runtime.specs.Life use Piece
 from Rattle.ffi_runtime.specs.Gate use
-    Event, empties, encode, fills, is_moved, lent, moved, refuses, replay, shares, takes
-from Rattle.ffi_runtime.specs.Nodes use Extends, Happened, IsTurn, Names, Refuses, count, link_code
+    Event, empties, encode, is_moved, lent, moved, refuses, replay, shares, takes
+from Rattle.ffi_runtime.specs.Nodes use Extends, Filled, Happened, IsTurn, Names, Refuses, count, link_code
 from Rattle.ffi_runtime.types use
     Empty, gate-Rest, gate-Turn as Turn, object-Content, object-End, object-Inner, object-Looks, object-Object, object-Out, object-Owned, object-Place, object-Shared
 from Rattle.ffi_runtime.types use gate-Status, gate-Status as Status
@@ -90,41 +90,41 @@ mod _ {T : Type 0} where
 
   abbrev pub Settled : Names → Result (Inner T × Log) T → Type 0
   Settled _ (Err _) = Unit {0}
-  Settled of (Ok (inner, seen)) = (fresh : ℕ) × Happened of (fills fresh) seen × (inner.link.name ≡ of.link)
+  Settled of (Ok (inner, seen)) = Filled of seen × (inner.link.name ≡ of.link)
 
   -- After all that was before, its owner took the value and moved it out, at once.
-  abbrev pub TakesOut : Names → Log → Type 0
-  TakesOut of seen =
+  abbrev pub TakesOut : Names → (since : Log) → Log → Type 0
+  TakesOut of since seen =
       (past : List Model) × (seen ≡ record { name = of.log; items = (past ++ [ encode takes ]) ++ [ encode empties ] })
-        × (refuses (replay past) takes ≡ none)
+        × Extends since (record { name = of.log; items = past }) × (refuses (replay past) takes ≡ none)
 
-  abbrev pub FindsGone : Names → Log → Type 0
-  FindsGone of seen =
-      (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] }) × ((replay past).phase ≡ moved)
-
-  abbrev pub IsBusy : Names → Status → Log → Type 0
-  IsBusy of status seen =
+  abbrev pub FindsGone : Names → (since : Log) → Log → Type 0
+  FindsGone of since seen =
       (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
+        × Extends since (record { name = of.log; items = past }) × ((replay past).phase ≡ moved)
+
+  abbrev pub IsBusy : Names → (since : Log) → Status → Log → Type 0
+  IsBusy of since status seen =
+      (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
+        × Extends since (record { name = of.log; items = past })
         × Refuses (refuses (replay past) takes) (some status) × (status ≡ gate-Status.Moved → ⊥)
 
-  abbrev pub Outs : Names → Out T → Log → Type 0
-  Outs of (object-Out.Gone (some _) link) seen = TakesOut of seen × (link.name ≡ of.link) × (count link ≡ 0)
-  Outs of (object-Out.Gone none link) seen = FindsGone of seen × (link.name ≡ of.link) × (count link ≡ 0)
-  Outs of (object-Out.Busy inner status) seen = IsBusy of status seen × (inner.link.name ≡ of.link)
+  abbrev pub Outs : Names → (since : Log) → Out T → Log → Type 0
+  Outs of since (object-Out.Gone (some _) link) seen = TakesOut of since seen × (link.name ≡ of.link) × (count link ≡ 0)
+  Outs of since (object-Out.Gone none link) seen = FindsGone of since seen × (link.name ≡ of.link) × (count link ≡ 0)
+  Outs of since (object-Out.Busy inner status) seen = IsBusy of since status seen × (inner.link.name ≡ of.link)
 
   -- A value comes out if one was there. The object stays if some use goes on.
-  abbrev pub Ends : Names → End T → Log → Type 0
-  Ends of (object-End.Gone (some _)) seen = TakesOut of seen
-  Ends of (object-End.Gone none) seen = FindsGone of seen
-  Ends of (object-End.Busy it status) seen = IsBusy of status seen × (it.node.now ≡ of)
+  abbrev pub Ends : Names → (since : Log) → End T → Log → Type 0
+  Ends of since (object-End.Gone (some _)) seen = TakesOut of since seen
+  Ends of since (object-End.Gone none) seen = FindsGone of since seen
+  Ends of since (object-End.Busy it status) seen = IsBusy of since status seen × (it.node.now ≡ of)
 
   -- A value came out, or none was there, or it was refused for what the machine says.
   abbrev pub Closes : Names → (since : Log) → Result (Option T) Status → Log → Type 0
-  Closes of since (Ok (some _)) seen = Happened of empties seen
-  Closes of since (Ok none) seen =
-      (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
-        × Extends since (record { name = of.log; items = past }) × ((replay past).phase ≡ moved)
-  Closes of since (Err status) seen = IsBusy of status seen
+  Closes of since (Ok (some _)) seen = Happened of since empties seen
+  Closes of since (Ok none) seen = FindsGone of since seen
+  Closes of since (Err status) seen = IsBusy of since status seen
 
   -- A use has the value alone that may only read it so far, or it was refused for what the machine says.
   abbrev pub Alone : Names → (since : Log) → Result (Looks T) Status → Log → Type 0

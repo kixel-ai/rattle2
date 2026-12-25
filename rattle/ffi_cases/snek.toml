@@ -1,4 +1,4 @@
-deps = ["ffi_runtime"]
+deps = ["ffi_runtime", "history"]
 
 # A library for `test.c`, which `just c` makes. Nothing ships it.
 [c]

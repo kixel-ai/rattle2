@@ -1,6 +1,7 @@
 pub mod Gate
 pub mod Handles
 pub mod Kept
+pub mod Lemmas
 pub mod Life
 pub mod Nodes
 pub mod Objects

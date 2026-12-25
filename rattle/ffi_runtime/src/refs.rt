@@ -1,7 +1,7 @@
 //! Borrows that whoever has them keeps between calls, as long as they like. The value may change, move out or go in between,
 //! and then a use through the borrow is refused before it reads anything.
 
-ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, lent_for };
+ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, IsLend, lent_for };
 ghost { from Rattle.ffi_runtime.specs.Refs use UsesPart };
 
 use crate::gate::Status;
@@ -15,6 +15,7 @@ pub struct Ref<U: 'static> {
     pub(crate) lend: Lend,
     pub(crate) part: Part<U>,
     ghost fits: { part.atom ≡ lent_for lend.seen },
+    ghost lends: { IsLend lend.node.now lend.epoch lend.seen },
 }
 
 /// A use through one.
@@ -77,10 +78,10 @@ impl<U: 'static> Using<U> {
     /// It ends, on any thread.
     #[inline]
     #[partial]
-    pub fn end(self) -> Seen
-        ensures { Happened self.of.lend.node.now specs.gate.leaves result }
+    pub fn end(self, since: Seen) -> Seen
+        ensures { Happened self.of.lend.node.now since specs.gate.leaves result }
     {
         let Using { of, part: _ } = self;
-        of.end()
+        of.end(since)
     }
 }

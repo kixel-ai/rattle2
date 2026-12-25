@@ -66,12 +66,12 @@ pub unsafe fn empty(out: &mut MaybeUninit<Hold>)
 pub unsafe fn sum(lent: &mut BytesRef, out: &mut u64) -> u32
     requires { ⊤ }
 {
-    let (held, _) = lent.lent.again().hold(unseen());
+    let (held, seen) = lent.lent.again().hold(unseen());
     match held {
         Err(status) => code(status),
         Ok(held) => {
             *out = total(held.get());
-            held.end();
+            held.end(seen);
             0
         }
     }
@@ -96,12 +96,12 @@ pub unsafe fn again(lent: &mut BytesRef, out: &mut MaybeUninit<BytesRef>)
 pub unsafe fn rest(lent: &mut BytesRef, out: &mut MaybeUninit<BytesRef>) -> u32
     requires { ⊤ }
 {
-    let (held, _) = lent.lent.again().hold(unseen());
+    let (held, seen) = lent.lent.again().hold(unseen());
     match held {
         Err(status) => code(status),
         Ok(held) => {
             let (held, rest) = held.lend(tail);
-            held.end();
+            held.end(seen);
             out.write(BytesRef { lent: rest });
             0
         }
@@ -150,10 +150,10 @@ pub unsafe fn release(hold: &mut Hold)
 {
     match hold.held.take() {
         Held::Shared(held) => {
-            held.end();
+            held.end(unseen());
         }
         Held::Alone(held) => {
-            held.end();
+            held.end(unseen());
         }
     }
 }

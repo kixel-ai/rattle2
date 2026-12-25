@@ -201,9 +201,17 @@ abbrev pub names_in : Option Gate → Names
 names_in none = record { log = 0; life = 0; turn = 0; link = 0 }
 names_in (some gate) = names gate
 
--- At some time while the call ran, this happened to the node, after all that had by then.
-abbrev pub Happened : Names → Event → Log → Type 0
-Happened of event seen = (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode event ] })
+-- At some time while the call ran, this happened to the node, after all that had by then. What its caller had seen is part of that.
+abbrev pub Happened : Names → (since : Log) → Event → Log → Type 0
+Happened of since event seen =
+    (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode event ] })
+      × Extends since (record { name = of.log; items = past })
+
+-- A value moved into a node where none was.
+abbrev pub Filled : Names → Log → Type 0
+Filled of seen =
+    (past : List Model) × (fresh : ℕ) × (seen ≡ record { name = of.log; items = past ++ [ encode (fills fresh) ] })
+      × ((replay past).phase ≡ moved)
 
 abbrev pub Reserved : Type 0
 Reserved = node-Reserved ℕ Names

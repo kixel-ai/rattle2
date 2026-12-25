@@ -1,7 +1,5 @@
 //! What C has the address of, and values that keep a handle's value after C freed the handle.
 
-ghost { from Rattle.ffi_runtime.specs.Nodes use Happened };
-
 use crate::gate::Status;
 use crate::object::{End, Object, Shared};
 use history::Seen;
@@ -25,7 +23,7 @@ impl<T> Handle<T> {
     #[inline]
     #[partial]
     pub fn new(value: Box<T>) -> (Handle<T>, Seen)
-        ensures { (fresh : _) × Happened result.0.object.node.now (specs.gate.fills fresh) result.1 }
+        ensures { specs.nodes.Filled result.0.object.node.now result.1 }
     {
         let (object, seen) = Object::new(value);
         (Handle { object: Arc::new(object) }, seen)
@@ -55,22 +53,26 @@ impl<T> Handle<T> {
     /// C gives it up. All that the value lent ends now. The value comes out, unless a `Keep` has it, whose end gives it back.
     #[inline]
     #[partial]
-    pub fn free(self) -> Option<End<T>> {
+    pub fn free(self, since: Seen) -> (Option<End<T>>, Seen)
+        ensures { specs.handles.EndsAfter self.object.node.now since specs.gate.retires result.0 result.1 }
+    {
         let Handle { object } = self;
-        object.as_ref().retire();
-        last(object)
+        let seen = object.as_ref().retire(since);
+        last(object, seen)
     }
 }
 
 /// Gives up one of the owners.
 #[inline]
 #[partial]
-fn last<T>(object: Arc<Object<T>>) -> Option<End<T>> {
+fn last<T>(object: Arc<Object<T>>, since: Seen) -> (Option<End<T>>, Seen)
+    ensures { specs.handles.Last object.node.now since result.0 result.1 }
+{
     match Arc::into_inner(object) {
-        None => None,
+        None => (None, since),
         Some(object) => {
-            let (end, _) = object.end();
-            Some(end)
+            let (end, seen) = object.end(since);
+            (Some(end), seen)
         }
     }
 }
@@ -87,9 +89,11 @@ impl<T> Keep<T> {
     /// It ends, on any thread. The value comes out if nothing else has it.
     #[inline]
     #[partial]
-    pub fn end(self) -> Option<End<T>> {
+    pub fn end(self, since: Seen) -> (Option<End<T>>, Seen)
+        ensures { specs.handles.EndsAfter self.object.node.now since specs.gate.leaves result.0 result.1 }
+    {
         let Keep { object, of } = self;
-        of.end();
-        last(object)
+        let seen = of.end(since);
+        last(object, seen)
     }
 }

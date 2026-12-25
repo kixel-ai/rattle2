@@ -1,5 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Claims
+pub mod Over
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.ffi_cases.crate.needs use bytes-vacant-returns-goal

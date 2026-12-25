@@ -5,6 +5,7 @@
 #![never_panics]
 
 pub mod bytes;
+pub mod claims;
 pub mod journal;
 pub mod tally;
 

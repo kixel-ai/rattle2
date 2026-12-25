@@ -5,7 +5,7 @@ mod Lends ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.ffi_runtime.crate.needs use lend-impl-Lend-hold-invariant_of-result-goal
-from Rattle.ffi_runtime.crate.proofs.Machine use Outlasts, outlasts
+from Rattle.ffi_runtime.specs.Lemmas.Machine use Outlasts, outlasts
 from Rattle.ffi_runtime.specs.Gate use State, holds, limit, moved, refuses, replay
 from Rattle.ffi_runtime.specs.Life use Piece
 from Rattle.ffi_runtime.specs.Nodes use Counts, Held, Held-Value, IsLend, Lend, Names, lent_for

@@ -35,6 +35,16 @@ impl Lend {
         Lend { node: self.node, epoch: self.epoch, seen: self.seen.copy() }
     }
 
+    /// All that had happened to its lender by then.
+    #[inline]
+    #[total]
+    pub fn seen(self) -> Seen
+        ensures { result ≡ self.seen }
+    {
+        let Lend { node: _, epoch: _, seen } = self;
+        seen
+    }
+
     /// A use begins, unless the borrow is over or something else has the value alone.
     #[inline]
     #[partial]
@@ -85,11 +95,11 @@ impl Entered {
     /// It ends, on any thread. The loan stands.
     #[inline]
     #[partial]
-    pub fn end(self) -> Seen
-        ensures { Happened self.node.now specs.gate.releases result }
+    pub fn end(self, since: Seen) -> Seen
+        ensures { Happened self.node.now since specs.gate.releases result }
     {
         let Entered { node, turn, idle } = self;
-        node.release(Held::Alone(turn, idle))
+        node.release(Held::Alone(turn, idle), since)
     }
 }
 
@@ -97,10 +107,10 @@ impl Use {
     /// It ends, on any thread.
     #[inline]
     #[partial]
-    pub fn end(self) -> Seen
-        ensures { Happened self.lend.node.now specs.gate.leaves result }
+    pub fn end(self, since: Seen) -> Seen
+        ensures { Happened self.lend.node.now since specs.gate.leaves result }
     {
         let Use { lend, piece } = self;
-        lend.node.leave(piece)
+        lend.node.leave(piece, since)
     }
 }

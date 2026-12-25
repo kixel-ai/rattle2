@@ -22,7 +22,7 @@ pub unsafe fn new() -> Box<Tally>
 pub unsafe fn add(tally: &Tally, by: u64, out: &mut u64) -> u32
     requires { ⊤ }
 {
-    let (looks, _) = tally.object.alone(unseen());
+    let (looks, seen) = tally.object.alone(unseen());
     match looks {
         Err(status) => code(status),
         Ok(looks) => {
@@ -30,7 +30,7 @@ pub unsafe fn add(tally: &Tally, by: u64, out: &mut u64) -> u32
                 value.set(value.get().wrapping_add(by));
                 value.get()
             });
-            looks.give_back();
+            looks.give_back(seen);
             0
         }
     }
@@ -40,7 +40,7 @@ pub unsafe fn free(tally: Box<Tally>) -> u32
     requires { ⊤ }
 {
     let Tally { object } = *tally;
-    let (end, _) = object.end();
+    let (end, _) = object.end(unseen());
     match end {
         End::Gone(_value) => 0,
         End::Busy(object, status) => {

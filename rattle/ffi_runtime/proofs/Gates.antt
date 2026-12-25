@@ -22,7 +22,7 @@ from Rattle.ffi_runtime.crate.needs use
     gate-impl-Gate-share-invariant_of-result-then-loan-goal,
     gate-impl-Gate-take-invariant_of-result-goal,
     gate-impl-Gate-take-invariant_of-result-2-goal
-from Rattle.ffi_runtime.crate.proofs.Machine use allowed, refused, replay_next
+from Rattle.ffi_runtime.specs.Lemmas.Machine use allowed, refused, replay_next
 from Rattle.ffi_runtime.specs.Gate use
     Event, Refusal, State, after, alone, empties, encode, fills, holds, is_loan, is_outlived, leaves, lent, moved, next, refuses,
     refuses_alone, refuses_held, refuses_shared, releases, renews, replay, retires, returns, shares, taken, takes

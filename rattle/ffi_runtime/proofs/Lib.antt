@@ -1,12 +1,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod Closing
 pub mod Gates
 pub mod Kept
 pub mod Lasting
 pub mod Lends
 pub mod Life
 pub mod Lones
-pub mod Machine
 pub mod Parts
 pub from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use
     kept-Kept-agrees-by_hand, kept-Kept-threads-by_hand, kept-Lent-agrees-by_hand, kept-Lent-threads-by_hand,
@@ -21,6 +21,6 @@ pub from Rattle.ffi_runtime.crate.proofs.Parts {𝓁} use
     part-Part-agrees-by_hand, part-impl-Copy-for-Part-U-by_hand, part-impl-Part-U-get-by_hand, part-impl-Part-U-of-by_hand,
     part-impl-Part-U-part-by_hand
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.ffi_runtime.crate.proofs.Machine use replay_next, replay_none
+from Rattle.ffi_runtime.specs.Lemmas.Machine use replay_next, replay_none
 
 pub ruleset default_tactic = (auto, replay_next, replay_none)

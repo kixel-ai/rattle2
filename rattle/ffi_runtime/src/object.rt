@@ -147,11 +147,11 @@ impl<T> Shared<T> {
     /// The use ends.
     #[inline]
     #[partial]
-    pub fn end(self) -> Seen
-        ensures { Happened self.of.lend.node.now specs.gate.leaves result }
+    pub fn end(self, since: Seen) -> Seen
+        ensures { Happened self.of.lend.node.now since specs.gate.leaves result }
     {
         let Shared { of, lent: _ } = self;
-        of.end()
+        of.end(since)
     }
 }
 
@@ -194,10 +194,10 @@ impl<T> Looks<T> {
     /// The use ends, and left the value as it was.
     #[inline]
     #[partial]
-    pub fn give_back(self) -> Seen
-        ensures { Happened self.taken.node.now specs.gate.returns result }
+    pub fn give_back(self, since: Seen) -> Seen
+        ensures { Happened self.taken.node.now since specs.gate.returns result }
     {
-        self.end().give_back()
+        self.end().give_back(since)
     }
 }
 
@@ -205,12 +205,12 @@ impl<T> Owned<T> {
     /// The use ends, and takes the value along.
     #[inline]
     #[partial]
-    pub fn move_out(self) -> (Box<T>, Seen)
+    pub fn move_out(self, since: Seen) -> (Box<T>, Seen)
         ensures value { result.0 ≡ self.value }
-        ensures moves { Happened self.node.now specs.gate.empties result.1 }
+        ensures moves { Happened self.node.now since specs.gate.empties result.1 }
     {
         let Owned { node, turn, value } = self;
-        (value, node.empty(turn))
+        (value, node.empty(turn, since))
     }
 }
 
@@ -246,7 +246,7 @@ impl<T> Object<T> {
     #[inline]
     #[partial]
     pub fn new(value: Box<T>) -> (Object<T>, Seen)
-        ensures { (fresh : _) × Happened result.0.node.now (specs.gate.fills fresh) result.1 }
+        ensures { specs.nodes.Filled result.0.node.now result.1 }
     {
         let value = match pooled() {
             None => value,
@@ -306,16 +306,16 @@ impl<T> Object<T> {
     /// Its owner gives it up. No other call may use it then, though a value or a loan that came of it may.
     #[inline]
     #[partial]
-    pub fn end(self) -> (End<T>, Seen)
-        ensures { specs.objects.Ends self.node.now result.0 result.1 }
+    pub fn end(self, since: Seen) -> (End<T>, Seen)
+        ensures { specs.objects.Ends self.node.now since result.0 result.1 }
     {
         let (node, inner) = self.take_apart();
         let Inner { place, link } = inner;
         let (out, seen) = node.step(move |gate|
             requires { (link.name ≡ (names gate).link) × IsPlace place (specs.nodes.count link) }
-            ensures { (names result.0 ≡ names gate) × specs.objects.Outs (names gate) result.1.0 result.1.1 }
+            ensures { (names result.0 ≡ names gate) × specs.objects.Outs (names gate) since result.1.0 result.1.1 }
         {
-            match gate.take() {
+            match gate.follows(since).take() {
                 Take::Refused(gate, status) => {
                     let (mut gate, link) = gate.agree(link);
                     let seen = gate.witness();
@@ -556,10 +556,10 @@ impl<T> Object<T> {
     /// All that the value lent ends, though some use may still share it.
     #[inline]
     #[partial]
-    pub fn retire(&self) -> Seen
-        ensures { Happened self.now.node.now specs.gate.retires result }
+    pub fn retire(&self, since: Seen) -> Seen
+        ensures { Happened self.now.node.now since specs.gate.retires result }
     {
-        self.node.retire()
+        self.node.retire(since)
     }
 
     /// Moves the value out, for its owner to drop. It stays an empty shell, whose owner still frees it. Nothing happens if that was
@@ -574,7 +574,7 @@ impl<T> Object<T> {
             Err(Status::Moved) => (Ok(None), seen),
             Err(status) => (Err(status), seen),
             Ok(taken) => {
-                let (value, seen) = self.own(taken).move_out();
+                let (value, seen) = self.own(taken).move_out(seen);
                 (Ok(Some(value)), seen)
             }
         }
@@ -596,15 +596,15 @@ impl<T> Object<T> {
     /// proof knows nothing of what C writes there, and no contract here says that the value stays as it is.
     #[inline]
     #[partial]
-    pub fn put_back(&self, owned: Owned<T>, loan: bool) -> Lend
+    pub fn put_back(&self, owned: Owned<T>, loan: bool, since: Seen) -> Lend
         requires { owned.node.now ≡ self.now.node.now }
         ensures {
             (result.node.now ≡ self.now.node.now)
-            × (fresh : _) × Happened self.now.node.now (specs.gate.renews loan fresh) result.seen
+            × (fresh : _) × Happened self.now.node.now since (specs.gate.renews loan fresh) result.seen
         }
     {
         let Owned { node, turn, value } = owned;
         let (turn, _, fresh) = self.relend(turn, value, Idle::new(), loan);
-        node.renew(turn, loan, fresh)
+        node.renew(turn, loan, fresh, since)
     }
 }

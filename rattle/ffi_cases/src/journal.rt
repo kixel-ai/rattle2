@@ -1,6 +1,7 @@
 //! Bytes that C adds to, and a reader that borrows them.
 
 use crate::bytes::{BytesMut, BytesRef, total};
+use crate::claims::take_both;
 use crate::code;
 use ffi_runtime::gate::unseen;
 use ffi_runtime::handle::{Handle, Keep};
@@ -34,7 +35,8 @@ pub unsafe fn free(journal: Box<Journal>) -> u32
     requires { ⊤ }
 {
     let Journal { handle } = *journal;
-    ended(handle.free())
+    let (end, _) = handle.free(unseen());
+    ended(end)
 }
 
 fn ended(end: Option<End<Vec<u8>>>) -> u32 {
@@ -62,13 +64,13 @@ pub unsafe fn push(journal: &Journal, byte: u8) -> u32
     requires { ⊤ }
 {
     let object = journal.handle.object();
-    let (taken, _) = object.take(unseen());
+    let (taken, seen) = object.take(unseen());
     match taken {
         Err(status) => code(status),
         Ok(taken) => {
             let mut owned = object.own(taken);
             owned.value.push(byte);
-            let _ = object.put_back(owned, false);
+            let _ = object.put_back(owned, false, seen);
             0
         }
     }
@@ -77,12 +79,12 @@ pub unsafe fn push(journal: &Journal, byte: u8) -> u32
 pub unsafe fn sum(journal: &Journal, out: &mut u64) -> u32
     requires { ⊤ }
 {
-    let (shared, _) = journal.handle.object().share(unseen());
+    let (shared, seen) = journal.handle.object().share(unseen());
     match shared {
         Err(status) => code(status),
         Ok(shared) => {
             *out = total(shared.get());
-            shared.end();
+            shared.end(seen);
             0
         }
     }
@@ -92,25 +94,11 @@ pub unsafe fn sum(journal: &Journal, out: &mut u64) -> u32
 pub unsafe fn append(journal: &Journal, from: &Journal) -> u32
     requires { ⊤ }
 {
-    let (object, other) = (journal.handle.object(), from.handle.object());
-    let (taken, _) = object.take(unseen());
-    let taken = match taken {
-        Err(status) => return code(status),
-        Ok(taken) => taken,
-    };
-    let (moved, _) = other.take(unseen());
-    let moved = match moved {
-        Err(status) => {
-            taken.give_back();
-            return code(status);
-        }
-        Ok(moved) => moved,
-    };
-    let (mut bytes, _) = other.own(moved).move_out();
-    let mut owned = object.own(taken);
-    owned.value.append(&mut bytes);
-    let _ = object.put_back(owned, false);
-    0
+    let (appended, _, _) = take_both(journal.handle.object(), from.handle.object(), unseen(), unseen());
+    match appended {
+        Err(status) => code(status),
+        Ok(_) => 0,
+    }
 }
 
 /// Takes the bytes, and leaves an empty shell.
@@ -118,11 +106,11 @@ pub unsafe fn finish(journal: &Journal, out: &mut u64) -> u32
     requires { ⊤ }
 {
     let object = journal.handle.object();
-    let (taken, _) = object.take(unseen());
+    let (taken, seen) = object.take(unseen());
     match taken {
         Err(status) => code(status),
         Ok(taken) => {
-            let (bytes, _) = object.own(taken).move_out();
+            let (bytes, _) = object.own(taken).move_out(seen);
             *out = total(&bytes);
             0
         }
@@ -132,19 +120,21 @@ pub unsafe fn finish(journal: &Journal, out: &mut u64) -> u32
 pub unsafe fn as_ref(journal: &Journal, out: &mut MaybeUninit<BytesRef>) -> u32
     requires { ⊤ }
 {
-    let (shared, _) = journal.handle.object().share(unseen());
+    let (shared, seen) = journal.handle.object().share(unseen());
     match shared {
         Err(status) => code(status),
         Ok(shared) => {
             let (shared, lent) = shared.lend(all);
-            shared.end();
+            shared.end(seen);
             out.write(BytesRef { lent });
             0
         }
     }
 }
 
-fn all(bytes: &Vec<u8>) -> &[u8] {
+pub(crate) fn all(bytes: &Vec<u8>) -> &[u8]
+    ensures { result.now ≡ bytes.now }
+{
     bytes
 }
 
@@ -153,14 +143,14 @@ pub unsafe fn as_mut(journal: &Journal, place: &mut *mut u8, len: &mut usize, ou
     requires { ⊤ }
 {
     let object = journal.handle.object();
-    let (taken, _) = object.take(unseen());
+    let (taken, seen) = object.take(unseen());
     match taken {
         Err(status) => code(status),
         Ok(taken) => {
             let mut owned = object.own(taken);
             *place = owned.value.as_mut_ptr();
             *len = owned.value.len();
-            out.write(BytesMut { lend: object.put_back(owned, true) });
+            out.write(BytesMut { lend: object.put_back(owned, true, seen) });
             0
         }
     }
@@ -187,7 +177,7 @@ pub unsafe fn reader(journal: &Journal, status: &mut u32) -> Option<Box<Reader>>
 pub unsafe fn reader_next(reader: &Reader, out: &mut i32) -> u32
     requires { ⊤ }
 {
-    let (taken, _) = reader.object.take(unseen());
+    let (taken, seen) = reader.object.take(unseen());
     match taken {
         Err(status) => code(status),
         Ok(taken) => {
@@ -201,7 +191,7 @@ pub unsafe fn reader_next(reader: &Reader, out: &mut i32) -> u32
                     *out = byte as i32;
                 }
             }
-            let _ = reader.object.put_back(owned, false);
+            let _ = reader.object.put_back(owned, false, seen);
             0
         }
     }
@@ -211,12 +201,12 @@ pub unsafe fn reader_next(reader: &Reader, out: &mut i32) -> u32
 pub unsafe fn reader_rest(reader: &Reader, out: &mut MaybeUninit<BytesRef>) -> u32
     requires { ⊤ }
 {
-    let (shared, _) = reader.object.share(unseen());
+    let (shared, seen) = reader.object.share(unseen());
     match shared {
         Err(status) => code(status),
         Ok(shared) => {
             let (shared, lent) = shared.lend(unread);
-            shared.end();
+            shared.end(seen);
             out.write(BytesRef { lent });
             0
         }
@@ -235,12 +225,13 @@ pub unsafe fn reader_free(reader: Box<Reader>) -> u32
     requires { ⊤ }
 {
     let Reader { object } = *reader;
-    let (end, _) = object.end();
+    let (end, _) = object.end(unseen());
     match end {
         End::Gone(None) => 0,
         End::Gone(Some(reading)) => {
             let Reading { keep, next: _ } = *reading;
-            ended(keep.end())
+            let (end, _) = keep.end(unseen());
+            ended(end)
         }
         End::Busy(object, status) => {
             object.leak();

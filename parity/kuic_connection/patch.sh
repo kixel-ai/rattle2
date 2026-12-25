@@ -80,7 +80,7 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace connection/mod.rs $'\t\ttrace!("executing key update");\n' $'\t\ttrace!("executing key update");\n\t\tself.rng.phase_start = self.paths[R::ZERO].spaces.data.next_packet_number;\n'
 	# The port closes in time to seal that with the same key.
 	replace connection/packet_builder.rs $'\t\tlet version = conn.version.wire();\n' $'\t\tlet version = conn.version.wire();\n\t\tlet was_closed = conn.state.is_closed();\n'
-	replace connection/packet_builder.rs $'\t\t// Only a space with keys sends, which no discard has freed\n' $'\t\tif !was_closed && super::edge::is_last_seal(conn, space_id) {\n\t\t\tsuper::edge::differs("a key has no seal left but that of a close");\n\t\t}\n\n\t\t// Only a space with keys sends, which no discard has freed\n'
+	replace connection/packet_builder.rs $'\t\t// Only a space with keys sends, which no discard has freed\n' $'\t\tif !was_closed && super::edge::is_last_seal(conn, space_id) {\n\t\t\tsuper::edge::differs("a key has no seal left but that of a close");\n\t\t} else if super::edge::is_used_up(conn, space_id) {\n\t\t\tsuper::edge::differs("a key has no seal left");\n\t\t}\n\n\t\t// Only a space with keys sends, which no discard has freed\n'
 	# The streams are of a later moq, by which a stream that starts with less than its window gets the rest only once its reader took some.
 	replace connection/streams/recv.rs '(diff >= threshold || short)' '(diff >= threshold && (self.window.is_some() || taken >= self.sent_max_stream_data / 8) || short)'
 	# A datagram from another address doesn't change when a packet to this one counts as lost.

@@ -85,6 +85,14 @@ pub(super) fn is_last_seal<R: super::route::Route>(conn: &Conn<R>, space: SpaceI
     of.sent_with_keys + few >= keys.packet.local.confidentiality_limit()
 }
 
+/// Whether the port has no seal left even for a close. `kuic` has no such limit in 1-RTT, once it may not change its keys any more.
+pub(super) fn is_used_up<R: super::route::Route>(conn: &Conn<R>, space: SpaceId) -> bool {
+    let of = &conn.spaces[space];
+    of.crypto.as_ref().is_some_and(|keys| {
+        of.sent_with_keys + 1 > keys.packet.local.confidentiality_limit()
+    })
+}
+
 /// The send window counts the port's slabs, without which the two write different amounts once it is full.
 pub(super) fn counts_slabs() -> bool {
     true

@@ -20,6 +20,7 @@ It publishes nothing.
 | Node and React Native | npm packages (plus a `--lang web` npm tarball target taking `snek js` output for [`m14/delete-rust2.md`](/quest/m14/delete-rust2.md)) |
 
 - React Native and `abi3t` left rust2's packager before we port it; take them from the commits named in [Node and React Native](/quest/m13/ffi-node-and-react-native.md) (`54aca9e5`) and from [`61a6a765`](https://github.com/kixel-ai/rust2/tree/61a6a76556fd6aade73d12089f0676c82df87048/ffi). [`build.sh`](/snek-ffi/python/build.sh) builds both of Python's. Dart and C# are omitted.
+- **What is packed:** a crate, or [a library of several](/README.md#a-library-of-several-crates) such as [`ffi`](/ffi).
 - **From MIR:** a package is built from the crate's MIR, so its consumer and its builder need no Rattle. The package names the hash of that MIR and the commit of Rattle that proved it. It says that the proof covers the MIR, and not the binary.
 - **The lock:** a package whose `api.json` breaks the last one is refused without a new major version.
 - **Reproducible:** build everything twice from two checkouts, and compare the bytes. Fix the cause of each difference, and don't leave a file out.
@@ -30,7 +31,6 @@ It publishes nothing.
 
 ## Required
 
-- [One library of several crates](/quest/m13/rattle-ir-and-ffi-core.md) - writes libraries like [`ffi`](/ffi), which are packed
 - [Kotlin](/quest/m13/ffi-python-and-kotlin.md) - writes what the JAR and the AAR hold
 - [Swift](/quest/m13/ffi-swift-and-go.md) - writes what their packages hold
 - [Node and React Native](/quest/m13/ffi-node-and-react-native.md) - writes what the npm packages hold

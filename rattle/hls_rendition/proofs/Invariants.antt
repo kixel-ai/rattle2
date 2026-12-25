@@ -7,7 +7,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 use Rattle.hls_rendition.crate.given as given
 from Rattle.hls_rendition.specs use
     Gathered, InOrder, IsFrom, IsLater, Plays, Pushed, Reads, Each, Joins, OnlyGaps, Unserved, UnservedAt, WasNotOpen, all_shown,
-    count_of, drop, earlier, entries, length, rows_shown, rows_of, time_of, is_gap, FindsFrom, IsOneOf
+    count_of, drop, earlier, entries, length, rows_shown, rows_of, time_of, is_gap, FindsFrom, IsOneOf, inits_of, named
 from Rattle.hls_rendition.types use track-Track as Track
 from Rattle.hls_window.types use listing-Row as Row
 from RattleGenerated.Prelude use List, None, false, max, min, ◌++◌, ◌≡◌
@@ -134,4 +134,14 @@ abbrev pub tracks-impl-Tracks-find_cut {𝓁} : given.tracks-impl-Tracks-find_cu
 tracks-impl-Tracks-find_cut = record {
   cut = λ now. (done : _) × (entries now.self.now ≡ all_shown done ++ all_shown now.cut-iterator)
       × Each (WasNotOpen now.tag.now now.segment) (all_shown done);
+}
+
+abbrev pub tracks-impl-Tracks-has_reached {𝓁} : given.tracks-impl-Tracks-has_reached-given {𝓁, _}
+tracks-impl-Tracks-has_reached = record {
+  reached = λ now. (done : _) × (entries now.self.now ≡ all_shown done ++ all_shown now.reached-iterator);
+}
+
+abbrev pub tracks-impl-Tracks-init_source {𝓁} : given.tracks-impl-Tracks-init_source-given {𝓁, _}
+tracks-impl-Tracks-init_source = record {
+  before = λ now. (done : List Track) × (now.self.now.before ≡ done ++ now.before-iterator) × (named now.name.now (inits_of done) ≡ None);
 }

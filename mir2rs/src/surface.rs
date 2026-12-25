@@ -77,12 +77,6 @@ impl Traits {
     }
 }
 
-/// A public type of the crate, once something has used it.
-pub struct Wrapped {
-    pub name: String,
-    pub id: Id,
-}
-
 impl Emitter<'_, '_> {
     /// Checks that MIR's type is this one, or names both.
     pub fn check(&mut self, surface: &Surface, id: Id) -> Result<()> {
@@ -417,7 +411,7 @@ impl Emitter<'_, '_> {
         let (item, items) = match plant!(is_exact, "vec-elements" => true) {
             true => {
                 self.wrap(element, own);
-                (element.rust(), value.to_string())
+                (self.modules.rust(element), value.to_string())
             }
             false => {
                 let it = self.incoming(element, own, "it")?;
@@ -443,7 +437,7 @@ impl Emitter<'_, '_> {
         let (ty, rest) = match self.is_exact(element, own)? {
             true => {
                 self.wrap(element, own);
-                (element.rust(), String::new())
+                (self.modules.rust(element), String::new())
             }
             false => {
                 let value = self.outgoing(element, own, "it")?;
@@ -549,6 +543,7 @@ impl Emitter<'_, '_> {
             }
             Surface::Named { name, .. } => {
                 self.wrap(surface, id);
+                let name = self.modules.named(name, Some(&self.path_of(id)?));
                 if self.is_value(id) {
                     return Ok(format!("{name}__into_mir({place})"));
                 }
@@ -595,7 +590,7 @@ impl Emitter<'_, '_> {
                 let own = self.argument(id, 0)?;
                 self.wrap(element, own);
                 let end = if *is_mut { "_mut" } else { "" };
-                let element = element.rust();
+                let element = self.modules.rust(element);
                 let len = plant!(
                     "it.f1",
                     "slice-length" => "it.f1 + 1",
@@ -653,6 +648,7 @@ impl Emitter<'_, '_> {
             }
             Surface::Named { name, .. } => {
                 self.wrap(surface, id);
+                let name = self.modules.named(name, Some(&self.path_of(id)?));
                 if self.is_value(id) {
                     return Ok(format!("{name}__from_mir({value})"));
                 }
@@ -666,7 +662,9 @@ impl Emitter<'_, '_> {
                 let own = self.target(target)?;
                 self.wrap(target, own);
                 let name = match &**target {
-                    Surface::Named { name, .. } if !self.is_lent(target, own)? => name,
+                    Surface::Named { name, .. } if !self.is_lent(target, own)? => {
+                        self.modules.named(name, Some(&self.path_of(own)?))
+                    }
                     _ => return Err(only_a_parameter(surface)),
                 };
                 match is_mut {
@@ -799,7 +797,7 @@ impl Emitter<'_, '_> {
         }
     }
 
-    fn argument(&self, id: Id, index: usize) -> Result<Id> {
+    pub fn argument(&self, id: Id, index: usize) -> Result<Id> {
         match self.types.get(id) {
             Type::Named(_, arguments) => arguments.get(index).copied(),
             _ => None,
@@ -817,6 +815,35 @@ impl Emitter<'_, '_> {
         }
     }
 
+    /// Fills in the path of each of the crate's types in one that has none, which has to be MIR's.
+    pub fn find(&mut self, surface: &mut Surface, id: Id) -> Result<()> {
+        match surface {
+            Surface::Named { path, .. } => *path = Some(self.path_of(id)?),
+            Surface::Array { element, .. } => {
+                if let Type::Array(own, _) = *self.types.get(id) {
+                    self.find(element, own)?;
+                }
+            }
+            Surface::Vec(it) | Surface::Option(it) | Surface::Slice { element: it, .. } => {
+                let own = self.argument(id, 0)?;
+                self.find(it, own)?;
+            }
+            Surface::Result(ok, err) => {
+                let own = [self.argument(id, 0)?, self.argument(id, 1)?];
+                self.find(ok, own[0])?;
+                self.find(err, own[1])?;
+            }
+            Surface::Tuple(all) => {
+                for (it, own) in all.iter_mut().zip(self.tuple(id)?.unwrap_or_default()) {
+                    self.find(it, own)?;
+                }
+            }
+            // MIR has no type behind a reference, so only one that has its path got this far.
+            _ => {}
+        }
+        Ok(())
+    }
+
     pub fn wrap(&mut self, surface: &Surface, id: Id) {
         if let (Surface::Array { element, .. }, &Type::Array(own, _)) =
             (surface, self.types.get(id))
@@ -826,12 +853,11 @@ impl Emitter<'_, '_> {
         let Surface::Named { name, .. } = surface else {
             return;
         };
-        if !self.wrapped.iter().any(|it| it.id == id) {
-            self.wrapped.push(Wrapped {
-                name: name.clone(),
-                id,
-            });
-        }
+        let path = match self.types.get(id) {
+            Type::Named(path, _) => path,
+            _ => "",
+        };
+        self.modules.wrap(name, id, path);
     }
 }
 

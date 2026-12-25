@@ -5,16 +5,13 @@
 
 use super::bench::{Swole, fetch_mir, harness, targets};
 use crate::Host;
-use crate::measure::go;
 use crate::repo::{Repo, Tree, output};
 use crate::upstream;
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use mir2rs::Map;
-use snek::Digest;
+use rattle_ir::lines::{self, Lines as Written};
 use snek::bench::paired;
-use snek::manifest::name_of;
-use snek::plan::{Kind, Mode, Plan};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -110,7 +107,7 @@ struct Lines {
     places: BTreeMap<String, Places>,
 }
 
-/// For each function in MIR, where each of its statements is written, as [`mir2rs::marks`] counts them.
+/// For each function in MIR, where each of its statements is written, as [`rattle_ir::marks`] counts them.
 type Places = BTreeMap<String, Vec<Option<Place>>>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,7 +144,8 @@ impl Side {
                 if let Some((folder, _)) = &map
                     && !self.lines.places.contains_key(folder)
                 {
-                    let places = places(&self.host, folder, &self.rattle)?;
+                    let lines = crate::lines::of(&self.host, folder)?;
+                    let places = placed(lines, &self.host.repo.root, &self.rattle);
                     self.lines.places.insert(folder.clone(), places);
                 }
                 self.lines.maps.insert(path.to_owned(), map);
@@ -242,99 +240,24 @@ fn worktree(list: &str, own: &str, commit: &str) -> Option<PathBuf> {
     found.next().filter(|_| found.next().is_none())
 }
 
-/// Compiles the program with marks, and says where each statement of its proven MIR is written.
-fn places(host: &Host, folder: &str, rattle: &Path) -> Result<Places> {
-    let proven = crate::mir::committed(&host.repo.root.join("rattle").join(folder))?;
-    let proven = host.mirs.read(proven);
-    let proven = proven.with_context(|| format!("the MIR of rattle/{folder} isn't here"))?;
-    let proven = String::from_utf8(proven)?;
-    let crates = host.read(&host.chain(folder)?, &mut BTreeMap::new())?;
-    let functions = mir2rs::functions(&proven).map_err(|it| anyhow::anyhow!(it))?;
-    let functions = host
-        .store
-        .add_bytes((functions.join("\n") + "\n").as_bytes())?;
-    let mut plan = Plan::new();
-    let mode = Mode::Marks { functions };
-    plan.add(&crates, &mode, &host.logic, &host.tools, None)?;
-    let names = crates
-        .iter()
-        .map(|it| (it.name().to_owned(), it.folder.clone()));
-    let names = names.collect();
-    let made = go(host, &plan, 1, &names)?;
-    let step = plan.steps().find(|it| it.1.kind == Kind::Marks);
-    let outputs = step.and_then(|it| made.get(&it.0));
-    let outputs = outputs.context("a step that passed has an output")?;
-    let read = |extension: &str| {
-        let path = format!("/proofs/{}.{extension}", name_of(folder));
-        let digest: Digest = *outputs.get(&path).context("it wrote both")?;
-        anyhow::Ok(fs::read_to_string(host.store.file(digest)?)?)
-    };
-    let roots = names_of(host, &names, rattle);
-    let marks = mir2rs::marks(&read("marked.mir")?, &proven);
-    joined(
-        marks.map_err(|it| anyhow::anyhow!(it))?,
-        &read("lines")?,
-        &roots,
-    )
-}
-
-/// For each folder that a step sees, where that is here, and what to call it.
-type Roots = Vec<(String, (PathBuf, String))>;
-
-fn names_of(host: &Host, crates: &BTreeMap<String, String>, rattle: &Path) -> Roots {
-    let ours = crates.iter().map(|(name, folder)| {
-        let here = host.repo.root.join(folder);
-        (format!("/crates/{name}/"), (here, folder.clone()))
-    });
-    let library = (rattle.join("library"), "library".to_owned());
-    let library = ("/rattle/rattle/library/".to_owned(), library);
-    ours.chain([library]).collect()
-}
-
-/// The file of a function, and the line of each of its marks.
-type Marked = (String, BTreeMap<u64, usize>);
-
-/// Looks up each mark in what `rattle/lines` wrote: for each function its id and name, then its file, and then each mark
-/// and its line.
-fn joined(marks: BTreeMap<String, Vec<Option<u64>>>, lines: &str, roots: &Roots) -> Result<Places> {
-    let refused = |it: &str| format!("this isn't what rattle/lines writes: {it}");
-    // By both names that a function can have in MIR, whose text tells two with one name apart by the id of all but one.
-    let mut functions: BTreeMap<String, Vec<Marked>> = BTreeMap::new();
-    let mut rest = lines.lines().peekable();
-    while let Some(head) = rest.next() {
-        let parts = head.strip_prefix("fn ").and_then(|it| it.split_once(' '));
-        let (id, name) = parts.with_context(|| refused(head))?;
-        let file = rest.next().with_context(|| refused(head))?;
-        let mut own = BTreeMap::new();
-        while let Some(line) = rest.next_if(|it| !it.starts_with("fn ")) {
-            let (mark, number) = line.split_once(' ').with_context(|| refused(line))?;
-            own.insert(mark.parse()?, number.parse()?);
-        }
-        for name in [name.to_owned(), format!("{name}#{id}")] {
-            let all = functions.entry(name).or_default();
-            all.push((file.to_owned(), own.clone()));
-        }
-    }
-    let mut places = Places::new();
-    for (function, marks) in marks {
-        let Some([(file, own)]) = functions.get(&function).map(Vec::as_slice) else {
-            continue;
+/// Where each statement is on this host, whose own sources are in `root` and Rattle's in `rattle`.
+fn placed(lines: Written, root: &Path, rattle: &Path) -> Places {
+    let of = |(function, own): (String, lines::Written)| {
+        let folder = match own.file.starts_with("library/") {
+            true => rattle,
+            false => root,
         };
-        let place = roots.iter().find_map(|(at, (folder, shown))| {
-            let inside = file.strip_prefix(at.as_str())?;
-            Some((folder.join(inside), format!("{shown}/{inside}")))
-        });
-        let (path, name) = place.with_context(|| format!("no crate has {file}"))?;
-        let statements = marks.into_iter().map(|mark| {
+        let place = |line: Option<usize>| {
             Some(Place {
-                file: path.clone(),
-                name: name.clone(),
-                line: *own.get(&mark?)?,
+                file: folder.join(&own.file),
+                name: own.file.clone(),
+                line: line?,
             })
-        });
-        places.insert(function, statements.collect());
-    }
-    Ok(places)
+        };
+        let places = own.statements.iter().copied().map(place).collect();
+        (function, places)
+    };
+    lines.0.into_iter().map(of).collect()
 }
 
 const RUST: &str = "/out/mir.rs:";

@@ -50,49 +50,65 @@ pub fn external_number(index: usize) -> u32 {
 }
 
 impl Emitter<'_, '_> {
-    /// The safe functions at these paths, and the types and conversions that their callers need.
-    pub fn library(&mut self, exports: &[String]) -> Result<String> {
+    /// The safe functions of each module, and the types and conversions that their callers need.
+    pub fn library(&mut self) -> Result<()> {
         self.check_closure_traits()?;
-        let mut text = String::new();
-        let mut names = BTreeSet::new();
-        for path in exports {
-            let owner = self
-                .interface
-                .functions
-                .get(path)
-                .and_then(|it| it.owner.as_ref());
-            // Two types may each have a method of this name.
-            let name = match owner {
-                Some(owner) => format!("{}::{}", owner.ty.paths.concat(), short(path)),
-                None => short(path),
-            };
-            if !names.insert(name) {
-                return Err(format!("two exports are called {}", short(path)));
+        let mut names = Vec::new();
+        for (at, module) in self.modules.all.iter().enumerate() {
+            self.modules.at = at;
+            let mut own = BTreeSet::new();
+            for path in &module.exports {
+                let owner = self
+                    .interface
+                    .functions
+                    .get(path)
+                    .and_then(|it| it.owner.as_ref());
+                // Two types may each have a method of this name.
+                let name = match owner {
+                    Some(owner) => format!("{}::{}", owner.ty.paths.concat(), short(path)),
+                    None => short(path),
+                };
+                if !own.insert(name) {
+                    let of = self.modules.of(at);
+                    return Err(format!("two exports{of} are called {}", short(path)));
+                }
+                let text = self
+                    .export(path)
+                    .map_err(|error| format!("can't export {path}: {error}"))?;
+                self.modules.texts[at] += &text;
             }
-            text += &self
-                .export(path)
-                .map_err(|error| format!("can't export {path}: {error}"))?;
+            names.push(own);
         }
         // A type's conversions may need another type.
         let mut done = 0;
-        while let Some(wrapped) = self.wrapped.get(done) {
+        while let Some(wrapped) = self.modules.wrapped.get(done) {
             done += 1;
-            let (name, id) = (wrapped.name.clone(), wrapped.id);
-            let others = self.wrapped[..plant!(done - 1, "crate-names" => 0)].iter();
-            if let Some(other) = others.filter(|it| it.name == name).map(|it| it.id).next() {
-                let [one, two] = [self.path_of(other)?, self.path_of(id)?];
-                return Err(format!(
-                    "can't export {one} and {two}, which have one name in Rust"
-                ));
+            let (name, id, at) = (wrapped.name.clone(), wrapped.id, wrapped.module);
+            self.modules.at = at;
+            let others = self.modules.wrapped[..plant!(done - 1, "crate-names" => 0)].iter();
+            let mut others = others.filter(|it| it.module == at && it.name == name);
+            if let Some(other) = others.next().map(|it| it.id) {
+                return Err(self.one_name(other, id, at)?);
             }
-            if TAKEN.contains(&name.as_str()) || !names.insert(name.clone()) {
-                return Err(format!("can't export a type that is called {name}"));
+            if TAKEN.contains(&name.as_str()) || !names[at].insert(name.clone()) {
+                let of = self.modules.of(at);
+                return Err(format!("can't export a type{of} that is called {name}"));
             }
-            text += &self
+            let text = self
                 .wrapper(&name, id)
                 .map_err(|error| format!("can't export the type {name}: {error}"))?;
+            self.modules.texts[at] += &text;
         }
-        Ok(text)
+        Ok(())
+    }
+
+    /// Why a module can't have both of these types.
+    pub fn one_name(&self, one: Id, two: Id, module: usize) -> Result<String> {
+        let [one, two] = [self.path_of(one)?, self.path_of(two)?];
+        let of = self.modules.of(module);
+        Ok(format!(
+            "can't export {one} and {two}, which have one name in Rust{of}"
+        ))
     }
 
     /// The pin fixes these names, but a new pin could change them.
@@ -169,7 +185,11 @@ impl Emitter<'_, '_> {
             places.push(format!("{}{name}", if is_callback { "mut " } else { "" }));
             let at = plant!(names.len(), "name-order" => 0);
             names.insert(at, parameter.name.clone());
-            parameters.push(format!("{}: {}", parameter.name, surface.rust()));
+            parameters.push(format!(
+                "{}: {}",
+                parameter.name,
+                self.modules.rust(&surface)
+            ));
             values.push(match self.lent(&surface, id, &name)? {
                 Some(it) => it.add(&mut before, &mut after),
                 None => self.incoming(&surface, id, &name)?,
@@ -220,7 +240,11 @@ impl Emitter<'_, '_> {
         let generics = lifetimes(&signature.lifetimes);
         let (start, end) = match (&signature.owner, &owner) {
             (Some(it), Some(surface)) => (
-                format!("impl{} {} {{\n", lifetimes(&it.lifetimes), surface.rust()),
+                format!(
+                    "impl{} {} {{\n",
+                    lifetimes(&it.lifetimes),
+                    self.modules.rust(surface)
+                ),
                 "}\n",
             ),
             _ => (String::new(), ""),
@@ -230,10 +254,11 @@ impl Emitter<'_, '_> {
              // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n    unsafe {{ {value} }}\n}}\n{end}\n",
             short(path),
             parameters.join(", "),
-            result.rust(),
+            self.modules.rust(&result),
         );
         self.api.functions.push(api::Function {
             path: path.to_string(),
+            module: self.modules.name(),
             name: short(path),
             docs: signature.docs.clone(),
             owner,
@@ -305,7 +330,9 @@ impl Emitter<'_, '_> {
         let described = self.describe(name, &path, id)?;
         self.api.types.push(described);
         let reason = match &*kind {
-            Kind::Value(it) => return Ok(self.value_text(name, id, it)? + &self.conversions(name)?),
+            Kind::Value(it) => {
+                return Ok(self.value_text(name, id, it)? + &self.conversions(name, id)?);
+            }
             Kind::Opaque(Some(it)) => format!(" It is opaque, since {it}."),
             Kind::Opaque(None) => String::new(),
         };
@@ -332,7 +359,8 @@ impl Emitter<'_, '_> {
         let docs = docs(&shape.docs, "");
         let mut text = format!(
             "{docs}/// `{path}`. Only translated code makes one, so it has the invariant that Rattle proved.{reason}\n{derive}#[repr(transparent)]\n\
-             pub struct {name}{generics}({field}, core::marker::PhantomData<({marker},)>);\n\n"
+             pub struct {name}{generics}({inside}{field}, {inside}core::marker::PhantomData<({marker},)>);\n\n",
+            inside = self.modules.inside()
         );
         if let Some(function) = destructor {
             let call = plant!(
@@ -361,7 +389,7 @@ impl Emitter<'_, '_> {
         if self.is_eq(id)? {
             text += &self.equal_text(name, &generics, id)?;
         }
-        Ok(text + &self.conversions(name)?)
+        Ok(text + &self.conversions(name, id)?)
     }
 
     /// The `==` that Rattle derives for a type of numbers, and a hash of the same ones.
@@ -391,7 +419,7 @@ impl Emitter<'_, '_> {
     }
 
     /// The conversions from and to a type, unless another type's text already has them.
-    fn conversions(&mut self, name: &str) -> Result<String> {
+    fn conversions(&mut self, name: &str, id: Id) -> Result<String> {
         let interface: &Interface = self.interface;
         let mut text = String::new();
         for (index, it) in interface.impls.iter().enumerate() {
@@ -400,12 +428,43 @@ impl Emitter<'_, '_> {
                     .any(|it| it == name)
             };
             // One may be between two of the crate's types.
-            if (mentions(&it.trait_text) || mentions(&it.type_text)) && self.converted.insert(index)
+            if (mentions(&it.trait_text) || mentions(&it.type_text))
+                && self.is_about(it, id)?
+                && self.converted.insert(index)
             {
                 text += &self.conversion(it)?;
             }
         }
         Ok(text)
+    }
+
+    /// Whether an impl that has the name of this type means it, and not another crate's type of that name.
+    fn is_about(&mut self, it: &Impl, id: Id) -> Result<bool> {
+        let path = self.path_of(id)?;
+        let interface: &Interface = self.interface;
+        let mut paths = interface.types.keys();
+        if !paths.any(|it| *it != path && short(it) == short(&path)) {
+            return Ok(true);
+        }
+        let start = format!("{}::impl-", it.module);
+        let program = self.types.program;
+        for (path, function) in &program.functions {
+            let is_own = path
+                .strip_prefix(&start)
+                .is_some_and(|it| it.ends_with("::from") || it.ends_with("::try_from"));
+            if is_own && function.generics.parameters == 0 {
+                let (mut all, result) = self.signature(path, &[])?;
+                all.push(result);
+                // A `TryFrom` gives a `Result`.
+                if let Type::Named(_, arguments) = self.types.get(result) {
+                    all.extend(arguments);
+                }
+                if all.contains(&id) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(plant!(false, "library-impl" => true))
     }
 
     /// What a public type of the crate is in Rust, or why it can't be anything.
@@ -527,7 +586,7 @@ impl Emitter<'_, '_> {
                 let (ty, docs) = (&field.ty, field.docs.clone());
                 let field = &field.name;
                 let refused = |error: String| format!("{}: {error}", part(&variant.name, field));
-                let surface = Surface::parse(ty).map_err(refused)?;
+                let mut surface = Surface::parse(ty).map_err(refused)?;
                 if surface.has_reference() || matches!(surface, Surface::Callback(_)) {
                     let place = if shape.variants.is_some() {
                         "an enum"
@@ -537,6 +596,7 @@ impl Emitter<'_, '_> {
                     return Err(refused(format!("no translation for `{ty}` in {place}")));
                 }
                 self.check(&surface, own).map_err(refused)?;
+                self.find(&mut surface, own)?;
                 markers[0] &= self.is_marked(&surface, own, true)?;
                 markers[1] &= self.is_marked(&surface, own, false)?;
                 // This also finds what a type in it can't be.
@@ -613,7 +673,7 @@ impl Emitter<'_, '_> {
             let (mut types, mut incoming, mut outgoing) = (Vec::new(), Vec::new(), Vec::new());
             for (at, part) in parts.iter().enumerate() {
                 let (surface, own) = (&part.surface, part.id);
-                types.push(surface.rust());
+                types.push(self.modules.rust(surface));
                 let value = self.incoming(surface, own, &format!("f{at}"));
                 incoming.push(value.map_err(|it| refused(part, it))?);
                 let value = match is_struct {
@@ -747,10 +807,11 @@ impl Emitter<'_, '_> {
         Ok(format!(
             "{docs}/// `{path}`. It has no invariant, so any value will do.\n{attributes}{declaration}\n\n{check}\
              /// # Safety\n/// Only MIR may have the result, which owns what this did.\n#[inline]\n\
-             unsafe fn {name}__into_mir{generics}(it: {name}{generics}) -> mir::{ty} {{\n    match it {{\n{into}    }}\n}}\n\n\
+             {inside}unsafe fn {name}__into_mir{generics}(it: {name}{generics}) -> mir::{ty} {{\n    match it {{\n{into}    }}\n}}\n\n\
              /// # Safety\n/// The value has to be MIR's, which may not use it again.\n#[inline]\n\
-             unsafe fn {name}__from_mir{generics}(it: mir::{ty}) -> {name}{generics} {{\n    match {variant} {{\n{from}        \
-             _ => rt::unreachable(),\n    }}\n}}\n\n"
+             {inside}unsafe fn {name}__from_mir{generics}(it: mir::{ty}) -> {name}{generics} {{\n    match {variant} {{\n{from}        \
+             _ => rt::unreachable(),\n    }}\n}}\n\n",
+            inside = self.modules.inside()
         ))
     }
 
@@ -840,15 +901,15 @@ impl Emitter<'_, '_> {
         let Some((of, _)) = path.split_once("::") else {
             return false;
         };
-        let of = format!("{of}::");
+        let start = format!("{of}::");
         !self.interface.types.contains_key(path)
-            && *of != *format!("{}::", self.interface.name)
+            && !self.modules.is_own(of)
             && self
                 .types
                 .program
                 .functions
                 .keys()
-                .any(|it| it.starts_with(&of))
+                .any(|it| it.starts_with(&start))
     }
 
     fn conversion_text(
@@ -889,6 +950,11 @@ impl Emitter<'_, '_> {
         let [(path, parameter, result, error)] = found[..] else {
             return Err(format!("its MIR has {} functions for it", found.len()));
         };
+        let own = error.map_or(result, |_| self.argument(result, 0).unwrap_or(result));
+        let (mut from, mut to) = (from.clone(), to.clone());
+        self.find(&mut from, parameter)?;
+        self.find(&mut to, own)?;
+        let (from, to) = (&from, &to);
 
         let mut names = BTreeSet::new();
         for text in [&it.trait_text, &it.type_text] {
@@ -911,7 +977,7 @@ impl Emitter<'_, '_> {
                 let error = self
                     .surface_of(error)
                     .map_err(|it| format!("its error: {it}"))?;
-                let line = format!("    type Error = {};\n\n", error.rust());
+                let line = format!("    type Error = {};\n\n", self.modules.rust(&error));
                 given_error = Some(error.clone());
                 (Surface::Result(Box::new(to.clone()), Box::new(error)), line)
             }
@@ -925,10 +991,10 @@ impl Emitter<'_, '_> {
         Ok(format!(
             "impl{generics} {trait_name}<{}> for {} {{\n{error_line}    #[inline]\n    fn {method}(value: {}) -> {} {{\n        \
              // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n        unsafe {{ {value} }}\n    }}\n}}\n\n",
-            from.rust(),
-            to.rust(),
-            from.rust(),
-            given.rust()
+            self.modules.rust(from),
+            self.modules.rust(to),
+            self.modules.rust(from),
+            self.modules.rust(&given)
         ))
     }
 
@@ -948,16 +1014,10 @@ impl Emitter<'_, '_> {
             let id = self.target(surface)?;
             self.wrap(surface, id);
         }
-        let index = match self.externals.iter().position(|it| *it == own) {
-            Some(index) => index,
-            None => {
-                self.externals.push(own.clone());
-                self.externals.len() - 1
-            }
-        };
+        let index = self.modules.external(&own);
         Ok(format!(
             "rt::table_for::<{}, {}>()",
-            own.rust(),
+            self.modules.callback(&own),
             external_number(index)
         ))
     }
@@ -969,7 +1029,8 @@ impl Emitter<'_, '_> {
         let Purpose::Call(method) = &dispatch.purpose else {
             return Ok(arms);
         };
-        for (index, callback) in self.externals.clone().into_iter().enumerate() {
+        for (index, (module, callback)) in self.modules.externals.clone().into_iter().enumerate() {
+            self.modules.at = module;
             let name = if callback.is_mut { FN_MUT } else { FN };
             let [_, tuple] = method.parameters[..] else {
                 continue;
@@ -1009,18 +1070,22 @@ impl Emitter<'_, '_> {
             }
             let result = self.incoming(&callback.result, method.result, "result")?;
             let [tuple, given] = [self.ty(tuple)?, self.ty(method.result)?];
-            self.callers.insert(
+            self.modules.callers.insert(
                 index,
                 format!(
                     "/// Calls Rust's closure for MIR.\n///\n/// # Safety\n/// `a0` has to lead to a `{0}`.\n#[inline]\n\
                      pub(crate) unsafe fn call{index}(a0: *mut u8, a1: {tuple}) -> {given} {{\n    \
                      rt::no_unwind(|| {{ let result = (*a0.cast::<{0}>())({1}); {result} }})\n}}\n\n",
-                    callback.rust(),
+                    self.modules.callback(&callback),
                     arguments.join(", "),
                 ),
             );
             let number = external_number(index);
-            let _ = writeln!(arms, "        {number} => crate::api::call{index}(a0, a1),");
+            let _ = writeln!(
+                arms,
+                "        {number} => {}::call{index}(a0, a1),",
+                self.modules.path(module)
+            );
         }
         Ok(arms)
     }
@@ -1086,7 +1151,7 @@ impl Emitter<'_, '_> {
                 continue;
             }
             let targets = self.interface.targets.get(name);
-            if *name != self.interface.name && targets.is_none() {
+            if !self.modules.is_own(name) && targets.is_none() {
                 return Err(format!(
                     "no translation for the crate {name}, which has no interface here"
                 ));

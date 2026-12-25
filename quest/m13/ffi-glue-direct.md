@@ -13,6 +13,7 @@
 - **What that example showed:** a clause about contents is true only of what never changes, such as `bytes`. A borrowed reference out of a list or a dictionary has no owner that keeps it, so import the function that gives a strong one. Nothing says that no exception is set when a function is called, so clear or raise one before the next call. A callee may let go of the GIL or run Python code, so no import is `#[total]`.
 - **Refused by Rattle's compiler beyond [the C functions](/quest/m13/ffi-glue-c.md):** a reference of ours that isn't given back once, and a call without the GIL. The token is `Copy`, so nothing can take it away. Instead, what runs without the GIL is a closure that has to be `Send`, which none that uses the token is.
 - The Python that a caller sees, its stubs and its tests stay as [the extension in Rust](https://github.com/kixel-ai/rattle2/pull/253) has them. Its replay on each CPython, its thread tests, and AddressSanitizer checks are the test.
+- Support [a library of several crates](/README.md#a-library-of-several-crates) in the Rattle+LLVM Python extension (one package with a module per crate) and move [`ffi/test.py`](/ffi/test.py) onto it.
 - `snek ffi` shares what doesn't depend on the language, such as how an argument is borrowed or moved, with the C functions.
 - Measure the same twelve calls, against that extension.
 

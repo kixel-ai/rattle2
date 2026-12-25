@@ -1,0 +1,161 @@
+//! What a path has besides, once its connection may have several (RFC 10069).
+
+use kio::clock::Instant;
+use kuic_fields::PathId;
+use kuic_frame::Ack;
+use kuic_resend::PathFrames;
+use kuic_sent::SentPackets;
+
+/// Whether a path still answers, since the peer last acknowledged something new on it.
+///
+/// While it does, it knows when the first 1-RTT packet since then left that asks for an ACK. A probe timeout that decides whether the path
+/// went silent counts from that while another could take over: each packet after it would else put the timeout off, so a path that only
+/// sends would never fail over.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Answering {
+    /// No probe timeout of 1-RTT fired since.
+    Live(Option<Instant>),
+    /// The first since then was no silence. The second counts from the probes that the first one sent, and decides.
+    Probing(Option<Instant>),
+    /// A probe timeout found it silent. Later ones count from its latest packet, as in RFC 9002.
+    Silent,
+}
+
+#[derive(Drop)]
+pub struct Several {
+    pub answering: Answering,
+    /// When the peer was last heard on it.
+    pub heard: Instant,
+    /// The frames about paths that its packets in flight carry, by number, the lowest first.
+    sent: Vec<(u64, PathFrames)>,
+    /// The paths whose PATH_ABANDON the last ACK acknowledged.
+    pub abandons: Vec<PathId>,
+    /// The packets with a PATH_RESPONSE, the lowest first. The peer validated the path too once it acknowledges one of them, which leaves
+    /// `None`: that of a later packet proves nothing, as the peer still asks if the response was lost.
+    responses: Option<Vec<u64>>,
+}
+
+impl Several {
+    /// Path 0 is validated at both ends by the handshake.
+    pub fn new(heard: Instant, is_first: bool) -> Several {
+        let responses = if is_first { None } else { Some(Vec::new()) };
+        Several { answering: Answering::Live(None), heard, sent: Vec::new(), abandons: Vec::new(), responses }
+    }
+
+    pub fn is_answering(&self) -> bool {
+        self.answering != Answering::Silent
+    }
+
+    /// Whether the peer is known to have validated the path too.
+    pub fn is_heard(&self) -> bool {
+        self.responses.is_none()
+    }
+
+    /// When the oldest packet left that the peer has not answered, while the path answers.
+    #[inline]
+    pub fn since(&self) -> Option<Instant> {
+        match self.answering {
+            Answering::Live(since) | Answering::Probing(since) => since,
+            Answering::Silent => None,
+        }
+    }
+
+    /// Changes that, unless the path is silent.
+    pub fn count_from(&mut self, since: Option<Instant>) {
+        self.answering = match self.answering {
+            Answering::Live(_) => Answering::Live(since),
+            Answering::Probing(_) => Answering::Probing(since),
+            Answering::Silent => Answering::Silent,
+        };
+    }
+
+    /// A 1-RTT packet left that asks for an ACK.
+    #[inline]
+    pub fn on_sent(&mut self, now: Instant) {
+        if self.since().is_none() {
+            self.count_from(Some(now));
+        }
+    }
+
+    /// The peer acknowledged something new. Says whether the path was silent before.
+    #[inline]
+    pub fn on_acked(&mut self) -> bool {
+        let was_silent = !self.is_answering();
+        self.answering = Answering::Live(None);
+        was_silent
+    }
+
+    /// A packet carries these.
+    pub fn carry(&mut self, number: u64, frames: PathFrames) {
+        self.sent.push((number, frames));
+    }
+
+    /// The packet with this number was acknowledged.
+    pub fn take_acked(&mut self, number: u64) {
+        let Some(at) = self.sent.iter().position(|it| it.0 == number) else { return };
+        if at < self.sent.len() {
+            let (_, frames) = self.sent.remove(at);
+            'abandons: for it in &frames.abandon {
+                self.abandons.push(it.0);
+            }
+        }
+    }
+
+    /// Takes the frames of each packet that isn't tracked any more.
+    pub fn take_lost(&mut self, tracked: &SentPackets) -> Vec<PathFrames> {
+        let mut lost = Vec::new();
+        if self.sent.is_empty() {
+            return lost;
+        }
+        let mut left = Vec::new();
+        'sent: for (number, frames) in std::mem::replace(&mut self.sent, Vec::new()) {
+            if tracked.get(number).is_none() {
+                lost.push(frames);
+            } else {
+                left.push((number, frames));
+            }
+        }
+        self.sent = left;
+        lost
+    }
+
+    /// The packet with this number carries a PATH_RESPONSE.
+    pub fn on_response_sent(&mut self, number: u64) {
+        if let Some(sent) = &mut self.responses {
+            if sent.last().copied() != Some(number) {
+                sent.push(number);
+            }
+        }
+    }
+
+    /// An ACK came of 1-RTT packets. Says whether it's the first that shows that the peer validated the path. Those before `oldest` are
+    /// forgotten, as no record has them any more.
+    pub fn on_ack(&mut self, ack: &Ack<'_>, oldest: u64) -> bool {
+        let Some(sent) = &mut self.responses else { return false };
+        if sent.is_empty() {
+            return false;
+        }
+        let mut is_heard = false;
+        let mut ranges = ack.iter();
+        'ranges: while let Some((start, end)) = ranges.next() {
+            if has_between(sent, start, end) {
+                is_heard = true;
+            }
+        }
+        if is_heard {
+            self.responses = None;
+            return true;
+        }
+        sent.retain(|it| *it >= oldest);
+        false
+    }
+}
+
+fn has_between(numbers: &[u64], start: u64, end: u64) -> bool {
+    'numbers: for it in numbers {
+        if start <= *it && *it <= end {
+            return true;
+        }
+    }
+    false
+}

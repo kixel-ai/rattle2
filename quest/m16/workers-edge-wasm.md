@@ -32,7 +32,6 @@ Observed `workerd` 2026-11-23 spike baseline (`mir2rs`-WASM vs. PR #272 `mir2js`
 ## Related
 
 - [Retire moq_auth shadow port after moq graduation](/quest/m14/retire-moq-auth.md) - coordinates moving `edge-wasm`'s `moq_auth` dependency and oracle to the pinned external `moq-dev/moq` crate once graduation lands
-- [Opt-in unchecked 32-bit arithmetic in mir2rs for verdict32-verified crates](/quest/m12/verdict32/mir2rs-unchecked-32bit.md) - optional ~1/6 WASM size reduction once `verdict32` certifies these crates
 - [Native mir2llvm --target wasm32 backend for codecs](/quest/m13/llvm-wasm32.md) - potential future Rust-free `wasm32` lowering once non-codec crates are supported
 - [Fix mir2js UTF-8 singleton leak and enable moq_json and moq_msf](/quest/m14/mir2js-runtime-and-edge-crates.md) - sibling browser-side `mir2js` improvements from the same spike
 - [moq-dev/moq.pro#7523](https://github.com/moq-dev/moq.pro/issues/7523) - tracks `moq.pro`-specific verified cores (`billing_core`/`auth_core`) in `moq.pro`, separate from these shared MoQ edge crates

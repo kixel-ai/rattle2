@@ -8,12 +8,12 @@ Not in scope: publishing, and replacing a package of `moq`.
 
 ## Plan
 
-[The README](/README.md#moqs-cores-and-their-maps) says what is there: `snek js` takes every export of all seven crates, with Rattle's own `Vec`, `String`, `Arc` and `BTreeMap`. What is left — once [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md) reports and the maintainer keeps `mir2js` in [the `mir2js` optimization epic](/quest/m14/mir2js/README.md) — is running `moq/js` parity checks, recording `qmux` single calls, exercising whole scripts, and publishing the final crate-by-crate size and speed report card.
+[The README](/README.md#moqs-cores-and-their-maps) says what is there: `snek js` takes every export of all seven crates, with Rattle's own `Vec`, `String`, `Arc` and `BTreeMap`. What is left — once [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md) reports and the maintainer keeps `mir2js` in the `mir2js` optimization epic — is running `moq/js` parity checks, recording `qmux` single calls, exercising whole scripts, and publishing the final crate-by-crate size and speed report card.
 
 **An API for callers**
 
-- Built by [Unified Api TypeScript surface, Symbol.dispose, and layout-erased Vec](/quest/m14/mir2js/unified-api-and-js-std.md) sharing one `.d.ts` generator in `snek-ffi` with [Node and React Native](/quest/m13/ffi-node-and-react-native.md) (with zero-cost `[Symbol.dispose]()`, branded `U53` for values proven `<= 2^53 - 1` vs `U64`/`I64`/`U128`/`I128`, zero-copy `Uint8Array` `&[u8]` inputs, and layout-erased `Vec<T>` in `js_std`), counted in the final sizes.
-- `BTreeMap` (including `moq_auth`'s `Grant` fields) is served by the single-copy JS B-tree at the `RawMap` boundary ([Single-copy JS B-tree at the RawMap boundary](/quest/m14/mir2js/rawmap-btree.md)) instead of 74 monomorphized Rattle copies.
+- Built by Unified Api TypeScript surface, Symbol.dispose, and layout-erased Vec sharing one `.d.ts` generator in `snek-ffi` with [Node and React Native](/quest/m13/ffi-node-and-react-native.md) (with zero-cost `[Symbol.dispose]()`, branded `U53` for values proven `<= 2^53 - 1` vs `U64`/`I64`/`U128`/`I128`, zero-copy `Uint8Array` `&[u8]` inputs, and layout-erased `Vec<T>` in `js_std`), counted in the final sizes.
+- `BTreeMap` (including `moq_auth`'s `Grant` fields) is served by the single-copy JS B-tree at the `RawMap` boundary (Single-copy JS B-tree at the RawMap boundary) instead of 74 monomorphized Rattle copies.
 
 **What a crate would have to use first**
 
@@ -24,13 +24,13 @@ None of the seven uses these, so they stay refused by name. Counted on their MIR
 
 **Size and speed of the code**
 
-The compiler, collection, byte-scan, export-split, and unified-`Api` work is factored into the gated [`/quest/m14/mir2js/`](/quest/m14/mir2js/README.md) epic (running only if the maintainer keeps `mir2js` after `mir2wasmgc-spike`, on top of [`rattle/miropt`](/quest/m14/miropt/README.md) and [`rattle-ir`](/quest/m13/rattle-ir-ranges-and-peers.md)):
+The compiler, collection, byte-scan, export-split, and unified-`Api` work is factored into the gated `/quest/m14/mir2js/` epic (running only if the maintainer keeps `mir2js` after `mir2wasmgc-spike`, on top of `rattle/miropt` and [`rattle-ir`](/quest/m13/rattle-ir-ranges-and-peers.md)):
 
-- [Active-variant enums, GC drop elimination, and JS-specific lowering in mir2js](/quest/m14/mir2js/enums-and-gc-drops.md) - cuts non-map bundle bloat (383–406 slot enums, 440/444 GC-dead custom drops, JS-specific scalarization).
-- [Single-copy JS B-tree at the RawMap boundary](/quest/m14/mir2js/rawmap-btree.md) - eliminates the 415 kB `BTreeMap` tax and 3–18× map slowdown.
-- [Scalarized stdlib byte scans and fast 64-bit arithmetic in mir2js](/quest/m14/mir2js/simd-and-wide-ops.md) - fixes 10–20× stdlib SIMD scans and wide-int slowdowns.
-- [Split shipping exports and add per-message moq_wire exports](/quest/m14/mir2js/wire-splits-and-exports.md) - removes test-harness bloat from shipped packages and owns [#173](https://github.com/kixel-ai/rattle2/issues/173).
-- [Unified Api TypeScript surface, Symbol.dispose, and layout-erased Vec](/quest/m14/mir2js/unified-api-and-js-std.md) - emits the shared `Api` surface and layout-erased `Vec<T>`.
+- Active-variant enums, GC drop elimination, and JS-specific lowering in mir2js - cuts non-map bundle bloat (383–406 slot enums, 440/444 GC-dead custom drops, JS-specific scalarization).
+- Single-copy JS B-tree at the RawMap boundary - eliminates the 415 kB `BTreeMap` tax and 3–18× map slowdown.
+- Scalarized stdlib byte scans and fast 64-bit arithmetic in mir2js - fixes 10–20× stdlib SIMD scans and wide-int slowdowns.
+- Split shipping exports and add per-message moq_wire exports - removes test-harness bloat from shipped packages and owns [#173](https://github.com/kixel-ai/rattle2/issues/173).
+- Unified Api TypeScript surface, Symbol.dispose, and layout-erased Vec - emits the shared `Api` surface and layout-erased `Vec<T>`.
 
 **Checks**
 
@@ -49,17 +49,15 @@ The compiler, collection, byte-scan, export-split, and unified-`Api` work is fac
 
 **Decisions**
 
-- Decided 2026-12-25: ✅ pause remaining `mir2js` wrapper work and JS-only optimizations (including the five quests in [`/quest/m14/mir2js/`](/quest/m14/mir2js/README.md) and splitting `moq_wire::read` for `#173`) behind [the `mir2wasmgc` spike](/quest/m14/mir2wasmgc-spike.md) and the maintainer web-backend pick — intentionally holding [`retire-moq-auth.md`](/quest/m14/retire-moq-auth.md) and [`delete-rust2.md`](/quest/m14/delete-rust2.md) briefly so `moq_auth` does not graduate on `mir2js` right before a potential web-backend switch (rejected: graduating `moq_auth` JS on `mir2js` first; running `mir2js` optimizations immediately in parallel with the spike; halting PR #272).
+- Decided 2026-12-25: ✅ pause remaining `mir2js` wrapper work and JS-only optimizations (including the five quests in `/quest/m14/mir2js/` and splitting `moq_wire::read` for `#173`) behind [the `mir2wasmgc` spike](/quest/m14/mir2wasmgc-spike.md) and the maintainer web-backend pick — intentionally holding [`retire-moq-auth.md`](/quest/m14/retire-moq-auth.md) and [`delete-rust2.md`](/quest/m14/delete-rust2.md) briefly so `moq_auth` does not graduate on `mir2js` right before a potential web-backend switch (rejected: graduating `moq_auth` JS on `mir2js` first; running `mir2js` optimizations immediately in parallel with the spike; halting PR #272).
 
 ## Required
 
 - [Spike mir2wasmgc](/quest/m14/mir2wasmgc-spike.md) - supplies the measured WasmGC size, speed, and copy-cost comparison for the web-backend pick
-- [Optimize and wrap mir2js for MoQ's cores](/quest/m14/mir2js/README.md) - holds the web-backend pick and completes the five `mir2js` optimization, `RawMap` B-tree, `#173` export-split, and unified-`Api` quests before final `moq/js` parity and reporting
 
 ## Related
 
 - [Node and React Native](/quest/m13/ffi-node-and-react-native.md) - shares the `snek-ffi` `.d.ts` generator contract
-- [Verified MIR optimizer](/quest/m14/miropt/README.md) - shared verified inlining/DCE/SROA feeding all backends
 - [Shared range analysis and verified scalar-peer selection in rattle-ir](/quest/m13/rattle-ir-ranges-and-peers.md) - shared range and scalar-peer analysis
 - [Opt-in mir2llvm WASM sidecar packaging for DSP and codec crates](/quest/m14/mir2js-wasm-sidecar.md) - optional `/wasm` sidecar packaging for compute/DSP crates
 

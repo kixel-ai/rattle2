@@ -21,7 +21,7 @@ Decided 2026-12-25:
   - Add opt-in `[js]` manifest settings:
     - `wasm_sidecar = true` for dual-packaged crates that already have a `[js]` build (starting with `comb`; any other crate such as `flate` must first port a `[js]` target for a named consumer before enabling dual packaging). Emits `index.ts` (sync pure-JS default), `kernel.wasm` (stripped `mir2llvm --target wasm32` `+simd128` binary), `wasm.ts` (`export async function load(source?: WebAssembly.Module | Response | BufferSource | URL): Promise<WasmApi>` defaulting to `new URL("./kernel.wasm", import.meta.url)`), and `package.json` with `"exports": { ".": "./index.ts", "./wasm": "./wasm.ts" }` and `"sideEffects": false`.
     - `wasm_only = true` for SIMD-heavy codecs (`h264_transform`, and `rbsp` if still in-repo) that `mir2js` refuses and have no pure-JS consumer. Emits `kernel.wasm`, `wasm.ts`, and `"exports": { ".": "./wasm.ts" }` without requiring a pure-JS `mir2js` build.
-- **Behavior under each web-backend pick ([`/quest/m14/mir2js/README.md`](/quest/m14/mir2js/README.md)):**
+- **Behavior under each web-backend pick (`/quest/m14/mir2js/README.md`):**
   - If the maintainer keeps `mir2js`: ship both dual `comb` packaging (reusing `unified-api-and-js-std.md`'s `snek js` layout and shared `Api` types) and `wasm_only = true` packaging for `h264_transform`/`rbsp`.
   - If the maintainer switches to `mir2wasmgc` and removes `quest/m14/mir2js/` (`quest rm` drops the `unified-api-and-js-std.md` prerequisite below): keep this quest for `wasm_only = true` packaging of compute/SIMD codecs (`comb`, `h264_transform`, `rbsp`) directly on top of [`quest/m13/llvm-wasm32.md`](/quest/m13/llvm-wasm32.md) and `snek-ffi`'s `Api` types, with no `mir2js` dual default.
 - **Proven vs tested & checks:**
@@ -34,12 +34,10 @@ Decided 2026-12-25:
 ## Required
 
 - [WebAssembly (wasm32) codec backend in mir2llvm](/quest/m13/llvm-wasm32.md) - supplies `mir2llvm --target wasm32`, `+simd128` lowering, bare traps, and freestanding runtime
-- [Unified Api TypeScript surface, Symbol.dispose, and layout-erased Vec](/quest/m14/mir2js/unified-api-and-js-std.md) - defines the shared `snek js` `Api` package layout and gates `mir2js` packaging behind the web-backend pick
 
 ## Related
 
 - [Compile MoQ's proven cores to TypeScript](/quest/m14/mir2js-collections-and-moq.md) - pure-TS protocol cores that stay synchronous with no WebAssembly
-- [Scalarized stdlib byte scans and fast 64-bit arithmetic in mir2js](/quest/m14/mir2js/simd-and-wide-ops.md) - pure-JS path for byte scans
 
 ## Hosts
 

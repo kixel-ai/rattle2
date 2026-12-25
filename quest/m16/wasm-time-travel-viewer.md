@@ -2,7 +2,7 @@
 
 ## Goal
 
-Compile the composed three-layer deterministic simulator ([`full-stack-sim.md`](/quest/m12/protocol-liveness/full-stack-sim.md): `kuic_connection` → `moq_session::Endpoint` → `moq_jitter::Jitter`) to `wasm32-unknown-unknown`, exposing a single-copy `WebAssembly.Memory` linear-memory snapshot/restore API (`O(memory size)`, independent of tick or object count, with bounded forward replay from the nearest keyframe) and a minimal zero-install static HTML trace viewer so developers and agents can scrub lossy/stall traces backward and forward packet-by-packet without adding `Clone` or serialization machinery to any Rattle crate.
+Compile the composed three-layer deterministic simulator (`full-stack-sim.md`: `kuic_connection` → `moq_session::Endpoint` → `moq_jitter::Jitter`) to `wasm32-unknown-unknown`, exposing a single-copy `WebAssembly.Memory` linear-memory snapshot/restore API (`O(memory size)`, independent of tick or object count, with bounded forward replay from the nearest keyframe) and a minimal zero-install static HTML trace viewer so developers and agents can scrub lossy/stall traces backward and forward packet-by-packet without adding `Clone` or serialization machinery to any Rattle crate.
 
 Non-goals: running fuzzing inside the browser (stays native Rust in `sim/`), replaying raw encrypted production UDP pcaps without keylogs, or shipping a hosted backend service.
 
@@ -22,7 +22,3 @@ Decided 2026-12-25: ✅ build a `wasm32` linear-memory snapshot engine plus a mi
   - Follow the quest guide's user-facing launch rule: when this lands, file a GitHub issue asking the maintainer to try and promote the viewer.
 - **Verification & docs:**
   - Test the headless `wasm32` rewind/replay suite in Node/headless Chromium in `just ci` (`quest.toml`), and document in [`README.md`](/README.md) that the viewer and simulator test cross-layer behavior (not an unbounded proof, and using 32-bit checked `.strict` arithmetic on `wasm32` unless certified by `verdict32`).
-
-## Required
-
-- [Full-stack kuic_connection, moq_session, and moq_jitter simulator](/quest/m12/protocol-liveness/full-stack-sim.md) - supplies the composed 3-layer simulator and canonical JSON event-trace format

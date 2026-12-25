@@ -27,7 +27,6 @@ Non-goals: changing `mir2rs`, linking Rust crates directly via Cross-Language LT
 ## Related
 
 - [Shared range analysis and verified scalar-peer selection in rattle-ir](/quest/m13/rattle-ir-ranges-and-peers.md) - feeds tighter range metadata and dead-arm pruning into `mir2llvm`
-- [Self-hosting verified MIR→MIR optimizer (`rattle/miropt`)](/quest/m14/miropt/README.md) - reduces function count and `with_storage` volume before CGU splitting
 - [WebAssembly (wasm32) codec backend in mir2llvm](/quest/m13/llvm-wasm32.md) - reuses the same CGU and symbol infrastructure
 - [Write the C functions of snek ffi in Rattle](/quest/m13/ffi-glue-c.md) - major beneficiary of shared stdlib CGUs across multi-crate FFI libraries
 

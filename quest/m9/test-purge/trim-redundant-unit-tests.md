@@ -25,4 +25,3 @@ Decided 2026-12-25: ✅ include hand-written unit-test trimming and consolidatio
 ## Related
 
 - [Narrow wasm32/armv7 emulator execution, release-only heavy loops, and doctest checks](/quest/m9/test-purge/narrow-target-matrix.md) - complements LoC trimming with release-only heavy-loop gating
-- [Opt-in structural Clone, Eq, and Hash snapshots in mir2rs](/quest/m12/protocol-liveness/mir2rs-snapshots.md) - later migrates `moq_session/tests/model.rs` and `qmux/tests/endpoints.rs` onto direct snapshots

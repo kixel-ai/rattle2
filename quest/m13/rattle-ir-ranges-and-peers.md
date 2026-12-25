@@ -2,9 +2,9 @@
 
 ## Goal
 
-`rattle-ir` provides the two backend analyses that [the verified `rattle/miropt` optimizer](/quest/m14/miropt/README.md) leaves out of scope — shared interprocedural integer range/non-null analysis (lifted from `mir2js`) and proof-verified scalar-peer selection (recorded in `.rpkg.zst` under `mir/rpkg.sha256`, or `mir/peers.txt` prior to `.rpkg.zst`) — consumed by both `mir2llvm` and `mir2js`, eliminating duplicated range analysis in `mir2js`, tightening LLVM `!range`/32-bit trap elision in `mir2llvm`, and unlocking proven scalar fallbacks for non-SIMD targets.
+`rattle-ir` provides the two backend analyses that the verified `rattle/miropt` optimizer leaves out of scope — shared interprocedural integer range/non-null analysis (lifted from `mir2js`) and proof-verified scalar-peer selection (recorded in `.rpkg.zst` under `mir/rpkg.sha256`, or `mir/peers.txt` prior to `.rpkg.zst`) — consumed by both `mir2llvm` and `mir2js`, eliminating duplicated range analysis in `mir2js`, tightening LLVM `!range`/32-bit trap elision in `mir2llvm`, and unlocking proven scalar fallbacks for non-SIMD targets.
 
-Non-goals: duplicating MIR→MIR DCE, dead-drop folding, copy/constant folding, syntactic function deduplication, inlining, or `with_storage` SROA (all owned as verified Rattle passes in [`quest/m14/miropt/`](/quest/m14/miropt/README.md)), migrating `mir2rs` during [`m9/graduate`](/quest/m9/graduate/README.md) `crates.io` graduation, or altering the raw MIR fed to `rattle/mir2wasm --covered`.
+Non-goals: duplicating MIR→MIR DCE, dead-drop folding, copy/constant folding, syntactic function deduplication, inlining, or `with_storage` SROA (all owned as verified Rattle passes in `quest/m14/miropt/`), migrating `mir2rs` during [`m9/graduate`](/quest/m9/graduate/README.md) `crates.io` graduation, or altering the raw MIR fed to `rattle/mir2wasm --covered`.
 
 ## Plan
 
@@ -26,7 +26,6 @@ Decided 2026-12-25: ✅ narrow `rattle-ir`'s shared analysis quest to strictly w
 
 - [Lift ExportSchema and EffectTable into rattle-ir for mir2llvm, mir2js, and snek-ffi](/quest/m13/rattle-ir-export-schema.md) - provides the frozen `LoweredUnit` (`MonoProgram`, `EffectTable`, `ExportSchema`) that range analysis and scalar-peer selection attach to
 - [Replace text program.mir and interface.txt with typed .rpkg.zst bundles](/quest/m9/graduate/rpkg-artifact-format.md) - carries the verified `peers` table directly inside `.rpkg.zst`
-- [Self-hosting verified MIR→MIR optimizer (`rattle/miropt`)](/quest/m14/miropt/README.md) - owns verified DCE, copy/const folding, function deduplication, tiny-leaf inlining, and `with_storage` SROA across all backends
 - [Call a proven loop in place of lanes where a target has no vector registers](https://github.com/kixel-ai/rattle2/issues/239) - shares this proven scalar-peer mechanism (stays open for `mir2rs` while `mir2rs` remains untouched during graduation)
 - [Per-crate CGU splitting, stable symbols, and ThinLTO caching in mir2llvm](/quest/m13/llvm-cgu-thinlto.md) - orthogonal build-time multiplier for `mir2llvm`
 - [WebAssembly (wasm32) codec backend in mir2llvm](/quest/m13/llvm-wasm32.md) - consumes shared range facts and verified scalar-peer selection

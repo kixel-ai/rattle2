@@ -4,7 +4,7 @@
 
 `mir2llvm --target wasm32` compiles proven WebAssembly media codecs (`comb`, `flate`, `h264_transform`, and `rbsp` — the sample-loop and SIMD kernels where `mir2js` is 5x slower or refuses SIMD) directly to compact `.wasm` modules with zero Rust `std` panic/formatting bloat (`comb.wasm` under 5 KB raw vs 34.7 KB from `mir2rs`+`rustc`), native `+simd128` vector lowering by default, proven scalar-peer fallback for `--scalar` builds, and a thin JS loader exercised in `rattle2`'s browser/V8 harness for downstream `moq-dev/kodecs` (Opus/H.264 web codecs) and `moq-dev/moq` (browser frame DEFLATE) consumers.
 
-Non-goals: compiling protocol/control crates such as `moq_wire` to Wasm (`snek js` owns web protocol code in [m14](/quest/m14/README.md)), touching `wasm2lean` (planned for deletion in [delete-wasm2lean.md](/quest/m12/delete-wasm2lean.md); [#255](https://github.com/kixel-ai/rattle2/issues/255)), wiring `mir2rs` scalar fallback ([#239](https://github.com/kixel-ai/rattle2/issues/239) stays open for `mir2rs`), or proving Rattle's `core`/`alloc` for 32-bit `usize` (tracked in [verdict32](/quest/m12/verdict32/README.md)).
+Non-goals: compiling protocol/control crates such as `moq_wire` to Wasm (`snek js` owns web protocol code in [m14](/quest/m14/README.md)), touching `wasm2lean` (planned for deletion in [delete-wasm2lean.md](/quest/m12/delete-wasm2lean.md); [#255](https://github.com/kixel-ai/rattle2/issues/255)), wiring `mir2rs` scalar fallback ([#239](https://github.com/kixel-ai/rattle2/issues/239) stays open for `mir2rs`), or proving Rattle's `core`/`alloc` for 32-bit `usize` (tracked in verdict32).
 
 ## Plan
 
@@ -37,9 +37,7 @@ Decided 2026-12-25: ✅ implement native `Width::Bits32` in `mir2llvm` with bare
 
 ## Related
 
-- [Self-hosting verified MIR→MIR optimizer (`rattle/miropt`)](/quest/m14/miropt/README.md) - verified MIR→MIR passes can run before `mir2llvm --target wasm32`
 - [Spike mir2wasmgc: Rattle MIR straight to WebAssembly GC](/quest/m14/mir2wasmgc-spike.md) - companion WasmGC web-backend spike (while `mir2llvm --target wasm32` delivers LLVM `-O3` SIMD linear-memory codecs)
-- [Zero-patch 32-bit (wasm32/armv7) overflow proofs](/quest/m12/verdict32/README.md) - once a crate has a verified `verdict32` certificate, `mir2llvm --target wasm32` can also elide remaining 32-bit overflow traps for that crate
 - [Call a proven loop in place of lanes where a target has no vector registers](https://github.com/kixel-ai/rattle2/issues/239) - solved for `mir2llvm --target wasm32` here; stays open for `mir2rs` while `mir2rs` remains untouched during `crates.io` graduation
 - [Per-crate CGU splitting, stable symbols, and ThinLTO caching in mir2llvm](/quest/m13/llvm-cgu-thinlto.md) - shares CGU/symbol infrastructure in `mir2llvm`
 - [Compile MoQ's proven cores to TypeScript](/quest/m14/mir2js-collections-and-moq.md) - `snek js` handles protocol/control code while `mir2llvm --target wasm32` handles SIMD/codec loops

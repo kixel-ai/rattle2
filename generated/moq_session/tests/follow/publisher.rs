@@ -153,7 +153,11 @@ fn number(bytes: &mut VecDeque<u8>) -> Option<u64> {
         return None;
     }
     bytes.pop_front();
-    let mut value = if more >= 7 { 0 } else { u64::from(first & (0x7f >> more)) };
+    let mut value = if more >= 7 {
+        0
+    } else {
+        u64::from(first & (0x7f >> more))
+    };
     for _ in 0..more {
         value = value << 8 | u64::from(bytes.pop_front()?);
     }
@@ -191,7 +195,12 @@ fn range(bytes: &mut VecDeque<u8>) -> Option<Range> {
     if matches!(end, Anchor::Live(..) | Anchor::Joined(..)) {
         return None;
     }
-    Some(Range { start, end, priority, is_ascending })
+    Some(Range {
+        start,
+        end,
+        priority,
+        is_ascending,
+    })
 }
 
 /// The byte at a place of a group.
@@ -233,8 +242,13 @@ impl Publisher {
 
     /// The streams that said something which wasn't read yet.
     pub fn unread(&self) -> Vec<u64> {
-        let is_unread = |(_, it): &(&u64, &(VecDeque<u8>, Option<_>))| !it.0.is_empty() || it.1.is_some();
-        self.said.iter().filter(is_unread).map(|(stream, _)| *stream).collect()
+        let is_unread =
+            |(_, it): &(&u64, &(VecDeque<u8>, Option<_>))| !it.0.is_empty() || it.1.is_some();
+        self.said
+            .iter()
+            .filter(is_unread)
+            .map(|(stream, _)| *stream)
+            .collect()
     }
 
     /// Whether the subscriber ended this stream, which it may not have read yet.
@@ -244,7 +258,9 @@ impl Publisher {
 
     /// Reads the next message of a stream, or its end.
     pub fn read(&mut self, stream: u64) -> Result<(), Wrong> {
-        let Some((bytes, end)) = self.said.get_mut(&stream) else { return Ok(()) };
+        let Some((bytes, end)) = self.said.get_mut(&stream) else {
+            return Ok(());
+        };
         if bytes.is_empty() {
             let Some(end) = end.take() else { return Ok(()) };
             self.said.remove(&stream);
@@ -273,7 +289,9 @@ impl Publisher {
             }
             _ => None,
         };
-        (is_read.is_some() && body.is_empty()).then_some(()).ok_or(format!("no message: {kind} {body:?}"))
+        (is_read.is_some() && body.is_empty())
+            .then_some(())
+            .ok_or(format!("no message: {kind} {body:?}"))
     }
 
     fn subscribe(&mut self, stream: u64, body: &mut VecDeque<u8>) -> Result<Option<()>, Wrong> {
@@ -288,7 +306,9 @@ impl Publisher {
             let _meta = body.pop_front().filter(|it| *it == 0)?;
             Some((id, ranges?))
         };
-        let Some((id, ranges)) = read() else { return Ok(None) };
+        let Some((id, ranges)) = read() else {
+            return Ok(None);
+        };
         if ranges.is_empty() {
             return Err("no ranges".into());
         }
@@ -312,24 +332,40 @@ impl Publisher {
     }
 
     fn update(&mut self, stream: u64, body: &mut VecDeque<u8>) -> Result<Option<()>, Wrong> {
-        let sub = self.subs.iter_mut().find(|it| it.stream == stream).expect("it subscribed");
+        let sub = self
+            .subs
+            .iter_mut()
+            .find(|it| it.stream == stream)
+            .expect("it subscribed");
         let mut read = || {
             let removed: Option<Vec<u64>> = (0..number(body)?).map(|_| number(body)).collect();
             let added: Option<Vec<Range>> = (0..number(body)?).map(|_| range(body)).collect();
             let retune = |body: &mut VecDeque<u8>| {
-                Some((number(body)?, body.pop_front()?, body.pop_front()? == 1, optional(body)?))
+                Some((
+                    number(body)?,
+                    body.pop_front()?,
+                    body.pop_front()? == 1,
+                    optional(body)?,
+                ))
             };
             let retuned: Option<Vec<_>> = (0..number(body)?).map(|_| retune(body)).collect();
             optional(body)?;
             Some((removed?, added?, retuned?))
         };
-        let Some((removed, added, retuned)) = read() else { return Ok(None) };
+        let Some((removed, added, retuned)) = read() else {
+            return Ok(None);
+        };
         for id in removed {
             let at = sub.ranges.iter().position(|it| it.id == id);
-            sub.ranges.remove(at.ok_or(format!("no range {id} to remove"))?);
+            sub.ranges
+                .remove(at.ok_or(format!("no range {id} to remove"))?);
         }
         for (id, priority, is_ascending, max) in retuned {
-            let it = sub.ranges.iter_mut().find(|it| it.id == id).ok_or(format!("no range {id} to retune"))?;
+            let it = sub
+                .ranges
+                .iter_mut()
+                .find(|it| it.id == id)
+                .ok_or(format!("no range {id} to retune"))?;
             (it.range.priority, it.range.is_ascending) = (priority, is_ascending);
             match &mut it.range.start {
                 Anchor::Live(_, it) | Anchor::Joined(_, _, it) => *it = max,
@@ -353,13 +389,19 @@ impl Publisher {
     }
 
     fn ended(&mut self, stream: u64, how: Result<(), u32>) -> Result<(), Wrong> {
-        let Some(at) = self.subs.iter().position(|it| it.stream == stream) else { return Ok(()) };
+        let Some(at) = self.subs.iter().position(|it| it.stream == stream) else {
+            return Ok(());
+        };
         match how {
             Ok(()) => self.subs[at].is_final = true,
             Err(_) => {
                 self.subs[at].is_over = true;
                 let id = self.subs[at].id;
-                for lane in self.sent.iter_mut().filter(|it| it.group.is_some_and(|it| it.0 == id)) {
+                for lane in self
+                    .sent
+                    .iter_mut()
+                    .filter(|it| it.group.is_some_and(|it| it.0 == id))
+                {
                     if !lane.is_over && !lane.fin && lane.reset.is_none() {
                         lane.bytes.clear();
                         lane.reset = Some(1);
@@ -400,7 +442,9 @@ impl Publisher {
             Anchor::Live(Some(0), _) => newest,
             Anchor::Live(..) => after(live).or(newest),
             // One may still come before those that are here.
-            Anchor::Position(at, _) | Anchor::Joined(at, _, _) => after(at).map(|it| self.unsettled(at, it)),
+            Anchor::Position(at, _) | Anchor::Joined(at, _, _) => {
+                after(at).map(|it| self.unsettled(at, it))
+            }
             Anchor::Time(at) => match self.groups.range(..=at).next_back() {
                 Some((key, group)) if !group.is_whole || at < group.end => Some(*key),
                 Some((_, group)) => after(at).map(|it| self.unsettled(group.end, it)),
@@ -411,7 +455,11 @@ impl Publisher {
             Some(from) if from < range.high() => Some(Some(from)),
             // It has none, and never will.
             _ if self.end.is_some() => Some(None),
-            _ if (0..range.high().min(1000)).all(|it| self.is_settled(it)) && range.high() < 1000 => Some(None),
+            _ if (0..range.high().min(1000)).all(|it| self.is_settled(it))
+                && range.high() < 1000 =>
+            {
+                Some(None)
+            }
             _ => None,
         }
     }
@@ -425,16 +473,24 @@ impl Publisher {
     pub fn is_settled(&self, key: u64) -> bool {
         self.groups.contains_key(&key)
             || self.never.contains(&key)
-            || self.groups.range(..key).next_back().is_some_and(|it| it.1.is_whole && key < it.1.end)
+            || self
+                .groups
+                .range(..key)
+                .next_back()
+                .is_some_and(|it| it.1.is_whole && key < it.1.end)
     }
 
     /// Answers a range.
     pub fn start(&mut self, at: usize, range: usize, from: Option<u64>) {
         let largest = match self.groups.iter().next_back() {
             None => vec![1],
-            Some((key, group)) => {
-                [&[2][..], &varint(*key), &varint(group.size.saturating_sub(1) as u64), &[group.is_whole.into()]].concat()
-            }
+            Some((key, group)) => [
+                &[2][..],
+                &varint(*key),
+                &varint(group.size.saturating_sub(1) as u64),
+                &[group.is_whole.into()],
+            ]
+            .concat(),
         };
         let sub = &mut self.subs[at];
         let it = &mut sub.ranges[range];
@@ -445,7 +501,11 @@ impl Publisher {
         }
         let id = it.id;
         sub.is_started = true;
-        self.tell(at, 4, &[&varint(id), &varint(from.map_or(0, |it| it + 1)), &largest]);
+        self.tell(
+            at,
+            4,
+            &[&varint(id), &varint(from.map_or(0, |it| it + 1)), &largest],
+        );
     }
 
     /// Whether the losses of a subscription can be named.
@@ -500,7 +560,11 @@ impl Publisher {
             lane.bytes.push(0);
             lane.bytes.extend(varint(group.end - key));
             lane.fin = true;
-            let sub = self.subs.iter_mut().find(|it| it.id == id).expect("it is one's");
+            let sub = self
+                .subs
+                .iter_mut()
+                .find(|it| it.id == id)
+                .expect("it is one's");
             sub.settled.extend(key..group.end);
         }
     }
@@ -513,11 +577,18 @@ impl Publisher {
         lane.fin = false;
         lane.bytes.clear();
         if is_named {
-            let at = self.subs.iter().position(|it| it.id == id).expect("it is one's");
+            let at = self
+                .subs
+                .iter()
+                .position(|it| it.id == id)
+                .expect("it is one's");
             // Its last bytes may have been the ones that said how far it goes.
             let kind = if code == 0x3a { 3 } else { 2 };
             self.lose(at, kind, key, key + 1, 0);
-            let end = self.groups.get(&key).map_or(key + 1, |it| if it.is_whole { it.end } else { key + 1 });
+            let end = self
+                .groups
+                .get(&key)
+                .map_or(key + 1, |it| if it.is_whole { it.end } else { key + 1 });
             if key + 1 < end {
                 self.lose(at, 3, key + 1, end, 0);
             }
@@ -528,9 +599,17 @@ impl Publisher {
     pub fn is_through(&self, at: usize) -> bool {
         let sub = &self.subs[at];
         let end = self.end.unwrap_or(1000);
-        let is_open = |it: &Lane| it.group.is_some_and(|it| it.0 == sub.id) && !it.fin && it.reset.is_none() && !it.is_over;
+        let is_open = |it: &Lane| {
+            it.group.is_some_and(|it| it.0 == sub.id)
+                && !it.fin
+                && it.reset.is_none()
+                && !it.is_over
+        };
         sub.is_final
-            && sub.ranges.iter().all(|it| it.from.is_some() && (it.range.high() < 1000 || sub.has_end))
+            && sub
+                .ranges
+                .iter()
+                .all(|it| it.from.is_some() && (it.range.high() < 1000 || sub.has_end))
             && (0..end).all(|it| !sub.is_owed(it))
             && !self.sent.iter().any(is_open)
     }
@@ -554,7 +633,11 @@ impl Publisher {
 impl Sub {
     fn add(&mut self, ranges: Vec<Range>) {
         for range in ranges {
-            self.ranges.push(Asked { id: self.next, range, from: None });
+            self.ranges.push(Asked {
+                id: self.next,
+                range,
+                from: None,
+            });
             self.next += 1;
         }
     }

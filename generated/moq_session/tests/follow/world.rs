@@ -42,7 +42,12 @@ pub struct Want {
 }
 
 impl Want {
-    pub const ALL: Want = Want { from: From::Oldest, end: None, priority: 0, is_ascending: false };
+    pub const ALL: Want = Want {
+        from: From::Oldest,
+        end: None,
+        priority: 0,
+        is_ascending: false,
+    };
 
     pub fn max(&self) -> Option<u64> {
         match self.from {
@@ -57,7 +62,12 @@ impl Want {
             From::Time(at) => Since::Time(at),
             From::Live(min, max) => Since::Live { min, max },
         };
-        Wish { start, end: self.end, priority: self.priority, is_ascending: self.is_ascending }
+        Wish {
+            start,
+            end: self.end,
+            priority: self.priority,
+            is_ascending: self.is_ascending,
+        }
     }
 }
 
@@ -100,7 +110,12 @@ impl Follower {
         let mut end = Endpoint::with_limits(capacity, 64, 4096, limits);
         let track = end.open_track().expect("room");
         assert!(end.follow("a", None, "v", track, None));
-        Follower { end, track, streams: BTreeMap::new(), readers: Vec::new() }
+        Follower {
+            end,
+            track,
+            streams: BTreeMap::new(),
+            readers: Vec::new(),
+        }
     }
 
     /// Gives how many bytes it took, or the name of a stream.
@@ -111,7 +126,9 @@ impl Follower {
                 self.streams.insert(stream.serial(), stream);
                 return Some(stream.serial());
             }
-            Input::Recv(name, bytes) => return Some(self.end.recv(self.streams[name], bytes) as u64),
+            Input::Recv(name, bytes) => {
+                return Some(self.end.recv(self.streams[name], bytes) as u64);
+            }
             Input::Fin(name) => self.end.fin(self.streams[name]),
             Input::Reset(name, code) => self.end.reset(self.streams[name], *code),
             Input::Wrote(name) => {
@@ -138,8 +155,13 @@ impl Follower {
                 let it = &mut self.readers[*at];
                 self.end.ask(it.reader, want.map(Want::wish));
                 // Once nobody wants the rest of a group that it is in, that may not come.
-                let has = |want: &Option<Want>, key| want.is_some_and(|it| it.end.is_none_or(|end| key <= end));
-                if let Some((key, _)) = it.inside.filter(|(key, _)| !has(&it.want, *key) || !has(want, *key)) {
+                let has = |want: &Option<Want>, key| {
+                    want.is_some_and(|it| it.end.is_none_or(|end| key <= end))
+                };
+                if let Some((key, _)) = it
+                    .inside
+                    .filter(|(key, _)| !has(&it.want, *key) || !has(want, *key))
+                {
                     it.unwanted = Some(key);
                 }
                 it.since = match it.inside {
@@ -211,9 +233,15 @@ impl Follower {
                     it.inside = Some((key, Some(0)));
                 }
                 Step::Chunk { .. } => {
-                    let Some((key, Some(count))) = it.inside.as_mut() else { continue };
+                    let Some((key, Some(count))) = it.inside.as_mut() else {
+                        continue;
+                    };
                     for byte_ in self.end.chunk(it.reader).expect("it is there") {
-                        assert_eq!(*byte_, byte(*key, *count), "group {key} has another byte at {count}");
+                        assert_eq!(
+                            *byte_,
+                            byte(*key, *count),
+                            "group {key} has another byte at {count}"
+                        );
                         *count += 1;
                     }
                 }
@@ -224,7 +252,11 @@ impl Follower {
                         it.cut.push(key);
                         continue;
                     }
-                    assert!(it.whole.last().is_none_or(|last| *last < key), "{key} after {:?}", it.whole);
+                    assert!(
+                        it.whole.last().is_none_or(|last| *last < key),
+                        "{key} after {:?}",
+                        it.whole
+                    );
                     it.whole.push(key);
                 }
                 Step::Cut(key) => {
@@ -282,7 +314,9 @@ impl World {
             match follower.end.next() {
                 Event::Busy => {}
                 Event::Idle => return,
-                Event::Open { stream, is_bidi, .. } => {
+                Event::Open {
+                    stream, is_bidi, ..
+                } => {
                     follower.streams.insert(stream.serial(), stream);
                     if is_bidi {
                         self.publisher.open(stream.serial());
@@ -301,10 +335,18 @@ impl World {
                         Some(at) => &mut self.publisher.sent[at],
                         None => {
                             // It hears no answer any more, so the subscription is over.
-                            for sub in self.publisher.subs.iter_mut().filter(|it| it.stream == stream.serial()) {
+                            for sub in self
+                                .publisher
+                                .subs
+                                .iter_mut()
+                                .filter(|it| it.stream == stream.serial())
+                            {
                                 sub.is_over = true;
                             }
-                            self.publisher.answers.get_mut(&stream.serial()).expect("it is open")
+                            self.publisher
+                                .answers
+                                .get_mut(&stream.serial())
+                                .expect("it is open")
                         }
                     };
                     lane.is_over = true;
@@ -317,7 +359,9 @@ impl World {
                     };
                     self.held.remove(&at);
                 }
-                Event::Over(_, code) => assert!(self.over.replace(code).is_none(), "it ended twice"),
+                Event::Over(_, code) => {
+                    assert!(self.over.replace(code).is_none(), "it ended twice")
+                }
                 Event::Close(code) => self.closed = Some(code),
                 Event::Setup(_) => {}
                 _ => panic!("nobody asked for that"),
@@ -350,9 +394,15 @@ impl World {
 
     /// The streams that have something for the endpoint.
     pub fn full(&self) -> Vec<At> {
-        let has_more = |it: &Lane| !it.is_over && (!it.bytes.is_empty() || it.fin || it.reset.is_some());
+        let has_more =
+            |it: &Lane| !it.is_over && (!it.bytes.is_empty() || it.fin || it.reset.is_some());
         let answers = self.publisher.answers.iter().filter(|it| has_more(it.1));
-        let groups = self.publisher.sent.iter().enumerate().filter(|it| has_more(it.1));
+        let groups = self
+            .publisher
+            .sent
+            .iter()
+            .enumerate()
+            .filter(|it| has_more(it.1));
         answers
             .map(|it| At::Answer(*it.0))
             .chain(groups.map(|it| At::Group(it.0)))
@@ -373,7 +423,9 @@ impl World {
             At::Answer(name) => name,
             At::Group(at) => {
                 while self.names.len() <= at {
-                    let Some(name) = follower.tell(&Input::Accept) else { return false };
+                    let Some(name) = follower.tell(&Input::Accept) else {
+                        return false;
+                    };
                     if let Some(told) = &mut self.told {
                         told.push(Input::Accept);
                     }

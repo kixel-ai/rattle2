@@ -5,10 +5,11 @@
 //! each CPython with a GIL from 3.11 on, and `abi3t` for each from 3.15 on, also those without a GIL. Nothing here is proven.
 //!
 //! **What a thread may hold.** A thread is *attached* while it may touch Python's objects, for which it has the GIL if there is
-//! one. All here runs attached but for the closure of [`detached`]. While attached, this only allocates, and takes the locks of
-//! the allocator and of `snek-std`'s pools for that. No thread runs anything but an allocation while it holds one of those, so
-//! none ever waits for the GIL meanwhile. A check of a borrow fails rather than waits. What runs a crate's own code, which may
-//! wait, is a call, which is the generated code's to detach for, and a drop, for which this detaches itself.
+//! one. All here runs attached but for the closure of [`detached`]. While attached, this only allocates and frees, and takes the
+//! locks of the allocator and of `snek-std`'s pools for that. No thread runs anything but an allocation while it holds one of
+//! those, so none ever waits for the GIL meanwhile. A check of a borrow fails rather than waits. What runs a crate's own code,
+//! which may wait, is a call, which is the generated code's to detach for, and a drop, for which this detaches itself unless
+//! [`Handle::IS_LEAF`] says that it only frees memory.
 //!
 //! # Safety
 //!

@@ -123,7 +123,6 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`rbsp`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
-| [`snek ffi`](#other-languages-without-rust2) gives C and C++ the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter and with planted mistakes |
 | [`mir2js`](#straight-to-typescript) translates MIR to TypeScript without WebAssembly | **Tested**, [as below](#straight-to-typescript), against Rattle's interpreter and `mir2rs`, and with planted mistakes |
 
 | [`snek ffi`](#other-languages-without-rust2) gives C, C++, [Go](#go) and [Python](#python) the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter and with planted mistakes |
@@ -2126,7 +2125,7 @@ It is built with `simd128`, so it needs Chrome 91, Firefox 89 or Safari 16.4. Ea
 
 ## Other languages without rust2
 
-`snek ffi` writes the C, the C++, the [Go](#go) or the [Python](#python) of a proven crate from its MIR and [`interface.txt`](rattle/slab/mir/interface.txt), with no `rustc` and no rust2. It is [a port](snek-ffi/src/lib.rs) of rust2's generator and [its runtime](snek-std/src/lib.rs), for what Rattle has. Only [`sum`](rattle/spike/src/main.rt) uses it yet: `rattle2-moq` and its three languages stay on rust2 until [their quests](quest/m13/README.md).
+`snek ffi` writes the C, the C++, the [Go](#go) or the [Python](#python) of a proven crate from its MIR and [`interface.txt`](rattle/slab/mir/interface.txt), with no `rustc` and no rust2. It began as [a port](snek-ffi/src/lib.rs) of rust2's generator and [its runtime](snek-std/src/lib.rs), for what Rattle has. Only [`sum`](rattle/spike/src/main.rt) uses it yet: `rattle2-moq` and its three languages stay on rust2 until [their quests](quest/m13/README.md).
 
 ```bash
 rattle/snek.sh ffi slab --lang c --out FOLDER   # slab.h, snek/std.h and the Rust under them
@@ -2137,85 +2136,109 @@ rattle/snek.sh ffi slab --lang go --out FOLDER  # the C ones, and a package for 
 ```c
 snek_status status = 0;
 slab_Cache *cache = slab_Cache_new(65536, 64, 1 << 20);
-slab_TrackId *track = slab_Cache_open(cache, &status);
-slab_GroupId *group = slab_Cache_begin(cache, track, &status);
-slab_Cache_push(cache, group, bytes, &status);
-snek_bytes_ref chunk = slab_Cache_chunk_ref(slab_Cache_as_ref(cache), group, 0, &status); // no copy
+slab_option_TrackId track = slab_Cache_open(cache, &status);
+slab_option_GroupId group = slab_Cache_begin(cache, track.value, &status);
+slab_Cache_push(cache, group.value, slab_Bytes_view(bytes, len), &status); // borrows C's bytes, which slab copies
+slab_Bytes_ref chunk = slab_Cache_chunk(slab_Cache_as_ref(cache), group.value, 0, &status); // a borrow, and no copy
+slab_Cache_push(other, newest, chunk, &status); // into another cache from where it lies
+slab_Bytes *copy = slab_Bytes_clone(chunk, &status);
 ```
+
+**What Rattle gives stays Rattle's, in every language**, until the caller converts it:
+
+- **A type with memory is a handle**, `T`, and a borrow of one a `T_ref`, or a `TRef` in Go and Python. A function that takes a `String` moves the caller's, and one that takes a `&str` takes a borrow. So what one call gives goes into the next without a copy.
+- **A type of numbers alone is a plain value**, which the language copies as its own.
+- **Each conversion is a call.** `view` borrows the language's own bytes, text or numbers, and `clone` copies to a value of Rattle's. The documentation of each function says what passing its values copies and allocates.
+- **Fields** are read by getters, where they lie. `from_fields`, `into_fields` and their like for the variants of an enum move and don't copy.
+- **`==` and a hash** are there where Rattle derives both.
+- **Two libraries share no type.** Each has its own `Bytes`, and lends another a view, which copies what it keeps.
 
 | Claim | How we know |
 |---|---|
 | The crate's MIR has what [its section](#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle. That ends at the MIR: no proof covers the Rust, the glue, the runtime, C or C++ |
-| Each of the 701 C functions of `boundary`, `moq_wire`, `slab` and [a small library written by hand](snek-ffi/replay/src/lent.rs) does what Rattle's interpreter does | **Tested** by [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer in C and Rust: each call that the interpreter recorded, in each form that the function has. It fails if no test calls a function |
-| Each of the 1,300 or so C++ functions over them does too, and every object and buffer is freed once | **Tested** by the same calls [from C++](snek-ffi/examples/replay/cpp.rs), also with AddressSanitizer |
-| A borrow that C kept too long is refused, and not read | **Tested** there too, from [C](snek-ffi/replay/handles.c) and [C++](snek-ffi/replay/handles.cpp), with handles used after they moved or were freed, from several threads |
+| Each of the 1,481 C functions of `boundary`, `moq_wire`, `slab` and [a small library written by hand](snek-ffi/replay/src/lent.rs) does what Rattle's interpreter does | **Tested** by [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer in C and Rust: each call that the interpreter recorded. It fails if no test calls a function |
+| Each of the 1,644 C++ functions over them does too, and every value is freed once | **Tested** by the same calls [from C++](snek-ffi/examples/replay/cpp.rs), also with AddressSanitizer |
+| A string, a list, a message and bytes go from one call into another with no copy | **Tested** in [C](snek-ffi/replay/handles.c), [C++](snek-ffi/replay/handles.cpp) and [Go](snek-ffi/go/uses_test.go), by counting copies and allocations |
+| A handle that moved, and a borrow whose value was changed, moved or freed since a function lent it, are refused, and not read | **Tested** there too, also from several threads |
 | The checks behind that hold in every order of a few threads | **Tested** with [`loom`](snek-std/tests/models.rs), about small models of the runtime's own code |
-| Those tests see mistakes | [`snek-ffi/planted.sh`](snek-ffi/planted.sh) plants 37, one at a time: swapped arguments, a wrong discriminant and a missing free in each language, a freed lender, an ignored status and [wrong leaves](#leaf-calls) among them, and 12 in [Go](#go). None hangs |
+| Those tests see mistakes | [`snek-ffi/planted.sh`](snek-ffi/planted.sh) plants 38, one at a time: a silent copy, swapped arguments and a second free in each language, a use after a move, a borrow that ends too early or never, an ignored status and [wrong leaves](#leaf-calls) among them, and 12 in [Go](#go). None hangs |
 
-**A function has up to two forms.** The plain one takes handles and views. `_ref` takes and gives checked borrows, so what it lends isn't copied, and a later use fails with a status once the lender moved on.
+**What C has to see to itself**, as nothing checks it:
 
-**Any thread may use a handle**, and many at once may read one. If its type isn't `Sync`, only one call at a time may use it, and another fails with a status, also one within the first. So such a call can't get the same handle twice, and what the handle lent can't be used while a call on it runs.
+- Each handle is freed once, also one whose value moved out, which stays as an empty shell. No thread uses a handle while another frees it, and no `T_ref` that `T_as_ref` made is used after that. A second free, and a use after one, are only seen with AddressSanitizer.
+- `ptr` and `len` of a borrowed text or list are read before anything changes what lent it. If another thread may do that, `slab_hold` keeps the borrow until `slab_release`, and such a call fails meanwhile.
+- What `view` borrows stays as it is for as long as anything borrows from it.
+
+**Any thread may use a handle**, and many at once may read one. If its type isn't `Sync`, only one call at a time may use it, and another fails with a status, also one within the first.
 
 **C++ is a header over C's**, for C++23 with exceptions:
 
 ```cpp
 slab::Cache cache = slab::Cache::new_(65536, 64, 1 << 20);
-slab::TrackId track = cache.open().value();
-slab::GroupId group = cache.begin(track).value();
-cache.push(group, bytes);
-snek::bytes copy = cache.chunk(group, 0).value();
-snek::ref<snek::bytes> chunk = cache.as_ref().chunk(group, 0).value(); // no copy
+slab_TrackId track = cache.open().value;
+slab_GroupId group = cache.begin(track).value;
+cache.push(group, slab::Bytes::view(bytes));
+slab::Bytes_ref chunk = cache.as_ref().chunk(group, 0).value(); // a borrow, and no copy
+other.push(newest, chunk); // into another cache from where it lies
+slab::Bytes copy = chunk.clone();
 ```
 
-- An object is a class that moves and never copies, an enum with fields a `std::variant`, and a `Result` a `std::expected`.
-- What Rust's borrow checker would refuse throws a `snek::error`. An object that such a call was to take stays the caller's.
-- An object's own methods copy what they lend. Those of `snek::ref` and `snek::ref_mut` give checked borrows.
-- It refuses a callback that returns memory in anything but a buffer or a struct, such as a list.
+- A handle is a class that moves, never copies, and frees itself. A `T &&` parameter takes the value out of one. Plain values are C's own structs.
+- What Rust's borrow checker would refuse throws a `snek::error`, and takes nothing from the caller.
+- The methods that only borrow a value are those of its `T_ref`, and the others are the class's.
+- Reads through `ptr` and `len` are as unchecked as in C, and so is a `T_ref` of `x.as_ref()` that outlives `x`.
 
 [All that `boundary` gives C++](snek-ffi/surface/boundary.hpp) is there for a review to read.
 
 **What it refuses, by name**, and the whole crate with it:
 
 - a type that isn't `Send`
-- a borrow of what borrows itself, of one that isn't `Sync`, or from more than one value
-- a `&mut` of an object in a result, where one of bytes is fine
-- an object that keeps a borrow of what it got as a `&mut`, and a type that borrows inside another, such as an `Option` of one
-- a callback that takes or gives an object, and an optional callback
-- a struct without fields, and two names that are the same in C
+- a result that borrows from more than one value, from one that the call takes, or from a plain one
+- a result that borrows what borrows itself or isn't `Sync`, and a `&mut` in a result of anything but bytes
+- a type that keeps a borrow, inside another type or of what it got as a `&mut`
+- a callback that takes or gives a borrow, and an optional callback
+- an optional `&mut`, and an optional borrow of a plain value
+- a `&Vec<T>` or a `&String`, where a `&[T]` or a `&str` is fine
+- an `Option` in an `Option`, or a `Result` in another type, if it has memory
+- a struct without fields, an array without items, and two names that are the same in C
 
-Five crates never crossed, as each has a function whose result borrows in such a way: `comb`, `kodecs_h264`, `kodecs_h265`, `kodecs_rtmp_wire` and `moq_json`. `boundary` has more shapes than any other crate, to test `mir2rs`. [Nine of its exports](snek-ffi/replay/refused.rs) are refused, [each by its reason](snek-ffi/tests/committed.rs), and the tests here replay the rest.
+Five crates never crossed, as each has a function whose result borrows in such a way: `comb`, `kodecs_h264`, `kodecs_h265`, `kodecs_rtmp_wire` and `moq_json`. `boundary` has more shapes than any other crate, to test `mir2rs`. [Eleven of its exports](snek-ffi/replay/refused.rs) are refused, [each by its reason](snek-ffi/tests/committed.rs), and the tests here replay the rest.
 
-A record or a list that is borrowed crosses as a copy. rust2 has futures, callback traits and constants too, which we left out, as no proven crate exports any.
+rust2 has futures, callback traits and constants too, which we left out, as no proven crate exports any.
 
 **A change that breaks callers is refused.** `snek ffi --lock` writes what a crate exports to its `api.json`, as for [`moq_wire`](rattle/moq_wire/api.json) and [`slab`](rattle/slab/api.json). Each later run compares C's declarations with those, the types that are the same in C, such as `Cache` and `Option<Cache>`, and which handles many threads may read at once. `--breaking` lets a change through, and `just ci` fails if the file isn't of the MIR. For `boundary`, whose examples may change, [its C surface](snek-ffi/surface/boundary.h) is there for a review to read.
 
-**It costs what rust2's costs.** The same C program over both, each built with `--release`, made the same calls and as many copies of a payload of 1,200 bytes:
+**What it costs:** a handle for each value with memory, which is about 28 ns to make and to free. So a message costs more than when it crossed as a struct, which is what "before" means below, or by rust2. What Rust lends, and bytes that go in, cost as much as before, and a datagram that is read and written is copied twice in place of three times. In C, with a payload of 1,200 bytes, in ns and instructions:
 
-| | Calls | Copies of the payload | `snek ffi` | rust2 |
-|---|---|---|---|---|
-| Push a frame to `slab` | 1 | 1 | 38 ns | 61 ns |
-| Get one, copied, and free it | 2 | 1 | 29 ns | 33 ns |
-| Borrow one | 1 | 0 | 33 ns | 36 ns |
-| Read a `GROUP` | 1 | 0 | 40 ns | 39 ns |
-| Write one, and free it | 2 | 0 | 46 ns | 46 ns |
-| Read a datagram, and free it | 2 | 1 | 68 ns | 69 ns |
-| Write one, and free it | 2 | 2 | 78 ns | 81 ns |
+| | Calls | Before | `snek ffi` | Before | rust2 |
+|---|---:|---:|---:|---:|---:|
+| Push a frame to `slab` | 1 | 1 | 34 / 695 | 37 / 658 | 37 / 634 |
+| Borrow one | 1 | 1 | 13 / 204 | 12 / 163 | |
+| Get one, copied, and free it | 4 | 2 | 74 / 1,102 | 26 / 752 | 23 / 691 |
+| Make a handle, and free it | 2 | | 28 / 409 | | |
+| Read a `GROUP` | 4 | 2 | 94 / 1,228 | 50 / 880 | 42 / 806 |
+| Write one | 5 | 2 | 101 / 1,455 | 42 / 986 | 37 / 928 |
+| Read one, and write it | 7 | 3 | 171 / 2,510 | 84 / 1,776 | 74 / 1,650 |
+| Read a datagram | 5 | 2 | 110 / 1,844 | 69 / 1,573 | 58 / 1,392 |
+| Write one | 9 | 2 | 202 / 3,573 | 71 / 2,058 | 66 / 1,966 |
+| Read one, and write it again | 7 | 3 | 205 / 3,806 | 119 / 3,164 | 104 / 2,902 |
 
-From C++, both made these calls and copies too:
+From C++:
 
-| | `snek ffi` | rust2 |
-|---|---|---|
-| Push a frame to `slab` | 38 ns | 41 ns |
-| Get one, copied, and free it | 28 to 36 ns | 31 ns |
-| Borrow one | 33 ns | no such function |
-| Read a `GROUP` | 65 ns | 41 ns |
-| Write one, and free it | 54 ns | 41 ns |
-| Read a datagram, and free it | 86 ns | 61 ns |
-| Write one, and free it | 96 ns | 73 ns |
+| | `snek ffi` | Before | rust2 |
+|---|---:|---:|---:|
+| Push a frame to `slab` | 35 / 744 | 39 / 701 | 38 / 679 |
+| Borrow one | 13 / 252 | 12 / 211 | |
+| Get one, copied, and free it | 77 / 1,192 | 27 / 750 | 23 / 707 |
+| Make a handle, and free it | 27 / 412 | | |
+| Read a `GROUP` | 100 / 1,354 | 48 / 961 | 39 / 882 |
+| Write one | 108 / 1,542 | 53 / 1,104 | 46 / 1,060 |
+| Read one, and write it | 181 / 2,702 | 100 / 2,019 | 85 / 1,896 |
+| Read a datagram | 126 / 1,983 | 72 / 1,694 | 57 / 1,523 |
+| Write one | 205 / 3,559 | 94 / 2,735 | 87 / 2,668 |
+| Read one, and write it again | 210 / 3,803 | 157 / 3,960 | 134 / 3,754 |
 
-Ours reads with the `_ref` twin, which takes views and borrows alike. In C that takes 51 ns for a `GROUP`, where the plain function takes 41, and we don't know why. The class around it adds about 5 to either.
-
-These are medians of nine rounds on a shared Core Ultra 7 270K, and we don't know why rust2's push is slower from C. 84 of the 91 functions that rust2 has for `slab` are the same in both headers but for the prefix `snek_` for its `std_`.
+Both languages copy the payload once for a push, a copied frame and a datagram read, twice for one written, and never for a borrow or a `GROUP`, as before and as rust2. These are medians of nine rounds of CPU time on a shared Core Ultra 7 270K, all with fat LTO, and each row frees what it made. The programs aren't in Git. Most of a handle's cost is its allocation and the atomic operations of its checks, which [the runtime in Rattle](quest/m13/ffi-runtime.md) is to replace.
 
 ### Go
 
@@ -2224,55 +2247,54 @@ These are medians of nine rounds on a shared Core Ultra 7 270K, and we don't kno
 ```go
 cache := slab.NewCache(65536, 64, 1<<20)
 defer cache.Free()
-track, err := cache.Open()
-group, err := cache.Begin(track)
-kept, err := cache.Push(group, payload)
+track, err := cache.Open() // an Option[TrackId], a plain value
+group, err := cache.Begin(track.Value)
+kept, err := cache.Push(group.Value, slab.Bytes_View(payload)) // borrows Go's bytes, which slab copies
 
-chunk, err := cache.Chunk(group, 0) // *slab.Bytes, or nil: a loan, and no copy
-err = chunk.View(func(bytes []byte) { hash.Write(bytes) }) // where they are
-bytes, err := chunk.Copy() // Go's own
-chunk.Free()
+chunk, err := cache.AsRef().Chunk(group.Value, 0) // an Option[BytesRef]: a borrow, and no copy
+err = chunk.Value.Read(func(bytes []byte) { hash.Write(bytes) }) // where they lie
+kept, err = other.Push(newest.Value, chunk.Value) // into another cache from there
+bytes, err := chunk.Value.Copy() // Go's own
 
-message := moqwire.Message_Group{Value: moqwire.Group{Subscribe: 7, Key: 900}}
-sent, err := moqwire.Write(moqwire.Version_Lite07, moqwire.Copy[moqwire.Message](message))
+read, err := moqwire.Read_(moqwire.Version_Lite07, moqwire.Kind_Group, moqwire.Bytes_View(wire)) // a Result
+parts, err := read.Value.IntoFields() // moves the message out
+sent, err := moqwire.Write(moqwire.Version_Lite07, parts.V0) // and into the next call
 ```
 
-- **Nothing is copied without a word.** What a call returns stays in Rust's memory, as a `Held[T]`: `Bytes`, `Text`, or that of a list, a struct or an enum. `Copy` makes a value of Go's own, `View` looks at its text and bytes where they are, and `Free` ends it. Each fails with `ErrFreed` after that. A value whose type has no memory, such as a number or a struct of numbers, is Go's at once.
-- **What Rust keeps a copy of**, a call takes as a `Copied[T]`, which only `Copy(value)` makes. What it only reads, it takes as a `[]byte` or a `string`, and reads it where it is. So a message that one call returned is still copied on its way into the next. [Types of our own](quest/m13/ffi-own-types.md) are to end that, for C, C++, Python and Go together.
-- **An object is a handle.** `Free` ends it, or else the garbage collector does. Rust's rules of borrowing hold while Go runs: a call that would break them, or that uses what was freed or taken, does nothing and returns `ErrBorrowed` or `ErrFreed`. It never waits. Use the pointer that a call returned: a copy of what it points to only gives `ErrFreed`. If another goroutine is in a call or a view, `Free` returns at once, and the last user frees the value.
-- **Left out**, and refused by name: what neither `moq_wire` nor `slab` has, such as callbacks, tuples, floats, types that aren't `Send` and `Sync`, a struct with bytes in it as a parameter, an error with memory, and results that keep a borrow. Rust's `==`, `Clone` and `Debug` are left out without a word.
-
-**A loan blocks its object until `Free`.** As long as Go holds the `Bytes` of a chunk, the cache can be read, and lend more, but each call that changes it, such as `Push` or `Trim`, returns `ErrBorrowed`. The `BytesMut` of `StreamSlab.Tail`, which Go writes to, blocks every other call. So free a loan as soon as it's used:
-
-- Freeing the object is always possible. Its memory then stays until the last loan ends.
-- The garbage collector ends a loan that was forgotten, but only when it next runs, which may take minutes. It can't end one too early: that needs that nothing has the loan and that no `Copy` or `View` of it runs, and until then the loan keeps its object. It ends it on a goroutine of its own, which is safe as every object is `Send` and `Sync`.
-- Only the function given to `View` may use the bytes, and none but those of a `BytesMut` may be written to. Go can't check either.
+- **A `*T` owns a value.** `Free` ends it, or else the garbage collector does, which may take minutes. `Free` may be called again, and one during a call or a `Read` returns at once: the last user frees the value.
+- **A `TRef` is a borrow**, which needs no `Free`, and keeps its lender from the garbage collector. It blocks nothing: a call that changes the lender ends it, and each later use returns `ErrOutlived`. Only during a `Read` does such a call return `ErrBorrowed`.
+- **An `error` is only a call that Rust's borrow checker would refuse**, and which did nothing: `ErrFreed`, `ErrExclusive`, `ErrBorrowed` or `ErrOutlived`. It never waits. What the crate itself returns as an error is in the `Result[T, E]`, a value.
+- **`Copy`** makes a value of Go's own of text, bytes and lists of numbers, and `Read` looks at them where they lie. Only the function given to it may use the bytes, and only those of a `BytesMut` may be written to. Go can't check either, nor that what `Bytes_View` borrows stays as it is.
+- **Go's `==`** only compiles where it is Rattle's too. Others, such as the ids of `slab`, have `Equal` and `Hash`, and can't be the key of a `map`.
+- **Left out**, and refused by name: callbacks, and what every language refuses. So `fanout` and `wait` don't cross.
 
 **All of it is tested, and none of it proven.** [The tests](snek-ffi/go/) are part of [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer and Go's own check of pointers:
 
-- Go makes each call that Rattle's interpreter recorded of `moq_wire` and `slab`, and gets the same, both in place and as a copy. A function that no test calls fails them.
-- [Others](snek-ffi/go/uses_test.go) use objects and loans after and while another goroutine frees them, take them twice, panic in a view, and leave them to the garbage collector.
-- Each of [12 planted mistakes](snek-ffi/planted.sh) is seen, a second free, a too early finalizer, and a loan that never ends or ends at once among them. None hangs, and Go stops the tests after a minute.
+- Go makes each call that Rattle's interpreter recorded of `boundary`, `moq_wire` and `slab`, and gets the same, through 1,440 functions. One that no test calls fails them.
+- [Others](snek-ffi/go/uses_test.go) use values and borrows after and while another goroutine frees them, take them twice, panic in a `Read`, and leave them to the garbage collector.
+- Each of [12 planted mistakes](snek-ffi/planted.sh) is seen, a silent copy, a value used after it moved, a second free and a too early finalizer among them. None hangs.
 - On a Mac, where Go has no AddressSanitizer, they run without it. So nothing there finds a leak or a use after free, and 4 of the 12 mistakes are only planted on Linux.
 
-**It costs less than rust2's Go for bytes, and more for a small message or a handle.** The CPU time of the whole process for each call and the `Free` of what it returned, with a payload of 1,200 bytes, by [the same benchmark](snek-ffi/go/bench_test.go) over both:
+**A borrow costs less than before, and a message more**, as each message is a handle: about 150 ns with its memory in Go, the finalizer that ends it if nobody does, and the call that frees it. The CPU time of the whole process for each call and the `Free` of what it returned, with a payload of 1,200 bytes, by [the same benchmark](snek-ffi/go/bench_test.go) in the words of each:
 
-| | `snek ffi` | rust2 |
-|---|---|---|
-| Call a function of numbers | 22 ns | 24 ns |
-| Call a method | 38 ns | 41 ns |
-| Borrow a chunk of `slab`, and look at it | 182 ns | 380 ns |
-| Look at it again | 10 ns | |
-| Borrow one, look, and leave it to the garbage collector | 240 ns | |
-| Borrow one, and copy it | 282 ns | 519 ns |
-| Get a handle, and free it | 167 ns | 150 ns |
-| Get one, and leave it to the garbage collector | 258 ns | 341 ns |
-| Read a `GROUP`, and look at it | 118 ns | 92 ns |
-| Write one, and look at it | 215 ns | 147 ns |
-| Read a datagram, and look at it | 294 ns | 454 ns |
-| Write one, and look at it | 357 ns | 532 ns |
+| | `snek ffi` | Before | rust2 |
+|---|---:|---:|---:|
+| Call a function of numbers | 26 ns | 26 ns | 19 ns |
+| Call a method | 48 ns | 43 ns | 41 ns |
+| Borrow a chunk of `slab`, and look at it | 140 ns | 168 ns | 424 ns |
+| Look at it again | 64 ns | 12 ns | |
+| Borrow one, and copy it | 265 ns | 305 ns | 622 ns |
+| Get a plain value | 87 ns | | 191 ns |
+| Make a handle, and free it | 152 ns | 166 ns | 159 ns |
+| Make one, and leave it to the garbage collector | 238 ns | 216 ns | 314 ns |
+| Read a `GROUP`, and look at it | 310 ns | 137 ns | 93 ns |
+| Write one, and look at it | 495 ns | 212 ns | 135 ns |
+| Read one, and write it | 704 ns | 366 ns | 238 ns |
+| Read a datagram, and look at it | 470 ns | 298 ns | 419 ns |
+| Write one, and look at it | 897 ns | 363 ns | 476 ns |
+| Read one, and write it again | 763 ns | 604 ns | 980 ns |
 
-These are medians of five rounds on a shared Core Ultra 7 270K, one after the other. About 85 ns of each loan, buffer or handle are its own memory in Go and the finalizer that ends it if nobody does. A callback in place of a loan took 78 ns, but could only lend for one call. rust2 makes handles in batches, which we left out, and gives a message as a copy that Go owns.
+These are medians of nine rounds on a shared Core Ultra 7 270K, taken in turn. rust2's function of numbers is another one, and it makes handles in batches, which we left out.
 
 ### Python
 
@@ -2296,7 +2318,7 @@ cache.push(group, slab.Bytes.view(b"next"))  # ends the borrow: each later use o
 | Claim | How we know |
 |---|---|
 | The crate's MIR has what [its section](#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle, and nothing after that is |
-| Each function of `moq_wire`, `slab` and `boundary` does what Rattle's interpreter does, but for the [27 of `boundary`](snek-ffi/replay/by_language.rs) that Python refuses | **Tested** by [`snek-ffi/python/test.sh`](snek-ffi/python/test.sh) on CPython 3.11, 3.15 and 3.15 without a GIL: each recorded call, by position and by name, and 43,024 other inputs. AddressSanitizer checks the Rust and finds what leaks. It fails if nothing calls a function |
+| Each function of `moq_wire`, `slab` and `boundary` does what Rattle's interpreter does, but for the [seven of `boundary`](snek-ffi/replay/by_language.rs) that Python refuses | **Tested** by [`snek-ffi/python/test.sh`](snek-ffi/python/test.sh) on CPython 3.11, 3.15 and 3.15 without a GIL: each recorded call, by position and by name, and 43,024 other inputs. AddressSanitizer checks the Rust and finds what leaks. It fails if nothing calls a function |
 | A string, a list, a message and bytes go from one call into another with no copy, and no call allocates without saying so | **Tested** [there](snek-ffi/python/test.py), by [counting](snek-ffi/python/allocations.c) each allocation |
 | Threads may use one value, free it and read what it lent, all at once | **Tested** there too, with eight threads |
 | A call or a drop that waits for another thread lets that one have the GIL, and a value that isn't `Sync` has one user at a time | **Tested** with [a library written by hand](snek-ffi/waits/src/lib.rs), as no proven crate has either yet |
@@ -2316,18 +2338,18 @@ cache.push(group, slab.Bytes.view(b"next"))  # ends the borrow: each later use o
 
 | With a payload of 1,200 bytes | Copies of it | Before | By rust2 | `snek ffi` | Before | rust2 | `snek ffi` without a GIL |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Read a `GROUP` | | | | 258 ns | 275 ns | 249 ns | 293 ns |
-| Write one | | | | 299 ns | 379 ns | 452 ns | 356 ns |
-| Read one, and write it | | | | 410 ns | 359 ns | 515 ns | 482 ns |
-| Read a datagram | 1 | 1 | 1 | 401 ns | 359 ns | 362 ns | 450 ns |
-| Write a datagram | 2 | 2 | 2 | 563 ns | 448 ns | 550 ns | 544 ns |
-| Read one, and write it again | 2 | 3 | 3 | 485 ns | 634 ns | 728 ns | 517 ns |
-| Put a frame in the cache | 1 | 1 | 1 | 218 ns | 164 ns | 187 ns | 284 ns |
-| Get one | 0 | 0 | 1 | 118 ns | 97 ns | 149 ns | 155 ns |
-| Find the sample of a fragment | 0 | 0 | 0 | 363 ns | 333 ns | 610 ns | 403 ns |
-| Find an Annex B unit | 0 | 0 | 0 | 280 ns | 241 ns | 491 ns | 311 ns |
-| Rescale a timestamp | | | | 59 ns | 59 ns | 314 ns | 85 ns |
-| Authorize a path | | | | 593 ns | 401 ns | 569 ns | 593 ns |
+| Read a `GROUP` | | | | 230 ns | 271 ns | 255 ns | 274 ns |
+| Write one | | | | 293 ns | 382 ns | 457 ns | 337 ns |
+| Read one, and write it | | | | 384 ns | 361 ns | 519 ns | 446 ns |
+| Read a datagram | 1 | 1 | 1 | 399 ns | 361 ns | 364 ns | 439 ns |
+| Write a datagram | 2 | 2 | 2 | 466 ns | 454 ns | 551 ns | 513 ns |
+| Read one, and write it again | 2 | 3 | 3 | 452 ns | 631 ns | 737 ns | 485 ns |
+| Put a frame in the cache | 1 | 1 | 1 | 223 ns | 171 ns | 190 ns | 284 ns |
+| Get one | 0 | 0 | 1 | 124 ns | 100 ns | 151 ns | 158 ns |
+| Find the sample of a fragment | 0 | 0 | 0 | 343 ns | 338 ns | 615 ns | 375 ns |
+| Find an Annex B unit | 0 | 0 | 0 | 258 ns | 237 ns | 497 ns | 297 ns |
+| Rescale a timestamp | | | | 60 ns | 59 ns | 317 ns | 82 ns |
+| Authorize a path | | | | 524 ns | 382 ns | 534 ns | 569 ns |
 
 These are medians of nine rounds of CPU time on a shared Core Ultra 7 270K, with CPython 3.15 and fat LTO for all.
 
@@ -2342,9 +2364,9 @@ Python's GIL or a garbage collector may wait for a call that never waits itself.
 
 [The walk](snek-ffi/src/leaf.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind.
 
-**These facts are about the crate's code, and not about the glue around it.** C's copies what crosses, allocates a handle for each object, and takes the locks of the allocator and of its own pools for that. No thread runs anything but an allocation while it holds one of those, and a check of a borrow fails instead of waiting. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue. [Python's](snek-python/src/lib.rs) only allocates while it has the GIL, and lets go of it to drop an object.
+**These facts are about the crate's code, and not about the glue around it.** C's allocates a handle for each value with memory that a call returns, and takes the locks of the allocator and of its own pools for that. No thread runs anything but an allocation while it holds one of those, and a check of a borrow fails instead of waiting. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue. [Python's](snek-python/src/lib.rs) allocates and frees while it has the GIL, and lets go of it to drop a value whose type, or that of a part, hides its fields or borrows, as only such a drop may run code of the crate's.
 
-This is **tested**, and not proven. [Its tests](snek-ffi/src/leaf/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. The eight mistakes that we planted in the walk and around it are seen. 18 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
+This is **tested**, and not proven. [Its tests](snek-ffi/src/leaf/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. The eight mistakes that we planted in the walk and around it are seen. 20 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
 
 ## Routes
 

@@ -21,10 +21,6 @@ A Rattle crate decides who may use a handle, a buffer or a borrow that crosses t
 - **Test** it from a C program, with what [`handles.c`](/snek-ffi/replay/handles.c) and `snek-std`'s `tests/runtime` do, under AddressSanitizer. List for each model in `tests/models` which claim of the proof takes its place, and keep any that none does.
 - Count instructions of a call, a borrow, a hold and a buffer against today's runtime.
 
-## Required
-
-- [Types of Rattle's own in each binding](/quest/m13/ffi-own-types.md) - settles what crosses, and so what has to be proven
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

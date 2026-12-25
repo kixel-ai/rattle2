@@ -1,0 +1,229 @@
+//! Stand-ins for what a connection brings: keys that hide nothing, a congestion controller that a scenario steers, and chance.
+
+use kio::clock::Instant;
+use kongest::{Ack, Ce, Controller, Delivery, Loss, Metrics, Packet, Sent as Began};
+use kuic_fields::PathId;
+use kuic_frames_out::Tokens;
+use kuic_keys::{LevelKeys, Limits, NextKeys, OpenKey, PacketKeys};
+use kuic_numbers::Random;
+use kuic_packet::{HeaderKey, PacketKey, Sent};
+use std::net::SocketAddr;
+use std::time::Duration;
+
+/// How many bytes the tag has.
+pub const TAG: usize = 16;
+
+#[derive(Drop)]
+pub struct Mask;
+
+impl HeaderKey for Mask {
+    ghost sample = { λ _. 16 };
+
+    fn sample_size(&self) -> usize {
+        16
+    }
+
+    fn decrypt(&self, number_at: usize, packet: &mut [u8]) {
+        self.encrypt(number_at, packet);
+    }
+
+    /// Hides only the bits that a receiver may not rely on, by the last byte of the sample.
+    fn encrypt(&self, number_at: usize, packet: &mut [u8]) {
+        let first = packet[0];
+        packet[0] = first ^ (packet[number_at + 19] & if first & 0x80 == 0 { 0x18 } else { 0x0c });
+    }
+}
+
+/// Seals with a tag that names the key, the path and the number.
+#[derive(Drop)]
+pub struct Seal {
+    secret: u8,
+    sent: Sent,
+}
+
+fn tag(secret: u8, path: PathId, number: u64, bytes: &[u8]) -> [u8; 16] {
+    let mut sum = secret as u64;
+    for &byte in bytes {
+        sum = (sum ^ byte as u64).wrapping_mul(0x100_0000_01b3).rotate_left(5);
+    }
+    let mut out = [secret; 16];
+    let (words, number) = (sum.to_be_bytes(), (number ^ (path.0 as u64) << 48).to_be_bytes());
+    for at in 0..8 {
+        out[at] = words[at] ^ number[at];
+    }
+    out
+}
+
+impl PacketKey for Seal {
+    ghost sent = { λ key. key.sent };
+    ghost tag = { λ _. 16 };
+
+    fn tag_len(&self) -> usize {
+        TAG
+    }
+
+    fn encrypt(&mut self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) {
+        self.sent.add(path, number);
+        let end = packet.len() - TAG;
+        let tag = tag(self.secret, path, number, &packet[..end]);
+        packet[end..].copy_from_slice(&tag);
+    }
+}
+
+#[derive(Drop)]
+pub struct Opener {
+    secret: u8,
+}
+
+impl OpenKey for Opener {
+    ghost opens = { λ _ _ _ _ _. None };
+
+    fn decrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize> {
+        let end = packet.len().checked_sub(TAG)?;
+        if end < header_len || packet[end..] != tag(self.secret, path, number, &packet[..end]) {
+            return None;
+        }
+        Some(end - header_len)
+    }
+
+    fn ends_with(packet: &[u8], token: &[u8; 16]) -> bool {
+        packet.ends_with(token)
+    }
+}
+
+/// Each key phase has the secret after that of the one before.
+#[derive(Copy, Clone, Drop)]
+pub struct Session {
+    pub secret: u8,
+    pub seals: u64,
+}
+
+impl Session {
+    pub fn level(&self, secret: u8) -> LevelKeys<Mask, Seal, Opener> {
+        LevelKeys { hide: Mask, show: Mask, packet: self.keys(secret) }
+    }
+
+    fn keys(&self, secret: u8) -> PacketKeys<Seal, Opener> {
+        let limits = Limits { seals: self.seals, failures: 1000 };
+        PacketKeys { seal: Seal { secret, sent: Sent::new() }, open: Opener { secret }, limits }
+    }
+}
+
+impl NextKeys<Seal, Opener> for Session {
+    fn next_keys(&mut self) -> PacketKeys<Seal, Opener> {
+        self.secret = self.secret.wrapping_add(1);
+        self.keys(self.secret)
+    }
+}
+
+/// Its window and its pace are what a scenario says, whatever is acknowledged or lost.
+#[derive(Copy, Clone)]
+pub struct Steady {
+    pub window: u64,
+    /// It lets nothing out before.
+    pub paced: Option<Instant>,
+    pub burst: Option<u64>,
+    /// What it wants in flight to find how much there is.
+    pub probe: Option<u64>,
+    /// How often it heard that the window, or the application, held things back.
+    pub full: u64,
+    pub idle: u64,
+}
+
+impl Controller for Steady {
+    fn on_sent(&mut self, sent: Began, packet: &mut Packet) {}
+
+    fn on_cwnd_limited(&mut self) {
+        self.full += 1;
+    }
+
+    fn on_app_limited(&mut self, in_flight: u64, delivery: &mut Delivery) {
+        self.idle += 1;
+    }
+
+    fn on_ack(&mut self, ack: &Ack<'_>, delivery: &mut Delivery) {}
+
+    fn on_loss(&mut self, loss: Loss<'_>, delivery: &Delivery) {}
+
+    fn on_ce(&mut self, ce: Ce) {}
+
+    fn on_mtu_update(&mut self, new_mtu: u16) {}
+
+    fn window(&self) -> u64 {
+        self.window
+    }
+
+    fn pace(&mut self, now: Instant, bytes: u64) -> Option<Instant> {
+        match self.paced {
+            Some(at) if now < at => Some(at),
+            _ => None,
+        }
+    }
+
+    fn burst(&self) -> Option<u64> {
+        self.burst
+    }
+
+    fn metrics(&self) -> Metrics {
+        let mut metrics = Metrics::new(self.window);
+        metrics.probe_inflight = self.probe;
+        metrics.bandwidth_estimate = Some(10_000_000);
+        metrics
+    }
+
+    fn clone_box(&self) -> Box<dyn Controller> {
+        Box::new(*self)
+    }
+}
+
+/// Repeats itself, so that a run does.
+#[derive(Drop)]
+pub struct Draw(pub u64);
+
+impl Draw {
+    pub fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(0x1405_7b7e_f767_814f);
+        self.0 ^ self.0 >> 29
+    }
+
+    pub fn below(&mut self, end: u64) -> u64 {
+        self.next() % end.max(1)
+    }
+
+    pub fn one_in(&mut self, end: u64) -> bool {
+        self.below(end) == 0
+    }
+}
+
+impl Random for Draw {
+    fn random_to(&mut self, high: u64) -> u64 {
+        if high == u64::MAX { self.next() } else { self.next() % (high + 1) }
+    }
+}
+
+/// Gives so many tokens.
+#[derive(Drop)]
+pub struct Tickets(pub u8);
+
+impl Tokens for Tickets {
+    fn issue(&mut self, remote: SocketAddr) -> Option<Vec<u8>> {
+        self.0 = self.0.checked_sub(1)?;
+        Some([self.0; 60].to_vec())
+    }
+}
+
+pub fn millis(count: u64) -> Duration {
+    Duration::from_millis(count)
+}
+
+/// Says what is wrong, and ends the program. A panic says nothing.
+pub fn fail(what: &str) -> ! {
+    eprintln!("WRONG: {what}");
+    panic!()
+}
+
+pub fn check(ok: bool, what: &str) {
+    if !ok {
+        fail(what);
+    }
+}

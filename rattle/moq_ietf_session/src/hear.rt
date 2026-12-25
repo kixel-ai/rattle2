@@ -1,7 +1,7 @@
 //! What comes into a session: streams of the peer's, their bytes and ends, wakes, and what was written.
 
 use crate::session::{Session, void};
-use crate::stream::{Opened, Role, Stream};
+use crate::stream::{Role, Stream, theirs};
 use ietf_tracks::group_in::{GroupIn, Kind, head};
 use ietf_tracks::publish::{Publication, Pumped};
 use ietf_tracks::subscribe::refused;
@@ -15,9 +15,10 @@ use moq_ietf::{
     Fetch, GoAway, GroupFlags, GroupHeader, Message, Parameters, Properties, Publish, PublishDone, PublishNamespace, RequestError,
     RequestOk, Subscribe, SubscribeNamespace, SubscribeOk, SubscribeTracks, SubscribeUpdate, TrackStatus, option, priority,
 };
-use moq_lite::handshake::Setup;
+use moq_framing::handshake::Setup;
 use session_parts::inbox::Inbox;
 use session_parts::timers::Alarm;
+use session_streams::stream::{Opened, Role as _};
 use session_tracks::group_in::Broken;
 use session_tracks::group_out::GroupOut;
 use session_tracks::subscribe::Outcome;
@@ -62,7 +63,7 @@ impl Session {
         if self.is_closed {
             return None;
         }
-        self.add(engine, Stream::theirs(is_bidi))
+        self.add(engine, theirs(is_bidi))
     }
 
     /// Bytes came on a stream. Gives how many it took. `next` says when to offer the others again.
@@ -91,7 +92,7 @@ impl Session {
             Role::GroupIn(_) => self.recv_group(engine, id, rest),
             _ => self.recv_message(engine, id, rest),
         };
-        self.mark(id);
+        self.streams.mark(id);
         bytes.len().saturating_sub(left)
     }
 
@@ -135,7 +136,7 @@ impl Session {
             }
         }
         // What it was before has nothing to end.
-        void(Stream::ours(other, Opened { is_bidi: false, priority: 0 }).close(engine, 0));
+        void(other.close(engine, 0));
     }
 
     /// Finds the subscription of a group. If nobody knows its alias, it may be of one that we wait to hear of. Then nothing more
@@ -173,7 +174,7 @@ impl Session {
             let is_known = self.aliases.find(header.track_alias).is_some();
             if is_known || !is_asking {
                 // `work` goes on with it, as that needs the engine.
-                self.touch(id);
+                self.streams.touch(id);
             } else {
                 self.aliases.park(id);
             }
@@ -195,7 +196,7 @@ impl Session {
                         stream.rereads = !stream.is_deaf;
                     }
                 }
-                self.touch(id);
+                self.streams.touch(id);
             }
             None => {
                 self.aliases.leave(id);
@@ -314,7 +315,7 @@ impl Session {
 
     /// Goes on with a group that still owes something to the engine, once there is room.
     fn hold(&mut self, engine: &mut Engine, id: Id, left: usize) {
-        let waker = self.waker(id);
+        let waker = self.streams.waker(id);
         let Some(stream) = self.streams.get_mut(id) else { return };
         let Role::GroupIn(group) = &mut stream.role else { return };
         if left == 0 && !group.is_owing() {
@@ -323,7 +324,7 @@ impl Session {
         stream.is_waiting = group.waits(engine, waker);
         if !stream.is_waiting {
             stream.rereads = left > 0;
-            self.touch(id);
+            self.streams.touch(id);
         }
     }
 
@@ -494,12 +495,12 @@ impl Session {
         let (alias, groups) = (self.alias, self.groups);
         let Some(stream) = self.streams.get_mut(id) else { return Ok(Heard::Enough) };
         stream.inbox.skip(start.saturating_add(count));
-        match stream.take() {
+        match stream.role.take() {
             Role::Asked(response) => {
                 let mut response = response;
                 let ok = SubscribeOk { track_alias: alias, largest: largest(engine, track), properties: Properties::default() };
                 if !response.is_silent() || !response.pipe().is_open() || !response.accept(&ok) {
-                    stream.put(Role::Over(Some(response.into_pipe())));
+                    stream.role.put(Role::Over(Some(response.into_pipe())));
                     self.cut(id, StreamError::Internal);
                     return Ok(Heard::Enough);
                 }
@@ -508,12 +509,12 @@ impl Session {
                 if is_paused {
                     it.pause(engine);
                 }
-                stream.put(Role::Publication(it));
+                stream.role.put(Role::Publication(it));
             }
-            role => stream.put(role),
+            role => stream.role.put(role),
         }
         self.alias = alias.saturating_add(1);
-        self.touch(id);
+        self.streams.touch(id);
         Ok(Heard::More)
     }
 
@@ -521,17 +522,17 @@ impl Session {
     fn refuse(&mut self, id: Id, error_code: u64) {
         let Some(stream) = self.streams.get_mut(id) else { return };
         stream.inbox = Inbox::new();
-        match stream.take() {
+        match stream.role.take() {
             Role::Asked(response) => {
                 let mut response = response;
                 if response.is_silent() && response.pipe().is_open() {
                     response.refuse(&RequestError { error_code, reason_phrase: "", retry_interval: 0 });
                 }
-                stream.put(Role::Over(Some(response.into_pipe())));
+                stream.role.put(Role::Over(Some(response.into_pipe())));
             }
-            role => stream.put(role),
+            role => stream.role.put(role),
         }
-        self.touch(id);
+        self.streams.touch(id);
     }
 
     fn hear_update(&mut self, engine: &mut Engine, id: Id, kind: u64, start: usize) -> Result<Heard, SessionError> {
@@ -562,7 +563,7 @@ impl Session {
         if it.is_paused() {
             self.cancel_groups(id, StreamError::Cancel);
         }
-        self.touch(id);
+        self.streams.touch(id);
         Ok(Heard::More)
     }
 
@@ -599,7 +600,7 @@ impl Session {
                     return Err(SessionError::ProtocolViolation);
                 }
                 stream.inbox.skip(start.saturating_add(count));
-                self.touch(id);
+                self.streams.touch(id);
             }
             RequestError::ID => {
                 let read: Result<RequestError<'_>, DecodeError> = decode(&mut r, VERSION);
@@ -664,7 +665,7 @@ impl Session {
         if let Some(it) = self.subscription(id) {
             it.accept(engine, msg);
         }
-        self.touch(id);
+        self.streams.touch(id);
         self.unpark();
         Ok(())
     }
@@ -694,7 +695,7 @@ impl Session {
             Role::Fresh | Role::Asked(_) => self.cut(id, StreamError::Cancel),
             Role::Hello(_) | Role::GroupOut(_, _) | Role::NoFill(_, _, _) => {}
         }
-        self.touch(id);
+        self.streams.touch(id);
     }
 
     /// The peer reset its half of a stream.
@@ -722,7 +723,7 @@ impl Session {
             Role::Over(_) | Role::Asked(_) => self.cut(id, StreamError::Cancel),
             Role::Hello(_) | Role::GroupOut(_, _) | Role::NoFill(_, _, _) => {}
         }
-        self.touch(id);
+        self.streams.touch(id);
     }
 
     /// The peer wants no more of our half of a stream.
@@ -743,11 +744,11 @@ impl Session {
         }
         // Whatever it still had to say, even if it is over already.
         if let Some(stream) = self.streams.get_mut(id) {
-            if let Some(pipe) = stream.pipe_mut() {
+            if let Some(pipe) = stream.role.pipe_mut() {
                 pipe.reset(code);
             }
         }
-        self.touch(id);
+        self.streams.touch(id);
     }
 
     /// Resets the streams of a subscription's groups.
@@ -758,7 +759,7 @@ impl Session {
                 if let Role::GroupOut(group, _) = &mut stream.role {
                     if group.publication == id {
                         group.cancel(ietf::to_stream_code(&error));
-                        self.touch(at);
+                        self.streams.touch(at);
                     }
                 }
             }
@@ -771,7 +772,7 @@ impl Session {
             it.stop(engine);
         }
         self.cancel_groups(id, StreamError::Cancel);
-        self.leave_turn(id);
+        self.streams.leave_turn(id);
         self.cut(id, error);
     }
 
@@ -783,34 +784,33 @@ impl Session {
         match &mut stream.role {
             Role::GroupOut(it, _) => it.wrote(engine, count),
             _ => {
-                if let Some(pipe) = stream.pipe_mut() {
+                if let Some(pipe) = stream.role.pipe_mut() {
                     pipe.wrote(count);
                 }
             }
         }
-        if !stream.has_bytes() {
+        if !stream.role.has_bytes() {
             stream.is_offered = false;
-            self.touch(id);
+            self.streams.touch(id);
         }
     }
 
     /// A waker of this session came out of the engine.
     pub fn woken(&mut self, waker: u64) {
-        let slot = (waker % 0x1_0000_0000) as u32;
-        if let Some(id) = self.streams.at(slot) {
+        if let Some(id) = self.streams.woken(waker) {
             if let Some(stream) = self.streams.get_mut(id) {
                 if stream.is_waiting && matches!(&stream.role, Role::GroupIn(_)) {
                     stream.is_waiting = false;
                     stream.rereads = !stream.is_deaf;
                 }
             }
-            self.touch(id);
+            self.streams.touch(id);
         }
     }
 
     /// Goes on with a stream that may have something to do.
     pub(crate) fn work(&mut self, engine: &mut Engine, id: Id) {
-        let waker = self.waker(id);
+        let waker = self.streams.waker(id);
         let Some(stream) = self.streams.get_mut(id) else { return };
         match &mut stream.role {
             Role::GroupOut(it, _) => stream.is_busy = it.pump(engine, waker),
@@ -852,24 +852,24 @@ impl Session {
 
     /// Goes on with a subscription of the peer's.
     fn pump(&mut self, engine: &mut Engine, id: Id) {
-        let waker = self.waker(id);
-        let has_turn = self.has_turn(id);
+        let waker = self.streams.waker(id);
+        let has_turn = self.streams.has_turn(id);
         let Some(it) = self.publication(id) else { return };
         let (track, alias, first) = (it.track, it.alias, it.priority);
         let opened = Opened { is_bidi: false, priority: first };
         match it.pump(engine, waker, has_turn) {
-            Pumped::Idle => self.leave_turn(id),
-            Pumped::Full => self.leave_turn(id),
-            Pumped::Crowded => self.wait_turn(id),
-            Pumped::Again => self.touch(id),
+            Pumped::Idle => self.streams.leave_turn(id),
+            Pumped::Full => self.streams.leave_turn(id),
+            Pumped::Crowded => self.streams.wait_turn(id),
+            Pumped::Again => self.streams.touch(id),
             Pumped::Failed => {
                 self.cancel_groups(id, StreamError::Internal);
-                self.touch(id);
+                self.streams.touch(id);
             }
             Pumped::NoFill(request, ticket) => {
                 self.add(engine, Stream::ours(Role::NoFill(NoFill::new(request), id, ticket), opened));
-                self.touch(id);
-                self.leave_turn(id);
+                self.streams.touch(id);
+                self.streams.leave_turn(id);
             }
             Pumped::Open { reader, key, slice, ticket } => {
                 let flags = GroupFlags {
@@ -886,8 +886,8 @@ impl Session {
                 let frames = Objects::new(&header, slice.first);
                 let group = GroupOut::new(frames, id, track, key, slice, None, reader);
                 self.add(engine, Stream::ours(Role::GroupOut(group, ticket), opened));
-                self.touch(id);
-                self.leave_turn(id);
+                self.streams.touch(id);
+                self.streams.leave_turn(id);
             }
         }
     }

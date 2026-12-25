@@ -51,6 +51,6 @@ sent-impl-SentPackets-forget_controller = record {
 -- Only this space gives up packets.
 abbrev pub flight-impl-Outstanding-discard {𝓁} : flight-impl-Outstanding-discard-given {𝓁, _}
 flight-impl-Outstanding-discard = record {
-  packets = λ now. ((other : SpaceId) → (other ≢ now.args.space) → sent now.self.old other ≡ sent now.args.self.old other) × Drains now.args.self.old now.self.old;
+  packets = λ now. ((other : SpaceId) → (other ≢ now.args.space) → sent now.self.old other ≡ sent now.args.self.old other) × Drains now.args.self.old now.self.old × (now.self.old.current.bytes ≤ now.args.self.old.current.bytes);
   packets-measure = λ now. length (sent now.self now.space);
 }

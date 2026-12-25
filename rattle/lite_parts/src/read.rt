@@ -1,0 +1,19 @@
+//! Reads messages of an [`Inbox`].
+
+use moq_coding::SessionError;
+use moq_coding::coding::{DecodeError, Decoder};
+use moq_lite::{Message, Version, message};
+use session_parts::inbox::Inbox;
+
+/// The next message and how many bytes it has, for [`Inbox::skip`]. `None` if it isn't whole yet, and an error if it never
+/// will be, which ends the session.
+pub fn next<'a, M: Message<'a> + Drop>(inbox: &'a Inbox, version: Version) -> Result<Option<(M, usize)>, SessionError> {
+    let mut r = Decoder::new(inbox.unread(), version.form());
+    let read: Result<M, DecodeError> = message::decode(&mut r, version);
+    let count = r.position();
+    match read {
+        Ok(it) => Ok(Some((it, count))),
+        Err(DecodeError::Short) => Ok(None),
+        Err(_) => Err(SessionError::ProtocolViolation),
+    }
+}

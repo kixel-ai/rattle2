@@ -1,0 +1,17 @@
+//! Writes messages with a [`Pen`]. False if one can't be written or doesn't fit, and then nothing was.
+
+use moq_lite::{Message, Version, message as wire};
+use session_parts::pipe::Pen;
+
+/// Writes a message, after its number if it has one.
+pub(crate) fn message<'a, M: Message<'a>>(pen: &mut Pen, kind: Option<u64>, msg: &M, version: Version) -> bool
+    requires { pen.old.pipe.ends ≡ false }
+    ensures { pen.new.pipe.ends ≡ false }
+{
+    let mut draft = pen.draft(version.form());
+    let is_written = match kind {
+        Some(kind) => wire::encode_typed(&mut draft.w, kind, msg, version).is_ok(),
+        None => wire::encode(msg, &mut draft.w, version).is_ok(),
+    };
+    pen.keep(draft, is_written)
+}

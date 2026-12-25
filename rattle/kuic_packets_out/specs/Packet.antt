@@ -1,0 +1,22 @@
+-- A packet that isn't sealed yet.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_keys.specs use Keys, left, sample, tag
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_out.types use open-Held, open-Open
+from RattleGenerated.Prelude use None, Option, Some, ◌+◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+
+-- Its key can seal it, wherever its frames end up to `end`. They end at this byte now. The key looks at a sample of the packet to hide
+-- the header, and a Length of two bytes counts less than 2^14.
+abbrev pub Opened : {O : Type 0} → Keys O → (len : ℕ) → open-Open → Type 0
+Opened keys len it =
+    (0 < left keys it.space) × (it.tag ≡ tag keys it.space) × (it.header.start + it.header.header_len ≤ len) × (len ≤ it.end)
+    × elim it.header.number [
+        Some number ↦
+          (it.header.start + it.header.header_len + 4 + sample keys it.space ≤ it.least + it.tag + number.0)
+          × (number.1 ≡ 2 → it.end + it.tag < it.header.start + 2 ^ 14)
+        | None ↦ ⊥
+      ]
+
+abbrev pub opened : Option open-Held → Option (SpaceId × ℕ)
+opened None = None
+opened (Some it) = Some (it.packet.space, it.packet.number)

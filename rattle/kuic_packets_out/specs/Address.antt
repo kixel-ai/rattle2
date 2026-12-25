@@ -1,0 +1,11 @@
+-- How much an address may get.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_paths.types use address-PathData
+from RattleGenerated.Prelude use false, min, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌
+
+-- One that isn't validated gets no more than three times what came from it, and what it gets is counted.
+abbrev pub Pays : {C : Type 0} → (old new : address-PathData C) → (bytes : ℕ) → Type 0
+Pays old new bytes =
+    (old.validated ≡ false → bytes ≢ 0 → old.total_sent + bytes ≤ 3 * old.total_recvd)
+    × (new.total_sent ≡ min (old.total_sent + bytes) (2 ^ 64 - 1)) × (new.total_recvd ≡ old.total_recvd) × (new.validated ≡ old.validated)
+    × (new.remote ≡ old.remote)

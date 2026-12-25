@@ -1,0 +1,52 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use [], ◌++◌, ◌≡◌
+from Rattle.snek_file.crate.given use
+    entry-find-given, entry-value-given, entry-has_bench-given, entry-keys-given, checks-are_paths-given, checks-others-given, checks-files-given, checks-pins-given, root-has_upstream-given, root-upstreams-given, root-pins-given, root-more_pins-given, root-has_pin-given, root-has_dot-given
+from Rattle.snek_file.specs.Checks use files, is_path_ref, others, pins
+from Rattle.snek_file.specs.Entry use find, has_bench, names, value
+from Rattle.snek_file.specs.Root use has_dot, has_pin, has_upstream, more_pins, pins_from, pins_of, upstreams
+from Rattle.snek_tables.specs.Keys use all
+
+abbrev pub entry-find {𝓁} : entry-find-given {𝓁, _}
+entry-find = record { sections = λ now. find now.args.all.now now.args.which ≡ find now.sections-iterator now.args.which }
+
+abbrev pub entry-value {𝓁} : entry-value-given {𝓁, _}
+entry-value = record { rows = λ now. value now.args.rows.now now.args.key.now ≡ value now.rows-iterator now.args.key.now }
+
+abbrev pub entry-has_bench {𝓁} : entry-has_bench-given {𝓁, _}
+entry-has_bench = record { sections = λ now. has_bench now.args.all.now ≡ has_bench now.sections-iterator }
+
+abbrev pub entry-keys {𝓁} : entry-keys-given {𝓁, _}
+entry-keys = record { rows = λ now. names now.args.rows.now ≡ now.out ++ names now.rows-iterator }
+
+abbrev pub checks-are_paths {𝓁} : checks-are_paths-given {𝓁, _}
+checks-are_paths = record { paths = λ now. all is_path_ref now.args.all.now ≡ all is_path_ref now.paths-iterator }
+
+abbrev pub checks-others {𝓁} : checks-others-given {𝓁, _}
+checks-others = record { sections = λ now. others now.args.all.now ≡ others now.sections-iterator }
+
+abbrev pub checks-files {𝓁} : checks-files-given {𝓁, _}
+checks-files = record { files = λ now. files now.args.rows.now ≡ files now.files-iterator }
+
+abbrev pub checks-pins {𝓁} : checks-pins-given {𝓁, _}
+checks-pins = record { sections = λ now. pins now.args.all.now ≡ now.out ++ pins now.sections-iterator }
+
+abbrev pub root-has_upstream {𝓁} : root-has_upstream-given {𝓁, _}
+root-has_upstream = record { sections = λ now. has_upstream now.args.all.now ≡ has_upstream now.sections-iterator }
+
+abbrev pub root-upstreams {𝓁} : root-upstreams-given {𝓁, _}
+root-upstreams = record { sections = λ now. upstreams now.args.all.now now.args.some.now ≡ upstreams now.args.all.now now.sections-iterator }
+
+abbrev pub root-pins {𝓁} : root-pins-given {𝓁, _}
+root-pins = record { sections = λ now. pins_of [] now.args.all.now ≡ pins_of now.out now.sections-iterator }
+
+abbrev pub root-more_pins {𝓁} : root-more_pins-given {𝓁, _}
+root-more_pins = record { rows = λ now. more_pins now.args.out now.args.it.now ≡ pins_from now.upstream now.out now.rows-iterator }
+
+abbrev pub root-has_pin {𝓁} : root-has_pin-given {𝓁, _}
+root-has_pin = record { pins = λ now. has_pin now.args.it.now.pins now.args.name.now ≡ has_pin now.pins-iterator now.args.name.now }
+
+abbrev pub root-has_dot {𝓁} : root-has_dot-given {𝓁, _}
+root-has_dot = record { bytes = λ now. has_dot now.args.text.now ≡ has_dot now.bytes-iterator }

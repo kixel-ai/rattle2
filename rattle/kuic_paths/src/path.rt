@@ -120,7 +120,9 @@ impl<C: Controller> Path<C> {
     }
 
     #[inline]
-    pub fn previous(&self) -> Option<&Previous<C>> {
+    pub fn previous(&self) -> Option<&Previous<C>>
+        ensures { elim result [ Some it ↦ self.now.prev ≡ Some it.now | None ↦ self.now.prev ≡ None ] }
+    {
         self.prev.as_deref()
     }
 
@@ -128,6 +130,12 @@ impl<C: Controller> Path<C> {
     #[inline]
     pub fn previous_data(&mut self) -> Option<&mut PathData<C>>
         ensures { self.new ≡ record self.old { prev = self.new.prev } }
+        ensures lent {
+            elim result [
+                Some it ↦ elim self.old.prev [ Some was ↦ (it.old ≡ was.«data») × (self.new.prev ≡ Some (record was { «data» = it.new })) | None ↦ ⊥ ]
+                | None ↦ self.old.prev ≡ None
+            ]
+        }
     {
         match self.prev.as_deref_mut() {
             Some(prev) => Some(&mut prev.data),
@@ -157,6 +165,12 @@ impl<C: Controller> Path<C> {
         }
     }
 
+    /// Whether some of those may go to the address that the path is at, and from this one of ours.
+    #[inline]
+    pub fn owes_address(&self, local: Option<IpAddr>) -> bool {
+        self.responses.has_on_path(self.data.remote, local) || matches!(self.data.report, Report::Pending(_)) || is_challenged(&self.data)
+    }
+
     /// The address that a packet of this generation counts at.
     pub fn sent_data(&mut self, generation: u64) -> &mut PathData<C>
         ensures { self.new ≡ record self.old { «data» = self.new.«data»; prev = self.new.prev } }
@@ -182,16 +196,11 @@ impl<C: Controller> Path<C> {
     pub fn sent(&mut self, space: SpaceId, number: u64, packet: SentPacket) -> bool
         ensures { elim result [ true ↦ (forgotten : _) × sent_specs.Tracks self.old.tracked self.new.tracked space number packet forgotten | false ↦ self.new ≡ self.old ] }
         ensures rest { self.new ≡ record self.old { tracked = self.new.tracked } }
+        ensures bytes { self.new.tracked.current.bytes ≤ self.old.tracked.current.bytes + packet.size }
+        ensures goes { number < 2 ^ 62 → sent_specs.Under self.old.tracked space number → result ≡ true }
     {
-        if number >= 1 << 62 {
+        if number >= 1 << 62 || !self.tracked.is_next(space, number) {
             return false;
-        }
-        if let Some(packets) = self.tracked.packets(space) {
-            if let Some(last) = packets.last() {
-                if number <= last {
-                    return false;
-                }
-            }
         }
         let _ = self.tracked.sent(space, number, packet);
         true
@@ -248,6 +257,8 @@ impl<C: Controller> Path<C> {
         ensures drains { sent_specs.Drains self.old.tracked self.new.tracked }
         ensures timely { (other : _) → other ≢ space → space_specs.last_asked self.new.spaces other ≡ space_specs.last_asked self.old.spaces other }
         ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; spaces = self.new.spaces } }
+        ensures bytes { self.new.tracked.current.bytes ≤ self.old.tracked.current.bytes }
+        ensures numbers { space_specs.SameNumbers self.old.spaces self.new.spaces }
     {
         self.tracked.discard(space);
         if let Some(numbers) = self.spaces.get_mut(space) {
@@ -271,6 +282,7 @@ impl<C: Controller> Path<C> {
         ensures { sent_specs.SameFlight self.old.tracked self.new.tracked }
         ensures timely { space_specs.SameDates self.old.spaces self.new.spaces }
         ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; spaces = self.new.spaces } }
+        ensures numbers { space_specs.SameNumbers self.old.spaces self.new.spaces }
     {
         if let Some(numbers) = self.spaces.get_mut(space) {
             numbers.maybe_queue_probe(&mut self.tracked, space, pending, probe, streams);
@@ -358,6 +370,7 @@ impl<C: Controller> Path<C> {
     pub fn track_probe(&mut self, number: u64)
         ensures drains { sent_specs.Drains self.old.tracked self.new.tracked }
         ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; probes = self.new.probes } }
+        ensures bytes { self.new.tracked.current.bytes ≤ self.old.tracked.current.bytes }
     {
         if self.probes.len() >= MAX_TRACKED_PROBES {
             if let Some(old) = self.probes.pop_front() {

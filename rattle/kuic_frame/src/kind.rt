@@ -105,6 +105,7 @@ pub fn put<'a, T: Field<'a>>(out: &mut Vec<u8>, ty: u64, body: &T)
     requires ty { ty < 2 ^ 62 }
     requires body { T-Field.Asks body.now }
     ensures { out.new ≡ out.old ++ (specs.varint ty ++ T-Field.wire body.now) }
+    ensures fits { T-Field.Fits body.now }
 {
     kuic_base::coding::write_var(out, ty);
     body.write(out);

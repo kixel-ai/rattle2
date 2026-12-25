@@ -1,0 +1,114 @@
+-- What a byte does to the words, texts and marks of a line, as `src/tokens.rt` has it.
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌<◌
+from Rattle.snek_toml.types use
+    AfterClose, AfterEmpty, AfterOpen, Between, Close, Comma, Comment, Control, Dot, End, Equals, Escape, InText, InWord, Inline,
+    Literal, Multiline, NoValue, Open, Other, Quoted, Stray, Unclosed, Word, tokens-Last as Last, tokens-Mode as Mode, tokens-Token as Token,
+    tokens-Why as Why
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
+from RattleOwnership.References use RefValue
+from native.Bool use eqb, leb, ltb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub Ref : Type 0
+Ref = RefValue Bytes
+
+abbrev pub ref : Bytes → Ref
+ref text = record { now = text }
+
+abbrev pub in_range : ℕ → ℕ → ℕ → Bool
+in_range first last byte = leb first byte && leb byte last
+
+-- Letters, digits, `_` and `-`.
+unfoldable pub is_word : ℕ → Bool
+is_word byte = in_range 97 122 byte || (in_range 65 90 byte || (in_range 48 57 byte || (eqb byte 95 || eqb byte 45)))
+
+-- What is neither in a text nor in a comment.
+unfoldable pub is_control : ℕ → Bool
+is_control byte = (ltb byte 32 && not (eqb byte 9)) || eqb byte 127
+
+abbrev pub is_open : Last → Bool
+is_open AfterOpen = true
+is_open _ = false
+
+abbrev pub is_close : Last → Bool
+is_close AfterClose = true
+is_close _ = false
+
+abbrev pub is_empty : Last → Bool
+is_empty AfterEmpty = true
+is_empty _ = false
+
+-- What a byte comes to: a token that it ends or is, and what the next one is part of.
+abbrev pub Scan : Type 0
+Scan = Result (Option Token × Mode) Why
+
+abbrev pub is : Token → Last → Scan
+is token last = Ok (Some token, Between last)
+
+abbrev pub goes_on : Mode → Scan
+goes_on mode = Ok (None, mode)
+
+abbrev pub other_byte : ℕ → Scan
+other_byte byte = cond (is_word byte) (goes_on (InWord (ref [ byte ]))) (cond (is_control byte) (Err Control) (Err (Stray byte)))
+
+abbrev pub more_marks : Last → ℕ → Scan
+more_marks last byte =
+    cond (eqb byte 34) (cond (is_empty last) (Err Multiline) (goes_on (InText (ref []))))
+      (cond (eqb byte 39) (Err Literal) (cond (eqb byte 123 || eqb byte 125) (Err Inline) (cond (eqb byte 43 || eqb byte 58) (Err NoValue) (other_byte byte))))
+
+-- A byte between words.
+unfoldable pub between : Last → ℕ → Scan
+between last byte =
+    cond (eqb byte 32 || eqb byte 9) (goes_on (Between Other))
+      (cond (eqb byte 10) (is End Other)
+        (cond (eqb byte 35) (goes_on Comment)
+          (cond (eqb byte 61) (is Equals Other)
+            (cond (eqb byte 44) (is Comma Other)
+              (cond (eqb byte 46) (is Dot Other)
+                (cond (eqb byte 91) (is (Open (is_open last)) AfterOpen)
+                  (cond (eqb byte 93) (is (Close (is_close last)) AfterClose) (more_marks last byte))))))))
+
+abbrev pub after_text : Bytes → Last
+after_text [] = AfterEmpty
+after_text (_ ∷ _) = Other
+
+abbrev pub in_text : Ref → ℕ → Scan
+in_text text byte =
+    cond (eqb byte 34) (is (Quoted text) (after_text text.now))
+      (cond (eqb byte 92) (Err Escape)
+        (cond (eqb byte 10) (Err Unclosed) (cond (is_control byte) (Err Control) (goes_on (InText (ref (text.now ++ [ byte ])))))))
+
+unfoldable pub scan : Mode → ℕ → Scan
+scan (Between last) byte = between last byte
+scan Comment byte = cond (eqb byte 10) (is End Other) (cond (is_control byte) (Err Control) (goes_on Comment))
+scan (InWord word) byte = goes_on (InWord (ref (word.now ++ [ byte ])))
+scan (InText text) byte = in_text text byte
+
+-- The word that a byte ends, and what the byte is part of then.
+unfoldable pub ended : Mode → ℕ → Option Token × Mode
+ended (InWord word) byte = cond (is_word byte) (None, InWord word) (Some (Word word), Between Other)
+ended mode _ = (None, mode)
+
+-- The byte ends no word and is no token.
+abbrev pub Lengthens : Mode → ℕ → Mode → Type 0
+Lengthens mode byte next = (ended mode byte ≡ (None, mode)) × (scan mode byte ≡ Ok (None, next))
+
+-- ---- Where that is in the text
+
+abbrev pub IsThere : Bytes → ℕ → ℕ → Type 0
+IsThere text at byte = get_elem? text at ≡ Some byte
+
+-- This part of the text ends before `at`.
+unfoldable pub EndsAt : Bytes → Bytes → ℕ → Type 0
+EndsAt part text at = (front : Bytes) × (rest : Bytes) × (text ≡ front ++ (part ++ rest)) × (at ≡ length front + length part)
+
+abbrev pub SoFar : Mode → Bytes → ℕ → Type 0
+SoFar (InWord word) text at = EndsAt word.now text at
+SoFar (InText part) text at = EndsAt part.now text at
+SoFar _ _ _ = ⊤

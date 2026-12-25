@@ -7,7 +7,7 @@ use moq_coding::{Identity, Path, SessionError};
 use moq_lite::{Kind, Listed, Tracks, TracksEvent, Version};
 use session_parts::inbox::Inbox;
 use session_parts::pipe::Pipe;
-use session_parts::talk::Once;
+use lite_parts::talk::Once;
 
 /// The number that starts a Tracks Stream, as [`ControlType`](moq_lite::stream::ControlType) writes it.
 pub const TRACKS: u64 = 8;

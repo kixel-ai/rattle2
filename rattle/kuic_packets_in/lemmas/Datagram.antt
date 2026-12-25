@@ -1,0 +1,17 @@
+-- How a datagram is taken apart.
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kuic_packets_in.specs.Datagram use Splits
+from RattleGenerated.Prelude use List, [], drop, length, take, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use take-append-drop
+
+parts : (all : List ℕ) (start len : ℕ) → start + len ≤ length all → all ≡ take start all ++ (drop start (take (start + len) all) ++ drop (start + len) all)
+parts all zero len fits = grind (take-append-drop len all)
+parts [] (suc start) len fits = grind (fits)
+parts (it ∷ all) (suc start) len fits =
+    let rest : all ≡ take start all ++ (drop start (take (start + len) all) ++ drop (start + len) all) = parts all start len (omega (fits)) in
+    grind (rest)
+
+-- What two calls of `split_at_mut` give.
+pub splits : (all packet rest : List ℕ) (start len : ℕ) → start + len ≤ length all → packet ≡ drop start (take (start + len) all) → rest ≡ drop (start + len) all
+    → Splits all start packet rest
+splits all packet rest start len fits one two = (omega (fits), grind (parts all start len fits, one, two))

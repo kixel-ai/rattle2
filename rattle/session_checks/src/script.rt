@@ -1,0 +1,301 @@
+//! What a script has one end or both do. Rattle's interpreter and the translation run the same bytes, to compare them.
+
+use crate::pair::{End, Event, Pair, hear, read, write};
+use session_edge::{Group, Limits, Reader, Stream, Track};
+
+/// Bytes that say what to do, and 0 after the last.
+pub struct Script<'a> {
+    pub rest: &'a [u8],
+}
+
+impl<'a> Drop for Script<'a> {
+    fn drop(&mut self);
+}
+
+impl<'a> Script<'a> {
+    pub fn byte(&mut self) -> usize
+        ensures { result < 256 }
+    {
+        match self.rest.split_first() {
+            Some((first, rest)) => {
+                self.rest = rest;
+                *first as usize
+            }
+            None => 0,
+        }
+    }
+}
+
+pub fn fold(hash: u64, word: u64) -> u64 {
+    (hash ^ word).wrapping_mul(0x100000001b3)
+}
+
+pub const START: u64 = 0xcbf29ce484222325;
+
+/// What an end that publishes does, and one that reads what it subscribed to.
+#[derive(Clone, Copy)]
+pub struct Talk {
+    pub source: Track,
+    pub stream: Stream,
+    pub reader: Reader,
+    /// The key of the next group.
+    pub key: u64,
+    /// How often one of them does something. After its last byte a script goes on with 0.
+    pub steps: usize,
+    /// After so many milliseconds the subscriber knows that a group won't come that nothing else says of. `None` if it always
+    /// hears.
+    pub patience: Option<u64>,
+}
+
+/// Most have so few streams that groups wait for one.
+pub fn limits(few: usize) -> Limits {
+    match few % 4 {
+        0 => Limits { streams: 256, groups: 32 },
+        more => Limits { streams: 4 + 4 * more as u32, groups: 1 + (few / 4 % 3) as u32 },
+    }
+}
+
+/// Publishes so many whole groups. Gives the key of the next one.
+pub fn groups<E: End<H>, H>(publisher: &mut E, source: Track, count: usize) -> u64 {
+    let mut key: u64 = 0;
+    'groups: for _ in 0..count {
+        if let Some(it) = publisher.begin(source, key) {
+            write(publisher, it, key, 0, 20, 0);
+            publisher.finish(it);
+        }
+        key = key.saturating_add(1);
+    }
+    key
+}
+
+/// The first end publishes a track, and the other subscribes to it, over lanes of 40 bytes. The script says what each end does,
+/// and which bytes arrive when. In the end the subscription is over, both ends have no stream left, and each byte that was read is
+/// right, or `Err` says what isn't.
+pub fn pair<E: End<H>, H>(pair: &mut Pair<E, H>, script: &mut Script<'_>, talk: Talk) -> Result<u64, u64> {
+    let Talk { source, stream, reader, key, steps, patience } = talk;
+    let mut key = key;
+    let mut group: Option<Group> = None;
+    let mut at: u64 = 0;
+    let mut owed: u64 = 0;
+    let mut state = (0, 0);
+    let mut now: u64 = 0;
+    let mut left = steps;
+    'steps: while left > 0 {
+        left -= 1;
+        let op = script.byte();
+        let more = script.byte();
+        let publisher = match pair.end(0) {
+            Some(it) => it,
+            None => return Err(0),
+        };
+        match op % 16 {
+            0 | 1 => {
+                if let Some(it) = group.take() {
+                    publisher.finish(it);
+                }
+                let skips = if more % 8 == 0 { 2 } else { 0 };
+                key = key.saturating_add(skips);
+                group = publisher.begin(source, key);
+                key = key.saturating_add(1);
+                at = 0;
+                owed = 0;
+            }
+            2 | 3 | 4 => {
+                if let Some(it) = group {
+                    let len = more as u64 % 90;
+                    // Most frames come in one piece.
+                    let size = if owed > 0 { owed } else if op / 16 % 4 != 0 { len } else { len.saturating_add(more as u64 / 2) };
+                    let len = len.min(size);
+                    owed = size.saturating_sub(len);
+                    if write(publisher, it, key.saturating_sub(1), at, len, owed) {
+                        at = at.saturating_add(len);
+                    } else {
+                        publisher.abort(it);
+                        group = None;
+                    }
+                }
+            }
+            5 => {
+                if let Some(it) = group.take() {
+                    if more % 4 == 0 { publisher.abort(it) } else { let _ = publisher.finish(it); }
+                }
+            }
+            6 => {
+                now = now.saturating_add(more as u64 * 4);
+                publisher.advance(now);
+            }
+            7 => {
+                if more < 24 {
+                    publisher.finish_track(source);
+                } else if more < 30 {
+                    publisher.close_track(source);
+                }
+            }
+            8 => {
+                if let Some(it) = pair.end(1) {
+                    if more < 40 {
+                        it.unsubscribe(stream);
+                    } else {
+                        let end = if more % 2 == 0 { Some(key.saturating_add((more / 2) as u64 % 4)) } else { None };
+                        it.update(stream, (more % 8) as i8, end);
+                    }
+                }
+            }
+            9 => {
+                pair.drive(0);
+            }
+            10 => {
+                pair.drive(1);
+            }
+            _ => {
+                pair.deliver_any(more, op / 16 * 4 + 1);
+            }
+        }
+        let hash = pair.hash;
+        let Some(it) = pair.end(1) else { return Err(0) };
+        if op % 8 == 3 {
+            let hash = read(it, reader, &mut state, hash);
+            pair.hash = hash;
+        }
+        if pair.is_wrong {
+            return Err(1);
+        }
+        if pair.hash == 0 {
+            return Err(2);
+        }
+    }
+    // The track ends, and all arrives.
+    if let Some(publisher) = pair.end(0) {
+        if let Some(it) = group {
+            publisher.finish(it);
+        }
+        publisher.finish_track(source);
+    }
+    pair.settle(16);
+    if let (0, Some(patience)) = (pair.outcome, patience) {
+        pair.advance(now.saturating_add(patience));
+        pair.settle(16);
+    }
+    let hash = pair.hash;
+    let outcome = pair.outcome;
+    let Some(it) = pair.end(1) else { return Err(0) };
+    let hash = read(it, reader, &mut state, hash);
+    let is_quiet = it.is_quiet();
+    let is_quiet = match pair.end(0) {
+        Some(publisher) => is_quiet && publisher.is_quiet(),
+        None => false,
+    };
+    if let Some((_, code)) = pair.closed {
+        return Err(10 + code as u64 % 64);
+    }
+    if pair.is_wrong {
+        return Err(3);
+    }
+    if hash == 0 {
+        return Err(4);
+    }
+    if outcome == 0 {
+        return Err(5);
+    }
+    if !is_quiet {
+        return Err(6);
+    }
+    Ok(fold(hash, outcome))
+}
+
+/// Gives an endpoint whatever bytes a peer may send, on any of its streams, and does what it asks for. `Err` if it goes on without
+/// end, or if something is due already.
+pub fn peer<E: End<H>, H>(end: &mut E, script: &mut Script<'_>, reader: Reader) -> Result<u64, u64> {
+    let mut now: u64 = 0;
+    let mut streams: Vec<Stream> = Vec::new();
+    let mut hash = START;
+    let mut left = script.rest.len();
+    'steps: while left > 0 {
+        left -= 1;
+        if script.rest.is_empty() {
+            break;
+        }
+        let op = script.byte();
+        let index = op / 16 % streams.len().max(1);
+        let stream = streams.get(index).copied();
+        match op % 8 {
+            0 => {
+                if let Some(it) = end.accept(op / 16 % 2 == 0) {
+                    streams.push(it);
+                }
+            }
+            1 | 2 | 3 | 4 | 5 => {
+                // The last says itself how many come.
+                let count = if op % 8 == 5 { script.byte() } else { op % 8 };
+                let count = count.min(script.rest.len());
+                let (now, rest) = script.rest.split_at(count);
+                script.rest = rest;
+                if let Some(it) = stream {
+                    hash = fold(hash, end.recv(it, now) as u64);
+                }
+            }
+            6 => {
+                if let Some(it) = stream {
+                    match op / 128 {
+                        0 => end.fin(it),
+                        _ => end.reset(it, 9),
+                    }
+                }
+            }
+            _ => {
+                if op / 128 == 1 {
+                    now = now.saturating_add((op / 8 % 16) as u64 * 300);
+                    end.advance(now);
+                    end.retime(now);
+                } else if let Some(it) = stream {
+                    end.stopped(it, 8);
+                }
+            }
+        }
+        let mut turns: u32 = 5000;
+        'events: while turns > 0 {
+            turns -= 1;
+            match end.happened() {
+                Event::Idle => break,
+                Event::Busy => {}
+                Event::Open { stream, is_bidi: _ } => {
+                    streams.push(stream);
+                    hash = fold(hash, 1);
+                }
+                Event::Write(it) => {
+                    'writes: for _ in 0..100 {
+                        let bytes = end.bytes(it);
+                        let count = bytes.len();
+                        'bytes: for byte in bytes.iter() {
+                            hash = fold(hash, *byte as u64);
+                        }
+                        end.wrote(it, count);
+                        if count == 0 {
+                            break;
+                        }
+                    }
+                }
+                Event::Finish(_) => hash = fold(hash, 2),
+                Event::Reset(_, code) => hash = fold(hash, 300 + code as u64),
+                Event::Stop(_, code) => hash = fold(hash, 400 + code as u64),
+                Event::Read(_) => hash = fold(hash, 3),
+                Event::Complete(_) => hash = fold(hash, 4),
+                Event::Unsubscribed(_) => hash = fold(hash, 5),
+                Event::Refused(_, code) => hash = fold(hash, 500 + code as u64),
+                Event::Close(code) => hash = fold(hash, 600 + code as u64),
+                Event::Quiet => hash = fold(hash, 6),
+                Event::Heard(it) => hash = end.heed(it, now, hash),
+            }
+        }
+        if turns == 0 {
+            return Err(1);
+        }
+        if end.due() <= now {
+            return Err(2);
+        }
+        hash = fold(hash, end.held() as u64);
+        hash = hear(end, reader, hash);
+        hash = end.read_more(hash);
+    }
+    Ok(hash)
+}

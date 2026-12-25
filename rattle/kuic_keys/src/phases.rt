@@ -7,7 +7,7 @@ use std::marker::Model;
 use crate::level::{Level, LevelKeys, NextKeys, PacketKeys, Pair};
 use crate::open::{Arrival, EndPacket, OpenKey, Opened, OtherPhase, Refused, other_phase};
 
-ghost { from Rattle.kuic_packet.specs use MaySeal, PacketFits, next };
+ghost { from Rattle.kuic_packet.specs use MaySeal, PacketFits, next, phase_of };
 ghost { from native.List use get_elem? };
 
 /// How many packet numbers are still good for a key when the next key phase starts.
@@ -54,7 +54,7 @@ impl<H: HeaderKey, S: PacketKey, O> Model for Phases<H, S, O> {
         record {
             level = level;
             bit = phase;
-            kept = elim prev [ Some it ↦ Some (specs.kept it.end it.update_unacked) | None ↦ None ];
+            kept = elim prev [ Some it ↦ Some (specs.kept it.«open» it.end it.update_unacked) | None ↦ None ];
             answered = elim answered [ Some it ↦ Some (it.path.field-0, it.number) | None ↦ None ];
             next = next.open
         }
@@ -202,7 +202,7 @@ impl<H: HeaderKey, S: PacketKey + Drop, O: OpenKey + Drop> Phases<H, S, O> {
     /// The next key phase starts. Its key sealed nothing yet. `end` is the packet of the peer that started it, or none if we did.
     fn advance<N: NextKeys<S, O>>(&mut self, end: Option<EndPacket>, session: &mut N)
         ensures { specs.Advanced self.old self.new }
-        ensures kept { self.new.kept ≡ Some (specs.kept end (specs.some end)) }
+        ensures kept { self.new.kept ≡ Some (specs.kept self.old.level.opener end (specs.some end)) }
     {
         let next = std::mem::replace(&mut self.next, Pair::new(session.next_keys()));
         self.firsts.clear();
@@ -232,7 +232,13 @@ impl<H: HeaderKey, S: PacketKey + Drop, O: OpenKey + Drop> Phases<H, S, O> {
         ensures { length packet.new ≡ length packet.old }
         ensures inside { (it : _) → result ≡ Ok it → (it.number ≡ number) × (read.now.header_len + it.payload_len ≤ length packet.new) }
         ensures phase { specs.Follows O-OpenKey.opens self.old self.new arrival.now.path.field-0 read.now.header_len packet.old result }
-        ensures counts { result ≢ Err types.open-Refused.Exhausted }
+        ensures counts { (result ≢ Err types.open-Refused.Exhausted) × (result ≢ Err types.open-Refused.NoKeys) × (result ≢ Err types.open-Refused.Unprotected) }
+        ensures judges {
+            specs.Judges (specs.tries O-OpenKey.opens arrival.now.path.field-0 number read.now.header_len packet.old)
+              (specs.OfPhase self.old (phase_of read.now.header))
+              (specs.FailsPhase (specs.tries O-OpenKey.opens arrival.now.path.field-0 number read.now.header_len packet.old) self.old (phase_of read.now.header))
+              number result
+        }
     {
         let header_len = read.header_len;
         let is_current = read.header.key_phase() == self.phase;
@@ -277,7 +283,14 @@ impl<H: HeaderKey, S: PacketKey + Drop, O: OpenKey + Drop> Phases<H, S, O> {
         requires { header_len ≤ length packet.old }
         ensures { length packet.new ≡ length packet.old }
         ensures inside { elim result [ Some it ↦ header_len + it.1 ≤ length packet.new | None ↦ ⊤ ] }
-        ensures opened { (it : _) → result ≡ Some it → it.0 ≡ true → O-OpenKey.opens self.now.next arrival.now.path.field-0 number header_len packet.old ≡ Some it.1 }
+        ensures opened {
+            elim result [
+                Some (true, len) ↦ O-OpenKey.opens self.now.next arrival.now.path.field-0 number header_len packet.old ≡ Some len
+                | Some (false, len) ↦
+                  elim self.now.kept [ Some it ↦ O-OpenKey.opens it.opener arrival.now.path.field-0 number header_len packet.old ≡ Some len | None ↦ ⊥ ]
+                | None ↦ specs.FailsPhase (specs.tries O-OpenKey.opens arrival.now.path.field-0 number header_len packet.old) self.now (not self.now.bit)
+            ]
+        }
     {
         let path = arrival.path;
         let end = match &self.prev {

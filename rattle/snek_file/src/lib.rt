@@ -1,0 +1,10 @@
+//! What one `snek.toml` says, for what makes a plan.
+//!
+//! [`crate_of`](checks::crate_of) reads the file of a crate, and [`root_of`](root::root_of) the one at the root.
+
+#![never_panics]
+#![total]
+
+pub mod checks;
+pub mod entry;
+pub mod root;

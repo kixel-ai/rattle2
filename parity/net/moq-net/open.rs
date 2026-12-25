@@ -1,7 +1,9 @@
-//! The scripts that `rattle/moq_wire`, `rattle/moq_model` and `moved` of `rattle/moq_route` run on their ports, here on moq-net's
-//! own code. `../patch.sh` makes this a module of it.
+//! The scripts that `rattle/moq_wire`, `rattle/moq_model`, `rattle/moq_track` and `moved` of `rattle/moq_route` run on their ports,
+//! here on moq-net's own code. `../patch.sh` makes this a module of it.
 
+pub use crate::datagram::datagrams;
 pub use crate::facade::{deflated, inflated};
+pub use crate::track::{ahead, asked, cached, heads, late, moves, wanted};
 
 #[path = "../../../rattle/moq_wire/src/adverts.rt"]
 pub mod adverts;

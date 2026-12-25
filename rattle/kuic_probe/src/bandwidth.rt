@@ -28,7 +28,8 @@ pub trait Streams {
     fn can_duplicate(&self, frame: &StreamMeta) -> bool;
 
     /// Writes what of these fits in a packet of `max_size` bytes, and adds it to `written`.
-    fn write_duplicates(&self, packet: &mut Vec<u8>, max_size: usize, frames: &[StreamMeta], written: &mut Vec<StreamMeta>);
+    fn write_duplicates(&self, packet: &mut Vec<u8>, max_size: usize, frames: &[StreamMeta], written: &mut Vec<StreamMeta>)
+        ensures { specs.Stays max_size packet.old packet.new };
 }
 
 /// The probe of a connection.
@@ -279,6 +280,7 @@ impl BandwidthProbe {
     /// around once.
     pub fn write<S: Streams>(&mut self, packets: &SentPackets, streams: &S, packet: &mut Vec<u8>, max_size: usize) -> Vec<StreamMeta>
         ensures { self.new.target ≡ self.old.target }
+        ensures room { specs.Stays max_size packet.old packet.new }
     {
         let mut written = Vec::new();
         let start = self.cursor;
@@ -291,6 +293,7 @@ impl BandwidthProbe {
     /// Fills a packet from those in flight between these numbers. Returns whether there is room for more.
     fn write_from<S: Streams>(&mut self, packets: &SentPackets, streams: &S, range: (u64, u64), packet: &mut Vec<u8>, max_size: usize, written: &mut Vec<StreamMeta>) -> bool
         ensures { self.new.target ≡ self.old.target }
+        ensures room { specs.Stays max_size packet.old packet.new }
     {
         let (mut low, high) = range;
         'packets: while let Some(number) = packets.next(low) {

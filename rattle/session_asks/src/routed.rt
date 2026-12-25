@@ -11,7 +11,7 @@ use moq_coding::{Identity, SessionError};
 use moq_lite::compress::AnnounceDecoder;
 use moq_lite::{AnnounceBroadcast, PathRef, route};
 use moq_net::route::Moved;
-use session_parts::announce::{PART_MAX, Says, Stepped};
+use lite_parts::announce::{PART_MAX, Says, Stepped};
 
 use crate::batch::{Batch, Pending};
 use crate::held::{Claims, Held, Limits, common, filing};

@@ -1,0 +1,12 @@
+//! What moq-lite's streams say: messages that go only where the protocol has them.
+//!
+//! The types in [`talk`], [`control`], [`announce`] and [`listing`] are what a session writes with. Each asks for the state that
+//! allows its message.
+#![total]
+
+pub mod announce;
+pub mod control;
+pub mod listing;
+pub mod read;
+pub mod talk;
+mod write;

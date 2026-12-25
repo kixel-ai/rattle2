@@ -1,0 +1,69 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Luma ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.h264_mc_spike.crate.needs use luma-filtered-returns-goal, luma-two-rows-preserved-goal
+from Rattle.h264_mc_spike.specs use across, center, down, filled, lanes, mean, painted, quarter, whole
+from Rattle.h264_mc_spike.crate.proofs.Lanes use same
+from std.Bool use Bool
+from std.List use List
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mean-small : (a b : ℕ) → a < 256 → b < 256 → mean a b < 256
+mean-small a b p q = omega (p, q)
+
+pub luma-two-rows-preserved {𝓁} : luma-two-rows-preserved-goal {𝓁}
+luma-two-rows-preserved g known =
+    let src = known.args.src.now in
+    let stride = known.args.block.src_stride in
+    let from = known.rows.from in
+    let first : ℕ → ℕ = λ at. g.F-Rows.value src stride (at + known.args.first) in
+    let second : ℕ → ℕ = λ at. g.G-Rows.value src stride (at + known.args.second) in
+    let written : known.borrow-write.new ≡ filled known.args.average (λ at. mean (first at) (second at)) g.W known.rows.dst known.rows.to from =
+      known.write.ensures.is (λ at. mean (first at) (second at)) from
+        (λ i. mean-small (first i) (second i) (known.next.ensures.small _) (known.next-2.ensures.small _))
+        (known.means-samples.ensures.value _ _ (λ i. (known.next.ensures.small _, known.next-2.ensures.small _)) known.next.ensures.is known.next-2.ensures.is
+          ∙ same g.W (λ i. ap₂ (λ a b. mean (g.F-Rows.value src stride a) (g.G-Rows.value src stride b)) omega omega)) in
+    let f-at : from + known.args.first + stride ≡ known.from.result + known.args.first = omega known.from.is in
+    let s-at : from + known.args.second + stride ≡ known.from.result + known.args.second = omega known.from.is in
+    let f = subst (g.F-Rows.IsReady known.borrow-next.new src stride) f-at known.next.ensures.ready in
+    let s = subst (g.G-Rows.IsReady known.borrow-next-2.new src stride) s-at known.next-2.ensures.ready in
+    grind (written, f, s)
+
+none : (at : ℕ) → at + 0 ≡ at
+none at = omega
+
+-- One of the table's sixteen.
+mod _ (average : Bool) (src : List ℕ) (stride width dst_stride rows from : ℕ) (dst : List ℕ) where
+  abbrev block : (ℕ → ℕ) → List ℕ
+  block value = painted average value width dst_stride stride rows dst 0 from
+
+  pub cell : {x y m n : ℕ} {value : ℕ → ℕ} → x ≡ m → y ≡ n → value ≡ quarter m n src stride → block value ≡ block (quarter x y src stride)
+  cell p q is = ap block (is ∙ λ i. quarter (sym p i) (sym q i) src stride)
+
+pub luma-filtered-returns {𝓁} : luma-filtered-returns-goal {𝓁}
+luma-filtered-returns g known =
+    let src = known.args.src.now in
+    let stride = known.args.block.src_stride in
+    let block = known.args.block in
+    let average = known.args.average in
+    let dst = known.args.dst.old in
+    known.end-dst ∙ elim known.after-match.branch [
+      | inl way ↦ way.dst-is ∙ way.one.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_0.is way.in_0-2.is refl
+      | inr (inl way) ↦ way.dst-is ∙ way.two.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_0.is way.in_1.is (λ i at. mean (whole src stride (none at i)) (down src stride (none at i)))
+      | inr (inr (inl way)) ↦ way.dst-is ∙ way.one-in_2.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_0.is way.in_2.is refl
+      | inr (inr (inr (inl way))) ↦ way.dst-is ∙ way.two-in_3.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_0.is way.in_3.is (λ i at. mean (whole src stride (at + stride)) (down src stride (none at i)))
+      | inr (inr (inr (inr (inl way)))) ↦ way.dst-is ∙ way.two-in_0.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_1-2.is way.in_0-3.is (λ i at. mean (whole src stride (none at i)) (across src stride (none at i)))
+      | inr (inr (inr (inr (inr (inl way))))) ↦ way.dst-is ∙ way.two-in_1.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_1-2.is way.in_1-3.is (λ i at. mean (across src stride (none at i)) (down src stride (none at i)))
+      | inr (inr (inr (inr (inr (inr (inl way)))))) ↦ way.dst-is ∙ way.two-in_2.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_1-2.is way.in_2-2.is (λ i at. mean (down src stride (none at i)) (center src stride (none at i)))
+      | inr (inr (inr (inr (inr (inr (inr (inl way))))))) ↦ way.dst-is ∙ way.two-in_3-2.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_1-2.is way.in_3-2.is (λ i at. mean (across src stride (at + stride)) (down src stride (none at i)))
+      | inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))) ↦ way.dst-is ∙ way.one-in_0.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_2-3.is way.in_0-4.is refl
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))) ↦ way.dst-is ∙ way.two-in_1-2.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_2-3.is way.in_1-4.is (λ i at. mean (across src stride (none at i)) (center src stride (none at i)))
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))) ↦ way.dst-is ∙ way.one-in_2-2.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_2-3.is way.in_2-4.is refl
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))) ↦ way.dst-is ∙ way.two-in_3-3.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_2-3.is way.in_3-3.is (λ i at. mean (across src stride (at + stride)) (center src stride (none at i)))
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))) ↦ way.dst-is ∙ way.two-in_0-2.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_3-4.is way.in_0-5.is (λ i at. mean (whole src stride (at + 1)) (across src stride (none at i)))
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))))))) ↦ way.dst-is ∙ way.two-in_1-3.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_3-4.is way.in_1-5.is (λ i at. mean (across src stride (none at i)) (down src stride (at + 1)))
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl way)))))))))))))) ↦ way.dst-is ∙ way.two-in_2-2.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst way.in_3-4.is way.in_2-5.is (λ i at. mean (down src stride (at + 1)) (center src stride (none at i)))
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr way)))))))))))))) ↦ let x : known.args.across ≡ 3 = grind only (way.match.branch, known.requires.unnamed-2) in let y : known.args.down ≡ 3 = grind only (way.match.branch, known.requires.unnamed-2) in way.dst-is ∙ way.two-2.ensures.value ∙ cell average src stride g.W block.dst_stride block.height block.at dst x y (λ i at. mean (across src stride (at + stride)) (down src stride (at + 1)))
+    ]

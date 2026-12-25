@@ -1,6 +1,7 @@
 //! The functions that cross between a library and C, and what is taken as given of C.
 
-use rattle_ir::interface::{Interface, declared};
+use crate::interface::Interface;
+use crate::syntax::Program;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
@@ -35,7 +36,7 @@ const WHY: &str = "    // Why: ";
 
 impl Binding {
     /// Refuses a name that C can't have, or has already, and a path of the wrong kind.
-    pub(crate) fn check(&self, interface: Option<&Interface>) -> Result<()> {
+    pub fn check(&self, interface: Option<&Interface>) -> Result<()> {
         let mut names = BTreeSet::new();
         for (path, name) in self.exports.iter().chain(&self.imports) {
             let mut bytes = name.bytes();
@@ -68,12 +69,39 @@ impl Binding {
         Ok(())
     }
 
-    /// The path and C's name of each import, by the path that MIR has for it.
-    pub(crate) fn symbols(&self) -> BTreeMap<String, (&str, &str)> {
-        let imports = self.imports.iter();
-        imports
-            .map(|(path, name)| (declared(path), (path.as_str(), name.as_str())))
-            .collect()
+    /// Refuses a type that the program doesn't have, and one that two lists here say something of.
+    pub fn check_types(&self, program: &Program) -> Result<()> {
+        let has = |it: &String| program.definitions.contains_key(it);
+        for it in &self.opaque {
+            if !has(it) {
+                return Err(format!(
+                    "{it} can't be opaque: this program has no such type"
+                ));
+            }
+        }
+        for it in &self.handles {
+            if !has(it) {
+                return Err(format!(
+                    "{it} can't be a handle: this program has no such type"
+                ));
+            }
+            if self.opaque.contains(it) {
+                return Err(format!("{it} is opaque, so it can't be a handle of ours"));
+            }
+        }
+        for it in &self.pointers {
+            if !has(it) {
+                return Err(format!(
+                    "{it} can't be a pointer: this program has no such type"
+                ));
+            }
+            if self.opaque.contains(it) || self.handles.contains(it) {
+                return Err(format!(
+                    "{it} is a pointer, so it can't be opaque or a handle too"
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// What a proof takes as given of C, and no more: the contract of each import. A file of the crate has this text, with a line for

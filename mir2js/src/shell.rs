@@ -2,15 +2,14 @@
 //! one function into the next as it is, and four variables for the function.
 
 use crate::bounds::Known;
-use crate::describe::differs;
-use crate::element::Elements;
+use crate::element::{is_held, variants};
 use crate::emit::Emitter;
-use rattle_ir::surface::{STRING, Surface};
-use rattle_ir::syntax::Int;
+use rattle_ir::export::{ExportedTypeId, Structure, differs};
+use rattle_ir::surface::Surface;
 use rattle_ir::typed::vars::{Target, Var};
-use rattle_ir::typed::written::id_of;
-use rattle_ir::types::{Id, Result, Type};
+use rattle_ir::types::{Id, Result};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::fmt::Write;
 
 /// The parts that a `Vec` or a `String` has: its block, the index there, its capacity and its length.
@@ -60,106 +59,87 @@ impl Place {
     }
 }
 
-impl Elements {
-    /// What a caller has for a value of this type, whose pointers lead to these. It is there if the parts in `when` are the
-    /// numbers of those variants, and its first part is `first`.
-    pub fn pieces(
-        &mut self,
-        emitter: &mut Emitter,
-        surface: &Surface,
-        id: Id,
-        vars: &[Var],
-        (first, when): (usize, &[(usize, usize)]),
-    ) -> Result<Vec<Piece>> {
-        let form = emitter.form(id)?;
-        let is_held = |it: &Surface| matches!(it, Surface::Vec(_) | Surface::String);
-        let mut pieces = Vec::new();
-        // The variants of these, each with the types of its fields in the source.
-        let variants: Vec<Vec<&Surface>> = match surface {
-            Surface::Vec(_) | Surface::String => {
-                if form.parts.len() != OWNED {
-                    return Err(differs(surface));
-                }
-                let place = self.place(emitter, surface, id, first, when, "")?;
-                let element = match surface {
-                    Surface::Vec(it) => id_of(emitter.types, it)?,
-                    _ => emitter.types.intern(Type::Int(Int::U8)),
-                };
-                lead(emitter, vars, element)?;
-                return Ok(vec![Piece::Owned(place)]);
-            }
-            Surface::Reference { target, is_mut, .. } if is_held(target) => {
-                let own = id_of(emitter.types, target)?;
-                let class = if *is_mut { "RefMut" } else { "Ref" };
-                let place = self.place(emitter, target, own, first, when, class)?;
-                lead(emitter, vars, own)?;
-                return Ok(vec![Piece::Lent(place)]);
-            }
-            Surface::Option(inner) => vec![vec![], vec![inner]],
-            Surface::Result(ok, err) => vec![vec![ok], vec![err]],
-            Surface::Tuple(fields) => vec![fields.iter().collect()],
-            _ => {
-                if let Surface::Slice { .. } | Surface::Str { .. } = surface {
-                    let element = match (surface, emitter.types.get(id)) {
-                        (Surface::Slice { .. }, Type::Named(_, arguments)) => {
-                            *arguments.first().ok_or_else(|| differs(surface))?
-                        }
-                        _ => emitter.types.intern(Type::Int(Int::U8)),
-                    };
-                    lead(emitter, vars, element)?;
-                }
-                pieces.extend((0..form.parts.len()).map(|at| Piece::Part(first + at)));
-                return Ok(pieces);
-            }
-        };
-        if form.has_tag != (variants.len() > 1) || form.fields.len() != variants.len() {
-            return Err(differs(surface));
-        }
-        if form.has_tag {
-            pieces.push(Piece::Part(first));
-        }
-        for (number, (own, surfaces)) in form.fields.iter().zip(variants).enumerate() {
-            if own.len() != surfaces.len() {
-                return Err(differs(surface));
-            }
-            let mut when = when.to_vec();
-            if form.has_tag {
-                when.push((first, number));
-            }
-            for (field, surface) in own.iter().zip(surfaces) {
-                let count = emitter.form(field.ty)?.pointers;
-                let vars = &vars[field.pointer..field.pointer + count];
-                let at = (first + field.part, &when[..]);
-                pieces.extend(self.pieces(emitter, surface, field.ty, vars, at)?);
-            }
-        }
-        Ok(pieces)
-    }
-
-    fn place(
-        &mut self,
-        emitter: &mut Emitter,
-        surface: &Surface,
-        id: Id,
-        part: usize,
-        when: &[(usize, usize)],
-        suffix: &str,
-    ) -> Result<Place> {
-        let (class, element) = match (surface, emitter.types.get(id).clone()) {
-            (Surface::Vec(element), Type::Named(_, arguments)) => {
-                let own = *arguments.first().ok_or_else(|| differs(surface))?;
-                ("Vec", Some(self.ty(emitter, element, own)?))
-            }
-            (Surface::String, Type::Named(path, _)) if path == STRING => ("RattleString", None),
-            _ => return Err(differs(surface)),
-        };
+/// What a caller has for a value of this type, whose pointers lead to these. It is there if the parts in `when` are the numbers
+/// of those variants, and its first part is `first`. `names` has that of each element in the type of a `Vec`.
+pub fn pieces(
+    emitter: &mut Emitter,
+    names: &HashMap<Id, String>,
+    of: ExportedTypeId,
+    vars: &[Var],
+    (first, when): (usize, &[(usize, usize)]),
+) -> Result<Vec<Piece>> {
+    let schema = &emitter.unit.exports;
+    let own = schema.ty(of);
+    let form = emitter.form(own.ty)?;
+    let place = |class: &str, element: Option<Id>| -> Result<Place> {
+        let name = |it| names.get(&it).cloned();
         Ok(Place {
-            part,
-            class: format!("{class}{suffix}"),
-            element,
+            part: first,
+            class: class.into(),
+            element: match element {
+                Some(it) => Some(name(it).ok_or("nothing names the element of a `Vec`")?),
+                None => None,
+            },
             when: when.to_vec(),
         })
+    };
+    let structure = own.structure.as_ref().map_err(Clone::clone)?;
+    match structure {
+        Structure::Vec(_) | Structure::String if form.parts.len() != OWNED => {
+            return Err(differs(&own.written));
+        }
+        Structure::Vec(element) => {
+            let element = schema.ty(*element).ty;
+            lead(emitter, vars, element)?;
+            return Ok(vec![Piece::Owned(place("Vec", Some(element))?)]);
+        }
+        Structure::String => {
+            lead(emitter, vars, emitter.types.known.u8)?;
+            return Ok(vec![Piece::Owned(place("RattleString", None)?)]);
+        }
+        Structure::Reference(target) if is_held(schema, *target) => {
+            let target = schema.ty(*target);
+            lead(emitter, vars, target.ty)?;
+            let is_mut = matches!(own.written, Surface::Reference { is_mut: true, .. });
+            let end = if is_mut { "RefMut" } else { "Ref" };
+            let place = match target.structure {
+                Ok(Structure::Vec(it)) => place(&format!("Vec{end}"), Some(schema.ty(it).ty))?,
+                _ => place(&format!("RattleString{end}"), None)?,
+            };
+            return Ok(vec![Piece::Lent(place)]);
+        }
+        Structure::Slice(element) => lead(emitter, vars, schema.ty(*element).ty)?,
+        Structure::Text => lead(emitter, vars, emitter.types.known.u8)?,
+        _ => {}
     }
+    let Some(variants) = variants(own) else {
+        return Ok((0..form.parts.len())
+            .map(|at| Piece::Part(first + at))
+            .collect());
+    };
+    if form.has_tag != (variants.len() > 1) || form.fields.len() != variants.len() {
+        return Err(differs(&own.written));
+    }
+    let mut pieces = Vec::new();
+    if form.has_tag {
+        pieces.push(Piece::Part(first));
+    }
+    for (number, (fields, types)) in form.fields.iter().zip(variants).enumerate() {
+        if fields.len() != types.len() {
+            return Err(differs(&own.written));
+        }
+        let mut when = when.to_vec();
+        if form.has_tag {
+            when.push((first, number));
+        }
+        for (field, of) in fields.iter().zip(types) {
+            let count = emitter.form(field.ty)?.pointers;
+            let vars = &vars[field.pointer..field.pointer + count];
+            let at = (first + field.part, &when[..]);
+            pieces.extend(self::pieces(emitter, names, of, vars, at)?);
+        }
+    }
+    Ok(pieces)
 }
 
 pub struct Parameter {

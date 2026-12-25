@@ -703,7 +703,9 @@ impl Connection {
 
     pub fn transmit(&mut self, now: u64, datagrams: usize, out: &mut Vec<u8>) -> Option<Transmit> {
         out.clear();
-        let Some((sent, socket)) = on!(&mut self.conn, c => c.transmit(instant(now), datagrams.max(1), out)) else {
+        let Some((sent, socket)) =
+            on!(&mut self.conn, c => c.transmit(instant(now), datagrams.max(1), out))
+        else {
             let waiter = self.waiter(Wake::Transmit);
             on!(&mut self.conn, c => c.streams.waits.register_transmit(&waiter));
             return None;
@@ -826,25 +828,29 @@ impl Connection {
     pub fn lost(&mut self) -> Option<Lost> {
         let waiter = self.waiter(Wake::Closed);
         let frame = |ty: Option<crate::frame::FrameType>| ty.map(|ty| VarInt(ty.number()));
-        Some(match ready(on!(&mut self.conn, c => c.poll_closed(&waiter)))? {
-            Error::LocallyClosed { code, reason } => Lost::Closed(outer(code), reason.into_bytes()),
-            Error::TransportError(error) => {
-                Lost::Fault(VarInt(error.code.into()), frame(error.frame), error.reason)
-            }
-            Error::ApplicationClosed(close) => {
-                Lost::PeerClosed(outer(close.error_code), close.reason.into_bytes())
-            }
-            Error::ConnectionClosed(close) => Lost::PeerFault(
-                VarInt(close.error_code.into()),
-                frame(close.frame_type),
-                close.reason.into_bytes(),
-            ),
-            Error::Reset => Lost::Reset,
-            Error::VersionMismatch => Lost::VersionMismatch,
-            Error::HandshakeTimeout => Lost::HandshakeTimeout,
-            Error::TimedOut => Lost::TimedOut,
-            Error::CidsExhausted => unreachable!("only an endpoint says so"),
-        })
+        Some(
+            match ready(on!(&mut self.conn, c => c.poll_closed(&waiter)))? {
+                Error::LocallyClosed { code, reason } => {
+                    Lost::Closed(outer(code), reason.into_bytes())
+                }
+                Error::TransportError(error) => {
+                    Lost::Fault(VarInt(error.code.into()), frame(error.frame), error.reason)
+                }
+                Error::ApplicationClosed(close) => {
+                    Lost::PeerClosed(outer(close.error_code), close.reason.into_bytes())
+                }
+                Error::ConnectionClosed(close) => Lost::PeerFault(
+                    VarInt(close.error_code.into()),
+                    frame(close.frame_type),
+                    close.reason.into_bytes(),
+                ),
+                Error::Reset => Lost::Reset,
+                Error::VersionMismatch => Lost::VersionMismatch,
+                Error::HandshakeTimeout => Lost::HandshakeTimeout,
+                Error::TimedOut => Lost::TimedOut,
+                Error::CidsExhausted => unreachable!("only an endpoint says so"),
+            },
+        )
     }
 
     pub fn is_connected(&mut self) -> Result<bool, Fail> {
@@ -913,7 +919,8 @@ impl Connection {
     }
 
     pub fn update_keys(&mut self) -> bool {
-        on!(&mut self.conn, c => c.state.is_established()) && on!(&mut self.conn, c => c.force_key_update())
+        on!(&mut self.conn, c => c.state.is_established())
+            && on!(&mut self.conn, c => c.force_key_update())
     }
 
     pub fn set_limits(&mut self, from: Limits) -> Result<(), Invalid> {
@@ -1082,7 +1089,8 @@ impl Connection {
 
     pub fn ended(&mut self, id: VarInt) -> Result<Option<End>, Fail> {
         let waiter = self.waiter(Wake::End(id.0));
-        let end = ready(on!(&mut self.conn, c => c.send_stream(id.id()).poll_end(&waiter))).transpose()?;
+        let end = ready(on!(&mut self.conn, c => c.send_stream(id.id()).poll_end(&waiter)))
+            .transpose()?;
         Ok(end.map(|end| match end {
             send::End::Finished => End::Finished,
             send::End::Stopped(code) => End::Stopped(outer(code)),
@@ -1166,7 +1174,9 @@ impl Connection {
         self.restore(id, 0, None);
         let waiter = self.waiter(Wake::Read(id.0));
         let want = usize::try_from(want).unwrap();
-        let Some(lease) = ready(on!(&mut self.conn, c => c.recv_stream(id.id()).poll_lease(&waiter, want))) else {
+        let Some(lease) =
+            ready(on!(&mut self.conn, c => c.recv_stream(id.id()).poll_lease(&waiter, want)))
+        else {
             return Ok(None);
         };
         let lease = lease?;

@@ -69,7 +69,9 @@ pub fn set(seed: Option<u64>) {
             down,
         }
     };
-    LINKS.set(seed.map_or(Vec::new(), |seed| (0..4).map(|index| each(index, seed)).collect()));
+    LINKS.set(seed.map_or(Vec::new(), |seed| {
+        (0..4).map(|index| each(index, seed)).collect()
+    }));
 }
 
 /// When each copy of a datagram on this link arrives, and whether it's marked. None if the scripts' own network is to carry it.

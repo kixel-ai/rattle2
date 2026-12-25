@@ -19,6 +19,8 @@ use std::time::Duration;
 use crate::address::{PathData, Report};
 use crate::responses::{PathResponses};
 
+ghost { from Rattle.kuic_packet.types use SpaceId as Space };
+ghost { from Rattle.kuic_timing.types use timer-PathTimer as Timer };
 ghost { use Rattle.kuic_sent.specs as sent_specs };
 ghost { use Rattle.kuic_spaces.specs as space_specs };
 ghost { use Rattle.kuic_timing.specs as timing_specs };
@@ -244,6 +246,10 @@ impl<C: Controller> Path<C> {
         ensures drains { sent_specs.Drains self.old.tracked self.new.tracked }
         ensures timely { space_specs.SameDates self.old.spaces self.new.spaces }
         ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; spaces = self.new.spaces } }
+        ensures numbers { space_specs.SameNumbers self.old.spaces self.new.spaces }
+        ensures fewer {
+            result ≢ None → length (sent_specs.sent self.new.tracked Space.Data) < length (sent_specs.sent self.old.tracked Space.Data)
+        }
     {
         let (number, packet) = self.tracked.pop(SpaceId::Data, low, high)?;
         self.spaces.data.marks.on_forgotten(packet.ecn as u64);
@@ -270,7 +276,7 @@ impl<C: Controller> Path<C> {
     pub fn end_handshake(&mut self)
         ensures { sent_specs.OnlyData self.old.tracked self.new.tracked }
         ensures drains { sent_specs.Drains self.old.tracked self.new.tracked }
-        ensures timely { self.new.spaces.«data» ≡ self.old.spaces.«data» }
+        ensures timely { (self.new.spaces.«data» ≡ self.old.spaces.«data») × (self.new.spaces.handshake ≡ None) }
         ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; spaces = self.new.spaces } }
     {
         self.tracked.end_handshake();
@@ -302,6 +308,7 @@ impl<C: Controller> Path<C> {
     pub fn rebuild_congestion(&mut self, now: Instant, current: C, previous: Option<C>)
         ensures { sent_specs.SameFlight self.old.tracked self.new.tracked }
         ensures timely { space_specs.SameDates self.old.spaces self.new.spaces }
+        ensures numbers { space_specs.SameNumbers self.old.spaces self.new.spaces }
     {
         self.observe_congestion(now, true);
         self.data.set_congestion(current);
@@ -319,6 +326,8 @@ impl<C: Controller> Path<C> {
     pub fn migrate(&mut self, now: Instant, data: PathData<C>, local: Option<IpAddr>, keep: Option<ConnectionId>) -> bool
         ensures { (space : _) → sent_specs.sent self.new.tracked space ≡ sent_specs.sent self.old.tracked space }
         ensures timely { self.new.spaces ≡ self.old.spaces }
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures none { result ≡ false → self.new ≡ self.old }
     {
         if self.tracked.migrate(keep.is_some()).is_none() {
             return false;
@@ -335,6 +344,8 @@ impl<C: Controller> Path<C> {
     pub fn fall_back(&mut self, now: Instant, local: Option<IpAddr>) -> Option<(u64, Option<IpAddr>)>
         ensures { (space : _) → sent_specs.sent self.new.tracked space ≡ sent_specs.sent self.old.tracked space }
         ensures timely { self.new.spaces ≡ self.old.spaces }
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures none { result ≡ None → self.new ≡ self.old }
     {
         let Previous { data, local: before, .. } = *self.prev.take()?;
         let _ = self.tracked.fall_back();
@@ -346,8 +357,8 @@ impl<C: Controller> Path<C> {
 
     /// Stays where it is, and forgets the address before.
     pub fn stay(&mut self) -> Option<Box<Previous<C>>>
-        ensures { (space : _) → sent_specs.sent self.new.tracked space ≡ sent_specs.sent self.old.tracked space }
-        ensures timely { self.new.spaces ≡ self.old.spaces }
+        ensures { sent_specs.Drains self.old.tracked self.new.tracked }
+        ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; prev = None } }
     {
         self.tracked.forget_previous();
         self.prev.take()
@@ -397,6 +408,7 @@ impl<C: Controller> Path<C> {
     pub fn spurious_loss(&mut self, ack: &Ack<'_>, space: SpaceId, largest_before: Option<u64>) -> bool
         ensures timely { space_specs.SameDates self.old.spaces self.new.spaces }
         ensures rest { self.new ≡ record self.old { «data» = record self.old.«data» { reordering = self.new.«data».reordering }; spaces = self.new.spaces } }
+        ensures numbers { space_specs.SameNumbers self.old.spaces self.new.spaces }
     {
         let generation = self.tracked.current().generation();
         let Some(numbers) = self.spaces.get_mut(space) else { return false };
@@ -409,6 +421,10 @@ impl<C: Controller> Path<C> {
     /// The peer was heard at the address of now. A probe that waited for that is due now, unless the path is `silent`.
     pub fn on_heard(&mut self, now: Instant, silent: bool)
         ensures { self.new ≡ record self.old { timers = self.new.timers; heard_since_sent = true; probe_when_heard = false } }
+        ensures armed {
+            let detection = timing_specs.path_timer Timer.LossDetection in
+            timing_specs.at self.new.timers.table.deadlines detection ≡ None → timing_specs.at self.old.timers.table.deadlines detection ≡ None
+        }
     {
         self.heard_since_sent = true;
         let waited = std::mem::replace(&mut self.probe_when_heard, false);
@@ -463,14 +479,17 @@ fn is_challenged<C>(data: &PathData<C>) -> bool {
 
 /// The controller of a space is a new one.
 fn restart(numbers: &mut NumberSpace)
-    ensures { numbers.new.time_of_last_ack_eliciting ≡ numbers.old.time_of_last_ack_eliciting }
+    ensures {
+        (numbers.new.time_of_last_ack_eliciting ≡ numbers.old.time_of_last_ack_eliciting) × (numbers.new.sent ≡ numbers.old.sent)
+          × (numbers.new.dedup ≡ numbers.old.dedup)
+    }
 {
     numbers.lost.forget_answers();
     numbers.controller_since = numbers.sent.next();
 }
 
 fn restart_all(spaces: &mut Spaces)
-    ensures { space_specs.SameDates spaces.old spaces.new }
+    ensures { space_specs.SameDates spaces.old spaces.new × space_specs.SameNumbers spaces.old spaces.new }
 {
     restart(&mut spaces.data);
     if let Some(both) = spaces.handshake.as_deref_mut() {
@@ -484,6 +503,7 @@ fn restart_all(spaces: &mut Spaces)
 fn spurious_loss(reordering: &mut u32, numbers: &mut NumberSpace, generation: u64, ack: &Ack<'_>, largest_before: Option<u64>) -> bool
     ensures { reordering.old ≤ reordering.new }
     ensures timely { numbers.new.time_of_last_ack_eliciting ≡ numbers.old.time_of_last_ack_eliciting }
+    ensures numbers { (numbers.new.sent ≡ numbers.old.sent) × (numbers.new.dedup ≡ numbers.old.dedup) }
 {
     let since = numbers.controller_since;
     let taken = numbers.lost.take_acked(ack);

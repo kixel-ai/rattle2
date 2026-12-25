@@ -6,6 +6,7 @@
 
 pub mod crates;
 pub mod replay;
+pub mod sources;
 
 /// Reaches all of it, since a verdict keeps only what `main` uses.
 fn main() -> u8 {

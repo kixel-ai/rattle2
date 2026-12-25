@@ -1,0 +1,9 @@
+-- What an address says of itself.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_paths.types use address-Challenge
+from RattleGenerated.Prelude use None, Option, Some, ◌≡◌
+
+-- It's what the address was asked for, so the peer has what went there (RFC 9000, section 8.2.3).
+abbrev pub Proves : Option address-Challenge → (answer : ℕ) → Type 0
+Proves (Some it) answer = it.token ≡ answer
+Proves None answer = ⊥

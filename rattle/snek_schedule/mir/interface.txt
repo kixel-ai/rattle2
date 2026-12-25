@@ -1,3 +1,9 @@
+public_fn snek_schedule::replay::schedule {
+    doc Reads a plan, what a schedule has to know of each step, the policy and how many may run at once. None inside if that has no end.
+    total
+    parameter reader "&mut Reader<'_>" "snek_ledger::replay::Reader"
+    result "Option<Option<Schedule>>" "snek_schedule::schedule::Schedule"
+}
 public_fn snek_schedule::replay::replay {
     doc Does all that the bytes say to one schedule, up to the first thing that they don't say whole. After the plan come each step's rank
     doc and whether it is reusable, the policy and how many may run at once. Then each is
@@ -9,6 +15,14 @@ public_fn snek_schedule::replay::replay {
     total
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn snek_schedule::replay::one {
+    doc Reads one thing and does it, or says nothing if it isn't whole.
+    total
+    parameter reader "&mut Reader<'_>" "snek_ledger::replay::Reader"
+    parameter schedule "&mut Schedule" "snek_schedule::schedule::Schedule"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+    result "Option<()>"
 }
 public_fn snek_schedule::replay::replayed {
     doc A hash of what `replay` writes, for the interpreter, which only prints numbers.
@@ -292,4 +306,14 @@ public_type snek_ledger::ledger::Ledger {
     send
     sync
     drop "snek_ledger::ledger::Ledger::impl-Drop::drop"
+}
+public_type snek_ledger::replay::Reader {
+    doc What is left to read. A number has 2 bytes, the lower one first, and a text or a list has how long it is before it.
+    lifetime "'a"
+    derive "Drop"
+    field "bytes" "&'a [u8]" public
+    field "at" "usize" public
+    send
+    sync
+    drop "snek_ledger::replay::Reader::impl-Drop::drop"
 }

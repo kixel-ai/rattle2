@@ -1,0 +1,93 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kixel_net.specs.Path use within
+from Rattle.origin_route.crate.given use
+    pick-against-given, pick-closest-given, pick-current-given, pick-epochs-given, pick-first-given, pick-heard-given, pick-is_silent-given, pick-of-given, pick-others-given,
+    rank-fnv-given, route-depth-given, route-has-given, route-hides-given, route-impl-Grant-opens-given
+from Rattle.origin_route.specs.Pick use
+    IsPlaced, against, closest, current, epochs, held, is_current, is_heard, is_of, is_silent, least, only, onward
+from Rattle.origin_route.specs.Rank use fnv
+from Rattle.origin_route.specs.Route use any_above, any_hides, any_is, cuts, is_dotted, is_exact
+from RattleGenerated.Prelude use None, [], eqb, false, length, true, ⊤, ◌+◌, ◌≡◌, ◌≤◌, ◌<◌, ◌++◌, ◌&&◌, ◌-◌, not
+from native.List use drop
+
+abbrev pub rank-fnv {𝓁} : rank-fnv-given {𝓁, _}
+rank-fnv = record {
+  path = λ now. fnv now.hash (now.path-iterator ++ now.identity.now) ≡ fnv now.args.seed (now.args.path.now ++ now.args.identity.now);
+  identity = λ now. fnv now.hash now.identity-iterator ≡ fnv now.args.seed (now.args.path.now ++ now.args.identity.now);
+}
+
+abbrev pub route-has {𝓁} : route-has-given {𝓁, _}
+route-has = record { list = λ now. any_is now.it now.list-iterator ≡ any_is now.args.it now.args.list.now }
+
+abbrev pub route-depth {𝓁} : route-depth-given {𝓁, _}
+route-depth = record {
+  bytes = λ now.
+    (now.count + cuts now.is_escaping now.bytes-iterator ≡ 1 + cuts false now.args.path.now.text)
+    × (now.count + length now.bytes-iterator ≤ 1 + length now.args.path.now.text);
+}
+
+abbrev pub route-hides {𝓁} : route-hides-given {𝓁, _}
+route-hides = record {
+  bytes = λ now. is_dotted now.is_first now.is_escaping now.bytes-iterator ≡ is_dotted (eqb (length now.head.now.text) 0) false (drop (length now.head.now.text) now.path.now.text);
+}
+
+abbrev pub route-impl-Grant-opens {𝓁} : route-impl-Grant-opens-given {𝓁, _}
+route-impl-Grant-opens = record {
+  closed = λ now. any_above now.closed-iterator now.path.now.text ≡ any_above now.self.now.closed now.path.now.text;
+  veiled = λ now.
+    (any_above now.self.now.closed now.path.now.text ≡ false)
+    × (any_hides now.veiled-iterator now.path.now.text ≡ any_hides now.self.now.veiled now.path.now.text);
+}
+
+-- ---- The best route
+
+abbrev pub pick-epochs {𝓁} : pick-epochs-given {𝓁, _}
+pick-epochs = record { all = λ now. epochs now.latest now.all-iterator ≡ epochs [] now.args.all.now }
+
+abbrev pub pick-closest {𝓁} : pick-closest-given {𝓁, _}
+pick-closest = record {
+  all = λ now. closest now.args.latest.now now.found now.all-iterator ≡ closest now.args.latest.now [] now.args.all.now;
+}
+
+abbrev pub pick-current {𝓁} : pick-current-given {𝓁, _}
+pick-current = record {
+  all = λ now.
+    (now.found ++ only (is_current now.args.all.now) now.all-iterator ≡ only (is_current now.args.all.now) now.args.all.now)
+    × ((now.latest ≡ epochs [] now.args.all.now) × (now.closest ≡ closest now.latest [] now.args.all.now));
+}
+
+abbrev pub pick-first {𝓁} : pick-first-given {𝓁, _}
+pick-first = record {
+  all = λ now.
+    (least now.args.path.now.text (held now.first) now.all-iterator ≡ least now.args.path.now.text None (current now.args.all.now))
+    × IsPlaced now.args.path.now.text now.first;
+}
+
+abbrev pub pick-of {𝓁} : pick-of-given {𝓁, _}
+pick-of = record { all = λ now. now.found ++ only (is_of now.args.identity.now) now.all-iterator ≡ only (is_of now.args.identity.now) now.args.all.now }
+
+abbrev pub pick-is_silent {𝓁} : pick-is_silent-given {𝓁, _}
+pick-is_silent = record { verdicts = λ now. is_silent now.verdicts-iterator now.identity.now ≡ is_silent now.args.verdicts.now now.args.identity.now }
+
+abbrev pub pick-against {𝓁} : pick-against-given {𝓁, _}
+pick-against = record { verdicts = λ now. against now.verdicts-iterator now.identity.now ≡ against now.args.verdicts.now now.args.identity.now }
+
+abbrev pub pick-heard {𝓁} : pick-heard-given {𝓁, _}
+pick-heard = record {
+  verdicts = λ now.
+    (onward (now.verdicts-end - now.verdicts-counter) now.args.verdicts.now now.instead.now
+      ≡ onward (length now.args.verdicts.now) now.args.verdicts.now now.winner.now.says.identity)
+    × (now.verdicts-end ≡ length now.args.verdicts.now);
+  all = λ now. now.rest ++ only (is_heard now.args.verdicts.now) now.all-iterator ≡ only (is_heard now.args.verdicts.now) now.args.all.now;
+}
+
+abbrev pub pick-others {𝓁} : pick-others-given {𝓁, _}
+pick-others = record {
+  top = λ _. ⊤;
+  all = λ now. length now.found + length now.all-iterator ≤ length now.args.all.now;
+  found = λ now. length now.routes + length now.found-iterator ≤ length now.args.all.now;
+}

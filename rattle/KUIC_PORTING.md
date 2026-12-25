@@ -63,7 +63,7 @@ A map's key also has to be a native type with a lawful `Eq` and `Hash`, so a sta
 | Raw pointers owe a proof by hand | `replace_inner` in `connection/forward.rs:28`, 2 places | `Option::take`, or `std::slot::Slot` |
 | 6 more statements that Rattle can't generate yet: 4 want `'static` bounds or `Unconditional` | `packet.rs` (`cid_parser`), `connection/packet_builder.rs` (2), `connection/streams/state.rs:57`, `coding.rs`, a static in `connection/spaces.rs` | Name the type or add the bound, crate by crate |
 
-So `Route`, which lets one connection type serve one path or many, is the costliest thing to carry over. Change it upstream first.
+So `Route`, which lets one connection type serve one path or many, is the costliest thing to carry over. The port needs no such trait: [`Route`](kuic_route/src/route.rt) is a plain struct of one path with its IDs, and [`PathMap`](kuic_paths/src/map.rt) can hold several of them, with the first one inline.
 
 ### `just migrate` on the untouched crate
 
@@ -215,7 +215,7 @@ Imports to cut first, best done in the Rust upstream:
 - `bandwidth_probe`, `paths`, `packet_crypto` and `spaces` use `Conn`, `Route` or `StreamsState`. Pass what they need as arguments.
 - The `mtud` and `ack_frequency` settings live in `config`. In the port, the plain settings are in [`kuic_settings`](kuic_settings), below all that uses them.
 
-In the port, the first three are cut too: [`kuic_resend`](kuic_resend) has the queues, [`kuic_sent`](kuic_sent) has `SentPacket`, and [`kuic_probe`](kuic_probe), [`kuic_spaces`](kuic_spaces) and [`kuic_paths`](kuic_paths) take the streams as a trait and the rest as arguments. Step 3 became seven crates, and step 4 four, beside the three that it shares with QMux: [`kuic_receive`](kuic_receive), [`kuic_send`](kuic_send), [`kuic_stream_state`](kuic_stream_state) and [`kuic_streams`](kuic_streams). Step 5 begins with [`kuic_keys`](kuic_keys), every key of a connection, [`kuic_loss`](kuic_loss), what `connection` has of recovery: what an ACK does, finding losses, and the timer, [`kuic_frames_out`](kuic_frames_out) and [`kuic_packets_out`](kuic_packets_out), what it sends, and [`kuic_packets_in`](kuic_packets_in), how it reads what comes.
+In the port, the first three are cut too: [`kuic_resend`](kuic_resend) has the queues, [`kuic_sent`](kuic_sent) has `SentPacket`, and [`kuic_probe`](kuic_probe), [`kuic_spaces`](kuic_spaces) and [`kuic_paths`](kuic_paths) take the streams as a trait and the rest as arguments. Step 3 became seven crates, and step 4 four, beside the three that it shares with QMux: [`kuic_receive`](kuic_receive), [`kuic_send`](kuic_send), [`kuic_stream_state`](kuic_stream_state) and [`kuic_streams`](kuic_streams). Step 5 begins with [`kuic_keys`](kuic_keys), every key of a connection, [`kuic_loss`](kuic_loss), what `connection` has of recovery: what an ACK does, finding losses, and the timer, [`kuic_frames_out`](kuic_frames_out) and [`kuic_packets_out`](kuic_packets_out), what it sends, [`kuic_packets_in`](kuic_packets_in), how it reads what comes, and [a connection on one path](../README.md#quic-connection) in five crates: [`kuic_life`](kuic_life), [`kuic_handshake`](kuic_handshake), [`kuic_route`](kuic_route), [`kuic_core`](kuic_core) and [`kuic_conn`](kuic_conn).
 
 ## 6. What to prove first
 

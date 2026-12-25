@@ -1,0 +1,122 @@
+-- The goals of `src/records.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Records ⦃this_target : ThisTarget⦄ where
+
+from Rattle.snek_key.specs.Requests use keys
+from Rattle.snek_key.types use request-Entry as Entry, request-Keys as Keys, request-Request as Request
+from Rattle.snek_ledger.specs.Lemmas.Trees use same_some
+from Rattle.snek_ledger.specs.Steps use asked, at
+from Rattle.snek_ledger.types use Missing, ledger-Ledger as Ledger, ledger-State as State
+from Rattle.snek_plan.specs.Lemmas.Texts use same_text
+use Rattle.snek_standing.crate.needs as needs
+from Rattle.snek_standing.specs.Earlier use Open, before_in, changed_from, changes, damage_of, flat, if_all, now_of, record_of, recorded
+from Rattle.snek_standing.types use Again, Failed, Moved, records-Called as Called, records-StepRecord as StepRecord
+from Rattle.snek_schedule.types use schedule-Mark as Mark
+from native.List use get_elem?-eq-none
+from RattleGenerated.Prelude use None, Option, Some, false, inl, inr, length, true, ℕ, ◌≡◌, ◌≤◌
+from RattleOwnership.References use RefValue
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev opened : (it : Ledger) (id : ℕ) (called : List Called) (own : Called) (request : Request) {states : List State} {state : State}
+    → states ≡ it.states → at states id ≡ Some state → state ≡ Missing → at called id ≡ Some own → asked it id ≡ Some request → Open it id called
+opened it id called own request same there missing is_called is_asked = record {
+  own = own; request = request; is_called = is_called;
+  is_missing = sym (ap (λ it. at it id) same) ∙ there ∙ ap Some missing;
+  is_asked = is_asked
+}
+
+-- The step of the record that has this name.
+that_one : {steps all : List StepRecord} {name own : List ℕ} {found : Option (RefValue StepRecord)} {one : RefValue StepRecord}
+    → now_of found ≡ recorded steps name → steps ≡ all → name ≡ own → found ≡ Some one → recorded all own ≡ Some one.now
+that_one says steps name found = (λ i. recorded (sym steps i) (sym name i)) ∙ sym says ∙ ap now_of found
+
+pub records-look-returns-then-is_trial-clause-again {𝓁} : needs.records-look-returns-then-is_trial-clause-again-goal {𝓁}
+records-look-returns-then-is_trial-clause-again known shown is =
+    let missing : known.element-value.value ≡ Missing = grind only (known.match-deref.branch, known.if-not-is_missing.is) in
+    let same : Rattle.snek_standing.types.Trial ≡ shown = grind only is in
+    (opened known.args.it.now known.args.id known.args.called.now known.element-called.value known.in-Some.field-0
+        known.deref.ensures.value known.element-value.is missing known.element-called.is
+        (sym known.asked-request.ensures.value ∙ known.in-Some.is),
+      known.in-Some-recorded.field-0.now,
+      that_one known.recorded.ensures.value known.deref-2.ensures.value known.deref-3.ensures.value known.in-Some-recorded.is,
+      same_text _ _ (sym known.is_same.ensures.value ∙ known.if-is_same.is) ∙ ap (λ it. it.key) known.keys-own.ensures.value,
+      inl (sym same, known.in-OnceTried.is),
+      λ _. known.if-is_tried.is)
+
+pub records-look-returns-then-has_failed-clause-again {𝓁} : needs.records-look-returns-then-has_failed-clause-again-goal {𝓁}
+records-look-returns-then-has_failed-clause-again known shown is =
+    let missing : known.element-value.value ≡ Missing = grind only (known.match-deref.branch, known.if-not-is_missing.is) in
+    let same : Failed known.vec!from_array.result known.new.result ≡ shown = grind only is in
+    (opened known.args.it.now known.args.id known.args.called.now known.element-called.value known.in-Some.field-0
+        known.deref.ensures.value known.element-value.is missing known.element-called.is
+        (sym known.asked-request.ensures.value ∙ known.in-Some.is),
+      known.in-Some-recorded.field-0.now,
+      that_one known.recorded.ensures.value known.deref-2.ensures.value known.deref-3.ensures.value known.in-Some-recorded.is,
+      same_text _ _ (sym known.is_same.ensures.value ∙ known.if-is_same.is) ∙ ap (λ it. it.key) known.keys-own.ensures.value,
+      inr (sym same ∙ (λ i. Failed (known.vec!from_array.ensures.value i) (known.new.ensures.value i)), known.in-OnceFailed.is,
+        known.if-has_failed.is),
+      λ trial. absurd (grind_qf only (same, trial)))
+
+pub records-look-returns-clause-changed {𝓁} : needs.records-look-returns-clause-changed-goal {𝓁}
+records-look-returns-clause-changed known stale is =
+    let missing : known.element-value.value ≡ Missing = grind only (known.match-deref.branch, known.if-not-is_missing.is) in
+    let same : _ ≡ stale = moved is in
+    let own = known.element-called.value in
+    let request = known.in-Some.field-0 in
+    (opened known.args.it.now known.args.id known.args.called.now own request known.deref.ensures.value known.element-value.is missing
+        known.element-called.is (sym known.asked-request.ensures.value ∙ known.in-Some.is),
+      sym (ap (λ it. it.was) same),
+      sym (ap (λ it. it.step) same) ∙ known.copy.ensures.value ∙ known.deref-4.ensures.value,
+      sym (ap (λ it. it.changed) same) ∙ elim known.after-match-recorded.branch [
+        | inl way ↦
+          way.changed-is ∙ way.changes-changed.ensures.value
+          ∙ (λ i. changes way.in-Some-recorded.field-0.now (known.keys-own.ensures.value i) (way.deref-in-Some.ensures.value i))
+          ∙ sym (ap (λ it. changed_from it request)
+            (that_one known.recorded.ensures.value known.deref-2.ensures.value known.deref-3.ensures.value way.in-Some-recorded.is))
+        | inr way ↦
+          way.changed-is ∙ known.new-changed.ensures.value
+          ∙ sym (ap (λ it. changed_from it request)
+            ((λ i. recorded (sym known.deref-2.ensures.value i) (sym known.deref-3.ensures.value i)) ∙ sym known.recorded.ensures.value
+              ∙ ap now_of way.in-None-recorded.is))
+      ])
+  where
+    moved : {a b : Rattle.snek_standing.types.records-Stale} → Moved a ≡ Moved b → a ≡ b
+    moved is = cc
+
+past : {A : Type 0} (list : List A) (i : ℕ) → length list ≤ i → at list i ≡ None
+past list i after = get_elem?-eq-none list {n = i} after
+
+pub records-damage_of-returns {𝓁} : needs.records-damage_of-returns-goal {𝓁}
+records-damage_of-returns known =
+    elim known.if-id-len.branch [
+    | inl way ↦ way.value-is ∙ way.copied.ensures.value ∙ sym (ap flat way.element-damage.is)
+    | inr way ↦
+      way.value-is ∙ sym (ap flat (past known.args.damage.now known.args.id (omega (way.if-id-len.is, known.len.ensures.value))))
+    ]
+
+pub records-step_of-returns-then-id-len {𝓁} : needs.records-step_of-returns-then-id-len-goal {𝓁}
+records-step_of-returns-then-id-len known =
+    elim known.after-if-id-len-2.branch [
+    | inl way ↦
+      sym (ap (λ it. if_all it called request make)
+        (past known.args.it.now.marks known.args.id (omega (way.if-id-len.is, known.len.ensures.value))))
+    | inr way ↦
+      sym (ap (λ it. if_all mark it request make)
+        (past known.args.run.called.now known.args.id (omega (way.if-id-len-else-id-len.is, way.len-else-id-len.ensures.value)))
+        ∙ no_name mark)
+    ]
+  where
+    mark : Option Mark
+    mark = at known.args.it.now.marks known.args.id
+    called : Option Called
+    called = at known.args.run.called.now known.args.id
+    request : Option Request
+    request = asked known.args.it.now.ledger known.args.id
+    make : Mark → Called → Request → StepRecord
+    make mark own request =
+        record_of mark own (damage_of known.args.run.damage.now known.args.id) (before_in known.args.last.now own.name) known.args.run.is_afresh
+          request
+    no_name : (mark : Option Mark) → if_all mark None request make ≡ None
+    no_name None = refl
+    no_name (Some _) = refl

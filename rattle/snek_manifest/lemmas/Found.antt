@@ -1,0 +1,28 @@
+-- Where something was found in a list of crates.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Rattle.snek_manifest.specs.Together use One
+from Rattle.snek_manifest.types use crates-Crate as Crate
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true
+from std.List use List, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, ◌≡◌
+
+-- What one of two gave, and which it was.
+pub which : {A : Type 0} (holds : Bool) (one other it : A) → cond holds one other ≡ it → ((holds ≡ true) × (one ≡ it)) ⊎ ((holds ≡ false) × (other ≡ it))
+which true _ _ _ is = inl (refl, is)
+which false _ _ _ is = inr (refl, is)
+
+-- The one that was found, from this place on.
+abbrev pub From : ℕ → List Crate → ℕ → (Crate → Type 0) → Type 0
+From at rest found P = (more : ℕ) × (found ≡ at + more) × One rest more P
+
+pub next_from : (at found : ℕ) (it : Crate) (rest : List Crate) (P : Crate → Type 0) → From (at + 1) rest found P → From at (it ∷ rest) found P
+next_from _ _ _ _ _ (more, is, one) = (suc more, omega (is), one)
+
+pub this_from : (at found : ℕ) (it : Crate) (rest : List Crate) (P : Crate → Type 0) → at ≡ found → P it → From at (it ∷ rest) found P
+this_from at found it rest P is holds = (zero, omega (is), (it, refl, holds))
+
+pub from_start : (crates : List Crate) (found : ℕ) (P : Crate → Type 0) → From 0 crates found P → One crates found P
+from_start crates found P (more, is, one) =
+    let same : more ≡ found = omega (is) in subst (λ at. One crates at P) same one

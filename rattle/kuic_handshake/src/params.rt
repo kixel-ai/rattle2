@@ -1,0 +1,110 @@
+//! The peer's transport parameters: whether they are of this connection, and what is kept of them.
+
+use kuic_fields::{ConnectionId, ResetToken, Side};
+use kuic_frame::{Code, TransportError};
+use kuic_params::{AddressDiscovery, TransportParameters};
+use kuic_timing::ack_frequency::Limits;
+use std::time::Duration;
+
+/// The most IDs to have issued to a peer, whatever it allows.
+const MOST_IDS: u64 = 8;
+
+/// The IDs that the handshake's packets had. The peer says them again in its parameters, which TLS protects, so that nobody can have
+/// changed them on the way (RFC 9000, section 7.3).
+#[derive(Copy, Clone)]
+pub struct Ids {
+    /// Where the client's first Initial went.
+    pub initial: ConnectionId,
+    /// What the peer chose in its first Initial.
+    pub source: ConnectionId,
+    /// What the server chose in its Retry.
+    pub retry: Option<ConnectionId>,
+}
+
+/// What a connection keeps of its peer's parameters. The streams and the path get the rest.
+#[derive(Copy, Clone)]
+pub struct Peer {
+    /// Milliseconds, or 0 for no limit.
+    pub max_idle_timeout: u64,
+    pub max_udp_payload: u16,
+    /// Delays in ACKs count in units of 2 to the power of this many microseconds.
+    pub ack_delay_exponent: u8,
+    /// If the peer knows ACK_FREQUENCY.
+    pub frequency: Option<Limits>,
+    pub max_ack_delay: Duration,
+    /// The most bytes of a DATAGRAM frame, if it takes any.
+    pub max_datagram: Option<u64>,
+    /// How many of our IDs it wants at once.
+    pub most_ids: u64,
+    /// Our packets may leave out the fixed bit (RFC 9287).
+    pub grease: bool,
+    /// It wants to hear its address.
+    pub takes_address: bool,
+    ghost legal: { (ack_delay_exponent ≤ 20) × (2 ≤ most_ids) × (most_ids ≤ 8) },
+}
+
+fn is_same(a: Option<ConnectionId>, b: Option<ConnectionId>) -> bool
+    ensures { result ≡ true ↔ a ≡ b }
+{
+    match (a, b) {
+        (Some(a), Some(b)) => a.as_slice() == b.as_slice(),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+impl Ids {
+    /// Whether the parameters are those of this connection. A client also checks what only a server says.
+    pub fn check(&self, params: &TransportParameters, side: Side) -> Result<(), TransportError>
+        ensures { elim result [ Ok _ ↦ specs.Fits self.now params.now side | Err _ ↦ specs.Fits self.now params.now side → ⊥ ] }
+    {
+        let is_source = is_same(params.initial_source_connection_id(), Some(self.source));
+        let is_rest = match side {
+            Side::Server => true,
+            Side::Client => {
+                is_same(params.original_destination_connection_id(), Some(self.initial)) && is_same(params.retry_source_connection_id(), self.retry)
+            }
+        };
+        if is_source && is_rest { Ok(()) } else { Err(TransportError::new(Code::TRANSPORT_PARAMETER_ERROR, "CID authentication failure")) }
+    }
+}
+
+impl Peer {
+    pub fn new(params: &TransportParameters) -> Peer {
+        let max_ack_delay = Duration::from_millis(params.max_ack_delay().into_inner());
+        Peer {
+            max_idle_timeout: params.max_idle_timeout().into_inner(),
+            max_udp_payload: u16::try_from(params.max_udp_payload_size().into_inner()).unwrap_or(u16::MAX),
+            ack_delay_exponent: params.ack_delay_exponent().into_inner().min(20) as u8,
+            frequency: match params.min_ack_delay() {
+                Some(least) => Some(Limits { min_ack_delay: Duration::from_micros(least.into_inner()), max_ack_delay }),
+                None => None,
+            },
+            max_ack_delay,
+            max_datagram: match params.max_datagram_frame_size() {
+                Some(most) => Some(most.into_inner()),
+                None => None,
+            },
+            most_ids: params.active_connection_id_limit().into_inner().clamp(2, MOST_IDS),
+            grease: params.grease_quic_bit(),
+            takes_address: matches!(params.address_discovery(), Some(AddressDiscovery::Receive | AddressDiscovery::Both)),
+        }
+    }
+
+    /// How long the connection may be idle: the shorter of what both ends say, in milliseconds. A 0 is no limit (RFC 9000, section 10.1).
+    pub fn idle_timeout(&self, ours: u64) -> Option<Duration>
+        ensures {
+            elim (specs.idle ours self.now.max_idle_timeout) [
+              | Some millis ↦ elim result [ Some it ↦ specs.nanos it ≡ millis * 10 ^ 6 | None ↦ ⊥ ]
+              | None ↦ result ≡ None
+            ]
+        }
+    {
+        let millis = match (ours, self.max_idle_timeout) {
+            (0, 0) => return None,
+            (0, it) | (it, 0) => it,
+            (ours, theirs) => ours.min(theirs),
+        };
+        Some(Duration::from_millis(millis))
+    }
+}

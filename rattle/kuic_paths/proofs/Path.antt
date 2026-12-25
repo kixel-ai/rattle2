@@ -4,13 +4,15 @@ mod Path ⦃this_target : ThisTarget⦄ where
 
 use Rattle.kuic_paths.crate.needs as needs
 from Rattle.kuic_packet.types use SpaceId
-from Rattle.kuic_spaces.specs.Spaces use SameDates, last_asked
+from Rattle.kuic_spaces.specs.Spaces use SameDates, SameNumbers, came, last_asked, next_of
 from RattleGenerated.Prelude use ◌≡◌
 
 pub path-restart_all-returns {𝓁} : needs.path-restart_all-returns-goal {𝓁}
-unfolding SameDates
+unfolding SameDates SameNumbers
 path-restart_all-returns known =
     let old = known.args.spaces.old in
     let new = known.args.spaces.new in
     let same : (space : SpaceId) → last_asked new space ≡ last_asked old space = elim [ SpaceId.Data ↦ grind_qf | SpaceId.Initial ↦ grind_qf | SpaceId.Handshake ↦ grind_qf ] in
-    same
+    let sent : (space : SpaceId) → next_of new space ≡ next_of old space = elim [ SpaceId.Data ↦ grind_qf | SpaceId.Initial ↦ grind_qf | SpaceId.Handshake ↦ grind_qf ] in
+    let heard : (space : SpaceId) → came new space ≡ came old space = elim [ SpaceId.Data ↦ grind_qf | SpaceId.Initial ↦ grind_qf | SpaceId.Handshake ↦ grind_qf ] in
+    (same, (sent, heard))

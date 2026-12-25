@@ -1,17 +1,27 @@
-//! moq-net's origin, for Rust to call: which route serves a broadcast, and where each of its tracks is read from.
+//! moq-net's origin, for Rust to call: which routes there are, which one serves a broadcast, where each of its tracks is read from, and what
+//! a listing tells of them.
 //!
-//! The decisions are in `front_track` and `moq_front`. This program holds a front for Rust, and runs one on scripts, which `parity/origin`
-//! runs with moq-net too. Only a program has the MIR that `mir2rs` translates to `generated/moq_origin`.
+//! The decisions are in `front_track`, `moq_front` and `origin_route`, `_table`, `_list`, `_fronts` and `_judge`. This program holds a front
+//! or a whole origin for Rust, and runs either on scripts, which `parity/origin` runs with moq-net too. Only a program has the MIR that `mir2rs` translates to `generated/moq_origin`.
 
 #![total]
 
+mod bench;
+mod desk;
 pub mod export;
+pub mod follows;
+pub mod judges;
+mod origin;
+mod reader;
+pub mod routes;
 mod scripts;
 mod text;
+mod world;
 
-/// What a front does, by the script that `scripts.rt` describes.
-pub fn front(script: &[u8]) -> Answer {
-    Answer { text: scripts::run(script) }
+/// What a script gives: one for a front, as `scripts.rt` describes, or if its first byte is 128 or more, for an origin, as `origin.rt` does.
+pub fn answer(script: &[u8]) -> Answer {
+    let is_origin = !script.is_empty() && script[0] >= 128;
+    Answer { text: if is_origin { origin::run(script) } else { scripts::run(script) } }
 }
 
 /// What a script gave, with a line for each step.
@@ -35,10 +45,10 @@ impl Answer {
     }
 }
 
-pub fn front_cases(script: &[u8]) -> u64 {
-    front(script).hash()
+pub fn script_cases(script: &[u8]) -> u64 {
+    answer(script).hash()
 }
 
 fn main() -> u8 {
-    if front_cases(&[1, 4, 0, 0, 0, 1, 2, 0, 0]) == 0 { 1 } else { 0 }
+    if script_cases(&[1, 4, 0, 0, 0, 1, 2, 0, 0]) == 0 { 1 } else { 0 }
 }

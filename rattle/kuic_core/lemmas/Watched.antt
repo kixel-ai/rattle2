@@ -1,0 +1,72 @@
+-- When the timer of loss detection stays right.
+mod Watched {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_core.specs.State {𝓁} use Empty, Watches
+from Rattle.kuic_life.specs.Life use Stays
+from Rattle.kuic_life.types use life-Life
+from Rattle.kuic_loss.specs.Timer {𝓁} use Arms
+from Rattle.kuic_loss.specs.Lemmas.Timer {𝓁} use arms_drains, arms_new
+from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_sent.specs {𝓁} use Drains, SameFlight
+from Rattle.kuic_sent.specs.Lemmas.Drains {𝓁} use same_drains
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from Rattle.kuic_timing.specs use rank
+from RattleGenerated.Prelude use Bool, None, Option, false, inl, inr, leb, refl, true, ◌≡◌, ◌≤◌
+from std.Path use subst, sym, ◌∙◌
+
+mod _ (closed confirmed : Bool) (deadline : Option clock-Instant) (validated : Bool) (received total : ℕ) (tracked : flight-Outstanding) where
+  -- What it goes by is no more than whether the connection is closed, and whether its handshake is confirmed.
+  pub watches_arms : (context : timer-Context) → Watches closed confirmed deadline validated received total tracked → context.closed ≡ closed → context.confirmed ≡ confirmed
+      → Arms context deadline validated received total tracked
+  unfolding Watches
+  watches_arms context watches is_closed is_confirmed = watches context is_closed is_confirmed
+
+  pub arms_watches : (context : timer-Context) → Arms context deadline validated received total tracked → context.closed ≡ closed → context.confirmed ≡ confirmed
+      → Watches closed confirmed deadline validated received total tracked
+  unfolding Arms Watches
+  arms_watches context arms is_closed is_confirmed any same_closed same_confirmed none = elim (arms none) [
+      inl is ↦ inl (same_closed ∙ sym is_closed ∙ is)
+      | inr (inl blocked) ↦ inr (inl blocked)
+      | inr (inr quiet) ↦ inr (inr (λ space may. quiet space (λ here. is_confirmed ∙ sym same_confirmed ∙ may here)))
+    ]
+
+  pub watches_new : Empty tracked → Watches closed confirmed deadline validated received total tracked
+  unfolding Empty Watches
+  watches_new empty context is_closed is_confirmed = arms_new context deadline validated received total tracked empty
+
+  pub watches_drains : (new : flight-Outstanding) → Watches closed confirmed deadline validated received total tracked → Drains tracked new
+      → Watches closed confirmed deadline validated received total new
+  unfolding Watches
+  watches_drains new watches drains context is_closed is_confirmed =
+      arms_drains context deadline validated received total tracked new (watches context is_closed is_confirmed) drains
+
+  pub watches_flight : (new : flight-Outstanding) → Watches closed confirmed deadline validated received total tracked → SameFlight tracked new
+      → Watches closed confirmed deadline validated received total new
+  watches_flight new watches same = watches_drains new watches (same_drains tracked new same)
+
+-- A timer that was set is set still, for whenever.
+pub watches_set : (closed confirmed : Bool) (old new : Option clock-Instant) (validated : Bool) (received total : ℕ) (tracked : flight-Outstanding)
+    → Watches closed confirmed old validated received total tracked → (new ≡ None → old ≡ None) → Watches closed confirmed new validated received total tracked
+unfolding Arms Watches
+watches_set closed confirmed old new validated received total tracked watches set context is_closed is_confirmed none =
+    watches context is_closed is_confirmed (set none)
+
+-- A closed connection needs none.
+pub watches_closed : (confirmed : Bool) (deadline : Option clock-Instant) (validated : Bool) (received total : ℕ) (tracked : flight-Outstanding)
+    → Watches true confirmed deadline validated received total tracked
+unfolding Arms Watches
+watches_closed confirmed deadline validated received total tracked context is_closed is_confirmed none = inl is_closed
+
+pub watches_stays : (old new : life-Life) (confirmed : Bool) (deadline : Option clock-Instant) (validated : Bool) (received total : ℕ) (tracked : flight-Outstanding)
+    → Watches (leb 2 (rank old.state.phase)) confirmed deadline validated received total tracked → Stays old new
+    → Watches (leb 2 (rank new.state.phase)) confirmed deadline validated received total tracked
+unfolding Stays
+watches_stays old new confirmed deadline validated received total tracked watches (later, _) = by (leb 2 (rank new.state.phase)) refl
+  where
+    by : (closed : Bool) → leb 2 (rank new.state.phase) ≡ closed → Watches closed confirmed deadline validated received total tracked
+    by true is = watches_closed confirmed deadline validated received total tracked
+    by false is =
+      let before : leb 2 (rank old.state.phase) ≡ false = grind only (is, later) in
+      subst (λ closed. Watches closed confirmed deadline validated received total tracked) before watches

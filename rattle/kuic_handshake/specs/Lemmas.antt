@@ -1,0 +1,3 @@
+-- What follows from the specs.
+pub mod Read
+pub mod Same

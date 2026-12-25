@@ -1,0 +1,141 @@
+//! Which routes a listing shows, and by what name.
+
+use std::collections::BTreeSet;
+
+use kixel_net::Path;
+use origin_route::route::{Horizon, Link, Route, hides};
+
+/// What a reader may list.
+#[derive(Clone, Drop)]
+pub struct Scope {
+    /// Each prefix is named by what is left of it below this one, and one above it by nothing.
+    pub root: Path,
+    /// The prefixes that the reader may list, each with all that is below it.
+    pub allowed: Vec<Path>,
+    pub horizon: Horizon,
+    /// A hidden segment below one of these hides what is there. If there is no list, nothing is hidden.
+    pub veils: Option<Vec<Path>>,
+    /// Also the routes that only lead to something the reader may list.
+    pub is_covering: bool,
+    /// Nothing at or below these.
+    pub holes: Vec<Path>,
+    /// Only these paths, if there is a list.
+    pub exact: Option<BTreeSet<Path>>,
+    /// It tells each route's priority too.
+    pub is_ranked: bool,
+    /// It only looks for what serves its root, as a request does.
+    pub is_lookup: bool,
+}
+
+/// Whether the path is at or below one of these.
+fn is_within(path: &Path, heads: &[Path]) -> bool {
+    'heads: for head in heads {
+        if path.has_prefix(head) {
+            return true;
+        }
+    }
+    false
+}
+
+impl Scope {
+    /// Where its routes are: at or below one of these, or above it.
+    pub fn heads(&self) -> Vec<Path> {
+        if self.is_lookup {
+            let mut heads = Vec::new();
+            heads.push(self.root.clone());
+            return heads;
+        }
+        self.allowed.clone()
+    }
+
+    /// Whether a route at this prefix leads to something that the reader may list.
+    fn reaches(&self, prefix: &Path) -> bool {
+        if self.is_lookup {
+            return self.root.has_prefix(prefix);
+        }
+        let mut is_allowed = false;
+        'allowed: for head in &self.allowed {
+            if prefix.has_prefix(head) || head.has_prefix(prefix) {
+                is_allowed = true;
+                break;
+            }
+        }
+        if !is_allowed {
+            return false;
+        }
+        let Some(exact) = &self.exact else { return true; };
+        'exact: for path in exact {
+            if path.has_prefix(prefix) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// What it calls the prefix, if it shows any route there.
+    pub fn name(&self, prefix: &Path) -> Option<Path> {
+        if !self.reaches(prefix) {
+            return None;
+        }
+        match prefix.strip_prefix(&self.root) {
+            Some(name) => Some(name),
+            None => if self.root.has_prefix(prefix) { Some(Path::empty()) } else { None },
+        }
+    }
+
+    /// The prefix that it calls this.
+    pub fn prefix(&self, name: &Path) -> Path {
+        if name.is_empty() {
+            return self.root.clone();
+        }
+        match self.root.join(name) {
+            Ok(path) => path,
+            // It is what `name` took the root from, so it isn't too long.
+            Err(_) => self.root.clone(),
+        }
+    }
+
+    /// Whether a hidden segment keeps the prefix from it.
+    fn is_veiled(&self, prefix: &Path) -> bool {
+        let Some(veils) = &self.veils else { return false; };
+        'veils: for head in veils {
+            if hides(head, prefix) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether it may show a route that comes over this link, at or below this prefix.
+    pub fn awaits(&self, prefix: &Path, link: Link) -> bool {
+        self.horizon.admits_link(link) && self.reaches(prefix) && !self.is_veiled(prefix) && !is_within(prefix, &self.holes)
+    }
+
+    /// Whether it may show this route.
+    pub fn sees(&self, route: &Route) -> bool {
+        let prefix = &route.prefix;
+        let is_listed = self.is_covering
+            || (is_within(prefix, &self.allowed) && match &self.exact {
+                Some(exact) => exact.contains(prefix),
+                None => true,
+            });
+        route.stands() && self.horizon.admits(route) && self.reaches(prefix) && is_listed && self.shares(route) && !self.is_veiled(prefix)
+            && !is_within(prefix, &self.holes)
+    }
+
+    /// Whether a session that may only serve some paths serves one that the reader may ask for.
+    fn shares(&self, route: &Route) -> bool {
+        let Some(served) = &route.grant.exact else { return true; };
+        let from = if self.root.has_prefix(&route.prefix) { &self.root } else { &route.prefix };
+        'served: for path in served {
+            let is_asked = path.has_prefix(from) && match &self.exact {
+                Some(exact) => exact.contains(path),
+                None => true,
+            };
+            if is_asked && is_within(path, &self.allowed) && !is_within(path, &self.holes) && route.authorizes(path) {
+                return true;
+            }
+        }
+        false
+    }
+}

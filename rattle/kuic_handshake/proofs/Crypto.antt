@@ -1,0 +1,15 @@
+-- Each chunk is a step on.
+from RattleGenerated.Prelude use ThisTarget
+mod Crypto ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_handshake.crate.needs use crypto-read-chunks-smaller-goal
+from Rattle.kuic_handshake.specs.Lemmas.Read use tiles_order
+from Rattle.std.contracts use
+    collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden,
+    string-String-read-Hidden
+
+pub crypto-read-chunks-smaller {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → crypto-read-chunks-smaller-goal {𝓁}
+crypto-read-chunks-smaller generics known =
+    let sound = known.ranges-returned-stream-2.stream-invariant in
+    let order = tiles_order _ _ _ sound.whole in
+    grind (known.read.ensures.value, known.in-Some-read.is, order, sound.fits)

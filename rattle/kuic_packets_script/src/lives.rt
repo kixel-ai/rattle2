@@ -1,0 +1,477 @@
+//! The life of a connection: what a stranger can't do to it, when it ends, and what it answers once it did.
+
+use crate::conns::{CLIENT_AT, SERVER_AT, STRANGER_AT};
+use crate::end::{START, address};
+use crate::node::{ASKED, CLIENT, Node, RETRIED, SERVER, TOKEN, Traits, cid, reset};
+use crate::scenes::Log;
+use crate::tls;
+use crate::toys::{check, millis};
+use kio::clock::Instant;
+use kuic_keys::Limits;
+use kuic_settings::Config;
+use std::net::{IpAddr, SocketAddr};
+use std::time::Duration;
+
+const TRAITS: Traits = Traits { seed: 3, limits: Limits { seals: 1 << 20, failures: 100_000 }, may_move: false };
+
+/// The settings of all scenes: 10 s without a packet, and 20 s for the handshake.
+fn config() -> Config {
+    let mut it = Config::default();
+    it.idle_timeout = Some(millis(10_000));
+    it.handshake_timeout = millis(20_000);
+    it.mtu_discovery = false;
+    it
+}
+
+fn start() -> Instant {
+    Instant::from_nanos(START)
+}
+
+/// All that an end sends now.
+fn sends(node: &mut Node, now: Instant) -> Vec<Vec<u8>> {
+    let mut all = Vec::new();
+    'sends: while let Some(it) = node.transmit(now) {
+        for bytes in node.out.chunks(it.segment) {
+            all.push(bytes.to_vec());
+        }
+    }
+    all
+}
+
+/// All that an end sends in the next 20 ms. It spreads the datagrams of its handshake over that time.
+fn flight(node: &mut Node, now: Instant) -> Vec<Vec<u8>> {
+    let mut all = sends(node, now);
+    let until = now.saturating_add(millis(20));
+    'time: while let Some(at) = node.next_timeout() && at <= until {
+        node.on_timeout(at);
+        all.extend(sends(node, at));
+    }
+    all
+}
+
+/// What became of a connection.
+fn state(node: &Node) -> String {
+    let state = node.conn.core().life().state();
+    let name = if state.is_drained() {
+        "over"
+    } else if state.is_draining() {
+        "draining"
+    } else if state.is_closed() {
+        "closed"
+    } else if state.is_handshake() {
+        "handshake"
+    } else {
+        "open"
+    };
+    match &node.lost {
+        Some(lost) => format!("{name}, {lost}"),
+        None => name.to_string(),
+    }
+}
+
+/// How long after the start that is, in milliseconds.
+fn since(now: Instant) -> u64 {
+    (now.to_nanos() - START) / 1_000_000
+}
+
+fn line(log: &mut Log, scene: &str, text: &str) {
+    log.0.push_str("lives/");
+    log.0.push_str(scene);
+    log.0.push_str(": ");
+    log.0.push_str(text);
+    log.0.push('\n');
+}
+
+/// Lets one end hear a datagram, and says what it is then, and how much it sends.
+fn hears(log: &mut Log, scene: &str, node: &mut Node, now: Instant, bytes: &[u8], from: u8) {
+    let mut bytes = bytes.to_vec();
+    node.hear(now, &mut bytes, address(from), None);
+    let sent = sends(node, now).len();
+    let text = format!("{}, sends {sent}", state(node));
+    line(log, scene, &text);
+}
+
+/// Lets time pass until a connection is over, and writes down when it ended.
+fn ends(log: &mut Log, scene: &str, node: &mut Node) {
+    let mut sent = 0;
+    'time: for _ in 0..200 {
+        let Some(at) = node.next_timeout() else { break };
+        node.on_timeout(at);
+        sent += sends(node, at).len();
+    }
+    let ended = node.ended.map_or(0, since);
+    let text = format!("{} after {ended} ms, and {sent} datagrams", state(node));
+    line(log, scene, &text);
+}
+
+struct Both {
+    now: Instant,
+    client: Node,
+    server: Node,
+}
+
+impl Both {
+    /// Two connected ends, with nothing on its way.
+    fn new(traits: Traits) -> Both {
+        Both::with(traits, config(), 100)
+    }
+
+    /// The same with a client's own settings, after at least so many milliseconds.
+    fn with(traits: Traits, settings: Config, least: u64) -> Both {
+        let now = start();
+        let mut client = Node::client(now, settings, traits, address(SERVER_AT));
+        let mut server = Node::server(now, config(), traits, address(CLIENT_AT), false);
+        for mut it in flight(&mut client, now) {
+            server.hear(now, &mut it, address(CLIENT_AT), None);
+        }
+        let mut both = Both { now, client, server };
+        both.settle(least);
+        check(both.client.is_connected && both.server.is_connected, "they aren't connected");
+        both
+    }
+
+    /// Has each hear what the other sends, a millisecond later, until there is nothing and `least` milliseconds passed.
+    fn settle(&mut self, least: u64) {
+        'rounds: for _ in 0..200 {
+            for node in [&mut self.client, &mut self.server] {
+                if node.next_timeout().is_some_and(|at| at <= self.now) {
+                    node.on_timeout(self.now);
+                }
+            }
+            let (there, back) = (sends(&mut self.client, self.now), sends(&mut self.server, self.now));
+            self.now = self.now.saturating_add(millis(1));
+            let is_quiet = there.is_empty() && back.is_empty();
+            for mut it in there {
+                self.server.hear(self.now, &mut it, address(CLIENT_AT), None);
+            }
+            for mut it in back {
+                self.client.hear(self.now, &mut it, address(SERVER_AT), None);
+            }
+            if is_quiet && since(self.now) > least {
+                return;
+            }
+        }
+    }
+
+    fn retire(self) {
+        let Both { client, server, .. } = self;
+        client.retire();
+        server.retire();
+    }
+}
+
+fn client() -> Node {
+    let mut it = Node::client(start(), config(), TRAITS, address(SERVER_AT));
+    check(flight(&mut it, start()).len() == 2, "a first message takes two datagrams");
+    it
+}
+
+/// Packets that no key protects, to a client that waits for its first answer.
+fn plain(log: &mut Log) {
+    let now = start().saturating_add(millis(50));
+    let (ours, theirs) = (cid(CLIENT), cid(ASKED));
+    let mut it = client();
+    for (what, bytes) in [
+        ("versions for another ID", tls::versions(cid([4; 8]), theirs, &[0, 0, 0, 2])),
+        ("versions from another ID", tls::versions(ours, cid(SERVER), &[0, 0, 0, 2])),
+        ("versions with ours", tls::versions(ours, theirs, &[0, 0, 0, 2, 0, 0, 0, 1])),
+        ("no versions", tls::versions(ours, theirs, &[])),
+        ("versions that end too early", tls::versions(ours, theirs, &[0, 0, 0, 2, 0])),
+        ("a Retry that doesn't answer us", tls::retry(cid([4; 8]), ours, cid(RETRIED), &TOKEN)),
+        ("a Retry for another ID", tls::retry(theirs, cid([4; 8]), cid(RETRIED), &TOKEN)),
+        ("a Retry to the same ID", tls::retry(theirs, ours, theirs, &TOKEN)),
+        ("a Retry without a token", tls::retry(theirs, ours, cid(RETRIED), &[])),
+    ] {
+        hears(log, &format!("first answer/{what}"), &mut it, now, &bytes, SERVER_AT);
+    }
+    hears(log, "first answer/a Retry from another address", &mut it, now, &tls::retry(theirs, ours, cid(RETRIED), &TOKEN), STRANGER_AT);
+    hears(log, "first answer/a Retry", &mut it, now, &tls::retry(theirs, ours, cid(RETRIED), &TOKEN), SERVER_AT);
+    hears(log, "first answer/another Retry", &mut it, now, &tls::retry(cid(RETRIED), ours, cid([4; 8]), &TOKEN), SERVER_AT);
+    hears(log, "first answer/the first Retry again", &mut it, now, &tls::retry(theirs, ours, cid(RETRIED), &TOKEN), SERVER_AT);
+    hears(log, "first answer/versions after a Retry", &mut it, now, &tls::versions(ours, cid(RETRIED), &[0, 0, 0, 2]), SERVER_AT);
+    it.retire();
+
+    let mut it = client();
+    hears(log, "first answer/versions without ours", &mut it, now, &tls::versions(ours, theirs, &[0, 0, 0, 2, 0, 0, 0, 3]), SERVER_AT);
+    it.retire();
+
+    // After a packet of the server, both are too late.
+    let mut it = Node::client(start(), config(), TRAITS, address(SERVER_AT));
+    let mut server = Node::server(start(), config(), TRAITS, address(CLIENT_AT), false);
+    for mut bytes in flight(&mut it, start()) {
+        server.hear(now, &mut bytes, address(CLIENT_AT), None);
+    }
+    let answer = sends(&mut server, now);
+    hears(log, "first answer/the server's", &mut it, now, &answer[0], SERVER_AT);
+    hears(log, "first answer/a Retry after it", &mut it, now, &tls::retry(theirs, ours, cid(RETRIED), &TOKEN), SERVER_AT);
+    hears(log, "first answer/versions after it", &mut it, now, &tls::versions(ours, theirs, &[0, 0, 0, 2]), SERVER_AT);
+    hears(log, "first answer/a Retry to the server", &mut server, now, &tls::retry(theirs, cid(SERVER), cid(RETRIED), &TOKEN), CLIENT_AT);
+    hears(log, "first answer/versions to the server", &mut server, now, &tls::versions(cid(SERVER), ours, &[0, 0, 0, 2]), CLIENT_AT);
+    it.retire();
+    server.retire();
+}
+
+/// A packet of a stranger, with an ID that is right.
+fn forged(to: [u8; 8]) -> Vec<u8> {
+    let mut bytes = [0x40].to_vec();
+    bytes.extend_from_slice(&to);
+    bytes.resize(60, 9);
+    bytes
+}
+
+/// When a connection ends that hears nothing of its peer.
+fn silent(log: &mut Log) {
+    let (ours, theirs) = (cid(CLIENT), cid(ASKED));
+    let mut it = client();
+    ends(log, "silence/in the handshake", &mut it);
+    it.retire();
+
+    let mut it = client();
+    for second in 1..20 {
+        let now = start().saturating_add(millis(second * 1000 - 1));
+        'due: while let Some(at) = it.next_timeout() && at <= now {
+            it.on_timeout(at);
+            sends(&mut it, at);
+        }
+        for mut bytes in [forged(CLIENT), tls::versions(ours, cid(SERVER), &[0, 0, 0, 2]), tls::retry(cid([4; 8]), ours, cid(RETRIED), &TOKEN)] {
+            it.hear(now, &mut bytes, address(SERVER_AT), None);
+        }
+    }
+    ends(log, "silence/but for a stranger", &mut it);
+    it.retire();
+
+    let mut it = client();
+    let now = start().saturating_add(millis(50));
+    it.hear(now, &mut tls::retry(theirs, ours, cid(RETRIED), &TOKEN), address(SERVER_AT), None);
+    ends(log, "silence/after a Retry at 50 ms", &mut it);
+    it.retire();
+
+    let Both { now, client, server } = Both::new(TRAITS);
+    let (mut client, mut server) = (client, server);
+    line(log, "silence/connected at", &since(now).to_string());
+    ends(log, "silence/a client", &mut client);
+    for second in 1..15 {
+        let now = start().saturating_add(millis(second * 1000));
+        'due: while let Some(at) = server.next_timeout() && at <= now {
+            server.on_timeout(at);
+            sends(&mut server, at);
+        }
+        if server.lost.is_none() {
+            server.hear(now, &mut forged(SERVER), address(CLIENT_AT), None);
+        }
+    }
+    ends(log, "silence/a server with a stranger", &mut server);
+    client.retire();
+    server.retire();
+}
+
+/// What a connection that ended still does.
+fn closed(log: &mut Log) {
+    let mut both = Both::new(TRAITS);
+    let now = both.now;
+    both.server.close(now);
+    let close = sends(&mut both.server, now);
+    line(log, "closed/by the server", &format!("{}, sends {}", state(&both.server), close.len()));
+    hears(log, "closed/a stranger's packet", &mut both.server, now, &forged(SERVER), CLIENT_AT);
+    hears(log, "closed/a Retry", &mut both.server, now, &tls::retry(cid(ASKED), cid(SERVER), cid(RETRIED), &TOKEN), CLIENT_AT);
+    let mut answers = Vec::new();
+    for index in 1..=20 {
+        both.client.conn.ping();
+        for mut bytes in sends(&mut both.client, now) {
+            both.server.hear(now, &mut bytes, address(CLIENT_AT), None);
+        }
+        if !sends(&mut both.server, now).is_empty() {
+            answers.push(index);
+        }
+    }
+    line(log, "closed/answers to 20 packets", &format!("{answers:?}"));
+    hears(log, "closed/the client hears of it", &mut both.client, now, &close[0], SERVER_AT);
+    hears(log, "closed/and again", &mut both.client, now, &close[0], SERVER_AT);
+    ends(log, "closed/the client", &mut both.client);
+    ends(log, "closed/the server", &mut both.server);
+    both.retire();
+
+    // A client that wants to be idle for a millisecond only can't make the server stop to answer so soon.
+    let mut settings = config();
+    settings.idle_timeout = Some(millis(1));
+    let mut both = Both::with(TRAITS, settings, 40);
+    let now = both.now;
+    both.server.close(now);
+    let mut last = now;
+    'time: while let Some(at) = both.server.next_timeout() {
+        both.server.on_timeout(at);
+        last = at;
+    }
+    line(log, "closed/by the server of a hasty client", &format!("{}, for {} ms", state(&both.server), since(last) - since(now)));
+    both.retire();
+
+    // Nothing gets to the peer.
+    let mut it = client();
+    it.unreachable(start());
+    line(log, "no way/in the handshake", &format!("{}, sends {}", state(&it), sends(&mut it, start()).len()));
+    it.retire();
+    let mut both = Both::new(TRAITS);
+    let now = both.now;
+    both.client.unreachable(now);
+    line(log, "no way/later", state(&both.client).as_str());
+    both.retire();
+
+    // Both close at once.
+    let mut both = Both::new(TRAITS);
+    let now = both.now;
+    both.server.close(now);
+    both.client.close(now);
+    let (one, other) = (sends(&mut both.server, now), sends(&mut both.client, now));
+    hears(log, "both close/the client", &mut both.client, now, &one[0], SERVER_AT);
+    hears(log, "both close/the server", &mut both.server, now, &other[0], CLIENT_AT);
+    both.retire();
+
+    // The peer lost all that it knew.
+    let mut both = Both::new(TRAITS);
+    let now = both.now;
+    let count = both.client.resets.len();
+    line(log, "reset/tokens", &count.to_string());
+    let mut bytes = forged(CLIENT);
+    bytes.extend_from_slice(&both.client.resets[count - 1].0);
+    hears(log, "reset/by a token of now", &mut both.client, now, &bytes, SERVER_AT);
+    let mut bytes = forged(SERVER);
+    bytes.extend_from_slice(&reset([0x70; 8]));
+    hears(log, "reset/by another token", &mut both.server, now, &bytes, CLIENT_AT);
+    both.retire();
+}
+
+/// Packets of one datagram.
+fn together(log: &mut Log) {
+    let mut both = Both::new(TRAITS);
+    let now = both.now;
+    let mut packets = Vec::new();
+    for _ in 0..2 {
+        both.client.conn.ping();
+        packets.extend(sends(&mut both.client, now));
+    }
+    line(log, "one datagram/packets", &packets.len().to_string());
+    both.retire();
+
+    // The server's first answer, with a packet to another ID before it, or behind.
+    for (what, is_first) in [("a packet to another ID first", true), ("a packet to another ID behind", false)] {
+        let mut it = Node::client(start(), config(), TRAITS, address(SERVER_AT));
+        let mut server = Node::server(start(), config(), TRAITS, address(CLIENT_AT), false);
+        for mut bytes in flight(&mut it, start()) {
+            server.hear(start(), &mut bytes, address(CLIENT_AT), None);
+        }
+        let answer = sends(&mut server, start());
+        // A long header of a Handshake packet to an ID that isn't the client's.
+        let mut other = [0xe0, 0, 0, 0, 1, 8, 4, 4, 4, 4, 4, 4, 4, 4, 8, 8, 8, 8, 8, 8, 8, 8, 8, 20].to_vec();
+        other.resize(44, 1);
+        let mut bytes = Vec::new();
+        for part in if is_first { [&other, &answer[0]] } else { [&answer[0], &other] } {
+            bytes.extend_from_slice(part);
+        }
+        hears(log, &format!("one datagram/{what}"), &mut it, start(), &bytes, SERVER_AT);
+        it.retire();
+        server.retire();
+    }
+}
+
+/// Where a client moved.
+const MOVED_AT: u8 = 4;
+
+fn last(address: SocketAddr) -> u8 {
+    match address.ip() {
+        IpAddr::V4(it) => it.octets()[3],
+        _ => 0,
+    }
+}
+
+/// Says where a server's path is, and what it sends to which address, and gives that back.
+fn place(log: &mut Log, scene: &str, node: &mut Node, now: Instant) -> Vec<(u8, Vec<u8>)> {
+    let mut all = Vec::new();
+    'sends: while let Some(it) = node.transmit(now) {
+        for bytes in node.out.chunks(it.segment) {
+            all.push((last(it.remote), bytes.to_vec()));
+        }
+    }
+    let data = &node.conn.core().route().path.data;
+    let mut text = format!("at {}{}, sends", last(data.remote), if data.validated { "" } else { " maybe" });
+    for (to, bytes) in &all {
+        text.push_str(&format!(" {} to {to}", bytes.len()));
+    }
+    line(log, scene, &text);
+    all
+}
+
+/// The client's next packet, and how the server takes it from this address.
+fn from(log: &mut Log, scene: &str, both: &mut Both, at: u8) -> Vec<(u8, Vec<u8>)> {
+    both.client.conn.ping();
+    for mut bytes in sends(&mut both.client, both.now) {
+        both.server.hear(both.now, &mut bytes, address(at), None);
+    }
+    place(log, scene, &mut both.server, both.now)
+}
+
+/// The client is at `at`, hears what came there, and answers.
+fn answers(log: &mut Log, scene: &str, both: &mut Both, at: u8, sent: Vec<(u8, Vec<u8>)>) -> Vec<(u8, Vec<u8>)> {
+    both.now = both.now.saturating_add(millis(1));
+    for (to, mut bytes) in sent {
+        if to == at {
+            both.client.hear(both.now, &mut bytes, address(SERVER_AT), None);
+        }
+    }
+    for mut bytes in sends(&mut both.client, both.now) {
+        both.server.hear(both.now, &mut bytes, address(at), None);
+    }
+    place(log, scene, &mut both.server, both.now)
+}
+
+/// Packets that come from another address (RFC 9000, section 9).
+fn moves(log: &mut Log) {
+    let mut both = Both::new(TRAITS);
+    from(log, "moves/where it may not", &mut both, MOVED_AT);
+    both.retire();
+
+    let traits = Traits { may_move: true, ..TRAITS };
+    let mut both = Both::new(traits);
+    let sent = from(log, "moves/the client does", &mut both, MOVED_AT);
+    // Too little came from there for a datagram of the full size, so that is asked now (section 8.2.1).
+    let sent = answers(log, "moves/it answers there", &mut both, MOVED_AT, sent);
+    answers(log, "moves/and in full size", &mut both, MOVED_AT, sent);
+
+    // A packet that was overtaken says nothing of where the client is now.
+    both.client.conn.ping();
+    let late = sends(&mut both.client, both.now);
+    from(log, "moves/a later packet", &mut both, MOVED_AT);
+    for mut bytes in late {
+        both.server.hear(both.now, &mut bytes, address(CLIENT_AT), None);
+    }
+    place(log, "moves/an earlier one from elsewhere", &mut both.server, both.now);
+
+    // A stranger sends one on, and the client hears where it was before (section 9.3.3).
+    let sent = from(log, "moves/a stranger sends one on", &mut both, STRANGER_AT);
+    answers(log, "moves/the client is still there", &mut both, MOVED_AT, sent);
+    both.retire();
+
+    // Nobody answers, neither there nor where it was.
+    let mut both = Both::new(traits);
+    let begin = both.now;
+    from(log, "moves/another stranger does", &mut both, STRANGER_AT);
+    let mut node = both.server;
+    'time: for _ in 0..200 {
+        let Some(at) = node.next_timeout() else { break };
+        node.on_timeout(at);
+        if node.returns != 0 {
+            place(log, &format!("moves/nobody answers for {} ms", since(at) - since(begin)), &mut node, at);
+            break;
+        }
+        sends(&mut node, at);
+    }
+    node.retire();
+    both.client.retire();
+}
+
+pub fn all(log: &mut Log) {
+    plain(log);
+    silent(log);
+    closed(log);
+    together(log);
+    moves(log);
+}

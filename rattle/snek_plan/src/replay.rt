@@ -7,7 +7,8 @@ use crate::covers::{Subject, settle};
 use crate::crates::{Crate, File, Logic};
 use snek_ledger::replay::{Reader, hashed, one, say};
 
-fn files(reader: &mut Reader<'_>) -> Option<Vec<File>> {
+/// Reads files with whether only the program has each.
+pub fn files(reader: &mut Reader<'_>) -> Option<Vec<File>> {
     let count = reader.number()?;
     let mut files = Vec::new();
     'files: for _ in 0..count {
@@ -31,7 +32,8 @@ fn crates(reader: &mut Reader<'_>) -> Option<Vec<Crate>> {
     Some(crates)
 }
 
-fn subject(reader: &mut Reader<'_>) -> Option<Subject> {
+/// Reads what a claim is about.
+pub fn subject(reader: &mut Reader<'_>) -> Option<Subject> {
     let logic = Logic { crates: reader.texts()?, linux: reader.texts()? };
     Some(Subject { logic, chain: crates(reader)?, as_program: reader.flag()? })
 }

@@ -1,0 +1,33 @@
+-- What is known of the packets in flight stays known.
+mod Dated {𝓁} where
+
+from Rattle.kuic_core.specs.State {𝓁} use Empty
+from Rattle.kuic_loss.specs.Lemmas.Timer {𝓁} use all_dated, timed_new
+from Rattle.kuic_loss.specs.Timer {𝓁} use AllDated
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs {𝓁} use sent
+from Rattle.kuic_sent.specs.Flight {𝓁} use Drains, SameFlight
+from Rattle.kuic_sent.specs.Lemmas.Drains {𝓁} use drains_refl, same_drains
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_refl
+from Rattle.kuic_spaces.specs.Spaces use SameDates
+from Rattle.kuic_spaces.types use spaces-Spaces
+from RattleGenerated.Prelude use [], ◌≡◌
+
+-- By what `Path::new` says.
+pub empty : (tracked : flight-Outstanding) → ((space : SpaceId) → sent tracked space ≡ []) → Empty tracked
+unfolding Empty
+empty tracked none = none
+
+pub dated_new : (tracked : flight-Outstanding) (spaces : spaces-Spaces) → Empty tracked → AllDated tracked spaces
+unfolding Empty
+dated_new tracked spaces empty = timed_new tracked spaces empty
+
+pub dated_drains : (old new : flight-Outstanding) (before after : spaces-Spaces) → AllDated old before → Drains old new → SameDates before after → AllDated new after
+dated_drains old new before after dated drains dates = all_dated old new before after dated drains dates
+
+pub dated_same : (tracked : flight-Outstanding) (before after : spaces-Spaces) → AllDated tracked before → SameDates before after → AllDated tracked after
+dated_same tracked before after dated dates = all_dated tracked tracked before after dated (drains_refl tracked) dates
+
+pub dated_flight : (old new : flight-Outstanding) (spaces : spaces-Spaces) → AllDated old spaces → SameFlight old new → AllDated new spaces
+dated_flight old new spaces dated same = all_dated old new spaces spaces dated (same_drains old new same) (same_dates_refl spaces)

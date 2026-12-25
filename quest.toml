@@ -133,6 +133,7 @@ paths = [
   "rattle/c_abi_models/mir/**",
   "rattle/interpret.sh",
   "rattle/loudness/mir/**",
+  "rattle/native_ffi/native_ffi.verdict.axioms",
   "rattle/rbsp/mir/**",
   "rattle/slab/mir/**",
   "rattle/snek_goals/mir/**",
@@ -141,6 +142,7 @@ paths = [
   "rattle/snek_manifest/mir/**",
   "rattle/snek_plan/mir/**",
   "rattle/snek_schedule/mir/**",
+  "rattle/snek_standing/mir/**",
   "rattle/snek_toml/mir/**",
   "rust-toolchain.toml",
   "snek-ffi/*/Cargo.toml",
@@ -151,8 +153,8 @@ after = ["mir"]
 # `plans` has those that it skips.
 run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek -- --skip ours::both_"
 
-# That what makes the plan in Rattle plans each crate here as `snek` does, in every mode. It hashes their files, so it runs after an edit
-# of any.
+# That what makes the plan in Rattle plans each crate here as `snek` does, in every mode, and that what checks a plan takes each of
+# those. It hashes their files, so it runs after an edit of any.
 [tests.plans]
 tier = "gate"
 paths = [
@@ -178,6 +180,7 @@ paths = [
   "rattle/snek_manifest/mir/**",
   "rattle/snek_plan/mir/**",
   "rattle/snek_schedule/mir/**",
+  "rattle/snek_standing/mir/**",
   "rattle/snek_toml/mir/**",
   "rust-toolchain.toml",
   "snek-ffi/*/Cargo.toml",
@@ -185,7 +188,7 @@ paths = [
   "snek/**",
 ]
 after = ["mir"]
-run = "cargo test -p parity --test maker ours::both_"
+run = "cargo test -p parity --test maker --test standing ours::both_"
 
 # That LLVM's objects of `mir2llvm` compute what Rattle's interpreter recorded, keep to their memory and every fact, that C
 # calls a library of `c_abi` as `clang` would and CPython one of `cpython_bytes`, that the runtime works here, that each target's library

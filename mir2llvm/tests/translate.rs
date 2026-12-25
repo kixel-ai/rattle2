@@ -726,6 +726,192 @@ fn a_model_of_an_object_is_refused() {
     }
 }
 
+/// What C makes of a `t::f` that takes a `t::T` as `written` says and gives a number, where `binding` says what C has for it.
+fn crosses(
+    ty: &str,
+    written: &str,
+    types: &str,
+    shapes: &str,
+    binding: Binding,
+) -> Result<String, String> {
+    let mir = format!("fn t::f(_0: t0) -> u32 {{ term t0 = {ty} return 0:u32 }} {types}");
+    let source = format!("public_fn t::f {{\nparameter it {written}\nresult \"u32\"\n}}\n{shapes}");
+    let interface = rattle_fixtures::interface("t", &source)?;
+    let binding = Binding {
+        exports: BTreeMap::from([("t::f".into(), "f".into())]),
+        ..binding
+    };
+    let request = Request {
+        binding: Some(&binding),
+        interface: Some(&interface),
+        ..Request::default()
+    };
+    kit::translate(&mir, &request, &Options::default())
+}
+
+/// The body of the function that C calls.
+fn from_c(text: &str) -> &str {
+    let body = text.split(" @f(").nth(1).expect("C's own");
+    body.split_once("\n}").expect("an end").0
+}
+
+/// C has a borrow as an address, a length, the address of what lent it and an epoch, by value and where a reference leads to it.
+#[test]
+fn a_borrow_is_the_struct_of_four() {
+    let shape =
+        |lines: &str| format!("public_type t::T {{\n{lines}field \"a\" \"u8\" private\n}}\n");
+    let binding = || Binding {
+        borrows: ["t::T".to_string()].into(),
+        ..Binding::default()
+    };
+    let good = "type t::T { variant(non_null, usize, raw_pointer, u64) }";
+    let by_value = crosses("t::T", "\"T\" \"t::T\"", good, &shape(""), binding());
+    by_value.expect("by value");
+    for written in ["&T", "&mut T"] {
+        let written = format!("\"{written}\" \"t::T\"");
+        let text = crosses("non_null", &written, good, &shape(""), binding()).expect(&written);
+        // No copy: the struct is already the callee's.
+        assert!(!from_c(&text).contains("alloca"), "{text}");
+    }
+    let four =
+        "a borrow there is an address and a length, then the address of what lent it and an epoch";
+    let cell = "type t::T { term t0 = u64 term t1 = core::cell::UnsafeCell<t0> variant(non_null, usize, raw_pointer, t1) }
+        type core::cell::UnsafeCell<t0> { variant(t0) }";
+    for (types, lines, message) in [
+        (
+            "type t::T { variant(non_null, usize, raw_pointer) }",
+            "",
+            four,
+        ),
+        (
+            "type t::T { variant(non_null, usize, raw_pointer, u64, u64) }",
+            "",
+            four,
+        ),
+        (
+            "type t::T { variant(non_null, u32, u32, raw_pointer, u64) }",
+            "",
+            four,
+        ),
+        (
+            "type t::T { variant(non_null, usize, raw_pointer, f64) }",
+            "",
+            four,
+        ),
+        (
+            "type t::T { variant(non_null, raw_pointer, raw_pointer, u64) }",
+            "",
+            four,
+        ),
+        (cell, "", "it may change where a `&` leads to it"),
+        (good, "lifetime \"'a\"\n", "C has no generic types"),
+    ] {
+        for (ty, written) in [("t::T", "T"), ("non_null", "&T")] {
+            let written = format!("\"{written}\" \"t::T\"");
+            let error = crosses(ty, &written, types, &shape(lines), binding()).expect_err(types);
+            assert!(error.contains(message), "{written}, {types}: {error}");
+        }
+    }
+    let written = "\"&'a T\" \"t::T\"";
+    let error = crosses("non_null", written, good, &shape(""), binding()).expect_err("a lifetime");
+    assert!(error.contains("Leave its lifetime out"), "{error}");
+}
+
+/// C copies such a value as numbers, which have to be just as many bytes and aligned as they are.
+#[test]
+fn a_value_has_the_size_of_its_numbers() {
+    let shape = "public_type t::T {\nfield \"a\" \"u32\" private\nfield \"b\" \"u32\" private\n}\n";
+    let types = "type t::T { variant(u32, u32) }";
+    let made = |numbers: &str, own: Binding| {
+        let binding = Binding {
+            values: BTreeMap::from([("t::T".into(), numbers.into())]),
+            ..own
+        };
+        crosses("t::T", "\"T\" \"t::T\"", types, shape, binding)
+    };
+    made("[u32; 2]", Binding::default()).expect("the same");
+    let others = "it has 8 bytes, aligned to 4, and not those of";
+    for (numbers, message) in [
+        ("[u32; 1]", others),
+        ("[u32; 3]", others),
+        ("[u64; 1]", others),
+        ("[u8; 8]", others),
+        ("[u32; 0]", "is no array of numbers"),
+        ("[f32; 2]", "is no array of numbers"),
+        ("u64", "is no array of numbers"),
+    ] {
+        let error = made(numbers, Binding::default()).expect_err(numbers);
+        assert!(error.contains(message), "{numbers}: {error}");
+    }
+    let both = Binding {
+        borrows: ["t::T".to_string()].into(),
+        ..Binding::default()
+    };
+    let error = made("[u32; 2]", both).expect_err("two ways");
+    assert!(
+        error.contains("t::T is a borrow, so it can't be a value too"),
+        "{error}"
+    );
+}
+
+/// C can make an enum whose number no variant has, and no proof covers one. So each that C passes or lends is looked at first.
+#[test]
+fn an_enum_of_c_is_one_of_its_variants() {
+    let choice = "type t::E { variant() variant() tag u32 }";
+    let shape =
+        "public_type t::E {\nrepr \"u32\"\nenum\nvariant \"A\" unit\nvariant \"B\" unit\n}\n";
+    let within = "type t::T { term t0 = t::E variant(u32, t0) }";
+    let outer =
+        "public_type t::T {\nrepr \"C\"\nfield \"a\" \"u32\" public\nfield \"b\" \"E\" public\n}\n";
+    let types = format!("{choice} {within}");
+    let shapes = format!("{shape}{outer}");
+    let is_checked = |ty: &str, written: &str| {
+        let made = crosses(ty, written, &types, &shapes, Binding::default());
+        let text = made.unwrap_or_else(|it| panic!("{written}: {it}"));
+        let body = from_c(&text);
+        let has_check = body.contains("switch i32") && body.contains("@mir2llvm_abort()");
+        // What ours gets is what was looked at.
+        let (check, call) = (body.find("switch i32"), body.find("call fastcc"));
+        assert!(!has_check || check < call, "{written}: {body}");
+        has_check
+    };
+    assert!(is_checked("t::E", "\"E\" \"t::E\""));
+    assert!(is_checked("t::T", "\"T\" \"t::T\""));
+    assert!(is_checked("non_null", "\"&T\" \"t::T\""));
+    assert!(is_checked("non_null", "\"&mut E\" \"t::E\""));
+    // It has no value yet, and a number needs no look.
+    assert!(!is_checked("non_null", "\"&mut MaybeUninit<T>\" \"t::T\""));
+    assert!(!is_checked("u32", "\"u32\""));
+}
+
+/// An import named `*` calls what its first argument leads to, so that has to be a function of C's.
+#[test]
+fn a_callback_is_an_opaque_type() {
+    let folder = folder("lent_c");
+    let binding = kit::foreign(&folder).expect("its [c]").binding;
+    let Package { program, interface } = proof::package(&folder).expect("`just fetch` gets it");
+    let translate = |binding: &Binding| {
+        let request = Request {
+            binding: Some(binding),
+            interface: Some(&interface),
+            ..Request::default()
+        };
+        mir2llvm::translate(&program, &request, &Options::default())
+    };
+    let text = translate(&binding).expect("all of it");
+    assert!(text.contains("call void %a0(ptr"), "it calls no argument");
+    assert!(!text.contains("@*"), "it has a symbol of this name");
+    let mut other = binding.clone();
+    // C also has only the address of a handle, but nothing to call there.
+    let function = other.opaque.take("lent_raw::calls::lent_Tally_add_then");
+    other.handles.extend(function);
+    let error = translate(&other).expect_err("no function");
+    assert!(
+        error.contains("the first argument of lent_raw::calls::lent_Tally_add_then_call has to be a `&` of an opaque type"),
+        "{error}"
+    );
+}
+
 fn folder(name: &str) -> PathBuf {
     let root = std::env::current_dir().expect("a folder");
     let root = root.ancestors().find(|it| it.join("snek.toml").exists());
@@ -860,11 +1046,17 @@ fn rust_is_refused_by_name() {
     let folder = folder("boundary");
     let own = kit::Crate::read(&folder).expect("its files");
     for (export, message) in [
-        ("cases::count_if", "the callback `&mut (dyn FnMut(u8) -> bool"),
+        (
+            "cases::count_if",
+            "the callback `&mut (dyn FnMut(u8) -> bool",
+        ),
         ("values::chosen", "the callback `&mut (dyn FnMut(Sample,"),
         ("values::piped", "the callback `&mut (dyn FnMut(Vec<u8>)"),
         ("values::sent", "the callback `&(dyn Fn(Message,"),
-        ("cases::remaining", "`clock`, which a module of Rust stands in for"),
+        (
+            "cases::remaining",
+            "`clock`, which a module of Rust stands in for",
+        ),
         (
             "values::coded",
             "`codec`, which a module of Rust stands in for",

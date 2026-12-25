@@ -5,6 +5,10 @@ use crate::program::{Kind, Program};
 use crate::text::{Reader, Refusal, Span};
 use wasm::Val;
 
+ghost { from native.List use get_elem? };
+ghost { from RattleLanguage.Options use is_some };
+ghost { use Rattle.mir2wasm.specs.Layouts as layouts };
+
 /// The most variables that one value may take. A larger one stays in memory.
 const MOST_LEAVES: usize = 256;
 
@@ -30,7 +34,9 @@ pub enum Scalar {
 }
 
 impl Scalar {
-    pub fn val(self) -> Val {
+    pub fn val(self) -> Val
+        ensures { result ≡ specs.val_of self }
+    {
         match self {
             Scalar::Bool | Scalar::U8 | Scalar::U16 | Scalar::U32 | Scalar::I8 | Scalar::I16 | Scalar::I32 => Val::I32,
             Scalar::U64 | Scalar::I64 | Scalar::Address => Val::I64,
@@ -48,7 +54,41 @@ impl Scalar {
         }
     }
 
-    pub fn is_signed(self) -> bool {
+    pub fn is_float(self) -> bool
+        ensures { result ≡ specs.is_float self }
+    {
+        match self {
+            Scalar::F32 | Scalar::F64 => true,
+            _ => false,
+        }
+    }
+
+    /// Whether it takes 64 bits.
+    pub fn is_wide(self) -> bool
+        ensures { result ≡ specs.is_wide self }
+    {
+        match self {
+            Scalar::U64 | Scalar::I64 | Scalar::F64 | Scalar::Address => true,
+            _ => false,
+        }
+    }
+
+    /// Whether it has a value with these bits.
+    pub fn holds(self, bits: u64) -> bool
+        ensures { result ≡ specs.holds self bits }
+    {
+        match self {
+            Scalar::Bool => bits < 2,
+            Scalar::U8 | Scalar::I8 => bits < 0x100,
+            Scalar::U16 | Scalar::I16 => bits < 0x1_0000,
+            Scalar::U32 | Scalar::I32 | Scalar::F32 => bits < 0x1_0000_0000,
+            Scalar::U64 | Scalar::I64 | Scalar::F64 | Scalar::Address => true,
+        }
+    }
+
+    pub fn is_signed(self) -> bool
+        ensures { result ≡ specs.is_signed self }
+    {
         match self {
             Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64 => true,
             _ => false,
@@ -80,36 +120,6 @@ impl Term {
     }
 }
 
-/// A step of moving a value between its variables and memory.
-#[derive(Clone, Copy)]
-pub enum Access {
-    Scalar { leaf: usize, scalar: Scalar, offset: u64 },
-    /// The variable is the variant's index.
-    Tag { leaf: usize, tag: Tag },
-    /// The steps until `End` are only for this variant.
-    Variant { leaf: usize, index: u64 },
-    End,
-}
-
-impl Access {
-    /// The same for a value that is part of another.
-    fn within(self, first_leaf: usize, start: u64) -> Result<Access, TooLarge> {
-        Ok(match self {
-            Access::Scalar { leaf, scalar, offset } => {
-                Access::Scalar { leaf: leaf.checked_add(first_leaf).ok_or(TooLarge)?, scalar, offset: add(offset, start)? }
-            }
-            Access::Tag { leaf, tag } => {
-                let tag = Tag { offset: add(tag.offset, start)?, ..tag };
-                Access::Tag { leaf: leaf.checked_add(first_leaf).ok_or(TooLarge)?, tag }
-            }
-            Access::Variant { leaf, index } => {
-                Access::Variant { leaf: leaf.checked_add(first_leaf).ok_or(TooLarge)?, index }
-            }
-            Access::End => Access::End,
-        })
-    }
-}
-
 #[derive(Clone, Copy)]
 pub struct Field {
     pub ty: usize,
@@ -135,12 +145,13 @@ pub struct Type {
     /// Of an array.
     pub element: Option<(usize, u64)>,
     pub layout: Layout,
-    pub accesses: Vec<Access>,
+    /// Of an enum with more than one variant.
+    pub tag: Option<Tag>,
 }
 
 #[derive(Drop)]
 pub struct Types {
-    types: Vec<Type>,
+    pub types: Vec<Type>,
     /// How many more definitions it may read.
     budget: u32,
 }
@@ -196,23 +207,25 @@ impl Types {
 
     fn scalar(&mut self, scalar: Option<Scalar>, niche: Niche) {
         let mut leaves = Vec::new();
-        let mut accesses = Vec::new();
         let mut size: u64 = 0;
         if let Some(scalar) = scalar {
             leaves.push(scalar);
-            accesses.push(Access::Scalar { leaf: 0, scalar, offset: 0 });
             size = scalar.bytes();
         }
         let layout = Layout { size, align: if size == 0 { 1 } else { size }, niche };
-        self.types.push(Type { key: Key::Scalar, leaves, variants: Vec::new(), element: None, layout, accesses });
+        self.types.push(Type { key: Key::Scalar, leaves, variants: Vec::new(), element: None, layout, tag: None });
     }
 
-    pub fn get(&self, id: usize) -> Result<&Type, Refusal> {
+    pub fn get(&self, id: usize) -> Result<&Type, Refusal>
+        ensures { specs.Gives (λ it. get_elem? self.now.types id ≡ Some it.now) result }
+    {
         self.types.get(id).ok_or(Refusal::new("the MIR has a type that isn't defined"))
     }
 
     /// The scalar that a type is.
-    pub fn as_scalar(&self, id: usize) -> Result<Scalar, Refusal> {
+    pub fn as_scalar(&self, id: usize) -> Result<Scalar, Refusal>
+        ensures { specs.Gives (λ it. specs.scalar_of self.now.types id ≡ Some it) result }
+    {
         let it = self.get(id)?;
         match &it.key {
             Key::Scalar => it.leaves.first().copied().ok_or(Refusal::new("the MIR has a unit for a number")),
@@ -220,7 +233,21 @@ impl Types {
         }
     }
 
-    pub fn field(&self, id: usize, variant: u64, index: u64) -> Result<Field, Refusal> {
+    pub fn is_scalar(&self, id: usize) -> bool
+        ensures { result ≡ is_some (specs.scalar_of self.now.types id) }
+    {
+        match self.types.get(id) {
+            Some(it) => match &it.key {
+                Key::Scalar => !it.leaves.is_empty(),
+                _ => false,
+            },
+            None => false,
+        }
+    }
+
+    pub fn field(&self, id: usize, variant: u64, index: u64) -> Result<Field, Refusal>
+        ensures { specs.Gives (λ it. specs.field_of self.now.types id variant index ≡ Some it) result }
+    {
         let none = Refusal::new("the MIR has a field that isn't defined");
         let it = self.get(id)?;
         let fields = it.variants.get(usize::try_from(variant).map_err(|_| none)?).ok_or(none)?;
@@ -370,22 +397,16 @@ impl Types {
         let niche = if count == 0 { NO_NICHE } else { it.layout.niche };
         let layout = Layout { size, align: it.layout.align, niche };
         let mut leaves = Vec::new();
-        let mut accesses = Vec::new();
         if !it.leaves.is_empty() {
-            'elements: for index in 0..count {
-                let start = multiply(index, it.layout.size)?;
-                let first = leaves.len();
-                if first >= MOST_LEAVES {
+            'elements: for _ in 0..count {
+                if leaves.len() >= MOST_LEAVES {
                     return Err(TooLarge);
-                }
-                'accesses: for access in &it.accesses {
-                    accesses.push(access.within(first, start)?);
                 }
                 leaves.extend_from_copies(&it.leaves);
             }
         }
         let key = Key::Array(element, count);
-        Ok(Type { key, leaves, variants: Vec::new(), element: Some((element, count)), layout, accesses })
+        Ok(Type { key, leaves, variants: Vec::new(), element: Some((element, count)), layout, tag: None })
     }
 
     /// Reads a struct or an enum.
@@ -463,21 +484,44 @@ impl Types {
         }
     }
 
-    /// Places a variant's fields in memory from `start` on, and gives each one's offset.
-    fn place(&self, fields: &[usize], order: Option<&Vec<usize>>, start: u64) -> Result<(Run, Vec<u64>), TooLarge> {
+    /// Places a variant's fields in memory from `start` on, and gives each one's offset. Without an order, they are in
+    /// order.
+    fn place(&self, fields: &[usize], order: &[usize], start: u64) -> Result<(Run, Vec<u64>), TooLarge>
+        ensures { specs.Gives (λ (run , offsets). layouts.Lie self.now.types fields.now order.now start run offsets) result }
+    {
+        if !order.is_empty() {
+            return self.place_by(fields, order, start);
+        }
         let mut run = Run::new(start);
         let mut offsets = Vec::new();
-        'zeros: for _ in fields {
-            offsets.push(0);
+        'fields: for &id in fields {
+            let field = self.types.get(id).ok_or(TooLarge)?;
+            offsets.push(run.place(field.layout)?);
         }
-        'fields: for at in 0..fields.len() {
-            let index = match order {
-                Some(order) if !order.is_empty() => *order.get(at).ok_or(TooLarge)?,
-                _ => at,
-            };
+        Ok((run, offsets))
+    }
+
+    /// In this order, which has each field once.
+    fn place_by(&self, fields: &[usize], order: &[usize], start: u64) -> Result<(Run, Vec<u64>), TooLarge>
+        requires { 0 < length order.now }
+        ensures { specs.Gives (λ (run , offsets). layouts.Lie self.now.types fields.now order.now start run offsets) result }
+    {
+        let mut run = Run::new(start);
+        let mut found: Vec<Option<u64>> = Vec::new();
+        'none: for _ in fields {
+            found.push(None);
+        }
+        'order: for &index in order {
             let field = self.types.get(*fields.get(index).ok_or(TooLarge)?).ok_or(TooLarge)?;
+            if index >= found.len() || found[index].is_some() {
+                return Err(TooLarge);
+            }
             let offset = run.place(field.layout)?;
-            *offsets.get_mut(index).ok_or(TooLarge)? = offset;
+            found[index] = Some(offset);
+        }
+        let mut offsets = Vec::new();
+        'offsets: for &it in &found {
+            offsets.push(it.ok_or(TooLarge)?);
         }
         Ok((run, offsets))
     }
@@ -493,13 +537,13 @@ impl Types {
         let mut layouts = Vec::new();
         let mut offsets = Vec::new();
         'variants: for index in 0..variants.len() {
-            let (run, places) = self.place(&variants[index], orders.get(index), 0)?;
+            let (run, places) = self.place(&variants[index], order_of(orders, index), 0)?;
             layouts.push(run.layout()?);
             runs.push(run);
             offsets.push(places);
         }
         let mut leaves = Vec::new();
-        let mut accesses = Vec::new();
+        let mut tag = None;
         let mut layout = *layouts.first().ok_or(TooLarge)?;
         let is_enum = variants.len() > 1;
         if is_enum {
@@ -508,7 +552,7 @@ impl Types {
             let mut end = start;
             let mut in_front = Vec::new();
             'behind: for index in 0..variants.len() {
-                let (run, places) = self.place(&variants[index], orders.get(index), start)?;
+                let (run, places) = self.place(&variants[index], order_of(orders, index), start)?;
                 if run.end > end {
                     end = run.end;
                 }
@@ -531,8 +575,8 @@ impl Types {
                 offsets = in_front;
             }
             layout = plan.layout;
+            tag = Some(plan.tag);
             leaves.push(Scalar::U32);
-            accesses.push(Access::Tag { leaf: 0, tag: plan.tag });
         }
 
         let mut fields_of = Vec::new();
@@ -540,10 +584,6 @@ impl Types {
             let tys = &variants[index];
             let places = offsets.get(index).ok_or(TooLarge)?;
             let mut fields = Vec::new();
-            let steps = accesses.len();
-            if is_enum {
-                accesses.push(Access::Variant { leaf: 0, index: index as u64 });
-            }
             'one: for at in 0..tys.len() {
                 let id = tys[at];
                 let field = self.types.get(id).ok_or(TooLarge)?;
@@ -552,22 +592,20 @@ impl Types {
                 if leaf > MOST_LEAVES {
                     return Err(TooLarge);
                 }
-                'accesses: for access in &field.accesses {
-                    accesses.push(access.within(leaf, offset)?);
-                }
                 leaves.extend_from_copies(&field.leaves);
                 fields.push(Field { ty: id, leaf, offset });
             }
-            if is_enum {
-                if accesses.len() == steps + 1 {
-                    let _ = accesses.pop();
-                } else {
-                    accesses.push(Access::End);
-                }
-            }
             fields_of.push(fields);
         }
-        Ok(Type { key: Key::Named(item, arguments), leaves, variants: fields_of, element: None, layout, accesses })
+        Ok(Type { key: Key::Named(item, arguments), leaves, variants: fields_of, element: None, layout, tag })
+    }
+}
+
+/// None is the order in which the variant has them.
+fn order_of(orders: &[Vec<usize>], variant: usize) -> &[usize] {
+    match orders.get(variant) {
+        Some(order) => order,
+        None => &[],
     }
 }
 

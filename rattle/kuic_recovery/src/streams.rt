@@ -73,12 +73,10 @@ impl kuic_probe::bandwidth::Streams for Toy {
 
     /// Writes a byte for each byte of data.
     fn write_duplicates(&self, packet: &mut Vec<u8>, max_size: usize, frames: &[StreamMeta], written: &mut Vec<StreamMeta>) {
-        for frame in frames {
+        'frames: for frame in frames {
             let Ok(len) = usize::try_from(frame.len.into_inner()) else { continue };
             if has(self.open, frame.id) && len <= max_size.saturating_sub(packet.len()) {
-                for _ in 0..len {
-                    packet.push((frame.id.0.into_inner() % 256) as u8);
-                }
+                packet.resize(packet.len() + len, (frame.id.0.into_inner() % 256) as u8);
                 written.push(*frame);
             }
         }

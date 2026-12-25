@@ -1,7 +1,7 @@
 //! `Router`: a few relays joined by links, whose applications publish, watch and come and go. Messages wait on each link
 //! until the script delivers them, so everything can cross. A neighbour can also send what the rule never builds.
 //!
-//! Rust has no `derive(Drop)`, so `parity/wire/patch.sh` leaves it out of what moq builds.
+//! Rust has no `derive(Drop)`, so `parity/net/patch.sh` leaves it out of what moq builds.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::time::Duration;

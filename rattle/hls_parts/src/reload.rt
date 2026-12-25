@@ -1,0 +1,136 @@
+//! Whether a request for a playlist waits, as RFC 8216bis 6.2.5.2 says.
+
+use hls_escape::times;
+use hls_rendition::{Epoch, Tracks};
+use hls_window::Phase;
+
+use crate::cut::{Cut, State};
+use crate::index::Index;
+
+/// What a request asks for: a playlist with this segment, or this part of it.
+#[derive(Clone, Copy, Drop)]
+pub struct Request {
+    pub segment: u64,
+    /// From 0.
+    pub part: Option<u64>,
+    /// What the tracks were as it came. If that changed, it is as if it asked for nothing.
+    pub epoch: Epoch,
+}
+
+/// What to do with a request.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Answer {
+    /// Ask once more after the next change.
+    Wait,
+    /// The playlist has what it asks for.
+    Ready,
+    /// It asks for what is too far ahead, so it fails.
+    TooFar,
+}
+
+impl Index {
+    /// The newest part: its segment, and how many of that come before it.
+    fn edge(&self) -> Option<(u64, u64)>
+        ensures { specs.IsEdge self.now.cuts result }
+    {
+        let mut edge = None;
+        'newer: for cut in self.cuts() {
+            if let Some(last) = cut.parts().len().checked_sub(1) {
+                edge = Some((cut.segment(), last as u64));
+            }
+        }
+        edge
+    }
+
+    /// The newest segment and part, as `EXT-X-RENDITION-REPORT` has them in other playlists. `None` once it is complete, or until
+    /// there is a row.
+    pub fn last_part(&self, tracks: &Tracks) -> Option<(u64, u64)> {
+        if !self.is_valid(tracks) || tracks.phase() != Phase::Live {
+            return None;
+        }
+        match (self.edge(), self.listed()) {
+            (Some(edge), _) => Some(edge),
+            (None, Some(listed)) => Some((listed, 0)),
+            (None, None) => None,
+        }
+    }
+
+    /// Whether no more parts come for a playlist that is complete. Players never load that again.
+    pub fn is_finished(&self, tracks: &Tracks) -> bool {
+        self.is_valid(tracks) && self.is_ended() && self.has_none_cutting()
+    }
+
+    fn has_none_cutting(&self) -> bool {
+        'cuts: for cut in self.cuts() {
+            if cut.state() == State::Cutting {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Whether the last row may be listed: all of its parts are there, or none ever will.
+    fn has_last_row(&self, tracks: &Tracks) -> bool {
+        match tracks.playlist().rows.last() {
+            Some(last) if !last.row.is_gap() => match self.find_row(tracks, last) {
+                Some(cut) => cut.state() != State::Cutting,
+                None => false,
+            },
+            _ => true,
+        }
+    }
+
+    /// Whether `segment` is listed, but its parts aren't all there.
+    fn is_cutting(&self, segment: u64) -> bool
+        ensures {
+            result ≡ true → (cut : _) × specs.IsIn self.now.cuts cut × (cut.segment ≡ segment) × (cut.state ≡ types.Cutting)
+        }
+    {
+        if self.open() == Some(segment) {
+            return false;
+        }
+        'listed: for cut in self.cuts() {
+            if cut.segment() == segment && cut.state() == State::Cutting {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether a request for a playlist waits.
+    pub fn reload(&self, tracks: &Tracks, request: Option<Request>) -> Answer
+        ensures { specs.Answers tracks.now self.now request result }
+    {
+        if tracks.phase() != Phase::Live {
+            return Answer::Ready;
+        }
+        let request = match request {
+            Some(it) if it.epoch == tracks.epoch() => Some(it),
+            _ => None,
+        };
+        if !self.is_valid(tracks) {
+            return Answer::Wait;
+        }
+        let Some(listed) = self.listed() else { return Answer::Wait };
+        if request.is_none() && !self.has_last_row(tracks) || self.is_cutting(listed) {
+            return Answer::Wait;
+        }
+        let Some(Request { segment, part, .. }) = request else { return Answer::Ready };
+        if self.open() == Some(segment) && tracks.init().is_none() {
+            return Answer::Wait;
+        }
+        if segment > listed.saturating_add(2) && self.is_caught_up() {
+            return Answer::TooFar;
+        }
+        if listed > segment {
+            return Answer::Ready;
+        }
+        let Some(part) = part else { return if listed == segment { Answer::Ready } else { Answer::Wait } };
+        let Some((newest, last)) = self.edge() else { return Answer::Wait };
+        if newest > segment || newest == segment && last >= part {
+            return Answer::Ready;
+        }
+        let ahead = times(tracks.target_duration(), self.part_length()).max(1);
+        if newest == segment && part > last.saturating_add(ahead) { Answer::TooFar } else { Answer::Wait }
+    }
+}

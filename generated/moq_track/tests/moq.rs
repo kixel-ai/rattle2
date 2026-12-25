@@ -23,6 +23,7 @@ fn moq_net_agrees() {
             "moves" => moq_track::moves_cases,
             "heads" => moq_track::heads_cases,
             "asked" => moq_track::asked_cases,
+            "wanted" => moq_track::wanted_cases,
             "datagrams" => moq_track::datagram_cases,
             other => panic!("{other} is new"),
         };

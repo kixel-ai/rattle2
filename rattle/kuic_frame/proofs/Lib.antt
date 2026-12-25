@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Bodies
+pub mod Control
 pub mod Frames
 
 from Rattle.core.specs.Lemmas.Auto use auto

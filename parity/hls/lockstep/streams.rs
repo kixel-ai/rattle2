@@ -1,6 +1,7 @@
 //! Random broadcasts through a real `Broadcaster`, with the port beside each of its playlists. Their catalogs change, their tracks
 //! fail and other runs of the publisher start. A child of moq-hls's `export/fuzz.rs`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -11,7 +12,8 @@ use moq_net::frame::Frame;
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 
-use super::super::{Broadcaster, Kind};
+use super::super::rendition::{Demand, Rendition};
+use super::super::{Broadcaster, Kind, LowLatency};
 use super::{Cursor, INTER, Viewer, legacy};
 
 /// How a track sends its groups.
@@ -449,6 +451,55 @@ impl Stream {
     }
 }
 
+/// Loads a playlist with parts over and over, as the server does for a player.
+struct Player {
+    which: usize,
+    /// What keeps the parts coming.
+    demand: Option<(Arc<Rendition>, Demand)>,
+    /// What the last request asked for, and of which timeline.
+    asked: Option<(u64, Option<usize>, u64)>,
+}
+
+impl Player {
+    fn load(&mut self, viewer: &Viewer, random: &mut StdRng) {
+        let (kind, name) = &viewer.renditions[self.which];
+        let Some(rendition) = viewer.broadcaster.rendition(*kind, name) else {
+            self.demand = None;
+            return;
+        };
+        if random.random_bool(0.01) {
+            // It may come back after nobody read it for a while.
+            self.demand = None;
+            return;
+        }
+        let is_same = |it: &(Arc<Rendition>, _)| Arc::ptr_eq(&it.0, &rendition);
+        if !self.demand.as_ref().is_some_and(is_same) {
+            self.demand = Some((rendition.clone(), rendition.request(true)));
+        }
+        let (segment, part) = rendition.last_part().unwrap_or_default();
+        let asked = match random.random_range(0..8) {
+            0 => None,
+            1..3 => self.asked,
+            it => {
+                let segment = segment + [0, 0, 1, 1, 2, 3][random.random_range(0..6)];
+                let part = [0, part, part + 1, part + 9, part + 99][random.random_range(0..5)];
+                Some((segment, (it > 3).then_some(part), rendition.resets()))
+            }
+        };
+        self.asked = asked;
+        let _ = rendition.poll_reload(&kio::Waiter::noop(), asked);
+        let all = viewer.renditions.iter();
+        let all = all.filter_map(|(kind, name)| viewer.broadcaster.rendition(*kind, name));
+        let hold_back = all.filter_map(|it| it.known_playlist_target()).max();
+        let low_latency = LowLatency {
+            hold_back: hold_back.expect("its own"),
+            skip: random.random_bool(0.3),
+        };
+        let query = random.random_bool(0.1).then_some("a=b");
+        let _ = rendition.render_playlist(query, Some(low_latency));
+    }
+}
+
 fn stream(seed: u64) {
     let random = &mut StdRng::seed_from_u64(seed);
     let clock = Deadlines::with_wall(Instant::ZERO, Manual::WALL_START);
@@ -528,6 +579,14 @@ fn stream(seed: u64) {
     let mut viewer = Viewer::new(broadcaster, driver, renditions);
     viewer.renders = usize::MAX;
     viewer.step(false);
+    let mut players: Vec<_> = (0..first)
+        .filter(|_| random.random_bool(0.7))
+        .map(|which| Player {
+            which,
+            demand: None,
+            asked: None,
+        })
+        .collect();
 
     let changes = changes(first, interval, length, random);
     let mut changes = changes.into_iter().peekable();
@@ -561,7 +620,17 @@ fn stream(seed: u64) {
                 track.finish();
             }
         }
+        for player in &mut players {
+            if random.random_bool(0.3) {
+                player.load(&viewer, random);
+            }
+        }
         viewer.step(random.random_bool(0.1));
+        for player in &mut players {
+            if random.random_bool(0.3) {
+                player.load(&viewer, random);
+            }
+        }
     }
     viewer.render();
     if let Some(group) = stream.catalog_group.take() {
@@ -573,6 +642,9 @@ fn stream(seed: u64) {
     broadcast.close();
     for _ in 0..64 {
         viewer.step(false);
+        for player in &mut players {
+            player.load(&viewer, random);
+        }
         let Some(next) = clock.next() else { break };
         clock.advance(next);
     }

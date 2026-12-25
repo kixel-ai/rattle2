@@ -1,0 +1,257 @@
+//! Random steps of a connection. [`End::send_with`] checks each call against what no call may get wrong.
+
+use crate::end::{End, address, at, params};
+use crate::scenes::{Log, more, write};
+use crate::toys::{check, Draw, millis};
+use kuic_base::varint::VarInt;
+use kuic_fields::{ConnectionId, PathId, ResetToken, Side, StreamId};
+use kuic_frame::{ApplicationClose, Close};
+use kuic_packet::SpaceId;
+use kuic_paths::{Challenge, PathData};
+use kuic_probe::MtuDiscovery;
+use kuic_resend::IssuedCid;
+use kuic_settings::{Bucket, Config};
+use kuic_timing::PathTimer;
+use std::num::NonZeroU64;
+
+/// How often each thing happened, so that a run that reaches nothing shows.
+#[derive(Copy, Clone)]
+pub struct Tally {
+    pub calls: u64,
+    pub datagrams: u64,
+    pub packets: u64,
+    pub coalesced: u64,
+    pub loss_probes: u64,
+    pub keep_alives: u64,
+    pub answers: u64,
+    pub acks: u64,
+    pub mtu_probes: u64,
+    pub closes: u64,
+    pub faults: u64,
+}
+
+const SPACES: [SpaceId; 3] = [SpaceId::Initial, SpaceId::Handshake, SpaceId::Data];
+
+fn config(draw: &mut Draw) -> Config {
+    let mut config = Config::default();
+    config.pad_to_mtu = draw.one_in(6);
+    config.segmentation_offload = !draw.one_in(6);
+    config.initial_mtu = [1200, 1200, 1350, 1452][draw.below(4) as usize];
+    config
+}
+
+/// Something that the application or the peer does, or that time does.
+fn stir(end: &mut End, draw: &mut Draw, read: &mut [Vec<u64>; 3], streams: &mut Vec<StreamId>, heard: &mut u64) {
+    let space = SPACES[draw.below(3) as usize];
+    match draw.below(24) {
+        0..=3 => {
+            let len = [draw.below(60), draw.below(3000), draw.below(30_000)][draw.below(3) as usize] as usize;
+            if streams.is_empty() || draw.one_in(3) {
+                if let Some(id) = write(end, len) {
+                    streams.push(id);
+                }
+            } else {
+                more(end, streams[draw.below(streams.len() as u64) as usize], len);
+            }
+        }
+        4 => {
+            let mut bytes = Vec::new();
+            bytes.resize(draw.below(1190) as usize, 8);
+            end.streams.queue_datagram(bytes, None, 0, 1 << 20);
+        }
+        5 => {
+            if end.ring.has(space) && space != SpaceId::Data {
+                end.crypto(space, draw.below(3000) as usize);
+            }
+        }
+        6..=7 => {
+            *heard += 1 + draw.below(3);
+            if end.path.spaces.has(space) {
+                end.hears(space, *heard);
+            }
+            end.path.data.total_recvd += draw.below(1300);
+        }
+        8..=11 => {
+            let got = &mut read[at(space)];
+            if !got.is_empty() && end.path.spaces.has(space) {
+                let number = got.swap_remove(draw.below(got.len() as u64) as usize);
+                check(end.acked(space, number, number), "an ACK of what was sent is refused");
+            }
+        }
+        12..=13 => end.pass(millis(draw.below(60))),
+        14 => {
+            if let Some(at) = end.path.timers.get(PathTimer::LossDetection) {
+                end.now = end.now.max(at);
+                end.timeout();
+            }
+        }
+        15 => end.path.data.congestion.window = [0, 2400, 12_000, 1 << 20][draw.below(4) as usize],
+        16 => {
+            end.path.data.congestion.burst = [None, Some(1), Some(4000)][draw.below(3) as usize];
+            end.path.data.congestion.probe = [None, Some(30_000)][draw.below(2) as usize];
+            end.path.data.congestion.paced = [None, Some(end.now.saturating_add(millis(20)))][draw.below(2) as usize];
+        }
+        17 => end.path.data.challenge = [None, Some(Challenge::new(draw.next()))][draw.below(2) as usize],
+        18 => {
+            let remote = address(1 + draw.below(3) as u8);
+            end.path.responses.push(draw.next() >> 2, draw.next(), remote, None, draw.below(1300), (end.path.data.remote, None));
+        }
+        19 => end.path.keep_alive_probe = end.established,
+        20 => {
+            if end.established {
+                let sequence = end.ids.issued();
+                let pending = &mut end.packets.data.pending;
+                for _ in 0..draw.below(4) {
+                    pending.new_cids.push(IssuedCid { path: PathId(0), sequence, id: ConnectionId::new(&[3; 8]), reset_token: ResetToken([4; 16]) });
+                }
+                let _ = pending.retire_range(PathId(0), 0..draw.below(5), 1);
+                pending.new_tokens.push(end.path.data.remote);
+                pending.handshake_done = end.side == Side::Server;
+            }
+        }
+        21 => {
+            if end.established && !end.closed {
+                let mut data = PathData::new(address(1 + draw.below(4) as u8), millis(100), 3, MtuDiscovery::disabled(1200, 1200), end.path.data.congestion);
+                data.challenge = Some(Challenge::new(draw.next()));
+                data.total_recvd = draw.below(2000);
+                if data.remote != end.path.data.remote {
+                    if draw.one_in(2) {
+                        end.path.data.challenge = Some(Challenge::new(draw.next()));
+                    }
+                    let now = end.now;
+                    end.path.migrate(now, data, None, Some(ConnectionId::new(&[7; 8])));
+                }
+            }
+        }
+        22 => {
+            end.path.data.validated |= draw.one_in(2);
+            end.rate = match NonZeroU64::new(draw.below(3) * 100_000) {
+                Some(rate) => Some(Bucket::new(rate)),
+                None => None,
+            };
+        }
+        _ => {
+            if end.path.spaces.has(space) {
+                if let Some(numbers) = end.path.spaces.get_mut(space) {
+                    numbers.loss_probes = numbers.loss_probes.max(draw.below(3) as u32);
+                }
+            }
+            end.probe.set_target(draw.below(3) * 1_000_000);
+        }
+    }
+}
+
+/// One connection, from its start or its established state, for so many steps.
+fn connection(seed: u64, steps: u64, tally: &mut Tally) {
+    let mut draw = Draw(seed);
+    let side = if draw.one_in(2) { Side::Client } else { Side::Server };
+    let mut end = if draw.one_in(3) {
+        End::new(side, config(&mut draw), 12_000, seed)
+    } else {
+        End::established(side, config(&mut draw), 12_000, seed)
+    };
+    end.path.data.total_recvd = 1200;
+    if draw.one_in(2) {
+        let settings = kuic_settings::transport::MtuDiscovery::default();
+        end.path.data.mtud = MtuDiscovery::new(end.config.initial_mtu, 1200, settings);
+    }
+    if draw.one_in(4) {
+        end.token.resize(draw.below(600) as usize, 1);
+    }
+    if draw.one_in(20) {
+        end.session.seals = draw.below(40);
+        // The keys of the next phase take it over.
+    }
+    end.datagrams = 1 + draw.below(12) as usize;
+    if draw.one_in(3) {
+        end.ping = Some(millis(500));
+    }
+    let mut read = [Vec::new(), Vec::new(), Vec::new()];
+    let mut streams = Vec::new();
+    let mut heard = 0;
+    for step in 0..steps {
+        for _ in 0..draw.below(4) {
+            stir(&mut end, &mut draw, &mut read, &mut streams, &mut heard);
+        }
+        if !end.established && draw.one_in(6) {
+            match end.highest {
+                SpaceId::Initial => end.install(SpaceId::Handshake),
+                SpaceId::Handshake => {
+                    end.install(SpaceId::Data);
+                    end.streams.set_params(params());
+                }
+                SpaceId::Data => {
+                    let context = end.context();
+                    kuic_loss::end_handshake(&mut end.path, context, &end.frequency);
+                    end.establish();
+                }
+            }
+        }
+        if step + 3 >= steps {
+            if !end.closed {
+                check(end.drain(), "something that is due never goes");
+            }
+            end.closed = true;
+        }
+        let was_app = end.closed;
+        let close = Close::Application(ApplicationClose { code: VarInt::from_u32(7), reason: b"bye" });
+        let got = end.send_with(if was_app { Some(&close) } else { None });
+        tally.calls += 1;
+        tally.datagrams += got.sizes.len() as u64;
+        tally.packets += got.packets.len() as u64;
+        tally.coalesced += got.packets.iter().skip(1).filter(|it| it.space != SpaceId::Initial && it.datagram == 0).count() as u64;
+        tally.loss_probes += (got.outcome.beyond.loss_probe > 0) as u64;
+        tally.keep_alives += (got.outcome.beyond.keep_alive > 0) as u64;
+        tally.answers += got.outcome.transmit.is_some_and(|it| it.remote != end.path.data.remote) as u64;
+        tally.acks += (got.outcome.beyond.acks > 0) as u64;
+        tally.mtu_probes += got.outcome.transmit.is_some_and(|it| it.probes_mtu) as u64;
+        tally.closes += got.outcome.closed as u64;
+        tally.faults += got.outcome.fault.is_some() as u64;
+        if !was_app {
+            for packet in got.packets.iter() {
+                read[at(packet.space)].push(packet.number);
+            }
+        }
+    }
+    end.finish();
+}
+
+pub fn run(seed: u64, connections: u64, log: &mut Log) {
+    let mut draw = Draw(seed);
+    let mut tally = Tally {
+        calls: 0,
+        datagrams: 0,
+        packets: 0,
+        coalesced: 0,
+        loss_probes: 0,
+        keep_alives: 0,
+        answers: 0,
+        acks: 0,
+        mtu_probes: 0,
+        closes: 0,
+        faults: 0,
+    };
+    for _ in 0..connections {
+        let seed = draw.next();
+        connection(seed, 40, &mut tally);
+    }
+    for (name, count) in [
+        ("calls", tally.calls),
+        ("datagrams", tally.datagrams),
+        ("packets", tally.packets),
+        ("coalesced", tally.coalesced),
+        ("with loss probes", tally.loss_probes),
+        ("keep-alive probes", tally.keep_alives),
+        ("to another address", tally.answers),
+        ("with padded ACKs beyond the window", tally.acks),
+        ("MTU probes", tally.mtu_probes),
+        ("closed", tally.closes),
+        ("faults", tally.faults),
+    ] {
+        log.0.push_str("chance/");
+        log.0.push_str(name);
+        log.0.push_str(": ");
+        log.0.push_str(&count.to_string());
+        log.0.push('\n');
+    }
+}

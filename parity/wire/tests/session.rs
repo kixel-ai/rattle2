@@ -6,6 +6,8 @@ mod announce;
 mod control;
 #[path = "../src/driver.rs"]
 mod driver;
+#[path = "session/tracks.rs"]
+mod tracks;
 
 mod common;
 
@@ -25,7 +27,11 @@ use common::*;
 use driver::{Driver, Outcome};
 use moq_net::track::{Range, Subscription};
 use moq_net::{Error, StreamError, track};
-use moq_session::Start;
+use moq_session::{Identity, Info, Start};
+
+fn named(text: &str) -> Identity {
+    Identity::named(text).unwrap()
+}
 
 #[test]
 fn we_get_their_track() {
@@ -40,7 +46,7 @@ fn we_get_their_track() {
             let mut reader = Ours::new(&mut driver.endpoint, sink);
             driver
                 .endpoint
-                .subscribe("a/b", "video", Start::Oldest, None, 0, sink)
+                .subscribe("a/b", None, "video", Start::Oldest, None, 0, sink)
                 .unwrap();
             until(&mut driver, |it| {
                 (reader.read(&mut it.endpoint).len() == 2).then_some(())
@@ -73,7 +79,7 @@ fn we_get_their_backlog() {
         reader.wanted = small;
         driver
             .endpoint
-            .subscribe("a/b", "video", Start::Oldest, None, 0, sink)
+            .subscribe("a/b", None, "video", Start::Oldest, None, 0, sink)
             .unwrap();
         let _finished = track.finish().unwrap();
         let outcome = until(&mut driver, |it| {
@@ -104,7 +110,7 @@ fn we_join_their_live_edge() {
         let mut reader = Ours::new(&mut driver.endpoint, sink);
         driver
             .endpoint
-            .subscribe("a/b", "video", Start::Newest(None), None, 0, sink)
+            .subscribe("a/b", None, "video", Start::Newest(None), None, 0, sink)
             .unwrap();
         let first = until(&mut driver, |it| {
             reader.read(&mut it.endpoint).first().copied()
@@ -124,7 +130,7 @@ fn they_refuse_what_they_have_not() {
             let sink = driver.endpoint.open_track().unwrap();
             driver
                 .endpoint
-                .subscribe(broadcast, name, Start::Oldest, None, 0, sink)
+                .subscribe(broadcast, None, name, Start::Oldest, None, 0, sink)
                 .unwrap();
             let outcome = until(&mut driver, |it| it.outcome.take()).await;
             assert_eq!((outcome, driver.closed), (Outcome::Refused(code), None));
@@ -143,7 +149,7 @@ fn they_hear_an_update_and_an_unsubscribe() {
         let mut reader = Ours::new(&mut driver.endpoint, sink);
         let stream = driver
             .endpoint
-            .subscribe("a/b", "video", Start::Oldest, None, 0, sink)
+            .subscribe("a/b", None, "video", Start::Oldest, None, 0, sink)
             .unwrap();
         until(&mut driver, |it| {
             (reader.read(&mut it.endpoint) == [0]).then_some(())
@@ -162,7 +168,7 @@ fn they_hear_an_update_and_an_unsubscribe() {
         let mut reader = Ours::new(&mut driver.endpoint, sink);
         let stream = driver
             .endpoint
-            .subscribe("a/b", "video", Start::At(4), None, 0, sink)
+            .subscribe("a/b", None, "video", Start::At(4), None, 0, sink)
             .unwrap();
         until(&mut driver, |it| {
             (reader.read(&mut it.endpoint) == [4]).then_some(())
@@ -180,7 +186,11 @@ fn they_get_our_track() {
         run(async {
             let (session, mut driver) = connect(None, is_client, room).await;
             let track = driver.endpoint.open_track().unwrap();
-            assert!(driver.endpoint.publish("a/b", "video", track));
+            assert!(
+                driver
+                    .endpoint
+                    .publish("a/b", &named("i"), "video", Info::new(), track)
+            );
             for key in 0..2 {
                 write_ours(&mut driver.endpoint, track, key);
             }
@@ -213,7 +223,11 @@ fn they_join_our_live_edge_and_ask_for_less() {
     run(async {
         let (session, mut driver) = connect(None, false, 1 << 20).await;
         let track = driver.endpoint.open_track().unwrap();
-        assert!(driver.endpoint.publish("a/b", "video", track));
+        assert!(
+            driver
+                .endpoint
+                .publish("a/b", &named("i"), "video", Info::new(), track)
+        );
         for key in 0..3 {
             write_ours(&mut driver.endpoint, track, key);
         }
@@ -250,7 +264,11 @@ fn they_start_at_a_time() {
         run(async {
             let (session, mut driver) = connect(None, false, 1 << 20).await;
             let track = driver.endpoint.open_track().unwrap();
-            assert!(driver.endpoint.publish("a/b", "video", track));
+            assert!(
+                driver
+                    .endpoint
+                    .publish("a/b", &named("i"), "video", Info::new(), track)
+            );
             for key in [10, 20, 30] {
                 write_ours(&mut driver.endpoint, track, key);
             }
@@ -284,7 +302,7 @@ fn we_refuse_what_we_have_not() {
             .err()
             .unwrap();
         assert!(
-            matches!(error, Error::Stream(StreamError::NotFound)),
+            matches!(error, Error::Stream(StreamError::Unroutable)),
             "{error}"
         );
         assert_eq!(driver.closed, None);

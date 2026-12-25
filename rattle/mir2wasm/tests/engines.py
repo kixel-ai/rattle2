@@ -53,6 +53,11 @@ class Engine:
             places.insert(0, at)
         return places
 
+    def call(self, name, *arguments, result="i64"):
+        """What a function with one result gives. `call_all` takes the types of several."""
+        [it] = self.call_all(name, [result], *arguments)
+        return it
+
 
 class Pending(Exception):
     """A case needs what the next run of its script prints."""
@@ -146,7 +151,7 @@ class Wasmtime(Engine):
         assert len(replies) == len(self.asked)
         return replies
 
-    def ask(self, question, is_needed=True):
+    def ask(self, question):
         reply = next(self.replies, None)
         if self.writes:
             self.script.append(f'(module (import "m" "memory" (memory 0)) {"".join(self.writes)})')
@@ -156,9 +161,7 @@ class Wasmtime(Engine):
         self.script += [f'(invoke $helper "mark" (i64.const {mark}))', question]
         if reply is None:
             self.asked.append(self.case)
-            if is_needed:
-                raise Pending
-            return None
+            raise Pending
         if not reply:
             raise Trap("no answer")
         return reply
@@ -180,7 +183,7 @@ class Wasmtime(Engine):
         words = self.ask(f'(invoke $helper "read" (i32.const {at}) (i32.const {count // 4}))')
         return struct.pack(f"<{len(words)}I", *words)
 
-    def wrapper(self, name, types, result):
+    def wrapper(self, name, types, results):
         """A module that calls the function, and prints what it gives."""
         if (name, types) not in self.wrappers:
             self.wrappers[name, types] = f"$call{len(self.wrappers)}"
@@ -189,23 +192,26 @@ class Wasmtime(Engine):
             params = " ".join("i32" if it == "f32" else it for it in types)
             gets = (f"(local.get {index})" for index in range(len(types)))
             gets = " ".join(f"(f32.reinterpret_i32 {get})" if it == "f32" else get for it, get in zip(types, gets))
-            call = f"(call $function {gets})"
-            match result:
-                case "i64":
-                    low = "(call $print (i32.wrap_i64 (local.tee $it " + call + ")))"
-                    body = low + " (call $print (i32.wrap_i64 (i64.shr_u (local.get $it) (i64.const 32))))"
-                case "i32":
-                    body = f"(call $print {call})"
-                case None:
-                    body = f"{call} (call $print (i32.const 0))"
+            body = f"(call $function {gets}) "
+            body += " ".join(f"(local.set $it{index})" for index in reversed(range(len(results))))
+            for index, it in enumerate(results):
+                get = f"(local.get $it{index})"
+                match it:
+                    case "i64":
+                        body += f" (call $print (i32.wrap_i64 {get}))"
+                        body += f" (call $print (i32.wrap_i64 (i64.shr_u {get} (i64.const 32))))"
+                    case "i32":
+                        body += f" (call $print {get})"
+                    case "f32":
+                        body += f" (call $print (i32.reinterpret_f32 {get}))"
             self.script.append(
                 f'(module {self.wrappers[name, types]} (import "spectest" "print_i32" (func $print (param i32)))'
-                f' (import "m" "{name}" (func $function (param {real}) {f"(result {result})" if result else ""}))'
-                f' (func (export "call") (param {params}) (local $it i64) {body}))'
+                f' (import "m" "{name}" (func $function (param {real}) (result {" ".join(results)})))'
+                f' (func (export "call") (param {params}) {" ".join(f"(local $it{index} {it})" for index, it in enumerate(results))} {body}))'
             )
         return self.wrappers[name, types]
 
-    def call(self, name, *arguments, result="i64"):
+    def call_all(self, name, results, *arguments):
         types, values = [], []
         for it in arguments:
             match it:
@@ -217,9 +223,9 @@ class Wasmtime(Engine):
                     kind = word = "i64"
             types.append(kind)
             values.append(f"({word}.const {value})")
-        wrapper = self.wrapper(name, tuple(types), result)
-        words = self.ask(f'(invoke {wrapper} "call" {" ".join(values)})', is_needed=result is not None)
-        return sum(it << 32 * index for index, it in enumerate(words)) if result else None
+        wrapper = self.wrapper(name, tuple(types), results)
+        words = iter(self.ask(f'(invoke {wrapper} "call" {" ".join(values)})'))
+        return [next(words) + (next(words) << 32 if it == "i64" else 0) for it in results]
 
 
 class Node(Engine):
@@ -263,7 +269,7 @@ class Node(Engine):
     def read(self, at, count):
         return bytes.fromhex(self.ask("read", at, count))
 
-    def call(self, name, *arguments, result="i64"):
+    def call_all(self, name, results, *arguments):
         def word(it):
             match it:
                 case F32(bits):
@@ -273,9 +279,8 @@ class Node(Engine):
                 case _:
                     return ["i64", str(it)]
 
-        answer = self.ask("call", name, *map(word, arguments))
-        assert (answer is None) == (result is None)
-        return None if answer is None else int(answer)
+        answer = self.ask("call", name, results, *map(word, arguments))
+        return [int(it) for it in answer]
 
 
 def invalid(modules):

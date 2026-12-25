@@ -1,0 +1,194 @@
+//! How much may be in flight (RFC 9002, section 7).
+
+use kongest::{Controller, Sent};
+use kuic_frames_out::Carried;
+use kuic_loss::on_sent;
+use kuic_packet::SpaceId;
+use kuic_paths::Path;
+use kuic_sent::SentPacket;
+
+use crate::sender::{Ask, Sender};
+
+ghost { use Rattle.kuic_loss.specs as loss_specs };
+ghost { use Rattle.kuic_sent.specs as sent_specs };
+ghost { use Rattle.kuic_spaces.specs as space_specs };
+
+/// The bytes that a call put in flight without room in the window, by the reason.
+#[derive(Copy, Clone, Debug)]
+pub struct Beyond {
+    /// Datagrams of loss probes, up to their whole size. Without them a loss could block the window for good (section 7.5).
+    pub loss_probe: u64,
+    /// A keep-alive probe.
+    pub keep_alive: u64,
+    /// ACKs that were padded, which counts though ACKs alone don't.
+    pub acks: u64,
+}
+
+/// What a call may still put in flight, and by what right.
+#[derive(Copy, Clone, Debug)]
+pub struct Allowance {
+    /// The largest window that the controller gave in this call.
+    window: u64,
+    beyond: Beyond,
+    /// Bytes that may still go in flight.
+    left: u64,
+}
+
+impl Allowance {
+    pub fn new() -> Allowance
+        ensures { (start : ℕ) → specs.Covered start start result }
+        ensures none { (result.window ≡ 0) × (result.beyond ≡ record { loss_probe = 0; keep_alive = 0; acks = 0 }) × (result.left ≡ 0) }
+    {
+        Allowance { window: 0, beyond: Beyond { loss_probe: 0, keep_alive: 0, acks: 0 }, left: 0 }
+    }
+
+    pub fn window(&self) -> u64
+        ensures { result ≡ self.now.window }
+    {
+        self.window
+    }
+
+    pub fn beyond(&self) -> Beyond
+        ensures { result ≡ self.now.beyond }
+    {
+        self.beyond
+    }
+
+    /// Allows this many bytes, in place of what was left, if the window has room for them.
+    pub fn by_window<C: Controller>(&mut self, path: &Path<C>, bytes: u64) -> bool
+        ensures { cond result (bytes ≤ self.new.left) (self.new.left ≡ self.old.left) }
+        ensures covered { (start : ℕ) → specs.Covered start path.now.tracked.current.bytes self.old → specs.Covered start path.now.tracked.current.bytes self.new }
+        ensures beyond { self.new.beyond ≡ self.old.beyond }
+    {
+        let window = path.data.congestion.window();
+        self.window = self.window.max(window);
+        // One byte at least, as the count of those in flight stops at the highest number.
+        match path.tracked().current().bytes().checked_add(bytes.max(1)) {
+            Some(all) if all <= window => {
+                self.left = bytes;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Allows more for a loss probe, if the space owes one. With `settles` it then owes one less.
+    pub fn by_loss_probe<C: Controller>(&mut self, path: &mut Path<C>, space: SpaceId, bytes: u64, settles: bool) -> bool
+        ensures { cond result (self.new.left ≡ self.old.left + bytes) (self.new.left ≡ self.old.left) }
+        ensures owed { result ≡ true → specs.owed path.old.spaces space ≢ 0 }
+        ensures idles { specs.Idles path.old path.new }
+        ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes self.old self.new }
+    {
+        let Some(numbers) = path.spaces.get_mut(space) else { return false };
+        if numbers.loss_probes == 0 {
+            return false;
+        }
+        let (Some(beyond), Some(left)) = (self.beyond.loss_probe.checked_add(bytes), self.left.checked_add(bytes)) else { return false };
+        if settles {
+            numbers.loss_probes -= 1;
+        }
+        self.beyond.loss_probe = beyond;
+        self.left = left;
+        true
+    }
+
+    /// Allows more for a keep-alive probe, which the path owes until then.
+    pub fn by_keep_alive<C>(&mut self, path: &mut Path<C>, bytes: u64)
+        requires { path.old.keep_alive_probe ≡ true }
+        requires fits { (self.old.beyond.keep_alive + bytes < 2 ^ 64) × (self.old.left + bytes < 2 ^ 64) }
+        ensures { self.new.left ≡ self.old.left + bytes }
+        ensures covered { (start flying : ℕ) → specs.Covered start flying self.old → specs.Covered start flying self.new }
+        ensures rest { path.new ≡ record path.old { keep_alive_probe = false } }
+    {
+        path.keep_alive_probe = false;
+        self.beyond.keep_alive += bytes;
+        self.left += bytes;
+    }
+
+    /// Takes the bytes of a packet that goes in flight. Only one of ACKs may have more than was left.
+    fn spend(&mut self, size: u64)
+        ensures { self.old.left ≤ self.new.left + size }
+        ensures covered { (start old new : ℕ) → new ≤ old + size → specs.Covered start old self.old → specs.Covered start new self.new }
+        ensures beyond { self.new.beyond.keep_alive ≡ self.old.beyond.keep_alive }
+    {
+        if size <= self.left {
+            self.left -= size;
+        } else {
+            self.beyond.acks = self.beyond.acks.saturating_add(size - self.left);
+            self.left = 0;
+        }
+    }
+}
+
+/// A packet that was sealed.
+#[derive(Copy, Clone)]
+pub struct Sealed {
+    pub space: SpaceId,
+    pub number: u64,
+    /// Its bytes in the datagram.
+    pub size: u16,
+    /// Whether the peer is to acknowledge it.
+    pub asks: bool,
+    pub padded: bool,
+    /// Whether it goes to an address that isn't the path's.
+    pub elsewhere: bool,
+}
+
+/// Counts a packet: in flight, against the send rate, and by the controller.
+pub fn track<C: Controller, N, R, T>(path: &mut Path<C>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, allowance: &mut Allowance, sealed: Sealed, carried: Carried)
+    requires { loss_specs.Timed path.old }
+    requires armed { loss_specs.Armed ask.now.context path.old }
+    requires sized { sealed.size ≢ 0 }
+    requires next { (sealed.number < space_specs.next_of path.old.spaces sealed.space) × (sealed.number < 2 ^ 62) }
+    requires above { sent_specs.Under path.old.tracked sealed.space sealed.number }
+    ensures { specs.Joins path.old.tracked path.new.tracked sealed.space sealed.number sealed.asks sealed.size }
+    ensures timed { loss_specs.Timed path.new }
+    ensures armed { loss_specs.Armed ask.now.context path.new }
+    ensures numbers { space_specs.SameNumbers path.old.spaces path.new.spaces }
+    ensures address { specs.SameAddress path.old path.new × (path.new.keep_alive_probe ≡ path.old.keep_alive_probe) }
+    ensures covered {
+        (start : ℕ) → specs.Covered start path.old.tracked.current.bytes allowance.old → specs.Covered start path.new.tracked.current.bytes allowance.new
+    }
+    ensures left { allowance.old.left ≤ allowance.new.left + sealed.size }
+    ensures beyond { allowance.new.beyond.keep_alive ≡ allowance.old.beyond.keep_alive }
+{
+    let now = ask.context.now;
+    // What only acknowledges, and isn't padded, is no concern of congestion control.
+    let size = if sealed.asks || sealed.padded { sealed.size } else { 0 };
+    let mut congestion = None;
+    if size != 0 {
+        allowance.spend(size as u64);
+        if let Some(rate) = sender.rate.as_deref_mut() {
+            // A packet may not have asked for its turn. The time that the bucket was full would else be credited later.
+            rate.refill(now);
+            rate.charge(size as u64);
+        }
+        let sent = Sent::new(now, size, path.tracked().current().bytes().saturating_add(size as u64));
+        let mut packet = path.data.delivery.on_sent(sent);
+        path.data.congestion.on_sent(sent, &mut packet);
+        congestion = Some(packet);
+    }
+    let packet = SentPacket {
+        generation: path.tracked().current().generation(),
+        time_sent: now,
+        size,
+        ack_eliciting: sealed.asks,
+        congestion,
+        largest_acked: carried.largest_acked,
+        retransmits: carried.retransmits,
+        stream_frames: carried.stream_frames,
+        bandwidth_probe: carried.bandwidth_probe,
+        ecn: path.data.sending_ecn && !sealed.elsewhere,
+    };
+    let _ = on_sent(path, ask.context, sealed.space, sealed.number, packet, sender.sources.frequency);
+    if size != 0 {
+        sender.sources.probe.on_transmit(size);
+        if sealed.asks && sealed.space == SpaceId::Data {
+            sender.liveness.on_sent(now);
+        }
+        if carried.bandwidth_probe {
+            path.counters.sent_bandwidth_probes = path.counters.sent_bandwidth_probes.saturating_add(1);
+            path.counters.sent_bandwidth_probe_bytes = path.counters.sent_bandwidth_probe_bytes.saturating_add(size as u64);
+        }
+    }
+}

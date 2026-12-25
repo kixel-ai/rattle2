@@ -1,13 +1,12 @@
 pub from Rattle.core.specs.Unsafe.Slot use IsFull
 from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
 from Rattle.kio.types use clock-Instant
-from Rattle.moq_session.types use GroupOut, Publication, session-OFFERS_MAX, session-STREAMS_MAX,
+from Rattle.moq_session.types use GroupOut, Publication, Listing,
     session-Session, session-Next, Do, Done, Close, Idle, stream-Role
 from Rattle.session_control.types use Until, access-Access, access-Permit, leave-Course, leave-Leave
-from Rattle.session_parts.specs use Within
 from Rattle.session_parts.types use timers-Timers
 from Rattle.std.specs.btree use entries
-from RattleGenerated.Prelude use Bool, None, Option, Some, length, ◌*◌, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, None, Option, Some, length, ⊤, ◌≡◌, ◌⊎◌
 from std.Bool use false, true
 from std.Path use ap
 
@@ -21,22 +20,21 @@ Heeded is_routing regions access = is_routing ≡ false → regions ≡ Some acc
 
 -- What a session is between any two steps.
 abbrev pub Whole : session-Session → Type 0
-Whole it = (it.streams.max ≡ session-STREAMS_MAX) × (length it.offers ≤ session-OFFERS_MAX)
-    × Agreed it.timers it.access it.leave × Within it.share it.used × (4 * it.share ≤ session-STREAMS_MAX)
-    × Heeded it.is_routing it.regions it.access
+Whole it = Agreed it.timers it.access it.leave × Heeded it.is_routing it.regions it.access
 
 -- ---- What the peer may have
-
--- It sends what is of a track.
-abbrev pub SendsTrack : stream-Role → Type 0
-SendsTrack (GroupOut _) = Unit {0}
-SendsTrack (Publication _) = Unit {0}
-SendsTrack _ = ⊥
 
 -- The peer may have what the stream sends, as nothing changed since that was allowed.
 abbrev pub Permitted : access-Access → Option access-Permit → Type 0
 Permitted _ None = ⊥
 Permitted access (Some permit) = permit.epoch ≡ access.epoch
+
+-- So it is with a stream that sends what is of a track, or says which there are.
+abbrev pub MaySend : access-Access → stream-Role → Type 0
+MaySend access (GroupOut _ permit) = Permitted access permit
+MaySend access (Publication _ held) = Permitted access held.permit
+MaySend access (Listing _ held) = Permitted access held.permit
+MaySend _ _ = ⊤
 
 -- Nothing is left to say of announcements, and they go by the rights as they are, unless the session ends.
 abbrev pub Goes : session-Session → Type 0

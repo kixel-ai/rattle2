@@ -7,7 +7,8 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
-use serde::Deserialize;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer};
 
 #[cfg(test)]
 mod test;
@@ -102,6 +103,8 @@ pub struct Entry {
     pub rs: Option<Rs>,
     /// What C calls of it, and what it calls in C, if LLVM makes a library of its MIR.
     pub c: Option<C>,
+    /// What TypeScript is made of its MIR, if any is.
+    pub js: Option<Js>,
     /// The foreign code of a program, if it calls any.
     pub foreign: Option<Foreign>,
     /// What it is a port of, if it is one.
@@ -238,11 +241,21 @@ pub struct Bench {
     /// The pin whose commit it builds, if no crate's `[oracle]` says so for that folder.
     pub checkout: Option<String>,
     /// Which to compare.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "pairs")]
     pub pairs: Vec<[String; 2]>,
     /// The same for those that run threads, which only a clock can measure.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "pairs")]
     pub threads: Vec<[String; 2]>,
+}
+
+/// Lists of two names. As `[String; 2]`, one of three would be read without its third.
+fn pairs<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<[String; 2]>, D::Error> {
+    let lists = Vec::<Vec<String>>::deserialize(from)?;
+    let two = |it: Vec<String>| {
+        it.try_into()
+            .map_err(|it: Vec<String>| D::Error::invalid_length(it.len(), &"two names"))
+    };
+    lists.into_iter().map(two).collect()
 }
 
 fn cases() -> String {
@@ -280,6 +293,15 @@ pub struct Ported<'a> {
     pub path: &'a str,
     /// The hash that Git had for it.
     pub blob: &'a str,
+}
+
+/// The TypeScript of a program, which has the exports of its `[rs]`. The `mir2js` library reads this too.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Js {
+    /// The exports that `mir2js` has no translation for. Its tests say why.
+    #[serde(default)]
+    pub refused: Vec<String>,
 }
 
 /// All of them, checked.

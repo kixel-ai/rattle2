@@ -6,9 +6,9 @@ use Rattle.kuic_sent.crate.needs as needs
 from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_sent.specs.Chunks use Value
-from Rattle.kuic_sent.specs.Entries use EndsBefore, Each, Rising, find, without
+from Rattle.kuic_sent.specs.Entries use EndsBefore, Each, Last, Rising, find, without
 from Rattle.kuic_sent.specs.Flight use Changes, Bounded, Counts, Drains, Holds, SameFlight, Uncounted, UncountedBefore, after, asks_to, sent, size_to, total, tracked
-from Rattle.kuic_sent.specs.Lemmas.Drains use drains_out, drains_refl, drains_same, drains_then
+from Rattle.kuic_sent.specs.Lemmas.Drains use drains_out, drains_refl, drains_same, drains_then, next_decides
 from Rattle.kuic_sent.specs.Lemmas.Leaving use same_space
 from Rattle.kuic_sent.specs.Lemmas.Totals use Adds, AddsBefore, Count, Kept, Out, adds_new, counts_out, kept_more, kept_out, kept_same, total_asks, total_bytes, total_inserts, total_out, total_push, total_same
 from Rattle.kuic_sent.specs.Lemmas.Listed use each_map, eq_false, eq_true, same, none_kept
@@ -45,6 +45,16 @@ taken {𝓁} : (old new : flight-Tracked {𝓁}) (space : SpaceId) (lent packets
     → lent ≡ tracked old space → Rising lent → find number lent ≡ Some packet → packets ≡ without number lent → Out (the old) (the new) packet
 taken old new space lent packets number packet changes place rising is rest =
     total_out old new space packets number packet changes (subst (λ l. Rising l) place rising) (ap (find number) (sym place) ∙ is) (rest ∙ ap (without number) place)
+
+-- ---- is_next
+
+pub flight-impl-Outstanding-is_next-returns {𝓁} : needs.flight-impl-Outstanding-is_next-returns-goal {𝓁}
+flight-impl-Outstanding-is_next-returns known =
+    next_decides known.args.self.now known.args.space known.args.number known.in-Some-last.field-0 (packets known.in-Some.field-0.now)
+      (subst (λ it. elim it [ Some one ↦ packets one.now ≡ sent known.args.self.now known.args.space | None ↦ sent known.args.self.now known.args.space ≡ [] ])
+        known.in-Some.is known.packets-packets.ensures.value)
+      (subst (λ it. elim it [ Some one ↦ Last (packets known.in-Some.field-0.now) one | None ↦ packets known.in-Some.field-0.now ≡ [] ])
+        known.in-Some-last.is known.last-last.ensures.value)
 
 -- ---- remove
 
@@ -175,12 +185,13 @@ flight-impl-Outstanding-pop_first-returns known =
 -- ---- discard
 
 pub flight-impl-Outstanding-discard-packets-init {𝓁} : needs.flight-impl-Outstanding-discard-packets-init-goal {𝓁}
-flight-impl-Outstanding-discard-packets-init known = ((λ other apart. refl), drains_refl known.args.self.old)
+flight-impl-Outstanding-discard-packets-init known = ((λ other apart. refl), drains_refl known.args.self.old, omega)
 
 pub flight-impl-Outstanding-discard-packets-preserved {𝓁} : needs.flight-impl-Outstanding-discard-packets-preserved-goal {𝓁}
 flight-impl-Outstanding-discard-packets-preserved known =
     ((λ other apart. known.pop_first.ensures.others other apart ∙ known.packets.invariant.0 other apart),
-      drains_then known.args.self.old known.packets.self known.borrow-pop_first.new known.packets.invariant.1 known.pop_first.ensures.drains)
+      drains_then known.args.self.old known.packets.self known.borrow-pop_first.new known.packets.invariant.1 known.pop_first.ensures.drains,
+      omega (known.packets.invariant.2, known.pop_first.ensures.bytes))
 
 pub flight-impl-Outstanding-discard-packets-smaller {𝓁} : needs.flight-impl-Outstanding-discard-packets-smaller-goal {𝓁}
 flight-impl-Outstanding-discard-packets-smaller known = subst (λ b. Fewer (sent known.packets.self known.args.space) (sent known.borrow-pop_first.new known.args.space) b) known.packets-test.is known.pop_first.ensures.value

@@ -3,8 +3,6 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.moq_session.crate.given use
     announcing-announce_cases-given, announcing-impl-Side-read-given,
-    cases-impl-Pair-accept-given, cases-impl-Pair-drive-given, cases-impl-Pair-lane-given, cases-impl-Pair-lane_to-given, cases-impl-Pair-settle-given,
-    cases-impl-Pair-write-given, cases-pair_cases-given, cases-peer_cases-given, cases-read-given,
     session-impl-Session-advance-given,
     control-impl-Session-tell_connection-given,
     control-impl-Session-expire-given,
@@ -18,14 +16,16 @@ from Rattle.moq_session.crate.given use
     life-decide-given,
     life-life_cases-given,
     hear-impl-Session-recv_message-given, hear-impl-Session-release-given, hear-impl-Session-retune-given, hear-impl-Session-withdraw-given,
-    session-impl-Session-admit-given, session-impl-Session-close-given, session-impl-Session-conclude_one-given, session-impl-Session-held-given,
+    session-impl-Session-close-given, session-impl-Session-conclude_one-given,
     session-impl-Session-evicted-given, session-impl-Session-is_quiet-given,
-    session-impl-Session-offer-given, session-impl-Session-unpublish-given,
+    naming-number-given, naming-impl-Scene-agree-given, naming-impl-Scene-read-given, naming-impl-Scene-read_one-given,
+    naming-impl-Scene-found-given, naming-impl-Scene-rest-given, naming-impl-Scene-unlist-given, naming-list_cases-given,
+    listing-impl-Session-hear_tracks-given, listing-impl-Session-lose-given, listing-impl-Session-meet_listings-given,
+    listing-impl-Session-unpublish-given, listing-impl-Session-wake_listings-given,
     track_ledger-table-Table-is_parametric-goal
 from Rattle.moq_session.specs use Keeps, Whole
-from Rattle.session_parts.types use inbox-IN_MAX, pipe-OUT_MAX
 from native.List use length-map
-from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use length, ◌-◌, ◌≡◌, ◌≤◌
 
 -- A bound on how many there are says nothing of what they are.
 pub track_ledger-table-Table-is_parametric {𝓁} : track_ledger-table-Table-is_parametric-goal {𝓁}
@@ -55,10 +55,6 @@ session-impl-Session-close = record {
 abbrev pub session-impl-Session-conclude_one {𝓁} : session-impl-Session-conclude_one-given {𝓁, _}
 session-impl-Session-conclude_one = record { streams = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old; }
 
--- Each stream holds no more than its share.
-abbrev pub session-impl-Session-held {𝓁} : session-impl-Session-held-given {𝓁, _}
-session-impl-Session-held = record { streams = λ now. now.held ≤ now.slot * (inbox-IN_MAX + pipe-OUT_MAX); }
-
 abbrev pub session-impl-Session-evicted {𝓁} : session-impl-Session-evicted-given {𝓁, _}
 session-impl-Session-evicted = record { streams = λ now. Whole now.self.old; }
 
@@ -68,81 +64,23 @@ session-impl-Session-advance = record {
   streams = λ now. Whole now.self.old;
 }
 
-abbrev pub session-impl-Session-admit {𝓁} : session-impl-Session-admit-given {𝓁, _}
-session-impl-Session-admit = record {
-  turns = λ now. Whole now.self.old;
-}
-
 abbrev pub session-impl-Session-is_quiet {𝓁} : session-impl-Session-is_quiet-given {𝓁, _}
 session-impl-Session-is_quiet = record { streams = λ _. 0 ≤ 0; }
 
-abbrev pub session-impl-Session-offer {𝓁} : session-impl-Session-offer-given {𝓁, _}
-session-impl-Session-offer = record { offers = λ _. 0 ≤ 0; }
+abbrev pub listing-impl-Session-unpublish {𝓁} : listing-impl-Session-unpublish-given {𝓁, _}
+listing-impl-Session-unpublish = record { gone = λ now. Whole now.self.old; }
 
-abbrev pub session-impl-Session-unpublish {𝓁} : session-impl-Session-unpublish-given {𝓁, _}
-session-impl-Session-unpublish = record {
-  offers = λ now. Whole now.self.old;
-  offers-measure = λ now. length now.self.offers - now.at;
-}
+abbrev pub listing-impl-Session-lose {𝓁} : listing-impl-Session-lose-given {𝓁, _}
+listing-impl-Session-lose = record { streams = λ now. Whole now.self.old; }
 
-abbrev pub cases-impl-Pair-accept {𝓁} : cases-impl-Pair-accept-given {𝓁, _}
-cases-impl-Pair-accept = record { lanes = λ _. 0 ≤ 0; }
+abbrev pub listing-impl-Session-wake_listings {𝓁} : listing-impl-Session-wake_listings-given {𝓁, _}
+listing-impl-Session-wake_listings = record { streams = λ now. Whole now.self.old; }
 
-abbrev pub cases-impl-Pair-lane {𝓁} : cases-impl-Pair-lane-given {𝓁, _}
-cases-impl-Pair-lane = record {
-  lanes = λ _. 0 ≤ 0;
-  lanes-measure = λ now. length now.self.lanes - now.at;
-}
+abbrev pub listing-impl-Session-hear_tracks {𝓁} : listing-impl-Session-hear_tracks-given {𝓁, _}
+listing-impl-Session-hear_tracks = record { streams = λ now. Whole now.self.old; }
 
-abbrev pub cases-impl-Pair-lane_to {𝓁} : cases-impl-Pair-lane_to-given {𝓁, _}
-cases-impl-Pair-lane_to = record {
-  lanes = λ _. 0 ≤ 0;
-  lanes-measure = λ now. length now.self.lanes - now.at;
-}
-
-abbrev pub cases-impl-Pair-write {𝓁} : cases-impl-Pair-write-given {𝓁, _}
-cases-impl-Pair-write = record {
-  writes = λ _. 0 ≤ 0;
-  writes-measure = λ now. now.left;
-}
-
-abbrev pub cases-impl-Pair-drive {𝓁} : cases-impl-Pair-drive-given {𝓁, _}
-cases-impl-Pair-drive = record {
-  events = λ _. 0 ≤ 0;
-  events-measure = λ now. now.left;
-}
-
-abbrev pub cases-impl-Pair-settle {𝓁} : cases-impl-Pair-settle-given {𝓁, _}
-cases-impl-Pair-settle = record {
-  rounds = λ _. 0 ≤ 0;
-  rounds-measure = λ now. now.left;
-  lanes = λ _. 0 ≤ 0;
-  lanes-measure = λ now. now.count - now.at;
-}
-
-abbrev pub cases-read {𝓁} : cases-read-given {𝓁, _}
-cases-read = record {
-  steps = λ _. 0 ≤ 0;
-  steps-measure = λ now. now.left;
-  bytes = λ _. 0 ≤ 0;
-}
-
-abbrev pub cases-pair_cases {𝓁} : cases-pair_cases-given {𝓁, _}
-cases-pair_cases = record {
-  before = λ _. 0 ≤ 0;
-  steps = λ _. 0 ≤ 0;
-  steps-measure = λ now. now.left;
-}
-
-abbrev pub cases-peer_cases {𝓁} : cases-peer_cases-given {𝓁, _}
-cases-peer_cases = record {
-  steps = λ _. 0 ≤ 0;
-  steps-measure = λ now. now.left;
-  events = λ _. 0 ≤ 0;
-  events-measure = λ now. now.turns;
-  writes = λ _. 0 ≤ 0;
-  bytes = λ _. 0 ≤ 0;
-}
+abbrev pub listing-impl-Session-meet_listings {𝓁} : listing-impl-Session-meet_listings-given {𝓁, _}
+listing-impl-Session-meet_listings = record { streams = λ now. Whole now.self.old; }
 
 abbrev pub announcing-impl-Side-read {𝓁} : announcing-impl-Side-read-given {𝓁, _}
 announcing-impl-Side-read = record {
@@ -219,4 +157,35 @@ abbrev pub life-life_cases {𝓁} : life-life_cases-given {𝓁, _}
 life-life_cases = record {
   steps = λ _. 0 ≤ 0;
   steps-measure = λ now. now.left;
+}
+
+-- ---- What two ends say of their tracks
+
+abbrev pub naming-number {𝓁} : naming-number-given {𝓁, _}
+naming-number = record { names = λ _. 0 ≤ 0; }
+
+abbrev pub naming-impl-Scene-found {𝓁} : naming-impl-Scene-found-given {𝓁, _}
+naming-impl-Scene-found = record { shows = λ _. 0 ≤ 0; }
+
+abbrev pub naming-impl-Scene-unlist {𝓁} : naming-impl-Scene-unlist-given {𝓁, _}
+naming-impl-Scene-unlist = record { mirrors = λ _. 0 ≤ 0; }
+
+abbrev pub naming-impl-Scene-read {𝓁} : naming-impl-Scene-read-given {𝓁, _}
+naming-impl-Scene-read = record { heard = λ _. 0 ≤ 0; ready = λ _. 0 ≤ 0; }
+
+abbrev pub naming-impl-Scene-read_one {𝓁} : naming-impl-Scene-read_one-given {𝓁, _}
+naming-impl-Scene-read_one = record { news = λ _. 0 ≤ 0; }
+
+abbrev pub naming-impl-Scene-agree {𝓁} : naming-impl-Scene-agree-given {𝓁, _}
+naming-impl-Scene-agree = record { mirrors = λ _. 0 ≤ 0; }
+
+abbrev pub naming-impl-Scene-rest {𝓁} : naming-impl-Scene-rest-given {𝓁, _}
+naming-impl-Scene-rest = record { rounds = λ _. 0 ≤ 0; }
+
+abbrev pub naming-list_cases {𝓁} : naming-list_cases-given {𝓁, _}
+naming-list_cases = record {
+  keys = λ _. 0 ≤ 0;
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. now.left;
+  fresh = λ _. 0 ≤ 0;
 }

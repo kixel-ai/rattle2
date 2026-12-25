@@ -39,8 +39,14 @@ pub struct Outbox {
     /// Sequence for breaking ties between independent claims messages.
     seq: u64,
     serve: VecDeque<Output>,
+    /// How many claims broader than a prefix the peer asks for the node told it, at each.
+    pub presented: usize,
     /// The session is leaving: it sends nothing more.
     muted: bool,
+    /// The router has yet to queue some of what the peer asked for.
+    filling: bool,
+    /// How many messages were sent since it last queued some.
+    popped: usize,
 }
 
 /// A route the peer holds.
@@ -62,8 +68,6 @@ struct Epoch {
     phase: Phase,
     /// Closed sessions to name, each with its far end, in the order the router named them.
     dead: VecDeque<(Hop, NodeName)>,
-    /// Nodes that sent GOAWAY.
-    drain: BTreeSet<NodeName>,
     /// Claims to announce.
     arrive: BTreeMap<Broadcast, Arrive>,
     /// Claims the peer holds that go, and why.
@@ -143,30 +147,10 @@ fn crosses(path: &[Hop], hop: Hop) -> bool {
     false
 }
 
-/// Whether a path has this node.
-fn visits(path: &[Hop], node: NodeName) -> bool {
-    for named in path {
-        if named.node == node {
-            return true;
-        }
-    }
-    false
-}
-
 /// Whether a live route the peer holds has this hop.
 fn is_live(wire: &BTreeMap<NodeName, Wired>, hop: Hop) -> bool {
     for wired in wire.values() {
         if !wired.ended && crosses(&wired.path, hop) {
-            return true;
-        }
-    }
-    false
-}
-
-/// Whether a live route the peer holds names this node.
-fn names_live(wire: &BTreeMap<NodeName, Wired>, node: NodeName) -> bool {
-    for wired in wire.values() {
-        if !wired.ended && visits(&wired.path, node) {
             return true;
         }
     }
@@ -247,7 +231,6 @@ impl Epoch {
             origins: BTreeMap::new(),
             phase: Phase::Collecting,
             dead: VecDeque::new(),
-            drain: BTreeSet::new(),
             arrive: BTreeMap::new(),
             depart: BTreeMap::new(),
             replaced: BTreeMap::new(),
@@ -276,7 +259,6 @@ impl Epoch {
         self.origins.is_empty()
             && self.dead.is_empty()
             && !is_ordered
-            && self.drain.is_empty()
             && self.arrive.is_empty()
             && self.depart.is_empty()
             && self.replaced.is_empty()
@@ -318,23 +300,9 @@ impl Epoch {
                 }
             }
         }
-        // A draining node, before a route naming it goes.
-        let mut draining: Option<NodeName> = None;
-        for node in self.drain.iter() {
-            if names_live(wire, *node) {
-                draining = Some(*node);
-                break;
-            }
-        }
-        if let Some(node) = draining {
-            self.drain.remove(&node);
-            return Some(Msg::Drain { node });
-        }
         if !self.origins.is_empty() {
             return self.next_origin(wire);
         }
-        // No route sent here names what is left.
-        self.drain.clear();
         // Freeze the scoped delta too. Repeated changes to one path must not indefinitely postpone the withdrawal of
         // another.
         if !self.depart.is_empty() || !self.arrive.is_empty() {
@@ -539,13 +507,33 @@ impl Outbox {
             wire: BTreeMap::new(),
             seq: 0,
             serve: VecDeque::new(),
+            presented: 0,
             muted: false,
+            filling: false,
+            popped: 0,
         }
     }
 
     /// Whether nothing is left to send.
     pub fn is_empty(&self) -> bool {
         self.asks.is_empty() && self.raw.is_empty() && self.epochs.is_empty()
+    }
+
+    /// Whether the router has yet to queue some of what the peer asked for.
+    pub fn filling(&self) -> bool {
+        self.filling
+    }
+
+    /// The router queued some of what the peer asked for, and has yet to queue more if `filling`.
+    pub fn fill(&mut self, filling: bool) {
+        self.filling = filling && !self.muted;
+        self.popped = 0;
+    }
+
+    /// Whether as many messages were sent since the router last queued some of what the peer asked for as it queues at
+    /// once ([`RAW`]): under constant change nothing else would let it.
+    pub fn starved(&self) -> bool {
+        self.filling && self.popped >= RAW
     }
 
     /// Queue a change to what the session serves.
@@ -593,23 +581,6 @@ impl Outbox {
             None => {}
         }
         Epoch::new()
-    }
-
-    /// Whether a live route the peer holds or one queued to it names this node.
-    fn names(&self, node: NodeName) -> bool {
-        if names_live(&self.wire, node) {
-            return true;
-        }
-        for epoch in self.epochs.iter() {
-            for origin in epoch.origins.values() {
-                if let Some(offer) = origin.route.offer() {
-                    if offer.visits(node) {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
     }
 
     /// Take what the router queued for the peer, in its `flush`th flush.
@@ -691,13 +662,8 @@ impl Outbox {
                 }
                 self.epochs.push_back(epoch);
             }
-            Msg::Drain { node } => {
-                if self.names(node) {
-                    let mut epoch = self.open();
-                    epoch.drain.insert(node);
-                    self.epochs.push_back(epoch);
-                }
-            }
+            // The router never sends one.
+            Msg::Drain { .. } => {}
             Msg::Announce { changes } => {
                 let mut epoch = self.open();
                 let mut index: usize = 0;
@@ -790,28 +756,12 @@ impl Outbox {
                 }
             }
         }
-        // A queued offer can be the last route naming a draining node. Forget its notice now: a slow peer may never pop any
-        // of these short-lived routes.
-        let mut maybe: Vec<NodeName> = Vec::new();
-        if let Some(old) = previous.offer() {
-            for hop in old.path.iter() {
-                if epoch.drain.contains(&hop.node) {
-                    maybe.push(hop.node);
-                }
-            }
-        }
         self.epochs.push_back(epoch);
-        for node in maybe {
-            if !self.names(node) {
-                if let Some(epoch) = self.epochs.back_mut() {
-                    epoch.drain.remove(&node);
-                }
-            }
-        }
     }
 
     /// The next message to send, if any.
     pub fn pop(&mut self) -> Option<Msg> {
+        self.popped = self.popped.saturating_add(1);
         let msg = self.next();
         self.trim();
         msg
@@ -895,6 +845,7 @@ impl Outbox {
     /// The session is leaving: nothing more is sent.
     pub fn mute(&mut self) {
         self.muted = true;
+        self.filling = false;
         self.asks.clear();
         self.raw.clear();
         self.weight = 0;

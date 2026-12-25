@@ -1,0 +1,23 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.kuic_keys.contracts use keyring-Keyring-kept_invariants-Hidden, keyring-Keyring-read-Hidden
+from Rattle.kuic_packets_out.crate.given use batch-impl-Batch-run-given
+from Rattle.kuic_packets_out.specs use Holds, Sized, Spends, Steps, opened, state
+from Rattle.rangemap.contracts use runs-Runs-read-Hidden
+from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
+from RattleGenerated.Prelude use None, length, ◌*◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
+
+-- Each step goes on to another space, or writes something.
+abbrev pub batch-impl-Batch-run {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → batch-impl-Batch-run-given {𝓁, _} generics
+batch-impl-Batch-run generics = record {
+  packets = λ now.
+    Steps now.args.ask.now.context (state now.args.path.old now.args.ring.old None) (state now.path.old now.ring.old (opened now.held))
+    × Spends now.args.path.old.tracked.current.bytes now.path.old.tracked.current.bytes now.args.self.old.allowance now.self.old.allowance
+    × Sized now.self.old (length now.out.old) × Holds now.ring.old now.self.old (length now.out.old) now.held
+    × (now.self.old.segment ≤ now.args.self.old.segment) × (now.self.old.budget ≡ now.args.self.old.budget) × (now.at ≤ 3);
+  packets-measure = λ now. (3 - now.at) * 65536 + (65535 - length now.out);
+}

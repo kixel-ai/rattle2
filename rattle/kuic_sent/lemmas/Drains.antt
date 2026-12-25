@@ -4,14 +4,14 @@ mod Drains {𝓁} where
 from Prim.Native.Nat use ℕ
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_sent.specs.Chunks {𝓁} use Value
-from Rattle.kuic_sent.specs.Entries use find, without
-from Rattle.kuic_sent.specs.Flight {𝓁} use Drains, SameFlight, sent
+from Rattle.kuic_sent.specs.Entries use EndsBefore, Last, find, without
+from Rattle.kuic_sent.specs.Flight {𝓁} use Drains, SameFlight, Under, sent
 from Rattle.kuic_sent.specs.Leaving use Joins, Leaves
-from Rattle.kuic_sent.specs.Lemmas.Leaving use leaves_one, leaves_refl, leaves_then, same_space
-from Rattle.kuic_sent.specs.Lemmas.Listed use eq_false, eq_true, same
-from Rattle.kuic_sent.specs.Sent {𝓁} use Inserts, loads
+from Rattle.kuic_sent.specs.Lemmas.Leaving use above, leaves_ends, leaves_one, leaves_refl, leaves_then, same_space
+from Rattle.kuic_sent.specs.Lemmas.Listed use each_join, each_map, eq_false, eq_true, same
+from Rattle.kuic_sent.specs.Sent {𝓁} use Inserts, Load, loads
 from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
-from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, refl, ◌++◌, ◌≡◌, ◌≢◌, ◌∷◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, inl, inr, ltb, refl, true, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
 from std.Path use ap, subst, sym, ◌∙◌
 
 pub loads_without : (number : ℕ) (all : List (ℕ × Value)) → loads (without number all) ≡ without number (loads all)
@@ -71,3 +71,45 @@ joins_loads old new number packet None (rest, forgets, is) =
     (loads rest, subst (λ all. Leaves (loads old) (loads all)) (sym forgets) (leaves_refl (loads old)), ap loads is ∙ loads_push rest number packet)
 joins_loads old new number packet (Some it) (rest, (gone, found, forgets), is) =
     (loads rest, leaves_loads gone old rest forgets, ap loads is ∙ loads_push rest number packet)
+
+pub same_flight_current : (old new : flight-Outstanding) → SameFlight old new → new.current ≡ old.current
+unfolding SameFlight
+same_flight_current old new is = is.0
+
+-- ---- Which number may come next
+
+ends_loads : (number : ℕ) (all : List (ℕ × Value)) → EndsBefore (loads all) number → EndsBefore all number
+ends_loads number [] ends = tt
+ends_loads number (it ∷ rest) (here, ends) = (here, ends_loads number rest ends)
+
+pub under_ends : (tracked : flight-Outstanding) (space : SpaceId) (number : ℕ) → Under tracked space number → EndsBefore (sent tracked space) number
+unfolding Under
+under_ends tracked space number under = ends_loads number (sent tracked space) under
+
+pub not_under : (tracked : flight-Outstanding) (space : SpaceId) (number last : ℕ) → find last (sent tracked space) ≢ None → number ≤ last → Under tracked space number → ⊥
+not_under tracked space number last there less under = there (above last number (sent tracked space) (under_ends tracked space number under) less)
+
+-- What comes after the highest number tells.
+pub next_decides : (tracked : flight-Outstanding) (space : SpaceId) (number last : ℕ) (all : List (ℕ × Value)) → all ≡ sent tracked space → Last all last
+    → cond (ltb last number) (EndsBefore (sent tracked space) number) (Under tracked space number → ⊥)
+next_decides tracked space number last all is (there, most) = go (ltb last number) refl
+  where
+    go : (less : Bool) → ltb last number ≡ less → cond less (EndsBefore (sent tracked space) number) (Under tracked space number → ⊥)
+    go true less = subst (λ it. EndsBefore it number) is (each_map all (λ n here. grind only (here, less)) most)
+    go false less = not_under tracked space number last (subst (λ it. find last it ≢ None) is there) (grind only (less))
+
+pub under_less : (tracked : flight-Outstanding) (space : SpaceId) (low high : ℕ) → low ≤ high → Under tracked space low → Under tracked space high
+unfolding Under
+under_less tracked space low high less under = each_map (loads (sent tracked space)) (λ n here. omega (here, less)) under
+
+pub under_leaves : (old new : flight-Outstanding) (space : SpaceId) (number : ℕ) → Leaves (loads (sent old space)) (loads (sent new space)) → Under old space number → Under new space number
+unfolding Under
+under_leaves old new space number leaves under = leaves_ends number (loads (sent old space)) (loads (sent new space)) leaves under
+
+pub under_joins : (old new : flight-Outstanding) (space : SpaceId) (low number high : ℕ) (load : Load) → Joins (loads (sent old space)) (loads (sent new space)) number load
+    → low ≤ number → number < high → Under old space low → Under new space high
+unfolding Under
+under_joins old new space low number high load (rest, leaves, is) less more under =
+    subst (λ all. EndsBefore all high) (sym is)
+      (each_join {P = λ n. n < high} rest [ (number, load) ]
+        (each_map rest (λ n here. omega (here, less, more)) (leaves_ends low (loads (sent old space)) rest leaves under)) (more, tt))

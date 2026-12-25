@@ -1,0 +1,142 @@
+-- The goals of `sections.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Sections ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+use Rattle.snek_tables.crate.needs as needs
+from Rattle.snek_tables.specs.Sections use AllApart, Apart, IsAgain, IsRead, Sections, if_one, keys, name, sections, sections_from, tables
+from Rattle.snek_tables.crate.proofs.Names use apart_all, is_again, knows_more, knows_none, not_apart
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.snek_tables.specs.Keys use Bytes
+from Rattle.snek_toml.specs.Grammar use Says
+from Rattle.snek_toml.specs.Lemmas.Meaning use reads_what_it_says
+from Rattle.snek_toml.specs.Lines use Gives, Lines, read
+from Rattle.snek_toml.types use lines-Line as Line
+from std.Logic use inl, inr
+from RattleGenerated.Prelude use Err, None, Ok, Some
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- What the reader of TOML gives, by what the text says.
+gave_ok : (text : Bytes) (lines : List Line) (result : Lines) → Gives text result → IsUtf8 text → Says text lines → result ≡ Ok lines
+gave_ok text lines (Ok _) (_, is) _ says = sym is ∙ (reads_what_it_says text lines).1 says
+gave_ok text lines (Err _) (inl (not_utf8, _)) utf8 _ = absurd (not_utf8 utf8)
+gave_ok text lines (Err _) (inr is) _ says = sym is ∙ (reads_what_it_says text lines).1 says
+
+gave_lines : (text : Bytes) (lines : List Line) (result : Lines) → Gives text result → result ≡ Ok lines → IsUtf8 text × Says text lines
+gave_lines text lines (Ok _) (utf8, is) same = (utf8, (reads_what_it_says text lines).0 (is ∙ same))
+gave_lines text lines (Err _) _ same = absurd (grind_qf only same)
+
+pub sections-split-lines-init {𝓁} : needs.sections-split-lines-init-goal {𝓁}
+unfolding sections
+sections-split-lines-init known = grind_qf
+
+pub sections-split-returns-in_err-next {𝓁} : needs.sections-split-returns-in_err-next-goal {𝓁}
+unfolding sections_from
+sections-split-returns-in_err-next known = grind_qf
+
+pub sections-split-returns-in_err-next-2 {𝓁} : needs.sections-split-returns-in_err-next-2-goal {𝓁}
+unfolding sections_from
+sections-split-returns-in_err-next-2 known = grind_qf
+
+pub sections-split-returns-in_err-now {𝓁} : needs.sections-split-returns-in_err-now-goal {𝓁}
+unfolding sections_from
+sections-split-returns-in_err-now known = grind_qf
+
+pub sections-split-lines-preserved {𝓁} : needs.sections-split-lines-preserved-goal {𝓁}
+unfolding sections_from
+sections-split-lines-preserved known = grind_qf
+
+pub sections-split-returns {𝓁} : needs.sections-split-returns-goal {𝓁}
+unfolding sections_from
+sections-split-returns known = grind_qf
+
+pub sections-twice-names-init {𝓁} : needs.sections-twice-names-init-goal {𝓁}
+sections-twice-names-init known = knows_none known.args.names.now known.new-seen.result known.new-seen.ensures.value
+
+pub sections-twice-names-preserved {𝓁} : needs.sections-twice-names-preserved-goal {𝓁}
+sections-twice-names-preserved known =
+    let at = known.names.at in
+    rw known.at.is
+    (knows_more known.args.names.now at known.element-names.value known.names.seen known.borrow-insert.new known.element-names.is
+      known.insert.ensures.value.1 (grind_qf only (known.insert.ensures.value.0, known.if-not-insert.is)) known.names.invariant)
+
+pub sections-twice-returns-then-not-insert-clause-some {𝓁} : needs.sections-twice-returns-then-not-insert-clause-some-goal {𝓁}
+sections-twice-returns-then-not-insert-clause-some known line is =
+    let same : known.element-names.value.line ≡ line = grind_qf only is in
+    subst (IsAgain known.args.names.now) same
+      (is_again known.args.names.now known.names.at known.element-names.value known.names.seen known.element-names.is
+        (grind_qf only (known.insert.ensures.value.0, known.if-not-insert.is)) known.names.invariant)
+
+pub sections-twice-returns-clause-none {𝓁} : needs.sections-twice-returns-clause-none-goal {𝓁}
+sections-twice-returns-clause-none known _ =
+    apart_all known.args.names.now known.names.at known.names.seen omega known.names.invariant
+
+pub sections-keys-rows-preserved {𝓁} : needs.sections-keys-rows-preserved-goal {𝓁}
+sections-keys-rows-preserved known = grind (with_elements, append_assoc known.rows.out)
+
+pub sections-tables-sections-preserved {𝓁} : needs.sections-tables-sections-preserved-goal {𝓁}
+sections-tables-sections-preserved known = grind (with_elements, append_assoc known.sections.out)
+
+pub sections-key_twice-returns-in-Some-clause-some {𝓁} : needs.sections-key_twice-returns-in-Some-clause-some-goal {𝓁}
+unfolding AllApart
+sections-key_twice-returns-in-Some-clause-some known line is all =
+    not_apart (keys known.element-all.value.rows) known.in-Some.field-0 (subst (λ names. IsAgain names known.in-Some.field-0) (known.deref-2.ensures.value ∙ known.keys.ensures.value ∙ ap keys known.deref.ensures.value)
+        (known.twice.ensures.some known.in-Some.field-0 known.in-Some.is))
+      (all known.sections.i known.element-all.value known.element-all.is)
+
+pub sections-key_twice-returns-clause-none {𝓁} : needs.sections-key_twice-returns-clause-none-goal {𝓁}
+unfolding AllApart
+sections-key_twice-returns-clause-none known _ at it is = known.sections.invariant at it (omega (at_bound known.args.all.now at is)) is
+
+pub sections-read-returns-in-Err-clause-takes {𝓁} : needs.sections-read-returns-in-Err-clause-takes-goal {𝓁}
+unfolding IsRead
+sections-read-returns-in-Err-clause-takes known all (utf8, (lines, says, _), _, _) =
+    let same = gave_ok known.args.text.now lines known.read.result known.read.ensures.value utf8 says in
+    absurd (grind_qf only (same, known.in-Err.is))
+
+pub sections-read-returns-in_err-all-clause-takes {𝓁} : needs.sections-read-returns-in_err-all-clause-takes-goal {𝓁}
+unfolding IsRead
+sections-read-returns-in_err-all-clause-takes known all (utf8, (lines, says, is), _, _) =
+    let same = gave_ok known.args.text.now lines known.read.result known.read.ensures.value utf8 says in absurd (grind_qf only (same, known.in-Ok.is, is, known.split-all.ensures.value, known.in_err-all.is))
+
+pub sections-read-returns-in-Some-clause-takes {𝓁} : needs.sections-read-returns-in-Some-clause-takes-goal {𝓁}
+unfolding IsRead
+sections-read-returns-in-Some-clause-takes known all (utf8, (lines, says, is), apart, _) =
+    let same = gave_ok known.args.text.now lines known.read.result known.read.ensures.value utf8 says in
+    let split : known.in_ok-all.field-0 ≡ all = grind_qf only (same, known.in-Ok.is, is, known.split-all.ensures.value, known.in_ok-all.is) in
+    absurd (not_apart (tables all) known.in-Some.field-0
+      (subst (λ names. IsAgain names known.in-Some.field-0) (known.deref-2.ensures.value ∙ known.tables.ensures.value ∙ ap tables (known.deref.ensures.value ∙ split))
+        (known.twice.ensures.some known.in-Some.field-0 known.in-Some.is))
+      apart)
+
+pub sections-read-returns-in-Some-2-clause-takes {𝓁} : needs.sections-read-returns-in-Some-2-clause-takes-goal {𝓁}
+unfolding IsRead
+sections-read-returns-in-Some-2-clause-takes known all (utf8, (lines, says, is), _, apart) =
+    let same = gave_ok known.args.text.now lines known.read.result known.read.ensures.value utf8 says in
+    let split : known.in_ok-all.field-0 ≡ all = grind_qf only (same, known.in-Ok.is, is, known.split-all.ensures.value, known.in_ok-all.is) in
+    absurd (known.key_twice.ensures.some known.in-Some-key_twice.field-0 known.in-Some-key_twice.is
+      (subst AllApart (sym (known.deref-3.ensures.value ∙ split)) apart))
+
+pub sections-read-returns-clause-reads {𝓁} : needs.sections-read-returns-clause-reads-goal {𝓁}
+unfolding IsRead
+sections-read-returns-clause-reads known all is =
+    let same : known.in_ok-all.field-0 ≡ all = grind_qf only is in
+    let (utf8, says) = gave_lines known.args.text.now known.in-Ok.field-0 known.read.result known.read.ensures.value known.in-Ok.is in
+    (utf8, (known.in-Ok.field-0, says, sym known.split-all.ensures.value ∙ known.in_ok-all.is ∙ ap Ok same),
+      subst Apart (known.deref-2.ensures.value ∙ known.tables.ensures.value ∙ ap tables (known.deref.ensures.value ∙ same)) (known.twice.ensures.none known.in-None.is),
+      subst AllApart (known.deref-3.ensures.value ∙ same) (known.key_twice.ensures.none known.in-None-key_twice.is))
+
+pub sections-read-returns-clause-takes {𝓁} : needs.sections-read-returns-clause-takes-goal {𝓁}
+unfolding IsRead
+sections-read-returns-clause-takes known all (utf8, (lines, says, is), _, _) =
+    let same = gave_ok known.args.text.now lines known.read.result known.read.ensures.value utf8 says in
+    let split : known.in_ok-all.field-0 ≡ all = grind_qf only (same, known.in-Ok.is, is, known.split-all.ensures.value, known.in_ok-all.is) in
+    ap Ok split
+
+pub sections-keys-returns {𝓁} : needs.sections-keys-returns-goal {𝓁}
+sections-keys-returns known = grind (with_elements, append-nil known.rows.out)
+
+pub sections-tables-returns {𝓁} : needs.sections-tables-returns-goal {𝓁}
+sections-tables-returns known = grind (with_elements, append-nil known.sections.out)

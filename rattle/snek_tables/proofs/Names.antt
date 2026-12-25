@@ -1,0 +1,159 @@
+-- A set that has all names up to one.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use equals_itself, nat_total, text_total, then_total, tied, total_on
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_take
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsTotalOrder, Less, Ordering, and_then, is_eq, list_cmp, nat_cmp
+from Rattle.snek_tables.specs.Sections use Apart, AreSame, IsAgain
+from Rattle.snek_tables.types use sections-Name as Name
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, entries, has, is_some, lookup
+from Rattle.std.specs.Lemmas.Ordered use lookup-inserted
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from native.List use elements, get_elem?, length, lengths, take, take_of_length-le
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Key : Type 0
+Key = ℕ × RefValue (List ℕ)
+
+abbrev pub key : Name → Key
+key it = (it.of, it.text)
+
+-- As a pair's own `cmp` has it.
+abbrev pub by_key : (x y : Key) → Ordering
+by_key x y = and_then (nat_cmp x.0 y.0) (and_then (list_cmp nat_cmp x.1.now y.1.now) Equal)
+
+none_total : IsTotalOrder {A = Key} (λ _ _. Equal)
+none_total = record { antisymm = λ _ _. refl; trans = λ _ _ _ is _. is; congr = λ _ _ _ _. refl }
+
+by_key_total : IsTotalOrder by_key
+by_key_total = then_total (total_on (λ (it : Key). it.0) nat_total) (then_total (total_on (λ (it : Key). it.1.now) text_total) none_total)
+
+same_text : (x y : List ℕ) → list_cmp nat_cmp x y ≡ Equal → x ≡ y
+same_text [] [] _ = refl
+same_text [] (_ ∷ _) is = absurd (grind only is)
+same_text (_ ∷ _) [] is = absurd (grind only is)
+same_text (x ∷ xs) (y ∷ ys) is = grind (is, same_text xs ys)
+
+nothing_more : (order : Ordering) → and_then order Equal ≡ Equal → order ≡ Equal
+nothing_more Less is = is
+nothing_more Equal is = is
+nothing_more Greater is = is
+
+same_key : (a b : Name) → by_key (key a) (key b) ≡ Equal → AreSame a b
+same_key a b is = go (nat_cmp a.of b.of) refl is
+  where
+    go : (order : Ordering) → nat_cmp a.of b.of ≡ order → and_then order (and_then (list_cmp nat_cmp a.text.now b.text.now) Equal) ≡ Equal → AreSame a b
+    go Less _ is = absurd (grind_qf only is)
+    go Greater _ is = absurd (grind_qf only is)
+    go Equal of is = (grind only of, same_text a.text.now b.text.now (nothing_more (list_cmp nat_cmp a.text.now b.text.now) is))
+
+equal_keys : (a b : Name) → AreSame a b → is_eq (by_key (key a) (key b)) ≡ true
+equal_keys a b (of, text) =
+    subst (λ it. is_eq (and_then (nat_cmp a.of it) (and_then (list_cmp nat_cmp a.text.now b.text.now) Equal)) ≡ true) of
+      (subst (λ it. is_eq (and_then (nat_cmp a.of a.of) (and_then (list_cmp nat_cmp a.text.now it) Equal)) ≡ true) text
+        (ap is_eq (equals_itself by_key_total (key a))))
+
+in_first : (names : List Name) (count i : ℕ) (it : Name) → get_elem? (take count names) i ≡ Some it → (i < count) × (get_elem? names i ≡ Some it)
+in_first names count i it is =
+    let below : i < count = let bound = at_bound (take count names) i is in grind (lengths, bound) in
+    (below, sym (at_take names count i below) ∙ is)
+
+abbrev pub Seen : Type 0
+Seen = BTreeMap Key Unit
+
+-- It has those before `at`, which are apart, and nothing else.
+pub Knows : List Name → ℕ → Seen → Type 0
+Knows names at seen =
+    ((i : ℕ) (it : Name) → i < at → get_elem? names i ≡ Some it → has (by_key (key it)) seen ≡ true)
+      × ((sought : Name) → has (by_key (key sought)) seen ≡ true → (i : ℕ) × (it : Name) × (i < at) × (get_elem? names i ≡ Some it) × AreSame it sought)
+      × Apart (take at names)
+
+pub knows_none : (names : List Name) (seen : Seen) → entries seen ≡ [] → Knows names 0 seen
+unfolding Knows Apart
+knows_none names seen none =
+    (λ i it below _. absurd (omega only below),
+      λ sought is. absurd (grind_qf only (sym is ∙ ap (λ it. is_some (lookup (by_key (key sought)) it)) none)),
+      λ i j a b is _ _. absurd (grind (elements, is)))
+
+is_some_after : (same : Bool) (old : Option (Unit {0})) → is_some (cond same (Some tt) old) ≡ (same || is_some old)
+is_some_after true _ = refl
+is_some_after false _ = refl
+
+has_after : (it : Name) (old new : Seen) → Alters by_key old new (by_key (key it)) (Some (key it, tt)) (Some tt) → (sought : Name)
+    → has (by_key (key sought)) new ≡ (is_eq (by_key (key sought) (key it)) || has (by_key (key sought)) old)
+has_after it old new alters sought =
+    ap (λ list. is_some (lookup (by_key (key sought)) list)) alters.1
+      ∙ ap is_some (lookup-inserted by_key_total (key it) tt (key sought) (entries old) alters.0.0.ascends)
+      ∙ is_some_after (is_eq (by_key (key sought) (key it))) (lookup (by_key (key sought)) (entries old))
+
+same_seen : (a b : Name) (seen : Seen) → AreSame a b → has (by_key (key a)) seen ≡ has (by_key (key b)) seen
+same_seen a b seen (of, text) =
+    ap (λ it. has (by_key (it, a.text)) seen) of
+      ∙ ap (λ (it : List ℕ). has (by_key (b.of, record { now = it })) seen) text
+
+pub knows_more : (names : List Name) (at : ℕ) (it : Name) (old new : Seen) → get_elem? names at ≡ Some it
+    → Alters by_key old new (by_key (key it)) (Some (key it, tt)) (Some tt) → has (by_key (key it)) old ≡ false
+    → Knows names at old → Knows names (at + 1) new
+unfolding Knows Apart
+knows_more names at it old new is alters fresh (each, known, apart) = (each_more, known_more, apart_more)
+  where
+    after : (sought : Name) → has (by_key (key sought)) new ≡ (is_eq (by_key (key sought) (key it)) || has (by_key (key sought)) old)
+    after = has_after it old new alters
+    each_more : (i : ℕ) (one : Name) → i < at + 1 → get_elem? names i ≡ Some one → has (by_key (key one)) new ≡ true
+    each_more i one below found =
+        let cases : (i < at) ⊎ (i ≡ at) = omega only below in
+        elim cases [
+          | inl low ↦ let old_one = each i one low found in grind_qf only (after one, old_one)
+          | inr last ↦
+            let same : one ≡ it = grind_qf only (sym found ∙ ap (get_elem? names) last ∙ is) in
+            let equal = equal_keys one it (ap (λ it. it.of) same, ap (λ it. it.text.now) same) in
+            grind_qf only (after one, equal)
+        ]
+    known_more : (sought : Name) → has (by_key (key sought)) new ≡ true
+      → (i : ℕ) × (one : Name) × (i < at + 1) × (get_elem? names i ≡ Some one) × AreSame one sought
+    known_more sought there = go (is_eq (by_key (key sought) (key it))) refl (sym (after sought) ∙ there)
+      where
+        go : (same : Bool) → is_eq (by_key (key sought) (key it)) ≡ same → (same || has (by_key (key sought)) old) ≡ true
+          → (i : ℕ) × (one : Name) × (i < at + 1) × (get_elem? names i ≡ Some one) × AreSame one sought
+        go true same _ = let (of, text) = same_key sought it (tied (by_key (key sought) (key it)) same) in (at, it, omega, is, (sym of, sym text))
+        go false _ there = let (i, one, below, found, same) = known sought there in (i, one, omega only below, found, same)
+    not_before : (i : ℕ) (one : Name) → i < at → get_elem? names i ≡ Some one → ¬ AreSame one it
+    not_before i one low found same = grind_qf only (each i one low found, same_seen one it old same, fresh)
+    apart_more : (i j : ℕ) (a b : Name) → get_elem? (take (at + 1) names) i ≡ Some a → get_elem? (take (at + 1) names) j ≡ Some b → AreSame a b → i ≡ j
+    apart_more i j a b is_a is_b same =
+        let a_at = in_first names (at + 1) i a is_a in
+        let b_at = in_first names (at + 1) j b is_b in
+        let cases_i : (i < at) ⊎ (i ≡ at) = omega only a_at.0 in
+        let cases_j : (j < at) ⊎ (j ≡ at) = omega only b_at.0 in
+        elim cases_i [
+          | inl low_i ↦ elim cases_j [
+            | inl low_j ↦ apart i j a b (at_take names at i low_i ∙ a_at.1) (at_take names at j low_j ∙ b_at.1) same
+            | inr last ↦
+              let is_it : b ≡ it = grind_qf only (sym b_at.1 ∙ ap (get_elem? names) last ∙ is) in
+              absurd (not_before i a low_i a_at.1 (subst (AreSame a) is_it same))
+          ]
+          | inr first ↦ elim cases_j [
+            | inl low_j ↦
+              let is_it : a ≡ it = grind_qf only (sym a_at.1 ∙ ap (get_elem? names) first ∙ is) in
+              absurd (not_before j b low_j b_at.1 (subst (AreSame b) is_it (sym same.0, sym same.1)))
+            | inr last ↦ first ∙ sym last
+          ]
+        ]
+
+pub is_again : (names : List Name) (at : ℕ) (it : Name) (seen : Seen) → get_elem? names at ≡ Some it → has (by_key (key it)) seen ≡ true
+    → Knows names at seen → IsAgain names it.line
+unfolding Knows IsAgain
+is_again names at it seen is there (_, known, apart) =
+    let (before, one, below, found, same) = known it there in (before, at, one, it, below, found, is, same, apart, refl)
+
+pub apart_all : (names : List Name) (at : ℕ) (seen : Seen) → length names ≤ at → Knows names at seen → Apart names
+unfolding Knows
+apart_all names at seen all (_, _, apart) = subst Apart (take_of_length-le names all) apart
+
+pub not_apart : (names : List Name) (line : ℕ) → IsAgain names line → ¬ Apart names
+unfolding IsAgain Apart
+not_apart names line (before, at, one, it, below, is_one, is_it, same, _, _) apart =
+    let equal = apart before at one it is_one is_it same in absurd (omega only (below, equal))

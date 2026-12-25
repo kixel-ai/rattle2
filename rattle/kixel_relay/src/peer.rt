@@ -3,7 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use kixel_net::{Identity, Path};
-use kixel_route::{Attr, Broadcast, Claim, Edit, Id, Key, NodeName, Offer, Port, Rank, Rev};
+use kixel_route::{Broadcast, Claim, Edit, Id, Key, NodeName, Offer, Port, Rank, Rev};
+
+use crate::backlog::Backlog;
+use crate::stands::Told;
 
 /// One neighbour.
 #[derive(Clone, Drop)]
@@ -18,8 +21,8 @@ pub struct Peer {
     pub draining: bool,
     /// Its transport reports it stale, until it is live again.
     pub stale: bool,
-    /// This node is leaving the session: every route over it, either way, ranks as draining. That says nothing about
-    /// either node, so neither is named draining to the mesh. Lasts, unlike `stale`.
+    /// This node is leaving the session: every route over it, either way, ranks as draining. Lasts, unlike `stale`, which
+    /// the neighbour being heard again clears.
     pub leaving: bool,
     /// Its first marker arrived: what it sends now answers what this node asked.
     pub answering: bool,
@@ -37,14 +40,11 @@ pub struct Peer {
     pub given: BTreeMap<Path, BTreeMap<Identity, Claim>>,
     /// Claims this node announced to it, by path, as an endpoint or across a grant.
     pub told: BTreeMap<Path, BTreeMap<Identity, Told>>,
-}
-
-/// What a neighbour was told at one path.
-#[derive(Clone, Drop, PartialEq, Eq)]
-pub struct Told {
-    pub claim: Claim,
-    /// The path of the claim it stands for: the one told at, or a broader one presented there.
-    pub from: Path,
+    /// How many of them are broader than the prefix they are told at: held once for each such prefix, however few claims
+    /// they are ([`Router::presented`](crate::Router::presented)).
+    pub presented: usize,
+    /// What it asked for and has yet to be told.
+    pub backlog: Backlog,
 }
 
 /// The claim a lost broadcast showed, kept while it waits out the debounce so a neighbour that asks meanwhile is told it
@@ -123,28 +123,6 @@ pub struct Known {
     pub items: BTreeMap<Broadcast, Claim>,
 }
 
-/// The copies of an ended claim that stood when its end arrived: past a grant, each was announced again under another
-/// claimant, so its end comes later by its own way. Each is held back until its holder ends it; a holder ends its copy
-/// before it claims again, as a claimant's floors and a neighbour's stream order them, so a claim announced again is
-/// never held back.
-#[derive(Clone, Drop, PartialEq, Eq)]
-pub struct Ended {
-    /// The newest epoch ended.
-    pub epoch: u64,
-    /// The claimants whose claim is a copy.
-    pub origins: BTreeSet<NodeName>,
-    /// The neighbours whose given claim is a copy.
-    pub peers: BTreeSet<Key>,
-}
-
-/// Who holds a copy of a claim at a node: a claimant it knows through a route, or a neighbour that gave it across a
-/// grant.
-#[derive(Clone, Copy, Drop)]
-pub enum Holder {
-    Origin(NodeName),
-    Peer(Key),
-}
-
 /// Pairs of relays in the order they were added, each once.
 #[derive(Clone, Drop, Default)]
 pub struct Loose {
@@ -186,28 +164,4 @@ impl Loose {
 pub struct Ways {
     pub routes: Vec<(Key, Rank, bool)>,
     pub best: Option<Key>,
-}
-
-/// A claim lost or ended, with what it was a copy of.
-#[derive(Clone, Drop)]
-pub struct Copy {
-    pub broadcast: Broadcast,
-    pub of: (Id, u64),
-    pub epoch: u64,
-}
-
-/// What a copy of a claim says of its publisher's run.
-pub fn epoch(item: Attr) -> u64 {
-    item.epoch
-}
-
-/// Every broadcast filed at these paths.
-pub fn broadcasts_in<V>(entries: Vec<(&Path, &BTreeMap<Identity, V>)>) -> Vec<Broadcast> {
-    let mut all = Vec::new();
-    for (path, claims) in entries {
-        for identity in claims.keys() {
-            all.push((path.clone(), identity.clone()));
-        }
-    }
-    all
 }

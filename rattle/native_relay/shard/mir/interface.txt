@@ -740,14 +740,15 @@ public_type kixel_route::claim::Claim {
     field "priority" "i8" public
     doc The lowest link priority between the two.
     field "draining" "bool" public
-    doc The way to the publisher crosses a node that sent GOAWAY.
+    doc The way to the publisher crosses a draining session.
     field "unavailable" "bool" public
     doc No way to the publisher reaches it from the node that told it, which keeps it, as its reader shows it, while the
     doc claim may return. Set only on a claim told to an endpoint or scoped neighbour, and on one a scoped neighbour's
     doc adopter announces.
     field "chain" "Vec<NodeId>" public
     doc Each relay it entered or left a routing domain by, the first first: the one that announced it, then each grant's
-    doc exporter and adopter, a relay that is both named once.
+    doc exporter and adopter, a relay that is both named once. The relay that took it from a client counts as its announcer,
+    doc ahead of what the client named.
     field "marked" "bool" public
     doc It crossed a marked link on its way to the node that told it, so it is never told over another, as a marked
     doc route is never sent: set where a node takes a claim over a marked link, and kept wherever the claim travels from
@@ -981,6 +982,7 @@ public_type moq_coding::Order {
     implements "Eq"
     drop "moq_coding::Order::impl-Drop::drop"
 }
+crate moq_framing
 crate moq_ietf
 crate moq_lite
 public_type moq_lite::datagram::Datagrams {
@@ -1425,6 +1427,7 @@ crate track_datagrams
 crate track_demand
 crate track_late
 crate track_engine
+crate track_subscriber
 crate moq_track
 crate worker
 public_type worker::engine::Reader {

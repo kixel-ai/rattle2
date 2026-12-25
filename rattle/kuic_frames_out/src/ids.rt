@@ -1,0 +1,84 @@
+//! Connection IDs, given and retired, and tokens for later connections.
+
+use kuic_base::varint::VarInt;
+use kuic_cids::CidState;
+use kuic_frame::{NewConnectionId, NewToken, RetireConnectionId};
+use kuic_resend::{IssuedCid, Retransmits, ThinRetransmits};
+use kuic_timing::stats::FrameStats;
+use std::net::SocketAddr;
+
+/// The frame that gives an ID of ours, unless the peer retired it since. Only path 0 is there.
+fn given(issued: &IssuedCid, ids: &CidState) -> Option<NewConnectionId> {
+    if issued.path.0 != 0 || !ids.is_active(issued.sequence) {
+        return None;
+    }
+    let sequence = VarInt::from_u64(issued.sequence).ok()?;
+    // One that was lost while its batch expired asks for no more than its own number (RFC 9000, section 19.15).
+    let retire = VarInt::from_u64(ids.retire_prior_to().min(issued.sequence)).ok()?;
+    NewConnectionId::new(None, sequence, retire, issued.id, issued.reset_token)
+}
+
+/// Writes NEW_CONNECTION_ID, the one that was queued last first.
+pub fn write_given(ids: &CidState, pending: &mut Retransmits, sent: &mut ThinRetransmits, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
+    ensures { specs.Stays end out.old out.new }
+{
+    'given: while let Some(issued) = pending.new_cids.pop() {
+        let Some(frame) = given(&issued, ids) else { continue };
+        if end.saturating_sub(out.len()) <= frame.size_bound() {
+            pending.new_cids.push(issued);
+            break;
+        }
+        frame.write(out);
+        sent.get_or_create().new_cids.push(issued);
+        stats.new_connection_id = stats.new_connection_id.saturating_add(1);
+    }
+}
+
+/// Writes RETIRE_CONNECTION_ID, the one that was queued last first.
+pub fn write_retired(pending: &mut Retransmits, sent: &mut ThinRetransmits, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
+    ensures { specs.Stays end out.old out.new }
+{
+    'retired: while let Some((path, number)) = pending.pop_retired() {
+        let (0, Ok(sequence)) = (path.0, VarInt::from_u64(number)) else { continue };
+        let frame = RetireConnectionId { path: None, sequence };
+        if end.saturating_sub(out.len()) <= frame.size_bound() {
+            pending.add_retired(path, number);
+            break;
+        }
+        frame.write(out);
+        sent.get_or_create().add_retired(path, number);
+        stats.retire_connection_id = stats.retire_connection_id.saturating_add(1);
+    }
+}
+
+/// Makes the tokens that validate an address in a later connection.
+pub trait Tokens {
+    /// One for this address, or `None` if there is no key for it, as for a client.
+    fn issue(&mut self, remote: SocketAddr) -> Option<Vec<u8>>;
+}
+
+/// A longer token fits no packet.
+const LONGEST: usize = 1 << 14;
+
+/// Writes NEW_TOKEN. One for an address that the path has left is dropped, as only that address could use it.
+pub fn write_tokens<T: Tokens>(tokens: &mut T, remote: SocketAddr, pending: &mut Retransmits, sent: &mut ThinRetransmits, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
+    ensures { specs.Stays end out.old out.new }
+{
+    'tokens: while let Some(address) = pending.new_tokens.pop() {
+        if address != remote {
+            continue;
+        }
+        let Some(token) = tokens.issue(address) else { break };
+        if token.len() >= LONGEST {
+            break;
+        }
+        let frame = NewToken { token: &token };
+        if end.saturating_sub(out.len()) <= frame.size() {
+            pending.new_tokens.push(address);
+            break;
+        }
+        frame.write(out);
+        sent.get_or_create().new_tokens.push(address);
+        stats.new_token = stats.new_token.saturating_add(1);
+    }
+}

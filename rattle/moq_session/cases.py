@@ -1,4 +1,4 @@
-"""Prints inputs, each as hexadecimal, for the functions of `cases.rt` and `announcing.rt`: random scripts, and conversations of
+"""Prints inputs, each as hexadecimal, for the functions of `cases.rt`, `announcing.rt`, `life.rt` and `naming.rt`: random scripts, and conversations of
 a peer that says what it may, in any order and pieces, and much that it may not. The interpreter runs all functions on all of
 them."""
 
@@ -7,7 +7,7 @@ import random
 random.seed(11)
 
 # The streams of `peer_cases` in the order that they get their places: the peer's first, then ours.
-FIRST, SETUP, ANNOUNCED, INFO, ASKED = range(5)
+FIRST, SETUP, ANNOUNCED, INFO, ASKED, LISTED = range(6)
 
 
 def varint(value):
@@ -121,8 +121,8 @@ class Talk:
     def open(self, is_bidi):
         self.script += bytes([0 if is_bidi else 16])
         # Ours come after its first.
-        self.streams += 1 if self.streams else 5
-        return 0 if self.streams == 5 else self.streams - 1
+        self.streams += 1 if self.streams else 6
+        return 0 if self.streams == 6 else self.streams - 1
 
     def send(self, stream, data):
         """In pieces."""
@@ -241,7 +241,50 @@ def saying():
     return bytes(talk.script)
 
 
+def listed(kind, name):
+    return typed(0, kind, bytes([len(name)]) + name, bytes([2, 128, 0]) if kind else PROPERTIES)
+
+
+def left(is_finished, kind, name):
+    return typed(1 + is_finished, kind, bytes([len(name)]) + name)
+
+
+def tracks(name, tail=bytes([0, 0, 0])):
+    return typed(8, bytes([len(name)]) + name, tail)
+
+
+# The peer's SETUP allows a TRACKS_INCOMPLETE.
+RESYNC = varint(1) + message(1, 8, 0)
+LISTINGS = [
+    listed(0, b"v"), listed(0, b"v"), listed(1, b"v"), listed(0, b""), listed(1, b"a"), listed(0, b"n" * 70),
+    left(0, 0, b"v"), left(1, 0, b"v"), left(0, 1, b"v"), left(1, 1, b"a"), typed(4), typed(4), typed(5), typed(5), typed(3),
+    bytes([255] * 9), typed(0, 2, bytes([1]) + b"v"),
+]  # fmt: skip
+
+
+def listing():
+    """The peer lists its tracks, in an order that is right more often than not, and asks for ours."""
+    talk = Talk()
+    setup = talk.open(False)
+    said = [listed(0, b"v"), listed(1, b"v"), typed(4), left(0, 0, b"v"), listed(0, b"v"), typed(5), left(1, 1, b"v"), typed(4)]
+    for _ in range(random.choice([0, 0, 1, 2])):
+        said[random.randrange(len(said))] = random.choice(LISTINGS)
+    steps = [(LISTED, it) for it in said[: random.randrange(1, len(said) + 1)]]
+    # Its SETUP may come late.
+    steps.insert(random.choice([0, 0, 0, random.randrange(len(steps) + 1)]), (setup, random.choice([RESYNC, RESYNC, SAID])))
+    for at, data in steps:
+        talk.send(at, data)
+    if random.random() < 0.6:
+        random.choice([talk.end, talk.end, talk.reset, talk.stop])(LISTED)
+    for _ in range(random.randrange(3)):
+        stream = talk.open(True)
+        talk.send(stream, random.choice([tracks(b"a"), tracks(b"a"), tracks(b"c/d"), tracks(b"x"), tracks(b"a", bytes([1, 105, 0, 0]))]))
+        if random.random() < 0.3:
+            random.choice([talk.end, talk.reset, talk.stop])(stream)
+    return bytes(talk.script)
+
+
 cases = [random.randbytes(4 + size) for size in range(0, 150, 2)]
-for make in [subscribed, subscribing, anything, announcing, announcing, saying]:
+for make in [subscribed, subscribing, anything, announcing, announcing, saying, listing, listing]:
     cases += [make() for _ in range(45)]
 print(*dict.fromkeys(it.hex() for it in cases), sep="\n")

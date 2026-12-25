@@ -6,7 +6,7 @@ A peer may ask `moq_session` for any number of ranges of a track, and add, remov
 
 ## Plan
 
-- One or two crates take the place of `session_tracks`' `Publication`, on the subscription of [the newest group first](/quest/m11/moq-track-newest-first.md), which finds and orders the groups. The messages are in `moq_lite`, with `LiveRanges` for the edits.
+- One or two crates take the place of `session_tracks`' `Publication`, on [`track_subscriber`](/rattle/track_subscriber), which finds and orders the groups. The messages are in `moq_lite`, with `LiveRanges` for the edits.
 - **Answers:** each range gets one START, which no update resolves again, and the track one END. After the peer's FIN the rest is still served, so SUBSCRIBE with a FIN is a request of one round trip.
 - **Order:** a group goes out at the highest priority of the ranges that want it, in that one's order. That holds for groups under way too, after an update and once a live join's max age is over. Today an update only reaches later groups.
 - **Age:** only what live joins alone want gets too old, by the largest max age among them. What a history range wants never does.
@@ -15,11 +15,6 @@ A peer may ask `moq_session` for any number of ranges of a track, and add, remov
 - **Limits:** the ranges and their bytes for each session. A peer that wants more hears NOT_SUPPORTED on that stream, and what the draft calls a violation closes the session.
 - **Prove** besides, for any ranges and edits: no group gets two streams, none is named twice, and each that was passed got a stream, a cover or a name.
 - **Plant** a group that two ranges get twice, a loss without a name, a history group that gets too old, and an update that resolves a range again.
-
-## Required
-
-- [Share the stream table of both sessions](/quest/m11/moq-lite-session/stream-table.md) - its streams are in there
-- [Read a track's newest group first, over several ranges](/quest/m11/moq-track-newest-first.md) - it finds and orders the groups
 
 ## Related
 

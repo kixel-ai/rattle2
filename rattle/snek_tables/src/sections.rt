@@ -1,0 +1,222 @@
+//! The lines of a `snek.toml` by the table that each is in, all of which it can have, and none twice.
+
+use crate::keys::{Kind, Of, Table, fits, is, kind_of, table_of};
+use snek_toml::lines::{Line, Value, What, read as lines_of};
+use snek_toml::tokens;
+use std::collections::BTreeSet;
+
+/// `KEY = VALUE`
+#[derive(Drop)]
+pub struct Row<'a> {
+    pub line: u64,
+    pub key: &'a [u8],
+    pub value: Value<'a>,
+}
+
+/// A header, and what is below it.
+#[derive(Drop)]
+pub struct Section<'a> {
+    /// The header's, or 0 for what comes before the first.
+    pub line: u64,
+    pub table: Table<'a>,
+    pub rows: Vec<Row<'a>>,
+}
+
+/// Why a manifest is refused.
+#[derive(Clone, Copy)]
+pub enum Wrong {
+    /// It isn't in the part of TOML that we read.
+    Toml(tokens::Why),
+    /// There is no such table.
+    NoTable,
+    /// The table has no such key.
+    NoKey,
+    /// The key takes no such value.
+    NotThat,
+    /// This table was there before.
+    TableTwice,
+    /// This key was there before, in the same table.
+    KeyTwice,
+    /// The table lacks this key, or isn't there.
+    Lacks(&'static [u8]),
+    /// This can't be the name of a crate.
+    NoName,
+    /// Nobody can be given this as a release or a repository.
+    NoWord,
+    /// This isn't the 40 digits of a commit.
+    NoCommit,
+    /// This isn't a plain path to something below.
+    NoPath,
+    /// `[foreign]` beside `[rs]`: we would translate a crate that calls foreign code.
+    ForeignRs,
+    /// `[c]` beside one of those.
+    OtherThanC,
+    /// `[oracle]` has no `harness`, so nothing would read the rest.
+    NoHarness,
+    /// Its `harness` needs either a `checkout` or what is `ported`.
+    NoSources,
+}
+
+/// That, and in which line. What a table lacks has that of its header, or 0 if that isn't there.
+#[derive(Clone, Copy)]
+pub struct Fault {
+    pub line: u64,
+    pub wrong: Wrong,
+}
+
+/// A name with the number of what it is of, and the line that it is in.
+#[derive(Clone, Copy)]
+pub struct Name<'a> {
+    pub of: u8,
+    pub text: &'a [u8],
+    pub line: u64,
+}
+
+/// The sections of a text, the first of which is what comes before any header. It takes time that is linear in the text, but for a
+/// logarithm in the keys of a table and in the tables.
+pub fn read<'a>(of: Of, text: &'a [u8]) -> Result<Vec<Section<'a>>, Fault>
+    ensures reads { (all : _) → result ≡ Ok all → specs.IsRead of text.now all }
+    ensures takes { (all : _) → specs.IsRead of text.now all → result ≡ Ok all }
+{
+    let lines = match lines_of(text) {
+        Ok(lines) => lines,
+        Err(fault) => return Err(Fault { line: fault.line, wrong: Wrong::Toml(fault.why) }),
+    };
+    let all = split(of, lines)?;
+    if let Some(line) = twice(&tables(&all)) {
+        return Err(Fault { line, wrong: Wrong::TableTwice });
+    }
+    if let Some(line) = key_twice(&all) {
+        return Err(Fault { line, wrong: Wrong::KeyTwice });
+    }
+    Ok(all)
+}
+
+/// The line of a key that is there twice in one of these, if any is.
+fn key_twice(all: &[Section<'_>]) -> Option<u64>
+    ensures none { result ≡ None → specs.AllApart all.now }
+    ensures some { (line : _) → result ≡ Some line → ¬ specs.AllApart all.now }
+{
+    let mut i = 0;
+    'sections: while i < all.len() {
+        if let Some(line) = twice(&keys(&all[i].rows)) {
+            return Some(line);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn keys<'a>(rows: &[Row<'a>]) -> Vec<Name<'a>>
+    ensures { result ≡ specs.keys rows.now }
+{
+    let mut out = Vec::new();
+    'rows: for row in rows {
+        out.push(Name { of: 0, text: row.key, line: row.line });
+    }
+    out
+}
+
+/// Which table each is of, but for the lists of benchmarks, of which there can be any number.
+fn tables<'a>(all: &[Section<'a>]) -> Vec<Name<'a>>
+    ensures { result ≡ specs.tables all.now }
+{
+    let mut out = Vec::new();
+    'sections: for it in all {
+        if let Some((of, text)) = number(it.table) {
+            out.push(Name { of, text, line: it.line });
+        }
+    }
+    out
+}
+
+/// What tells a table from others, unless there can be many of it.
+pub fn number<'a>(table: Table<'a>) -> Option<(u8, &'a [u8])>
+    ensures { result ≡ specs.number table }
+{
+    Some(match table {
+        Table::Bench => return None,
+        Table::Top => (0, &[]),
+        Table::Rs => (1, &[]),
+        Table::StandIns => (2, &[]),
+        Table::Wrappers => (3, &[]),
+        Table::C => (4, &[]),
+        Table::Exports => (5, &[]),
+        Table::Imports => (6, &[]),
+        Table::Js => (7, &[]),
+        Table::Foreign => (8, &[]),
+        Table::Oracle => (9, &[]),
+        Table::Files => (10, &[]),
+        Table::FilesOf(text) => (11, text),
+        Table::Prover => (12, &[]),
+        Table::Stdlib => (13, &[]),
+        Table::Upstreams => (14, &[]),
+        Table::Upstream(text) => (15, text),
+        Table::Pins(text) => (16, text),
+    })
+}
+
+/// The sections of these lines, the first of which is what comes before any header.
+fn split<'a>(of: Of, lines: Vec<Line<'a>>) -> Result<Vec<Section<'a>>, Fault>
+    ensures { result ≡ specs.sections of lines }
+{
+    let mut done = Vec::new();
+    let mut now = Section { line: 0, table: Table::Top, rows: Vec::new() };
+    'lines: for line in lines {
+        match line.what {
+            What::Table(names) => {
+                let next = headed(of, line.number, &names, false)?;
+                done.push(now);
+                now = next;
+            }
+            What::Item(names) => {
+                let next = headed(of, line.number, &names, true)?;
+                done.push(now);
+                now = next;
+            }
+            What::Set(key, value) => now = with(of, now, Row { line: line.number, key, value })?,
+        }
+    }
+    done.push(now);
+    Ok(done)
+}
+
+/// What starts with this header.
+fn headed<'a>(of: Of, line: u64, names: &[&'a [u8]], is_item: bool) -> Result<Section<'a>, Fault>
+    ensures { result ≡ specs.headed of line names.now is_item }
+{
+    match table_of(of, names, is_item) {
+        Some(table) => Ok(Section { line, table, rows: Vec::new() }),
+        None => Err(Fault { line, wrong: Wrong::NoTable }),
+    }
+}
+
+/// The section with one more row, if it can have that.
+fn with<'a>(of: Of, mut now: Section<'a>, row: Row<'a>) -> Result<Section<'a>, Fault>
+    ensures { result ≡ specs.with of now row }
+{
+    let Some(kind) = kind_of(of, now.table, row.key) else {
+        return Err(Fault { line: row.line, wrong: Wrong::NoKey });
+    };
+    if !fits(kind, &row.value) {
+        return Err(Fault { line: row.line, wrong: Wrong::NotThat });
+    }
+    now.rows.push(row);
+    Ok(now)
+}
+
+/// The line of the first of these names that is there before, if any is. It takes time that is linear in them but for a logarithm.
+pub fn twice(names: &[Name<'_>]) -> Option<u64>
+    ensures none { result ≡ None → specs.Apart names.now }
+    ensures some { (line : _) → result ≡ Some line → specs.IsAgain names.now line }
+{
+    let mut seen: BTreeSet<(u8, &[u8])> = BTreeSet::new();
+    let mut at = 0;
+    'names: while at < names.len() {
+        if !seen.insert((names[at].of, names[at].text)) {
+            return Some(names[at].line);
+        }
+        at += 1;
+    }
+    None
+}

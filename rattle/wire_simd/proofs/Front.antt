@@ -1,0 +1,226 @@
+-- One varint at the front of bytes that have room for any, eight of them, and the run that they make up.
+from RattleGenerated.Prelude use ThisTarget
+mod Front ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_and, suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.core.specs.Numbers.Simd as Simd
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.kuic_base.specs use ReadsVarint
+from Rattle.kuic_base.specs.Lemmas.Varints use Bytes, read1, read2, read4, read8
+from Rattle.wire_simd.crate.needs use
+    scalar-front-returns-goal, scalar-read_eight-eight-preserved-goal, vectors-read_varints-read-preserved-goal
+from Rattle.wire_simd.crate.invariants use ReadUpTo
+from Rattle.wire_simd.crate.proofs.Slices use replaced, replaced-one
+from Rattle.wire_simd.crate.proofs.Varints use ReadsVarints-append, ReadsVarints-one, reads-more, shorts
+from Rattle.wire_simd.specs use HasRead, ReadsFront, ReadsVarints
+from native.Bits use bit_and-two-pow-sub-one
+from native.Bool use ltb
+from native.List use
+    drop, drop-drop, drop_left, get_elem?, length, length-append, length-drop, length-take_of_le, replicate, set, take, take-add,
+    take-append-drop, take_left
+from native.Nat use mul-le-mul_right
+from std.Bool use true
+from std.List use List, [], append_assoc, map, zip_with, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Bytes make up a number that they have room for.
+below : (bytes : List ℕ) → Bytes bytes → of_big_endian bytes < 256 ^ length bytes
+below [] _ = omega
+below (byte ∷ rest) each =
+    let first : byte < 256 = each 0 byte refl in
+    let more = below rest (λ at it is. each (suc at) it is) in
+    let most : byte * 256 ^ length rest ≤ 255 * 256 ^ length rest = mul-le-mul_right (256 ^ length rest) (omega first) in
+    omega (most, more)
+
+-- What the first byte adds to a number, and what the others do.
+split : (count : ℕ) (bytes : List ℕ) (head : ℕ) → length bytes ≡ suc count → Bytes bytes → get_elem? bytes 0 ≡ some head
+    → (low : ℕ) × (of_big_endian bytes ≡ head * 256 ^ count + low) × low < 256 ^ count
+split count [] _ long _ _ = absurd (omega long)
+split count (byte ∷ rest) head long each first =
+    let size : length rest ≡ count = omega long in
+    let is : byte ≡ head = grind_qf only first in
+    (of_big_endian rest, ap (λ n. byte * 256 ^ n + of_big_endian rest) size ∙ ap (λ b. b * 256 ^ count + of_big_endian rest) is,
+      subst (λ n. of_big_endian rest < 256 ^ n) size (below rest (λ at it is. each (suc at) it is)))
+
+-- To mask the tag off is to subtract it.
+untag2 : (bytes : List ℕ) (head : ℕ) → length bytes ≡ 2 → Bytes bytes → get_elem? bytes 0 ≡ some head → 64 ≤ head → head < 128
+    → bit_and (of_big_endian bytes) 16383 ≡ of_big_endian bytes - 2 ^ 14
+untag2 bytes head long each first from to =
+    let (low, is, small) = split 1 bytes head long each first in
+    bit_and-two-pow-sub-one 14 (of_big_endian bytes) ∙ omega (is, small, from, to)
+
+untag4 : (bytes : List ℕ) (head : ℕ) → length bytes ≡ 4 → Bytes bytes → get_elem? bytes 0 ≡ some head → 128 ≤ head → head < 192
+    → bit_and (of_big_endian bytes) 1073741823 ≡ of_big_endian bytes - 2 ^ 31
+untag4 bytes head long each first from to =
+    let (low, is, small) = split 3 bytes head long each first in
+    bit_and-two-pow-sub-one 30 (of_big_endian bytes) ∙ omega (is, small, from, to)
+
+untag8 : (bytes : List ℕ) (head : ℕ) → length bytes ≡ 8 → Bytes bytes → get_elem? bytes 0 ≡ some head → 192 ≤ head → head < 256
+    → bit_and (of_big_endian bytes) 4611686018427387903 ≡ of_big_endian bytes - 3 * 2 ^ 62
+untag8 bytes head long each first from to =
+    let (low, is, small) = split 7 bytes head long each first in
+    bit_and-two-pow-sub-one 62 (of_big_endian bytes) ∙ omega (is, small, from, to)
+
+-- The first bytes of all are a varint, and the others are what follows.
+taken : (count : ℕ) (all bytes : List ℕ) (value : ℕ) → bytes ≡ take count all → count ≤ length all → count ≤ 8 → ReadsVarint bytes value
+    → ReadsFront all value (drop count all)
+taken count all bytes value is within small reads =
+    (bytes, reads, sym (take-append-drop count all) ∙ ap (λ it. it ++ drop count all) (sym is),
+      omega (ap length is, length-take_of_le count all within, small))
+
+first-of : (count : ℕ) (all : List ℕ) {head : ℕ} → get_elem? all 0 ≡ some head → get_elem? (take (suc count) all) 0 ≡ some head
+first-of count [] is = is
+first-of count (_ ∷ _) is = is
+
+pub scalar-front-returns {𝓁} : scalar-front-returns-goal {𝓁}
+scalar-front-returns known =
+    let all = known.args.bytes.now in
+    let head = known.element-bytes.value in
+    let first = known.element-bytes.is in
+    let long = known.requires in
+    let Goal = λ (it : _). ReadsFront all it.0 it.1.now in
+    elim known.if-first-lt128.branch [
+      inl way ↦ elim way.if-first-lt64.branch [
+        inl one ↦
+          let bytes = take 1 all in
+          let reads = read1 bytes head (length-take_of_le 1 all (omega long)) (first-of 0 all first) one.if-first-lt64.is in
+          let same : of_big_endian bytes ≡ head = grind_qf only (first, first-of 0 all first, length-take_of_le 1 all (omega long)) in
+          subst Goal (sym (way.value-is ∙ one.value-is))
+            (subst (ReadsFront all head) (sym one.split_at.ensures.rest)
+              (taken 1 all bytes head refl (omega long) omega (subst (ReadsVarint bytes) same reads)))
+        | inr two ↦
+          let bytes = two.copy_chunk_at.result in
+          let is : bytes ≡ take 2 all = two.copy_chunk_at.ensures.value in
+          let front : get_elem? bytes 0 ≡ some head = ap (λ it. get_elem? it 0) is ∙ first-of 1 all first in
+          let size = two.copy_chunk_at.range-length in
+          let each = two.copy_chunk_at.range-items in
+          let value = ap (λ n. bit_and n 16383) two.from_be_bytes.ensures.value.0
+            ∙ untag2 bytes head size each front two.if-first-lt64.is way.if-first-lt128.is in
+          subst Goal (sym (way.value-is ∙ two.value-is))
+            (subst (ReadsFront all _) (sym two.split_at-else-first-lt64.ensures.rest)
+              (taken 2 all bytes _ is (omega long) omega
+                (subst (ReadsVarint bytes) (sym value) (read2 bytes head size each front two.if-first-lt64.is way.if-first-lt128.is))))
+      ]
+      | inr way ↦ elim way.if-first-lt192.branch [
+        inl four ↦
+          let bytes = four.copy_chunk_at-then-first-lt192.result in
+          let is : bytes ≡ take 4 all = four.copy_chunk_at-then-first-lt192.ensures.value in
+          let front : get_elem? bytes 0 ≡ some head = ap (λ it. get_elem? it 0) is ∙ first-of 3 all first in
+          let size = four.copy_chunk_at-then-first-lt192.range-length in
+          let each = four.copy_chunk_at-then-first-lt192.range-items in
+          let value = ap (λ n. bit_and n 1073741823) four.from_be_bytes-then-first-lt192.ensures.value.0
+            ∙ untag4 bytes head size each front way.if-first-lt128.is four.if-first-lt192.is in
+          subst Goal (sym (way.value-is ∙ four.value-is))
+            (subst (ReadsFront all _) (sym four.split_at-then-first-lt192.ensures.rest)
+              (taken 4 all bytes _ is (omega long) omega
+                (subst (ReadsVarint bytes) (sym value) (read4 bytes head size each front way.if-first-lt128.is four.if-first-lt192.is))))
+        | inr eight ↦
+          let bytes = eight.copy_chunk_at-else-first-lt192.result in
+          let is : bytes ≡ take 8 all = eight.copy_chunk_at-else-first-lt192.ensures.value in
+          let front : get_elem? bytes 0 ≡ some head = ap (λ it. get_elem? it 0) is ∙ first-of 7 all first in
+          let size = eight.copy_chunk_at-else-first-lt192.range-length in
+          let each = eight.copy_chunk_at-else-first-lt192.range-items in
+          let high = known.ranges-first.first in
+          let value = ap (λ n. bit_and n 4611686018427387903) eight.from_be_bytes-else-first-lt192.ensures.value.0
+            ∙ untag8 bytes head size each front eight.if-first-lt192.is high in
+          subst Goal (sym (way.value-is ∙ eight.value-is))
+            (subst (ReadsFront all _) (sym eight.split_at-else-first-lt192.ensures.rest)
+              (taken 8 all bytes _ is long omega
+                (subst (ReadsVarint bytes) (sym value) (read8 bytes head size each front eight.if-first-lt192.is high))))
+      ]
+    ]
+
+pub scalar-read_eight-eight-preserved {𝓁} : scalar-read_eight-eight-preserved-goal {𝓁}
+scalar-read_eight-eight-preserved known =
+    let (read, whole, reads, short, long, _) = known.eight.invariant in
+    let (first, is, front, size) = known.front-value.ensures.value in
+    let values = known.eight.values in
+    let count = known.eight.count in
+    let value = known.front-value.result.0 in
+    let below : count < 8 = known.eight-test.is in
+    let (same, taken, _) = replaced-one values count value (omega (below, long)) in
+    let next : take known.count.result (set values count value) ≡ take count values ++ [ value ] =
+      ap (λ n. take n (set values count value)) known.count.is ∙ taken in
+    (read ++ first,
+      whole ∙ ap (λ it. read ++ it) front ∙ sym (append_assoc read first known.front-value.result.1.now),
+      subst (ReadsVarints (read ++ first)) (sym next)
+        (ReadsVarints-append read first (take count values) [ value ] reads (ReadsVarints-one first value is)),
+      omega (length-append read first, short, size, known.count.is), same ∙ long, omega (below, known.count.is))
+
+-- Eight more varints, which are the front of the rest.
+reads-block : (bytes old new rest after block values : List ℕ) (count : ℕ)
+    → ReadUpTo bytes old rest count → rest ≡ block ++ after → ReadsVarints block values → length values ≡ 8 → count + 8 ≤ length old
+    → new ≡ take count old ++ values ++ drop (count + 8) old
+    → ReadUpTo bytes new after (count + 8) × (length new ≡ length old)
+reads-block bytes old new rest after block values count (so_far, from, long) whole reads eight fits is =
+    let used = length bytes - length rest in
+    let end = length bytes - length after in
+    let size : length rest ≡ length block + length after = ap length whole ∙ length-append block after in
+    let ends : end ≡ used + length block = omega (size, long) in
+    let here : drop used bytes ≡ block ++ after = sym from ∙ whole in
+    let piece = replaced old new values count (count + 8) (omega eight) fits is in
+    ((reads-more bytes old new block values used end count (count + 8) so_far piece fits reads
+        (ap (λ n. take n bytes) ends ∙ take-add used (length block) bytes
+          ∙ ap (λ it. take used bytes ++ it) (ap (take (length block)) here ∙ take_left block after))
+        omega,
+      sym (ap (λ n. drop n bytes) ends ∙ sym (drop-drop (length block) used bytes) ∙ ap (drop (length block)) here ∙ drop_left block after),
+      omega (size, long)), piece.0)
+
+-- What a slice of all bytes leaves is the rest of them.
+resumes : (bytes values : List ℕ) (count used : ℕ) → HasRead bytes values count used → ReadUpTo bytes values (drop used bytes) count
+resumes bytes values count used so_far =
+    let back : length bytes - length (drop used bytes) ≡ used = omega (length-drop used bytes, so_far.1) in
+    (subst (HasRead bytes values count) (sym back) so_far, ap (λ n. drop n bytes) (sym back), omega (length-drop used bytes))
+
+pub vectors-read_varints-read-preserved {𝓁} : vectors-read_varints-read-preserved-goal {𝓁}
+vectors-read_varints-read-preserved known =
+    let bytes = known.args.bytes.now in
+    let old = known.read.values in
+    let rest = known.read.rest.now in
+    let count = known.read.count in
+    let (so_far, long, room) = known.read.invariant in
+    let fits : count + 8 ≤ length old = omega (known.if-room-ge8.is, room) in
+    let Goal = λ (new after : List ℕ). ReadUpTo bytes new after (count + 8) × (length new ≡ length old) in
+    let done : Goal known.if-all.values known.if-all.rest.now = elim known.if-all.branch [
+        inl way ↦
+          let block = known.copy_chunk_at.result in
+          let eight = known.copy_chunk_at.range-length in
+          let lanes = known.from_array-block.ensures.value in
+          let small : Simd.all (zip_with ltb block (replicate 8 64)) ≡ true =
+            sym (known.all.ensures.value ∙ ap Simd.all (known.simd_lt.ensures.value ∙ ap₂ (zip_with ltb) lanes known.splat.ensures.value))
+            ∙ way.if-all.is in
+          let found = shorts block 8 eight small in
+          let written : way.chunk_at_mut.result.new ≡ block =
+            way.end-value ∙ way.to_array-chunk_at_mut.ensures.value ∙ way.cast.ensures.value ∙ ap (map _) lanes ∙ found.1 in
+          let whole : rest ≡ block ++ way.split_at-rest.result.1.now =
+            sym (take-append-drop 8 rest) ∙ ap₂ (λ a b. a ++ b) (sym known.copy_chunk_at.ensures.value) (sym way.split_at-rest.ensures.rest) in
+          subst (λ it. Goal it known.if-all.rest.now) (sym way.values-is)
+            (subst (λ it. Goal way.borrow-chunk_at_mut.new it.now) (sym way.rest-is)
+              (reads-block bytes old way.borrow-chunk_at_mut.new rest way.split_at-rest.result.1.now block block count so_far whole found.0 eight fits
+                (way.chunk_at_mut.ensures.after (ap length written ∙ eight) ∙ ap (λ it. take count old ++ it ++ drop (count + 8) old) written)))
+        | inr way ↦
+          let both : Goal way.if-len-ge64.values way.if-len-ge64.rest.now = elim way.if-len-ge64.branch [
+              inl many ↦
+                let slice = many.borrow-chunk_at_mut-then-len-ge64.new in
+                let eight = many.read_eight-rest.ensures.long in
+                let (block, whole, reads) = many.read_eight-rest.ensures.reads in
+                subst (λ it. Goal it way.if-len-ge64.rest.now) (sym many.values-is)
+                  (subst (λ it. Goal slice it.now) (sym many.rest-is)
+                    (reads-block bytes old slice rest many.read_eight-rest.result.now block many.chunk_at_mut-then-len-ge64.result.new count so_far whole
+                      reads eight fits (many.chunk_at_mut-then-len-ge64.ensures.after eight)))
+              | inr few ↦
+                let slice = few.borrow-read_until.new in
+                let read = few.read_until-read.result in
+                let full : read.count ≡ count + 8 = omega (few.if-count-stop.is, few.stop.is, few.read_until-read.ensures.room) in
+                subst (λ it. Goal it way.if-len-ge64.rest.now) (sym few.values-is)
+                  (subst (λ it. Goal slice it.now) (sym few.rest-is)
+                    (subst (λ it. Goal slice it) (sym few.split_at-rest-else-len-ge64.ensures.rest)
+                      (resumes bytes slice (count + 8) read.used
+                          (subst (λ n. HasRead bytes slice n read.used) full few.read_until-read.ensures.so_far),
+                        few.read_until-read.ensures.room.0)))
+            ] in
+          subst (λ it. Goal it known.if-all.rest.now) (sym way.values-is) (subst (λ it. Goal way.if-len-ge64.values it.now) (sym way.rest-is) both)
+      ] in
+    (subst (ReadUpTo bytes known.if-all.values known.if-all.rest.now) (sym known.count.is) done.0, done.1 ∙ long, room ∙ sym done.1)

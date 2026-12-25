@@ -108,8 +108,12 @@ pub fn answer(
     let mut rows = BTreeMap::new();
     let mut groups: BTreeMap<(&str, &str), Group> = BTreeMap::new();
     for row in &asked.rows {
+        let mut target = known(host, &row.target)?;
+        if target.name == "neon" && host.arch == "aarch64" && foreign(host, &target).is_some() {
+            // An ARM Mac's own build has the same registers.
+            target = known(host, "debug")?;
+        }
         // rustc refuses the one mistake for a target that a Mac can't run.
-        let target = known(host, &row.target)?;
         // Such a build is for the host itself, so it wouldn't have the mistake.
         if let (Some(why), None) = (foreign(host, &target), &target.triple) {
             rows.insert(row.name.clone(), Answered::Foreign(why));

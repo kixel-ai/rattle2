@@ -1,0 +1,43 @@
+-- What a listing says when it has nothing to write, and what may follow what in one.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.session_lists.types use hearing-Hearing, hearing-News, listing-Listing, shelf-Shelf
+from Rattle.lite_parts.specs use HasRoom
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, length, true, ◌⊎◌
+from RattleOwnership.References use RefValue
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- ---- What this side tells
+
+-- The peer was told all that there is of a broadcast, and SYNCED if that is all. A broadcast that ended has nothing left but
+-- the end.
+abbrev pub Told : listing-Listing → Option (RefValue shelf-Shelf) → (resync : Bool) → Type 0
+Told _ None _ = ⊥
+Told it (Some shelf) resync =
+  (length shelf.now.tracks ≤ it.told)
+    × (shelf.now.is_complete ≡ true → it.says.synced ≡ true)
+    × (resync ≡ true → shelf.now.is_complete ≡ it.says.synced)
+
+-- There is no room for a message, or nothing is left to say.
+abbrev pub Rests : listing-Listing → Option (RefValue shelf-Shelf) → (resync : Bool) → Type 0
+Rests it shelf resync = HasRoom it.says → (it.gone ≡ []) × Told it shelf resync
+
+-- ---- What a peer tells
+
+-- The bytes of all names.
+abbrev pub total : List (List ℕ × Unit {0}) → ℕ
+total [] = 0
+total (first ∷ rest) = length first.0 + total rest
+
+-- Whether news may come now, and what is known then. SYNCED comes once, and again only after an INCOMPLETE.
+abbrev pub Next : (old new : hearing-Hearing) → hearing-News → Type 0
+Next old new hearing-News.Synced = (old.synced ≡ false) × (new.synced ≡ true) × (new.is_over ≡ false)
+Next old new hearing-News.Incomplete = (old.synced ≡ true) × (new.synced ≡ false) × (new.is_over ≡ false)
+Next old new hearing-News.Ended = (new.synced ≡ old.synced) × (new.is_over ≡ true)
+Next old new (hearing-News.Refused _) = (new.synced ≡ old.synced) × (new.is_over ≡ true)
+Next old new _ = (new.synced ≡ old.synced) × (new.is_over ≡ false)
+
+-- News that is there stays, and none comes after the end.
+abbrev pub Follows : (old new : hearing-Hearing) → Type 0
+Follows old new = (it : hearing-News) → new.news ≡ Some it → (old.news ≡ Some it) ⊎ ((old.is_over ≡ false) × Next old new it)

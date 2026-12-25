@@ -14,12 +14,13 @@ use alloc::{format, vec};
 mod test;
 
 /// These have tests that no generated crate is in, which `quest.toml` runs by themselves. `record`, its `marks` and `ffi-replay` have none.
-pub const TOOLS: [&str; 15] = [
+pub const TOOLS: [&str; 16] = [
     "ffi-replay",
     "marks",
     "migrate",
     "mir2js",
     "mir2llvm",
+    "mir2llvm-tv",
     "mir2rs",
     "parity",
     "rattle-ir",

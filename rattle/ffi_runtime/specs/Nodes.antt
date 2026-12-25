@@ -3,8 +3,7 @@ from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
 pub from Rattle.core.specs.Threads.Algebra.Halves use count
 from Rattle.core.specs.Threads.Algebra.Parts use Owned
 from Rattle.ffi_runtime.specs.Gate use
-    Event, Phase, Refusal, State, alone, bit, encode, fills, holds, is_borrowed, is_exclusive, is_loan, is_moved, is_outlived,
-    leaves, lent, limit, moved, refuses, releases, replay, shares, taken, takes
+    Event, Phase, Refusal, State, alone, bit, encode, fills, holds, is_borrowed, is_exclusive, is_loan, is_moved, is_outlived, leaves, lent, limit, moved, refuses, releases, renews, replay, returns, shares, taken, takes
 from Rattle.ffi_runtime.specs.Life use Life, Piece
 from Rattle.ffi_runtime.types use
     Alone, Borrowed, Ends, Exclusive, Full, Lent, Moved, Outlived, Shares, Taken, gate-Fill, gate-Gate, gate-Hold, gate-Phase,
@@ -169,9 +168,9 @@ Whose of turn atom phase lends = IsTurn turn of.turn of.link lends × (count tur
 
 abbrev pub Takes : Gate → Take → Type 0
 Takes old (gate-Take.Refused new status) = Leads old takes new × Refuses (refuses (now old) takes) (some status)
-Takes old (gate-Take.Goes new turn idle) =
-    Leads old takes new × (refuses (now old) takes ≡ none) × (idle ≡ (now old).atom)
-      × Whose (names old) turn idle (taken (is_loan (now old).phase)) (link_code idle (is_loan (now old).phase))
+Takes old (gate-Take.Goes new turn idle loan) =
+    Leads old takes new × (refuses (now old) takes ≡ none) × (idle ≡ (now old).atom) × (loan ≡ is_loan (now old).phase)
+      × Whose (names old) turn idle (taken loan) (link_code idle loan)
 
 abbrev pub IsHold : Gate → (at : ℕ) (exclusive : Bool) → Hold → Type 0
 IsHold old at exclusive (gate-Hold.Refused new status) =
@@ -220,8 +219,17 @@ abbrev pub Held-Value : Type 0
 Held-Value = node-Held ℕ Piece
 
 -- What a use that has the value alone gives back, if it left the value as it was, lent it anew, or moved it out.
-abbrev pub IsTaken : Names → Turn → (idle : ℕ) → Type 0
-IsTaken of turn idle = (loan : _) × Whose of turn idle (taken loan) (link_code idle loan)
+abbrev pub IsTaken : Names → Turn → (idle : ℕ) (loan : Bool) → Type 0
+IsTaken of turn idle loan = Whose of turn idle (taken loan) (link_code idle loan)
+
+-- What the value was lent as is no loan any more, and only the epoch doesn't say so yet.
+abbrev pub IsLooked : Names → Turn → (idle : ℕ) (loan : Bool) → Type 0
+IsLooked of turn idle loan = Whose of turn idle (taken loan) (link_code idle false)
+
+-- How a use ends that had the value alone but only looked at it: a loan is over, as after a use that shares the value.
+abbrev pub looked : (idle : ℕ) (loan : Bool) → Event
+looked _ false = returns
+looked idle true = renews false idle
 
 abbrev pub IsRenewed : Names → Turn → (loan : Bool) (fresh : ℕ) → Type 0
 IsRenewed of turn loan fresh = (atom : _) × (was : _) × Whose of turn atom (taken was) (link_code fresh loan)
@@ -238,20 +246,19 @@ release_of (node-Held.Shares _) = leaves
 release_of (node-Held.Alone _ _) = releases
 
 -- The answer is the machine's, after all that happened before. If it is no refusal, the use gets what it needs.
-abbrev pub TookTurn : Names → (since : Log) → Result (Turn × ℕ) Status → Log → Type 0
+abbrev pub TookTurn : Names → (since : Log) → Result (Turn × ℕ × Bool) Status → Log → Type 0
 TookTurn of since answer seen =
     (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
       × Extends since (record { name = of.log; items = past }) × by past answer
   where
-    by : List Model → Result (Turn × ℕ) Status → Type 0
+    by : List Model → Result (Turn × ℕ × Bool) Status → Type 0
     by past (Err status) = Refuses (refuses (replay past) takes) (some status)
-    by past (Ok (turn, idle)) =
-        let loan = is_loan (replay past).phase in
-        (refuses (replay past) takes ≡ none) × (idle ≡ (replay past).atom)
+    by past (Ok (turn, idle, loan)) =
+        (refuses (replay past) takes ≡ none) × (idle ≡ (replay past).atom) × (loan ≡ is_loan (replay past).phase)
           × Whose of turn idle (taken loan) (link_code idle loan)
 
-abbrev pub as_turn : Result Reserved Status → Result (Turn × ℕ) Status
-as_turn (Ok it) = Ok (it.turn, it.idle)
+abbrev pub as_turn : Result Reserved Status → Result (Turn × ℕ × Bool) Status
+as_turn (Ok it) = Ok (it.turn, it.idle, it.loan)
 as_turn (Err status) = Err status
 
 -- The reservation is this node's.

@@ -1,9 +1,9 @@
 -- How far a walk of `walks.rt` is. What it promises is `IsStrange` alone, and the rest is how its proof goes.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.ffi_cases.types use walks-Walk
-from Rattle.ffi_runtime.specs.Gate use Event, Phase, State, empties, limit, next, refuses, replay, takes
-from Rattle.ffi_runtime.specs.Nodes use Refuses
-from Rattle.ffi_runtime.specs.Objects use End
+from Rattle.ffi_runtime.specs.Gate use Event, Phase, State, empties, is_loan, limit, next, refuses, replay, takes
+from Rattle.ffi_runtime.specs.Nodes use Names, Refuses
+from Rattle.ffi_runtime.specs.Objects use End, Looks
 from Rattle.ffi_runtime.types use gate-Status, object-End
 from Rattle.history.specs use Log
 from RattleGenerated.Prelude use Err, Ok, Result, ◌⊎◌
@@ -59,6 +59,11 @@ At it steps moved phase at lent =
       × (IsStrange it
         ⊎ (((replay it.last.items).phase ≡ phase) × ((replay it.last.items).epoch ≡ (replay it.first.items).epoch + moved)
           × ((replay it.last.items).epoch < limit) × (at ≡ (replay it.first.items).epoch + lent)))
+
+-- What a use that only looks knows: whose value it is, and whether that stood lent as a `&mut` before.
+abbrev pub Knows : {T : Type 0} → Names → walks-Walk → Result (Looks T) gate-Status → walks-Walk → Type 0
+Knows of old (Ok it) new = (it.node.now ≡ of) × (IsStrange new ⊎ (it.loan ≡ is_loan (replay old.last.items).phase))
+Knows _ _ (Err _) _ = Unit {0}
 
 abbrev pub Answers : walks-Walk → (answer expected : Option gate-Status) → Type 0
 Answers it answer expected = IsStrange it ⊎ (answer ≡ expected)

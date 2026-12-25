@@ -19,7 +19,7 @@ pub struct Keep<T> {
     ghost fits: { of.of.lend.node.now ≡ object.node.now },
 }
 
-impl<T> Handle<T> {
+impl<T: Send> Handle<T> {
     #[inline]
     #[partial]
     pub fn new(value: Box<T>) -> (Handle<T>, Seen)
@@ -28,15 +28,9 @@ impl<T> Handle<T> {
         let (object, seen) = Object::new(value);
         (Handle { object: Arc::new(object) }, seen)
     }
+}
 
-    #[inline]
-    #[total]
-    pub fn object(&self) -> &Object<T>
-        ensures { result.now ≡ self.now.object }
-    {
-        self.object.as_ref()
-    }
-
+impl<T: Sync> Handle<T> {
     /// A use begins that shares the value for as long as whoever gets this likes.
     #[inline]
     #[partial]
@@ -48,6 +42,16 @@ impl<T> Handle<T> {
             Err(status) => (Err(status), seen),
             Ok(of) => (Ok(Keep { object: self.object.clone(), of }), seen),
         }
+    }
+}
+
+impl<T> Handle<T> {
+    #[inline]
+    #[total]
+    pub fn object(&self) -> &Object<T>
+        ensures { result.now ≡ self.now.object }
+    {
+        self.object.as_ref()
     }
 
     /// C gives it up. All that the value lent ends now. The value comes out, unless a `Keep` has it, whose end gives it back.

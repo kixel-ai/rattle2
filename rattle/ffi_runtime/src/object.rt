@@ -3,7 +3,7 @@
 //! The value's place has a lock of its own, which only a thread takes that has the node's lock or the value alone.
 
 ghost { from Rattle.ffi_runtime.specs.Objects use Alone, Began, Closes, IsContent, IsObject, IsPlace, Keys, keys };
-ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, IsEmptied, IsLink, Took, lent_for, link_code, names, now };
+ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, IsEmptied, IsLink, IsLooked, Took, lent_for, link_code, looked, names, now };
 
 use crate::gate::{Fill, Gate, Rest, Start, Status, Take, Turn};
 use crate::kept::{Kept, Lent};
@@ -100,25 +100,17 @@ fn unlink(one: Half, other: Half) -> (Half, Half)
     (one, other)
 }
 
-/// Two halves of one link say the same.
-#[inline]
-#[total]
-fn compare(one: Half, other: Half) -> (Half, Half)
-    requires { one.name ≡ other.name }
-    ensures counts { specs.nodes.count one ≡ specs.nodes.count other }
-    ensures one { (result.0.name ≡ one.name) × (specs.nodes.count result.0 ≡ specs.nodes.count one) }
-    ensures other { (result.1.name ≡ other.name) × (specs.nodes.count result.1 ≡ specs.nodes.count other) }
-{
-    let (mut one, mut other) = (one, other);
-    one.update(&mut other);
-    (one, other)
-}
-
-/// A look at a value that a use has alone and hasn't touched yet, such as before a call moves it.
+/// A use that has the value alone, but only as a `&`, such as of one that isn't `Sync`, or before a call moves it. A `&mut` that the
+/// value lent is over, as the use may have moved what that leads to.
 pub struct Looks<T> {
-    taken: Reserved,
-    lent: Lent<T>,
-    ghost fits: { lent.atom ≡ taken.idle },
+    pub(crate) node: &'static Node,
+    pub(crate) turn: Turn,
+    pub(crate) idle: Idle,
+    /// Whether the value was lent as a `&mut`.
+    pub(crate) loan: bool,
+    pub(crate) lent: Lent<T>,
+    ghost looks: { IsLooked node.now turn idle loan },
+    ghost fits: { lent.atom ≡ idle },
 }
 
 /// What becomes of an object whose owner gives it up.
@@ -155,11 +147,11 @@ impl<T> Shared<T> {
     }
 }
 
-impl<T: 'static> Shared<T> {
-    /// Lends a part of the value, for as long as the value stays as it is.
+impl<T: Sync + 'static> Shared<T> {
+    /// Lends a part of the value, for as long as the value stays as it is, to any thread.
     #[inline]
     #[partial]
-    pub fn lend<U: 'static, F: FnOnce(&T) -> &[U] + Unconditional>(self, part: F) -> (Shared<T>, Ref<U>)
+    pub fn lend<U: Sync + 'static, F: FnOnce(&T) -> &[U] + Unconditional>(self, part: F) -> (Shared<T>, Ref<U>)
         ensures same { result.0 ≡ self }
         ensures lender { result.1.lend ≡ self.of.lend }
         ensures part { F-FnOnce.post part (record { now = self.lent.value }) (record { now = result.1.part.value }) }
@@ -178,26 +170,20 @@ impl<T> Looks<T> {
     pub fn get(&self) -> &T
         ensures { result.now ≡ self.now.lent.value }
     {
-        self.lent.get_alone(&self.taken.idle)
+        self.lent.get_alone(&self.idle)
     }
 
-    /// The use goes on, and may move the value or change it.
-    #[inline]
-    #[total]
-    pub fn end(self) -> Reserved
-        ensures { result ≡ self.taken }
-    {
-        let Looks { taken, lent: _ } = self;
-        taken
-    }
-
-    /// The use ends, and left the value as it was.
+    /// The use ends, and changed the value at most as a `&` may. So what the value lent stands, but for a `&mut`.
     #[inline]
     #[partial]
     pub fn give_back(self, since: Seen) -> Seen
-        ensures { Happened self.taken.node.now since specs.gate.returns result }
+        ensures { Happened self.node.now since (looked self.idle self.loan) result }
     {
-        self.end().give_back(since)
+        let Looks { node, turn, idle, loan, lent: _ } = self;
+        if loan {
+            return node.renew(turn, false, idle, since).seen();
+        }
+        Reserved { node, turn, idle, loan }.give_back(since)
     }
 }
 
@@ -214,34 +200,8 @@ impl<T> Owned<T> {
     }
 }
 
-impl<T> Object<T> {
-    /// Puts a value into an empty node.
-    #[inline]
-    #[total]
-    fn settle(rest: Rest, turn: Turn, fresh: Idle, link: Half, value: Box<T>) -> (Gate, Inner<T>)
-        requires { specs.objects.Settles rest turn fresh link }
-        ensures gate { (names result.0 ≡ specs.nodes.rest_names rest) × (result.0.log ≡ rest.log) }
-        ensures inner { result.1.link.name ≡ link.name }
-    {
-        let Turn { mine, link: lends } = turn;
-        let (lends, link, fresh) = link_for(lends, link, fresh, false);
-        let (kept, lent) = Kept::new(value, &fresh);
-        (rest.lend(Turn { mine, link: lends }, fresh), Inner { place: Place::Shared(kept, lent), link })
-    }
-
-    #[inline]
-    #[total]
-    fn of(node: &'static Node, inner: Inner<T>) -> Object<T>
-        requires { inner.link.name ≡ node.now.link }
-        ensures { result.node.now ≡ node.now }
-    {
-        let link = Of::of(&inner.link);
-        let life = Idle::new();
-        let its_life = Of::of(&life);
-        let content = KeyedMutex::new(Content { inner: full(inner), over: None, link, life: its_life });
-        Object { node, content, life }
-    }
-
+/// Any thread may use it, and drop the value.
+impl<T: Send> Object<T> {
     /// The value moves in.
     #[inline]
     #[partial]
@@ -280,6 +240,72 @@ impl<T> Object<T> {
                 (Object::of(Node::new(gate), inner), seen)
             }
         }
+    }
+}
+
+impl<T: Sync> Object<T> {
+    /// A direct use begins that shares the value.
+    #[inline]
+    #[partial]
+    pub fn share(&self, since: Seen) -> (Result<Shared<T>, Status>, Seen)
+        ensures { Began self.now.node.now since result.0 result.1 }
+    {
+        let node = self.node;
+        node.step(move |gate|
+            requires { (names gate ≡ node.now) × (names gate ≡ self.now.node.now) }
+            ensures { (names result.0 ≡ names gate) × Began (names gate) since result.1.0 result.1.1 }
+        {
+            match gate.follows(since).share(Idle::new()) {
+                Start::Refused(gate, status) => {
+                    let mut gate = gate;
+                    let seen = gate.witness();
+                    (gate, (Err(status), seen))
+                }
+                Start::Goes(gate, piece) => {
+                    let (mut gate, lent) = self.lent(gate);
+                    let lend = Lend { node, epoch: gate.epoch(), seen: gate.witness() };
+                    let seen = gate.witness();
+                    (gate, (Ok(Shared { of: Use { lend, piece }, lent }), seen))
+                }
+                Start::Ends(rest, turn, ended, fresh) => {
+                    let (turn, value) = self.unlend(turn, ended);
+                    let (turn, lent, fresh) = self.relend(turn, value, fresh, false);
+                    let (mut gate, piece) = rest.share(turn, fresh);
+                    let lend = Lend { node, epoch: gate.epoch(), seen: gate.witness() };
+                    let seen = gate.witness();
+                    (gate, (Ok(Shared { of: Use { lend, piece }, lent }), seen))
+                }
+            }
+        })
+    }
+}
+
+impl<T> Object<T> {
+    /// Puts a value into an empty node.
+    #[inline]
+    #[total]
+    fn settle(rest: Rest, turn: Turn, fresh: Idle, link: Half, value: Box<T>) -> (Gate, Inner<T>)
+        requires { specs.objects.Settles rest turn fresh link }
+        ensures gate { (names result.0 ≡ specs.nodes.rest_names rest) × (result.0.log ≡ rest.log) }
+        ensures inner { result.1.link.name ≡ link.name }
+    {
+        let Turn { mine, link: lends } = turn;
+        let (lends, link, fresh) = link_for(lends, link, fresh, false);
+        let (kept, lent) = Kept::new(value, &fresh);
+        (rest.lend(Turn { mine, link: lends }, fresh), Inner { place: Place::Shared(kept, lent), link })
+    }
+
+    #[inline]
+    #[total]
+    fn of(node: &'static Node, inner: Inner<T>) -> Object<T>
+        requires { inner.link.name ≡ node.now.link }
+        ensures { result.node.now ≡ node.now }
+    {
+        let link = Of::of(&inner.link);
+        let life = Idle::new();
+        let its_life = Of::of(&life);
+        let content = KeyedMutex::new(Content { inner: full(inner), over: None, link, life: its_life });
+        Object { node, content, life }
     }
 
     #[inline]
@@ -330,7 +356,7 @@ impl<T> Object<T> {
                         status => (gate, (Out::Busy(Inner { place, link }, status), seen)),
                     }
                 }
-                Take::Goes(gate, turn, idle) => {
+                Take::Goes(gate, turn, idle, _) => {
                     let Turn { mine, link: lends } = turn;
                     let (lends, link) = unlink(lends, link);
                     let Place::Shared(kept, _) = place else { unreachable!() };
@@ -472,41 +498,6 @@ impl<T> Object<T> {
         (Turn { mine, link: lends }, lent, fresh)
     }
 
-    /// A direct use begins that shares the value.
-    #[inline]
-    #[partial]
-    pub fn share(&self, since: Seen) -> (Result<Shared<T>, Status>, Seen)
-        ensures { Began self.now.node.now since result.0 result.1 }
-    {
-        let node = self.node;
-        node.step(move |gate|
-            requires { (names gate ≡ node.now) × (names gate ≡ self.now.node.now) }
-            ensures { (names result.0 ≡ names gate) × Began (names gate) since result.1.0 result.1.1 }
-        {
-            match gate.follows(since).share(Idle::new()) {
-                Start::Refused(gate, status) => {
-                    let mut gate = gate;
-                    let seen = gate.witness();
-                    (gate, (Err(status), seen))
-                }
-                Start::Goes(gate, piece) => {
-                    let (mut gate, lent) = self.lent(gate);
-                    let lend = Lend { node, epoch: gate.epoch(), seen: gate.witness() };
-                    let seen = gate.witness();
-                    (gate, (Ok(Shared { of: Use { lend, piece }, lent }), seen))
-                }
-                Start::Ends(rest, turn, ended, fresh) => {
-                    let (turn, value) = self.unlend(turn, ended);
-                    let (turn, lent, fresh) = self.relend(turn, value, fresh, false);
-                    let (mut gate, piece) = rest.share(turn, fresh);
-                    let lend = Lend { node, epoch: gate.epoch(), seen: gate.witness() };
-                    let seen = gate.witness();
-                    (gate, (Ok(Shared { of: Use { lend, piece }, lent }), seen))
-                }
-            }
-        })
-    }
-
     /// A use begins that has the value alone, and hasn't touched it. A call that takes many values takes each so first, and gives
     /// all back if one is refused.
     #[inline]
@@ -534,23 +525,23 @@ impl<T> Object<T> {
     #[partial]
     pub fn look(&self, taken: Reserved) -> Looks<T>
         requires { taken.node.now ≡ self.now.node.now }
-        ensures { (result.taken.node ≡ taken.node) × (result.taken.idle ≡ taken.idle) }
+        ensures { (result.node ≡ taken.node) × (result.idle ≡ taken.idle) × (result.loan ≡ taken.loan) }
     {
-        let Reserved { node, turn: Turn { mine, link: lends }, idle } = taken;
+        let Reserved { node, turn: Turn { mine, link: lends }, idle, loan } = taken;
         let (lends, lent, idle) = self.visit(move |inner|
             requires { (loan : _) × (lends.name ≡ inner.link.name) × (specs.nodes.count lends ≡ link_code idle loan) }
             ensures link { result.0.link.name ≡ inner.link.name }
             ensures lends {
-                (result.1.0.name ≡ lends.name) × (specs.nodes.count result.1.0 ≡ specs.nodes.count lends)
+                (result.1.0.name ≡ lends.name) × (specs.nodes.count result.1.0 ≡ link_code idle false)
                 × (result.1.1.atom ≡ idle) × (result.1.2 ≡ idle)
             }
         {
             let Inner { place, link } = inner;
-            let (lends, link) = compare(lends, link);
+            let (lends, link, idle) = link_for(lends, link, idle, false);
             let Place::Shared(kept, lent) = place else { unreachable!() };
             (Inner { place: Place::Shared(kept, lent), link }, (lends, lent, idle))
         });
-        Looks { taken: Reserved { node, turn: Turn { mine, link: lends }, idle }, lent }
+        Looks { node, turn: Turn { mine, link: lends }, idle, loan, lent }
     }
 
     /// All that the value lent ends, though some use may still share it.
@@ -587,7 +578,19 @@ impl<T> Object<T> {
         requires { taken.node.now ≡ self.now.node.now }
         ensures { result.node.now ≡ self.now.node.now }
     {
-        let Reserved { node, turn, idle } = taken;
+        let Reserved { node, turn, idle, loan: _ } = taken;
+        let (turn, value) = self.unlend(turn, idle);
+        Owned { node, turn, value }
+    }
+
+    /// The same for a use that looked at the value first.
+    #[inline]
+    #[partial]
+    pub fn own_looked(&self, looks: Looks<T>) -> Owned<T>
+        requires { looks.node.now ≡ self.now.node.now }
+        ensures { result.node.now ≡ self.now.node.now }
+    {
+        let Looks { node, turn, idle, loan: _, lent: _ } = looks;
         let (turn, value) = self.unlend(turn, idle);
         Owned { node, turn, value }
     }

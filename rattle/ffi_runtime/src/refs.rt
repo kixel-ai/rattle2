@@ -63,7 +63,7 @@ impl<U: 'static> Using<U> {
     /// Lends a part of this part. It names the value that lent this one, so it lasts as long as this one does.
     #[inline]
     #[partial]
-    pub fn lend<V: 'static, F: FnOnce(&[U]) -> &[V] + Unconditional>(self, part: F) -> (Using<U>, Ref<V>)
+    pub fn lend<V: Sync + 'static, F: FnOnce(&[U]) -> &[V] + Unconditional>(self, part: F) -> (Using<U>, Ref<V>)
         ensures same { result.0 ≡ self }
         ensures lender { result.1.lend ≡ self.of.lend }
         ensures part { F-FnOnce.post part (record { now = self.part.value }) (record { now = result.1.part.value }) }

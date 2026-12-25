@@ -71,7 +71,8 @@ pub enum Start {
 /// What becomes of a use that has the value alone. It gets the value's lifetime, of which nobody has a piece.
 pub enum Take {
     Refused(Gate, Status),
-    Goes(Gate, Turn, Idle),
+    /// The last says whether the value is lent as a `&mut`.
+    Goes(Gate, Turn, Idle, bool),
 }
 
 /// What becomes of a use through a borrow.
@@ -275,7 +276,7 @@ impl Gate {
         let Turn { mut mine, link: lends } = turn;
         own.update(&mut mine);
         let phase = Phase::Taken { loan, name };
-        Take::Goes(Gate { epoch, phase, own, link, log }, Turn { mine, link: lends }, idle)
+        Take::Goes(Gate { epoch, phase, own, link, log }, Turn { mine, link: lends }, idle, loan)
     }
 
     /// It ends, and left the value as it was.

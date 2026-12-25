@@ -82,7 +82,9 @@ pub struct Reserved {
     pub(crate) node: &'static Node,
     pub(crate) turn: Turn,
     pub(crate) idle: Idle,
-    ghost fits: { specs.nodes.IsTaken node.now turn idle },
+    /// Whether the value is lent as a `&mut`.
+    pub(crate) loan: bool,
+    ghost fits: { specs.nodes.IsTaken node.now turn idle loan },
 }
 
 /// A use through a borrow, which keeps what lent it from ending the borrow.
@@ -98,7 +100,7 @@ impl Reserved {
     pub fn give_back(self, since: Seen) -> Seen
         ensures { Happened self.node.now since specs.gate.returns result }
     {
-        let Reserved { node, turn, idle } = self;
+        let Reserved { node, turn, idle, loan: _ } = self;
         node.step(move |gate|
             requires {
                 (loan : _) × Whose (names gate) turn idle (specs.gate.taken loan) (specs.nodes.link_code idle loan)
@@ -177,15 +179,15 @@ impl Node {
                     let seen = gate.witness();
                     (gate, (Err(status), seen))
                 }
-                Take::Goes(gate, turn, idle) => {
+                Take::Goes(gate, turn, idle, loan) => {
                     let mut gate = gate;
                     let seen = gate.witness();
-                    (gate, (Ok((turn, idle)), seen))
+                    (gate, (Ok((turn, idle, loan)), seen))
                 }
             }
         });
         match taken {
-            Ok((turn, idle)) => (Ok(Reserved { node: self, turn, idle }), seen),
+            Ok((turn, idle, loan)) => (Ok(Reserved { node: self, turn, idle, loan }), seen),
             Err(status) => (Err(status), seen),
         }
     }

@@ -6,7 +6,7 @@ ghost { from Rattle.ffi_runtime.specs.Nodes use IsAlone, names };
 use crate::gate::Turn;
 use crate::lend::{Entered, Use};
 use crate::node::{Node, Reserved};
-use crate::object::Owned;
+use crate::object::{Looks, Owned};
 use history::Seen;
 
 /// Any use that has the value or a loan of it alone.
@@ -22,7 +22,15 @@ impl Exclusive {
     pub fn reserved(taken: Reserved) -> Exclusive
         ensures { result.node ≡ taken.node }
     {
-        let Reserved { node, turn, idle: _ } = taken;
+        let Reserved { node, turn, idle: _, loan: _ } = taken;
+        Exclusive { node, turn }
+    }
+
+    #[total]
+    pub fn looks<T>(looks: Looks<T>) -> Exclusive
+        ensures { result.node ≡ looks.node }
+    {
+        let Looks { node, turn, idle: _, loan: _, lent: _ } = looks;
         Exclusive { node, turn }
     }
 

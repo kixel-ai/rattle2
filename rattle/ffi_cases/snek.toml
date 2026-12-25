@@ -35,6 +35,7 @@ handles = [
 "ffi_cases::journal::reader_rest" = "reader_rest"
 "ffi_cases::journal::sum" = "journal_sum"
 "ffi_cases::tally::add" = "tally_add"
+"ffi_cases::tally::as_mut" = "tally_as_mut"
 "ffi_cases::tally::free" = "tally_free"
 "ffi_cases::tally::new" = "tally_new"
 "ffi_cases::walks::run" = "walks"

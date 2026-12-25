@@ -4,13 +4,13 @@ mod Steps ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.ffi_cases.specs.Walks use Answers, At, Goes, IsStrange, IsWalk, why
+from Rattle.ffi_cases.specs.Walks use Answers, At, Goes, IsStrange, IsWalk, Knows, why
 from Rattle.ffi_cases.types use walks-Walk
 from Rattle.ffi_runtime.specs.Gate use Event, Phase, Refusal, State, advance, after, after_filled, after_held, after_shared, decode, encode, limit, next, refuses, replay, start, unless,
     alone, empties, fills, holds, is_loan, leaves, lent, moved, releases, renews, retires, returns, shares, taken, takes
 from Rattle.ffi_runtime.specs.Lemmas.Machine use replay_next, replay_none
-from Rattle.ffi_runtime.specs.Nodes use Counts, Entered, Enters, Extends, Filled, Happened, Lend, Names, Refuses, Reserved, Took, status_of
-from Rattle.ffi_runtime.specs.Objects use Began, Shared
+from Rattle.ffi_runtime.specs.Nodes use Counts, Entered, Enters, Extends, Filled, Happened, Lend, Names, Refuses, Reserved, Took, looked, status_of
+from Rattle.ffi_runtime.specs.Objects use Alone, Began, Looks, Shared
 from Rattle.ffi_runtime.specs.Refs use Ref, Using, UsesPart
 from Rattle.ffi_runtime.types use gate-Status
 from Rattle.history.specs use Log
@@ -23,6 +23,25 @@ from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- Either nothing happened in between, or the log is longer than the steps say.
+pub unmoved : {of : Names} {old new : walks-Walk} {event : Event} {past : List Model}
+    → IsWalk old.first old.last old.steps
+    → old.last.name ≡ of.log
+    → new.first ≡ old.first
+    → new.steps ≡ old.steps + 1
+    → new.last ≡ record { name = of.log; items = past ++ [ encode event ] }
+    → Extends old.last (record { name = of.log; items = past })
+    → IsStrange new ⊎ (past ≡ old.last.items)
+unmoved {of} {old} {new} {event} {past} (_, least) named first steps is extends =
+    let before : old.last.items ≡ take (length old.last.items) past = extends named in
+    let short : length old.last.items ≤ length past = omega (ap length before ∙ length-take (length old.last.items) past) in
+    let long : length new.last.items ≡ length past + 1 = ap (λ (it : Log). length it.items) is ∙ length-append past [ encode event ] in
+    let same_first : length new.first.items ≡ length old.first.items = ap (λ (it : Log). length it.items) first in
+    let cases : (length past ≡ length old.last.items) ⊎ (length old.last.items < length past) = omega short in
+    elim cases [
+      inl same ↦ inr (sym (before ∙ ap (λ n. take n past) (sym same) ∙ take-length past))
+      | inr more ↦ inl (inl (omega (more, least, long, same_first, steps)))
+    ]
+
 pub goes : {of : Names} {old new : walks-Walk} {event : Event} {answer : Option gate-Status}
     → IsWalk old.first old.last old.steps
     → old.last.name ≡ of.log
@@ -31,23 +50,21 @@ pub goes : {of : Names} {old new : walks-Walk} {event : Event} {answer : Option 
     → (past : List Model) × (new.last ≡ record { name = of.log; items = past ++ [ encode event ] })
         × Extends old.last (record { name = of.log; items = past }) × Refuses (refuses (replay past) event) answer
     → Goes old event answer new
-goes {of} {old} {new} {event} {answer} (_, least) named first steps (past, is, extends, refused) =
+goes {of} {old} {new} {event} {answer} (walk, least) named first steps (past, is, extends, refused) =
     let before : old.last.items ≡ take (length old.last.items) past = extends named in
     let short : length old.last.items ≤ length past = omega (ap length before ∙ length-take (length old.last.items) past) in
     let long : length new.last.items ≡ length past + 1 = ap (λ (it : Log). length it.items) is ∙ length-append past [ encode event ] in
     let same_first : length new.first.items ≡ length old.first.items = ap (λ (it : Log). length it.items) first in
-    let cases : (length past ≡ length old.last.items) ⊎ (length old.last.items < length past) = omega short in
     (first, steps,
       elim [
         inl more ↦ inl (omega (more, short, long, same_first, steps))
         | inr counted ↦ inr (omega (counted, short, long))
       ],
-      elim cases [
-        inl same ↦
-          let past_is : past ≡ old.last.items = sym (before ∙ ap (λ n. take n past) (sym same) ∙ take-length past) in
+      elim (unmoved {of = of} {old = old} {new = new} {event = event} (walk, least) named first steps is extends) [
+        inl odd ↦ inl odd
+        | inr past_is ↦
           inr (ap (λ (it : Log). replay it.items) is ∙ replay_next past event ∙ ap (λ it. next (replay it) event) past_is,
             subst (λ it. Refuses (refuses (replay it) event) answer) past_is refused)
-        | inr more ↦ inl (inl (omega (more, least, long, same_first, steps)))
       ])
 
 -- ---- An epoch never counts more than what happened
@@ -114,8 +131,34 @@ used (Err _) (past, is, _, before, refused) = (past, is, before, refused)
 pub took_it : {of : Names} {since seen : Log} (answer : Result Reserved gate-Status)
     → Took of since answer seen
     → Answered of since takes (why answer) seen
-took_it (Ok _) ((past, is, before, (goes, _, _)), _) = (past, is, before, went goes)
+took_it (Ok _) ((past, is, before, (goes, _, _, _)), _) = (past, is, before, went goes)
 took_it (Err _) ((past, is, before, refused), _) = (past, is, before, refused)
+
+pub looks : {T : Type 0} {of : Names} {since seen : Log} (answer : Result (Looks T) gate-Status)
+    → Alone of since answer seen
+    → Answered of since takes (why answer) seen
+looks (Ok _) (past, is, before, (goes, _, _, _)) = (past, is, before, went goes)
+looks (Err _) (past, is, before, refused) = (past, is, before, refused)
+
+-- What it knows of a loan is so of the log before it, if nothing else happened.
+pub knows : {T : Type 0} {of : Names} {old new : walks-Walk} (answer : Result (Looks T) gate-Status)
+    → IsWalk old.first old.last old.steps
+    → old.last.name ≡ of.log
+    → new.first ≡ old.first
+    → new.steps ≡ old.steps + 1
+    → Alone of old.last answer new.last
+    → Knows of old answer new
+knows (Err _) _ _ _ _ _ = tt
+knows {of} {old} {new} (Ok it) walk named first steps (_, is, before, (_, whose, _, loan)) =
+    (whose,
+      elim (unmoved {of = of} {old = old} {new = new} {event = takes} walk named first steps is before) [
+        inl odd ↦ inl odd
+        | inr past_is ↦ inr (loan ∙ ap (λ items. is_loan (replay items).phase) past_is)
+      ])
+
+pub never : {now : State} {idle : ℕ} (loan : Bool) → refuses now (looked idle loan) ≡ none
+never false = refl
+never true = refl
 
 pub entered : {it : Lend} {since seen : Log} (answer : Result Entered gate-Status)
     → Enters it since answer seen
@@ -161,6 +204,27 @@ to {old} {new} {event} {answer} up (counted, is) (first, stepped, still, goes) d
             ]
         ]
     ]
+
+-- Where a walk is after a use that looked at a value which stood lent: that loan is over.
+pub ends_loan : {T : Type 0} {of : Names} {before old new : walks-Walk} {it : Looks T} {steps moved at lend uses : ℕ}
+    → At before steps moved (lent true uses) at lend
+    → Goes before takes none old
+    → Knows of before (Ok it) old
+    → At old (steps + 1) moved (taken true) at lend
+    → Goes old (looked it.idle it.loan) none new
+    → At new (steps + 1 + 1) (moved + 1) (lent false 0) at lend
+ends_loan {before} {old} {new} {it} (_, was) (_, _, still, _) (_, loan) at_old goes =
+    let is_so : IsStrange old ⊎ (it.loan ≡ true) =
+        elim was [
+          inl odd ↦ inl (still odd)
+          | inr (phase, _, _, _) ↦ elim loan [ inl odd ↦ inl odd | inr is ↦ inr (is ∙ ap is_loan phase) ]
+        ] in
+    let as_so : Goes old (looked it.idle true) none new =
+        elim is_so [
+          inl odd ↦ (goes.0, goes.1, goes.2, inl (goes.2 odd))
+          | inr is ↦ subst (λ it_is. Goes old (looked it.idle it_is) none new) is goes
+        ] in
+    (to {old = old} {new = new} {event = renews false it.idle} {expected = none} 1 at_old as_so (λ _ _ _ _ _ _. (refl, refl, refl))).0
 
 pub at_start : {of : Names} {it : walks-Walk} {seen : Log} → Filled of seen → it.first ≡ seen → it.last ≡ seen → it.steps ≡ 0
     → At it 0 0 (lent false 0) (replay it.first.items).epoch 0

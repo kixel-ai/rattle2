@@ -255,11 +255,19 @@ public_fn ffi_cases::tally::new {
     clause "requires"
 }
 public_fn ffi_cases::tally::add {
-    doc It only needs a `&` of the value, and still has it alone. So it lends nothing, and ends nothing.
+    doc It only needs a `&` of the value, and still has it alone. So it lends nothing, and ends no borrow but a `&mut` one.
     unsafe
     parameter tally "&Tally" "ffi_cases::tally::Tally"
     parameter by "u64"
     parameter out "&mut u64"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::tally::as_mut {
+    doc Lends the count as a `&mut`, and C gets no address of it. The next use of the tally ends that.
+    unsafe
+    parameter tally "&Tally" "ffi_cases::tally::Tally"
+    parameter out "&mut MaybeUninit<BytesMut>" "ffi_cases::bytes::BytesMut"
     result "u32"
     clause "requires"
 }
@@ -288,6 +296,13 @@ public_fn ffi_cases::walks::a_borrow {
 }
 public_fn ffi_cases::walks::a_loan {
     doc The same for a value that is lent as a `&mut`.
+    parameter bytes "Vec<u8>" "alloc::vec::Vec"
+    result "Option<Walk>" "ffi_cases::walks::Walk"
+    clause "ensures"
+}
+public_fn ffi_cases::walks::a_look {
+    doc The same for a direct use that has the value alone, but only as a `&`, such as of one that isn't `Sync`. It may still move what a
+    doc `&mut` leads to, so it ends that, and lets a `&` stand.
     parameter bytes "Vec<u8>" "alloc::vec::Vec"
     result "Option<Walk>" "ffi_cases::walks::Walk"
     clause "ensures"

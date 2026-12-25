@@ -4130,8 +4130,8 @@ handles = ["ffi_cases::journal::Journal"] # C only has its address, so a `Box` a
 
 - **All values share one kind of node**, which knows no type: an epoch, and who uses the value, under one lock. A node is never freed but lends the next value. So a borrow that C kept for too long still has a node to ask, which answers `Outlived`.
 - **Each answer is that of [a small machine](rattle/ffi_runtime/specs/Gate.antt)**, after all that happened to the node before. That is a log, which exists only in the proof. A call takes the `Seen` of an earlier one, and its answer comes after that.
-- **[Laws](rattle/ffi_runtime/src/laws.rt), [claims](rattle/ffi_cases/src/claims.rt) and [walks](rattle/ffi_cases/src/walks.rt) say it as a caller would**: what no two uses can have at once, what a borrow reads and when it is over, and what each call of two long walks answers.
-- **A value that isn't `Sync`** has one use at a time. A call that only needs a `&` of it ends no borrow.
+- **[Laws](rattle/ffi_runtime/src/laws.rt), [claims](rattle/ffi_cases/src/claims.rt) and [walks](rattle/ffi_cases/src/walks.rt) say it as a caller would**: what no two uses can have at once, what a borrow reads and when it is over, and what each call of three walks answers.
+- **A value that isn't `Sync`** has one use at a time, and Rattle's compiler refuses code that shares it. A call that only needs a `&` of it ends no borrow but a `&mut`, as what that leads to may have moved.
 
 | | How we know |
 |---|---|
@@ -4146,7 +4146,7 @@ handles = ["ffi_cases::journal::Journal"] # C only has its address, so a `Box` a
 | C gets the right status and value from moves, closes, borrows, holds, loans and 4 threads | **Tested** at `-O0` with AddressSanitizer, which has to see a leak and two double frees, and at `-O3` |
 | A call ends, and a node of the pool is empty | **Not proven**. The second is looked at when it runs |
 
-**47 mistakes were planted by hand**, one at a time: 24 in the code, 4 in the specification and 19 in both alike. A runtime that refuses every use, names the wrong status, forgets what a caller had seen, never ends a borrow or never gives a value back is refused by a proof, and 8 of them only by the claims and walks. No proof sees two: a `free` that leaks, which AddressSanitizer does, and a shared use that ends borrows for no reason, which the C program does. `just ci` doesn't plant them.
+**49 mistakes were planted by hand**, one at a time: 25 in the code, 4 in the specification and 20 in both alike. A runtime that refuses every use, names the wrong status, forgets what a caller had seen, never ends a borrow or never gives a value back is refused by a proof, and 9 of them only by the claims and walks. No proof sees two: a `free` that leaks, which AddressSanitizer does, and a shared use that ends borrows for no reason, which the C program does. `just ci` doesn't plant them.
 
 - **The epoch has 64 bits and stops at the last one.** What is lent then is over from the start, so none ever stands again by chance.
 - **Orders of atomics:** no proof here names one. Only the thread with the lock touches the state, and the lock is Rattle's `KeyedMutex`. The [`loom` models](snek-std/tests/models) are about code that this doesn't have: a count without a lock, and a table of readers.
@@ -4157,11 +4157,11 @@ Instructions of the same call from C, as callgrind counts them on x86-64:
 |---|---|---|
 | Lend the bytes of a handle | 132 | 157 |
 | Hold borrowed bytes, and release them | 130 | **107** |
-| Lend them as a `&mut` | **103** | 173 |
-| Add a byte | **99** | 165 |
-| Make an empty value and free it | **333** | 592 |
-| Make one, add a byte and free it | **579** | 882 |
-| Make a reader and free it | 536 | 536 |
+| Lend them as a `&mut` | **103** | 176 |
+| Add a byte | **99** | 168 |
+| Make an empty value and free it | **333** | 591 |
+| Make one, add a byte and free it | **579** | 884 |
+| Make a reader and free it | 536 | 535 |
 
 And the CPU time of one when threads do nothing else to one handle, as the median of three runs on a shared Xeon with 32 cores:
 

@@ -42,7 +42,7 @@
   | `stale_use_against_reuse` | `a_free_ends_borrows`, and `outlasts`: an epoch names one lifetime, also after the node lends another value |
   | `bumped_lender` | `a_change_ends_borrows` |
   | `loan_use_against_direct_use`, `loan_use_against_another` | `Exclusive::twice` and `Exclusive::beside_shared`, and `a_loan` for who is refused, and why |
-  | `direct_uses_end_a_loan_once` | `a_loan` for the first use, and the machine's `after_shared`, by which the next one ends none |
+  | `direct_uses_end_a_loan_once` | `a_loan` for a first use that shares the value, `a_look` for one that has it alone, and the machine's `after_shared`, by which the next one ends none |
   | `one_invalidation_per_published_epoch` | `a_borrow`: a use that shares or gives back ends no borrow. An epoch also ends if nothing was lent at it, which 64 bits have room for |
 - Measure a scalar call, a getter of a record and lent bytes against the Rust glue, the size of each library, the CPU time to build one, and what the proof of `moq_wire`'s glue costs.
 

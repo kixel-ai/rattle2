@@ -54,6 +54,7 @@ uint32_t reader_rest(const Reader *, BytesRef *);
 uint32_t reader_free(Reader *);
 Tally *tally_new(void);
 uint32_t tally_add(const Tally *, uint64_t, uint64_t *);
+uint32_t tally_as_mut(const Tally *, BytesMut *);
 uint32_t tally_free(Tally *);
 uint64_t walks(void);
 
@@ -296,6 +297,18 @@ static void loans(void) {
 	hold_release(&hold);
 	SAYS(journal_free(journal), OK);
 	SAYS(bytes_mut_enter(&newer, &hold), OUTLIVED);
+
+	// A use ends one even if it has the value alone and only needs a `&` of it.
+	Tally *counts = tally_new();
+	SAYS(tally_as_mut(counts, &loan), OK);
+	SAYS(bytes_mut_enter(&loan, &hold), OK);
+	SAYS(tally_add(counts, 1, &sum), BORROWED);
+	CHECK(sum == NONE);
+	hold_release(&hold);
+	SAYS(tally_add(counts, 2, &sum), OK);
+	CHECK(sum == 2);
+	SAYS(bytes_mut_enter(&loan, &hold), OUTLIVED);
+	SAYS(tally_free(counts), OK);
 }
 
 // A borrow that a thread uses while others take what lent it is one of what was there, or fails.

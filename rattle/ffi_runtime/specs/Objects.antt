@@ -4,7 +4,7 @@ from Rattle.core.specs.Threads.Algebra.Parts use Owned
 from Rattle.ffi_runtime.specs.Kept use Term
 from Rattle.ffi_runtime.specs.Life use Piece
 from Rattle.ffi_runtime.specs.Gate use
-    Event, empties, encode, is_moved, lent, moved, refuses, replay, shares, takes
+    Event, empties, encode, is_loan, is_moved, lent, moved, refuses, replay, shares, takes
 from Rattle.ffi_runtime.specs.Nodes use Extends, Filled, Happened, IsTurn, Names, Refuses, count, link_code
 from Rattle.ffi_runtime.types use
     Empty, gate-Rest, gate-Turn as Turn, object-Content, object-End, object-Inner, object-Looks, object-Object, object-Out, object-Owned, object-Place, object-Shared
@@ -142,4 +142,5 @@ mod _ {T : Type 0} where
       by : List Model → Result (Looks T) Status → Type 0
       by past (Err status) = Refuses (refuses (replay past) takes) (some status)
       by past (Ok it) =
-          (refuses (replay past) takes ≡ none) × (it.taken.node.now ≡ of) × (it.taken.idle ≡ (replay past).atom)
+          (refuses (replay past) takes ≡ none) × (it.node.now ≡ of) × (it.idle ≡ (replay past).atom)
+            × (it.loan ≡ is_loan (replay past).phase)

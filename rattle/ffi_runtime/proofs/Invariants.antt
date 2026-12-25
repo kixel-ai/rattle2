@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.ffi_runtime.crate.given use
     gate-impl-Gate-agree-given, gate-impl-Gate-empty-given, gate-impl-Gate-excludes-given, gate-impl-Gate-fill-given, gate-impl-Gate-give_back-given, gate-impl-Gate-hold-given, gate-impl-Gate-leave-given, gate-impl-Gate-new-given, gate-impl-Gate-release-given, gate-impl-Gate-renew-given, gate-impl-Gate-retire-given, gate-impl-Gate-share-given, gate-impl-Gate-take-given, gate-unseen-given
 from Rattle.ffi_runtime.crate.given use
-    object-compare-given, object-link_for-given, object-unlink-given
+    object-link_for-given, object-unlink-given
 from Rattle.ffi_runtime.crate.given use object-Content-is_parametric-goal, object-Inner-is_parametric-goal
 from Rattle.ffi_runtime.specs.Gate use
     alone, empties, encode, fills, holds, is_loan, leaves, releases, renews, replay, retires, returns, shares, taken, takes
@@ -126,9 +126,6 @@ object-link_for = record { update-ghosts = λ args. record { change = λ _. link
 
 abbrev pub object-unlink {𝓁} : object-unlink-given {𝓁}
 object-unlink = record { update-ghosts = λ _. record { change = λ _. 0 } }
-
-abbrev pub object-compare {𝓁} : object-compare-given {𝓁}
-object-compare = record { update-ghosts = λ _. record { change = λ count. count } }
 
 abbrev pub gate-impl-Gate-excludes {𝓁} : gate-impl-Gate-excludes-given {𝓁}
 gate-impl-Gate-excludes = record { update-ghosts = λ _. record { change = λ count. count } }

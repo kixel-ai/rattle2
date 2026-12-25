@@ -5,13 +5,18 @@ use hls_grid::{self as grid, Slot};
 use hls_mpd::{self as mpd, Manifest, Representation, Span};
 use hls_parts::Answer;
 use hls_playlist::{self as playlist, Kind, master, media};
-use hls_rendition::{Epoch, Recording, Source};
+use hls_rendition::{By, Epoch, Recording, Source};
+use hls_window::Phase;
 
 use crate::cases::{put, put_all, put_option};
 use crate::clock::Clock;
 use crate::counts::Counts;
 use crate::export;
+use crate::offer::{Binding, Offer};
+use crate::query::{self, Reload};
+use crate::range::Range;
 use crate::rendition::{Found, LowLatency, Rendition, Served};
+use crate::route::{File, Place, route};
 
 pub use hls_grid::Timestamp;
 pub use hls_playlist::{Audio, Open, Part, Segment, Snapshot, Video};
@@ -251,7 +256,7 @@ pub struct Config {
 }
 
 /// The tags that a script has.
-fn tag(it: u8) -> &'static [u8] {
+pub fn tag(it: u8) -> &'static [u8] {
     match it {
         0 => b"r8-00000000",
         1 => b"r8-11111111",
@@ -292,6 +297,9 @@ pub struct Replaced {
     /// What a request that waits had.
     held: Epoch,
     recording: Option<Recording>,
+    /// Whether the catalog did, and whether another broadcast had its publisher's next run before.
+    is_failed: bool,
+    is_cut: bool,
 }
 
 const NAME: &[u8] = b"video";
@@ -303,7 +311,7 @@ impl Replaced {
         let mut rendition = Rendition::new(source(0, config), depth as u128, count);
         rendition.raise_target_duration(least);
         let held = rendition.epoch();
-        let mut it = Replaced { rendition, counts, depth, least, runs: 0, source: 0, held, recording: None };
+        let mut it = Replaced { rendition, counts, depth, least, runs: 0, source: 0, held, recording: None, is_failed: false, is_cut: false };
         it.set_max_age(config);
         it
     }
@@ -396,6 +404,8 @@ impl Replaced {
     }
 
     pub fn fail_all(&mut self) {
+        // Nothing follows the catalog after a cut.
+        self.is_failed = self.is_failed || !self.is_cut;
         self.rendition.fail_all();
     }
 
@@ -404,6 +414,7 @@ impl Replaced {
     }
 
     pub fn cut(&mut self) {
+        self.is_cut = true;
         self.rendition.cut();
     }
 
@@ -479,6 +490,21 @@ impl Replaced {
     }
 }
 
+fn put_fetched(fetched: Option<(u64, &[u64], Served)>, out: &mut Vec<u8>) {
+    if let Some((id, groups, served)) = fetched {
+        put(id as u128, out);
+        for &start in groups {
+            put(start as u128, out);
+        }
+        out.push(match served {
+            Served::Whole => 1,
+            Served::SoFar => 2,
+            Served::ButLast => 3,
+        });
+    }
+    out.push(0);
+}
+
 impl Replaced {
     pub fn declare_rate(&mut self, rate: u64) {
         self.rendition.declare_rate(rate);
@@ -534,18 +560,37 @@ impl Replaced {
 
     /// What there is to fetch for the URL of a part.
     pub fn part_groups(&self, it: u8, segment: u64, out: &mut Vec<u8>) {
-        if let Some((id, groups, served)) = export::part_groups(&self.rendition, tag(it), segment) {
-            put(id as u128, out);
-            for &start in groups {
-                put(start as u128, out);
-            }
-            out.push(match served {
-                Served::Whole => 1,
-                Served::SoFar => 2,
-                Served::ButLast => 3,
-            });
+        put_fetched(export::part_groups(&self.rendition, tag(it), segment), out);
+    }
+
+    /// How a server lists it, and what requests get: for the URL of a segment, also of another run, and for each init segment.
+    pub fn ask(&self, tag: &[u8], segment: u64, is_other: bool, out: &mut Vec<u8>) {
+        let offer = Offer { kind: Kind::Video, is_enabled: true, binding: Binding::Open, standing: self.rendition.standing() };
+        let catalog = if self.is_failed { Phase::Failed } else { Phase::Live };
+        for it in [offer.is_refused(), offer.is_awaited(), offer.is_playable(), offer.is_represented(), offer.is_listed(catalog)] {
+            out.push(it as u8);
         }
-        out.push(0);
+        out.push(offer.standing.has_older as u8);
+        out.push(offer.standing.has_init as u8);
+        let media = match self.rendition.segment(tag, segment) {
+            Some(it) => u64::try_from(it.row.media / 1_000_000).unwrap_or(0),
+            None => segment,
+        };
+        let own = self.run();
+        let run = if (self.runs > 0) == is_other { None } else { Some(own.bytes()) };
+        for by in [By::Number(segment), By::Number(segment.saturating_add(1)), By::Millis(media), By::Millis(media.saturating_add(1))] {
+            out.push(self.rendition.awaits(run, tag, by) as u8);
+            put_fetched(self.rendition.fetch(run, tag, by), out);
+        }
+        for init in 0..8 {
+            put_option(
+                match self.rendition.init_source(&[b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0' + init]) {
+                    Some(it) => Some(it as u128),
+                    None => None,
+                },
+                out,
+            );
+        }
     }
 
     /// The newest part, or zero for both, and what waits for more.
@@ -657,4 +702,115 @@ pub fn render_mpd(
         audio: representations(audio),
     };
     mpd::render(&manifest, query)
+}
+
+/// What a query says to the server, and what is left of it for others.
+pub fn put_query(query: &[u8], out: &mut Vec<u8>) {
+    match query::child_query(query) {
+        Some(child) => {
+            put_all(b"child ", out);
+            put_all(&child, out);
+        }
+        None => put_all(b"no child", out),
+    }
+    match query::reload(query) {
+        Reload::Now => put_all(b" now", out),
+        Reload::Invalid => put_all(b" invalid", out),
+        Reload::For { segment, part } => {
+            put_all(b" waits ", out);
+            put(segment as u128, out);
+            put_option(widen(part), out);
+        }
+    }
+    if query::takes_delta(query) {
+        put_all(b" delta", out);
+    }
+}
+
+fn widen(number: Option<u64>) -> Option<u128> {
+    match number {
+        Some(number) => Some(number as u128),
+        None => None,
+    }
+}
+
+fn put_span(span: Option<(u64, u64)>, out: &mut Vec<u8>) {
+    if let Some((first, last)) = span {
+        put(first as u128, out);
+        put(last as u128, out);
+    }
+    out.push(0);
+}
+
+/// The bytes that a header asks for, of a segment with this many.
+pub fn put_range(header: &[u8], count: u64, out: &mut Vec<u8>) {
+    let Some(range) = Range::parse(header) else {
+        put_all(b"all bytes", out);
+        return;
+    };
+    put_all(b"bytes ", out);
+    for count in [0, 1, 7, count, u64::MAX] {
+        put_span(range.within(count), out);
+        put_span(range.so_far(count), out);
+    }
+}
+
+fn put_place(it: &Place, out: &mut Vec<u8>) {
+    put_all(&it.identity, out);
+    out.push(b' ');
+    put_all(it.kind.name(), out);
+    out.push(b' ');
+    put_all(&it.name, out);
+    if let Some(include) = &it.include {
+        put_all(b" of ", out);
+        put_all(&include.id, out);
+        out.push(b' ');
+        put_all(&include.identity, out);
+    }
+}
+
+/// What the path of a URL names.
+pub fn put_route(path: &[u8], out: &mut Vec<u8>) {
+    let Some(route) = route(path) else {
+        put_all(b"nowhere", out);
+        return;
+    };
+    for part in &route.broadcast {
+        put_all(part, out);
+        out.push(0);
+    }
+    match &route.file {
+        File::Master => put_all(b"master", out),
+        File::Manifest => put_all(b"manifest", out),
+        File::Media(place) => {
+            put_all(b"media ", out);
+            put_place(place, out);
+        }
+        File::Init(place, hash) => {
+            put_all(b"init ", out);
+            put_place(place, out);
+            out.push(b' ');
+            put_all(hash, out);
+        }
+        File::Segment(place, name) => {
+            put_all(b"segment ", out);
+            put_place(place, out);
+            out.push(b' ');
+            if let Some(generation) = &name.generation {
+                put_all(generation, out);
+                out.push(b'.');
+            }
+            put_all(&name.tag, out);
+            match name.by {
+                By::Number(number) => {
+                    out.push(b'.');
+                    put(number as u128, out);
+                }
+                By::Millis(millis) => {
+                    put_all(b".t", out);
+                    put(millis as u128, out);
+                }
+            }
+        }
+    }
 }

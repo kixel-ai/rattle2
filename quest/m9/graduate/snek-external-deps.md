@@ -8,16 +8,16 @@ Non-goals: floating branch/tag refs, semver resolution, or a Rattle package regi
 
 ## Plan
 
-- **Manifest schema (Rust [`snek`](/snek/src/manifest.rs) + Rattle [`snek_manifest`](/rattle/snek_manifest)):**
+- **Manifest schema (Rust [`snek`](/snek/src/manifest.rs)):**
   - Add optional `[external.<name>]` entries to root `snek.toml` with required keys `git` (HTTPS URL), `rev` (exact 40-char hex commit SHA), and `path` (relative crate path in that repo, e.g. `rattle/rbsp`), resolving both local `deps` within that pinned repo checkout and transitive pinned `[external.*]` chains declared by that repo's root `snek.toml` (with cycle detection; `record` is provided directly by `snek` in [standalone `snek`](/quest/m9/graduate/snek-standalone.md) rather than via external Git cycles).
-  - Keep Rattle's `snek_manifest` and Rust's manifest parser strictly aligned (update `snek_manifest` proofs and differential parity tests so `ours::both_` stays green).
+  - TOML parsing and external-dep resolution stay in the untrusted Rust shell (no `snek_manifest` proofs needed once [Trim m12 native Rattle TCB](/quest/m12/snek-kernel-trim.md) retires `snek_manifest`; if this lands first, allow `[external.*]` in `snek_manifest` so `parity/tests/manifest` stays green); the verified 6-crate kernel hashes the mounted external crate files on disk directly.
   - Refuse floating refs (branches, tags, short SHAs), path traversal (`..`), missing external crates, or local-vs-external name collisions loudly.
 - **Fetching, caching, and provenance:**
   - Shallow-fetch each pinned `(git, rev)` once into `~/.cache/snek/git/<rev>/` as an immutable read-only tree (atomic move into place, verified via `git rev-parse HEAD == rev`).
   - Hash every file under the external crate's `src/`, `specs/`, `lemmas/`, and `proofs/` (plus its `snek.toml` and transitive deps) into `sources.sha256` and `snek`'s proof step keys, and mount it read-only into Rattle's sandbox identically to local crates.
-  - Ensure `snek fetch` / `snek rs emit` on non-x86-64 hosts need only the committed `program.sha256` + `interface.txt` (never forcing a Git fetch just to translate already-proved MIR).
+  - Ensure `snek fetch` / `snek rs emit` on non-x86-64 hosts need only the committed `mir/rpkg.sha256` (never forcing a Git fetch just to translate already-proved MIR).
 - **Verification:**
-  - Add unit and integration tests using a local bare Git repo as the external dependency, proving a dependent crate on x86-64 Linux, and planting mistakes: mutated file inside cached external checkout, swapped `rev`, missing `sources.sha256` entry, and floating branch ref — verifying every one is refused.
+  - Add unit and integration tests using a local bare Git repo as the external dependency, proving a dependent crate on x86-64 Linux, and negative fixture tests verifying refusal of a mutated file inside a cached external checkout, a swapped `rev`, a missing `sources.sha256` entry, and a floating branch ref.
 
 ## Related
 

@@ -3,7 +3,7 @@
 use hls_escape::{Token, decimal};
 
 /// The rules that number segments, which each tag names. Another version of them has other numbers.
-const RULES: u8 = 8;
+pub const RULES: u8 = 8;
 
 /// The tag for the part of a segment under `tag` that ends at `end`, after the group that starts at `last`.
 ///

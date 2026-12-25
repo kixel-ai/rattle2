@@ -3,6 +3,7 @@
 //!
 //! LLVM has one operator for a number and for a vector, so a [`Scalar`] here may be either.
 
+use crate::debug::Node;
 use crate::{Facts, Options, planted};
 use rattle_ir::syntax::{Binary, Cast, Format, Int, Mode, Rounding, Unary};
 use rattle_ir::types::{Id, Result, Type, Types};
@@ -173,6 +174,8 @@ pub struct Code<'o> {
     next: usize,
     /// The label of the block that the next instruction goes to.
     pub block: String,
+    /// Where the next instruction is written, if someone asked for that.
+    pub place: Option<Node>,
 }
 
 fn no_rule<T>(what: &str, op: impl std::fmt::Debug, scalar: Scalar) -> Result<T> {
@@ -189,7 +192,15 @@ impl<'o> Code<'o> {
             text: String::new(),
             next: 0,
             block: "entry".into(),
+            place: None,
         }
+    }
+
+    fn ends_line(&mut self) {
+        if let Some(it) = self.place {
+            let _ = write!(self.text, ", !dbg !{it}");
+        }
+        self.text.push('\n');
     }
 
     pub fn facts(&self) -> Facts {
@@ -202,13 +213,15 @@ impl<'o> Code<'o> {
     }
 
     pub fn line(&mut self, text: Arguments) {
-        let _ = writeln!(self.text, "  {text}");
+        let _ = write!(self.text, "  {text}");
+        self.ends_line();
     }
 
     /// An instruction with a result, whose name this gives.
     pub fn value(&mut self, text: Arguments) -> String {
         let number = self.number();
-        let _ = writeln!(self.text, "  %v{number} = {text}");
+        let _ = write!(self.text, "  %v{number} = {text}");
+        self.ends_line();
         format!("%v{number}")
     }
 

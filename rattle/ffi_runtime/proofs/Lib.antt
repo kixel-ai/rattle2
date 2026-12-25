@@ -1,0 +1,25 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod Gates
+pub mod Kept
+pub mod Lasting
+pub mod Lends
+pub mod Life
+pub mod Lones
+pub mod Parts
+pub from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use
+    kept-Kept-agrees-by_hand, kept-Kept-threads-by_hand, kept-Lent-agrees-by_hand, kept-Lent-threads-by_hand,
+    kept-impl-Kept-T-new-by_hand, kept-impl-Copy-for-Lent-U-by_hand, kept-impl-Lent-U-get-by_hand, kept-impl-Lent-U-get_alone-by_hand, kept-impl-Kept-T-end-by_hand
+pub from Rattle.ffi_runtime.crate.proofs.Lasting {𝓁} use life-impl-Idle-outlasts-by_hand
+pub from Rattle.ffi_runtime.crate.proofs.Life {𝓁} use
+    life-Ended-threads-by_hand, life-Idle-threads-by_hand, life-Life-threads-by_hand, life-Piece-threads-by_hand,
+    life-Vacant-threads-by_hand, life-impl-Idle-end-by_hand, life-impl-Idle-new-by_hand, life-impl-Life-join-by_hand,
+    life-impl-Life-new-by_hand, life-impl-Life-rest-by_hand, life-impl-Life-split-by_hand, life-impl-Vacant-new-by_hand,
+    life-impl-Vacant-without-by_hand
+pub from Rattle.ffi_runtime.crate.proofs.Parts {𝓁} use
+    part-Part-agrees-by_hand, part-impl-Copy-for-Part-U-by_hand, part-impl-Part-U-get-by_hand, part-impl-Part-U-of-by_hand,
+    part-impl-Part-U-part-by_hand
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.ffi_runtime.specs.Lemmas.Machine use replay_next, replay_none
+
+pub ruleset default_tactic = (auto, replay_next, replay_none)

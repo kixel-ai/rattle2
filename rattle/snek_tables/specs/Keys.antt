@@ -108,8 +108,8 @@ of_bench =
 abbrev pub of_c : Bytes → Option Kind
 of_c =
     among
-      [ (bytes "opaque", SomeTexts), (bytes "sources", SomeTexts), (bytes "host", SomeTexts), (bytes "interpreted", SomeTexts),
-        (bytes "calls", AText), (bytes "shown", SomeTexts) ]
+      [ (bytes "opaque", SomeTexts), (bytes "handles", SomeTexts), (bytes "sources", SomeTexts), (bytes "host", SomeTexts),
+        (bytes "interpreted", SomeTexts), (bytes "calls", AText), (bytes "shown", SomeTexts) ]
 
 abbrev pub of_js_vec : Bytes → Option Kind
 of_js_vec =

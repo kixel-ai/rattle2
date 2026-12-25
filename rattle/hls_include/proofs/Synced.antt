@@ -1,0 +1,61 @@
+-- What becomes of the includes as another catalog is gone through, name by name.
+from Rattle.core.specs.Lemmas.Traits.Cmp use equals_itself, text_total
+from Rattle.core.specs.Traits.Cmp use Equal, list_cmp, nat_cmp
+from Rattle.hls_include.specs.Lemmas.Maps use Changes, changes, now-has
+from Rattle.hls_include.specs use Named, at, goes_on
+from Rattle.hls_include.types use Include
+from Rattle.std.specs.Collections.BTree use Ascends, altered, entries, lookup, pick
+from Rattle.std.specs.Lemmas.Ordered use lookup-removed
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, refl, ℕ, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- A name that is still to come is as before, and any other has what it gets.
+abbrev pub Syncs : (first : Named Include) (listed : Named (List ℕ)) (old new : Named Include) (left : Named (List ℕ)) → (name : List ℕ) → Type 0
+Syncs first listed old new left name = elim (at left name) [
+  | None ↦ at new name ≡ goes_on (at first name) (at listed name)
+  | Some reference ↦ (at listed name ≡ Some reference) × (at old name ≡ at first name)
+]
+
+pub syncs-none : (first : Named Include) (listed : Named (List ℕ)) (new : Named Include) → entries new ≡ [] → (name : List ℕ)
+    → Syncs first listed first new listed name
+syncs-none first listed new none name = by (at listed name) refl
+  where
+    by : (it : Option (List ℕ)) → at listed name ≡ it → elim it [
+      | None ↦ at new name ≡ goes_on (at first name) (at listed name)
+      | Some reference ↦ (at listed name ≡ Some reference) × (at first name ≡ at first name)
+    ]
+    by None is = ap (lookup (list_cmp nat_cmp name)) none ∙ sym (ap (goes_on (at first name)) is)
+    by (Some reference) is = (is, refl)
+
+pub syncs-one : (first : Named Include) (listed : Named (List ℕ)) (old new old-after new-after : Named Include) (left left-after : Named (List ℕ))
+    (key reference : List ℕ) (include : Include) → entries left ≡ (key, reference) ∷ entries left-after → Ascends (list_cmp nat_cmp) (entries left)
+    → Changes old old-after key None → Changes new new-after key (Some include) → Some include ≡ goes_on (at old key) (Some reference)
+    → ((name : List ℕ) → Syncs first listed old new left name) → (name : List ℕ) → Syncs first listed old-after new-after left-after name
+syncs-one first listed old new old-after new-after left left-after key reference include begins ascends removed put gets all name =
+    elim (passed name) [
+      | inl (same, gone) ↦
+          let before = all name in
+          let (is, was) = rw (ap (at left) same ∙ here) at before in
+          rw gone (subst (λ value. value ≡ goes_on (at first name) (at listed name))
+              (sym (ap (at new-after) same ∙ now-has put))
+              (gets ∙ ap (λ it. goes_on it (Some reference)) (ap (at old) (sym same) ∙ was) ∙ ap (goes_on (at first name)) (sym is)))
+      | inr (differs, still) ↦
+          rw (still, stays old old-after None removed differs, stays new new-after (Some include) put differs) (all name)
+    ]
+  where
+    itself : list_cmp nat_cmp key key ≡ Equal
+    itself = equals_itself text_total key
+    here : at left key ≡ Some reference
+    here = ap (lookup (list_cmp nat_cmp key)) begins ∙ ap (λ on. pick on None (Some reference) (lookup (list_cmp nat_cmp key) (entries left-after))) itself
+    rest : altered (list_cmp nat_cmp key) None None (entries left) ≡ entries left-after
+    rest = ap (altered (list_cmp nat_cmp key) None None) begins
+        ∙ ap (λ on. pick on ((key, reference) ∷ entries left-after) (entries left-after) ((key, reference) ∷ altered (list_cmp nat_cmp key) None None (entries left-after))) itself
+    passed : Changes left left-after key None
+    passed = changes left left-after key None (λ other. ap (lookup (list_cmp nat_cmp other)) (sym rest)
+        ∙ lookup-removed text_total key other (entries left) ascends)
+    stays : (before after : Named Include) (value : Option Include) → Changes before after key value → name ≢ key → at after name ≡ at before name
+    stays before after value is differs = elim (is name) [ inl (same, _) ↦ absurd (differs same) | inr (_, still) ↦ still ]
+
+pub syncs-all : (first : Named Include) (listed : Named (List ℕ)) (old new : Named Include) (left : Named (List ℕ)) → entries left ≡ []
+    → (name : List ℕ) → Syncs first listed old new left name → at new name ≡ goes_on (at first name) (at listed name)
+syncs-all first listed old new left none name is = rw (ap (lookup (list_cmp nat_cmp name)) none) at is

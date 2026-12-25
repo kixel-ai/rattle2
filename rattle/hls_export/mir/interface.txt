@@ -57,6 +57,12 @@ public_fn hls_export::cases::mpd {
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
+public_fn hls_export::cases::requests {
+    doc What requests say.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
 public_type hls_export::clock::Clock {
     doc When the timeline's zero was.
     derive "Debug"
@@ -305,6 +311,414 @@ public_fn hls_export::export::rendition_uri {
     parameter name "&[u8]"
     parameter query "Option<&[u8]>"
     result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn hls_export::export::include_uri {
+    doc The same for a rendition of a broadcast that this one includes. `parent` is this one's identity, and `id` the name of the other in its
+    doc catalog.
+    total
+    parameter parent "&[u8]"
+    parameter id "&[u8]"
+    parameter identity "&[u8]"
+    parameter kind "Kind" "hls_playlist::master::Kind"
+    parameter name "&[u8]"
+    parameter query "Option<&[u8]>"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn hls_export::export::audio_name {
+    doc The `name` of an `Audio`: its `label`, or else its name in the catalog. A label there that is only whitespace is no label, so give `None`. One of an included broadcast has the
+    doc name of the `include` before that, as each catalog has names of its own.
+    total
+    parameter label "Option<&[u8]>"
+    parameter include "Option<&[u8]>"
+    parameter name "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn hls_export::export::report {
+    doc Adds the `EXT-X-RENDITION-REPORT` of another rendition to a media playlist, which tells a player that switches to it where it is. That
+    doc one has its `uri` from the multivariant playlist, and `last_part`. The playlist is of an included broadcast if `is_included`, and must
+    doc not have ended.
+    total
+    parameter is_included "bool"
+    parameter uri "&[u8]"
+    parameter segment "u64"
+    parameter part "u64"
+    parameter playlist "&mut Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn hls_export::export::bit_rate {
+    doc The bits per second of a segment that was served whole, with this many bytes. One that was cut short counts as long as the others
+    doc are, so that it doesn't raise the `bandwidth` that the multivariant playlist has. Times are in nanoseconds.
+    total
+    parameter bytes "u64"
+    parameter duration "u128"
+    parameter length "u128"
+    result "u64"
+}
+public_fn hls_export::export::has_our_rules {
+    doc Whether the tag in a URL is of the rules that number segments here. Those of other rules have other numbers, so no request for one
+    doc waits.
+    total
+    parameter tag "&[u8]"
+    result "bool"
+}
+public_type hls_export::offer::Binding {
+    doc What the caller knows of the broadcast that a rendition's track is in.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Open" unit
+    doc It is there, or that isn't known yet.
+    variant "Unannounced" unit
+    doc Nothing serves it for now.
+    variant "Unserved" unit
+    doc Nothing did before the catalog ended.
+    variant "Denied" unit
+    doc The server may not read it.
+    variant "Unnamed" unit
+    doc Its publisher has no name that a URL could have, and each has to.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_export::offer::Binding::impl-Drop::drop"
+}
+public_type hls_export::offer::Offer {
+    doc A rendition as the catalog has it, and how far it is.
+    doc
+    doc Until the catalog says how long segments are, or ends, it has no `Rendition`, but is one of the `Offers` already: enabled, `Open`, and
+    doc `Live` with nothing else. Without it, a multivariant playlist that waits for no include has all, and is empty. If the catalog ends
+    doc without saying so, it is no offer anymore, as nothing would end that wait.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "kind" "Kind" public
+    field "is_enabled" "bool" public
+    doc Whether the publisher wants it listed. One that isn't still has a playlist.
+    field "binding" "Binding" public
+    field "standing" "Standing" public
+    doc What `Rendition::standing` says.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    drop "hls_export::offer::Offer::impl-Drop::drop"
+}
+public_fn "hls_export::offer::impl-Offer::is_refused" {
+    doc Whether its playlist answers with an error.
+    on "Offer" "hls_export::offer::Offer"
+    total
+    receiver "self" "hls_export::offer::Offer"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Offer::is_awaited" {
+    doc Whether what lists it waits for it: it isn't refused, and something serves its broadcast.
+    on "Offer" "hls_export::offer::Offer"
+    total
+    receiver "self" "hls_export::offer::Offer"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Offer::is_playable" {
+    doc Whether a request for its media playlist has an answer, if only that it is refused.
+    on "Offer" "hls_export::offer::Offer"
+    total
+    receiver "self" "hls_export::offer::Offer"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Offer::is_represented" {
+    doc The same for its part of the manifest, which has no segment of a track that was replaced.
+    on "Offer" "hls_export::offer::Offer"
+    total
+    receiver "self" "hls_export::offer::Offer"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Offer::is_listed" {
+    doc Whether the multivariant playlist has it, and the reports in other playlists. One that is refused is left out, so that players
+    doc start with another, unless the catalog failed and all are.
+    on "Offer" "hls_export::offer::Offer"
+    total
+    receiver "self" "hls_export::offer::Offer"
+    parameter catalog "Phase" "hls_window::window::Phase"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Offer::share" {
+    doc What it is to the multivariant playlist of a broadcast that includes this one. `has_media` says whether the broadcast that its
+    doc track is in can be had, which isn't known at first.
+    on "Offer" "hls_export::offer::Offer"
+    total
+    receiver "self" "hls_export::offer::Offer"
+    parameter has_media "Option<bool>"
+    result "Share" "hls_include::Share"
+    clause "ensures"
+}
+public_type hls_export::offer::Offers {
+    doc What is asked of all renditions of a broadcast together, as they are added in the order that the manifest has them.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "catalog" "Phase" private
+    field "has_playable" "bool" private
+    field "is_lacking" "bool" private
+    doc Whether the multivariant playlist waits for any that it doesn't have yet, and for any at all.
+    field "has_waited" "bool" private
+    field "has_listed" "bool" private
+    field "has_listable" "bool" private
+    field "is_started" "Option<bool>" private
+    doc Whether the first that the manifest can wait for has a segment.
+    field "waits_for_video" "bool" private
+    field "has_video" "bool" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    drop "hls_export::offer::Offers::impl-Drop::drop"
+}
+public_fn "hls_export::offer::impl-Offers::new" {
+    on "Offers" "hls_export::offer::Offers"
+    total
+    parameter catalog "Phase" "hls_window::window::Phase"
+    result "Offers" "hls_export::offer::Offers"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Offers::add" {
+    on "Offers" "hls_export::offer::Offers"
+    total
+    receiver "&mut self" "hls_export::offer::Offers"
+    parameter offer "Offer" "hls_export::offer::Offer"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Offers::is_ready" {
+    doc Whether some rendition has a media playlist, or none ever will. The manifest waits for this first.
+    on "Offers" "hls_export::offer::Offers"
+    total
+    receiver "self" "hls_export::offer::Offers"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Offers::is_settled" {
+    doc Whether the multivariant playlist waits for none of these renditions: it has each that it would wait for. If there is none, it
+    doc waits until it has any, or until the catalog ends.
+    on "Offers" "hls_export::offer::Offers"
+    total
+    receiver "self" "hls_export::offer::Offers"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Offers::has_all" {
+    doc Whether the multivariant playlist waits for nothing: it has each that it would wait for, of these and of what the catalog
+    doc includes. It takes no look at those, only at how many are how far.
+    on "Offers" "hls_export::offer::Offers"
+    total
+    receiver "self" "hls_export::offer::Offers"
+    parameter includes "Included" "hls_include::Included"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Offers::is_listable" {
+    doc Whether any of these may be listed, so that the multivariant playlist doesn't wait for a broadcast that nothing serves.
+    on "Offers" "hls_export::offer::Offers"
+    total
+    receiver "self" "hls_export::offer::Offers"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Offers::is_started" {
+    doc Whether the manifest waits for no segment. All renditions start theirs together, so it waits for the first that it can.
+    on "Offers" "hls_export::offer::Offers"
+    total
+    receiver "self" "hls_export::offer::Offers"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Offers::has_video" {
+    doc Whether the manifest waits for no video: it has one, or there is none to wait for. A player that finds none in its first
+    doc manifest plays none.
+    on "Offers" "hls_export::offer::Offers"
+    total
+    receiver "self" "hls_export::offer::Offers"
+    result "bool"
+    clause "ensures"
+}
+public_type hls_export::offer::Outline {
+    doc What the manifest says of all its renditions together, as they are added.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "is_live" "bool" private
+    doc Whether any of them may still get more.
+    field "has_segments" "bool" private
+    doc Whether any has a segment.
+    field "depth" "Option<u128>" private
+    doc The least that one with segments which may get more goes back.
+    field "has_any" "bool" private
+    doc Whether any isn't refused, and whether any is.
+    field "has_failed" "bool" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    drop "hls_export::offer::Outline::impl-Drop::drop"
+}
+public_type hls_export::offer::Presentation {
+    doc What a request for the manifest gets.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Nothing" unit
+    doc Nothing yet.
+    variant "Refused" unit
+    doc An error: the catalog's, or that of the first rendition which is refused.
+    variant "Of" named
+    doc A manifest that says this, with each rendition that `add` took.
+    field "window" "u128" private
+    field "is_finished" "bool" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_export::offer::Presentation::impl-Drop::drop"
+}
+public_fn "hls_export::offer::impl-Outline::new" {
+    on "Outline" "hls_export::offer::Outline"
+    total
+    result "Outline" "hls_export::offer::Outline"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Outline::add" {
+    doc Adds a rendition with what its `timeline` and `depth` say, and tells whether the manifest has it. `is_building` says that its
+    doc init segment is being built, so that a later manifest has it.
+    on "Outline" "hls_export::offer::Outline"
+    total
+    receiver "&mut self" "hls_export::offer::Outline"
+    parameter offer "Offer" "hls_export::offer::Offer"
+    parameter is_building "bool"
+    parameter timeline "&[Span]" "hls_mpd::mpd::Span"
+    parameter depth "u128"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Outline::end" {
+    doc `depth` is how far back all playlists go, and `has_start` whether it is known when the time 0 was, which a manifest that goes on
+    doc has to say.
+    on "Outline" "hls_export::offer::Outline"
+    total
+    receiver "self" "hls_export::offer::Outline"
+    parameter catalog "Phase" "hls_window::window::Phase"
+    parameter depth "u128"
+    parameter has_start "bool"
+    result "Presentation" "hls_export::offer::Presentation"
+    clause "ensures"
+}
+public_type hls_export::query::Reload {
+    doc What a request for a media playlist waits for.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Now" unit
+    doc Nothing: it gets the playlist as it is.
+    variant "For" named
+    doc The segment `_HLS_msn`, or its part `_HLS_part`.
+    field "segment" "u64" private
+    field "part" "Option<u64>" private
+    variant "Invalid" unit
+    doc It makes no sense, so it is refused.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_export::query::Reload::impl-Drop::drop"
+}
+public_fn hls_export::query::child_query {
+    doc The query for the URLs in a playlist: all fields but the directives, as they are. `None` if there is none.
+    total
+    parameter query "&[u8]"
+    result "Option<Vec<u8>>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn hls_export::query::reload {
+    doc What a request with this query waits for.
+    total
+    parameter query "&[u8]"
+    result "Reload" "hls_export::query::Reload"
+    clause "ensures"
+}
+public_fn hls_export::query::takes_delta {
+    doc Whether the player takes an update without the oldest segments: `_HLS_skip` is `YES` or `v2`.
+    total
+    parameter query "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_type hls_export::range::Range {
+    doc What the `Range` header asks for.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "span" "Span" private invariant
+    ghost "ordered"
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_export::range::Range::impl-Drop::drop"
+}
+public_fn "hls_export::range::impl-Range::parse" {
+    doc `None` for what a server is to ignore: anything but one range of bytes, and one that ends before it starts (RFC 9110 14.2).
+    on "Range" "hls_export::range::Range"
+    total
+    parameter header "&[u8]"
+    result "Option<Range>" "hls_export::range::Range"
+}
+public_fn "hls_export::range::impl-Range::within" {
+    doc The first and the last byte of a segment that has `total` bytes. `None` if it asks for none of them.
+    on "Range" "hls_export::range::Range"
+    total
+    receiver "self" "hls_export::range::Range"
+    parameter total "u64"
+    result "Option<(u64, u64)>"
+    clause "ensures"
+}
+public_fn "hls_export::range::impl-Range::so_far" {
+    doc The same of a segment that still grows and has `count` bytes by now. `None` while it has to wait for more: for the last byte, or
+    doc without one for the first. One that counts from the end waits for that.
+    on "Range" "hls_export::range::Range"
+    total
+    receiver "self" "hls_export::range::Range"
+    parameter count "u64"
+    result "Option<(u64, u64)>"
+    clause "ensures"
 }
 public_type hls_export::rendition::LowLatency {
     doc What a request for a playlist with parts says.
@@ -676,6 +1090,46 @@ public_fn "hls_export::rendition::impl-Rendition::part_groups" {
     result "Option<(u64, &[u64], Served)>" "hls_export::rendition::Served"
     clause "ensures"
 }
+public_fn "hls_export::rendition::impl-Rendition::fetch" {
+    doc The source and the groups of the segment that a URL names, and which of its parts that URL has: what `SegmentName` has of it.
+    doc `None` if there is none, or for a URL of another run.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter generation "Option<&[u8]>"
+    parameter tag "&[u8]"
+    parameter by "By" "hls_rendition::tracks::By"
+    result "Option<(u64, &[u64], Served)>" "hls_export::rendition::Served"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::awaits" {
+    doc Whether that segment may still come, so that a request for it waits. A URL of another run never does.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter generation "Option<&[u8]>"
+    parameter tag "&[u8]"
+    parameter by "By" "hls_rendition::tracks::By"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::init_source" {
+    doc The `id` of the source whose init segment has this name, for its URL. `None` if there is none, or the newest's isn't built yet.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter name "&[u8]"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::standing" {
+    doc How far it is, for `Offer`.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "Standing" "hls_rendition::tracks::Standing"
+    clause "ensures"
+}
 public_fn "hls_export::rendition::impl-Rendition::part" {
     doc The next part of a segment that waits for it: how long it is, in nanoseconds and bytes, and whether a player can start there.
     on "Rendition" "hls_export::rendition::Rendition"
@@ -801,6 +1255,84 @@ public_fn "hls_export::rendition::impl-Rendition::sources" {
     receiver "&self" "hls_export::rendition::Rendition"
     result "Vec<u64>" "alloc::vec::Vec"
 }
+public_type hls_export::route::Include {
+    doc A broadcast that another one includes, in a URL below that one's.
+    derive "Drop"
+    field "id" "Vec<u8>" public
+    doc Its name in the catalog of the other.
+    field "identity" "Vec<u8>" public
+    doc Its own publisher, as `identity` has the other's.
+    send
+    sync
+    drop "hls_export::route::Include::impl-Drop::drop"
+}
+public_type hls_export::route::Place {
+    doc Which rendition a URL is of.
+    derive "Drop"
+    field "identity" "Vec<u8>" public
+    doc What names the publisher of the broadcast, so that a URL always is of the same stream.
+    field "include" "Option<Include>" public
+    field "kind" "Kind" public
+    field "name" "Vec<u8>" public
+    send
+    sync
+    drop "hls_export::route::Place::impl-Drop::drop"
+}
+public_type hls_export::route::SegmentName {
+    doc `seg/RUN.TAG.AT.m4s`, or without a run.
+    derive "Drop"
+    field "generation" "Option<Vec<u8>>" public
+    doc The run of the publisher, as `Rendition::label` got it.
+    field "tag" "Vec<u8>" public
+    field "by" "By" public
+    send
+    sync
+    drop "hls_export::route::SegmentName::impl-Drop::drop"
+}
+public_type hls_export::route::File {
+    doc What a URL names.
+    derive "Drop"
+    enum
+    variant "Master" unit
+    doc `master.m3u8`, the multivariant playlist.
+    variant "Manifest" unit
+    doc `manifest.mpd`, the DASH manifest.
+    variant "Media" tuple
+    doc `media.m3u8`, the media playlist of a rendition.
+    field "0" "Place" private
+    variant "Init" tuple
+    doc `init.HASH.mp4`.
+    field "0" "Place" private
+    field "1" "Vec<u8>" private
+    variant "Segment" tuple
+    field "0" "Place" private
+    field "1" "SegmentName" private
+    send
+    sync
+    drop "hls_export::route::File::impl-Drop::drop"
+}
+public_type hls_export::route::Route {
+    derive "Drop"
+    field "broadcast" "Vec<Vec<u8>>" public
+    doc The parts of the broadcast's path, at least one. One may have a slash, which was escaped.
+    field "file" "File" public
+    send
+    sync
+    drop "hls_export::route::Route::impl-Drop::drop"
+}
+public_fn hls_export::route::copy {
+    total
+    parameter text "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn hls_export::route::route {
+    doc What the path of a URL names. `None` if that is nothing.
+    total
+    parameter path "&[u8]"
+    result "Option<Route>" "hls_export::route::Route"
+    clause "ensures"
+}
 public_fn hls_export::grid_cases {
     total
     parameter bytes "&[u8]"
@@ -836,9 +1368,114 @@ public_fn hls_export::mpd_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_fn hls_export::request_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn hls_export::listing_cases {
+    doc No recorded answer has these: `parity/hls` can't run them, only Rattle's interpreter.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 public_impl hls_export "crate::fmt::Debug" for "Clock < >"
+public_impl hls_export "crate::fmt::Debug" for "Binding < >"
+public_impl hls_export "crate::fmt::Debug" for "Offer < >"
+public_impl hls_export "crate::fmt::Debug" for "Offers < >"
+public_impl hls_export "crate::fmt::Debug" for "Outline < >"
+public_impl hls_export "crate::fmt::Debug" for "Presentation < >"
+public_impl hls_export "crate::fmt::Debug" for "Reload < >"
+public_impl hls_export "crate::fmt::Debug" for "Span < >"
+public_impl hls_export "crate::fmt::Debug" for "Range < >"
 public_impl hls_export "crate::fmt::Debug" for "Served < >"
 public_impl hls_export "crate::fmt::Debug" for "Found < >"
+public_fn "hls_include::impl-Included::is_awaited" {
+    doc Whether the multivariant playlist waits for them. One that has no publisher is only waited for if nothing else can be listed,
+    doc neither of an include nor, as `is_listable` says, of the broadcast itself.
+    on "Included" "hls_include::Included"
+    total
+    receiver "self" "hls_include::Included"
+    parameter is_listable "bool"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_include::impl-Listing::new" {
+    on "Listing" "hls_include::Listing"
+    total
+    result "Listing" "hls_include::Listing"
+    clause "ensures"
+}
+public_fn "hls_include::impl-Listing::add" {
+    doc A name that no URL can have is left out: a player resolves `.` and `..` away, and a part of a path isn't empty.
+    on "Listing" "hls_include::Listing"
+    total
+    receiver "&mut self" "hls_include::Listing"
+    parameter name "Vec<u8>" "alloc::vec::Vec"
+    parameter reference "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn "hls_include::impl-Includes::new" {
+    on "Includes" "hls_include::Includes"
+    total
+    parameter is_named "bool"
+    result "Includes" "hls_include::Includes"
+}
+public_fn "hls_include::impl-Includes::sync" {
+    doc Another catalog. An include that still refers to the same goes on, and the others start anew. Gives the names of those, which
+    doc the caller is to follow.
+    on "Includes" "hls_include::Includes"
+    total
+    receiver "&mut self" "hls_include::Includes"
+    parameter listing "Listing" "hls_include::Listing"
+    result "Vec<Vec<u8>>" "alloc::vec::Vec" "alloc::vec::Vec"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_include::impl-Includes::on" {
+    doc Something happened to the include of this name. Nothing does to one that the catalog doesn't have anymore.
+    on "Includes" "hls_include::Includes"
+    total
+    receiver "&mut self" "hls_include::Includes"
+    parameter name "&[u8]"
+    parameter event "Event" "hls_include::Event"
+    clause "ensures"
+}
+public_fn "hls_include::impl-Includes::end" {
+    doc The broadcast ended, and all includes with it. None is added after that.
+    on "Includes" "hls_include::Includes"
+    total
+    receiver "&mut self" "hls_include::Includes"
+    clause "ensures"
+}
+public_fn "hls_include::impl-Includes::counts" {
+    doc How many are how far, which takes no look at any.
+    on "Includes" "hls_include::Includes"
+    total
+    receiver "&self" "hls_include::Includes"
+    result "Included" "hls_include::Included"
+    clause "ensures"
+}
+public_fn "hls_include::impl-Includes::lists" {
+    doc Whether the multivariant playlist has the rendition `key` of an include.
+    on "Includes" "hls_include::Includes"
+    total
+    receiver "&self" "hls_include::Includes"
+    parameter name "&[u8]"
+    parameter key "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_include::impl-Includes::look_up" {
+    doc What a request gets for the rendition `key` of an include whose publisher its URL calls `token`.
+    on "Includes" "hls_include::Includes"
+    total
+    receiver "&self" "hls_include::Includes"
+    parameter name "&[u8]"
+    parameter token "&[u8]"
+    parameter key "&[u8]"
+    result "Lookup" "hls_include::Lookup"
+    clause "ensures"
+}
 crate hls_escape
 public_type hls_escape::text::Token {
     doc Text that needs no escaping anywhere: a tag, a hash or a generation. It has no dot, which separates those in a URL.
@@ -897,6 +1534,154 @@ public_type hls_grid::time::Timestamp {
     implements "PartialEq"
     implements "Eq"
     drop "hls_grid::time::Timestamp::impl-Drop::drop"
+}
+crate hls_include
+public_type hls_include::Share {
+    doc What one rendition of an include is to the multivariant playlist.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Out" unit
+    doc It isn't listed, and nothing waits for it.
+    variant "Asked" unit
+    doc Whether it can be listed isn't known yet.
+    variant "In" unit
+    doc It can be. That needs none of its media.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_include::Share::impl-Drop::drop"
+}
+public_type hls_include::Reading {
+    doc What is known of the catalog of an include's publisher.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Unread" unit
+    doc Nothing yet.
+    variant "Listed" unit
+    doc Its renditions, but not how long their segments are, which the first catalog says for all.
+    variant "Known" unit
+    doc Both, or that it ended.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_include::Reading::impl-Drop::drop"
+}
+public_type hls_include::Event {
+    doc What happens to an include.
+    derive "Drop"
+    enum
+    variant "Unannounced" unit
+    doc Nothing serves its broadcast, or it may not be known here.
+    variant "Asked" unit
+    doc Whether anything does is asked again.
+    variant "Unrouted" unit
+    doc Its broadcast can't be had for now, though no one refused it.
+    variant "Offline" unit
+    doc Its publisher left.
+    variant "Refused" unit
+    doc It may not be read, or its reference names no broadcast. That is final.
+    variant "Online" named
+    doc It has this publisher now, which starts without any rendition. `token` is what its URLs name it by, and `is_minted` says that
+    doc it has no name of its own, only one that this server made up.
+    field "token" "Vec<u8>" private
+    field "is_minted" "bool" private
+    variant "Reads" tuple
+    doc This much is known of the publisher's catalog.
+    field "0" "Reading" private
+    variant "Offers" named
+    doc The catalog has this rendition with that share, or has it no more.
+    field "key" "Vec<u8>" private
+    field "share" "Option<Share>" private
+    send
+    sync
+    drop "hls_include::Event::impl-Drop::drop"
+}
+public_type hls_include::Lookup {
+    doc What a request for a rendition of an include gets.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" unit
+    doc Nothing yet.
+    variant "Refused" unit
+    doc What refused the include.
+    variant "Ended" unit
+    doc The include's publisher left, or another one took over, or the broadcast that includes it ended.
+    variant "Unknown" unit
+    doc There is no such include, or it has no such rendition.
+    variant "Found" unit
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_include::Lookup::impl-Drop::drop"
+}
+public_type hls_include::Included {
+    doc How many includes are how far.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "all" "u64" public
+    doc All of them, which is more than the others together: some have settled without a rendition that can be listed.
+    field "pending" "u64" public
+    doc It isn't known yet what they have.
+    field "offline" "u64" public
+    doc They have no publisher.
+    field "listable" "u64" public
+    doc They have a rendition that can be listed.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_include::Included::impl-Drop::drop"
+}
+public_type hls_include::Listing {
+    doc What a catalog says of its includes: the name of each, and what it refers to.
+    derive "Drop"
+    field "0" "BTreeMap<Vec<u8>, Vec<u8>>" private
+    send
+    sync
+    drop "hls_include::Listing::impl-Drop::drop"
+}
+public_type hls_include::Includes {
+    doc The includes of a broadcast.
+    derive "Drop"
+    field "is_named" "bool" private
+    doc Whether a publisher needs a name of its own, as one server of many would list another under other URLs.
+    field "all" "BTreeMap<Vec<u8>, Include>" private invariant
+    field "counts" "Included" private invariant
+    field "is_over" "bool" private
+    ghost "counted"
+    send
+    sync
+    drop "hls_include::Includes::impl-Drop::drop"
 }
 crate hls_playlist
 public_type hls_playlist::master::Kind {
@@ -1037,6 +1822,28 @@ public_type hls_window::listing::Row {
     implements "Eq"
     drop "hls_window::listing::Row::impl-Drop::drop"
 }
+public_type hls_window::window::Phase {
+    doc Whether more rows arrive.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Live" unit
+    variant "Ended" unit
+    doc The track ended, so these are all the rows (`EXT-X-ENDLIST`).
+    variant "Failed" unit
+    doc The track failed, so there is no playlist.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_window::window::Phase::impl-Drop::drop"
+}
 crate sha256
 crate hls_rendition
 public_type hls_rendition::listed::Listed {
@@ -1159,6 +1966,53 @@ public_type hls_rendition::tracks::Epoch {
     implements "PartialEq"
     implements "Eq"
     drop "hls_rendition::tracks::Epoch::impl-Drop::drop"
+}
+public_type hls_rendition::tracks::By {
+    doc How a URL names a segment.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Number" tuple
+    doc By its number, as media playlists do.
+    field "0" "u64" private
+    variant "Millis" tuple
+    doc By the start of its media in milliseconds, as manifests do.
+    field "0" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_rendition::tracks::By::impl-Drop::drop"
+}
+public_type hls_rendition::tracks::Standing {
+    doc How far a rendition is, which decides whether others wait for it, and whether they list it.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "phase" "Phase" public
+    doc Whether more rows arrive.
+    field "has_rows" "bool" public
+    doc Whether the newest track has rows, which the manifest needs.
+    field "has_older" "bool" public
+    doc Whether the playlist has rows of tracks before that one.
+    field "has_init" "bool" public
+    doc Whether the newest track's init segment is built.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_rendition::tracks::Standing::impl-Drop::drop"
 }
 crate hls_parts
 public_type hls_parts::reload::Request {

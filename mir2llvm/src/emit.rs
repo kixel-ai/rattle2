@@ -5,6 +5,7 @@
 
 use crate::body;
 use crate::code::{Code, Scalar, literal};
+use crate::debug::{Debug, Scope, quoted};
 use crate::form::Form;
 use crate::value::{self, Value};
 use crate::{Options, Request, planted, symbol};
@@ -107,6 +108,10 @@ pub struct Emitter<'t, 'p> {
     statics: Names<String>,
     thread_locals: Names<String>,
     queue: VecDeque<Item>,
+    /// `None` if nobody asked for it.
+    pub debug: Option<Debug<'t>>,
+    /// The first number that a function with each path has.
+    firsts: HashMap<String, usize>,
 }
 
 pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<String> {
@@ -126,6 +131,10 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
         statics: Names::new(),
         thread_locals: Names::new(),
         queue: VecDeque::new(),
+        debug: options
+            .has_debug
+            .then(|| Debug::new(options, request.lines)),
+        firsts: HashMap::new(),
     };
     for it in request.binding.iter().flat_map(|it| &it.opaque) {
         if !emitter.types.program.definitions.contains_key(it) {
@@ -134,6 +143,16 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
             ));
         }
         emitter.types.hide(it);
+    }
+    for it in request.binding.iter().flat_map(|it| &it.handles) {
+        if !emitter.types.program.definitions.contains_key(it) {
+            return Err(format!(
+                "{it} can't be a handle: this program has no such type"
+            ));
+        }
+        if request.binding.is_some_and(|all| all.opaque.contains(it)) {
+            return Err(format!("{it} is opaque, so it can't be a handle of ours"));
+        }
     }
     let mut exports = String::new();
     for path in request.exports {
@@ -235,7 +254,7 @@ pub struct Signature {
     pub is_result_in_memory: bool,
 }
 
-impl<'p> Emitter<'_, 'p> {
+impl<'t, 'p> Emitter<'t, 'p> {
     /// No instruction of MIR unwinds, and neither does the runtime, so nothing here does.
     fn attributes(&self) -> String {
         let mut text = "\nattributes #0 = { nounwind".to_string();
@@ -245,7 +264,11 @@ impl<'p> Emitter<'_, 'p> {
         if self.options.is_sanitized {
             text += " sanitize_address";
         }
+        if self.debug.is_some() {
+            text += self.options.target.traceable();
+        }
         text += " }\n!0 = !{}\n!1 = !{i8 0, i8 2}\n";
+        text.extend(self.debug.iter().map(Debug::text));
         text
     }
 
@@ -287,7 +310,20 @@ impl<'p> Emitter<'_, 'p> {
         if is_new {
             self.queue.push_back(Item::Function(number, key));
         }
-        Ok(format!("@f{number}.{}", short(path)))
+        Ok(format!("@{}", self.internal(number, path)))
+    }
+
+    /// What LLVM calls the function with this number. A library keeps these names, and some symbolizers show them before all others, so
+    /// with debug information it is the path.
+    fn internal(&mut self, number: usize, path: &str) -> String {
+        if self.debug.is_none() {
+            return format!("f{number}.{}", short(path));
+        }
+        let first = *self.firsts.entry(path.into()).or_insert(number);
+        match first == number {
+            true => quoted(path),
+            false => quoted(&format!("{path}.{number}")),
+        }
     }
 
     fn item(&self, path: &str) -> Result<&'p Function> {
@@ -362,12 +398,14 @@ impl<'p> Emitter<'_, 'p> {
             Some(Inline::Never) => " noinline",
         };
         let cold = if hint.is_cold { " cold" } else { "" };
+        let symbol = self.internal(number, path);
         let start = format!(
-            "\n; {path}\ndefine internal fastcc {} @f{number}.{}({}) #0{inline}{cold} {{\nentry:\n",
+            "\n; {path}\ndefine internal fastcc {} @{symbol}({}) #0{inline}{cold} {{\nentry:\n",
             signature.result,
-            short(path),
             names.join(", ")
         );
+        // Of the others, the lines are those of a body that isn't used.
+        let mut scope = None;
         let body = if let Some(operation) = path.strip_prefix(HEAP) {
             self.allocator_text(operation, &parameters, result)?
         } else if path == HAS_KEPT {
@@ -383,9 +421,28 @@ impl<'p> Emitter<'_, 'p> {
                     "no translation for `{first}`, which a module of Rust stands in for"
                 ));
             }
-            body::text(self, function, environment, &parameters)?
+            if let Some(debug) = &mut self.debug {
+                let written = debug.written(path);
+                scope = Some(debug.function(&symbol, path, written));
+            }
+            body::text(self, function, environment, &parameters, scope)?
         };
-        Ok(format!("{start}{body}}}\n"))
+        Ok(self.defined(scope, &symbol, path, format!("{start}{body}}}\n")))
+    }
+
+    /// Adds what debuggers know of a function to its text. Without a scope it is one that nobody wrote.
+    pub fn defined(
+        &mut self,
+        scope: Option<Scope<'t>>,
+        symbol: &str,
+        name: &str,
+        text: String,
+    ) -> String {
+        let Some(debug) = &mut self.debug else {
+            return text;
+        };
+        let scope = scope.unwrap_or_else(|| debug.function(symbol, name, None));
+        debug.define(scope, &text)
     }
 
     /// Whether a register parameter is a `&mut` of a public function. MIR doesn't say it, and `interface.txt` does. Nothing
@@ -532,12 +589,13 @@ impl<'p> Emitter<'_, 'p> {
                 code.line(format_args!("ret void"));
             }
         }
-        Ok(format!(
-            "\ndefine {declared} @{}({}) #0 {{\nentry:\n{}}}\n",
-            symbol(path),
+        let symbol = symbol(path);
+        let text = format!(
+            "\ndefine {declared} @{symbol}({}) #0 {{\nentry:\n{}}}\n",
             own.join(", "),
             code.text
-        ))
+        );
+        Ok(self.defined(None, &symbol, &symbol, text))
     }
 
     /// A type that C passes by value, and how a caller has to extend it.
@@ -721,14 +779,16 @@ impl<'p> Emitter<'_, 'p> {
         for (index, it) in signature.parameters.iter().enumerate() {
             names.push(format!("{it} %a{index}"));
         }
-        Ok(format!(
+        let text = format!(
             "\n; a `dyn` of {}\ndefine internal fastcc {} @dyn{number}({}) #0 {{\nentry:\n  %id = load i32, ptr %table, align 8\n  \
              switch i32 %id, label %other [{arms} ]\n{}other:\n  call void @mir2llvm_abort()\n  unreachable\n}}\n",
             dispatch.trait_name,
             signature.result,
             names.join(", "),
             code.text
-        ))
+        );
+        let name = format!("dyn {}", dispatch.trait_name);
+        Ok(self.defined(None, &format!("dyn{number}"), &name, text))
     }
 
     /// Whether these are the same types. A pointer that isn't null is a pointer, and Rattle takes `usize` for `u64`.

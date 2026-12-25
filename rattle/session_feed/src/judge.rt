@@ -11,10 +11,8 @@ pub enum Fate {
     Owed,
     /// There is none.
     Gone,
-    /// The peer has no range for it, or only some for which it is too late.
+    /// The peer won't send it by the subscriptions that it has. If a reader still wants it, it has to be asked for again.
     Unasked,
-    /// The peer won't send it by the subscription that its readers have. It has to be asked for again.
-    Lost(Wish),
 }
 
 /// What to do about a missing group, and up to before which one that is the same for all. Those that are `stale` came too late
@@ -46,20 +44,20 @@ pub fn judge(gone: &Cover, main: &Option<Ask>, fills: &[Ask], key: u64, stale: O
     if is_owed {
         return (Fate::Owed, until);
     }
-    let (wish, next) = main.asked.wish(key);
-    until = until.min(next);
-    match wish {
-        Some(wish) if wish.is_bounded || !late(wish.max, stale) => (Fate::Lost(wish), until),
-        _ => (Fate::Unasked, until),
-    }
+    (Fate::Unasked, until)
 }
 
-/// What is wanted of a missing group, and up to before which one that is the same for all. None if it is too late for everyone.
-pub fn wanted(wants: &[Want], key: u64, stale: Option<u64>) -> (Option<Wish>, u64)
+/// What is wanted of a missing group, by the ranges of the main subscription and by those that `wants` has besides, and up to
+/// before which one that is the same for all. None if it is too late for everyone.
+pub fn wanted(main: &Option<Ask>, wants: &[Want], key: u64, stale: Option<u64>) -> (Option<Wish>, u64)
     ensures { key < 2 ^ 64 - 1 → key < result.1 }
 {
-    let mut until = u64::MAX;
-    let mut wish: Option<Wish> = None;
+    let (wish, until) = match main {
+        Some(main) => main.asked.wish(key),
+        None => (None, u64::MAX),
+    };
+    let mut until = until;
+    let mut wish = wish.filter(|it| it.is_bounded || !late(it.max, stale));
     'wants: for want in wants {
         let Some(base) = want.base else { continue };
         if key < base {

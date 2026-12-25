@@ -1,0 +1,208 @@
+//! What became of a track's keys, for whoever has to say that of each one: a session that serves it.
+//!
+//! No answer takes longer for a longer track: a run of keys counts as one, and where the groups that are too late end is
+//! found by halves.
+
+use crate::engine::Engine;
+use crate::parts::Track;
+use rangemap::one_sided::at_or_before;
+use track_demand::demand::Order;
+use track_ledger::table::Id;
+use track_parts::holes::{Change, Hole};
+use track_parts::owed::Moment;
+
+/// How many groups a search goes over one by one before it halves what is left.
+const STEPS: u32 = 8;
+
+/// How many groups that came out of order a join looks at.
+const LOOKS: u32 = 64;
+
+/// How late a group is, by either clock.
+#[derive(Clone, Copy)]
+pub struct Lag {
+    /// When the next group came, or `u64::MAX` if none did.
+    pub passed: u64,
+    /// How far the track's newest frame is past what the group can still give. `None` if it isn't, or if nobody can tell.
+    pub behind: Option<u64>,
+}
+
+impl Lag {
+    #[inline]
+    #[total]
+    pub fn none() -> Lag {
+        Lag { passed: u64::MAX, behind: None }
+    }
+
+    /// Whether whoever waits for so long gave it up by `now`.
+    #[inline]
+    #[total]
+    pub fn is_past(self, budget: Moment, now: u64) -> bool {
+        self.passed != u64::MAX && self.passed.saturating_add(budget.wall) <= now
+            || budget.media != u64::MAX && matches!(self.behind, Some(it) if it >= budget.media)
+    }
+}
+
+impl Engine {
+    /// The publisher never makes the groups from `from` to before `end`. One that is here stays.
+    #[total]
+    pub fn declare_gap(&mut self, track: Id, from: u64, end: u64) {
+        if from >= end {
+            return;
+        }
+        self.pass_over(track, from, end);
+        if let Some(it) = self.tracks.get_mut(track) {
+            it.holes.skip(from, end - 1);
+            it.look_back(&mut self.woken);
+        }
+    }
+
+    /// The first keys from this one on that get no group any more. Some may still have one that is here.
+    #[total]
+    pub fn hole(&self, track: Id, key: u64) -> Option<Hole> {
+        self.tracks.get(track)?.holes.next(key)
+    }
+
+    /// How often it changed which keys have no group for good, or a group came after a later one.
+    #[inline]
+    #[total]
+    pub fn changes(&self, track: Id) -> u64 {
+        match self.tracks.get(track) {
+            Some(it) => it.holes.count(),
+            None => 0,
+        }
+    }
+
+    /// The change after so many. `None` if it is forgotten, or if there is none yet.
+    #[total]
+    pub fn change_after(&self, track: Id, count: u64) -> Option<Change> {
+        self.tracks.get(track)?.holes.after(count)
+    }
+
+    /// Whether no more groups come. `None` if the track is gone.
+    #[inline]
+    #[total]
+    pub fn is_over(&self, track: Id) -> Option<bool> {
+        Some(!self.tracks.get(track)?.line.is_open())
+    }
+
+    /// The lowest group that came, or the one that the publisher said it starts with. `None` if nobody knows yet.
+    #[total]
+    pub fn lowest(&self, track: Id) -> Option<u64> {
+        self.tracks.get(track)?.line.first()
+    }
+
+    /// For how long after a later group came the publisher keeps one.
+    #[inline]
+    #[total]
+    pub fn keeps_for(&self, track: Id) -> Moment {
+        match self.tracks.get(track) {
+            Some(it) => it.age,
+            None => Moment::at(u64::MAX),
+        }
+    }
+
+    /// The group that is here and whose time this key is in, though not its first, and where it ended.
+    #[total]
+    pub fn span_over(&self, track: Id, key: u64) -> Option<(u64, u64)>
+        ensures { elim result [ Some it ↦ (it.0 < key) × (key < it.1) | None ↦ ⊤ ] }
+    {
+        let last = key.checked_sub(1)?;
+        let (below, id) = at_or_before(self.tracks.get(track)?.line.groups(), &last)?;
+        let end = self.groups.get(*id)?.group.closes()?;
+        if *below < key && end > key { Some((*below, end)) } else { None }
+    }
+
+    /// The first key from this one on that isn't too late for who waits for so long, or that may not be. A group is late by when
+    /// the next one came, so all before a late one are too, as long as they came in the order of their keys. Of others this
+    /// only knows once all of them are late.
+    #[total]
+    pub fn late_until(&self, track: Id, from: u64, budget: Moment) -> u64
+        ensures { from ≤ result }
+    {
+        let Some(it) = self.tracks.get(track) else { return from };
+        let own = budget.min(it.age);
+        if own.wall == u64::MAX && own.media == u64::MAX {
+            return from;
+        }
+        let (bent, bent_at) = it.came.bent();
+        let mut low = from;
+        if from < bent {
+            if bent_at.saturating_add(own.wall) > self.now {
+                return from;
+            }
+            low = bent;
+        }
+        if self.is_past(it, low, own) { self.late_from(it, low, own) } else { low }
+    }
+
+    /// The same from a group that is late, above which they came in the order of their keys.
+    #[total]
+    fn late_from(&self, it: &Track, late: u64, own: Moment) -> u64
+        ensures { late ≤ result }
+    {
+        let mut low = late;
+        let mut steps = STEPS;
+        'steps: while steps > 0 {
+            steps -= 1;
+            let Some(next) = it.came.above(low) else { return low };
+            low = next.max(low);
+            if !self.is_past(it, low, own) {
+                return low;
+            }
+        }
+        // The newest has none after it, so it isn't late.
+        let mut high = it.line.next();
+        'halves: while low < high && high - low > 1 {
+            let middle = low + (high - low) / 2;
+            if self.is_past(it, middle, own) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        high.max(low)
+    }
+
+    /// How late a group is.
+    #[total]
+    pub fn lag(&self, track: Id, key: u64) -> Lag {
+        let Some(it) = self.tracks.get(track) else { return Lag::none() };
+        let Some(passed) = it.came.passed(key, u64::MAX) else { return Lag::none() };
+        Lag { passed, behind: self.behind(it, key) }
+    }
+
+    /// Whether whoever waits for so long gave up on this key, group or none.
+    #[inline]
+    #[total]
+    fn is_past(&self, it: &Track, key: u64, own: Moment) -> bool {
+        self.judge(it, key, None, u64::MAX, own).is_none()
+    }
+
+    /// The group that was the newest one so long ago, or the first if none was here by then. `None` if none came yet.
+    #[total]
+    pub fn joins_at(&self, track: Id, age: u64) -> Option<u64> {
+        let it = self.tracks.get(track)?;
+        let newest = it.line.next().checked_sub(1)?;
+        if age == 0 {
+            // One that was dropped is as if it had never come.
+            return Some(self.group_in(track, 0, newest, Order::Descending).unwrap_or(newest));
+        }
+        let (mut key, _) = it.came.bent();
+        let ago = Moment::at(age);
+        if self.is_past(it, key, ago) {
+            return Some(self.late_from(it, key, ago));
+        }
+        let mut looks = LOOKS;
+        'looks: while looks > 0 {
+            looks -= 1;
+            // None is at or below it, so the next one above it is the first.
+            let Some((below, at)) = it.came.at_or_below(key) else { return it.came.above(key).or(it.line.first()) };
+            if at.saturating_add(age) <= self.now || looks == 0 {
+                return Some(below);
+            }
+            let Some(before) = below.checked_sub(1) else { return Some(below) };
+            key = before;
+        }
+        Some(key)
+    }
+}

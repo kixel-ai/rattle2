@@ -131,8 +131,9 @@ impl Engine {
         found
     }
 
-    /// The source starts here for readers of the newest groups that go back for so many ticks and want none from `high` on. If it said so `before` they came, they
-    /// start at the newest group that was here then, but not before that.
+    /// The source starts here for readers of the newest groups that go back for so many ticks. It said so of a range that has none
+    /// from `high` on, which says nothing of the others if that is where it starts. If it said so `before` they came, they start at
+    /// the newest group that was here then, but not before that.
     #[total]
     pub fn start_live(&mut self, track: Id, back: u64, high: u64, from: u64, before: bool) {
         'readers: for slot in 0..self.readers.slots() {
@@ -140,7 +141,7 @@ impl Engine {
             let Some(it) = self.readers.get_mut(reader) else { continue };
             let Some(Range { start: Start::Live { min: Some(min), max: _ }, end, .. }) = it.asks else { continue };
             let ends = end.map_or(u64::MAX, |last| last.saturating_add(1));
-            if it.track == track && min == back && ends == high && !it.is_sure {
+            if it.track == track && min == back && (ends == high || from < high) && !it.is_sure {
                 it.since = Some(if before { it.since.unwrap_or(from).max(from) } else { from });
                 it.is_sure = true;
                 // It may wait for an older one.
@@ -246,6 +247,10 @@ impl Engine {
         let end = range.end.map_or(u64::MAX, |last| last.saturating_add(1));
         let mut holes = Vec::new();
         let mut key = first;
+        if let Some(before) = self.group_in(id, 0, first, Order::Descending) {
+            // It may have the first ones.
+            key = key.max(self.closes(id, before).unwrap_or(0));
+        }
         let Some(it) = self.tracks.get(id) else { return false };
         'keys: while key < end {
             let next = match it.line.find(key) {

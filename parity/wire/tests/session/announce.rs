@@ -7,7 +7,7 @@ use moq_net::auth::Grant;
 use moq_net::origin::{self, Producer, Route, RouteOptions};
 use moq_net::server::Handshake;
 use moq_net::{Client, Identity, Server, SessionError};
-use moq_session::{Announced, Config, Endpoint, Limits, Origin, Probing, Rights};
+use moq_session::{Announced, Config, Endpoint, Limits, Origin, Probing, RangeLimits, Rights};
 use std::collections::BTreeMap;
 use std::task::Poll;
 
@@ -30,6 +30,7 @@ pub(super) fn config(id: u64, forwards: bool) -> Config {
             groups: 32,
         },
         // Only then may a peer say its path.
+        ranges: RangeLimits::new(),
         is_client: false,
         takes_tokens: false,
         probing: Probing::None,

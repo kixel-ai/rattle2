@@ -25,4 +25,5 @@ pub mod name;
 mod package;
 pub mod python;
 
-pub use package::{Files, Library, files, read, read_without};
+pub use mir2rs::{Goal, MANIFEST};
+pub use package::{Files, Library, cargo, files, read, read_without};

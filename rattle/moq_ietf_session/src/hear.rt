@@ -21,6 +21,7 @@ use session_parts::timers::Alarm;
 use session_streams::stream::{Opened, Role as _};
 use session_tracks::group_in::Broken;
 use session_tracks::group_out::GroupOut;
+use session_tracks::wire::Limit;
 use session_tracks::subscribe::Outcome;
 use track_engine::engine::Engine;
 use track_ledger::table::Id;
@@ -856,7 +857,7 @@ impl Session {
         let has_turn = self.streams.has_turn(id);
         let Some(it) = self.publication(id) else { return };
         let (track, alias, first) = (it.track, it.alias, it.priority);
-        let opened = Opened { is_bidi: false, priority: first };
+        let opened = Opened { is_bidi: false, priority: first, order: 0 };
         match it.pump(engine, waker, has_turn) {
             Pumped::Idle => self.streams.leave_turn(id),
             Pumped::Full => self.streams.leave_turn(id),
@@ -884,7 +885,7 @@ impl Session {
                 let header =
                     GroupHeader { track_alias: alias, group_id: key, sub_group_id: 0, publisher_priority: priority::to_wire(0), flags };
                 let frames = Objects::new(&header, slice.first);
-                let group = GroupOut::new(frames, id, track, key, slice, None, reader);
+                let group = GroupOut::new(frames, id, track, key, slice, Limit::none(), reader);
                 self.add(engine, Stream::ours(Role::GroupOut(group, ticket), opened));
                 self.streams.touch(id);
                 self.streams.leave_turn(id);

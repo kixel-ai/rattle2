@@ -1,0 +1,46 @@
+//! That a subscription gives no group two streams, whatever its peer asks for and whatever becomes of the track, as each step
+//! holds for any engine. Only the proof needs this, and nothing calls it.
+
+use crate::publish::{Publication, Pumped};
+use lite_parts::talk::Cause;
+use moq_lite::RangeEdit;
+use session_ranges::budget::Budget;
+use track_engine::engine::Engine;
+
+/// What a session does with a [`Publication`].
+pub enum Call {
+    Update(RangeEdit),
+    Want(u64),
+    Pump { waker: u64, has_room: bool },
+    End { key: u64, told: Option<u64>, lost: Option<Cause>, is_cut: bool },
+}
+
+/// How many streams this group gets with these calls.
+pub fn streams(publication: &mut Publication, engine: &mut Engine, budget: &mut Budget, calls: &mut Vec<Call>, key: u64) -> u64
+    ensures { result ≤ 1 }
+{
+    let mut count = 0;
+    'calls: while let Some(call) = calls.pop() {
+        match call {
+            Call::Update(edit) => {
+                let _ = publication.update(budget, edit);
+            }
+            Call::Want(group) => publication.want(group),
+            Call::Pump { waker, has_room } => {
+                let opened = match publication.pump(engine, waker, has_room) {
+                    Pumped::Open { reader: _, key, slice: _, wanted: _ } => Some(key),
+                    Pumped::Idle | Pumped::Again | Pumped::Full | Pumped::Crowded | Pumped::Gone => None,
+                    Pumped::Failed(_) => None,
+                };
+                if opened == Some(key) {
+                    count += 1;
+                }
+            }
+            Call::End { key, told, lost, is_cut } => publication.end_group(engine, key, told, lost, is_cut),
+        }
+        let _ = publication.take_retuned();
+        let _ = publication.take_wanted(engine);
+        publication.stop(engine);
+    }
+    count
+}

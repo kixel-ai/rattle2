@@ -1,7 +1,9 @@
 //! Writes a whole crate's Rust from the `[rs]` of its `snek.toml`.
 
-use crate::emit::{self, Goal, Request};
-use crate::{DOC_LINTS, LINTS, interface, parse, runtime, types::Types};
+use crate::emit::Goal;
+use crate::library::Library;
+use crate::modules::Module;
+use crate::{DOC_LINTS, LINTS, runtime};
 use rattle_ir::proof::{self, HASH, INTERFACE, read};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -18,17 +20,20 @@ struct Manifest {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-struct Config {
+pub struct Config {
     /// The name of its package, if that isn't its folder's.
     package: Option<String>,
     /// The functions that safe Rust can call. The first is of the crate itself, and the others may be of crates that it uses.
-    exports: Vec<String>,
+    pub exports: Vec<String>,
+    /// Those that a file in `mir/` has the interpreter's answers of.
+    #[serde(default)]
+    pub interpreted: Vec<String>,
     /// The Rust module that takes the place of a Rattle crate.
     #[serde(default)]
-    stand_ins: BTreeMap<String, String>,
+    pub stand_ins: BTreeMap<String, String>,
     /// Whether each export that reaches a vector is compiled a second time for AVX2 and FMA, with all that it calls.
     #[serde(default)]
-    avx2: bool,
+    pub avx2: bool,
 }
 
 /// Has the build script of a package in this repository write the crate of that name to `OUT_DIR`, whose `lib.rs` the package
@@ -39,9 +44,7 @@ pub fn build() -> ExitCode {
         let package = variable("CARGO_PKG_NAME")?;
         let package = package.to_str().ok_or("the package's name isn't UTF-8")?;
         let here = PathBuf::from(variable("CARGO_MANIFEST_DIR")?);
-        let root = here.ancestors().find(|it| it.join("snek.toml").exists());
-        let root = root.ok_or("no folder above the package has a snek.toml")?;
-        let folder = find(&root.join("rattle"), package)?;
+        let folder = find(&rattle(&here)?, package)?;
         #[cfg(feature = "planted")]
         println!("cargo::rerun-if-env-changed={}", crate::planted::VARIABLE);
         // Cargo itself runs a build script again when the translator changes.
@@ -66,8 +69,20 @@ pub fn build() -> ExitCode {
     }
 }
 
-/// The folder of the crate whose Rust is this package.
-fn find(rattle: &Path, package: &str) -> Result<PathBuf> {
+/// The folder of the proven crates in the repository that has this one.
+pub fn rattle(here: &Path) -> Result<PathBuf> {
+    let root = here.ancestors().find(|it| it.join("snek.toml").exists());
+    let root = root.ok_or("no folder above it has a snek.toml")?;
+    Ok(root.join("rattle"))
+}
+
+/// The `[rs]` of the crate in this folder.
+pub fn of(folder: &Path) -> Result<Option<Config>> {
+    Ok(parse_config(&folder.join("snek.toml"))?.rs)
+}
+
+/// The folders of all crates that have a `snek.toml`.
+fn crates(rattle: &Path) -> Result<Vec<PathBuf>> {
     let mut found = Vec::new();
     // The deepest are in a folder of another crate.
     let mut folders = subfolders(rattle)?;
@@ -77,7 +92,26 @@ fn find(rattle: &Path, package: &str) -> Result<PathBuf> {
             continue;
         }
         folders.extend(subfolders(&folder)?);
-        if let Some(rs) = parse_config(&config)?.rs {
+        found.push(folder);
+    }
+    Ok(found)
+}
+
+/// The folder of the crate of this name, which has to be one of ours.
+pub fn named(rattle: &Path, name: &str) -> Result<PathBuf> {
+    let mut found = crates(rattle)?;
+    found.retain(|it| it.file_name().is_some_and(|it| it == name));
+    match <[PathBuf; 1]>::try_from(found) {
+        Ok([it]) => Ok(it),
+        Err(found) => Err(format!("{} crates are called `{name}`", found.len())),
+    }
+}
+
+/// The folder of the crate whose Rust is this package.
+fn find(rattle: &Path, package: &str) -> Result<PathBuf> {
+    let mut found = Vec::new();
+    for folder in crates(rattle)? {
+        if let Some(rs) = of(&folder)? {
             let own = folder.file_name().and_then(|it| it.to_str());
             if rs.package.as_deref().or(own) == Some(package) {
                 found.push(folder);
@@ -134,35 +168,12 @@ pub fn generate(
     goal: Goal,
     exports: Option<&[String]>,
 ) -> Result<[(&'static str, String); 6]> {
-    let own = parse_config(&folder.join("snek.toml"))?
-        .rs
-        .ok_or("its snek.toml has no [rs]")?;
-    let interface_text = read(&folder.join(INTERFACE))?;
+    files(&Library::of_crate(folder, mir, exports)?, goal)
+}
 
-    let exports = exports.unwrap_or(&own.exports);
-    let first = exports.first().ok_or("the config has no exports")?;
-    let (name, _) = first
-        .split_once("::")
-        .ok_or("an export has to be a path that starts at its crate")?;
-    let interface = interface::parse(name, &interface_text)?;
-    if let Some(path) = interface.imports.keys().next() {
-        return Err(format!(
-            "no translation for {path}, which its crate only declares in an `unsafe extern \"Rattle\"`: `snek c` puts a function of C's in its place"
-        ));
-    }
-    let program = parse::parse(mir)?;
-    let output = emit::emit(
-        &mut Types::new(&program),
-        &Request {
-            interface: &interface,
-            stand_ins: &own.stand_ins,
-            exports,
-            entries: &[],
-            goal,
-            avx2: own.avx2,
-        },
-    )?;
-
+/// The names and the text of the files of a library's Rust.
+pub fn files(own: &Library, goal: Goal) -> Result<[(&'static str, String); 6]> {
+    let output = own.emit(goal)?;
     // Its own tests turn this feature on, and nobody else should.
     let sets = match own.avx2 {
         true => "#[cfg(feature = \"sets\")]\npub use simd::allow_avx2;\n",
@@ -176,8 +187,13 @@ pub fn generate(
          mod simd;\n\npub use api::*;\n"
         .to_owned()
         + sets;
+    // Each module has its own.
+    let uses = match own.modules[..] {
+        [Module { name: None, .. }] => "use crate::mir::{self, *};\nuse crate::rt;\n\n",
+        _ => "",
+    };
     let api = format!(
-        "// Written by mir2rs. Don't edit it.\n{LINTS}{DOC_LINTS}\nuse crate::mir::{{self, *}};\nuse crate::rt;\n\n{}",
+        "// Written by mir2rs. Don't edit it.\n{LINTS}{DOC_LINTS}\n{uses}{}",
         output.library.trim_end()
     ) + "\n";
     let [(rt, rt_text), (simd, simd_text)] = runtime();

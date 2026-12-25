@@ -1,16 +1,24 @@
 //! An endpoint that follows a track for its readers, against a publisher as the draft has it: random readers come, change and
 //! leave while groups come, get lost and never were.
 
+mod both;
 mod direct;
 #[cfg(all(not(debug_assertions), not(miri), target_pointer_width = "64"))]
 mod model;
 mod publisher;
+#[path = "../../../session_endpoints.rs"]
+#[expect(dead_code, reason = "the tests of endpoints use the rest")]
+mod session_endpoints;
 mod world;
 
+use moq_session as session;
 use moq_session::Limits;
 use publisher::Group;
 use std::collections::BTreeMap;
 use world::{At, Follower, From, Input, Want, World};
+
+/// What an endpoint calls the first stream of its own that has a group.
+const FIRST_GROUP: u64 = 2;
 
 struct Random(u64);
 
@@ -68,6 +76,26 @@ struct Scene {
     capacity: u64,
 }
 
+/// What a reader may want of groups that are mostly before `near`.
+fn want(random: &mut Random, near: u64) -> Want {
+    let ages = [None, None, Some(0), Some(500), Some(2000)];
+    let from = match random.below(8) {
+        0..=2 => From::Oldest,
+        3 | 4 => From::Time(random.below(near)),
+        5 => From::Live(None, random.pick(&ages).unwrap()),
+        6 => From::Live(Some(0), random.pick(&ages).unwrap()),
+        _ => From::Live(Some(300), random.pick(&ages).unwrap()),
+    };
+    let end = random.one_in(4).then(|| random.below(near + 4));
+    let priority = random.below(2) as i8;
+    Want {
+        from,
+        end,
+        priority,
+        is_ascending: random.one_in(4),
+    }
+}
+
 struct Run {
     random: Random,
     ends: Ends,
@@ -77,6 +105,8 @@ struct Run {
     now: u64,
     /// For each reader, the newest group when all that it wants was last on its way.
     live: Vec<Option<u64>>,
+    /// Where the last `follow` was told to go on.
+    resume: Option<u64>,
     /// The groups that were called too old, and for how long a time.
     olds: BTreeMap<u64, u64>,
     says: bool,
@@ -109,6 +139,7 @@ impl Run {
             loses,
             now: 0,
             live: Vec::new(),
+            resume: None,
             olds: BTreeMap::new(),
             says,
         }
@@ -141,22 +172,7 @@ impl Run {
 
     fn want(&mut self) -> Want {
         let near = self.next_key() + 3;
-        let ages = [None, None, Some(0), Some(500), Some(2000)];
-        let from = match self.random.below(8) {
-            0..=2 => From::Oldest,
-            3 | 4 => From::Time(self.random.below(near)),
-            5 => From::Live(None, self.random.pick(&ages).unwrap()),
-            6 => From::Live(Some(0), self.random.pick(&ages).unwrap()),
-            _ => From::Live(Some(300), self.random.pick(&ages).unwrap()),
-        };
-        let end = self.random.one_in(4).then(|| self.random.below(near + 4));
-        let priority = self.random.below(2) as i8;
-        Want {
-            from,
-            end,
-            priority,
-            is_ascending: self.random.one_in(4),
-        }
+        want(&mut self.random, near)
     }
 
     /// Whether the publisher may lose what this subscription asks for.
@@ -331,7 +347,14 @@ impl Run {
         let resume = live
             .filter(|_| self.random.one_in(2))
             .map(|it| it.min(self.next_key()));
-        self.tell(Input::Follow(resume));
+        // Nobody else knows it for a reader that got nothing since.
+        let mut readers = self.follower.readers.iter().filter(is_live);
+        let is_needed = readers.any(|it| it.next.is_none());
+        self.resume = resume
+            .into_iter()
+            .chain(self.resume.filter(|_| is_needed))
+            .min();
+        self.tell(Input::Follow(self.resume));
     }
 
     fn deliver(&mut self, at: At, most: usize) -> bool {
@@ -716,15 +739,20 @@ fn run(seed: u64, scene: Scene) {
     run.end();
 }
 
-/// So many random runs, each of which says its seed if it fails. `SEED` picks one, and has it say all that happens.
+/// So many random runs, each of which says its seed if it fails. `SEED` picks one, and has it say all that happens. `FROM` is the first.
 fn runs(scene: Scene) {
+    runs_of(|seed| run(seed, scene));
+}
+
+fn runs_of(run: impl Fn(u64) + std::panic::RefUnwindSafe) {
     if let Ok(seed) = std::env::var("SEED") {
-        return run(seed.parse().unwrap(), scene);
+        return run(seed.parse().unwrap());
     }
     let count =
         std::env::var("RUNS").map_or(if cfg!(miri) { 3 } else { 2000 }, |it| it.parse().unwrap());
-    for seed in 0..count {
-        let found = std::panic::catch_unwind(|| run(seed, scene));
+    let first: u64 = std::env::var("FROM").map_or(0, |it| it.parse().unwrap());
+    for seed in first..first + count {
+        let found = std::panic::catch_unwind(|| run(seed));
         assert!(found.is_ok(), "SEED={seed}");
     }
 }

@@ -31,6 +31,9 @@ pub struct Task {
     /// How far LLVM optimizes it, from 0 to 3
     #[arg(long, value_name = "LEVEL", default_value_t = 3, value_parser = clap::value_parser!(u32).range(0..=3))]
     level: u32,
+    /// Write beside it what a debugger and a crash report need, by the lines that `snek fetch` gets of each crate
+    #[arg(long)]
+    debug: bool,
 }
 
 #[derive(Clone)]
@@ -82,10 +85,12 @@ fn build(
     let options = Options {
         target,
         facts: Facts::ALL,
+        has_debug: task.debug,
         ..Options::default()
     };
     let mut library = Library {
         name,
+        root: &repo.root,
         modules: Vec::new(),
         sources: Vec::new(),
         exports: BTreeSet::new(),
@@ -113,11 +118,22 @@ fn build(
     }
     let built = library.build(&options, out).map_err(|it| anyhow!(it))?;
     let import = built.import;
-    for path in [built.shared, built.archive].into_iter().chain(import) {
-        let size = fs::metadata(&path)?.len();
+    let all = [built.shared, built.archive].into_iter().chain(import);
+    for path in all.chain(built.symbols) {
+        let size = size(&path)?;
         println!("wrote {}, of {size} bytes", path.display());
     }
     Ok(())
+}
+
+/// The bytes of a file, or of all files in a folder, as Apple's symbols are one.
+fn size(path: &Path) -> Result<u64> {
+    let about = fs::metadata(path)?;
+    if !about.is_dir() {
+        return Ok(about.len());
+    }
+    let inside = fs::read_dir(path)?;
+    inside.map(|it| size(&it?.path())).sum()
 }
 
 /// The folder in rattle/ of a crate, and what C calls of it.
@@ -133,6 +149,7 @@ fn binding(c: &C) -> Binding {
         exports: c.exports.clone(),
         imports: c.imports.clone(),
         opaque: c.opaque.clone(),
+        handles: c.handles.clone(),
     }
 }
 

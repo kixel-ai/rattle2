@@ -29,10 +29,11 @@ macro_rules! agree {
 }
 
 agree! {
-    pair_cases / 24 peer_cases / 24 announce_cases / 120 life_cases / 24 list_cases / 48 frame_cases / 48 feed_cases / 24 follow_cases / 24
+    pair_cases / 24 peer_cases / 24 announce_cases / 120 life_cases / 24 list_cases / 48 frame_cases / 48 serve_cases / 48 time_cases / 48 feed_cases / 24 follow_cases / 24
 }
 
-const COUNT: u32 = 5000;
+/// Fewer with debug checks, where all of them come close to the CPU time that `snek test` lets a test binary have.
+const COUNT: u32 = if cfg!(debug_assertions) { 1000 } else { 5000 };
 
 /// So many random scripts, whose length is below `most`.
 fn scripts(seed: u64, count: u32, most: u64, mut each: impl FnMut(&[u8])) {
@@ -101,8 +102,7 @@ fn any_listing_comes_to_rest() {
 #[test]
 #[cfg_attr(miri, ignore = "the recorded cases are enough")]
 fn any_frames_arrive_as_they_were_written() {
-    let count = if cfg!(debug_assertions) { 1000 } else { COUNT };
-    scripts(14, count, 400, |script| {
+    scripts(14, COUNT, 400, |script| {
         let hash = moq_session::frame_cases(script);
         assert!(hash >= 100, "{hash} from {script:?}");
     });

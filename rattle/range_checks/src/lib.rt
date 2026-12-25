@@ -1,0 +1,6 @@
+//! A model of what a peer that asks for ranges of a track may expect. The tests of a session keep it beside the real one, and
+//! it finds what the session said too often, too early, for the wrong reason or not at all.
+#![total]
+
+mod asked;
+pub mod audit;

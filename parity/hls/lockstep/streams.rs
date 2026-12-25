@@ -13,8 +13,9 @@ use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 
 use super::super::rendition::{Demand, Rendition};
-use super::super::{Broadcaster, Kind, LowLatency};
+use super::super::{Broadcaster, Kind, LowLatency, log};
 use super::{Cursor, INTER, Viewer, legacy};
+use crate::server::Players;
 
 /// How a track sends its groups.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -394,7 +395,7 @@ impl Stream {
     ) {
         let name = format!("{change:?}");
         let name = name.split('(').next().unwrap_or_default();
-        super::super::log::note("change", 1, name);
+        log::note("change", 1, name);
         match change {
             Change::Track => {
                 let old = self.renditions[which].track;
@@ -564,7 +565,8 @@ fn stream(seed: u64) {
     let mut config = super::super::Config::default();
     config.window = Duration::from_secs([4, 16, 60][random.random_range(0..3)]);
     let source = moq_mux::Source::new(origin.consume(), broadcast.consume());
-    let (broadcaster, driver) = Broadcaster::new(source, config);
+    let (broadcaster, driver) = Broadcaster::new(source, config.clone());
+    let mut server = Players::new(origin.consume(), broadcaster.clone(), config);
     let renditions = stream
         .renditions
         .iter()
@@ -607,6 +609,7 @@ fn stream(seed: u64) {
         while let Some(next) = clock.next().filter(|&it| it < at) {
             clock.advance(next);
             viewer.step(false);
+            server.go_on();
         }
         clock.advance(at);
         if let Some((_, which, change)) = change {
@@ -626,6 +629,10 @@ fn stream(seed: u64) {
             }
         }
         viewer.step(random.random_bool(0.1));
+        server.go_on();
+        if random.random_bool(0.3) {
+            server.ask(random);
+        }
         for player in &mut players {
             if random.random_bool(0.3) {
                 player.load(&viewer, random);
@@ -642,6 +649,8 @@ fn stream(seed: u64) {
     broadcast.close();
     for _ in 0..64 {
         viewer.step(false);
+        server.go_on();
+        server.ask(random);
         for player in &mut players {
             player.load(&viewer, random);
         }
@@ -650,17 +659,11 @@ fn stream(seed: u64) {
     }
     viewer.render();
     for (track, read) in stream.tracks.iter().zip(&viewer.read) {
-        super::super::log::note("track", *read as u64, &format!("{:?}", track.shape));
+        log::note("track", *read as u64, &format!("{:?}", track.shape));
     }
 }
 
 #[test]
 fn random_streams() {
-    let number =
-        |name, other| std::env::var(name).map_or(other, |it| it.parse().expect("a number"));
-    let first = number("SEED", 0);
-    for seed in first..first + number("STREAMS", 100) {
-        println!("seed {seed}");
-        stream(seed);
-    }
+    log::broadcasts(stream);
 }

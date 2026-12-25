@@ -1,0 +1,159 @@
+//! Borrowed bytes, which C keeps, copies and gives back as it likes.
+
+ghost { use Rattle.core.specs.Unsafe.Slot as slot };
+
+use crate::code;
+use ffi_runtime::gate::unseen;
+use ffi_runtime::lend::{Entered, Lend};
+use ffi_runtime::refs::{Ref, Using};
+use std::mem::{MaybeUninit, size_of};
+use std::slot::{Slot, empty_array};
+
+#[derive(Drop)]
+pub struct BytesRef {
+    pub(crate) lent: Ref<u8>,
+}
+
+/// A loan. C has the bytes' address beside it, and may write there until something else uses what lent it.
+#[derive(Drop)]
+pub struct BytesMut {
+    pub(crate) lend: Lend,
+}
+
+/// What C has while it reads or writes borrowed bytes in place.
+enum Held {
+    Shared(Using<u8>),
+    Alone(Entered),
+}
+
+/// Room for one, which C has on its stack.
+#[derive(Drop)]
+pub struct Hold {
+    held: Slot<Held>,
+}
+
+fn vacant() -> Slot<Held>
+    ensures { result ≡ None }
+{
+    let [slot] = empty_array();
+    slot
+}
+
+/// How many bytes C keeps free for each.
+#[repr(C)]
+#[derive(Drop)]
+pub struct Rooms {
+    bytes_ref: usize,
+    bytes_mut: usize,
+    hold: usize,
+}
+
+pub unsafe fn rooms(out: &mut Rooms)
+    requires { ⊤ }
+{
+    *out = Rooms { bytes_ref: size_of::<BytesRef>(), bytes_mut: size_of::<BytesMut>(), hold: size_of::<Hold>() };
+}
+
+/// Fills the room for the first time.
+pub unsafe fn empty(out: &mut MaybeUninit<Hold>)
+    requires { ⊤ }
+    ensures { out.new ≡ Some (record { held = None }) }
+{
+    out.write(Hold { held: vacant() });
+}
+
+/// The sum of the bytes, which a use of the borrow reads.
+pub unsafe fn sum(lent: &mut BytesRef, out: &mut u64) -> u32
+    requires { ⊤ }
+{
+    let (held, seen) = lent.lent.again().hold(unseen());
+    match held {
+        Err(status) => code(status),
+        Ok(held) => {
+            *out = total(held.get());
+            held.end(seen);
+            0
+        }
+    }
+}
+
+pub(crate) fn total(bytes: &[u8]) -> u64 {
+    let mut sum: u64 = 0;
+    for it in bytes {
+        sum = sum.wrapping_add(*it as u64);
+    }
+    sum
+}
+
+/// What C does with `=` in a binding, where the borrow is a plain struct.
+pub unsafe fn again(lent: &mut BytesRef, out: &mut MaybeUninit<BytesRef>)
+    requires { ⊤ }
+{
+    out.write(BytesRef { lent: lent.lent.again() });
+}
+
+/// Borrows all but the first of these bytes. It lasts as long as they do.
+pub unsafe fn rest(lent: &mut BytesRef, out: &mut MaybeUninit<BytesRef>) -> u32
+    requires { ⊤ }
+{
+    let (held, seen) = lent.lent.again().hold(unseen());
+    match held {
+        Err(status) => code(status),
+        Ok(held) => {
+            let (held, rest) = held.lend(tail);
+            held.end(seen);
+            out.write(BytesRef { lent: rest });
+            0
+        }
+    }
+}
+
+fn tail(bytes: &[u8]) -> &[u8] {
+    match bytes {
+        [_, rest @ ..] => rest,
+        [] => bytes,
+    }
+}
+
+/// Keeps what lent the bytes until `release`. This room has no other hold in it.
+pub unsafe fn hold(lent: &mut BytesRef, out: &mut Hold) -> u32
+    requires { out.old.held ≡ None }
+{
+    let (held, _) = lent.lent.again().hold(unseen());
+    match held {
+        Err(status) => code(status),
+        Ok(held) => {
+            out.held.put(Held::Shared(held));
+            0
+        }
+    }
+}
+
+/// The same for a loan, which C then has alone.
+pub unsafe fn enter(loan: &mut BytesMut, out: &mut Hold) -> u32
+    requires { out.old.held ≡ None }
+{
+    let (held, _) = loan.lend.again().enter(unseen());
+    match held {
+        Err(status) => code(status),
+        Ok(held) => {
+            out.held.put(Held::Alone(held));
+            0
+        }
+    }
+}
+
+/// On any thread. There is a hold in the room, which C didn't release before.
+pub unsafe fn release(hold: &mut Hold)
+    requires { slot.IsFull hold.old.held }
+    ensures { hold.new.held ≡ None }
+{
+    match hold.held.take() {
+        Held::Shared(held) => {
+            held.end(unseen());
+        }
+        Held::Alone(held) => {
+            held.end(unseen());
+        }
+    }
+}

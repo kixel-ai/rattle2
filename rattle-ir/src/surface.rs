@@ -69,10 +69,16 @@ pub struct Callback {
 impl Callback {
     /// The Rust type of a pointer to one.
     pub fn rust(&self) -> String {
-        let parameters: Vec<String> = self.parameters.iter().map(Surface::rust).collect();
+        self.rust_with(&bare)
+    }
+
+    /// As [`Surface::rust_with`].
+    pub fn rust_with(&self, named: Naming) -> String {
+        let parameters = self.parameters.iter().map(|it| it.rust_with(named));
+        let parameters: Vec<String> = parameters.collect();
         let result = match &*self.result {
             Surface::Unit => String::new(),
-            it => format!(" -> {}", it.rust()),
+            it => format!(" -> {}", it.rust_with(named)),
         };
         let (access, name) = if self.is_mut {
             ("mut ", "FnMut")
@@ -85,6 +91,13 @@ impl Callback {
             parameters.join(", ")
         )
     }
+}
+
+/// What Rust calls one of the crate's types, by its name and its path in MIR.
+pub type Naming<'a> = &'a dyn Fn(&str, Option<&str>) -> String;
+
+fn bare(name: &str, _: Option<&str>) -> String {
+    name.to_string()
 }
 
 fn lifetime(it: &Option<String>) -> String {
@@ -219,6 +232,11 @@ impl Surface {
     }
 
     pub fn rust(&self) -> String {
+        self.rust_with(&bare)
+    }
+
+    /// Its Rust where the crate's types have these names.
+    pub fn rust_with(&self, named: Naming) -> String {
         match self {
             Surface::Unit => "()".into(),
             Surface::Scalar(name) => name.clone(),
@@ -229,34 +247,42 @@ impl Surface {
                 element,
             } => {
                 let access = if *is_mut { "mut " } else { "" };
-                format!("&{}{access}[{}]", lifetime(it), element.rust())
+                format!("&{}{access}[{}]", lifetime(it), element.rust_with(named))
             }
             Surface::Str { lifetime: it } => format!("&{}str", lifetime(it)),
-            Surface::Vec(element) => format!("Vec<{}>", element.rust()),
+            Surface::Vec(element) => format!("Vec<{}>", element.rust_with(named)),
             Surface::String => "String".into(),
-            Surface::Array { element, len } => format!("[{}; {len}]", element.rust()),
+            Surface::Array { element, len } => format!("[{}; {len}]", element.rust_with(named)),
             Surface::Tuple(fields) => {
-                let fields: Vec<String> = fields.iter().map(Surface::rust).collect();
+                let fields: Vec<String> = fields.iter().map(|it| it.rust_with(named)).collect();
                 format!("({})", fields.join(", "))
             }
-            Surface::Option(inner) => format!("Option<{}>", inner.rust()),
-            Surface::Result(ok, err) => format!("Result<{}, {}>", ok.rust(), err.rust()),
+            Surface::Option(inner) => format!("Option<{}>", inner.rust_with(named)),
+            Surface::Result(ok, err) => {
+                format!("Result<{}, {}>", ok.rust_with(named), err.rust_with(named))
+            }
             Surface::Named { is_self: true, .. } => "Self".into(),
             Surface::Named {
-                name, lifetimes, ..
-            } => match lifetimes[..] {
-                [] => name.clone(),
-                _ => format!("{name}<{}>", lifetimes.join(", ")),
-            },
+                name,
+                lifetimes,
+                path,
+                ..
+            } => {
+                let name = named(name, path.as_deref());
+                match lifetimes[..] {
+                    [] => name,
+                    _ => format!("{name}<{}>", lifetimes.join(", ")),
+                }
+            }
             Surface::Reference {
                 lifetime: it,
                 is_mut,
                 target,
             } => {
                 let access = if *is_mut { "mut " } else { "" };
-                format!("&{}{access}{}", lifetime(it), target.rust())
+                format!("&{}{access}{}", lifetime(it), target.rust_with(named))
             }
-            Surface::Callback(it) => it.rust(),
+            Surface::Callback(it) => it.rust_with(named),
         }
     }
 }

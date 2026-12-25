@@ -22,9 +22,9 @@
 - Compare each exported function with the interpreter's answers, as [`snek-ffi/examples/replay`](/snek-ffi/examples/replay) writes them for C and Python.
 - Call from many threads while others close the same handles, on HotSpot, and on ART in an emulator. [`waits`](/snek-ffi/waits/src/lib.rs) has calls and drops that wait.
 - Test `suspend` and `Flow` on `moq_track`, with a cancelled reader and one that is woken before it waits.
-- Plant a `@FastNative` on a function with a loop, a handle freed twice, and a lost wake. See each caught.
+- Add unit tests verifying `@FastNative` is refused on functions with loops, double-close fails safely, and wake ordering does not lose notifications.
 - Measure the calls in the README's table of [other languages](/README.md#other-languages) against rust2's, on HotSpot and ART.
-- [`ffi/test.py`](/ffi/test.py) uses `snek ffi` once [`ffi` is one library of several crates](/quest/m13/rattle-ir-and-ffi-core.md), so whichever of the two quests lands second moves it. Python already binds the four crates that it calls.
+- **Python for [a library of several crates](/README.md#a-library-of-several-crates)**, which `snek ffi` refuses until then, as the extension takes each function from its crate's package in `generated/`. Such a library has one package of its own, with a module for each crate. Then move [`ffi/test.py`](/ffi/test.py) to it.
 
 **Decisions**
 

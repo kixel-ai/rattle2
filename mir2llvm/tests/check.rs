@@ -9,10 +9,11 @@ mod kit;
 
 use kit::platforms::{self, Programs};
 use kit::replay::{self, SUBJECTS, Subject};
-use kit::{Crate, Foreign, caller, cases, packaged, tools};
+use kit::{Crate, Foreign, caller, cases, lines, packaged, tools};
 use mir2llvm::library::{self, Built, Library};
 use mir2llvm::{Facts, Mistake, Options, Request, Target};
 use rattle_ir::interface::Interface;
+use rattle_ir::lines::{Lines, Parameter, Written};
 use rattle_ir::{interface, proof};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -71,7 +72,7 @@ fn check() -> Result<()> {
     if let Some(("platforms", wanted)) = words.split_first().map(|it| (it.0.as_str(), it.1)) {
         return run_platforms(root, wanted);
     }
-    let parts = ["gate", "c", "answers", "sanitizers", "targets"];
+    let parts = ["gate", "c", "lines", "answers", "sanitizers", "targets"];
     let unknown = |it: &&String| {
         !parts.contains(&it.as_str()) && !SUBJECTS.iter().any(|own| own.name == it.as_str())
     };
@@ -84,7 +85,7 @@ fn check() -> Result<()> {
     let names = SUBJECTS.each_ref().map(|it| it.name);
     let mut picked: Vec<&'static Subject> =
         SUBJECTS.iter().filter(|it| has(&names, it.name)).collect();
-    if words == ["c"] {
+    if words == ["c"] || words == ["lines"] {
         // It has none of them.
         picked.clear();
     }
@@ -94,6 +95,9 @@ fn check() -> Result<()> {
     if has(&parts, "c") || has(&parts, "gate") {
         jobs.extend(foreign(root));
         jobs.extend(ships(root));
+    }
+    if ["lines", "c", "gate"].iter().any(|it| has(&parts, it)) {
+        jobs.extend(traces(root));
     }
     if has(&parts, "gate") {
         jobs.extend(gate(&replays));
@@ -133,7 +137,7 @@ fn run_platforms(root: &Path, wanted: &[String]) -> Result<()> {
         run: Box::new(move |folder| {
             let programs = Programs::build(root, folder, target)?;
             match programs.place(host)? {
-                Some(place) => Ok(format!(" ({} programs)", programs.run(&place)?)),
+                Some(place) => Ok(format!(" ({})", programs.run(root, &place)?)),
                 None => Ok(" (only compiled)".into()),
             }
         }),
@@ -331,7 +335,10 @@ fn job<'t>(it: &'t Replay, variant: Variant) -> Job<'t> {
 fn gate(replays: &[Replay]) -> Vec<Job<'_>> {
     let mut jobs = vec![Job {
         name: "small".into(),
-        run: Box::new(|folder| small(folder, None).map(|_| String::new())),
+        run: Box::new(|folder| {
+            small(folder, None, false)?;
+            small(&folder.join("debug"), None, true).map(|_| String::new())
+        }),
     }];
     for it in replays {
         jobs.push(job(it, tested()));
@@ -359,6 +366,24 @@ fn foreign(root: &Path) -> Vec<Job<'_>> {
             name: format!("c_abi-{}", variant.name),
             run: Box::new(move |folder| linked(root, folder, &variant, |_| ())),
         });
+    }
+    for variant in [tested(), all()] {
+        jobs.push(Job {
+            name: format!("ffi_cases-{}", variant.name),
+            run: Box::new(move |folder| used(root, folder, &variant, None)),
+        });
+    }
+    // What C has to keep, and AddressSanitizer sees if it doesn't.
+    for (mistake, message) in [
+        ("leak", "detected memory leaks"),
+        ("double", "heap-use-after-free"),
+        ("double-moved", "heap-use-after-free"),
+    ] {
+        jobs.push(seen(
+            &format!("ffi_cases-{mistake}"),
+            message,
+            move |folder| used(root, folder, &tested(), Some(mistake)),
+        ));
     }
     jobs.push(seen("crossings-OtherRules", "in another way", |folder| {
         crossings(folder, Some(Mistake::OtherRules))
@@ -445,7 +470,7 @@ fn ships(root: &Path) -> Vec<Job<'_>> {
         run: Box::new(move |folder| {
             let programs = Programs::of_library(root, folder, tools::host())?;
             let place = programs.place(None)?.ok_or("this host runs nothing")?;
-            Ok(format!(" ({} programs)", programs.run(&place)?))
+            Ok(format!(" ({})", programs.run(root, &place)?))
         }),
     }];
     let package = move |folder: &Path, target, mistake| {
@@ -472,6 +497,25 @@ fn ships(root: &Path) -> Vec<Job<'_>> {
     jobs.push(seen("package-SmallPage", "16 KiB", move |folder| {
         package(folder, Target::AndroidArm64, Some(Mistake::SmallPage))
     }));
+    jobs
+}
+
+/// Debug information on each target, and with a line or a file that is wrong.
+fn traces(root: &Path) -> Vec<Job<'_>> {
+    let mut jobs = Vec::new();
+    for target in Target::ALL {
+        let name = format!("lines-{}", target.name());
+        for (mistake, message) in lines::MISTAKES {
+            let name = format!("{name}-{mistake:?}");
+            jobs.push(seen(&name, message, move |folder| {
+                lines::check(root, folder, target, Some(mistake))
+            }));
+        }
+        jobs.push(Job {
+            name,
+            run: Box::new(move |folder| lines::check(root, folder, target, None)),
+        });
+    }
     jobs
 }
 
@@ -505,11 +549,27 @@ fn linked(
     let (text, count) = caller::program(&interface, &foreign.binding, &calls)?;
     let source = folder.join("calls.c");
     std::fs::write(&source, text).map_err(|it| it.to_string())?;
-    for (kind, library) in [("shared", &built.shared), ("static", &built.archive)] {
-        let program = folder.join(kind);
+    for (kind, program) in programs(&source, &built, folder, options)? {
+        tools::run(&mut Command::new(&program)).map_err(|it| format!("{kind}: {it}"))?;
+    }
+    Ok(format!(" ({count} calls)"))
+}
+
+/// This C program with the shared library and with the static one.
+fn programs(
+    source: &Path,
+    built: &Built,
+    folder: &Path,
+    options: &Options,
+) -> Result<[(&'static str, PathBuf); 2]> {
+    let all = [
+        ("shared", folder.join("shared")),
+        ("static", folder.join("static")),
+    ];
+    for ((_, program), library) in all.iter().zip([&built.shared, &built.archive]) {
         let mut clang = tools::clang(options.target);
         clang.args(["-std=c23", "-O1", "-Wall", "-Wextra", "-Werror"]);
-        clang.arg(&source).arg(library).arg("-lm");
+        clang.arg(source).arg(library).arg("-lm");
         clang.arg(format!("-Wl,-rpath,{}", folder.display()));
         if options.is_sanitized {
             let sanitizer = PathBuf::from(mir2llvm::tools::address_sanitizer()?);
@@ -517,10 +577,21 @@ fn linked(
             clang.args(["-fsanitize=address", "-shared-libasan"]);
             clang.arg(format!("-Wl,-rpath,{}", sanitizer.display()));
         }
-        tools::run(clang.arg("-o").arg(&program))?;
-        tools::run(&mut Command::new(&program)).map_err(|it| format!("{kind}: {it}"))?;
+        tools::run(clang.arg("-o").arg(program))?;
     }
-    Ok(format!(" ({count} calls)"))
+    Ok(all)
+}
+
+/// A C program uses `ffi_runtime` through the library of `ffi_cases`, or makes this mistake with it.
+fn used(root: &Path, folder: &Path, variant: &Variant, mistake: Option<&str>) -> Result<String> {
+    let own = root.join("rattle/ffi_cases");
+    let (built, _, _) = library(&own, "ffi_cases", folder, variant, |_| ())?;
+    for (kind, program) in programs(&own.join("test.c"), &built, folder, &variant.options)? {
+        let mut program = Command::new(&program);
+        program.env("ASAN_OPTIONS", "detect_leaks=1").args(mistake);
+        tools::run(&mut program).map_err(|it| format!("{kind}: {it}"))?;
+    }
+    Ok(String::new())
 }
 
 /// Makes the library of a crate with a `[c]`, as it is after these changes.
@@ -535,6 +606,7 @@ fn library(
     let (module, interface, foreign) = bound(own, options, changes)?;
     let library = Library {
         name,
+        root: root_of(own),
         modules: vec![module],
         sources: foreign.sources.clone(),
         exports: foreign.binding.exports.values().cloned().collect(),
@@ -544,6 +616,11 @@ fn library(
     };
     let built = library.build(options, folder)?;
     Ok((built, interface, foreign))
+}
+
+/// The checkout that a crate's folder in rattle/ is in.
+fn root_of(own: &Path) -> &Path {
+    own.ancestors().nth(2).unwrap_or(own)
 }
 
 /// The module of a crate with a `[c]`, as it is after these changes.
@@ -796,17 +873,30 @@ fn crossings(folder: &Path, mistake: Option<Mistake>) -> Result<String> {
 }
 
 /// Runs what `small.c` has to say about `small.mir`.
-fn small(folder: &Path, mistake: Option<Mistake>) -> Result<()> {
+fn small(folder: &Path, mistake: Option<Mistake>, has_debug: bool) -> Result<()> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let options = Options {
         target: tools::host(),
         facts: Facts::ALL,
         mistake,
+        has_debug,
         ..Options::default()
     };
     let exports = ["small::exclusive", "small::steps"].map(String::from);
+    // The table that this function gets last has it written twice, and with debug information its parameters too.
+    let steps = Written {
+        file: "small.rt".into(),
+        line: Some(1),
+        parameters: vec![Parameter {
+            name: "count".into(),
+            is_mutable: false,
+        }],
+        statements: Vec::new(),
+    };
+    let lines = Lines([("small::steps".to_owned(), steps)].into());
     let request = Request {
         exports: &exports,
+        lines: has_debug.then_some(&lines),
         ..Request::default()
     };
     let module = folder.join("module.ll");
@@ -842,10 +932,12 @@ fn mistakes(replays: &[Replay]) -> Vec<Job<'_>> {
     ];
     let mut jobs = vec![Job {
         name: "small-NoAlias".into(),
-        run: Box::new(|folder| match small(folder, Some(Mistake::NoAlias)) {
-            Err(error) if error.contains("exit status: 2") => Ok(" (seen)".into()),
-            outcome => Err(format!("no test sees it: {outcome:?}")),
-        }),
+        run: Box::new(
+            |folder| match small(folder, Some(Mistake::NoAlias), false) {
+                Err(error) if error.contains("exit status: 2") => Ok(" (seen)".into()),
+                outcome => Err(format!("no test sees it: {outcome:?}")),
+            },
+        ),
     }];
     for (mistake, name, mut variant, message) in all {
         let Some(it) = replays.iter().find(|it| it.subject.name == name) else {

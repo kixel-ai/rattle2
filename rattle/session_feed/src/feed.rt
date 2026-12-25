@@ -16,6 +16,7 @@ use session_wants::asked::{Asked, Edit, Loss, Said, Want, Wanted, Wish};
 use session_wants::range::{high, late, position, settled, ticks, wired};
 use std::collections::BTreeSet;
 use std::time::Duration;
+use track_demand::demand::Start;
 use track_engine::engine::Engine;
 use track_ledger::table::Id;
 
@@ -519,23 +520,22 @@ impl Feed {
             if first >= to {
                 return;
             }
-            let (mut fate, until) = judge(&self.gone, &self.main, self.fills.as_slice(), first, hole.stale);
+            let (fate, until) = judge(&self.gone, &self.main, self.fills.as_slice(), first, hole.stale);
             let mut end = until.min(to).min(hole.last.saturating_add(1)).max(first + 1);
+            let mut wish = None;
             if self.is_followed && matches!(fate, Fate::Unasked) {
                 let wants = match others.take() {
                     Some(it) => it,
                     None => self.others(engine),
                 };
-                let (wish, until) = wanted(wants.as_slice(), first, hole.stale);
+                let (found, until) = wanted(&self.main, wants.as_slice(), first, hole.stale);
                 others = Some(wants);
                 end = end.min(until).max(first + 1);
-                if let Some(wish) = wish {
-                    fate = Fate::Lost(wish);
-                }
+                wish = found;
             }
-            match fate {
-                Fate::Owed => {}
-                Fate::Lost(wish) if self.is_followed => {
+            match (fate, wish) {
+                (Fate::Owed, _) => {}
+                (_, Some(wish)) => {
                     if ranges.len() < most {
                         ranges.push(again(first, end, &wish));
                     } else {
@@ -555,9 +555,13 @@ impl Feed {
             wants.push(*want);
         }
         'live: for it in engine.since(self.track) {
-            if it.from.is_some() {
-                wants.push(Want { range: wired(&it.range), base: it.from });
-            }
+            let Some(from) = it.from else { continue };
+            // Who goes back to the oldest group wants none from before the one that the peer called so. It may never say more of those.
+            let oldest = match it.range.start {
+                Start::Live { min: None, .. } => self.oldest.unwrap_or(0),
+                _ => 0,
+            };
+            wants.push(Want { range: wired(&it.range), base: Some(from.max(oldest)) });
         }
         wants
     }
@@ -746,14 +750,24 @@ impl Feed {
         self.mending = None;
         let mut torn = std::mem::replace(&mut self.torn, Torn::new());
         'torn: while let Some(lost) = torn.pop() {
-            let is_over = lost.at <= now && self.mend_one(engine, lost);
-            if !is_over && self.torn_from(engine, lost).is_some() {
+            if lost.at <= now {
+                let _ = self.mend_one(engine, lost);
+            }
+            if self.is_endless(engine, lost) {
                 let _ = self.torn.add(lost);
                 if self.mending.is_none() && lost.at > now {
                     self.mending = Some(lost.at);
                 }
             }
         }
+    }
+
+    /// Whether this group may cover keys of which nobody said what became of them, wanted or not. A later range may start there, and
+    /// then the peer says nothing more of the group.
+    fn is_endless(&self, engine: &Engine, lost: Lost) -> bool {
+        let Some(main) = &self.main else { return false };
+        let next = main.asked.cover().first_missing(lost.key.saturating_add(1));
+        self.may_span() && next < lost.until && !engine.newest(self.track, next).is_some_and(|it| it.key > lost.key)
     }
 
     /// Whether its groups may cover keys behind their own, as those of a track with times do.
@@ -878,9 +892,15 @@ impl Feed {
         if is_skipped {
             self.gone.keep(from, to);
         }
-        if is_skipped || !self.is_followed {
+        if is_skipped {
+            engine.declare_gap(self.track, from, to);
+        } else if !self.is_followed {
             engine.skip(self.track, from, to);
         } else if let Loss::Old(max_age) = loss {
+            // The publisher has later ones, which may not be here yet. Otherwise they would be asked for again once one is.
+            if engine.next_key(self.track).is_some_and(|next| next < to) {
+                engine.pass(self.track, to);
+            }
             engine.give_up_for(self.track, from, to, settled(max_age));
         }
         match at {
@@ -907,16 +927,24 @@ impl Feed {
     /// some reader wants them later still since, it asks once more.
     fn forgo(&mut self, engine: &mut Engine, at: usize, from: u64, to: u64, loss: Loss) {
         let mut key = from;
+        let wants = self.others(engine);
         'pieces: while key < to {
             let Some(fill) = self.fills.get(at) else { return };
             let (asked, next) = fill.asked.wish(key);
             let mut end = next.min(to).max(key + 1);
             if let Some(asked) = asked {
                 let mut is_short = false;
-                if let (Loss::Old(max_age), Some(main)) = (loss, &self.main) {
-                    let stale = Some(settled(max_age));
+                if let Loss::Old(max_age) = loss {
+                    // It may have been too late for others before. Asking for them again would never end.
+                    let mut stale = Some(settled(max_age));
+                    if let Some(hole) = engine.missing(self.track, key) {
+                        if hole.first <= key {
+                            stale = stale.max(hole.stale);
+                            end = end.min(hole.last.saturating_add(1)).max(key + 1);
+                        }
+                    }
                     if late(asked.max, stale) {
-                        let (wish, next) = main.asked.wish(key);
+                        let (wish, next) = wanted(&self.main, wants.as_slice(), key, stale);
                         end = end.min(next).max(key + 1);
                         is_short = wish.is_some_and(|it| !late(it.max, stale));
                     }

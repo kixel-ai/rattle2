@@ -56,6 +56,21 @@ impl Engine {
         Some(until)
     }
 
+    /// How far the newest frame is past what a group that a later one followed can still give.
+    #[inline]
+    #[total]
+    pub(crate) fn behind(&self, it: &Track, key: u64) -> Option<u64> {
+        let edge = self.front(it, key, u64::MAX)?;
+        let closes = match it.line.get(key) {
+            Some(id) => match self.groups.get(id) {
+                Some(cached) => cached.group.closes(),
+                None => None,
+            },
+            None => None,
+        };
+        edge.checked_sub(closes.or(it.came.reach(key, u64::MAX))?)
+    }
+
     /// The time of the newest frame that is here, if that is of a group between these two.
     #[total]
     fn front(&self, it: &Track, key: u64, end: u64) -> Option<u64> {

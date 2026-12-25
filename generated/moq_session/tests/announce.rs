@@ -2,7 +2,8 @@
 //! protocol.
 
 use moq_session::{
-    Announced, Config, Endpoint, Event, Identity, Limits, Origin, Probing, Rights, Stream, Token,
+    Announced, Config, Endpoint, Event, Identity, Limits, Origin, Probing, RangeLimits, Rights,
+    Stream, Token,
 };
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -87,6 +88,7 @@ fn endpoint(origin: Origin, rights: Rights) -> Endpoint {
             streams: 256,
             groups: 32,
         },
+        ranges: RangeLimits::new(),
         is_client: true,
         takes_tokens: false,
         probing: Probing::None,

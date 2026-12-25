@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 type Result<T> = std::result::Result<T, String>;
 
 /// A type as the source writes it, and the paths of the crates' types and of `Vec` in it, in the same order.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Written {
     pub text: String,
     pub paths: Vec<String>,
@@ -31,21 +31,21 @@ impl Written {
 }
 
 /// The type whose `impl` a method is in, and that impl's lifetimes.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Owner {
     pub ty: Written,
     pub lifetimes: Vec<String>,
 }
 
 /// A function's parameter that isn't its receiver.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Parameter {
     /// `_` if the source gives it none.
     pub name: String,
     pub ty: Written,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Signature {
     pub docs: Vec<String>,
     pub is_unsafe: bool,
@@ -75,7 +75,7 @@ pub enum Form {
     Named,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Variant {
     pub name: String,
     pub docs: Vec<String>,
@@ -85,7 +85,7 @@ pub struct Variant {
     pub ghosts: Vec<String>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Field {
     pub name: String,
     pub docs: Vec<String>,
@@ -94,7 +94,7 @@ pub struct Field {
     pub is_public: bool,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Shape {
     pub docs: Vec<String>,
     /// `None` for a struct.
@@ -124,7 +124,7 @@ pub struct Shape {
 }
 
 /// An `impl` of a trait for a type.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Impl {
     pub module: String,
     pub trait_text: String,

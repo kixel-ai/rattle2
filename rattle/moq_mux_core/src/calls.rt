@@ -152,7 +152,8 @@ fn obus(log: &mut Log<Here>) {
     log.gives("unit of time");
     if let Some(unit) = call!(log, Splitter::next(log.object("splitter", &mut splitter))) {
         call!(log, TemporalUnit::bytes(log.object("unit of time", &unit)));
-        log.gives("first time");
+        // What completed it came then.
+        log.gives("second time");
         call!(log, TemporalUnit::at(log.object("unit of time", &unit)));
         call!(log, TemporalUnit::is_keyframe(log.object("unit of time", &unit)));
     }

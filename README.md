@@ -24,7 +24,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](snek-ffi/python/test.py) calls `sum_of` from Python |
-| [TypeScript, Python and C](#other-languages) get the same as Rust does from the codecs, the frame cache, the auth decisions and the media parsers | **Tested**, [as below](#other-languages) |
+| [TypeScript and Python](#other-languages) get the same as Rust does from the codecs, the frame cache, the auth decisions and the media parsers | **Tested**, [as below](#other-languages) |
 | [Cryptography that others wrote in Rattle](#cryptography-in-rattle) computes what its definitions say | **Proven** by Rattle, about its MIR and the executables that Rattle itself makes of it, with no axiom. What `mir2rs` makes of it is only tested |
 | Those definitions are what the standards say, and it works with `rustls` | **Tested**, [as below](#what-we-tested). Nothing says how long it takes, or that a secret can't leak that way |
 | [`comb`](#the-comb-filter), Opus's pitch filter, only reads and writes inside its slices, never overflows and ends | **Proven** by Rattle, about its MIR. Its goals hold for a 32-bit `usize` too, but it uses `core`, which is proven only for 64 bits |
@@ -80,8 +80,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The writer and the buffer do the same as moq-mux | **Tested**, [byte for byte](#fragment-writer) and [step by step](#jitter-buffer) |
 | [What moq's WebRTC gateway does itself to packets and SDP](#webrtc-gateway) never panics, whatever a stranger sends. A signed request and media reach at most one session, each session has at most 16 addresses, and none sends or takes more payload than its credit | **Proven** by Rattle, about its MIR, given that `str0m` checks signatures right |
 | It does the same as `moq-webrtc` | **Tested**, [as below](#webrtc-gateway), also beside it in real WHIP and WHEP handshakes |
-| [What moq-hls lists of a rendition](#hls-playlists): each group is in at most one segment, whose number follows from the group's timestamps, and numbers have no hole that a playlist shows, also when the publisher replaces the track. Each URL in a playlist finds its segment, each part belongs to one segment, and no text of a catalog leaves the quotes or the line that it is written in | **Proven** by Rattle, about its MIR, [as below](#hls-playlists) |
-| It writes the same playlists and manifests as `moq-hls` | **Tested**, [byte for byte](#hls-playlists), also beside it on live broadcasts |
+| [What moq-hls lists of a rendition](#hls-playlists): each group is in at most one segment, whose number follows from the group's timestamps, and numbers have no hole that a playlist shows, also when the publisher replaces the track. Each URL in a playlist finds its segment, each part belongs to one segment, and no text of a catalog leaves the quotes or the line that it is written in. A request for a multivariant playlist looks at no rendition of the broadcasts that it includes | **Proven** by Rattle, about its MIR, [as below](#hls-playlists) |
+| It writes the same playlists and manifests as `moq-hls`, and answers a server's requests alike | **Tested**, [byte for byte](#hls-playlists), also beside it on live broadcasts |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
 | [`hls`](#locks), the locks of moq-hls's fanout, can't deadlock, whatever the schedule | **Proven** by Rattle, about its MIR, [as below](#locks) |
@@ -121,8 +121,11 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`mir2llvm`](#straight-to-llvm) writes LLVM's IR without `rustc`, and its objects compute what the MIR says | **Tested**, [as below](#straight-to-llvm) |
 | [`c_abi`](#a-library-that-c-calls), functions that C calls and that call others in C, never panics, overflows or goes out of bounds, and gives what its contracts say | **Proven** by Rattle, about its MIR, for any C that keeps [six contracts](rattle/c_abi_models/imports.axioms), and if its callers keep each `requires` |
 | `mir2llvm` makes a library of it that C calls as `clang` would, and that shows only the names on a list | **Tested**, [as below](#a-library-that-c-calls), on [each platform](#every-platform) but iPhones and ARM64 Windows |
+| With `--debug`, debuggers and crash reports show the lines of the `.rt` source in it, and the names of parameters | **Tested**, [as below](#lines-for-a-debugger). No proof covers a line |
 | [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR, for a CPython that keeps [four contracts](rattle/cpython_models/imports.axioms) |
 | It gives each reference back once, asks for the GIL and handles each failure | Checked by the types of Rattle's compiler, and **tested** in a real CPython, [as below](#cpythons-rules-as-types) |
+| [`ffi_runtime`](#who-may-use-a-handle), rules for values that C has a handle of, gives each value one exclusive user or any number that share it, and refuses a borrow whose value changed, moved or was freed. No binding uses it yet | **Proven** by Rattle, about its MIR, for any number of threads, [as below](#who-may-use-a-handle), but not that the address of a `&mut` leads to its value |
+| A C program gets the right answers of it, and each value is dropped once | **Tested**, [as below](#who-may-use-a-handle) |
 | The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
@@ -421,7 +424,7 @@ boundary::price(weight);
 ```
 
 - **The crate that declares a type says what it is**: its fields, its docs, and whether it has an invariant or a destructor.
-- **It is one type in each generated crate that uses it.** Two generated crates each have their own, which Rust doesn't mix.
+- **It is one type in each generated crate that uses it.** Two generated crates each have their own, which Rust doesn't mix. [A library of several crates](#a-library-of-several-crates) is one generated crate, so there they share it.
 - **An alias stands for the type behind it**, as Rattle's compiler resolves it, also if it takes arguments: `Result<Route>` of [`aliases.rt`](rattle/boundary/src/aliases.rt) is a `Result<Route, (u16, bool)>` in Rust. A refusal of one whose type `mirtext` can't write, such as a raw pointer, says that it's an alias.
 - **Refused, by name:** a type of a crate that a [stand-in](#stand-ins) replaces, one with generic arguments, one that its crate doesn't make public, and two types with one name in one generated crate.
 
@@ -529,7 +532,7 @@ No test lost a region. `sets_cases` of `moq_mux_fmp4` has a list from `--all`. A
 - **armv7, and NEON on Linux**: QEMU runs Linux programs only on Linux. The debug tests use the Mac's own NEON, and the crates are still built for armv7.
 - **AVX2**, as on any ARM host, and so also the emulated CPUs [that lack it](#avx2-and-fma-in-a-build-for-any-x86-64), and the three planted mistakes in picking it.
 - **Three contracts of [`native_udp`](rattle/native_udp/src/foreign.rt)**: the [C behind them](native/src/udp.c) needs Linux's `UDP_SEGMENT` and `UDP_GRO`.
-- **AddressSanitizer in [Go](#go)**, which has none there. Go's tests run without it, and four of its planted mistakes only show with it.
+- **AddressSanitizer in [Go](#go)**, which has none there. Go's tests run without it, and four of its planted mistakes only show with it. The Go of [a library of several crates](#a-library-of-several-crates) isn't tested there.
 - **A run that is killed as it unpacks a proof**: the test locks a FIFO, which macOS can't.
 - **How many threads a futex wakes**: only Linux's own say it. The tests there run on the condition variables that [stand in for them](mir2rs/src/rt.rs).
 
@@ -2144,7 +2147,7 @@ A few things differ from moq's code. Nothing reads or writes `bytes::Bytes`: a m
 
 ## Other languages
 
-[`rattle2-moq`](ffi/src/lib.rs) only re-exports what these crates have, and [rust2](https://github.com/kixel-ai/rust2) writes the rest:
+[`rattle2-moq`](ffi/src/lib.rs) only re-exports what these crates have, and [rust2](https://github.com/kixel-ai/rust2) writes the TypeScript and the Python. C, C++ and Go get [the same crates from `snek ffi`](#a-library-of-several-crates), without that Rust:
 
 - [moq-lite's messages](rattle/moq_wire/src/messages.rt) of `moq_wire`, as plain values. The tests of each language send `GROUP`, `PROBE`, `AUTH_ERROR` and datagrams, and none of the others yet
 - the frame [cache](#slabs) of `slab`
@@ -2168,10 +2171,10 @@ rattle2_moq.write(Version.LITE07, Message.Group(Group(subscribe=3, key=70_000, f
 | These messages are those that `moq_lite` reads and writes | **Tested**, against [Rattle's interpreter](generated/moq_wire/tests/interpreter.rs) and [moq's own answers](generated/moq_wire/tests/moq.rs). No contract says so |
 | [What a token grants](#authorization), and [where samples are](#media-parsers), are as those sections say | **Proven** by Rattle for `Claims::authorize`, `Scope::allows`, `Scope::authorize`, `fragment_frames` and the lists of units themselves, about their MIR |
 | TypeScript in Node and in headless Chromium, and Python, give what Rust does | **Tested** by [`ffi/test.sh`](ffi/test.sh), on the same 46,624 reads, 640 writes, 4,000 calls to a cache that is mostly full, and 63,500 calls of 68 functions of `auth` and `mux`: the inputs recorded from moq and random ones |
-| C does | **Tested** on the same 63,500 calls, one message of each kind and one frame, with AddressSanitizer in the caller |
+| C, C++ and Go do | **Tested**, [as below](#a-library-of-several-crates), against Rattle's interpreter |
 | Other browsers do | Not tested |
 
-**It sees mistakes.** `just ffi-bugs` swaps the names of two parameters, and then the numbers of two variants of an enum. Node, Chromium, Python and C each notice both. Rust's own callers can't see either.
+**It sees mistakes.** `just ffi-bugs` swaps the names of two parameters, and then the numbers of two variants of an enum. Node, Chromium and Python each notice both. Rust's own callers can't see either.
 
 That test found a difference that no test of Rust alone had: a declared length above 2^32 is cut off where a pointer has 32 bits, so TypeScript reported another one than Python. `ReadError` no longer has it.
 
@@ -2239,12 +2242,13 @@ It is built with `simd128`, so it needs Chrome 91, Firefox 89 or Safari 16.4. Ea
 
 ## Other languages without rust2
 
-`snek ffi` writes the C, the C++, the [Go](#go) or the [Python](#python) of a proven crate from its MIR and [`interface.txt`](rattle/slab/mir/interface.txt), with no `rustc` and no rust2. It began as [a port](snek-ffi/src/lib.rs) of rust2's generator and [its runtime](snek-std/src/lib.rs), for what Rattle has. Only [`sum`](rattle/spike/src/main.rt) uses it yet: `rattle2-moq` and its three languages stay on rust2 until [their quests](quest/m13/README.md).
+`snek ffi` writes the C, the C++, the [Go](#go) or the [Python](#python) of a proven crate from its MIR and [`interface.txt`](rattle/slab/mir/interface.txt), with no `rustc` and no rust2. It began as [a port](snek-ffi/src/lib.rs) of rust2's generator and [its runtime](snek-std/src/lib.rs), for what Rattle has. [One library may hold several crates](#a-library-of-several-crates), as `rattle2-moq`'s does for C, C++ and Go. Its Python and TypeScript stay on rust2 until [their quests](quest/m13/README.md).
 
 ```bash
 rattle/snek.sh ffi slab --lang c --out FOLDER   # slab.h, snek/std.h and the Rust under them
 rattle/snek.sh ffi slab --lang cpp --out FOLDER # those, slab.hpp and snek/std.hpp
 rattle/snek.sh ffi slab --lang go --out FOLDER  # the C ones, and a package for cgo
+rattle/snek.sh ffi ffi --lang c --out FOLDER    # one library of the crates that ffi/library.toml lists
 ```
 
 ```c
@@ -2265,7 +2269,7 @@ slab_Bytes *copy = slab_Bytes_clone(chunk, &status);
 - **Each conversion is a call.** `view` borrows the language's own bytes, text or numbers, and `clone` copies to a value of Rattle's. The documentation of each function says what passing its values copies and allocates.
 - **Fields** are read by getters, where they lie. `from_fields`, `into_fields` and their like for the variants of an enum move and don't copy.
 - **`==` and a hash** are there where Rattle derives both. A type that hides its fields only has them if it is `Copy` and has numbers alone, with no enum such as an `Option`.
-- **Two libraries share no type.** Each has its own `Bytes`, and lends another a view, which copies what it keeps.
+- **Two libraries share no type.** Each has its own `Bytes`, and lends another a view, which copies what it keeps. So link all crates that an app uses into [one library](#a-library-of-several-crates).
 
 | Claim | How we know |
 |---|---|
@@ -2320,7 +2324,7 @@ Five crates never crossed, as each exports one of those shapes: `comb`, `kodecs_
 
 rust2 has futures, callback traits and constants too, which we left out, as no proven crate exports any.
 
-**A change that breaks callers is refused.** `snek ffi --lock` writes what a crate exports to its `api.json`, as for [`moq_wire`](rattle/moq_wire/api.json) and [`slab`](rattle/slab/api.json). Each later run compares C's declarations with those, the types that are the same in C, such as `Cache` and `Option<Cache>`, and which handles many threads may read at once. `--breaking` lets a change through, and `just ci` fails if the file isn't of the MIR. For `boundary`, whose examples may change, [its C surface](snek-ffi/surface/boundary.h) is there for a review to read.
+**A change that breaks callers is refused.** `snek ffi --lock` writes what a crate exports to its `api.json`, as for [`moq_wire`](rattle/moq_wire/api.json), [`slab`](rattle/slab/api.json) and [`ffi`'s library](ffi/api.json). Each later run compares C's declarations with those, the types that are the same in C, such as `Cache` and `Option<Cache>`, and which handles many threads may read at once. `--breaking` lets a change through, and `just ci` fails if the file isn't of the MIR. For `boundary`, whose examples may change, [its C surface](snek-ffi/surface/boundary.h) is there for a review to read.
 
 **What it costs:** a handle for each value with memory, which is about 28 ns to make and to free. So a message costs more than when it crossed as a struct, which is what "before" means below, or by rust2. What Rust lends, and bytes that go in, cost as much as before, and a datagram that is read and written is copied twice in place of three times. In C, with a payload of 1,200 bytes, in ns and instructions:
 
@@ -2353,6 +2357,58 @@ From C++:
 | Read one, and write it again | 210 / 3,803 | 157 / 3,960 | 134 / 3,754 |
 
 Both languages copy the payload once for a push, a copied frame and a datagram read, twice for one written, and never for a borrow or a `GROUP`, as before and as rust2. These are medians of nine rounds of CPU time on a shared Core Ultra 7 270K, all with fat LTO, and each row frees what it made. The programs aren't in Git. Most of a handle's cost is its allocation and the atomic operations of its checks, which [the runtime in Rattle](quest/m13/ffi-runtime.md) is to replace.
+
+### A library of several crates
+
+A `library.toml` lists proven crates and what the library exports of each. [`ffi`'s](ffi/library.toml) has `moq_wire`, `slab`, `moq_auth` and `moq_mux_core`:
+
+```toml
+name = "rattle2_moq"
+
+[[crates]]
+crate = "slab"
+module = "slab"               # the crate's name, without this
+exports = ["slab::cache::*"]  # all of `[rs] exports` but the `interpreted` ones, without this
+```
+
+`rattle/snek.sh ffi ffi --lang c,cpp,go --out FOLDER` writes a Cargo package that builds the shared and the static library, with its headers. With `--size`, its Rust is for size. What one crate gives goes into another's function as it is:
+
+```c
+rattle2_moq_mux_to_length_prefixed(unit, &payload, &nal_error, &status);
+datagram = rattle2_moq_wire_Datagram_from_fields(3, none, 4, payload, &status);            // moves mux's bytes into wire's message
+rattle2_moq_slab_Cache_push(cache, group, rattle2_moq_Bytes_as_ref(bytes, &status), &status); // slab copies what wire wrote, once
+chunk = rattle2_moq_slab_Cache_chunk(rattle2_moq_slab_Cache_as_ref(cache), group, 0, &status);
+rattle2_moq_wire_read(version, kind, chunk, &read, &read_error, &status);                 // wire reads it where slab has it
+```
+
+- **A name has the library and the module in front**: `rattle2_moq_slab_Cache` in C, `rattle2_moq::slab_Cache` in C++ and `rattle2moq.SlabCache` in Go. What has no name in Rattle, such as `rattle2_moq_Bytes`, is the library's, and all crates share it.
+- **One program.** `snek ffi` [joins](rattle-ir/src/join.rs) the crates' MIR and interfaces, so what two of them use is there once: 3,991 functions for `ffi`, of 6,434 in the four. It refuses two that differ under one path, as if two versions of a crate were proven. `mir2rs` makes one Rust crate of it, with a module for each listed crate.
+- **A type belongs to the crate that declares it.** `moq_session` and `moq_ietf_session` both name streams by `session_edge::Stream`. If a library lists all three, `session_edge` has it, and a stream of one session goes into a function of the other. `session_edge` needs no proof of its own for that.
+- **Refused, by name:**
+  - a type that two modules would each define. The error says which crate to list, whose module then has it
+  - two items with one name in one module
+  - an export that the crate doesn't have, and a pattern without any
+  - a crate with a [stand-in](#stand-ins) or a `#[global_allocator]` of its own
+  - Python, [which isn't there yet](quest/m13/ffi-python-and-kotlin.md) for such a library
+
+| Claim | How we know |
+|---|---|
+| Each of the four crates' MIR has what its section says | **Proven** by Rattle, crate by crate. It knows nothing of the library: that joining them changes nothing is only tested |
+| Each of the 960 C, 979 C++ and 916 Go functions of `ffi`'s does what Rattle's interpreter does | **Tested** by [`snek-ffi/libraries.sh`](snek-ffi/libraries.sh), with AddressSanitizer, on the 409 calls that the interpreter recorded of them. [Tests by hand](ffi/test.c) write and read a message of four kinds. It fails if no test calls a function |
+| Bytes of `moq_mux_core` move into a message of `moq_wire` and stay where they are. `slab` copies what `moq_wire` wrote only into its slab, and `moq_wire` reads it there | **Tested** there in C, C++ and Go, by the address, and in C and C++ by counting allocations |
+| A stream of `moq_session` is one of `moq_ietf_session` too | **Tested** in [C](snek-ffi/replay/sessions/test.c) and [C++](snek-ffi/replay/sessions/test.cpp). These are the only two crates whose exports share a type |
+| Those tests see mistakes | [Four planted ones](mir2rs/tests/planted.txt) of the library alone, `library-twice` to `library-names`: a type that two crates each define, one name twice in a module, two allocators, and the methods of another type of that name |
+
+The 63,500 calls that TypeScript and Python make no longer go through C. They vary what the crates compute, which is the same Rust, and not how a value crosses. A few errors are in no recorded call, so nothing checks their numbers in C but [the shared generator's tests](snek-ffi/planted.sh).
+
+**How large it is**, with fat LTO and without symbols, in bytes:
+
+| | `opt-level = 3` | Gzipped | `"z"` with `--size` | Gzipped |
+|---|---:|---:|---:|---:|
+| `.wasm`, with `simd128` | 1,047,445 | 257,098 | 658,476 | 188,556 |
+| `.so` for x86-64 | 1,660,808 | 649,796 | 1,187,176 | 491,397 |
+
+rust2's `.wasm` of the same crates has [643,185](#other-languages) at `opt-level = 3`. It had 399 kB when we planned this library, and 99 kB before `moq_auth` and `moq_mux_core`. Of the 941 kB of code in ours, the crates' own is 232 kB. Most of the rest is a C function for each getter, constructor, comparison, hash and text for debugging of each type, and an app that links the static library only gets those that it calls.
 
 ### Go
 
@@ -2706,7 +2762,7 @@ What differs from `moq-net`, which the scripts leave out:
 - **A group that comes again.** `moq-net`'s reader in order still knows that it was dropped, if that was after the reader took the group before it. If the new one is too late when the reader comes to it, it isn't given any more. [Ours gives it](https://github.com/kixel-ai/rattle2/issues/221) if the group that made it late is dropped. `moq-net` also still counts the times that the group had before, and ours starts over.
 - **Groups from a session.** `moq-cli` 0.22.0 to 0.22.4 ends each group with a frame at the time of the next one, so `moq-net` allows that in what a session receives, until 0.23. Ours does for a track that its session called [`receive`](rattle/track_engine/src/engine.rt) for, as [`moq_session`](#sessions) does for each with times.
 - **Who is told when.** The most patient reader says how long all of them wait for a missing group. If that one's budget shrinks, `moq-net` wakes the others when the old time is up, and ours at once.
-- **Too many gaps.** A publisher that leaves more than 4,096 gaps between its groups, and doesn't say that nothing comes there, ends each of its subscriptions in `moq-net`, with an error after which it may subscribe again. Ours goes on: the engine closes the gap that is there for the longest, and `track_subscriber` its lowest, so a group that comes there later isn't given, and nobody is told. [`moq_record`](rattle/moq_record) does as `moq-net`, and whoever serves a session's ranges [has to choose](quest/m11/moq-lite-session/ranges-served.md).
+- **Too many gaps.** A publisher that leaves more than 4,096 gaps between its groups, and doesn't say that nothing comes there, ends each of its subscriptions in `moq-net`, with an error after which it may subscribe again. Ours goes on: the engine closes the gap that is there for the longest, and `track_subscriber` its lowest, so a group that comes there later isn't given, and nobody is told. [`moq_record`](rattle/moq_record) and [a session](#sessions) do as `moq-net`.
 - **Skips.** `moq-net` drops the unfinished groups in a range that a publisher skips, and refuses those that come later. Ours leaves them alone, and the publisher aborts them.
 - **Routes.** `moq-net` has a copy of a track for each route, and ours has one for all. So ours keeps what an old route gave, and asks the new one only for the rest. Both ask a route at most twice for the rest of a group, but `moq-net` counts a frame that a new route goes on with apart. If a route refuses the rest, `moq-net` waits for the next one, and ours leaves that to its caller.
 - **Asking again.** Ours remembers, and bills, which groups can be asked for again, and in `moq-net` that is any key. An answer stays in ours while its reader is in it, and in `moq-net` until the reader took it.
@@ -2746,14 +2802,14 @@ These don't do the same work. `moq-net` locks, since its readers may be on other
 
 **A subscription costs a third of `moq-net`'s,** for each group that it is given: one reader takes 1,024 groups of one frame with `poll_recv_group` or `track_subscriber`, without reading the frame. Instructions beyond those of the same track with no reader:
 
-| The groups are read | `moq-net` | `track_subscriber` | The engine's reader, as `session_tracks` uses it |
+| The groups are read | `moq-net` | `track_subscriber` | The engine's reader |
 |---|---:|---:|---:|
 | as they come | 17,610 | 5,507 | 1,576 |
 | in the end | 14,494 | 5,343 | 2,192 |
 
 This is for groups with nothing missing between them. Where one may still come between any two, each is a run of its own until the engine gives those up. Each group that is given then takes about 1,200 instructions more for every such run whose groups are still in the cache.
 
-So [`session_tracks`](#sessions) keeps its own search to serve a track, which costs less, until it serves more than one range. It wouldn't get shorter by itself: it tells the peer each run of groups that it left out, which `track_subscriber` doesn't say.
+So a session [has its own search](rattle/session_serve/src/find.rt), which asks the engine for the next group of each range. It wouldn't get shorter by `track_subscriber`: it tells the peer each run of groups that it left out, which that one doesn't say.
 
 ### What each lever is worth
 
@@ -2789,19 +2845,20 @@ What we tried and left out:
 
 ## Sessions
 
-One path of a `moq-lite` session, version 07, as steps for one owner, from both sides: SUBSCRIBE and its answers, groups with their frames, the times and the compression of these, their headers alone, an update, an unsubscribe, the end of a track, a track that is asked for as its readers want it, tracks of datagrams, announcements, and which tracks a broadcast has. So are the session's own streams: SETUP, tokens and their grants, probes, and GOAWAY. Bytes, what happened to a stream, and the time go in. `next` gives what to open, write, finish, reset or stop, and `due` when to come back. There is no IO, future, lock or clock. [The plan](rattle/PORTING.md#6-session-drivers) has what is left of `moq-net`'s session drivers.
+One path of a `moq-lite` session, version 07, as steps for one owner, from both sides: SUBSCRIBE and its answers, groups with their frames, the times and the compression of these, their headers alone, updates, an unsubscribe, the end of a track, a track that is asked for as its readers want it, tracks of datagrams, announcements, and which tracks a broadcast has. So are the session's own streams: SETUP, tokens and their grants, probes, and GOAWAY. Bytes, what happened to a stream, and the time go in. `next` gives what to open, write, finish, reset or stop, and `due` when to come back. There is no IO, future, lock or clock. [The plan](rattle/PORTING.md#6-session-drivers) has what is left of `moq-net`'s session drivers.
 
 - [`session_parts`](rattle/session_parts) has the send halves, the buffers and the timers, and [`session_streams`](rattle/session_streams) the table of streams with the queue of those that have work. Neither knows a protocol, and the session of [`moq-transport`](#one-path-of-moq-transport) runs on them too.
 - [`lite_parts`](rattle/lite_parts) has the messages.
-- [`session_tracks`](rattle/session_tracks) publishes a track to a peer, and reads and writes its groups, on the [track engine](#tracks). It [codes its messages](#wire-codecs) with `moq_lite`.
+- [`session_ranges`](rattle/session_ranges) has the ranges that a peer asks for, what each makes of a group, and the account of what became of each group. [`session_serve`](rattle/session_serve) answers for them from the [track engine](#tracks): it places each range, finds the next group, and names those that won't come.
 - [`session_wants`](rattle/session_wants) turns what readers want into the ranges of one subscription, and knows which groups the peer still owes by it. [`session_feed`](rattle/session_feed) takes a track from a peer with that, and asks again for what was lost.
+- [`session_tracks`](rattle/session_tracks) sends one group and reads one. It [codes its messages](#wire-codecs) with `moq_lite`.
 - [`session_frames`](rattle/session_frames) has what a frame says of itself: its time, and its size and bytes once inflated, by [`flate`](#deflate).
 - [`session_control`](rattle/session_control) decides who may do what until when, how long a session goes on, and when a probe is due.
 - [`session_answer`](rattle/session_answer) tells a peer what it asked to hear of, [`session_asks`](rattle/session_asks) asks a peer and files what it says, and [`session_routes`](rattle/session_routes) runs both as one neighbour of the [route layer's node](#routes).
 - [`session_lists`](rattle/session_lists) keeps the tracks that this side offers, tells a peer of them, and hears of the peer's.
 - [`session_datagrams`](rattle/session_datagrams) serves a [track of datagrams](#tracks) to a peer or takes one from it.
 - [`moq_session`](rattle/moq_session) gives each stream its role.
-- [`session_checks`](rattle/session_checks) is not part of a session. It connects two endpoints of either protocol, for random scripts.
+- [`session_checks`](rattle/session_checks) is not part of a session. It connects two endpoints of either protocol, for random scripts. Nor is [`range_checks`](rattle/range_checks), a model of all that a peer was told about its ranges.
 
 | Claim | How we know |
 |---|---|
@@ -2814,7 +2871,10 @@ One path of a `moq-lite` session, version 07, as steps for one owner, from both 
 | **A datagram leaves only for a subscription that is live**, which had its DATAGRAMS_INFO and hasn't ended, with its ID and a permit of the rights as they are now. It has at most 1,200 bytes, and no more than the transport takes | **Proven** ([`Leaves`](rattle/moq_session/specs/Lib.antt), [`next`](rattle/session_datagrams/src/serve.rt)). That a permit is for its own path, and which datagram goes first, is **tested** |
 | A datagram that comes reaches a track only if it has at most 1,200 bytes, and its subscription is live and had its DATAGRAMS_INFO | **Proven** ([`aim`](rattle/moq_session/src/datagrams.rt)). That the others are dropped without a word is **tested** |
 | What waits for a slow driver or reader has a limit: 212,992 bytes for each track, with 64 more for each datagram, or a single one. All tracks together have at most 256 slabs of 64 KiB | **Proven** ([`Held`](rattle/track_datagrams/src/held.rt), [`slab`](rattle/slab/src/store.rt)). That nothing older than 20 ms leaves is **tested** |
-| When a subscription's groups wait for a stream, its newest range has its answer. The subscriber reads no group before that, so the groups that have the streams would never end | **Proven** ([`pump`](rattle/session_tracks/src/publish.rt)) |
+| **A peer gets each group of its ranges at most once**, whatever the ranges are and however they change: a group that gets a stream had none, wasn't named and isn't covered by the end of another one, and nothing is said of it later | **Proven** ([`Opens`](rattle/session_serve/specs/Lib.antt), [`Account`](rattle/session_ranges/src/account.rt)) of the subscription's own record. That each group in it reaches the wire is **tested** |
+| A subscription is only taken for done once each range has its answer, and each of its groups got a stream, is covered or was named: those before the end of the track, or all if it goes on | **Proven** of [`is_served`](rattle/session_serve/src/end.rt) and the subscription's record. That it ends when that says so, and that a group is named with the right cause, is **tested** |
+| No range waits for a stream to get its answer. The subscriber reads no group before that, so the groups that have the streams would never end | **Tested** with `klaw` and random scripts. It was proven while there was one range |
+| All subscriptions of a session have at most 256 ranges beyond the first of each, and 16 KiB of them, or what `Config.ranges` says. One tells at most 4,096 runs of groups apart, and ends with TOO_FAR_BEHIND once there is another | **Proven** ([`Budget`](rattle/session_ranges/src/budget.rt), [`Account`](rattle/session_ranges/src/account.rt)). That one range or run more ends that subscription alone, and the subscriber may ask again, is **tested** |
 | A message is only written where the protocol allows it: no grant after a refusal, one message on a stream with a token or a GOAWAY, no PROBE before the stream has its type, SUBSCRIBE before its updates, at most one START for each range, no DROP before the first one, at most one END, no frame within another or after GROUP_END, and nothing after the end of a stream | **Proven** ([`talk`](rattle/lite_parts/src/talk.rt), [`control`](rattle/lite_parts/src/control.rt)) |
 | A send half is finished or reset once, or the connection closes, and the driver is told of that once. It isn't finished while bytes wait | **Proven**: [`Half` and `Ending`](rattle/session_parts/src/half.rt) are linear |
 | What a peer announces stays within what the application allows: claims and routes together, the places that the claims are filed at, and the bytes of their paths. By default that is 100,000 and 16 MiB | **Proven** ([`Claims`](rattle/session_asks/src/held.rt), [`Routed`](rattle/session_asks/src/routed.rt)). What else is kept for each of them, that a peer can ask for no more than one ANNOUNCE_REQUEST holds, and that what waits for a peer that doesn't read grows with what there is and not with each change, is **tested** |
@@ -2848,9 +2908,9 @@ Nine more, of 84 to 220,515 states, have a track of datagrams that get lost, com
 
 All this says nothing of longer tracks, of two tracks at once, or of a delivery that takes a part of what waits.
 
-[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through. [A fourth](rattle/moq_session/src/naming.rt), 5,000 more, changes the tracks of a few broadcasts, and who lists them. A copy that the subscriber keeps from the news has to be what the publisher has. [A fifth](rattle/moq_session/src/framing.rt), 5,000 more in release and 1,000 in debug, has a track of any kind, with or without times, compression and payloads, whose groups say where they end or don't. Every group that arrives has to be the one that was written. Half of the subscribers have an engine without room for the track. They may lose groups, and still have to come to rest within a few seconds. [A sixth](rattle/moq_session/src/feeding.rt), 5,000 more, trades datagrams on tracks that come, change their priority, lose their rights and end, over a transport that loses, repeats and swaps them and whose limit changes. [A seventh](rattle/moq_session/src/following.rt), 5,000 more, follows a track from a peer that answers, loses, repeats and ends as the script says, for up to 70 readers.
+[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through. [A fourth](rattle/moq_session/src/naming.rt), 5,000 more, changes the tracks of a few broadcasts, and who lists them. A copy that the subscriber keeps from the news has to be what the publisher has. [A fifth](rattle/moq_session/src/framing.rt), 5,000 more in release and 1,000 in debug, has a track of any kind, with or without times, compression and payloads, whose groups say where they end or don't. Every group that arrives has to be the one that was written. Half of the subscribers have an engine without room for the track. They may lose groups, and still have to come to rest within a few seconds. [A sixth](rattle/moq_session/src/feeding.rt), 5,000 more, trades datagrams on tracks that come, change their priority, lose their rights and end, over a transport that loses, repeats and swaps them and whose limit changes. [A seventh](rattle/moq_session/src/serving.rt), 5,000 more, is a peer that asks for ranges and changes them, while groups come late, out of order, or not at all, get old, and are aborted or evicted, and few of them can have a stream. [A model](rattle/range_checks/src/audit.rt) has all that the peer was told, and knows what it may expect: one answer for each range, one stream or one word for each group, for the right reason and not too late, the most urgent group first, and the end of each group that a range cuts short. The same scripts run once more on a track with times, where a group also says until when it goes, and gets too old by the media. Besides, [every script of four steps](generated/moq_session/tests/ranges.rs) out of eleven runs, in three settings. [An eighth](rattle/moq_session/src/following.rt), 5,000 more, follows a track from a peer that answers, loses, repeats and ends as the script says, for up to 70 readers.
 
-**It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, start at a time, update, unsubscribe and refuse. Of several broadcasts of a path, each gets the one that it names. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire. Each also lists the tracks of the other, with what they say of themselves, as they come, finish or go, across one of `moq-net`'s relays, and up to the limit of either. What was listed can be read. Datagrams go both ways, of up to the largest size, until the track ends, the subscriber leaves or the rights do. An identity that a session minted stays one, whether we list such a broadcast or announce it further.
+**It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, start at a time, update, unsubscribe and refuse. `moq-net`'s subscriber asks ours for several ranges, and gets each group once. [One scripted peer](parity/wire/tests/session/ranges.rs) asks both publishers for the same ranges of the same track, by hand and at random, and changes them. They say the same, but for differences that the test names. On a track with times, only eleven cases by hand compare them. Of several broadcasts of a path, each gets the one that it names. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire. Each also lists the tracks of the other, with what they say of themselves, as they come, finish or go, across one of `moq-net`'s relays, and up to the limit of either. What was listed can be read. Datagrams go both ways, of up to the largest size, until the track ends, the subscriber leaves or the rights do. An identity that a session minted stays one, whether we list such a broadcast or announce it further.
 
 [Random tracks](parity/wire/tests/session/frames.rs) go between the two in each direction: with any timescale or none, compressed or not, with payloads or headers alone, in slabs of several sizes, and with holes between the groups. Each frame, time, size and end has to arrive, without anybody waiting for a timer. A run has 150 in each direction, and 200,000 passed once.
 
@@ -2906,7 +2966,32 @@ Reviews found eight more in them. All but the last have a test that fails withou
 
 A planted mistake went unseen at first: a frame's time stayed for a later one that has none. [A test](generated/moq_session/tests/endpoints/frames.rs) now sees it.
 
-So the proof kept out panics, endless loops and buffers without a bound, and none of these 40, which are about what a session should say and when.
+With many ranges, the model, the talks with `moq-net` and tests of the draft's rules found five more that the proof allowed:
+
+- A slice that ended just where its group did said no GROUP_END, so the subscriber couldn't tell that no more frames come.
+- A stream stayed open if an update moved its end before what it still had to say.
+- An update left the end of a group that was under way where it was.
+- A closed session still had something due.
+- A second SUBSCRIBE with an ID that is in use was served. That is a violation.
+
+Reviews found four more:
+
+- **A subscription with 4,096 runs gave up its lowest gap, also if a group waited in it** or one before it was still going to say what is there. Now it ends.
+- **Where 64 gaps or more were before a subscription, it didn't hear of new ones.** One step of the search looked at so many, and then took it for done.
+- A group that got too old just as the peer's stream had no room left was never named.
+- A live join that goes further back than the first group started with a group that never was, and no test had looked at that. Now the model and the random talks with `moq-net` do.
+
+Ranges on a track with times brought seven more. The [random scripts](rattle/moq_session/src/serving.rt) found the first five, and a look at the draft the sixth:
+
+- **A subscription never ended.** The keys that a group on its way could still account for weren't looked at again once that group was lost.
+- The same happened to keys past the newest group once a group before them ended without a word on where it ends.
+- Keys in the time of a group that had no stream yet were named, and then the group went out and accounted for them again.
+- A stream that ended could still get a new priority.
+- A group that was evicted while it was the newest never got too old, so its stream kept a priority that no range asked for.
+- A gap that the publisher declared was named as dropped, not as skipped.
+- **All gaps were named at once, before the groups between them went out.** Our subscriber tells 64 runs of keys apart, so it gave up a group that was still to come. A test of slow groups found that one.
+
+So the proof kept out panics, endless loops and buffers without a bound, and none of these 56, which are about what a session should say and when.
 
 Announcements had twelve mistakes that the proof allowed as well. Talks with `moq-net`, the scripts and the model found five:
 
@@ -2941,7 +3026,7 @@ Datagrams had one that the proof allowed, and the random scripts found it: **no 
 
 **Which broadcast a request gets that names no identity:** the newest of those that are announced at its path, as with `moq-net`, even if that has no track yet. So publish the tracks of a new one before announcing it. `moq-net` has nothing for the peer if none is announced, and ours then gives the newest that has a track. A [talk](parity/wire/tests/session/tracks.rs) takes both through the same nine steps.
 
-**One that names an identity gets that broadcast or is refused,** by `subscribe` as by `list`. If that one is announced no more, a subscription goes on as long as its track does. Once the track is closed, the subscription fails, and no other broadcast of the path takes over. `moq-net` does the same, but for the code: ours is `EVICTED`, and its own depends on what else was closed. All this is tested, not proven.
+**One that names an identity gets that broadcast or is refused,** by `subscribe` as by `list`. If that one is announced no more, a subscription goes on as long as its track does. Once the track is closed, the subscription fails, and no other broadcast of the path takes over. So does `moq-net`. Both say UNROUTABLE if the broadcast is gone, so that the subscriber asks elsewhere, and INTERNAL_ERROR if only its track is. All this is tested, not proven.
 
 **It takes fewer instructions than `moq-net`.** `just rs-bench moq_session` compares the first two, and `swole` counts all three. It sends one group from one session to another. "Steps" has no transport, and the other two use the same one, in memory:
 
@@ -2974,6 +3059,18 @@ They found these, which the proof allowed, and [each has a test](generated/moq_s
 - **A slow group was cut off** a second after its subscription had ended, though its stream was open.
 - Our Track Stream was reset once the peer had finished its half, which took back the demand before the SUBSCRIBE was answered.
 
+**More ranges cost more, for each of them.** In instructions, for a session that publishes to a scripted peer, with its transport. In the first two rows all ranges are live joins, and each group goes to all of them at once. In the last they are of older groups:
+
+| Ranges | 1 | 16 | 200 |
+|---|---:|---:|---:|
+| A group | 37,000 | 66,000 | 419,000 |
+| An update that retunes one | 18,000 | 37,000 | 449,000 |
+| One that removes one and adds another | 28,000 | 49,000 | 430,000 |
+
+So a session [has a limit](rattle/session_ranges/src/budget.rt), `Config.ranges`, by default 256 beyond the first of each subscription. A SUBSCRIBE or an update that goes past it ends that subscription with NOT_SUPPORTED.
+
+**Ranges.** A group goes out for the most urgent range that still wants it, by that one's priority and order, also after an update: `Event::Priority` then says how urgent its stream is now. Only what live joins alone want gets too old, by the largest max age among them. A gap that nobody declared isn't named while the track goes on, since a group may still come there. A gap is named only once the group before it went out or has a name, so a subscriber has few runs of keys to tell apart. On a track with times a live join goes back by the media, a group is named with all of its time, and keys that a group before them may still account for wait for that. `Event::Wanted` says that a subscriber wants a new group, if the track's [`Info`](rattle/moq_session/src/edge.rt) offers a refresh.
+
 **A subscriber without room** leaves a group's bytes to its stream, whose flow control then holds the publisher back. Only a group that gets nowhere for a second is lost, as `EVICTED`.
 
 **A track says what its frames have.** `publish` takes it in an `Info`: a timescale, whether frames are compressed, a max age, a priority, and how often to ask again. A group of a track with times has the time of its first frame as its key, which `append` picks like `moq-net`'s `append_group`. The max age holds for the publisher's track and, once TRACK_INFO came, for the subscriber's. Where the copies and conversions are:
@@ -2984,7 +3081,7 @@ They found these, which the proof allowed, and [each has a test](generated/moq_s
 
 **Datagrams** need a transport that has them, so the driver says how large one may be, and 0 over QMux. Then nobody can subscribe to such a track, which gets NOT_SUPPORTED, where `moq-net` answers and sends nothing. After `Event::Datagrams`, `next_datagram` and `datagram` lend the next one, the most urgent first. A driver without room for it drops it. The bytes are copied into a slab when they are written, and once more into the one that leaves. On both sides a track drops a time of 2^61 or more if its times have units, as `moq-net` does. The draft doesn't say what becomes of a subscription whose subscriber finishes its half: ours ends with a FIN if it had its answer, and else with a reset, as with `moq-net`.
 
-**What it can't do:** serve more than one range. It refuses such a SUBSCRIBE with a reason, and resets such a stream, so two of ours can't follow each other's tracks for readers whose ranges differ. It mounts nothing elsewhere, and speaks no version before 07, though `moq-net` does for clients that are deployed. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. Nor does the node know which peer is a client, as [`session_routes`](rattle/session_routes/src/routes.rt) always passes `local: false`. With several sessions on one node, a client could name another relay as its claim's announcer, and by ending the claim hold back that relay's own. An update of the priority reaches the groups that start after it, but not those under way.
+**What it can't do:** it mounts nothing elsewhere, and speaks no version before 07, though `moq-net` does for clients that are deployed. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. Nor does the node know which peer is a client, as [`session_routes`](rattle/session_routes/src/routes.rt) always passes `local: false`. With several sessions on one node, a client could name another relay as its claim's announcer, and by ending the claim hold back that relay's own.
 
 The driver measures the bandwidth, and sends the padding that a peer asks for to find more of it. An application decides on tokens, and closes a session whose last right is gone if it wants that, as with `moq-net`. A peer has at most 8,192 bytes to hear of its rights in, a GOAWAY's address and our tokens 8,000, and a reason of over 1,000 is left out. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
 
@@ -3803,7 +3900,7 @@ Rattle's own compiler, from the source of the benchmark and all crates below it,
 | `moq_track` | 6.01, 723–740 ms |
 
 - **Optimized, it takes a third of `rustc`'s time on small crates, and a bit more than half on large ones.** There LLVM is what costs: `opt` and `llc` are 96% of `mir2llvm`'s time on `moq_wire`.
-- **Not optimized, it is 7 to 15 times faster from nothing.** After an edit `rustc` builds only what changed, and that is 6 times on `moq_wire` and 1.7 times on `moq_track`. Some of it is debug information, which we don't write: that is 40% of the instructions of `rustc`'s debug build of `moq_wire`.
+- **Not optimized, it is 7 to 15 times faster from nothing.** After an edit `rustc` builds only what changed, and that is 6 times on `moq_wire` and 1.7 times on `moq_track`. Some of it is debug information, which we write [only with `--debug`](#lines-for-a-debugger): that is 40% of the instructions of `rustc`'s debug build of `moq_wire`.
 - The instructions leave out the kernel, where `rustc` spends a third of its time or more on `moq_wire`, on 3 million page faults. So the times differ more than the instructions.
 - **Rattle's own compiler takes a third to a half of `mir2llvm`'s time on the large crates**, from source and with better code.
 
@@ -3924,7 +4021,7 @@ uint32_t c_abi_nth(const uint32_t *values, uintptr_t count, uintptr_t index, Vis
 - **What it calls in C is only declared**, in an `unsafe extern "Rattle"` block of [a library crate](rattle/c_abi_raw/src/lib.rt). [A thin program](rattle/c_abi_models/src/main.rt) defines each function with a small body, a model, and calls each export. Rattle proves that program without any axiom, so the contracts can be kept, and its interpreter runs it. Then `mir2llvm` calls C where a model was.
 - **What is trusted of C is in a file.** [`imports.axioms`](rattle/c_abi_models/imports.axioms) has the contract of each function, with a reason why C keeps it. `just mir`, `just c` and `just ci` compare it with the declarations, and fail if one differs or lacks a reason. `just prove` doesn't, as the program with its models needs no axiom.
 - **A callback is one value**, [`Visit<'a>`](rattle/c_abi_raw/src/lib.rt): the function and its `Context`, a type of its own. C owns that and lends it for `'a`, so nothing here can keep it for longer, free it, look into it, or give it to another function. The fields are private, and `mir2llvm_call` in the runtime takes the address of the pair. Its contract says only that it returns: what the function does is nobody's promise, and C has to pass a pair that belongs together.
-- **The types** are numbers of up to 64 bits, `bool`, `f32`, `f64`, addresses, references, slices, structs with just `repr(C)` or `repr(transparent)`, and enums with the `repr` of a number. Those with data are a `union` in C. A reference or a slice leads to one of these too, and a `Vec` or a struct in Rattle's own layout crosses only by a raw pointer. In a field, a reference leads to numbers. Any other type is refused by name, and so is a declared function without a name in C.
+- **The types** are numbers of up to 64 bits, `bool`, `f32`, `f64`, addresses, references, slices, structs with just `repr(C)` or `repr(transparent)`, and enums with the `repr` of a number. Those with data are a `union` in C. A reference or a slice leads to one of these too, and a `Vec` or a struct in Rattle's own layout crosses only by a raw pointer. In a field, a reference leads to numbers. A `Box` or a `&` of a type of ours crosses if [`handles`](#who-may-use-a-handle) lists that. Any other type is refused by name, and so is a declared function without a name in C.
 - **One kind of enum is refused for `clang`'s sake**: by value, with a number of 64 bits, where only some variants have an `f64` or two `f32` after it. On x86-64, `clang` 23 passes four of those eight bytes, also between two functions in C. GCC passes all.
 
 | | How we know |
@@ -3965,13 +4062,14 @@ Bytes of `c_abi`'s libraries at `-O3`, and the processor's time over 5 runs on A
 
 **What a packager gets:** parts that keep to pages of 16 KiB on Android, as Google Play wants them, `@rpath/libNAME.dylib` as the install name on Apple with room for a longer one, a `soname` on Linux and Android, and a DLL that needs no C runtime of Visual Studio's. `just ci` reads all of that from the file for each target, with what the library needs and exports.
 
-**`just platforms` makes 25 C programs for each target, and runs those that this host can**, by the same lists. `just platforms windows-x64@HOST:/d/src` sends them to another host. `just android` starts an Android with pages of 16 KiB in the SDK's emulator, and is the one recipe that needs something of that SDK, 5.6 GB. Its shell in the flake accepts the licence. All of them pass wherever the table says that something ran:
+**`just platforms` makes 30 C programs for each target, and runs those that this host can**, by the same lists. `just platforms windows-x64@HOST:/d/src` sends them to another host. `just android` starts an Android with pages of 16 KiB in the SDK's emulator, and is the one recipe that needs something of that SDK, 5.6 GB. Its shell in the flake accepts the licence. All of them pass wherever the table says that something ran:
 
 - **The runtime:** threads that sleep and are woken, one or all, a timeout, an aligned block that grows and shrinks, a function with a large stack, and output. Every block is counted. Three planted mistakes are seen: a sleeper that loses its wake, a wake that wakes nobody, and a block that isn't freed.
 - **The random functions** that go to C and back, 800 of them, and the recorded calls of `c_abi` through the shared and the static library.
 - **What the interpreter recorded** for `spike`, `varint`, `boundary`, `moq_wire` and `moq_track`, by those of their functions that take bytes and give a number. A planted leak is seen. The replays of [the other three hosts](#straight-to-llvm) call every export, and `h264_transform` and `wire_simd` run only there.
 - **Numbers of 128 bits.** LLVM calls a function for a division and for a float of one, which most systems leave to each compiler, so [104 lines of C](mir2llvm/src/wide.c) come with a library that has one. 25 rows of Python's answers check them, and 20 million random divisions once gave what the compiler's own do. A float to such a number is refused by name.
 - **Pages:** a library whose parts are only 4 KiB apart is planted, and Android refuses to load it in the emulator. On Linux it loads, so only the emulator shows that.
+- **Lines:** each system's own backtrace through a library, and a session of GDB, [as below](#lines-for-a-debugger).
 
 **Limits:**
 
@@ -3979,6 +4077,69 @@ Bytes of `c_abi`'s libraries at `-O3`, and the processor's time over 5 runs on A
 - **Android on Linux** has Android's own loader and C library, from AOSP, but Linux's kernel. The emulator has all of Android on ARM64.
 - **A crate with a thread-local** gets a library for Linux and Apple only. On Windows and Android it is refused by the name that LLVM calls.
 - **A library for Windows can't take a name from its process**, as `host` says it for CPython. A DLL has to name the file that has it.
+
+### Lines for a debugger
+
+**`just c c_abi_models --debug` also writes what a debugger and a crash report need**, for any target on any host. Without it, a library is the same as before, byte for byte. This is GDB in the callback of a C program, at `-O0`:
+
+```
+#1  mir2llvm_call (it=0x7fffffffe808) at ./mir2llvm/src/runtime.c:227
+#2  c_abi_raw::extern-call () from libc_abi_models.so
+#3  c_abi::nth (values=..., index=1, visit=...) at rattle/c_abi/src/lib.rt:40
+#4  c_abi_nth () from libc_abi_models.so
+```
+
+At `-O3` LLVM puts the last three into one, and `llvm-symbolizer` shows each with an `(inlined by)`.
+
+**A line is right or isn't there.** What nobody wrote, such as `c_abi_nth`, says that it has none. That goes for 19% to 28% of the instructions of `c_abi`'s library with its runtime.
+
+**Where lines come from.** MIR has none, so `just lines CRATE` finds them by [the marks](#how-fast-a-crate-is) of `just rs-inspect`. That runs Rattle's compiler, so only x86-64 Linux can. Git has their hash in [`lines.sha256`](rattle/spike/lines.sha256), below those of the MIR and of the sources that they are of, and other hosts [get them as they do the MIR](#mir-for-hosts-without-rattle). `--debug` refuses those of another MIR or other sources, also if only a comment changed. For a crate that has them, `just mir` finds them again, and so does `just ci` on x86-64 Linux, which fails if they differ. `spike` and `c_abi_models` have them.
+
+| Target | What users get | What stays with you | How the two belong together |
+|---|---|---|---|
+| Linux, Android | `libNAME.so` | `libNAME.so.debug`, DWARF 5 | a build ID, and `.gnu_debuglink` |
+| Apple | `libNAME.dylib` | `libNAME.dylib.dSYM`, DWARF 5 | the UUID |
+| Windows | `NAME.dll` | `NAME.pdb`, CodeView | the PDB's GUID and name |
+
+The static library keeps its own debug information, as a program that takes it in gets that. `strip` removes it there.
+
+**The same input gives the same files on each host**, also these. We compared all ten targets, at `-O0` and `-O3`, between ARM64 macOS, x86-64 Linux and ARM64 Linux. No format makes that impossible. Paths start at this repository, or with `library/` in Rattle's own folder, and `just ci` refuses a library that names the folder it was made in. So a debugger needs to know where both are, as by GDB's `set substitute-path rattle /…/rattle`.
+
+**What it costs**, only with `--debug`:
+
+| To build, on ARM64 macOS | `-O0` | with `--debug` | `-O3` | with `--debug` |
+|---|---:|---:|---:|---:|
+| `moq_track` | 8.31, 422–432 ms | 13.56, 719–720 ms | 39.84, 2.6–2.7 s | 50.53, 3.3 s |
+| `moq_wire` | 14.16, 700–701 ms | 21.67, 1,131–1,134 ms | 76.08, 5.0 s | 95.07, 6.1 s |
+
+Billions of instructions, and the processor's time over 1 to 3 runs, of `mir2llvm`, `opt` and `llc`. So it is 53% to 63% more at `-O0` and 25% to 27% at `-O3`. Lines alone were 32% and 9%, and the names and types of parameters are the rest. The object of `moq_wire` grows from 0.6 to 3.7 MB at `-O3`, nearly all of which stays with you.
+
+| What users get is larger by | `moq_track` | `moq_wire` |
+|---|---:|---:|
+| x86-64 Linux | 9.6% | 7.5% |
+| ARM64 Android | 9.5% | 8.3% |
+| ARM64 macOS | 10.3% | 8.5% |
+| x86-64 macOS | 0.0% | 0.0% |
+| x86-64 Windows | 3.9% | 3.0% |
+
+That is a library at `-O3` after stripping, and **all of it is tables for a way up the stack**, which each function gets as `clang` has them. On Windows and macOS the system's own backtrace loses its way without them, or leaves our function out. On Apple's systems each function also sets its frame pointer, as Apple's rules want. The code is otherwise the same, but for 8 and 100 bytes in two of ten builds.
+
+| | How we know |
+|---|---|
+| The line of each call to C is one that has that call in the source, also where LLVM put the function into another | **Tested** for all ten targets at `-O0` and `-O3`, by `llvm-symbolizer` in `just ci`. It gets only the library, and has to find the rest |
+| Every other instruction has a line of its own function, or none | **Tested** there too. In `spike` each statement also has its line at `-O0` |
+| A system's own `backtrace`, called from C below ours, goes through the library to `main`, and its addresses have the right lines | **Tested** by `just platforms` on x86-64 and ARM64 Linux, both of Android, x86-64 Windows, ARM64 macOS and the iOS simulator |
+| Parameters have the names of the source | **Tested** for all ten targets, from the file |
+| A debugger goes from line to line, and shows the right values | **Tested** with GDB on x86-64 Linux alone. LLDB reads the macOS library, but can't run it where macOS's Developer Mode is off, and no debugger of Windows' has seen a `.pdb` |
+
+We planted the line after each, another file and the name of the next parameter. `just ci` sees all three on each target, and `just platforms` the first two on each system, and all three with GDB.
+
+**Limits:**
+
+- **A value that no register has any more is `<optimized out>`**, also at `-O0`, as nothing is written to memory for a debugger.
+- **A `mut` parameter that something points to has a name and no value**, as `visit` above. MIR doesn't tell it from a `let mut` that it was copied to.
+- **Types are as poor as in MIR.** Fields are `_0` and `_1`, a pointer leads nowhere, and an enum is only as large as it is. Local variables aren't there.
+- **GDB shows the line before it for an instruction without one** in the middle of a function, as it does with `clang`'s. LLVM's tools and LLDB say that there is none.
 
 ### CPython's rules as types
 
@@ -4025,11 +4186,68 @@ host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "Py_DecRef"]
 - **Contents hold only where nobody can change them**, as in `bytes`. A callee may let go of the GIL or run Python code, so a clause about a list would be false. A borrowed reference out of a list has no owner that keeps it, so take a function that gives a strong one, as `PyList_GetItemRef`.
 - **Nothing says that a call ends**, as the last `Py_DecRef` of an object may run Python code.
 
+### Who may use a handle
+
+[`ffi_runtime`](rattle/ffi_runtime) has the rules of [`snek-std`](snek-std), the runtime of [`snek ffi`](#other-languages-without-rust2), as Rattle: who may use a value that C has a handle of, how long a borrow of it stands, and when it is dropped. **No binding uses it yet.** [`ffi_cases`](rattle/ffi_cases) is a small library over it, which [a C program](rattle/ffi_cases/test.c) uses.
+
+```toml
+# rattle/ffi_cases/snek.toml
+[c]
+handles = ["ffi_cases::journal::Journal"] # C only has its address, so a `Box` and a `&` of it cross
+```
+
+- **All values share one kind of node**, which knows no type: an epoch, and who uses the value, under one lock. A node is never freed but lends the next value. So a borrow that C kept for too long still has a node to ask, which answers `Outlived`.
+- **Each answer is that of [a small machine](rattle/ffi_runtime/specs/Gate.antt)**, after all that happened to the node before. That is a log, which exists only in the proof. A call takes the `Seen` of an earlier one, and its answer comes after that.
+- **[Laws](rattle/ffi_runtime/src/laws.rt), [claims](rattle/ffi_cases/src/claims.rt) and [walks](rattle/ffi_cases/src/walks.rt) say it as a caller would**: what no two uses can have at once, what a borrow reads and when it is over, and what each call of three walks answers.
+- **A value that isn't `Sync`** has one use at a time, and Rattle's compiler refuses code that shares it. A call that only needs a `&` of it ends no borrow but a `&mut`, as what that leads to may have moved.
+
+| | How we know |
+|---|---|
+| A value has one exclusive user or any number that share it, and none once it moved out, for any number of threads | **Proven** by Rattle, about its MIR |
+| A borrow reads what was lent. Once the value changed, moved or was freed, each use of the borrow is told `Outlived` | **Proven** |
+| A call that needs two values takes both, or gives back the one that it got | **Proven** |
+| A use that nothing stands in the way of isn't refused, and any other is told why. If one of the walks' calls answers something else, something else happened to the value too | **Proven**. That nothing else did is only **tested** |
+| Who may use a `&mut` that C keeps, and until when | **Proven** |
+| That its address leads to the value | **Not proven**. `ffi_cases` gives C a raw one |
+| A value is dropped once, and a refused call keeps what it was to take | Checked by the linear types of Rattle's compiler, and **tested** |
+| `free` drops the value unless a reader still has it | Only **tested**. The contract says nothing if `free` gives nothing back |
+| C gets the right status and value from moves, closes, borrows, holds, loans and 4 threads | **Tested** at `-O0` with AddressSanitizer, which has to see a leak and two double frees, and at `-O3` |
+| A call ends, and a node of the pool is empty | **Not proven**. The second is looked at when it runs |
+
+**49 mistakes were planted by hand**, one at a time: 25 in the code, 4 in the specification and 20 in both alike. A runtime that refuses every use, names the wrong status, forgets what a caller had seen, never ends a borrow or never gives a value back is refused by a proof, and 9 of them only by the claims and walks. No proof sees two: a `free` that leaks, which AddressSanitizer does, and a shared use that ends borrows for no reason, which the C program does. `just ci` doesn't plant them.
+
+- **The epoch has 64 bits and stops at the last one.** What is lent then is over from the start, so none ever stands again by chance.
+- **Orders of atomics:** no proof here names one. Only the thread with the lock touches the state, and the lock is Rattle's `KeyedMutex`. The [`loom` models](snek-std/tests/models) are about code that this doesn't have: a count without a lock, and a table of readers.
+
+Instructions of the same call from C, as callgrind counts them on x86-64:
+
+| | `snek-std` | `ffi_runtime` |
+|---|---|---|
+| Lend the bytes of a handle | 132 | 157 |
+| Hold borrowed bytes, and release them | 130 | **107** |
+| Lend them as a `&mut` | **103** | 176 |
+| Add a byte | **99** | 168 |
+| Make an empty value and free it | **333** | 591 |
+| Make one, add a byte and free it | **579** | 884 |
+| Make a reader and free it | 536 | 535 |
+
+And the CPU time of one when threads do nothing else to one handle, as the median of three runs on a shared Xeon with 32 cores:
+
+| Threads | Lend: `snek-std`, `ffi_runtime` | Hold: `snek-std`, `ffi_runtime` |
+|---|---|---|
+| 1 | 34, 43 ns | 17, 31 ns |
+| 8 | **48**, 946 ns | **20**, 587 ns |
+| 32 | **56**, 3,039 ns | **25**, 3,776 ns |
+
+**So threads that share one handle pay for the lock.** `snek-std` keeps readers apart in a table, and this has none until a crate has a handle that so many threads read at once.
+
+**What a binding still lacks**, which [the C functions](quest/m13/ffi-glue-c.md) wait for: one allocation for a handle instead of two or three, and a `&mut` counterpart of a borrow, with its type. Without that, a `&mut` call can't return a borrow, and a value that isn't `Sync` can't lend a view.
+
 ### What it lacks for a binding
 
 - **Strings, lists and objects of ours.** C calls functions whose types it has too. [The C functions of `snek ffi`](quest/m13/ffi-glue-c.md) have to be written over those.
 - **A rule for closures**, and for what a module of Rust stands in for. It refuses both.
-- **[Debug information](quest/m13/llvm-platforms.md).** It writes none, so a debugger and a crash report have only the names of functions.
+- **[Debug information](#lines-for-a-debugger) of local variables**, of enums and of what a pointer leads to.
 - **Runs on an iPhone and on ARM64 Windows.** It is [only compiled](#every-platform) for them.
 - **Apple's systems before macOS 14.4 and iOS 17.4**, which need another wait on an address.
 - **Less C.** Its runtime is 238 lines that only tests cover, and the numbers of 128 bits are 104 more. The goal is Rattle there too.
@@ -4166,11 +4384,12 @@ Two parsers of [kodecs](https://github.com/moq-dev/kodecs) at [`17f1035`](https:
 | Both read the same as kodecs' own, errors included | **Tested** by [`just parity kodecs_h265 kodecs_rtmp_wire`](parity/kodecs/src): once 63 million RTMP inputs and a million H.265 streams, and 100,000 of each in every run, both mutated from kodecs' own fixtures and made up |
 | AMF0 that was decoded once reads again without an error, and the distances between pictures fit in 32 bits | **Tested.** If not, it is an error and no panic |
 
-**The Rust is tested** on 488 recorded inputs, with kodecs' H.265 fixtures and RTMP captures among them: it, Rattle's interpreter and kodecs' own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of the short ones.
+**The Rust is tested** on 504 recorded inputs, with kodecs' H.265 fixtures and RTMP captures among them: it, Rattle's interpreter and kodecs' own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of the short ones.
 
 A few things differ from kodecs:
 
-- An H.264 or H.265 payload of over 256 MiB is refused, so that a bit's position fits in 32 bits.
+- An H.264 or H.265 payload of over 256 MiB is refused, so that a bit's position fits in 32 bits. Only an H.265 slice may be longer.
+- An H.265 slice has its first 256 bytes unescaped, and twice as many each time that its header goes on. So a header's length, and not its slice's, bounds what is allocated. Finding slice data after the header reads on in place, up to the first byte that isn't zero.
 - An SPS that comes again always has its PPSs read again, where kodecs compares it first. The result is the same.
 - RTMP's decoder waits for a whole chunk header, so an unfinished one counts towards the 64 MiB that can wait to be read.
 - A caller passes in the handshake's random numbers, and a message copies its data.
@@ -4236,7 +4455,7 @@ for frame in rattle_mux::fmp4::frames(&fragment, None, track)? { /* its payload,
 | All of it does the same as moq-mux | **Tested** by [`just parity moq_mux_core`](parity/mux/src): 4 million random inputs of each of four kinds, 780,000 of them fragments that are good. Private parts too, in a copy of moq-mux that has our tests in it |
 | `rattle-mux`, and the translation to Rust | **Tested** only |
 
-**The Rust is tested** on [1,180 recorded inputs](rattle/moq_mux_core/moq.txt): it, `rattle-mux`, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th. TypeScript, Python and C [give the same too](#other-languages).
+**The Rust is tested** on [1,180 recorded inputs](rattle/moq_mux_core/moq.txt): it, `rattle-mux`, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th. TypeScript and Python [give the same too](#other-languages).
 
 A few things differ from moq-mux:
 
@@ -4399,7 +4618,7 @@ What differs from moq-webrtc:
 
 ## HLS playlists
 
-What [`moq-hls`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-hls/src/export) decides as it serves one rendition of a broadcast: which segment each group is in, which segments and parts a playlist has, what it says, when a request for it waits, how it goes on when the publisher replaces the track or restarts, and what a recording of it reads. HTTP, storage and tasks stay in Rust, and so does cutting media into parts: the port is told of each part, and only its length.
+What [`moq-hls`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-hls/src/export) decides as it serves a broadcast: which segment each group is in, which segments and parts a playlist has, what it says, how it goes on when the publisher replaces the track or restarts, what a recording of it reads, what a request asks for and when it waits, and which renditions of other broadcasts belong to it. HTTP, storage and tasks stay in Rust, and so does cutting media into parts: the port is told of each part, and only its length.
 
 - [`hls_grid`](rattle/hls_grid/src): the grid that all renditions of a broadcast cut at, and the segment that a group's timestamps give it
 - [`hls_window`](rattle/hls_window/src): the segments that a playlist has, and those that a recording may still read
@@ -4407,7 +4626,10 @@ What [`moq-hls`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e9
 - [`hls_rendition`](rattle/hls_rendition/src): the tracks that one playlist goes through. A linear `Claim` hands the numbers, the groups and the count of discontinuities from each to the next. A [`Recording`](rattle/hls_rendition/src/recording.rt) is a place in all of them
 - [`hls_parts`](rattle/hls_parts/src): the parts of low-latency HLS, those of the segment that isn't complete too, and what a blocking reload gets. Only the last three target durations have parts
 - [`sha256`](rattle/sha256/src): the hash that names a segment which a replacement cut short, **proven** to be [what FIPS 180-4 says](rattle/sha256/specs/Lib.antt). [`snek_key`](rattle/snek_key/src) uses it too
-- [`hls_export`](rattle/hls_export/src): all of them as one `Rendition`, and the `Counts` of discontinuities by name. This is the program that we translate
+- [`hls_include`](rattle/hls_include/src/lib.rt): the broadcasts that a catalog includes, as they come, leave and change
+- [`hls_export`](rattle/hls_export/src): all of them as one `Rendition`, and the `Counts` of discontinuities by name. This is the program that we translate. It also has what is between the renditions and a server, each in a file of its own:
+  - what a request says: the [path](rattle/hls_export/src/route.rt), the [query](rattle/hls_export/src/query.rt) and the [range of bytes](rattle/hls_export/src/range.rt)
+  - [`Offers`](rattle/hls_export/src/offer.rt): which renditions the multivariant playlist and the manifest have, and when a request for either waits
 
 ```rust
 let mut it = hls_export::Rendition::new(source, depth, counts.join(name)); // `source` has the track, its config and its tag
@@ -4435,6 +4657,24 @@ while let Found::Ready = it.next(&mut recording) { // else Pending, Lost if it w
 }
 // It is complete at Done or Failed, but only once the catalog has dropped the rendition or ended. Until then it may name another track.
 let ids = it.sources();                    // the sources that something may still be fetched from. Drop any other
+
+// A request. `route` says the broadcast and the file: Master, Manifest, Media, Init or Segment.
+let route = hls_export::route(path)?;
+let wanted = hls_export::reload(query);    // Now, Invalid, or For the segment and part that `reload` above takes
+let query = hls_export::child_query(query); // what the URLs in the answer get, without `_HLS_msn` and the like
+let (id, starts, served) = it.fetch(run, tag, by)?; // for a segment's URL, and `awaits` says whether it may still come
+let (first, last) = Range::parse(header)?.within(total)?; // or so_far, of a segment that still grows
+
+// All renditions of a broadcast. The request for `master.m3u8` waits until `has_all`, that for `manifest.mpd` until `is_ready` and more.
+let mut offers = Offers::new(catalog);
+offers.add(Offer { kind, is_enabled, binding, standing: it.standing() }); // each, and `is_listed` says whether the playlist has it
+let is_complete = offers.has_all(includes.counts());
+
+// The broadcasts that the catalog includes.
+let mut includes = Includes::new(is_named);
+let names = includes.sync(listing);        // those to follow, for each catalog
+includes.on(name, Event::Online { token, is_minted }); // or Offline, Refused and so on, or Offers a rendition with its `share`
+let found = includes.look_up(name, token, key); // Wait, Refused, Ended, Unknown or Found
 ```
 
 | Claim | How we know |
@@ -4464,21 +4704,32 @@ let ids = it.sources();                    // the sources that something may sti
 | **A slow recording holds nothing back.** Nothing but itself knows its place. At most 256 tracks that left the playlist stay, and none goes before the media after it would have pushed its last segment out of a single track's window ([`Forgets`](rattle/hls_rendition/specs/Lib.antt)) | **Proven**. That it then goes, and what `sources` says, is **tested** |
 | **No text of a catalog gets out of its place**, whatever its bytes. A name in a URL is only unreserved characters and `%`. One in quotes has no quote and no control character. A playlist has no URL but those of its renditions, and a line that isn't one starts with `#`. In the manifest, each name stays in its attribute, and each `&` there starts one of XML's five references | **Proven**, for [every string](rattle/hls_escape/src/text.rt) and for the whole [multivariant playlist](rattle/hls_playlist/src/master.rt), [media playlist](rattle/hls_playlist/src/media.rt) and [manifest](rattle/hls_mpd/src/mpd.rt) |
 | Names in one group of audio differ | **Tested** only |
-| All of it does the same as moq-hls | **Tested** by [`just parity hls_export`](parity/hls/src): 200,000 random scripts of each of seven kinds give the same bytes, with parts, reloads and recordings among them. Of 14 mistakes that we planted, the rarest shows in one of 4,000 |
-| So it does on live broadcasts | **Tested** by [`just hls-export-tests`](parity/hls/lockstep). It runs moq-hls's own 403 tests of all but its import, and 1,000 random broadcasts whose tracks are sparse, stall, go back, fail, are replaced, dropped and brought back, or change their picture's size, while the publisher restarts. The port follows each playlist through all of that. It gets each part that moq-hls cuts, and answers each reload. Playlists, manifests, URLs, the groups of each segment and the timeline were the same in all of 1,115,298 comparisons. Recordings aren't in these |
+| **A URL gets what it names.** [`fetch`](rattle/hls_export/src/rendition.rt) gives the source and the groups of the segment with that number or time, but only for the run that is under way. `None` says that there is no such segment, or that the URL is of another run ([`FetchesNamed`](rattle/hls_export/specs/Lib.antt)). Only one that isn't there, of this run, while more is to come, is waited for ([`Awaits`](rattle/hls_export/specs/Lib.antt)) | **Proven**. That each such request waits is **tested** |
+| **What a request says** is what the spec reads in it. A path that `route` takes has the parts of [what it returns](rattle/hls_export/specs/Request.antt), each without its escapes. `reload` and `takes_delta` are functions of the first field of each name, and `child_query` keeps all other fields, in order | **Proven**. That `route` takes every path that it should is **tested** |
+| **A range gives the bytes that it asks for** and no other, all of them, and for a segment that still grows none that depends on how much comes ([`Gives`](rattle/hls_export/specs/Request.antt)) | **Proven**. How the header is read is **tested** |
+| **Which renditions a playlist has, and when a request for one waits**, are [equations](rattle/hls_export/specs/Offers.antt) over what is known of each. The manifest says that it is finished exactly if none of its renditions gets more | **Proven**. That moq-hls has the same equations is **tested** |
+| **A request looks at no rendition of an include.** Whatever happened before, four [counts](rattle/hls_include/specs/Lib.antt) are those of a full look at all includes and their renditions, and `has_all` is given only these | **Proven** |
+| What happens to an include changes no other. A new catalog keeps each that still refers to the same, starts the others anew, and drops the rest | **Proven**. What each event does to its own include is **tested** |
+| All of it does the same as moq-hls | **Tested** by [`just parity hls_export`](parity/hls/src): 200,000 random scripts of each of eight kinds give the same bytes, with parts, reloads, recordings and requests among them. Of 14 mistakes that we planted, the rarest shows in one of 4,000 |
+| So it does on live broadcasts | **Tested** by [`just hls-export-tests`](parity/hls/lockstep). It runs moq-hls's own 403 tests of all but its import, and 1,000 random broadcasts whose tracks are sparse, stall, go back, fail, are replaced, dropped and brought back, or change their picture's size, while the publisher restarts. The port follows each playlist through all of that. It gets each part that moq-hls cuts, and answers each reload. Playlists, manifests, URLs, the groups of each segment and the timeline were the same in all of 1,182,991 comparisons. Recordings aren't in these |
+| It gives the same answers as moq-hls's server | **Tested** by the same command. Beside each of those broadcasts, moq-hls's own HTTP server gets random requests, with URLs from its playlists, some of them altered, and with queries and ranges. Of 47,299 answers, the port said each playlist, manifest, init segment, range and refusal, but for 941 of playlists that it had left, 219 where the track was replaced while the request waited, and 9 that only a timer ended. A segment's media isn't compared, only its groups |
+| Its includes do the same | **Tested** by the same command, in moq-hls's own tests and on 1,000 more random broadcasts, whose includes come, leave, are taken over, refused, not announced or not routed, while their catalogs change. Of 39 mistakes that we planted, 13 of them in the port where its proof doesn't look, 4,000 broadcasts show all but one. That one takes a broadcast that fails before `moq-net` said that it may come, which it always says first |
 
-**The Rust is tested** on [1,669 recorded scripts](rattle/hls_export/moq.txt), whose 1,494 different inputs Rattle's interpreter answers too: all give the same in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 40th of the short ones, one with parts and one with a recording. On those scripts it runs 0.49 times the instructions of moq-hls, by `just rs-bench hls_export`: from 0.18 times for those with parts to 0.95 for the grid alone. That is measured, scripts included, and not proven.
+**The Rust is tested** on [3,106 recorded scripts](rattle/hls_export/moq.txt), whose 2,809 different inputs Rattle's interpreter answers too: all give the same in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 40th of the short ones, one with parts and one with a recording. The interpreter also answers [a script](rattle/hls_export/src/listing.rt) of the includes, the offers and the names, which moq-hls has no such calls for. Of 239 mistakes in their translation, one for each boolean and constant, the answers or AddressSanitizer show all but 31, which only change when memory is freed. On those scripts it runs 0.50 times the instructions of moq-hls, by `just rs-bench hls_export`: from 0.16 times for those with parts to 0.96 for the grid alone. That is measured, scripts included, and not proven.
 
-**What isn't here yet:** [the rest of the export](quest/m11/moq-media-packaging/hls-export.md). That is which renditions of other broadcasts a request includes, and what moq-hls's driver decides. In the live broadcasts, the port left 75 of 2,970 playlists before their end: 43 because a replaced track of moq-hls set the part target, 11 because of another rendition of the same name, and 21 because moq-hls may not read the track or stopped before it ended, or a test ended or emptied it by hand.
+**What isn't here yet:** [the rest of the export](quest/m11/moq-media-packaging/hls-export.md). That is what moq-hls's driver decides: the order that its tasks run in, and when it is done. In the live broadcasts, the port left 151 of 4,110 playlists before their end: 42 because a replaced track of moq-hls set the part target, 31 because the publisher started another run after the catalog had failed, 33 because moq-hls may not read the track, 21 because it stopped before the track ended, 14 because of another rendition of the same name, and 10 because a test ended or emptied it by hand, nothing read it for a while, or the broadcast that its track is in closed first.
 
-**What a server asks for.** With these crates it can answer for media playlists and manifests, and find each segment by its number, its time or as parts, also of a track that was replaced. The rest is still up to the caller:
+**What a server asks for.** With these crates it can say what each request that moq-hls answers gets. This is still up to the caller:
 
-- which renditions `master.m3u8` and `manifest.mpd` have, when these wait, and all of `@…/include/…`
-- reading `_HLS_msn`, `_HLS_part` and `_HLS_skip` from a query, and leaving them out of the one that goes into URLs
-- the `EXT-X-RENDITION-REPORT` lines, from each rendition's `last_part`, and `hold_back`, from the longest `part_target_so_far`
-- the run in a segment's URL, which has to be the one that it gave to `label`
-- waiting for a segment that isn't listed yet: `groups` says `None` for one that never comes too
-- the init segment for a hash, of the sources that `sources` names, and byte ranges
+- HTTP: status codes, headers, and which failure of moq a refusal is
+- storage: the media of the groups that `fetch` names, init segments, and cutting parts
+- tasks and timers: following catalogs and tracks, telling the port of each change, waking the requests that wait, and how long one waits at most
+- what `moq-net` knows: which broadcast a reference names, whether anything serves it, and whether this server may read it. The port is told so by `Binding` and `Event`
+- how long segments are. Until the catalog says so or ends, each track in it is one of the `Offers`: enabled, open and live, with no segments
+- what the catalog's reader checks. A label or a language that is only whitespace is none. hang refuses a catalog of over 1 MiB, or with over 256 renditions or 256 includes, and nothing follows the includes of an include. The port has no such limit of its own, so give it only catalogs that were read so
+- two maximums. The `hold_back` of a playlist is the longest `part_target_so_far` of its rendition and those listed, and without a bitrate in the catalog, `bandwidth` is at least the highest `bit_rate` of a segment that was served
+
+**What includes cost.** A broadcast decides what it includes, and each included one what renditions it has, so there may be 256 includes with 256 renditions each. moq-hls looks at an include's renditions again whenever one of them changes. The port only looks at the one that changed, and at each include once for a new catalog of the broadcast that includes them. In both, a multivariant playlist waits by the counts alone, and is then written from all that are listed. This is by reading, and not proven.
 
 A few things differ from moq-hls:
 
@@ -4493,6 +4744,9 @@ A few things differ from moq-hls:
 - A playlist counts its own discontinuities. In moq-hls, renditions of one name share a count, so a new one also counts what an old one that a recording still reads ran into.
 - A segment has parts if none of its media was in the segment before it. moq-hls compares the two in different units and [skips that check](parity/hls/patch.sh) for most tracks, so our copy of it has that line changed.
 - The index of parts follows only when it is told to, as moq-hls's task does. A replaced track of moq-hls goes on for a moment, and may still set the part target that its successor shares.
+- A request that waits while the catalog replaces its track is answered for the newest one. In moq-hls it keeps the track that it found.
+- Once the catalog failed, the port takes no other run of the publisher, so the segments that it still has keep their URLs. In moq-hls these get the name of the next run.
+- If a track is in another broadcast and that one closes, moq-hls ends the playlist when something next asks for it. The port does so when it is told.
 - A replaced track that listed nothing is let go at once. moq-hls does so when something reads the playlist, so whether its next track starts with a discontinuity can depend on that.
 
 ## Was it painful?
@@ -4789,7 +5043,7 @@ If a count rises and `memset` or `memcpy` is why, look at `--wall` too.
 
 ### MIR for hosts without Rattle
 
-Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MIR itself. [Beside it](rattle/spike/mir/program.sha256) are the hashes of the interface, the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash, an interface or an answer differs from what Git has. `just mir` writes these files, and `just upload` uploads the MIR to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if no release has it.
+Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MIR itself. [Beside it](rattle/spike/mir/program.sha256) are the hashes of the interface, the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash, an interface or an answer differs from what Git has. `just mir` writes these files, and `just upload` uploads the MIR to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if no release has it. [The lines of a crate for a debugger](#lines-for-a-debugger) go the same way.
 
 Any other host gets the MIR with `just fetch`, which `just ci` runs, and refuses bytes with another hash and sources that changed since. It can then test the Rust, but nothing is `proven` there. A plain `cargo build` never uses the network: without the MIR, it fails and names these commands.
 
@@ -4835,7 +5089,7 @@ just wait                       # prove rattle/wait, and run it
 just hls                        # prove rattle/hls, and run it
 just ffi-measure                # measure what TypeScript and Python cost: the .wasm's size, calls, copies and times
 just ffi-bench                  # time the same calls from Rust
-just ffi-bugs                   # check that TypeScript, Python and C each notice a swapped parameter name and a wrong discriminant
+just ffi-bugs                   # check that TypeScript and Python each notice a swapped parameter name and a wrong discriminant
 just snek-ffi-bugs              # check that the tests of `snek ffi` see each mistake planted in it, or name some
 just snek-ffi-python            # test the Python that `snek ffi` writes, or name some crates and tests
 just snek-ffi-python-bugs       # check that those tests see each mistake planted in it, or name some
@@ -4879,7 +5133,8 @@ just mir2wasm                   # prove the compiler to WebAssembly, and rewrite
 just mir2wasm-bugs              # check that Rattle refuses planted bugs, and that its tests see them
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just llvm                       # compare the objects of mir2llvm with Rattle's interpreter
-just c c_abi_models             # make a shared and a static library that C calls, of proven MIR and with no Rust. `--target all` makes it for each platform
+just c c_abi_models             # make a shared and a static library that C calls, of proven MIR and with no Rust. `--target all` makes it for each platform, and `--debug` writes what debuggers need
+just lines c_abi_models         # write where each statement of its MIR is in the source, for `--debug`. Only on x86-64 Linux
 just platforms                  # run C programs with it on each platform that this host has
 just android                    # run them on Android in the SDK's emulator, a download of some GB
 just c cpython_models           # do that for a library that CPython loads

@@ -1,0 +1,89 @@
+//! Parts of a kept value, such as the bytes of a `Vec`: `&[U]`s that aren't tied to any scope. This is what a borrow is that
+//! crosses the C ABI as an address and a length.
+
+ghost { use Rattle.core.specs.Traits.Clone as clone };
+
+use crate::kept::Lent;
+use crate::life::Piece;
+use std::marker::{Owns, PhantomData};
+
+/// Anyone may have a copy, for any time, but it takes a `Piece` of its lifetime to read it. The `&` in it lasts no longer than
+/// that lifetime, whatever its type says.
+pub struct Part<U: 'static>(&'static [U], PhantomData<*mut U>);
+
+unsafe impl<U: 'static> Owns for Part<U> {
+    ghost Value = { specs.kept.Term (List U) };
+    ghost decode = { specs.parts.read U-decode };
+    ghost agrees = { true };
+    ghost definition = { specs.parts.part_definition Self-mir U-name };
+}
+
+unsafe impl<U: Sync + 'static> Send for Part<U> {}
+unsafe impl<U: Sync + 'static> Sync for Part<U> {}
+
+impl<U: 'static> Copy for Part<U> {}
+
+impl<U: 'static> Clone for Part<U> {
+    ghost is_clone = { clone.Equal };
+    ghost exact = { clone.always };
+
+    #[inline]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+/// This keeps the call of a closure out of the proof by hand.
+#[inline]
+#[partial]
+fn pick<U: 'static, T: 'static, F: FnOnce(&T) -> &[U] + Unconditional>(value: &T, part: F) -> &[U]
+    ensures { F-FnOnce.post part value result }
+{
+    part(value)
+}
+
+#[inline]
+#[partial]
+fn narrow<T: 'static, U: 'static, F: FnOnce(&[T]) -> &[U] + Unconditional>(items: &[T], part: F) -> &[U]
+    ensures { F-FnOnce.post part items result }
+{
+    part(items)
+}
+
+impl<U: 'static> Part<U> {
+    /// Part of a value that is lent, while there is this piece of its lifetime.
+    #[inline]
+    #[partial]
+    pub fn of<T: 'static, F: FnOnce(&T) -> &[U] + Unconditional>(whole: Lent<T>, piece: Piece, part: F) -> (Part<U>, Piece)
+        requires { piece.atom ≡ whole.atom }
+        ensures lends { result.0.atom ≡ whole.atom }
+        ensures piece { result.1 ≡ piece }
+        ensures part { F-FnOnce.post part (record { now = whole.value }) (record { now = result.0.value }) }
+    {
+        let Lent(place) = whole;
+        (Part(pick(unsafe { &*place }, part), PhantomData), piece)
+    }
+
+    /// Part of this one.
+    #[inline]
+    #[partial]
+    pub fn part<V: 'static, F: FnOnce(&[U]) -> &[V] + Unconditional>(self, piece: Piece, part: F) -> (Part<V>, Piece)
+        requires { piece.atom ≡ self.atom }
+        ensures lends { result.0.atom ≡ self.atom }
+        ensures piece { result.1 ≡ piece }
+        ensures part { F-FnOnce.post part (record { now = self.value }) (record { now = result.0.value }) }
+    {
+        let Part(items, _) = self;
+        (Part(narrow(items, part), PhantomData), piece)
+    }
+
+    #[inline]
+    #[total]
+    pub fn get<'a>(self, piece: &'a Piece) -> &'a [U]
+        requires { piece.now.atom ≡ self.atom }
+        ensures { result.now ≡ self.value }
+    {
+        let Part(items, _) = self;
+        items
+    }
+}

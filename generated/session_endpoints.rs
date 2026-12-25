@@ -49,6 +49,8 @@ pub struct Pair {
     pub room: Option<usize>,
     /// Nothing arrives from this lane.
     pub held: Option<usize>,
+    /// What an endpoint wants no answer of, which has no room at the peer yet.
+    unanswered: Vec<(usize, Stream, u32)>,
 }
 
 impl Pair {
@@ -104,6 +106,13 @@ impl Pair {
             if is_bidi {
                 let mut back = Lane::new(1 - from, receiver, true);
                 back.receiver = Some(lane.sender);
+                let sender = lane.sender.serial();
+                let is_it = |it: &(usize, Stream, u32)| it.0 == from && it.1.serial() == sender;
+                if let Some(at) = self.unanswered.iter().position(is_it) {
+                    back.is_over = true;
+                    let (.., code) = self.unanswered.swap_remove(at);
+                    self.ends[1 - from].stopped(receiver, code);
+                }
                 self.lanes.push(back);
             }
         }
@@ -135,9 +144,14 @@ impl Pair {
                     let is_it = |it: &Lane| {
                         it.from != from && it.receiver.map(Stream::serial) == Some(stream.serial())
                     };
-                    let at = self.lanes.iter().position(is_it).expect("it was opened");
-                    self.lanes[at].is_over = true;
-                    self.ends[1 - from].stopped(self.lanes[at].sender, code);
+                    match self.lanes.iter().position(is_it) {
+                        Some(at) => {
+                            self.lanes[at].is_over = true;
+                            self.ends[1 - from].stopped(self.lanes[at].sender, code);
+                        }
+                        // The peer hasn't seen the stream yet.
+                        None => self.unanswered.push((from, stream, code)),
+                    }
                 }
                 _ => {}
             }

@@ -154,6 +154,31 @@ pub trait Language {
     ) -> Result<(String, String)>;
 }
 
+/// What the interpreter recorded of one crate.
+pub struct Recorded {
+    /// The crate's module, in a library of several.
+    pub module: Option<String>,
+    pub of: String,
+    /// The lines of its `calls.txt`, each with its number.
+    pub calls: Vec<(usize, Value)>,
+}
+
+impl Recorded {
+    /// Whether this is the function that a call names.
+    pub fn is(&self, function: &Function, name: &str) -> bool {
+        let is_own = matches!(
+            function.access,
+            Access::Call | Access::From { .. } | Access::Into
+        );
+        let path = &function.path[1..];
+        let path = match &self.module {
+            None => Some(path),
+            Some(module) => path.strip_prefix(std::slice::from_ref(module)),
+        };
+        is_own && path.is_some_and(|it| it.join("::") == name)
+    }
+}
+
 /// A part of a program: what it tries, for a failure to say, what comes before it, and its statements.
 pub struct Block {
     pub at: String,
@@ -208,19 +233,22 @@ impl<'a, L: Language> Walk<'a, L> {
     }
 
     /// Every step of a program: each call, the end of what they left, and the values that no call has.
-    pub fn blocks(&mut self, calls: &[Value], library: &str) -> Result<Vec<Block>> {
+    pub fn blocks(&mut self, recorded: &[Recorded]) -> Result<Vec<Block>> {
         let mut blocks = Vec::new();
         let mut add = |it: &mut Self, at, lines| {
             let globals = std::mem::take(&mut it.text.globals);
             blocks.push(Block { at, globals, lines });
         };
-        for (n, call) in calls.iter().enumerate() {
-            let at = format!("line {} of {library}'s calls.txt", n + 1);
-            let lines = self.step(call).map_err(|error| format!("{at}: {error}"))?;
-            add(self, at, lines);
+        for all in recorded {
+            for (line, call) in &all.calls {
+                let at = format!("line {line} of {}'s calls.txt", all.of);
+                let lines = self.step(all, call);
+                let lines = lines.map_err(|error| format!("{at}: {error}"))?;
+                add(self, at, lines);
+            }
+            let lines = self.rest()?;
+            add(self, format!("what is left of {}", all.of), lines);
         }
-        let lines = self.rest()?;
-        add(self, format!("what is left of {library}"), lines);
         for (name, lines) in self.samples()? {
             add(self, format!("a {name}"), lines);
         }
@@ -228,19 +256,14 @@ impl<'a, L: Language> Walk<'a, L> {
     }
 
     /// A call that the interpreter recorded.
-    fn step(&mut self, call: &Value) -> Result<Vec<String>> {
+    fn step(&mut self, all: &Recorded, call: &Value) -> Result<Vec<String>> {
         self.block(|it| {
             if let Some(name) = call["drop"].as_str() {
                 return it.end(&json!({ "object": name }).to_string());
             }
             let name = call["call"].as_str().ok_or("no call")?;
             let api = it.api;
-            let mut all = api.all();
-            let found = all.find(|(_, it)| {
-                it.access == Access::Call && it.path[1..].join("::") == name
-                    || matches!(it.access, Access::From { .. } | Access::Into)
-                        && it.path[1..].join("::") == name
-            });
+            let found = api.all().find(|(_, it)| all.is(it, name));
             let (owner, function) = found.ok_or_else(|| format!("there is no {name}"))?;
             it.recorded(owner.as_ref(), function, call)
         })
@@ -304,7 +327,9 @@ impl<'a, L: Language> Walk<'a, L> {
 
     /// An expression of a plain value.
     fn plain(&mut self, ty: &Type, value: &Value) -> Result<String> {
-        if let Some(it) = self.named.get(&value.to_string()) {
+        let named = self.named.get(&value.to_string());
+        // What has a name is in the option.
+        if let Some(it) = named.filter(|_| !matches!(ty, Type::Option(_))) {
             self.passed.insert(value.to_string());
             return Ok(it.variable.clone());
         }

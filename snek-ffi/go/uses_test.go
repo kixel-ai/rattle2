@@ -160,6 +160,31 @@ func costs(t *testing.T, rust, larges, in_go, copied int, run func()) {
 	}
 }
 
+// Finalizers free Rust's values on another thread, at any time, and what that allocates isn't the caller's.
+func TestCountsOwnThread(t *testing.T) {
+	// So the other goroutine is on another thread.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	view := boundary.Bytes_View(make([]byte, large))
+	clone := func() { must(view.Clone()).Free() }
+	start, done := make(chan bool), make(chan bool)
+	go func() {
+		<-start
+		clone()
+		done <- true
+	}()
+	all, larges, is_counted := heap.Count(large, func() {
+		start <- true
+		<-done
+	})
+	if !is_counted {
+		t.Skip("only AddressSanitizer says what is allocated")
+	}
+	check(all == 0 && larges == 0, "another thread's allocations aren't counted")
+	_, larges, _ = heap.Count(large, clone)
+	same(t, "this thread's large allocations", larges, 1)
+}
+
 // What goes from one call into another stays where it is, and costs a handle in Rust and one in Go for each that a call gives.
 func TestStays(t *testing.T) {
 	// The collector allocates too, and Rust keeps what handles share for each thread.

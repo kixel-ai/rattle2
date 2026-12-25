@@ -175,6 +175,51 @@ fn a_reader_gets_what_a_wider_range_still_owed() {
     }
 }
 
+/// Against our own publisher, which says nothing of the keys before its first group: nobody waits for them, or asks again.
+#[test]
+fn nobody_wants_what_was_before_the_oldest_group() {
+    let mut talk = Talk::new();
+    talk.has(&[1, 3]);
+    talk.come(0, Want::ALL);
+    talk.start(0, 0, 1);
+    talk.send(0, &[1, 3]);
+    let hasty = Want {
+        from: From::Live(None, Some(2000)),
+        ..Want::ALL
+    };
+    let second = talk.come(0, hasty);
+    talk.answer();
+    assert_eq!(talk.read(second), [1, 3]);
+    assert_eq!(talk.subs(), 1);
+}
+
+/// A group was too old for the one reader there was. For another one it is asked for with that one's patience, and not the first's.
+#[test]
+fn a_patient_reader_isnt_asked_for_as_a_hasty_one() {
+    let mut talk = Talk::new();
+    talk.has(&[0, 1, 2]);
+    let hasty = Want {
+        from: From::Live(None, Some(0)),
+        ..Want::ALL
+    };
+    let first = talk.come(0, hasty);
+    talk.start(0, 0, 0);
+    talk.lose(0, OLD, 0, 2, 0);
+    talk.send(0, &[2]);
+    assert_eq!(talk.read(first), [2]);
+    assert_eq!(talk.subs(), 1);
+    let patient = Want {
+        end: Some(1),
+        ..Want::ALL
+    };
+    let second = talk.come(0, patient);
+    assert_eq!(talk.subs(), 2);
+    assert_eq!(talk.asks(1), [(from(0), from(2))]);
+    talk.answer();
+    talk.serve();
+    assert_eq!(talk.read(second), [0, 1]);
+}
+
 /// Seed 152149: a group that is too old for one reader is asked for again for another, whose own range has nothing left.
 #[test]
 fn a_group_that_is_too_old_for_others_is_asked_for_again() {
@@ -230,6 +275,73 @@ fn who_joins_a_live_range_starts_where_that_does() {
     talk.send(1, &[30]);
     assert_eq!(talk.read(second), [30]);
     assert_eq!(talk.read(first), []);
+}
+
+/// Seed 245948: a wider range takes the place of a reader's own before the peer says where that starts. What it says of the wider one is
+/// true of both, so the reader keeps its place on the next subscription, however far the track went on.
+#[test]
+fn a_live_reader_starts_where_a_wider_range_does() {
+    let mut talk = Talk::new();
+    talk.has(&[4]);
+    let ends = Want {
+        end: Some(7),
+        ..NEWEST
+    };
+    let reader = talk.come(0, ends);
+    talk.come(0, NEWEST);
+    let wider = talk.asks(0).iter().position(|it| it.1 == Anchor::None);
+    talk.start(0, wider.expect("it asks for all to come"), 4);
+    talk.has(&[5, 10]);
+    talk.tell(Input::Unfollow);
+    talk.tell(Input::Follow(None));
+    talk.settle();
+    let asked = talk.asks(1);
+    let is_placed = |it: &Asked| matches!(it.0, Anchor::Joined(4, ..) | Anchor::Position(4, _));
+    assert!(asked.iter().all(is_placed), "{asked:?}");
+    talk.answer();
+    talk.serve();
+    assert_eq!(talk.read(reader), [4, 5]);
+}
+
+/// Seed 431767 against our own publisher: groups are too late for one reader, and then for a hasty one whose range ends. The first one
+/// is no reason to ask for them again, or that would go on for ever.
+#[test]
+fn what_is_too_old_for_all_isnt_asked_for_again() {
+    let mut talk = Talk::new();
+    talk.has(&[0, 1, 2]);
+    let live = |max, end| Want {
+        from: From::Live(None, Some(max)),
+        end,
+        ..Want::ALL
+    };
+    let first = talk.come(0, live(500, None));
+    let hasty = talk.come(0, live(0, Some(7)));
+    talk.answer();
+    talk.lose(0, OLD, 0, 2, 500);
+    talk.send(0, &[2]);
+    for sub in 1..talk.subs() {
+        talk.start(sub, 0, 0);
+        talk.lose(sub, OLD, 0, 2, 0);
+    }
+    assert!(talk.subs() <= 2, "{:?}", talk.asks(talk.subs() - 1));
+    assert_eq!(talk.read(first), [2]);
+    assert_eq!(talk.read(hasty), [2]);
+}
+
+/// Seed 782728: a reader starts within a group that is here. That one has the starts up to its end, so nobody waits for them.
+#[test]
+fn a_reader_can_start_within_a_group() {
+    let mut talk = Talk::new();
+    talk.world.publisher.is_timed = true;
+    talk.has(&[0, 10, 20]);
+    talk.world.publisher.groups.get_mut(&10).unwrap().end = 20;
+    talk.come(0, Want::ALL);
+    talk.answer();
+    talk.serve();
+    let second = talk.come(15, Want::ALL);
+    talk.answer();
+    assert_eq!(talk.read(second), [20]);
+    assert_eq!(talk.subs(), 1);
 }
 
 /// Seed 121214: none waits for the starts within a group that was dropped here before its end came.
@@ -935,6 +1047,30 @@ fn a_lost_group_is_forgotten_with_its_subscription() {
     talk.tell(Input::Advance(1000));
     let subs = &talk.world.publisher.subs;
     assert!(subs.iter().all(|it| it.is_over || it.is_final), "{subs:?}");
+}
+
+/// Seed 7850 against our own publisher: nobody wanted what the lost group covers when its time was up, and then somebody does. The
+/// publisher only says that this range starts within that group.
+#[test]
+fn a_lost_group_is_remembered_for_who_comes_later() {
+    let (mut talk, reader) = torn(None);
+    talk.come(30, NEWEST);
+    let live = talk.asks(0).len() - 1;
+    talk.start(0, live, 30);
+    talk.change(reader, None);
+    talk.tell(Input::Advance(1000));
+    assert_eq!(talk.subs(), 2);
+    talk.change(reader, Some(Want::ALL));
+    let range = talk.asks(0).len() - 1;
+    talk.start(0, range, 20);
+    talk.answer();
+    // Both the lost one and what may have been behind it.
+    let missing = [(from(20), from(21)), (from(21), from(30))];
+    assert_eq!(talk.asks(2), missing);
+    talk.lose(2, DROP, 20, 21, 0);
+    talk.tell(Input::Advance(2000));
+    talk.answer();
+    assert_eq!(talk.read(reader), [0, 10, 30]);
 }
 
 /// Seed 43250: a group came whole by another subscription, so nothing behind it is open, and what is on its way still comes.

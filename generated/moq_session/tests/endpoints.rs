@@ -6,8 +6,8 @@ mod frames;
 
 use moq_session as session;
 use moq_session::{
-    Config, Endpoint, Event, Identity, Info, Limits, Origin, Probing, Reader, Rights, Start, Step,
-    Stream, Track,
+    Config, Endpoint, Event, Identity, Info, Limits, Origin, Probing, RangeLimits, Reader, Rights,
+    Start, Step, Stream, Track,
 };
 
 #[path = "../../session_endpoints.rs"]
@@ -64,17 +64,17 @@ fn pair(mut publisher: Endpoint, before: u64, start: Start) -> (Pair, Track, Tra
 fn a_late_first_group_isnt_skipped() {
     let (mut pair, _, sink, _) = subscribed(2, Start::Oldest);
     let reader = pair.ends[1].open_reader(sink, Some(0)).unwrap();
-    // Until the publisher opened both.
+    // Until the publisher opened both, the newest first.
     while pair.lanes.iter().filter(|it| it.is_group).count() < 2 {
         pair.drive(0);
         pair.drive(1);
-        let at = pair.lanes.iter().position(|it| it.is_group);
-        pair.held = at;
         for at in 0..pair.lanes.len() {
-            pair.deliver(at);
+            if !pair.lanes[at].is_group {
+                pair.deliver(at);
+            }
         }
     }
-    pair.held = Some(pair.group(0));
+    pair.held = Some(pair.group(1));
     pair.settle();
     assert_eq!(read(&mut pair.ends[1], reader), []);
     pair.held = None;
@@ -534,16 +534,31 @@ fn a_range_starts_and_ends_within_groups() {
         (&[2, 1, 2], &[2, 1, 1], vec![]),
     ];
     for (start, stop, wanted) in cases {
-        let (_, found) = serve(&mut three_groups(), &asking_for(start, stop));
+        let (_, mut found) = serve(&mut three_groups(), &asking_for(start, stop));
+        // It asks for the newest first.
+        found.reverse();
         assert_eq!(found, wanted, "{start:?} {stop:?}");
     }
 }
 
-/// A start at a time is the group that contains it, which is the newest that doesn't start after it.
+/// A start at a time is the group that contains it, or else the next one. A group without times ends right after its key, as its
+/// GROUP_END says.
 #[test]
 fn a_start_at_a_time_finds_its_group() {
     let keys = [10, 20, 30];
-    for (time, first) in [(9, 0), (10, 0), (19, 0), (20, 1), (29, 1), (30, 2), (99, 2)] {
+    let cases = [
+        (9, 0),
+        (10, 0),
+        (11, 1),
+        (19, 1),
+        (20, 1),
+        (21, 2),
+        (29, 2),
+        (30, 2),
+        (31, 3),
+        (99, 3),
+    ];
+    for (time, first) in cases {
         for is_early in [false, true] {
             let mut end = endpoint();
             let source = end.open_track().unwrap();
@@ -572,6 +587,7 @@ fn a_start_at_a_time_finds_its_group() {
             let wanted: Vec<Sent> = keys[first..]
                 .iter()
                 .map(|key| slice(*key as u8, 0, &[*key as u8], true))
+                .rev()
                 .collect();
             assert_eq!(found, wanted, "{time} {is_early}");
         }
@@ -638,21 +654,21 @@ fn a_range_within_a_group_stays() {
     for (stop, is_sliced) in [(&[2, 1, 1][..], true), (&[2, 1, 0], false)] {
         let mut end = three_groups();
         let (asks, found) = serve(&mut end, &asking_for(&[0], stop));
-        assert_eq!(found.len(), 1 + usize::from(is_sliced));
-        // It removes the range, and adds one without an end.
+        let first = slice(0, 0, &[0, 1, 2], true);
+        let half = slice(1, 0, &[10], false);
+        assert_eq!(
+            found,
+            [vec![half; usize::from(is_sliced)], vec![first]].concat()
+        );
+        // It removes the range, and adds one without an end. A group that got a stream gets no other one for the rest.
         let update = [9, 1, 0, 1, 128, 0, 0, 0, 0, 0];
         assert_eq!(end.recv(asks, &update), update.len());
-        let mut reset = None;
-        loop {
-            match end.next() {
-                Event::Idle => break,
-                Event::Reset(stream, code) if stream.serial() == asks.serial() => {
-                    reset = Some(code)
-                }
-                _ => {}
-            }
-        }
-        assert_eq!(reset.is_some(), is_sliced);
+        let newest = slice(2, 0, &[20, 21, 22], true);
+        let other = slice(1, 0, &[10, 11, 12], true);
+        assert_eq!(
+            sent(&mut end),
+            [vec![newest], vec![other; usize::from(!is_sliced)]].concat()
+        );
     }
 }
 
@@ -868,7 +884,8 @@ fn an_update_before_the_answer_stops_nobody() {
         pair.held = None;
         pair.settle();
         assert!(pair.is_complete(stream), "{end:?}");
-        let all: Vec<u64> = (0..end.unwrap_or(40)).collect();
+        // The newest 32 were under way before that, and stay.
+        let all: Vec<u64> = (0..40).collect();
         assert_eq!(whole(&mut pair.ends[1], sink), all, "{end:?}");
     }
 }
@@ -1167,6 +1184,7 @@ fn an_early_group_waits_for_the_one_before() {
 fn side(is_client: bool, streams: u32, path: Option<&str>) -> Endpoint {
     let config = Config {
         limits: Limits { streams, groups: 1 },
+        ranges: RangeLimits::new(),
         is_client,
         takes_tokens: !is_client,
         probing: Probing::None,

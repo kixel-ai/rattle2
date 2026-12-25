@@ -204,7 +204,7 @@ impl Scene {
             match self.end.next() {
                 Event::Idle => return true,
                 Event::Busy => {}
-                Event::Open { stream, is_bidi, priority } => {
+                Event::Open { stream, is_bidi, priority, order: _ } => {
                     self.note(stream.serial());
                     self.note(200 + priority.unsigned_abs() as u64 + is_bidi as u64);
                 }

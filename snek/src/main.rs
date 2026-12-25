@@ -53,6 +53,7 @@ use snek::cases::{self, Case};
 use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, name_of};
+use snek::modules::needs_image;
 use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools};
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
@@ -500,8 +501,8 @@ impl Host {
             match crates.last() {
                 Some(last)
                     if is_program
-                        && crates.iter().any(|it| it.is_foreign)
-                        && self.declared(&chain).is_none() =>
+                        && self.declared(&chain).is_none()
+                        && self.need_image(&crates)? =>
                 {
                     notes.push(Note {
                         step: last.name().to_owned(),
@@ -512,6 +513,19 @@ impl Host {
             }
         }
         Ok((kept, notes))
+    }
+
+    /// Whether any of these may call C or Rust. One that only declares functions of Rattle's own needs no image, as the verdict of a
+    /// program refuses each that no crate has a body for.
+    fn need_image(&self, crates: &[Crate]) -> Result<bool> {
+        for it in crates.iter().filter(|it| it.is_foreign) {
+            for (_, digest) in it.files.iter().filter(|it| it.0.starts_with("src/")) {
+                if needs_image(&fs::read(self.store.file(*digest)?)?) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// Finds the crates that these words name.

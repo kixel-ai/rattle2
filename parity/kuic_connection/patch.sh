@@ -139,6 +139,10 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 			}
 		}
 '
+	# Two delays compare in nanoseconds, where an `f32` can call 37.5 ms more than a quarter over 30.
+	replace connection/ack_frequency.rs 'let error = (desired.max_ack_delay.as_secs_f32() / current.max_ack_delay.as_secs_f32()) - 1.0;' 'let (old, new) = (current.max_ack_delay.as_nanos(), desired.max_ack_delay.as_nanos());'
+	replace connection/ack_frequency.rs 'error.abs() > MAX_DELAY_ERROR' 'new.abs_diff(old) * 4 > old'
+	replace connection/ack_frequency.rs $'const MAX_DELAY_ERROR: f32 = 0.25;\n' $'#[allow(dead_code)]\nconst MAX_DELAY_ERROR: f32 = 0.25;\n'
 	# A stateless reset has the connection drain, as RFC 9000, section 10.3.1, says, and not end at once.
 	replace connection/mod.rs $'\t\t\t\tError::Reset\n\t\t\t\t| Error::TransportError(TransportError {' $'\t\t\t\tError::TransportError(TransportError {'
 	replace connection/mod.rs 'Error::VersionMismatch => self.state.start_draining(false)' 'Error::VersionMismatch | Error::Reset => self.state.start_draining(false)'

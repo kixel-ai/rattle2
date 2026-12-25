@@ -464,12 +464,13 @@ impl std::task::Wake for Waiting {
 #[derive(Default)]
 struct Store {
     first: Mutex<Option<Bytes>>,
-    got: Mutex<VecDeque<Vec<u8>>>,
+    /// Each after how many ACKs.
+    got: Mutex<VecDeque<(u64, Vec<u8>)>>,
 }
 
 impl TokenStore for Store {
     fn insert(&self, _: &str, token: Bytes) {
-        self.got.lock().unwrap().push_back(token.to_vec());
+        self.got.lock().unwrap().push_back((ACKS.get(), token.to_vec()));
     }
 
     fn take(&self, _: &str) -> Option<Bytes> {
@@ -765,10 +766,17 @@ impl Connection {
                     other => unreachable!("one path never tells {other:?}"),
                 }
             }
-            let tokens = std::mem::take(&mut *self.store.got.lock().unwrap());
-            self.events.extend(tokens.into_iter().map(Event::Token));
+            // A token comes after what the ACKs before it told.
+            let mut tokens = std::mem::take(&mut *self.store.got.lock().unwrap());
             let reports = std::mem::take(&mut *self.reports.lock().unwrap());
-            self.events.extend(reports.into_values().map(Event::Report));
+            for ((acks, _), report) in reports {
+                while let Some((_, token)) = tokens.pop_front_if(|(before, _)| *before < acks) {
+                    self.events.push_back(Event::Token(token));
+                }
+                self.events.push_back(Event::Report(report));
+            }
+            self.events
+                .extend(tokens.into_iter().map(|(_, token)| Event::Token(token)));
             self.events.extend(later);
         }
         self.events.pop_front()

@@ -129,6 +129,7 @@ pub fn theirs(is_bidi: bool) -> Stream {
 }
 
 impl streams::Role for Role {
+    #[inline]
     fn pipe(&self) -> Option<&Pipe> {
         match self {
             Role::Fresh(Some(it)) | Role::Over(Some(it)) => Some(it),
@@ -153,6 +154,7 @@ impl streams::Role for Role {
         }
     }
 
+    #[inline]
     fn pipe_mut(&mut self) -> Option<&mut Pipe> {
         match self {
             Role::Fresh(Some(it)) | Role::Over(Some(it)) => Some(it),
@@ -177,6 +179,7 @@ impl streams::Role for Role {
         }
     }
 
+    #[inline(always)]
     fn has_bytes(&self) -> bool {
         match self {
             Role::GroupOut(it, _) => it.has_bytes(),
@@ -188,6 +191,7 @@ impl streams::Role for Role {
     }
 
     /// The application has to hear how a listing ended, and the tracks of datagrams that nobody reads or writes one any more.
+    #[inline]
     fn is_over(&self) -> bool {
         match self {
             Role::Hearing(it) => it.is_over(),

@@ -155,11 +155,18 @@ impl Session {
 
     /// Goes on with the tracks: starts and ends readers, and ends the tracks of subscriptions that are over. It comes before
     /// `next`, so a track has ended once the application hears why. False if there was nothing to do.
+    #[inline]
     pub fn feed(&mut self, all: &mut Datagrams) -> bool {
         if !self.feeds.is_due {
             return false;
         }
         self.feeds.is_due = false;
+        self.feed_all(all);
+        true
+    }
+
+    #[inline(never)]
+    fn feed_all(&mut self, all: &mut Datagrams) {
         let is_closing = self.is_closed || self.closing.is_some();
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
@@ -189,12 +196,16 @@ impl Session {
                 _ => {}
             }
         }
-        true
     }
 
     /// Whether the driver should ask for datagrams, which it hears once.
+    #[inline]
     pub fn has_datagrams(&mut self) -> bool {
-        std::mem::replace(&mut self.feeds.is_ready, false)
+        if !self.feeds.is_ready {
+            return false;
+        }
+        self.feeds.is_ready = false;
+        true
     }
 
     /// The subscription whose turn it is: of those with the highest priority, the one that waits for longest. The publisher's

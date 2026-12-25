@@ -598,20 +598,23 @@ impl Endpoint {
         if it.session.route(&mut it.node) {
             return Event::Busy;
         }
-        if let Some(waker) = it.datagrams.pop_woken() {
-            if waker < 0x1_0000_0000 {
-                self.woken.push(waker);
-            } else {
-                it.session.woken(waker);
-            }
-            return Event::Busy;
-        }
         if it.session.feed(&mut it.datagrams) {
             return Event::Busy;
         }
         match it.session.next(&mut it.engine) {
             Next::Busy => Event::Busy,
-            Next::Idle => if it.session.has_datagrams() { Event::Datagrams } else { Event::Idle },
+            // Datagrams come after all that the streams have to say.
+            Next::Idle => match it.datagrams.pop_woken() {
+                Some(waker) => {
+                    if waker < 0x1_0000_0000 {
+                        self.woken.push(waker);
+                    } else {
+                        it.session.woken(waker);
+                    }
+                    Event::Busy
+                }
+                None => if it.session.has_datagrams() { Event::Datagrams } else { Event::Idle },
+            },
             Next::Do(action) => match action {
                 Action::Open { stream, is_bidi, priority } => Event::Open { stream: Stream::new(stream), is_bidi, priority },
                 Action::Write(it) => Event::Write(Stream::new(it)),

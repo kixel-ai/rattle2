@@ -11,7 +11,7 @@ from Rattle.moq_session.crate.given use
     control-impl-Session-set_estimate-given,
     control-impl-Session-peer_target-given,
     control-impl-Session-owes-given,
-    datagrams-impl-Session-feed-given, datagrams-impl-Session-is_used-given, datagrams-impl-Session-urgent-given,
+    datagrams-impl-Session-feed_all-given, datagrams-impl-Session-is_used-given, datagrams-impl-Session-urgent-given,
     feeding-impl-Scene-write-given, feeding-impl-Scene-send-given, feeding-impl-Scene-read-given, feeding-impl-Scene-rest-given,
     feeding-feed_cases-given,
     life-impl-Ledger-allows-given,
@@ -173,8 +173,8 @@ datagrams-impl-Session-is_used = record { streams = λ _. 0 ≤ 0; }
 abbrev pub datagrams-impl-Session-urgent {𝓁} : datagrams-impl-Session-urgent-given {𝓁, _}
 datagrams-impl-Session-urgent = record { streams = λ _. 0 ≤ 0; }
 
-abbrev pub datagrams-impl-Session-feed {𝓁} : datagrams-impl-Session-feed-given {𝓁, _}
-datagrams-impl-Session-feed = record {
+abbrev pub datagrams-impl-Session-feed_all {𝓁} : datagrams-impl-Session-feed_all-given {𝓁, _}
+datagrams-impl-Session-feed_all = record {
   streams = λ now. Whole now.self.old
     × ((it : _) → now.self.old.feeds.leaving ≡ Some it → Tells now.self.old.feeds.body.bytes it.subscribe);
 }

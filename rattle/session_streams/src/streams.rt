@@ -233,6 +233,7 @@ impl<R: Role, N> Streams<R, N> {
     }
 
     /// What is next of the first stream in the queue, which leaves it once nothing is.
+    #[inline(always)]
     pub fn next(&mut self) -> Next<N>
         ensures idle { result ≡ types.streams-Next.Idle → self.old.first ≡ None }
     {

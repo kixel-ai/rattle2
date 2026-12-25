@@ -4,7 +4,7 @@
 //! and only for as long as it is fresh. So a track has no groups, no cache and nothing to fetch.
 
 use crate::held::{End, Held, Limits};
-use slab::store::StreamSlab;
+use slab::store::{SliceRef, StreamSlab};
 use track_ledger::table::{Id, Table};
 use track_parts::owed::Ticket;
 
@@ -86,6 +86,7 @@ impl Datagrams {
         self.now = self.now.max(now);
     }
 
+    #[inline]
     #[total]
     pub fn pop_woken(&mut self) -> Option<u64> {
         self.woken.pop()
@@ -123,11 +124,11 @@ impl Datagrams {
         if held.readers == 0 {
             return Sent::Unread;
         }
-        let piece = match self.store.append_whole(bytes) {
+        let piece = match place(&mut self.store, bytes) {
             Some(piece) => piece,
             None => {
                 self.sweep();
-                match self.store.append_whole(bytes) {
+                match place(&mut self.store, bytes) {
                     Some(piece) => piece,
                     None => return Sent::NoRoom,
                 }
@@ -306,6 +307,17 @@ impl Datagrams {
         tracks.destroy_empty();
         woken
     }
+}
+
+/// Copies a datagram into one slab, or gives `None` if there is no room for all of it. It doesn't call `append_whole`: a second
+/// caller keeps `rustc` from inlining that where a frame of a group is written, for 40 instructions a frame.
+#[total]
+fn place(store: &mut StreamSlab, bytes: &[u8]) -> Option<SliceRef>
+    ensures all { (piece : _) → result ≡ Some piece → piece.len ≡ length bytes.now }
+{
+    let len = u32::try_from(bytes.len()).ok()?;
+    store.tail(len)?.get_mut(..bytes.len())?.copy_from_slice(bytes);
+    store.publish(len)
 }
 
 /// The reader is done with what it got last. Gives where it goes on.

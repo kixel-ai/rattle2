@@ -403,6 +403,7 @@ impl Session {
     /// The next thing to do, or a step towards it. After it says [`Next::Idle`], it says so until something comes in.
     ///
     /// Once the time of the session is over, it only ends our subscriptions, one in each call, and then the connection.
+    #[inline(always)]
     pub fn next(&mut self, engine: &mut Engine) -> Next
         ensures last { control.IsOver self.old.leave.course → specs.IsLast self.old self.new result }
     {
@@ -412,16 +413,19 @@ impl Session {
         if let Some(why) = self.leave.over() {
             self.fail(why.error());
         }
-        if let Some(error) = self.closing.take() {
-            // Nobody waits for more of our subscriptions.
-            if let Some((_, id)) = self.subscriptions.pop_first() {
-                let outcome = Outcome::Refused(StreamError::Session(error.clone()).to_code());
-                self.closing = Some(error);
-                self.conclude_one(engine, id, outcome);
-                return Next::Do(Action::Done(id, outcome));
+        // `take` writes even if there is none.
+        if self.closing.is_some() {
+            if let Some(error) = self.closing.take() {
+                // Nobody waits for more of our subscriptions.
+                if let Some((_, id)) = self.subscriptions.pop_first() {
+                    let outcome = Outcome::Refused(StreamError::Session(error.clone()).to_code());
+                    self.closing = Some(error);
+                    self.conclude_one(engine, id, outcome);
+                    return Next::Do(Action::Done(id, outcome));
+                }
+                self.is_closed = true;
+                return Next::Do(Action::Close(error.to_code()));
             }
-            self.is_closed = true;
-            return Next::Do(Action::Close(error.to_code()));
         }
         if let Some(number) = self.credentials.pop_news() {
             return Next::Do(Action::Verdict(number));

@@ -96,6 +96,25 @@ impl<T: Drop> Attempts<T> {
         true
     }
 
+    /// Whether there is such an attempt.
+    pub fn is_open(&self, id: u64) -> bool {
+        self.attempts.contains_key(&id)
+    }
+
+    /// The oldest item of an attempt.
+    pub fn first(&self, id: u64) -> Option<&T> {
+        Some(&self.attempts.get(&id)?.items.first()?.item)
+    }
+
+    /// The oldest item of an attempt. It costs the same, whatever becomes of it, until the attempt ends.
+    pub fn first_mut(&mut self, id: u64) -> Option<&mut T>
+        ensures limits { self.new.limits ≡ self.old.limits }
+    {
+        let attempt = self.attempts.get_mut(&id)?;
+        let it = attempt.items.first_mut()?;
+        Some(&mut it.item)
+    }
+
     /// Ends an attempt, and gives what arrived for it, the oldest first.
     pub fn take(&mut self, id: u64) -> Option<Vec<Charged<T>>>
         ensures limits { self.new.limits ≡ self.old.limits }

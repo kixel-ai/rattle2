@@ -105,3 +105,41 @@ pub fn random(source: u64, high: u64) -> u64
 pub fn token(source: u64, ip: &[u8], port: u16) -> Option<Vec<u8>> {
     None
 }
+
+// ---- What an endpoint keeps: the keys of strangers' first packets, those of its tokens, and which of them were used
+
+/// A server's Initial keys, by the ID that the client's first packet went to. None if the provider can't make them, or no key for tokens.
+pub fn server_keys(keeper: u64, dst_cid: &[u8]) -> Option<Level> {
+    None
+}
+
+/// The tag of a Retry, of the ID that the client's first Initial went to and all before the tag.
+pub fn retry_tag(keeper: u64, dst_cid: &[u8], packet: &[u8]) -> [u8; 16] {
+    [0; 16]
+}
+
+/// Seals what a token says, with the key that HKDF makes of the nonce.
+pub fn seal_token(keeper: u64, nonce: &[u8], data: &mut Vec<u8>)
+    ensures { data.new ≡ specs.sealed keeper nonce.now data.old }
+{
+}
+
+/// Opens it again. False, if this key didn't seal it.
+pub fn open_token(keeper: u64, nonce: &[u8], data: &mut Vec<u8>) -> bool
+    ensures own { result ≡ true → data.old ≡ specs.sealed keeper nonce.now data.new }
+    ensures opens { (plain : List ℕ) → data.old ≡ specs.sealed keeper nonce.now plain → (result ≡ true) × (data.new ≡ plain) }
+{
+    true
+}
+
+/// Signs with HMAC-SHA-256.
+pub fn sign(keeper: u64, data: &[u8]) -> [u8; 32]
+    ensures { result ≡ specs.signature keeper data.now }
+{
+    [0; 32]
+}
+
+/// Notes a token of a NEW_TOKEN frame, by its nonce. False, if it may have been used before. Times are nanoseconds since 1970.
+pub fn is_fresh(keeper: u64, nonce: u128, issued: u64, lifetime: u64) -> bool {
+    false
+}

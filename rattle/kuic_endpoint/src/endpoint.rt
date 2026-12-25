@@ -1,0 +1,666 @@
+//! What safe Rust calls: an endpoint, which decides which connection each datagram belongs to, and how connections start.
+//!
+//! It does no IO, and has no connection inside. The caller keeps each [`Connection`](kuic_connection::edge::Connection) by its number.
+//!
+//! - Give each datagram to [`handle`](Endpoint::handle), and do what it says.
+//! - An attempt becomes a connection by [`accept`](Endpoint::accept) and [`confirm`](Endpoint::confirm). [`retry`](Endpoint::retry),
+//!   [`refuse`](Endpoint::refuse) and [`ignore`](Endpoint::ignore) end it. Until then, it counts towards the limits, so do one of them soon.
+//! - [`dial`](Endpoint::dial) starts a connection.
+//! - Pass on each event of a connection: `NeedIds` to [`new_ids`](Endpoint::new_ids), `Retired` to [`retire`](Endpoint::retire), `ResetToken`
+//!   to [`set_reset_token`](Endpoint::set_reset_token), and `Drained` to [`end`](Endpoint::end).
+//!
+//! No number is used twice, so what comes late, for a connection that is gone, does nothing.
+
+use crate::ids::{Generator, nonce, word};
+use crate::names;
+use crate::packets;
+use crate::resets::Resets;
+use crate::secret::{Keeper, Secret};
+use crate::types::{Attempt, Begun, Config, Datagram, Fault, Ids, NoAccept, NoDial, OVERHEAD, Refused, Server, Sizes, Taken};
+use kio::clock::Wall;
+use kuic_base::varint::VarInt;
+use kuic_connection::types::{Address, Arrived, Id, Ip, Preferred, Says, Start};
+use kuic_crypto::{Chance, Draw, Handle};
+use kuic_fields::{ConnectionId, PathId};
+use kuic_frame::close::ConnectionClose;
+use kuic_frame::kind::FrameType;
+use kuic_frame::{Close, Code};
+use kuic_keys::OpenKey;
+use kuic_packet::{FixedLength, Header, PacketError, PartialDecode, Protected, VERSION};
+use kuic_tables::attempts::{Attempts, Limits};
+use kuic_tables::routes::Routes;
+use kuic_tokens::{IncomingToken, Issued, Payload, Token, TokenPolicy, reset_token};
+use moq_dial::names::Seeds;
+use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
+use std::time::Duration;
+
+/// The least that a client's first datagram has, by RFC 9000, section 14.1.
+const MIN_INITIAL: usize = 1200;
+
+/// How often an ID that is free is searched for. At most 7 in 8 are taken, so it takes more once in 5000 times.
+const TRIES: u32 = 64;
+
+/// What an attempt keeps of the client's first packet. All of it was authenticated, so nobody changed it on the way.
+#[derive(Copy, Clone)]
+struct First {
+    /// Where it went, and the ID to answer to.
+    initial: ConnectionId,
+    theirs: ConnectionId,
+    /// Where its token is in the datagram.
+    token_at: usize,
+    token_len: usize,
+    checked: IncomingToken,
+    is_accepted: bool,
+}
+
+#[derive(Drop)]
+enum Item {
+    First { it: First, datagram: Datagram },
+    Later(Datagram),
+}
+
+#[derive(Drop)]
+pub struct Endpoint {
+    keeper: Keeper,
+    chance: Chance,
+    ids: Generator,
+    config: Config,
+    resets: Resets,
+    /// All that leads to a connection or an attempt.
+    routes: Routes,
+    attempts: Attempts<Item>,
+    /// How many IDs of ours each connection got. The keys are ours, so they need no seed.
+    connections: HashMap<u64, u64>,
+    /// How many of our IDs lead somewhere.
+    held: u64,
+}
+
+/// The settings that `kuic` has by itself, but for the key of its IDs, which has to be random.
+pub fn defaults(ids: Ids) -> Config {
+    Config { ids, id_lifetime: None, max_udp_payload: 1472, grease: true, reset_interval: 20_000_000, server: None }
+}
+
+/// Those of a server.
+pub fn server_defaults() -> Server {
+    Server {
+        may_move: true,
+        prefers_v4: None,
+        prefers_v6: None,
+        retry_lifetime: 15_000_000_000,
+        token_lifetime: 1_209_600_000_000_000,
+        tokens: 2,
+        handshake_timeout: 10_000_000_000,
+        max_attempts: 1 << 16,
+        attempt_buffer: 10 << 20,
+        total_buffer: 100 << 20,
+    }
+}
+
+fn ip(from: Ip) -> IpAddr {
+    match from {
+        Ip::V4([a, b, c, d]) => IpAddr::V4(Ipv4Addr::new(a, b, c, d)),
+        Ip::V6(bytes) => IpAddr::V6(Ipv6Addr::from(bytes)),
+    }
+}
+
+fn socket(from: Address) -> SocketAddr {
+    match ip(from.ip) {
+        IpAddr::V6(ip) => SocketAddr::V6(SocketAddrV6::new(ip, from.port, 0, from.scope)),
+        ip => SocketAddr::new(ip, from.port),
+    }
+}
+
+/// Seals a token by which the client at this address is validated in a later connection.
+fn seal(secret: Secret, at: Ip, wall: u64, nonce: u128) -> Vec<u8> {
+    let payload = Payload::Validation { ip: ip(at), issued: Issued::at(Wall::from_nanos(wall)) };
+    Token { payload, nonce }.encode(&secret)
+}
+
+/// A token of a NEW_TOKEN frame, for the entry that gives connections theirs. It takes the numbers of the endpoint's own two entries, and
+/// leaves both there, so the endpoint may be busy meanwhile.
+pub fn issue(keeper: u64, random: u64, at: Ip, wall: u64) -> Vec<u8> {
+    let high = kuic_provider::random(random, u64::MAX);
+    let low = kuic_provider::random(random, u64::MAX);
+    seal(Secret::Foreign(keeper), at, wall, (high as u128) << 64 | low as u128)
+}
+
+/// One that hides nothing, for tests.
+pub fn issue_insecure(at: Ip, wall: u64, nonce: u128) -> Vec<u8> {
+    seal(Secret::Toy, at, wall, nonce)
+}
+
+fn start(config: Config, keeper: Keeper, chance: Chance) -> Result<Endpoint, Refused> {
+    let ids = Generator::new(config.ids)?;
+    if config.max_udp_payload < 1200 || config.max_udp_payload > 65527 {
+        return Err(Refused::MaxUdpPayload);
+    }
+    let limits = match config.server {
+        Some(it) => Limits { attempts: it.max_attempts, each: it.attempt_buffer, total: it.total_buffer },
+        None => Limits { attempts: 0, each: 0, total: 0 },
+    };
+    let mut chance = chance;
+    let seeds = Seeds { key0: word(&mut chance), key1: word(&mut chance) };
+    let key = (word(&mut chance), word(&mut chance));
+    Ok(Endpoint {
+        keeper,
+        chance,
+        ids,
+        config,
+        resets: Resets::new(key),
+        routes: Routes::new(seeds),
+        attempts: Attempts::new(limits),
+        connections: HashMap::new(),
+        held: 0,
+    })
+}
+
+impl Endpoint {
+    /// Its keys and random numbers are entries of Rust's table, which it ends.
+    pub fn new(config: &Config, keeper: u64, random: u64) -> Result<Endpoint, Refused> {
+        start(*config, Keeper::foreign(keeper), Chance::Foreign(Handle::new(random)))
+    }
+
+    /// One that keeps nothing secret, for tests.
+    pub fn insecure(config: &Config, seed: u64) -> Result<Endpoint, Refused> {
+        start(*config, Keeper::toy(), Chance::Toy(Draw(seed)))
+    }
+
+    pub fn sizes(&self) -> Sizes
+        ensures names { result.names ≤ 32 * result.owners }
+        ensures strangers { (result.attempts ≤ self.now.attempts.limits.attempts) × (result.buffered ≤ self.now.attempts.limits.total) }
+    {
+        let routes = self.routes.sizes();
+        Sizes {
+            connections: self.connections.len(),
+            attempts: self.attempts.len(),
+            owners: routes.owners,
+            names: routes.names,
+            buffered: self.attempts.cost(),
+        }
+    }
+
+    // ---- Datagrams
+
+    /// Says what a datagram is for, which doesn't change it. A connection decrypts it in place.
+    ///
+    /// One for a connection is looked up by its ID, and not copied. An attempt keeps a copy. A client's first packet is decrypted here to see
+    /// whether it's real, in another copy, and once more by the connection.
+    pub fn handle(&mut self, datagram: &[u8], arrived: &Arrived, wall: u64, out: &mut Vec<u8>) -> Taken
+        // It goes to a connection only by a name that leads there, and changes none.
+        ensures leads {
+            (id : ℕ) → result ≡ types.types-Taken.Connection id → specs.Leads self.old.routes id × (self.new.routes ≡ self.old.routes)
+        }
+    {
+        if datagram.len() > self.config.max_udp_payload as usize {
+            return Taken::Nothing;
+        }
+        let decode = match PartialDecode::new(datagram, &FixedLength::new(self.ids.len()), self.config.grease) {
+            Ok(it) => it,
+            // A shorter datagram gets no answer, which would be longer than what anyone can send in another's name.
+            Err(PacketError::UnsupportedVersion { src_cid, dst_cid, version }) if self.config.server.is_some() && datagram.len() >= MIN_INITIAL => {
+                let random = (word(&mut self.chance) % 256) as u8;
+                packets::versions(out, random, src_cid, dst_cid, version);
+                return Taken::Answer;
+            }
+            Err(_) => return Taken::Nothing,
+        };
+        let header = decode.header();
+        let end = decode.start() + decode.len();
+        if let Some(id) = self.find(&header, &datagram[decode.start()..end], arrived) {
+            if !self.attempts.is_open(id) {
+                return Taken::Connection(id);
+            }
+            let cost = datagram.len() as u64 + OVERHEAD;
+            self.attempts.push(id, cost, Item::Later(Datagram { bytes: datagram.to_vec(), arrived: *arrived }));
+            return Taken::Nothing;
+        }
+        match header {
+            Protected::Initial { dst_cid, .. } => match self.config.server {
+                Some(server) => self.first_packet(&server, datagram, decode, arrived, wall, out),
+                None => self.reset(datagram.len(), arrived, &dst_cid, out),
+            },
+            Protected::Short { dst_cid, .. } if !dst_cid.is_empty() && self.ids.validate(&dst_cid) => {
+                self.reset(datagram.len(), arrived, &dst_cid, out)
+            }
+            _ => Taken::Nothing,
+        }
+    }
+
+    /// Whom a datagram's first packet is for.
+    fn find(&self, header: &Protected, packet: &[u8], arrived: &Arrived) -> Option<u64>
+        ensures { (id : ℕ) → result ≡ Some id → specs.Leads self.now.routes id }
+    {
+        let id = header.dst_cid();
+        if !id.is_empty() {
+            // Nearly all are found here, so this allocates nothing.
+            let mut name = [0; 21];
+            let end = 1 + id.len();
+            name[1..end].copy_from_slice(id.as_slice());
+            if let Some(it) = self.routes.find(&name[..end]) {
+                return Some(it);
+            }
+            if let Protected::Initial { .. } = header {
+                if let Some(it) = self.routes.find(&names::first(&id)) {
+                    return Some(it);
+                }
+            }
+        } else {
+            for name in [names::client(arrived.remote, arrived.local), names::attempt(arrived.remote, arrived.local), names::server(arrived.remote)] {
+                if let Some(it) = self.routes.find(&name) {
+                    return Some(it);
+                }
+            }
+        }
+        self.reset_by(arrived.remote, packet)
+    }
+
+    /// Which connection the end of a packet ends.
+    fn reset_by(&self, remote: Address, packet: &[u8]) -> Option<u64>
+        ensures { (id : ℕ) → result ≡ Some id → specs.Leads self.now.routes id }
+    {
+        let token = packet.last_chunk::<16>()?;
+        self.routes.find(&names::reset(remote, token))
+    }
+
+    /// Whether this datagram ends with the token by which a peer at `remote` ends a connection. It has a random ID, so who routes datagrams
+    /// by their ID first has to ask.
+    pub fn is_reset(&self, remote: Address, datagram: &[u8]) -> bool {
+        self.reset_by(remote, datagram).is_some()
+    }
+
+    /// Tells the peer of a connection that is gone, unless its address was told of one just now.
+    fn reset(&mut self, asked: usize, arrived: &Arrived, id: &ConnectionId, out: &mut Vec<u8>) -> Taken
+        ensures { (other : ℕ) → result ≢ types.types-Taken.Connection other }
+    {
+        let mut ip = Vec::new();
+        names::put_ip(&mut ip, arrived.remote.ip);
+        if asked <= packets::TOO_SHORT || !self.resets.may(&ip, arrived.at, self.config.reset_interval) {
+            return Taken::Nothing;
+        }
+        let token = reset_token(&self.keeper.secret, id);
+        if packets::reset(out, &mut self.chance, token, asked) { Taken::Answer } else { Taken::Nothing }
+    }
+
+    // ---- Attempts
+
+    /// A client's packet that leads nowhere yet.
+    fn first_packet(&mut self, server: &Server, datagram: &[u8], decode: PartialDecode, arrived: &Arrived, wall: u64, out: &mut Vec<u8>) -> Taken
+        requires { (decode.start + decode.len ≤ length datagram.now) × (0 < decode.len) }
+        ensures { (other : ℕ) → result ≢ types.types-Taken.Connection other }
+    {
+        let Protected::Initial { dst_cid, src_cid, token_at, token_len, .. } = decode.header() else { return Taken::Nothing };
+        let cost = datagram.len() as u64 + OVERHEAD;
+        // Under load, it's dropped before anything costly.
+        if datagram.len() < MIN_INITIAL
+            || self.ids.is_scarce(self.held, 2)
+            || self.attempts.len() >= server.max_attempts
+            || cost > server.attempt_buffer
+            || cost > server.total_buffer.saturating_sub(self.attempts.cost())
+        {
+            return Taken::Nothing;
+        }
+        let secret = self.keeper.secret;
+        let Some(keys) = secret.server_keys(&dst_cid) else { return Taken::Nothing };
+        let at = decode.start();
+        let mut packet = datagram[at..at + decode.len()].to_vec();
+        let Ok(read) = decode.finish(&mut packet, Some(&keys.show)) else { return Taken::Nothing };
+        let Header::Initial { number, .. } = read.header else { return Taken::Nothing };
+        if !read.reserved_bits_valid(packet[0]) {
+            return Taken::Nothing;
+        }
+        // Anyone can make these keys, but not by accident.
+        if keys.open.decrypt(PathId(0), number.expand(0), &mut packet, read.header_len).is_none() {
+            return Taken::Nothing;
+        }
+        // RFC 9000, section 7.2. After a Retry, it's an ID of ours.
+        if dst_cid.len() < 8 && (token_len == 0 || dst_cid.len() != self.ids.len()) {
+            self.close(out, &dst_cid, src_cid, Code::PROTOCOL_VIOLATION, None, "invalid destination CID length");
+            return Taken::Answer;
+        }
+        let Some(token) = datagram.get(at + token_at..at + token_at + token_len) else { return Taken::Nothing };
+        let policy = TokenPolicy {
+            key: &secret,
+            retry_lifetime: Duration::from_nanos(server.retry_lifetime),
+            validation_lifetime: Duration::from_nanos(server.token_lifetime),
+            log: &self.keeper,
+        };
+        let checked = match IncomingToken::check(&policy, dst_cid, token, socket(arrived.remote), Wall::from_nanos(wall)) {
+            Ok(it) => it,
+            Err(_) => {
+                self.close(out, &dst_cid, src_cid, Code::INVALID_TOKEN, None, "");
+                return Taken::Answer;
+            }
+        };
+        if checked.validated && checked.retry_src_cid.is_none() {
+            self.keeper.note(token);
+        }
+        let Some(id) = self.routes.begin() else { return Taken::Nothing };
+        let name = if dst_cid.is_empty() { names::attempt(arrived.remote, arrived.local) } else { names::first(&dst_cid) };
+        self.routes.lead(id, names::FIRST, &name);
+        self.attempts.open(id);
+        let it = First { initial: dst_cid, theirs: src_cid, token_at: at + token_at, token_len, checked, is_accepted: false };
+        self.attempts.push(id, cost, Item::First { it, datagram: Datagram { bytes: datagram.to_vec(), arrived: *arrived } });
+        Taken::Attempt(id)
+    }
+
+    /// Writes a packet that ends a connection before it starts. `initial` is where the client's packet went.
+    fn close(&mut self, out: &mut Vec<u8>, initial: &ConnectionId, theirs: ConnectionId, code: Code, frame: Option<FrameType>, reason: &str) {
+        let ours = self.ids.generate(&mut self.chance);
+        let Some(keys) = self.keeper.secret.server_keys(initial) else { return out.clear() };
+        // No more fits in a packet, so what is behind doesn't matter.
+        let reason = reason.as_bytes();
+        let reason = &reason[..reason.len().min(2048)];
+        packets::close(out, keys, theirs, ours, &Close::Connection(ConnectionClose { code, frame, reason }));
+    }
+
+    fn first(&self, id: u64) -> Option<(First, Arrived)> {
+        match self.attempts.first(id)? {
+            Item::First { it, datagram } => Some((*it, datagram.arrived)),
+            Item::Later(_) => None,
+        }
+    }
+
+    pub fn attempt(&self, id: u64) -> Option<Attempt> {
+        let (first, arrived) = self.first(id)?;
+        Some(Attempt {
+            remote: arrived.remote,
+            local: arrived.local,
+            since: arrived.at,
+            is_validated: first.checked.validated,
+            may_retry: first.checked.retry_src_cid.is_none() && !first.is_accepted,
+        })
+    }
+
+    /// Issues what a connection needs that this attempt becomes, and gives the client's first datagram.
+    ///
+    /// Make the TLS session and the connection, and have that receive the datagram. If it's lost by then, [`fail`](Self::fail) the attempt, or
+    /// else [`confirm`](Self::confirm) it. Until then, the endpoint keeps what comes for it, so it may do other things meanwhile.
+    pub fn accept(&mut self, id: u64, now: u64, out: &mut Vec<u8>) -> Result<(Begun, Datagram), NoAccept> {
+        let Some((first, arrived)) = self.first(id) else { return Err(NoAccept::Unknown) };
+        let Some(server) = self.config.server else { return Err(NoAccept::Unknown) };
+        if first.is_accepted {
+            return Err(NoAccept::Unknown);
+        }
+        if let Some(end) = arrived.at.checked_add(server.handshake_timeout) {
+            if end <= now {
+                self.ignore(id);
+                return Err(NoAccept::TimedOut);
+            }
+        }
+        let ours = if self.ids.is_scarce(self.held, 2) { None } else { self.new_id(id, 0) };
+        let Some(ours) = ours else {
+            self.refuse(id, out);
+            return Err(NoAccept::NoIds);
+        };
+        let mut prefers = None;
+        if server.prefers_v4.is_some() || server.prefers_v6.is_some() {
+            let Some(it) = self.new_id(id, 1) else {
+                self.refuse(id, out);
+                return Err(NoAccept::NoIds);
+            };
+            let reset_token = reset_token(&self.keeper.secret, &it).0;
+            prefers = Some(Preferred { v4: server.prefers_v4, v6: server.prefers_v6, id: it.as_slice().to_vec(), reset_token });
+        }
+        let Some(Item::First { it, datagram }) = self.attempts.first_mut(id) else { return Err(NoAccept::Unknown) };
+        it.is_accepted = true;
+        // The attempt still pays for it.
+        let bytes = std::mem::take(&mut datagram.bytes);
+        let token = match bytes.get(first.token_at..first.token_at.saturating_add(first.token_len)) {
+            Some(it) => it.to_vec(),
+            None => Vec::new(),
+        };
+        let start = Start {
+            now: arrived.at,
+            is_server: true,
+            version: VERSION,
+            initial: first.initial.as_slice().to_vec(),
+            ours: ours.as_slice().to_vec(),
+            prefers: prefers.is_some(),
+            lifetime: self.config.id_lifetime,
+            theirs: first.theirs.as_slice().to_vec(),
+            remote: arrived.remote,
+            local: arrived.local,
+            token,
+            is_validated: first.checked.validated,
+            may_move: server.may_move,
+            grease: self.config.grease,
+            tokens: server.tokens,
+        };
+        let says = Says {
+            is_server: true,
+            ours: ours.as_slice().to_vec(),
+            max_udp_payload: self.config.max_udp_payload,
+            grease: self.config.grease,
+            may_move: server.may_move,
+            first: Some(first.checked.orig_dst_cid.as_slice().to_vec()),
+            retry: match first.checked.retry_src_cid {
+                Some(it) => Some(it.as_slice().to_vec()),
+                None => None,
+            },
+            reset_token: Some(reset_token(&self.keeper.secret, &ours).0),
+            prefers,
+        };
+        Ok((Begun { id, start, says }, Datagram { bytes, arrived }))
+    }
+
+    /// Makes an attempt that was accepted a connection, and gives what came for it since, the oldest first. None, if there is no such attempt.
+    pub fn confirm(&mut self, id: u64) -> Option<Vec<Datagram>> {
+        let (first, arrived) = self.first(id)?;
+        if !first.is_accepted {
+            return None;
+        }
+        let items = self.attempts.take(id)?;
+        let mut issued = 1;
+        if self.routes.name(id, 1).is_some() {
+            issued = 2;
+        }
+        if first.initial.is_empty() {
+            self.routes.retire(id, names::FIRST);
+        }
+        if self.ids.len() == 0 {
+            self.routes.lead(id, names::PEER, &names::client(arrived.remote, arrived.local));
+        }
+        self.connections.insert(id, issued);
+        let mut later = Vec::new();
+        'items: for it in items {
+            if let Item::Later(datagram) = it.item {
+                later.push(datagram);
+            }
+        }
+        Some(later)
+    }
+
+    /// Ends an attempt with an error, which it writes for its address. False, if there is no such attempt.
+    ///
+    /// Makes the keys of its first packet again.
+    pub fn fail(&mut self, id: u64, fault: &Fault, out: &mut Vec<u8>) -> bool {
+        let code = Code::from(VarInt::from_u64(fault.code.get()).unwrap_or(VarInt::MAX));
+        let frame = match fault.frame {
+            Some(it) => match VarInt::from_u64(it.get()) {
+                Ok(it) => Some(FrameType(it)),
+                Err(_) => None,
+            },
+            None => None,
+        };
+        self.end_with(id, code, frame, &fault.reason, out)
+    }
+
+    /// Tells the client of an attempt that we take no connection, by what it writes for its address. False, if there is no such attempt.
+    pub fn refuse(&mut self, id: u64, out: &mut Vec<u8>) -> bool {
+        self.end_with(id, Code::CONNECTION_REFUSED, None, "", out)
+    }
+
+    fn end_with(&mut self, id: u64, code: Code, frame: Option<FrameType>, reason: &str, out: &mut Vec<u8>) -> bool {
+        let Some((first, _)) = self.first(id) else { return false };
+        self.close(out, &first.initial, first.theirs, code, frame, reason);
+        self.ignore(id);
+        true
+    }
+
+    /// Has the client of an attempt show that its address is its own, by what it writes for that. False, if it did already, or if there is no
+    /// such attempt.
+    pub fn retry(&mut self, id: u64, wall: u64, out: &mut Vec<u8>) -> bool {
+        let Some((first, arrived)) = self.first(id) else { return false };
+        if first.is_accepted || first.checked.retry_src_cid.is_some() {
+            return false;
+        }
+        self.ignore(id);
+        // It leads nowhere until the client uses it. If it's another connection's by then, only this attempt fails.
+        let ours = self.ids.generate(&mut self.chance);
+        let payload = Payload::Retry {
+            ip: ip(arrived.remote.ip),
+            port: arrived.remote.port,
+            orig_dst_cid: first.initial,
+            issued: Issued::at(Wall::from_nanos(wall)),
+        };
+        let token = Token { payload, nonce: nonce(&mut self.chance) }.encode(&self.keeper.secret);
+        packets::retry(out, self.keeper.secret, first.theirs, ours, &first.initial, &token);
+        true
+    }
+
+    /// Ends an attempt without a word. False, if there is no such attempt.
+    pub fn ignore(&mut self, id: u64) -> bool {
+        if self.attempts.take(id).is_none() {
+            return false;
+        }
+        self.forget(id);
+        true
+    }
+
+    // ---- Connections
+
+    /// Starts a connection to an address. A token for that server goes in the `token` of its `start`.
+    pub fn dial(&mut self, remote: Address, now: u64) -> Result<Begun, NoDial> {
+        if self.ids.is_scarce(self.held, 2) {
+            return Err(NoDial::NoIds);
+        }
+        if remote.port == 0 || ip(remote.ip).is_unspecified() {
+            return Err(NoDial::Address);
+        }
+        let mut initial = word(&mut self.chance).to_le_bytes().to_vec();
+        initial.extend_from_slice(&word(&mut self.chance).to_le_bytes());
+        initial.extend_from_slice(&((word(&mut self.chance) % (1 << 32)) as u32).to_le_bytes());
+        let Some(id) = self.routes.begin() else { return Err(NoDial::NoIds) };
+        let Some(ours) = self.new_id(id, 0) else {
+            self.forget(id);
+            return Err(NoDial::NoIds);
+        };
+        if ours.is_empty() {
+            self.routes.lead(id, names::PEER, &names::server(remote));
+        }
+        self.connections.insert(id, 1);
+        let ours = ours.as_slice().to_vec();
+        let says = Says {
+            is_server: false,
+            ours: ours.clone(),
+            max_udp_payload: self.config.max_udp_payload,
+            grease: self.config.grease,
+            may_move: true,
+            first: None,
+            retry: None,
+            reset_token: None,
+            prefers: None,
+        };
+        let start = Start {
+            now,
+            is_server: false,
+            version: VERSION,
+            initial: initial.clone(),
+            ours,
+            prefers: false,
+            lifetime: self.config.id_lifetime,
+            theirs: initial,
+            remote,
+            local: None,
+            token: Vec::new(),
+            is_validated: false,
+            may_move: true,
+            grease: self.config.grease,
+            tokens: 0,
+        };
+        Ok(Begun { id, start, says })
+    }
+
+    /// An ID that leads to this owner alone, or an empty one, which leads nowhere. None if they are nearly used up, or it has too many names.
+    fn new_id(&mut self, id: u64, number: u64) -> Option<ConnectionId> {
+        if self.ids.is_scarce(self.held, 3) {
+            return None;
+        }
+        for _ in 0..TRIES {
+            let it = self.ids.generate(&mut self.chance);
+            if it.is_empty() {
+                return Some(it);
+            }
+            let name = names::own(&it);
+            if self.routes.find(&name).is_none() {
+                if !self.routes.lead(id, number, &name) {
+                    return None;
+                }
+                self.held = self.held.saturating_add(1);
+                return Some(it);
+            }
+        }
+        None
+    }
+
+    /// Gives a connection up to so many more IDs, for `Connection::add_ids`. It gets fewer if they are nearly used up, and 32 names at most.
+    pub fn new_ids(&mut self, id: u64, count: u32) -> Vec<Id> {
+        let mut out = Vec::new();
+        let Some(issued) = self.connections.get(&id) else { return out };
+        let mut number = *issued;
+        if self.ids.len() == 0 {
+            return out;
+        }
+        for _ in 0..count {
+            let Some(it) = self.new_id(id, number) else { break };
+            out.push(Id { number, id: it.as_slice().to_vec(), reset_token: reset_token(&self.keeper.secret, &it).0 });
+            // Below 2^62, where the other names are.
+            if number >= names::FIRST - 1 {
+                break;
+            }
+            number += 1;
+        }
+        self.connections.insert(id, number);
+        out
+    }
+
+    /// The peer uses this ID of ours no more, so it leads nowhere. False, if it didn't lead to this connection.
+    pub fn retire(&mut self, id: u64, number: u64) -> bool
+        ensures gone {
+            result ≡ true → (name : List ℕ) → specs.name_of self.old.routes id number ≡ Some name → specs.to self.new.routes name ≡ None
+        }
+    {
+        if number >= names::FIRST || !self.connections.contains_key(&id) || self.routes.retire(id, number).is_none() {
+            return false;
+        }
+        self.held = self.held.saturating_sub(1);
+        true
+    }
+
+    /// A datagram from `remote` that ends with this token is for this connection, and with the one from before no more.
+    pub fn set_reset_token(&mut self, id: u64, remote: Address, token: [u8; 16]) {
+        if self.connections.contains_key(&id) {
+            self.routes.retire(id, names::RESET);
+            self.routes.lead(id, names::RESET, &names::reset(remote, &token));
+        }
+    }
+
+    /// The connection is over, and nothing leads to it from now on. False, if there is none.
+    pub fn end(&mut self, id: u64) -> bool
+        ensures gone { result ≡ true → specs.Leads self.new.routes id → ⊥ }
+    {
+        if self.connections.remove(&id).is_none() {
+            return false;
+        }
+        self.forget(id);
+        true
+    }
+
+    fn forget(&mut self, id: u64)
+        ensures { specs.Leads self.new.routes id → ⊥ }
+    {
+        self.held = self.held.saturating_sub(self.routes.count(id, names::FIRST) as u64);
+        self.routes.end(id);
+    }
+}

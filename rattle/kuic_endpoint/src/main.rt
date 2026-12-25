@@ -1,0 +1,25 @@
+//! A QUIC endpoint for safe Rust, and the scripts that compare it with `kuic`'s own.
+//!
+//! - [`endpoint`] takes datagrams from strangers, and says which connection each belongs to. [`types`] has what goes in and out.
+//! - [`names`] is how a datagram finds its connection, [`ids`] makes the IDs, [`packets`] is what an endpoint sends itself, and [`resets`]
+//!   limits some of that.
+//! - [`secret`] has the keys, which are Rust's or toys.
+//! - [`queue`] has the socket's queue for one type of item.
+//! - [`script`] is what Rattle's interpreter and `kuic` run too, by [`hash`].
+#![never_panics]
+#![total]
+
+pub mod endpoint;
+mod hash;
+mod ids;
+mod names;
+mod packets;
+pub mod queue;
+mod resets;
+pub mod script;
+mod secret;
+pub mod types;
+
+fn main() -> u8 {
+    0
+}

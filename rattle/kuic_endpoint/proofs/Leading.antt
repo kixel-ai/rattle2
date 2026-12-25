@@ -1,0 +1,15 @@
+-- An ID that the peer retired leads nowhere.
+from RattleGenerated.Prelude use ThisTarget
+mod Leading ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_endpoint.crate.needs as needs
+from Rattle.moq_dial.specs.Lemmas use itself
+from Rattle.kuic_tables.specs.Routes use at, same_bytes
+from RattleGenerated.Prelude use None, cond
+from std.Path use ap, ◌∙◌
+
+pub endpoint-impl-Endpoint-retire-returns-clause-gone {𝓁} : needs.endpoint-impl-Endpoint-retire-returns-clause-gone-goal {𝓁}
+endpoint-impl-Endpoint-retire-returns-clause-gone known _ name is =
+    let some = known.retire.ensures.some name (known.retire.ensures.value ∙ is) in
+    ap (λ e. at e.routes.names name) known.end-self ∙ some.1 name
+      ∙ ap (λ b. cond b None (at known.args.self.old.routes.names name)) (itself name)

@@ -144,6 +144,18 @@ impl Routes {
         true
     }
 
+    /// How many names an owner has in the roles before this one.
+    pub fn count(&self, id: u64, end: u64) -> usize {
+        let Some(held) = self.owners.get(&id) else { return 0 };
+        let mut count = 0;
+        for i in 0..held.len() {
+            if held[i].role < end {
+                count += 1;
+            }
+        }
+        count
+    }
+
     /// The name that an owner has in this role.
     pub fn name(&self, id: u64, role: u64) -> Option<&[u8]>
         ensures { specs.referent result ≡ specs.first_in role (specs.held_by self.now.owners id) }

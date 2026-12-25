@@ -1,0 +1,17 @@
+deps = [
+  "kio",
+  "kuic_base",
+  "kuic_connection",
+  "kuic_crypto",
+  "kuic_demux",
+  "kuic_fields",
+  "kuic_frame",
+  "kuic_keys",
+  "kuic_numbers",
+  "kuic_packet",
+  "kuic_provider",
+  "kuic_tables",
+  "kuic_tokens",
+  "moq_data",
+  "moq_dial",
+]

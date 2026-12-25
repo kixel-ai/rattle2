@@ -2,7 +2,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.kuic_tables.crate.given use routes-unlist-given, routes-impl-Routes-name-given, routes-impl-Routes-end-given
+from Rattle.kuic_tables.crate.given use routes-unlist-given, routes-impl-Routes-count-given, routes-impl-Routes-name-given, routes-impl-Routes-end-given
 from Rattle.kuic_tables.specs.Routes use at, first_in, lists, without
 from RattleGenerated.Prelude use List, None, cond, false, length, take, ℕ, ◌-◌, ◌≡◌, ◌≤◌
 
@@ -25,3 +25,6 @@ routes-impl-Routes-end = record {
       cond (lists now.it-iterator name) None (at now.self.old.names name)
       ≡ cond (lists now.held name) None (at now.args.self.old.names name);
 }
+
+abbrev pub routes-impl-Routes-count {𝓁} : routes-impl-Routes-count-given {𝓁, _}
+routes-impl-Routes-count = record { loop-i = λ now. now.count ≤ now.i }

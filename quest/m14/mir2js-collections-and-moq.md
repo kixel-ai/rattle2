@@ -8,37 +8,41 @@ Not in scope: publishing, and replacing a package of `moq`.
 
 ## Plan
 
-[The README](/README.md#straight-to-typescript) says what is there: `usize`s that are always plain use JavaScript's own operators, and all packages share Rattle's `Vec` and `String` from `js_std`.
+[The README](/README.md#moqs-cores-and-their-maps) says what is there: `snek js` takes all seven crates, but for two exports, with Rattle's own `Vec`, `String`, `Arc` and `BTreeMap`. What is left is an API for callers, the comparison with `moq/js`, and the size and speed of each crate.
 
 **An API for callers**
 
 - The exports are flat but for a `Vec` and a `String`. Wrap them in what the `.d.ts` of [Node and React Native](/quest/m13/ffi-node-and-react-native.md) says, once that is there, and count the wrappers in the sizes. An `Option` is `T | undefined` there. The variant's number and the block, index and count of a slice are only for the flat exports.
-- A `Vec` of a tuple or of another `Vec` is refused, as no package has the functions for it. `moq_wire` and the others say which ones a caller needs. Add those of plain elements to `[js.vec]` in [`js_std`'s `snek.toml`](/rattle/js_std/snek.toml).
-- A map is a value of `js_std` too. Give it a class in the runtime's `values.ts` and a rule in `mir2js/src/shell.rs`, as a `Vec` has. `js_std` can only have the functions for keys and values that it knows, so a crate with others has its own, as with a `Vec` of its structs.
+- A `Vec` of a tuple or of another `Vec` is refused, as no package has the functions for it. No export of the seven crates has one. Add those of plain elements to `[js.vec]` in [`js_std`'s `snek.toml`](/rattle/js_std/snek.toml).
+- Of the seven, only `moq_auth`'s `Grant` has a map that a caller sees, a `BTreeMap<String, String>` in two of its fields. The wrapper needs a way to make one and to read it. `js_std` can have those functions, as it does for a `Vec<String>`, and a class for it in `values.ts` and `shell.rs`.
 - Only functions of `alloc`, `std`, `heap` and `js_std` are shared, with the same generic arguments and the same memory. Those of `core` stay in each package, as they are small and get faster with what is known of one caller.
 
 **The standard library**
 
-Two points wait for the maintainer, and neither holds up a crate of today:
+Two points wait for the maintainer. The first holds up `moq_track`'s `Engine::demand` and `moq_route`'s `Node::reports`, and with them the comparison of 110 recorded calls that come after one of them:
 
 - May a package have the functions for a `Vec` of another crate's struct? `snek js` refuses such an export by name, as only the struct's own crate can have them. Recommended: yes. `moq_track` gives a `Vec<track_demand::Range>` and `moq_route` a `Vec<kixel_node::Report>`, and neither of those two crates has a package. It means dropping one condition in `Elements::check` of [`shell.rs`](/mir2js/src/shell.rs), and a page with two such packages gets some 800 gzipped bytes twice.
 - Does `js_std::Object` stay, a value of JavaScript's own that Rattle can only move and copy? Recommended: drop it, as no crate in Rattle can take or give one, so only JavaScript would use a `Vec` of them, and it has arrays.
 
-**What the core spike leaves out**
+**What a crate would have to use first**
 
-- **`BTreeMap`:** replace calls to Rattle's by the B-tree in rust2's `nightly/ts/runtime/rs/collections.ts`, with nodes of up to 11 keys.
-- **`HashMap`:** lookups go to JavaScript's `Map`, under a key that is a number or a string. A `Map` iterates in the order of insertion and Rattle's doesn't, so for a program that iterates over one, translate Rattle's own `HashMap` instead.
-- **`dyn`:** the whole program is known, so a table becomes a switch over the types that reach it. Refuse one that isn't closed.
-- **`Simd`:** a loop over the lanes, on a typed array where that is faster.
-- **`Arc` and atomics** become plain ones, since a module has one thread. Refuse a futex, as nothing could wake it.
+None of the seven uses these, so they stay refused by name. Counted on their MIR, those use `BTreeMap` and `BTreeSet`, `VecDeque`, `Arc`, and vectors of 16 and 32 bytes.
+
+- **`HashMap`:** its table fills 64-bit words that it reads as bytes, which a block of slots can't hold. Rattle's functions for that table would need ones of ours, as a `BTreeMap`'s node has in [`instead.mir`](/mir2js/src/instead.mir). JavaScript's `Map` iterates in another order than Rattle's.
+- **`dyn`:** the whole program is known, so a table becomes a switch over the types that reach it. Refuse one that isn't closed. Plant a wrong case.
+
+**Size and speed of the code**
+
+- **One copy for all layouts of a key and a value.** `moq_route` has 74, which are 415 of its 782 gzipped kB. Functions that differ only in how many slots a value has could take that number as an argument, for any generic code.
+- **Inline small functions.** Many give several values in an array, which V8 and Bun only leave out when they inline the call. Rattle marks them, so `mir2js` could do it, but only where the output doesn't grow. `mir2js/bench/maps.py` shows what it wins for a map, which is 3 to 18 times slower than rust2's.
+- Rattle searches bytes with vectors, which is 10 to 20 times slower here than a loop. A function of ours in `instead.mir` for each such search would do, if one shows in a profile.
 
 **Checks**
 
-- Compare every export with the interpreter's recorded answers, in Node, Bun and headless Chromium.
 - Compare with `moq/js` at a pinned commit on the recorded inputs and on random ones. [`compare.ts`](/parity/js/compare.ts) does that for auth and media, and [`browser.mjs`](/ffi/browser.mjs) runs a suite in Chromium, on rust2's WebAssembly. Reuse both and extend them, and don't write them again.
 - [`qmux`](/README.md#qmux) has whole scripts recorded but no single calls, so do that first with `rattle/on.sh fedora`.
 - Run whole scripts through `moq_track` and `moq_route`, and check after each step, so a value that is shared where MIR copies it shows.
-- Plant bugs in the collections and in `dyn`: a node that is split one key late, an iteration out of order, a wrong case, and a key that two values share. Every one is seen.
+- The replays cost the gate most of what `mir2js`'s tests do. Faster code makes them cheaper, so measure them again after that.
 
 **Measure**
 

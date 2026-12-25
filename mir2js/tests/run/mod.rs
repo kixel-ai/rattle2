@@ -30,7 +30,18 @@ pub fn write(folder: &Path, files: &[(String, String)]) {
     }
 }
 
+/// The folder of a crate whose MIR the gate knows that these tests read, so it runs them again once that changes.
+#[track_caller]
 pub fn source(name: &str) -> PathBuf {
+    let checks = std::fs::read_to_string(here().join("../quest.toml")).expect("a quest.toml");
+    let own = checks
+        .split("\n[tests.")
+        .find(|it| it.starts_with("mir2js]"));
+    let path = format!("\"rattle/{name}/mir/**\"");
+    assert!(
+        own.is_some_and(|it| it.contains(&path)),
+        "[tests.mir2js] in quest.toml has no {path}"
+    );
     here().join("../rattle").join(name)
 }
 

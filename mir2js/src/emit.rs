@@ -243,7 +243,6 @@ impl<'t, 'p> Emitter<'t, 'p> {
         let (ty, zero) = match part {
             Part::Leaf(Leaf::Bool) => ("boolean", "false"),
             Part::Leaf(Leaf::Wide(_)) if !is_number => ("rs.Wide", "0"),
-            Part::Leaf(Leaf::Object) => ("rs.Slot", "0"),
             Part::Leaf(_) | Part::Index => ("number", "0"),
             Part::Block(number) => {
                 let var = vars.get(number).ok_or("a pointer leads to nothing known")?;

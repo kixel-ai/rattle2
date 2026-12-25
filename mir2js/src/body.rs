@@ -7,7 +7,7 @@ use crate::bounds::Known;
 use crate::emit::Emitter;
 use crate::facts::{Facts, Sum};
 use crate::flow::Flow;
-use crate::form::{Form, Leaf, OBJECT, Part, Unit};
+use crate::form::{Form, Leaf, Part, Unit};
 use crate::lines::{Line, Lines, atom};
 use crate::ops::{self, Literal, Number};
 use crate::range::Range;
@@ -796,7 +796,6 @@ impl Body<'_, '_, '_> {
                         self.count(&at)?;
                         continue;
                     }
-                    self.opaque(at.ty)?;
                     let field = form.fields.get(*variant).and_then(|it| it.get(*number));
                     let field = *field.ok_or(format!("a place has no field {variant}.{number}"))?;
                     let own = self.form(field.ty)?.pointers;
@@ -910,7 +909,6 @@ impl Body<'_, '_, '_> {
                     _ => read("num"),
                 },
                 Part::Leaf(Leaf::Bool) => read("boolean"),
-                Part::Leaf(Leaf::Object) => read("slot"),
                 Part::Leaf(_) if is_length => read("lengthAt"),
                 Part::Leaf(_) => read("wide"),
                 Part::Block(number) => match self.kind(at.vars[number]) {
@@ -1175,16 +1173,7 @@ impl Body<'_, '_, '_> {
         }
     }
 
-    /// Refuses to make or to look into a value of JavaScript's own.
-    fn opaque(&self, ty: Id) -> Result<()> {
-        match Leaf::of(self.emitter.types.get(ty)) {
-            Some(Leaf::Object) => Err(format!("no translation for what is in a {OBJECT}")),
-            _ => Ok(()),
-        }
-    }
-
     fn leaf(&self, ty: Id) -> Result<Leaf> {
-        self.opaque(ty)?;
         Leaf::of(self.emitter.types.get(ty))
             .ok_or_else(|| format!("no translation for an operator on a {}", self.name(ty)))
     }
@@ -1475,7 +1464,6 @@ impl Body<'_, '_, '_> {
 
     fn construct(&mut self, ty: Id, variant: usize, values: Vec<Value>) -> Result<Value> {
         let form = self.form(ty)?;
-        self.opaque(ty)?;
         if let Type::Array(element, count) = *self.emitter.types.get(ty) {
             if variant != 0 || values.len() as u64 != count {
                 return Err("an array has another number of elements".into());
@@ -1579,7 +1567,6 @@ impl Body<'_, '_, '_> {
             };
             return self.load(&at);
         }
-        self.opaque(value.ty)?;
         let form = self.form(value.ty)?;
         let field = form.fields.get(variant).and_then(|it| it.get(index));
         let field = *field.ok_or_else(missing)?;

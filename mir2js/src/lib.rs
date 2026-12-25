@@ -20,6 +20,7 @@ mod body;
 mod bounds;
 mod config;
 mod describe;
+mod element;
 mod emit;
 mod facts;
 mod flow;

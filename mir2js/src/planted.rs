@@ -3,7 +3,7 @@
 pub use rattle_ir::planted::picked;
 
 /// Mistakes in the runtime: the file, what is there once, and what takes its place.
-const RUNTIME: [(&str, &str, &str, &str); 15] = [
+const RUNTIME: [(&str, &str, &str, &str); 14] = [
     (
         "js-carry",
         "rs/wide.ts",
@@ -82,12 +82,6 @@ const RUNTIME: [(&str, &str, &str, &str); 15] = [
         "rs/wide.ts",
         "return fitsBig(value, bits, signed) ? one(box(value, bits, signed)) :",
         "return bits > 0 ? one(box(value, bits, signed)) :",
-    ),
-    (
-        "js-copied-object",
-        "rs/values.ts",
-        "=> it as Slot;",
-        "=> (it instanceof Object ? { ...it } : it) as Slot;",
     ),
 ];
 

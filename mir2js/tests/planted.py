@@ -30,8 +30,7 @@ REFUSED = "refuse::constructs_without_a_rule"
 PACKAGES = "library::between_packages"
 ELSEWHERE = "library::a_function_with_a_caller_elsewhere"
 ANOTHER = "library::another_library_is_refused"
-NOBODY = "library::a_vec_that_nobody_has"
-OTHERS = "library::a_vec_of_another_crates_type"
+ANYTHING = "library::a_vec_of_anything"
 # Of crates.rs, which says for which call the first answer was another one.
 MAPS = "crates::interpreted::collections"
 # Seconds of CPU time for each program that a test starts, of which a right one takes about one. An endless loop ends there, and
@@ -102,17 +101,18 @@ MISTAKES = {
     # Two programs, or two packages, that aren't of the same library.
     "js-join": (ANOTHER, "the two aren't one program"),
     "js-same-hash": (ANOTHER, "a package loads with another library"),
-    "js-any-vec": (NOBODY, "a `Vec` that nobody has"),
-    "js-any-crate": (OTHERS, "a `Vec` of another crate's type"),
+    # A `Vec` that no package has the functions of, and two crates' structs that have one name, in the type of a `Vec` and in the
+    # names of its functions.
+    "js-any-vec": (ANYTHING, "Property 'Vec_One_push' does not exist"),
+    "js-same-type": (ANYTHING, "error TS2578: Unused '@ts-expect-error' directive"),
+    "js-same-name": (ANYTHING, "two exports have the name Vec_One_append"),
     # A function that changes a `Vec` through a reference that may not.
     "js-any-reference": (PACKAGES, "error TS2578: Unused '@ts-expect-error' directive"),
     # The length and the capacity of a `Vec` the other way around.
     "js-shell-order": (PACKAGES, "a Vec goes from one package into the other"),
-    # A value that its last owner still has, and one that JavaScript shares where it asked for a copy, or doesn't where it is
-    # the same object.
+    # A value that its last owner still has, and one that JavaScript shares where it asked for a copy.
     "js-taken-twice": (PACKAGES, "a value that a function took"),
     "js-view-for-copy": (PACKAGES, "arrays"),
-    "js-copied-object": (PACKAGES, "values of JavaScript's own"),
     # Values of JavaScript's that Rattle has none for.
     "js-any-text": (PACKAGES, "text"),
     "js-nan": (PACKAGES, "no float is a NaN"),

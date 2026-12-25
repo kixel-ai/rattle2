@@ -2,17 +2,17 @@
 
 use crate::config::OfVec;
 use crate::describe::{Describer, Description, Function};
+use crate::element::{Element, Elements};
 use crate::emit::Emitter;
-use crate::library::Element;
-use crate::shell::{self, Elements, Parameter, Shell};
+use crate::shell::{self, Parameter, Shell};
 use rattle_ir::interface::{self, Interface, Signature, Written};
 use rattle_ir::surface::{STRING, Surface, VEC};
-use rattle_ir::types::{Id, Result, Type};
-use std::collections::BTreeMap;
+use rattle_ir::types::{Result, Type};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Module<'i> {
     describer: Describer<'i>,
-    pub elements: Elements,
+    elements: Elements,
     /// The shells, by the numbers of the exports that they call.
     shells: BTreeMap<usize, Shell>,
     /// How many exports there are.
@@ -21,20 +21,16 @@ pub struct Module<'i> {
 
 impl<'i> Module<'i> {
     /// `library` has the elements that the library has functions for.
-    pub fn new(interface: &'i Interface, library: Vec<Id>) -> Self {
+    pub fn new(interface: &'i Interface, library: &[Element]) -> Self {
         Module {
             describer: Describer::new(interface),
-            elements: Elements {
-                library,
-                own: BTreeMap::new(),
-                crate_name: interface.name.clone(),
-            },
+            elements: Elements::new(library),
             shells: BTreeMap::new(),
             count: 0,
         }
     }
 
-    /// Exports the functions of a `Vec` of these.
+    /// Exports the functions of a `Vec` of this element.
     pub fn export_vec(
         &mut self,
         emitter: &mut Emitter,
@@ -42,11 +38,31 @@ impl<'i> Module<'i> {
         of: &OfVec,
         element: &Element,
     ) -> Result<()> {
-        let more = if element.is_copy { &of.copy } else { &of.other };
-        for path in of.any.iter().chain(more) {
+        for path in element.functions(of) {
             self.export(emitter, interface, path, None, Some(element))?;
         }
         Ok(())
+    }
+
+    /// Exports the functions of each `Vec` that an export has and that the library, whose interface this is, hasn't.
+    pub fn export_vecs(
+        &mut self,
+        emitter: &mut Emitter,
+        (library, of): (&Interface, &OfVec),
+    ) -> Result<()> {
+        let mut done = BTreeSet::new();
+        loop {
+            let others = self
+                .elements
+                .others(emitter, self.describer.interface, &done)?;
+            if others.is_empty() {
+                return Ok(());
+            }
+            for it in others {
+                self.export_vec(emitter, library, of, &it)?;
+                done.insert(it.ty);
+            }
+        }
     }
 
     /// Exports the function at a path, whose signature is in `interface`. A generic one is of a `Vec`, and is for one element.

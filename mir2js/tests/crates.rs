@@ -277,11 +277,6 @@ const REFUSED: &[(&str, &str, &[&str])] = &[
         ],
     ),
     ("boundary", "a float from bits", &["boundary::operators"]),
-    (
-        "boundary",
-        "no package has the functions of a `Vec<(u16, bool)>`",
-        &["boundary::aliases::logged"],
-    ),
     ("boundary", "a vector's `Select`", &["boundary::vectors"]),
     (
         "boundary",
@@ -296,16 +291,6 @@ const REFUSED: &[(&str, &str, &[&str])] = &[
         "boundary",
         "an address as a number",
         &["boundary::owned::impl-Address::is_none"],
-    ),
-    (
-        "moq_route",
-        "the package of `kixel_node` can have the functions of a `Vec<kixel_node::node::Report>`",
-        &["moq_route::node::impl-Node::reports"],
-    ),
-    (
-        "moq_track",
-        "the package of `track_demand` can have the functions of a `Vec<track_demand::demand::Range>`",
-        &["moq_track::edge::impl-Engine::demand"],
     ),
 ];
 

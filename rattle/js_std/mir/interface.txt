@@ -1,7 +1,6 @@
 crate js_std "x86_64-linux"
 public_impl js_std::calls "Show<Here>" for "f32"
 public_impl js_std::calls "Show<Here>" for "f64"
-public_impl js_std::calls "Show<Here>" for "Object"
 public_fn js_std::copies::get {
     doc The one at this index, if there is one.
     total
@@ -121,16 +120,5 @@ public_fn js_std::vec::as_slice {
     parameter items "&Vec<T>" "alloc::vec::Vec"
     result "&[T]"
     clause "ensures"
-}
-public_type js_std::Object {
-    doc A value of JavaScript's own. In the output it is that value itself, and nothing in Rattle can make one or look into it.
-    doc
-    doc The number is only there for Rattle's interpreter.
-    derive "Clone"
-    derive "Copy"
-    field "number" "u32" private
-    send
-    sync
-    implements "Clone"
 }
 crate record

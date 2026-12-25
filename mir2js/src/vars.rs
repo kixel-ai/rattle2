@@ -314,7 +314,6 @@ fn shown(unit: &Unit) -> String {
             Item::Leaf(Leaf::Small(int) | Leaf::Wide(int)) => int.rust().into(),
             Item::Leaf(Leaf::Float(format)) => format!("{format:?}").to_lowercase(),
             Item::Leaf(Leaf::Tag(_)) => "an enum's tag".into(),
-            Item::Leaf(Leaf::Object) => crate::form::OBJECT.into(),
             Item::Pointer => "pointer".into(),
             Item::Repeat(count, inner) => format!("[{}; {count}]", items(inner)),
         }

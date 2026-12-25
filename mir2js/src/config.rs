@@ -2,9 +2,10 @@
 //! `snek.toml` says what JavaScript gets of it.
 
 use crate::describe::Description;
+use crate::element::Element;
 use crate::emit::Emitter;
 use crate::instead;
-use crate::library::{self, Element};
+use crate::library;
 use crate::module::Module;
 use crate::runtime;
 use rattle_ir::interface::{self, Interface};
@@ -185,7 +186,6 @@ fn packages(library: &Source, own: Option<&Source>, is_debug: bool) -> Result<Ou
         program.join(own.program()?)?;
     }
     let shared = interface::parse(&library.name, &library.interface)?;
-    library::define(&mut program, &shared)?;
     let mut types = Types::new(&program);
     let mut emitter = Emitter::new(&mut types, is_debug);
 
@@ -197,8 +197,7 @@ fn packages(library: &Source, own: Option<&Source>, is_debug: bool) -> Result<Ou
             elements.push(Element::read(&mut emitter, text, is_copy)?);
         }
     }
-    let known = elements.iter().map(|it| it.id).collect();
-    let mut module = Module::new(&shared, known);
+    let mut module = Module::new(&shared, &elements);
     for path in &library.exports.plain {
         module.export(&mut emitter, &shared, path, None, None)?;
     }
@@ -219,8 +218,7 @@ fn packages(library: &Source, own: Option<&Source>, is_debug: bool) -> Result<Ou
 
     if let Some(own) = own {
         let interface = interface::parse(&own.name, &own.interface)?;
-        let known = elements.iter().map(|it| it.id).collect();
-        let mut module = Module::new(&interface, known);
+        let mut module = Module::new(&interface, &elements);
         exports_of(
             &mut module,
             &mut emitter,
@@ -255,7 +253,7 @@ fn exports_of(
     emitter: &mut Emitter,
     own: &Source,
     interface: &Interface,
-    (shared, of_vec): (&Interface, &OfVec),
+    of_vec: (&Interface, &OfVec),
 ) -> Result<()> {
     if own.exports.plain.is_empty() && own.exports.named.is_empty() {
         return Err("there is nothing to export".into());
@@ -266,11 +264,7 @@ fn exports_of(
     for (path, name) in &own.exports.named {
         module.export(emitter, interface, path, Some(name), None)?;
     }
-    // A caller that gets a `Vec` of the crate's own type has the functions for it here.
-    for it in Element::own(emitter, &module.elements, interface)? {
-        module.export_vec(emitter, shared, of_vec, &it)?;
-    }
-    Ok(())
+    module.export_vecs(emitter, of_vec)
 }
 
 pub const HEAD: &str = "// Written by mir2js. Don't edit it.\n\n\

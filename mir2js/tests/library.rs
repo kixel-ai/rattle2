@@ -129,7 +129,7 @@ fn in_chromium() {
 /// A function of the library is right for the numbers that only another package gives it.
 #[test]
 fn a_function_with_a_caller_elsewhere() {
-    let source = |name: &str, function: &str, body: &str, interface: &str| {
+    let source = |name: &str, function: &str, body: &str| {
         Source {
         name: name.into(),
         mir: format!(
@@ -137,7 +137,7 @@ fn a_function_with_a_caller_elsewhere() {
              fn {name}::{function}(_0: u64) -> u64 {{ let _1: u64 {body} return _1 }}"
         ),
         interface: format!(
-            "crate {name} \"x86_64-linux\"\n{interface}public_fn {name}::{function} {{\n\
+            "crate {name} \"x86_64-linux\"\npublic_fn {name}::{function} {{\n\
              parameter x \"u64\"\nresult \"u64\"\n}}\n"
         ),
         exports: Exports {
@@ -146,9 +146,8 @@ fn a_function_with_a_caller_elsewhere() {
         },
     }
     };
-    let object = "public_type js_std::Object {\nfield \"number\" \"u32\" private\n}\n";
-    let library = source("js_std", "seven", "_1 = call js_std::more(7:u64)", object);
-    let own = source("c", "most", "_1 = call js_std::more(_0)", "");
+    let library = source("js_std", "seven", "_1 = call js_std::more(7:u64)");
+    let own = source("c", "most", "_1 = call js_std::more(_0)");
 
     let folder = tempfile::tempdir().expect("a folder");
     let output = generate(&library, Some(&own), false).expect("TypeScript");
@@ -167,50 +166,93 @@ fn a_function_with_a_caller_elsewhere() {
     assert_eq!(left, run::Left::default());
 }
 
-/// A package has the functions for a `Vec` of its crate's own struct, and no other package can export one.
+/// What a script does with the packages of `a_vec_of_anything`.
+const OF_ANYTHING: &str = r#"
+import * as a from "./a/index.ts";
+import * as b from "./b/index.ts";
+const all = a.ones();
+a.Vec_One_push(all, 7);
+b.Vec_a_One_push(all, 8);
+b.Vec_a_One_append(all, b.theirs());
+const [, last]: [number, number] = a.Vec_One_pop(all);
+const lists = b.lists();
+b.Vec_Vec_b_deep_One_push(lists, b.Vec_b_deep_One_new());
+const inner = b.Vec_b_deep_One_new();
+b.Vec_b_deep_One_push(inner, true);
+b.Vec_Vec_b_deep_One_push(lists, inner);
+const second = b.Vec_Vec_b_deep_One_at(lists, 1)[1];
+const arrays = b.arrays();
+b.Vec_Option_Array2_u8_push(arrays, 1, [5, 6]);
+b.Vec_Option_Array2_u8_push(arrays, 0, [0, 0]);
+// @ts-expect-error a struct of the same name, but of the other crate
+const nothing = () => b.Vec_a_One_len(inner);
+const lengths = [a.Vec_One_len(all), b.Vec_Vec_b_deep_One_len(lists), second && b.Vec_b_deep_One_len(second)];
+console.log(JSON.stringify([last, lengths, a.Vec_One_get(all, 0), b.Vec_Option_Array2_u8_get(arrays, 0), typeof nothing]));
+"#;
+
+/// Each package has the functions for a `Vec` of whatever its exports have one of, and those of two packages are for the same
+/// `Vec`s. Two structs with the same name stay apart.
 #[test]
-fn a_vec_of_another_crates_type() {
-    const ONE: &str = "public_type a::One {\nlifetime \"'a\"\nderive \"Clone\"\nderive \"Copy\"\nfield \"it\" \"u32\" public\n}\n";
-    let source = |name: &str| {
+fn a_vec_of_anything() {
+    const TYPES: &str = "public_type a::One {\nlifetime \"'a\"\nderive \"Clone\"\nderive \"Copy\"\nfield \"it\" \"u32\" public\n}\n\
+                         public_type b::deep::One {\nderive \"Drop\"\nfield \"it\" \"bool\" public\n}\n";
+    // Each function's name, and the element and the text of the `Vec` that it makes.
+    let source = |name: &str, made: &[(&str, &str, &str)]| {
+        let (mut mir, mut interface) = (String::new(), format!("crate {name} \"x86_64-linux\"\n"));
+        mir += "type a::One { variant(u32) } type b::deep::One { variant(bool) }\n";
+        for (function, element, text) in made {
+            mir += &format!(
+                "fn {name}::{function}() -> t8 {{
+                     term t0 = a::One term t1 = b::deep::One term t2 = alloc::alloc::Global
+                     term t3 = impl \"alloc::alloc::impl-Allocator-for-Global\" term t4 = alloc::vec::Vec<t1, t2, t3>
+                     term t5 = [u8; 2] term t6 = core::option::Option<t5> term t7 = non_null
+                     term t8 = alloc::vec::Vec<{element}, t2, t3>
+                     let _0: t8 _0 = call js_std::vec::new<{element}>() return _0
+                 }}\n"
+            );
+            interface += &format!("public_fn {name}::{function} {{\nresult {text}\n}}\n");
+        }
         Source {
-        name: name.into(),
-        mir: format!(
-            "type a::One {{ variant(u32) }}
-             fn {name}::made() -> t3 {{
-                 term t0 = a::One term t1 = alloc::alloc::Global term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\"
-                 term t3 = alloc::vec::Vec<t0, t1, t2>
-                 let _0: t3 _0 = call js_std::vec::new<t0>() return _0
-             }}"
-        ),
-        interface: format!(
-            "crate {name} \"x86_64-linux\"\npublic_fn {name}::made {{\n\
-             result \"Vec<One<'_>>\" \"alloc::vec::Vec\" \"a::One\"\n}}\n{ONE}"
-        ),
-        exports: Exports {
-            plain: vec![format!("{name}::made")],
-            ..Exports::default()
-        },
-    }
+            name: name.into(),
+            mir,
+            interface: interface + TYPES,
+            exports: Exports {
+                plain: made.iter().map(|it| format!("{name}::{}", it.0)).collect(),
+                ..Exports::default()
+            },
+        }
     };
+    let ones = "\"Vec<One<'_>>\" \"alloc::vec::Vec\" \"a::One\"";
+    let lists = "\"Vec<Vec<One>>\" \"alloc::vec::Vec\" \"alloc::vec::Vec\" \"b::deep::One\"";
+    let arrays = "\"Vec<Option<[u8; 2]>>\" \"alloc::vec::Vec\"";
 
     let folder = tempfile::tempdir().expect("a folder");
-    run::packages(Some(&source("a")), false, folder.path());
-    let text = "\
-        import * as a from \"./a/index.ts\";\nconst all = a.made();\na.Vec_One_push(all, 7);\na.Vec_One_push(all, 8);\n\
-        const [, last]: [number, number] = a.Vec_One_pop(all);\n\
-        console.log(a.Vec_One_len(all), last, a.Vec_One_get(all, 0)[1]);\n";
-    std::fs::write(folder.path().join("own.ts"), text).expect("a file");
+    let of_a = source("a", &[("ones", "t0", ones)]);
+    let of_b = source(
+        "b",
+        &[
+            ("theirs", "t0", ones),
+            ("lists", "t4", lists),
+            ("arrays", "t6", arrays),
+        ],
+    );
+    for it in [of_a, of_b] {
+        run::packages(Some(&it), false, folder.path());
+    }
+    std::fs::write(folder.path().join("own.ts"), OF_ANYTHING).expect("a file");
     run::check_types(folder.path(), "own.ts");
     let program = folder.path().join("own.ts");
-    let printed = run::script(run::ENGINES[0], program.to_str().expect("UTF-8"), &[]);
-    assert_eq!(printed, "1 8 7\n");
+    for engine in run::ENGINES {
+        let printed = run::script(engine, program.to_str().expect("UTF-8"), &[]);
+        assert_eq!(printed, "[8,[1,2,1],[1,7],[1,1,[5,6]],\"function\"]\n");
+    }
 
-    let error = generate(run::library(), Some(&source("b")), false).map(|_| ());
-    assert_eq!(
-        error.err().as_deref(),
-        Some("in b::made: only the package of `a` can have the functions of a `Vec<a::One>`"),
-        "a `Vec` of another crate's type"
-    );
+    let borrowed = "\"Vec<&'static One<'static>>\" \"alloc::vec::Vec\" \"a::One\"";
+    let none = source("c", &[("borrowed", "t7", borrowed)]);
+    let error = generate(run::library(), Some(&none), false).map(|_| ());
+    let message =
+        "in c::borrowed: no package can have the functions of a `Vec<&'static One<'static>>`";
+    assert_eq!(error.err().as_deref(), Some(message));
 }
 
 /// Two crates have to have been proven with the same library, and their packages written with the same one.
@@ -247,20 +289,4 @@ fn another_library_is_refused() {
         );
         assert!(errors.contains("No matching export"), "{errors}");
     }
-}
-
-/// A `Vec` that no package has functions for has no use for a caller.
-#[test]
-fn a_vec_that_nobody_has() {
-    let mut own = boundary();
-    own.exports = Exports {
-        plain: vec!["boundary::aliases::logged".into()],
-        ..Exports::default()
-    };
-    let error = generate(run::library(), Some(&own), false).map(|_| ());
-    let error = error.expect_err("nobody has a `Vec` of these");
-    assert_eq!(
-        error, "in boundary::aliases::logged: no package has the functions of a `Vec<(u16, bool)>`",
-        "a `Vec` that nobody has"
-    );
 }

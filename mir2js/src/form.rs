@@ -22,13 +22,7 @@ pub enum Leaf {
     Float(Format),
     /// The number of a variant of this enum, and not its discriminant.
     Tag(Id),
-    /// Any value of JavaScript's own, which is what an [`OBJECT`] is.
-    Object,
 }
-
-/// Rattle's type for a value of JavaScript's own. Rattle takes it for a number, which has no translation, so only what moves or
-/// copies a whole one has.
-pub const OBJECT: &str = "js_std::Object";
 
 impl Leaf {
     pub fn of(ty: &Type) -> Option<Leaf> {
@@ -39,7 +33,6 @@ impl Leaf {
             Type::Int(int) if int.bits() <= 32 => Leaf::Small(*int),
             Type::Int(int) => Leaf::Wide(*int),
             Type::Float(format) | Type::MaybeNan(format) => Leaf::Float(*format),
-            Type::Named(path, _) if path == OBJECT => Leaf::Object,
             _ => return None,
         })
     }
@@ -49,7 +42,7 @@ impl Leaf {
         Some(match self {
             Leaf::Bool => 1,
             Leaf::Small(int) | Leaf::Wide(int) => (int.bits() / 8).into(),
-            Leaf::Float(Format::F32) | Leaf::Object => 4,
+            Leaf::Float(Format::F32) => 4,
             Leaf::Float(Format::F64) => 8,
             Leaf::Tag(_) => return None,
         })

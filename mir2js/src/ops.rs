@@ -17,7 +17,6 @@ fn name(leaf: Leaf) -> &'static str {
         Leaf::Float(Format::F32) => "f32",
         Leaf::Float(Format::F64) => "f64",
         Leaf::Tag(_) => "an enum's tag",
-        Leaf::Object => crate::form::OBJECT,
     }
 }
 
@@ -204,7 +203,7 @@ pub fn binary(
             Binary::BitNand => format!("!({a} && {b})"),
             _ => return no_rule("the operator", op, left),
         }),
-        Leaf::Tag(_) | Leaf::Object => no_rule("the operator", op, left),
+        Leaf::Tag(_) => no_rule("the operator", op, left),
     }
 }
 

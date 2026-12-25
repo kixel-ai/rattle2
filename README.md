@@ -3887,6 +3887,7 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
 - **The functions are named after the type:** `Vec_u8_push`, `Vec_f32_len`, `RattleString_push_str`. `js_std` has those of a `Vec` for each number and for `String`. For an element that is `Copy` there is `get`, which gives its fields, and for any other one `at`, which gives a reference.
 - **Each package has those of any other `Vec` that its exports take or give,** translated from Rattle's own like the rest: `Vec_Shelf_push`, `Vec_Tuple2_u16_bool_push`, `Vec_Vec_u8_push`. The struct may be another crate's. If two packages have a `Vec` of the same one, it goes from one into the other. Each has its own copy of the functions, 240 to 1,260 gzipped bytes of a whole package. TypeScript tells two structs of one name apart by their whole path, as in `Vec<"track_demand::demand::Range">`, and so do the functions' names in a package that has both. A `Vec` of anything but numbers, `String`, structs, enums, and an `Option`, a `Result`, a tuple, an array or a `Vec` of those is refused, by name. So is one of a generic struct.
 - **A call that takes a value by value empties it.** Any later use throws. **A stale reference isn't seen:** a `VecRef`, a slice or a view is only valid until the `Vec` changes, as in Rattle, but here nothing checks it.
+- **A call throws if it borrows one `Vec` or `String` twice,** and one of the two as a `&mut`, before any of Rattle's code runs. So it does if one is an element of the other, or in one. It doesn't see one that is deeper, such as in a `Vec` of a `Vec`, nor a slice or a `&str`, which is an array, a start and a length. This is only tested.
 - **Each conversion is a call that you write:**
 
 | Call | What it costs |
@@ -3897,7 +3898,8 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
 | `RattleString_from_js(text)`, `RattleString_to_js(string)` | An encoding or a decoding. The first throws for half of a surrogate pair |
 | `u64_from_js(bigint)`, `u64_to_js(integer)` | A `BigInt`. The first throws for one that isn't a `u64`. Also for `usize`, `i64`, `isize`, `u128` and `i128` |
 
-- A `Vec` of floats takes no NaN, since a float of Rattle's is never one. Nothing looks at what you write to a view.
+- A `Vec` of floats takes no NaN. A float of Rattle's can be one, but JavaScript may change its bits, and strict arithmetic may not give one. Nothing looks at what you write to a view.
+- A `String` has no view, by its type or with a cast, as a write there could leave it with what is no UTF-8.
 - **One version of `js_std` for all.** The names in its `link.ts` end in a hash of everything in there, and each package takes at least one, so a page that has packages of two versions doesn't load, instead of mixing them. Generate all packages with one commit: if two of them share a third crate's struct, nothing checks that both have the same version of it.
 - A `Vec` of 64-bit integers has no call for a whole array, and none for its slice as a `BigUint64Array`, since its block is a plain array.
 

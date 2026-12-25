@@ -370,6 +370,44 @@ fn nobody_waits_long_after_a_fin() {
     assert_eq!(talk.read(reader), [0, 2]);
 }
 
+/// The peer ends a subscription that asked again as it has sent all, and a group's stream takes much longer than that. It is late only
+/// if nothing came of it.
+#[test]
+fn a_slow_group_outlives_its_subscription() {
+    for has_begun in [true, false] {
+        let mut talk = Talk::new();
+        talk.has(&[0, 1, 2, 3]);
+        let reader = talk.come(0, Want::ALL);
+        talk.start(0, 0, 0);
+        talk.send(0, &[0, 3]);
+        talk.lose(0, DROP, 1, 3, 0);
+        assert_eq!(talk.asks(1), [(from(1), from(3))]);
+        talk.start(1, 0, 1);
+        let slow = At::Group(talk.world.publisher.send(1, 1));
+        let other = At::Group(talk.world.publisher.send(1, 2));
+        // Its header, and nothing of what follows.
+        if has_begun {
+            talk.world.deliver(&mut talk.follower, slow, 5);
+        }
+        talk.world.deliver(&mut talk.follower, other, usize::MAX);
+        talk.world.deliver(&mut talk.follower, other, usize::MAX);
+        talk.world.publisher.finish(1);
+        let answers = talk.world.full();
+        for at in answers {
+            if matches!(at, At::Answer(_)) {
+                talk.world.deliver(&mut talk.follower, at, usize::MAX);
+                talk.world.deliver(&mut talk.follower, at, usize::MAX);
+            }
+        }
+        talk.tell(Input::Advance(1000));
+        talk.tell(Input::Advance(5000));
+        talk.settle();
+        let all: &[u64] = if has_begun { &[0, 1, 2, 3] } else { &[0, 2, 3] };
+        assert_eq!(talk.read(reader), all);
+        assert_eq!(talk.subs(), 2);
+    }
+}
+
 /// More ranges than a message has room for become fewer, and each reader still gets its own.
 #[test]
 #[cfg_attr(miri, ignore = "a hundred readers take too long")]
@@ -403,9 +441,9 @@ fn too_many_ranges_are_joined() {
 /// A lost group waits for room, and is asked for once there is some.
 #[test]
 fn asking_again_waits_for_room() {
-    // Four streams of ours at once, of which the track has two.
+    // Three streams of ours at once, of which the track has one.
     let limits = Limits {
-        streams: 16,
+        streams: 12,
         groups: 32,
     };
     let mut talk = Talk::with(LARGE, limits);
@@ -483,6 +521,82 @@ fn a_group_that_breaks_off_comes_again() {
     talk.start(1, 0, 1);
     talk.send(1, &[1]);
     assert_eq!(talk.read(reader), [0, 1, 2]);
+}
+
+/// A group's stream has its header, and is reset before TRACK_INFO comes. No answer names it, so only that header does.
+#[test]
+fn a_group_that_breaks_off_before_the_answers_comes_again() {
+    let mut talk = Talk::new();
+    talk.has(&[0, 1, 2]);
+    talk.tell(Input::Come(Some(0), Some(Want::ALL)));
+    let unread = talk.world.publisher.unread();
+    for stream in unread {
+        talk.world.publisher.read(stream).unwrap();
+    }
+    talk.world.publisher.start(0, 0, Some(0));
+    let lane = talk.world.publisher.send(0, 1);
+    let at = At::Group(lane);
+    talk.world.deliver(&mut talk.follower, at, usize::MAX);
+    talk.world.publisher.cut(lane, 0x35, false);
+    talk.world.deliver(&mut talk.follower, at, usize::MAX);
+    talk.settle();
+    talk.send(0, &[0, 2]);
+    talk.read(0);
+    assert_eq!(talk.subs(), 2);
+    assert_eq!(talk.asks(1), [(from(1), from(2))]);
+    talk.start(1, 0, 1);
+    talk.send(1, &[1]);
+    assert_eq!(talk.read(0), [0, 1, 2]);
+}
+
+/// The peer says the same twice: that a group was dropped, and then the group itself.
+#[test]
+fn what_is_said_twice_counts_once() {
+    let (mut talk, reader) = missing();
+    talk.lose(0, DROP, 1, 2, 0);
+    talk.lose(0, DROP, 1, 2, 0);
+    assert_eq!(talk.subs(), 2);
+    talk.start(1, 0, 1);
+    talk.send(1, &[1]);
+    for sub in [0, 1] {
+        talk.world.publisher.subs[sub].settled.remove(&1);
+        talk.send(sub, &[1]);
+    }
+    assert_eq!(talk.read(reader), [0, 1, 2]);
+    assert_eq!(talk.subs(), 2);
+    assert!(!talk.is_over(reader));
+}
+
+/// The peer names none of the starts between its groups. Those are more than we keep, so the lowest ones count as lost, and whoever
+/// waits still goes on.
+#[test]
+fn gaps_that_nobody_names_dont_pile_up() {
+    let mut talk = Talk::new();
+    let keys: Vec<u64> = (0..100).map(|it| 2 * it).collect();
+    talk.has(&keys);
+    for group in talk.world.publisher.groups.iter_mut() {
+        group.1.end = group.0 + 1;
+    }
+    let reader = talk.come(0, Want::ALL);
+    talk.start(0, 0, 0);
+    talk.send(0, &keys);
+    // It asks for them by a few subscriptions at a time, and this peer has none.
+    let mut sub = 1;
+    while sub < talk.subs() {
+        assert!(talk.subs() - sub <= 4);
+        for (range, asked) in talk.asks(sub).into_iter().enumerate() {
+            let (Anchor::Position(low, 0), Anchor::Position(high, 0)) = asked else {
+                panic!("it asks for a gap");
+            };
+            talk.world.publisher.start(sub, range, Some(low));
+            talk.lose(sub, DROP, low, high, 0);
+        }
+        sub += 1;
+    }
+    // A cover has 64 runs, so 36 of the 100 groups have no gap before the next one any more.
+    assert_eq!(talk.read(reader), keys[..=36]);
+    talk.lose(0, SKIP, 0, 199, 0);
+    assert_eq!(talk.read(reader), keys);
 }
 
 #[test]

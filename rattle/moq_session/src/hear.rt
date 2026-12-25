@@ -293,8 +293,9 @@ impl Session {
             return false;
         }
         if let Some((its, feed)) = self.feed_of(at) {
-            feed.landed(from, key);
-            self.go_on(its);
+            if feed.landed(engine, from, key) {
+                self.go_on(its);
+            }
         }
         true
     }
@@ -604,10 +605,10 @@ impl Session {
             }
             Role::InfoIn(_, key) => {
                 let key = *key;
+                // Our half stays open until the subscription is answered, or until the feed ends.
                 if self.incoming.get(&key).is_some_and(|it| it.told.is_none()) {
                     self.conclude_malformed(engine, key);
                 }
-                self.leave_info(id);
             }
             Role::SetupIn(true) | Role::Over(_) => {}
             Role::InfoOut(it) if it.is_said() => {}
@@ -680,13 +681,14 @@ impl Session {
             self.tear_group(engine, at, key);
             return;
         }
-        if let Some((_, feed)) = self.feed_of(at) {
-            feed.ended(engine, at, key, end);
+        if let Some(feed) = self.incoming.get_mut(&its) {
+            if feed.ended(engine, at, key, end) {
+                self.turns.insert(its);
+            }
         }
-        self.go_on(its);
     }
 
-    /// Our half of a Track Stream ends with the peer's, also if no answer came.
+    /// Our half of a Track Stream is reset with the peer's.
     fn leave_info(&mut self, id: Id) {
         if let Some(stream) = self.streams.get_mut(id) {
             if let Some(pipe) = stream.role.pipe_mut() {
@@ -926,23 +928,25 @@ impl Session {
     pub(crate) fn forget(&mut self, engine: &mut Engine, id: Id) {
         let Some(stream) = self.streams.take(id) else { return };
         self.timers.clear(Alarm::Stream(id));
-        if let Role::GroupOut(group, _) = &stream.role {
-            let (at, key, told, lost) = (group.publication, group.key(), group.frames.told(), group.lost);
-            let is_cancelled = group.is_cancelled;
-            if let Some(it) = self.publication(at) {
-                it.end_group(key, told, lost, is_cancelled);
+        let role = stream.into_role();
+        match &role {
+            Role::GroupOut(group, _) => {
+                let (at, key, told, lost) = (group.publication, group.key(), group.frames.told(), group.lost);
+                let is_cancelled = group.is_cancelled;
+                if let Some(it) = self.publication(at) {
+                    it.end_group(key, told, lost, is_cancelled);
+                }
+                self.streams.touch(at);
             }
-            self.streams.touch(at);
-        }
-        if let Role::GroupIn(group) = &stream.role {
-            if !group.is_finished() {
-                // Its subscription may have waited for it.
+            // Its subscription may have waited for it.
+            Role::GroupIn(group) => if !group.is_finished() {
                 if let Some((key, _)) = self.feed_of(group.subscription) {
                     self.go_on(key);
                 }
             }
+            _ => {}
         }
-        if stream.into_role().close(engine, 0).is_some() {
+        if role.close(engine, 0).is_some() {
             // The driver never heard how its half ended, so the peer would wait for it.
             self.fail(SessionError::Internal);
         }

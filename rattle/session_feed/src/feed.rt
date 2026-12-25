@@ -396,6 +396,28 @@ impl Feed {
         }
     }
 
+    /// Whether [`Feed::turn`] has nothing to do, unless the readers want something else. That is so after most groups, and costs much
+    /// less than the turn. It was so before too, if the track didn't go on since, which `has_moved` says.
+    fn is_at_rest(&self, engine: &Engine, has_moved: bool) -> bool {
+        if self.is_behind || self.outcome.is_some() || self.look.runs() > 0 || self.lack.runs() > 0 {
+            return false;
+        }
+        if self.fills.len() > 0 || self.fetches.len() > 0 || self.fetching.len() > 0 || self.is_mending() {
+            return false;
+        }
+        let Some(main) = &self.main else { return false };
+        if main.is_done() {
+            return false;
+        }
+        if !has_moved {
+            return true;
+        }
+        match engine.next_key(self.track) {
+            Some(next) => self.after(next) <= next,
+            None => false,
+        }
+    }
+
     /// Tells the peer what is wanted now. `None` if it knows.
     fn catch_up(&mut self, engine: &mut Engine, name: Option<u64>, is_clear: bool) -> Option<Turn> {
         let wants = self.based(engine);
@@ -623,19 +645,22 @@ impl Feed {
         true
     }
 
-    /// The engine has a group now, and the track was at `from` before.
-    pub fn landed(&mut self, from: u64, key: u64) {
+    /// The engine has a group now, and the track was at `from` before. False if there is nothing to do for that.
+    pub fn landed(&mut self, engine: &Engine, from: u64, key: u64) -> bool {
         self.fetches.remove(&key);
         self.fetching.remove(&key);
         // What is between them is late, unless it is known not to come.
         let _ = self.look.insert(from, key);
+        !self.is_at_rest(engine, true)
     }
 
-    /// All of a group came, which ends before `end`.
-    pub fn ended(&mut self, engine: &mut Engine, stream: Id, key: u64, end: u64) {
+    /// All of a group came, which ends before `end`. False if there is nothing to do for that.
+    pub fn ended(&mut self, engine: &mut Engine, stream: Id, key: u64, end: u64) -> bool {
         engine.skip(self.track, if self.is_followed { key.saturating_add(1) } else { key }, end);
-        // It may have gone meanwhile, and a reader may wait for it.
-        let _ = self.look.insert(key, key.saturating_add(1));
+        if !engine.has(self.track, key) {
+            // It is gone already, and a reader may wait for it.
+            let _ = self.look.insert(key, key.saturating_add(1));
+        }
         if let Some(at) = self.find(stream) {
             self.account(engine, at, key, end);
         }
@@ -644,6 +669,7 @@ impl Feed {
         'fills: for at in 0..self.fills.len() {
             self.account(engine, At::Fill(at), key.saturating_add(1), end);
         }
+        !self.is_at_rest(engine, end > key.saturating_add(1))
     }
 
     /// These don't come by a subscription any more.
@@ -953,7 +979,7 @@ impl Feed {
         }
     }
 
-    /// When to call [`Feed::expire`].
+    /// When to look for what is [`Feed::overdue`], or to call [`Feed::mend`].
     pub fn due(&self) -> Option<Instant> {
         let mut due: Option<Instant> = self.mending;
         'fills: for fill in self.fills.iter() {
@@ -967,14 +993,37 @@ impl Feed {
         due
     }
 
-    /// Waits no more for what still was on its way when the peer ended a stream.
-    pub fn expire(&mut self, engine: &mut Engine, now: Instant) {
-        'fills: for at in 0..self.fills.len() {
-            let is_due = self.fills.get(at).is_some_and(|it| it.until.is_some_and(|until| until <= now));
-            if is_due {
-                self.retire(engine, at);
+    /// The Subscribe Streams that the peer ended so long ago that no more groups' streams come for them.
+    pub fn overdue(&self, now: Instant) -> Vec<Id> {
+        let mut all = Vec::new();
+        'fills: for fill in self.fills.iter() {
+            if fill.until.is_some_and(|until| until <= now) {
+                all.push(fill.stream);
             }
         }
+        all
+    }
+
+    /// Waits no more for groups of such a stream, but for those that are `open`. However slow they are, or if they only wait for
+    /// TRACK_INFO here, they come.
+    pub fn expire(&mut self, engine: &mut Engine, stream: Id, open: &[u64]) {
+        let Some(At::Fill(at)) = self.find(stream) else { return };
+        if open.is_empty() {
+            return self.retire(engine, at);
+        }
+        if let Some(fill) = self.fills.get_mut(at) {
+            fill.until = None;
+        }
+        let mut keys = BTreeSet::new();
+        'open: for key in open {
+            keys.insert(*key);
+        }
+        let mut from = 0;
+        'keys: for key in keys.iter() {
+            self.lose(engine, At::Fill(at), from, *key, Loss::Dropped);
+            from = key.saturating_add(1);
+        }
+        self.lose(engine, At::Fill(at), from, u64::MAX, Loss::Dropped);
     }
 
     /// Nothing more comes of what was asked for again.

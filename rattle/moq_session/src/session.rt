@@ -392,9 +392,7 @@ impl Session {
         }
         if let Some(key) = self.turns.pop_first() {
             if self.late.remove(&key) {
-                if let Some(feed) = self.incoming.get_mut(&key) {
-                    feed.expire(engine, self.timers.now());
-                }
+                self.give_up_late(engine, key);
             }
             self.turn(engine, key);
             return Next::Busy;

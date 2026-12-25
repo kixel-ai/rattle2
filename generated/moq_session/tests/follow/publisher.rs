@@ -291,6 +291,7 @@ impl Publisher {
                 // TRACK_INFO: a priority, no max age, one unit a second or no times, and so on.
                 let scale = self.is_timed.into();
                 self.answer(stream).extend([6, 128, 0, scale, 0, 0, 0]);
+                self.answers.get_mut(&stream).expect("it is open").fin = true;
                 body.clear();
                 Some(())
             }

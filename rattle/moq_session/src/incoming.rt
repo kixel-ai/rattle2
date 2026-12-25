@@ -201,6 +201,21 @@ impl Session {
         self.wake_feed();
     }
 
+    /// Has a feed give up what a peer didn't send in time after it ended a subscription.
+    pub(crate) fn give_up_late(&mut self, engine: &mut Engine, key: u64) {
+        let now = self.timers.now();
+        let overdue = match self.incoming.get(&key) {
+            Some(feed) => feed.overdue(now),
+            None => return,
+        };
+        'overdue: for stream in overdue {
+            let open = self.open_groups(stream);
+            if let Some(feed) = self.incoming.get_mut(&key) {
+                feed.expire(engine, stream, open.as_slice());
+            }
+        }
+    }
+
     /// Has a feed look what may have been behind groups that this side lost.
     fn mend(&mut self, engine: &mut Engine, key: u64) {
         let now = self.timers.now();

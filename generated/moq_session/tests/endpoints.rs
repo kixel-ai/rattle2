@@ -739,6 +739,34 @@ fn a_track_stream_ends_after_its_subscription() {
     assert!(!peer.events.iter().any(is_ours));
 }
 
+/// The peer ends its half as soon as it told the track's properties. Ours stays open until the subscription is answered, so that the
+/// peer never sees a track that nobody wants.
+#[test]
+fn a_track_stream_stays_until_the_subscription_is_answered() {
+    let mut peer = Peer::new();
+    for stream in [peer.asked, peer.info] {
+        assert!(!all_bytes(&mut peer.end, stream).is_empty());
+    }
+    peer.drive();
+    peer.events.clear();
+    peer.send(peer.info, &[6, 128, 0, 0, 0, 0, 0]);
+    peer.end.fin(peer.info);
+    peer.drive();
+    let info = peer.info.serial();
+    let of_info = |it: &Event| match it {
+        Event::Reset(it, _) | Event::Finish(it) | Event::Stop(it, _) => it.serial() == info,
+        _ => false,
+    };
+    assert!(!peer.events.iter().any(of_info));
+    peer.events.clear();
+    peer.send(peer.asked, &[4, 3, 0, 1, 1]);
+    peer.drive();
+    let is_ended = |it: &Event| matches!(it, Event::Finish(_));
+    let ends: Vec<_> = peer.events.iter().filter(|it| of_info(it)).collect();
+    assert_eq!(ends.len(), 1);
+    assert!(is_ended(ends[0]));
+}
+
 /// The properties came, so nothing is missing.
 #[test]
 fn a_track_stream_can_be_reset_after_its_answer() {

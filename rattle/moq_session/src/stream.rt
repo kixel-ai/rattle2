@@ -96,6 +96,13 @@ pub struct Asker {
     pub told: Option<TrackInfo>,
 }
 
+impl Asker {
+    fn into_pipe(self) -> Pipe {
+        let Asker { asks, feed: _, told: _ } = self;
+        asks.into_pipe()
+    }
+}
+
 /// What a stream sends of a broadcast.
 #[derive(Drop)]
 pub struct Held {
@@ -280,10 +287,7 @@ impl Role {
                 it.stop(engine);
                 Some(it.into_answers().into_pipe())
             }
-            Role::Subscription(it) => {
-                let Asker { asks, feed: _, told: _ } = it;
-                Some(asks.into_pipe())
-            }
+            Role::Subscription(it) => Some(it.into_pipe()),
             Role::GroupOut(it, _) => Some(it.close(engine).into_pipe()),
             Role::Answer(it) => Some(it.into_pipe()),
             Role::Token(it, _) => Some(it.into_pipe()),

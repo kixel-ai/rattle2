@@ -14,14 +14,14 @@
   - What C owns, or gives us to own, is a linear `repr(transparent)` struct around the `Box` of a type that `[c]` lists as `opaque`. A borrowed one is a reference to that type.
   - Failure is a `Result` of such a struct, whose `Err` is null for C, or a linear number that only gives a `Result`. What has to be cleared or passed on after it is a linear value without bytes.
   - What a caller has to hold, such as a lock, is a `Copy` value without bytes that a function asks for, with a lifetime, and not `Send` if it is a thread's.
-  - Rattle's compiler refuses a leak, a second free, a use after it and an ignored failure, and no theorem states them. So count them as checked by the compiler, and claim as proven only what a clause says. Plant one mistake for each rule, as `just cpython-bugs` does.
+  - Rattle's compiler refuses a leak, a second free, a use after it and an ignored failure, and no theorem states them. So count them as checked by the compiler, and claim as proven only what a clause says.
   - `unsafe` can forge each of these values, so no body in the glue has it, and a check of all its files says so. An export with a `requires` is a `pub unsafe fn`, which is fine.
   - A handle of ours is the reverse of an `opaque` type: we need its layout, and C doesn't. `mir2llvm` refuses a `Box` or a reference of one for now, so give it a rule of its own.
 - **Proven of each function:** the `requires` of the crate's function holds when it is called, and nothing panics. That each argument it takes is dropped once and a result is C's to free is its types'. `snek ffi` still refuses an export with a `requires` at once, by its rule, and the proof shows that the rule let none through.
 - **Not proven:** that C keeps its side, what a callback in another language does, and all that is written in that language.
 - A callback is [one value with its context](/README.md#a-library-that-c-calls), which C lends, and `mir2llvm_call` takes its address. The contract says no more than that it returns. That passes the context alone. A callback that takes or gives more gets it through memory that the context leads to, or its own function in the runtime.
 - An enum with data is a `union` in the header. Give it the `repr` of a number of 32 bits: `mir2llvm` passes it as C does its `union`, and `clang` agrees on its layout. With 64 bits, [`clang` can lose a float](/README.md#a-library-that-c-calls), so that is refused.
-- The header, `api.json` and the C++ and Go code stay byte for byte, but for what the change needs. The replays of C, C++ and Go are the test, and so are their planted mistakes.
+- The header, `api.json` and the C++ and Go code stay byte for byte, but for what the change needs. The replays of C, C++ and Go under AddressSanitizer are the test.
 - Then delete `glue.rs`, and what only it used of `snek-std`.
 - Measure a scalar call, a getter of a record and lent bytes against the Rust glue, the size of each library, the CPU time to build one, and what the proof of `moq_wire`'s glue costs.
 

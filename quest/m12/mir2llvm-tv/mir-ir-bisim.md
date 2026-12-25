@@ -15,7 +15,7 @@ Decided 2026-12-24: ✅ validate `mir2llvm`'s `MIR → -O0 LLVM IR` lowering wit
   - **Memory & layouts:** Model flat little-endian byte-addressed memory with SMT arrays (`Array BitVec64 BitVec8`), checking identical store addresses, widths, values, and call arguments/order at function call boundaries (treating callees as uninterpreted lockstep transitions with identical ABI marshaling).
 - **Coverage & negative controls:**
   - Start with full coverage of `spike`, `varint`, `moq_auth`, `kuic_wire`, `h264_transform`, `wire_simd`, and the supported functions of `moq_wire` and `moq_track` (with an explicit checked coverage report naming any unsupported MIR constructs such as atomics/futexes or foreign calls).
-  - Verify the checker catches **100%** of `mir2llvm`'s planted mistakes (`<=` for `<`, wrong field offset, next element, swapped SIMD lane, `nsw` on wrapping op, `exact` on div, `!range` missing last tag, `noalias` on equal pointers) with concrete SMT counterexamples.
+  - Verify the checker rejects synthetic buggy MIR→LLVM IR unit-test pairs (`<=` for `<`, wrong field offset, next element, swapped SIMD lane, `nsw` on wrapping op, `exact` on div, `!range` missing last tag, `noalias` on equal pointers) with concrete SMT counterexamples — without re-adding `Mistake` fault hooks to `mir2llvm`.
 - **CI integration & documentation:**
   - Add a path-scoped cached gate `[tests.mir2llvm-tv]` in [`quest.toml`](/quest.toml) (watching `mir2llvm/`, `rattle-ir/`, `flake.*`, and validated crates' `mir/` hashes) running in seconds per crate on `z3`/`bitwuzla`.
   - Document in [`README.md`](/README.md) exact coverage, cutpoint soundness assumptions, and what remains trusted (`mirtext`, `llc`, Z3/Bitwuzla, and the SMT lifter).

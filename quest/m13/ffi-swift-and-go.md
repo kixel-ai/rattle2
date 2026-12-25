@@ -16,7 +16,7 @@ Not in scope: `async` in Swift, and Dart or C# (dropped unless requested).
 **Checks**
 
 - Compare each exported function with the interpreter's answers, by a `replay --swift` beside [Go's](/snek-ffi/examples/replay/go.rs).
-- Free a handle while another thread uses it, and see each planted mistake: a swapped argument, a missing free and a second one.
+- Free a handle while another thread uses it under AddressSanitizer/ThreadSanitizer.
 - Measure a scalar call, a record, and lent bytes against rust2 today.
 
 **Decisions**

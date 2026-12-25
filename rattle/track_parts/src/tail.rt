@@ -80,6 +80,14 @@ impl Tail {
         self.grows = false;
     }
 
+    /// More groups come after all.
+    #[total]
+    pub fn reopen(&mut self)
+        ensures { self.new ≡ record self.old { grows = true } }
+    {
+        self.grows = true;
+    }
+
     /// Waits for this group. `None` if it may be here, or if none comes.
     #[total]
     pub fn park(&mut self, key: u64, reader: u32, waker: u64) -> Option<Ticket>

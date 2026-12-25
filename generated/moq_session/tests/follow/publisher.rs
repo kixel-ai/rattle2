@@ -135,6 +135,8 @@ pub struct Publisher {
     ids: BTreeSet<u64>,
     /// Its frames have times. All of a group's are at its start.
     pub is_timed: bool,
+    /// How many bytes a frame has, if not one.
+    pub width: usize,
     /// The subscriber's transport reads a group's stream before the subscriber stops that, so the publisher never hears of it, and
     /// whether there was such a group.
     pub is_deaf: bool,
@@ -556,12 +558,14 @@ impl Publisher {
         }
         let group = self.groups[&key];
         for index in lane.sent..group.size {
-            lane.bytes.push(2);
+            let width = self.width.max(1);
+            lane.bytes.push(width as u8 + 1);
             // The first one is where the group starts, and says nothing of it.
             if self.is_timed && index > 0 {
                 lane.bytes.push(0);
             }
-            lane.bytes.push(byte(key, index));
+            lane.bytes
+                .extend((index * width..(index + 1) * width).map(|at| byte(key, at)));
         }
         lane.sent = group.size;
         if group.is_whole {

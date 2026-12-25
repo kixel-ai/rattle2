@@ -15,7 +15,7 @@ use moq_session as session;
 use moq_session::Limits;
 use publisher::Group;
 use std::collections::BTreeMap;
-use world::{At, Follower, From, Input, Want, World};
+use world::{At, Begin, Follower, From, Input, Want, World};
 
 /// What an endpoint calls the first stream of its own that has a group.
 const FIRST_GROUP: u64 = 2;
@@ -72,6 +72,8 @@ enum Ends {
 struct Scene {
     loses: Loses,
     ends: Ends,
+    /// The application has subscriptions besides that go to the same track.
+    has_others: bool,
     /// How many bytes the subscriber keeps.
     capacity: u64,
 }
@@ -99,6 +101,7 @@ fn want(random: &mut Random, near: u64) -> Want {
 struct Run {
     random: Random,
     ends: Ends,
+    has_others: bool,
     world: World,
     follower: Follower,
     loses: Loses,
@@ -118,11 +121,17 @@ impl Run {
         Scene {
             loses,
             ends,
+            has_others,
             capacity,
         }: Scene,
     ) -> Run {
         let limits = Limits {
-            streams: if seed.is_multiple_of(3) { 24 } else { 256 },
+            streams: match seed % 3 {
+                // Those by hand take two each, and nobody follows without room for as many.
+                0 if has_others => 48,
+                0 => 24,
+                _ => 256,
+            },
             groups: 32,
         };
         let mut follower = Follower::new(capacity, limits);
@@ -130,10 +139,16 @@ impl Run {
         world.drive(&mut follower);
         world.publisher.is_timed = seed.is_multiple_of(2);
         world.publisher.is_deaf = seed.is_multiple_of(4);
+        world.publisher.width = if has_others && seed.is_multiple_of(5) {
+            9
+        } else {
+            1
+        };
         let says = std::env::var("SEED").is_ok();
         Run {
             random: Random(seed),
             ends,
+            has_others,
             world,
             follower,
             loses,
@@ -186,7 +201,13 @@ impl Run {
     }
 
     fn step(&mut self) {
-        match self.random.below(50 + u64::from(self.ends != Ends::Nobody)) {
+        let others = if self.has_others { 2 } else { 0 };
+        match self
+            .random
+            .below(50 + others + u64::from(self.ends != Ends::Nobody))
+        {
+            51 | 52 if self.has_others => self.other(),
+            50 if self.has_others && self.ends == Ends::Nobody => self.other(),
             0..=2 => self.publish(),
             50 if self.ends == Ends::Switch => self.switch(),
             50 => {
@@ -324,6 +345,37 @@ impl Run {
                     self.tell(Input::Advance(self.now));
                 }
             }
+        }
+    }
+
+    /// The application subscribes by hand, or changes such a subscription or leaves it.
+    fn other(&mut self) {
+        let manual: Vec<u64> = self.world.manual.iter().copied().collect();
+        let near = self.next_key() + 3;
+        let end = (self.random.one_in(3)).then(|| 1 + self.random.below(near + 4));
+        let priority = self.random.below(3) as i8;
+        match self.random.pick(&manual) {
+            Some(it) if manual.len() == 3 || self.random.one_in(2) => {
+                let input = if self.random.one_in(2) {
+                    Input::Update(it, priority, end)
+                } else {
+                    Input::Unsubscribe(it)
+                };
+                self.tell(input);
+                // Another one right after it.
+                if self.random.one_in(2) {
+                    return;
+                }
+            }
+            _ => {}
+        }
+        if self.world.manual.len() < 3 {
+            let start = match self.random.below(4) {
+                0 => Begin::Oldest,
+                1 => Begin::Newest,
+                _ => Begin::At(self.random.below(near)),
+            };
+            self.tell(Input::Subscribe(start, end, priority));
         }
     }
 
@@ -656,7 +708,8 @@ impl Run {
             .iter()
             .filter(|it| !it.is_over)
             .count();
-        assert!(open <= 1, "{open} subscriptions stay");
+        let most = 1 + self.world.manual.len();
+        assert!(open <= most, "{open} subscriptions stay");
     }
 
     /// Whether every reader has what it wants.
@@ -683,6 +736,10 @@ impl Run {
 
     /// The publisher refused the track or broke it off, so each reader hears that it ended.
     fn over(&mut self) {
+        for name in self.world.manual.clone() {
+            self.tell(Input::Unsubscribe(name));
+        }
+        self.rest();
         for (at, it) in self.follower.readers.iter().enumerate() {
             assert!(
                 it.has_left || it.is_over,
@@ -710,6 +767,8 @@ impl Run {
         if self.loses != Loses::Anything {
             self.check();
         }
+        let manual = &self.world.manual;
+        assert!(manual.is_empty(), "{manual:?} go on after the track's end");
         self.tell(Input::Unfollow);
         self.rest();
         assert!(self.follower.end.is_quiet(), "a stream stays");
@@ -773,6 +832,7 @@ fn readers_get_what_they_want() {
     runs(Scene {
         loses: Loses::Nothing,
         ends: Ends::Nobody,
+        has_others: false,
         capacity: LARGE,
     });
 }
@@ -783,6 +843,7 @@ fn readers_get_what_was_lost() {
     runs(Scene {
         loses: Loses::Once,
         ends: Ends::Nobody,
+        has_others: false,
         capacity: LARGE,
     });
 }
@@ -793,6 +854,7 @@ fn readers_go_on_with_another_subscription() {
     runs(Scene {
         loses: Loses::Once,
         ends: Ends::Switch,
+        has_others: false,
         capacity: LARGE,
     });
 }
@@ -802,6 +864,7 @@ fn nobody_waits_for_what_is_lost_for_good() {
     runs(Scene {
         loses: Loses::Anything,
         ends: Ends::Nobody,
+        has_others: false,
         capacity: LARGE,
     });
 }
@@ -811,6 +874,7 @@ fn nobody_waits_for_a_peer_that_breaks_off() {
     runs(Scene {
         loses: Loses::Anything,
         ends: Ends::Refuse,
+        has_others: false,
         capacity: SMALL,
     });
 }
@@ -820,6 +884,38 @@ fn readers_get_on_with_little_room() {
     runs(Scene {
         loses: Loses::Anything,
         ends: Ends::Nobody,
+        has_others: false,
+        capacity: SMALL,
+    });
+}
+
+/// Whatever else brings the track: a group that comes twice counts once, and one subscription's end costs the readers nothing.
+#[test]
+fn readers_get_what_they_want_besides_others() {
+    runs(Scene {
+        loses: Loses::Nothing,
+        ends: Ends::Nobody,
+        has_others: true,
+        capacity: LARGE,
+    });
+}
+
+#[test]
+fn readers_get_what_was_lost_besides_others() {
+    runs(Scene {
+        loses: Loses::Once,
+        ends: Ends::Switch,
+        has_others: true,
+        capacity: LARGE,
+    });
+}
+
+#[test]
+fn nobody_waits_besides_others() {
+    runs(Scene {
+        loses: Loses::Anything,
+        ends: Ends::Refuse,
+        has_others: true,
         capacity: SMALL,
     });
 }

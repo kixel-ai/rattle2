@@ -744,7 +744,12 @@ fn a_live_reader_keeps_its_place_if_it_wants_no_other() {
 /// Nor are the groups wanted again that it had already and that are gone here.
 #[test]
 fn another_priority_brings_nothing_back() {
-    for from in [From::Live(Some(0), None), From::Live(Some(300), None), From::Oldest, From::Time(0)] {
+    for from in [
+        From::Live(Some(0), None),
+        From::Live(Some(300), None),
+        From::Oldest,
+        From::Time(0),
+    ] {
         let keys: Vec<u64> = (0..40).collect();
         // Not all of these fit.
         let mut talk = Talk::with(1 << 12, LIMITS);
@@ -768,7 +773,13 @@ fn another_priority_brings_nothing_back() {
             talk.read(reader);
         }
         assert_eq!(talk.follower.readers[reader].whole, keys);
-        talk.change(reader, Some(Want { priority: 9, ..want }));
+        talk.change(
+            reader,
+            Some(Want {
+                priority: 9,
+                ..want
+            }),
+        );
         assert_eq!(talk.subs(), 1, "{from:?} {:?}", talk.asks(talk.subs() - 1));
         assert!(!talk.is_here(0), "{from:?}");
     }

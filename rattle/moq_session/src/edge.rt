@@ -188,7 +188,7 @@ pub enum Event {
     Unsubscribed(Stream),
     /// The peer refused or broke it, with this code.
     Refused(Stream, u32),
-    /// The peer has no more of a track that we followed, with this code, and nothing more comes for it.
+    /// The peer has no more of a track that we followed, with this code, and nothing more comes for it but by its subscriptions.
     Over(Track, u32),
     /// A subscriber of this track wants a new group, with this key or a later one. The track's `refresh_ratio` and
     /// `refresh_interval` say if it gets one, which is up to the application. Only tracks that have one of them hear of that.
@@ -700,9 +700,11 @@ impl Endpoint {
                 Action::Done(it, Outcome::Unsubscribed) => Event::Unsubscribed(Stream::new(it)),
                 Action::Done(it, Outcome::Refused(code)) => Event::Refused(Stream::new(it), code),
                 Action::Over(track, code) => {
-                    // No other peer has it here.
+                    // No other peer has it here, but a subscription may still go on.
                     it.engine.set_answers(track, false);
-                    it.engine.finish_track(track);
+                    if !it.session.is_fed(track) {
+                        it.engine.finish_track(track);
+                    }
                     Event::Over(Track::new(track), code)
                 }
                 Action::Close(code) => Event::Close(code),
@@ -865,9 +867,12 @@ impl Endpoint {
         it.session.unpublish(track.id());
     }
 
-    /// Subscribes to a track from `start` to before `end`, and puts its groups in `track`, which takes no more once that is
-    /// over. Without an identity, the peer chooses one of that path. Once that ended, no other takes its place. `None` if it
-    /// can't be asked for. `info` says what the frames have, as soon as there is a group.
+    /// Subscribes to a track from `start` to before `end`, and puts its groups in `track`. That may have other subscriptions, and
+    /// `follow` besides, such as one that takes another's place: a group that comes twice counts once, none is given up that
+    /// another one still brings, and `track` takes no more once the last of them is over. Another one after that has it go on.
+    /// Without an identity, the peer chooses one of that path. Once that ended, no other takes its place. `None` if it
+    /// can't be asked for, or if something else feeds `track`: another path, identity or name, or `is_meta` differs. `info` says
+    /// what the frames have, as soon as there is a group.
     pub fn subscribe(
         &mut self, path: &str, identity: Option<&Identity>, name: &str, start: Start, end: Option<u64>, priority: i8, track: Track,
     ) -> Option<Stream> {
@@ -937,8 +942,8 @@ impl Endpoint {
     /// Takes a track from the peer as its readers want it: `ask` says what each does, and one subscription asks for all of that
     /// together, as they come, change and go. What the peer gives up on it is asked for once more by another. Whoever wants its
     /// newest groups goes on at `resume` if they had it from elsewhere before. If that breaks off before anything came, the next
-    /// `follow` needs it again. False if the path isn't one, or if the track comes from the peer already. It goes on until
-    /// `unfollow`, or [`Event::Over`].
+    /// `follow` needs it again. The track may have subscriptions besides. False if the path isn't one, if the
+    /// track is followed already, or if a subscription feeds it with another one. It goes on until `unfollow`, or [`Event::Over`].
     pub fn follow(&mut self, path: &str, identity: Option<&Identity>, name: &str, track: Track, resume: Option<u64>) -> bool {
         let Ok(path) = Path::new(path) else { return false };
         let Some(it) = self.it_mut() else { return false };

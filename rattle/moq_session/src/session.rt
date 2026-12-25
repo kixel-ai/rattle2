@@ -16,6 +16,8 @@ use session_control::leave::{Leave, Why};
 use session_control::present::Credentials;
 use session_control::probe::UNKNOWN;
 use session_feed::feed::Feed;
+use session_feed::feeds::TrackFeeds;
+use session_tracks::group_in::Held;
 use session_tracks::subscribe::Outcome;
 use session_tracks::wire::VERSION;
 use moq_coding::{SessionError, StreamError};
@@ -123,7 +125,13 @@ pub struct Session {
     pub(crate) fed: BTreeMap<u64, (u64, u64)>,
     pub(crate) subscribe: u64,
     /// The tracks of groups that come from the peer, by the serial number of the engine's.
-    pub(crate) incoming: BTreeMap<u64, Feed>,
+    pub(crate) incoming: BTreeMap<u64, TrackFeeds>,
+    /// Once the session ends, the feeds of a track of which the application has yet to hear so.
+    pub(crate) ending: Vec<Feed>,
+    /// The streams with a group that another stream brings already.
+    pub(crate) twins: Vec<Id>,
+    /// The groups whose streams broke off, and which another subscription still brings.
+    pub(crate) held: Vec<Held>,
     /// Those that may have something to do, those that wait for room for a new subscription and for one that asks again, and
     /// those that waited for the time.
     pub(crate) turns: BTreeSet<u64>,
@@ -190,6 +198,9 @@ impl Session {
             fed: BTreeMap::new(),
             subscribe: 0,
             incoming: BTreeMap::new(),
+            ending: Vec::new(),
+            twins: Vec::new(),
+            held: Vec::new(),
             turns: BTreeSet::new(),
             waiting: VecDeque::new(),
             lacking: VecDeque::new(),
@@ -390,9 +401,9 @@ impl Session {
                     self.closing = Some(error);
                     return Next::Do(Action::Over(track, code));
                 }
-                if let Some((_, feed)) = self.incoming.pop_first() {
+                if let Some(feed) = self.last_feed() {
                     self.closing = Some(error);
-                    self.end_feed(engine, &feed, outcome);
+                    self.end_feed(engine, &feed, outcome, true);
                     return Next::Do(match feed.stream() {
                         Some(id) if !feed.is_followed => Action::Done(id, outcome),
                         _ => Action::Over(feed.track, code),
@@ -473,6 +484,9 @@ impl Session {
             fed: _,
             subscribe: _,
             incoming: _,
+            ending: _,
+            twins: _,
+            held,
             turns: _,
             waiting: _,
             lacking: _,
@@ -509,6 +523,9 @@ impl Session {
             stream.into_role().close(engine, &mut budget, 0);
         }
         streams.destroy_empty();
+        'held: for it in held {
+            engine.abort(it.group);
+        }
     }
 
     // ---- Streams
@@ -572,6 +589,27 @@ impl Session {
         self.streams.cut(id, error.to_code());
     }
 
+    /// Takes any feed out, as the session ends.
+    fn last_feed(&mut self) -> Option<Feed>
+        ensures fewer { elim result [ Some _ ↦ specs.count self.new < specs.count self.old | None ↦ specs.count self.new ≤ specs.count self.old ] }
+        ensures rest {
+            (self.new.leave ≡ self.old.leave) × (self.new.is_closed ≡ self.old.is_closed) × (self.new.datagrams_in ≡ self.old.datagrams_in)
+                × (self.new.refused ≡ self.old.refused)
+        }
+    {
+        if let Some(feed) = self.ending.pop() {
+            return Some(feed);
+        }
+        'tracks: while let Some((_, feeds)) = self.incoming.pop_first() {
+            let mut feeds = feeds.into_all();
+            if let Some(feed) = feeds.pop() {
+                self.ending = feeds;
+                return Some(feed);
+            }
+        }
+        None
+    }
+
     /// What the peer said of a subscription's track, once it did.
     pub fn told(&self, stream: Id) -> Option<TrackInfo> {
         match &self.streams.get(stream)?.role {
@@ -582,7 +620,13 @@ impl Session {
 
     /// The same of a track that we follow.
     pub fn told_of(&self, track: Id) -> Option<TrackInfo> {
-        self.incoming.get(&track.serial())?.told
+        let feeds = self.incoming.get(&track.serial())?;
+        'feeds: for feed in feeds.all() {
+            if feed.is_followed {
+                return feed.told;
+            }
+        }
+        None
     }
 
     /// A group of the engine isn't what its publisher said. Nobody reads more of it, and if its stream is still open, that hears
@@ -594,6 +638,8 @@ impl Session {
             let Role::GroupIn(it) = &stream.role else { continue };
             if it.is_of(group) {
                 let (at, key) = (it.subscription, it.key);
+                // Another stream begins it anew.
+                engine.abort(group);
                 self.drop_group(engine, id, error, false);
                 self.tear_group(engine, at, key);
                 return;
@@ -606,6 +652,7 @@ impl Session {
     pub(crate) fn drop_group(&mut self, engine: &mut Engine, id: Id, error: StreamError, for_good: bool)
         ensures keeps { specs.Keeps self.old self.new }
     {
+        self.hand_over(engine, id);
         let Some(stream) = self.streams.get_mut(id) else { return };
         if let Role::GroupIn(group) = &mut stream.role {
             group.close(engine, for_good);

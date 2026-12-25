@@ -1,6 +1,6 @@
 //! A track that comes from a peer: what its readers want is asked for as it changes, and what they get is what the peer says.
 //!
-//! One [`Feed`] has all that a session knows of a track of its peer's. Most of it comes by one subscription, whose ranges
+//! One [`Feed`](feed::Feed) has all that a session knows of what follows the readers of a track, or of a subscription by hand. [`TrackFeeds`](feeds::TrackFeeds) has all of a track's. Most of it comes by one subscription, whose ranges
 //! follow the readers. What the peer gave up on that one is asked for once more by another, and so is what was evicted here.
 //! It has no stream and does no IO: `moq_session` tells it what came, and [`Feed::turn`] says what to say.
 #![total]
@@ -8,6 +8,7 @@
 
 pub mod ask;
 pub mod feed;
+pub mod feeds;
 pub mod judge;
 pub mod starts;
 pub mod torn;

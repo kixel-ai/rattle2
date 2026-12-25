@@ -1,0 +1,237 @@
+//! All that brings one track: what its readers want, as [`Session::follow`] asks for it, and any subscriptions by hand besides.
+//!
+//! This alone knows what the track is still owed, by whichever of them. None gives up a group that another one owes, and if one
+//! follows the readers, only that decides about the groups that are missing. The others tell it where to look.
+
+use crate::feed::Feed;
+use moq_lite::TrackInfo;
+use session_parts::cover::Cover;
+use track_ledger::table::Id;
+
+/// The other feeds of a track.
+#[derive(Clone, Copy)]
+pub struct Rest<'a> {
+    before: &'a [Feed],
+    after: &'a [Feed],
+}
+
+impl<'a> Rest<'a> {
+    pub fn none() -> Rest<'a> {
+        Rest { before: &[], after: &[] }
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.before.is_empty() && self.after.is_empty()
+    }
+
+    /// Whether one of them follows the readers.
+    pub fn follows(&self) -> bool {
+        self.before.iter().any(|it| it.is_followed) || self.after.iter().any(|it| it.is_followed)
+    }
+
+    /// Whether some of them still brings this group, and up to before which one that is the same for all.
+    #[inline]
+    pub fn look(&self, key: u64) -> (bool, u64)
+        ensures further { key < 2 ^ 64 - 1 → key < result.1 }
+        ensures owed { (it : ℕ) → key ≤ it → it < result.1 → specs.owed_by self.now it ≡ result.0 }
+    {
+        let (one, until) = look(self.before, key);
+        let (other, end) = look(self.after, key);
+        (one || other, until.min(end))
+    }
+
+    /// The first of the groups from `from` to before `to` that none of them owes.
+    #[inline]
+    pub fn free(&self, from: u64, to: u64) -> Option<(u64, u64)>
+        ensures {
+            (it : _) → result ≡ Some it → (from ≤ it.0) × (it.0 < it.1) × (it.1 ≤ to)
+                × ((key : ℕ) → it.0 ≤ key → key < it.1 → specs.owed_by self.now key ≡ false)
+        }
+    {
+        let mut from = from;
+        'owed: while from < to {
+            let (is_owed, until) = self.look(from);
+            let until = until.min(to);
+            if !is_owed {
+                return Some((from, until));
+            }
+            from = until;
+        }
+        None
+    }
+
+    /// The first group from `next` on that one of them may still bring, and up to where any of them goes.
+    pub fn after(&self, next: u64) -> (u64, u64) {
+        let (one, last) = after(self.before, next);
+        let (other, end) = after(self.after, next);
+        (one.min(other), last.max(end))
+    }
+}
+
+fn look(feeds: &[Feed], key: u64) -> (bool, u64)
+    ensures further { key < 2 ^ 64 - 1 → key < result.1 }
+    ensures owed { (it : ℕ) → key ≤ it → it < result.1 → specs.by_feeds feeds.now it ≡ result.0 }
+{
+    let mut is_owed = false;
+    let mut until = u64::MAX;
+    'feeds: for feed in feeds {
+        let (has, next) = feed.look(key);
+        is_owed = is_owed || has;
+        until = until.min(next);
+    }
+    (is_owed, until)
+}
+
+fn after(feeds: &[Feed], next: u64) -> (u64, u64) {
+    let (mut first, mut last) = (u64::MAX, 0);
+    'feeds: for feed in feeds {
+        first = first.min(feed.comes(next));
+        last = last.max(feed.reach());
+    }
+    (first, last)
+}
+
+/// The feeds of one track.
+#[derive(Drop)]
+pub struct TrackFeeds {
+    feeds: Vec<Feed>,
+    made: u64,
+}
+
+impl TrackFeeds {
+    pub fn new() -> TrackFeeds {
+        TrackFeeds { feeds: Vec::new(), made: 0 }
+    }
+
+    /// Whether this feed is for the same track of the peer's as these.
+    pub fn takes(&self, feed: &Feed) -> bool {
+        match self.feeds.first() {
+            Some(it) => it.is_like(feed),
+            None => true,
+        }
+    }
+
+    /// Gives its number, which is the only one of these.
+    pub fn add(&mut self, feed: Feed) -> u64 {
+        let mut feed = feed;
+        let number = self.made;
+        self.made = number.saturating_add(1);
+        feed.number = number;
+        'feeds: for it in self.feeds.iter_mut() {
+            it.reopen();
+        }
+        self.feeds.push(feed);
+        number
+    }
+
+    pub fn len(&self) -> usize {
+        self.feeds.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.feeds.is_empty()
+    }
+
+    pub fn all(&self) -> &[Feed] {
+        self.feeds.as_slice()
+    }
+
+    /// The one at this place, and the others.
+    #[inline]
+    pub fn at(&mut self, at: usize) -> Option<(&mut Feed, Rest<'_>)> {
+        if at >= self.feeds.len() {
+            return None;
+        }
+        let (before, rest) = self.feeds.split_at_mut(at);
+        let (feed, after) = rest.split_first_mut()?;
+        Some((feed, Rest { before, after }))
+    }
+
+    /// The one that has this Subscribe Stream.
+    #[inline]
+    pub fn of(&mut self, stream: Id) -> Option<(&mut Feed, Rest<'_>)> {
+        let at = self.feeds.iter().position(|it| it.has(stream))?;
+        self.at(at)
+    }
+
+    pub fn numbered(&mut self, number: u64) -> Option<(&mut Feed, Rest<'_>)> {
+        let at = self.feeds.iter().position(|it| it.number == number)?;
+        self.at(at)
+    }
+
+    /// The one that has this Track Stream.
+    pub fn told_by(&mut self, info: Id) -> Option<&mut Feed> {
+        self.feeds.iter_mut().find(|it| it.info == Some(info))
+    }
+
+    /// Whether the peer said the same of the track whenever it did, as that never changes.
+    pub fn agrees(&self, info: &TrackInfo) -> bool {
+        'feeds: for it in self.feeds.iter() {
+            if it.told.is_some_and(|told| told != *info) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Whether this group may still come by some subscription but this one.
+    pub fn owes_besides(&self, key: u64, stream: Option<Id>) -> bool {
+        'feeds: for it in self.feeds.iter() {
+            if it.owes_besides(key, stream) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// What was here of a group is lost, and nobody brings it any more.
+    pub fn look_again(&mut self, key: u64) {
+        let mut look = Cover::new();
+        let _ = look.insert(key, key.saturating_add(1));
+        'feeds: for it in self.feeds.iter_mut() {
+            it.look_at(&look);
+        }
+    }
+
+    /// The one that follows the readers.
+    pub fn followed(&mut self) -> Option<&mut Feed> {
+        self.feeds.iter_mut().find(|it| it.is_followed)
+    }
+
+    /// Takes one out. The others then look for what only that one owed.
+    pub fn take(&mut self, number: u64) -> Option<Feed> {
+        let at = self.feeds.iter().position(|it| it.number == number)?;
+        let mut feed = self.feeds.remove(at);
+        if let Some(it) = self.feeds.first_mut() {
+            feed.leave_fetches(it);
+        }
+        'feeds: for it in self.feeds.iter_mut() {
+            it.recheck();
+        }
+        Some(feed)
+    }
+
+    pub fn into_all(self) -> Vec<Feed>
+        ensures { result ≡ self.feeds }
+    {
+        let TrackFeeds { feeds, made: _ } = self;
+        feeds
+    }
+
+    /// The one that follows the readers looks wherever the others would.
+    pub fn gather(&mut self) {
+        if self.feeds.len() < 2 || !self.feeds.iter().any(|it| it.is_followed) {
+            return;
+        }
+        let mut look = Cover::new();
+        'feeds: for it in self.feeds.iter_mut() {
+            if !it.is_followed {
+                it.hand_over(&mut look);
+            }
+        }
+        if let Some(it) = self.followed() {
+            it.look_at(&look);
+        }
+    }
+}

@@ -1,7 +1,7 @@
 -- What a peer still has to say something about.
 
 from Prim.Native.Nat use ℕ
-from Rattle.session_feed.types use ask-Ask
+from Rattle.session_feed.types use ask-Ask, feed-Feed, feeds-Rest
 from Rattle.session_wants.specs use asked_owes
 from RattleGenerated.Prelude use Bool, None, Option, Some, false, not, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
@@ -23,3 +23,11 @@ by_one None _ = false
 -- Or by some of a feed's.
 abbrev pub owed : Option ask-Ask → List ask-Ask → ℕ → Bool
 owed main fills key = by_one main key || by_any fills key
+
+abbrev pub by_feeds : List feed-Feed → ℕ → Bool
+by_feeds [] _ = false
+by_feeds (it ∷ rest) key = owed it.main it.fills key || by_feeds rest key
+
+-- Or by some of the others of its track.
+abbrev pub owed_by : feeds-Rest → ℕ → Bool
+owed_by it key = by_feeds it.before.now key || by_feeds it.after.now key

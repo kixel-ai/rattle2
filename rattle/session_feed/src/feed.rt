@@ -1,6 +1,7 @@
 //! All that a session knows of one track of its peer's.
 
 use crate::ask::Ask;
+use crate::feeds::Rest;
 use crate::judge::{Fate, judge, wanted};
 use crate::starts::{Known, starts};
 use crate::torn::{Lost, Torn};
@@ -70,6 +71,8 @@ enum At {
 #[derive(Drop)]
 pub struct Feed {
     pub track: Id,
+    /// Which of the track's feeds it is.
+    pub number: u64,
     pub broadcast: Path,
     pub identity: Option<Identity>,
     pub name: String,
@@ -99,8 +102,10 @@ pub struct Feed {
     oldest: Option<u64>,
     /// Where a reader of its newest groups goes on that had it elsewhere before.
     resume: Option<u64>,
-    /// The engine knows where the track starts. For readers that is always at 0, and what isn't there is missing like any other.
+    /// The engine knows where it starts. For readers that is always at 0, and what isn't there is missing like any other.
     is_placed: bool,
+    /// The engine knows that the track ended.
+    is_shut: bool,
     /// Where some may be missing that nothing is known of yet, and those to ask for again.
     look: Cover,
     lack: Cover,
@@ -130,14 +135,21 @@ fn teach(engine: &Engine, track: Id, wants: &[Want], asked: &mut Asked) {
 }
 
 /// Tells the engine where the newest groups are, for who came after the peer had said so, and for whom it won't say so.
-fn join(engine: &mut Engine, track: Id, wants: &[Want], main: &Option<Ask>) {
+/// `met` are those that it has nothing left for, so it wasn't asked.
+fn join(engine: &mut Engine, track: Id, wants: &[Want], met: &[Want], main: &Option<Ask>) {
     'wants: for want in wants {
         if let Some(Anchor::Live { min: Some(back), .. }) = want.range.start {
-            let said = match main {
+            let mut said = match main {
                 Some(main) => main.asked.has(&want.range).unwrap_or(None),
                 None => None,
             };
-            if let Some(from) = said.or(want.base) {
+            said = said.or(want.base);
+            'met: for it in met {
+                if said.is_none() && it.range == want.range {
+                    said = it.base;
+                }
+            }
+            if let Some(from) = said {
                 engine.start_live(track, ticks(back), high(&want.range), from, true);
             }
         }
@@ -157,6 +169,7 @@ impl Feed {
     pub fn follow(track: Id, broadcast: Path, identity: Option<Identity>, name: String, resume: Option<u64>) -> Feed {
         Feed {
             track,
+            number: 0,
             broadcast,
             identity,
             name,
@@ -175,6 +188,7 @@ impl Feed {
             oldest: None,
             resume,
             is_placed: true,
+            is_shut: false,
             look: Cover::new(),
             lack: Cover::new(),
             fetches: BTreeSet::new(),
@@ -275,8 +289,38 @@ impl Feed {
         self.main = None;
     }
 
+    /// Whether it has this Subscribe Stream.
+    #[inline]
+    pub fn has(&self, stream: Id) -> bool {
+        self.find(stream).is_some()
+    }
+
+    /// Whether it is for the same track of the peer's, and for as much of its frames.
+    pub fn is_like(&self, other: &Feed) -> bool {
+        self.broadcast == other.broadcast && self.identity == other.identity && self.name == other.name && self.is_meta == other.is_meta
+    }
+
+    /// Whether this group may still come by some subscription but this one.
+    pub fn owes_besides(&self, key: u64, stream: Option<Id>) -> bool {
+        if self.is_followed && self.is_behind && !stream.is_some_and(|it| self.has(it)) {
+            // It is about to ask for more, maybe for this one.
+            return true;
+        }
+        if let Some(main) = &self.main {
+            if stream != Some(main.stream) && main.look(key).0 {
+                return true;
+            }
+        }
+        'fills: for fill in self.fills.iter() {
+            if stream != Some(fill.stream) && fill.look(key).0 {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Whether the peer still has to say something about this group, and up to before which one that is the same for all.
-    fn owed(&self, key: u64) -> (bool, u64)
+    pub fn look(&self, key: u64) -> (bool, u64)
         ensures further { key < 2 ^ 64 - 1 → key < result.1 }
         ensures owed { (it : ℕ) → key ≤ it → it < result.1 → specs.owed self.now.main self.now.fills it ≡ result.0 }
     {
@@ -290,6 +334,56 @@ impl Feed {
             until = until.min(next);
         }
         (is_owed, until)
+    }
+
+    /// The same for all feeds of the track.
+    fn owed(&self, rest: Rest<'_>, key: u64) -> (bool, u64)
+        ensures further { key < 2 ^ 64 - 1 → key < result.1 }
+        ensures owed {
+            (it : ℕ) → key ≤ it → it < result.1
+                → (specs.owed self.now.main self.now.fills it || specs.owed_by rest it) ≡ result.0
+        }
+    {
+        let (one, until) = self.look(key);
+        let (other, next) = rest.look(key);
+        (one || other, until.min(next))
+    }
+
+    /// Looks everywhere, as another feed left.
+    pub fn recheck(&mut self) {
+        let _ = self.look.insert(0, u64::MAX);
+    }
+
+    /// The track goes on for another feed, also behind the end that this one heard.
+    pub fn reopen(&mut self) {
+        self.is_shut = false;
+    }
+
+    /// Another feed looks where this one would.
+    pub fn hand_over(&mut self, look: &mut Cover) {
+        let ours = std::mem::replace(&mut self.look, Cover::new());
+        add(&ours, look);
+    }
+
+    pub fn look_at(&mut self, look: &Cover) {
+        add(look, &mut self.look);
+    }
+
+    /// The first group from `next` on that the peer may still send, without those that it was asked for again.
+    pub fn comes(&self, next: u64) -> u64 {
+        match self.owed_by_main(next) {
+            Some((from, _)) => from,
+            None => u64::MAX,
+        }
+    }
+
+    /// Up to before which group it goes.
+    pub fn reach(&self) -> u64 {
+        let mut last = 0;
+        'wants: for range in self.wants.iter() {
+            last = last.max(high(range));
+        }
+        last
     }
 
     // ---- What is wanted
@@ -358,7 +452,7 @@ impl Feed {
 
     /// The next thing to do. `name` is for another subscription, if there is room for its stream. If there `is_room` for more, it
     /// may be the first or the main one, whose stream `is_clear` once it has nothing left to write.
-    pub fn turn(&mut self, engine: &mut Engine, name: Option<u64>, is_room: bool, is_clear: bool) -> Turn {
+    pub fn turn(&mut self, engine: &mut Engine, rest: Rest<'_>, name: Option<u64>, is_room: bool, is_clear: bool) -> Turn {
         if let Some(outcome) = self.outcome {
             return Turn::Over(outcome);
         }
@@ -377,15 +471,15 @@ impl Feed {
                 return turn;
             }
         }
-        self.review(engine);
+        self.review(engine, rest);
         'fills: for at in 0..self.fills.len() {
             if self.fills[at].is_done() {
                 let ask = self.fills.swap_remove(at);
                 return if ask.is_over { Turn::Cancel(ask.stream) } else { Turn::Finish(ask.stream) };
             }
         }
-        self.refuse_fetches(engine);
-        if let Some(turn) = self.ask_again(engine, name, is_room) {
+        self.refuse_fetches(engine, rest);
+        if let Some(turn) = self.ask_again(engine, rest, name, is_room) {
             return turn;
         }
         if self.lack.runs() > 0 || !self.main.as_ref().is_some_and(|it| it.is_done()) {
@@ -395,7 +489,8 @@ impl Feed {
             return Turn::Over(Outcome::Complete);
         }
         match self.stream() {
-            Some(stream) if self.end.is_some() => Turn::Settled(stream),
+            // What another feed still owes may have to be asked for once that gives it up, and this one says for whom.
+            Some(stream) if self.is_shut && rest.after(0).0 == u64::MAX => Turn::Settled(stream),
             // Readers may want more, and another subscription would bring what came by this one again.
             _ => Turn::Idle,
         }
@@ -418,7 +513,7 @@ impl Feed {
             return true;
         }
         match engine.next_key(self.track) {
-            Some(next) => self.after(next) <= next,
+            Some(next) => self.after(Rest::none(), next) <= next,
             None => false,
         }
     }
@@ -463,7 +558,7 @@ impl Feed {
         if let Some(main) = &mut self.main {
             teach(engine, self.track, wants.as_slice(), &mut main.asked);
         }
-        join(engine, self.track, wants.as_slice(), &self.main);
+        join(engine, self.track, wants.as_slice(), self.met.as_slice(), &self.main);
         self.is_behind = false;
         // Any group may be wanted now that wasn't, or the other way round.
         let _ = self.look.insert(0, u64::MAX);
@@ -472,31 +567,39 @@ impl Feed {
 
     // ---- What is missing
 
-    /// The first group from `next` on that may still come by the main subscription. If there is none, it is the first one that
+    /// The first group from `next` on that may still come by a main subscription. If there is none, it is the first one that
     /// nobody wants.
-    fn after(&self, next: u64) -> u64 {
-        if let Some(main) = &self.main {
-            if !self.is_followed {
+    fn after(&self, rest: Rest<'_>, next: u64) -> u64 {
+        if rest.is_empty() {
+            if let (Some(main), false) = (&self.main, self.is_followed) {
                 return main.asked.cover().first_missing(next);
             }
-            if let Some((from, _)) = main.owed(next) {
-                return from;
-            }
         }
-        let mut last = 0;
-        'wants: for range in self.wants.iter() {
-            last = last.max(high(range));
+        let (first, last) = rest.after(next);
+        let first = first.min(self.comes(next));
+        if first < u64::MAX {
+            return first;
         }
+        let last = last.max(self.reach());
         // It goes on for those who want all.
         if last == u64::MAX { next } else { last }
     }
 
+    /// Whether it says what becomes of missing groups. If another feed follows the readers, that does.
+    fn decides(&self, rest: Rest<'_>) -> bool {
+        self.is_followed || rest.is_empty() || !rest.follows()
+    }
+
     /// Looks where groups may be missing. Nobody waits any more for those that don't come, and those that have to be asked for
     /// again wait for that.
-    fn review(&mut self, engine: &mut Engine) {
+    fn review(&mut self, engine: &mut Engine, rest: Rest<'_>) {
+        if !self.decides(rest) {
+            return;
+        }
+        self.shut(engine, rest);
         if let Some(next) = engine.next_key(self.track) {
             // None of the next groups comes, so the track goes on after them.
-            let after = self.after(next);
+            let after = self.after(rest, next);
             if next < after {
                 if self.is_followed { engine.pass(self.track, after) } else { engine.skip(self.track, next, after) }
                 let _ = self.look.insert(next, after);
@@ -508,13 +611,13 @@ impl Feed {
             let Some(start) = look.first(from, u64::MAX) else { return };
             from = look.first_missing(start);
             let mut none = Vec::new();
-            self.sift(engine, start, from, 0, &mut none);
+            self.sift(engine, rest, start, from, 0, &mut none);
         }
     }
 
     /// Goes through the missing groups from `from` to before `to`. As long as there are fewer than `most` ranges, it puts those
     /// there that have to be asked for again. The others wait for that.
-    fn sift(&mut self, engine: &mut Engine, from: u64, to: u64, most: usize, ranges: &mut Vec<Wanted>) {
+    fn sift(&mut self, engine: &mut Engine, rest: Rest<'_>, from: u64, to: u64, most: usize, ranges: &mut Vec<Wanted>) {
         let mut key = from;
         // What is wanted besides, once that matters.
         let mut others: Option<Vec<Want>> = None;
@@ -524,7 +627,7 @@ impl Feed {
             if first >= to {
                 return;
             }
-            let (fate, until) = judge(&self.gone, &self.main, self.fills.as_slice(), first, hole.stale);
+            let (fate, until) = judge(rest, &self.gone, &self.main, self.fills.as_slice(), first, hole.stale);
             let mut end = until.min(to).min(hole.last.saturating_add(1)).max(first + 1);
             let mut wish = None;
             if self.is_followed && matches!(fate, Fate::Unasked) {
@@ -572,21 +675,21 @@ impl Feed {
 
     /// Asks again for what the peer didn't send, or for what is gone here. `None` if there is no such thing, or once enough of it
     /// is under way.
-    fn ask_again(&mut self, engine: &mut Engine, name: Option<u64>, is_room: bool) -> Option<Turn> {
+    fn ask_again(&mut self, engine: &mut Engine, rest: Rest<'_>, name: Option<u64>, is_room: bool) -> Option<Turn> {
         if self.fills.len() >= FILLS_MAX || self.lack.runs() == 0 && self.fetches.is_empty() {
             return None;
         }
         let is_new = self.info.is_none();
         let Some(name) = if is_new && !is_room { None } else { name } else { return Some(Turn::Wait { is_new }) };
         let mut ranges = Vec::new();
-        self.gather_fetches(&mut ranges);
+        self.gather_fetches(rest, &mut ranges);
         let lack = std::mem::replace(&mut self.lack, Cover::new());
         let mut from = 0;
         'runs: for _ in 0..RUNS_MAX {
             let Some(start) = lack.first(from, u64::MAX) else { break };
             from = lack.first_missing(start);
             if ranges.len() < FILL_RANGES {
-                self.sift(engine, start, from, FILL_RANGES, &mut ranges);
+                self.sift(engine, rest, start, from, FILL_RANGES, &mut ranges);
             } else {
                 let _ = self.lack.insert(start, from);
             }
@@ -594,7 +697,7 @@ impl Feed {
         if ranges.is_empty() { None } else { Some(Turn::Again(Asked::new(VERSION, name, ranges.as_slice(), Cover::new()))) }
     }
 
-    fn gather_fetches(&mut self, ranges: &mut Vec<Wanted>) {
+    fn gather_fetches(&mut self, rest: Rest<'_>, ranges: &mut Vec<Wanted>) {
         let policy = match self.wants.first() {
             Some(it) => it.policy(),
             None => Policy { priority: 0, order: Order::Ascending },
@@ -602,7 +705,7 @@ impl Feed {
         let mut asked = Vec::new();
         'fetches: for key in self.fetches.iter() {
             // One that comes anyway isn't asked for, unless the peer gives it up.
-            if !self.owed(*key).0 && asked.len() < FILL_RANGES {
+            if !self.owed(rest, *key).0 && asked.len() < FILL_RANGES {
                 asked.push(*key);
                 ranges.push(again(*key, (*key).saturating_add(1), &Wish { max: None, is_bounded: true, policy }));
             }
@@ -623,11 +726,20 @@ impl Feed {
         }
     }
 
+    /// The same, unless this other feed still brings it.
+    pub fn leave_fetches(&mut self, to: &mut Feed) {
+        let fetches = std::mem::replace(&mut self.fetches, BTreeSet::new());
+        let fetching = std::mem::replace(&mut self.fetching, BTreeSet::new());
+        'fetches: for key in fetches.iter().chain(fetching.iter()) {
+            to.fetching.insert(*key);
+        }
+    }
+
     /// Whoever waits for a group that came once hears it if that doesn't come again.
-    fn refuse_fetches(&mut self, engine: &mut Engine) {
+    fn refuse_fetches(&mut self, engine: &mut Engine, rest: Rest<'_>) {
         let mut refused = Vec::new();
         'fetching: for key in self.fetching.iter() {
-            if !self.owed(*key).0 {
+            if !self.owed(rest, *key).0 {
                 refused.push(*key);
             }
         }
@@ -655,39 +767,39 @@ impl Feed {
     }
 
     /// The engine has a group now, and the track was at `from` before. False if there is nothing to do for that.
-    pub fn landed(&mut self, engine: &Engine, from: u64, key: u64) -> bool {
+    pub fn landed(&mut self, engine: &Engine, rest: Rest<'_>, from: u64, key: u64) -> bool {
         self.fetches.remove(&key);
         self.fetching.remove(&key);
         // What is between them is late, unless it is known not to come.
         let _ = self.look.insert(from, key);
-        !self.is_at_rest(engine, true)
+        !rest.is_empty() || !self.is_at_rest(engine, true)
     }
 
     /// All of a group came, which ends before `end`. False if there is nothing to do for that.
-    pub fn ended(&mut self, engine: &mut Engine, stream: Id, key: u64, end: u64) -> bool {
+    pub fn ended(&mut self, engine: &mut Engine, rest: Rest<'_>, stream: Id, key: u64, end: u64) -> bool {
         engine.skip(self.track, if self.is_followed { key.saturating_add(1) } else { key }, end);
         if !engine.has(self.track, key) {
             // It is gone already, and a reader may wait for it.
             let _ = self.look.insert(key, key.saturating_add(1));
         }
         if let Some(at) = self.find(stream) {
-            self.account(engine, at, key, end);
+            self.account(engine, rest, at, key, end);
         }
         // Nothing starts within it, whichever subscription may have been asked for that.
-        self.account(engine, At::Main, key.saturating_add(1), end);
+        self.account(engine, rest, At::Main, key.saturating_add(1), end);
         'fills: for at in 0..self.fills.len() {
-            self.account(engine, At::Fill(at), key.saturating_add(1), end);
+            self.account(engine, rest, At::Fill(at), key.saturating_add(1), end);
         }
-        !self.is_at_rest(engine, end > key.saturating_add(1))
+        !rest.is_empty() || !self.is_at_rest(engine, end > key.saturating_add(1))
     }
 
     /// These don't come by a subscription any more.
-    fn account(&mut self, engine: &mut Engine, at: At, from: u64, to: u64) {
+    fn account(&mut self, engine: &mut Engine, rest: Rest<'_>, at: At, from: u64, to: u64) {
         if from >= to {
             return;
         }
         let lost = self.count(engine, at, from, to);
-        self.drop_run(engine, at, lost);
+        self.drop_run(engine, rest, at, lost);
     }
 
     /// Counts these among those that don't come by a subscription any more. If there are too many gaps, it gives up one, and says
@@ -704,9 +816,9 @@ impl Feed {
     }
 
     /// The peer, or this side, gave up on a group whose stream was here. It never comes if that `is_skipped`.
-    pub fn lost(&mut self, engine: &mut Engine, stream: Id, key: u64, is_skipped: bool) {
+    pub fn lost(&mut self, engine: &mut Engine, rest: Rest<'_>, stream: Id, key: u64, is_skipped: bool) {
         if let Some(at) = self.find(stream) {
-            self.lose(engine, at, key, key.saturating_add(1), if is_skipped { Loss::Skipped } else { Loss::Dropped });
+            self.lose(engine, rest, at, key, key.saturating_add(1), if is_skipped { Loss::Skipped } else { Loss::Dropped });
         }
     }
 
@@ -714,15 +826,15 @@ impl Feed {
 
     /// This side lost a group before it heard where that ends. Its publisher has until `at` to say more. The groups that are `open`
     /// came by the same subscription, so what is behind this one ends before them.
-    pub fn tear(&mut self, engine: &mut Engine, stream: Id, key: u64, at: Instant, open: &[u64]) {
-        self.lost(engine, stream, key, false);
+    pub fn tear(&mut self, engine: &mut Engine, rest: Rest<'_>, stream: Id, key: u64, at: Instant, open: &[u64]) {
+        self.lost(engine, rest, stream, key, false);
         // The peer ends any other subscription by itself, and then all is over that is still owed.
         if self.stream() != Some(stream) || !self.may_span() {
             return;
         }
         if let Some(end) = engine.closes(self.track, key) {
             // It is here, as another subscription brought it.
-            self.account(engine, At::Main, key.saturating_add(1), end);
+            self.account(engine, rest, At::Main, key.saturating_add(1), end);
             return;
         }
         self.mending = Some(match self.mending {
@@ -736,10 +848,10 @@ impl Feed {
             }
         }
         if let Some(oldest) = self.torn.add(Lost { key, at, until }) {
-            if !self.mend_one(engine, oldest) {
+            if !self.mend_one(engine, rest, oldest) {
                 // It is the last that is known, so the next one isn't.
                 if let Some(next) = self.torn.add(oldest) {
-                    self.mend_one(engine, next);
+                    self.mend_one(engine, rest, next);
                 }
             }
         }
@@ -751,12 +863,12 @@ impl Feed {
     }
 
     /// Gives up the keys behind lost groups whose time is up.
-    pub fn mend(&mut self, engine: &mut Engine, now: Instant) {
+    pub fn mend(&mut self, engine: &mut Engine, rest: Rest<'_>, now: Instant) {
         self.mending = None;
         let mut torn = std::mem::replace(&mut self.torn, Torn::new());
         'torn: while let Some(lost) = torn.pop() {
             if lost.at <= now {
-                let _ = self.mend_one(engine, lost);
+                let _ = self.mend_one(engine, rest, lost);
             }
             if self.is_endless(engine, lost) {
                 let _ = self.torn.add(lost);
@@ -801,7 +913,7 @@ impl Feed {
 
     /// Gives up what is behind this group and before the next one, or the track's end. As long as neither is known, that is up to the
     /// last one of which the peer said something: what was asked for says nothing of what there is. False if there may be more.
-    fn mend_one(&mut self, engine: &mut Engine, lost: Lost) -> bool {
+    fn mend_one(&mut self, engine: &mut Engine, rest: Rest<'_>, lost: Lost) -> bool {
         if self.told.is_none() {
             return false;
         }
@@ -816,7 +928,7 @@ impl Feed {
             if end == u64::MAX || start >= end {
                 return false;
             }
-            self.lose(engine, At::Main, start, to.min(end), Loss::Dropped);
+            self.lose(engine, rest, At::Main, start, to.min(end), Loss::Dropped);
         }
         false
     }
@@ -833,7 +945,7 @@ impl Feed {
     // ---- What it hears
 
     /// Hears an answer. An error closes the session.
-    pub fn hear(&mut self, engine: &mut Engine, stream: Id, answer: SubscribeResponse) -> Result<Heard, DecodeError> {
+    pub fn hear(&mut self, engine: &mut Engine, rest: Rest<'_>, stream: Id, answer: SubscribeResponse) -> Result<Heard, DecodeError> {
         let mut heard = Heard { is_ready: false, skipped: None };
         let Some(at) = self.find(stream) else { return Ok(heard) };
         let Some(ask) = self.at(at) else { return Ok(heard) };
@@ -841,10 +953,10 @@ impl Feed {
         let said = ask.asked.hear(answer)?;
         heard.is_ready = !was_started && ask.asked.is_started();
         let lowest = ask.asked.lowest();
-        if let (At::Main, false, true) = (at, self.is_placed, heard.is_ready) {
+        if matches!(at, At::Main) && heard.is_ready && !self.is_placed {
             // Even if it is for a range that was taken back.
-            engine.expect(self.track, lowest);
             self.is_placed = true;
+            self.expect(engine, rest, lowest);
         }
         match said {
             Said::Nothing => {}
@@ -858,7 +970,7 @@ impl Feed {
                     }
                     let _ = self.look.insert(low, from);
                 }
-                At::Fill(_) => self.give_up(engine, low, from),
+                At::Fill(_) => self.give_up(engine, rest, low, from),
             },
             Said::End(end) => {
                 if end < self.top || self.end.is_some_and(|it| it != end) {
@@ -866,17 +978,11 @@ impl Feed {
                 }
                 self.end = Some(end);
                 self.gone.keep(end, u64::MAX);
-                if self.is_followed {
-                    // Who waits past it hears so, and what is missing before it may still come. Some may wait for groups after it,
-                    // if a range that ends later had none and the track went on after that.
-                    let next = engine.next_key(self.track).unwrap_or(0);
-                    engine.pass(self.track, end);
-                    engine.close_tail(self.track);
-                    let _ = self.look.insert(next.min(end), u64::MAX);
-                }
+                self.is_shut = false;
+                self.shut(engine, rest);
             }
             Said::Lost(start, end, loss) => {
-                self.lose(engine, at, start, end, loss);
+                self.lose(engine, rest, at, start, end, loss);
                 if loss == Loss::Skipped {
                     heard.skipped = Some((start, end));
                 }
@@ -885,8 +991,58 @@ impl Feed {
         Ok(heard)
     }
 
+    /// It joins others that bring the track already. So nobody goes past what it brings as it is on its way, unless only the peer
+    /// knows where it starts.
+    pub fn join(&mut self, engine: &mut Engine, rest: Rest<'_>) {
+        let starts_later = match self.wants.first() {
+            Some(it) => matches!(it.start, Some(Anchor::Live { min: Some(_), .. })),
+            None => true,
+        };
+        if !rest.is_empty() && !starts_later {
+            let first = self.comes(0);
+            self.expect(engine, rest, first);
+        }
+    }
+
+    /// The track starts at this group, unless another feed may bring an earlier one.
+    fn expect(&mut self, engine: &mut Engine, rest: Rest<'_>, first: u64) {
+        if !rest.follows() {
+            engine.expect(self.track, first.min(rest.after(0).0));
+        }
+        self.recall(engine);
+    }
+
+    /// Its groups may still come, also if the track is past them by what another feed brought.
+    fn recall(&mut self, engine: &mut Engine) {
+        let next = engine.next_key(self.track).unwrap_or(0);
+        let mut from = 0;
+        'owed: while from < next {
+            let Some((start, end)) = self.owed_by_main(from) else { return };
+            engine.recall(self.track, start, end.min(next));
+            from = end;
+        }
+    }
+
+    /// The track that the readers follow ended, unless another feed goes on. Who waits past its end hears so, and what is missing
+    /// before it may still come.
+    fn shut(&mut self, engine: &mut Engine, rest: Rest<'_>) {
+        let Some(end) = self.end else { return };
+        if self.is_shut || !self.is_followed {
+            return;
+        }
+        if end < u64::MAX && rest.free(end, u64::MAX) != Some((end, u64::MAX)) {
+            return;
+        }
+        self.is_shut = true;
+        // Some may wait for groups after it, if a range that ends later had none and the track went on after that.
+        let next = engine.next_key(self.track).unwrap_or(0);
+        engine.pass(self.track, end);
+        engine.close_tail(self.track);
+        let _ = self.look.insert(next.min(end), u64::MAX);
+    }
+
     /// Accounts for groups that don't come by a subscription.
-    fn lose(&mut self, engine: &mut Engine, at: At, from: u64, to: u64, loss: Loss) {
+    fn lose(&mut self, engine: &mut Engine, rest: Rest<'_>, at: At, from: u64, to: u64, loss: Loss) {
         let is_skipped = loss == Loss::Skipped;
         let Some(ask) = self.at(at) else { return };
         // A peer that says so again costs nothing.
@@ -897,40 +1053,48 @@ impl Feed {
         if is_skipped {
             self.gone.keep(from, to);
         }
-        if is_skipped {
-            engine.declare_gap(self.track, from, to);
-        } else if !self.is_followed {
-            engine.skip(self.track, from, to);
-        } else if let Loss::Old(max_age) = loss {
+        if let (Loss::Old(_), true) = (loss, self.is_followed) {
             // The publisher has later ones, which may not be here yet. Otherwise they would be asked for again once one is.
             if engine.next_key(self.track).is_some_and(|next| next < to) {
                 engine.pass(self.track, to);
             }
-            engine.give_up_for(self.track, from, to, settled(max_age));
+        }
+        if self.decides(rest) {
+            let mut key = from;
+            'free: while let Some((start, end)) = rest.free(key, to) {
+                if is_skipped {
+                    engine.declare_gap(self.track, start, end);
+                } else if !self.is_followed {
+                    engine.skip(self.track, start, end);
+                } else if let Loss::Old(max_age) = loss {
+                    engine.give_up_for(self.track, start, end, settled(max_age));
+                }
+                key = end;
+            }
         }
         match at {
             At::Main => {
                 let _ = self.look.insert(from, to);
             }
-            At::Fill(at) => self.forgo(engine, at, from, to, loss),
+            At::Fill(at) => self.forgo(engine, rest, at, from, to, loss),
         }
-        self.drop_run(engine, at, lost);
+        self.drop_run(engine, rest, at, lost);
     }
 
     /// The same for those that a subscription can't keep count of.
-    fn drop_run(&mut self, engine: &mut Engine, at: At, run: Option<(u64, u64)>) {
+    fn drop_run(&mut self, engine: &mut Engine, rest: Rest<'_>, at: At, run: Option<(u64, u64)>) {
         let Some((from, to)) = run else { return };
         match at {
             At::Main => {
                 let _ = self.look.insert(from, to);
             }
-            At::Fill(at) => self.forgo(engine, at, from, to, Loss::Dropped),
+            At::Fill(at) => self.forgo(engine, rest, at, from, to, Loss::Dropped),
         }
     }
 
     /// Those that were asked for again don't come, so nobody waits for them any more. Only if they were too late for that, and
     /// some reader wants them later still since, it asks once more.
-    fn forgo(&mut self, engine: &mut Engine, at: usize, from: u64, to: u64, loss: Loss) {
+    fn forgo(&mut self, engine: &mut Engine, rest: Rest<'_>, at: usize, from: u64, to: u64, loss: Loss) {
         let mut key = from;
         let wants = self.others(engine);
         'pieces: while key < to {
@@ -957,7 +1121,7 @@ impl Feed {
                 if is_short {
                     let _ = self.look.insert(key, end);
                 } else {
-                    self.give_up(engine, key, end);
+                    self.give_up(engine, rest, key, end);
                 }
             }
             key = end;
@@ -965,7 +1129,7 @@ impl Feed {
     }
 
     /// Nobody waits any more for the groups from `from` to before `to`, but for those that may still come.
-    fn give_up(&mut self, engine: &mut Engine, from: u64, to: u64) {
+    fn give_up(&mut self, engine: &mut Engine, rest: Rest<'_>, from: u64, to: u64) {
         let mut key = from;
         'holes: while key < to {
             let Some(hole) = engine.missing(self.track, key) else { return };
@@ -973,7 +1137,7 @@ impl Feed {
             if first >= to {
                 return;
             }
-            let (is_owed, until) = self.owed(first);
+            let (is_owed, until) = self.owed(rest, first);
             let end = until.min(to).min(hole.last.saturating_add(1)).max(first + 1);
             if !is_owed {
                 engine.skip(self.track, first, end);
@@ -1004,10 +1168,10 @@ impl Feed {
     }
 
     /// The peer reset it.
-    pub fn reset(&mut self, engine: &mut Engine, stream: Id, code: u32) {
+    pub fn reset(&mut self, engine: &mut Engine, rest: Rest<'_>, stream: Id, code: u32) {
         match self.find(stream) {
             Some(At::Main) => self.refuse(Outcome::Refused(code)),
-            Some(At::Fill(at)) => self.retire(engine, at),
+            Some(At::Fill(at)) => self.retire(engine, rest, at),
             None => {}
         }
     }
@@ -1027,22 +1191,20 @@ impl Feed {
     }
 
     /// The Subscribe Streams that the peer ended so long ago that no more groups' streams come for them.
-    pub fn overdue(&self, now: Instant) -> Vec<Id> {
-        let mut all = Vec::new();
+    pub fn overdue(&self, now: Instant, all: &mut Vec<Id>) {
         'fills: for fill in self.fills.iter() {
             if fill.until.is_some_and(|until| until <= now) {
                 all.push(fill.stream);
             }
         }
-        all
     }
 
     /// Waits no more for groups of such a stream, but for those that are `open`. However slow they are, or if they only wait for
     /// TRACK_INFO here, they come.
-    pub fn expire(&mut self, engine: &mut Engine, stream: Id, open: &[u64]) {
+    pub fn expire(&mut self, engine: &mut Engine, rest: Rest<'_>, stream: Id, open: &[u64]) {
         let Some(At::Fill(at)) = self.find(stream) else { return };
         if open.is_empty() {
-            return self.retire(engine, at);
+            return self.retire(engine, rest, at);
         }
         if let Some(fill) = self.fills.get_mut(at) {
             fill.until = None;
@@ -1053,18 +1215,18 @@ impl Feed {
         }
         let mut from = 0;
         'keys: for key in keys.iter() {
-            self.lose(engine, At::Fill(at), from, *key, Loss::Dropped);
+            self.lose(engine, rest, At::Fill(at), from, *key, Loss::Dropped);
             from = key.saturating_add(1);
         }
-        self.lose(engine, At::Fill(at), from, u64::MAX, Loss::Dropped);
+        self.lose(engine, rest, At::Fill(at), from, u64::MAX, Loss::Dropped);
     }
 
     /// Nothing more comes of what was asked for again.
-    fn retire(&mut self, engine: &mut Engine, at: usize) {
+    fn retire(&mut self, engine: &mut Engine, rest: Rest<'_>, at: usize) {
         let Some(fill) = self.fills.get_mut(at) else { return };
         if !fill.is_over {
             fill.is_over = true;
-            self.forgo(engine, at, 0, u64::MAX, Loss::Dropped);
+            self.forgo(engine, rest, at, 0, u64::MAX, Loss::Dropped);
         }
     }
 }
@@ -1105,4 +1267,13 @@ fn again(from: u64, to: u64, wish: &Wish) -> Wanted {
     };
     let end = Some(Anchor::Absolute(position(to)));
     Wanted::new(Range { start: Some(start), end, priority: wish.policy.priority, order: Order::Ascending })
+}
+
+fn add(from: &Cover, to: &mut Cover) {
+    let mut key = 0;
+    'runs: for _ in 0..RUNS_MAX {
+        let Some(start) = from.first(key, u64::MAX) else { return };
+        key = from.first_missing(start);
+        let _ = to.insert(start, key);
+    }
 }

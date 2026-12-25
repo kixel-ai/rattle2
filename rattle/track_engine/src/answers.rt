@@ -266,6 +266,26 @@ impl Engine {
         // As `session_tracks::wire::ticks` has it, for the tick in which the next one came may just have begun.
         let budget = Moment::at(patience.saturating_add(1));
         let end = range.end.map_or(u64::MAX, |last| last.saturating_add(1));
+        self.revive(id, first, end, Some(budget))
+    }
+
+    /// A track that ended goes on, as something brings it again.
+    #[total]
+    pub fn reopen_tail(&mut self, track: Id) {
+        if let Some(it) = self.tracks.get_mut(track) {
+            it.line.go_on();
+        }
+    }
+
+    /// The source of a subscription still brings these if they aren't here, though the track is past them.
+    #[total]
+    pub fn recall(&mut self, track: Id, first: u64, end: u64) {
+        let _ = self.revive(track, first, end, None);
+    }
+
+    /// Whatever isn't here of these may still come, unless it is too late for this `budget`. Whether there is any.
+    #[total]
+    fn revive(&mut self, id: Id, first: u64, end: u64, budget: Option<Moment>) -> bool {
         let mut holes = Vec::new();
         let mut key = first;
         if let Some(before) = self.group_in(id, 0, first, Order::Descending) {
@@ -283,7 +303,7 @@ impl Engine {
                 Spot::Next => break,
                 Spot::Gone(next) => {
                     let next = next.min(end).max(key + 1);
-                    if self.patience_for_none(id, key, end, budget).is_some() {
+                    if budget.is_none_or(|it| self.patience_for_none(id, key, end, it).is_some()) {
                         holes.push(Hole { first: key, last: next - 1, stale: None });
                     }
                     next

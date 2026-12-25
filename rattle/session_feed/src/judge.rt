@@ -1,6 +1,7 @@
 //! What to do about a group that isn't here.
 
 use crate::ask::Ask;
+use crate::feeds::Rest;
 use session_parts::cover::Cover;
 use session_wants::asked::{Want, Wish};
 use session_wants::range::{high, late, longer, max_age, urgent};
@@ -18,18 +19,22 @@ pub enum Fate {
 /// What to do about a missing group, and up to before which one that is the same for all. Those that are `stale` came too late
 /// for all who wait for no longer than so many ticks, and want all that comes after them.
 ///
-/// No group is given up that the peer still owes, by whichever subscription.
-pub fn judge(gone: &Cover, main: &Option<Ask>, fills: &[Ask], key: u64, stale: Option<u64>) -> (Fate, u64)
+/// No group is given up that the peer still owes, by whichever subscription of whichever of the track's feeds.
+pub fn judge(rest: Rest<'_>, gone: &Cover, main: &Option<Ask>, fills: &[Ask], key: u64, stale: Option<u64>) -> (Fate, u64)
     ensures further { key < 2 ^ 64 - 1 → key < result.1 }
     ensures none {
         (result.0 ≡ types.Owed → ⊥) → (it : ℕ) → key ≤ it → it < result.1
-            → (specs.has gone.now it ≡ true) ⊎ (specs.owed main.now fills.now it ≡ false)
+            → (specs.owed_by rest it ≡ false) × ((specs.has gone.now it ≡ true) ⊎ (specs.owed main.now fills.now it ≡ false))
     }
 {
+    let (is_owed, next) = rest.look(key);
+    if is_owed {
+        return (Fate::Owed, next);
+    }
     let mut until = match gone.missing(key, u64::MAX) {
-        None => return (Fate::Gone, u64::MAX),
-        Some((from, _)) if from > key => return (Fate::Gone, from),
-        Some((_, until)) => until,
+        None => return (Fate::Gone, next),
+        Some((from, _)) if from > key => return (Fate::Gone, from.min(next)),
+        Some((_, until)) => until.min(next),
     };
     'fills: for fill in fills {
         let (is_owed, next) = fill.look(key);

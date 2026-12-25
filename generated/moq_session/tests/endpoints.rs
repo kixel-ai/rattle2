@@ -241,7 +241,7 @@ fn a_track_survives_a_subscription_that_never_was() {
         .is_some()
     {
         streams += 2;
-        // It comes from the peer already.
+        // Another track feeds it already.
         let twice = end.subscribe("a", None, "w", Start::Oldest, None, 0, track);
         assert!(twice.is_none());
         track = end.open_track().unwrap();

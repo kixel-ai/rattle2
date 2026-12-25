@@ -11,7 +11,9 @@ use session_frames::times::Times;
 use session_parts::inbox::Inbox;
 use track_engine::engine::{Engine, Taken};
 use track_ledger::table::Id;
-use track_parts::group::Frame;
+use track_parts::group::{Came, Frame};
+
+const NONE: Came = Came { frames: 0, bytes: 0 };
 
 /// Where the stream is.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,6 +38,8 @@ enum At {
 pub struct GroupIn {
     /// The stream of its subscription.
     pub subscription: Id,
+    /// Its track's serial number.
+    pub track: u64,
     /// Until it is `begin`, nothing of it is read.
     group: Option<Id>,
     pub key: u64,
@@ -52,8 +56,19 @@ pub struct GroupIn {
     at: At,
     /// It has a whole frame.
     has_frames: bool,
+    /// What the engine has of it from another stream, which broke off: so many whole frames, and so many bytes of the next one.
+    had: Came,
     is_finished: bool,
     ghost small: { length owed ≤ sizes.pack-SIZE_MAX },
+}
+
+/// A group whose stream broke off, and which another subscription still brings. Until then the engine keeps it open.
+#[derive(Clone, Copy)]
+pub struct Held {
+    pub track: u64,
+    pub key: u64,
+    pub group: Id,
+    kind: Kind,
 }
 
 /// Why a group's stream can't go on.
@@ -93,9 +108,10 @@ fn pieces<'a>(inbox: &mut Inbox, bytes: &'a [u8]) -> (Option<u64>, &'a [u8]) {
 }
 
 impl GroupIn {
-    pub fn new(subscription: Id, key: u64) -> GroupIn {
+    pub fn new(subscription: Id, track: u64, key: u64) -> GroupIn {
         GroupIn {
             subscription,
+            track,
             group: None,
             key,
             end: key.saturating_add(1),
@@ -106,6 +122,7 @@ impl GroupIn {
             owed: Vec::new(),
             at: At::Frame,
             has_frames: false,
+            had: NONE,
             is_finished: false,
         }
     }
@@ -132,6 +149,52 @@ impl GroupIn {
             self.group = engine.begin(track, self.key);
         }
         self.group.is_some()
+    }
+
+    /// Whether both have the same group.
+    pub fn is_same(&self, other: &GroupIn) -> bool {
+        self.track == other.track && self.key == other.key
+    }
+
+    /// This one ends, and another stream has the same group, or will. That one goes on with what the engine has, once it got there.
+    /// `None` if it has nothing of it, or not any more.
+    pub fn hand_over(&mut self, engine: &Engine) -> Option<Held> {
+        let group = self.group?;
+        if self.is_finished || !engine.is_open(group) {
+            return None;
+        }
+        self.is_finished = true;
+        Some(Held { track: self.track, key: self.key, group, kind: self.kind })
+    }
+
+    /// Goes on with a group that another stream began.
+    pub fn take_over(&mut self, engine: &Engine, it: Held) {
+        self.group = Some(it.group);
+        self.kind = it.kind;
+        self.had = engine.came(it.group).unwrap_or(NONE);
+    }
+
+    /// Whether the engine has this piece of a frame already, of which so many bytes follow. Otherwise it is so many of its first ones.
+    #[inline]
+    fn passes(&mut self, count: usize, left: u64) -> Option<usize> {
+        if self.had.frames == 0 && self.had.bytes == 0 {
+            return Some(0);
+        }
+        self.pass(count, left)
+    }
+
+    #[cold]
+    fn pass(&mut self, count: usize, left: u64) -> Option<usize> {
+        if self.had.frames > 0 {
+            if left == 0 {
+                self.had.frames -= 1;
+            }
+            return None;
+        }
+        let count = count.min(usize::try_from(self.had.bytes).unwrap_or(usize::MAX));
+        self.had.bytes = self.had.bytes.saturating_sub(count as u64);
+        // The engine says if this frame is shorter than what it has.
+        Some(count)
     }
 
     /// Writes what came into the engine. Gives how many bytes are left once that has no room, and then [`GroupIn::waits`] says
@@ -283,6 +346,16 @@ impl GroupIn {
     fn pay(&mut self, engine: &mut Engine, left: u64) -> Result<bool, Broken> {
         self.at = At::Owed(left);
         let Some(group) = self.group else { return Err(Broken::Group(StreamError::Internal)) };
+        match self.passes(self.owed.len(), left) {
+            Some(0) => {}
+            Some(count) if count < self.owed.len() || left == 0 => self.owed = self.owed.as_slice().split_at(count.min(self.owed.len())).1.to_vec(),
+            _ => {
+                self.owed = Vec::new();
+                self.has_frames = self.has_frames || left == 0;
+                self.at = if left == 0 { At::Frame } else { At::Body(left) };
+                return Ok(true);
+            }
+        }
         match engine.write_frame(group, Frame { bytes: self.owed.as_slice(), left, time: self.time }) {
             Some(Taken::All) => {
                 self.owed = Vec::new();
@@ -324,13 +397,22 @@ impl GroupIn {
     /// Gives how many bytes the engine took.
     fn write(&mut self, engine: &mut Engine, bytes: &[u8], left: u64) -> Result<usize, Broken> {
         let Some(group) = self.group else { return Err(Broken::Group(StreamError::Internal)) };
+        let mut bytes = bytes;
+        let count = match self.passes(bytes.len(), left) {
+            Some(0) => 0,
+            Some(count) if count < bytes.len() || left == 0 => {
+                bytes = bytes.split_at(count.min(bytes.len())).1;
+                count
+            }
+            _ => return Ok(bytes.len()),
+        };
         let taken = match self.time {
             None => engine.write(group, bytes, left),
             time => engine.write_frame(group, Frame { bytes, left, time }),
         };
         match taken {
-            Some(Taken::All) => Ok(bytes.len()),
-            Some(Taken::Part(count)) => Ok(count),
+            Some(Taken::All) => Ok(count.saturating_add(bytes.len())),
+            Some(Taken::Part(taken)) => Ok(count.saturating_add(taken)),
             None => Err(self.refused(engine, group)),
         }
     }
@@ -354,6 +436,11 @@ impl GroupIn {
     pub fn finish(&mut self, engine: &mut Engine) -> bool {
         self.is_finished = true;
         let Some(group) = self.group else { return true };
+        if self.had.frames > 0 || self.had.bytes > 0 {
+            // The other stream had more of it.
+            engine.cut(group);
+            return true;
+        }
         match (self.at, self.closes) {
             // One that was evicted meanwhile ends there all the same.
             (At::Over, Some(end)) => return engine.came(group).is_none() || engine.finish_at(group, end),

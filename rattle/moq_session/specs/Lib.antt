@@ -9,9 +9,10 @@ pub from Rattle.session_datagrams.specs use Tells
 from Rattle.session_streams.types use stream-Stream
 pub from Rattle.track_ledger.specs use value_at
 from Rattle.session_control.types use Until, access-Access, access-Permit, leave-Course, leave-Leave
+from Rattle.session_feed.types use feeds-TrackFeeds
 from Rattle.session_parts.types use timers-Timers
 from Rattle.std.specs.btree use entries
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, length, ⊤, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], length, ⊤, ◌∷◌, ◌≡◌, ◌⊎◌
 from std.Bool use false, true
 from std.Path use ap
 
@@ -88,9 +89,15 @@ IsEarlier one other result =
 abbrev pub Keeps : session-Session → session-Session → Type 0
 Keeps old new = (new.incoming ≡ old.incoming) × (new.datagrams_in ≡ old.datagrams_in) × (new.leave ≡ old.leave) × (new.is_closed ≡ old.is_closed)
     × (new.access ≡ old.access) × (new.refused ≡ old.refused)
+    × (new.ending ≡ old.ending)
 
+abbrev pub total : List (ℕ × feeds-TrackFeeds) → ℕ
+total [] = 0
+total (it ∷ rest) = length it.1.feeds + total rest
+
+-- How many feeds, whose ends the application has yet to hear of, and so on.
 abbrev pub count : session-Session → ℕ
-count it = length (entries it.incoming) + length (entries it.datagrams_in) + length it.refused
+count it = length it.ending + total (entries it.incoming) + length (entries it.datagrams_in) + length it.refused
 
 -- A step of a session that is over. It ends a track that comes from the peer, or says that the peer refused one, of
 -- which there is one less then, or ends the connection, and has nothing to do only after that. So the connection ends after as

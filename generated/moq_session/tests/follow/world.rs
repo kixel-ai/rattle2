@@ -1,7 +1,7 @@
 //! An endpoint that follows a track, its readers, and the transport between it and a [`Publisher`].
 
 use super::publisher::{Lane, Publisher, byte};
-use moq_session::{Endpoint, Event, Limits, Reader, Since, Step, Stream, Track, Wish};
+use moq_session::{Endpoint, Event, Limits, Reader, Since, Start, Step, Stream, Track, Wish};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What an endpoint and its application are told.
@@ -22,6 +22,27 @@ pub enum Input {
     Advance(u64),
     Unfollow,
     Follow(Option<u64>),
+    /// A subscription by hand, from where to before which group, and its priority.
+    Subscribe(Begin, Option<u64>, i8),
+    /// The one with this stream gets another priority and end, or is over.
+    Update(u64, i8, Option<u64>),
+    Unsubscribe(u64),
+}
+
+/// A [`Start`] that a model can compare.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Begin {
+    Oldest,
+    Newest,
+    At(u64),
+}
+
+/// How a subscription by hand ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Done {
+    Complete,
+    Unsubscribed,
+    Refused(u32),
 }
 
 /// A [`Wish`] that a model can compare.
@@ -221,6 +242,22 @@ impl Follower {
             Input::Advance(now) => self.end.advance(*now),
             Input::Unfollow => self.end.unfollow(self.track),
             Input::Follow(resume) => assert!(self.end.follow("a", None, "v", self.track, *resume)),
+            Input::Subscribe(start, end, priority) => {
+                let start = match start {
+                    Begin::Oldest => Start::Oldest,
+                    Begin::Newest => Start::Newest(None),
+                    Begin::At(at) => Start::At(*at),
+                };
+                let track = self.track;
+                let stream = (self.end).subscribe("a", None, "v", start, *end, *priority, track)?;
+                self.streams.insert(stream.serial(), stream);
+                return Some(stream.serial());
+            }
+            // False if it is over, or about to be.
+            Input::Update(name, priority, end) => {
+                return Some(self.end.update(self.streams[name], *priority, *end).into());
+            }
+            Input::Unsubscribe(name) => self.end.unsubscribe(self.streams[name]),
         }
         None
     }
@@ -350,11 +387,17 @@ pub struct World {
     pub told: Option<Vec<Input>>,
     pub over: Option<u32>,
     pub closed: Option<u32>,
+    /// The subscriptions by hand, and the ends that were told of them.
+    pub manual: BTreeSet<u64>,
+    pub done: BTreeMap<u64, Done>,
 }
 
 impl World {
     pub fn tell(&mut self, follower: &mut Follower, input: Input) -> Option<u64> {
         let found = follower.tell(&input);
+        if let (Input::Subscribe(..), Some(name)) = (&input, found) {
+            self.manual.insert(name);
+        }
         if let Some(told) = &mut self.told {
             told.push(input);
         }
@@ -426,10 +469,21 @@ impl World {
                 }
                 Event::Close(code) => self.closed = Some(code),
                 Event::Setup(_) => {}
+                Event::Complete(stream) => self.is_done(stream, Done::Complete),
+                Event::Unsubscribed(stream) => self.is_done(stream, Done::Unsubscribed),
+                Event::Refused(stream, code) => self.is_done(stream, Done::Refused(code)),
                 _ => panic!("nobody asked for that"),
             }
         }
         panic!("the endpoint is busy for good");
+    }
+
+    fn is_done(&mut self, stream: Stream, how: Done) {
+        assert!(
+            self.manual.remove(&stream.serial()),
+            "it ended twice, or never was"
+        );
+        self.done.insert(stream.serial(), how);
     }
 
     /// Takes what the endpoint has to write, unless it `is_stuck`.

@@ -393,6 +393,14 @@ impl Timeline {
         'gaps: while self.pop_gap(woken) {}
     }
 
+    /// More groups come after all.
+    #[total]
+    pub fn go_on(&mut self)
+        ensures { (self.new.gaps ≡ self.old.gaps) × (self.new.groups ≡ self.old.groups) }
+    {
+        self.tail.reopen();
+    }
+
     /// Gives up on the gap that is there for the longest.
     #[total]
     pub fn pop_gap(&mut self, woken: &mut Vec<u64>) -> bool

@@ -4,24 +4,34 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.session_feed.crate.given use
     feed-impl-Feed-forgo-given, feed-impl-Feed-give_up-given, feed-impl-Feed-known-given, feed-impl-Feed-mend-given,
-    feed-impl-Feed-mend_one-given, feed-impl-Feed-owed-given,
-    feed-impl-Feed-sift-given, judge-judge-given, judge-wanted-given, starts-rest-given
-from Rattle.session_feed.specs use by_any, by_one
-from RattleGenerated.Prelude use length, ◌||◌, ◌≡◌
+    feed-impl-Feed-mend_one-given, feed-impl-Feed-look-given, feed-impl-Feed-lose-given,
+    feed-impl-Feed-recall-given, feed-impl-Feed-sift-given, feeds-impl-Rest-a-free-given, feeds-look-given, judge-judge-given, judge-wanted-given, starts-rest-given
+from Rattle.session_feed.specs use by_any, by_feeds, by_one, owed_by
+from RattleGenerated.Prelude use false, length, ◌||◌, ◌≡◌
 
 -- Up to `until`, whoever was looked at owes all or none, and the rest decides for all alike.
-abbrev pub feed-impl-Feed-owed {𝓁} : feed-impl-Feed-owed-given {𝓁, _}
-feed-impl-Feed-owed = record {
+abbrev pub feed-impl-Feed-look {𝓁} : feed-impl-Feed-look-given {𝓁, _}
+feed-impl-Feed-look = record {
   fills = λ now. (now.key < 2 ^ 64 - 1 → now.key < now.until)
       × ((it : ℕ) → now.key ≤ it → it < now.until
         → (by_one now.self.now.main it || by_any now.self.now.fills it) ≡ (now.is_owed || by_any now.fills-iterator it));
 }
 
+abbrev pub feeds-look {𝓁} : feeds-look-given {𝓁, _}
+feeds-look = record {
+  feeds = λ now. (now.key < 2 ^ 64 - 1 → now.key < now.until)
+      × ((it : ℕ) → now.key ≤ it → it < now.until
+        → by_feeds now.args.feeds.now it ≡ (now.is_owed || by_feeds now.feeds-iterator it));
+}
+
+abbrev pub feeds-impl-Rest-a-free {𝓁} : feeds-impl-Rest-a-free-given {𝓁, _}
+feeds-impl-Rest-a-free = record { owed = λ now. now.args.from ≤ now.from; owed-measure = λ now. now.to - now.from; }
+
 -- Up to `until`, none that was looked at owes any.
 abbrev pub judge-judge {𝓁} : judge-judge-given {𝓁, _}
 judge-judge = record {
   fills = λ now. (now.key < 2 ^ 64 - 1 → now.key < now.until)
-      × ((it : ℕ) → now.key ≤ it → it < now.until → by_any now.args.fills.now it ≡ by_any now.fills-iterator it);
+      × ((it : ℕ) → now.key ≤ it → it < now.until → (owed_by now.rest it ≡ false) × (by_any now.args.fills.now it ≡ by_any now.fills-iterator it));
 }
 
 abbrev pub judge-wanted {𝓁} : judge-wanted-given {𝓁, _}
@@ -51,3 +61,9 @@ feed-impl-Feed-mend = record { torn = λ _. 0 ≤ 0; torn-measure = λ now. leng
 
 abbrev pub feed-impl-Feed-mend_one {𝓁} : feed-impl-Feed-mend_one-given {𝓁, _}
 feed-impl-Feed-mend_one = record { gaps = λ _. 0 ≤ 0; }
+
+abbrev pub feed-impl-Feed-lose {𝓁} : feed-impl-Feed-lose-given {𝓁, _}
+feed-impl-Feed-lose = record { free = λ _. 0 ≤ 0; free-measure = λ now. 2 ^ 64 - now.key; }
+
+abbrev pub feed-impl-Feed-recall {𝓁} : feed-impl-Feed-recall-given {𝓁, _}
+feed-impl-Feed-recall = record { owed = λ _. 0 ≤ 0; owed-measure = λ now. now.next - now.from; }

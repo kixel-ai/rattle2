@@ -21,18 +21,19 @@ from Rattle.moq_session.crate.given use
     life-life_cases-given,
     hear-impl-Session-recv_message-given,
     incoming-impl-Session-end_asker-given, incoming-impl-Session-end_feed-given, incoming-impl-Session-open_groups-given,
-    incoming-impl-Session-release-given, incoming-impl-Session-skip_groups-given,
+    incoming-impl-Session-release-given, incoming-impl-Session-skip_groups-given, incoming-impl-Session-turn-given,
     serve-impl-Session-retune-given, serve-impl-Session-withdraw-given,
     session-impl-Session-close-given,
-    session-impl-Session-evicted-given, session-impl-Session-is_quiet-given,
+    session-impl-Session-evicted-given, session-impl-Session-is_quiet-given, session-impl-Session-last_feed-given,
     naming-number-given, naming-impl-Scene-agree-given, naming-impl-Scene-read-given, naming-impl-Scene-read_one-given,
     naming-impl-Scene-found-given, naming-impl-Scene-rest-given, naming-impl-Scene-unlist-given, naming-list_cases-given,
     listing-impl-Session-hear_tracks-given, listing-impl-Session-lose-given, listing-impl-Session-meet_listings-given,
     listing-impl-Session-unpublish-given, listing-impl-Session-unpublish_datagrams-given, listing-impl-Session-wake_listings-given,
     track_ledger-table-Table-is_parametric-goal
-from Rattle.moq_session.specs use Keeps, Tells, Whole
+from Rattle.moq_session.specs use Keeps, Tells, Whole, count
+from Rattle.std.specs.btree use entries
 from native.List use length-map
-from RattleGenerated.Prelude use Some, length, ◌-◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use Some, [], length, ◌-◌, ◌≡◌, ◌≤◌
 
 -- A bound on how many there are says nothing of what they are.
 pub track_ledger-table-Table-is_parametric {𝓁} : track_ledger-table-Table-is_parametric-goal {𝓁}
@@ -43,6 +44,13 @@ incoming-impl-Session-release = record { streams = λ now. Whole now.self.old; }
 
 abbrev pub incoming-impl-Session-skip_groups {𝓁} : incoming-impl-Session-skip_groups-given {𝓁, _}
 incoming-impl-Session-skip_groups = record { streams = λ now. Whole now.self.old; }
+
+abbrev pub incoming-impl-Session-turn {𝓁} : incoming-impl-Session-turn-given {𝓁, _}
+incoming-impl-Session-turn = record {
+  lost = λ _. 0 ≤ 0;
+  lost-measure = λ now. length now.lost-iterator;
+  feeds = λ now. Whole now.self.old;
+}
 
 abbrev pub incoming-impl-Session-end_asker {𝓁} : incoming-impl-Session-end_asker-given {𝓁, _}
 incoming-impl-Session-end_asker = record { streams = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old; }
@@ -69,6 +77,8 @@ abbrev pub session-impl-Session-close {𝓁} : session-impl-Session-close-given 
 session-impl-Session-close = record {
   streams = λ _. 0 ≤ 0;
   streams-measure = λ now. length now.streams.places;
+  held = λ _. 0 ≤ 0;
+  held-measure = λ now. length now.held-iterator;
 }
 
 abbrev pub session-impl-Session-evicted {𝓁} : session-impl-Session-evicted-given {𝓁, _}
@@ -82,6 +92,15 @@ session-impl-Session-advance = record {
 
 abbrev pub session-impl-Session-is_quiet {𝓁} : session-impl-Session-is_quiet-given {𝓁, _}
 session-impl-Session-is_quiet = record { streams = λ _. 0 ≤ 0; }
+
+abbrev pub session-impl-Session-last_feed {𝓁} : session-impl-Session-last_feed-given {𝓁, _}
+session-impl-Session-last_feed = record {
+  tracks = λ now. Whole now.self.old × (count now.self.old ≤ count now.args.self.old)
+    × (now.self.old.leave ≡ now.args.self.old.leave) × (now.self.old.is_closed ≡ now.args.self.old.is_closed)
+    × (now.self.old.datagrams_in ≡ now.args.self.old.datagrams_in) × (now.self.old.refused ≡ now.args.self.old.refused)
+    × (now.self.old.ending ≡ []);
+  tracks-measure = λ now. length (entries now.self.incoming);
+}
 
 abbrev pub listing-impl-Session-unpublish {𝓁} : listing-impl-Session-unpublish-given {𝓁, _}
 listing-impl-Session-unpublish = record { gone = λ now. Whole now.self.old; }

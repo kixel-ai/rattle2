@@ -15,7 +15,7 @@ Steps once [moq-dev/moq#13783](https://github.com/moq-dev/moq/issues/13783) land
 - Verify all unique regression vectors from [`parity/auth`](/parity/auth) are covered by `moq-dev/moq`'s permanent Rust and JS auth tests.
 - Add pinned `[external.*]` entries in root [`snek.toml`](/snek.toml) pointing at the landed `moq-dev/moq` commit SHA for any moved foundation crates (`kio`, `paths`, `kixel_net`) still depended on by ungraduated `rattle2` crates (`moq_wire`, `moq_route`, `moq_session`, `kongest`, etc.), and delete their duplicate `rattle/` copies here so one canonical copy exists. (`record` is bundled inside `snek` by [standalone `snek`](/quest/m9/graduate/snek-standalone.md), so neither `moq` nor `rattle2` duplicates it or depends back on `rattle2`.)
 - Delete `rattle/moq_auth`, `generated/moq_auth`, `parity/auth`, and `[upstream.moq.pins].auth` from [`snek.toml`](/snek.toml) (plus `rattle/moq_auth/src/{cases,leases}.rt` from [`flake.nix`](/flake.nix) `rustfmt.includes`).
-- Update [`quest.toml`](/quest.toml), [`Cargo.toml`](/Cargo.toml), [`ffi/`](/ffi) (retiring duplicate `ffi` scaffolding once `moq` owns it), [`rattle/stdlib32/catalog.txt`](/rattle/stdlib32/catalog.txt), and [`README.md`](/README.md).
+- Update [`quest.toml`](/quest.toml), [`Cargo.toml`](/Cargo.toml), [`ffi/`](/ffi) (retiring duplicate `ffi` scaffolding once `moq` owns it), and [`README.md`](/README.md).
 - Re-prove affected crates, upload updated MIR to `mir.moq.dev`, and verify `just ci` and `just drift` pass with `moq_auth` gone from drift tracking.
 
 ## Waiting

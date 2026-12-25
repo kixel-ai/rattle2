@@ -11,6 +11,7 @@
     )
 )]
 
+mod affected;
 mod c;
 mod cores;
 mod drive;
@@ -132,6 +133,13 @@ enum Task {
         /// Also keep the MIR of each program that we translate, and write its hash and the interpreter's answers to its folder
         #[arg(long, group = "mode")]
         write: bool,
+        /// Take any crate, and also each program that we translate which uses one of these and whose folder has the MIR of
+        /// other sources
+        #[arg(long, requires = "write")]
+        affected: bool,
+        /// Then upload the MIR of those programs, as `upload` does
+        #[arg(long, requires = "write", conflicts_with_all = ["json", "raw"])]
+        upload: bool,
         /// The same, but write nothing there, and fail if that isn't what the folder has
         #[arg(long, group = "mode")]
         check: bool,
@@ -1003,14 +1011,7 @@ fn fetch(words: &[String]) -> Result<()> {
         }
     }
     for folder in &folders {
-        let path = repo
-            .root
-            .join("rattle")
-            .join(folder)
-            .join("mir")
-            .join(repo::SOURCES_FILE);
-        let was = fs::read_to_string(&path).unwrap_or_default();
-        if was != sources.of(&manifest, folder)? {
+        if affected::is_stale(&repo, &manifest, &mut sources, folder)? {
             stale.extend(manifest.kept_in(folder));
         }
     }
@@ -1060,12 +1061,18 @@ fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
     if !ran.0.ok {
         return finish(ran, false, false);
     }
+    release(&host, &folders)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Uploads what Git has the hashes of for these programs, which a run here just proved.
+fn release(host: &Host, folders: &[String]) -> Result<()> {
     let releases = Releases::of(&host.manifest.root().repository);
     for (kind, mirs) in [
         (mir::Kind::Mir, &host.mirs),
         (mir::Kind::Lines, &host.lines),
     ] {
-        let named = committed(&host.repo, &host.manifest, &folders, kind)?;
+        let named = committed(&host.repo, &host.manifest, folders, kind)?;
         let uploaded = releases.upload(&named, mirs)?;
         let shown = kind.shown();
         if !uploaded.is_empty() {
@@ -1074,7 +1081,7 @@ fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
             println!("the releases have the {shown} of all {}", named.len());
         }
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(())
 }
 
 /// The folder of `snek` in it.
@@ -1218,6 +1225,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             chosen,
             no_cache,
             write,
+            affected,
+            upload,
             check,
             executable,
             o3,
@@ -1262,6 +1271,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 let (chains, foreign) = host.without_images(host.all()?)?;
                 left_out = foreign;
                 chains
+            } else if affected {
+                let folders = affected::folders(&host.repo, &host.manifest, &chosen.crates)?;
+                let chains = folders.iter().map(|it| host.chain(it));
+                chains.collect::<Result<_>>()?
             } else {
                 let chains = host.chains(&chosen.crates)?;
                 ensure!(
@@ -1281,7 +1294,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if let Ok((outcome, _)) = &mut ran {
                 outcome.notes.extend(left_out);
             }
-            finish(ran?, chosen.json, raw)
+            let done = finish(ran?, chosen.json, raw)?;
+            if upload && done == ExitCode::SUCCESS {
+                let programs: Vec<_> = chains.into_iter().filter_map(|it| it.program).collect();
+                release(&host, &programs)?;
+            }
+            Ok(done)
         }
         Task::Status { chosen, target } => {
             let host = Host::open()?;

@@ -49,6 +49,7 @@ use repo::Repo;
 use report::{Failure, Line, Note, Outcome};
 use sandbox::Sandbox;
 use serde::Serialize;
+use snek::cases::{self, Case};
 use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, name_of};
@@ -239,9 +240,10 @@ enum Task {
     ///
     /// Gets each original from its pinned commit. Exits with 1 if any differs.
     Parity(oracle::Parity),
-    /// Record what the originals answer, which `just ci` compares with the ports
+    /// Pick the cases in `mir/cases.txt` again, and record what the originals answer to them
     ///
-    /// Without a CRATE, does so for all that have `answers` in their snek.toml.
+    /// Those reach all the code that random inputs do. The interpreter answers the others in `prove --write`, which fails if it
+    /// answers one of an original's otherwise. Without a CRATE, does so for all. This needs x86-64 Linux.
     Record {
         #[arg(value_name = "CRATE")]
         crates: Vec<String>,
@@ -372,7 +374,7 @@ enum Answers {
 struct Before {
     folder: String,
     sources: String,
-    cases: String,
+    cases: Vec<Case>,
 }
 
 /// All that a command needs of this checkout and host.
@@ -646,10 +648,25 @@ impl Host {
             // Before the crates are read, so that an edit after this shows below.
             let printing = match &chain.program {
                 Some(folder) if answers != Answers::Skip => {
-                    let cases = self.repo.cases(&format!("rattle/{folder}"))?;
+                    let wanted = repo::wanted(&self.manifest, folder)?;
+                    let cases = self.repo.cases(folder)?;
+                    let mut inputs = BTreeMap::new();
+                    for (function, short) in
+                        wanted.interpreted.iter().zip(cases::functions(&wanted))
+                    {
+                        let own = cases::inputs(&cases, short);
+                        // Before a crate's first MIR, nothing can pick any.
+                        ensure!(
+                            !own.is_empty() || answers == Answers::Write,
+                            "rattle/{folder}/{} has no input of {function}. Run `just record {}`",
+                            cases::PATH,
+                            name_of(folder)
+                        );
+                        inputs.insert(function.clone(), self.store.add_bytes(own.as_bytes())?);
+                    }
                     let printing = Printing {
-                        wanted: repo::wanted(&self.manifest, folder)?,
-                        cases: self.store.add_bytes(cases.as_bytes())?,
+                        wanted,
+                        cases: inputs,
                     };
                     befores.push(Before {
                         folder: folder.clone(),
@@ -912,7 +929,7 @@ impl Host {
             sources_after == before.sources,
             "a source of {folder} changed while it was proved, so prove it again"
         );
-        let mut beside = vec![("cases.txt".to_owned(), before.cases.clone())];
+        let mut beside = Vec::new();
         if let Some(c) = self.manifest.c(&before.folder) {
             c::check(&self.repo.root.join(&folder), c, &package.interface)?;
         }
@@ -921,12 +938,26 @@ impl Host {
             beside.push(("shown.mir".to_owned(), text));
         }
         let program = self.mirs.add(&json)?;
-        for ((_, name), ran) in wanted.ran().zip(ran) {
+        let mut answered = BTreeMap::new();
+        for ((function, name), ran) in wanted.ran().zip(ran) {
             let text = read(ran)?;
-            if name == "calls.txt" {
+            if wanted.calls.as_ref() == Some(function) {
                 check_calls(&wanted, &folder, &text)?;
+                beside.push((name, text));
+            } else {
+                let short = answers::short(function);
+                let is_new = answered.insert(short.to_owned(), text).is_none();
+                ensure!(
+                    is_new,
+                    "{folder} has two functions `{short}`, whose cases look the same"
+                );
             }
-            beside.push((name, text));
+        }
+        let mut cases = before.cases.clone();
+        cases::answer(&mut cases, &answered)
+            .with_context(|| format!("{folder}/{}", cases::PATH))?;
+        if !cases.is_empty() {
+            beside.push((cases::FILE.to_owned(), cases::write(&cases)));
         }
         beside.push((repo::SOURCES_FILE.to_owned(), before.sources.clone()));
         // This comes last, so that it stands beside no older files if this stops before.

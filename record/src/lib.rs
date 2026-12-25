@@ -1,10 +1,15 @@
-//! Replays the calls in a crate's `mir/calls.txt`, by the same script that Rattle's interpreter ran.
+//! Replays what Rattle's interpreter recorded of a crate: the calls in its `mir/calls.txt`, by the same script that the
+//! interpreter ran, and the cases in its `mir/cases.txt`.
 
 #[path = "../../rattle/record/src/calls.rt"]
 #[rustfmt::skip]
 mod calls;
+mod cases;
+#[cfg(test)]
+mod test;
 
 pub use calls::{Log, Show};
+pub use cases::{Case, cases, every, has_only, replay};
 pub use marks::partial;
 use std::sync::{Mutex, PoisonError};
 

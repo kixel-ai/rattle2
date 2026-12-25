@@ -1,36 +1,8 @@
-//! Compares the translation with the answers of Rattle's interpreter, which `rattle/mir.sh` wrote.
+//! Compares the translation with the answers of Rattle's interpreter, which `just mir` wrote.
 
-/// On each case, in a block of its own so that a sanitizer sees a read past the end. Miri would take hours for all, so it
-/// has only every `every`th.
-#[track_caller]
-fn agrees(answers: &str, function: fn(&[u8]) -> u64, every: usize) {
-    let cases = include_str!("../../../rattle/moq_session/mir/cases.txt");
-    assert_eq!(cases.lines().count(), answers.lines().count());
-    assert!(answers.lines().count() > 100);
-    for (index, (case, answer)) in cases.lines().zip(answers.lines()).enumerate() {
-        if cfg!(miri) && (index % every != 0 || case.len() > 2 * 60) {
-            continue;
-        }
-        let bytes: Box<[u8]> = (0..case.len() / 2)
-            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        assert_eq!(function(&bytes).to_string(), answer, "{case}");
-    }
-}
+const CASES: &str = include_str!("../../../rattle/moq_session/mir/cases.txt");
 
-macro_rules! agree {
-    ($($name:ident / $every:literal)*) => {$(
-        #[test]
-        fn $name() {
-            let answers = include_str!(concat!("../../../rattle/moq_session/mir/", stringify!($name), ".txt"));
-            agrees(answers, moq_session::$name, $every);
-        }
-    )*};
-}
-
-agree! {
-    pair_cases / 24 peer_cases / 24 announce_cases / 120 life_cases / 24 list_cases / 48 frame_cases / 48 serve_cases / 48 time_cases / 48 feed_cases / 24
-}
+record::agree! { CASES, moq_session: announce_cases pair_cases peer_cases feed_cases frame_cases life_cases list_cases serve_cases time_cases }
 
 /// Fewer with debug checks, where all of them come close to the CPU time that `snek test` lets a test binary have.
 const COUNT: u32 = if cfg!(debug_assertions) { 1000 } else { 5000 };

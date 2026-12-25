@@ -9,11 +9,11 @@ use parity_qmux::harness::Script;
 use swole::bench;
 
 fn all() -> Vec<Case> {
-    let recorded = include_str!("../../../rattle/qmux/moq.txt");
+    let recorded = include_str!("../../../rattle/qmux/mir/cases.txt");
     let pair = |it: &Script| {
         cases::pair(
             &format!("qmux/{}", it.name),
-            cases::of_all(recorded),
+            cases::of(recorded, it.name),
             it.kuic,
             it.port,
         )

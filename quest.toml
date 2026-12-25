@@ -150,6 +150,7 @@ paths = [
   "rattle/rbsp/mir/**",
   "rattle/slab/mir/**",
   "rattle/spike/mir/**",
+  "record/**",
   "rust-toolchain.toml",
   "snek-ffi/*/Cargo.toml",
   "snek.toml",
@@ -157,7 +158,7 @@ paths = [
 ]
 after = ["mir"]
 # `plans` has those of `parity`.
-run = "cargo test -p mir2rs -p migrate -p rattle-ir -p snek"
+run = "cargo test -p mir2rs -p migrate -p rattle-ir -p record -p snek"
 
 # That the kernel of `snek` in Rattle says the same as `snek`: of each crate here, of made-up ones, and of plans that lie. It hashes the
 # files of all crates, so it runs after an edit of any.
@@ -236,11 +237,9 @@ paths = [
   "rattle/h264_transform/src/calls.rt",
   "rattle/h264_transform/src/cases.rt",
   "rattle/moq_track/mir/**",
-  "rattle/moq_track/moq.txt",
   "rattle/moq_track/snek.toml",
   "rattle/moq_track/src/calls.rt",
   "rattle/moq_wire/mir/**",
-  "rattle/moq_wire/moq.txt",
   "rattle/moq_wire/snek.toml",
   "rattle/moq_wire/src/calls.rt",
   "rattle/spike/lines.sha256",
@@ -603,14 +602,11 @@ paths = [
   "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/moq_auth/mir/**",
-  "rattle/moq_auth/moq.txt",
   "rattle/moq_auth/src/cases.rt",
   "rattle/moq_auth/src/leases.rt",
   "rattle/moq_mux_core/mir/**",
-  "rattle/moq_mux_core/moq.txt",
   "rattle/moq_mux_core/src/cases.rt",
   "rattle/moq_wire/mir/**",
-  "rattle/moq_wire/moq.txt",
   "rattle/slab/mir/**",
   "record/**",
   "rust-toolchain.toml",

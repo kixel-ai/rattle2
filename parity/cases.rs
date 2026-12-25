@@ -30,19 +30,17 @@ impl Case {
     }
 }
 
-/// The inputs of lines such as `claims 0a0a 7`: a kind, an input and its answer.
-#[allow(dead_code, reason = "each harness needs one of these")]
-pub fn of_kind(recorded: &str, kind: &str) -> Vec<Vec<u8>> {
-    let own = recorded
-        .lines()
-        .filter_map(|it| it.strip_prefix(kind)?.strip_prefix(' '));
+/// The inputs of a script in a `mir/cases.txt` that the original answered, with lines such as `claims_cases 0a0a 7 oracle` for
+/// `claims`.
+pub fn of(recorded: &str, script: &str) -> Vec<Vec<u8>> {
+    let answered = recorded.lines().filter(|it| it.contains(" oracle"));
+    let own = answered.filter_map(|it| {
+        let rest = it.strip_prefix(script)?;
+        rest.strip_prefix("_cases")
+            .unwrap_or(rest)
+            .strip_prefix(' ')
+    });
     own.map(input).collect()
-}
-
-/// The inputs of lines such as `0a0a 7 9`: an input for all kinds, and the answer of each.
-#[allow(dead_code, reason = "the same")]
-pub fn of_all(recorded: &str) -> Vec<Vec<u8>> {
-    recorded.lines().map(input).collect()
 }
 
 fn input(line: &str) -> Vec<u8> {

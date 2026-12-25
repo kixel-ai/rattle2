@@ -5,33 +5,45 @@ use said::long::{PREFIX, escape, header, header_of, sets};
 
 mod said;
 
-const RECORDED: &str = include_str!("../../../rattle/kodecs_h265/kodecs.txt");
+const CASES: &str = include_str!("../../../rattle/kodecs_h265/mir/cases.txt");
 
-/// The stream of a line, and what kodecs says of it.
-fn input(line: &str) -> (Box<[u8]>, u64) {
-    let [_, hex, answer] = line.split(' ').collect::<Vec<_>>()[..] else {
-        panic!("{line} has other than 3 parts")
-    };
-    let bytes = (0..hex.len() / 2)
-        .map(|it| u8::from_str_radix(&hex[2 * it..2 * it + 2], 16).expect("hexadecimal"));
-    (bytes.collect(), answer.parse().expect("a hash"))
-}
-
+/// The shortest stream of only good units, with each set and a slice.
 fn first() -> Box<[u8]> {
-    input(RECORDED.lines().next().expect("a stream")).0
+    let mut inputs = record::every(CASES, "stream").map(|it| it.input);
+    let is_whole = |bytes: &Box<[u8]>| {
+        let mut parser = Parser::new(1 << 20);
+        let mut units = Units::new(bytes);
+        let mut slices = 0;
+        while let Ok(Some(nalu)) = units.next(1 << 20) {
+            let is_good = match nalu.kind() {
+                32 => parser.parse_vps(&nalu) == Ok(0),
+                33 => parser.parse_sps(&nalu) == Ok(0),
+                34 => parser.parse_pps(&nalu) == Ok(0),
+                0..=31 => {
+                    slices += 1;
+                    let header = parser.parse_slice(&nalu);
+                    header.is_ok_and(|it| !it.dependent_slice_segment_flag)
+                }
+                _ => true,
+            };
+            if !is_good {
+                return false;
+            }
+        }
+        slices > 0 && parser.vps(0).is_some()
+    };
+    inputs.find(is_whole).expect("a stream with a slice")
 }
 
+/// All that kodecs says of a stream, of which `stream_cases` answers another hash.
 #[test]
-fn real_h265_agrees() {
-    let list = include_str!("miri/real_h265_agrees.txt");
-    for [line] in chosen::lines(list, &[[RECORDED]], chosen::of_script) {
-        let (bytes, answer) = input(line);
-        let said = said::stream(&bytes);
-        assert_eq!(said::hash(said.as_bytes()), answer, "{bytes:02x?}\n{said}");
-    }
+fn stream() {
+    record::replay(CASES, "stream", |bytes| {
+        said::hash(said::stream(bytes).as_bytes())
+    });
 }
 
-/// As a caller would, with the first stream of kodecs' tests.
+/// As a caller would, with one of kodecs' streams.
 #[test]
 fn h265_sets_come_before_slices() {
     let bytes = first();

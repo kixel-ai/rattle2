@@ -83,7 +83,7 @@ pub(crate) fn check(
         // A smaller one says why it was refused.
         accepted += u64::from(answer > 16);
         if at < keep {
-            write!(lines, "{target} ").expect("a string");
+            write!(lines, "{target}_cases ").expect("a string");
             bytes
                 .iter()
                 .for_each(|it| write!(lines, "{it:02x}").expect("a string"));

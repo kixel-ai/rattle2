@@ -136,7 +136,7 @@ pub fn print(random: &mut Pcg64Mcg, scripts: &[Script], count: usize, longest: u
                 })
                 .max_by_key(|it| run(it).len())
                 .expect("a few");
-            println!("{name} {} {}", hex(&script), mix(1, &run(&script)));
+            println!("{name}_cases {} {}", hex(&script), mix(1, &run(&script)));
         }
     }
 }

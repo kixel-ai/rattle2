@@ -244,6 +244,6 @@ fn record() {
             .fold(1_u64, |hash, it| {
                 hash.wrapping_mul(31).wrapping_add(u64::from(it))
             });
-        println!("{name} {hex} {hash}");
+        println!("{name}_cases {hex} {hash}");
     }
 }

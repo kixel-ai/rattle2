@@ -11,11 +11,9 @@ from programs import PROGRAMS
 
 def compare(module, program, engine):
     """What is wrong in an engine, as text."""
-    cases = program.cases()
     wrongs = []
     for name, answer in program.answers.items():
-        expected = program.expected(name)
-        assert len(expected) == len(cases) > 0
+        cases, expected = program.cases(name)
         try:
             found = engine(module).answers(answer, cases)
         except Invalid as error:
@@ -40,7 +38,7 @@ def main():
     failures = []
     for program, engine, size, wrong in jobs:
         failures += wrong.result()
-        answers = len(program.cases()) * len(program.answers)
+        answers = sum(len(program.cases(it)[0]) for it in program.answers)
         print(f"{program.name} in {engine.__name__}: {size} bytes, {answers} answers, {'wrong' if wrong.result() else 'all right'}")
     if failures:
         sys.exit("\n".join(failures))

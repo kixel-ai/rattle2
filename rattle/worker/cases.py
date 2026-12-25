@@ -22,7 +22,7 @@ edges = [b"", b"\0", b"\xff", b"\x7f\x80", bytes(range(256)), bytes(range(255)) 
 edges += [bytes([byte]) * 5 for byte in (1, 2, 3, 4, 9, 10, 32, 254)]
 for case in HAND_OVERS:
     pairs = [it.split("/") for it in case.split()]
-    edges.append(bytes(int(what) + 16 * int(whom) for what, whom in pairs))
+    print("worker_cases", bytes(int(what) + 16 * int(whom) for what, whom in pairs).hex(), "keep")
 lengths = [random.randrange(1, 80) for _ in range(180)] + [random.randrange(80, 600) for _ in range(6)]
 for case in edges + [random.randbytes(length) for length in lengths]:
     print(case.hex())

@@ -159,20 +159,21 @@ async function comb(all, host, files) {
 	return { filter_in_place: { there: timed(runs) } };
 }
 
-/** Gives each function all of the cases, of which each call copies the bytes that it lends. Those for the clock are each fifth one. */
+/** Gives each function its cases, of which each call copies the bytes that it lends. Those for the clock are each fifth one. */
 async function cases(all, host, { mir, functions }) {
-	const lines = async (name) => (await host.text(`${mir}/${name}.txt`)).split("\n").slice(0, -1);
-	const inputs = (await lines("cases")).map((it) => Uint8Array.from(it.match(/../g) ?? [], (it) => Number.parseInt(it, 16)));
-	const some = inputs.filter((_, it) => it % 5 === 0);
+	const rows = (await host.text(`${mir}/cases.txt`)).split("\n").map((it) => it.split(" "));
 	const found = {};
 	for (const name of functions) {
+		const own = rows.filter((it) => it[0] === name);
+		const inputs = own.map((it) => Uint8Array.from(it[1].match(/../g) ?? [], (it) => Number.parseInt(it, 16)));
+		const some = inputs.filter((_, it) => it % 5 === 0);
 		const runs = {};
 		for (const [kind, { call }] of Object.entries(all)) {
 			runs[kind] = () => {
 				for (let it = 0; it < some.length; it++) call(name, some[it]);
 			};
 		}
-		const answers = await lines(name);
+		const answers = own.map((it) => it[2]);
 		for (const [kind, { call }] of Object.entries(all)) {
 			same(`${name} of ${kind}`, [answers, inputs.map((it) => plain(call(name, it)))]);
 		}

@@ -196,7 +196,9 @@ fn printing_sees_the_types_of_the_crates_below() {
 fn the_interpreter_sees_only_what_a_function_reaches() {
     let mut plan = Plan::new();
     let mut printing = printing();
-    printing.wanted.interpreted.push("b::m::g_cases".to_owned());
+    let more = "b::m::g_cases".to_owned();
+    printing.wanted.interpreted.push(more.clone());
+    printing.cases.insert(more, file("more"));
     let crates = stacked(&[library("a"), program("b")]);
     plan.add(&crates, &PROVE, &logic(), &tools(), Some(&printing))
         .unwrap();
@@ -211,7 +213,8 @@ fn the_interpreter_sees_only_what_a_function_reaches() {
         panic!()
     };
     assert!(steps.iter().map(|it| it.0).eq(ran.iter().map(|it| it.0)));
-    for ((id, step), name) in steps.into_iter().zip(["f_cases", "g_cases"]) {
+    let each = [("f_cases", "cases"), ("g_cases", "more")];
+    for ((id, step), (name, cases)) in steps.into_iter().zip(each) {
         let slice = format!("/proofs/b.{name}.slice");
         let sees: Vec<_> = step.inputs.keys().map(String::as_str).collect();
         let expected = [
@@ -222,6 +225,7 @@ fn the_interpreter_sees_only_what_a_function_reaches() {
         ];
         assert_eq!(sees, expected);
         assert_eq!(step.inputs[&slice], From::Step(print));
+        assert_eq!(step.inputs["/proofs/cases.txt"], From::File(file(cases)));
         assert!(plan.aims().last().unwrap().needs.contains(&id));
     }
 }
@@ -457,8 +461,7 @@ fn only_a_count_outlives_its_run() {
     let programs = Programs {
         crate_name: "b".to_owned(),
         programs: ["now", "base"].map(crate::simulate::file).into(),
-        cases: crate::simulate::file("cases"),
-        entries: 2,
+        cases: ["f", "g"].map(crate::simulate::file).into(),
         lacks: vec![1],
     };
     let mut plan = Plan::new();
@@ -477,7 +480,10 @@ fn only_a_count_outlives_its_run() {
         assert_eq!(step.kind.is_reusable(), is_reusable);
         assert!(step.kind.proof().is_none() && step.outputs == [MEASURED]);
         let inputs: Vec<_> = step.inputs.keys().map(String::as_str).collect();
-        assert_eq!(inputs, ["/cases.txt", "/programs/0", "/programs/1"]);
+        assert_eq!(
+            inputs,
+            ["/cases/0.txt", "/cases/1.txt", "/programs/0", "/programs/1"]
+        );
     }
 }
 

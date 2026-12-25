@@ -99,12 +99,9 @@ impl Crate {
         })
     }
 
-    /// The functions that Rattle's interpreter ran on each line of `mir/cases.txt`, but those that only a program of the tests has.
+    /// The functions that Rattle's interpreter ran on lines of `mir/cases.txt`, but those that only a program of the tests has.
     pub fn recorded(&self) -> Result<Vec<String>, String> {
-        let is_recorded = |it: &&String| {
-            let file = self.folder.join(format!("mir/{}.txt", end(it)));
-            file.exists() && self.package.program.functions.contains_key(*it)
-        };
+        let is_recorded = |it: &&String| self.package.program.functions.contains_key(*it);
         Ok(self
             .interpreted
             .iter()

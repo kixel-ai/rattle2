@@ -2,38 +2,17 @@
 
 use slab::{SliceRef, StreamSlab};
 
-fn agrees(function: fn(&[u8]) -> u64, answers: &str) {
-    let cases = include_str!("../../../rattle/slab/mir/cases.txt");
-    assert_eq!(cases.lines().count(), 203);
-    assert_eq!(answers.lines().count(), 203);
-    for (case, answer) in cases.lines().zip(answers.lines()) {
-        // Miri would take hours for the long ones.
-        if cfg!(miri) && case.len() > 2 * 24 {
-            continue;
-        }
-        let bytes: Vec<u8> = (0..case.len() / 2)
-            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        // It is 0 if a byte changed that a reader still has.
-        assert_ne!(answer, "0", "{case}");
-        assert_eq!(function(&bytes).to_string(), answer, "{case}");
+const CASES: &str = include_str!("../../../rattle/slab/mir/cases.txt");
+
+record::agree! { CASES, slab: cache_cases store_cases }
+
+/// It is 0 if a byte changed that a reader still has.
+#[test]
+fn no_byte_changes() {
+    for function in ["cache_cases", "store_cases"] {
+        let changed = record::cases(CASES, function).find(|it| it.answer == "0");
+        assert_eq!(changed, None);
     }
-}
-
-#[test]
-fn slab_cases() {
-    agrees(
-        slab::store_cases,
-        include_str!("../../../rattle/slab/mir/store_cases.txt"),
-    );
-}
-
-#[test]
-fn slab_cache_cases() {
-    agrees(
-        slab::cache_cases,
-        include_str!("../../../rattle/slab/mir/cache_cases.txt"),
-    );
 }
 
 fn fold(hash: u64, word: u64) -> u64 {
@@ -120,9 +99,6 @@ fn from_safe_rust(bytes: &[u8]) -> u64 {
 }
 
 #[test]
-fn slab_cases_from_safe_rust() {
-    agrees(
-        from_safe_rust,
-        include_str!("../../../rattle/slab/mir/store_cases.txt"),
-    );
+fn store_cases_from_safe_rust() {
+    record::replay(CASES, "store_cases", from_safe_rust);
 }

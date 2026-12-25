@@ -66,14 +66,14 @@ def text_of(data, library=boundary):
 
 def test_spike():
     """The README's function gives what Rattle's interpreter gave."""
-    folder = pathlib.Path("rattle/spike/mir")
-    cases, answers = ((folder / f"{it}.txt").read_text().splitlines() for it in ("cases", "sum"))
-    assert cases and len(cases) == len(answers)
+    rows = [it.split(" ") for it in pathlib.Path("rattle/spike/mir/cases.txt").read_text().splitlines()]
+    cases = [it[1:3] for it in rows if it[0] == "sum"]
+    assert cases
 
     def sum(data):
         return spike.sum_of(spike.Summable.try_from_bytes(bytes_of(data, spike)))
 
-    for case, answer in zip(cases, answers):
+    for case, answer in cases:
         assert sum(bytes.fromhex(case)) == int(answer), case
     assert sum(b"rattle") == 652
 

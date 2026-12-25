@@ -3,13 +3,13 @@
 package replay
 
 import (
-	"bufio"
 	"encoding/hex"
 	"hash/maphash"
 	"math"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -94,30 +94,28 @@ func number[T any](got interface{ Read(func([]T)) error }, n int) (out T) {
 	return out
 }
 
-func lines(t *testing.T, library, name string) *bufio.Scanner {
-	file, err := os.Open(filepath.Join(os.Getenv("RATTLE"), library, "mir", name+".txt"))
+// The cases of a function, each a line with its name, the input and what the interpreter answered.
+func cases(t *testing.T, library, name string, answer func([]byte) uint64) {
+	text, err := os.ReadFile(filepath.Join(os.Getenv("RATTLE"), library, "mir", "cases.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { file.Close() })
-	it := bufio.NewScanner(file)
-	it.Buffer(nil, 1<<20)
-	return it
-}
-
-// The first cases of a file, which the interpreter answered in another. The crates' own tests try all of them.
-func cases(t *testing.T, library, name string, answer func([]byte) uint64) {
-	inputs, answers := lines(t, library, "cases"), lines(t, library, name)
-	for n := range 64 {
-		if !inputs.Scan() || !answers.Scan() {
-			t.Fatal(name, "has too few cases")
+	count := 0
+	for line := range strings.Lines(string(text)) {
+		row := strings.Split(strings.TrimSuffix(line, "\n"), " ")
+		if row[0] != name {
+			continue
 		}
-		bytes, err := hex.DecodeString(inputs.Text())
+		bytes, err := hex.DecodeString(row[1])
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := strconv.FormatUint(answer(bytes), 10); got != answers.Text() {
-			t.Fatalf("case %d of %s: got %s, and Rattle's interpreter gives %s", n, name, got, answers.Text())
+		if got := strconv.FormatUint(answer(bytes), 10); got != row[2] {
+			t.Fatalf("got %s, and Rattle's interpreter gives %s", got, line)
 		}
+		count++
+	}
+	if count == 0 {
+		t.Fatal(name, "has no cases")
 	}
 }

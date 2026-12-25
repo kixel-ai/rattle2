@@ -9,7 +9,7 @@ use std::fmt::Write;
 
 struct Cpp<'a>(Names<'a>);
 
-/// `answered` has the functions whose answer to each line of `cases.txt` the interpreter wrote down.
+/// `answered` has the functions whose cases and answers the interpreter wrote in `cases.txt`.
 pub fn program(abi: &Abi, calls: &[Recorded], answered: &[&Function]) -> Result<String> {
     let lib = &abi.prefix;
     let names = Names(abi);

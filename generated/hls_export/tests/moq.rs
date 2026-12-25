@@ -25,6 +25,7 @@ fn moq_hls_agrees() {
             "media" => hls_export::media_cases,
             "mpd" => hls_export::mpd_cases,
             "replace" => hls_export::replace_cases,
+            "request" => hls_export::request_cases,
             other => panic!("{other} is new"),
         };
         assert_eq!(function(&bytes(hex)).to_string(), answer, "{line}");

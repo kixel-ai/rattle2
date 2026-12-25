@@ -23,6 +23,10 @@ use super::{Config, Follow, Read, Rendition};
 /// The init segment of a rendition that has none yet, so that we see its rows too.
 const INIT: &str = "0123abcd";
 
+/// Then moq-hls gives the segments that there still are the name of that run. In the port they keep the one that they had, and either
+/// way no playlist has them.
+const LATE_RUN: &str = "another run started after the catalog failed";
+
 enum Call {
     Group(u64, Timestamp, Timestamp),
     Reach(Timestamp),
@@ -492,6 +496,9 @@ impl Rendition {
     pub(super) fn port_label(&self) {
         let generation = self.generation();
         if let Some(mut chain) = self.port_as_newest() {
+            if chain.is_over {
+                return chain.leave_behind(LATE_RUN);
+            }
             chain.port.label(generation.as_deref().map(token));
         }
     }
@@ -511,6 +518,9 @@ impl Rendition {
         self.port_reset();
         let generation = self.generation();
         if let Some(mut chain) = self.port_as_newest() {
+            if chain.is_over {
+                return chain.leave_behind(LATE_RUN);
+            }
             chain.retire();
             chain.restart(generation.as_deref().map(token));
         }
@@ -522,6 +532,22 @@ impl Rendition {
             chain.port.cut();
             chain.go_on();
         }
+    }
+
+    /// moq-hls ends a playlist as soon as it looks whether the broadcast of its track closed, and the port when it is told.
+    pub(super) fn port_sibling(&self) {
+        if !self.media.sibling || !self.live.window().ended {
+            return;
+        }
+        let has_ended = self.port_as_newest().is_none_or(|it| it.port.is_finished());
+        if has_ended {
+            return;
+        }
+        let is_seen = self.claim().seen.is_some();
+        if is_seen {
+            return self.apart("the broadcast of its track ended");
+        }
+        self.port_done(|port| port.finish(None, None));
     }
 
     /// The watcher is done.
@@ -547,6 +573,15 @@ impl Rendition {
     }
 
     pub(super) fn port_failed(&self, err: &crate::Error) {
+        if self.media.sibling && self.live.window().failed.is_some() {
+            // See `port_sibling`. Until its watcher knows too, moq-hls still lets it fail.
+            let has_ended = self
+                .port_as_newest()
+                .is_some_and(|it| it.port.standing().phase == port::Phase::Ended);
+            if has_ended {
+                return self.apart("the broadcast of its track ended");
+            }
+        }
         if let crate::Error::CatalogFailed { .. } = err {
             // All renditions fail, in any order, and then they are compared.
             if let Some(place) = self.twin.place.get() {
@@ -601,7 +636,7 @@ impl Rendition {
         }
     }
 
-    pub(super) fn port_clock(&self) -> Option<port::Clock> {
+    pub(crate) fn port_clock(&self) -> Option<port::Clock> {
         let wall = self.clock.as_ref()?.wall();
         let scale = wall.scale().expect("a clock has a scale").as_u64();
         Some(
@@ -671,7 +706,7 @@ impl Rendition {
             });
         let window = self.live.window();
         if self.media.sibling && window.ended && !lock(&place.chain).port.is_finished() {
-            return self.apart("the broadcast of its track ended");
+            return self.port_sibling();
         }
         let lineage = self.lineage();
         let Some(mut chain) = self.port_with_inits(Some(INIT)) else {

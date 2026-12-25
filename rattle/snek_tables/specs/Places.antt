@@ -1,0 +1,77 @@
+-- Where a line is in a file, with nothing of how sections are made: below which header, by its names.
+-- `lemmas/Places.antt` has it that the sections are just that.
+from Prim.Native.Nat use ℕ
+from Rattle.snek_tables.specs.Keys use Bytes, Ref
+from Rattle.snek_tables.types use
+    Bench, C, Exports, Files, FilesOf, Foreign, Imports, Js, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top, Upstream, Upstreams, Wrappers,
+    keys-Table as Table, sections-Row as Row, sections-Section as Section
+from Rattle.snek_toml.types use Item, Set, Table as Header, lines-Line as Line, lines-Value as Value, lines-What as What
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+from text.TextBytes use bytes
+
+abbrev pub ref : Bytes → Ref
+ref text = record { now = text }
+
+-- `KEY = VALUE` is below a header of these names, or above all for none, if the lines are below one of the first names.
+abbrev pub SetsBelow : List Ref → List Line → List Ref → Ref → Value → Type 0
+SetsBelow _ [] _ _ _ = ⊥
+SetsBelow now (line ∷ rest) names key value =
+    elim line.what
+      [ Header next ↦ SetsBelow next rest names key value
+      | Item next ↦ SetsBelow next rest names key value
+      | Set own it ↦ ((now ≡ names) × (own ≡ key) × (it ≡ value)) ⊎ SetsBelow now rest names key value ]
+
+abbrev pub Sets : List Line → List Ref → Ref → Value → Type 0
+Sets = SetsBelow []
+
+-- `[NAME.NAME]` or `[[NAME.NAME]]` is there.
+abbrev pub Heads : List Line → List Ref → Type 0
+Heads [] _ = ⊥
+Heads (line ∷ rest) names =
+    elim line.what
+      [ Header next ↦ (next ≡ names) ⊎ Heads rest names
+      | Item next ↦ (next ≡ names) ⊎ Heads rest names
+      | Set _ _ ↦ Heads rest names ]
+
+-- ---- The lines that sections stand for
+
+abbrev pub names_of : Table → List Ref
+names_of Top = []
+names_of Rs = [ ref (bytes "rs") ]
+names_of StandIns = [ ref (bytes "rs"), ref (bytes "stand-ins") ]
+names_of Wrappers = [ ref (bytes "rs"), ref (bytes "wrappers") ]
+names_of Bench = [ ref (bytes "rs"), ref (bytes "benches") ]
+names_of C = [ ref (bytes "c") ]
+names_of Exports = [ ref (bytes "c"), ref (bytes "exports") ]
+names_of Imports = [ ref (bytes "c"), ref (bytes "imports") ]
+names_of Js = [ ref (bytes "js") ]
+names_of Foreign = [ ref (bytes "foreign") ]
+names_of Oracle = [ ref (bytes "oracle") ]
+names_of Files = [ ref (bytes "oracle"), ref (bytes "files") ]
+names_of (FilesOf pin) = [ ref (bytes "oracle"), ref (bytes "files"), pin ]
+names_of Prover = [ ref (bytes "rattle") ]
+names_of Stdlib = [ ref (bytes "rattle"), ref (bytes "stdlib") ]
+names_of Upstreams = [ ref (bytes "upstream") ]
+names_of (Upstream name) = [ ref (bytes "upstream"), name ]
+names_of (Pins name) = [ ref (bytes "upstream"), name, ref (bytes "pins") ]
+
+abbrev pub line : ℕ → What → Line
+line number what = record { number = number; what = what }
+
+-- Only what comes before the first header has none.
+abbrev pub header : Section → List Line
+header it =
+    elim it.table
+      [ Top ↦ []
+      | Bench ↦ [ line it.line (Item (names_of Bench)) ]
+      | other ↦ [ line it.line (Header (names_of other)) ] ]
+
+abbrev pub rows_as : List Row → List Line
+rows_as [] = []
+rows_as (it ∷ rest) = line it.line (Set it.key it.value) ∷ rows_as rest
+
+abbrev pub written : List Section → List Line
+written [] = []
+written (it ∷ rest) = (header it ++ rows_as it.rows) ++ written rest

@@ -1,4 +1,4 @@
-// Asks moq's own TypeScript what the scripts of `parity/wire/moq-net` ask moq-net's track: `node track.ts MOQ_JS [COUNT]`, where
+// Asks moq's own TypeScript what the scripts of `parity/net/moq-net` ask moq-net's track: `node track.ts MOQ_JS [COUNT]`, where
 // MOQ_JS is the `js` folder of moq. It takes the inputs in `rattle/moq_track/moq.txt`, and COUNT random ones of each kind. With a
 // script's name and bytes instead, it takes that one and shows all of both.
 //
@@ -12,7 +12,7 @@ import { resolve } from "node:path";
 
 const [folder, count, only] = process.argv.slice(2);
 /** Says what moq-net gives to each line of its input. */
-const moqNet = "run -q --profile cache --manifest-path parity/wire/Cargo.toml -- trace".split(" ");
+const moqNet = "run -q --profile cache --manifest-path parity/net/Cargo.toml -- trace".split(" ");
 
 // What a script asks and `js/net` has no name for: that nothing comes any more, which `tryNextItem` leaves out, and that a group is
 // too late by now, which only a read that waits finds.
@@ -218,6 +218,8 @@ const late: Script = async (bytes, tell) => {
 		group: create(key) as any,
 	});
 	type Made = ReturnType<typeof make>;
+	// The first key after a group, which may touch it: see `received`.
+	const free = (it: Made) => (!it.hasEnd && it.high > it.key && it.start !== undefined && it.high > it.start ? it.high : it.high + 1);
 	const works = (run: () => void) => {
 		try {
 			run();
@@ -306,7 +308,7 @@ const late: Script = async (bytes, tell) => {
 		const above = chosen === undefined ? undefined : made[chosen + 1];
 		const kind = op % 16;
 		if (kind < 3) {
-			const key = nextKey + (kind === 0 ? 0 : more % 8);
+			const key = (kind === 1 ? free(made[made.length - 1]) : nextKey) + (kind === 0 ? 0 : more % 8);
 			const isNext = kind === 2 && more % 4 > 1;
 			if (isNext && key > nextKey) hooks.skipTrackGroups(track, BigInt(nextKey), BigInt(key));
 			const added = make(key, now, isNext);
@@ -328,15 +330,17 @@ const late: Script = async (bytes, tell) => {
 				last.end < there.key;
 			if (there?.key === key && there.isDropped) {
 				if (made.slice(0, index).some((it) => it.hasEnd)) continue;
+				if (made[index + 1] && made[index + 1].key <= there.high) continue;
 				const end = last.end;
 				if (end !== undefined && key <= end && !later.some((it) => it.key <= end && !it.isDropped)) continue;
 				there.group = create(key);
 				there.isDropped = false;
 				there.cameAgain = true;
+				there.start = undefined;
 				tell(21, key);
 				tell(22, write(there, there.high) ? 1 : 0);
 			} else if (later.some((it) => it.isDropped) || isSettled) {
-			} else if (isFree && (index === 0 || made[index - 1].high < key)) {
+			} else if (isFree && (index === 0 || free(made[index - 1]) <= key)) {
 				const added = make(key, now);
 				made.splice(index, 0, added);
 				tell(20, key);
@@ -346,7 +350,7 @@ const late: Script = async (bytes, tell) => {
 		} else if ((kind === 10 || kind === 14) && it && it.key > low) {
 		} else if ((kind === 10 || kind === 14) && made.slice(0, chosen).some((it) => it.cameAgain && !it.isDropped)) {
 		} else if (kind < 8) {
-			if (it) tell(22, write(it, Math.min(it.high + (more >> 4), (above?.key ?? most) - 1)) ? 1 : 0);
+			if (it) tell(22, write(it, Math.min(it.high + (more >> 4), above?.key ?? most)) ? 1 : 0);
 		} else if (kind === 8) {
 			it?.group.finish();
 			if (it) it.group = undefined;
@@ -428,6 +432,13 @@ function undrained(words: bigint[]): bigint[] {
 	return kept;
 }
 
+/** A script of `late` whose groups come from a session, for here all of a track do that a session feeds. */
+function received(line: string): string {
+	const bytes = Buffer.from(line.padEnd(12, "0"), "hex");
+	bytes[5] |= 32;
+	return bytes.toString("hex");
+}
+
 const recorded = readFileSync(new URL("../../rattle/moq_track/moq.txt", import.meta.url), "utf8");
 let seed = 1n;
 const random = () => {
@@ -440,6 +451,7 @@ for (const [name, script] of Object.entries(scripts)) {
 	for (let left = only ? 0 : Number(count ?? 0); left > 0; left--) {
 		lines.push(Buffer.from(Array.from({ length: (random() % 90) + 4 }, random)).toString("hex"));
 	}
+	if (name === "late") lines.splice(0, lines.length, ...lines.map(received));
 	const { stdout } = spawnSync("cargo", [...moqNet, name], { input: lines.join("\n"), encoding: "utf8", maxBuffer: 2 ** 30 });
 	const answers = stdout.trimEnd().split("\n");
 	let [same, drained] = [0, 0];

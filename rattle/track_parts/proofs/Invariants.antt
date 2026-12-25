@@ -5,12 +5,12 @@ from Rattle.track_parts.crate.given use
     group-impl-Group-close-given, group-impl-Group-drop_head-given, group-impl-Group-keep-given, group-impl-Group-shed-given, group-move_all-given, owed-due-given,
     owed-settle_all-given, tail-cancel-given, timeline-impl-Timeline-close_gaps-given,
     timeline-impl-Timeline-expire-given, timeline-impl-Timeline-finish-given, timeline-impl-Timeline-fold_old-given, timeline-impl-Timeline-seek-given,
-    timeline-impl-Timeline-wake_late-given
+    timeline-impl-Timeline-trim-given, timeline-impl-Timeline-wake_late-given
 from Rattle.track_parts.crate.proofs.Owing use OutTo
 from Rattle.track_parts.specs use AllAfter, Framed, GapsBelow, KeysBelow, KeysFrom, KeysOutside, Past, SameWait, Weighed, size, wakers, whole
 from Rattle.track_parts.crate.proofs.Spans use QuietTo
 from Rattle.track_parts.types use owed-Moment
-from RattleGenerated.Prelude use None, [], drop, length, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use None, [], drop, length, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 
 abbrev pub owed-settle_all {𝓁} : (generics : _) → owed-settle_all-given {𝓁, _} generics
 owed-settle_all generics = record {
@@ -108,9 +108,14 @@ timeline-impl-Timeline-close_gaps = record {
     kept_behind : GapsBelow now.self.old.tail.next now.kept;
     kept_apart : KeysOutside now.kept now.self.old.groups;
     out : Past now.from now.to now.kept;
+    idle : Past now.from now.to now.args.self.old.gaps
+      → (now.kept ++ now.self.old.gaps ≡ now.args.self.old.gaps) × (now.woken.old ≡ now.args.woken.old);
   };
   gaps-measure = λ now. length now.self.gaps;
 }
+
+abbrev pub timeline-impl-Timeline-trim {𝓁} : timeline-impl-Timeline-trim-given {𝓁, _}
+timeline-impl-Timeline-trim = record { gaps = λ _. ⊤; gaps-measure = λ now. length now.self.gaps; }
 
 abbrev pub timeline-impl-Timeline-fold_old {𝓁} : timeline-impl-Timeline-fold_old-given {𝓁, _}
 timeline-impl-Timeline-fold_old = record {

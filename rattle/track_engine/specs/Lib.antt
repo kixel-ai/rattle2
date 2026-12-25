@@ -1,8 +1,9 @@
 pub mod Allows
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], true, ℕ, ◌<◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], true, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from Rattle.core.specs.Traits.Cmp use nat_cmp
 from Rattle.std.specs.Collections.BTree use is_some, lookup
-from Rattle.track_engine.types use engine-Engine
+from Rattle.track_engine.types use engine-Engine, turns-Payer, turns-Turns
+from Rattle.track_engine.types use Edge, Floor, Taken, Unread
 from Rattle.track_ledger.types use table-Id
 from Rattle.track_ledger.specs use value_at
 pub from Rattle.track_demand.types use Ascending, Descending
@@ -26,3 +27,18 @@ mod _ {V : Type 0} where
 -- A track's groups by key, or none if it is gone.
 abbrev pub groups_of : engine-Engine → table-Id → List (ℕ × table-Id)
 groups_of engine track = elim (value_at engine.tracks.places track) [ Some it ↦ it.line.groups | None ↦ [] ]
+
+-- ---- Who pays once a session holds too much
+
+-- Each goes only once nothing is left that costs its readers less. So what readers took of a track that nothing refills stays
+-- while there is a live edge that nobody was seen to read.
+abbrev pub PaysInOrder : (old : turns-Turns) → Option turns-Payer → (new : turns-Turns) → Type 0
+PaysInOrder old None new =
+  (old.floors ≡ []) × (old.refilled ≡ []) × (old.unread ≡ []) × (old.spent ≡ []) × (old.edges ≡ [])
+PaysInOrder old (Some (Floor opened track)) new = old.floors ≡ (opened , track) ∷ new.floors
+PaysInOrder old (Some (Taken turn track)) new = (old.floors ≡ []) × ((old.refilled ≡ (turn , track) ∷ new.refilled)
+  ⊎ ((old.refilled ≡ []) × (old.unread ≡ []) × (old.spent ≡ (turn , track) ∷ new.spent)))
+PaysInOrder old (Some (Unread turn track)) new =
+  (old.floors ≡ []) × (old.refilled ≡ []) × (old.unread ≡ (turn , track) ∷ new.unread)
+PaysInOrder old (Some (Edge turn track)) new =
+  (old.floors ≡ []) × (old.refilled ≡ []) × (old.unread ≡ []) × (old.spent ≡ []) × (old.edges ≡ (turn , track) ∷ new.edges)

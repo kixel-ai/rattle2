@@ -1,0 +1,24 @@
+//! Reads what a path gets: takes a datagram apart into packets, opens each, and gives its frames.
+//!
+//! It follows `handle_datagram` to `process_payload` of `kuic::connection`. What a frame then does is up to its caller.
+//!
+//! - [`datagram`] is the bytes that came, and what they count for the address that sent them.
+//! - [`open`] opens a packet, or says why not. All that a stranger sends ends there.
+//! - [`kept`] is the packets that came too early, of which there are few.
+//! - [`packet`] is an open packet. It can't be forgotten halfway.
+//! - [`frames`] says which frames a packet may have.
+
+#![never_panics]
+#![total]
+
+pub mod datagram;
+pub mod frames;
+pub mod kept;
+pub mod open;
+pub mod packet;
+
+pub use datagram::{Arrived, Credit, Datagram, Mark, Sealed};
+pub use frames::{HandshakeFrame, Rules};
+pub use kept::{Early, Kept, Locked};
+pub use open::{Plain, Reader, Reading, Step, Why, open};
+pub use packet::{DataPacket, HandshakePacket, Read};

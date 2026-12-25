@@ -1,0 +1,63 @@
+-- What a packet changes of the numbers of its space.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_ack.types use ecn-EcnCounts as EcnCounts
+from Rattle.kuic_base.specs.Sets use covers
+from Rattle.kuic_numbers.specs use Inserts, Queued
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_in.types use datagram-Mark as Mark
+from Rattle.kuic_spaces.specs use numbers_at
+from Rattle.kuic_spaces.types use numbers-NumberSpace as NumberSpace, spaces-Spaces as Spaces
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, leb, ltb, max, min, true, ◌+◌, ◌-◌, ◌^◌, ◌≡◌, ◌≢◌, ◌⊎◌
+
+-- One space changed like this, and no other did.
+abbrev pub At : (old new : Spaces) → SpaceId → ((before after : NumberSpace) → Type 0) → Type 0
+At old new space Changes =
+    elim (numbers_at old space) [ Some before ↦ elim (numbers_at new space) [ Some after ↦ Changes before after | None ↦ ⊥ ] | None ↦ ⊥ ]
+    × ((other : SpaceId) → other ≢ space → numbers_at new other ≡ numbers_at old other)
+
+-- The number is taken, which never was before.
+abbrev pub Accepts : (number : ℕ) → (before after : NumberSpace) → Type 0
+Accepts number before after = Inserts before.dedup number false after.dedup × (after ≡ record before { dedup = after.dedup })
+
+-- The number came before, or may have.
+abbrev pub Repeats : (number : ℕ) → (before after : NumberSpace) → Type 0
+Repeats number before after = Inserts before.dedup number true after.dedup × (after ≡ record before { dedup = after.dedup })
+
+abbrev one_more : ℕ → ℕ
+one_more count = min (count + 1) (2 ^ 62 - 1)
+
+abbrev pub marked : Option Mark → EcnCounts → EcnCounts
+marked None it = it
+marked (Some Mark.Ect0) it = record it { ect0 = one_more it.ect0 }
+marked (Some Mark.Ect1) it = record it { ect1 = one_more it.ect1 }
+marked (Some Mark.Ce) it = record it { ce = one_more it.ce }
+
+abbrev is_ce : Option Mark → Bool
+is_ce (Some Mark.Ce) = true
+is_ce _ = false
+
+-- The packet was read, so it counts, and is to be acknowledged. Nothing else is that wasn't before.
+--
+-- An ACK is due if one was, or if the packet `asks` for one that `is_urgent`, or the network was congested. One that doesn't ask makes none
+-- due, whatever its mark, or two ends could answer ACKs with ACKs for good (RFC 9000, section 13.2.1).
+abbrev pub Hears : (number : ℕ) (asks is_urgent : Bool) → Option Mark → (before after : NumberSpace) → Type 0
+Hears number asks is_urgent mark before after =
+    (after ≡ record before { rx_packet = max before.rx_packet number; acks = after.acks; ecn_counters = marked mark before.ecn_counters })
+    × ((key : ℕ) → covers after.acks.ranges key ≡ true → key ≡ number ⊎ covers before.acks.ranges key ≡ true)
+    × ((key : ℕ) → (key ≡ number ⊎ covers before.acks.ranges key ≡ true) → Queued key after.acks.ranges)
+    × (before.acks.is_due ≡ true → after.acks.is_due ≡ true)
+    × (asks ≡ true → is_urgent ≡ true ⊎ is_ce mark ≡ true → after.acks.is_due ≡ true)
+    × (asks ≡ false → after.acks.is_due ≡ before.acks.is_due)
+
+-- The same, if the path has the space still: a handshake may end before its last packet does.
+abbrev pub HearsAt : (old new : Spaces) → SpaceId → (number : ℕ) (asks is_urgent : Bool) → Option Mark → Type 0
+HearsAt old new space number asks is_urgent mark =
+    elim (numbers_at old space) [ Some _ ↦ At old new space (Hears number asks is_urgent mark) | None ↦ new ≡ old ]
+
+-- Whether no higher number was read before.
+abbrev pub is_newest : Spaces → SpaceId → (number : ℕ) → Bool
+is_newest spaces space number = elim (numbers_at spaces space) [ Some it ↦ leb it.rx_packet number | None ↦ false ]
+
+-- The highest number that came of a space, if any did.
+abbrev pub highest : Spaces → SpaceId → Option ℕ
+highest spaces space = elim (numbers_at spaces space) [ Some it ↦ cond (ltb 0 it.dedup.next) (Some it.rx_packet) None | None ↦ None ]

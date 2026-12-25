@@ -451,6 +451,7 @@ dependencies = [
  "rand",
  "serde",
  "thiserror",
+ "tracing",
 ]
 
 [[package]]
@@ -576,6 +577,7 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "kio 0.7.3",
+ "kixel-net",
  "moq-net",
  "moq_route",
  "moq_wire",

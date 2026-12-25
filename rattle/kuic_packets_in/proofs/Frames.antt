@@ -1,0 +1,38 @@
+-- The frames of a handshake.
+from RattleGenerated.Prelude use ThisTarget
+mod Frames ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_packets_in.crate.needs as needs
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_packets_in.specs.Lemmas.Frames use says_table, table_says, written_reads
+from Rattle.kuic_packets_in.specs.Frames use says
+from RattleGenerated.Prelude use List, Some, inl, inr, refl, ◌++◌, ◌≡◌
+from std.Path use ap, sym, ◌∙◌
+
+pub frames-type_of-returns {𝓁} : needs.frames-type_of-returns-goal {𝓁}
+frames-type_of-returns known = λ ty name rest reads starts.
+    let found = known.decode.ensures.finds name rest ty reads (grind only (known.new.ensures.value, starts)) in
+    grind_qf only (found, known.match-decode)
+
+pub packet-impl-HandshakePacket-a-next-returns-clause-table {𝓁} : needs.packet-impl-HandshakePacket-a-next-returns-clause-table-goal {𝓁}
+packet-impl-HandshakePacket-a-next-returns-clause-table known = λ ty name rest it reads starts is. elim known.match-next.branch [
+    inl way ↦
+      let bytes = known.next.ensures.bytes way.in-Ok.field-0 (grind only (known.in_ok-next.is, way.in-Ok.is)) in
+      let type = way.type_of.ensures.value ty name rest reads (grind only (bytes, starts)) in
+      let told : says way.type_of.result way.in-Ok.field-0.1 ≡ Some it = grind_qf only (way.early-read.ensures.value, way.read-is, is) in
+      grind only (says_table way.type_of.result way.in-Ok.field-0.1 it told, type)
+    | inr way ↦ absurd (grind_qf only (way.read-is, is))
+  ]
+
+pub packet-impl-HandshakePacket-a-next-returns-clause-inverse {𝓁} : needs.packet-impl-HandshakePacket-a-next-returns-clause-inverse-goal {𝓁}
+packet-impl-HandshakePacket-a-next-returns-clause-inverse known = λ ty value body rest small reads may starts.
+    let (given, left) = known.next.ensures.inverse ty value body rest small reads starts in
+    elim known.match-next.branch [
+      inl way ↦
+        let pair : way.in-Ok.field-0 ≡ (known.args.self.old.contents.frames.rest, value) = grind_qf only (given, known.in_ok-next.is, way.in-Ok.is) in
+        let type = way.type_of.ensures.value ty (varint ty) (body ++ rest) (written_reads ty small) (grind only (pair, starts)) in
+        let (it, told) = table_says ty value body rest reads may in
+        grind_qf only (pair, type, told, way.early-read.ensures.value, way.read-is, left, known.end-self)
+      | inr way ↦ absurd (grind_qf only (given, known.in_ok-next.is, way.in-Err.is))
+    ]

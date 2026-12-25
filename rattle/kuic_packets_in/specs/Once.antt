@@ -1,0 +1,41 @@
+-- Which numbers a path takes over many packets.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_numbers.specs use seen
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_in.specs.Numbers use Accepts, At
+from Rattle.kuic_spaces.specs use numbers_at
+from Rattle.kuic_spaces.types use spaces-Spaces as Spaces
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, true, ◌&&◌, ◌+◌, ◌≡◌, ◌∷◌
+
+-- The number can't be taken: it came, it's too old to tell, or its space ended.
+abbrev pub is_gone : Spaces → SpaceId → ℕ → Bool
+is_gone spaces space n = elim (numbers_at spaces space) [ Some it ↦ seen it.dedup n | None ↦ true ]
+
+-- No number can be taken that couldn't before.
+abbrev pub Remembers : (old new : Spaces) → Type 0
+Remembers old new = (space : SpaceId) (n : ℕ) → is_gone old space n ≡ true → is_gone new space n ≡ true
+
+-- A packet took this number of its space, or none.
+abbrev pub Went : (old new : Spaces) → Option (SpaceId × ℕ) → Type 0
+Went old new None = Remembers old new
+Went old new (Some it) = At old new it.0 (Accepts it.1)
+
+-- What each packet took, one after another. Between two of them, anything may change that forgets no number.
+abbrev pub Runs : (old : Spaces) → List (Option (SpaceId × ℕ)) → (new : Spaces) → Type 0
+Runs old [] new = Remembers old new
+Runs old (it ∷ rest) new = (before after : Spaces) × Remembers old before × Went before after it × Runs after rest new
+
+abbrev is : (a b : SpaceId) → Bool
+is SpaceId.Initial SpaceId.Initial = true
+is SpaceId.Handshake SpaceId.Handshake = true
+is SpaceId.Data SpaceId.Data = true
+is _ _ = false
+
+abbrev pub is_this : (space : SpaceId) (n : ℕ) → Option (SpaceId × ℕ) → Bool
+is_this space n (Some it) = is space it.0 && eqb n it.1
+is_this space n None = false
+
+-- How often a number of a space was taken.
+abbrev pub times : (space : SpaceId) (n : ℕ) → List (Option (SpaceId × ℕ)) → ℕ
+times space n [] = 0
+times space n (it ∷ rest) = cond (is_this space n it) 1 0 + times space n rest

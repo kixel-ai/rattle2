@@ -1,0 +1,68 @@
+-- What a plain path can't have, with nothing of how it is read.
+from Prim.Native.Nat use ℕ
+from Rattle.snek_tables.specs.Keys use Bytes
+from Rattle.snek_tables.specs.Words use is_part, is_path, is_path_from, longer
+from Rattle.snek_tables.types use Nothing, words-Part as Part
+from RattleGenerated.Prelude use ⊤
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub NoSlash : Bytes → Type 0
+NoSlash [] = ⊤
+NoSlash (byte ∷ rest) = (byte ≢ 47) × NoSlash rest
+
+-- It is between two `/`, or an end of the text.
+abbrev pub IsBetween : Bytes → Bytes → Type 0
+IsBetween part text =
+    (front : Bytes) × (rest : Bytes) × (text ≡ front ++ (part ++ rest)) × NoSlash part
+      × ((front ≡ []) ⊎ ((before : Bytes) × (front ≡ before ++ [ 47 ]))) × ((rest ≡ []) ⊎ ((after : Bytes) × (rest ≡ 47 ∷ after)))
+
+both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true true _ = (refl, refl)
+both true false never = absurd (grind only never)
+both false _ never = absurd (grind only never)
+
+-- After a `/` all starts again.
+starts_again : (part : Part) (front rest : Bytes) → is_path_from part (front ++ (47 ∷ rest)) ≡ true → is_path_from Nothing rest ≡ true
+starts_again part [] rest holds = (both (is_part part) (is_path_from Nothing rest) holds).1
+starts_again part (byte ∷ front) rest holds = by (eqb byte 47) (starts_again Nothing front rest) (starts_again (longer part byte) front rest) holds
+  where
+    by : (is_slash : Bool) → (is_path_from Nothing (front ++ (47 ∷ rest)) ≡ true → is_path_from Nothing rest ≡ true)
+        → (is_path_from (longer part byte) (front ++ (47 ∷ rest)) ≡ true → is_path_from Nothing rest ≡ true)
+        → cond is_slash (is_part part && is_path_from Nothing (front ++ (47 ∷ rest))) (is_path_from (longer part byte) (front ++ (47 ∷ rest))) ≡ true
+        → is_path_from Nothing rest ≡ true
+    by true after _ holds = after (both (is_part part) (is_path_from Nothing (front ++ (47 ∷ rest))) holds).1
+    by false _ after holds = after holds
+
+abbrev pub after : Part → Bytes → Part
+after part [] = part
+after part (byte ∷ rest) = after (longer part byte) rest
+
+at_end : (part : Part) (own rest : Bytes) → NoSlash own → (rest ≡ []) ⊎ ((more : Bytes) × (rest ≡ 47 ∷ more))
+    → is_path_from part (own ++ rest) ≡ true → is_part (after part own) ≡ true
+at_end part [] rest _ (inl none) holds = subst (λ rest. is_path_from part rest ≡ true) none holds
+at_end part [] rest _ (inr (more, is)) holds =
+    (both (is_part part) (is_path_from Nothing more) (subst (λ rest. is_path_from part rest ≡ true) is holds)).0
+at_end part (byte ∷ own) rest (other, others) ends holds =
+    let goes_on : is_path_from (longer part byte) (own ++ rest) ≡ true = grind only (other, holds) in
+    at_end (longer part byte) own rest others ends goes_on
+
+-- No part of a plain path is empty, `.` or `..`, so it leads to something below. It doesn't start with a `/`, since what is before
+-- that would be empty.
+pub is_plain : (text part : Bytes) → is_path text ≡ true → IsBetween part text → (part ≢ []) × (part ≢ [ 46 ]) × (part ≢ [ 46, 46 ])
+is_plain text part holds (front, rest, text_is, plain, starts, ends) =
+    (λ is. grind_qf only (subst (λ part. is_part (after Nothing part) ≡ true) is fine),
+      λ is. grind_qf only (subst (λ part. is_part (after Nothing part) ≡ true) is fine),
+      λ is. grind_qf only (subst (λ part. is_part (after Nothing part) ≡ true) is fine))
+  where
+    here : is_path_from Nothing (part ++ rest) ≡ true
+    here = elim starts [
+        | inl none ↦ sym (ap (is_path_from Nothing) (text_is ∙ ap (λ front. front ++ (part ++ rest)) none)) ∙ holds
+        | inr (before, is) ↦ starts_again Nothing before (part ++ rest)
+            (sym (ap (is_path_from Nothing) (text_is ∙ ap (λ front. front ++ (part ++ rest)) is ∙ append_assoc before [ 47 ] (part ++ rest))) ∙ holds)
+      ]
+    fine : is_part (after Nothing part) ≡ true
+    fine = at_end Nothing part rest plain ends here

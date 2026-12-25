@@ -76,7 +76,10 @@ impl Coders {
     }
 
     /// Drops the encoders that the engine bills no more: those of groups that went, and unused ones that it gave up.
-    fn sweep(&mut self, engine: &Engine) {
+    pub fn sweep(&mut self, engine: &Engine) {
+        if self.live.is_empty() && self.spare.is_empty() {
+            return;
+        }
         let mut live = std::mem::replace(&mut self.live, Vec::new());
         'live: while let Some((group, encoder)) = live.pop() {
             if engine.came(group).is_some() {

@@ -2830,16 +2830,20 @@ Times, compression and headers had four, all found by these tests:
 - A stream that was blocked didn't hear that its group had got too old by its media.
 - To compress a frame of a group that was finished left its encoder in use.
 
-A review found four more in them, and each has a test that fails without its fix:
+Reviews found eight more in them. All but the last have a test that fails without the fix:
 
 - **A subscription never ended.** Its engine had no room for a group on a track with times, so nobody said which keys came behind it.
 - A frame over the limit of one reader ended the group for all of them. Now only that reader loses the group.
 - A group that was stopped after its GROUP_END was queued left the keys behind it unnamed.
 - A group that `append` started too early stayed open without a frame, and the track never got past it.
+- A first frame at another time than its group's key went in, and then every subscriber's stream was reset. Now the application hears it.
+- A frame that was refused for its length still said where its group starts, so the group before it had to end there.
+- The keys behind a lost group were given up when the next one ended, not when it started.
+- An encoder stayed after its track was closed or its group evicted, until another group needed one.
 
 A planted mistake went unseen at first: a frame's time stayed for a later one that has none. [A test](generated/moq_session/tests/endpoints/frames.rs) now sees it.
 
-So the proof kept out panics, endless loops and buffers without a bound, and none of these 36, which are about what a session should say and when.
+So the proof kept out panics, endless loops and buffers without a bound, and none of these 40, which are about what a session should say and when.
 
 Announcements had twelve mistakes that the proof allowed as well. Talks with `moq-net`, the scripts and the model found five:
 

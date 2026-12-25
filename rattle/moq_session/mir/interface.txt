@@ -639,6 +639,9 @@ public_fn "moq_session::edge::impl-Endpoint::publish" {
     doc A broadcast is there while it is announced or has a track. A peer that names no identity gets the newest of its path that
     doc is announced, even if that has no track yet, so publish the tracks of a new run before announcing it. If none is
     doc announced, it gets the newest.
+    doc
+    doc A max age holds for the whole track, whatever else offers it. Without one, the limit that the track has stays, which for one
+    doc that a subscription fills is its publisher's.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
@@ -1046,7 +1049,8 @@ public_fn "moq_session::edge::impl-Endpoint::begin" {
 }
 public_fn "moq_session::edge::impl-Endpoint::write" {
     doc Writes some of a frame, of which `left` bytes follow later. Gives how many bytes went, or `None` if the group is gone, or
-    doc if that isn't what the frame's first bytes said.
+    doc if that isn't what the frame's first bytes said. On a track with times, use `write_at`: no subscriber gets a group that
+    doc has a frame without one.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
@@ -1311,7 +1315,8 @@ public_fn "moq_session::frames::impl-Endpoint::info" {
 }
 public_fn "moq_session::frames::impl-Endpoint::write_at" {
     doc As `write`, with the time of the frame. A group starts at its key, and that is the time of its first frame. `None` also if
-    doc it is before the last frame's, or not between the groups around it. A group whose first frame that is gets dropped.
+    doc it isn't, or is before the last frame's, not between the groups around it, or 2^61 or more. A group whose first frame that
+    doc is gets dropped.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"

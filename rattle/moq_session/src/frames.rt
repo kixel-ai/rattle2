@@ -4,6 +4,7 @@ use crate::edge::{Endpoint, Group, Identity, Info, Reader, Start, Stream, Track}
 use moq_coding::StreamError;
 use session_frames::inflate::{Inflated as Came, Inflater as Of};
 use session_frames::pack::{SIZE_MAX, size};
+use session_frames::times::TIME_MAX;
 use track_engine::engine::Taken;
 use track_engine::read::Step as Found;
 use track_ledger::table::Id;
@@ -83,14 +84,18 @@ impl Endpoint {
     // ---- Frames with times
 
     /// As `write`, with the time of the frame. A group starts at its key, and that is the time of its first frame. `None` also if
-    /// it is before the last frame's, or not between the groups around it. A group whose first frame that is gets dropped.
+    /// it isn't, or is before the last frame's, not between the groups around it, or 2^61 or more. A group whose first frame that
+    /// is gets dropped.
     pub fn write_at(&mut self, group: Group, time: u64, bytes: &[u8], left: u64) -> Option<usize> {
         let it = self.it_mut()?;
-        match it.engine.write_frame(group.id(), Frame { bytes, left, time: Some(time) }) {
+        let key = it.engine.starts_at(group.id());
+        let is_sayable = time <= TIME_MAX && key.is_none_or(|key| key == time);
+        let taken = if is_sayable { it.engine.write_frame(group.id(), Frame { bytes, left, time: Some(time) }) } else { None };
+        match taken {
             Some(Taken::All) => Some(bytes.len()),
             Some(Taken::Part(count)) => Some(count),
             None => {
-                if it.engine.came(group.id()).is_some_and(|came| came.frames == 0 && came.bytes == 0) {
+                if key.is_some() {
                     self.abort(group);
                 }
                 None

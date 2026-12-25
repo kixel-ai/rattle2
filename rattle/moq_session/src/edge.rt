@@ -573,6 +573,7 @@ impl Endpoint {
     pub fn advance(&mut self, now: u64) {
         let Some(it) = self.it_mut() else { return };
         it.engine.advance(now / 100);
+        it.coders.sweep(&it.engine);
         it.datagrams.advance(now);
         let now = at(now);
         it.session.advance(&mut it.engine, now);
@@ -716,6 +717,9 @@ impl Endpoint {
     /// A broadcast is there while it is announced or has a track. A peer that names no identity gets the newest of its path that
     /// is announced, even if that has no track yet, so publish the tracks of a new run before announcing it. If none is
     /// announced, it gets the newest.
+    ///
+    /// A max age holds for the whole track, whatever else offers it. Without one, the limit that the track has stays, which for one
+    /// that a subscription fills is its publisher's.
     pub fn publish(&mut self, path: &str, identity: &Identity, name: &str, info: Info, track: Track) -> bool {
         let Some(info) = info.offered() else { return false };
         let age = patience(info.max_age, info.timescale);
@@ -1118,7 +1122,8 @@ impl Endpoint {
     }
 
     /// Writes some of a frame, of which `left` bytes follow later. Gives how many bytes went, or `None` if the group is gone, or
-    /// if that isn't what the frame's first bytes said.
+    /// if that isn't what the frame's first bytes said. On a track with times, use `write_at`: no subscriber gets a group that
+    /// has a frame without one.
     pub fn write(&mut self, group: Group, bytes: &[u8], left: u64) -> Option<usize> {
         match self.it_mut()?.engine.write(group.id(), bytes, left)? {
             Taken::All => Some(bytes.len()),
@@ -1153,6 +1158,7 @@ impl Endpoint {
         let Some(it) = self.it_mut() else { return };
         it.session.close_track(track.id());
         it.engine.close_track(track.id());
+        it.coders.sweep(&it.engine);
     }
 
     /// Reads a track's groups from `start` on, or from its newest.

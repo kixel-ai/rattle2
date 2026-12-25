@@ -428,6 +428,19 @@ fn a_group_lost_here_takes_none_that_still_comes_with_it() {
     }
 }
 
+/// They end where the next group starts, not where that one ends.
+#[test]
+fn a_group_that_starts_ends_what_a_lost_one_covered() {
+    let mut peer = peer(TIMED);
+    let lost = peer.end.accept(false).unwrap();
+    peer.send(lost, &[0, 3, 0, 0, 1]);
+    peer.end.advance(5000);
+    peer.drive();
+    send_group(&mut peer, 7, &[2, 1], false);
+    let all = read(&mut peer.end, peer.reader);
+    assert_eq!(all, [Read::Lost, Read::Group(7), Read::Frame(vec![1])]);
+}
+
 /// Without times a group covers its own key alone, so one that is lost says nothing of the next, however late that is.
 #[test]
 fn a_group_without_times_lost_here_leaves_the_next_owed() {
@@ -628,6 +641,50 @@ fn an_appended_group_is_the_next() {
     let all = read(&mut pair.ends[1], reader);
     assert!(all.contains(&Read::Group(20)), "{all:?}");
     assert!(all.contains(&Read::Group(26)), "{all:?}");
+}
+
+/// The application hears it if no subscriber could read a frame, and the group goes on if it had others.
+#[test]
+fn a_time_that_nobody_can_read_is_refused() {
+    const TOO_LATE: u64 = 1 << 61;
+    let (mut pair, source, sink, _) = offered(timed(false, None), Start::Oldest);
+    let reader = pair.ends[1].open_reader(sink, Some(0)).unwrap();
+    pair.settle();
+    for (key, time) in [(4, 6), (5, 4)] {
+        let group = pair.ends[0].append(source, key).unwrap();
+        assert_eq!(pair.ends[0].write_at(group, time, &[1], 0), None);
+        assert_eq!(pair.ends[0].write_at(group, key, &[1], 0), None, "gone");
+        pair.settle();
+    }
+    let group = pair.ends[0].append(source, 6).unwrap();
+    frame_at(&mut pair.ends[0], group, 6, 2);
+    assert!(pair.ends[0].finish_at(group, 7));
+    let group = pair.ends[0].append(source, 10).unwrap();
+    frame_at(&mut pair.ends[0], group, 10, 3);
+    assert_eq!(pair.ends[0].write_at(group, TOO_LATE, &[1], 0), None);
+    assert!(pair.ends[0].finish_at(group, 11));
+    let last = pair.ends[0].append(source, TOO_LATE).unwrap();
+    assert_eq!(pair.ends[0].write_at(last, TOO_LATE, &[1], 0), None);
+    pair.settle();
+    let mut all = read(&mut pair.ends[1], reader);
+    all.retain(|it| *it != Read::Lost);
+    let whole = |key, len| [Read::Group(key), Read::Frame(vec![3; len]), Read::Finished];
+    assert_eq!(
+        all,
+        Vec::from_iter([whole(6, 2), whole(10, 3)].into_iter().flatten())
+    );
+}
+
+/// A write that is refused for its length doesn't end the group before it.
+#[test]
+fn a_refused_frame_starts_no_group() {
+    let mut end = endpoint();
+    let track = end.open_track().unwrap();
+    let first = end.append(track, 0).unwrap();
+    frame_at(&mut end, first, 0, 1);
+    let next = end.append(track, 10).unwrap();
+    assert_eq!(end.write_at(next, 10, &[1], u64::MAX), None);
+    frame_at(&mut end, first, 10, 1);
 }
 
 /// A group is too old once the track's times say so, whatever the clock does, and also if nothing of it can be written. An OLD

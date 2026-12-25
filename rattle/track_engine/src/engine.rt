@@ -685,7 +685,12 @@ impl Engine {
     pub fn write_frame(&mut self, id: Id, frame: Frame<'_>) -> Option<Taken> {
         let Frame { bytes, left, time } = frame;
         if let Some(time) = time {
+            // What `write` refuses says nothing of where the group starts.
+            left.checked_add(bytes.len() as u64)?;
             let cached = self.groups.get(id)?;
+            if !cached.group.is_open() {
+                return None;
+            }
             let starts = cached.group.started().is_none();
             if (starts || !cached.is_edge) && !self.fits(id, time, starts) {
                 return None;

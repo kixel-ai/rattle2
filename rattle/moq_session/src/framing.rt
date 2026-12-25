@@ -167,6 +167,9 @@ fn finish(end: &mut Endpoint, info: &Info, it: &Writing, after: u64) -> bool {
     if info.timescale.is_none() || after % 3 == 0 { end.finish(it.group) } else { end.finish_at(it.group, it.time.saturating_add(after % 3)) }
 }
 
+/// Any script gives this or more if nothing is wrong.
+pub const WRONG: u64 = 100;
+
 /// How long a subscriber without room may take.
 const SECONDS: u64 = 4;
 
@@ -350,5 +353,5 @@ pub fn frame_cases(bytes: &[u8]) -> u64 {
     if pair.outcome != 1 || pair.closed.is_some() {
         return 54;
     }
-    fold(pair.hash, reading.count as u64).max(100)
+    fold(pair.hash, reading.count as u64).max(WRONG)
 }

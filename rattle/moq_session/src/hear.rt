@@ -339,6 +339,10 @@ impl Session {
         }
         if let Some(it) = self.subscription(at) {
             it.skip(engine, from, key);
+            if it.is_mending() {
+                // What was lost before it ends here at the latest.
+                self.settle(engine, at);
+            }
         }
         true
     }

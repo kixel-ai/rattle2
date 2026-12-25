@@ -31,4 +31,4 @@ Implementation:
 ## Related
 
 - [Close mir2rs, rattle/mirtext, and rattle-ir soundness and parity gaps](/quest/m12/mir2rs-mirtext-and-rattle-ir-soundness.md) - prior soundness fixes in `ExportSchema` and `mir2rs`
-- [Add accumulating .rt-spanned translator diagnostics](/quest/m13/spanned-translator-diagnostics.md) - complementary `rattle-ir`/`mir2rs` ergonomics
+- [Add .rt item spans in Whole.metadata and monomorphization call chains to diagnostics](/quest/m13/spanned-translator-diagnostics.md) - complementary `rattle-ir`/`mir2rs` diagnostics ergonomics

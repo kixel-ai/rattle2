@@ -40,4 +40,4 @@ Implementation:
 - [Package snek as a standalone multi-repo toolchain](/quest/m9/graduate/snek-standalone.md) - introduces `snek/build.rs` and `crates_dir`
 - [Fetch MIR and stdlib over unauthenticated HTTPS with Cloudflare R2 upload](/quest/m9/graduate/mir-https-r2.md) - complementary multi-repo MIR transport
 - [Eliminate snek test translation, cross-compile, and cache-bust overhead](/quest/m9/ci-speedup/snek-test-caching-and-rt.md) - shares `snek/src/rs.rs` cache and may extract `mir2rs-rt`
-- [Add accumulating .rt-spanned translator diagnostics](/quest/m13/spanned-translator-diagnostics.md) - consumes `Whole.metadata` for optional `.rt` source spans
+- [Add .rt item spans in Whole.metadata and monomorphization call chains to diagnostics](/quest/m13/spanned-translator-diagnostics.md) - consumes `Whole.metadata` for optional `.rt` item spans

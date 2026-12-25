@@ -13,6 +13,9 @@ use session_wire::{
     Anchor, Answer, Asked, Edge, Edit, Slice, Why, answers, slice, subscribe, update,
 };
 
+/// Whether to take few inputs, as Miri does and a build without optimizations. `snek test` sets the variable.
+const IS_SMOKE: bool = cfg!(miri) || option_env!("SNEK_SMOKE").is_some();
+
 const INTERNAL: u32 = 0x0;
 const TOO_FAR_BEHIND: u32 = 0x5;
 const NOT_SUPPORTED: u32 = 0x30;
@@ -234,8 +237,16 @@ impl Peer {
     }
 }
 
-/// So many random scripts, whose length is below `most`.
-fn scripts(run: fn(&[u8]) -> u64, count: u32, most: u64) {
+/// Random scripts.
+fn scripts(run: fn(&[u8]) -> u64) {
+    // How many, and what their length is below.
+    let (count, most) = if cfg!(miri) {
+        (6, 40)
+    } else if IS_SMOKE {
+        (300, 120)
+    } else {
+        (5000, 120)
+    };
     let mut state = 7u64;
     let mut next = || {
         // SplitMix64
@@ -255,15 +266,13 @@ fn scripts(run: fn(&[u8]) -> u64, count: u32, most: u64) {
 /// Whatever is asked, changed, published and lost, each group gets one stream or one word, at the right time.
 #[test]
 fn any_script_is_served() {
-    let (count, most) = if cfg!(miri) { (6, 40) } else { (5000, 120) };
-    scripts(serve_cases, count, most);
+    scripts(serve_cases);
 }
 
 /// The same on a track with times.
 #[test]
 fn any_script_with_times_is_served() {
-    let (count, most) = if cfg!(miri) { (6, 40) } else { (5000, 120) };
-    scripts(time_cases, count, most);
+    scripts(time_cases);
 }
 
 /// Every script of a few steps, of those that matter most, after these first bytes.
@@ -282,7 +291,7 @@ fn short_scripts(first: &[u8]) {
         &[10, 0],
         &[12, 8],
     ];
-    let depth = 4;
+    let depth = if IS_SMOKE { 3 } else { 4 };
     for number in 0..steps.len().pow(depth) {
         let mut script = first.to_vec();
         let mut number = number;

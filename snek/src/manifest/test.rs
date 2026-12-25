@@ -113,6 +113,40 @@ fn a_library_for_c_is_kept_beside_the_packages() {
 }
 
 #[test]
+fn a_library_for_javascript_is_kept_too() {
+    let js = "[js]\nexports = { \"b::f\" = \"f\" }\ncalls = \"b::calls\"\n\
+              [js.vec]\nany = [\"b::push\"]\ncopy = [\"b::get\"]\nother = [\"b::at\"]\ncopied = [\"u8\"]\nmoved = [\"b::T\"]";
+    let both = "[rs]\nexports = []\n[js]\nrefused = [\"d::f\"]";
+    let manifest = of(&[("b", js), ("d", both)]).unwrap();
+    let kept: Vec<_> = manifest.kept().collect();
+    assert_eq!(kept, [("d", "d"), ("b", "b")]);
+    assert_eq!(manifest.programs().count(), 1);
+    let it = manifest.js("b").unwrap();
+    assert_eq!(it.functions(), ["b::f", "b::push", "b::get", "b::at"]);
+    assert_eq!(
+        (&*it.vec.copied, &*it.vec.moved),
+        (&["u8".to_owned()][..], &["b::T".to_owned()][..])
+    );
+    for more in [
+        "[rs]\nexports = []",
+        "[c]\nexports = {}",
+        &foreign("image.sh", "x"),
+    ] {
+        let text = [js, more].join("\n");
+        assert_eq!(
+            of(&[("a", &text)]).unwrap_err(),
+            Error::BadJs("a".to_owned())
+        );
+    }
+    for text in ["[js]", "[rs]\nexports = []\n[js]\ncalls = \"a::calls\""] {
+        assert_eq!(
+            of(&[("a", text)]).unwrap_err(),
+            Error::BadJs("a".to_owned())
+        );
+    }
+}
+
+#[test]
 fn a_mistake_is_refused_and_named() {
     let unknown = ours().folder("wires").unwrap_err().to_string();
     assert!(

@@ -1,0 +1,115 @@
+//! The steps that prove a crate, or only compile it, and what they claim.
+
+use crate::plan::{Claim, Kind, Plan, Refused};
+use snek_ledger::ledger::copy;
+use snek_plan::crates::{Crate, Logic, is_one_of, stem};
+use snek_plan::steps::{Planned, bodies, contracts, interface, theorem, theorem_of_program, typing};
+
+/// The first steps of a library, which those after it need for a trial. Nothing made the others, so their numbers are that of the first
+/// one here, which doesn't write what they would: a step that reads that has no plan.
+pub fn planned(plan: &mut Plan, it: &Crate, logics: &Logic, made: &[Planned]) -> Result<Planned, Refused>
+    ensures steps { specs.Kept plan.old.steps plan.new.steps }
+    ensures aims { plan.new.aims ≡ plan.old.aims }
+{
+    let stem = stem(it);
+    let first = plan.push(Kind::Interface, &stem, interface(it, false, made))?;
+    let stated = plan.push(Kind::Contracts, &stem, contracts(it, logics, made))?;
+    Ok(Planned { name: copy(&it.name), stem, interface: first, bodies: first, contracts: stated, theorem: first, typing: first })
+}
+
+/// Proves a library.
+pub fn library(plan: &mut Plan, it: &Crate, logics: &Logic, made: &[Planned]) -> Result<Planned, Refused>
+    ensures steps { specs.Kept plan.old.steps plan.new.steps }
+    ensures aims { plan.new.aims ≡ plan.old.aims }
+{
+    let stem = stem(it);
+    let first = plan.push(Kind::Interface, &stem, interface(it, false, made))?;
+    let body = plan.push(Kind::Bodies, &stem, bodies(it, false, made))?;
+    let stated = plan.push(Kind::Contracts, &stem, contracts(it, logics, made))?;
+    let proved = plan.push(Kind::Theorem, &stem, theorem(it, logics, made, stated))?;
+    let typed = plan.push(Kind::Typing, &stem, typing(it, logics, made, proved))?;
+    Ok(Planned { name: copy(&it.name), stem, interface: first, bodies: body, contracts: stated, theorem: proved, typing: typed })
+}
+
+/// The steps of a program that its verdict needs.
+#[derive(Clone, Copy)]
+pub struct Steps {
+    pub interface: usize,
+    pub bodies: usize,
+    pub theorem: usize,
+}
+
+/// Proves a program, but for the types that its verdict checks.
+pub fn of_program(plan: &mut Plan, it: &Crate, logics: &Logic, made: &[Planned]) -> Result<Steps, Refused>
+    ensures steps { specs.Kept plan.old.steps plan.new.steps }
+    ensures aims { plan.new.aims ≡ plan.old.aims }
+{
+    let interface = plan.push(Kind::Interface, &it.name, interface(it, true, made))?;
+    let bodies = plan.push(Kind::Bodies, &it.name, bodies(it, true, made))?;
+    let theorem = plan.push(Kind::Theorem, &it.name, theorem_of_program(it, logics, made))?;
+    Ok(Steps { interface, bodies, theorem })
+}
+
+/// Compiles the MIR of all of these, whose last may be a program. The numbers of what proves them are as in [`planned`].
+pub fn compiled(plan: &mut Plan, crates: &[Crate], is_program: bool) -> Result<Vec<Planned>, Refused>
+    ensures steps { specs.Kept plan.old.steps plan.new.steps }
+    ensures aims { plan.new.aims ≡ plan.old.aims }
+{
+    let mut made = Vec::new();
+    'crates: for i in 0..crates.len() {
+        let it = &crates[i];
+        let as_program = is_program && i + 1 == crates.len();
+        let first = plan.push(Kind::Interface, &it.name, interface(it, as_program, &made))?;
+        let body = plan.push(Kind::Bodies, &it.name, bodies(it, as_program, &made))?;
+        made.push(Planned { name: copy(&it.name), stem: copy(&it.name), interface: first, bodies: body, contracts: first, theorem: first, typing: first });
+    }
+    Ok(made)
+}
+
+/// All that has to pass for a library to be proven: its own steps, and those of all that it uses.
+pub fn proof_of(it: &Crate, made: &[Planned], own: &Planned) -> Vec<usize> {
+    let mut needs = Vec::new();
+    'made: for other in made {
+        if is_one_of(&it.below, &other.name) {
+            add_steps(&mut needs, other);
+        }
+    }
+    add_steps(&mut needs, own);
+    needs
+}
+
+pub fn add_steps(needs: &mut Vec<usize>, of: &Planned) {
+    needs.push(of.interface);
+    needs.push(of.bodies);
+    needs.push(of.contracts);
+    needs.push(of.theorem);
+    needs.push(of.typing);
+}
+
+/// What the proof of a library shows. It takes the contracts of the foreign functions that it or those below it call as given.
+pub fn claim_of(it: &Crate, crates: &[Crate]) -> Claim {
+    let mut foreign = Vec::new();
+    'crates: for other in crates {
+        if other.is_foreign && (other.name == it.name || is_one_of(&it.below, &other.name)) {
+            foreign.push(copy(&other.name));
+        }
+    }
+    if foreign.is_empty() { Claim::Proven(None) } else { Claim::Conditional(foreign, None) }
+}
+
+/// The names of those that may declare foreign functions.
+pub fn foreign_of(crates: &[Crate]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    'crates: for it in crates {
+        if it.is_foreign {
+            out.push(copy(&it.name));
+        }
+    }
+    out
+}
+
+pub fn add_all(to: &mut Vec<Vec<u8>>, words: &[Vec<u8>]) {
+    'words: for it in words {
+        to.push(copy(it));
+    }
+}

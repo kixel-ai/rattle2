@@ -57,7 +57,8 @@ fn both_know_the_same_tables() {
     check(
         &seen,
         &[
-            ("read", 6),
+            ("read", 5),
+            ("roles", 3),
             ("lacks", 50),
             ("no pin", 1),
             ("unknown", 20_000),
@@ -66,7 +67,7 @@ fn both_know_the_same_tables() {
 }
 
 /// Each table of a crate, with what it can't do without.
-const TABLES: [(&str, &[&str]); 13] = [
+const TABLES: [(&str, &[&str]); 16] = [
     ("", &[]),
     ("[rs]", &["exports = []"]),
     ("[rs]\nexports = []\n[rs.stand-ins]", &[]),
@@ -75,7 +76,10 @@ const TABLES: [(&str, &[&str]); 13] = [
     ("[c.exports]\n[c]", &[]),
     ("[c.exports]", &[]),
     ("[c.exports]\n[c.imports]", &[]),
-    ("[js]", &[]),
+    ("[rs]\nexports = []\n[js]", &[]),
+    ("[js.exports]\na = \"a\"\n[js]", &[]),
+    ("[js.exports]", &[]),
+    ("[js.exports]\na = \"a\"\n[js.vec]", &[]),
     (
         "[foreign]",
         &[

@@ -1,0 +1,136 @@
+crate js_std "x86_64-linux"
+public_impl js_std::calls "Show<Here>" for "f32"
+public_impl js_std::calls "Show<Here>" for "f64"
+public_impl js_std::calls "Show<Here>" for "Object"
+public_fn js_std::copies::get {
+    doc The one at this index, if there is one.
+    total
+    generic "T"
+    parameter items "&Vec<T>" "alloc::vec::Vec"
+    parameter index "usize"
+    result "Option<T>"
+    clause "ensures"
+}
+public_fn js_std::copies::set {
+    doc Puts one in the place of another, and says whether there was one.
+    total
+    generic "T"
+    parameter items "&mut Vec<T>" "alloc::vec::Vec"
+    parameter index "usize"
+    parameter item "T"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn js_std::copies::extend {
+    doc Adds a copy of all of these.
+    total
+    generic "T"
+    parameter items "&mut Vec<T>" "alloc::vec::Vec"
+    parameter more "&[T]"
+    clause "ensures"
+}
+public_fn js_std::copies::truncate {
+    doc Keeps the first `count` at most.
+    total
+    generic "T"
+    parameter items "&mut Vec<T>" "alloc::vec::Vec"
+    parameter count "usize"
+    clause "ensures"
+}
+public_fn js_std::string::new {
+    total
+    result "String" "std::string::String"
+    clause "ensures"
+}
+public_fn js_std::string::len {
+    doc How many bytes of UTF-8 it has.
+    total
+    parameter text "&String" "std::string::String"
+    result "usize"
+    clause "ensures"
+}
+public_fn js_std::string::push_str {
+    total
+    parameter text "&mut String" "std::string::String"
+    parameter more "&str"
+    clause "ensures"
+}
+public_fn js_std::string::as_str {
+    total
+    parameter text "&String" "std::string::String"
+    result "&str"
+    clause "ensures"
+}
+public_fn js_std::string::clear {
+    doc Leaves nothing of it.
+    total
+    parameter text "&mut String" "std::string::String"
+    clause "ensures"
+}
+public_fn js_std::vec::new {
+    total
+    generic "T"
+    result "Vec<T>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn js_std::vec::len {
+    total
+    generic "T"
+    parameter items "&Vec<T>" "alloc::vec::Vec"
+    result "usize"
+    clause "ensures"
+}
+public_fn js_std::vec::push {
+    total
+    generic "T"
+    parameter items "&mut Vec<T>" "alloc::vec::Vec"
+    parameter item "T"
+    clause "ensures"
+}
+public_fn js_std::vec::pop {
+    doc Takes the last one.
+    total
+    generic "T"
+    parameter items "&mut Vec<T>" "alloc::vec::Vec"
+    result "Option<T>"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn js_std::vec::at {
+    doc Where the one at this index is, if there is one.
+    total
+    generic "T"
+    parameter items "&Vec<T>" "alloc::vec::Vec"
+    parameter index "usize"
+    result "Option<&T>"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn js_std::vec::append {
+    doc Moves all of `more` to the end.
+    total
+    generic "T"
+    parameter items "&mut Vec<T>" "alloc::vec::Vec"
+    parameter more "Vec<T>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn js_std::vec::as_slice {
+    total
+    generic "T"
+    parameter items "&Vec<T>" "alloc::vec::Vec"
+    result "&[T]"
+    clause "ensures"
+}
+public_type js_std::Object {
+    doc A value of JavaScript's own. In the output it is that value itself, and nothing in Rattle can make one or look into it.
+    doc
+    doc The number is only there for Rattle's interpreter.
+    derive "Clone"
+    derive "Copy"
+    field "number" "u32" private
+    send
+    sync
+    implements "Clone"
+}
+crate record

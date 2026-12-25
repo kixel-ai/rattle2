@@ -646,9 +646,17 @@ fn more_room_changes_nothing() {
     come_to_rest(Bounds { room: 2, ..TIGHT });
 }
 
+/// Its schedules are most of all. A build without optimizations, for which `snek test` sets the variable, has one byte less to send.
 #[test]
 fn crossing_closes_come_to_rest() {
-    come_to_rest(CROSSING);
+    come_to_rest(if option_env!("SNEK_SMOKE").is_some() {
+        Bounds {
+            bytes: 1,
+            ..CROSSING
+        }
+    } else {
+        CROSSING
+    });
 }
 
 /// The rules are about something: each of these happens.

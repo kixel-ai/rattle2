@@ -175,7 +175,7 @@ fn boundary() -> (&'static Path, rattle_ir::pkg::Package) {
 fn api_of_boundary(export: &str) -> Result<String, String> {
     let (folder, package) = boundary();
     // The other one has a use for AVX2, which the crate asks for.
-    let exports = [export, "boundary::vectors"].map(str::to_owned);
+    let exports = [export, "boundary::cases::vectors"].map(str::to_owned);
     let files = mir2rs::generate(folder, package, mir2rs::Goal::Speed, Some(&exports))?;
     let api = files.into_iter().find(|(name, _)| *name == "api.rs");
     Ok(api.expect("the safe functions").1)

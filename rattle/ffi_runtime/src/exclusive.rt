@@ -1,0 +1,45 @@
+//! Values that aren't `Sync`, of which each use has to have the value alone, whatever thread it is on.
+
+use std::cell::UnsafeCell;
+use std::marker::{Owns, PhantomData};
+
+/// A `&` of it leads nowhere, so any thread may have one. It costs nothing at run time.
+pub struct Exclusive<T>(T, PhantomData<UnsafeCell<T>>);
+
+unsafe impl<T> Owns for Exclusive<T> {
+    ghost Value = { T };
+    ghost decode = { T-decode };
+    ghost agrees = { true };
+    ghost definition = { specs.exclusive.definition Self-mir T-name };
+}
+
+unsafe impl<T: Send> Send for Exclusive<T> {}
+unsafe impl<T: Send> Sync for Exclusive<T> {}
+
+impl<T> Exclusive<T> {
+    #[inline]
+    #[total]
+    pub fn new(value: T) -> Exclusive<T>
+        ensures { result ≡ value }
+    {
+        Exclusive(value, PhantomData)
+    }
+
+    #[inline]
+    #[total]
+    pub fn into_inner(self) -> T
+        ensures { result ≡ self }
+    {
+        let Exclusive(value, _) = self;
+        value
+    }
+
+    #[inline]
+    #[total]
+    pub fn get_mut(&mut self) -> &mut T
+        ensures now { result.old ≡ self.old }
+        ensures then { self.new ≡ result.new }
+    {
+        &mut self.0
+    }
+}

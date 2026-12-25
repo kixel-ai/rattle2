@@ -85,6 +85,16 @@ impl Vacant {
         let Piece(_) = piece;
         self
     }
+
+    /// The same for a piece that somebody else has.
+    #[inline]
+    #[total]
+    pub fn beside(self, piece: &Piece) -> Vacant
+        ensures same { result ≡ self }
+        ensures none { self ≢ piece.now.name }
+    {
+        self
+    }
 }
 
 impl Idle {
@@ -133,6 +143,17 @@ impl Life {
     {
         let Life(_) = self;
         (Vacant(PhantomData), Idle(PhantomData))
+    }
+
+    /// A piece of its name that somebody else has is one of its pieces.
+    #[inline]
+    #[total]
+    pub fn agrees(self, piece: &Piece) -> Life
+        requires { piece.now.name ≡ self.name }
+        ensures same { result ≡ self }
+        ensures its_piece { piece.now.atom ≡ self.atom }
+    {
+        self
     }
 
     #[inline]

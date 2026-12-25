@@ -4,10 +4,12 @@
 //! All that these functions do at run time is to pass a pointer on.
 
 ghost { use Rattle.core.specs.Traits.Clone as clone };
+ghost { use Rattle.core.specs.Unsafe.Slot as slot };
 
 use crate::life::{Ended, Idle, Piece};
 use std::boxed::Box;
 use std::marker::{Owns, PhantomData};
+use std::slot::{Slot, empty_array};
 
 /// What one block holds.
 pub struct Both<A, B> {
@@ -77,17 +79,42 @@ impl<X> Spot<X> {
     }
 }
 
-impl<A, B> Shelf<A, B> {
+impl<T> Spot<T> {
+    /// The same place, which may be empty from now on.
     #[inline]
     #[total]
-    pub fn new(both: Box<Both<A, B>>, idle: &Idle) -> (Shelf<A, B>, Spot<B>)
-        ensures lends { (result.0.atom ≡ idle.now) × (result.0.value ≡ both.head) }
-        ensures room { (result.1.value ≡ both.room) × (result.1.at ≡ result.0.room) }
+    pub fn into_slot(self) -> Spot<Slot<T>>
+        ensures { result ≡ record { at = self.at; value = Some self.value } }
     {
-        let block = unsafe { Box::into_raw_linear(both) };
-        (Shelf(block), Spot(unsafe { &raw mut (*block).room }))
+        let (spot, _) = self.as_slot(empty_array());
+        spot
     }
 
+    /// The array has no bytes. It shows the logic that a slot has a layout.
+    #[inline]
+    #[total]
+    fn as_slot(self, layout: [Slot<T>; 0]) -> (Spot<Slot<T>>, [Slot<T>; 0])
+        ensures { result.0 ≡ record { at = self.at; value = Some self.value } }
+    {
+        let Spot(place) = self;
+        (Spot(place as *mut Slot<T>), layout)
+    }
+}
+
+impl<T> Spot<Slot<T>> {
+    /// The place of the value itself.
+    #[inline]
+    #[total]
+    pub fn filled(self) -> Spot<T>
+        requires { slot.IsFull self.value }
+        ensures { (result.at ≡ self.at) × (self.value ≡ Some result.value) }
+    {
+        let Spot(place) = self;
+        Spot(place as *mut T)
+    }
+}
+
+impl<A, B> Shelf<A, B> {
     #[inline]
     #[total]
     pub fn get<'a>(self, piece: &'a Piece) -> &'a A
@@ -111,6 +138,28 @@ impl<A, B> Shelf<A, B> {
 }
 
 impl<A, B> Hull<A, B> {
+    #[inline]
+    #[total]
+    pub fn open(both: Box<Both<A, B>>) -> (Hull<A, B>, Spot<A>, Spot<B>)
+        ensures head { (result.1.value ≡ both.head) × (result.1.at ≡ result.0.head) }
+        ensures room { (result.2.value ≡ both.room) × (result.2.at ≡ result.0.room) }
+    {
+        let block = unsafe { Box::into_raw_linear(both) };
+        (Hull(block), Spot(unsafe { &raw mut (*block).head }), Spot(unsafe { &raw mut (*block).room }))
+    }
+
+    /// Lends the first part for a lifetime.
+    #[inline]
+    #[total]
+    pub fn shelve(self, head: Spot<A>, idle: &Idle) -> Shelf<A, B>
+        requires { head.at ≡ self.head }
+        ensures { result ≡ record { atom = idle.now; room = self.room; value = head.value } }
+    {
+        let Spot(_) = head;
+        let Hull(block) = self;
+        Shelf(block)
+    }
+
     #[inline]
     #[total]
     pub fn join(self, head: Spot<A>, room: Spot<B>) -> Box<Both<A, B>>

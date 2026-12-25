@@ -1,3 +1,2 @@
 -- What follows from the specs, also for whoever uses this crate.
-pub mod Logs
 pub mod Machine

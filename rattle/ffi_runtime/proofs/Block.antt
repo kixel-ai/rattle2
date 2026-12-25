@@ -2,16 +2,22 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Block {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
+use Rattle.core.contracts {𝓁} as core
+from Rattle.core.specs.Unsafe.Slot.Owning use decode
+from RattleSep.Places.Arrays {𝓁} use element_layout
+use Rattle.core.types {𝓁} as core_types
+from Rattle.core.specs.Lemmas.Unsafe.Memory.Slots {𝓁} use Slot, are_slots, full_by_clause, full_in, full_out
 use Rattle.ffi_runtime.contracts {𝓁} as contracts
+use Rattle.ffi_runtime.crate.contracts {𝓁} as private_contracts
 use Rattle.ffi_runtime.crate.goals {𝓁} as goals
 use Rattle.ffi_runtime.crate.src
 from Rattle.core.specs.Lemmas.Threads.Threadless {𝓁} use in_core
 from Rattle.core.specs.Lemmas.Written use asked_possible, fact_of, to_clause, with_clause
 from RattleContracts.Forms.Facts use by_fact
-from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use piece_shares, right_is_smaller
+from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use piece_shares, right_is_smaller, spot_means
 from Rattle.ffi_runtime.specs.Block use Shelf, Spot, fover, head_in, hull_definition, returns, room_in, shelves, shelf_definition, shelf_of, spot_definition, spot_of
 from Rattle.ffi_runtime.specs.Kept use holding
-from Rattle.ffi_runtime.specs.Life use atom_in, idle_definition, is_going_on, lasting, name_in, now_in, piece_definition
+from Rattle.ffi_runtime.specs.Life use atom_in, idle_definition, is_going_on, lasting, name_in, now_in, piece_definition, piece_lent
 use Rattle.ffi_runtime.mir as mir
 use Rattle.ffi_runtime.types {𝓁} as types
 from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use Means, as_tuple, known_struct, look_at, owned_in, owned_out, tuple_in, tuple_parts, with_a_parameter, without_parameters
@@ -29,7 +35,7 @@ from RattleLanguage.Types use Concrete, scalar
 from RattleLanguage.Value use Pointer, Value, aggregate, ptr, to_values
 from RattleOwnership.Builtin {𝓁} use HasBuiltins, Mut, variant_names
 from RattleOwnership.Meaning {𝓁} use own, place
-from RattleOwnership.Model use Model, left_of, number, number_of, pair, right_of
+from RattleOwnership.Model use Model, left_of, nil, number, number_of, pair, right_of
 from RattleOwnership.Name {𝓁} use Name, concrete_of, elastic, item
 from RattleOwnership.Place {𝓁} use points, remainder
 from RattleOwnership.Proofs.Lifetime use ⊑_static, ⊑_trans
@@ -45,7 +51,7 @@ from RattleSep.Statements.Accesses {𝓁} use loading_from
 from RattleSep.Statements.Copies {𝓁} use past_copies
 from RattleSep.Statements.Effects {𝓁} use addressing, known_variant
 from RattleSep.Statements.Scalars use as_raw
-from RattleSep.Statements.Steps {𝓁} use assigning, returning, rewriting
+from RattleSep.Statements.Steps {𝓁} use typing, assigning, returning, rewriting
 from RattleSpecs.Contract {𝓁} use the_logic
 from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, alone, along, assoc, assoc', at_mono, at_objective, at_split, comm, emp_objective, first, forget, itself, mono, second, under, ◌⨾◌
 from RattleSpecs.Proofs.SepObtaining use obtain
@@ -222,13 +228,6 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
     have [ "over", "seen" ] [ "dead" ] (acquire W)
     finish [ "back", "dead", "alive" ] (assoc' _ _ _)
 
-  spot_means : Defines types.block-Spot-head.id
-        (λ a. spot_definition (fixed_in a).self (parameter_in types.block-Spot-head a 0))
-      → (X : Name)
-      → Means types.block-Spot-head.id (arguments_of (types.block-Spot-name X))
-          (spot_definition (concrete_of (types.block-Spot-name X)) X)
-  spot_means defines X = with_a_parameter types.block-Spot-head.id spot_definition X defines
-
   pub block-impl-Spot-X-as_mut-by_hand : goals.block-impl-Spot-X-as_mut
   block-impl-Spot-X-as_mut-by_hand G B x uses _ _ =
       let all = goals.block-impl-Spot-X-as_mut-uses in
@@ -278,6 +277,92 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
               choosing _ (mut ε (right_of now)) (
                 mono itself (
                   to_clause λ π e. record { now = refl; then = ap (spot_of (x.X.decode π)) e })))
+
+  pub block-impl-Spot-T-as_slot-by_hand : goals.block-impl-Spot-T-as_slot
+  block-impl-Spot-T-as_slot-by_hand G B x uses _ _ =
+      let all = goals.block-impl-Spot-T-as_slot-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      let slots = are_slots x.T.name (has core.slot-Slot-ownership refl) (K.has_types core_types.slot-Slot-head.id _ refl) refl in
+      implementing src.block-impl-Spot-T-as_slot [ concrete_of x.T.name ]
+        (goal_contract private_contracts.block-impl-Spot-T-as_slot-contract none B x) K refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          let T = x.T.name
+          let m = left_of a.models
+          let spots = has contracts.block-Spot-ownership refl
+          have [ "pre" ] [ "spot", "array" ] (
+              first _ ⨾ mono (owned_out (spot_means spots T) (concrete_of (types.block-Spot-name T)) m _) (first _))
+          z ← obtain "spot" itself
+          let p = z.0
+          have [ "spot" ] [ "is", "place" ] itself
+          is_at ← obtain "is" itself
+          rewriting 0 refl (sym z.1)
+          typed ← typing 1 refl
+          have [ "place" ] [ "place" ] (full_in (slots (element_layout typed.has_layout)) (right_of m) nil p)
+          past_copies refl
+          assigning refl
+          past_copies refl
+          assigning refl
+          assigning refl
+          returning refl
+          let made = pair (left_of m) (pair (right_of m) nil)
+          let Made = types.block-Spot-name (Slot T)
+          let Result =
+              ((private_contracts.block-impl-Spot-T-as_slot-contract.at_generics S.declarations x).callable.stated
+                a.ghost).result
+          let both = variant 0 [ made, left_of (right_of a.models) ]
+          leaving [ "place", "array" ] refl (
+              choosing _ both (
+                mono
+                    (add_emp ⨾ mono (give is_at) itself ⨾ choosing _ (p, refl) itself
+                      ⨾ owned_in (spot_means spots (Slot T)) (concrete_of Made) made (holding (concrete_of Made) p))
+                    alone
+                ⨾ data_in
+                    (structure_in (as_tuple Result 2) S.declarations (tuple_parts Result).1) both
+                    (aggregate (concrete_of Result) 0
+                      (to_values [ holding (concrete_of Made) p, first_value (other_values a.values) ])) refl
+                ⨾ tuple_in Result 2 (has (fields_use (as_tuple Result 2)) refl) both _
+                ⨾ with_clause λ _. refl))
+
+  pub block-impl-Spot-Slot-T-filled-by_hand : goals.block-impl-Spot-Slot-T-filled
+  block-impl-Spot-Slot-T-filled-by_hand G B x uses _ _ =
+      let all = goals.block-impl-Spot-Slot-T-filled-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      let slots = are_slots x.T.name (has core.slot-Slot-ownership refl) (K.has_types core_types.slot-Slot-head.id _ refl) refl in
+      implementing src.block-impl-Spot-Slot-T-filled [ concrete_of x.T.name ]
+        (goal_contract contracts.block-impl-Spot-Slot-T-filled-contract none B x) K refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          let T = x.T.name
+          let m = left_of a.models
+          let spots = has contracts.block-Spot-ownership refl
+          facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+          let is_full = full_by_clause x.T.decode facts.0 (right_of m) facts.1.0
+          let v = left_of (right_of m)
+          have [ "pre" ] [ "spot" ] (
+              first _ ⨾ first _ ⨾ owned_out (spot_means spots (Slot T)) (concrete_of (types.block-Spot-name (Slot T))) m _)
+          z ← obtain "spot" itself
+          let p = z.0
+          have [ "spot" ] [ "is", "place" ] itself
+          is_at ← obtain "is" itself
+          is_place ← learn [ "place" ] (for_each λ w. first _ ⨾ points_place _ whole _ w)
+          have [ "place" ] [ "place" ] (
+              along (λ y. place (Slot T) y p) (sym is_full) ⨾ full_out (slots is_place.has_layout) v (right_of (right_of m)) p)
+          rewriting 0 refl (sym z.1)
+          past_copies refl
+          assigning refl
+          past_copies refl
+          assigning refl
+          returning refl
+          let made = pair (left_of m) v
+          let Made = types.block-Spot-name T
+          leaving [ "place" ] refl (
+              choosing _ made (
+                add_emp ⨾ mono (give is_at) itself ⨾ choosing _ (p, refl) itself
+                ⨾ owned_in (spot_means spots T) (concrete_of Made) made (holding (concrete_of Made) p)
+                ⨾ with_clause λ π. (refl, ap (decode (λ _. x.T.decode π) π) (sym is_full))))
 
   hull_means : Defines types.block-Hull-head.id
         (λ a. hull_definition (fixed_in a).self (parameter_in types.block-Hull-head a 0) (parameter_in types.block-Hull-head a 1))
@@ -348,14 +433,14 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
         ⨾ for_each λ w. choosing _ w (
           mono itself (with_plain (λ _. tt) ⨾ as_fields.closes (variant 0 [ a, b ]) w))
 
-  pub block-impl-Shelf-A-B-new-by_hand : goals.block-impl-Shelf-A-B-new
-  block-impl-Shelf-A-B-new-by_hand G B x uses met _ =
-      let all = goals.block-impl-Shelf-A-B-new-uses in
+  pub block-impl-Hull-A-B-open-by_hand : goals.block-impl-Hull-A-B-open
+  block-impl-Hull-A-B-open-by_hand G B x uses met _ =
+      let all = goals.block-impl-Hull-A-B-open-uses in
       let K = known_by G B.callees all uses in
       let has = use_among G B.callees all uses in
       let into_raw = alloc.boxed-impl-Box-T-into_raw_linear-contract in
-      implementing_plain src.block-impl-Shelf-A-B-new [ concrete_of x.A.name, concrete_of x.B.name ]
-        contracts.block-impl-Shelf-A-B-new-contract none B x K refl refl
+      implementing_plain src.block-impl-Hull-A-B-open [ concrete_of x.A.name, concrete_of x.B.name ]
+        contracts.block-impl-Hull-A-B-open-contract none B x K refl refl
         λ no_limit g τ t lasts suits. do
           let instance unlimited = no_limit
           let instance calm = entered B t suits
@@ -364,7 +449,6 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           let C = x.B.name
           let T = types.block-Both-name A C
           let m = left_of g.0.models
-          let atom = left_of (right_of g.0.models)
           have [ "pre" ] [ "value" ] (first _ ⨾ first _)
           past_copies refl
           raw ←
@@ -372,14 +456,13 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
                 (bounded_callee G B into_raw (record { T = contracts.block-Both-source S.declarations x.A x.B }) (has (calls_function into_raw) refl)
                   (tt, (record { satisfied = by_fact (⊑_append (fact_of met.0.satisfied) (⊑_append (fact_of met.1.0.satisfied) ⊑_static)) }, met.1.1)))
                 (passing_in [] [ m ] [ first_value g.0.values ]) [ "value" ] "block" refl
-                (⊑_trans lasts (meet_right (g.0.ghost.0 0) _))
+                lasts
                 (passed_on B t _ suits) (calls_down B 1)
                 (alone ⨾ mono alone (alone ⨾ mono (observed_always λ _. asking_only B.wanted tt) itself))
           let p = pointer_of raw
           have [ "block" ] [ "place", "block" ]
               (starred_part _ _ (λ q. mean (value_at T q m) ∗ mean (allocation T q 1)) raw)
           naming_latest_pointer refl λ typed. typed
-          let ν = lasting (number_of atom)
           let a = left_of (right_of m)
           let b = left_of (right_of (right_of m))
           let blocks = has (fields_use both_data) refl
@@ -388,39 +471,103 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           grounded ← learn [ "place" ] (is_grounded T m p)
           have [ "place" ] [ "head", "room", "padding" ] (open_block blocks K A C fields m p)
           assigning refl
+          past_copies refl
+          addressing refl is_place
+          assigning refl
           addressing refl is_place
           assigning refl
           assigning refl
           returning refl
-          update [ "head" ] [ "shared", "lender" ] (lend_shared emp a (head_in (concrete_of A) (concrete_of C) p) ν A)
-          have [ "lender", "padding", "block" ] [ "returns" ] (on_left _)
-          update [ "returns" ] [ "returns" ] (invariant_new emp (returns A C (number_of atom) a p))
           let Result =
-              ((contracts.block-impl-Shelf-A-B-new-contract.at_generics S.declarations x).callable.stated
+              ((contracts.block-impl-Hull-A-B-open-contract.at_generics S.declarations x).callable.stated
                 g.0.ghost).result
-          let Self = types.block-Shelf-name A C
+          let Self = types.block-Hull-name A C
+          let Head = types.block-Spot-name A
           let Room = types.block-Spot-name C
+          let h = head_in (concrete_of A) (concrete_of C) p
           let r = room_in (concrete_of A) (concrete_of C) p
-          let one = pair atom (pair (pointer_model r) a)
-          let two = pair (pointer_model r) b
-          let both = variant 0 [ one, two ]
-          leaving [ "shared", "returns", "room" ] refl (
-              choosing _ both (
+          let one = pair (pointer_model h) (pointer_model r)
+          let two = pair (pointer_model h) a
+          let three = pair (pointer_model r) b
+          let all_three = variant 0 [ one, two, three ]
+          leaving [ "padding", "block", "head", "room" ] refl (
+              choosing _ all_three (
                 assoc' _ _ _
                 ⨾ mono
-                    (add_emp ⨾ mono (give refl) itself ⨾ choosing _ (p, (is_place, grounded), refl) itself
-                      ⨾ owned_in (shelf_means (has contracts.block-Shelf-ownership refl) (arguments_of Self)) (concrete_of Self) one
+                    (mono itself (allocation_defining T p 1)
+                      ⨾ add_emp ⨾ mono (give refl) (add_emp ⨾ mono (give refl) itself)
+                      ⨾ choosing _ (p, (is_place, grounded), refl) itself
+                      ⨾ owned_in (hull_means (has contracts.block-Hull-ownership refl) (arguments_of Self)) (concrete_of Self) one
                           (holding (concrete_of Self) p))
-                    (add_emp ⨾ mono (give refl) itself ⨾ choosing _ (r, refl) itself
-                      ⨾ owned_in (spot_means (has contracts.block-Spot-ownership refl) C) (concrete_of Room) two
-                          (holding (concrete_of Room) r)
-                      ⨾ alone)
+                    (mono
+                      (add_emp ⨾ mono (give refl) itself ⨾ choosing _ (h, refl) itself
+                        ⨾ owned_in (spot_means (has contracts.block-Spot-ownership refl) A) (concrete_of Head) two
+                            (holding (concrete_of Head) h))
+                      (add_emp ⨾ mono (give refl) itself ⨾ choosing _ (r, refl) itself
+                        ⨾ owned_in (spot_means (has contracts.block-Spot-ownership refl) C) (concrete_of Room) three
+                            (holding (concrete_of Room) r)
+                        ⨾ alone))
                 ⨾ data_in
-                    (structure_in (as_tuple Result 2) S.declarations (tuple_parts Result).1) both
+                    (structure_in (as_tuple Result 3) S.declarations (tuple_parts Result).1) all_three
                     (aggregate (concrete_of Result) 0
-                      (to_values [ holding (concrete_of Self) p, holding (concrete_of Room) r ])) refl
-                ⨾ tuple_in Result 2 (has (fields_use (as_tuple Result 2)) refl) both _
-                ⨾ with_clause λ _. record { lends = (refl, refl); room = (refl, refl) }))
+                      (to_values [ holding (concrete_of Self) p, holding (concrete_of Head) h, holding (concrete_of Room) r ])) refl
+                ⨾ tuple_in Result 3 (has (fields_use (as_tuple Result 3)) refl) all_three _
+                ⨾ with_clause λ _. record { head = (refl, refl); room = (refl, refl) }))
+
+  pub block-impl-Hull-A-B-shelve-by_hand : goals.block-impl-Hull-A-B-shelve
+  block-impl-Hull-A-B-shelve-by_hand G B x uses met _ =
+      let all = goals.block-impl-Hull-A-B-shelve-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      implementing src.block-impl-Hull-A-B-shelve [ concrete_of x.A.name, concrete_of x.B.name ]
+        (goal_contract contracts.block-impl-Hull-A-B-shelve-contract none B x) K refl refl
+        λ (g, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          let A = x.A.name
+          let C = x.B.name
+          let c = concrete_of (types.block-Both-name A C)
+          let Rest = types.block-Hull-name A C
+          let Self = types.block-Shelf-name A C
+          let m = left_of g.models
+          let one = left_of (right_of g.models)
+          let atom = left_of (right_of (right_of g.models))
+          let a = right_of one
+          facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+          have [ "pre" ] [ "hull", "head" ] (
+              first _
+              ⨾ mono
+                  (owned_out (hull_means (has contracts.block-Hull-ownership refl) (arguments_of Rest)) (concrete_of Rest) m
+                    (first_value g.values))
+                  (first _ ⨾ owned_out (spot_means (has contracts.block-Spot-ownership refl) A) (concrete_of (types.block-Spot-name A)) one _))
+          z ← obtain "hull" itself
+          let p = z.0
+          let h = head_in (concrete_of A) (concrete_of C) p
+          have [ "hull" ] [ "is_head", "is_room", "hull" ] itself
+          is_head ← obtain "is_head" itself
+          is_room ← obtain "is_room" itself
+          u ← obtain "head" itself
+          have [ "head" ] [ "is", "head" ] itself
+          is_one ← obtain "is" itself
+          let variants = known_variant {types = [ concrete_of A, concrete_of C ]} K c 0 refl
+          have [ "head" ] [ "head" ] (
+              place_move A a u.0 h
+                (same_spot p u.0 0 variants z.1.0.has_layout z.1.1 refl
+                  (ap pointer_from (sym is_one) ∙ facts.1.0 ∙ ap pointer_from is_head)))
+          update [ "head" ] [ "shared", "lender" ] (lend_shared emp a h (lasting (number_of atom)) A)
+          have [ "lender", "hull" ] [ "returns" ] (on_left _)
+          update [ "returns" ] [ "returns" ] (invariant_new emp (returns A C (number_of atom) a p))
+          rewriting 0 refl (sym z.2)
+          past_copies refl
+          assigning refl
+          assigning refl
+          returning refl
+          let made = pair atom (pair (right_of m) a)
+          leaving [ "shared", "returns" ] refl (
+              choosing _ made (
+                add_emp ⨾ mono (give is_room) itself ⨾ choosing _ (p, z.1, refl) itself
+                ⨾ owned_in (shelf_means (has contracts.block-Shelf-ownership refl) (arguments_of Self)) (concrete_of Self) made
+                    (holding (concrete_of Self) p)
+                ⨾ with_clause λ _. refl))
 
   mod _ (defines : Defines types.block-Shelf-head.id
         (λ a. shelf_definition (fixed_in a).self (parameter_in types.block-Shelf-head a 0)
@@ -548,9 +695,9 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           rewriting 0 refl (sym z.2)
           let live = ⊑_trans lasts (meet_left κ _)
           update [ "piece", "alive" ] [ "included", "alive" ] (
-              look_at piece_is (concrete_of types.life-Piece-name) τ i (pointer_of q) (included κ (lasting (atom_in (now_in i)))) live
+              look_at piece_is (concrete_of types.life-Piece-name) τ i (pointer_of q) (mean (piece_lent κ i)) live
                 (piece_shares i (pointer_of q) τ.lifetime κ))
-          have [ "included" ] [ "included" ] (along (λ atom. included κ (lasting atom)) facts.1.0)
+          have [ "included" ] [ "included" ] (first _ ⨾ along (λ atom. included κ (lasting atom)) facts.1.0)
           have [ "included", "shared" ] [ "shared" ] (shared_included _ _ _ _ _)
           assigning refl
           addressing refl z.1.0

@@ -4,7 +4,7 @@
 
 Eliminate the per-call `TextEncoder`/`TextDecoder` allocation leak in [`mir2js/runtime/rs/values.ts`](/mir2js/runtime/rs/values.ts) and enable `[js]` compilation and interpreter parity testing for [`rattle/moq_json`](/rattle/moq_json) and [`rattle/moq_msf`](/rattle/moq_msf), so browser and edge callers get leak-free UTF-8 crossings and proven JSON/MSF cores in TypeScript immediately without blocking on `mir2wasmgc-spike.md`.
 
-Non-goals: rewriting `mir2js`'s enum/map/API representation (tracked in `m14` behind `mir2wasmgc-spike.md`), or replacing the Cloudflare Workers `mir2rs`-WASM edge target (`/quest/m16/workers-edge-wasm.md`).
+Non-goals: rewriting `mir2js`'s enum/map/API representation (paused behind `mir2wasmgc-spike.md`), or packaging a Cloudflare Workers `mir2rs`-WASM `cdylib` inside `rattle2` (belongs in `moq-dev/moq.pro` once crates graduate).
 
 ## Plan
 

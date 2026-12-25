@@ -27,10 +27,9 @@ Not in scope: proving `mir2wasmgc` in AnTT, publishing npm packages, or editing 
 - **Refusals:** test every named refusal on unsupported MIR constructs.
 - **Benchmark variants:** measure gzipped size (including JS glue) and speed across Node, Bun, and Chromium against `mir2js` and `mir2rs` wasm32 (`-Oz` and `-O3`) for:
   - **V0:** raw `mir2wasmgc` (with `flow.rs` SROA + `fold.rs` dedup).
-  - **V1:** V0 on MIR optimized by a quick MIR opt prototype or `rattle/miropt` if available.
-  - **V2:** V0/V1 post-processed with `wasm-opt --enable-gc -Oz` and `-O3` (from `nix shell nixpkgs#binaryen`) to bound the theoretical ceiling.
+  - **V1:** V0 post-processed with `wasm-opt --enable-gc -Oz` and `-O3` (from `nix shell nixpkgs#binaryen`) to bound the theoretical ceiling.
 - Measure `Uint8Array` copy tax at 10 B, 200 B, 3.8 kB, and 64 kB (pure WasmGC vs hybrid linear window), and isolate Bun/JSC vs V8 ratios on `ref.cast`, `array.copy`, and `BTreeMap`.
-- Document in [`README.md`](/README.md) what is proven (Rattle MIR only) vs tested (`mir2wasmgc`, `instead.mir`, `wasm-opt`, engines), refused constructs, and a clear go/no-go verdict for the web-backend pick in Optimize and wrap mir2js for MoQ's cores.
+- Document in [`README.md`](/README.md) what is proven (Rattle MIR only) vs tested (`mir2wasmgc`, `instead.mir`, `wasm-opt`, engines), refused constructs, and a clear go/no-go verdict for the web-backend pick in [Finish web parity and reporting for MoQ's proven cores](/quest/m14/mir2js-collections-and-moq.md).
 
 **Decisions**
 

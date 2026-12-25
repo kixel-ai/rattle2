@@ -25,7 +25,7 @@ Decided 2026-12-25: ✅ catch up drifted `[oracle]` `moq` and `kodecs` ports fir
 
 ## Related
 
-- [Clean up workspace fixtures, stdlib32 catalog, README ledger, and quest.toml](/quest/m9/workspace-cleanup.md) - companion workspace simplification
+- [Fold pure test-fixture generated/* crates and fix mir2rs manifest scanning](/quest/m9/workspace-cleanup.md) - companion workspace simplification
 - [Port what changed in moq since our copies: 13 files moved on, one is gone](https://github.com/kixel-ai/rattle2/issues/58) - closed by `moq-drift-and-cleanup.md`
 
 ## Hosts

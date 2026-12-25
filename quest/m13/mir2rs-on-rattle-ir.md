@@ -2,7 +2,7 @@
 
 ## Goal
 
-Once `m9/graduate` finishes Slice #1 `crates.io` graduation, migrate [`mir2rs`](/mir2rs) onto `rattle-ir`'s frozen width-independent `MonoProgram`, dual 32/64-bit `LayoutTable`, structural IR deduplication, `EffectTable`, and `ExportSchema`, deleting `mir2rs`'s duplicated monomorphizer, full-emitter `tables` retry loop (`mir2rs/src/emit.rs`), and text-rewriting `mir2rs/src/fold.rs` so all four backends (`mir2rs`, `mir2llvm`, `mir2js`, `snek-ffi`) are thin stateless emitters over `&LoweredUnit`.
+Once `m9/graduate` finishes Slice #1 `crates.io` graduation, migrate [`mir2rs`](/mir2rs) onto `rattle-ir`'s frozen width-independent `MonoProgram`, dual 32/64-bit `LayoutTable`, structural IR deduplication, `EffectTable`, and `ExportSchema`, deleting `mir2rs`'s duplicated monomorphizer, full-emitter `tables` retry loop (`mir2rs/src/emit.rs`), and text-rewriting item deduplication in `mir2rs/src/fold.rs` (keeping only Rust-specific statement line maps and AVX2 clone dispatch) so all four backends (`mir2rs`, `mir2llvm`, `mir2js`, `snek-ffi`) are thin stateless emitters over `&LoweredUnit`.
 
 Non-goals: changing the public Rust API generated for any crate, relaxing 32-bit checked-arithmetic safety, or degrading `wasm32` size or AVX2/native benchmark performance.
 
@@ -13,8 +13,8 @@ Decided 2026-12-25: ✅ keep `mir2rs` untouched while `m9/graduate` stabilizes `
 - **Consume frozen `&LoweredUnit` in [`mir2rs`](/mir2rs):**
   - Keep `MonoProgram` width-independent (`Usize`, `Isize`, `RawPtr`, `NonNull` preserved) and query `LoweredUnit::layouts` for both `Width::Bits32` and `Width::Bits64` to emit target-generic `const` layout blocks.
   - Delete `mir2rs/src/emit.rs`'s `loop {}` emitter restart on newly discovered vtables (vtable fixpoint and `DispatchPlan` are already closed in `MonoProgram`), `Purpose`/`Method`/`Dispatch`/`Names<K>` duplicates, and `has_vectors` tracking (read `EffectFlags::USES_SIMD` from `EffectTable` instead).
-  - Replace text-based token rewriting in [`mir2rs/src/fold.rs`](/mir2rs/src/fold.rs) with `rattle-ir`'s IR-level structural deduplication on `MonoType`/`MonoFunc`.
-  - Drive [`mir2rs/src/boundary.rs`](/mir2rs/src/boundary.rs) and [`mir2rs/src/surface.rs`](/mir2rs/src/surface.rs) directly from `LoweredUnit::schema` (`ExportSchema`), deleting redundant `is_same`/`Kind` re-derivation.
+  - Replace the `\u{1}` token-rewriting item deduplication in [`mir2rs/src/fold.rs`](/mir2rs/src/fold.rs) with `rattle-ir`'s IR-level structural deduplication on `MonoType`/`MonoFunc` (retaining only Rust-specific statement line mapping and AVX2 clone dispatch).
+  - Drive [`mir2rs/src/boundary.rs`](/mir2rs/src/boundary.rs), [`mir2rs/src/library.rs`](/mir2rs/src/library.rs), and [`mir2rs/src/surface.rs`](/mir2rs/src/surface.rs) directly from `LoweredUnit::schema` (`ExportSchema`) and `rattle-ir`'s opt-in safe-boundary refusal checks, deleting redundant `is_same`/`Kind` re-derivation.
 - **Proven vs tested & verification:**
   - **Proven** by Rattle: only the input MIR (64-bit `core`/`alloc`). Everything in `mir2rs` is **tested only**.
   - Run full `just ci` (`host`, `asan`, `wasm32`, `armv7`, `simd`, `avx2`), `just miri`, `just mir2rs-corpus`, and all fault-injection tests.

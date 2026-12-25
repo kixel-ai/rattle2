@@ -488,7 +488,10 @@ impl Scene {
     fn calm(&mut self, limits: Limits) -> Result<(), u64> {
         self.settle()?;
         let has_room = self.lanes.len() < 1 + limits.groups as usize / 2 && limits.streams > 100;
-        if has_room && !self.has_ended && self.outcome.is_none() { self.audit.check_waits() } else { Ok(()) }
+        if self.has_ended || self.outcome.is_some() {
+            return Ok(());
+        }
+        if has_room { self.audit.check_waits() } else { self.audit.check_answers() }
     }
 }
 

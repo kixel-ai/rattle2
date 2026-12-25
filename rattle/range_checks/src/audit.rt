@@ -558,7 +558,6 @@ impl Audit {
         if !self.owed.is_empty() && self.has_started {
             return Err(80);
         }
-        // An end at 0 answers all ranges.
         if self.is_lossy || self.end == Some(0) {
             return Ok(());
         }
@@ -585,6 +584,15 @@ impl Audit {
             if self.frames(*key).max(stop.first) >= stop.now {
                 return Err(85);
             }
+        }
+        self.check_answers()
+    }
+
+    /// Whether each range that can have its answer has it, also while no group can get a stream.
+    pub fn check_answers(&self) -> Result<(), u64> {
+        // An end at 0 answers all of them.
+        if self.is_lossy || self.end == Some(0) {
+            return Ok(());
         }
         'asked: for it in self.asked.iter() {
             if !it.is_live || it.answer.is_some() {

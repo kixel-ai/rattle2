@@ -484,6 +484,48 @@ fn a_subscription_forgets_no_gap() {
     assert_eq!(peer.keys(at), [20_000]);
 }
 
+/// The peer reads no group's stream, and the open ones are all that there may be. A range that an update adds gets its answer all the
+/// same, or else both sides may wait for each other.
+#[test]
+fn no_answer_waits_for_a_stream() {
+    let full = Limits { groups: 1, ..MANY };
+    let crowded = Limits { streams: 8, ..MANY };
+    for limits in [full, crowded] {
+        let mut peer = Peer::new(config(limits, RangeLimits::new()));
+        let track = peer.track("v", Info::new(), 0..20);
+        peer.is_stuck = true;
+        let at = peer.ask("v", &[Asked::groups(0, 10)]);
+        let count = peer.given.len();
+        let edit = Edit {
+            add: vec![Asked::groups(12, 15), Asked::groups(25, 30)],
+            ..Edit::default()
+        };
+        peer.change(at, &edit);
+        let starts = |peer: &Peer| -> Vec<(u64, Option<u64>)> {
+            let start = |it: &Answer| match it {
+                Answer::Start(id, start, _) => (*id, *start),
+                it => panic!("{it:?}"),
+            };
+            peer.answers(at).iter().map(start).collect()
+        };
+        assert_eq!(starts(&peer), [(0, Some(0)), (1, Some(12))]);
+        // The last one is ahead of the track until its first group comes, for which there is no stream either.
+        peer.put(track, 25);
+        peer.drive();
+        assert_eq!(starts(&peer)[2..], [(2, Some(25))]);
+        assert_eq!(peer.given.len(), count);
+        // Once the peer reads, it gets all of them.
+        peer.is_stuck = false;
+        for it in &mut peer.given {
+            Peer::take(&mut peer.end, it.stream, &mut it.bytes);
+        }
+        peer.drive();
+        let mut keys = peer.keys(at);
+        keys.sort_unstable();
+        assert_eq!(keys, Vec::from_iter((0..10).chain(12..15).chain([25])));
+    }
+}
+
 /// A group that waits for a stream and one that has it are ranked by one rule, so none of them ever wants the place of another
 /// that went first. moq-net had two, by which two groups could trade places for good: https://github.com/moq-dev/moq/pull/13488
 #[test]

@@ -9,9 +9,9 @@ use session_wants::range::{high, late, longer, max_age, urgent};
 pub enum Fate {
     /// The peer still has to say something about it.
     Owed,
-    /// Nobody waits for it any more: there is none, or it is too late.
+    /// There is none.
     Gone,
-    /// No range that the peer has, has it.
+    /// The peer has no range for it, or only some for which it is too late.
     Unasked,
     /// The peer won't send it by the subscription that its readers have. It has to be asked for again.
     Lost(Wish),
@@ -50,8 +50,7 @@ pub fn judge(gone: &Cover, main: &Option<Ask>, fills: &[Ask], key: u64, stale: O
     until = until.min(next);
     match wish {
         Some(wish) if wish.is_bounded || !late(wish.max, stale) => (Fate::Lost(wish), until),
-        Some(_) => (Fate::Gone, until),
-        None => (Fate::Unasked, until),
+        _ => (Fate::Unasked, until),
     }
 }
 

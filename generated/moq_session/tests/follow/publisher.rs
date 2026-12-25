@@ -595,6 +595,22 @@ impl Publisher {
         }
     }
 
+    /// The subscriber reads no more of a group. If the end of that went already, the reset may cut it, so what it said of the
+    /// starts within the group is said again.
+    pub fn stopped(&mut self, at: usize) {
+        let lane = &self.sent[at];
+        let (id, key) = lane.group.expect("it is a group's");
+        if !lane.fin || lane.is_over {
+            return;
+        }
+        let end = self.groups.get(&key).map_or(key + 1, |it| it.end);
+        let sub = self.subs.iter().position(|it| it.id == id);
+        let sub = sub.expect("it is one's");
+        if key + 1 < end && !self.subs[sub].is_over {
+            self.lose(sub, 3, key + 1, end, 0);
+        }
+    }
+
     /// Whether it owes nothing more on a subscription that hears no more changes.
     pub fn is_through(&self, at: usize) -> bool {
         let sub = &self.subs[at];

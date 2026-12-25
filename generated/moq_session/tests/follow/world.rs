@@ -333,7 +333,10 @@ impl World {
                 Event::Reset(stream, code) => self.publisher.close(stream.serial(), Err(code)),
                 Event::Stop(stream, _) => {
                     let lane = match self.names.iter().position(|it| *it == stream.serial()) {
-                        Some(at) => &mut self.publisher.sent[at],
+                        Some(at) => {
+                            self.publisher.stopped(at);
+                            &mut self.publisher.sent[at]
+                        }
                         None => {
                             // It hears no answer any more, so the subscription is over.
                             for sub in self

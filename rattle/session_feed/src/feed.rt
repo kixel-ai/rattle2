@@ -488,7 +488,9 @@ impl Feed {
             wants.push(*want);
         }
         'live: for it in engine.since(self.track) {
-            wants.push(Want { range: wired(&it.range), base: Some(it.from) });
+            if it.from.is_some() {
+                wants.push(Want { range: wired(&it.range), base: it.from });
+            }
         }
         wants
     }

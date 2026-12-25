@@ -50,7 +50,8 @@ pub fn starts(engine: &Engine, track: Id, ranges: &[Range], main: &Option<Ask>, 
             // Whatever has all that they want starts at the oldest group too.
             continue;
         }
-        let from = rest(engine, track, fills, it.from);
+        let Some(from) = it.from else { continue };
+        let from = rest(engine, track, fills, from);
         let mut is_known = !it.is_sure && !asks(main, &range);
         'wants: for want in wants.iter() {
             is_known = is_known || covers(want, main, &range, from, it.is_sure);
@@ -76,10 +77,8 @@ fn begun(since: &[Since], range: &Range) -> Option<u64> {
     let mut first: Option<u64> = None;
     'since: for it in since {
         if bare(&wired(&it.range)).start == start {
-            if !it.is_sure {
-                return None;
-            }
-            first = Some(it.from.min(first.unwrap_or(it.from)));
+            let (Some(from), true) = (it.from, it.is_sure) else { return None };
+            first = Some(from.min(first.unwrap_or(from)));
         }
     }
     first

@@ -14,8 +14,8 @@ use track_parts::timeline::{Hole, Spot};
 #[derive(Clone, Copy)]
 #[total]
 pub struct Since {
-    /// They want all from this group on.
-    pub from: u64,
+    /// They want all from this group on. `None` as long as none is here that says so.
+    pub from: Option<u64>,
     /// They want none before it. Otherwise nobody knows yet, or they want all that there is.
     pub is_sure: bool,
     pub range: Range,
@@ -110,18 +110,21 @@ impl Engine {
             }
             let (from, is_sure) = match range.start {
                 // It goes back to the oldest group for each reader, wherever the first one here is.
-                Start::Live { min: None, .. } => (it.next, false),
-                Start::Live { .. } => {
-                    // One that came before all groups wants whatever came since.
-                    let Some(since) = it.since.or(first) else { continue };
-                    (since.max(it.next), it.is_sure || it.since.is_none())
-                }
+                Start::Live { min: None, .. } => (Some(it.next), false),
+                // One that came before all groups wants whatever came since.
+                Start::Live { .. } => match it.since.or(first) {
+                    Some(since) => (Some(since.max(it.next)), it.is_sure || it.since.is_none()),
+                    None => (None, false),
+                },
                 _ => continue,
             };
             let mut is_known = false;
             'found: for other in found.iter_mut() {
                 if other.range == range && other.is_sure == is_sure {
-                    other.from = other.from.min(from);
+                    other.from = match (other.from, from) {
+                        (Some(one), Some(other)) => Some(one.min(other)),
+                        (one, other) => one.or(other),
+                    };
                     is_known = true;
                 }
             }

@@ -4,7 +4,7 @@
 | Claim | How we know |
 |---|---|
 | [`moq_dialer`](#reconnecting), what moq decides about the connection to a peer, has one dial and at most two sessions at a time, waits between its walks over the addresses, and ends once, with nothing left behind | **Proven** by Rattle, about its MIR, [in detail](#reconnecting) |
-| `moq_reconnect`, by which Rust calls it, does what its contracts say, and each call ends | **Proven** by Rattle, about its MIR |
+| `moq_reconnect`, by which Rust calls it, never panics, and each call ends | **Proven** by Rattle, about its MIR |
 | `moq_dialer` decides the same as moq's own policy | **Tested**, [in detail](#reconnecting), in moq's own tests and in every state of its model |
 <!-- /proven -->
 

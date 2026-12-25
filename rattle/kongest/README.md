@@ -4,7 +4,7 @@
 | Claim | How we know |
 |---|---|
 | [`kongest`](#kongest), moq's congestion control, never panics, overflows or reads out of bounds | **Proven** by Rattle, about its MIR, [in detail](#kongest) |
-| `facade`, by which Rust calls it, does what its contracts say, and each call ends | **Proven** by Rattle, about its MIR |
+| `facade`, by which Rust calls it, never panics, and each call ends | **Proven** by Rattle, about its MIR |
 | `kongest` decides the same as moq's own, in Rattle and in Rust | **Tested**, [inside moq](#inside-moq) too |
 <!-- /proven -->
 

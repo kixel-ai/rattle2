@@ -8,7 +8,7 @@
 | The [safe functions](../mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](../generated/boundary/tests/safe.rs) [them](../generated/boundary/tests/owned.rs) [from](../generated/boundary/tests/crossing.rs) [Rust](../generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](../mir2rs/tests/refuse.rs) |
 | A [stand-in](../stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](../snek-ffi/python/test.py) calls `sum_of` from Python |
-| [`boundary`](../rattle/boundary), which only exists to test the translators, does what its contracts say | **Proven** by Rattle, about its MIR. That its translation does the same is only tested |
+| [`boundary`](../rattle/boundary), which only exists to test the translators, never panics and always ends, but for what is marked `#[partial]` | **Proven** by Rattle, about its MIR. What it gives is only tested |
 <!-- /proven -->
 
 `tally` and [`boundary`](../rattle/boundary) only exist to test the translator. The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.

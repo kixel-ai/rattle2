@@ -44,7 +44,7 @@ Only x86-64 Linux runs Rattle. Any other host gets the MIR and tests the rest. [
 | Claim | How we know |
 |---|---|
 | [`mir2js`](docs/mir2js.md#straight-to-typescript) translates MIR to TypeScript without WebAssembly | **Tested**, [in detail](docs/mir2js.md#straight-to-typescript), against Rattle's interpreter and `mir2rs` |
-| [`js_std`](rattle/js_std), Rattle's `Vec` and `String` for that TypeScript, and [`collections`](rattle/collections), a test, do what their contracts say | **Proven** by Rattle, about their MIR |
+| [`js_std`](rattle/js_std), Rattle's `Vec` and `String` for that TypeScript, does what its contracts say. [`collections`](rattle/collections), a test, never panics | **Proven** by Rattle, about their MIR |
 | [`mir2llvm`](docs/mir2llvm.md#straight-to-llvm) writes LLVM's IR without `rustc`, and its objects compute what the MIR says | **Tested**, [in detail](docs/mir2llvm.md#straight-to-llvm) |
 | That IR, before LLVM optimizes it, means what the MIR does, for each function of nine crates | **Validated** by [`mir2llvm-tv`](docs/mir2llvm.md#each-function-against-its-mir) with Z3 and Bitwuzla. That is no proof of Rattle's, and trusts more, [in detail](docs/mir2llvm.md#each-function-against-its-mir) |
 | With `--debug`, debuggers and crash reports show the lines of the `.rt` source in it, and the names of parameters | **Tested**, [in detail](docs/mir2llvm.md#lines-for-a-debugger). No proof covers a line |
@@ -53,7 +53,7 @@ Only x86-64 Linux runs Rattle. Any other host gets the MIR and tests the rest. [
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](snek-ffi/python/test.py) calls `sum_of` from Python |
-| [`boundary`](rattle/boundary), which only exists to test the translators, does what its contracts say | **Proven** by Rattle, about its MIR. That its translation does the same is only tested |
+| [`boundary`](rattle/boundary), which only exists to test the translators, never panics and always ends, but for what is marked `#[partial]` | **Proven** by Rattle, about its MIR. What it gives is only tested |
 | [`mir2wasmgc`](docs/mir2wasmgc.md#straight-to-webassembly-gc), a prototype, translates MIR to WebAssembly that has the engine collect its garbage | **Tested**, [in detail](docs/mir2wasmgc.md#straight-to-webassembly-gc), against Rattle's interpreter and `mir2rs` |
 | [TypeScript and Python](docs/rust2.md#other-languages) get the same as Rust does from the codecs, the frame cache, the auth decisions and the media parsers | **Tested**, [in detail](docs/rust2.md#other-languages) |
 | [`h264_transform`](docs/simd.md#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [in detail](docs/simd.md#kernels-on-vectors) |
@@ -88,7 +88,7 @@ Only x86-64 Linux runs Rattle. Any other host gets the MIR and tests the rest. [
 | [kodecs' H.265 and RTMP parsers](rattle/kodecs_h265/README.md#kodecs-parsers), `kodecs_h265` and `kodecs_rtmp_wire`, never panic, overflow or read out of bounds, whatever the bytes, and always end | **Proven** by Rattle, about their MIR |
 | They read the same as kodecs' own | **Tested**, [in detail](rattle/kodecs_h265/README.md#kodecs-parsers) |
 | [`kongest`](rattle/kongest/README.md#kongest), moq's congestion control, never panics, overflows or reads out of bounds | **Proven** by Rattle, about its MIR, [in detail](rattle/kongest/README.md#kongest) |
-| `facade`, by which Rust calls it, does what its contracts say, and each call ends | **Proven** by Rattle, about its MIR |
+| `facade`, by which Rust calls it, never panics, and each call ends | **Proven** by Rattle, about its MIR |
 | `kongest` decides the same as moq's own, in Rattle and in Rust | **Tested**, [inside moq](rattle/kongest/README.md#inside-moq) too |
 | [`kuic_base`](rattle/kuic_base/README.md#quic-base), QUIC's varints and range sets, reads back what it writes, and holds the numbers that its operations say | **Proven** by Rattle, about its MIR, [in detail](rattle/kuic_base/README.md#quic-base) |
 | `kuic_base` answers as moq's own `kuic` does | **Tested**, [in detail](rattle/kuic_base/README.md#quic-base) |
@@ -139,7 +139,7 @@ Only x86-64 Linux runs Rattle. Any other host gets the MIR and tests the rest. [
 | [`moq_priority`](rattle/moq_priority/README.md#priority-queue), what ranks a session's streams, never panics, always ends, and gives one ticket for each waiter whose rank changed, and no other | **Proven** by Rattle, about its MIR, [in detail](rattle/moq_priority/README.md#priority-queue) |
 | `moq_priority` ranks and wakes as moq's own | **Tested**, [in detail](rattle/moq_priority/README.md#priority-queue) |
 | [`moq_dialer`](rattle/moq_reconnect/README.md#reconnecting), what moq decides about the connection to a peer, has one dial and at most two sessions at a time, waits between its walks over the addresses, and ends once, with nothing left behind | **Proven** by Rattle, about its MIR, [in detail](rattle/moq_reconnect/README.md#reconnecting) |
-| `moq_reconnect`, by which Rust calls it, does what its contracts say, and each call ends | **Proven** by Rattle, about its MIR |
+| `moq_reconnect`, by which Rust calls it, never panics, and each call ends | **Proven** by Rattle, about its MIR |
 | `moq_dialer` decides the same as moq's own policy | **Tested**, [in detail](rattle/moq_reconnect/README.md#reconnecting), in moq's own tests and in every state of its model |
 | [A relay that is replaced or stopped](rattle/moq_relay/README.md#a-relay-that-leaves) gives each session one GOAWAY and one deadline, stops accepting only once its successor has confirmed all sockets, and ends a link's old connection only once the new one serves | **Proven** by Rattle, about its MIR, for any number of sessions, sockets and links |
 | Two relays that hand sockets over never leave one without an owner, whichever of them is killed when | **Tested**, on every small schedule, [but for what no step can prevent](rattle/moq_relay/README.md#a-relay-that-leaves) |

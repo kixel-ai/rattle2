@@ -4,7 +4,7 @@
 | Claim | How we know |
 |---|---|
 | [`mir2js`](#straight-to-typescript) translates MIR to TypeScript without WebAssembly | **Tested**, [in detail](#straight-to-typescript), against Rattle's interpreter and `mir2rs` |
-| [`js_std`](../rattle/js_std), Rattle's `Vec` and `String` for that TypeScript, and [`collections`](../rattle/collections), a test, do what their contracts say | **Proven** by Rattle, about their MIR |
+| [`js_std`](../rattle/js_std), Rattle's `Vec` and `String` for that TypeScript, does what its contracts say. [`collections`](../rattle/collections), a test, never panics | **Proven** by Rattle, about their MIR |
 <!-- /proven -->
 
 `just js varint` has [`mir2js`](../mir2js/src/lib.rs) translate a crate's MIR to strict TypeScript, with no WebAssembly. It takes [MoQ's proven cores](#moqs-cores-and-their-maps), [`moq_json`](../rattle/moq_json/README.md#json-tracks), [`moq_msf`](../rattle/moq_msf/README.md#msf-catalogs), `spike`, `varint`, `comb`, `kuic_base` and most of `boundary`. **Nothing ships it.**

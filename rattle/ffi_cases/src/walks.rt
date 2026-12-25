@@ -1,0 +1,328 @@
+//! Whole walks of one value, with the answers that a C programmer expects of each call. A walk stops at an answer that isn't so, and its
+//! contract says what that means: something else happened to the value in between. So the runtime may not refuse a use that has the
+//! value to itself, nor say another reason than these, nor let a borrow end early or stand too long.
+//!
+//! None of these contracts names a rule of the runtime's machine, but those of the single steps do.
+
+ghost { from Rattle.ffi_runtime.specs.Gate use alone, empties, holds, leaves, lent, moved, releases, renews, returns, shares, taken, takes };
+ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, IsLend };
+ghost { from Rattle.ffi_cases.specs.Walks use Answers, At, Goes, IsStopped, IsWalk, at_first, borrowed, exclusive, gone, outlived, went, why };
+
+use crate::claims::leak;
+use crate::journal::all;
+use ffi_runtime::gate::Status;
+use ffi_runtime::lend::{Entered, Lend};
+use ffi_runtime::node::Reserved;
+use ffi_runtime::object::{End, Object, Owned, Shared};
+use ffi_runtime::refs::{Ref, Using};
+use history::Seen;
+use std::boxed::Box;
+
+/// What was seen of the value at first, what was seen last, and how many things this walk did to it in between.
+#[derive(Drop)]
+pub struct Walk {
+    first: Seen,
+    last: Seen,
+    steps: u64,
+    ghost fits: { IsWalk first last steps },
+}
+
+type Bytes = Vec<u8>;
+
+fn start(seen: Seen) -> Walk
+    ensures { (result.first ≡ seen) × (result.last ≡ seen) × (result.steps ≡ 0) }
+{
+    let mut first = seen;
+    let last = first.copy();
+    Walk { first, last, steps: 0 }
+}
+
+fn share(object: &Object<Bytes>, walk: Walk) -> (Result<Shared<Bytes>, Status>, Walk)
+    requires { (walk.last.name ≡ object.now.node.now.log) × (walk.steps < 1000) }
+    ensures goes { (fresh : _) × Goes walk (shares fresh) (why result.0) result.1 }
+    ensures its { elim result.0 [ Ok it ↦ (it.of.lend.node.now ≡ object.now.node.now) × (it.of.lend.seen ≡ result.1.last) | Err _ ↦ ⊤ ] }
+{
+    let Walk { first, last, steps } = walk;
+    let (shared, last) = object.share(last);
+    (shared, Walk { first, last, steps: steps + 1 })
+}
+
+fn hold(lent: Ref<u8>, walk: Walk) -> (Result<Using<u8>, Status>, Walk)
+    requires { (walk.last.name ≡ lent.lend.node.now.log) × (walk.steps < 1000) }
+    ensures goes { Goes walk (holds lent.lend.epoch false) (why result.0) result.1 }
+    ensures its { elim result.0 [ Ok it ↦ it.of.lend ≡ lent.lend | Err _ ↦ ⊤ ] }
+{
+    let Walk { first, last, steps } = walk;
+    let (held, last) = lent.hold(last);
+    (held, Walk { first, last, steps: steps + 1 })
+}
+
+fn take(object: &Object<Bytes>, walk: Walk) -> (Result<Reserved, Status>, Walk)
+    requires { (walk.last.name ≡ object.now.node.now.log) × (walk.steps < 1000) }
+    ensures goes { Goes walk takes (why result.0) result.1 }
+    ensures its { elim result.0 [ Ok it ↦ it.node.now ≡ object.now.node.now | Err _ ↦ ⊤ ] }
+{
+    let Walk { first, last, steps } = walk;
+    let (taken, last) = object.take(last);
+    (taken, Walk { first, last, steps: steps + 1 })
+}
+
+fn enter(loan: Lend, walk: Walk) -> (Result<Entered, Status>, Walk)
+    requires { (walk.last.name ≡ loan.node.now.log) × (walk.steps < 1000) }
+    ensures goes { Goes walk (holds loan.epoch true) (why result.0) result.1 }
+    ensures its { elim result.0 [ Ok it ↦ it.node.now ≡ loan.node.now | Err _ ↦ ⊤ ] }
+{
+    let Walk { first, last, steps } = walk;
+    let (entered, last) = loan.enter(last);
+    (entered, Walk { first, last, steps: steps + 1 })
+}
+
+fn end_shared(shared: Shared<Bytes>, walk: Walk) -> Walk
+    requires { (walk.last.name ≡ shared.of.lend.node.now.log) × (walk.steps < 1000) }
+    ensures { Goes walk leaves None result }
+{
+    let Walk { first, last, steps } = walk;
+    Walk { first, last: shared.end(last), steps: steps + 1 }
+}
+
+fn end_using(held: Using<u8>, walk: Walk) -> Walk
+    requires { (walk.last.name ≡ held.of.lend.node.now.log) × (walk.steps < 1000) }
+    ensures { Goes walk leaves None result }
+{
+    let Walk { first, last, steps } = walk;
+    Walk { first, last: held.end(last), steps: steps + 1 }
+}
+
+fn end_entered(entered: Entered, walk: Walk) -> Walk
+    requires { (walk.last.name ≡ entered.node.now.log) × (walk.steps < 1000) }
+    ensures { Goes walk releases None result }
+{
+    let Walk { first, last, steps } = walk;
+    Walk { first, last: entered.end(last), steps: steps + 1 }
+}
+
+fn give_back(taken: Reserved, walk: Walk) -> Walk
+    requires { (walk.last.name ≡ taken.node.now.log) × (walk.steps < 1000) }
+    ensures { Goes walk returns None result }
+{
+    let Walk { first, last, steps } = walk;
+    Walk { first, last: taken.give_back(last), steps: steps + 1 }
+}
+
+fn put_back(object: &Object<Bytes>, owned: Owned<Bytes>, loan: bool, walk: Walk) -> (Lend, Walk)
+    requires node { owned.node.now ≡ object.now.node.now }
+    requires { (walk.last.name ≡ object.now.node.now.log) × (walk.steps < 1000) }
+    ensures goes { (fresh : _) × Goes walk (renews loan fresh) None result.1 }
+    ensures its { (result.0.node.now ≡ object.now.node.now) × (result.0.seen ≡ result.1.last) }
+{
+    let Walk { first, last, steps } = walk;
+    let mut lend = object.put_back(owned, loan, last);
+    let last = lend.again().seen();
+    (lend, Walk { first, last, steps: steps + 1 })
+}
+
+fn move_out(owned: Owned<Bytes>, walk: Walk) -> (Box<Bytes>, Walk)
+    requires { (walk.last.name ≡ owned.node.now.log) × (walk.steps < 1000) }
+    ensures { Goes walk empties None result.1 }
+{
+    let Walk { first, last, steps } = walk;
+    let (bytes, last) = owned.move_out(last);
+    (bytes, Walk { first, last, steps: steps + 1 })
+}
+
+/// Whether it was refused, for this reason.
+fn refuses<T>(answer: Result<T, Status>, status: Status) -> bool
+    ensures { result ≡ false → why answer ≢ Some status }
+{
+    match answer {
+        Err(it) => it == status,
+        Ok(value) => {
+            leak(value);
+            false
+        }
+    }
+}
+
+/// A value is lent, used, changed and moved out. If this gives a `Walk`, something else used the value in between.
+pub fn a_borrow(bytes: Bytes) -> Option<Walk>
+    ensures { IsStopped result }
+{
+    let (object, seen) = Object::new(Box::new(bytes));
+    let walk = start(seen);
+    prove! { At walk 0 0 (lent false 0) (at_first walk) 0 };
+    let (shared, walk) = share(&object, walk);
+    prove! { At walk 1 0 (lent false 1) (at_first walk) 0 × Answers walk (why shared) went };
+    let Ok(shared) = shared else {
+        leak(object);
+        return Some(walk);
+    };
+    let (shared, mut borrow) = shared.lend(all);
+    let walk = end_shared(shared, walk);
+    prove! { At walk 2 0 (lent false 0) borrow.lend.epoch 0 };
+    // It can be read, and nobody changes the value meanwhile.
+    let (held, walk) = hold(borrow.again(), walk);
+    prove! { At walk 3 0 (lent false 1) borrow.lend.epoch 0 × Answers walk (why held) went };
+    let Ok(held) = held else {
+        leak(object);
+        return Some(walk);
+    };
+    let (turn, walk) = take(&object, walk);
+    prove! { At walk 4 0 (lent false 1) borrow.lend.epoch 0 × Answers walk (why turn) borrowed };
+    if !refuses(turn, Status::Borrowed) {
+        leak((object, held));
+        return Some(walk);
+    }
+    let walk = end_using(held, walk);
+    prove! { At walk 5 0 (lent false 0) borrow.lend.epoch 0 };
+    // A use that left the value as it was ends no borrow.
+    let (turn, walk) = take(&object, walk);
+    prove! { At walk 6 0 (taken false) borrow.lend.epoch 0 × Answers walk (why turn) went };
+    let Ok(turn) = turn else {
+        leak(object);
+        return Some(walk);
+    };
+    let walk = give_back(turn, walk);
+    prove! { At walk 7 0 (lent false 0) borrow.lend.epoch 0 };
+    let (held, walk) = hold(borrow.again(), walk);
+    prove! { At walk 8 0 (lent false 1) borrow.lend.epoch 0 × Answers walk (why held) went };
+    let Ok(held) = held else {
+        leak(object);
+        return Some(walk);
+    };
+    let walk = end_using(held, walk);
+    prove! { At walk 9 0 (lent false 0) borrow.lend.epoch 0 };
+    // One that may have changed it does.
+    let (turn, walk) = take(&object, walk);
+    prove! { At walk 10 0 (taken false) borrow.lend.epoch 0 × Answers walk (why turn) went };
+    let Ok(turn) = turn else {
+        leak(object);
+        return Some(walk);
+    };
+    let (_, walk) = put_back(&object, object.own(turn), false, walk);
+    prove! { At walk 11 1 (lent false 0) borrow.lend.epoch 0 };
+    let (held, walk) = hold(borrow.again(), walk);
+    prove! { At walk 12 1 (lent false 0) borrow.lend.epoch 0 × Answers walk (why held) outlived };
+    if !refuses(held, Status::Outlived) {
+        leak(object);
+        return Some(walk);
+    }
+    // Then it moves out, and is gone.
+    let (turn, walk) = take(&object, walk);
+    prove! { At walk 13 1 (taken false) borrow.lend.epoch 0 × Answers walk (why turn) went };
+    let Ok(turn) = turn else {
+        leak(object);
+        return Some(walk);
+    };
+    let (_, walk) = move_out(object.own(turn), walk);
+    prove! { At walk 14 2 moved borrow.lend.epoch 0 };
+    let (shared, walk) = share(&object, walk);
+    prove! { At walk 15 2 moved borrow.lend.epoch 0 × Answers walk (why shared) gone };
+    if !refuses(shared, Status::Moved) {
+        leak(object);
+        return Some(walk);
+    }
+    let (turn, walk) = take(&object, walk);
+    prove! { At walk 16 2 moved borrow.lend.epoch 0 × Answers walk (why turn) gone };
+    if !refuses(turn, Status::Moved) {
+        leak(object);
+        return Some(walk);
+    }
+    let (held, walk) = hold(borrow, walk);
+    prove! { At walk 17 2 moved borrow.lend.epoch 0 × Answers walk (why held) outlived };
+    if !refuses(held, Status::Outlived) {
+        leak(object);
+        return Some(walk);
+    }
+    finish(object, walk.last);
+    None
+}
+
+/// The same for a value that is lent as a `&mut`.
+pub fn a_loan(bytes: Bytes) -> Option<Walk>
+    ensures { IsStopped result }
+{
+    let (object, seen) = Object::new(Box::new(bytes));
+    let walk = start(seen);
+    prove! { At walk 0 0 (lent false 0) (at_first walk) 0 };
+    let (turn, walk) = take(&object, walk);
+    prove! { At walk 1 0 (taken false) (at_first walk) 0 × Answers walk (why turn) went };
+    let Ok(turn) = turn else {
+        leak(object);
+        return Some(walk);
+    };
+    let (mut loan, walk) = put_back(&object, object.own(turn), true, walk);
+    prove! { At walk 2 1 (lent true 0) loan.epoch 1 };
+    // Whoever uses it has the value alone.
+    let (entered, walk) = enter(loan.again(), walk);
+    prove! { At walk 3 1 alone loan.epoch 1 × Answers walk (why entered) went };
+    let Ok(entered) = entered else {
+        leak(object);
+        return Some(walk);
+    };
+    let (shared, walk) = share(&object, walk);
+    prove! { At walk 4 1 alone loan.epoch 1 × Answers walk (why shared) exclusive };
+    if !refuses(shared, Status::Exclusive) {
+        leak((object, entered));
+        return Some(walk);
+    }
+    let (turn, walk) = take(&object, walk);
+    prove! { At walk 5 1 alone loan.epoch 1 × Answers walk (why turn) borrowed };
+    if !refuses(turn, Status::Borrowed) {
+        leak((object, entered));
+        return Some(walk);
+    }
+    let (other, walk) = enter(loan.again(), walk);
+    prove! { At walk 6 1 alone loan.epoch 1 × Answers walk (why other) borrowed };
+    if !refuses(other, Status::Borrowed) {
+        leak((object, entered));
+        return Some(walk);
+    }
+    let walk = end_entered(entered, walk);
+    prove! { At walk 7 1 (lent true 0) loan.epoch 1 };
+    // It stands until the next direct use.
+    let (entered, walk) = enter(loan.again(), walk);
+    prove! { At walk 8 1 alone loan.epoch 1 × Answers walk (why entered) went };
+    let Ok(entered) = entered else {
+        leak(object);
+        return Some(walk);
+    };
+    let walk = end_entered(entered, walk);
+    prove! { At walk 9 1 (lent true 0) loan.epoch 1 };
+    let (shared, walk) = share(&object, walk);
+    prove! { At walk 10 2 (lent false 1) loan.epoch 1 × Answers walk (why shared) went };
+    let Ok(shared) = shared else {
+        leak(object);
+        return Some(walk);
+    };
+    let (other, walk) = enter(loan.again(), walk);
+    prove! { At walk 11 2 (lent false 1) loan.epoch 1 × Answers walk (why other) outlived };
+    if !refuses(other, Status::Outlived) {
+        leak((object, shared));
+        return Some(walk);
+    }
+    let walk = end_shared(shared, walk);
+    prove! { At walk 12 2 (lent false 0) loan.epoch 1 };
+    finish(object, walk.last);
+    None
+}
+
+fn finish(object: Object<Bytes>, since: Seen) {
+    let (end, _) = object.end(since);
+    match end {
+        End::Gone(_bytes) => {}
+        End::Busy(object, _) => object.leak(),
+    }
+}
+
+/// For `test.c`, in which nobody else uses these values: at which step a walk stopped, or 0 if none did. No contract says that it is 0.
+pub unsafe fn run() -> u64
+    requires { ⊤ }
+{
+    match a_borrow(vec![1, 2, 3]) {
+        Some(walk) => walk.steps,
+        None => match a_loan(vec![4, 5]) {
+            Some(walk) => walk.steps,
+            None => 0,
+        },
+    }
+}

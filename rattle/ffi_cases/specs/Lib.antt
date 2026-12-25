@@ -1,2 +1,4 @@
 pub mod Claims
+pub mod Walks
 pub use Rattle.ffi_cases.specs.Claims as claims
+pub use Rattle.ffi_cases.specs.Walks as walks

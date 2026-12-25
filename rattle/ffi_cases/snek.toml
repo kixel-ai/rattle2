@@ -37,3 +37,4 @@ handles = [
 "ffi_cases::tally::add" = "tally_add"
 "ffi_cases::tally::free" = "tally_free"
 "ffi_cases::tally::new" = "tally_new"
+"ffi_cases::walks::run" = "walks"

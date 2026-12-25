@@ -8,6 +8,7 @@ pub mod bytes;
 pub mod claims;
 pub mod journal;
 pub mod tally;
+pub mod walks;
 
 use ffi_runtime::gate::Status;
 

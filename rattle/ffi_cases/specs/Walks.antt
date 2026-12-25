@@ -1,0 +1,63 @@
+-- How far a walk of `walks.rt` is. What it promises is `IsStrange` alone, and the rest is how its proof goes.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ffi_cases.types use walks-Walk
+from Rattle.ffi_runtime.specs.Gate use Event, Phase, State, limit, next, refuses, replay
+from Rattle.ffi_runtime.specs.Nodes use Refuses
+from Rattle.ffi_runtime.types use gate-Status
+from Rattle.history.specs use Log
+from RattleGenerated.Prelude use Err, Ok, Result, ◌⊎◌
+from native.List use length
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- More happened to the value since the first look than the steps of this walk, or as much in all as an epoch can count.
+abbrev pub IsStrange : walks-Walk → Type 0
+IsStrange it = (length it.first.items + it.steps < length it.last.items) ⊎ (2 ^ 64 - 1 ≤ length it.last.items)
+
+abbrev pub IsStopped : Option walks-Walk → Type 0
+IsStopped none = Unit {0}
+IsStopped (some it) = IsStrange it
+
+abbrev pub IsWalk : (first last : Log) → (steps : ℕ) → Type 0
+IsWalk first last steps = (last.name ≡ first.name) × (length first.items + steps ≤ length last.items)
+
+abbrev pub why : {T : Type 0} → Result T gate-Status → Option gate-Status
+why (Ok _) = none
+why (Err status) = some status
+
+-- One step, whose answer is the machine's if nothing else happened.
+abbrev pub Goes : walks-Walk → Event → Option gate-Status → walks-Walk → Type 0
+Goes old event answer new =
+    (new.first ≡ old.first) × (new.steps ≡ old.steps + 1) × (IsStrange old → IsStrange new)
+      × (IsStrange new
+        ⊎ ((replay new.last.items ≡ next (replay old.last.items) event) × Refuses (refuses (replay old.last.items) event) answer))
+
+-- Where it is after so many steps, unless something else happened. A borrow of epoch `at` was lent when the epoch had moved on `lent` times.
+abbrev pub At : walks-Walk → (steps moved : ℕ) → Phase → (at lent : ℕ) → Type 0
+At it steps moved phase at lent =
+    (it.steps ≡ steps)
+      × (IsStrange it
+        ⊎ (((replay it.last.items).phase ≡ phase) × ((replay it.last.items).epoch ≡ (replay it.first.items).epoch + moved)
+          × ((replay it.last.items).epoch < limit) × (at ≡ (replay it.first.items).epoch + lent)))
+
+abbrev pub Answers : walks-Walk → (answer expected : Option gate-Status) → Type 0
+Answers it answer expected = IsStrange it ⊎ (answer ≡ expected)
+
+abbrev pub went : Option gate-Status
+went = none
+
+abbrev pub gone : Option gate-Status
+gone = some gate-Status.Moved
+
+abbrev pub exclusive : Option gate-Status
+exclusive = some gate-Status.Exclusive
+
+abbrev pub borrowed : Option gate-Status
+borrowed = some gate-Status.Borrowed
+
+abbrev pub outlived : Option gate-Status
+outlived = some gate-Status.Outlived
+
+-- The epoch at the first look.
+abbrev pub at_first : walks-Walk → ℕ
+at_first it = (replay it.first.items).epoch

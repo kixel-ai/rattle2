@@ -1,0 +1,99 @@
+-- That each step of `walks.rt` does what it says, and where the walks are after each.
+from RattleGenerated.Prelude use ThisTarget
+mod Walks ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.ffi_cases.crate.needs use
+    walks-a_borrow-prove-12-goal, walks-a_borrow-prove-15-goal, walks-a_borrow-prove-goal, walks-a_loan-prove-11-goal,
+    walks-a_loan-prove-3-goal, walks-a_loan-prove-goal, walks-end_entered-returns-goal, walks-end_shared-returns-goal, walks-end_using-returns-goal, walks-enter-returns-clause-goes-goal,
+    walks-give_back-returns-goal, walks-hold-returns-clause-goes-goal, walks-move_out-returns-goal, walks-put_back-returns-clause-goes-goal,
+    walks-share-returns-clause-goes-goal, walks-take-returns-clause-goes-goal
+from Rattle.ffi_runtime.specs.Gate use empties, holds, leaves, lent, refuses_shared, releases, renews, returns, shares, takes
+from Rattle.ffi_runtime.specs.Nodes use Lend
+from Rattle.ffi_cases.crate.proofs.Steps use at_start, began, entered, goes, lends, to, took_it, used
+from std.Bool use false, true
+from std.Option use none
+from std.Path use ap, refl, sym, ◌∙◌
+
+pub walks-share-returns-clause-goes {𝓁} : walks-share-returns-clause-goes-goal {𝓁}
+walks-share-returns-clause-goes known =
+    let of = known.args.object.now.node.now in
+    let (fresh, answered) = began known.share-shared.result.0 known.share-shared.ensures.value in
+    (fresh, goes {of = of} {event = shares fresh} known.ranges.walk-invariant.fits known.requires.0 refl refl answered)
+
+pub walks-hold-returns-clause-goes {𝓁} : walks-hold-returns-clause-goes-goal {𝓁}
+walks-hold-returns-clause-goes known =
+    goes {of = known.args.lent.lend.node.now} {event = holds known.args.lent.lend.epoch false} known.ranges.walk-invariant.fits known.requires.0 refl refl
+      (used {it = known.args.lent} known.hold-held.result.0 known.hold-held.ensures.value)
+
+pub walks-take-returns-clause-goes {𝓁} : walks-take-returns-clause-goes-goal {𝓁}
+walks-take-returns-clause-goes known =
+    goes {of = known.args.object.now.node.now} {event = takes} known.ranges.walk-invariant.fits known.requires.0 refl refl
+      (took_it known.take-taken.result.0 known.take-taken.ensures.value)
+
+pub walks-enter-returns-clause-goes {𝓁} : walks-enter-returns-clause-goes-goal {𝓁}
+walks-enter-returns-clause-goes known =
+    goes {of = known.args.loan.node.now} {event = holds known.args.loan.epoch true} known.ranges.walk-invariant.fits known.requires.0 refl refl
+      (entered {it = known.args.loan} known.enter-entered.result.0 known.enter-entered.ensures.value)
+
+pub walks-end_shared-returns {𝓁} : walks-end_shared-returns-goal {𝓁}
+walks-end_shared-returns known =
+    let (past, is, before) = known.end.ensures.value in
+    goes {of = known.args.shared.of.lend.node.now} {event = leaves} known.ranges.walk-invariant.fits known.requires.0 refl refl (past, is, before, refl)
+
+pub walks-end_using-returns {𝓁} : walks-end_using-returns-goal {𝓁}
+walks-end_using-returns known =
+    let (past, is, before) = known.end.ensures.value in
+    goes {of = known.args.held.of.lend.node.now} {event = leaves} known.ranges.walk-invariant.fits known.requires.0 refl refl (past, is, before, refl)
+
+pub walks-end_entered-returns {𝓁} : walks-end_entered-returns-goal {𝓁}
+walks-end_entered-returns known =
+    let (past, is, before) = known.end.ensures.value in
+    goes {of = known.args.entered.node.now} {event = releases} known.ranges.walk-invariant.fits known.requires.0 refl refl (past, is, before, refl)
+
+pub walks-give_back-returns {𝓁} : walks-give_back-returns-goal {𝓁}
+walks-give_back-returns known =
+    let (past, is, before) = known.give_back.ensures.value in
+    goes {of = known.args.taken.node.now} {event = returns} known.ranges.walk-invariant.fits known.requires.0 refl refl (past, is, before, refl)
+
+pub walks-put_back-returns-clause-goes {𝓁} : walks-put_back-returns-clause-goes-goal {𝓁}
+walks-put_back-returns-clause-goes known =
+    let (_, fresh, (past, is, before)) = known.put_back-lend.ensures.value in
+    let seen = known.seen-last.ensures.value ∙ ap (λ (it : Lend). it.seen) known.again.ensures.copied in
+    (fresh, goes {of = known.args.object.now.node.now} {event = renews known.args.loan fresh} known.ranges.walk-invariant.fits known.requires.unnamed-2.0 refl refl
+        (past, seen ∙ is, before, refl))
+
+pub walks-move_out-returns {𝓁} : walks-move_out-returns-goal {𝓁}
+walks-move_out-returns known =
+    let (past, is, before) = known.move_out-bytes.ensures.moves in
+    goes {of = known.args.owned.node.now} {event = empties} known.ranges.walk-invariant.fits known.requires.0 refl refl (past, is, before, refl)
+
+pub walks-a_borrow-prove {𝓁} : walks-a_borrow-prove-goal {𝓁}
+walks-a_borrow-prove known =
+    at_start {of = known.new-object.result.0.node.now} known.new-object.ensures.value known.start-walk.ensures.value.0 known.start-walk.ensures.value.1 known.start-walk.ensures.value.2
+
+pub walks-a_loan-prove {𝓁} : walks-a_loan-prove-goal {𝓁}
+walks-a_loan-prove known =
+    at_start {of = known.new-object.result.0.node.now} known.new-object.ensures.value known.start-walk.ensures.value.0 known.start-walk.ensures.value.1 known.start-walk.ensures.value.2
+
+pub walks-a_borrow-prove-12 {𝓁} : walks-a_borrow-prove-12-goal {𝓁}
+walks-a_borrow-prove-12 known =
+    let (fresh, goes) = known.put_back-walk.ensures.goes in
+    (to {old = known.take-turn-3.result.1} {new = known.put_back-walk.result.1} {event = renews false fresh} {expected = none} 1 known.prove-11.0 goes (λ _ _ _ _ _ _. (refl, refl, refl))).0
+
+pub walks-a_borrow-prove-15 {𝓁} : walks-a_borrow-prove-15-goal {𝓁}
+walks-a_borrow-prove-15 known =
+    (to {old = known.take-turn-4.result.1} {new = known.move_out-walk.result.1} {event = empties} {expected = none} 1 known.prove-14.0 known.move_out-walk.ensures.value (λ _ _ _ _ _ _. (refl, refl, refl))).0
+
+pub walks-a_loan-prove-3 {𝓁} : walks-a_loan-prove-3-goal {𝓁}
+walks-a_loan-prove-3 known =
+    let (fresh, goes) = known.put_back-loan.ensures.goes in
+    let on = to {old = known.take-turn.result.1} {new = known.put_back-loan.result.1} {event = renews true fresh} {expected = none} 1 known.prove-2.0 goes (λ _ _ _ _ _ _. (refl, refl, refl)) in
+    lends {it = known.put_back-loan.result.1} on.0 known.put_back-loan.range-field-0-invariant.fits.1 known.put_back-loan.ensures.its.1
+
+pub walks-a_loan-prove-11 {𝓁} : walks-a_loan-prove-11-goal {𝓁}
+walks-a_loan-prove-11 known =
+    let (fresh, goes) = known.share-shared-2.ensures.goes in
+    to {old = known.end_entered-walk-2.result} {new = known.share-shared-2.result.1} {event = shares fresh} {expected = none} 1 known.prove-10 goes
+      (λ now _ is _ _ _. (ap refuses_shared is, grind (auto, is), grind (auto, is)))

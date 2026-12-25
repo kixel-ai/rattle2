@@ -144,6 +144,6 @@ pub fn a_free_ends_borrows(handle: Handle<Vec<u8>>, since: Seen) -> Option<Optio
 }
 
 /// For what a claim has no more use for.
-fn leak<T>(value: T) {
+pub(crate) fn leak<T>(value: T) {
     let [_slot] = from_array([value]);
 }

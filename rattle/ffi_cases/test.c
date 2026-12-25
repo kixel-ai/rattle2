@@ -55,6 +55,7 @@ uint32_t reader_free(Reader *);
 Tally *tally_new(void);
 uint32_t tally_add(const Tally *, uint64_t, uint64_t *);
 uint32_t tally_free(Tally *);
+uint64_t walks(void);
 
 // What is being tried, for a failure to say.
 static const char *at = "the start";
@@ -406,6 +407,9 @@ int main(int argc, char **argv) {
 		SAYS(journal_free(journal), OK);
 		(void)journal_free(journal);
 	} else {
+		// Each answer is the expected one, as nobody else uses these values. The proof says that it is so then, and not that it is so now.
+		at = "walks";
+		CHECK(walks() == 0);
 		at = "moves", moves();
 		at = "closes", closes();
 		at = "keeps", keeps();

@@ -6,5 +6,5 @@ Fewer things to trust between a contract and what runs: move `snek`'s proof core
 
 ## Plan
 
-- **Keep proven, SMT-validated, and tested claims strictly apart.** Rattle/AnTT proves MIR (and `verdict32` proves 32-bit MIR conditional on Rust's allocator axiom); `mir2llvm` translation validation SMT-validates `MIR → -O0 LLVM IR → opt -O3`; `klaw` exhaustively tests multi-endpoint liveness within finite model bounds, and seeded simulation tests larger realistic scales. Never add them up into a single claim.
+- **Keep proven, SMT-validated, and tested claims strictly apart.** Rattle/AnTT proves MIR (and `verdict32` proves 32-bit MIR conditional on Rust's allocator axiom); `mir2llvm` translation validation SMT-validates `MIR → -O0 LLVM IR` (leaving `opt`, `llc`, `crossing.rs` C ABI, and `runtime.c` tested); `klaw` exhaustively tests multi-endpoint liveness within finite model bounds, and seeded simulation tests larger realistic scales. Never add them up into a single claim.
 - `mir2rs` stays the one backend that ships for native code until [`mir2llvm`](/README.md#what-it-lacks-for-a-binding) can carry the bindings.

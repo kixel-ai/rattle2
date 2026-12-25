@@ -1,0 +1,9 @@
+deps = [
+  "flate/flate_deflate",
+  "flate/flate_inflate",
+  "moq_coding",
+  "moq_data",
+  "moq_lite",
+  "track_engine",
+  "track_ledger",
+]

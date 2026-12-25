@@ -13,6 +13,8 @@ moq-net = { path = "../../.tmp/wire/moq/rs/moq-net", features = ["_fuzz"] }
 moq_ietf_session = { path = "../../generated/moq_ietf_session" }
 moq_session = { path = "../../generated/moq_session" }
 kio = { path = "../../.tmp/wire/moq/rs/kio" }
+rand = "0.10.5"
+rand_pcg = "0.10.3"
 swole = "=0.2.0"
 tokio = { version = "1", features = ["macros", "rt", "test-util", "time"] }
 

@@ -124,7 +124,20 @@ package = "parity/net"
 [[rs.benches]]
 package = "parity/net"
 name = "track"
-pairs = [["live[*/port]", "live[*/moq]"], ["given[*/port]", "given[*/moq]"]]
+pairs = [
+  [
+    "live[*/port]",
+    "live[*/moq]",
+  ],
+  [
+    "given[*/nobody/port]",
+    "given[*/nobody/moq]",
+  ],
+  [
+    "given[*/subscription/port]",
+    "given[*/subscription/moq]",
+  ],
+]
 
 # What it is a port of, and what compares the two.
 [oracle]

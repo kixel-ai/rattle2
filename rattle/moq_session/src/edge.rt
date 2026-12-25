@@ -14,6 +14,7 @@ pub use session_edge::{Group, Limits, Reader, Step, Stream, Track};
 use session_streams::streams::STREAMS_MAX;
 use session_tracks::publish::GROUPS_MAX;
 use session_tracks::subscribe::Outcome;
+use session_tracks::wire::patience;
 use kio::clock::Instant;
 use kixel_node::Node;
 use kixel_node::node::Filing;
@@ -25,6 +26,7 @@ use track_engine::config::Config as Slabs;
 use track_engine::engine::{Engine, Event as Told, Taken};
 pub use session_asks::Announced;
 use session_asks::Limits as Caps;
+use session_frames::coders::Coders;
 use session_lists::{Limits as Most, News};
 use session_routes::Link;
 use std::slot::{self, Slot};
@@ -263,18 +265,20 @@ fn until(millis: Option<u64>) -> Option<Instant> {
     }
 }
 
-/// What a track says of itself. Times are in milliseconds.
+/// What a track says of itself. Times are in milliseconds. A relay offers a track as its publisher did.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Info {
     /// Which of a publisher's tracks goes first, if their subscribers don't say. Higher goes first.
     pub priority: i8,
-    /// How long the publisher keeps a group at most once there is a newer one.
+    /// How long the publisher keeps a group at most once there is a newer one. Both the track that is offered and the one of a
+    /// subscriber keep to it.
     pub max_age: Option<u64>,
-    /// Units per second of its frames' times, if they have any.
+    /// Units per second of its frames' times, if they have any. A group's key is its first frame's time then.
     pub timescale: Option<u64>,
+    /// Each frame is as `Endpoint::deflate` gives it, and `Endpoint::inflate` reads it.
     pub is_compressed: bool,
     /// When a reader may ask for a new group: past this ratio of the bytes after the first frame to those of it, and this long
-    /// after the newest one came.
+    /// after the newest one came. The peer hears of it, but no such wish of the peer's reaches this side yet.
     pub refresh_ratio: Option<u32>,
     pub refresh_interval: Option<u64>,
 }
@@ -285,15 +289,25 @@ impl Info {
         Info { priority: 0, max_age: None, timescale: None, is_compressed: false, refresh_ratio: None, refresh_interval: None }
     }
 
-    /// None if this publisher can't keep to it.
+    /// None if there is no such timescale.
     fn offered(self) -> Option<TrackInfo> {
-        if self.max_age.is_some() || self.timescale.is_some() || self.is_compressed || self.refresh_ratio.is_some() || self.refresh_interval.is_some() {
-            return None;
-        }
-        Some(TrackInfo { refresh: Refresh::default(), priority: self.priority, max_age: None, timescale: None, compression: Compression::None })
+        let timescale = match self.timescale {
+            Some(it) => match Timescale::new(it) {
+                Ok(it) => Some(it),
+                Err(_) => return None,
+            },
+            None => None,
+        };
+        Some(TrackInfo {
+            refresh: Refresh { ratio: self.refresh_ratio, interval: duration(self.refresh_interval) },
+            priority: self.priority,
+            max_age: duration(self.max_age),
+            timescale,
+            compression: if self.is_compressed { Compression::Deflate } else { Compression::None },
+        })
     }
 
-    fn told(info: TrackInfo) -> Info {
+    pub(crate) fn told(info: TrackInfo) -> Info {
         Info {
             priority: info.priority,
             max_age: millis(info.max_age),
@@ -302,6 +316,13 @@ impl Info {
             refresh_ratio: info.refresh.ratio,
             refresh_interval: millis(info.refresh.interval),
         }
+    }
+}
+
+fn duration(millis: Option<u64>) -> Option<Duration> {
+    match millis {
+        Some(it) => Some(Duration::from_millis(it)),
+        None => None,
     }
 }
 
@@ -398,12 +419,14 @@ const KEPT: Kept = Kept { bytes: 212_992, cost: 64, age: 20 };
 const DATAGRAM_SLAB: u32 = 65_536;
 const DATAGRAM_SLABS: u32 = 256;
 
-struct Both {
-    session: Session,
-    engine: Engine,
+pub(crate) struct Both {
+    pub(crate) session: Session,
+    pub(crate) engine: Engine,
     datagrams: Datagrams,
     node: Node,
     most: Most,
+    /// For the groups that this side compresses.
+    pub(crate) coders: Coders,
 }
 
 /// One end of a connection. After any call, ask `next` until it says [`Event::Idle`].
@@ -422,7 +445,7 @@ impl Drop for Endpoint {
     fn drop(&mut self) {
         if self.is_open {
             self.is_open = false;
-            let Both { session, engine, datagrams, node: _, most: _ } = self.slot.take();
+            let Both { session, engine, datagrams, node: _, most: _, coders: _ } = self.slot.take();
             let mut engine = engine;
             session.close(&mut engine);
             engine.close();
@@ -483,15 +506,15 @@ impl Endpoint {
         };
         let session = Session::new(&mut engine, &node, Instant::ZERO, 1, options);
         let datagrams = Datagrams::new(KEPT, DATAGRAM_SLAB, DATAGRAM_SLABS);
-        let [slot] = slot::from_array([Both { session, engine, datagrams, node, most: Most { tracks: origin.tracks, bytes: origin.names } }]);
+        let [slot] = slot::from_array([Both { session, engine, datagrams, node, most: Most { tracks: origin.tracks, bytes: origin.names }, coders: Coders::new() }]);
         Endpoint { slot, is_open: true, woken: Vec::new(), last: None }
     }
 
-    fn it(&self) -> Option<&Both> {
+    pub(crate) fn it(&self) -> Option<&Both> {
         if self.is_open { Some(self.slot.get()) } else { None }
     }
 
-    fn it_mut(&mut self) -> Option<&mut Both> {
+    pub(crate) fn it_mut(&mut self) -> Option<&mut Both> {
         if self.is_open { Some(self.slot.get_mut()) } else { None }
     }
 
@@ -550,6 +573,7 @@ impl Endpoint {
     pub fn advance(&mut self, now: u64) {
         let Some(it) = self.it_mut() else { return };
         it.engine.advance(now / 100);
+        it.coders.sweep(&it.engine);
         it.datagrams.advance(now);
         let now = at(now);
         it.session.advance(&mut it.engine, now);
@@ -688,14 +712,24 @@ impl Endpoint {
     // ---- The tracks that it publishes and subscribes to
 
     /// Offers a track of a broadcast to the peer. False if the path isn't one, the broadcast has a track of that name or 256
-    /// already, or what `info` says can't be sent, or isn't so: this side has no maximum age, times, compression or refresh yet.
+    /// already, or there is no such timescale.
     ///
     /// A broadcast is there while it is announced or has a track. A peer that names no identity gets the newest of its path that
     /// is announced, even if that has no track yet, so publish the tracks of a new run before announcing it. If none is
     /// announced, it gets the newest.
+    ///
+    /// A max age holds for the whole track, whatever else offers it. Without one, the limit that the track has stays, which for one
+    /// that a subscription fills is its publisher's.
     pub fn publish(&mut self, path: &str, identity: &Identity, name: &str, info: Info, track: Track) -> bool {
         let Some(info) = info.offered() else { return false };
-        self.offer(path, identity, name, Offered::Track(info), Some(track.id()))
+        let age = patience(info.max_age, info.timescale);
+        let is_offered = self.offer(path, identity, name, Offered::Track(info), Some(track.id()));
+        if is_offered && (age.wall != u64::MAX || age.media != u64::MAX) {
+            if let Some(it) = self.it_mut() {
+                it.engine.set_age(track.id(), age);
+            }
+        }
+        is_offered
     }
 
     /// Offers a track of datagrams of a broadcast to the peer, with its priority and the units per second of their times if they
@@ -777,9 +811,15 @@ impl Endpoint {
 
     /// Subscribes to a track from `start` to before `end`, and puts its groups in `track`, which takes no more once that is
     /// over. Without an identity, the peer chooses one of that path. Once that ended, no other takes its place. `None` if it
-    /// can't be asked for.
+    /// can't be asked for. `info` says what the frames have, as soon as there is a group.
     pub fn subscribe(
         &mut self, path: &str, identity: Option<&Identity>, name: &str, start: Start, end: Option<u64>, priority: i8, track: Track,
+    ) -> Option<Stream> {
+        self.ask(path, identity, name, start, end, priority, track.id(), false)
+    }
+
+    pub(crate) fn ask(
+        &mut self, path: &str, identity: Option<&Identity>, name: &str, start: Start, end: Option<u64>, priority: i8, track: Id, is_meta: bool,
     ) -> Option<Stream> {
         let path = Path::new(path).ok()?;
         let start = match start {
@@ -799,7 +839,7 @@ impl Endpoint {
         };
         let range = Range { start, end, priority, order: Order::Descending };
         let it = self.it_mut()?;
-        Some(Stream::new(it.session.open(&mut it.engine, path, pin(identity), name, range, track.id())?))
+        Some(Stream::new(it.session.open(&mut it.engine, path, pin(identity), name, range, track, is_meta)?))
     }
 
     /// Subscribes to a track of datagrams, which go to `track` from the peer's answer on. The track ends with the subscription,
@@ -1061,12 +1101,29 @@ impl Endpoint {
         Some(Track::new(self.it_mut()?.engine.open_track(None, 0, false)?))
     }
 
+    /// Starts the track's next group, and says that no other one starts between its newest one and this. `None` if a group from
+    /// here on was there. If the newest one goes on for longer, this one is dropped at its first frame.
+    /// Without room for it, `None` as well, and it can be asked for again.
+    pub fn append(&mut self, track: Track, key: u64) -> Option<Group> {
+        let engine = &mut self.it_mut()?.engine;
+        let next = engine.next_key(track.id())?;
+        if key < next {
+            return None;
+        }
+        // First, or the track would look after the hole.
+        engine.skip(track.id(), next, key);
+        Some(Group::new(engine.begin(track.id(), key)?))
+    }
+
+    /// Starts a group at any key. If some before it are missing, a subscriber's stream waits up to a second for them, as they
+    /// may still come. A track with times has many such keys, so use `append` for one that only goes on.
     pub fn begin(&mut self, track: Track, key: u64) -> Option<Group> {
         Some(Group::new(self.it_mut()?.engine.begin(track.id(), key)?))
     }
 
     /// Writes some of a frame, of which `left` bytes follow later. Gives how many bytes went, or `None` if the group is gone, or
-    /// if that isn't what the frame's first bytes said.
+    /// if that isn't what the frame's first bytes said. On a track with times, use `write_at`: no subscriber gets a group that
+    /// has a frame without one.
     pub fn write(&mut self, group: Group, bytes: &[u8], left: u64) -> Option<usize> {
         match self.it_mut()?.engine.write(group.id(), bytes, left)? {
             Taken::All => Some(bytes.len()),
@@ -1074,13 +1131,16 @@ impl Endpoint {
         }
     }
 
+    /// Ends a group. On a track with times, use `finish_at`: without it nobody hears that this was all of the group.
     pub fn finish(&mut self, group: Group) -> bool {
         let Some(it) = self.it_mut() else { return false };
+        it.coders.stop(&mut it.engine, group.id());
         it.engine.finish(group.id())
     }
 
     pub fn abort(&mut self, group: Group) {
         let Some(it) = self.it_mut() else { return };
+        it.coders.stop(&mut it.engine, group.id());
         it.engine.abort(group.id());
     }
 
@@ -1098,6 +1158,7 @@ impl Endpoint {
         let Some(it) = self.it_mut() else { return };
         it.session.close_track(track.id());
         it.engine.close_track(track.id());
+        it.coders.sweep(&it.engine);
     }
 
     /// Reads a track's groups from `start` on, or from its newest.

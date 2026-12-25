@@ -4,13 +4,14 @@
 //
 // MODULE has the output and its `types.json`, and the package that it imports is beside it. CRATE has `mir/calls.txt`, a line for
 // each call, and `mir/cases.txt`, whose answers of a function are in `mir/NAME.txt`. It prints how many of each it compared, which
-// calls it had no export for, how many had an object that one of those made or took, and which exports nothing called. A page of `browser.mjs` calls `replay` with the same files.
+// calls it had no export for, which had an object that one of those made or took, and which exports neither called. A page of
+// `browser.mjs` calls `replay` with the same files.
 
 import { Values, big, bytesOf, isHidden } from "./values.mjs";
 
 /** `read` gives the text of a file in the crate's `mir`, or nothing if there is none. `rs` is the module's runtime. */
 export async function replay(own, rs, { functions, types, drops }, read, cases) {
-	const seen = { calls: 0, cases: 0, skipped: {}, lost: 0 };
+	const seen = { calls: 0, cases: 0, skipped: {}, lost: {} };
 	const called = new Set(cases.map((it) => it.split("=")[1]));
 	const wrong = [];
 	const lines = async (name) => (await read(name))?.split("\n").slice(0, -1);
@@ -33,8 +34,8 @@ export async function replay(own, rs, { functions, types, drops }, read, cases) 
 		if (lacks || isRefused) {
 			// Nothing here says which of its arguments it changes.
 			for (const it of names([want.args, want.result, want.after], [])) missing.add(it);
-			if (isRefused) seen.skipped[name] = (seen.skipped[name] ?? 0) + 1;
-			else seen.lost++;
+			const which = isRefused ? seen.skipped : seen.lost;
+			which[name] = (which[name] ?? 0) + 1;
 			continue;
 		}
 		seen.calls++;
@@ -76,7 +77,7 @@ export async function replay(own, rs, { functions, types, drops }, read, cases) 
 			if (got !== answers[i]) wrong.push(`${name} gave ${got}, not ${answers[i]}, for ${line}`);
 		});
 	}
-	const uncalled = functions.filter((it) => !called.has(it.export)).map((it) => it.call);
+	const uncalled = functions.filter((it) => !called.has(it.export) && !(it.call in seen.lost)).map((it) => it.call);
 	return { ...seen, uncalled, wrong: wrong.length, first: wrong.slice(0, 5) };
 }
 

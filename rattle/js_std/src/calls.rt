@@ -1,6 +1,6 @@
 //! The calls in `mir/calls.txt`, which the tests of `mir2js` make again.
 
-use crate::{Object, copies, string, vec};
+use crate::{copies, string, vec};
 use record::{Log, Show};
 
 struct Here;
@@ -29,13 +29,6 @@ impl Show<Here> for f32 {
 impl Show<Here> for f64 {
     fn show(&self, log: &mut Log<Here>) {
         log.quoted(&self.to_bits().to_string());
-    }
-}
-
-/// The replay has an object of JavaScript's for each number.
-impl Show<Here> for Object {
-    fn show(&self, log: &mut Log<Here>) {
-        log.raw(&self.number.to_string());
     }
 }
 
@@ -91,7 +84,6 @@ pub fn script() -> String {
     copied!(log, isize, [-9223372036854775808, -5, 9223372036854775807]);
     copied!(log, f32, [-0.0, 1.5, 340282350000000000000000000000000000000.0]);
     copied!(log, f64, [-0.0, 0.1, 5e-324]);
-    copied!(log, Object, [Object { number: 1 }, Object { number: 2 }, Object { number: 1 }]);
     let words = any!(log, String, [String::new(), String::from("é"), String::from("two words")]);
     for index in [0usize, 1, 10, 11, usize::MAX] {
         call!(log, vec::at<String>(&words, index));

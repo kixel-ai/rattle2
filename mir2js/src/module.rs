@@ -2,17 +2,17 @@
 
 use crate::config::OfVec;
 use crate::describe::{Describer, Description, Function};
+use crate::element::{Element, Elements};
 use crate::emit::Emitter;
-use crate::library::Element;
-use crate::shell::{self, Elements, Parameter, Shell};
+use crate::shell::{self, Parameter, Shell};
 use rattle_ir::interface::{self, Interface, Signature, Written};
 use rattle_ir::surface::{STRING, Surface, VEC};
-use rattle_ir::types::{Id, Result, Type};
-use std::collections::BTreeMap;
+use rattle_ir::types::{Result, Type};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Module<'i> {
     describer: Describer<'i>,
-    pub elements: Elements,
+    elements: Elements,
     /// The shells, by the numbers of the exports that they call.
     shells: BTreeMap<usize, Shell>,
     /// How many exports there are.
@@ -21,20 +21,16 @@ pub struct Module<'i> {
 
 impl<'i> Module<'i> {
     /// `library` has the elements that the library has functions for.
-    pub fn new(interface: &'i Interface, library: Vec<Id>) -> Self {
+    pub fn new(interface: &'i Interface, library: &[Element]) -> Self {
         Module {
             describer: Describer::new(interface),
-            elements: Elements {
-                library,
-                own: BTreeMap::new(),
-                crate_name: interface.name.clone(),
-            },
+            elements: Elements::new(library),
             shells: BTreeMap::new(),
             count: 0,
         }
     }
 
-    /// Exports the functions of a `Vec` of these.
+    /// Exports the functions of a `Vec` of this element.
     pub fn export_vec(
         &mut self,
         emitter: &mut Emitter,
@@ -42,11 +38,31 @@ impl<'i> Module<'i> {
         of: &OfVec,
         element: &Element,
     ) -> Result<()> {
-        let more = if element.is_copy { &of.copy } else { &of.other };
-        for path in of.any.iter().chain(more) {
+        for path in element.functions(of) {
             self.export(emitter, interface, path, None, Some(element))?;
         }
         Ok(())
+    }
+
+    /// Exports the functions of each `Vec` that an export has and that the library, whose interface this is, hasn't.
+    pub fn export_vecs(
+        &mut self,
+        emitter: &mut Emitter,
+        (library, of): (&Interface, &OfVec),
+    ) -> Result<()> {
+        let mut done = BTreeSet::new();
+        loop {
+            let others = self
+                .elements
+                .others(emitter, self.describer.interface, &done)?;
+            if others.is_empty() {
+                return Ok(());
+            }
+            for it in others {
+                self.export_vec(emitter, library, of, &it)?;
+                done.insert(it.ty);
+            }
+        }
     }
 
     /// Exports the function at a path, whose signature is in `interface`. A generic one is of a `Vec`, and is for one element.
@@ -182,20 +198,33 @@ impl<'i> Module<'i> {
 
     /// Writes all of them with the emitter, and gives the text of the shells.
     pub fn finish(mut self, emitter: &mut Emitter) -> Result<(String, Description)> {
-        for (path, numbers) in std::mem::take(&mut self.describer.drops) {
-            let mut parts = path.rsplit("::").skip(2);
-            let owner = parts
-                .next()
-                .ok_or_else(|| format!("{path} is no destructor of a type"))?;
-            let (parameters, ..) = emitter.export(&path, &[], &format!("{owner}_drop"))?;
+        let drops = std::mem::take(&mut self.describer.drops);
+        // The path of a type, by that of its destructor.
+        let mut owners = Vec::new();
+        for path in drops.keys() {
+            let owner = path.rsplitn(3, "::").nth(2);
+            owners.push(owner.ok_or_else(|| format!("{path} is no destructor of a type"))?);
+        }
+        let name_of = |owner: &str| {
+            let last = |it: &str| it.rsplit("::").next().unwrap_or(it).to_string();
+            let is_only = owners.iter().filter(|it| last(it) == last(owner)).count() == 1;
+            // Two modules may have a type of the same name each.
+            match (is_only, owner.split_once("::")) {
+                (false, Some((_, inside))) => format!("{}_drop", inside.replace("::", "_")),
+                _ => format!("{}_drop", last(owner)),
+            }
+        };
+        let names: Vec<String> = owners.iter().map(|it| name_of(it)).collect();
+        for ((path, numbers), name) in drops.iter().zip(names) {
+            let (parameters, ..) = emitter.export(path, &[], &name)?;
             let is_address =
                 |it: &_| matches!(emitter.types.get(*it), Type::NonNull | Type::RawPointer);
             if parameters.len() != 1 || !parameters.iter().all(is_address) {
                 return Err(format!("{path} doesn't take just the address of a value"));
             }
-            for number in numbers {
+            for &number in numbers {
                 let drops = &mut self.describer.description.drops;
-                drops.insert(number, format!("{owner}_drop"));
+                drops.insert(number, name.clone());
             }
         }
         let names = emitter.finish()?;

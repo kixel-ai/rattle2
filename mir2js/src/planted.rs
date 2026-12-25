@@ -1,9 +1,9 @@
-//! The mistakes that `mir2js/tests/planted.py` plants in the runtime. `plant!` has those in the translator.
+//! The mistakes that `mir2js/tests/planted.py` plants in the runtime and in MIR. `plant!` has those in the translator.
 
 pub use rattle_ir::planted::picked;
 
 /// Mistakes in the runtime: the file, what is there once, and what takes its place.
-const RUNTIME: [(&str, &str, &str, &str); 12] = [
+const RUNTIME: [(&str, &str, &str, &str); 14] = [
     (
         "js-carry",
         "rs/wide.ts",
@@ -40,6 +40,24 @@ const RUNTIME: [(&str, &str, &str, &str); 12] = [
         "if (block instanceof Uint8Array) return",
         "if (start === 0) return block; else if (block instanceof Uint8Array) return",
     ),
+    (
+        "js-null",
+        "rs/memory.ts",
+        "return block === NOWHERE && i === 0;",
+        "return i === 0;",
+    ),
+    (
+        "js-order-of-bytes",
+        "rs/memory.ts",
+        "return a[i + k] < b[j + k] ? -1 : 1;",
+        "return a[i + k] > b[j + k] ? -1 : 1;",
+    ),
+    (
+        "js-order-of-lanes",
+        "rs/memory.ts",
+        "& 1) << i;",
+        "& 1) << (lanes.length - 1 - i);",
+    ),
     ("js-taken-twice", "rs/values.ts", "from.length = 0;", ""),
     (
         "js-view-for-copy",
@@ -65,13 +83,62 @@ const RUNTIME: [(&str, &str, &str, &str); 12] = [
         "return fitsBig(value, bits, signed) ? one(box(value, bits, signed)) :",
         "return bits > 0 ? one(box(value, bits, signed)) :",
     ),
+];
+
+/// Mistakes in the MIR of a map: how the first line of the function goes on after `fn`, what is there once, and what takes its place.
+const MIR: [(&str, &str, &str, &str); 4] = [
+    // The children go to the new node one earlier than the keys do.
     (
-        "js-copied-object",
-        "rs/values.ts",
-        "=> it as Slot;",
-        "=> (it instanceof Object ? { ...it } : it) as Slot;",
+        "js-split",
+        r#""std::collections::btree_map::node::impl-Node-K-V::split"<"#,
+        "(_15, _4, _16)",
+        "(_15, _2, _16)",
+    ),
+    // An iterator takes each node's entries from their end.
+    (
+        "js-order",
+        r#""std::collections::btree_map::ranges::impl-Entries-a-K-V::next"<"#,
+        r#"runs::impl-Run-a-K-V::next"<"#,
+        r#"runs::impl-Run-a-K-V::next_back"<"#,
+    ),
+    // A key that is there is taken for one that belongs before it, so another value gets the same one.
+    (
+        "js-shared-key",
+        "std::collections::btree_map::search::narrow<",
+        "_32 = construct t4.0(_3)",
+        "_32 = construct t4.1(_3)",
+    ),
+    // A key goes before the one that it belongs after.
+    (
+        "js-place",
+        "std::collections::btree_map::search::narrow<",
+        "_34 = add.strict usize _3, 1:usize",
+        "_34 = add.strict usize _3, 0:usize",
     ),
 ];
+
+/// The MIR of a program, which only has these functions if it has a map.
+#[expect(
+    clippy::panic,
+    reason = "a mistake that can't be made has to stop the test"
+)]
+pub fn mir(text: &str) -> String {
+    for (name, path, right, wrong) in MIR {
+        if picked() == Some(name)
+            && let Some(start) = text.find(&format!("\nfn {path}"))
+        {
+            let own = &text[start..];
+            let own = &own[..own.find("\n}\n").unwrap_or(own.len())];
+            let count = own.matches(right).count();
+            if count != 1 {
+                panic!("{path} has {count} of `{right}`, so `{name}` can't be planted");
+            }
+            let rest = &text[start + own.len()..];
+            return [&text[..start], &own.replace(right, wrong), rest].concat();
+        }
+    }
+    text.to_string()
+}
 
 /// The text of this file of the runtime.
 #[expect(

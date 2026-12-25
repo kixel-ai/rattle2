@@ -186,18 +186,16 @@ const CHECKS: Record<string, () => void> = {
 		same(std.Vec_u64_get(all, std.u64_from_js(2n ** 63n)), [0, 0]);
 	},
 
-	"values of JavaScript's own"() {
-		const [first, second] = [{ a: 1 }, () => 2];
-		const given = [first, "text", undefined, Number.NaN, 2n];
-		const all = std.Vec_Object_from_js(given);
-		given.length = 0;
-		for (let i = 0; i < 20; i++) std.Vec_Object_push(all, second);
-		same(std.Vec_Object_len(all), 25);
-		same(std.Vec_Object_get(all, 0)[1] === first, true);
-		same(Number.isNaN(std.Vec_Object_get(all, 3)[1]), true);
-		same(std.Vec_Object_pop(all)[1] === second, true);
-		const items = std.Vec_Object_to_js(all);
-		same([items.length, items[0] === first, items[1], items[2], items[23] === second], [24, true, "text", undefined, true]);
+	"a Vec of tuples"() {
+		const ports = boundary.Vec_Tuple2_u16_bool_new();
+		for (let i = 0; i < 20; i++) boundary.Vec_Tuple2_u16_bool_push(ports, i, i % 2 === 0);
+		same(boundary.Vec_Tuple2_u16_bool_get(ports, 2), [1, 2, true]);
+		same(boundary.Vec_Tuple2_u16_bool_get(ports, 20)[0], 0);
+		boundary.Vec_Tuple2_u16_bool_set(ports, 19, 65535, true);
+		same(boundary.Vec_Tuple2_u16_bool_pop(ports), [1, 65535, true]);
+		const log = boundary.Journal_new();
+		same(boundary.logged(log, 0, Uint8Array.of(1, 2), 0, 2, ports), 19);
+		throws(() => boundary.Vec_Tuple2_u16_bool_len(ports), "already took");
 	},
 };
 

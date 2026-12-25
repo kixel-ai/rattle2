@@ -1,41 +1,42 @@
-# [M] Dual JS and mir2llvm WASM sidecar packaging for DSP and codec crates
+# [M] Opt-in mir2llvm WASM sidecar packaging for DSP and codec crates
 
 ## Goal
 
-Give compute, DSP, and codec Rattle crates (`comb`, `flate`, `h264_transform`, `opus_range`, and large-frame `rbsp`) dual packaging under `snek js`: a synchronous pure-TypeScript default entry point plus an explicit async `/wasm` subpath backed by a compact (~1–3 kB gz) `mir2llvm --target wasm32` `+simd128` kernel (zero `rustc`, zero Rust `std` panic/formatting bloat) sharing the exact same `Api` TypeScript types.
+Give compute, DSP, and codec Rattle crates opt-in `mir2llvm --target wasm32` (`+simd128`) npm packaging under `snek js` — dual packaging (`index.ts` sync pure-TypeScript default + explicit async `./wasm` subpath) starting with `comb` (the one compute crate with an existing `[js]` build), plus WASM-only packaging for SIMD-heavy codecs (`h264_transform`, `rbsp`) that `mir2js` refuses and have no pure-JS consumer — using explicit reusable linear-memory buffers (`WasmBuffer`) on `/wasm` so no copy is ever hidden.
 
-Non-goals: using WebAssembly for MoQ's protocol/control/auth/routing/cache cores (which stay pure sync TypeScript), re-introducing `rustc` or `rust2-wasm`, or proving Rattle's `core`/`alloc` for 32-bit `usize`.
+Non-goals: implementing `mir2llvm --target wasm32` itself (owned by [WebAssembly (wasm32) codec backend in mir2llvm](/quest/m13/llvm-wasm32.md)), compiling MoQ's protocol/control/auth/routing/cache cores to linear-memory WASM, porting unported SIMD crates like `h264_transform` to `mir2js` without a named pure-JS consumer, re-introducing `rustc` or `rust2-wasm`, or proving Rattle's `core`/`alloc` for 32-bit `usize`.
 
 ## Plan
 
 Decided 2026-12-25:
-- ✅ Pair pure-TS protocol cores with optional `mir2llvm --target wasm32` (`Width::Bits32`, `+simd128`, bare `unreachable` trap on unchecked 32-bit `.strict` ops, zero `rustc`/Rust `std`) sidecars for DSP/codec crates behind the `snek js` API (rejected: deferring WASM sidecars out of `m14`; using `mir2rs` + `rustc` `wasm32` with ~14 kB Rust `std` panic overhead).
-- ✅ Ship dual packaging for compute crates: sync pure-JS default + explicit async `/wasm` subpath sharing the identical TypeScript `Api` (rejected: WASM-only for DSP crates; async WASM-first default with runtime fallback).
+- ✅ Pair pure-TS protocol cores with opt-in `mir2llvm --target wasm32` (`+simd128`, zero `rustc`/Rust `std`) packaging for DSP/codec crates, building directly on [`quest/m13/llvm-wasm32.md`](/quest/m13/llvm-wasm32.md) (rejected: deferring WASM packaging out of `m14`; using `mir2rs` + `rustc` `wasm32` with ~14 kB Rust `std` panic overhead).
+- ✅ Start dual packaging (sync pure-JS default + explicit async `./wasm` subpath) with `comb`, allow WASM-only packaging for unported SIMD codecs with no JS consumer, and expose explicit linear-memory buffers (`WasmBuffer` with explicit `copyIn`/`copyOut` and buffer reuse) on `/wasm` per [`AGENTS.md`](/AGENTS.md) and [m13's explicit-copy rule](/quest/m13/README.md) (rejected: hiding linear-memory copies behind identical `Uint8Array` signatures; forcing pure-JS builds for SIMD codecs that `mir2js` refuses; async WASM-first default with runtime fallback).
 
-- **Backend seam (`mir2llvm --target wasm32`):**
-  - Consume `mir2llvm --target wasm32` (planned in [PR #288](https://github.com/kixel-ai/rattle2/pull/288)'s `quest/m13/llvm-wasm32.md` with `Width::Bits32`, `+simd128` default, bare `llvm.trap()` on `.strict` 32-bit `usize`/`isize` ops not proven safe, zero-allocator pure-slice runtime for `comb`/`h264_transform`/`rbsp`, and tiny freestanding allocator for `flate`). If that backend has not landed yet when this quest is claimed, land the minimal `Width::Bits32` + `wasm32` + `+simd128` target in `mir2llvm` first rather than duplicating a second Wasm compiler.
-- **Dual TypeScript package emission in `snek js` (`mir2js` + `snek`):**
-  - Add an opt-in `[js]` manifest setting (`wasm_sidecar = true`) for flat-buffer compute/codec crates (`comb`, `flate`, `h264_transform`, `opus_range`).
-  - Emit:
-    - `index.ts`: synchronous pure-JS default implementation (identical to every other `snek js` package; works with zero async startup, SSR, and strict CSP).
-    - `kernel.wasm`: stripped `mir2llvm --target wasm32` `+simd128` binary.
-    - `wasm.ts`: `export async function load(source?: WebAssembly.Module | Response | BufferSource | URL): Promise<Api>` (defaulting to `new URL("./kernel.wasm", import.meta.url)` for bundlers) exposing the exact same `Api` TypeScript interface over linear-memory `Uint8Array`/`Float32Array`/`Int16Array` slice marshaling, with copy costs documented on each method.
-    - `package.json`: `"exports": { ".": "./index.ts", "./wasm": "./wasm.ts" }` with `"sideEffects": false`.
+- **Consume `mir2llvm --target wasm32` from [`m13`](/quest/m13/llvm-wasm32.md):**
+  - Build strictly on [`quest/m13/llvm-wasm32.md`](/quest/m13/llvm-wasm32.md)'s `mir2llvm --target wasm32` (`Width::Bits32`, `+simd128` default, bare `llvm.trap()`, zero-allocator pure-slice runtime, and freestanding `flate` allocator). Add only the `snek js` npm package layout, TypeScript `Api` wrapper, and `WasmBuffer` binding layer that `llvm-wasm32.md` does not ship.
+- **Explicit linear-memory buffers (`WasmBuffer<T>`) on `/wasm`:**
+  - By [`AGENTS.md`](/AGENTS.md) and [m13's 2026-12-24 explicit-copy decision](/quest/m13/README.md), never hide linear-memory copies behind zero-copy `Uint8Array`/`Float32Array` parameters.
+  - Reuse the crate's shared `snek-ffi` `Api` scalar, record, branded-integer (`U53`/`U64`), error, and `[Symbol.dispose]()` types on `wasm.ts`, and represent slice parameters/returns with explicit reusable linear-memory buffer handles (`WasmBytes`, `WasmF32Slice`, `WasmI16Slice`, implementing `[Symbol.dispose]()`) providing `alloc(len)`, `copyIn(src)`, `copyOut(dst)`, and `view()` (re-deriving the `TypedArray` view from `memory.buffer` or trapping on stale detached views after `memory.grow`). Callers allocate once per stream/frame and explicitly control every cross-memory copy.
+- **Dual (`comb`) and WASM-only (`h264_transform`, `rbsp`) npm package emission in `snek js`:**
+  - Add opt-in `[js]` manifest settings:
+    - `wasm_sidecar = true` for dual-packaged crates that already have a `[js]` build (starting with `comb`; any other crate such as `flate` must first port a `[js]` target for a named consumer before enabling dual packaging). Emits `index.ts` (sync pure-JS default), `kernel.wasm` (stripped `mir2llvm --target wasm32` `+simd128` binary), `wasm.ts` (`export async function load(source?: WebAssembly.Module | Response | BufferSource | URL): Promise<WasmApi>` defaulting to `new URL("./kernel.wasm", import.meta.url)`), and `package.json` with `"exports": { ".": "./index.ts", "./wasm": "./wasm.ts" }` and `"sideEffects": false`.
+    - `wasm_only = true` for SIMD-heavy codecs (`h264_transform`, and `rbsp` if still in-repo) that `mir2js` refuses and have no pure-JS consumer. Emits `kernel.wasm`, `wasm.ts`, and `"exports": { ".": "./wasm.ts" }` without requiring a pure-JS `mir2js` build.
 - **Proven vs tested & checks:**
-  - **Proven** by Rattle: the crates' 64-bit MIR contracts. **Tested only:** 32-bit `wasm32` lowering, bare overflow traps, linear-memory JS marshaling, and pure-JS vs `/wasm` equivalence.
-  - Verify `tsc --strict` confirms identical exported `Api` types between default `index.ts` and `wasm.ts` (`Awaited<ReturnType<typeof load>>`).
-  - Run differential parity across Rattle's interpreter, sync pure-JS default, and `/wasm` sidecar on all recorded calls/inputs for `comb` and `flate` (plus `h264_transform` and `opus_range`) in Node, Bun, and headless Chromium.
-  - Plant bugs (wrong slice byte-length marshal into linear memory, unchecked 32-bit `usize` wrap in `.wasm`, signature mismatch between JS and `/wasm`) and verify tests catch each one.
-  - Measure and report in [`README.md`](/README.md): `mir2llvm` `.wasm` + JS loader gzipped size beside `mir2rs` WASM (14.6 kB gz for `comb`), and V8/Bun/Chromium latency beside sync pure JS (4.7 µs vs ~0.86 µs on `comb`).
+  - **Proven** by Rattle: the crates' 64-bit MIR contracts. **Tested only:** 32-bit `wasm32` lowering, `WasmBuffer` linear-memory marshaling, `[Symbol.dispose]()` freeing, and pure-JS vs `/wasm` equivalence.
+  - Verify `tsc --strict` confirms `wasm.ts` shares the crate's scalar/record/branded-integer/disposal types with `index.ts` while statically requiring explicit `WasmBuffer` handles (never silently accepting raw `Uint8Array` for linear-memory copies).
+  - Run differential parity across Rattle's interpreter, sync pure-JS default (`comb`), and `/wasm` (dual `comb` + WASM-only `h264_transform`, plus `flate` if ported to `[js]` or packaged WASM-only) in Node, Bun, and headless Chromium, including repeated calls reusing one `WasmBuffer` across frames and across a `memory.grow` event.
+  - Plant bugs (wrong slice byte-length marshal, hidden implicit copy accepting raw `Uint8Array`, stale detached view after `memory.grow`, missing `[Symbol.dispose]()` linear-memory free, scalar/record type mismatch between `index.ts` and `wasm.ts`) and verify tests catch each one.
+  - Measure and report in [`README.md`](/README.md): `mir2llvm` `.wasm` + `wasm.ts` gzipped size beside `mir2rs` WASM (14.6 kB gz for `comb`), and V8/Bun/Chromium latency (both one-shot with `copyIn`/`copyOut` and steady-state reused `WasmBuffer`) beside sync pure JS (4.7 µs vs ~0.86 µs on `comb`).
 
 ## Required
 
-- [Unified Api TypeScript surface, Symbol.dispose, and layout-erased Vec](/quest/m14/mir2js-unified-api-and-js-std.md) - defines the shared `Api` TypeScript interface implemented by both default JS and `/wasm`
+- [WebAssembly (wasm32) codec backend in mir2llvm](/quest/m13/llvm-wasm32.md) - supplies `mir2llvm --target wasm32`, `+simd128` lowering, bare traps, and freestanding runtime
+- [Unified Api TypeScript surface, Symbol.dispose, and layout-erased Vec](/quest/m14/mir2js/unified-api-and-js-std.md) - defines the shared `snek js` `Api` package layout and gates `mir2js` packaging behind the web-backend pick
 
 ## Related
 
 - [Compile MoQ's proven cores to TypeScript](/quest/m14/mir2js-collections-and-moq.md) - pure-TS protocol cores that stay synchronous with no WebAssembly
-- [Scalarized stdlib byte scans and fast 64-bit arithmetic in mir2js](/quest/m14/mir2js-simd-and-wide-ops.md) - pure-JS fallback path for byte scans
+- [Scalarized stdlib byte scans and fast 64-bit arithmetic in mir2js](/quest/m14/mir2js/simd-and-wide-ops.md) - pure-JS path for byte scans
 
 ## Hosts
 

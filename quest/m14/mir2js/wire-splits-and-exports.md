@@ -9,7 +9,7 @@ Non-goals: removing or breaking existing umbrella `moq_wire::messages::{read, wr
 ## Plan
 
 Decided 2026-12-25:
-- ✅ Split shipping vs test-harness exports in `snek.toml` AND add additive per-message `moq_wire` exports now (rejected: deferring per-message exports until post-optimization measurement; keeping `[js]` inheriting all `[rs]` exports and relying solely on bundler tree-shaking).
+- ✅ Once the web-backend pick keeps `mir2js`, split shipping vs test-harness exports in `snek.toml` AND add additive per-message `moq_wire` exports right away rather than waiting for post-optimization measurement of umbrella `read` (rejected: keeping `[js]` inheriting all `[rs]` exports and relying solely on bundler tree-shaking; deferring per-message exports until after measuring umbrella `read`).
 - ✅ Keep existing `moq_wire::messages::*` struct shapes for per-message exports, plus add zero-copy header/span decoders (`offset`, `len` into `&[u8]`) for hot media payloads like `Datagram` (rejected: keeping `payload.to_vec()` copies only; changing `moq_wire::messages::Datagram` to byte spans across all bindings).
 
 - **Separate shipping vs test exports in `snek.toml` ([`mir2js/src/config.rs`](/mir2js/src/config.rs), `snek`, and [`rattle/snek_tables`](/rattle/snek_tables) / [`rattle/snek_file`](/rattle/snek_file)):**
@@ -33,7 +33,7 @@ Decided 2026-12-25:
 ## Related
 
 - [Compile MoQ's proven cores to TypeScript](/quest/m14/mir2js-collections-and-moq.md) - combines these splits with the remaining MoQ cores in the final report
-- [Active-variant enums, GC drop elimination, and MIR-opt in mir2js](/quest/m14/mir2js-enums-and-gc-drops.md) - removes the 383-slot umbrella `Message` overhead too
+- [Active-variant enums, GC drop elimination, and JS-specific lowering in mir2js](/quest/m14/mir2js/enums-and-gc-drops.md) - removes the 383-slot umbrella `Message` overhead too
 
 ## Hosts
 

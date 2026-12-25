@@ -29,5 +29,5 @@ macro_rules! agree {
 }
 
 agree! {
-    front_cases
+    script_cases
 }

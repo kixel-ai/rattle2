@@ -18,7 +18,7 @@ fn the_real_crate_agrees() {
             .map(|it| u8::from_str_radix(&hex[2 * it..2 * it + 2], 16).expect("hexadecimal"))
             .collect();
         assert_eq!(
-            moq_origin::front_cases(&bytes).to_string(),
+            moq_origin::script_cases(&bytes).to_string(),
             answer,
             "{line}"
         );

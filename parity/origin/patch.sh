@@ -32,9 +32,9 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace $front $'!serving_closing =>\n\t\t\t{\n\t\t\t\ttrack.state = TrackState::Querying { source };' $'!serving_closing =>\n\t\t\t{\n\t\t\t\ttrack.detour = None;\n\t\t\t\ttrack.state = TrackState::Querying { source };'
 	replace $front $'track.lost.get_or_insert_with(|| refusal.error().clone());\n\t\t\treturn;' $'track.lost.get_or_insert_with(|| refusal.error().clone());\n\t\t\tif !serving {\n\t\t\t\tself.fail_over(name, actions);\n\t\t\t}\n\t\t\treturn;'
 	origin=src/model/origin.rs
-	printf '\n#[path = "%s"]\npub mod table_twin;\n' "$PWD/parity/origin/moq-net/table.rs" >>"$crate/$origin"
-	printf '\n#[path = "%s"]\npub mod fronts_twin;\n' "$PWD/parity/origin/moq-net/fronts.rs" >>"$crate/$origin"
-	printf '\n#[path = "%s"]\npub mod scripts;\n' "$PWD/parity/origin/moq-net/origin.rs" >>"$crate/$origin"
+	for name in table:table_twin fronts:fronts_twin origin:scripts; do
+		printf '\n#[path = "%s"]\npub mod %s;\n' "$PWD/parity/origin/moq-net/${name%:*}.rs" "${name#*:}" >>"$crate/$origin"
+	done
 	printf '\npub mod origin_parity {\n\tpub use super::origin_impl::scripts::*;\n}\n' >>"$crate/src/model/mod.rs"
 	replace $origin $'struct RouteTable {\n' $'struct RouteTable {\n\ttwin: table_twin::Twin,\n'
 	# `table.rs` has these names, and asks both.

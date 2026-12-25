@@ -38,4 +38,4 @@ Decided 2026-12-25: ✅ gate directly on `quest/m10/kuic-connection.md` so the s
 
 - [Cross-layer kuic_streams and moq_session flow-control liveness](/quest/m12/protocol-liveness/kuic-moq-session.md) - exhaustive `klaw` flow-control check on the stream layer
 - [Multi-endpoint kuic_connection and kuic_endpoint liveness](/quest/m12/protocol-liveness/kuic-connection-endpoint.md) - exhaustive `klaw` check on QUIC transport and endpoint admission
-- [WASM linear-memory time-travel debugger and trace viewer](/quest/m16/wasm-time-travel-viewer.md) - compiles this simulator to `wasm32` with O(1) snapshot rewind and a static HTML viewer
+- [WASM linear-memory time-travel debugger and trace viewer](/quest/m16/wasm-time-travel-viewer.md) - compiles this simulator to `wasm32` with single-copy linear-memory snapshot rewind and a static HTML viewer

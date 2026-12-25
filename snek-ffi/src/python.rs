@@ -609,7 +609,9 @@ impl Writer<'_> {
             docs,
         );
         changing.methods.push(write);
-        changing.slots.push(("Py_sq_length", "rt::len_mut".into()));
+        changing
+            .slots
+            .push(("Py_sq_length", format!("rt::len_mut::<O{i}>")));
         vec![lent, own, changing]
     }
 

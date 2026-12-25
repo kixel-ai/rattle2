@@ -28,9 +28,9 @@ impl Page {
         Self(bytes.to_vec())
     }
 
-    /// An `Option` of what borrows.
-    pub fn tail(&self, from: u32) -> Option<Tail<'_>> {
-        Some(Tail(self.0.get(from as usize..)?))
+    /// An `Option` of what borrows. The glue has a local with the name of the parameter.
+    pub fn tail(&self, own: u32) -> Option<Tail<'_>> {
+        Some(Tail(self.0.get(own as usize..)?))
     }
 
     pub fn bytes(&self) -> &[u8] {
@@ -89,8 +89,9 @@ impl<'a> Marks<'a> {
     }
 }
 
-/// Reads the tail's bytes after it called `then`, which may free every handle that C has.
-pub fn sum_after(tail: Tail<'_>, then: &mut dyn FnMut()) -> u64 {
-    then();
+/// Reads the tail's bytes after it called `a0`, which may free every handle that C has. The glue has the tail in a local of that
+/// name.
+pub fn sum_after(tail: Tail<'_>, a0: &mut dyn FnMut()) -> u64 {
+    a0();
     tail.0.iter().map(|it| u64::from(*it)).sum()
 }

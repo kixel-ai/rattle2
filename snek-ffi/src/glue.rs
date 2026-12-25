@@ -369,7 +369,7 @@ pub unsafe extern "C" fn {library}_release(node: *const c_void, epoch: u64, is_m
         let body = match sig.has_status() {
             true => format!(
                 "let checked = (|| -> ::std::result::Result<{ret}, rt::Status> {{ unsafe {{\n\t\t{body}\n\t}} }})();\n\t\
-                 match checked {{\n\t\tOk(it) => it,\n\t\tErr(it) => unsafe {{ rt::failed(status, it, AT) }},\n\t}}"
+                 match checked {{\n\t\tOk(it) => it,\n\t\tErr(it) => unsafe {{ rt::failed(c_status, it, AT) }},\n\t}}"
             ),
             false => format!("unsafe {{\n\t\t{body}\n\t}}"),
         };
@@ -384,19 +384,19 @@ pub unsafe extern "C" fn {library}_release(node: *const c_void, epoch: u64, is_m
         let holder = self.rust.holder(i);
         let body = match own {
             Own::Free => plant!(
-                format!("{holder}::free(this)"),
-                "freed-twice" => format!("{holder}::free(this); {holder}::free(this)"),
+                format!("{holder}::free(c_self)"),
+                "freed-twice" => format!("{holder}::free(c_self); {holder}::free(c_self)"),
                 "never-freed" => "()".to_string(),
             ),
             Own::AsRef if self.abi.api.objects[i].form.is_sliced() => {
-                format!("{holder}::lend(this, AT, |it| ::std::convert::AsRef::as_ref(it))")
+                format!("{holder}::lend(c_self, AT, |it| ::std::convert::AsRef::as_ref(it))")
             }
             Own::AsMut => format!(
-                "let mut own = {holder}::borrow_mut(this, AT)?;\n\t\t\
+                "let mut own = {holder}::borrow_mut(c_self, AT)?;\n\t\t\
                  let items: *mut [u8] = &mut own[..];\n\t\tOk(rt::Ref::slice_mut(items, own.lends_mut()))"
             ),
             Own::ViewText => {
-                "match rt::Ref::view(ptr, len) { Some(it) => { *out = it; true } None => false }"
+                "match rt::Ref::view(c_ptr, c_len) { Some(it) => { *c_out = it; true } None => false }"
                     .into()
             }
             // C makes these itself.
@@ -442,7 +442,7 @@ pub unsafe extern "C" fn {library}_release(node: *const c_void, epoch: u64, is_m
         };
         let write = |n: usize, name: &str, ty: &Type, value: &str| match ty {
             Type::Unit => String::new(),
-            ty => format!("*{name} = {}; ", given(n, ty, value)),
+            ty => format!("*{} = {}; ", raw(name), given(n, ty, value)),
         };
         let oks = function.oks();
         let names: Vec<String> = (0..oks.len()).map(|n| format!("r{n}")).collect();
@@ -479,7 +479,7 @@ pub unsafe extern "C" fn {library}_release(node: *const c_void, epoch: u64, is_m
     fn place(&self, function: &Function, arg: Arg) -> String {
         match arg {
             Arg::Param(n) => raw(&parameter(&function.params[n].name)),
-            _ => "this".into(),
+            _ => raw("self"),
         }
     }
 
@@ -570,10 +570,7 @@ pub unsafe extern "C" fn {library}_release(node: *const c_void, epoch: u64, is_m
     }
 }
 
-/// The Rust name of a C parameter.
+/// The Rust name of a C parameter, which no local of the glue has.
 fn raw(name: &str) -> String {
-    match name {
-        "self" => "this".into(),
-        name => ident(name),
-    }
+    format!("c_{name}")
 }

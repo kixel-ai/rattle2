@@ -2207,7 +2207,7 @@ slab_Bytes *copy = slab_Bytes_clone(chunk, &status);
 - **A type of numbers alone is a plain value**, which the language copies as its own.
 - **Each conversion is a call.** `view` borrows the language's own bytes, text or numbers, and `clone` copies to a value of Rattle's. The documentation of each function says what passing its values copies and allocates.
 - **Fields** are read by getters, where they lie. `from_fields`, `into_fields` and their like for the variants of an enum move and don't copy.
-- **`==` and a hash** are there where Rattle derives both.
+- **`==` and a hash** are there where Rattle derives both. A type that hides its fields only has them if it is `Copy` and has numbers alone, with no enum such as an `Option`.
 - **Two libraries share no type.** Each has its own `Bytes`, and lends another a view, which copies what it keeps.
 
 | Claim | How we know |
@@ -2387,7 +2387,7 @@ cache.push(group, slab.Bytes.view(b"next"))  # ends the borrow: each later use o
 - **`view` takes `bytes`**, and a `memoryview` of those or of what `read` gave. Another thread may write to any other buffer, so `TypeError` asks for a copy.
 - **A plain value** has only numbers and never changes. It has `from_fields` and a `get_` for each field. Numbers, `bool`, tuples and enums without data, as an `IntEnum`, are Python's own.
 - **A `Result` raises** an exception of its error's class, whose `error` has the value. A call that breaks a rule of Rust's borrows raises `BorrowError` and does nothing.
-- **`==`, `hash()` and `repr()`** are Rust's, without a conversion, where Rattle derives them. `==` raises `TypeError` where it doesn't.
+- **`==`, `hash()` and `repr()`** are Rust's, without a conversion, [where they are there](#other-languages-without-rust2). `==` raises `TypeError` for any other type.
 - **Losing the last reference drops a value**, and so does `free`, which raises `BorrowError` while something borrows it.
 - **It refuses, by name:** what [every language does](#other-languages-without-rust2), callbacks, a `&mut` of a plain value, a tuple of more than four, and an `Option` or a `Result` in another that Python couldn't tell apart.
 

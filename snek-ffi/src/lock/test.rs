@@ -1,7 +1,7 @@
 //! What a change of a library breaks for its callers in C, and what it doesn't.
 
 use super::*;
-use crate::ir::{Access, Form, Function, Int, Object, Param, Receiver, Type};
+use crate::ir::{Access, Form, Function, Int, Mutability, Object, Param, Receiver, Type};
 
 fn function(path: &[&str], params: &[Type], ok: Type) -> Function {
     Function {
@@ -28,7 +28,8 @@ fn function(path: &[&str], params: &[Type], ok: Type) -> Function {
 
 /// A page with one method, and a function.
 fn api() -> Api {
-    let mut size = function(&["c", "Page", "size"], &[], Type::Int(Int::U64));
+    let pages = Type::Ref(Mutability::Not, Box::new(Type::Slice(0)));
+    let mut size = function(&["c", "Page", "size"], &[pages], Type::Int(Int::U64));
     size.receiver = Some(Receiver::Ref);
     let page = Object {
         path: vec!["c".into(), "Page".into()],
@@ -106,6 +107,8 @@ fn types_with_other_numbers() {
         other.methods.clear();
         it.objects.insert(0, other);
         it.objects[1].methods[0].ok = Type::Object(1);
+        let pages = Type::Ref(Mutability::Not, Box::new(Type::Slice(1)));
+        it.objects[1].methods[1].params[0].ty = pages;
     });
     assert_eq!(moved, "");
 }

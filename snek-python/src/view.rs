@@ -4,8 +4,8 @@
 use crate::class::{Spec, data, held, hidden, keeper, lending, release};
 use crate::take::text;
 use crate::{
-    Class, Handle, Lent, Made, Obj, Object, Owned, Raised, Ref, Status, borrowed, called, ffi,
-    owned, raise, unexpected,
+    Class, Handle, Lent, LentMut, Made, Obj, Object, Owned, Raised, Ref, Status, borrowed, called,
+    ffi, owned, raise, unexpected,
 };
 use snek_std::Lend;
 use std::ffi::{CStr, c_char, c_int, c_void};
@@ -87,13 +87,21 @@ where
     H::Value: AsRef<[T]> + Sync,
 {
     // SAFETY: CPython calls this attached, with an instance of the class that has it, as each function below.
-    unsafe { own::<H, T>(object, "__len__") }.map_or(-1, |it| it.len.cast_signed())
+    let items = unsafe {
+        own::<H, T>(object, "__len__")
+            .and_then(|it| checked::<H, _>("__len__", Lent::<[T]>::slice(it, "__len__")))
+    };
+    items.map_or(-1, |it| it.len().cast_signed())
 }
 
 /// That of a `BytesMut`.
-pub unsafe extern "C" fn len_mut(object: Obj) -> ffi::Py_ssize_t {
+pub unsafe extern "C" fn len_mut<H: Handle>(object: Obj) -> ffi::Py_ssize_t {
     // SAFETY: as above.
-    unsafe { held(object) }.len.cast_signed()
+    let items = unsafe {
+        let items = LentMut::<u8>::slice(held(object), "__len__");
+        checked::<H, _>("__len__", items)
+    };
+    items.map_or(-1, |it| it.len().cast_signed())
 }
 
 /// `read`: a `memoryview` of the numbers.

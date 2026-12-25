@@ -264,7 +264,7 @@ paths = [
 after = ["mir"]
 run = "cargo test -p snek-ffi -p snek-std"
 
-# Every exported function of three crates, called from C, and of two from Go, with AddressSanitizer.
+# Every exported function of three crates, called from C, C++ and Go, with AddressSanitizer.
 [tests.snek-ffi-c]
 tier = "gate"
 paths = [
@@ -494,7 +494,7 @@ paths = [
 after = ["mir"]
 run = "mir2rs/tests/planted.py"
 
-# What five proven crates export, called from three versions of CPython with AddressSanitizer.
+# What three proven crates export, called from three versions of CPython with AddressSanitizer.
 [tests.snek-ffi-python]
 tier = "gate"
 paths = [
@@ -504,18 +504,14 @@ paths = [
   "generated/*/Cargo.toml",
   "generated/build.rs",
   "generated/lib.rs",
-  "generated/moq_auth/**",
-  "generated/moq_mux_core/**",
-  "generated/moq_track/**",
+  "generated/boundary/**",
   "generated/moq_wire/**",
   "generated/slab/**",
   "generated/spike/**",
   "mir2rs/**",
   "rattle-ir/**",
   "rattle/**/snek.toml",
-  "rattle/moq_auth/mir/**",
-  "rattle/moq_mux_core/mir/**",
-  "rattle/moq_track/mir/**",
+  "rattle/boundary/mir/**",
   "rattle/moq_wire/mir/**",
   "rattle/slab/mir/**",
   "rattle/snek.sh",
@@ -541,18 +537,14 @@ paths = [
   "generated/*/Cargo.toml",
   "generated/build.rs",
   "generated/lib.rs",
-  "generated/moq_auth/**",
-  "generated/moq_mux_core/**",
-  "generated/moq_track/**",
+  "generated/boundary/**",
   "generated/moq_wire/**",
   "generated/slab/**",
   "generated/spike/**",
   "mir2rs/**",
   "rattle-ir/**",
   "rattle/**/snek.toml",
-  "rattle/moq_auth/mir/**",
-  "rattle/moq_mux_core/mir/**",
-  "rattle/moq_track/mir/**",
+  "rattle/boundary/mir/**",
   "rattle/moq_wire/mir/**",
   "rattle/slab/mir/**",
   "rattle/snek.sh",

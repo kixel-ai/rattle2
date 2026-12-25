@@ -1035,7 +1035,7 @@ fn shape(api: &Api, ty: &Type, of: Option<&Variant>, fields: &[Field]) -> Result
     let mut take = made_up(&path, &take, &docs, Access::Take(variant.clone()));
     let types: Vec<Type> = fields.iter().map(|it| it.ty.clone()).collect();
     let whole = match &types[..] {
-        [it] if !(variant.is_some() && matches!(it, Type::Option(_))) => it.clone(),
+        [it] if variant.is_none() || it.is_plain() || !matches!(it, Type::Option(_)) => it.clone(),
         _ => Type::Tuple(types),
     };
     take.ok = match variant {

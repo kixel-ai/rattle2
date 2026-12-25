@@ -223,6 +223,32 @@ fn what_c_has_a_form_of() {
     }
 }
 
+/// A tuple tells an empty `Option` from another variant only where null would be both.
+#[test]
+fn the_lone_field_of_a_variant() {
+    let taken = |ty: Type| {
+        let field = Field {
+            name: "0".into(),
+            docs: String::new(),
+            ty: Type::Option(Box::new(ty)),
+        };
+        let proven = Variant {
+            name: "Proven".into(),
+            docs: String::new(),
+            fields: vec![field.clone()],
+            discriminant: 0,
+            tuple: true,
+        };
+        let api = api_of("", &["Page"], "()").unwrap_or_else(|error| panic!("{error}"));
+        let all = shape(&api, &Type::Object(0), Some(&proven), &[field]).expect("a shape");
+        all[2].ok.clone()
+    };
+    let some = |ty: Type| Type::Option(Box::new(ty));
+    let [plain, page] = [Type::Int(Int::U64), Type::Object(0)];
+    assert_eq!(taken(plain.clone()), some(some(plain)));
+    assert_eq!(taken(page.clone()), some(Type::Tuple(vec![some(page)])));
+}
+
 /// `==` and a hash only where Rattle derives them, and never of a float.
 #[test]
 fn what_is_compared() {

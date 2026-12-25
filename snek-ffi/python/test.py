@@ -288,11 +288,11 @@ def test_reads():
         view[:4] = b"rust"
         # Nothing else may look at the bytes while Python can write to them.
         refuses("a handle is borrowed exclusively", data.copy, data.read, lambda: len(data))
-        refuses(HELD, place.write, lambda: boundary.reverse(place))
+        refuses(HELD, place.write, lambda: boundary.reverse(place), lambda: len(place))
     assert len(place) == 5
     boundary.reverse(place)
     assert data.copy() == b"stsur"
-    refuses(OUTLIVED, place.write, lambda: boundary.reverse(place))
+    refuses(OUTLIVED, place.write, lambda: boundary.reverse(place), lambda: len(place))
     # A list of numbers, of any or of none.
     for numbers in [1, 2**32 - 1], []:
         memory = memoryview(struct.pack(f"{len(numbers)}I", *numbers))

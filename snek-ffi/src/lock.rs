@@ -130,7 +130,7 @@ fn shapes(api: &Api) -> Result<BTreeMap<String, Value>, String> {
 /// The same with the path of each type in place of its number, which another type may have in another version.
 fn named(shape: Value, api: &Api) -> Value {
     let path = |kind: &str, at: usize| match kind {
-        "Object" => api.objects.get(at).map(|it| it.path.join("::")),
+        "Object" | "Slice" => api.objects.get(at).map(|it| it.path.join("::")),
         "Record" => api.records.get(at).map(|it| it.path.join("::")),
         "Enum" => api.enums.get(at).map(|it| it.path.join("::")),
         _ => None,

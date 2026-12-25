@@ -8,13 +8,10 @@ use crate::modules::{Module, crate_of, twice};
 use crate::parse;
 use crate::syntax::Program;
 use crate::types::Types;
-use rattle_ir::proof::{self, HASH, read};
+use rattle_ir::proof::{self, HASH, INTERFACE, read};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
-
-#[cfg(test)]
-mod test;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -64,8 +61,8 @@ impl Library {
     /// The library of this folder, which has a `library.toml` or is a proven crate's. [`proof::mir`] has the MIR.
     pub fn read(folder: &Path) -> Result<Library> {
         let read = || match folder.join(MANIFEST).exists() {
-            true => Library::of_several(folder),
-            false => Library::of_crate(folder, &proof::mir(folder)?, None),
+            true => Library::of_several(folder, &proven),
+            false => Library::of_crate(folder, &proven(folder)?, None),
         };
         read().map_err(|error| format!("{}: {error}", folder.display()))
     }
@@ -78,7 +75,7 @@ impl Library {
         let (name, _) = first
             .split_once("::")
             .ok_or("an export has to be a path that starts at its crate")?;
-        let interface = interface::parse(name, &proof::interface(folder)?)?;
+        let interface = interface::parse(name, &read(&folder.join(INTERFACE))?)?;
         if let Some(path) = interface.imports.keys().next() {
             return Err(format!(
                 "no translation for {path}, which its crate only declares in an `unsafe extern \"Rattle\"`: `snek c` puts a function of C's in its place"
@@ -99,7 +96,8 @@ impl Library {
         })
     }
 
-    fn of_several(folder: &Path) -> Result<Library> {
+    /// The library whose `library.toml` is in this folder, where `mir` gives that of a crate's own.
+    pub fn of_several(folder: &Path, mir: &dyn Fn(&Path) -> Result<String>) -> Result<Library> {
         let manifest: Manifest = toml::from_str(&read(&folder.join(MANIFEST))?)
             .map_err(|error| format!("{MANIFEST}: {error}"))?;
         let here = folder.canonicalize().map_err(|error| error.to_string())?;
@@ -111,8 +109,7 @@ impl Library {
             let own = config::of(&folder)?;
             if folder.join(HASH).exists() {
                 let failed = |error| format!("{}: {error}", it.of);
-                let one =
-                    Library::of_crate(&folder, &proof::mir(&folder)?, None).map_err(failed)?;
+                let one = Library::of_crate(&folder, &mir(&folder)?, None).map_err(failed)?;
                 library = Some(match library {
                     None => one,
                     Some(all) => all.join(one).map_err(failed)?,
@@ -187,6 +184,12 @@ impl Library {
     pub fn files(&self, goal: Goal) -> Result<Vec<(&'static str, String)>> {
         config::files(self, goal).map(Vec::from)
     }
+}
+
+/// The MIR of a crate, once its interface is known to be of the same proof.
+fn proven(folder: &Path) -> Result<String> {
+    proof::interface(folder)?;
+    proof::mir(folder)
 }
 
 /// What each module exports. A function is in the module of its own crate, whichever crate's exports it is one of.

@@ -34,12 +34,15 @@ grep -q 'pub fn sum_of' "$work/rust/api.rs" || fail "the Rust has no sum_of"
 run js spike --out "$work/js"
 [ -d "$work/js/js_std" ] && [ -d "$work/js/spike" ] || fail "no TypeScript"
 run ffi spike --lang c,python --out "$work/ffi"
-[ -f .tmp/snek/runtime/snek-python/Cargo.toml ] || fail "the extension has no runtime"
+# They build with nothing else of ours.
+export CARGO_TARGET_DIR=$work/target
+cargo build -q --manifest-path "$work/ffi/Cargo.toml" >"$work/log" 2>&1 || fail "the C library doesn't build"
+cargo check -q --manifest-path "$work/ffi/python/Cargo.toml" >"$work/log" 2>&1 || fail "the extension doesn't compile"
 if "$snek" drift >"$work/log" 2>&1; then fail "a repository without ports has a drift"; fi
 says 'none of these ports any file'
 
 if [ "$(uname -sm)" != "Linux x86_64" ]; then
-	run status
+	run status rattle/spike
 	says 'rattle/spike mir: unknown'
 	says 'and so has this host'
 	for words in prove check; do

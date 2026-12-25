@@ -244,6 +244,10 @@ fn a_crate_without_a_manifest_is_noticed() {
     fs::create_dir_all(repo.root.join("rattle/new/proofs")).unwrap();
     let refused = repo.manifest().unwrap_err().to_string();
     assert_eq!(refused, "rattle/new has proofs and no snek.toml");
+    let skips = format!("skipped = [\"new\"]\n{ROOT}");
+    fs::write(repo.root.join("snek.toml"), skips).unwrap();
+    repo.manifest().unwrap();
+    fs::write(repo.root.join("snek.toml"), ROOT).unwrap();
     fs::write(repo.root.join("rattle/new/snek.toml"), "dep = []").unwrap();
     let refused = repo.manifest().unwrap_err().to_string();
     assert!(
@@ -264,7 +268,7 @@ fn a_crate_can_be_named_as_a_part() {
         write(&repo.folder(file), text.as_bytes()).unwrap();
     }
     let mut found = Vec::new();
-    find(&repo, "", &mut found).unwrap();
+    find(&repo, &BTreeSet::new(), "", &mut found).unwrap();
     let names: Vec<_> = found.iter().map(|it| it.0.as_str()).collect();
     assert_eq!(names, ["group/lemmas"]);
 }

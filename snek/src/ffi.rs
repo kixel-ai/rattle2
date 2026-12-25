@@ -40,7 +40,7 @@ pub struct Task {
     /// Let it break them
     #[arg(long, requires = "lock")]
     breaking: bool,
-    /// Have the Rust of a library of several crates be for size
+    /// Have the Rust be for size, if this writes it: of a library of several crates, or of a crate that no folder of generated/ is of
     #[arg(long)]
     size: bool,
 }
@@ -49,10 +49,6 @@ pub fn run(task: Task) -> Result<()> {
     let repo = Repo::find()?;
     let several = repo.root.join(&task.program);
     let is_several = several.join(snek_ffi::MANIFEST).exists();
-    ensure!(
-        is_several || !task.size,
-        "only a library of several crates has its Rust written here: `snek rs emit --size` writes that of one"
-    );
     ensure!(
         !is_several || !task.lang.contains(&Language::Python),
         "no Python yet for a library of several crates"
@@ -71,11 +67,18 @@ pub fn run(task: Task) -> Result<()> {
         task.lock,
         task.breaking,
     )?;
-    if is_several {
-        let runtime = bundle::runtime(&repo.root, "snek-std")?
-            .display()
-            .to_string();
-        let goal = if task.size { Goal::Size } else { Goal::Speed };
+    // The package of the crate's Rust, which a repository can have, as ours does, and which this writes otherwise.
+    let packages = repo.root.join("generated");
+    let has_own = !is_several && packages.join(&library.name).join("Cargo.toml").exists();
+    ensure!(
+        !has_own || !task.size,
+        "generated/{} has the Rust of this crate, so none is written here: `snek rs emit --size` does that",
+        library.name
+    );
+    let goal = if task.size { Goal::Size } else { Goal::Speed };
+    if !has_own && task.lang.iter().any(|it| *it != Language::Python) {
+        let runtime = bundle::runtime(&repo.root, "snek-std")?;
+        let runtime = runtime.display().to_string();
         write(&out, snek_ffi::cargo(&folder, &runtime, goal))?;
     }
     for lang in task.lang {
@@ -90,14 +93,23 @@ pub fn run(task: Task) -> Result<()> {
                 write(&out, snek_ffi::go::files(&library))?;
             }
             Language::Python => {
+                let out = out.join("python");
+                let crates = match has_own {
+                    true => packages.display().to_string(),
+                    false => {
+                        let own = out.join("crates").join(&library.name);
+                        write(&own, snek_ffi::plain(&folder, goal))?;
+                        "crates".to_owned()
+                    }
+                };
                 let paths = snek_ffi::python::Paths {
                     runtime: bundle::runtime(&repo.root, "snek-python")?
                         .display()
                         .to_string(),
-                    crates: repo.root.join("generated").display().to_string(),
+                    crates,
                 };
                 let files = snek_ffi::python::files(&library, &paths);
-                write(&out.join("python"), files)?;
+                write(&out, files)?;
             }
         }
     }

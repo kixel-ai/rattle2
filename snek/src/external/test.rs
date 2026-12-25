@@ -305,6 +305,21 @@ fn crates_of_one_name_and_cycles_are_refused() {
     let said = world.refused(&repo);
     assert!(said.starts_with("rattle/bits and "), "{said}");
     fs::remove_dir_all(repo.root.join("rattle/bits")).unwrap();
+    // Nor can the one that `snek` brings be beside that of another repository, which says what to pin instead.
+    let files = [
+        ("rattle/bits/snek.toml", "deps = [\"record\"]"),
+        ("rattle/record/snek.toml", ""),
+    ];
+    let records = world.commit("codecs", &files);
+    let rbsp = external("rbsp", CODECS, &records);
+    let repo = world.ours(&rbsp);
+    let uses = "deps = [\"rbsp\", \"record\"]\n[rs]\nexports = [\"p::f\"]";
+    write(&repo.root.join("rattle/p/snek.toml"), uses.as_bytes()).unwrap();
+    let said = world.refused(&repo);
+    let (_, pin) = said.split_once("at the root:\n").expect("a pin");
+    let pinned = world.ours(&(rbsp + pin));
+    write(&pinned.root.join("rattle/p/snek.toml"), uses.as_bytes()).unwrap();
+    world.resolve(&pinned).unwrap();
 
     let cycle = world.commit("codecs", &[("rattle/bits/snek.toml", "deps = [\"rbsp\"]")]);
     let said = world.refused(&world.ours(&external("rbsp", CODECS, &cycle)));

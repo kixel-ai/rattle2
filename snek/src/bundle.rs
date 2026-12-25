@@ -93,8 +93,8 @@ pub fn crate_at(folder: &str) -> Option<Vec<Bundled>> {
 pub fn complete(root: &Root, entries: &mut Vec<(String, Entry)>) -> Result<()> {
     for (folder, _) in entries.iter() {
         ensure!(
-            !PROGRAMS.contains(&folder.as_str()),
-            "no crate can be in a folder named `{folder}`, as snek has a program of that name"
+            !PROGRAMS.iter().any(|it| Path::new(folder).starts_with(it)),
+            "no crate can be in the folder `{folder}`, as snek has a program of that name"
         );
     }
     let is_used = entries
@@ -108,9 +108,11 @@ pub fn complete(root: &Root, entries: &mut Vec<(String, Entry)>) -> Result<()> {
 }
 
 fn entry(folder: &str) -> Result<Entry> {
-    Ok(toml::from_str(text(&format!(
-        "{HOME}/{folder}/snek.toml"
-    ))?)?)
+    let own = text(&format!("{HOME}/{folder}/snek.toml"))?;
+    Ok(Entry {
+        is_brought: true,
+        ..toml::from_str(own)?
+    })
 }
 
 /// Writes these to a folder, by their paths in the repository of `snek`, but for what is there already.

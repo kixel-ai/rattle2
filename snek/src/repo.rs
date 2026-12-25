@@ -44,9 +44,6 @@ pub struct Pins {
 /// The file beside a program's answers with the hashes of all that those and its MIR come from.
 pub const SOURCES_FILE: &str = "sources.sha256";
 
-/// The folders in rattle/ with crates that are proved another way: with programs that others wrote, or with another library.
-const OTHERS: [&str; 2] = ["corpus", "stdlib32"];
-
 /// The folders of a crate that Rattle sees.
 pub const PARTS: [&str; 4] = ["src", "specs", "lemmas", "proofs"];
 
@@ -167,8 +164,8 @@ impl Repo {
     /// `external::resolve` does.
     pub fn manifest(&self) -> Result<Manifest> {
         let mut entries = Vec::new();
-        find(self, "", &mut entries)?;
         let root = self.settings()?;
+        find(self, &root.skipped, "", &mut entries)?;
         bundle::complete(&root, &mut entries)?;
         Ok(Manifest::new(root, entries)?)
     }
@@ -572,7 +569,12 @@ fn read_toml<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
 }
 
 /// Finds the crates below a folder, which are the folders with a `snek.toml`.
-fn find(repo: &Repo, name: &str, found: &mut Vec<(String, Entry)>) -> Result<()> {
+fn find(
+    repo: &Repo,
+    skipped: &BTreeSet<String>,
+    name: &str,
+    found: &mut Vec<(String, Entry)>,
+) -> Result<()> {
     let folder = &repo.folder(name);
     let file = folder.join("snek.toml");
     if file.is_file() {
@@ -591,9 +593,17 @@ fn find(repo: &Repo, name: &str, found: &mut Vec<(String, Entry)>) -> Result<()>
         if !entry.file_type().with_context(failed)?.is_dir() {
             continue;
         }
-        let is_other = |it: &&str| (file.is_file() && PARTS.contains(it)) || OTHERS.contains(it);
-        if let Some(it) = entry.file_name().to_str().filter(|it| !is_other(it)) {
-            find(repo, format!("{name}/{it}").trim_start_matches('/'), found)?;
+        let own = entry.file_name();
+        let Some(own) = own
+            .to_str()
+            .filter(|it| !(file.is_file() && PARTS.contains(it)))
+        else {
+            continue;
+        };
+        let inside = format!("{name}/{own}");
+        let inside = inside.trim_start_matches('/');
+        if !skipped.contains(inside) {
+            find(repo, skipped, inside, found)?;
         }
     }
     Ok(())

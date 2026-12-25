@@ -76,7 +76,7 @@ pub fn folders(repo: &Repo, manifest: &Manifest, words: &[String]) -> Result<Vec
 }
 
 /// The folder of a crate, by its name or by a path to it.
-fn named(repo: &Repo, manifest: &Manifest, word: &str) -> Result<String> {
+pub fn named(repo: &Repo, manifest: &Manifest, word: &str) -> Result<String> {
     let by_name = manifest.folder(word);
     if by_name.is_err()
         && word.contains('/')

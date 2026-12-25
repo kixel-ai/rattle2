@@ -5107,10 +5107,12 @@ The interpreter costs the most, so each function that it runs is a step of its o
 ```toml
 repository = "moq-dev/kodecs" # whose releases have the MIR of its programs
 # crates_dir = "rattle"       # the folder with the crates, each with a snek.toml of its own
+# skipped = ["old"]           # folders in that with proofs that `snek` leaves alone, without which it refuses proofs with no snek.toml
 ```
 
-- **The pinned Rattle** is the one of this `snek`, as `mirtext` compiles with no other. `snek toolchain` gets it from our releases, and checks each hash. A `[rattle]` in that file takes its place, and then its `stdlib` can name a `repository` too.
-- **`record`** comes with `snek`, for each crate that has it in its `deps`. So do `js_std` for `snek js`, and `snek-std` and `snek-python` for `snek ffi`, which go to `.tmp/snek/runtime`. A repository's own goes first, and so does an `[external.record]`. A crate that others pin by `[external]` can't use the one of `snek`: its repository needs a `record` of its own, or has to pin one.
+- **The pinned Rattle** is the one of this `snek`, as `mirtext` compiles with no other. `snek toolchain` gets it from our releases, and checks each hash. A `[rattle]` in that file takes its place, and then its `stdlib` can name a `repository` too. Either way it is in each `sources.sha256`, so with a `snek` of another pin the MIR that Git has is of other sources, and `prove --check` and `fetch` say so.
+- **`record`** comes with `snek`, for each crate that has it in its `deps`. So do `js_std` for `snek js`, and `snek-std` and `snek-python` for `snek ffi`, which go to `.tmp/snek/runtime`. A repository's own goes first, and so does an `[external.record]`. A crate that others pin by `[external]` can't use the one of `snek`: its repository needs a `record` of its own, or has to pin one. If yours use `record` too, `snek` then says what to pin.
+- **`snek ffi` writes a whole Cargo package** where no `generated/CRATE` has the Rust of a crate, as here: `cargo build` in `.tmp/ffi/CRATE` makes the library that C, C++ and Go call, and in `.tmp/ffi/CRATE/python` the extension.
 - **Git should ignore `.tmp/`**, where `snek` writes.
 
 | Where | How to get it | What it does |

@@ -46,8 +46,10 @@ fn only_a_crate_that_uses_record_brings_it() {
     let pinned = toml::from_str(pinned).unwrap();
     pins.external.insert("record".to_owned(), pinned);
     assert_eq!(with(&pins, vec![uses()]).unwrap(), ["a"]);
-    let taken = names(vec![("mirtext".to_owned(), own(""))]);
-    assert!(taken.unwrap_err().to_string().contains("`mirtext`"));
+    for taken in ["mirtext", "interpret/a"] {
+        let said = names(vec![(taken.to_owned(), own(""))]).unwrap_err();
+        assert!(said.to_string().contains(&format!("`{taken}`")), "{said}");
+    }
 }
 
 #[test]

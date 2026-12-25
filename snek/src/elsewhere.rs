@@ -18,8 +18,9 @@ pub fn status(chosen: &Chosen, target: Option<Target>) -> Result<()> {
     let manifest = repo.manifest()?;
     let mut folders: Vec<_> = manifest.crates().map(str::to_owned).collect();
     if !chosen.crates.is_empty() {
-        let named = chosen.crates.iter().map(|it| manifest.folder(it));
-        folders = named.map(|it| Ok(it?.to_owned())).collect::<Result<_>>()?;
+        let named = chosen.crates.iter();
+        let named = named.map(|it| affected::named(&repo, &manifest, it));
+        folders = named.collect::<Result<_>>()?;
     }
     let is_asked = target.is_none_or(|it| it == Target::Mir);
     let lines = folders.iter().filter(|_| is_asked).map(|it| Line {

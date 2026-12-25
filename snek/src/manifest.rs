@@ -54,6 +54,9 @@ pub struct Root {
     /// The folder with the crates.
     #[serde(default = "crates_dir")]
     pub crates_dir: String,
+    /// The folders in that with proofs that `snek` leaves to something else.
+    #[serde(default)]
+    pub skipped: BTreeSet<String>,
     /// Where a crate's Rust is tested, unless its own file says.
     #[serde(default = "host_only")]
     pub targets: Vec<Runner>,
@@ -193,6 +196,9 @@ pub struct Entry {
     pub foreign: Option<Foreign>,
     /// What it is a port of, if it is one.
     pub oracle: Option<Oracle>,
+    /// Whether the repository has no such crate, and `snek` brings it.
+    #[serde(skip)]
+    pub is_brought: bool,
 }
 
 /// What a crate is a port of, and what compares the two.
@@ -483,6 +489,8 @@ pub enum Error {
     BadJs(String),
     /// The root's `[external]` has a crate of this name, about which it says this.
     BadExternal(String, String),
+    /// A crate of another repository uses this one from there, and ours use the one that `snek` brings.
+    Brought(String, External),
     /// A crate of this name is in both of these places.
     Clash(String, [String; 2]),
     /// No crate has this name. Those that there are come with it.
@@ -522,6 +530,13 @@ impl fmt::Display for Error {
             }
             Error::BadOracle(it, why) => write!(f, "the [oracle] of `{it}` {why}"),
             Error::BadExternal(it, why) => write!(f, "[external.{it}] {why}"),
+            Error::Brought(name, from) => {
+                let External { git, rev, path } = from;
+                write!(
+                    f,
+                    "a crate that you pin uses the `{name}` of its own repository, so yours can't use the one of snek too. Pin the same in the snek.toml at the root:\n[external.{name}]\ngit = {git:?}\nrev = {rev:?}\npath = {path:?}"
+                )
+            }
             Error::Clash(name, [a, b]) => {
                 write!(
                     f,
@@ -816,6 +831,9 @@ impl Manifest {
         for (name, it) in outside {
             it.from.check(&name)?;
             if let Some(ours) = self.crates().find(|it| name_of(it) == name) {
+                if self.crates.get(ours).is_some_and(|it| it.is_brought) {
+                    return Err(Error::Brought(name, it.from));
+                }
                 let places = [self.path(ours), it.from.place()];
                 return Err(Error::Clash(name, places));
             }

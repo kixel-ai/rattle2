@@ -67,31 +67,20 @@ pub fn files(library: &Library) -> Result<Files> {
     ])
 }
 
-/// The Cargo package of a library of several crates, beside its [`files`]: the Rust that `mir2rs` makes of all of them, which no
-/// folder of `generated/` has. It builds the shared and the static library. `runtime` is the folder of `snek-std`.
+/// The Cargo package of a library, beside its [`files`]: the Rust that `mir2rs` makes of it, for one that no folder of
+/// `generated/` has. It builds the shared and the static library. `runtime` is the folder of `snek-std`.
 pub fn cargo(folder: &Path, runtime: &str, goal: Goal) -> Result<Files> {
     let source = mir2rs::Library::read(folder)?;
-    let name = &source.name;
-    let manifest = format!(
-        r#"# Written by `snek ffi`. Do not edit.
-[package]
-name = "{name}"
-version = "0.0.0"
-edition = "2024"
-publish = false
-
+    let mut all = rust(&source, goal)?;
+    for (file, text) in &mut all {
+        if file == "Cargo.toml" {
+            *text += &format!(
+                r#"
 [lib]
 crate-type = ["cdylib", "staticlib"]
 
-[features]
-# Only for tests of what mir2rs writes.
-sets = []
-
 [dependencies]
 snek-std = {{ path = {runtime:?} }}
-
-[lints.rust]
-unexpected_cfgs = {{ level = "warn", check-cfg = ["cfg(mir2rs_scalar)"] }}
 
 [profile.release]
 lto = "fat"
@@ -99,17 +88,44 @@ codegen-units = 1
 
 [workspace]
 "#
+            );
+        } else if file == "src/lib.rs" {
+            // The glue names each item by the library's name.
+            let name = &source.name;
+            *text += &format!("\nextern crate self as {name};\ninclude!(\"../glue.rs\");\n");
+        }
+    }
+    Ok(all)
+}
+
+/// The Cargo package with just that Rust, on which other packages depend.
+pub fn plain(folder: &Path, goal: Goal) -> Result<Files> {
+    rust(&mir2rs::Library::read(folder)?, goal)
+}
+
+fn rust(source: &mir2rs::Library, goal: Goal) -> Result<Files> {
+    let manifest = format!(
+        r#"# Written by `snek ffi`. Do not edit.
+[package]
+name = "{}"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+# Only for tests of what mir2rs writes.
+sets = []
+
+[lints.rust]
+unexpected_cfgs = {{ level = "warn", check-cfg = ["cfg(mir2rs_scalar)"] }}
+"#,
+        source.name
     );
     let mut all = vec![("Cargo.toml".to_string(), manifest)];
-    for (file, mut text) in source.files(goal)? {
-        if file == mir2rs::MAP {
-            continue;
+    for (file, text) in source.files(goal)? {
+        if file != mir2rs::MAP {
+            all.push((format!("src/{file}"), text));
         }
-        if file == "lib.rs" {
-            // The glue names each item by the library's name.
-            text += &format!("\nextern crate self as {name};\ninclude!(\"../glue.rs\");\n");
-        }
-        all.push((format!("src/{file}"), text));
     }
     Ok(all)
 }

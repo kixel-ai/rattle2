@@ -408,7 +408,8 @@ int main(int argc, char **argv) {
 	rooms(&need);
 	CHECK(need.bytes_ref <= sizeof(BytesRef) && need.bytes_mut <= sizeof(BytesMut) && need.hold <= sizeof(Hold));
 	if (strcmp(mode, "leak") == 0) {
-		CHECK(journal_new());
+		// What a register or the stack still has of the last one hides it, but not those before.
+		for (int count = 0; count < 8; count++) CHECK(journal_new());
 	} else if (strcmp(mode, "double") == 0) {
 		Journal *journal = journal_new();
 		SAYS(journal_free(journal), OK);

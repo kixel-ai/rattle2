@@ -1,0 +1,12 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_demux.crate.given use classify-is_ice-given
+from RattleGenerated.Prelude use length, ◌-◌, ◌≤◌
+
+abbrev pub classify-is_ice {𝓁} : classify-is_ice-given {𝓁, _}
+classify-is_ice = record {
+  loop-datagram = λ now. now.at ≤ length now.datagram.now;
+  loop-datagram-measure = λ now. length now.datagram - now.at;
+}

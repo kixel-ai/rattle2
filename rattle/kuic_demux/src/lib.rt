@@ -1,0 +1,15 @@
+//! What decides about a UDP socket's datagrams before QUIC sees them: `demux` and `admission` of `kuic-sock`, without a socket,
+//! a lock or a clock.
+//!
+//! - [`classify`]: what a datagram is.
+//! - [`flows`]: where it goes, which an address's pin decides before the datagram does.
+//! - [`queue`]: what one stack has yet to read, of which no source gets more than its share.
+//! - [`admission`]: whether a server still takes connections, and when its last one left.
+
+#![total]
+#![never_panics]
+
+pub mod admission;
+pub mod classify;
+pub mod flows;
+pub mod queue;

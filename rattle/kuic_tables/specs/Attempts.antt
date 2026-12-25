@@ -1,0 +1,35 @@
+-- What the attempts of `attempts.rt` have, and what that costs.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.kuic_tables.specs.Routes use owner_of, same_id
+from Rattle.kuic_tables.types use attempts-Attempt as Attempt, attempts-Charged as Charged, attempts-Limits as Limits
+from Rattle.kuic_tables.specs.Sums use sum
+from native.List use length
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+mod _ {T : Type 0} where
+  abbrev pub cost_of : List (Charged T) → ℕ
+  cost_of [] = 0
+  cost_of (first ∷ rest) = first.cost + cost_of rest
+
+  abbrev pub cost_of_all : List (ℕ × Attempt T) → ℕ
+  cost_of_all attempts = sum (λ it. it.cost) attempts
+
+  abbrev pub items : Option (Attempt T) → Option (List (Charged T))
+  items none = none
+  items (some it) = some it.items
+
+  abbrev pub items_of : List (ℕ × Attempt T) → ℕ → Option (List (Charged T))
+  items_of attempts id = items (owner_of attempts id)
+
+  abbrev pub pushed : Bool → Charged T → Option (List (Charged T)) → Option (List (Charged T))
+  pushed _ _ none = none
+  pushed here it (some list) = some (cond here (list ++ [ it ]) list)
+
+  pub record Bounded (limits : Limits) (cost : ℕ) (attempts : List (ℕ × Attempt T)) : Type 0 where
+    pub few : length attempts ≤ limits.attempts
+    pub each : (id : ℕ) (it : Attempt T) → owner_of attempts id ≡ some it → (it.cost ≡ cost_of it.items) × (it.cost ≤ limits.each)
+    pub all : cost ≡ cost_of_all attempts
+    pub total : cost ≤ limits.total

@@ -1,0 +1,65 @@
+-- The goals of `members.rt`, and which owners a new name leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod Joining ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_tables.crate.needs as needs
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher, same_nat
+from Rattle.kuic_tables.specs.Members use SameKeys, one
+from Rattle.kuic_tables.specs.Attempts use items
+from Rattle.kuic_tables.types use attempts-Attempt as Attempt
+from Rattle.kuic_tables.specs.Routes use at, owner_of, same_id
+from Rattle.moq_dial.specs.Lemmas use itself, lent
+from Rattle.std.contracts use collections-hash_map-map-HashMap-kept_invariants-Hidden, collections-hash_map-map-HashMap-read-Hidden
+from Rattle.std.specs.Collections.Hashed use Lends
+from RattleOwnership.References use MutValue
+from native.List use length
+from std.Bool use cond
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- An attempt without a list of items isn't there.
+nothing : {T : Type 0} (it : Option (Attempt T)) → items it ≡ none → one it ≡ 0
+nothing none _ = refl
+nothing (some _) e = absurd (grind only e)
+
+-- An owner's value changed, and no more.
+lent_same : {V : Type 0} {hash : ℕ → ℕ → Type 0} (id : ℕ) (got : MutValue V) (old new : List (ℕ × V)) (result : Option (MutValue V))
+    → Lends same_id hash (λ key. same_id id key) old new result → result ≡ some got → SameKeys old new
+lent_same id got old new result step is =
+    let lends = lent _ got step is in
+    let there : owner_of old id ≡ some got.old = lends.0 in
+    record {
+      keys = λ other. by_bool (same_id id other)
+        (λ e. ap one (lends.1.lookups other ∙ ap (λ b. cond b (some got.new) (owner_of old other)) e)
+          ∙ sym (ap one (ap (owner_of old) (sym (same_nat id other e)) ∙ there)))
+        λ e. ap one (lends.1.lookups other ∙ ap (λ b. cond b (some got.new) (owner_of old other)) e);
+      size = grind only (lends.1.count, there);
+    }
+
+pub routes-impl-Routes-lead-returns-clause-counts {𝓁} : needs.routes-impl-Routes-lead-returns-clause-counts-goal {𝓁}
+routes-impl-Routes-lead-returns-clause-counts known =
+    let freed = known.free.ensures.counts in
+    let same = lent_same known.args.id known.in-Some-get_mut.field-0 _ _ _ (known.get_mut-held.ensures.value default_hasher) known.in-Some-get_mut.is in
+    let owners = ap (λ r. r.owners) known.end-self in
+    record {
+      keys = λ other. ap (λ o. one (owner_of o other)) owners ∙ same.keys other ∙ freed.keys other;
+      size = ap length owners ∙ same.size ∙ freed.size;
+    }
+
+mod _ {𝓁} ⦃the-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}⦄
+    ⦃the-kept : collections-hash_map-map-HashMap-kept_invariants-Hidden {𝓁}⦄ where
+  pub members-impl-Members-T-new-invariant_of-result : needs.members-impl-Members-T-new-invariant_of-result-goal {𝓁}
+  members-impl-Members-T-new-invariant_of-result _ known = record { valid = record {
+    each = λ id. grind only (nothing (owner_of known.new-2.result.attempts id) (known.new-2.ensures.value.1 id), known.new.ensures.owners id, known.new-3.ensures.value);
+    all = grind only (known.new.ensures.nobody, known.new-2.ensures.nobody, known.new-3.ensures.value);
+  } }
+
+  pub members-impl-Members-T-retire-returns-clause-gone : needs.members-impl-Members-T-retire-returns-clause-gone-goal {𝓁}
+  members-impl-Members-T-retire-returns-clause-gone _ known yes_ name is =
+      let done = known.retire.ensures.some name (known.retire.ensures.value ∙ is) in
+      ap (λ m. at m.routes.names name) known.end-self ∙ done.1 name
+        ∙ ap (λ b. cond b none (at known.args.self.old.routes.names name)) (itself name)
+

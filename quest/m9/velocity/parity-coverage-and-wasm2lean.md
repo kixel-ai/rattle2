@@ -17,7 +17,7 @@ Decided 2026-12-25: ✅ fix the stale `auth` and `packet` Lean proofs in `wasm2l
   - Run `just wasm2lean` on `azure-x64` (per host rules, Lean runs only on `azure-x64` or `azure-arm`) to update the `auth` and `packet` Lean proofs and pinned SHA-256 hashes in [`wasm2lean/leaves.sh`](/wasm2lean/leaves.sh) to match current `main`'s `mir2rs` output, and verify `just wasm2lean-bugs auth packet` catches the planted mistakes.
 - **Fast Lean-free `wasm2lean` hash gate ([`wasm2lean/leaves.sh`](/wasm2lean/leaves.sh), [`quest.toml`](/quest.toml)):**
   - Add a `--check-hashes` mode to `wasm2lean/leaves.sh` (using `wasm2lean/build.sh` without invoking Lean) that builds the four tiny `wasm32` leaves (`auth`, `lite`, `packet`, `varint`) and compares their SHA-256 digests against the pinned hashes in `leaves.sh`, failing with exact instructions to refresh proofs on `azure-x64` when `mir2rs` or a leaf changes the output bytes.
-  - Wire `[tests.wasm2lean-hashes]` into [`quest.toml`](/quest.toml) scoped strictly to `mir2rs/**`, `rattle-ir/**`, `wasm2lean/**`, and the four leaf crates' `mir/` so unrelated PRs never run it.
+  - Wire `[tests.wasm2lean-hashes]` into [`quest.toml`](/quest.toml) with every input that affects [`wasm2lean/build.sh`](/wasm2lean/build.sh): `mir2rs/**`, `rattle-ir/**`, `wasm2lean/**`, `rust-toolchain.toml`, `Cargo.*`, `snek.toml`, `snek/**`, `rattle/snek.sh`, and the four leaf crates' `snek.toml` and `mir/` (so toolchain or emitter bumps trigger the hash check immediately while unrelated crate edits skip it).
 
 ## Closes
 

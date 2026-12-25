@@ -8,7 +8,7 @@ Non-goals: retiring the `stand-ins/src/provider.rs` global ID-table design in fa
 
 ## Plan
 
-Culprit PR for `stand-ins/src/codec.rs`: [PR #52](https://github.com/kixel-ai/rattle2/pull/52). Note open [PR #327](https://github.com/kixel-ai/rattle2/pull/327) (`kuic-endpoint`) adds additional `panic!` sites in `stand-ins/src/provider.rs`; handle all `provider.rs` entrypoints uniformly so none can unwind.
+Culprit PRs: [PR #52](https://github.com/kixel-ai/rattle2/pull/52) (`stand-ins/src/codec.rs`) and [PR #327](https://github.com/kixel-ai/rattle2/pull/327) (`kuic_endpoint`, which added two more `panic!` sites to `stand-ins/src/provider.rs`). Handle all `provider.rs` entrypoints uniformly so none can unwind.
 
 Decided 2026-12-25: ✅ keep `#![never_panics]`/`#![total]` on `rattle/kuic_provider`, abort instead of unwinding in `stand-ins/src/provider.rs`, fix pure-function `ensures` across `end()`, and make `stand-ins/src/codec.rs::write_hex` zero-alloc (rejected: dropping `#![never_panics]`/`#![total]` from `kuic_provider`; retiring the ID-table stand-in seam altogether).
 
@@ -28,7 +28,6 @@ Decided 2026-12-25: ✅ keep `#![never_panics]`/`#![total]` on `rattle/kuic_prov
 ## Related
 
 - [Port and prove kuic's connection](/quest/m10/kuic-connection.md) - calls `kuic_provider`
-- [Port and prove kuic's endpoint](/quest/m10/kuic-endpoint.md) - adds provider table entries in PR #327
 
 ## Hosts
 

@@ -5,7 +5,7 @@ use track_engine::read::Step as Found;
 use track_ledger::table::Id;
 
 /// A stream of the session, until `next` said how both of its halves ended.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Stream(Id);
 
 impl Stream {

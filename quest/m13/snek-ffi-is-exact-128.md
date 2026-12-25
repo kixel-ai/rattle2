@@ -4,14 +4,14 @@
 
 Fix `snek-ffi/src/collect.rs`'s live `is_exact` divergence on `u128`/`i128` so `Function::rebuilds` accurately marks `Vec<u128>` and `Vec<i128>` as rebuilt (matching `mir2rs/src/surface.rs`) without waiting behind `m9/graduate` and `mir2rs-on-rattle-ir.md`.
 
-Non-goals: refactoring `snek-ffi/src/ir.rs` or `snek-ffi/src/call.rs` (the latter is retired by [`ffi-glue-direct.md`](/quest/m13/ffi-glue-direct.md) and `ir.rs` is actively touched by [`ffi-glue-c.md`](/quest/m13/ffi-glue-c.md)), or deleting the duplicate `is_exact` helper (owned by [`mir2rs-on-rattle-ir.md`](/quest/m13/mir2rs-on-rattle-ir.md)).
+Non-goals: refactoring `snek-ffi/src/ir.rs` or `snek-ffi/src/call.rs` (the latter is retired by [`ffi-glue-direct.md`](/quest/m13/ffi-glue-direct.md)), or deleting the duplicate `is_exact` helper (owned by [`mir2rs-on-rattle-ir.md`](/quest/m13/mir2rs-on-rattle-ir.md)).
 
 ## Plan
 
 Culprit PR: [PR #253](https://github.com/kixel-ai/rattle2/pull/253).
 
 Decided 2026-12-25:
-- ✅ Keep this surgical to the live `u128`/`i128` `is_exact` bug and its regression test, dropping the broader `ReturnSpec`/`SliceId`/`call.rs` rewrite that added cross-emitter churn on code being deleted or actively edited by `ffi-glue-c.md` and `ffi-glue-direct.md` (rejected: rewriting `snek-ffi::ir` across all emitters).
+- ✅ Keep this surgical to the live `u128`/`i128` `is_exact` bug and its regression test, dropping the broader `ReturnSpec`/`SliceId`/`call.rs` rewrite that added cross-emitter churn on code being deleted or edited by `ffi-glue-direct.md` (rejected: rewriting `snek-ffi::ir` across all emitters).
 
 Implementation:
 

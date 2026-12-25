@@ -7,6 +7,7 @@
 pub mod bytes;
 pub mod claims;
 pub mod journal;
+pub mod passed;
 pub mod tally;
 pub mod walks;
 

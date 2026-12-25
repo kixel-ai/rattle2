@@ -1,0 +1,13 @@
+// Written by `snek ffi`. Do not edit.
+//! The C functions of moq_session, moq_ietf_session, which Rattle proves with them. `just c` makes the library.
+#![targets("x86_64-linux")]
+#![never_panics]
+
+pub mod library;
+pub mod of_bytes;
+pub mod of_edge_stream;
+pub mod of_ietf_endpoint;
+pub mod of_lite_endpoint;
+pub mod types;
+
+fn main() {}

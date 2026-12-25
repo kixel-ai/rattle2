@@ -1,0 +1,29 @@
+//! The same as a library for other crates of Rattle.
+
+#![total]
+
+mod announce;
+pub mod announcing;
+pub mod cases;
+mod control;
+mod datagrams;
+pub mod edge;
+pub mod feeding;
+pub mod frames;
+pub mod framing;
+mod hear;
+pub mod life;
+mod listing;
+pub mod naming;
+mod serve;
+pub mod serving;
+pub mod session;
+mod stream;
+
+pub use announcing::announce_cases;
+pub use cases::{pair_cases, peer_cases};
+pub use feeding::feed_cases;
+pub use framing::frame_cases;
+pub use life::life_cases;
+pub use naming::list_cases;
+pub use serving::{serve_cases, time_cases};

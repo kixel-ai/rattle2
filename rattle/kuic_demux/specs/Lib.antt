@@ -1,0 +1,7 @@
+-- The names that the crate's clauses use.
+pub mod Admission
+pub mod Flows
+pub mod Queues
+unfoldable pub from Admission use *
+unfoldable pub from Flows use *
+unfoldable pub from Queues use *

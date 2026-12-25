@@ -47,6 +47,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | It answers as moq's own `kuic` does | **Tested**, [as below](#quic-recovery) |
 | [What a QUIC path sends](#quic-sending) fits the MTU, goes in flight beyond the congestion window only by a name that says why, and is at most 3 times what came from an address that isn't validated | **Proven** by Rattle, about its MIR, for each call. [A script](#quic-sending) reads the datagrams, but nothing compares them with `kuic` yet |
 | [A QUIC connection](#quic-connection) on one path, from the handshake to its close, never panics whatever comes, stays closed once it is, sends no packet number twice and takes none twice | **Proven** by Rattle, about its MIR. Two of them finish a handshake and deliver their streams over a bad network in [a script](#quic-connection), but nothing compares them with `kuic` yet |
+| [A QUIC endpoint](#an-endpoint-for-rust) gives a datagram to at most one connection, and none that ended, and strangers can't fill its tables | **Proven** by Rattle, about its MIR, [as below](#an-endpoint-for-rust). That it does what moq's own `kuic` and `kuic-sock` do is **tested** |
 | [`qmux`](#qmux), QUIC's streams over a transport that keeps the order, never panics, never sends or takes more than was granted, and stays closed once it is | **Proven** by Rattle, about its MIR, [as below](#qmux) |
 | `qmux` does the same as moq's own `kuic`, and two of its endpoints come to rest on every small schedule | **Tested**, [as below](#qmux) |
 | [QUIC's streams](#quic-streams) over a network that loses, repeats and reorders packets never panic, never send or take more than was granted, and give a stream's reader each byte once and in order | **Proven** by Rattle, about their MIR, [as below](#quic-streams) |
@@ -1333,6 +1334,61 @@ It has no benchmark yet, so we don't know how fast it is beside `kuic`.
 - **Three that a patch would have to rebuild stop a run by name:** an unreachable peer in the handshake, and a key with one seal left or none. Up to there both have to agree. Any other difference fails.
 - `kuic`'s streams are of a later commit in one condition, and count [our slabs](parity/kuic_streams/kuic/slabs.rs), as [for the streams](#quic-streams).
 - `cargo run -- find COUNT` there lists what differs by where, `reach` how many runs come to each kind of answer, and `explain INPUT` makes one shorter and shows both sides.
+
+### An endpoint for Rust
+
+[`kuic_endpoint`](rattle/kuic_endpoint) says which connection each datagram belongs to, and starts and ends connections. It is a port of `kuic`'s [`endpoint`](https://github.com/moq-dev/moq/blob/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic/src/endpoint.rs) with its settings and the token cache, and of `kuic-sock`'s [`demux` and `admission`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic-sock/src). It does no IO, and the caller keeps each [`Connection`](#a-connection-for-rust) by its number:
+
+```rust
+match endpoint.handle(&datagram, &arrived, wall, &mut out) {
+    Taken::Nothing => {}
+    Taken::Answer => socket.send(arrived.remote, &out),
+    Taken::Connection(id) => links[id].receive(&mut datagram, arrived),
+    Taken::Attempt(id) => {
+        // Or `retry`, `refuse` or `ignore` it. `accept` says what the TLS session has to say, too.
+        if let Ok((begun, first)) = endpoint.accept(id, now, &mut out) {
+            let made = Connection::new(begun.start, &config, session(&begun.says), random, tokens);
+            // It receives what the client sent so far. If it can't start or fails at once, the attempt is over.
+            if let Ok(it) = endpoint.join(id, made, first, &mut out) { links.insert(id, it); }
+        }
+        // For a client that was refused.
+        if !out.is_empty() { socket.send(arrived.remote, &out) }
+    }
+}
+// Then, and after each call to a connection. It gives and forgets the connection's IDs itself.
+while let Some(event) = endpoint.next_event(id, &mut links[id], now) { … }
+```
+
+| Crate | |
+|---|---|
+| [`kuic_tables`](rattle/kuic_tables) | Which owner a name leads to, what waits for attempts that nobody accepted, and the tokens that a client keeps |
+| [`kuic_demux`](rattle/kuic_demux) | Whether a datagram of a shared socket is for QUIC, WebRTC or SRT, a queue that no source fills alone, and the end of a listener |
+| [`kuic_endpoint`](rattle/kuic_endpoint) | What Rust calls, and the scripts |
+
+| | |
+|---|---|
+| **No panic, overflow or index out of bounds** on any datagram or call, and each call ends, for a 32-bit and a 64-bit `usize` | **Proven,** up to `mir2rs` and [the table in Rust](stand-ins/src/provider.rs) |
+| **A connection ID leads to at most one connection,** and so does each other name: where a client's first packets went, the addresses of a peer without IDs, and a reset token ([`Valid`](rattle/kuic_tables/specs/Routes.antt)). `handle` gives a datagram to a connection only by a name that leads there | **Proven** |
+| **An ID that was retired leads to nobody,** unless the endpoint gives it out again, and nothing leads to a connection that ended. No number of a connection is used twice, so what comes late for an old one does nothing | **Proven** for `retire` and `end` |
+| **Strangers can't fill a table:** the attempts, and what each and all of them keep, stay within the settings' limits ([`Bounded`](rattle/kuic_tables/specs/Attempts.antt)). An owner has 32 names at most, the token cache as many servers as it may, and the addresses that got a reset 256 slots. There are exactly as many owners as attempts and connections, so only the attempts that the caller accepts and the connections that it dials can add more ([`Split`](rattle/kuic_tables/specs/Members.antt)) | **Proven** |
+| **A source has at most an eighth of a queue,** so it takes eight to fill it, and a queue has at most as many items and sources as its capacity, since each item costs something ([`Shared`](rattle/kuic_demux/specs/Queues.antt)) | **Proven** |
+| **No peer can pick keys that collide:** each table by a peer's key hashes with SipHash-2-4 and a random key. The keys of the unseeded tables are our own numbers, each below the count of those that we gave out | **Proven,** but for that the endpoint draws the seeds, which only the code says |
+| It does what `kuic` and `kuic-sock` do: whom each datagram goes to, each byte that the endpoint sends, what a connection starts with, and what is kept | **Tested** by `just parity kuic_endpoint` on 300,000 random scripts each of the endpoint, the token cache, the demux and the listener's end. They have Retries and tokens that are old, forged, damaged or used twice, resets, IDs that run out, and limits that are reached |
+| The Rust answers as Rattle's interpreter and those two | **Tested** on [201 recorded scripts](rattle/kuic_endpoint/moq.txt) of each in debug, release and AddressSanitizer, for wasm32 and armv7, and on some of them in Miri |
+| Several connections of two endpoints get their streams across, with every kind of ID, a Retry and tokens, over a network with noise in it. A server that restarts resets its old connections | **Tested** [with toys](generated/kuic_endpoint/tests/endpoints/main.rs), in Miri too, and [with `rustls`](generated/kuic_endpoint/tests/endpoints/tls.rs) on 64-bit hosts |
+
+**What stays in Rust** is an entry of the table, a [`Keeper`](stand-ins/src/provider.rs): the keys of Initial packets and of tokens, HMAC-SHA-256 for the reset tokens, and the log of the tokens that were used, for which moq has `fastbloom`. Nothing is proven of those, of how long they take, or of the random numbers. The caller derives the keys from its secret.
+
+**It differs from `kuic`:**
+
+- **A connection without IDs that ends leaves the next one of its address alone.** In `kuic`, [the next one is never reached again](https://github.com/moq-dev/moq/issues/13967). [A test](generated/kuic_endpoint/tests/endpoints/main.rs) shows ours, and the comparison patches `kuic`.
+- **`handle` costs a copy** of each datagram that starts an attempt or waits for one, since the caller's buffer isn't taken. A datagram for a connection isn't copied. A client's first packet is decrypted twice, once in a copy to see whether it is real, and once by its connection.
+- **A connection has 32 names at most,** and `new_ids` gives fewer at that limit. `kuic` counts on what the peer may ask for.
+- **The caller accepts in two steps,** `accept` and `join`, so the endpoint is free while TLS starts.
+- **No ID of ours is one that another client's first packets go to.** `kuic` may give out such an ID if its IDs are short, since after a Retry a client's packets go to an ID that it made up, and those would then reach the wrong connection. The comparison patches it.
+- **A queue refuses an item that costs nothing,** since it could hold any number of them. `kuic-sock` takes it.
+
+It has one path, as the connection does, no `qlog`, and no benchmark yet. The sockets, timers and tasks are the caller's.
 
 ## QMux
 

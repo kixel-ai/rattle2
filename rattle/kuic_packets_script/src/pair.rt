@@ -1,0 +1,564 @@
+//! Two ends that talk over a network which loses, repeats, reorders and damages datagrams, while a stranger sends its own.
+//!
+//! What `kuic_packets_out` sends, `kuic_packets_in` reads. The rest of a connection is as little as that takes: a handshake whose
+//! messages have only a length, and streams whose bytes are all the same.
+
+use crate::end::{End, address, at, params};
+use crate::scenes::{Log, write};
+use crate::toys::{check, Draw, fail, millis};
+use kio::clock::Instant;
+use kuic_fields::{PathId, ResetToken, Side};
+use kuic_frame::{Frame, TransportError};
+use kuic_loss::{Received, Shared, on_ack};
+use kuic_packet::{FixedLength, SpaceId};
+use kuic_packets_in::{Arrived, DataPacket, Datagram, HandshakeFrame, HandshakePacket, Kept, Mark, Reader, Reading, Rules, Sealed, Step, Why, open};
+use kuic_settings::Config;
+use kuic_timing::stats::FrameStats;
+use kuic_timing::{PathTimer, Timer};
+use std::net::SocketAddr;
+
+/// How many bytes each message of the handshake has: a client's first, a server's two, and a client's last.
+const HELLO: usize = 1500;
+const ANSWER: usize = 90;
+const PROOF: usize = 4000;
+const FINISHED: usize = 40;
+
+/// How often each thing happened, so that a run that reaches nothing shows.
+#[derive(Copy, Clone)]
+pub struct Tally {
+    pub datagrams: u64,
+    pub packets: u64,
+    pub frames: u64,
+    pub locked: u64,
+    pub early: u64,
+    pub forged: u64,
+    pub repeated: u64,
+    pub elsewhere: u64,
+    pub unreadable: u64,
+    pub unwanted: u64,
+    pub updates: u64,
+    pub handshakes: u64,
+    pub streams: u64,
+}
+
+impl Tally {
+    pub const ZERO: Tally = Tally {
+        datagrams: 0,
+        packets: 0,
+        frames: 0,
+        locked: 0,
+        early: 0,
+        forged: 0,
+        repeated: 0,
+        elsewhere: 0,
+        unreadable: 0,
+        unwanted: 0,
+        updates: 0,
+        handshakes: 0,
+        streams: 0,
+    };
+
+    fn add(&mut self, it: Tally) {
+        self.datagrams += it.datagrams;
+        self.packets += it.packets;
+        self.frames += it.frames;
+        self.locked += it.locked;
+        self.early += it.early;
+        self.forged += it.forged;
+        self.repeated += it.repeated;
+        self.elsewhere += it.elsewhere;
+        self.unreadable += it.unreadable;
+        self.unwanted += it.unwanted;
+        self.updates += it.updates;
+        self.handshakes += it.handshakes;
+        self.streams += it.streams;
+    }
+}
+
+/// The bytes of something that came.
+#[derive(Drop)]
+struct Bytes {
+    id: u64,
+    came: Vec<bool>,
+    /// How many there are, once that is known.
+    len: Option<usize>,
+}
+
+impl Bytes {
+    fn new(id: u64) -> Bytes {
+        Bytes { id, came: Vec::new(), len: None }
+    }
+
+    fn insert(&mut self, offset: usize, len: usize) {
+        if self.came.len() < offset + len {
+            self.came.resize(offset + len, false);
+        }
+        for it in self.came[offset..offset + len].iter_mut() {
+            *it = true;
+        }
+    }
+
+    fn has(&self, len: usize) -> bool {
+        self.came.len() >= len && self.came[..len].iter().all(|&it| it)
+    }
+}
+
+/// An end that also hears.
+pub struct Ear {
+    pub end: End,
+    pub kept: Kept,
+    handshaking: bool,
+    /// Of the handshake, by level.
+    crypto: [Bytes; 2],
+    streams: Vec<Bytes>,
+    /// The numbers that were read, by level.
+    read: [Vec<u64>; 3],
+    stats: FrameStats,
+    tally: Tally,
+}
+
+impl Ear {
+    pub fn new(side: Side, config: Config, seed: u64) -> Ear {
+        Ear {
+            end: End::new(side, config, 1 << 20, seed),
+            kept: Kept::new(),
+            handshaking: true,
+            crypto: [Bytes::new(0), Bytes::new(1)],
+            streams: Vec::new(),
+            read: [Vec::new(), Vec::new(), Vec::new()],
+            stats: FrameStats::ZERO,
+            tally: Tally::ZERO,
+        }
+    }
+
+    /// Reads a datagram, as a connection does.
+    pub fn hear(&mut self, bytes: &mut [u8], remote: SocketAddr, mark: Option<Mark>) {
+        let now = self.end.now;
+        let arrived = Arrived { remote, local: None, mark, at: now, stamp: None };
+        let (before, len) = (self.end.path.data.total_recvd, bytes.len() as u64);
+        let (mut datagram, credit) = Datagram::new(bytes);
+        self.tally.datagrams += 1;
+        while let Some(sealed) = datagram.next(&FixedLength::new(8), false) {
+            self.packet(sealed, arrived);
+            while let Some(mut it) = self.kept.unlock(self.end.highest) {
+                let arrived = it.arrived;
+                self.packet(it.sealed(), arrived);
+            }
+        }
+        let context = self.end.context();
+        credit.count(&mut self.end.path, &arrived, None, context, &self.end.frequency);
+        let data = &self.end.path.data;
+        check(data.total_recvd == before + if data.validated || remote == data.remote { len } else { 0 }, "a datagram counts wrong");
+    }
+
+    fn packet(&mut self, sealed: Sealed<'_>, arrived: Arrived) {
+        let context = self.end.context();
+        let reset = [0xee; 16];
+        let reading = Reading {
+            context,
+            handshaking: self.handshaking,
+            draining: false,
+            may_move: false,
+            token: &[],
+            reset_token: Some(&reset),
+            phase_start: None,
+            frequency: &self.end.frequency,
+        };
+        let reader = Reader { session: &mut self.end.session, timers: &mut self.end.timers, kept: &mut self.kept };
+        let phase = self.end.ring.phase();
+        let step = open(&mut self.end.path, &mut self.end.ring, &reading, reader, arrived, sealed);
+        self.tally.updates += (phase != self.end.ring.phase()) as u64;
+        match step {
+            Step::Dropped(Why::Forged) => self.tally.forged += 1,
+            Step::Dropped(Why::Repeated) => self.tally.repeated += 1,
+            Step::Dropped(Why::Elsewhere) => self.tally.elsewhere += 1,
+            Step::Dropped(Why::Unreadable) => self.tally.unreadable += 1,
+            Step::Dropped(Why::Full) => {}
+            Step::Dropped(Why::Unwanted | Why::Token) => self.tally.unwanted += 1,
+            Step::Dropped(Why::Draining) => fail("the connection isn't draining"),
+            Step::Locked { kept } => self.tally.locked += kept as u64,
+            Step::Early => self.tally.early += 1,
+            Step::Reset => fail("a reset that nobody sent"),
+            Step::Plain(_) => {}
+            Step::Handshake(packet) => self.handshake(packet),
+            Step::Data(packet) => self.data(packet),
+            Step::Fault(fault) => fail(&fault.reason),
+        }
+    }
+
+    fn note(&mut self, space: SpaceId, number: u64) {
+        let read = &mut self.read[at(space)];
+        check(!read.contains(&number), "a number is read twice");
+        read.push(number);
+        self.tally.packets += 1;
+    }
+
+    fn handshake(&mut self, mut packet: HandshakePacket<'_>) {
+        let space = packet.space();
+        self.note(space, packet.number());
+        if self.end.side == Side::Server && space == SpaceId::Handshake && self.end.ring.has(SpaceId::Initial) {
+            // The client has the Handshake keys, so it got our answer, and its address is its own.
+            self.end.ring.discard_initial();
+            let context = self.end.context();
+            kuic_loss::discard(&mut self.end.path, context, SpaceId::Initial, &self.end.frequency);
+            self.end.path.data.validated = true;
+        }
+        while let Some(frame) = packet.next(&mut self.stats) {
+            self.tally.frames += 1;
+            match frame {
+                Ok(HandshakeFrame::Padding | HandshakeFrame::Ping) => {}
+                Ok(HandshakeFrame::Ack(ack)) => self.acked(space, &ack),
+                Ok(HandshakeFrame::Crypto(it)) => {
+                    check(it.bytes.iter().all(|&byte| byte == 5), "a wrong byte of the handshake");
+                    self.crypto[at(space)].insert(it.offset.into_inner() as usize, it.bytes.len());
+                }
+                Ok(HandshakeFrame::Close(_)) => fail("a close that nobody sent"),
+                Err(error) => fail(&error.reason),
+            }
+        }
+        let side = self.end.side;
+        packet.finish(&mut self.end.path, side);
+        self.progress();
+    }
+
+    /// Goes on with the handshake once a message is complete.
+    fn progress(&mut self) {
+        let (is_client, highest) = (self.end.side == Side::Client, self.end.highest);
+        if highest == SpaceId::Initial && self.crypto[0].has(if is_client { ANSWER } else { HELLO }) {
+            if !is_client {
+                self.end.crypto(SpaceId::Initial, ANSWER);
+            }
+            self.end.install(SpaceId::Handshake);
+            if !is_client {
+                self.end.crypto(SpaceId::Handshake, PROOF);
+                self.end.install(SpaceId::Data);
+                self.end.streams.set_params(params());
+                self.end.established = true;
+            }
+        }
+        if !self.handshaking || !self.crypto[1].has(if is_client { PROOF } else { FINISHED }) {
+            return;
+        }
+        self.handshaking = false;
+        self.tally.handshakes += 1;
+        if is_client {
+            self.end.crypto(SpaceId::Handshake, FINISHED);
+            self.end.install(SpaceId::Data);
+            self.end.streams.set_params(params());
+            self.end.established = true;
+        } else {
+            self.confirm();
+            self.end.packets.data.pending.handshake_done = true;
+        }
+        for early in self.kept.take_early() {
+            match early.read() {
+                Ok(packet) => self.data(packet),
+                Err(error) => fail(&error.reason),
+            }
+        }
+    }
+
+    fn confirm(&mut self) {
+        if self.end.confirmed {
+            return;
+        }
+        self.end.confirmed = true;
+        let context = self.end.context();
+        kuic_loss::end_handshake(&mut self.end.path, context, &self.end.frequency);
+        self.end.ring.confirm();
+        self.end.packets.end_handshake();
+    }
+
+    fn data(&mut self, mut packet: DataPacket<'_>) {
+        self.note(SpaceId::Data, packet.number());
+        let rules = Rules::new(self.end.side, &self.end.config);
+        while let Some(frame) = packet.next(&rules, &mut self.stats) {
+            self.tally.frames += 1;
+            match frame {
+                Ok(frame) => self.frame(frame, &mut packet),
+                Err(error) => fail(&error.reason),
+            }
+        }
+        let context = self.end.context();
+        packet.finish(&mut self.end.path, context, millis(25), None);
+    }
+
+    fn frame(&mut self, frame: Frame<'_>, packet: &mut DataPacket<'_>) {
+        match frame {
+            Frame::Ack(ack) => {
+                self.end.ring.on_acked(PathId(0), ack.largest());
+                self.acked(SpaceId::Data, &ack);
+            }
+            Frame::Stream(it) => {
+                check(it.bytes.iter().all(|&byte| byte == 3), "a wrong byte of a stream");
+                let id = it.id.0.into_inner();
+                let index = match self.streams.iter().position(|it| it.id == id) {
+                    Some(index) => index,
+                    None => {
+                        self.streams.push(Bytes::new(id));
+                        self.streams.len() - 1
+                    }
+                };
+                let offset = it.offset.into_inner() as usize;
+                self.streams[index].insert(offset, it.bytes.len());
+                if it.fin {
+                    self.streams[index].len = Some(offset + it.bytes.len());
+                }
+            }
+            Frame::HandshakeDone => self.confirm(),
+            Frame::PathChallenge(token) => {
+                let (arrived, size) = (packet.arrived(), packet.take_size());
+                let at = (self.end.path.data.remote, None);
+                self.end.path.responses.push(packet.number(), token, arrived.remote, arrived.local, size as u64, at);
+                check(packet.take_size() == 0, "two challenges count the same bytes");
+            }
+            Frame::PathResponse(token) => {
+                if self.end.path.data.challenge.is_some_and(|it| it.token == token) {
+                    self.end.path.data.challenge = None;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn acked(&mut self, space: SpaceId, ack: &kuic_frame::Ack<'_>) {
+        let received = Received { ack, space, at: self.end.now, exponent: 3 };
+        let context = self.end.context();
+        let end = &mut self.end;
+        let mut shared = Shared { config: &end.config, packets: &mut end.packets, streams: &mut end.streams, frequency: &mut end.frequency };
+        if let Err(error) = on_ack(&mut end.path, context, &received, &mut shared) {
+            fail(&error.reason);
+        }
+    }
+
+    /// When this end has to do something by itself.
+    fn next_timeout(&self) -> Option<Instant> {
+        let end = &self.end;
+        let all = [end.path.next_timeout(), end.timers.get(Timer::Pacing), end.timers.get(Timer::KeyDiscard)];
+        all.into_iter().flatten().min_by_key(|it| it.to_nanos())
+    }
+
+    fn on_timeout(&mut self) {
+        let now = self.end.now;
+        let is_due = |at: Option<Instant>| at.is_some_and(|at| at <= now);
+        if is_due(self.end.path.timers.get(PathTimer::LossDetection)) {
+            self.end.timeout();
+        }
+        if is_due(self.end.path.timers.get(PathTimer::MaxAckDelay)) {
+            self.end.path.timers.stop(PathTimer::MaxAckDelay);
+            self.end.path.spaces.data.acks.on_timeout();
+        }
+        if is_due(self.end.timers.get(Timer::KeyDiscard)) {
+            self.end.timers.stop(Timer::KeyDiscard);
+            self.end.ring.forget_prev();
+        }
+        if is_due(self.end.timers.get(Timer::Pacing)) {
+            self.end.timers.stop(Timer::Pacing);
+        }
+    }
+
+    fn finish(self) {
+        let Ear { end, kept: _, crypto: _, streams: _, read: _, .. } = self;
+        end.finish();
+    }
+}
+
+/// What is on its way.
+#[derive(Drop)]
+struct Flight {
+    at: Instant,
+    /// Of the two ends, the one that it goes to.
+    to: usize,
+    remote: SocketAddr,
+    mark: Option<Mark>,
+    bytes: Vec<u8>,
+}
+
+/// How bad the network is, as one in so many datagrams, or none with 0.
+#[derive(Copy, Clone)]
+pub struct Weather {
+    pub lose: u64,
+    pub repeat: u64,
+    pub damage: u64,
+    /// How many a stranger sends for each datagram of ours.
+    pub strange: u64,
+    /// The most milliseconds that one takes.
+    pub delay: u64,
+}
+
+fn happens(draw: &mut Draw, one_in: u64) -> bool {
+    one_in != 0 && draw.one_in(one_in)
+}
+
+/// Changes some bytes, or how many there are.
+fn damage(bytes: &mut Vec<u8>, draw: &mut Draw) {
+    match draw.below(4) {
+        0 => bytes.truncate(draw.below(bytes.len() as u64) as usize),
+        1 => {
+            for _ in 0..draw.below(60) {
+                bytes.push(draw.below(256) as u8);
+            }
+        }
+        _ => {
+            for _ in 0..1 + draw.below(3) {
+                let at = draw.below(bytes.len() as u64) as usize;
+                bytes[at] ^= 1 << draw.below(8);
+            }
+        }
+    }
+}
+
+/// A datagram of a stranger, who saw the connection's IDs.
+fn strange(draw: &mut Draw) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for _ in 0..1 + draw.below(3) {
+        let first = [0x40, 0xc0, 0xd0, 0xe0, 0xf0, 0x80, draw.below(256) as u8][draw.below(7) as usize];
+        bytes.push(first | draw.below(4) as u8);
+        if first & 0x80 != 0 {
+            bytes.extend_from_slice(&[0, 0, 0, 1, 8]);
+            bytes.extend_from_slice(&[7; 8]);
+            bytes.push(8);
+            bytes.extend_from_slice(&[8; 8]);
+            if first & 0x30 == 0 {
+                bytes.push(0);
+            }
+            bytes.push(20 + draw.below(20) as u8);
+        } else {
+            bytes.extend_from_slice(&[7; 8]);
+        }
+        for _ in 0..20 + draw.below(20) {
+            bytes.push(draw.below(256) as u8);
+        }
+    }
+    bytes
+}
+
+/// Runs a connection until both ends have all that the other wrote, and says how that went.
+pub fn talk(weather: Weather, streams: u64, seed: u64) -> Tally {
+    let mut draw = Draw(seed);
+    let mut ends = [Ear::new(Side::Client, Config::default(), draw.next()), Ear::new(Side::Server, Config::default(), draw.next())];
+    ends[0].end.crypto(SpaceId::Initial, HELLO);
+    let mut lens = [Vec::new(), Vec::new()];
+    let mut flights: Vec<Flight> = Vec::new();
+    let mut now = ends[0].end.now;
+    let mut is_done = false;
+    for _ in 0..20_000 {
+        // Who may write does, and some start a key phase.
+        for (side, ear) in ends.iter_mut().enumerate() {
+            if ear.end.established && lens[side].len() < streams as usize && draw.one_in(3) {
+                let len = draw.below(6000) as usize;
+                let Some(id) = write(&mut ear.end, len) else { fail("no stream opens") };
+                let _ = ear.end.streams.finish(id, &mut ear.end.packets.data.pending);
+                lens[side].push((id.0.into_inner(), len));
+            }
+            if draw.one_in(40) {
+                ear.tally.updates += ear.end.ring.update(&mut ear.end.session) as u64;
+            }
+            ear.end.now = now;
+            while let Some(it) = ear.end.transmit(None).transmit {
+                for bytes in ear.end.out.chunks(it.segment) {
+                    let mut again = true;
+                    while again {
+                        again = happens(&mut draw, weather.repeat);
+                        if happens(&mut draw, weather.lose) {
+                            continue;
+                        }
+                        let mut bytes = bytes.to_vec();
+                        if happens(&mut draw, weather.damage) {
+                            damage(&mut bytes, &mut draw);
+                        }
+                        let mark = [None, Some(Mark::Ect0), Some(Mark::Ce)][draw.below(3) as usize];
+                        let at = now.saturating_add(millis(1 + draw.below(weather.delay)));
+                        flights.push(Flight { at, to: 1 - side, remote: address(1), mark, bytes });
+                    }
+                    for _ in 0..weather.strange {
+                        let remote = address(1 + draw.below(2) as u8);
+                        let at = now.saturating_add(millis(1 + draw.below(weather.delay)));
+                        flights.push(Flight { at, to: draw.below(2) as usize, remote, mark: None, bytes: strange(&mut draw) });
+                    }
+                }
+            }
+        }
+        is_done = (0..2).all(|side| {
+            let other = &ends[1 - side];
+            ends[side].end.confirmed && lens[side].len() == streams as usize
+                && lens[side].iter().all(|&(id, len)| other.streams.iter().any(|it| it.id == id && it.len == Some(len) && it.has(len)))
+        });
+        if is_done {
+            break;
+        }
+        // The next thing that happens.
+        let mut next = None;
+        for (index, it) in flights.iter().enumerate() {
+            if next.is_none_or(|(_, at): (usize, Instant)| it.at < at) {
+                next = Some((index, it.at));
+            }
+        }
+        let timeout = ends.iter().filter_map(|it| it.next_timeout()).min_by_key(|it| it.to_nanos());
+        match (next, timeout) {
+            (Some((index, at)), timeout) if timeout.is_none_or(|it| at <= it) => {
+                now = now.max(at);
+                let mut flight = flights.swap_remove(index);
+                let ear = &mut ends[flight.to];
+                ear.end.now = now;
+                if !flight.bytes.is_empty() {
+                    ear.hear(&mut flight.bytes, flight.remote, flight.mark);
+                }
+            }
+            (_, Some(at)) => {
+                now = now.max(at);
+                for ear in ends.iter_mut() {
+                    ear.end.now = now;
+                    ear.on_timeout();
+                }
+            }
+            // All that was written arrived, and an end is still to write more.
+            _ if (0..2).any(|side| ends[side].end.established && lens[side].len() < streams as usize) => {}
+            _ => fail("nothing happens any more"),
+        }
+    }
+    check(is_done, "the connection never ends");
+    let mut tally = Tally::ZERO;
+    let [mut client, mut server] = ends;
+    client.tally.streams = client.streams.len() as u64;
+    server.tally.streams = server.streams.len() as u64;
+    tally.add(client.tally);
+    tally.add(server.tally);
+    client.finish();
+    server.finish();
+    tally
+}
+
+pub fn run(seed: u64, connections: u64, log: &mut Log) {
+    let mut draw = Draw(seed);
+    let mut all = Tally::ZERO;
+    for index in 0..connections {
+        let weather = match index % 4 {
+            0 => Weather { lose: 0, repeat: 0, damage: 0, strange: 0, delay: 1 },
+            1 => Weather { lose: 0, repeat: 5, damage: 0, strange: 1, delay: 60 },
+            _ => Weather { lose: 2 + draw.below(8), repeat: 2 + draw.below(8), damage: 2 + draw.below(20), strange: draw.below(3), delay: 1 + draw.below(80) },
+        };
+        all.add(talk(weather, draw.below(6), draw.next()));
+    }
+    for (name, count) in [
+        ("datagrams", all.datagrams),
+        ("packets read", all.packets),
+        ("frames", all.frames),
+        ("kept without keys", all.locked),
+        ("kept until the handshake ended", all.early),
+        ("forged", all.forged),
+        ("repeated", all.repeated),
+        ("from elsewhere", all.elsewhere),
+        ("unreadable", all.unreadable),
+        ("unwanted", all.unwanted),
+        ("key phases", all.updates),
+        ("handshakes", all.handshakes),
+        ("streams", all.streams),
+    ] {
+        log.0.push_str("pair/");
+        log.0.push_str(name);
+        log.0.push_str(": ");
+        log.0.push_str(&count.to_string());
+        log.0.push('\n');
+    }
+}

@@ -1,0 +1,14 @@
+-- The names that the crate's clauses use.
+
+pub mod Earlier
+pub mod Given
+pub mod Lemmas
+pub mod Names
+unfoldable pub from Earlier use *
+unfoldable pub from Given use *
+unfoldable pub from Names use *
+unfoldable pub from Rattle.sha256.specs use sha256
+unfoldable pub from Rattle.snek_builds.specs.Foreign use foreign_of
+unfoldable pub from Rattle.snek_ledger.specs use Grounded, IsConditional, IsProven
+pub from Rattle.snek_ledger.specs use Run
+pub from Rattle.snek_plan.specs.Plans use Covers

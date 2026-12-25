@@ -1,0 +1,38 @@
+//! A `String`. JavaScript's own has other units, and can have text that no UTF-8 is.
+
+#[total]
+pub fn new() -> String
+    ensures { result ≡ [] }
+{
+    String::new()
+}
+
+/// How many bytes of UTF-8 it has.
+#[total]
+pub fn len(text: &String) -> usize
+    ensures { result ≡ length text.now }
+{
+    text.len()
+}
+
+#[total]
+pub fn push_str(text: &mut String, more: &str)
+    ensures { text.new ≡ text.old ++ more.now }
+{
+    text.push_str(more);
+}
+
+#[total]
+pub fn as_str(text: &String) -> &str
+    ensures { result.now ≡ text.now }
+{
+    text.as_str()
+}
+
+/// Leaves nothing of it.
+#[total]
+pub fn clear(text: &mut String)
+    ensures { text.new ≡ [] }
+{
+    text.clear();
+}

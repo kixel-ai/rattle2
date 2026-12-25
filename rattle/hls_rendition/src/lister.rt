@@ -146,6 +146,7 @@ impl Lister {
             × specs.Anew self.old.listing self.new.listing
             × (self.new.window.rows ≡ []) × (self.new.window.phase ≡ self.old.window.phase)
         }
+        ensures reads { specs.Reads self.old.from.1.start self.old.window self.new.window }
     {
         self.window.reset();
         self.listing.reset();
@@ -157,6 +158,9 @@ impl Lister {
         requires lists { (grid : _) × (seen : _) × specs.IsListing grid seen self.old self.old.window.rows slots }
         ensures { specs.Gathers self.old self.new slots result.0 result.1 }
         ensures later { specs.Each (specs.IsLater self.old.listing.before.discontinuity) result.0 }
+        ensures reads {
+            specs.Reads self.old.from.1.start self.old.window self.new.window × specs.Each (specs.IsFrom self.old.from.1.start) result.0
+        }
     {
         let mut rows = Vec::new();
         'slots: for slot in slots {
@@ -196,9 +200,8 @@ impl Lister {
     /// Adds `rows`, and drops those that the playlist no longer needs.
     fn add(&mut self, rows: Vec<Row>)
         requires { specs.IsOpen self.old }
-        ensures {
-            (self.new ≡ record self.old { window = self.new.window }) × specs.Pushed self.old.window.rows rows self.new.window
-        }
+        requires small { specs.Each (specs.IsFrom self.old.from.1.start) rows }
+        ensures { (self.new ≡ record self.old { window = self.new.window }) × specs.Pushed self.old.window rows self.new.window }
     {
         'rows: for row in rows {
             self.window.push(row, self.expiry);
@@ -218,7 +221,7 @@ impl Lister {
     /// Once replaced, it lists no more than what it waits for.
     fn settle(&mut self)
         ensures {
-            (self.new ≡ record self.old { window = self.new.window }) × (self.new.window.rows ≡ self.old.window.rows)
+            (self.new ≡ record self.old { window = self.new.window }) × specs.IsStill self.old.window self.new.window
             × (specs.IsLive self.new.window → specs.IsLive self.old.window)
             × (self.old.share ≢ types.All → self.old.is_pending ≡ false → specs.IsLive self.new.window → ⊥)
         }
@@ -249,6 +252,7 @@ impl Lister {
     /// Another run of the publisher starts, whose groups follow a discontinuity, so the rows leave. If it is complete, they stay.
     pub fn restart(&mut self)
         ensures { specs.Restarts self.old self.new }
+        ensures reads { specs.Reads self.old.from.1.start self.old.window self.new.window }
         ensures sound { (grid : _) → specs.Sound grid self.old → specs.Sound grid self.new }
     {
         if !self.is_over() {

@@ -7,7 +7,7 @@ from Rattle.snek_tables.specs.Places use Heads, Sets, SetsBelow, header, line, n
 from Rattle.snek_tables.specs.Sections use
     fault, headed, if_kind, if_table, or_fault, row as a_row, section, sections, sections_from, top, with
 from Rattle.snek_tables.types use
-    All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, Imports, Js, NoKey, NoTable, NotThat, Oracle, Pins, Prover, Rs, StandIns, Stdlib,
+    All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, Imports, Js, JsExports, JsVec, NoKey, NoTable, NotThat, Oracle, Pins, Prover, Rs, StandIns, Stdlib,
     Top, Upstream, Upstreams, Wrappers, keys-Kind as Kind, keys-Of as Of, keys-Table as Table, sections-Fault as Fault, sections-Row as Row,
     sections-Section as Section
 from Rattle.snek_toml.types use Item, Set, Table as Header, lines-Line as Line, lines-Value as Value, lines-What as What
@@ -90,7 +90,9 @@ is_named Crate (first ∷ second ∷ []) false it is =
       or_else P _ Wrappers it _ (λ holds. (two first second (bytes "rs") (bytes "wrappers") holds, refl, tt)) (λ is.
       or_else P _ Exports it _ (λ holds. (two first second (bytes "c") (bytes "exports") holds, refl, tt)) (λ is.
       or_else P _ Imports it _ (λ holds. (two first second (bytes "c") (bytes "imports") holds, refl, tt)) (λ is.
-      or_else P _ Files it _ (λ holds. (two first second (bytes "oracle") (bytes "files") holds, refl, tt)) (not_none P it) is) is) is) is) is
+      or_else P _ JsExports it _ (λ holds. (two first second (bytes "js") (bytes "exports") holds, refl, tt)) (λ is.
+      or_else P _ JsVec it _ (λ holds. (two first second (bytes "js") (bytes "vec") holds, refl, tt)) (λ is.
+      or_else P _ Files it _ (λ holds. (two first second (bytes "oracle") (bytes "files") holds, refl, tt)) (not_none P it) is) is) is) is) is) is) is
 is_named All (first ∷ second ∷ []) true it is = not_none (Named [ first, second ] true) it is
 is_named Crate (first ∷ second ∷ []) true it is =
     let P = Named [ first, second ] true in
@@ -127,6 +129,8 @@ header_is number C _ = refl
 header_is number Exports _ = refl
 header_is number Imports _ = refl
 header_is number Js _ = refl
+header_is number JsExports _ = refl
+header_is number JsVec _ = refl
 header_is number Foreign _ = refl
 header_is number Oracle _ = refl
 header_is number Files _ = refl

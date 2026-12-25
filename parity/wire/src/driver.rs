@@ -24,6 +24,21 @@ pub enum Outcome {
     Refused(u32),
 }
 
+/// What an endpoint does with datagrams, if it does anything.
+pub trait Feeds {
+    /// Whether the driver asks the transport for datagrams, which costs a lock each time.
+    const TAKES: bool = false;
+
+    fn set_datagram_max(&mut self, _most: usize) {}
+
+    fn recv_datagram(&mut self, _bytes: &[u8]) {}
+
+    /// Sends all that it has if the event says that there may be some. Whether it says so.
+    fn send_datagrams(&mut self, _event: &Event, _send: impl FnMut(Bytes)) -> bool {
+        false
+    }
+}
+
 /// The stream of what the peer opens.
 const ACCEPT: u64 = u64::MAX;
 
@@ -80,6 +95,16 @@ pub struct Driver {
     sleep: Option<(u64, Sleep)>,
 }
 
+/// Gives the endpoint all datagrams that came.
+fn take_datagrams(session: &memory::Session, waiter: &kio::Waiter, endpoint: &mut Endpoint) {
+    if !<Endpoint as Feeds>::TAKES {
+        return;
+    }
+    while let Poll::Ready(Ok(bytes)) = session.poll_recv_datagram(waiter) {
+        Feeds::recv_datagram(endpoint, &bytes);
+    }
+}
+
 fn waiter(queue: &Arc<Mutex<Queue>>, serial: u64) -> kio::Waiter {
     let queue = queue.clone();
     kio::Waiter::new(Waker::from(Arc::new(Wakes { serial, queue })))
@@ -91,6 +116,8 @@ impl Driver {
             woken: vec![ACCEPT],
             task: None,
         }));
+        let mut endpoint = endpoint;
+        Feeds::set_datagram_max(&mut endpoint, session.max_datagram_size());
         Driver {
             endpoint,
             session,
@@ -152,13 +179,21 @@ impl Driver {
                     self.read(serial);
                 }
             }
+            take_datagrams(&self.session, &self.accept, &mut self.endpoint);
             loop {
                 match self.endpoint.next() {
                     Event::Busy => {}
                     Event::Idle => break,
                     event => {
                         is_idle = false;
-                        self.act(event);
+                        let session = &self.session;
+                        let send = |bytes| {
+                            // One that it has no room for is lost.
+                            let _ = session.send_datagram(bytes, SendOptions::default());
+                        };
+                        if !self.endpoint.send_datagrams(&event, send) {
+                            self.act(event);
+                        }
                     }
                 }
             }
@@ -337,6 +372,8 @@ impl Driver {
                     Poll::Ready(Ok(Some(chunk))) => it.held = chunk,
                     Poll::Ready(Ok(None)) => {
                         it.recv = None;
+                        // Those that it sent before may be of this stream.
+                        take_datagrams(&self.session, &self.accept, &mut self.endpoint);
                         self.endpoint.fin(it.stream);
                         return self.forget(serial);
                     }

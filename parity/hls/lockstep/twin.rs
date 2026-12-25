@@ -17,6 +17,7 @@ use super::super::grid::{Grid, Slot};
 use super::super::log::{note, same, same_text};
 use super::super::text::token;
 use super::beside::Parts;
+use super::segments::At;
 use super::{Config, Follow, Read, Rendition};
 
 /// The init segment of a rendition that has none yet, so that we see its rows too.
@@ -713,13 +714,17 @@ impl Rendition {
                 it.marks.insert("a segment cut short for the next track");
             }
         }
-        for row in &window.segments {
+        for (_, row) in &rows {
             let millis = super::super::span(row.media).as_millis();
             let millis = u64::try_from(millis).expect("a test has a sane clock");
-            let real = self.live.segment_number_at(&row.tag, millis);
-            let real = real.and_then(|it| self.live.row(&row.tag, it));
-            let real = real.as_ref();
-            let real = real.map(|it| (place.turn(), it.groups.prefix(usize::MAX)));
+            // As `Rendition::share` finds it.
+            let mut older = lineage.iter().map(|it| &**it);
+            let owner = older.find(|it| it.live.holds(&row.tag, At::Pts(millis)));
+            let owner = owner.unwrap_or(self);
+            let real = owner.live.segment_number_at(&row.tag, millis);
+            let real = real.and_then(|it| owner.live.row(&row.tag, it));
+            let turn = owner.twin.place.get().map(Place::turn);
+            let real = turn.zip(real.as_ref().map(|it| it.groups.prefix(usize::MAX)));
             let port = port::groups_at(&it.port, row.tag.as_bytes(), millis);
             same("a segment by its time", &real, &port);
         }

@@ -1,0 +1,13 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_packets_in.crate.given use kept-impl-Kept-unlock-given
+from Rattle.kuic_packets_in.specs.Kept use NoneReady
+from RattleGenerated.Prelude use length, take, ◌-◌, ◌≤◌
+
+abbrev pub kept-impl-Kept-unlock {𝓁} : kept-impl-Kept-unlock-given {𝓁, _}
+kept-impl-Kept-unlock = record {
+  packets = λ now. (now.at ≤ length now.self.old.locked) × NoneReady now.highest (take now.at now.self.old.locked);
+  packets-measure = λ now. length now.self.locked - now.at;
+}

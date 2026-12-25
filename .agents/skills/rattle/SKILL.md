@@ -8,7 +8,7 @@ license: Apache-2.0
 
 > **Changed by rattle2.** Vendored from [`anthropics/rattle`](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/skills/rattle/SKILL.md) @ `3237c1496bb7566637d2bacf51c67d8c984d4e56`, Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Only this note is ours.
 >
-> **There is no Bazel here**, so where this skill says `bazel`, `BUILD.bazel` or `.dev`, use these. Each enters `rattle/sandbox.sh` by itself. Never run a Rattle or AnTT binary outside it.
+> **There is no Bazel here**, so where this skill says `bazel`, `BUILD.bazel` or `.dev`, use these. Each enters `rattle/sandbox.sh` by itself. Run the compiler and AnTT only in it. Our own programs may run outside.
 >
 > | Upstream | Here |
 > |---|---|

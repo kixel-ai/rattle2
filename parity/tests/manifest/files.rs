@@ -29,6 +29,14 @@ struct Wanted {
     calls: Option<String>,
 }
 
+/// What `[js]` says that JavaScript can call.
+#[derive(Debug, PartialEq)]
+struct Js {
+    exports: Vec<String>,
+    of_vec: Vec<String>,
+    calls: Option<String>,
+}
+
 #[derive(Debug, PartialEq)]
 struct Foreign {
     image: String,
@@ -42,6 +50,7 @@ struct One {
     deps: Vec<String>,
     rs: Option<(Option<String>, Wanted)>,
     c: Option<Wanted>,
+    js: Option<Js>,
     foreign: Option<Foreign>,
     answers: Option<String>,
     /// The folders that it is proved with.
@@ -127,7 +136,12 @@ fn replay(files: &Files) -> Result<Whole, Wrong> {
                 let cycle = way.iter().skip_while(|it| *it != last);
                 wrong("cycle", &cycle.map(|it| folder(*it)).collect::<Vec<_>>())
             }
-            _ => wrong("no stand-in", &[folder(answer.count()), &answer.text()]),
+            6 => wrong("no stand-in", &[folder(answer.count()), &answer.text()]),
+            7 => wrong("two commits", &[folder(answer.count()), &answer.text()]),
+            _ => {
+                let (it, harness) = (answer.count(), answer.text());
+                wrong("sources", &[folder(it), folder(answer.count()), &harness])
+            }
         }),
         _ => Ok(whole(files, &mut answer)),
     };
@@ -145,6 +159,11 @@ fn whole(files: &Files, answer: &mut Answer) -> Whole {
         deps: it.list(Answer::text),
         rs: (it.byte() == 1).then(|| (maybe(it), wanted(it))),
         c: (it.byte() == 1).then(|| wanted(it)),
+        js: (it.byte() == 1).then(|| Js {
+            exports: it.list(Answer::text),
+            of_vec: it.list(Answer::text),
+            calls: maybe(it),
+        }),
         foreign: (it.byte() == 1).then(|| Foreign {
             image: it.text(),
             sources: it.list(Answer::text),
@@ -165,6 +184,9 @@ fn whole(files: &Files, answer: &mut Answer) -> Whole {
         if let Some(c) = &mut it.c {
             c.exports.sort();
         }
+        if let Some(js) = &mut it.js {
+            js.exports.sort();
+        }
     }
     let folders = files.crates.iter().map(|it| it.0.clone());
     Whole {
@@ -175,9 +197,9 @@ fn whole(files: &Files, answer: &mut Answer) -> Whole {
 }
 
 /// What each number of `replay.rt` from 2 on says is wrong.
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 14] = [
     "unknown", "unknown", "value", "twice", "twice", "name", "word", "commit", "path", "roles",
-    "roles", "oracle", "oracle",
+    "roles", "oracle", "oracle", "roles",
 ];
 
 /// What is wrong in one file. Its line has to be there, and to have what is said to be wrong.
@@ -250,10 +272,18 @@ fn refused(why: &Error) -> Wrong {
         Error::Cycle(way) => wrong("cycle", &way.iter().map(String::as_str).collect::<Vec<_>>()),
         Error::NoStandIn(it, name) => wrong("no stand-in", &[it, name]),
         Error::BadPath(..) => wrong("path", &[]),
-        Error::ForeignRs(_) | Error::OtherThanC(..) => wrong("roles", &[]),
-        // What a folder in parity/ is built from is for the comparisons alone, and `snek_manifest` leaves it to Rust.
-        Error::BadOracle(_, why) if why.starts_with("wants") => wrong("only theirs", &[]),
-        Error::BadOracle(..) => wrong("oracle", &[]),
+        Error::ForeignRs(_) | Error::OtherThanC(..) | Error::BadJs(_) => wrong("roles", &[]),
+        Error::BadOracle(it, why) => {
+            let words: Vec<&str> = why.split(' ').collect();
+            match words[..] {
+                ["wants", path, "of", "two", "commits"] => wrong("two commits", &[it, path]),
+                ["wants", "other", "sources", "for", harness, "than", other] => {
+                    let other = other.strip_prefix("rattle/").expect("a folder");
+                    wrong("sources", &[other, it, harness])
+                }
+                _ => wrong("oracle", &[]),
+            }
+        }
         Error::NoPin(it, _) => wrong("no pin", &[it]),
         other => panic!("{other}"),
     }
@@ -293,6 +323,16 @@ fn rust(files: &Files, known: &mut Known) -> Result<Whole, Wrong> {
             shown: it.shown.clone(),
             calls: it.calls.clone(),
         });
+        let js = manifest.js(folder).map(|it| {
+            let exports: Vec<_> = it.exports.keys().cloned().collect();
+            let of_vec = it.functions().split_off(exports.len());
+            let calls = it.calls.clone();
+            Js {
+                exports,
+                of_vec,
+                calls,
+            }
+        });
         let foreign = manifest.foreign(folder).map(|it| Foreign {
             image: it.image.clone(),
             sources: it.sources.clone(),
@@ -304,6 +344,7 @@ fn rust(files: &Files, known: &mut Known) -> Result<Whole, Wrong> {
             deps: known[text].as_ref().expect("read").deps.clone(),
             rs,
             c,
+            js,
             foreign,
             answers: manifest.oracle(folder).and_then(|it| it.answers.clone()),
             chain: manifest.chain(folder).expect("it is there"),
@@ -334,25 +375,29 @@ fn is_by_place(text: &str) -> bool {
     let tables = ["rs", "c", "js", "foreign", "oracle"];
     let is_list =
         |table: &toml::Table, name: &str| table.get(name).is_some_and(toml::Value::is_array);
+    let is_list_in = |first: &str, name: &str| {
+        let first = table.get(first).and_then(toml::Value::as_table);
+        first.is_some_and(|it| is_list(it, name))
+    };
     tables.iter().any(|it| is_list(&table, it))
-        || (!text.contains("[[rs.benches]]")
-            && table
-                .get("rs")
-                .and_then(toml::Value::as_table)
-                .is_some_and(|it| is_list(it, "benches")))
+        || is_list_in("js", "vec")
+        || (!text.contains("[[rs.benches]]") && is_list_in("rs", "benches"))
 }
 
 /// One change can put two things wrong, such as a key with another name, which is unknown and which the table lacks. Each says the one
 /// that it comes to first.
-const BOTH: [(&str, &str); 9] = [
+const BOTH: [(&str, &str); 12] = [
     ("unknown", "toml"),
     ("unknown", "lacks"),
     ("unknown", "twice"),
     ("unknown", "value"),
     ("value", "twice"),
     ("path", "lacks"),
-    ("no pin", "only theirs"),
-    ("oracle", "only theirs"),
+    ("no pin", "sources"),
+    ("no pin", "two commits"),
+    ("oracle", "sources"),
+    ("sources", "two commits"),
+    ("two commits", "sources"),
     ("oracle", "no pin"),
 ];
 
@@ -384,12 +429,12 @@ pub fn compare(files: &Files, faults: Faults, known: &mut Known, seen: &mut Seen
             "read"
         }
         (Err(it), _) if it.kind == "only ours" => "only ours",
-        (Err(it), Ok(_))
+        // What they read by place can still not go with the rest.
+        (Err(it), Ok(_) | Err(Wrong { kind: "roles", .. }))
             if it.kind == "unknown" && files.crates.iter().any(|it| is_by_place(&it.1)) =>
         {
             "by place"
         }
-        (Ok(_), Err(it)) if it.kind == "only theirs" => "only theirs",
         (Err(ours), Err(theirs)) => {
             // More than one crate can use what isn't there, or have a stand-in that is for nothing.
             let is_any = ["no dep", "no stand-in"].contains(&ours.kind) || faults != Faults::One;
@@ -499,6 +544,20 @@ const C: [Table; 3] = [
     ("[c.exports]", &["f = \"a::f\"", "e = \"a::e\""]),
     ("[c.imports]", &["g = \"a::g\""]),
 ];
+/// The last two each have something that JavaScript can call, so one of them has to be there.
+const JS: [Table; 3] = [
+    ("[js]", &["calls = \"a::d\""]),
+    ("[js.exports]\n\"a::f\" = \"f\"", &["\"a::e\" = \"e\""]),
+    (
+        "[js.vec]\nany = [\"a::i\", \"a::g\"]",
+        &[
+            "copy = [\"a::h\"]",
+            "other = [\"a::b\"]",
+            "copied = [\"u8\"]",
+            "moved = [\"a::T\"]",
+        ],
+    ),
+];
 const FOREIGN: Table = (
     "[foreign]\nimage = \"rattle/link.sh\"\nsources = [\"a\", \"b/c\"]\naxioms = \"foreign.axioms\"\nstack = 65536",
     &[],
@@ -528,11 +587,11 @@ const ORACLES: [Table; 5] = [
     ("[oracle]\nchecks = 1", &[]),
 ];
 
-fn one_of<'a, T: ?Sized>(random: &mut Random, all: &[&'a T]) -> &'a T {
+pub fn one_of<'a, T: ?Sized>(random: &mut Random, all: &[&'a T]) -> &'a T {
     all[random.below(all.len())]
 }
 
-fn is_some(random: &mut Random, percent: usize) -> bool {
+pub fn is_some(random: &mut Random, percent: usize) -> bool {
     random.below(100) < percent
 }
 
@@ -562,7 +621,7 @@ fn crates(random: &mut Random) -> Vec<(String, Vec<String>)> {
         if !deps.is_empty() || is_some(random, 50) {
             out.push(format!("deps = {deps:?}"));
         }
-        match random.below(5) {
+        match random.below(6) {
             0 | 1 => {
                 for it in RS {
                     let is_rs = it.0 == "[rs]";
@@ -590,6 +649,14 @@ fn crates(random: &mut Random) -> Vec<(String, Vec<String>)> {
                 }
             }
             3 => table(random, FOREIGN, &mut out),
+            4 => {
+                let there = 1 + random.below(2);
+                for (at, it) in JS.into_iter().enumerate() {
+                    if at == there || is_some(random, 50) {
+                        table(random, it, &mut out);
+                    }
+                }
+            }
             _ => {}
         }
         if is_some(random, 40) {
@@ -604,7 +671,7 @@ fn crates(random: &mut Random) -> Vec<(String, Vec<String>)> {
 }
 
 /// What is put into one file.
-const ADDED: [&str; 26] = [
+const ADDED: [&str; 29] = [
     "x = 1",
     "axiom = \"a\"",
     "[foreigns]",
@@ -613,6 +680,9 @@ const ADDED: [&str; 26] = [
     "[rs.benches]",
     "[oracle.file]",
     "[c.exports.a]",
+    "[js]",
+    "[js.vec]",
+    "[js.vecs]",
     "[upstream.moq.pin]",
     "deps = \"a\"",
     "deps = [\"no\"]",
@@ -634,7 +704,7 @@ const ADDED: [&str; 26] = [
 ];
 
 /// What takes the place of another text.
-const CHANGED: [(&str, &str); 31] = [
+const CHANGED: [(&str, &str); 34] = [
     ("checkout = \"moq.main\"", "checkout = \"moq.old\""),
     ("axioms =", "axiom ="),
     ("sources =", "source ="),
@@ -666,6 +736,9 @@ const CHANGED: [(&str, &str); 31] = [
     ),
     ("[c.exports]", "[c.export]"),
     ("[c.exports]", "[rs]\nexports = []\n[c.exports]"),
+    ("[js.exports]", "[js]"),
+    ("[js.exports]", "[c.exports]\n[js.exports]"),
+    ("[js.vec]", "[rs]\nexports = []\n[js.vec]"),
     ("deps = [\"a\"", "deps = [\"A\""),
     ("a.c", ""),
     ("a.txt", "../a.txt"),
@@ -795,7 +868,7 @@ fn random(seed: u64) {
             ("no pin", 300),
             ("no stand-in", 5),
             ("only ours", 30),
-            ("only theirs", 2),
+            ("sources", 2),
             ("oracle", 70),
             ("path", 200),
             ("read", 3_000),
@@ -832,7 +905,7 @@ fn both_make_the_same_of_random_manifests_4() {
 }
 
 /// Words that mean something in one place or another.
-const WORDS: [&str; 34] = [
+const WORDS: [&str; 38] = [
     "deps",
     "rs",
     "c",
@@ -841,6 +914,10 @@ const WORDS: [&str; 34] = [
     "oracle",
     "files",
     "exports",
+    "vec",
+    "any",
+    "copy",
+    "other",
     "interpreted",
     "calls",
     "shown",

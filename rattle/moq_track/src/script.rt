@@ -1,4 +1,4 @@
-//! What moq-net's own cache runs too, in `parity/wire/moq-net/cached.rs`: groups, frames, reads, pins, floors, budgets,
+//! What moq-net's own cache runs too, in `parity/net/moq-net/cached.rs`: groups, frames, reads, pins, floors, budgets,
 //! time and capacity. The two have to use the same bytes for the same groups after each step.
 
 use crate::words::{at, mixed, tell};
@@ -9,7 +9,7 @@ use track_ledger::ledger::{FLOATING, FREE, HELD, PINNED, PINS};
 use track_ledger::table::Id;
 
 /// What moq-net bills on a target of 64 bits, which `cached.rs` checks.
-const ENTRY: u64 = 1712;
+const ENTRY: u64 = 1728;
 const LOST: u64 = 72;
 const GAP: u64 = 160;
 const SLOT: u64 = 104;

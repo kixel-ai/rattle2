@@ -81,7 +81,7 @@ impl PendingAcks {
 
     /// Asks for an ACK at once.
     pub fn set_due(&mut self)
-        ensures { self.new.ranges ≡ self.old.ranges }
+        ensures { self.new ≡ record self.old { is_due = true } }
     {
         self.is_due = true;
     }
@@ -106,6 +106,7 @@ impl PendingAcks {
     /// Whether an ACK can go in a packet of its own.
     pub fn can_send(&self) -> bool
         ensures { result ≡ true → self.now.ranges ≢ [] }
+        ensures due { self.now.ranges ≢ [] → result ≡ self.now.is_due }
     {
         self.is_due && !self.ranges.is_empty()
     }
@@ -140,6 +141,10 @@ impl PendingAcks {
     /// Notes a packet, and returns whether the time for its ACK has to be set.
     pub fn received(&mut self, now: Instant, packet: u64, asks: bool, dedup: &Dedup) -> bool
         ensures { self.new.ranges ≡ self.old.ranges }
+        ensures due { self.old.is_due ≡ true → self.new.is_due ≡ true }
+        ensures quiet { asks ≡ false → self.new.is_due ≡ self.old.is_due }
+        ensures answers { asks ≡ true → self.new.is_due ≡ true ⊎ self.new.since ≢ None }
+        ensures starts { self.old.since ≡ None → self.new.since ≢ None → result ≡ true }
     {
         if !asks {
             self.others = self.others.saturating_add(1);
@@ -192,6 +197,8 @@ impl PendingAcks {
         ensures {
             (key : ℕ) → specs.covers self.new.ranges key ≡ true → key ≡ packet ⊎ specs.covers self.old.ranges key ≡ true
         }
+        ensures queued { (key : ℕ) → (key ≡ packet ⊎ specs.covers self.old.ranges key ≡ true) → specs.Queued key self.new.ranges }
+        ensures due { (self.new.is_due ≡ self.old.is_due) × (self.new.since ≡ self.old.since) }
     {
         self.ranges.insert_one(packet);
         if self.largest.is_none_or(|(largest, _)| packet > largest) {

@@ -1,0 +1,8 @@
+-- What the comparison of two texts says.
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
+from Rattle.snek_ledger.specs.Commands use Text, is_same
+from RattleGenerated.Prelude use eqb, true
+from std.Path use ◌≡◌
+
+pub same_text : (a b : Text) → is_same a b ≡ true → a ≡ b
+same_text a b is = same_if_list_eq eqb a b is (λ x y e. grind)

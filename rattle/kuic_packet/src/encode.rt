@@ -102,18 +102,25 @@ impl Header {
     }
 
     /// Whether the packet is encrypted, and has frames.
-    pub fn is_protected(&self) -> bool {
+    pub fn is_protected(&self) -> bool
+        ensures { result ≡ true → specs.number_of self.now ≢ None }
+        ensures plain { result ≡ false → specs.number_of self.now ≡ None }
+    {
         !matches!(self, Header::Retry { .. } | Header::VersionNegotiate { .. })
     }
 
-    pub fn number(&self) -> Option<PacketNumber> {
+    pub fn number(&self) -> Option<PacketNumber>
+        ensures { result ≡ specs.number_of self.now }
+    {
         match self {
             Header::Initial { number, .. } | Header::Handshake { number, .. } | Header::Short { number, .. } => Some(*number),
             Header::Retry { .. } | Header::VersionNegotiate { .. } => None,
         }
     }
 
-    pub fn space(&self) -> SpaceId {
+    pub fn space(&self) -> SpaceId
+        ensures { result ≡ specs.space_of self.now }
+    {
         match self {
             Header::Short { .. } => SpaceId::Data,
             Header::Handshake { .. } => SpaceId::Handshake,
@@ -121,7 +128,9 @@ impl Header {
         }
     }
 
-    pub fn key_phase(&self) -> bool {
+    pub fn key_phase(&self) -> bool
+        ensures { result ≡ specs.phase_of self.now }
+    {
         match self {
             Header::Short { key_phase, .. } => *key_phase,
             _ => false,

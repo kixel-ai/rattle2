@@ -469,6 +469,16 @@ fn max_age(script: &mut Script<'_>) -> Option<u64> {
     if script.flag(3) { Some(script.byte() as u64 % 32 * SECOND) } else { None }
 }
 
+/// None, a few or all, of which the track mostly has the media.
+fn pace_of(bits: u8) -> (u8, bool) {
+    let count = match bits % 8 {
+        0 => 0,
+        1..=3 => bits % 8,
+        _ => 255,
+    };
+    (count, bits / 8 % 4 != 1)
+}
+
 /// The tag and the number in a playlist's URL that comes after this many others: `seg/RUN.TAG.NUMBER.m4s`, or without a run.
 fn url(text: &[u8], after: u8) -> Option<(Vec<u8>, u64)> {
     let mut left = after;
@@ -609,6 +619,8 @@ fn tracks(bytes: &[u8], has_parts: bool) -> Vec<u8> {
     let mut is_followed = true;
     let mut is_listed = true;
     let mut again = 0;
+    // How many segments a recording reads after each step, if there is one, and whether their media is there.
+    let mut pace = (0, true);
     for _ in 0..200 {
         // The interpreter runs this too, which is slow.
         if script.rest.is_empty() || out.len() > 100_000 {
@@ -699,6 +711,11 @@ fn tracks(bytes: &[u8], has_parts: bool) -> Vec<u8> {
                     it.fail_all();
                     (is_followed, is_listed) = (false, false);
                 }
+                8..=11 => {
+                    it.record();
+                    pace = pace_of(script.byte());
+                }
+                12..=15 => pace = pace_of(script.byte()),
                 _ => it.playlist(&mut out),
             },
             29 => {
@@ -727,6 +744,7 @@ fn tracks(bytes: &[u8], has_parts: bool) -> Vec<u8> {
             }
         }
         out.push(it.is_waiting() as u8);
+        it.read(pace.0, pace.1, &mut out);
         if has_parts {
             put_low_latency(op, &script, &it, &mut out);
         } else {
@@ -737,6 +755,7 @@ fn tracks(bytes: &[u8], has_parts: bool) -> Vec<u8> {
     let reach = if script.flag(3) { None } else { feed.track.later(&mut script) };
     it.finish(reach, None);
     it.playlist(&mut out);
+    it.read(255, true, &mut out);
     if has_parts {
         it.follow_parts(true);
         put_low_latency(1, &script, &it, &mut out);

@@ -1,12 +1,13 @@
 -- What has to hold in the file of a crate, beyond which keys it has.
 from Prim.Native.Nat use ℕ
 from Rattle.snek_file.specs.Entry use and_then, entry, find, is_there, listed, names, need, text, texts, unless, value
+from Rattle.snek_file.specs.Sources use builds, is_set, ported
 from Rattle.snek_tables.specs.Keys use Bytes, Ref, all, is_hex, is_none
 from Rattle.snek_tables.specs.Sections use IsRead
 from Rattle.snek_tables.specs.Words use is_name, is_path
-from Rattle.snek_file.types use checks-Checked as Checked, entry-Entry as Entry, entry-Foreign as Foreign, entry-Rs as Rs
+from Rattle.snek_file.types use checks-Checked as Checked, entry-Entry as Entry, entry-Foreign as Foreign, entry-Js as Js, entry-Rs as Rs
 from Rattle.snek_tables.types use
-    Bench, C, Crate, FilesOf, ForeignRs, Lacks, NoCommit, NoHarness, NoName, NoPath, NoSources, Oracle, OtherThanC, StandIns,
+    BadJs, Bench, C, Crate, FilesOf, ForeignRs, Lacks, NoCommit, NoHarness, NoName, NoPath, NoSources, Oracle, OtherThanC, StandIns,
     keys-Table as Table, sections-Fault as Fault, sections-Row as Row, sections-Section as Section
 from Rattle.snek_toml.types use Text, lines-Value as Value
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
@@ -19,10 +20,18 @@ from package.text.TextBytes use bytes
 abbrev pub Fine : Type 0
 Fine = Result (Unit {0}) Fault
 
+-- JavaScript has just what Rust has, or something of its own where nothing else is made of the crate.
+abbrev pub fits_js : Entry → Option Js → Bool
+fits_js _ None = true
+fits_js it (Some js) =
+    cond (is_none js.exports && is_none js.of_vec) (is_there it.rs && not (is_there js.calls))
+      (not (is_there it.rs) && (not (is_there it.c) && not (is_there it.foreign)))
+
 abbrev pub roles : Entry → Fine
 roles it =
     and_then (unless (not (is_there it.rs) || not (is_there it.foreign)) 0 ForeignRs) (λ _.
-      unless (not (is_there it.c) || (not (is_there it.rs) && not (is_there it.foreign))) 0 OtherThanC)
+    and_then (unless (not (is_there it.c) || (not (is_there it.rs) && not (is_there it.foreign))) 0 OtherThanC) (λ _.
+      unless (fits_js it it.js) 0 BadJs))
 
 abbrev pub is_path_ref : Ref → Bool
 is_path_ref it = is_path it.now
@@ -48,9 +57,6 @@ is_path_if (Some it) = is_path it.now
 
 abbrev pub is_path_at : List Row → Bytes → Bool
 is_path_at rows key = is_path_if (text rows key)
-
-abbrev pub is_set : List Row → Bytes → Bool
-is_set rows key = is_there (value rows key)
 
 abbrev pub differ : Bool → Bool → Bool
 differ true it = not it
@@ -129,7 +135,7 @@ checked sections =
     and_then (unless (all is_path_ref (listed sections C (bytes "sources"))) 0 NoPath) (λ _.
     and_then (oracle_if (find sections Oracle)) (λ _.
     and_then (others sections) (λ _.
-      Ok (record { entry = entry; stand_ins = names_if (find sections StandIns); pins = pins sections })))))))
+      Ok (record { entry = entry; stand_ins = names_if (find sections StandIns); pins = pins sections; builds = builds sections; ported = ported sections })))))))
 
 -- The file of a crate says this.
 abbrev pub IsCrate : Bytes → Checked → Type 0

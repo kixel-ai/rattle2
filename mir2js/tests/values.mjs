@@ -24,15 +24,56 @@ export function big(value) {
 	return it;
 }
 
+export const bytesOf = (digits) => Uint8Array.from(digits.match(/../g) ?? [], (it) => Number.parseInt(it, 16));
+const digitsOf = (bytes) => Array.from(bytes, (it) => it.toString(16).padStart(2, "0")).join("");
+
 const isObject = (json) => json !== null && typeof json === "object" && !Array.isArray(json);
 export const isHidden = (json) => isObject(json) && Object.keys(json).length === 1 && typeof json.object === "string";
 
 export class Values {
 	/** Those that a line can't show, by name: their type, and where in memory they are. */
 	objects = new Map();
+	/** The object of JavaScript's that stands for each number. */
+	foreign = new Map();
 
-	constructor(types) {
+	constructor(types, rs) {
 		this.types = types;
+		this.rs = rs;
+	}
+
+	// ---- What a caller has for some parts of a value
+
+	/** The arguments for these parts of a parameter. */
+	given(pieces, parts) {
+		return pieces.map((piece) => {
+			const [[kind, of]] = Object.entries(piece);
+			if (kind === "part" || kind === "object") return parts[of];
+			if (!of.when.every(([part, variant]) => parts[part] === variant)) return undefined;
+			const [block, index] = parts.slice(of.part);
+			return kind === "lent" ? new this.rs[of.class](block, index) : new this.rs[of.class](parts.slice(of.part, of.part + 4));
+		});
+	}
+
+	/** The parts of what an export gives. */
+	received(type, pieces, value) {
+		const values = pieces.length === 0 ? [] : pieces.length === 1 ? [value] : value;
+		if (values.length !== pieces.length) throw new Error(`${values.length} values for ${pieces.length}`);
+		const parts = this.empty(type);
+		pieces.forEach((piece, i) => {
+			const [[kind, of]] = Object.entries(piece);
+			if (kind === "part" || kind === "object") {
+				parts[of] = values[i];
+				return;
+			}
+			const isThere = of.when.every(([part, variant]) => parts[part] === variant);
+			if (isThere !== (values[i] !== undefined)) throw new Error(`a ${of.class} is ${isThere ? "missing" : "there"}`);
+			if (!isThere) return;
+			if (values[i].constructor !== this.rs[of.class]) throw new Error(`a ${values[i].constructor.name} for a ${of.class}`);
+			const { header, index } = values[i];
+			const own = kind === "lent" ? [header, index] : header.slice(index, index + 4);
+			own.forEach((it, k) => (parts[of.part + k] = it));
+		});
+		return parts;
 	}
 
 	// ---- Memory
@@ -66,7 +107,7 @@ export class Values {
 	empty(type) {
 		return this.types[type].parts.map(({ holds }) => {
 			if (typeof holds === "object") return new Array(holds.copy).fill(0);
-			return { boolean: false, number: 0, block: [] }[holds];
+			return { boolean: false, number: 0, object: 0, block: [] }[holds];
 		});
 	}
 
@@ -85,7 +126,7 @@ export class Values {
 	items(type, json) {
 		if (typeof json !== "string") return json;
 		if (!this.isByte(type)) throw new Error("digits for a list of no bytes");
-		return [...Buffer.from(json, "hex")];
+		return [...bytesOf(json)];
 	}
 
 	// ---- Into the module
@@ -115,6 +156,10 @@ export class Values {
 			case "string": {
 				const block = new TextEncoder().encode(json);
 				return is === "text" ? [block, 0, block.length] : [block, 0, block.length, block.length];
+			}
+			case "object": {
+				if (!this.foreign.has(json)) this.foreign.set(json, { number: json });
+				return [this.foreign.get(json)];
 			}
 			case "hidden":
 				// A float that isn't a NaN is of another crate.
@@ -153,7 +198,7 @@ export class Values {
 			if (name !== null && isObject(json)) it = json[name];
 			else if (members.length === 1) it = json;
 			// A value that is made of bytes is a struct of them.
-			else it = typeof json === "string" ? Buffer.from(json, "hex")[i] : json[i];
+			else it = typeof json === "string" ? bytesOf(json)[i] : json[i];
 			this.take(of, it).forEach((value, k) => {
 				parts[part + k] = value;
 			});
@@ -221,6 +266,9 @@ export class Values {
 				const [block, index] = parts;
 				return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(block.slice(index, index + Number(big(parts.at(-1))))));
 			}
+			case "object":
+				if (this.foreign.get(parts[0]?.number) !== parts[0]) throw new Error("not the object that went in");
+				return parts[0].number;
 			case "hidden":
 				throw new Error("a value whose fields nothing says");
 		}
@@ -268,16 +316,11 @@ export class Values {
 	}
 
 	shown(type, block, index, count, wanted) {
-		if (this.isByte(type)) return Buffer.from(block.slice(index, index + count)).toString("hex");
+		if (this.isByte(type)) return digitsOf(block.slice(index, index + count));
 		const { slots } = this.types[type];
 		return Array.from({ length: count }, (_, i) => {
 			const at = index + i * slots;
 			return this.show(type, this.load(type, block, at), wanted?.[i], { block, index: at });
 		});
 	}
-}
-
-/** What an export gives, as the parts of its type. */
-export function results(type, value) {
-	return type.parts.length === 0 ? [] : type.parts.length === 1 ? [value] : value;
 }

@@ -3,20 +3,18 @@ from RattleGenerated.Prelude use ThisTarget
 mod Lists ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
-from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, same_or_not, take_next
 use Rattle.snek_plan.crate.needs as needs
 from Rattle.snek_ledger.specs.Commands use Text, is_same
 from RattleGenerated.Prelude use List, None, Some, [], drop, false, eqb, inl, inr, length, take, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌++◌, ◌∷◌
 from Rattle.snek_ledger.specs.Lemmas.Trees use same_some
 from Rattle.snek_ledger.specs.Steps use at
+from Rattle.snek_plan.specs.Lemmas.Texts use same_text
 from Rattle.snek_ledger.types use File
 use Rattle.snek_ledger.types as ledger
 from native.List use take_of_length-le
 from std.Path use ap, refl, subst, sym, ◌∙◌
-
-pub same_text : (a b : Text) → is_same a b ≡ true → a ≡ b
-same_text a b is = same_if_list_eq eqb a b is (λ x y e. grind)
 
 pub differ : (a b : Text) → is_same a b ≡ false → a ≡ b → ⊥
 differ a b is same =

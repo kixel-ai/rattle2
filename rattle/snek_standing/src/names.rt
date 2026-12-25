@@ -1,0 +1,76 @@
+//! The names of the axioms that a verdict took, from the list that it wrote.
+
+use crate::standing::Assumed;
+use sha256::sha256;
+use snek_key::request::Digest;
+use snek_ledger::ledger::copy;
+
+/// What a line that names one starts with, and what comes after the name.
+pub const AXIOM: [u8; 6] = *b"axiom ";
+pub const OF_SYMBOL: [u8; 16] = *b", of the symbol ";
+pub const NEWLINE: u8 = b'\n';
+
+/// The names of all axioms that this proof takes, if this is the list that its verdict wrote.
+pub fn named(it: &Assumed, list: &[u8]) -> Option<Vec<Vec<u8>>>
+    ensures {
+        (names : _) → result ≡ Some names
+        → (it.now.list ≡ Some (specs.sha256 list.now)) × (names ≡ specs.names_in list.now) × ¬ (names ≡ [])
+    }
+{
+    let digest = it.list?;
+    let is_its = is_that(&digest, &sha256(copy(list)));
+    if !is_its {
+        return None;
+    }
+    let names = names_in(list);
+    if names.is_empty() { None } else { Some(names) }
+}
+
+fn is_that(one: &Digest, other: &Digest) -> bool
+    ensures { result ≡ true → one.now ≡ other.now }
+{
+    snek_plan::crates::is_same(one, other)
+}
+
+/// Those that the lines of a text name, in their order.
+fn names_in(text: &[u8]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.names_in text.now }
+{
+    let mut out = Vec::new();
+    let mut line = Vec::new();
+    for &byte in text {
+        if byte == NEWLINE {
+            add(&line, &mut out);
+            line = Vec::new();
+        } else {
+            line.push(byte);
+        }
+    }
+    add(&line, &mut out);
+    out
+}
+
+/// Adds the name on this line, if it has one.
+fn add(line: &[u8], out: &mut Vec<Vec<u8>>)
+    ensures { out.new ≡ out.old ++ specs.name_on line.now }
+{
+    if line.starts_with(&AXIOM) {
+        out.push(before(&line[AXIOM.len()..]));
+    }
+}
+
+/// What comes before the symbol, or all if none does.
+fn before(line: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.before line.now }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    'letters: while i < line.len() {
+        if line[i..].starts_with(&OF_SYMBOL) {
+            return out;
+        }
+        out.push(line[i]);
+        i += 1;
+    }
+    out
+}

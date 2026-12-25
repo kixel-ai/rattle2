@@ -32,6 +32,10 @@ pub enum Table<'a> {
     Imports,
     /// `[js]`
     Js,
+    /// `[js.exports]`
+    JsExports,
+    /// `[js.vec]`
+    JsVec,
     /// `[foreign]`
     Foreign,
     /// `[oracle]`
@@ -166,6 +170,10 @@ fn in_crate<'a>(first: &'a [u8], second: &'a [u8]) -> Option<Table<'a>>
         Some(Table::Exports)
     } else if is(first, b"c") && is(second, b"imports") {
         Some(Table::Imports)
+    } else if is(first, b"js") && is(second, b"exports") {
+        Some(Table::JsExports)
+    } else if is(first, b"js") && is(second, b"vec") {
+        Some(Table::JsVec)
     } else if is(first, b"oracle") && is(second, b"files") {
         Some(Table::Files)
     } else {
@@ -185,7 +193,8 @@ pub fn kind_of(of: Of, table: Table<'_>, key: &[u8]) -> Option<Kind>
         Table::Rs => of_rs(key),
         Table::Bench => of_bench(key),
         Table::C => of_c(key),
-        Table::Js => one(key, b"refused", Kind::SomeTexts, None),
+        Table::Js => one(key, b"refused", Kind::SomeTexts, one(key, b"calls", Kind::AText, None)),
+        Table::JsVec => of_js_vec(key),
         Table::Foreign => of_foreign(key),
         Table::Oracle => of_oracle(key),
         Table::Prover => one(key, b"commit", Kind::AText, one(key, b"compiler", Kind::ADigest, None)),
@@ -194,7 +203,7 @@ pub fn kind_of(of: Of, table: Table<'_>, key: &[u8]) -> Option<Kind>
         Table::Files | Table::Upstreams => None,
         Table::Wrappers => Some(Kind::Runners),
         // Any name.
-        Table::StandIns | Table::Exports | Table::Imports | Table::FilesOf(_) | Table::Pins(_) => Some(Kind::AText),
+        Table::StandIns | Table::Exports | Table::Imports | Table::JsExports | Table::FilesOf(_) | Table::Pins(_) => Some(Kind::AText),
     }
 }
 
@@ -231,6 +240,13 @@ fn of_c(key: &[u8]) -> Option<Kind>
 {
     let more = one(key, b"interpreted", Kind::SomeTexts, one(key, b"calls", Kind::AText, one(key, b"shown", Kind::SomeTexts, None)));
     one(key, b"opaque", Kind::SomeTexts, one(key, b"sources", Kind::SomeTexts, one(key, b"host", Kind::SomeTexts, more)))
+}
+
+fn of_js_vec(key: &[u8]) -> Option<Kind>
+    ensures { result ≡ specs.of_js_vec key.now }
+{
+    let more = one(key, b"copied", Kind::SomeTexts, one(key, b"moved", Kind::SomeTexts, None));
+    one(key, b"any", Kind::SomeTexts, one(key, b"copy", Kind::SomeTexts, one(key, b"other", Kind::SomeTexts, more)))
 }
 
 fn of_foreign(key: &[u8]) -> Option<Kind>

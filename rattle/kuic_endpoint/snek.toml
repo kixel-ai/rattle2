@@ -153,7 +153,7 @@ kuic_provider = "stand_ins::provider"
 [oracle]
 harness = "parity/kuic_endpoint"
 checkout = "moq.quic-recovery"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 300000
 
 [oracle.files."moq.quic-recovery"]

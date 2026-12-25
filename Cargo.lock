@@ -688,6 +688,7 @@ version = "0.0.0"
 dependencies = [
  "mir2rs",
  "rcgen",
+ "record",
  "rind",
  "rind-rcgen",
  "rind-rustls",

@@ -401,7 +401,7 @@ pub struct Function {
     pub access: Access,
 }
 
-/// What an exported function does in Rust. All but the first are of the glue's making, and only `From` and `Into` of the
+/// What an exported function does. All but the first are of the glue's making, and only `From` and `Into` of the
 /// crate's.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Access {
@@ -509,7 +509,7 @@ pub struct Param {
     pub ty: Type,
 }
 
-/// A type as the API uses it, in the exact form that the Rust side takes or returns.
+/// A type as the API uses it, in the exact form that the crate's function takes or returns.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Type {
     Unit,

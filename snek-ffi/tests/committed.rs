@@ -158,15 +158,26 @@ fn glue() {
             }
         }
         // Not a file that nothing writes any more either.
-        for it in folders.iter().flat_map(|it| fs::read_dir(it).expect("a folder")) {
+        for it in folders
+            .iter()
+            .flat_map(|it| fs::read_dir(it).expect("a folder"))
+        {
             let path = it.expect("an entry").path();
             let is_written = |(it, _): &(String, String)| path == Path::new("../rattle").join(it);
-            assert!(files.iter().any(is_written), "{} is left over", path.display());
+            assert!(
+                files.iter().any(is_written),
+                "{} is left over",
+                path.display()
+            );
             let text = fs::read_to_string(&path).expect("a source");
             for (number, line) in text.lines().enumerate() {
-                let is_said = ["pub unsafe fn ", "#[unsafe(defines(", "unsafe extern \"Rattle\" {"]
-                    .iter()
-                    .any(|it| line.starts_with(it));
+                let is_said = [
+                    "pub unsafe fn ",
+                    "#[unsafe(defines(",
+                    "unsafe extern \"Rattle\" {",
+                ]
+                .iter()
+                .any(|it| line.starts_with(it));
                 let code = line.split("//").next().unwrap_or_default();
                 assert!(
                     is_said || !code.contains("unsafe"),

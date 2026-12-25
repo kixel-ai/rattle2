@@ -1,5 +1,11 @@
 # Written by `snek ffi`. Do not edit.
-deps = ["ffi_runtime", "history", "moq_ietf_session", "moq_session", "session_edge"]
+deps = [
+  "ffi_runtime",
+  "history",
+  "moq_ietf_session",
+  "moq_session",
+  "session_edge",
+]
 
 [c]
 handles = ["ffi_runtime::call::Held", "ffi_runtime::node::Node"]

@@ -1,10 +1,12 @@
-//! Writes the C ABI of a proven crate, a port of rust2's for what Rattle has: the C header, and the Rust under it.
+//! Writes the C ABI of a proven crate, a port of rust2's for what Rattle has: the C header, and the Rattle under it.
 //!
-//! Rattle proved the crate's MIR. The Rust that `mir2rs` makes of it, and all that this writes, is only tested.
+//! Rattle proves those functions with the crate, and `mir2llvm` makes the library of their MIR. The headers, all other languages and
+//! the Rust of Python's extension are only tested.
 //!
 //! - [`collect`] fills an [`ir::Api`] from a crate's package, with the [`leaf`] facts of its functions.
-//! - [`abi`] decides each C name and signature, which [`header`] and [`glue`] then write. [`cpp`] writes C++ over that,
-//!   and [`go`] Go.
+//! - [`abi`] decides each C name and signature, which [`header`] and [`mod@rattle`] then write. [`cpp`] writes C++
+//!   over that, and [`go`] Go.
+//! - [`python`] writes an extension that calls the crate's Rust as [`call`] says, with no C between.
 
 #![cfg_attr(
     not(test),

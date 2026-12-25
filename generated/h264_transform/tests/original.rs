@@ -8,6 +8,9 @@ use h264_transform::{
 #[rustfmt::skip]
 mod kodecs;
 
+/// Whether to take few inputs, as Miri does and a build without optimizations. `snek test` sets the variable.
+const IS_SMOKE: bool = cfg!(miri) || option_env!("SNEK_SMOKE").is_some();
+
 /// SplitMix64.
 struct Random(u64);
 
@@ -67,7 +70,7 @@ fn compare_levels(coefficients: &Coefficients, qp: u8, skip_dc: bool) {
 #[test]
 fn blocks_match_kodecs() {
     let mut random = Random(1);
-    for round in 0..if cfg!(miri) { 60 } else { 200_000 } {
+    for round in 0..if IS_SMOKE { 60 } else { 200_000 } {
         let strides = [4 + random.below(20) as usize, 4 + random.below(20) as usize];
         // They end right after the last row, so that a sanitizer sees a read past the end.
         let [src, pred] = strides.map(|it| random.samples(3 * it + 4));
@@ -90,7 +93,7 @@ fn blocks_match_kodecs() {
 #[test]
 fn strips_and_macroblocks_match_kodecs() {
     let mut random = Random(2);
-    for round in 0..if cfg!(miri) { 6 } else { 20_000 } {
+    for round in 0..if IS_SMOKE { 6 } else { 20_000 } {
         let strides = [
             16 + random.below(20) as usize,
             16 + random.below(20) as usize,

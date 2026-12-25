@@ -1,0 +1,694 @@
+//! What safe Rust calls: one [`kuic_conn::Connection`], with types of this crate, which `mir2rs` can pass.
+//!
+//! It does no IO. After each call that isn't about its streams, and after those that wake [`Wake::Transmit`]:
+//! 1. Take [`next_event`](Connection::next_event) until there is none, and do what it says.
+//! 2. Take [`next_wake`](Connection::next_wake) until there is none, and wake whom it names.
+//! 3. Take [`transmit`](Connection::transmit) until there is nothing to send.
+//! 4. Call [`handle_timeout`](Connection::handle_timeout) at [`next_timeout`](Connection::next_timeout).
+//!
+//! What "waits" returns nothing yet, and has `next_wake` name it once it may have something. A name comes once for each time that it waits.
+
+use crate::convert::{self, Conn};
+use crate::types::{Address, Arrived, Config, Congestion, Fail, Id, Invalid, Lease, Limits, Lost, Mark, Preferred, Progress, Report, Says, Start, Stats, Toys, Transmit};
+use crate::types::{AddressDiscovery, End, Event, Ip, Wake};
+use kio::clock::Instant;
+use kuic_base::varint;
+use kuic_crypto::{Chance, Draw, Handle, Tickets, Tls, Toy};
+use kuic_fields::{ConnectionId, Dir, PathId, ResetToken, Side, StreamId};
+use kuic_packets_in as packets_in;
+use kuic_params::{Order, PreferredAddress, TransportParameters};
+use kuic_resend::IssuedCid;
+use kuic_stream_state::StreamsState;
+use qmux_order::Wake as Waited;
+use qmux_streams::Written;
+use std::net::{Ipv4Addr, Ipv6Addr};
+use std::slot::{self, Slot};
+use std::time::Duration;
+
+
+
+/// How many IDs of the peer's we keep.
+const PEER_IDS: u32 = 5;
+/// The least that we can hold an ACK back, in microseconds.
+const MIN_ACK_DELAY: u32 = 1000;
+
+/// A number below 2^62, as QUIC writes them: an ID, a code, an offset or a limit.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct VarInt {
+    number: u64,
+    ghost fits: { number < 2 ^ 62 },
+}
+
+impl VarInt {
+    pub fn new(number: u64) -> Option<VarInt> {
+        if number < 1 << 62 { Some(VarInt { number }) } else { None }
+    }
+
+    pub fn from_u32(number: u32) -> VarInt {
+        VarInt { number: number as u64 }
+    }
+
+    pub fn get(self) -> u64
+        ensures { result < 2 ^ 62 }
+    {
+        self.number
+    }
+
+    pub(crate) fn from_inner(number: varint::VarInt) -> VarInt {
+        VarInt { number: number.into_inner() }
+    }
+
+    pub(crate) fn inner(self) -> varint::VarInt {
+        varint::VarInt::from_u64(self.number).unwrap_or(varint::VarInt::MAX)
+    }
+
+    fn id(self) -> StreamId {
+        StreamId(self.inner())
+    }
+}
+
+fn dir(uni: bool) -> Dir {
+    if uni { Dir::Uni } else { Dir::Bi }
+}
+
+/// The settings that `kuic` has by itself.
+pub fn defaults() -> Config {
+    convert::standard()
+}
+
+/// The transport parameters that an endpoint sends in its handshake, for its TLS session. They have what `config` says of its limits.
+pub fn parameters(config: &Config, says: &Says) -> Result<Vec<u8>, Invalid> {
+    let discovery = match config.address_discovery {
+        AddressDiscovery::Off => None,
+        AddressDiscovery::Auto if says.is_server => Some(kuic_params::AddressDiscovery::Send),
+        AddressDiscovery::Auto | AddressDiscovery::Receive => Some(kuic_params::AddressDiscovery::Receive),
+        AddressDiscovery::Send => Some(kuic_params::AddressDiscovery::Send),
+        AddressDiscovery::Both => Some(kuic_params::AddressDiscovery::Both),
+    };
+    let config = convert::settings(config)?;
+    let mut it = TransportParameters::new();
+    if let Some(timeout) = config.max_idle_timeout() {
+        it.set_max_idle_timeout(timeout);
+    }
+    it.set_max_udp_payload_size(varint::VarInt::from_u32(says.max_udp_payload as u32));
+    it.set_initial_max_data(config.receive_window());
+    it.set_initial_max_stream_data_bidi_local(config.stream_receive_window());
+    it.set_initial_max_stream_data_bidi_remote(config.stream_receive_window());
+    it.set_initial_max_stream_data_uni(config.stream_receive_window());
+    it.set_initial_max_streams_bidi(config.max_streams());
+    it.set_initial_max_streams_uni(config.max_streams());
+    it.set_max_ack_delay(config.max_ack_delay_millis());
+    it.set_min_ack_delay(Some(varint::VarInt::from_u32(MIN_ACK_DELAY)));
+    if !says.ours.is_empty() {
+        it.set_active_connection_id_limit(varint::VarInt::from_u32(PEER_IDS));
+    }
+    if let Some(most) = config.datagram.receive_buffer {
+        it.set_max_datagram_frame_size(Some(varint::VarInt::from_u32(most.min(65535) as u32)));
+    }
+    it.set_grease_quic_bit(says.grease);
+    it.set_reset_stream_at(config.reset_stream_at);
+    it.set_disable_active_migration(says.is_server && !says.may_move);
+    if let Some(most) = config.receive_timestamps {
+        it.set_max_receive_timestamps_per_ack(varint::VarInt::from_u32(most.get()));
+    }
+    it.set_address_discovery(discovery);
+    it.set_initial_source_connection_id(Some(convert::cid(&says.ours)?));
+    if says.is_server {
+        it.set_original_destination_connection_id(convert::some_cid(&says.first)?);
+        it.set_retry_source_connection_id(convert::some_cid(&says.retry)?);
+        it.set_stateless_reset_token(match says.reset_token {
+            Some(token) => Some(ResetToken(token)),
+            None => None,
+        });
+        if let Some(prefers) = &says.prefers {
+            it.set_preferred_address(preferred(prefers)?);
+        }
+    }
+    let mut out = Vec::new();
+    it.write(&mut out, &Order::ascending(), None);
+    Ok(out)
+}
+
+/// The tag of a toy's Retry, of the ID that the client's first Initial went to and all before the tag.
+pub fn retry_tag(dst_cid: &[u8], packet: &[u8]) -> [u8; 16] {
+    kuic_crypto::keys::retry_tag(dst_cid, packet)
+}
+
+/// None if it has no address at all.
+fn preferred(it: &Preferred) -> Result<Option<PreferredAddress>, Invalid> {
+    let v4 = match it.v4 {
+        Some(([a, b, c, d], port)) => (Ipv4Addr::new(a, b, c, d), port),
+        None => (Ipv4Addr::new(0, 0, 0, 0), 0),
+    };
+    let v6 = match it.v6 {
+        Some((ip, port)) => (Ipv6Addr::from(ip), port),
+        None => (Ipv6Addr::from([0; 16]), 0),
+    };
+    let id = convert::cid(&it.id)?;
+    Ok(PreferredAddress::new(v4, v6, id, ResetToken(it.reset_token)))
+}
+
+/// A QUIC connection on one path, from its first datagram to its end.
+pub struct Connection {
+    slot: Slot<Conn>,
+    /// Until it is dropped.
+    is_open: bool,
+    ghost full: { is_open ≡ true → specs.IsFull slot },
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        if self.is_open {
+            self.is_open = false;
+            self.slot.take().retire();
+        }
+    }
+}
+
+/// What it brings along.
+#[derive(Drop)]
+struct Brings {
+    session: Tls,
+    random: Chance,
+    tickets: Tickets,
+}
+
+/// Starts a connection, if its settings are valid.
+fn start(from: Start, config: &Config, brings: Brings) -> Result<Connection, Invalid> {
+    let controls = convert::controls(config.congestion);
+    let config = convert::settings(config)?;
+    if from.token.len() as u64 >= 1 << 62 {
+        return Err(Invalid::Number);
+    }
+    let start = kuic_conn::Start {
+        now: Instant::from_nanos(from.now),
+        side: if from.is_server { Side::Server } else { Side::Client },
+        version: from.version,
+        initial: convert::cid(&from.initial)?,
+        ours: convert::cid(&from.ours)?,
+        issued: if from.prefers { 2 } else { 1 },
+        lifetime: match from.lifetime {
+            Some(it) => Some(Duration::from_nanos(it)),
+            None => None,
+        },
+        theirs: convert::cid(&from.theirs)?,
+        remote: convert::remote(from.remote),
+        local: convert::local(from.local),
+        token: from.token,
+        is_validated: from.is_validated,
+        may_move: from.may_move,
+        grease: from.grease,
+        tokens: from.tokens as usize,
+    };
+    let Brings { session, random, tickets } = brings;
+    let [slot] = slot::from_array([Conn::new(start, config, session, random, tickets, controls)]);
+    Ok(Connection { slot, is_open: true })
+}
+
+impl Connection {
+    /// Starts one whose TLS session, random numbers and tokens are entries of Rust's table. It ends them, also if it can't start.
+    ///
+    /// The session has to send [`parameters`] of the same `config`.
+    pub fn new(from: Start, config: &Config, session: u64, random: u64, tickets: u64) -> Result<Connection, Invalid> {
+        let side = if from.is_server { Side::Server } else { Side::Client };
+        let brings = Brings {
+            session: Tls::Foreign { session: Handle::new(session), side },
+            random: Chance::Foreign(Handle::new(random)),
+            tickets: Tickets::Foreign(Handle::new(tickets)),
+        };
+        start(from, config, brings)
+    }
+
+    /// Starts one that keeps nothing secret, for tests. The peer has to be one too.
+    pub fn insecure(from: Start, config: &Config, toys: Toys) -> Result<Connection, Invalid> {
+        let brings = Brings {
+            session: Tls::Toy(Toy::new(!from.is_server, toys.says, toys.seals, toys.failures)),
+            random: Chance::Toy(Draw(toys.seed)),
+            tickets: Tickets::Toy(u8::MAX),
+        };
+        start(from, config, brings)
+    }
+
+    fn it(&self) -> Option<&Conn> {
+        if self.is_open { Some(self.slot.get()) } else { None }
+    }
+
+    fn it_mut(&mut self) -> Option<&mut Conn> {
+        if self.is_open { Some(self.slot.get_mut()) } else { None }
+    }
+
+    // ---- The endpoint's side
+
+    /// Takes a datagram that came to one of our IDs, and decrypts it in place. Drop one before that is longer than we said that we take.
+    pub fn receive(&mut self, bytes: &mut [u8], arrived: Arrived) {
+        let Some(it) = self.it_mut() else { return };
+        let mark = match arrived.mark {
+            Some(Mark::Ect0) => Some(packets_in::Mark::Ect0),
+            Some(Mark::Ect1) => Some(packets_in::Mark::Ect1),
+            Some(Mark::Ce) => Some(packets_in::Mark::Ce),
+            None => None,
+        };
+        let arrived = packets_in::Arrived {
+            remote: convert::remote(arrived.remote),
+            local: convert::local(arrived.local),
+            mark,
+            at: Instant::from_nanos(arrived.at),
+            stamp: convert::instant(arrived.stamp),
+        };
+        it.on_datagram(bytes, arrived);
+    }
+
+    /// Fills `out` with at most `datagrams` of them for one address, or waits for something to send.
+    pub fn transmit(&mut self, now: u64, datagrams: usize, out: &mut Vec<u8>) -> Option<Transmit> {
+        let it = self.it_mut()?;
+        match it.transmit(Instant::from_nanos(now), datagrams.max(1), out) {
+            Some(sent) => Some(Transmit {
+                remote: convert::address(sent.remote),
+                local: convert::own_local(sent.local),
+                size: sent.size,
+                segment: sent.segment,
+                ecn: sent.ecn,
+                probes_mtu: sent.probes_mtu,
+            }),
+            None => {
+                it.streams_mut().0.waits.wait_for(Waited::Transmit);
+                None
+            }
+        }
+    }
+
+    /// When to call [`handle_timeout`](Self::handle_timeout) next.
+    pub fn next_timeout(&self) -> Option<u64> {
+        convert::time(self.it()?.next_timeout())
+    }
+
+    /// Does all that is due by `now`.
+    pub fn handle_timeout(&mut self, now: u64) {
+        let Some(it) = self.it_mut() else { return };
+        it.on_timeout(Instant::from_nanos(now));
+    }
+
+    /// The next thing that the endpoint has to do.
+    pub fn next_event(&mut self) -> Option<Event> {
+        Some(convert::event(self.it_mut()?.next_event()?))
+    }
+
+    /// The next one to call again.
+    pub fn next_wake(&mut self) -> Option<Wake> {
+        Some(convert::wake(self.it_mut()?.streams_mut().0.waits.next_wake()?))
+    }
+
+    /// Gives IDs of ours that [`Event::NeedIds`] asked for, of which there were `asked`.
+    pub fn add_ids(&mut self, asked: u32, ids: Vec<Id>, now: u64) -> Result<(), Invalid> {
+        let Some(it) = self.it_mut() else { return Ok(()) };
+        let mut own = Vec::new();
+        for given in &ids {
+            let id = convert::cid(&given.id)?;
+            own.push(IssuedCid { path: PathId(0), sequence: given.number, id, reset_token: ResetToken(given.reset_token) });
+        }
+        it.on_new_ids(asked, &own, Instant::from_nanos(now));
+        Ok(())
+    }
+
+    /// Our own address changed, so the peer has to hear from the new one.
+    pub fn local_address_changed(&mut self) {
+        let Some(it) = self.it_mut() else { return };
+        it.on_local_address_changed();
+    }
+
+    /// The socket says that nothing reaches the peer. That only ends a handshake, as the path may come back.
+    pub fn handle_unreachable(&mut self, now: u64) {
+        let Some(it) = self.it_mut() else { return };
+        it.on_unreachable(Instant::from_nanos(now));
+    }
+
+    // ---- The connection
+
+    /// Closes the connection. What wasn't sent yet never is.
+    pub fn close(&mut self, now: u64, code: VarInt, reason: Vec<u8>) {
+        let Some(it) = self.it_mut() else { return };
+        it.close(Instant::from_nanos(now), code.inner(), reason);
+    }
+
+    /// Why the connection is over, or waits for that ([`Wake::Closed`]).
+    pub fn lost(&mut self) -> Option<Lost> {
+        let it = self.it_mut()?;
+        if let Some(lost) = it.lost() {
+            return Some(convert::lost(lost));
+        }
+        it.streams_mut().0.waits.wait_for(Waited::Closed);
+        None
+    }
+
+    /// Whether the handshake completed, which stays so, or waits for that ([`Wake::Connected`]).
+    pub fn is_connected(&mut self) -> Result<bool, Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        if it.is_connected() {
+            return Ok(true);
+        }
+        if it.lost().is_some() {
+            return Err(Fail::ConnectionLost);
+        }
+        it.streams_mut().0.waits.wait_for(Waited::Connected);
+        Ok(false)
+    }
+
+    /// Whether the peer said nothing for too long, or waits for that to be other than `was` ([`Wake::Stale`]).
+    pub fn is_stale(&mut self, was: bool) -> bool {
+        let Some(it) = self.it_mut() else { return was };
+        let is_stale = it.core().life().liveness.is_stale();
+        if is_stale == was {
+            it.streams_mut().0.waits.wait_for(Waited::Stale);
+        }
+        is_stale
+    }
+
+    /// Whether both sides know that the handshake completed, so its keys are gone.
+    pub fn is_confirmed(&self) -> bool {
+        match self.it() {
+            Some(it) => it.core().is_confirmed(),
+            None => false,
+        }
+    }
+
+    /// Whether the connection is over, though it may still answer.
+    pub fn is_closed(&self) -> bool {
+        match self.it() {
+            Some(it) => it.core().is_closed(),
+            None => true,
+        }
+    }
+
+    /// Whether nothing more comes of it.
+    pub fn is_drained(&self) -> bool {
+        match self.it() {
+            Some(it) => it.core().life().state().is_drained(),
+            None => true,
+        }
+    }
+
+    /// Whether it still has to tell the peer that it's over.
+    pub fn owes_close(&self) -> bool {
+        match self.it() {
+            Some(it) => it.core().life().state().owes_close(),
+            None => false,
+        }
+    }
+
+    /// Our address, as the peer sees it.
+    pub fn observed(&self) -> Option<Address> {
+        Some(convert::observed(self.it()?.observed()?))
+    }
+
+    pub fn stats(&self) -> Option<Stats> {
+        Some(convert::stats(self.it()?))
+    }
+
+    /// Has something sent that the peer acknowledges.
+    pub fn ping(&mut self) {
+        let Some(it) = self.it_mut() else { return };
+        it.ping();
+    }
+
+    /// Changes the keys, if the peer has seen those of now.
+    pub fn update_keys(&mut self) -> bool {
+        match self.it_mut() {
+            Some(it) => it.update_keys(),
+            None => false,
+        }
+    }
+
+    pub fn set_limits(&mut self, limits: Limits) -> Result<(), Invalid> {
+        let limits = convert::limits(&limits)?;
+        let Some(it) = self.it_mut() else { return Ok(()) };
+        match it.set_limits(limits) {
+            Ok(()) => Ok(()),
+            Err(error) => Err(convert::limits_error(error)),
+        }
+    }
+
+    /// Changes the congestion controller, which starts anew.
+    pub fn set_congestion(&mut self, now: u64, congestion: Congestion) {
+        let Some(it) = self.it_mut() else { return };
+        it.set_congestion(Instant::from_nanos(now), convert::controls(congestion));
+    }
+
+    /// Fills what the application leaves of this rate, in bytes a second, with data that is in flight, while the controller looks for more. 0 is
+    /// off, as at first.
+    pub fn set_probe_target(&mut self, bytes_per_second: u64) {
+        let Some(it) = self.it_mut() else { return };
+        it.set_probe_target(bytes_per_second);
+    }
+
+    pub fn probe_target(&self) -> u64 {
+        match self.it() {
+            Some(it) => it.probe_target(),
+            None => 0,
+        }
+    }
+
+    // ---- The end of a session
+
+    /// Ends every stream with `code` but those in `keep`, and each one that is opened from now on. Says whether all of them ended, or waits for
+    /// that ([`Wake::Ended`]).
+    pub fn quiesce(&mut self, code: VarInt, keep: &[VarInt]) -> Result<bool, Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        let (streams, pending) = it.streams_mut();
+        match streams.poll_quiesce(code.inner(), &convert::numbers(keep), pending) {
+            Ok(ended) => Ok(ended),
+            Err(fail) => Err(convert::send_fail(fail)),
+        }
+    }
+
+    /// Ends them now, whatever the peer didn't get yet.
+    pub fn abandon_quiesce(&mut self, code: VarInt, keep: &[VarInt]) {
+        let Some(it) = self.it_mut() else { return };
+        let (streams, pending) = it.streams_mut();
+        streams.abandon_quiesce(code.inner(), &convert::numbers(keep), pending);
+    }
+
+    /// Forgets all that arrived and nobody read, once the connection ended.
+    pub fn discard_unread(&mut self) {
+        let Some(it) = self.it_mut() else { return };
+        let (streams, pending) = it.streams_mut();
+        streams.discard_unread(pending);
+    }
+
+    // ---- Streams that we send on
+
+    /// Opens a stream, or waits for room for one.
+    pub fn open(&mut self, uni: bool, group: Option<u64>, priority: i64) -> Result<Option<VarInt>, Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        let (streams, pending) = it.streams_mut();
+        if !streams.is_open_group(group) {
+            return Err(Fail::NoGroup);
+        }
+        convert::opened(streams.open(dir(uni), group, priority, pending))
+    }
+
+    /// Accepts a stream that the peer opened, or waits for one.
+    pub fn accept(&mut self, uni: bool) -> Result<Option<VarInt>, Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        convert::opened(it.streams_mut().0.accept(dir(uni)))
+    }
+
+    /// Takes the front of `bytes` and says how many, or waits for credit.
+    pub fn write(&mut self, id: VarInt, bytes: &[u8]) -> Result<Option<usize>, Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        let (streams, pending) = it.streams_mut();
+        match streams.write(id.id(), bytes, pending) {
+            Ok(Written::Bytes(count)) => Ok(Some(count)),
+            Ok(Written::Blocked) => Ok(None),
+            Err(fail) => Err(convert::send_fail(fail)),
+        }
+    }
+
+    pub fn finish(&mut self, id: VarInt) -> Result<(), Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        let (streams, pending) = it.streams_mut();
+        convert::sent(streams.finish(id.id(), pending))
+    }
+
+    /// Gives a stream up. The peer still gets what comes before `keep`, if [`resets_at`](Self::resets_at).
+    pub fn reset(&mut self, id: VarInt, keep: u64, code: VarInt) -> Result<(), Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        let (streams, pending) = it.streams_mut();
+        convert::sent(streams.reset(id.id(), keep, code.inner(), pending))
+    }
+
+    /// Whether the peer gets what comes before the offset of a reset.
+    pub fn resets_at(&self) -> bool {
+        match self.it() {
+            Some(it) => it.streams().takes_reset_at(),
+            None => false,
+        }
+    }
+
+    /// How the stream ended, or waits for that.
+    pub fn ended(&mut self, id: VarInt) -> Result<Option<End>, Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        match it.streams_mut().0.ended(id.id()) {
+            Ok(None) => Ok(None),
+            Ok(Some(qmux_half::End::Finished)) => Ok(Some(End::Finished)),
+            Ok(Some(qmux_half::End::Stopped(code))) => Ok(Some(End::Stopped(VarInt::from_inner(code)))),
+            Ok(Some(qmux_half::End::Reset(code))) => Ok(Some(End::Reset(VarInt::from_inner(code)))),
+            Err(fail) => Err(convert::send_fail(fail)),
+        }
+    }
+
+    /// Whether the peer has all before `offset`, or waits for that.
+    pub fn has_acked(&mut self, id: VarInt, offset: u64) -> Result<bool, Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        match it.streams_mut().0.acked(id.id(), offset) {
+            Ok(acked) => Ok(acked),
+            Err(fail) => Err(convert::send_fail(fail)),
+        }
+    }
+
+    pub fn progress(&self, id: VarInt) -> Progress {
+        let (offset, acked, sent) = match self.it() {
+            Some(it) => it.streams().progress(id.id()),
+            None => (0, 0, 0),
+        };
+        Progress { offset, acked, sent }
+    }
+
+    /// What the peer didn't get yet before `offset`. [`Event::Report`] tells how that changes, even after a reset.
+    pub fn observe_acks(&mut self, id: VarInt, offset: u64) -> Option<Report> {
+        Some(convert::report(self.it_mut()?.streams_mut().0.observe_acks(id.id(), offset)))
+    }
+
+    /// The application is done with the ID of a stream that it sent on.
+    pub fn release(&mut self, id: VarInt) {
+        let Some(it) = self.it_mut() else { return };
+        it.streams_mut().0.release(id.id());
+    }
+
+    pub fn set_priority(&mut self, id: VarInt, priority: i64) -> Result<(), Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        convert::sent(it.streams_mut().0.set_priority(id.id(), priority))
+    }
+
+    pub fn open_group(&mut self, priority: i64) -> Option<u64> {
+        Some(self.it_mut()?.streams_mut().0.open_group(priority))
+    }
+
+    /// Lets nothing more join a group. What is in it still goes out.
+    pub fn close_group(&mut self, group: u64) {
+        let Some(it) = self.it_mut() else { return };
+        it.streams_mut().0.close_group(group);
+    }
+
+    pub fn set_group_priority(&mut self, group: u64, priority: i64) {
+        let Some(it) = self.it_mut() else { return };
+        it.streams_mut().0.set_group_priority(group, priority);
+    }
+
+    pub fn set_group(&mut self, id: VarInt, group: Option<u64>) -> Result<(), Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        let streams = it.streams_mut().0;
+        if !streams.is_open_group(group) {
+            return Err(Fail::NoGroup);
+        }
+        convert::sent(streams.set_group(id.id(), group))
+    }
+
+    // ---- Streams that the peer sends on
+
+    /// Has [`leased`](Self::leased) give what arrived, once that is `want` bytes or the stream ended, or waits for it.
+    pub fn lease(&mut self, id: VarInt, want: u64) -> Result<Option<Lease>, Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        let (streams, pending) = it.streams_mut();
+        match streams.lease(id.id(), want, pending) {
+            Ok(Some(lease)) => Ok(Some(Lease { len: lease.len, fin: lease.fin })),
+            Ok(None) => Ok(None),
+            Err(fail) => Err(convert::read_fail(fail)),
+        }
+    }
+
+    pub fn leased(&self, id: VarInt) -> &[u8] {
+        match self.it() {
+            Some(it) => it.streams().leased(id.id()),
+            None => &[],
+        }
+    }
+
+    /// Hands a lease back. The first `read` bytes are read, and still count against the connection's window.
+    pub fn restore(&mut self, id: VarInt, read: usize, window: Option<u64>) {
+        let Some(it) = self.it_mut() else { return };
+        let (streams, pending) = it.streams_mut();
+        streams.restore(id.id(), read, window, pending);
+    }
+
+    /// Hands a lease back, and lets the peer send more for all that was read.
+    pub fn give_back(&mut self, id: VarInt, read: usize, window: Option<u64>) {
+        let Some(it) = self.it_mut() else { return };
+        let (streams, pending) = it.streams_mut();
+        streams.give_back(id.id(), read, window, pending);
+    }
+
+    pub fn stop(&mut self, id: VarInt, code: VarInt) -> Result<(), Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        let (streams, pending) = it.streams_mut();
+        match streams.stop(id.id(), code.inner(), pending) {
+            Ok(()) => Ok(()),
+            Err(fail) => Err(convert::read_fail(fail)),
+        }
+    }
+
+    /// The peer's code if it reset the stream, or waits for one.
+    pub fn received_reset(&mut self, id: VarInt) -> Result<Option<VarInt>, Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        match it.streams_mut().0.received_reset(id.id()) {
+            Ok(Some(code)) => Ok(Some(VarInt::from_inner(code))),
+            Ok(None) => Ok(None),
+            Err(fail) => Err(convert::read_fail(fail)),
+        }
+    }
+
+    /// Lets the peer send at most `window` bytes ahead of what is read. Says how much the stream may hold now.
+    pub fn set_stream_window(&mut self, id: VarInt, window: u64) -> u64 {
+        let Some(it) = self.it_mut() else { return 0 };
+        let (streams, pending) = it.streams_mut();
+        streams.set_stream_window(id.id(), window, pending)
+    }
+
+    pub fn set_read_priority(&mut self, id: VarInt, priority: i64) {
+        let Some(it) = self.it_mut() else { return };
+        it.streams_mut().0.set_read_priority(id.id(), priority);
+    }
+
+    // ---- Datagrams
+
+    /// The most bytes of a datagram that the path and the peer take.
+    pub fn max_datagram_size(&self) -> Option<usize> {
+        self.it()?.max_datagram()
+    }
+
+    /// Queues a datagram, for which older ones may go. It keeps `bytes`.
+    pub fn send_datagram(&mut self, bytes: Vec<u8>, group: Option<u64>, priority: i64) -> Result<(), Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        if !it.streams().is_open_group(group) {
+            return Err(Fail::NoGroup);
+        }
+        if it.streams().is_lost() {
+            return Err(Fail::ConnectionLost);
+        }
+        if it.max_datagram().is_none() {
+            return Err(Fail::Unsupported);
+        }
+        match it.send_datagram(bytes, group, priority) {
+            Some(_) => Ok(()),
+            None => Err(Fail::TooLarge),
+        }
+    }
+
+    /// The next datagram that arrived, or waits for one.
+    pub fn receive_datagram(&mut self) -> Result<Option<Vec<u8>>, Fail> {
+        let Some(it) = self.it_mut() else { return Err(Fail::ConnectionLost) };
+        match it.streams_mut().0.receive_datagram() {
+            Ok(bytes) => Ok(bytes),
+            Err(fail) => Err(convert::send_fail(fail)),
+        }
+    }
+}

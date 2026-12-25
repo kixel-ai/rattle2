@@ -1,0 +1,844 @@
+//! Two connections, what their endpoints and applications do, and the network between them.
+
+use crate::edge::{Connection, VarInt, defaults, parameters, retry_tag};
+use crate::hash::{Hash, limits, pick, varint};
+use crate::toy::Draw;
+use crate::types::{Address, Arrived, Config, Congestion, Event, Id, Ip, Mark, Says, Start, Toys, Wake};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const MILLI: u64 = 1_000_000;
+
+/// When a run starts. A time before that has to fit.
+pub const START: u64 = 1_000_000 * MILLI;
+
+/// What a client's Initials go to at first, and what a Retry makes of that.
+const ASKED: [u8; 8] = [1; 8];
+const RETRIED: [u8; 8] = [9; 8];
+/// The first ID of each end.
+const CLIENT: [u8; 8] = [7; 8];
+const SERVER: [u8; 8] = [8; 8];
+/// What a Retry gives.
+const TOKEN: [u8; 20] = [6; 20];
+
+/// The most datagrams, events or wakes that one call leads to, by far.
+const MANY: u32 = 100_000;
+
+/// Where the server is, and the client at first.
+const SERVER_AT: u8 = 1;
+const CLIENT_AT: u8 = 2;
+
+pub fn place(at: u8, v6: bool) -> Address {
+    let ip = if v6 { Ip::V6([0xfd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, at]) } else { Ip::V4([10, 0, 0, at]) };
+    Address { ip, port: 4000 + at as u16, scope: 0 }
+}
+
+/// The token that ends a connection whose peer has this ID.
+fn reset_token(id: &[u8]) -> [u8; 16] {
+    retry_tag(&[0xfe], id)
+}
+
+/// The packet that asks a client to try again.
+pub fn retry() -> Vec<u8> {
+    let mut out = [0xf0, 0, 0, 0, 1, 8].to_vec();
+    out.extend_from_slice(&CLIENT);
+    out.push(8);
+    out.extend_from_slice(&RETRIED);
+    out.extend_from_slice(&TOKEN);
+    let tag = retry_tag(&ASKED, &out);
+    out.extend_from_slice(&tag);
+    out
+}
+
+/// A first Initial of our client, which a server takes. What else it says is checked once a connection reads it.
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum First {
+    New,
+    /// It has the token of our Retry.
+    Again,
+    Other,
+}
+
+pub fn first(bytes: &[u8]) -> First {
+    let Some(flags) = bytes.first() else { return First::Other };
+    if bytes.len() < 1200 || *flags & 0xf0 != 0xc0 || bytes.get(1..6) != Some(&[0, 0, 0, 1, 8]) || bytes.get(14..15) != Some(&[8]) || bytes.get(15..23) != Some(&CLIENT) {
+        return First::Other;
+    }
+    if bytes.get(6..14) == Some(&RETRIED) && bytes.get(23..24) == Some(&[20]) && bytes.get(24..44) == Some(&TOKEN) {
+        First::Again
+    } else if bytes.get(6..14) == Some(&ASKED) && bytes.get(23..24) == Some(&[0]) {
+        First::New
+    } else {
+        First::Other
+    }
+}
+
+/// A stream that the application writes to.
+#[derive(Copy, Clone)]
+pub struct Writing {
+    pub id: VarInt,
+    /// How many bytes it still has.
+    pub left: usize,
+    pub finishes: bool,
+    /// It hears once it can go on.
+    waits: bool,
+}
+
+/// One that it reads.
+#[derive(Copy, Clone)]
+pub struct Reading {
+    pub id: VarInt,
+    waits: bool,
+}
+
+/// A connection with its endpoint and its application.
+#[derive(Drop)]
+pub struct End {
+    pub conn: Connection,
+    is_server: bool,
+    /// Our IDs, each with its number, by which the endpoint finds the connection.
+    ids: BTreeMap<u64, Vec<u8>>,
+    issued: u64,
+    pub writes: Vec<Writing>,
+    pub reads: Vec<Reading>,
+    /// Whether it reads what comes.
+    pub is_reading: bool,
+    /// Whether it accepts streams and datagrams when it looks next.
+    looks: (bool, bool, bool),
+    pub is_connected: bool,
+    pub is_draining: bool,
+    pub is_drained: bool,
+    pub is_lost: bool,
+    /// How many bytes of streams it read, how many of those ended, and how many datagrams.
+    pub got: (u64, u64, u64),
+    out: Vec<u8>,
+}
+
+/// What an end is set up with.
+#[derive(Copy, Clone)]
+pub struct Setup {
+    pub config: Config,
+    pub seed: u64,
+    pub seals: u64,
+    pub may_move: bool,
+    pub grease: bool,
+    pub v6: bool,
+}
+
+fn payload(seed: u64, len: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    for index in 0..len {
+        out.push(((seed ^ index as u64) % 251) as u8);
+    }
+    out
+}
+
+impl End {
+    /// None if its settings are refused.
+    pub fn new(now: u64, setup: &Setup, is_server: bool, from: Address, is_retried: bool) -> Option<End> {
+        let ours = if is_server { SERVER } else { CLIENT };
+        let first = if is_server && is_retried { RETRIED } else { ASKED };
+        let says = Says {
+            is_server,
+            ours: ours.to_vec(),
+            max_udp_payload: 1472,
+            grease: setup.grease,
+            may_move: setup.may_move,
+            first: if is_server { Some(ASKED.to_vec()) } else { None },
+            retry: if is_retried { Some(RETRIED.to_vec()) } else { None },
+            reset_token: if is_server { Some(reset_token(&ours)) } else { None },
+            prefers: None,
+        };
+        let start = Start {
+            now,
+            is_server,
+            version: 1,
+            initial: first.to_vec(),
+            ours: ours.to_vec(),
+            prefers: false,
+            lifetime: None,
+            theirs: if is_server { CLIENT.to_vec() } else { ASKED.to_vec() },
+            remote: from,
+            local: None,
+            token: if is_retried { TOKEN.to_vec() } else { Vec::new() },
+            is_validated: is_retried,
+            may_move: setup.may_move,
+            grease: setup.grease,
+            tokens: 2,
+        };
+        let says = match parameters(&setup.config, &says) {
+            Ok(says) => says,
+            Err(_) => return None,
+        };
+        let toys = Toys { says, seed: setup.seed, seals: setup.seals, failures: 1000 };
+        let conn = match Connection::insecure(start, &setup.config, toys) {
+            Ok(conn) => conn,
+            Err(_) => return None,
+        };
+        let mut ids = BTreeMap::new();
+        ids.insert(0, ours.to_vec());
+        if is_server {
+            // It keeps no number, as the peer never retires it.
+            ids.insert(u64::MAX, first.to_vec());
+        }
+        let mut it = End {
+            conn,
+            is_server,
+            ids,
+            issued: 1,
+            writes: Vec::new(),
+            reads: Vec::new(),
+            is_reading: true,
+            looks: (true, true, true),
+            is_connected: false,
+            is_draining: false,
+            is_drained: false,
+            is_lost: false,
+            got: (0, 0, 0),
+            out: Vec::new(),
+        };
+        it.is_connected = it.conn.is_connected() == Ok(true);
+        it.is_lost = it.conn.lost().is_some();
+        Some(it)
+    }
+
+    /// Whether a datagram goes to this connection.
+    pub fn takes(&self, bytes: &[u8]) -> bool {
+        let to = match bytes {
+            [first, _, _, _, _, len, rest @ ..] if *first & 0x80 != 0 => rest.get(..*len as usize),
+            [_, rest @ ..] => rest.get(..8),
+            [] => None,
+        };
+        match to {
+            Some(to) => self.ids.values().any(|it| it.as_slice() == to),
+            None => false,
+        }
+    }
+
+    pub fn receive(&mut self, now: u64, from: Address, mark: Option<Mark>, bytes: &mut [u8], hash: &mut Hash) {
+        self.conn.receive(bytes, Arrived { remote: from, local: None, mark, at: now, stamp: None });
+        self.follow(now, hash);
+    }
+
+    pub fn handle_timeout(&mut self, now: u64, hash: &mut Hash) {
+        self.conn.handle_timeout(now);
+        self.follow(now, hash);
+    }
+
+    /// Does what the connection asks of its endpoint and its application.
+    pub fn follow(&mut self, now: u64, hash: &mut Hash) {
+        for _ in 0..MANY {
+            let Some(event) = self.conn.next_event() else { break };
+            hash.event(&event);
+            match event {
+                Event::NeedIds(count) => {
+                    let mut ids = Vec::new();
+                    for _ in 0..count {
+                        let mut id = [if self.is_server { 0x80 } else { 0x70 }; 7].to_vec();
+                        id.push((self.issued % 256) as u8);
+                        self.ids.insert(self.issued, id.clone());
+                        ids.push(Id { number: self.issued, reset_token: reset_token(&id), id });
+                        self.issued = self.issued.wrapping_add(1);
+                    }
+                    let is_added = self.conn.add_ids(count, ids, now).is_ok();
+                    hash.flag(is_added);
+                }
+                Event::Retired(number) => {
+                    self.ids.remove(&number);
+                }
+                Event::Draining => self.is_draining = true,
+                Event::Drained => self.is_drained = true,
+                _ => {}
+            }
+        }
+        self.wakes(hash);
+        self.work(hash);
+        hash.mark("timeout");
+        hash.some(self.conn.next_timeout());
+    }
+
+    /// Everyone that the connection wants called again. `kuic` has no order for them.
+    fn wakes(&mut self, hash: &mut Hash) {
+        let mut all: BTreeSet<(u64, u64)> = BTreeSet::new();
+        for _ in 0..MANY {
+            let Some(wake) = self.conn.next_wake() else { break };
+            all.insert(match wake {
+                Wake::Read(id) => (0, id),
+                Wake::Write(id) => (1, id),
+                Wake::End(id) => (2, id),
+                Wake::Acked(id) => (3, id),
+                Wake::Accept(uni) => (4, uni as u64),
+                Wake::Open(uni) => (5, uni as u64),
+                Wake::Datagram => (6, 0),
+                Wake::Transmit => (7, 0),
+                Wake::Ended => (8, 0),
+                Wake::Closed => (9, 0),
+                Wake::Connected => (10, 0),
+                Wake::Stale => (11, 0),
+            });
+        }
+        for (kind, id) in all {
+            hash.mark("wake");
+            hash.word(kind);
+            hash.word(id);
+            match kind {
+                0 => {
+                    for it in self.reads.iter_mut() {
+                        if it.id.get() == id {
+                            it.waits = false;
+                        }
+                    }
+                }
+                1 => {
+                    for it in self.writes.iter_mut() {
+                        if it.id.get() == id {
+                            it.waits = false;
+                        }
+                    }
+                }
+                4 if id == 0 => self.looks.0 = true,
+                4 => self.looks.1 = true,
+                6 => self.looks.2 = true,
+                9 => {
+                    if let Some(lost) = self.conn.lost() {
+                        self.is_lost = true;
+                        hash.lost(&lost);
+                    }
+                }
+                10 => self.is_connected = self.conn.is_connected() == Ok(true),
+                11 => hash.flag(self.conn.is_stale(false)),
+                _ => {}
+            }
+        }
+    }
+
+    /// Opens a stream for so many bytes.
+    pub fn open(&mut self, uni: bool, len: usize, finishes: bool, priority: i64, hash: &mut Hash) {
+        hash.mark("open");
+        match self.conn.open(uni, None, priority) {
+            Ok(Some(id)) => {
+                hash.word(id.get());
+                self.writes.push(Writing { id, left: len, finishes, waits: false });
+                if !uni {
+                    self.reads.push(Reading { id, waits: false });
+                }
+            }
+            Ok(None) => hash.word(0),
+            Err(fail) => hash.fail(fail),
+        }
+        self.work(hash);
+    }
+
+    /// Writes and reads what there is.
+    pub fn work(&mut self, hash: &mut Hash) {
+        let mut writes = Vec::new();
+        for it in &self.writes {
+            let mut it = *it;
+            let mut is_over = false;
+            for _ in 0..MANY {
+                if it.waits || it.left == 0 {
+                    break;
+                }
+                let bytes = payload(it.id.get().wrapping_add(it.left as u64), it.left.min(3000));
+                hash.mark("write");
+                match self.conn.write(it.id, &bytes) {
+                    Ok(Some(count)) => {
+                        hash.word(count as u64);
+                        it.left = it.left.saturating_sub(count);
+                    }
+                    Ok(None) => it.waits = true,
+                    Err(fail) => {
+                        hash.fail(fail);
+                        is_over = true;
+                        break;
+                    }
+                }
+            }
+            if it.left == 0 && it.finishes && !is_over {
+                hash.done(self.conn.finish(it.id));
+                is_over = true;
+            }
+            if !is_over {
+                writes.push(it);
+            }
+        }
+        self.writes = writes;
+        if !self.is_reading {
+            return;
+        }
+        for uni in [false, true] {
+            for _ in 0..MANY {
+                if !(if uni { self.looks.1 } else { self.looks.0 }) {
+                    break;
+                }
+                match self.conn.accept(uni) {
+                    Ok(Some(id)) => {
+                        hash.mark("accept");
+                        hash.word(id.get());
+                        self.reads.push(Reading { id, waits: false });
+                    }
+                    _ if uni => self.looks.1 = false,
+                    _ => self.looks.0 = false,
+                }
+            }
+        }
+        let mut reads = Vec::new();
+        for it in &self.reads {
+            let mut it = *it;
+            let mut is_over = false;
+            for _ in 0..MANY {
+                if it.waits || is_over {
+                    break;
+                }
+                match self.conn.lease(it.id, 1) {
+                    Ok(Some(lease)) => {
+                        hash.mark("read");
+                        hash.bytes(self.conn.leased(it.id));
+                        self.conn.give_back(it.id, lease.len, None);
+                        self.got.0 = self.got.0.saturating_add(lease.len as u64);
+                        if lease.fin {
+                            self.got.1 = self.got.1.saturating_add(1);
+                            is_over = true;
+                        }
+                    }
+                    Ok(None) => it.waits = true,
+                    Err(fail) => {
+                        hash.mark("read fails");
+                        hash.fail(fail);
+                        is_over = true;
+                    }
+                }
+            }
+            if !is_over {
+                reads.push(it);
+            }
+        }
+        self.reads = reads;
+        for _ in 0..MANY {
+            if !self.looks.2 {
+                break;
+            }
+            match self.conn.receive_datagram() {
+                Ok(Some(bytes)) => {
+                    hash.mark("datagram");
+                    hash.bytes(&bytes);
+                    self.got.2 = self.got.2.saturating_add(1);
+                }
+                _ => self.looks.2 = false,
+            }
+        }
+    }
+
+    /// One of the application's calls, or its endpoint's.
+    pub fn step(&mut self, operation: u8, a: u8, b: u8, now: u64, hash: &mut Hash) {
+        match operation {
+            0..=7 => self.open(b % 2 == 0, length(a), b % 8 != 7, (b / 64) as i64, hash),
+            8..=11 => {
+                let len = if b % 4 == 3 { 1300 + a as usize } else { a as usize };
+                hash.mark("send datagram");
+                hash.some(match self.conn.max_datagram_size() {
+                    Some(most) => Some(most as u64),
+                    None => None,
+                });
+                hash.done(self.conn.send_datagram(payload(b as u64, len), None, 0));
+            }
+            12 => self.conn.ping(),
+            13 => hash.flag(self.conn.update_keys()),
+            14 => hash.flag(self.conn.set_limits(limits(a, b)).is_ok()),
+            15 => self.conn.set_congestion(now, congestion(a)),
+            16 => self.conn.set_probe_target(pick(&[0, 100_000, 1_000_000], a)),
+            17 => self.is_reading = a % 2 == 0,
+            18 => {
+                // Out of order from what it wrote, as an application does that gives up.
+                if let Some(it) = self.writes.get(a as usize % self.writes.len().max(1)) {
+                    let (id, keep) = (it.id, self.conn.progress(it.id).offset);
+                    hash.done(self.conn.reset(id, if b % 2 == 0 { keep } else { 0 }, varint(b as u64)));
+                }
+            }
+            19 => {
+                if let Some(it) = self.reads.get(a as usize % self.reads.len().max(1)) {
+                    let id = it.id;
+                    hash.mark("stop");
+                    match self.conn.stop(id, varint(b as u64)) {
+                        Ok(()) => hash.word(4),
+                        Err(fail) => hash.fail(fail),
+                    }
+                }
+            }
+            20 => {
+                if let Some(it) = self.writes.get(a as usize % self.writes.len().max(1)) {
+                    let id = it.id;
+                    // `kuic` has no offset beyond what was written.
+                    let offset = self.conn.progress(id).offset.min(b as u64 * 16);
+                    match self.conn.observe_acks(id, offset) {
+                        Some(report) => hash.report(&report),
+                        None => hash.word(0),
+                    }
+                }
+            }
+            21 => self.conn.handle_unreachable(now),
+            22 => self.close(now, a, hash),
+            23 => {
+                hash.mark("quiesce");
+                match self.conn.quiesce(varint(a as u64), &[]) {
+                    Ok(is_over) => hash.flag(is_over),
+                    Err(fail) => hash.fail(fail),
+                }
+            }
+            _ => self.conn.local_address_changed(),
+        }
+        self.follow(now, hash);
+    }
+
+    pub fn close(&mut self, now: u64, code: u8, hash: &mut Hash) {
+        // `kuic` only takes a reason in UTF-8.
+        self.conn.close(now, varint(code as u64), [b'a' + code % 26; 8].to_vec());
+        self.follow(now, hash);
+    }
+
+    pub fn look(&self, hash: &mut Hash) {
+        if let Some(stats) = self.conn.stats() {
+            hash.stats(&stats);
+        }
+        for flag in [self.conn.is_closed(), self.conn.is_drained(), self.conn.owes_close(), self.conn.is_confirmed(), self.conn.resets_at()] {
+            hash.flag(flag);
+        }
+        match self.conn.observed() {
+            Some(at) => hash.address(at),
+            None => hash.word(0),
+        }
+    }
+}
+
+/// Short ones mostly, and some of more than a window.
+fn length(byte: u8) -> usize {
+    if byte < 180 { byte as usize * 7 } else { (byte as usize - 170) * 700 }
+}
+
+pub fn congestion(byte: u8) -> Congestion {
+    match byte % 8 {
+        0..=2 => Congestion::Kbr,
+        3 => Congestion::Bbr3,
+        4 | 5 => Congestion::Cubic,
+        6 => Congestion::Fixed(1 << 20),
+        _ => Congestion::Fixed(5000),
+    }
+}
+
+/// What is on its way.
+#[derive(Clone)]
+#[derive(Drop)]
+struct Flight {
+    to_server: bool,
+    from: u8,
+    to: u8,
+    mark: Option<Mark>,
+    bytes: Vec<u8>,
+}
+
+/// How bad the network is, as one in so many datagrams, or never with 0.
+#[derive(Copy, Clone)]
+pub struct Weather {
+    pub lose: u64,
+    pub repeat: u64,
+    pub damage: u64,
+    pub mark: u64,
+    /// The least and the most that one takes longer.
+    pub delay: u64,
+    pub jitter: u64,
+}
+
+pub fn weather(byte: u8, delay: u8) -> Weather {
+    let (lose, repeat, damage, mark, jitter) = match byte % 16 {
+        0..=5 => (0, 0, 0, 0, 0),
+        6 => (0, 0, 0, 0, 30 * MILLI),
+        7 => (0, 6, 0, 0, 0),
+        8 => (12, 0, 0, 0, 0),
+        9 => (0, 0, 0, 6, 0),
+        10 => (0, 0, 9, 0, 0),
+        11 => (30, 20, 0, 20, 5 * MILLI),
+        12 => (4, 0, 0, 0, 2 * MILLI),
+        13 => (8, 8, 8, 8, 20 * MILLI),
+        14 => (3, 3, 0, 0, 60 * MILLI),
+        _ => (2, 0, 0, 0, 0),
+    };
+    Weather { lose, repeat, damage, mark, jitter, delay: pick(&[10 * MILLI, 25 * MILLI, 2 * MILLI, 150 * MILLI], delay) }
+}
+
+/// The two ends, and all between them.
+#[derive(Drop)]
+pub struct Pair {
+    pub now: u64,
+    pub client: End,
+    pub server: Option<End>,
+    setup: Setup,
+    asks_again: bool,
+    /// Where the client is.
+    pub client_at: u8,
+    v6: bool,
+    pub weather: Weather,
+    draw: Draw,
+    /// By when they arrive, and then by when they left.
+    flights: BTreeMap<(u64, u64), Flight>,
+    sent: u64,
+    /// The next datagrams from an end that nobody gets: from the client, and from the server.
+    pub cuts: (u32, u32),
+}
+
+fn happens(draw: &mut Draw, one_in: u64) -> bool {
+    one_in != 0 && draw.below(one_in) == 0
+}
+
+fn index(draw: &mut Draw, len: usize) -> usize {
+    usize::try_from(draw.below(len as u64)).unwrap_or(0)
+}
+
+/// Changes some bytes, or how many there are.
+fn damage(bytes: &mut Vec<u8>, draw: &mut Draw) {
+    let len = bytes.len();
+    match draw.below(4) {
+        0 => bytes.truncate(index(draw, len)),
+        1 => {
+            for _ in 0..draw.below(60) {
+                bytes.push((draw.next() % 256) as u8);
+            }
+        }
+        _ => {
+            for _ in 0..1 + draw.next() % 3 {
+                let change = 1 + (draw.next() % 255) as u8;
+                if let Some(byte) = bytes.get_mut(index(draw, len)) {
+                    *byte ^= change;
+                }
+            }
+        }
+    }
+}
+
+impl Pair {
+    /// None if the client's settings are refused.
+    pub fn new(client: Setup, server: Setup, weather: Weather, seed: u64, asks_again: bool) -> Option<Pair> {
+        Some(Pair {
+            now: START,
+            client: End::new(START, &client, false, place(SERVER_AT, client.v6), false)?,
+            server: None,
+            setup: server,
+            asks_again,
+            client_at: CLIENT_AT,
+            v6: client.v6,
+            weather,
+            draw: Draw(seed),
+            flights: BTreeMap::new(),
+            sent: 0,
+            cuts: (0, 0),
+        })
+    }
+
+    fn leave(&mut self, at: u64, flight: Flight) {
+        self.flights.insert((at, self.sent), flight);
+        self.sent = self.sent.wrapping_add(1);
+    }
+
+    /// Puts all on its way that an end has to send.
+    fn transmit(&mut self, from_client: bool, hash: &mut Hash) {
+        for _ in 0..MANY {
+            let end = if from_client {
+                &mut self.client
+            } else {
+                match &mut self.server {
+                    Some(it) => it,
+                    None => return,
+                }
+            };
+            let Some(it) = end.conn.transmit(self.now, 10, &mut end.out) else { break };
+            hash.transmit(&it, &end.out);
+            let out = end.out.clone();
+            for bytes in out.chunks(it.segment.max(1)) {
+                self.send(from_client, bytes, it.ecn);
+            }
+        }
+        hash.mark("sent all");
+        let end = if from_client {
+            &mut self.client
+        } else {
+            match &mut self.server {
+                Some(it) => it,
+                None => return,
+            }
+        };
+        end.follow(self.now, hash);
+    }
+
+    fn send(&mut self, from_client: bool, bytes: &[u8], ecn: bool) {
+        let cuts = if from_client { &mut self.cuts.0 } else { &mut self.cuts.1 };
+        if *cuts > 0 {
+            *cuts -= 1;
+            return;
+        }
+        let (from, to) = if from_client { (self.client_at, SERVER_AT) } else { (SERVER_AT, self.client_at) };
+        for _ in 0..4 {
+            let again = happens(&mut self.draw, self.weather.repeat);
+            if !happens(&mut self.draw, self.weather.lose) {
+                let mut bytes = bytes.to_vec();
+                if happens(&mut self.draw, self.weather.damage) {
+                    damage(&mut bytes, &mut self.draw);
+                }
+                let mark = if !ecn {
+                    None
+                } else if happens(&mut self.draw, self.weather.mark) {
+                    Some(Mark::Ce)
+                } else {
+                    Some(Mark::Ect0)
+                };
+                let late = self.draw.below(self.weather.jitter);
+                let at = self.now.saturating_add(self.weather.delay).saturating_add(late);
+                self.leave(at, Flight { to_server: from_client, from, to, mark, bytes });
+            }
+            if !again {
+                return;
+            }
+        }
+    }
+
+    /// The server's host forgot the connection, and says so to the client, by the token of one of its IDs. `noise` is what goes ahead of that.
+    pub fn forget(&mut self, which: u8, noise: u8) {
+        let Some(server) = &self.server else { return };
+        let ids: Vec<&Vec<u8>> = server.ids.values().collect();
+        let Some(id) = ids.get(which as usize % ids.len().max(1)) else { return };
+        let mut bytes = [0x40 | noise % 64; 22].to_vec();
+        bytes.extend_from_slice(&reset_token(id));
+        self.send(false, &bytes, false);
+    }
+
+    pub fn settle(&mut self, hash: &mut Hash) {
+        self.transmit(true, hash);
+        self.transmit(false, hash);
+    }
+
+    fn arrive(&mut self, flight: Flight, hash: &mut Hash) {
+        let Flight { to_server, from, to, mark, bytes } = flight;
+        let mut bytes = bytes;
+        let from = place(from, self.v6);
+        hash.mark("arrives");
+        hash.word(bytes.len() as u64);
+        if !to_server {
+            // Nobody is there any more.
+            if to == self.client_at && self.client.takes(&bytes) {
+                self.client.receive(self.now, from, mark, &mut bytes, hash);
+            }
+            return;
+        }
+        if let Some(server) = &mut self.server {
+            if server.takes(&bytes) {
+                server.receive(self.now, from, mark, &mut bytes, hash);
+            }
+            return;
+        }
+        let first = first(&bytes);
+        if first == First::New && self.asks_again {
+            let at = self.now.saturating_add(self.weather.delay);
+            self.leave(at, Flight { to_server: false, from: SERVER_AT, to: self.client_at, mark: None, bytes: retry() });
+        } else if first != First::Other {
+            let Some(mut server) = End::new(self.now, &self.setup, true, from, first == First::Again) else { return };
+            // If no key opened it, it was damaged.
+            server.conn.receive(&mut bytes, Arrived { remote: from, local: None, mark, at: self.now, stamp: None });
+            let is_real = match server.conn.stats() {
+                Some(stats) => stats.frames_received.crypto != 0,
+                None => false,
+            };
+            hash.flag(is_real);
+            if is_real {
+                server.follow(self.now, hash);
+                self.server = Some(server);
+            }
+        }
+    }
+
+    /// What happens next: a datagram arrives, or a time comes.
+    fn next(&self) -> Option<u64> {
+        let theirs = match &self.server {
+            Some(it) => it.conn.next_timeout(),
+            None => None,
+        };
+        let arrival = match self.flights.first_key_value() {
+            Some((key, _)) => Some(key.0),
+            None => None,
+        };
+        let mut next = None;
+        for it in [self.client.conn.next_timeout(), theirs, arrival] {
+            next = match (next, it) {
+                (Some(a), Some(b)) if a < b => Some(a),
+                (next, None) => next,
+                (_, it) => it,
+            };
+        }
+        next
+    }
+
+    /// Lets time pass until `end`, or until nothing more happens. Does at most so many things.
+    pub fn advance(&mut self, end: u64, turns: u32, hash: &mut Hash) {
+        self.settle(hash);
+        for _ in 0..turns {
+            let Some(at) = self.next() else { break };
+            if at > end {
+                break;
+            }
+            self.now = self.now.max(at);
+            hash.mark("now");
+            hash.word(self.now);
+            let is_arrival = match self.flights.first_key_value() {
+                Some((key, _)) => key.0 <= at,
+                None => false,
+            };
+            if is_arrival {
+                if let Some((_, flight)) = self.flights.pop_first() {
+                    self.arrive(flight, hash);
+                }
+            } else {
+                if is_due(self.client.conn.next_timeout(), self.now) {
+                    self.client.handle_timeout(self.now, hash);
+                }
+                if let Some(server) = &mut self.server {
+                    if is_due(server.conn.next_timeout(), self.now) {
+                        server.handle_timeout(self.now, hash);
+                    }
+                }
+            }
+            self.settle(hash);
+        }
+    }
+
+    pub fn is_over(&self) -> bool {
+        let theirs = match &self.server {
+            Some(it) => it.is_drained,
+            None => true,
+        };
+        self.client.is_drained && theirs
+    }
+
+    pub fn look(&self, hash: &mut Hash) {
+        self.client.look(hash);
+        if let Some(server) = &self.server {
+            server.look(hash);
+        }
+    }
+}
+
+fn is_due(at: Option<u64>, now: u64) -> bool {
+    match at {
+        Some(at) => at <= now,
+        None => false,
+    }
+}
+
+/// What a setup's bytes pick for an end.
+pub fn setup(a: u8, b: u8, c: u8, d: u8, seed: u64) -> Setup {
+    let mut config = crate::hash::config(defaults(), a, b, c);
+    config.congestion = congestion(d);
+    Setup {
+        config,
+        seed,
+        seals: if d / 8 == 31 { 40 } else { 1 << 30 },
+        may_move: d / 64 % 2 == 0,
+        grease: false,
+        v6: d / 128 == 1,
+    }
+}

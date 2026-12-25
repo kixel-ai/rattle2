@@ -143,6 +143,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
         let is_full = self.parts.streams.prepare_transmit(now);
+        // What sending finds held back is a new wait.
+        self.observe(now);
         let (grease, limits) = match &self.names.peer {
             Some(peer) => (peer.grease, peer.frequency),
             None => (false, None),
@@ -162,7 +164,6 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             udp: &mut self.stats.sent,
         };
         let outcome = self.core.transmit(now, &header, datagrams, is_full, lent, out);
-        self.observe(now);
         let Some(fault) = outcome.fault else { return (outcome.transmit, false) };
         let (code, reason) = fault.reason();
         self.end(now, Lost::Fault(TransportError::new(code, reason)));
@@ -238,7 +239,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     pub fn update_keys(&mut self) -> bool
         ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
-        self.core.update_keys(&mut self.session)
+        self.core.life().state().is_established() && self.core.update_keys(&mut self.session)
     }
 
     /// Queues a datagram, for which others that wait may go. Says whether it's still there after that, or None if it's too long for the path,
@@ -287,5 +288,28 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         }
         self.parts.streams.waits.wake_for(Wake::Transmit);
         Ok(())
+    }
+
+    /// Changes the congestion controllers, also those of now.
+    pub fn set_congestion(&mut self, now: Instant, controllers: F)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+    {
+        self.controllers = controllers;
+        self.core.set_congestion(now, &self.parts.frequency, &mut self.random, &mut self.controllers);
+        self.probe.restart();
+        // The new window and pacer may let go what the old ones held back.
+        self.parts.streams.waits.wake_for(Wake::Transmit);
+    }
+
+    /// Fills what the application leaves of this rate, in bytes a second, with data that is in flight, while the controller looks for more.
+    /// 0 is off, as at first.
+    pub fn set_probe_target(&mut self, bytes_per_second: u64)
+        ensures core { self.new.core ≡ self.old.core }
+    {
+        self.probe.set_target(bytes_per_second);
+    }
+
+    pub fn probe_target(&self) -> u64 {
+        self.probe.target()
     }
 }

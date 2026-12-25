@@ -1,0 +1,21 @@
+-- What the loops over a packet's bytes keep true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_crypto.crate.given use keys-is_retry-given, keys-is_sum-given, keys-sum-given
+from Rattle.kuic_crypto.specs use is_sum, nonce, sum
+from RattleGenerated.Prelude use drop, length, take, ◌-◌, ◌≡◌
+
+abbrev pub keys-sum {𝓁} : keys-sum-given {𝓁, _}
+keys-sum = record {
+  bytes = λ now. sum now.sum now.bytes-iterator ≡ sum (nonce now.args.secret now.args.path.field-0 now.args.number) now.args.bytes.now
+}
+
+abbrev pub keys-is_sum {𝓁} : keys-is_sum-given {𝓁, _}
+keys-is_sum = record { tag = λ now. is_sum now.left now.tag-iterator ≡ is_sum now.args.sum now.args.tag.now }
+
+abbrev pub keys-is_retry {𝓁} : keys-is_retry-given {𝓁, _}
+keys-is_retry = record {
+  cid = λ now. sum now.sum now.cid-iterator ≡ sum 0 now.args.dst_cid.now;
+  bytes = λ now. sum now.sum now.bytes-iterator ≡ sum (sum 0 now.args.dst_cid.now) (take now.end now.args.packet.now)
+}

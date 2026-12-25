@@ -47,7 +47,7 @@ pub fn read<H, S: PacketKey, O, N: Session<H, S, O>>(
         return Err(TransportError::new(Code::CRYPTO_BUFFER_EXCEEDED, ""));
     }
     let mut is_known = false;
-    'chunks: while let Some(chunk) = stream.read(usize::MAX) {
+    'chunks: while let Some(chunk) = stream.read(u32::MAX as usize) {
         is_known |= session.read(space, &chunk)?;
     }
     Ok(is_known)

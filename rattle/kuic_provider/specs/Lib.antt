@@ -1,0 +1,21 @@
+-- What the Rust answers, of which no proof may know more than that it depends on nothing else. So neither is `unfoldable`.
+mod specs where
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use Bool, List, None, Option, false, refl, ◌≡◌
+
+pub is_right : (tls : ℕ) (dst_cid packet : List ℕ) → Bool
+is_right tls dst_cid packet = false
+
+pub opens : (key path number header_len : ℕ) (packet : List ℕ) → Option ℕ
+opens key path number header_len packet = None
+
+-- What the bodies of this crate give, which the Rust doesn't. Only the proof of this crate may use these two: elsewhere they would prove things
+-- of a cipher that opens nothing.
+pub stub_is_right : (tls : ℕ) (dst_cid packet : List ℕ) → false ≡ is_right tls dst_cid packet
+unfolding is_right
+stub_is_right tls dst_cid packet = refl
+
+pub stub_opens : (key path number header_len : ℕ) (packet : List ℕ) → None ≡ opens key path number header_len packet
+unfolding opens
+stub_opens key path number header_len packet = refl

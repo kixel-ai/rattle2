@@ -2847,7 +2847,7 @@ All this says nothing of longer tracks, of two tracks at once, or of a delivery 
 
 [Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through. [A fourth](rattle/moq_session/src/naming.rt), 5,000 more, changes the tracks of a few broadcasts, and who lists them. A copy that the subscriber keeps from the news has to be what the publisher has. [A fifth](rattle/moq_session/src/framing.rt), 5,000 more in release and 1,000 in debug, has a track of any kind, with or without times, compression and payloads, whose groups say where they end or don't. Every group that arrives has to be the one that was written. Half of the subscribers have an engine without room for the track. They may lose groups, and still have to come to rest within a few seconds. [A sixth](rattle/moq_session/src/feeding.rt), 5,000 more, trades datagrams on tracks that come, change their priority, lose their rights and end, over a transport that loses, repeats and swaps them and whose limit changes. [A seventh](rattle/moq_session/src/serving.rt), 5,000 more, is a peer that asks for ranges and changes them, while groups come late, out of order, or not at all, get old, and are aborted or evicted, and few of them can have a stream. [A model](rattle/range_checks/src/audit.rt) has all that the peer was told, and knows what it may expect: one answer for each range, one stream or one word for each group, for the right reason and not too late, the most urgent group first, and the end of each group that a range cuts short. The same scripts run once more on a track with times, where a group also says until when it goes, and gets too old by the media. Besides, [every script of four steps](generated/moq_session/tests/ranges.rs) out of eleven runs, in three settings.
 
-**It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, start at a time, update, unsubscribe and refuse. `moq-net`'s subscriber asks ours for several ranges, and gets each group once. [One scripted peer](parity/wire/tests/session/ranges.rs) asks both publishers for the same ranges of the same track, by hand and at random, and changes them. They say the same, but for differences that the test names. Of several broadcasts of a path, each gets the one that it names. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire. Each also lists the tracks of the other, with what they say of themselves, as they come, finish or go, across one of `moq-net`'s relays, and up to the limit of either. What was listed can be read. Datagrams go both ways, of up to the largest size, until the track ends, the subscriber leaves or the rights do. An identity that a session minted stays one, whether we list such a broadcast or announce it further.
+**It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, start at a time, update, unsubscribe and refuse. `moq-net`'s subscriber asks ours for several ranges, and gets each group once. [One scripted peer](parity/wire/tests/session/ranges.rs) asks both publishers for the same ranges of the same track, by hand and at random, and changes them. They say the same, but for differences that the test names. On a track with times, only eleven cases by hand compare them. Of several broadcasts of a path, each gets the one that it names. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire. Each also lists the tracks of the other, with what they say of themselves, as they come, finish or go, across one of `moq-net`'s relays, and up to the limit of either. What was listed can be read. Datagrams go both ways, of up to the largest size, until the track ends, the subscriber leaves or the rights do. An identity that a session minted stays one, whether we list such a broadcast or announce it further.
 
 [Random tracks](parity/wire/tests/session/frames.rs) go between the two in each direction: with any timescale or none, compressed or not, with payloads or headers alone, in slabs of several sizes, and with holes between the groups. Each frame, time, size and end has to arrive, without anybody waiting for a timer. A run has 150 in each direction, and 200,000 passed once.
 
@@ -2916,7 +2916,7 @@ A review found two more:
 - A group that got too old just as the peer's stream had no room left was never named.
 - A live join that goes further back than the first group started with a group that never was, and no test had looked at that. Now the model and the random talks with `moq-net` do.
 
-Ranges on a track with times brought six more. The [random scripts](rattle/moq_session/src/serving.rt) found all but the last, which came up beside the draft:
+Ranges on a track with times brought seven more. The [random scripts](rattle/moq_session/src/serving.rt) found the first five, and a look at the draft the sixth:
 
 - **A subscription never ended.** The keys that a group on its way could still account for weren't looked at again once that group was lost.
 - The same happened to keys past the newest group once a group before them ended without a word on where it ends.
@@ -2924,8 +2924,9 @@ Ranges on a track with times brought six more. The [random scripts](rattle/moq_s
 - A stream that ended could still get a new priority.
 - A group that was evicted while it was the newest never got too old, so its stream kept a priority that no range asked for.
 - A gap that the publisher declared was named as dropped, not as skipped.
+- **All gaps were named at once, before the groups between them went out.** Our subscriber tells 64 runs of keys apart, so it gave up a group that was still to come. A test of slow groups found that one.
 
-So the proof kept out panics, endless loops and buffers without a bound, and none of these 53, which are about what a session should say and when.
+So the proof kept out panics, endless loops and buffers without a bound, and none of these 54, which are about what a session should say and when.
 
 Announcements had twelve mistakes that the proof allowed as well. Talks with `moq-net`, the scripts and the model found five:
 
@@ -2966,10 +2967,10 @@ Datagrams had one that the proof allowed, and the random scripts found it: **no 
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 140,116 | 34,301 | −76% | 21,250 |
-| 30 of 64 B | 472,995 | 85,181 | −82% | 70,913 |
-| 30 of 1200 B | 476,435 | 267,274 | −44% | 141,370 |
-| 30 of 1200 B, each as it comes | 1,276,170 | 442,390 | −65% | 184,210 |
+| 1 of 64 B | 140,116 | 36,942 | −74% | 23,740 |
+| 30 of 64 B | 472,995 | 87,547 | −81% | 73,131 |
+| 30 of 1200 B | 476,435 | 272,112 | −43% | 144,979 |
+| 30 of 1200 B, each as it comes | 1,276,170 | 453,062 | −64% | 189,361 |
 
 These don't do the same work. `moq-net` also has statistics, and works across threads. Times and compression aren't in use here. That a session knows of them costs a group of small frames 1% to 2%, most of it once for each group, and one of large frames nothing. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 
@@ -2977,13 +2978,13 @@ These don't do the same work. `moq-net` also has statistics, and works across th
 
 | Ranges | 1 | 16 | 200 |
 |---|---:|---:|---:|
-| A group | 37,000 | 65,000 | 420,000 |
-| An update that retunes one | 17,000 | 37,000 | 454,000 |
-| One that removes one and adds another | 27,000 | 48,000 | 428,000 |
+| A group | 37,000 | 66,000 | 419,000 |
+| An update that retunes one | 18,000 | 37,000 | 449,000 |
+| One that removes one and adds another | 28,000 | 49,000 | 430,000 |
 
 So a session [has a limit](rattle/session_ranges/src/budget.rt), `Config.ranges`, by default 256 beyond the first of each subscription. A SUBSCRIBE or an update that goes past it ends that subscription with NOT_SUPPORTED.
 
-**Ranges.** A group goes out for the most urgent range that still wants it, by that one's priority and order, also after an update: `Event::Priority` then says how urgent its stream is now. Only what live joins alone want gets too old, by the largest max age among them. A gap that nobody declared isn't named while the track goes on, since a group may still come there. `Event::Wanted` says that a subscriber wants a new group, if the track's [`Info`](rattle/moq_session/src/edge.rt) offers a refresh.
+**Ranges.** A group goes out for the most urgent range that still wants it, by that one's priority and order, also after an update: `Event::Priority` then says how urgent its stream is now. Only what live joins alone want gets too old, by the largest max age among them. A gap that nobody declared isn't named while the track goes on, since a group may still come there. A gap is named only once the group before it went out or has a name, so a subscriber has few runs of keys to tell apart. On a track with times a live join goes back by the media, a group is named with all of its time, and keys that a group before them may still account for wait for that. `Event::Wanted` says that a subscriber wants a new group, if the track's [`Info`](rattle/moq_session/src/edge.rt) offers a refresh.
 
 **A subscriber without room** leaves a group's bytes to its stream, whose flow control then holds the publisher back. Only a group that gets nowhere for a second is lost, as `EVICTED`.
 

@@ -1,7 +1,7 @@
 //! The calls in `mir/calls.txt`, which the tests of `mir2js` make again.
 
 use crate::maps::{Names, Numbers, Pairs};
-use crate::shared::owners;
+use crate::shared::{owners, swapped};
 use record::{Log, Show, call, shown};
 
 struct Here;
@@ -51,5 +51,6 @@ pub fn script() -> String {
     for count in [0u32, 1, 2, 5] {
         call!(log, owners(count));
     }
+    call!(log, swapped(100));
     log.into_text()
 }

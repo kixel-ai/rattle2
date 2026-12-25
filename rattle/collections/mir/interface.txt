@@ -5,6 +5,11 @@ public_fn collections::maps::mix {
     parameter word "u32"
     result "u32"
 }
+public_fn collections::maps::short {
+    doc All numbers here are short.
+    parameter it "u64"
+    result "u32"
+}
 public_impl collections::maps "Key" for "u64"
 public_impl collections::maps "Key" for "(i64, u64)"
 public_impl collections::maps "Key" for "String"
@@ -220,6 +225,11 @@ public_fn "collections::maps::impl-Names::drain" {
 }
 public_fn collections::shared::owners {
     doc Makes and drops owners of one value, and says after each whether it has only one. Only that one can change it.
+    parameter count "u32"
+    result "u32"
+}
+public_fn collections::shared::swapped {
+    doc Swaps two of those again and again, and changes the one that is first each time.
     parameter count "u32"
     result "u32"
 }

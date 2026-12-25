@@ -19,7 +19,7 @@ fn pick(state: u32, count: u32) -> u32 {
 }
 
 /// All numbers here are short.
-fn short(it: u64) -> u32 {
+pub fn short(it: u64) -> u32 {
     u32::try_from(it).unwrap_or(u32::MAX)
 }
 

@@ -176,3 +176,4 @@
 {"call":"owners","args":[1],"result":3800339839}
 {"call":"owners","args":[2],"result":852857145}
 {"call":"owners","args":[5],"result":775430647}
+{"call":"swapped","args":[100],"result":3647858176}

@@ -1,6 +1,6 @@
-//! A value with several owners.
+//! A value with several owners, and values that change places.
 
-use crate::maps::mix;
+use crate::maps::{mix, short};
 use std::sync::Arc;
 
 /// Makes and drops owners of one value, and says after each whether it has only one. Only that one can change it.
@@ -24,4 +24,25 @@ pub fn owners(count: u32) -> u32 {
     let last = first.clone();
     hash = mix(hash, Arc::into_inner(first).is_some() as u32);
     mix(hash, Arc::into_inner(last).unwrap_or(0))
+}
+
+/// Rattle swaps values of more than 128 bytes in a way of its own.
+#[derive(Drop)]
+struct Large {
+    name: String,
+    words: [u32; 40],
+}
+
+/// Swaps two of those again and again, and changes the one that is first each time.
+pub fn swapped(count: u32) -> u32 {
+    let mut one = Large { name: String::from("one"), words: [1; 40] };
+    let mut other = Large { name: String::from("another"), words: [2; 40] };
+    let mut hash = 0;
+    for it in 0..count {
+        let index = (it % 40) as usize;
+        one.words[index] = it;
+        std::mem::swap(&mut one, &mut other);
+        hash = mix(mix(hash, short(one.name.len() as u64)), one.words[index]);
+    }
+    hash
 }

@@ -666,21 +666,32 @@ fn who_comes_back_to_a_track_that_ended_hears_so() {
 fn a_track_can_end_before_a_range_that_got_none() {
     let mut talk = Talk::new();
     talk.has(&[0]);
-    let until = Want {
-        end: Some(7),
+    talk.world.publisher.groups.get_mut(&0).unwrap().end = 2;
+    let from = |at, end| Want {
+        from: From::Time(at),
+        end,
         ..Want::ALL
     };
-    let first = talk.come(0, until);
+    let first = talk.come(0, Want::ALL);
     talk.start(0, 0, 0);
     talk.send(0, &[0]);
-    talk.lose(0, SKIP, 1, 8, 0);
     assert_eq!(talk.read(first), [0]);
-    assert!(talk.is_over(first), "it is through its range");
-    let second = talk.come(0, Want::ALL);
-    talk.world.publisher.end = Some(1);
-    talk.world.publisher.start(1, 0, None);
-    talk.world.publisher.say_end(1);
+    talk.change(first, Some(from(4, Some(7))));
+    let sub = talk.subs() - 1;
+    let range = talk.asks(sub).len() - 1;
+    talk.world.publisher.start(sub, range, None);
     talk.settle();
-    assert_eq!(talk.read(second), [0]);
-    assert!(talk.is_over(second));
+    // The track is at 8 now, and what is between may still come for these.
+    talk.come(0, from(2, None));
+    let last = talk.come_unheard(0, Want::ALL);
+    let sub = talk.subs() - 1;
+    talk.world.publisher.end = Some(2);
+    talk.world.publisher.start(sub, 0, None);
+    talk.settle();
+    let wider = talk.asks(sub).len() - 1;
+    talk.world.publisher.start(sub, wider, Some(0));
+    talk.world.publisher.say_end(sub);
+    talk.settle();
+    assert_eq!(talk.read(last), [0], "{:?}", talk.asks(sub));
+    assert!(talk.is_over(last));
 }

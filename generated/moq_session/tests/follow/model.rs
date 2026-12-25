@@ -176,7 +176,10 @@ impl Model {
         if !self.scene.is_info_late {
             let publisher = &self.world.publisher;
             let unread = publisher.unread().into_iter();
-            for stream in unread.filter(|it| publisher.is_info(*it)).collect::<Vec<_>>() {
+            for stream in unread
+                .filter(|it| publisher.is_info(*it))
+                .collect::<Vec<_>>()
+            {
                 // It asks and ends its side, and hears the answer.
                 while self.world.publisher.unread().contains(&stream) {
                     let read = self.world.publisher.read(stream);
@@ -519,7 +522,12 @@ fn an_empty_track_ends() {
 #[test]
 fn who_comes_after_the_end_hears_so() {
     holds(Scene {
-        says: &[Say::Come(FIRST), Say::Leave(0), Say::Come(SECOND), Say::Change(1, Some(Want::ALL))],
+        says: &[
+            Say::Come(FIRST),
+            Say::Leave(0),
+            Say::Come(SECOND),
+            Say::Change(1, Some(Want::ALL)),
+        ],
         before: 1,
         ..STILL
     });

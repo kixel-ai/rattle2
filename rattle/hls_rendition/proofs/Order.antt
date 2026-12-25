@@ -428,7 +428,7 @@ listed-playlist it all listed left end sequence discontinuity tracks sound same 
       most = counted-rows it tracks sound;
     }
 
-each-at : {A : Type 0} {Is : A → Type 0} (list : List A) (at : ℕ) {it : A} → Each Is list → get_elem? list at ≡ Some it → Is it
+pub each-at : {A : Type 0} {Is : A → Type 0} (list : List A) (at : ℕ) {it : A} → Each Is list → get_elem? list at ≡ Some it → Is it
 each-at [] at _ is = absurd (cc (is))
 each-at {Is = Is} (one ∷ list) zero (here, _) is = subst Is (ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is) here
 each-at (one ∷ list) (suc at) (_, rest) is = each-at list at rest is

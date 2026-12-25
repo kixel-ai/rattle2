@@ -4147,12 +4147,12 @@ What differs from moq-webrtc:
 
 ## HLS playlists
 
-What [`moq-hls`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-hls/src/export) decides as it serves one rendition of a broadcast: which segment each group is in, which segments and parts a playlist has, what it says, when a request for it waits, and how it goes on when the publisher replaces the track or restarts. HTTP, storage and tasks stay in Rust, and so does cutting media into parts: the port is told of each part, and only its length.
+What [`moq-hls`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-hls/src/export) decides as it serves one rendition of a broadcast: which segment each group is in, which segments and parts a playlist has, what it says, when a request for it waits, how it goes on when the publisher replaces the track or restarts, and what a recording of it reads. HTTP, storage and tasks stay in Rust, and so does cutting media into parts: the port is told of each part, and only its length.
 
 - [`hls_grid`](rattle/hls_grid/src): the grid that all renditions of a broadcast cut at, and the segment that a group's timestamps give it
 - [`hls_window`](rattle/hls_window/src): the segments that a playlist has, and those that a recording may still read
 - [`hls_escape`](rattle/hls_escape/src), [`hls_playlist`](rattle/hls_playlist/src) and [`hls_mpd`](rattle/hls_mpd/src): text in URLs, quotes and XML, both HLS playlists, and the DASH manifest
-- [`hls_rendition`](rattle/hls_rendition/src): the tracks that one playlist goes through. A linear `Claim` hands the numbers, the groups and the count of discontinuities from each to the next
+- [`hls_rendition`](rattle/hls_rendition/src): the tracks that one playlist goes through. A linear `Claim` hands the numbers, the groups and the count of discontinuities from each to the next. A [`Recording`](rattle/hls_rendition/src/recording.rt) is a place in all of them
 - [`hls_parts`](rattle/hls_parts/src): the parts of low-latency HLS, those of the segment that isn't complete too, and what a blocking reload gets. Only the last three target durations have parts
 - [`sha256`](rattle/sha256/src): the hash that names a segment which a replacement cut short, **proven** to be [what FIPS 180-4 says](rattle/sha256/specs/Lib.antt). [`snek_key`](rattle/snek_key/src) uses it too
 - [`hls_export`](rattle/hls_export/src): all of them as one `Rendition`, and the `Counts` of discontinuities by name. This is the program that we translate
@@ -4174,6 +4174,15 @@ for (id, _) in it.cutting() {              // those to cut, the one that isn't c
 let (id, starts, served) = hls_export::part_groups(&it, tag, 7)?; // what to fetch for the URL of a part: Whole, SoFar or ButLast
 let answer = it.reload(Some(hls_export::request(7, Some(2), epoch))); // Wait, Ready or TooFar, for `_HLS_msn=7&_HLS_part=2`
 let text = it.media_playlist(clock, query, Some(LowLatency { hold_back, is_delta }));
+
+// A recording, from the oldest segment that there is. It goes on through each track that comes.
+let mut recording = it.record();
+while let Found::Ready = it.next(&mut recording) { // else Pending, Lost if it was too slow, or how the last track ended: Done or Failed
+    let row = hls_export::recorded(&it, &recording, clock)?; // its source, groups and times
+    hls_export::emit(&mut recording);      // or skip, if the track no longer serves these groups
+}
+// It is complete at Done or Failed, but only once the catalog has dropped the rendition or ended. Until then it may name another track.
+let ids = it.sources();                    // the sources that something may still be fetched from. Drop any other
 ```
 
 | Claim | How we know |
@@ -4191,28 +4200,44 @@ let text = it.media_playlist(clock, query, Some(LowLatency { hold_back, is_delta
 | [`groups`](rattle/hls_export/src/export.rt) names the source that the groups of a URL are to be fetched from, which may be one that was replaced since ([`Fetches`](rattle/hls_export/specs/Lib.antt)) | **Proven** |
 | [`part_groups`](rattle/hls_export/src/export.rt) names the same for the URL of a part. That URL has all parts of a segment, or those so far while it isn't complete. If another track then cut the segment short, that is listed under another URL, and the old one still has all parts but the last ([`FetchesPart`](rattle/hls_export/specs/Lib.antt)) | **Proven**, and that it misses no listed segment, by its URL or by the one before a cut. That it finds the one that isn't complete is **tested** |
 | **A count of discontinuities never goes down.** Over any number of calls, a later segment never has fewer than an earlier one, and has more if the publisher restarted in between ([`Counts`](rattle/hls_rendition/lemmas/Counts.antt)). A rendition that comes back under its old name goes on from that name's count, which stays while [a rendition has the name](rattle/hls_export/src/counts.rt) | **Proven**, up to 2^64 − 1. That the caller tells `Counts` of each rendition is up to it |
-| Each segment in the DASH manifest starts where one of the newest track does, so `segment_at` finds it | **Proven** |
+| Each segment in the DASH manifest starts where one of the newest track does. [`groups_at`](rattle/hls_export/src/export.rt) misses no segment with that start and tag, also once another track replaced its own ([`FetchesAt`](rattle/hls_export/specs/Lib.antt)) | **Proven** |
+| A playlist that has `EXT-X-ENDLIST` gets no more segments, unless the catalog names another track for it | **Tested** only |
 | **Each part belongs to one segment.** Its parts are kept under the segment's URL and first group, at most once for a number, and by a name that no other segment ever gets. The groups to cut are those of that segment ([`FetchesCut`](rattle/hls_export/specs/Lib.antt)), and a playlist has all of its parts or none, or those so far while it isn't complete ([`Lists`](rattle/hls_export/specs/Lib.antt), [`Shows`](rattle/hls_parts/specs/Lib.antt)) | **Proven**, of what is handed to the writer. That its lines say so is **tested**, and that the caller cuts those groups is up to it |
 | **Parts only come at the end.** Over any number of calls, a segment keeps the parts that it had, and gets none once it has them all. Only one whose media is lost, or that has too many, loses them ([`Names`](rattle/hls_parts/lemmas/Names.antt)) | **Proven**, for as long as it has its name. That a listed segment keeps its name is **tested** |
 | **A segment that isn't complete stays what it is.** Whatever the grid hears next, it keeps its number and its groups and may get more. What is listed next is its own: media with all of those groups, a gap if some went missing, or a reset ([`Opens`](rattle/hls_grid/lemmas/Opens.antt)). A playlist has its parts only if no group is missing at its start | **Proven**, for streams of any length. That is about the grid. That the row in the playlist then has those groups, or the first of them under a URL of its own if another track took over, is **tested** |
 | A playlist with parts leaves out only gaps, and segments that still wait for theirs. One that isn't complete comes right after the last one listed ([`Shows`](rattle/hls_parts/specs/Lib.antt)) | **Proven** |
 | **A reload gets what it asked for.** While more is to come, `Ready` says that the segment or part, or a later one, is there. `TooFar` says that it is after the next two segments, or after the next part. `Wait` says that it isn't there, that its init segment isn't, or that the parts have yet to catch up ([`Answers`](rattle/hls_parts/specs/Lib.antt)) | **Proven**, of the segments and parts as they last followed. When a request that names no segment waits, and that each wait ends, is **tested** |
 | At most 257 segments have parts, each at most 65,536 ([`AreCuts`](rattle/hls_parts/specs/Lib.antt)) | **Proven** |
-| A recording gets each segment with media of one track once and in order, or hears that it lost some | **Proven**, of [`Cursor`](rattle/hls_window/src/cursor.rt), which Rust can't call yet |
+| **A recording gets each segment once and in order, over all tracks.** Whatever happens in between, it misses none with media without hearing `Lost`. Once the last track is over, it hears so after at most as many segments as there still are ([`Recorded`](rattle/hls_rendition/lemmas/Recorded.antt)) | **Proven**, until all segments were dropped 2^64 − 1 times. That it only hears `Lost` if media is gone is **tested** |
+| **A slow recording holds nothing back.** Nothing but itself knows its place. At most 256 tracks that left the playlist stay, and none goes before the media after it would have pushed its last segment out of a single track's window ([`Forgets`](rattle/hls_rendition/specs/Lib.antt)) | **Proven**. That it then goes, and what `sources` says, is **tested** |
 | **No text of a catalog gets out of its place**, whatever its bytes. A name in a URL is only unreserved characters and `%`. One in quotes has no quote and no control character. A playlist has no URL but those of its renditions, and a line that isn't one starts with `#`. In the manifest, each name stays in its attribute, and each `&` there starts one of XML's five references | **Proven**, for [every string](rattle/hls_escape/src/text.rt) and for the whole [multivariant playlist](rattle/hls_playlist/src/master.rt), [media playlist](rattle/hls_playlist/src/media.rt) and [manifest](rattle/hls_mpd/src/mpd.rt) |
 | Names in one group of audio differ | **Tested** only |
-| All of it does the same as moq-hls | **Tested** by [`just parity hls_export`](parity/hls/src): a million random scripts of each of seven kinds give the same bytes, parts and reloads among them |
-| So it does on live broadcasts | **Tested** by [`just hls-export-tests`](parity/hls/lockstep). It runs moq-hls's own 403 tests of all but its import, and 1,000 random broadcasts whose tracks are sparse, stall, go back, fail, are replaced, dropped and brought back, or change their picture's size, while the publisher restarts. The port follows each playlist through all of that. It gets each part that moq-hls cuts, and answers each reload. Playlists, manifests, URLs, the groups of each segment and the timeline were the same in all of 1,115,410 comparisons |
+| All of it does the same as moq-hls | **Tested** by [`just parity hls_export`](parity/hls/src): 200,000 random scripts of each of seven kinds give the same bytes, with parts, reloads and recordings among them. Of 14 mistakes that we planted, the rarest shows in one of 4,000 |
+| So it does on live broadcasts | **Tested** by [`just hls-export-tests`](parity/hls/lockstep). It runs moq-hls's own 403 tests of all but its import, and 1,000 random broadcasts whose tracks are sparse, stall, go back, fail, are replaced, dropped and brought back, or change their picture's size, while the publisher restarts. The port follows each playlist through all of that. It gets each part that moq-hls cuts, and answers each reload. Playlists, manifests, URLs, the groups of each segment and the timeline were the same in all of 1,115,298 comparisons. Recordings aren't in these |
 
-**The Rust is tested** on [1,667 recorded scripts](rattle/hls_export/moq.txt), whose 1,492 different inputs Rattle's interpreter answers too: all give the same in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 40th of the short ones, and one with parts. On those scripts it runs 0.47 times the instructions of moq-hls, by `just rs-bench hls_export`: from 0.16 times for those with parts to 0.87 for the grid alone. That is measured, scripts included, and not proven.
+**The Rust is tested** on [1,669 recorded scripts](rattle/hls_export/moq.txt), whose 1,494 different inputs Rattle's interpreter answers too: all give the same in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 40th of the short ones, one with parts and one with a recording. On those scripts it runs 0.49 times the instructions of moq-hls, by `just rs-bench hls_export`: from 0.18 times for those with parts to 0.95 for the grid alone. That is measured, scripts included, and not proven.
 
-**What isn't here yet:** [the rest of the export](quest/m11/moq-media-packaging/hls-export.md). That is which renditions a request includes, and recordings that go on across tracks. In the live broadcasts, the port left 75 of 2,970 playlists before their end: 43 because a replaced track of moq-hls set the part target, 11 because of another rendition of the same name, and 21 because moq-hls may not read the track or stopped before it ended, or a test ended or emptied it by hand.
+**What isn't here yet:** [the rest of the export](quest/m11/moq-media-packaging/hls-export.md). That is which renditions of other broadcasts a request includes, and what moq-hls's driver decides. In the live broadcasts, the port left 75 of 2,970 playlists before their end: 43 because a replaced track of moq-hls set the part target, 11 because of another rendition of the same name, and 21 because moq-hls may not read the track or stopped before it ended, or a test ended or emptied it by hand.
+
+**What a server asks for.** With these crates it can answer for media playlists and manifests, and find each segment by its number, its time or as parts, also of a track that was replaced. The rest is still up to the caller:
+
+- which renditions `master.m3u8` and `manifest.mpd` have, when these wait, and all of `@…/include/…`
+- reading `_HLS_msn`, `_HLS_part` and `_HLS_skip` from a query, and leaving them out of the one that goes into URLs
+- the `EXT-X-RENDITION-REPORT` lines, from each rendition's `last_part`, and `hold_back`, from the longest `part_target_so_far`
+- the run in a segment's URL, which has to be the one that it gave to `label`
+- waiting for a segment that isn't listed yet: `groups` says `None` for one that never comes too
+- the init segment for a hash, of the sources that `sources` names, and byte ranges
 
 A few things differ from moq-hls:
 
 - Times on the grid are nanoseconds in 128 bits, so none is out of range.
 - A segment that starts more than 2^64 milliseconds after zero isn't in the DASH manifest. moq-hls cuts that number off. The same goes for a duration of more than 584 years.
-- A rendition fails after 2^64 segments, instead of counting on. All of a playlist ends after 2^64 tracks.
+- All of a playlist ends after 2^64 tracks.
+- A playlist doesn't have `EXT-X-ENDLIST` while its last segment is still to come. If the catalog drops a rendition just after it replaced the track, moq-hls ends the playlist first and lists that segment after it, which no player sees. So our copy of it [waits for the older track](parity/hls/patch.sh).
+- A recording has one place in all tracks, by segment number. moq-hls gives a cursor for each track, and its caller goes from one to the next, as moq-cli does. The two differ as follows:
+  - Ours starts with the oldest segment that there is, also of a replaced track, and moq-hls's with the newest track's.
+  - Ours goes on after a track that failed if another replaced it, as the playlist does. In moq-cli the whole recording fails.
+  - If a track starts at a lower number than the last one ended at, ours hears `Lost`. That takes a failed track, a restart and a change of the picture's size at once. moq-cli goes on.
 - A playlist counts its own discontinuities. In moq-hls, renditions of one name share a count, so a new one also counts what an old one that a recording still reads ran into.
 - A segment has parts if none of its media was in the segment before it. moq-hls compares the two in different units and [skips that check](parity/hls/patch.sh) for most tracks, so our copy of it has that line changed.
 - The index of parts follows only when it is told to, as moq-hls's task does. A replaced track of moq-hls goes on for a moment, and may still set the part target that its successor shares.

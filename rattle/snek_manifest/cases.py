@@ -30,7 +30,9 @@ TABLES = [
     ["[c]", ['opaque = ["a"]', 'sources = ["a.c"]', 'host = ["a"]', 'interpreted = ["a"]', 'calls = "a"', 'shown = ["a"]']],
     ["[c.exports]", ['f = "a::f"', 'e = "a::e"']],
     ["[c.imports]", ['g = "a::g"']],
-    ["[js]", ['refused = ["a"]']],
+    ["[js]", ['refused = ["a"]', 'calls = "a::e"']],
+    ["[js.exports]", ['"a::f" = "f"', '"a::e" = "e"']],
+    ["[js.vec]", ['any = ["a::g"]', 'copy = ["a::h"]', 'other = ["a::i"]', 'copied = ["u8"]', 'moved = ["a::T"]']],
     ["[foreign]", ['image = "rattle/link.sh"', 'sources = ["a", "b/c"]', 'axioms = "axioms.txt"', "stack = 65536"]],
     ["[oracle]", ['harness = "a/b"', 'checkout = "moq.main"', 'answers = "a.txt"', "count = 3", 'profile = "p"', 'test = "t"']],
     ["[oracle]", ['harness = "a/b"', 'ported = ["moq.main", "moq.old"]']],
@@ -49,7 +51,7 @@ def crate(earlier, chance):
     if some(chance):
         deps.append(random.choice(["a", "b", "no", "x/c", "d"]))
     lines = ["", [f"deps = [{', '.join(f'{chr(34)}{it}{chr(34)}' for it in deps)}]"] if deps or some(0.5) else []]
-    kind = random.choice(["rs", "rs", "c", "foreign", "none", "any"])
+    kind = random.choice(["rs", "rs", "c", "js", "foreign", "none", "any"])
     if kind == "rs":
         lines += RS
     for table in TABLES:

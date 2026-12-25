@@ -7,7 +7,7 @@ from Rattle.snek_tables.specs.Lemmas.Places use Good, Headed, NotTop, Whole, bot
 from Rattle.snek_tables.specs.Places use Heads, Sets, SetsBelow, header, line, names_of, ref, rows_as, written
 from Rattle.snek_tables.specs.Sections use Apart, AreSame, if_one, keys, name, number, section, tables
 from Rattle.snek_tables.types use
-    All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, Imports, Js, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top, Upstream, Upstreams, Wrappers,
+    All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, Imports, Js, JsExports, JsVec, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top, Upstream, Upstreams, Wrappers,
     keys-Of as Of, keys-Table as Table, sections-Name as Name, sections-Row as Row, sections-Section as Section
 from Rattle.snek_toml.types use Item, Set, Table as Header, lines-Line as Line, lines-Value as Value, lines-What as What
 from RattleGenerated.Prelude use None, Option, Some, ⊤
@@ -161,7 +161,9 @@ names_by number text =
       cond (eqb number 12) (names_of Prover) (
       cond (eqb number 13) (names_of Stdlib) (
       cond (eqb number 14) (names_of Upstreams) (
-      cond (eqb number 15) (names_of (Upstream text)) ( names_of (Pins text)))))))))))))))))
+      cond (eqb number 15) (names_of (Upstream text)) (
+      cond (eqb number 16) (names_of (Pins text)) (
+      cond (eqb number 17) (names_of JsExports) (names_of JsVec))))))))))))))))))
 
 abbrev pub names_as : Option (ℕ × Ref) → List Ref
 names_as None = names_of Bench
@@ -177,6 +179,8 @@ numbered C = refl
 numbered Exports = refl
 numbered Imports = refl
 numbered Js = refl
+numbered JsExports = refl
+numbered JsVec = refl
 numbered Foreign = refl
 numbered Oracle = refl
 numbered Files = refl
@@ -210,6 +214,8 @@ has_number C _ = (_, refl)
 has_number Exports _ = (_, refl)
 has_number Imports _ = (_, refl)
 has_number Js _ = (_, refl)
+has_number JsExports _ = (_, refl)
+has_number JsVec _ = (_, refl)
 has_number Foreign _ = (_, refl)
 has_number Oracle _ = (_, refl)
 has_number Files _ = (_, refl)
@@ -257,6 +263,8 @@ only_bench C never = absurd (grind_qf only never)
 only_bench Exports never = absurd (grind_qf only never)
 only_bench Imports never = absurd (grind_qf only never)
 only_bench Js never = absurd (grind_qf only never)
+only_bench JsExports never = absurd (grind_qf only never)
+only_bench JsVec never = absurd (grind_qf only never)
 only_bench Foreign never = absurd (grind_qf only never)
 only_bench Oracle never = absurd (grind_qf only never)
 only_bench Files never = absurd (grind_qf only never)

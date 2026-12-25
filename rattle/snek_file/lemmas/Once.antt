@@ -7,7 +7,7 @@ from Rattle.snek_tables.specs.Keys use Ref
 from Rattle.snek_tables.specs.Places use Sets, names_of
 from Rattle.snek_tables.specs.Sections use Apart, keys, tables
 from Rattle.snek_tables.types use
-    Bench, C, Exports, Files, FilesOf, Foreign, Imports, Js, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top, Upstream, Upstreams, Wrappers,
+    Bench, C, Exports, Files, FilesOf, Foreign, Imports, Js, JsExports, JsVec, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top, Upstream, Upstreams, Wrappers,
     keys-Of as Of, keys-Table as Table, sections-Row as Row, sections-Section as Section
 from Rattle.snek_file.specs.Entry use value
 from Rattle.snek_toml.types use lines-Line as Line, lines-Value as Value
@@ -28,6 +28,8 @@ not_bench C _ = tt
 not_bench Exports _ = tt
 not_bench Imports _ = tt
 not_bench Js _ = tt
+not_bench JsExports _ = tt
+not_bench JsVec _ = tt
 not_bench Foreign _ = tt
 not_bench Oracle _ = tt
 not_bench Files _ = tt

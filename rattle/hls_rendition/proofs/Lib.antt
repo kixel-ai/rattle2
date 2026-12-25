@@ -19,6 +19,7 @@ from Rattle.hls_rendition.crate.proofs.Starts use
 from Rattle.hls_rendition.crate.proofs.Told use runs-told, told-one, told-then, Comes
 from RattleGenerated.Prelude use ThisTarget, Bool, false, ◌⊎◌, Some, eqb, None, Option, cond
 mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Asks
 mod Groups
 mod Slots
 mod Kept
@@ -120,6 +121,8 @@ from RattleGenerated.Prelude use List, [], inl, inr, refl, true, ◌++◌, ◌�
 from native.List use drop-length, length-append, length-drop, take-append-drop
 from std.List use append-nil, append_assoc, map
 from std.Path use ap, subst, sym, ◌∙◌
+
+pub from Rattle.hls_rendition.crate.proofs.Asks use *
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
 

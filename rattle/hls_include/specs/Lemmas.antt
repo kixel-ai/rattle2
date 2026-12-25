@@ -1,0 +1,3 @@
+-- What follows from what a map of names promises.
+
+pub mod Maps

@@ -1,0 +1,74 @@
+-- What is known of renditions as one more is added.
+from RattleGenerated.Prelude use ThisTarget
+mod Gathered ⦃this_target : ThisTarget⦄ where
+
+from Rattle.hls_export.crate.needs use offer-impl-Offers-add-returns-goal
+from Rattle.hls_export.specs.Offers use
+    any, each, first, is_awaited, is_listable, is_listed, is_playable, is_represented, is_shown_video, is_there, is_waited, is_waited_video
+from Rattle.hls_export.types use offer-Offer as Offer
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, inl, inr, not, refl, true, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌
+
+pub any-one : {A : Type 0} (is : A → Bool) (all : List A) (it : A) → any is (all ++ [ it ]) ≡ any is all || is it
+any-one is [] it = grind
+any-one is (x ∷ all) it = ap (λ rest. is x || rest) (any-one is all it) ∙ grind
+
+pub each-one : {A : Type 0} (is : A → Bool) (all : List A) (it : A) → each is (all ++ [ it ]) ≡ each is all && is it
+each-one is [] it = grind
+each-one is (x ∷ all) it = ap (λ rest. is x && rest) (each-one is all it) ∙ grind
+
+-- One that comes after the first doesn't change it.
+abbrev pub or_first : Option Bool → Offer → Option Bool
+or_first None it = cond (is_awaited it) (Some (is_represented it)) None
+or_first (Some one) _ = Some one
+
+pub first-one : (all : List Offer) (it : Offer) → first (all ++ [ it ]) ≡ or_first (first all) it
+first-one [] it = refl
+first-one (x ∷ all) it = split (first-one all it) (is_awaited x)
+  where
+    split : first (all ++ [ it ]) ≡ or_first (first all) it → (on : Bool)
+        → cond on (Some (is_represented x)) (first (all ++ [ it ])) ≡ or_first (cond on (Some (is_represented x)) (first all)) it
+    split _ true = refl
+    split more false = more
+
+one-more : {A : Type 0} (is : A → Bool) (all : List A) (it : A) {old one : Bool} → old ≡ any is all → one ≡ is it → (old || one) ≡ any is (all ++ [ it ])
+one-more is all it held one = rw (held, one) (sym (any-one is all it))
+
+one-lacks : {A : Type 0} (is : A → Bool) (all : List A) (it : A) {old one : Bool} → old ≡ not (each is all) → one ≡ is it
+    → (old || not one) ≡ not (each is (all ++ [ it ]))
+one-lacks is all it held one = rw (held, one) (both (each is all) (is it) ∙ ap not (sym (each-one is all it)))
+  where
+    both : (all one : Bool) → (not all || not one) ≡ not (all && one)
+    both true _ = refl
+    both false _ = refl
+
+pub offer-impl-Offers-add-returns {𝓁} : offer-impl-Offers-add-returns-goal {𝓁}
+offer-impl-Offers-add-returns known catalog all (same, playable, lacking, waited, listed, listable, started, waits, shown) =
+    let it = known.args.offer in
+    let begins : known.after-if-is_none.self-is_started ≡ first (all ++ [ it ])
+          = elim known.after-if-is_none.branch [
+              | inl way ↦
+                  let none : first all ≡ None = grind_qf only (started, known.is_none.ensures.value, way.if-is_none.is) in
+                  let is : or_first None it ≡ Some way.is_represented.result
+                        = grind_qf only (way.is_awaited.ensures.value, way.if-is_awaited.is, way.is_represented.ensures.value) in
+                  way.self-is_started-is ∙ sym (first-one all it ∙ ap (λ front. or_first front it) none ∙ is)
+              | inr way ↦ way.self-is_started-is ∙ started ∙ sym (first-one all it ∙ stays (first all) (elim way.not-then-is_none.branch [
+                  | inl some ↦ inl (grind_qf only (started, known.is_none.ensures.value, some.if-is_none.is))
+                  | inr other ↦ inr (sym other.is_awaited.ensures.value ∙ other.if-is_awaited.is)
+                ]))
+            ] in
+    rw known.end-self (same, one-more is_playable all it playable known.is_playable.ensures.value,
+        one-lacks (is_there catalog) all it lacking (known.is_there.ensures.value ∙ ap (λ catalog. is_there catalog it) same),
+        one-more is_waited all it waited known.is_waited.ensures.value,
+        one-more (is_listed catalog) all it listed (known.is_listed.ensures.value ∙ ap (λ catalog. is_listed catalog it) same),
+        one-more (is_listable catalog) all it listable (known.is_listable.ensures.value ∙ ap (λ catalog. is_listable catalog it) same),
+        begins, one-more is_waited_video all it waits known.is_waited_video.ensures.value,
+        one-more is_shown_video all it shown known.is_shown_video.ensures.value)
+  where
+    is_there-yet : Option Bool → Bool
+    is_there-yet None = false
+    is_there-yet (Some _) = true
+    stays : (front : Option Bool) → (is_there-yet front ≡ true) ⊎ (is_awaited known.args.offer ≡ false) → or_first front known.args.offer ≡ front
+    stays (Some _) _ = refl
+    stays None (inl is) = absurd (cc (is))
+    stays None (inr is) = ap (λ on. cond on (Some (is_represented known.args.offer)) None) is

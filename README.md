@@ -3023,10 +3023,10 @@ Datagrams had one that the proof allowed, and the random scripts found it: **no 
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 140,116 | 36,942 | −74% | 23,740 |
-| 30 of 64 B | 472,995 | 87,547 | −81% | 73,131 |
-| 30 of 1200 B | 476,435 | 272,112 | −43% | 144,979 |
-| 30 of 1200 B, each as it comes | 1,276,170 | 453,062 | −64% | 189,361 |
+| 1 of 64 B | 140,116 | 36,843 | −74% | 23,641 |
+| 30 of 64 B | 472,995 | 87,446 | −82% | 73,032 |
+| 30 of 1200 B | 476,435 | 272,013 | −43% | 144,880 |
+| 30 of 1200 B, each as it comes | 1,276,170 | 452,963 | −65% | 189,262 |
 
 These don't do the same work. `moq-net` also has statistics, and works across threads. Times and compression aren't in use here. That a session knows of them costs a group of small frames 1% to 2%, most of it once for each group, and one of large frames nothing. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 

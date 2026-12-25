@@ -295,7 +295,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// What the endpoint or the application has to hear of next.
     pub fn next_event(&mut self) -> Option<Event>
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
         if let Some(event) = self.core.ids_mut().next_event() {
             return Some(Event::Route(event));
@@ -338,7 +338,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// The peer may be told its address, if it wants to and our settings let us.
     pub(crate) fn report_address(&mut self)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
         ensures life { self.new.core.life ≡ self.old.core.life }
     {
@@ -364,7 +364,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Ends the connection, if it's open. Only the first reason counts.
     pub(crate) fn end(&mut self, now: Instant, lost: Lost)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures closes { 2 ≤ rank self.new.core.life.state.phase }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
         ensures waits { specs.Waits self.old.core.life self.new.core.life }
@@ -378,7 +378,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Nothing more is read, nor sent but a close. What the application didn't read yet stays.
     pub(crate) fn silence(&mut self, now: Instant)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures life { self.new.core.life ≡ self.old.core.life }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
@@ -411,7 +411,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Counts until now what writers and the path wait for.
     pub(crate) fn observe(&mut self, now: Instant)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures life { self.new.core.life ≡ self.old.core.life }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {

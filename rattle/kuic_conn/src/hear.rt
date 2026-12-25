@@ -41,11 +41,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 {
     /// Takes a datagram that came to one of our IDs, and reads it in place.
     pub fn on_datagram(&mut self, bytes: &mut [u8], arrived: Arrived)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
-        ensures heard {
-            specs.Heard self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces self.old.names.ids.retry
-              self.new.names.ids.retry
-        }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures heard { specs.Hears self.old self.new }
     {
         let now = arrived.at;
         // The connection is over, though nobody noticed yet, as when the process was stopped. The datagram can't change that any more.
@@ -75,11 +72,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Reads the packets that wait for keys which are there by now.
     fn unlock(&mut self, now: Instant)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
-        ensures heard {
-            specs.Heard self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces self.old.names.ids.retry
-              self.new.names.ids.retry
-        }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures heard { specs.Hears self.old self.new }
     {
         'locked: for _ in 0..MOST_LOCKED {
             let Some(mut it) = self.core.unlock() else { return };
@@ -89,11 +83,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     }
 
     fn packet(&mut self, now: Instant, arrived: Arrived, sealed: Sealed<'_>)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
-        ensures heard {
-            specs.Heard self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces self.old.names.ids.retry
-              self.new.names.ids.retry
-        }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures heard { specs.Hears self.old self.new }
     {
         let may_move = self.names.may_move;
         let opening = Opening { session: &mut self.session, timers: &mut self.timers, frequency: &self.parts.frequency, may_move };
@@ -111,11 +102,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     /// What a packet does by what became of it. If the connection has to end, this says why.
     fn act(&mut self, now: Instant, arrived: Arrived, step: Step<'_>) -> Option<Lost>
         requires { specs.Whole step }
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
-        ensures acts {
-            specs.Acts step self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces self.old.names.ids.retry
-              self.new.names.ids.retry
-        }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures acts { specs.Does step self.old self.new }
         ensures ends { specs.Ends step result }
     {
         match step {
@@ -144,7 +132,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Reads the packets of 1-RTT that came before the handshake was complete.
     fn read_early(&mut self, now: Instant)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
         let early = self.core.take_early();
@@ -162,7 +150,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// The packet is the peer's.
     fn on_opened(&mut self, now: Instant, space: SpaceId)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
         if self.core.on_opened(now, space, &self.parts.frequency) {
@@ -172,7 +160,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     fn handshake_packet(&mut self, now: Instant, arrived: Arrived, packet: HandshakePacket<'_>) -> Result<(), Lost>
         requires { packet.contents.is_refused ≡ false }
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
         ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
     {
@@ -218,7 +206,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     /// Counts a packet whose frames were read, and says what follows. `before` is how much of its level's handshake was read before it.
     fn after_handshake_packet(&mut self, now: Instant, packet: HandshakePacket<'_>, before: u64) -> Result<(), Lost>
         requires { (packet.contents.frames.rest.now ≡ []) × (packet.contents.is_refused ≡ false) }
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
         ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
     {
@@ -240,7 +228,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     fn data_packet(&mut self, now: Instant, packet: DataPacket<'_>) -> Result<(), Lost>
         requires { packet.contents.is_refused ≡ false }
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
         ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
     {
@@ -286,7 +274,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     // ---- Once it's closed, only the peer's close counts (RFC 9000, section 10.2)
 
     fn late_handshake(&mut self, packet: HandshakePacket<'_>) -> Result<(), Lost>
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
         ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
     {
@@ -303,7 +291,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     }
 
     fn late_data(&mut self, packet: DataPacket<'_>) -> Result<(), Lost>
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
         ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
     {
@@ -321,7 +309,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// The peer's newest packet came from another address, so it moved there.
     fn migrate(&mut self, now: Instant, arrived: &Arrived) -> Result<(), TransportError>
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
         let local = match arrived.local {

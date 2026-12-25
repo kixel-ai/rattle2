@@ -64,7 +64,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         lent: Lent<'_, N, R, T>,
         out: &mut Vec<u8>,
     ) -> Outcome
-        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures lasts { specs.Continues self.old self.new }
         ensures sends {
             specs.Moves (specs.context now self.old.route.id self.old.side self.old.life.state.phase self.old.confirmed self.old.highest)
               (specs.sends self.old.route.path self.old.ring None) (specs.sends self.new.route.path self.new.ring None)

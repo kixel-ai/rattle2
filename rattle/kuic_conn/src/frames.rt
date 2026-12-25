@@ -29,7 +29,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 {
     /// An ACK came in a datagram that arrived `at` that time.
     pub(crate) fn on_ack(&mut self, now: Instant, at: Instant, space: SpaceId, ack: &Ack<'_>) -> Result<(), TransportError>
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
         let exponent = match &self.names.peer {
@@ -53,7 +53,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Does what a frame of a 1-RTT packet says. [`Rules`](kuic_packets_in::Rules) let it through.
     pub(crate) fn frame(&mut self, now: Instant, frame: Frame<'_>, packet: &mut DataPacket<'_>) -> Result<(), TransportError>
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures packet { (packet.new.contents.frames ≡ packet.old.contents.frames) × (packet.new.contents.is_refused ≡ packet.old.contents.is_refused) }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
@@ -121,7 +121,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// The peer asks for ACKs less or more often.
     fn on_ack_frequency(&mut self, frame: &AckFrequency) -> Result<(), TransportError>
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
         let is_newer = match self.parts.frequency.received(frame) {

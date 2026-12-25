@@ -3,6 +3,8 @@ mod State {𝓁} where
 
 from Prim.Native.Nat use ℕ
 from Rattle.kio.types use clock-Instant
+from Rattle.kuic_core.specs.Calls use Lasts
+from Rattle.kuic_core.types {𝓁} use core-Core
 from Rattle.kuic_loss.specs.Timer {𝓁} use Arms
 from Rattle.kuic_loss.types use timer-Context
 from Rattle.kuic_packet.types use SpaceId
@@ -40,3 +42,7 @@ unfoldable pub Counted : flight-Outstanding → spaces-Spaces → Type 0
 Counted tracked spaces =
     (start : flight-Outstanding) × Empty start
     × ((space : SpaceId) → (after : ℕ) × Spans space 0 start tracked after × elim (upcoming spaces space) [ Some next ↦ after ≤ next | None ↦ sent tracked space ≡ [] ])
+
+-- The same of a whole `Core`.
+abbrev pub Continues : {C H S O : Type 0} → (old new : core-Core C H S O) → Type 0
+Continues old new = Lasts old.life new.life old.route.path.spaces new.route.path.spaces

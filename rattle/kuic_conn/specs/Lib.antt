@@ -1,7 +1,10 @@
 -- The names that the crate's clauses use.
+mod specs {𝓁} where
+
+pub mod Calls
 pub mod Steps
 pub mod Lemmas
-pub from Steps use Acts, Ends, Heard, Tells, Whole, is_answered
-pub from Rattle.kuic_core.specs use Lasts
+pub from Calls {𝓁} use Does, Hears
+pub from Steps use Ends, Tells, Whole, is_answered
 pub from Rattle.kuic_handshake.specs use Refuses
 pub from Rattle.kuic_life.specs use Waits

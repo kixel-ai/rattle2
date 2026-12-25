@@ -61,7 +61,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Does all that is due by `now`.
     pub fn on_timeout(&mut self, now: Instant)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
         ensures waits { specs.Waits self.old.core.life self.new.core.life }
         ensures done { Later self.new.core.life.idle now × Later self.new.core.life.close now × Later self.new.core.life.stale now }
@@ -117,7 +117,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Fills `out` with datagrams for one address, at most `datagrams` of them. Ask again until there are none.
     pub fn transmit(&mut self, now: Instant, datagrams: usize, out: &mut Vec<u8>) -> Option<Transmit>
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures silent { 2 ≤ rank self.old.core.life.state.phase → owes_close self.old.core.life.state.phase ≡ false → (result ≡ None) × (out.new ≡ []) × (self.new ≡ self.old) }
     {
         out.clear();
@@ -139,7 +139,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Sends once, and says whether that couldn't go on.
     fn send(&mut self, now: Instant, datagrams: usize, out: &mut Vec<u8>) -> (Option<Transmit>, bool)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
         let is_full = self.parts.streams.prepare_transmit(now);
         let (grease, limits) = match &self.names.peer {
@@ -176,7 +176,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Our IDs that [`NeedIds`](kuic_route::Event::NeedIds) asked for, of which there were `asked`.
     pub fn on_new_ids(&mut self, asked: u32, ids: &[IssuedCid], now: Instant)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
         if !self.core.is_closed() {
             self.core.ids_mut().on_new_ids(asked, ids, now, &mut self.parts.packets.data.pending, &mut self.timers);
@@ -185,7 +185,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Our own address changed, so the peer has to hear from the new one, by an ID that it didn't see before if there is one.
     pub fn on_local_address_changed(&mut self)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
         if self.core.is_closed() {
             return;
@@ -196,7 +196,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// No packet reaches the peer's address. That only ends a handshake, as the path may come back.
     pub fn on_unreachable(&mut self, now: Instant)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
         if self.core.life().state().is_handshake() {
             self.end(now, Lost::Fault(TransportError::new(Code::NO_VIABLE_PATH, "no route to the peer")));
@@ -207,7 +207,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Closes the connection. What wasn't sent yet never is.
     pub fn close(&mut self, now: Instant, code: VarInt, reason: Vec<u8>)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures closes { 2 ≤ rank self.new.core.life.state.phase }
         ensures first { rank self.old.core.life.state.phase < 2 → self.new.core.life.lost ≡ Some (Lost.Closed code reason) }
     {
@@ -225,7 +225,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Has something sent that the peer acknowledges.
     pub fn ping(&mut self)
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
         self.core.ping();
         self.parts.streams.waits.wake_for(Wake::Transmit);
@@ -233,7 +233,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Changes the keys of 1-RTT, if the peer has seen those of now.
     pub fn update_keys(&mut self) -> bool
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
         self.core.update_keys(&mut self.session)
     }
@@ -252,7 +252,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// Changes limits. None is what it was.
     pub fn set_limits(&mut self, limits: Limits) -> Result<(), LimitsError>
-        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
         limits.validate()?;
         let (streams, pending) = (&mut self.parts.streams, &mut self.parts.packets.data.pending);

@@ -372,6 +372,7 @@ fn nobody_waits_long_after_a_fin() {
 
 /// More ranges than a message has room for become fewer, and each reader still gets its own.
 #[test]
+#[cfg_attr(miri, ignore = "a hundred readers take too long")]
 fn too_many_ranges_are_joined() {
     let mut talk = Talk::new();
     let keys: Vec<u64> = (0..200).collect();

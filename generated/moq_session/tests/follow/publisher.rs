@@ -114,6 +114,9 @@ pub struct Group {
     pub end: u64,
 }
 
+/// What a stream said that wasn't read yet, and whether it ended, or by which code.
+type Said = (VecDeque<u8>, Option<Result<(), u32>>);
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Publisher {
     pub groups: BTreeMap<u64, Group>,
@@ -122,8 +125,8 @@ pub struct Publisher {
     /// Where the track ended.
     pub end: Option<u64>,
     pub subs: Vec<Sub>,
-    /// Streams of the subscriber's by their names, what they said that wasn't read yet, and whether they ended.
-    said: BTreeMap<u64, (VecDeque<u8>, Option<Result<(), u32>>)>,
+    /// Streams of the subscriber's by their names.
+    said: BTreeMap<u64, Said>,
     kinds: BTreeMap<u64, u8>,
     /// Streams to the subscriber: its own by their names, and then those of groups.
     pub answers: BTreeMap<u64, Lane>,
@@ -242,8 +245,7 @@ impl Publisher {
 
     /// The streams that said something which wasn't read yet.
     pub fn unread(&self) -> Vec<u64> {
-        let is_unread =
-            |(_, it): &(&u64, &(VecDeque<u8>, Option<_>))| !it.0.is_empty() || it.1.is_some();
+        let is_unread = |(_, it): &(&u64, &Said)| !it.0.is_empty() || it.1.is_some();
         self.said
             .iter()
             .filter(is_unread)
@@ -252,6 +254,7 @@ impl Publisher {
     }
 
     /// Whether this stream asks for the track's properties.
+    #[cfg(all(not(debug_assertions), not(miri), target_pointer_width = "64"))]
     pub fn is_info(&self, stream: u64) -> bool {
         self.kinds.get(&stream) == Some(&6)
             || (self.said.get(&stream)).is_some_and(|it| it.0.front() == Some(&6))

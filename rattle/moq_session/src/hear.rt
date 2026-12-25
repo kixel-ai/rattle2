@@ -519,6 +519,9 @@ impl Session {
         if age.wall != u64::MAX || age.media != u64::MAX {
             engine.set_age(track, age);
         }
+        if msg.timescale.is_some() {
+            engine.receive(track);
+        }
         self.release(at);
         Ok(Heard::More)
     }

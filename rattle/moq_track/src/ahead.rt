@@ -1,4 +1,4 @@
-//! What moq-net's own track runs too, in `parity/wire/moq-net/ahead.rs`: writers that stop while they are a window ahead of
+//! What moq-net's own track runs too, in `parity/net/moq-net/ahead.rs`: writers that stop while they are a window ahead of
 //! their group's fastest reader, and readers that come to a group late, or never. Each writer has to wait at the same times,
 //! and to have as much room.
 //!

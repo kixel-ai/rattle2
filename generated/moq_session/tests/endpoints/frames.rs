@@ -243,8 +243,8 @@ fn times_go_on() {
 #[test]
 fn groups_keep_apart() {
     for (wire, wanted) in [
-        (&[2, 9, 2, 6, 9][..], None),
-        (&[2, 9, 2, 7, 9], Some(MISMATCH)),
+        (&[2, 9, 2, 7, 9][..], None),
+        (&[2, 9, 2, 8, 9], Some(MISMATCH)),
     ] {
         let mut peer = peer(TIMED);
         send_group(&mut peer, 7, &[2, 1], false);
@@ -271,6 +271,42 @@ fn timed(is_compressed: bool, max_age: Option<u64>) -> Info {
         is_compressed,
         max_age,
         ..Info::new()
+    }
+}
+
+/// `moq-cli` 0.22.0 to 0.22.4 ends each group of a video with a frame at the time of the next one.
+#[test]
+fn a_last_frame_may_be_as_late_as_the_next_group() {
+    for (time, wanted) in [(7, None), (8, Some(MISMATCH))] {
+        for is_first in [false, true] {
+            let mut peer = peer(TIMED);
+            let mut send = |key| {
+                let wire: &[u8] = match key {
+                    0 => &[2, 9, 2, time, 9, 0, 0],
+                    _ => &[2, 1, 0, 1],
+                };
+                let stream = send_group(&mut peer, key, wire, false);
+                peer.end.fin(stream);
+                peer.drive();
+                stopped(&peer, stream)
+            };
+            let codes = if is_first {
+                [send(0), send(7)]
+            } else {
+                [send(7), send(0)]
+            };
+            // Whichever comes later is wrong, if one is.
+            assert_eq!(codes, [None, wanted], "{time} {is_first}");
+            if wanted.is_none() {
+                let mut all = read(&mut peer.end, peer.reader);
+                // That no group starts between them.
+                all.retain(|it| *it != Read::Lost);
+                all.truncate(5);
+                let frame = || Read::Frame(vec![9]);
+                let (first, next) = (Read::Group(0), Read::Group(7));
+                assert_eq!(all, [first, frame(), frame(), Read::Finished, next]);
+            }
+        }
     }
 }
 

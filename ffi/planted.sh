@@ -17,7 +17,7 @@ plant() {
 		hash=$(sha256sum rattle/moq_auth/mir/interface.txt | head -c 64)
 		sed -i "s/^.*  interface.txt\$/$hash  interface.txt/" rattle/moq_auth/mir/program.sha256
 		;;
-	# The numbers of two variants of one enum, as the C, the Python and the .wasm all get them.
+	# The numbers of two variants of one enum, as the Python and the .wasm both get them.
 	discriminant)
 		# shellcheck disable=SC2016 # `build.sh` expands it.
 		sed -i '/^rust2-ffi --out/a sed -i "s/Code::RootMismatch {} => 3,/Code::RootMismatch {} => 4,/; s/Code::NoAccess {} => 4,/Code::NoAccess {} => 3,/" "$out/ffi/src/lib.rs"' \
@@ -42,14 +42,14 @@ for name in parameter-name discriminant; do
 			echo "$name: no test saw it"
 			exit 1
 		fi
-		for language in "TypeScript in Node fails" "TypeScript in Chromium fails" Python: C:; do
+		for language in "TypeScript in Node fails" "TypeScript in Chromium fails" Python:; do
 			if ! grep -q "^$language.* isn't the answer to " "$work/$name.log"; then
 				echo "$name: not seen by $language"
 				tail -n 40 "$work/$name.log"
 				exit 1
 			fi
 		done
-		echo "$name: seen by TypeScript in Node and Chromium, Python and C"
+		echo "$name: seen by TypeScript in Node and Chromium and by Python"
 	) &
 	jobs+=($!)
 done

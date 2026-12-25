@@ -21,6 +21,7 @@ Decided 2026-12-25: ✅ extract only genuinely duplicated pre-codegen machinery 
 
 ## Related
 
+- [Shared range analysis and verified scalar-peer selection in rattle-ir](/quest/m13/rattle-ir-ranges-and-peers.md) - orthogonal `rattle-ir` range/peer analysis for `mir2llvm` and `mir2js`
 - [Show a debugger the lines of what mir2llvm builds](/quest/m13/llvm-platforms.md) - touches `rattle-ir` and `mir2llvm`
 - [Compile MoQ's proven cores to TypeScript](/quest/m14/mir2js-collections-and-moq.md) - touches `mir2js`
 - [Write the C functions of snek ffi in Rattle](/quest/m13/ffi-glue-c.md) - relies on `mir2llvm` allowing `requires` and linear C-owned types

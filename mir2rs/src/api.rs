@@ -1,12 +1,10 @@
 //! What safe Rust can call of a library, for a translator to another language that goes through it. The emitter notes each item
 //! as it writes that, so this has no rule of its own on what crosses.
 
-use crate::emit::{self, Emitter, Goal, Request};
+use crate::emit::Emitter;
 use crate::interface::Interface;
-use crate::parse;
-use crate::types::{Id, Type, Types};
+use crate::types::{Id, Type};
 use rattle_ir::surface::Surface;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 
 pub use crate::interface::Form;
@@ -14,7 +12,7 @@ pub use crate::surface::{Kind, Part, Traits, Value};
 
 type Result<T> = std::result::Result<T, String>;
 
-/// All of a library's `pub` items, in the order that it has them. No two have one name.
+/// All of a library's `pub` items, in the order that it has them. No two of one module have one name.
 #[derive(Default)]
 pub struct Api {
     pub functions: Vec<Function>,
@@ -25,6 +23,8 @@ pub struct Api {
 pub struct Function {
     /// In MIR.
     pub path: String,
+    /// That of the library which has it, unless a crate is alone.
+    pub module: Option<String>,
     pub name: String,
     pub docs: Vec<String>,
     pub owner: Option<Surface>,
@@ -39,6 +39,7 @@ pub struct Function {
 pub struct Named {
     /// In MIR.
     pub path: String,
+    pub module: Option<String>,
     pub name: String,
     pub docs: Vec<String>,
     /// For each variant of an enum.
@@ -64,28 +65,6 @@ pub struct Conversion {
     pub error: Option<Surface>,
 }
 
-/// The API of the Rust that `mir2rs` makes of a crate, of which safe Rust can call these exports.
-pub fn api(
-    interface: &Interface,
-    mir: &str,
-    exports: &[String],
-    stand_ins: &BTreeMap<String, String>,
-) -> Result<Api> {
-    let program = parse::parse(mir)?;
-    let output = emit::emit(
-        &mut Types::new(&program),
-        &Request {
-            interface,
-            stand_ins,
-            exports,
-            entries: &[],
-            goal: Goal::Speed,
-            avx2: false,
-        },
-    )?;
-    Ok(output.api)
-}
-
 impl Emitter<'_, '_> {
     pub fn describe(&mut self, name: &str, path: &str, id: Id) -> Result<Named> {
         let interface: &Interface = self.interface;
@@ -94,6 +73,7 @@ impl Emitter<'_, '_> {
         let variants = shape.variants.as_deref().unwrap_or_default();
         Ok(Named {
             path: path.to_string(),
+            module: self.modules.name(),
             name: name.to_string(),
             docs: shape.docs.clone(),
             variant_docs: variants.iter().map(|it| it.docs.clone()).collect(),

@@ -1,32 +1,13 @@
-//! What `snek ffi` writes for one proven crate.
+//! What `snek ffi` writes for a library.
 
 use crate::abi::Abi;
-use crate::collect::{Source, collect};
+use crate::collect::collect;
 use crate::ir::Api;
 use crate::lock::Lock;
 use crate::{glue, header};
-use rattle_ir::proof;
-use serde::Deserialize;
-use std::collections::BTreeMap;
 use std::path::Path;
 
 type Result<T> = std::result::Result<T, String>;
-
-/// A crate's `snek.toml`. `snek` has the rest of it, and refuses a key that it doesn't know.
-#[derive(Deserialize)]
-struct Manifest {
-    rs: Option<Config>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "kebab-case")]
-struct Config {
-    /// The functions that safe Rust can call.
-    exports: Vec<String>,
-    /// The Rust module that takes the place of a Rattle crate.
-    #[serde(default)]
-    stand_ins: BTreeMap<String, String>,
-}
 
 /// A library, and all that it exports.
 pub struct Library {
@@ -34,40 +15,26 @@ pub struct Library {
     pub api: Api,
 }
 
-/// The API of the proven crate in this folder of `rattle/`, whose MIR [`proof::mir`] has.
+/// The API of the library in this folder: a proven crate of `rattle/`, or several that a `library.toml` lists.
 pub fn read(folder: &Path) -> Result<Library> {
     read_without(folder, &[])
 }
 
 /// As [`read`], without these of its exports, as a crate of examples has some that no language gets.
 pub fn read_without(folder: &Path, left_out: &[&str]) -> Result<Library> {
-    let own = || {
-        let config = folder.join("snek.toml");
-        let manifest: Manifest = toml::from_str(&proof::read(&config)?)
-            .map_err(|error| format!("{}: {error}", config.display()))?;
-        let mut own = manifest.rs.ok_or("its snek.toml has no [rs]")?;
-        if let Some(it) = left_out
-            .iter()
-            .find(|it| !own.exports.iter().any(|own| own == *it))
-        {
-            return Err(format!("it doesn't export {it}, which is to be left out"));
+    let mut source = mir2rs::Library::read(folder)?;
+    let mut own = || {
+        for path in left_out {
+            let mut modules = source.modules.iter_mut();
+            let found = modules.find_map(|it| {
+                let at = it.exports.iter().position(|own| own == path)?;
+                Some(it.exports.remove(at))
+            });
+            found.ok_or(format!("it doesn't export {path}, which is to be left out"))?;
         }
-        own.exports.retain(|it| !left_out.contains(&it.as_str()));
-        let first = own.exports.first().ok_or("its snek.toml has no exports")?;
-        let (name, _) = (first.split_once("::"))
-            .ok_or("an export has to be a path that starts at its crate")?;
-        let interface = proof::interface(folder)?;
-        let mir = proof::mir(folder)?;
-        let api = collect(&Source {
-            name,
-            interface: &interface,
-            mir: &mir,
-            exports: &own.exports,
-            stand_ins: &own.stand_ins,
-        })?;
         Ok(Library {
-            name: name.to_string(),
-            api,
+            name: source.name.clone(),
+            api: collect(&source)?,
         })
     };
     own().map_err(|error: String| format!("{}: {error}", folder.display()))

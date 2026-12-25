@@ -77,12 +77,6 @@ impl Traits {
     }
 }
 
-/// A public type of the crate, once something has used it.
-pub struct Wrapped {
-    pub name: String,
-    pub id: Id,
-}
-
 impl Emitter<'_, '_> {
     /// Checks that MIR's type is this one, or names both.
     pub fn check(&mut self, surface: &Surface, id: Id) -> Result<()> {
@@ -799,7 +793,7 @@ impl Emitter<'_, '_> {
         }
     }
 
-    fn argument(&self, id: Id, index: usize) -> Result<Id> {
+    pub fn argument(&self, id: Id, index: usize) -> Result<Id> {
         match self.types.get(id) {
             Type::Named(_, arguments) => arguments.get(index).copied(),
             _ => None,
@@ -817,6 +811,35 @@ impl Emitter<'_, '_> {
         }
     }
 
+    /// Fills in the path of each of the crate's types in one that has none, which has to be MIR's.
+    pub fn find(&mut self, surface: &mut Surface, id: Id) -> Result<()> {
+        match surface {
+            Surface::Named { path, .. } => *path = Some(self.path_of(id)?),
+            Surface::Array { element, .. } => {
+                if let Type::Array(own, _) = *self.types.get(id) {
+                    self.find(element, own)?;
+                }
+            }
+            Surface::Vec(it) | Surface::Option(it) | Surface::Slice { element: it, .. } => {
+                let own = self.argument(id, 0)?;
+                self.find(it, own)?;
+            }
+            Surface::Result(ok, err) => {
+                let own = [self.argument(id, 0)?, self.argument(id, 1)?];
+                self.find(ok, own[0])?;
+                self.find(err, own[1])?;
+            }
+            Surface::Tuple(all) => {
+                for (it, own) in all.iter_mut().zip(self.tuple(id)?.unwrap_or_default()) {
+                    self.find(it, own)?;
+                }
+            }
+            // MIR has no type behind a reference, so only one that has its path got this far.
+            _ => {}
+        }
+        Ok(())
+    }
+
     pub fn wrap(&mut self, surface: &Surface, id: Id) {
         if let (Surface::Array { element, .. }, &Type::Array(own, _)) =
             (surface, self.types.get(id))
@@ -826,12 +849,11 @@ impl Emitter<'_, '_> {
         let Surface::Named { name, .. } = surface else {
             return;
         };
-        if !self.wrapped.iter().any(|it| it.id == id) {
-            self.wrapped.push(Wrapped {
-                name: name.clone(),
-                id,
-            });
-        }
+        let of = match self.types.get(id) {
+            Type::Named(path, _) => path.split("::").next().unwrap_or_default(),
+            _ => "",
+        };
+        self.modules.wrap(name, id, of);
     }
 }
 

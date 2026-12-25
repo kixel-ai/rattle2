@@ -25,8 +25,11 @@ impl Torn {
         self.keys.is_empty()
     }
 
-    /// Adds one, which has time until `at`. Without room, the oldest has none any more, and comes back.
+    /// Adds one if it is new, which has time until `at`. Without room, the oldest has none any more, and comes back.
     pub fn add(&mut self, key: u64, at: Instant) -> Option<u64> {
+        if self.keys.iter().any(|(it, _)| *it == key) {
+            return None;
+        }
         if self.keys.len() < RUNS_MAX {
             self.keys.push((key, at));
             return None;

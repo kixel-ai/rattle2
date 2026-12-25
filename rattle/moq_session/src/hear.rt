@@ -209,19 +209,44 @@ impl Session {
     /// The same for one that this side gave up, before or without hearing where it ends.
     pub(crate) fn tear_group(&mut self, engine: &mut Engine, subscription: Id, key: u64) {
         let at = self.timers.now().saturating_add(GRACE);
+        let open = self.open_groups(subscription);
         if let Some(it) = self.subscription(subscription) {
-            it.tear(engine, key, at);
+            it.account(engine, key, key.saturating_add(1));
+            it.tear(engine, key, at, open.as_slice());
         }
-        self.lose_group(engine, subscription, key);
+        self.settle(engine, subscription);
+    }
+
+    /// The groups of a subscription whose streams said which they are, and go on.
+    fn open_groups(&self, subscription: Id) -> Vec<u64> {
+        let mut open = Vec::new();
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let Some(stream) = self.streams.get(id) else { continue };
+            if let Role::GroupIn(group) = &stream.role {
+                if group.subscription == subscription {
+                    open.push(group.key);
+                }
+            }
+        }
+        open
     }
 
     /// Ends a subscription that has all it is owed.
     fn settle(&mut self, engine: &mut Engine, id: Id) {
         let now = self.timers.now();
-        if let Some(it) = self.subscription(id) {
-            if it.is_mending() {
-                if let Some(at) = it.mend_all(engine, now) {
-                    self.timers.set(Alarm::Stream(id), at);
+        let is_mending = match self.subscription(id) {
+            Some(it) => it.is_mending(),
+            None => false,
+        };
+        if is_mending {
+            let open = self.open_groups(id);
+            if let Some(it) = self.subscription(id) {
+                match it.mend_all(engine, now, open.as_slice()) {
+                    Some(at) => {
+                        self.timers.set(Alarm::Stream(id), at);
+                    }
+                    None => self.timers.clear(Alarm::Stream(id)),
                 }
             }
         }
@@ -543,6 +568,8 @@ impl Session {
             engine.receive(track);
         }
         self.release(at);
+        // Only now is it known whether a group that was lost may have covered others.
+        self.settle(engine, at);
         Ok(Heard::More)
     }
 

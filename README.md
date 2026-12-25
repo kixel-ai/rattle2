@@ -2701,7 +2701,7 @@ All this says nothing of longer tracks, of two tracks at once, or of a delivery 
 
 [Random tracks](parity/wire/tests/session/frames.rs) go between the two in each direction: with any timescale or none, compressed or not, with payloads or headers alone, in slabs of several sizes, and with holes between the groups. Each frame, time, size and end has to arrive, without anybody waiting for a timer. A run has 150 in each direction, and 200,000 passed once.
 
-A subscriber that loses a group before it hears where that ends may never hear which keys come behind it. As in `moq-net`, it waits a second for them, and then takes them for lost up to the next group that it knows of. This is **tested** only.
+A subscriber that loses a group before it hears where that ends may never hear which keys come behind it. As in `moq-net`, it waits a second for them, and then takes them for lost up to the next group that has started or was named, or up to the track's end once the publisher said it. This holds for tracks with times alone, and is **tested** only.
 
 **The Rust is tested** on [433 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen.
 

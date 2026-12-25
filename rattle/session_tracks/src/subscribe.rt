@@ -186,19 +186,28 @@ impl Subscription {
         }
     }
 
-    /// This side lost a group before it heard where that ends. Its publisher has until `at` to say more.
-    pub fn tear(&mut self, engine: &mut Engine, key: u64, at: Instant) {
+    /// This side lost a group before it heard where that ends. Its publisher has until `at` to say more. The groups that are `open`
+    /// have come, so what is behind this one ends before them.
+    pub fn tear(&mut self, engine: &mut Engine, key: u64, at: Instant, open: &[u64]) {
+        if !self.may_span() {
+            return;
+        }
         if let Some(oldest) = self.torn.add(key, at) {
-            self.mend(engine, oldest);
+            if !self.mend(engine, oldest, open) {
+                // It is the last that is known, so the next one isn't.
+                if let Some(next) = self.torn.add(oldest, at) {
+                    self.mend(engine, next, open);
+                }
+            }
         }
     }
 
     /// Gives up the keys behind lost groups whose time is up. Gives when the next one's is.
-    pub fn mend_all(&mut self, engine: &mut Engine, now: Instant) -> Option<Instant> {
+    pub fn mend_all(&mut self, engine: &mut Engine, now: Instant, open: &[u64]) -> Option<Instant> {
         let mut due: Option<Instant> = None;
         let mut torn = std::mem::replace(&mut self.torn, Torn::new());
         'torn: while let Some((key, at)) = torn.pop() {
-            let is_over = at <= now && self.mend(engine, key);
+            let is_over = at <= now && self.mend(engine, key, open);
             if !is_over && self.is_torn(key) {
                 let _ = self.torn.add(key, at);
                 if due.is_none() && at > now {
@@ -209,22 +218,40 @@ impl Subscription {
         due
     }
 
+    /// Whether its groups may cover keys behind their own, as those of a track with times do.
+    fn may_span(&self) -> bool {
+        match &self.told {
+            Some(info) => info.timescale.is_some(),
+            None => true,
+        }
+    }
+
     /// Whether nobody said what became of the key behind this group.
     fn is_torn(&self, key: u64) -> bool {
         let next = key.saturating_add(1);
-        self.cover.first_missing(next) == next && next < self.bound()
+        self.may_span() && self.cover.first_missing(next) == next && next < self.bound()
     }
 
-    /// Gives up what is behind this group and before what is known next. False if that is nothing yet.
-    fn mend(&mut self, engine: &mut Engine, key: u64) -> bool {
+    /// Gives up what is behind this group and before the next one that is known, or the track's end. What the subscriber asked for
+    /// says nothing of what there is. False if nothing is known yet.
+    fn mend(&mut self, engine: &mut Engine, key: u64, open: &[u64]) -> bool {
+        if self.told.is_none() || self.from.is_none() {
+            return false;
+        }
         if !self.is_torn(key) {
             return true;
         }
-        let Some((start, end)) = self.cover.missing(key.saturating_add(1), self.bound()) else { return true };
+        let next = key.saturating_add(1);
+        let mut end = self.end.unwrap_or(u64::MAX).min(self.cover.first(next, u64::MAX).unwrap_or(u64::MAX));
+        'coming: for it in open {
+            if *it >= next {
+                end = end.min(*it);
+            }
+        }
         if end == u64::MAX {
             return false;
         }
-        self.account(engine, start, end);
+        self.account(engine, next, end.min(self.until));
         true
     }
 

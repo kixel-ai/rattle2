@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.session_tracks.crate.given use
     group_in-head-given, group_in-impl-GroupIn-hear-given, group_in-pieces-given, group_out-impl-GroupOut-F-pump-given,
     publish-impl-Publication-end_span-given, publish-impl-Publication-name_lost-given, publish-impl-Publication-pass-given,
-    subscribe-impl-Subscription-mend_all-given, subscribe-impl-Subscription-skip-given
+    subscribe-impl-Subscription-mend-given, subscribe-impl-Subscription-mend_all-given, subscribe-impl-Subscription-skip-given
 from Rattle.session_frames.types use pack-SIZE_MAX
 from Rattle.session_tracks.types use publish-GROUPS_MAX, publish-LOST_MAX
 from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
@@ -52,6 +52,9 @@ publish-impl-Publication-pass = record {
     × (length now.self.old.spans ≤ publish-GROUPS_MAX)
     × (now.self.old.is_resolved ≡ now.args.self.old.is_resolved);
 }
+
+abbrev pub subscribe-impl-Subscription-mend {𝓁} : subscribe-impl-Subscription-mend-given {𝓁, _}
+subscribe-impl-Subscription-mend = record { coming = λ _. 0 ≤ 0; }
 
 abbrev pub subscribe-impl-Subscription-mend_all {𝓁} : subscribe-impl-Subscription-mend_all-given {𝓁, _}
 subscribe-impl-Subscription-mend_all = record {

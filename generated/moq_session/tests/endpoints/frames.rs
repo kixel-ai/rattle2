@@ -10,8 +10,9 @@ const MISMATCH: u32 = 0x39;
 /// The largest that a frame may be.
 const MOST: u64 = 32 << 20;
 
-/// What TRACK_INFO says of tracks that have times, compressed frames, or both.
+/// What TRACK_INFO says of tracks that have times, nothing, compressed frames, or both.
 const TIMED: &[u8] = &[6, 128, 0, 1, 0, 0, 0];
+const PLAIN: &[u8] = &[6, 128, 0, 0, 0, 0, 0];
 const PACKED: &[u8] = &[6, 128, 0, 0, 0, 0, 1];
 const BOTH: &[u8] = &[6, 128, 0, 1, 0, 0, 1];
 
@@ -29,7 +30,12 @@ fn number(value: u64) -> Vec<u8> {
 
 /// A peer whose track is like this.
 fn peer(info: &[u8]) -> Peer {
-    let mut peer = Peer::new();
+    peer_until(info, None)
+}
+
+/// The same, whose subscriber asks for the groups before this one.
+fn peer_until(info: &[u8], until: Option<u64>) -> Peer {
+    let mut peer = Peer::until(until);
     peer.send(peer.info, info);
     peer.send(peer.asked, &[4, 3, 0, 1, 1]);
     peer
@@ -55,6 +61,12 @@ fn stopped(peer: &Peer, stream: Stream) -> Option<u32> {
         Event::Stop(it, code) if it.serial() == stream.serial() => Some(*code),
         _ => None,
     })
+}
+
+/// Whether its subscription is complete.
+fn is_over(peer: &Peer) -> bool {
+    let mut events = peer.events.iter();
+    events.any(|it| matches!(it, Event::Complete(it) if it.serial() == peer.asked.serial()))
 }
 
 fn refused(peer: &Peer) -> Option<u32> {
@@ -344,10 +356,6 @@ fn a_group_lost_here_holds_up_its_subscription_for_a_second_only() {
         assert_eq!(stopped(&peer, stream), Some(MISMATCH));
         // The track ends with these.
         peer.send(peer.asked, &[1, 1, 8]);
-        let is_over = |peer: &Peer| {
-            let mut events = peer.events.iter();
-            events.any(|it| matches!(it, Event::Complete(it) if it.serial() == peer.asked.serial()))
-        };
         if is_named {
             peer.send(peer.asked, &[2, 2, 1, 7]);
             assert!(is_over(&peer));
@@ -362,6 +370,80 @@ fn a_group_lost_here_holds_up_its_subscription_for_a_second_only() {
         peer.drive();
         assert!(is_over(&peer));
     }
+}
+
+/// Those that still come, or may, aren't among them, whatever the subscriber asked for.
+#[test]
+fn a_group_lost_here_takes_none_that_still_comes_with_it() {
+    for (info, until) in [
+        (TIMED, None),
+        (TIMED, Some(20)),
+        (PLAIN, None),
+        (PLAIN, Some(20)),
+    ] {
+        // The next group is open, isn't there yet, or is open when the track's end is known.
+        for (is_open, is_ended) in [(true, false), (false, false), (true, true)] {
+            let mut peer = peer_until(info, until);
+            let is_timed = info == TIMED;
+            let (key, end) = if is_timed { (7, 11) } else { (1, 2) };
+            // Nobody asked for the rest of a group, so this side takes none of it.
+            let lost = peer.end.accept(false).unwrap();
+            peer.send(lost, &[0, 3, 0, 0, 1]);
+            assert!(stopped(&peer, lost).is_some());
+            let mut next = None;
+            if is_open {
+                next = Some(send_group(&mut peer, key, &[2, 1], false));
+            }
+            if is_ended {
+                peer.send(peer.asked, &[1, 1, end]);
+            }
+            for now in [1000, 5000] {
+                peer.end.advance(now);
+                peer.drive();
+                assert!(!is_over(&peer), "{is_timed} {until:?} {is_open} {is_ended}");
+            }
+            let next = next.unwrap_or_else(|| send_group(&mut peer, key, &[2, 1], false));
+            assert_eq!(stopped(&peer, next), None);
+            let rest: &[u8] = if is_timed {
+                &[2, 1, 5, 0, 3]
+            } else {
+                &[2, 5, 0, 1]
+            };
+            peer.send(next, rest);
+            peer.end.fin(next);
+            peer.drive();
+            if !is_ended {
+                peer.send(peer.asked, &[1, 1, end]);
+            }
+            assert!(is_over(&peer), "{is_timed} {until:?} {is_open} {is_ended}");
+            let all = read(&mut peer.end, peer.reader);
+            let wanted = [
+                Read::Group(key.into()),
+                Read::Frame(vec![1]),
+                Read::Frame(vec![5]),
+                Read::Finished,
+            ];
+            assert!(all.windows(4).any(|it| *it == wanted), "{all:?}");
+        }
+    }
+}
+
+/// Without times a group covers its own key alone, so one that is lost says nothing of the next, however late that is.
+#[test]
+fn a_group_without_times_lost_here_leaves_the_next_owed() {
+    let mut peer = peer(PLAIN);
+    let lost = peer.end.accept(false).unwrap();
+    peer.send(lost, &[0, 3, 0, 0, 1]);
+    let last = send_group(&mut peer, 2, &[2, 1, 0, 1], false);
+    peer.end.fin(last);
+    peer.send(peer.asked, &[1, 1, 3]);
+    peer.end.advance(5000);
+    peer.drive();
+    assert!(!is_over(&peer));
+    let next = send_group(&mut peer, 1, &[2, 1, 0, 1], false);
+    peer.end.fin(next);
+    peer.drive();
+    assert!(is_over(&peer));
 }
 
 /// A subscriber that stops a group's stream hasn't heard which keys it covers, whether the stream had to say that or did.

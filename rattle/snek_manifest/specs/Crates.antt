@@ -2,8 +2,9 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
 from Rattle.snek_file.specs.Root use has_pin
 from Rattle.snek_file.types use entry-Rs as Rs, root-Root as Root
+from Rattle.snek_manifest.specs.Sources use files_of, torn, unlike
 from Rattle.snek_manifest.types use
-    BadName, Cycle, NameTwice, NoDep, NoPin, NoStandIn, PackageTwice, crates-Crate as Crate, crates-Manifest as Manifest,
+    BadName, Cycle, NameTwice, NoDep, NoPin, NoStandIn, OtherSources, PackageTwice, TwoCommits, crates-Crate as Crate, crates-Manifest as Manifest,
     crates-Refused as Refused
 from Rattle.snek_tables.specs.Keys use Bytes, Ref, is
 from Rattle.snek_tables.specs.Sections use Apart, IsAgain, name
@@ -164,7 +165,7 @@ astray all at (it ∷ rest) (chain ∷ chains) = found_or at (no_stand_in all at
 abbrev pub IsWhole : Root → List Crate → Manifest → Type 0
 IsWhole root crates it =
     (it.root ≡ root) × (it.crates ≡ crates) × (unnamed 0 crates ≡ None) × Apart (names_from 0 crates) × Apart (packages_from 0 crates)
-      × (unpinned root 0 crates ≡ None)
+      × (unpinned root 0 crates ≡ None) × (torn (files_of crates) 0 crates ≡ None) × (unlike (files_of crates) crates 0 crates ≡ None)
       × (uses : Uses) × (uses_from crates [] 0 crates ≡ Ok uses) × (chains_from uses [] 0 uses ≡ Ok it.chains)
       × (astray crates 0 crates it.chains ≡ None)
 
@@ -174,6 +175,8 @@ IsWrong _ crates (BadName at) = unnamed 0 crates ≡ Some at
 IsWrong _ crates (NameTwice at) = IsAgain (names_from 0 crates) at
 IsWrong _ crates (PackageTwice at) = IsAgain (packages_from 0 crates) at
 IsWrong root crates (NoPin at pin) = unpinned root 0 crates ≡ Some (at, pin)
+IsWrong _ crates (TwoCommits at path) = torn (files_of crates) 0 crates ≡ Some (at, path)
+IsWrong _ crates (OtherSources at other harness) = unlike (files_of crates) crates 0 crates ≡ Some (at, other, harness)
 IsWrong _ crates (NoDep at dep) = uses_from crates [] 0 crates ≡ Err (at, dep)
 IsWrong _ crates (Cycle way) = (uses : Uses) × (uses_from crates [] 0 crates ≡ Ok uses) × (chains_from uses [] 0 uses ≡ Err way)
 IsWrong _ crates (NoStandIn at name) =

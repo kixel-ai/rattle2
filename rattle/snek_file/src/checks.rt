@@ -1,6 +1,7 @@
 //! What has to hold in the file of a crate, beyond which keys it has.
 
 use crate::entry::{Entry, Foreign, Rs, entry, find, keys, listed, text, texts, unless, value};
+use crate::sources::{Build, File, builds, ported};
 use snek_tables::keys::{Of, Table, is_hex};
 use snek_tables::sections::{Fault, Row, Section, Wrong, read};
 use snek_tables::words::{is_name, is_path};
@@ -14,6 +15,10 @@ pub struct Checked<'a> {
     pub stand_ins: Vec<&'a [u8]>,
     /// The pins that it names, which the root's file has to have.
     pub pins: Vec<&'a [u8]>,
+    /// What it says of folders in parity/, its `[oracle]` first.
+    pub builds: Vec<Build<'a>>,
+    /// The files that it ports.
+    pub ported: Vec<File<'a>>,
 }
 
 /// The file of a crate.
@@ -40,7 +45,7 @@ fn checked<'a>(all: &[Section<'a>]) -> Result<Checked<'a>, Fault>
         Some(it) => keys(&it.rows),
         None => Vec::new(),
     };
-    Ok(Checked { entry, stand_ins, pins: pins(all) })
+    Ok(Checked { entry, stand_ins, pins: pins(all), builds: builds(all), ported: ported(all) })
 }
 
 /// Whether these tables can be in one file.

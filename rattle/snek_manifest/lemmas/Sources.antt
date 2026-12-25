@@ -1,0 +1,395 @@
+-- What the crates say of the folders in parity/ goes together, or is refused for what doesn't.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.snek_file.specs.Lemmas.Finds use itself, same_text
+from Rattle.snek_file.specs.Meaning use Has
+from Rattle.snek_file.types use sources-Build as Build, sources-File as File
+from Rattle.snek_manifest.specs.Lemmas.Found use From, from_start, next_from, this_from, which
+from Rattle.snek_manifest.specs.Sources use
+    agree, are_same, chosen, files_of, has_other, have_same, is_one, is_other, is_split, or_path, other, other_or, same_sources, torn, torn_build, torn_in,
+    torn_or, twice, unlike, unlike_build, unlike_or
+from Rattle.snek_manifest.specs.Together use AreSame, IsTorn, One, OneCommit, SameSources, SourcesFit
+from Rattle.snek_manifest.types use crates-Crate as Crate
+from Rattle.snek_tables.specs.Keys use Ref, is
+from Rattle.snek_tables.specs.Lemmas.Places use both
+from RattleGenerated.Prelude use None, Option, Some
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+not_none : {A : Type 0} {it : A} → Some it ≡ None → ⊥
+not_none is = grind_qf only is
+
+none_some : {A : Type 0} {it : A} → None ≡ Some it → ⊥
+none_some is = grind_qf only is
+
+-- ---- Pins and files
+
+one_to : (pins : List Ref) (pin : Ref) → is_one pins pin.now ≡ true → Has pin pins
+one_to [] _ never = absurd (grind_qf only never)
+one_to (it ∷ rest) pin holds =
+    elim (which (is it.now pin.now) true (is_one rest pin.now) true holds) [
+      | inl (same, _) ↦ inl (same_text it pin same)
+      | inr (_, more) ↦ inr (one_to rest pin more)
+    ]
+
+one_from : (pins : List Ref) (pin : Ref) → Has pin pins → is_one pins pin.now ≡ true
+one_from [] _ never = absurd never
+one_from (it ∷ rest) pin (inl same) =
+    ap (λ here. cond here true (is_one rest pin.now)) (ap (λ it. is it.now pin.now) same ∙ itself pin.now)
+one_from (it ∷ rest) pin (inr more) = by (is it.now pin.now) (one_from rest pin more)
+  where
+    by : (here : Bool) → is_one rest pin.now ≡ true → cond here true (is_one rest pin.now) ≡ true
+    by true _ = refl
+    by false holds = holds
+
+chosen_to : (files : List File) (pins : List Ref) (it : File) → Has it (chosen files pins) → Has it files × Has it.pin pins
+chosen_to [] _ _ never = absurd never
+chosen_to (first ∷ rest) pins it there =
+    elim (one_of (is_one pins first.pin.now) (first ∷ chosen rest pins) (chosen rest pins) it there) [
+      | inl (here, one) ↦ elim one [
+          | inl same ↦ (inl same, subst (λ it. Has it.pin pins) same (one_to pins first.pin here))
+          | inr more ↦ let (there, own) = chosen_to rest pins it more in (inr there, own)
+        ]
+      | inr more ↦ let (there, own) = chosen_to rest pins it more in (inr there, own)
+    ]
+  where
+    one_of : (here : Bool) (one other : List File) (it : File) → Has it (cond here one other) → ((here ≡ true) × Has it one) ⊎ Has it other
+    one_of true _ _ _ there = inl (refl, there)
+    one_of false _ _ _ there = inr there
+
+chosen_from : (files : List File) (pins : List Ref) (it : File) → Has it files → Has it.pin pins → Has it (chosen files pins)
+chosen_from [] _ _ never _ = absurd never
+chosen_from (first ∷ rest) pins it (inl same) own =
+    subst (λ here. Has it (cond here (first ∷ chosen rest pins) (chosen rest pins)))
+      (sym (ap (λ it. is_one pins it.pin.now) same ∙ one_from pins it.pin own)) (inl same)
+chosen_from (first ∷ rest) pins it (inr more) own = by (is_one pins first.pin.now) (chosen_from rest pins it more own)
+  where
+    by : (here : Bool) → Has it (chosen rest pins) → Has it (cond here (first ∷ chosen rest pins) (chosen rest pins))
+    by true there = inr there
+    by false there = there
+
+-- ---- One file of two commits
+
+differs : (it one : File) → is_split it one ≡ true → (it.path ≡ one.path) × (it ≢ one)
+differs it one holds =
+    let (paths, other) = both (is it.path.now one.path.now) _ holds in
+    (same_text it.path one.path paths, λ same.
+      grind_qf only (other, ap (λ it. is it.pin.now one.pin.now) same ∙ itself one.pin.now, ap (λ it. is it.hash.now one.hash.now) same ∙ itself one.hash.now))
+
+same_file : (it one : File) → is_split it one ≡ false → it.path ≡ one.path → it ≡ one
+same_file it one none path_is =
+    let there : is it.path.now one.path.now ≡ true = ap (λ it. is it.now one.path.now) path_is ∙ itself one.path.now in
+    let (pins, hashes) = both (is it.pin.now one.pin.now) (is it.hash.now one.hash.now) (by _ _ there none) in
+    let pin_is = same_text it.pin one.pin pins in let hash_is = same_text it.hash one.hash hashes in
+    λ i. record { pin = pin_is i; path = path_is i; hash = hash_is i }
+  where
+    by : (path rest : Bool) → path ≡ true → path && not rest ≡ false → rest ≡ true
+    by _ true _ _ = refl
+    by true false _ never = absurd (grind_qf only never)
+    by false false never _ = absurd (grind_qf only never)
+
+abbrev Other : List File → File → Type 0
+Other all one = (it : File) × Has it all × (it.path ≡ one.path) × (it ≢ one)
+
+other_there : (all : List File) (one : File) → has_other all one ≡ true → Other all one
+other_there [] _ never = absurd (grind_qf only never)
+other_there (it ∷ rest) one holds =
+    elim (which (is_split it one) true (has_other rest one) true holds) [
+      | inl (split, _) ↦ let (path_is, apart) = differs it one split in (it, inl refl, path_is, apart)
+      | inr (_, more) ↦ let (other, there, path_is, apart) = other_there rest one more in (other, inr there, path_is, apart)
+    ]
+
+no_other : (all : List File) (one : File) → has_other all one ≡ false → (it : File) → Has it all → it.path ≡ one.path → it ≡ one
+no_other [] _ _ _ never _ = absurd never
+no_other (first ∷ rest) one none it there path_is =
+    elim (which (is_split first one) true (has_other rest one) false none) [
+      | inl (_, never) ↦ absurd (grind_qf only never)
+      | inr (whole, more) ↦ elim there [
+          | inl same ↦ subst (λ it. it.path ≡ one.path → it ≡ one) same (same_file first one whole) path_is
+          | inr there ↦ no_other rest one more it there path_is
+        ]
+    ]
+
+twice_none : (all some : List File) → twice all some ≡ None → (one : File) → Has one some → has_other all one ≡ false
+twice_none _ [] _ _ never = absurd never
+twice_none all (first ∷ rest) nothing one there =
+    elim (which (has_other all first) (Some first.path) (twice all rest) None nothing) [
+      | inl (_, never) ↦ absurd (not_none never)
+      | inr (none, more) ↦ elim there [
+          | inl same ↦ subst (λ it. has_other all it ≡ false) same none
+          | inr there ↦ twice_none all rest more one there
+        ]
+    ]
+
+twice_some : (all some : List File) (path : Ref) → twice all some ≡ Some path → (one : File) × Has one some × (one.path ≡ path) × Other all one
+twice_some _ [] _ never = absurd (none_some never)
+twice_some all (first ∷ rest) path is =
+    elim (which (has_other all first) (Some first.path) (twice all rest) (Some path) is) [
+      | inl (holds, here) ↦ (first, inl refl, grind_qf only here, other_there all first holds)
+      | inr (_, more) ↦ let (one, there, path_is, how) = twice_some all rest path more in (one, inr there, path_is, how)
+    ]
+
+both_none : (one or : Option Ref) → or_path one or ≡ None → (one ≡ None) × (or ≡ None)
+both_none None _ is = (refl, is)
+both_none (Some _) _ never = absurd (not_none never)
+
+either_some : (one or : Option Ref) (path : Ref) → or_path one or ≡ Some path → (one ≡ Some path) ⊎ (or ≡ Some path)
+either_some None _ _ is = inr is
+either_some (Some _) _ _ is = inl is
+
+one_commit : (files : List File) (it : Build) → torn_in files it.checkout it.ported ≡ None → OneCommit files it
+one_commit files it nothing alone a b a_there b_there a_own b_own path_is =
+    let own = chosen files it.ported in
+    let nothing : twice own own ≡ None = sym (ap (λ checkout. torn_in files checkout it.ported) alone) ∙ nothing in
+    no_other own b (twice_none own own nothing b (chosen_from files it.ported b b_there b_own)) a (chosen_from files it.ported a a_there a_own) path_is
+
+is_torn : (files : List File) (it : Build) (path : Ref) → torn_in files it.checkout it.ported ≡ Some path → IsTorn files path it
+is_torn files it path is = by it.checkout refl is
+  where
+    by : (checkout : Option Ref) → it.checkout ≡ checkout → torn_in files checkout it.ported ≡ Some path → IsTorn files path it
+    by (Some _) _ never = absurd (none_some never)
+    by None alone is =
+        let own = chosen files it.ported in
+        let (one, there, path_is, (other, other_there, same_path, differ)) = twice_some own own path is in
+        let (one_in, one_own) = chosen_to files it.ported one there in
+        let (other_in, other_own) = chosen_to files it.ported other other_there in
+        (alone, other, one, other_in, one_in, other_own, one_own, same_path ∙ path_is, path_is, differ)
+
+builds_whole : (files : List File) (builds : List Build) → torn_build files builds ≡ None → (it : Build) → Has it builds → OneCommit files it
+builds_whole _ [] _ _ never = absurd never
+builds_whole files (first ∷ rest) nothing it there =
+    let (here, more) = both_none (torn_in files first.checkout first.ported) (torn_build files rest) nothing in
+    elim there [
+      | inl same ↦ subst (OneCommit files) same (one_commit files first here)
+      | inr there ↦ builds_whole files rest more it there
+    ]
+
+build_torn : (files : List File) (builds : List Build) (path : Ref) → torn_build files builds ≡ Some path
+    → (it : Build) × Has it builds × IsTorn files path it
+build_torn _ [] _ never = absurd (none_some never)
+build_torn files (first ∷ rest) path is =
+    elim (either_some (torn_in files first.checkout first.ported) (torn_build files rest) path is) [
+      | inl here ↦ (first, inl refl, is_torn files first path here)
+      | inr more ↦ let (it, there, how) = build_torn files rest path more in (it, inr there, how)
+    ]
+
+torn_none : (at : ℕ) (one : Option Ref) (or : Option (ℕ × Ref)) → torn_or at one or ≡ None → (one ≡ None) × (or ≡ None)
+torn_none _ None _ is = (refl, is)
+torn_none _ (Some _) _ never = absurd (not_none never)
+
+torn_some : (at : ℕ) (one : Option Ref) (or : Option (ℕ × Ref)) (found : ℕ) (path : Ref) → torn_or at one or ≡ Some (found, path)
+    → ((at ≡ found) × (one ≡ Some path)) ⊎ (or ≡ Some (found, path))
+torn_some _ None _ _ _ is = inr is
+torn_some _ (Some _) _ _ _ is = inl (grind_qf only is, grind_qf only is)
+
+crates_whole : (files : List File) (at : ℕ) (crates : List Crate) → torn files at crates ≡ None
+    → (it : Crate) (build : Build) → Has it crates → Has build it.file.builds → OneCommit files build
+crates_whole _ _ [] _ _ _ never _ = absurd never
+crates_whole files at (first ∷ rest) nothing it build there own =
+    let (here, more) = torn_none at (torn_build files first.file.builds) (torn files (at + 1) rest) nothing in
+    elim there [
+      | inl same ↦ builds_whole files first.file.builds here build (subst (λ it. Has build it.file.builds) (sym same) own)
+      | inr there ↦ crates_whole files (at + 1) rest more it build there own
+    ]
+
+crate_torn : (files : List File) (at : ℕ) (crates : List Crate) (found : ℕ) (path : Ref) → torn files at crates ≡ Some (found, path)
+    → From at crates found (λ it. (build : Build) × Has build it.file.builds × IsTorn files path build)
+crate_torn _ _ [] _ _ never = absurd (none_some never)
+crate_torn files at (first ∷ rest) found path is =
+    elim (torn_some at (torn_build files first.file.builds) (torn files (at + 1) rest) found path is) [
+      | inl (at_is, here) ↦ this_from at found first rest _ at_is (build_torn files first.file.builds path here)
+      | inr more ↦ next_from at found first rest _ (crate_torn files (at + 1) rest found path more)
+    ]
+
+-- ---- One folder of other sources
+
+agree_to : (one other : Bool) → agree one other ≡ true → one ≡ other
+agree_to true _ is = sym is
+agree_to false true never = absurd (grind_qf only never)
+agree_to false false _ = refl
+
+agree_from : (one other : Bool) → agree one other ≡ false → one ≢ other
+agree_from true _ differ same = grind_qf only (same, differ)
+agree_from false _ differ same = grind_qf only (same, differ)
+
+have_to : (files : List File) (pins others : List Ref) → have_same files pins others ≡ true
+    → (file : File) → Has file files → is_one pins file.pin.now ≡ is_one others file.pin.now
+have_to [] _ _ _ _ never = absurd never
+have_to (it ∷ rest) pins others holds file there =
+    elim (which (agree (is_one pins it.pin.now) (is_one others it.pin.now)) (have_same rest pins others) false true holds) [
+      | inr (_, never) ↦ absurd (grind_qf only never)
+      | inl (here, more) ↦ elim there [
+          | inl same ↦ subst (λ it. is_one pins it.pin.now ≡ is_one others it.pin.now) same (agree_to _ _ here)
+          | inr there ↦ have_to rest pins others more file there
+        ]
+    ]
+
+have_from : (files : List File) (pins others : List Ref) → have_same files pins others ≡ false
+    → (file : File) × Has file files × (is_one pins file.pin.now ≢ is_one others file.pin.now)
+have_from [] _ _ never = absurd (grind_qf only never)
+have_from (it ∷ rest) pins others none =
+    elim (which (agree (is_one pins it.pin.now) (is_one others it.pin.now)) (have_same rest pins others) false false none) [
+      | inr (here, _) ↦ (it, inl refl, agree_from _ _ here)
+      | inl (_, more) ↦ let (file, there, differ) = have_from rest pins others more in (file, inr there, differ)
+    ]
+
+same_to : (files : List File) (a b : Option Ref) (pins others : List Ref) → same_sources files a b pins others ≡ true → AreSame files a b pins others
+same_to _ (Some it) (Some other) _ _ is = same_text it other is
+same_to files None None pins others holds = λ file there.
+    let is = have_to files pins others holds file there in
+    (λ own. one_to others file.pin (sym is ∙ one_from pins file.pin own), λ own. one_to pins file.pin (is ∙ one_from others file.pin own))
+same_to _ (Some _) None _ _ never = absurd (grind_qf only never)
+same_to _ None (Some _) _ _ never = absurd (grind_qf only never)
+
+either_way : (one other : Bool) → (one ≡ true → other ≡ true) → (other ≡ true → one ≡ true) → one ≡ other
+either_way true _ to _ = sym (to refl)
+either_way false true _ from = from refl
+either_way false false _ _ = refl
+
+same_from : (files : List File) (a b : Option Ref) (pins others : List Ref) → same_sources files a b pins others ≡ false → ¬ AreSame files a b pins others
+same_from _ (Some it) (Some other) _ _ differ same = grind_qf only (differ, ap (λ it. is it.now other.now) same ∙ itself other.now)
+same_from files None None pins others differ same =
+    let (file, there, apart) = have_from files pins others differ in
+    let (to, from) = same file there in
+    apart (either_way _ _ (λ own. one_from others file.pin (to (one_to pins file.pin own))) (λ own. one_from pins file.pin (from (one_to others file.pin own))))
+same_from _ (Some _) None _ _ _ never = never
+same_from _ None (Some _) _ _ _ never = never
+
+abbrev IsOther : List File → Build → Crate → Type 0
+IsOther files one them = (it : Build) × Has it them.file.builds × (it.harness ≡ one.harness) × (¬ SameSources files one it)
+
+all_alike : (files : List File) (one : Build) (builds : List Build) → is_other files one builds ≡ false
+    → (it : Build) → Has it builds → it.harness ≡ one.harness → SameSources files one it
+all_alike _ _ [] _ _ never _ = absurd never
+all_alike files one (first ∷ rest) none it there harness_is =
+    elim (which (is first.harness.now one.harness.now && not (are_same files one first)) true (is_other files one rest) false none) [
+      | inl (_, never) ↦ absurd (grind_qf only never)
+      | inr (here, more) ↦ elim there [
+          | inr there ↦ all_alike files one rest more it there harness_is
+          | inl same ↦
+            let named : is first.harness.now one.harness.now ≡ true =
+              ap (λ it. is it.harness.now one.harness.now) same ∙ ap (λ it. is it.now one.harness.now) harness_is ∙ itself one.harness.now in
+            subst (SameSources files one) same (same_to files _ _ _ _ (by _ _ named here))
+        ]
+    ]
+  where
+    by : (named alike : Bool) → named ≡ true → named && not alike ≡ false → alike ≡ true
+    by _ true _ _ = refl
+    by true false _ never = absurd (grind_qf only never)
+    by false false never _ = absurd (grind_qf only never)
+
+one_unlike : (files : List File) (one : Build) (builds : List Build) → is_other files one builds ≡ true
+    → (it : Build) × Has it builds × (it.harness ≡ one.harness) × (¬ SameSources files one it)
+one_unlike _ _ [] never = absurd (grind_qf only never)
+one_unlike files one (first ∷ rest) holds =
+    elim (which (is first.harness.now one.harness.now && not (are_same files one first)) true (is_other files one rest) true holds) [
+      | inr (_, more) ↦ let (it, there, named, apart) = one_unlike files one rest more in (it, inr there, named, apart)
+      | inl (here, _) ↦
+        let (named, differ) = both (is first.harness.now one.harness.now) _ here in
+        (first, inl refl, same_text first.harness one.harness named, same_from files _ _ _ _ (by _ differ))
+    ]
+  where
+    by : (alike : Bool) → not alike ≡ true → alike ≡ false
+    by false _ = refl
+    by true never = absurd (grind_qf only never)
+
+others_alike : (files : List File) (one : Build) (at : ℕ) (crates : List Crate) → other files one at crates ≡ None
+    → (them : Crate) (it : Build) → Has them crates → Has it them.file.builds → it.harness ≡ one.harness → SameSources files one it
+others_alike _ _ _ [] _ _ _ never _ _ = absurd never
+others_alike files one at (first ∷ rest) nothing them it there own harness_is =
+    elim (which (is_other files one first.file.builds) (Some at) (other files one (at + 1) rest) None nothing) [
+      | inl (_, never) ↦ absurd (not_none never)
+      | inr (none, more) ↦ elim there [
+          | inl same ↦ all_alike files one first.file.builds none it (subst (λ them. Has it them.file.builds) (sym same) own) harness_is
+          | inr there ↦ others_alike files one (at + 1) rest more them it there own harness_is
+        ]
+    ]
+
+other_unlike : (files : List File) (one : Build) (at : ℕ) (crates : List Crate) (found : ℕ) → other files one at crates ≡ Some found
+    → From at crates found (IsOther files one)
+other_unlike _ _ _ [] _ never = absurd (none_some never)
+other_unlike files one at (first ∷ rest) found is =
+    elim (which (is_other files one first.file.builds) (Some at) (other files one (at + 1) rest) (Some found) is) [
+      | inl (holds, here) ↦ this_from at found first rest _ (grind_qf only here) (one_unlike files one first.file.builds holds)
+      | inr (_, more) ↦ next_from at found first rest _ (other_unlike files one (at + 1) rest found more)
+    ]
+
+other_none : (one : Option ℕ) (harness : Ref) (or : Option (ℕ × Ref)) → other_or one harness or ≡ None → (one ≡ None) × (or ≡ None)
+other_none None _ _ is = (refl, is)
+other_none (Some _) _ _ never = absurd (not_none never)
+
+other_some : (one : Option ℕ) (named : Ref) (or : Option (ℕ × Ref)) (found : ℕ) (harness : Ref) → other_or one named or ≡ Some (found, harness)
+    → ((one ≡ Some found) × (named ≡ harness)) ⊎ (or ≡ Some (found, harness))
+other_some None _ _ _ _ is = inr is
+other_some (Some _) _ _ _ _ is = inl (grind_qf only is, grind_qf only is)
+
+builds_alike : (files : List File) (crates : List Crate) (builds : List Build) → unlike_build files crates builds ≡ None
+    → (one : Build) → Has one builds → other files one 0 crates ≡ None
+builds_alike _ _ [] _ _ never = absurd never
+builds_alike files crates (first ∷ rest) nothing one there =
+    let (here, more) = other_none (other files first 0 crates) first.harness (unlike_build files crates rest) nothing in
+    elim there [
+      | inl same ↦ subst (λ one. other files one 0 crates ≡ None) same here
+      | inr there ↦ builds_alike files crates rest more one there
+    ]
+
+abbrev IsUnlike : List File → List Crate → ℕ → Ref → List Build → Type 0
+IsUnlike files crates found harness builds =
+    (one : Build) × Has one builds × (one.harness ≡ harness) × One crates found (IsOther files one)
+
+build_unlike : (files : List File) (crates : List Crate) (builds : List Build) (found : ℕ) (harness : Ref)
+    → unlike_build files crates builds ≡ Some (found, harness) → IsUnlike files crates found harness builds
+build_unlike _ _ [] _ _ never = absurd (none_some never)
+build_unlike files crates (first ∷ rest) found harness is =
+    elim (other_some (other files first 0 crates) first.harness (unlike_build files crates rest) found harness is) [
+      | inl (here, named) ↦ (first, inl refl, named, from_start crates found _ (other_unlike files first 0 crates found here))
+      | inr more ↦ let (one, there, named, how) = build_unlike files crates rest found harness more in (one, inr there, named, how)
+    ]
+
+unlike_none : (at : ℕ) (one : Option (ℕ × Ref)) (or : Option (ℕ × ℕ × Ref)) → unlike_or at one or ≡ None → (one ≡ None) × (or ≡ None)
+unlike_none _ None _ is = (refl, is)
+unlike_none _ (Some _) _ never = absurd (not_none never)
+
+unlike_some : (at : ℕ) (one : Option (ℕ × Ref)) (or : Option (ℕ × ℕ × Ref)) (found them : ℕ) (harness : Ref)
+    → unlike_or at one or ≡ Some (found, them, harness) → ((at ≡ found) × (one ≡ Some (them, harness))) ⊎ (or ≡ Some (found, them, harness))
+unlike_some _ None _ _ _ _ is = inr is
+unlike_some _ (Some _) _ _ _ _ is = inl (grind_qf only is, grind_qf only is)
+
+crates_alike : (files : List File) (all : List Crate) (at : ℕ) (crates : List Crate) → unlike files all at crates ≡ None
+    → (it : Crate) (one : Build) → Has it crates → Has one it.file.builds → other files one 0 all ≡ None
+crates_alike _ _ _ [] _ _ _ never _ = absurd never
+crates_alike files all at (first ∷ rest) nothing it one there own =
+    let (here, more) = unlike_none at (unlike_build files all first.file.builds) (unlike files all (at + 1) rest) nothing in
+    elim there [
+      | inl same ↦ builds_alike files all first.file.builds here one (subst (λ it. Has one it.file.builds) (sym same) own)
+      | inr there ↦ crates_alike files all (at + 1) rest more it one there own
+    ]
+
+crate_unlike : (files : List File) (all : List Crate) (at : ℕ) (crates : List Crate) (found them : ℕ) (harness : Ref)
+    → unlike files all at crates ≡ Some (found, them, harness) → From at crates found (λ it. IsUnlike files all them harness it.file.builds)
+crate_unlike _ _ _ [] _ _ _ never = absurd (none_some never)
+crate_unlike files all at (first ∷ rest) found them harness is =
+    elim (unlike_some at (unlike_build files all first.file.builds) (unlike files all (at + 1) rest) found them harness is) [
+      | inl (at_is, here) ↦ this_from at found first rest _ at_is (build_unlike files all first.file.builds them harness here)
+      | inr more ↦ next_from at found first rest _ (crate_unlike files all (at + 1) rest found them harness more)
+    ]
+
+-- ---- All of it
+
+pub sources_fit : (crates : List Crate) → torn (files_of crates) 0 crates ≡ None → unlike (files_of crates) crates 0 crates ≡ None → SourcesFit crates
+sources_fit crates whole alike =
+    (crates_whole (files_of crates) 0 crates whole, λ it them a b it_there them_there a_own b_own harness_is.
+      others_alike (files_of crates) a 0 crates (crates_alike (files_of crates) crates 0 crates alike it a it_there a_own) them b them_there b_own harness_is)
+
+pub two_commits : (crates : List Crate) (at : ℕ) (path : Ref) → torn (files_of crates) 0 crates ≡ Some (at, path)
+    → One crates at (λ it. (build : Build) × Has build it.file.builds × IsTorn (files_of crates) path build)
+two_commits crates at path is = from_start crates at _ (crate_torn (files_of crates) 0 crates at path is)
+
+pub other_sources : (crates : List Crate) (at them : ℕ) (harness : Ref) → unlike (files_of crates) crates 0 crates ≡ Some (at, them, harness)
+    → One crates at (λ it. (a : Build) × Has a it.file.builds × (a.harness ≡ harness)
+      × One crates them (λ them. (b : Build) × Has b them.file.builds × (b.harness ≡ harness) × (¬ SameSources (files_of crates) a b)))
+other_sources crates at them harness is =
+    let (it, it_is, (a, a_there, a_named, (other, other_is, (b, b_there, b_named, differ)))) =
+      from_start crates at _ (crate_unlike (files_of crates) crates 0 crates at them harness is) in
+    (it, it_is, (a, a_there, a_named, (other, other_is, (b, b_there, b_named ∙ a_named, differ))))

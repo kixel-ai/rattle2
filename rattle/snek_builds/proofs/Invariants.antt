@@ -1,17 +1,36 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use length, ◌≤◌
-from Rattle.snek_builds.crate.given use words-decimal-given, words-short-given
+from RattleGenerated.Prelude use length, ◌++◌, ◌≡◌, ◌≤◌
+from Rattle.snek_builds.crate.given use
+    foreign-foreign_of-given, foreign-image-given, foreign-join-given, foreign-object-given, words-digits-size-type, words-short-given
+from Rattle.snek_builds.specs.Foreign use each_axiom, each_body, foreign_of, read_files, read_written
 
-abbrev pub words-decimal {𝓁} : words-decimal-given {𝓁, _}
-words-decimal = record {
-  digits = λ now. now.at ≤ 20;
-  digits-measure = λ now. now.at;
-}
+abbrev pub words-digits-size {𝓁} : words-digits-size-type {𝓁}
+words-digits-size more _ _ = more
 
 abbrev pub words-short {𝓁} : words-short-given {𝓁, _}
 words-short = record {
   letters = λ now. now.at ≤ length now.function.now;
   letters-measure = λ now. now.at;
 }
+
+-- What is left of each list, and the step so far, make the same step as the whole list and the one at the start.
+abbrev pub foreign-object {𝓁} : foreign-object-given {𝓁, _}
+foreign-object = record {
+  loop-other = λ now. each_body now.other-iterator now.draft ≡ each_body now.args.below.now now.draft-initial
+}
+
+abbrev pub foreign-image {𝓁} : foreign-image-given {𝓁, _}
+foreign-image = record {
+  sources = λ now. read_files now.sources-iterator now.draft ≡ read_files now.args.foreign.now.sources now.draft-initial;
+  written = λ now. read_written now.written-iterator now.draft ≡ read_written now.args.written.now now.draft-initial
+}
+
+abbrev pub foreign-join {𝓁} : foreign-join-given {𝓁, _}
+foreign-join = record {
+  loop-axiom = λ now. each_axiom now.axiom-iterator now.draft ≡ each_axiom now.args.of.now.axioms now.draft-initial
+}
+
+abbrev pub foreign-foreign_of {𝓁} : foreign-foreign_of-given {𝓁, _}
+foreign-foreign_of = record { loop-it = λ now. foreign_of now.args.crates.now ≡ now.out ++ foreign_of now.it-iterator }

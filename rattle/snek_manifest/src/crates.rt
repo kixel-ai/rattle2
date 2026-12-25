@@ -1,5 +1,6 @@
 //! All crates together: their names, what each uses, and those that one is proved with.
 
+use crate::sources::{files, torn, unlike};
 use snek_file::checks::Checked;
 use snek_file::root::{Root, has_pin};
 use snek_tables::keys::is;
@@ -24,6 +25,10 @@ pub enum Refused<'a> {
     PackageTwice(u64),
     /// It names a pin that the root's file doesn't have.
     NoPin(usize, &'a [u8]),
+    /// What it is compared with needs a file by this path of two commits.
+    TwoCommits(usize, &'a [u8]),
+    /// It wants other sources for this folder in parity/ than the second crate does.
+    OtherSources(usize, usize, &'a [u8]),
     /// It uses a crate that isn't there.
     NoDep(usize, &'a [u8]),
     /// Each of these uses the next, and the last is there before.
@@ -58,6 +63,13 @@ pub fn manifest<'a>(root: Root<'a>, crates: Vec<Crate<'a>>) -> Result<Manifest<'
     }
     if let Some((at, pin)) = unpinned(&root, &crates) {
         return Err(Refused::NoPin(at, pin));
+    }
+    let ported = files(&crates);
+    if let Some((at, path)) = torn(&ported, &crates) {
+        return Err(Refused::TwoCommits(at, path));
+    }
+    if let Some((at, other, harness)) = unlike(&ported, &crates) {
+        return Err(Refused::OtherSources(at, other, harness));
     }
     let uses = match used(&crates) {
         Ok(it) => it,

@@ -132,9 +132,9 @@ impl fmt::Display for NotItsList {
 
 impl core::error::Error for NotItsList {}
 
-/// The names in a verdict's list of axioms.
+/// The names in a verdict's list of axioms, each of whose lines ends with just a newline.
 fn names_in(list: &str) -> Vec<String> {
-    let lines = list.lines().filter_map(|it| it.strip_prefix("axiom "));
+    let lines = list.split('\n').filter_map(|it| it.strip_prefix("axiom "));
     lines
         .map(|it| it.split_once(", of the symbol ").map_or(it, |it| it.0))
         .map(ToOwned::to_owned)

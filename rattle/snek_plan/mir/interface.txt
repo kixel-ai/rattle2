@@ -29,11 +29,54 @@ public_fn snek_plan::covers::covers {
     result "bool"
     clause "ensures"
 }
+public_fn snek_plan::covers::split {
+    doc Takes the steps that a claim needs for those of each library, five at a time, in the order in which `snek` names them. Nothing
+    doc relies on this: what it says is checked.
+    total
+    parameter chain "&[Crate]" "snek_plan::crates::Crate"
+    parameter needs "&[usize]"
+    parameter has_program "bool"
+    result "Vec<Planned>" "alloc::vec::Vec" "snek_plan::steps::Planned"
+}
+public_fn snek_plan::covers::are_libraries {
+    doc Whether these are the steps of the first crates, each as a library.
+    total
+    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter needs "&[usize]"
+    parameter of "&Subject" "snek_plan::covers::Subject"
+    parameter made "&[Planned]" "snek_plan::steps::Planned"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_plan::covers::is {
+    doc Whether the claim needs this step, which runs, reads and writes just what this one does.
+    total
+    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter needs "&[usize]"
+    parameter id "usize"
+    parameter wanted "&Draft" "snek_plan::draft::Draft"
+    result "bool"
+    clause "ensures"
+}
 public_fn snek_plan::covers::are_same {
     doc Whether these are the same words.
     total
     parameter some "&[Vec<u8>]" "alloc::vec::Vec"
     parameter others "&[Vec<u8>]" "alloc::vec::Vec"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_plan::covers::is_chain {
+    doc Whether each crate has a name of its own, lacks its tests and comes after all that it uses, and the last uses all others.
+    total
+    parameter chain "&[Crate]" "snek_plan::crates::Crate"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_plan::covers::are_ours {
+    doc Whether none declares a foreign function.
+    total
+    parameter chain "&[Crate]" "snek_plan::crates::Crate"
     result "bool"
     clause "ensures"
 }
@@ -180,6 +223,18 @@ public_fn snek_plan::draft::joined {
     parameter d "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
     clause "ensures"
+}
+public_fn snek_plan::replay::files {
+    doc Reads files with whether only the program has each.
+    total
+    parameter reader "&mut Reader<'_>" "snek_ledger::replay::Reader"
+    result "Option<Vec<File>>" "alloc::vec::Vec" "snek_plan::crates::File"
+}
+public_fn snek_plan::replay::subject {
+    doc Reads what a claim is about.
+    total
+    parameter reader "&mut Reader<'_>" "snek_ledger::replay::Reader"
+    result "Option<Subject>" "snek_plan::covers::Subject"
 }
 public_fn snek_plan::replay::replay {
     doc Does all that the bytes say to one ledger, up to the first thing that they don't say whole. After the plan, each is what
@@ -543,6 +598,16 @@ public_type snek_ledger::ledger::Ledger {
     send
     sync
     drop "snek_ledger::ledger::Ledger::impl-Drop::drop"
+}
+public_type snek_ledger::replay::Reader {
+    doc What is left to read. A number has 2 bytes, the lower one first, and a text or a list has how long it is before it.
+    lifetime "'a"
+    derive "Drop"
+    field "bytes" "&'a [u8]" public
+    field "at" "usize" public
+    send
+    sync
+    drop "snek_ledger::replay::Reader::impl-Drop::drop"
 }
 public_type snek_ledger::settle::Place {
     doc A file that a step writes.

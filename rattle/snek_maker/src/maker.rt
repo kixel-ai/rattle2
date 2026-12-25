@@ -1,11 +1,11 @@
 //! What a mode takes for some crates, and what that shows: the steps that `snek`'s plan has (`snek/src/plan.rs`).
 
 use crate::crates::{Given, LIB, MAIN, Role, crates, has};
-use crate::library::{add_all, claim_of, compiled, foreign_of, library, of_program, planned, proof_of};
+use crate::library::{add_all, claim_of, compiled, library, of_program, planned, proof_of};
 use crate::linked::{Around, foreign, joined, link, linked};
 use crate::plan::{Claim, Kind, Label, Place, Plan, Refused};
 use crate::printed::printed;
-use snek_builds::foreign::{Foreign, Joining, STACK, unproved_of};
+use snek_builds::foreign::{Foreign, Joining, STACK, foreign_of, unproved_of};
 use snek_builds::programs::{Tool, Tools, Wanted, build, compile_tool, entry, marks, name_of_tool};
 use snek_builds::runs::{kept_by_trial, report_of, test, test_list, trial};
 use snek_key::request::Digest;

@@ -9,4 +9,5 @@
 pub mod covers;
 pub mod crates;
 pub mod draft;
+pub mod replay;
 pub mod steps;

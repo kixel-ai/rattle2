@@ -1,0 +1,64 @@
+use super::find;
+use std::path::Path;
+
+fn write(root: &Path, path: &str, text: &str) {
+    let path = root.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// A repository with crates that share a name with a package that isn't theirs, and one whose file nobody may read.
+fn repository() -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    let rs = "[rs]\nexports = []\n";
+    for (path, text) in [
+        ("snek.toml", ""),
+        ("rattle/plain/snek.toml", rs),
+        ("rattle/outer/snek.toml", ""),
+        (
+            "rattle/outer/inner/snek.toml",
+            "[rs]\npackage = \"outer\"\nexports = []\n",
+        ),
+        ("rattle/unrelated/snek.toml", "not TOML"),
+    ] {
+        write(root.path(), path, text);
+    }
+    root
+}
+
+fn found(package: &str, metadata: &str) -> Result<String, String> {
+    let root = repository();
+    let cargo = format!("[package]\nname = \"{package}\"\n{metadata}");
+    write(
+        root.path(),
+        &format!("generated/{package}/Cargo.toml"),
+        &cargo,
+    );
+    let folder = find(&root.path().join("generated").join(package), package)?;
+    let folder = folder.strip_prefix(root.path()).unwrap();
+    Ok(folder.to_str().unwrap().to_owned())
+}
+
+#[test]
+fn a_package_has_the_crate_of_its_name_or_the_one_it_names() {
+    assert_eq!(found("plain", "").unwrap(), "rattle/plain");
+    let inner = "[package.metadata]\nrattle = \"outer/inner\"\n";
+    assert_eq!(found("outer", inner).unwrap(), "rattle/outer/inner");
+}
+
+#[test]
+fn a_crate_of_another_package_is_refused() {
+    for (package, metadata, why) in [
+        ("outer", "", "has no [rs]"),
+        ("absent", "", "absent"),
+        (
+            "other",
+            "[package.metadata]\nrattle = \"plain\"\n",
+            "is for another package",
+        ),
+    ] {
+        let error = found(package, metadata).unwrap_err();
+        assert!(error.contains(why), "{error}");
+        assert!(error.contains("package.metadata.rattle"), "{error}");
+    }
+}

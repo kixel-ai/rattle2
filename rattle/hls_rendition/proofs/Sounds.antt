@@ -6,7 +6,7 @@ from Rattle.hls_grid.types use grid-Grid as Grid, grid-Slot as Slot
 from Rattle.hls_rendition.crate.proofs.Groups use ends-within, rises-within, within-drop
 from Rattle.hls_rendition.crate.proofs.Slots use below-more
 from Rattle.hls_rendition.specs use
-    AreLater, AreRows, Below, Ends, IsLast, IsListing, IsLive, Lists, Pushed, Rises, Runs, Shares, Sound, groups_of, limit
+    AreLater, AreRows, Below, Ends, IsLast, IsListing, IsLive, Lists, Rises, Runs, Shares, Sound, groups_of, limit
 from Rattle.hls_rendition.types use All, Through, lister-Lister as Lister, share-Share as Share
 from Rattle.hls_window.specs use Consecutive, Follows, drop, length
 from Rattle.hls_window.specs.Lemmas.Numbered use consecutive, follows-drop
@@ -139,11 +139,6 @@ runs-share {share = share} {next = next} {phase = phase} {rows = rows} share' sa
         (λ live. live) it
 
 -- ---- After a call
-
-pub pushed-drops : (old rows : List Row) (new : Window) → Pushed old rows new
-    → (count : ℕ) × (new.rows ≡ drop count (old ++ rows)) × (length new.rows ≤ 256)
-pushed-drops old rows new (inl (_, none)) = (length (old ++ rows), none ∙ sym (drop-all (old ++ rows)), omega (ap length none))
-pushed-drops old rows new (inr (_, few, count, _, is)) = (count, is, few)
 
 pub sound-last : (grid : Grid) (mid : Lister) (new : Lister) {rows : List Row} (count : ℕ) → IsLast mid rows
     → new.window.rows ≡ drop count rows → length new.window.rows ≤ 256 → (IsLive new.window → ⊥)

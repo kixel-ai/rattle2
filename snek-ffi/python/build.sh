@@ -2,9 +2,9 @@
 # build.sh OUT ABI CRATE... [-- CARGO_ARGUMENTS...]
 #
 # Has `snek ffi` write the Python package of each crate to OUT/CRATE, and builds the extension of each for ABI, `abi3` or `abi3t`.
-# OUT is then a folder for PYTHONPATH. A crate of this repository's own that has an api.json here is written by hand. BIND is a
-# program to run in place of `snek ffi`, as planted.sh has one with mistakes. PROFILE is `dev` unless it is set, and EXTENSION_FLAGS
-# are flags for rustc.
+# OUT is then a folder for PYTHONPATH. `waits` is written by hand, with its api.json, and `boundary` leaves out what Python refuses.
+# BIND is a program to run in place of `snek ffi`, as planted.sh has one with mistakes. PROFILE is `dev` unless it is set, and
+# EXTENSION_FLAGS are flags for rustc.
 set -euo pipefail
 
 out=$(realpath "$1") abi=$2
@@ -16,11 +16,11 @@ cd "$(dirname "$0")/../.."
 profile=${PROFILE:-dev}
 
 for it in "${crates[@]}"; do
-	if [ -n "${BIND:-}" ]; then
-		"$BIND" "$(if [ -d "rattle/$it" ]; then echo "rattle/$it"; else echo "snek-ffi/$it"; fi)" python "$out/made/$it"
-	elif [ -f "snek-ffi/$it/api.json" ]; then
-		[ -x "$out/bind" ] || snek-ffi/example.sh bind "$out/bind"
-		"$out/bind" "snek-ffi/$it" python "$out/made/$it"
+	# What `snek ffi` refuses: a crate that isn't Rattle's, or one with exports that no language gets.
+	if [ -n "${BIND:-}" ] || [ ! -d "rattle/$it" ] || [ "$it" = boundary ]; then
+		bind=${BIND:-$out/bind}
+		[ -x "$bind" ] || snek-ffi/example.sh bind "$bind"
+		"$bind" "$(ls -d "rattle/$it" "snek-ffi/$it" 2>/dev/null)" python "$out/made/$it"
 	else
 		rattle/snek.sh ffi "$it" --lang python --out "$out/made/$it" >/dev/null
 	fi

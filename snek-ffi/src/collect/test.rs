@@ -1,10 +1,9 @@
 //! What has no C form and is refused by name, and which facts the glue takes away. The replay checks what crosses.
 
 use super::*;
-use crate::ir::Loan;
 use std::rc::Rc;
 
-/// A type that C only has a handle of, with these marks.
+/// A type that hides its fields, with these marks.
 fn opaque(name: &str, marks: &str) -> Named {
     let has = |mark: &str| marks.split(' ').any(|it| it == mark);
     let is_borrowing = has("borrows");
@@ -20,7 +19,8 @@ fn opaque(name: &str, marks: &str) -> Named {
         is_copy: has("copy"),
         is_send: !has("unsent"),
         is_sync: !has("unsent") && !has("unsync"),
-        dense: None,
+        is_eq: has("eq"),
+        room: has("copy").then_some((8, 4)),
     }
 }
 
@@ -31,6 +31,7 @@ fn types() -> Vec<Named> {
         opaque("Tail", "borrows"),
         opaque("Word", "borrows copy"),
         opaque("Mark", "copy"),
+        opaque("Id", "copy eq"),
     ]
 }
 
@@ -38,7 +39,7 @@ fn types() -> Vec<Named> {
 fn a_struct_without_fields() {
     let mut empty = opaque("Empty", "copy");
     empty.kind = Rc::new(Kind::Value(api::Value {
-        variants: vec![(String::new(), Form::Unit, Vec::new())],
+        variants: vec![(String::new(), Shape::Unit, Vec::new())],
         order: None,
         traits: api::Traits {
             clone: true,
@@ -59,8 +60,8 @@ fn a_struct_without_fields() {
     );
 }
 
-/// The C form of one function, `on TYPE RECEIVER; NAME: TYPE, ...; RESULT`, whose MIR never waits.
-fn collected(receiver: &str, params: &[&str], result: &str) -> Result<Function> {
+/// The API of one function, `on TYPE RECEIVER; NAME: TYPE, ...; RESULT`, whose MIR never waits.
+fn api_of(receiver: &str, params: &[&str], result: &str) -> Result<Api> {
     let read = |text: &str| Surface::parse(text).unwrap_or_else(|error| panic!("{text}: {error}"));
     let receiver = (!receiver.is_empty()).then(|| read(receiver));
     let owner = receiver.as_ref().map(|it| match it {
@@ -87,9 +88,21 @@ fn collected(receiver: &str, params: &[&str], result: &str) -> Result<Function> 
         no_foreign_callback: true,
         no_block: true,
     };
-    let api = convert("c", &made, &HashMap::from([("c::f", yes)]))?;
+    convert("c", &made, &HashMap::from([("c::f", yes)]))
+}
+
+fn collected(receiver: &str, params: &[&str], result: &str) -> Result<Function> {
+    let api = api_of(receiver, params, result)?;
     let mut all = api.all().map(|(_, it)| it.clone());
-    all.next().ok_or("no function".into())
+    all.find(|it| it.access == Access::Call)
+        .ok_or("no function".into())
+}
+
+/// What the glue adds to a type of the API that `param` needs.
+fn added(param: &str, name: &str) -> Vec<String> {
+    let api = api_of("", &[param], "()").unwrap_or_else(|error| panic!("{error}"));
+    let all = api.all().filter(|it| it.1.path[1] == name);
+    all.map(|it| it.1.name().to_string()).collect()
 }
 
 #[track_caller]
@@ -104,24 +117,24 @@ fn refuses(receiver: &str, params: &[&str], result: &str, why: &str) {
 fn what_c_has_no_form_of() {
     refuses("", &["()"], "()", "C has no `()` to pass");
     refuses("", &["Vec<()>"], "()", "C has no value for a `()` in it");
-    refuses(
-        "",
-        &["Vec<&[u8]>"],
-        "()",
-        "it has a reference inside another type",
-    );
+    let nested = "it has a reference inside another type";
+    refuses("", &["Vec<&[u8]>"], "()", nested);
     refuses(
         "",
         &["Option<&mut Vec<u8>>"],
         "()",
-        "C has no optional `&mut` of a value",
+        "C has no optional `&mut`",
     );
     refuses(
         "",
-        &["&[Page]"],
+        &["Option<&Mark>"],
         "()",
-        "it borrows what holds Page, which isn't `Copy`",
+        "C has no optional borrow of a plain value",
     );
+    for result in ["Option<&Mark>", "(Option<&Mark>, u8)"] {
+        let why = "C has no optional borrow of a plain value";
+        refuses("&Page", &[], result, why);
+    }
     refuses(
         "",
         &["Vec<Tail<'_>>"],
@@ -130,9 +143,15 @@ fn what_c_has_no_form_of() {
     );
     refuses(
         "",
-        &["&mut (dyn FnMut(Page) + Unconditional + Drop)"],
+        &["Vec<Cell>"],
         "()",
-        "its callback takes or gives",
+        "c::Vec_Cell::get: it borrows Cell, which isn't `Sync`",
+    );
+    refuses(
+        "",
+        &["[Page; 13]"],
+        "()",
+        "C has no Array_Page_13, of so many parts",
     );
     refuses(
         "",
@@ -141,6 +160,118 @@ fn what_c_has_no_form_of() {
         "Missing isn't one of the crate's types",
     );
     refuses("", &["Tail"], "()", "`Tail` hides its lifetime");
+    let gives = "&mut (dyn FnMut(&[u8]) + Unconditional + Drop)";
+    refuses("", &[gives], "()", "its callback takes or gives");
+}
+
+/// A borrow of a list or of text only has the address of its items, so neither may reach the glue as a `&Vec<T>` or a `&String`.
+#[test]
+fn a_borrow_of_what_owns_items() {
+    for (text, better) in [
+        ("&Vec<u8>", "a `&[u8]`"),
+        ("Option<&Vec<u8>>", "a `&[u8]`"),
+        ("&String", "a `&str`"),
+        ("Option<&String>", "a `&str`"),
+    ] {
+        let error = Surface::parse(text).err();
+        assert!(
+            error.is_some_and(|it| it.contains(better)),
+            "{text} isn't refused"
+        );
+    }
+}
+
+/// What borrows with a field keeps what lent it, so there has to be a borrow in it.
+#[test]
+fn a_field_that_may_borrow() {
+    let made = api::Api {
+        functions: Vec::new(),
+        types: Vec::new(),
+        conversions: Vec::new(),
+    };
+    let mut collector = Collector {
+        name: "c",
+        made: &made,
+        types: HashMap::new(),
+        api: Api::default(),
+    };
+    let mut check = |field: &str| {
+        let surface = Surface::parse(field).unwrap_or_else(|error| panic!("{error}"));
+        let ty = collector.ty(&surface).expect("a type");
+        collector.check_part(&ty, true)
+    };
+    assert_eq!(check("&'a [u8]"), Ok(()));
+    for field in ["Option<&'a [u8]>", "Option<&'a str>"] {
+        assert_eq!(
+            check(field),
+            Err("C has no optional borrow in a field".into())
+        );
+    }
+}
+
+/// A list that is borrowed, and a callback that gets a handle, have one now.
+#[test]
+fn what_c_has_a_form_of() {
+    for param in [
+        "&[Page]",
+        "&mut [Page]",
+        "Option<Page>",
+        "Option<&str>",
+        "&mut (dyn FnMut(Page) + Unconditional + Drop)",
+    ] {
+        collected("", &[param], "()").unwrap_or_else(|error| panic!("{param}: {error}"));
+    }
+}
+
+/// A tuple tells an empty `Option` from another variant only where null would be both.
+#[test]
+fn the_lone_field_of_a_variant() {
+    let taken = |ty: Type| {
+        let field = Field {
+            name: "0".into(),
+            docs: String::new(),
+            ty: Type::Option(Box::new(ty)),
+        };
+        let proven = Variant {
+            name: "Proven".into(),
+            docs: String::new(),
+            fields: vec![field.clone()],
+            discriminant: 0,
+            tuple: true,
+        };
+        let api = api_of("", &["Page"], "()").unwrap_or_else(|error| panic!("{error}"));
+        let all = shape(&api, &Type::Object(0), Some(&proven), &[field]).expect("a shape");
+        all[2].ok.clone()
+    };
+    let some = |ty: Type| Type::Option(Box::new(ty));
+    let [plain, page] = [Type::Int(Int::U64), Type::Object(0)];
+    assert_eq!(taken(plain.clone()), some(some(plain)));
+    assert_eq!(taken(page.clone()), some(Type::Tuple(vec![some(page)])));
+}
+
+/// `==` and a hash only where Rattle derives them, and never of a float.
+#[test]
+fn what_is_compared() {
+    let has = |param: &str, name: &str| {
+        let all = added(param, name);
+        let has = |it: &str| all.iter().any(|own| own == it);
+        assert_eq!(has("eq"), has("hash"));
+        has("eq")
+    };
+    assert!(has("Id", "Id") && !has("Mark", "Mark") && !has("Page", "Page"));
+    assert!(has("Vec<Id>", "Vec_Id") && !has("Vec<Mark>", "Vec_Mark"));
+    assert!(has("Vec<u8>", "Bytes") && has("String", "String"));
+    assert!(!has("Vec<f32>", "Vec_f32"));
+}
+
+#[test]
+fn what_every_list_has() {
+    assert_eq!(added("Vec<f32>", "Vec_f32"), ["zeroed", "clone"]);
+    // No page can be cloned.
+    assert_eq!(
+        added("Vec<Page>", "Vec_Page"),
+        ["new", "push", "pop", "get"]
+    );
 }
 
 #[test]
@@ -155,7 +286,7 @@ fn borrows_that_no_handle_can_keep() {
         "&'a Page",
         &[],
         "Vec<Tail<'a>>",
-        "its result has a type that borrows inside another",
+        "its result: it has Tail, which borrows, inside another type",
     );
     refuses(
         "&'a mut Page",
@@ -173,7 +304,13 @@ fn borrows_that_no_handle_can_keep() {
         "",
         &["Tail<'a>"],
         "Tail<'a>",
-        "its result borrows from `p0`, which isn't a reference",
+        "its result borrows from `p0`, which the call takes",
+    );
+    refuses(
+        "",
+        &["Tail<'a>"],
+        "&'a [u8]",
+        "its result borrows from `p0`, which the call takes",
     );
 }
 
@@ -186,8 +323,7 @@ fn what_an_option_of_a_borrow_holds() {
         "Option<Word<'a>>",
     ] {
         let it = collected("&'a Page", &["u32"], result).unwrap_or_else(|error| panic!("{error}"));
-        let (lender, strict) = (Some(Arg::Receiver), false);
-        assert!(it.holds && it.loans == [Loan { lender, strict }], "{it:?}");
+        assert!(it.holds && it.loans == [Some(Arg::Receiver)], "{it:?}");
     }
 }
 
@@ -206,14 +342,14 @@ fn what_the_glue_drops() {
     // The page may drop with the last that borrows it.
     assert!(!facts("Tail<'_>", &[], "()"));
     assert!(!facts("", &["Tail<'_>"], "()"));
-    assert!(facts("", &["Vec<Word<'_>>"], "()"));
+    assert!(!facts("", &["Word<'_>"], "()"));
 }
 
 #[test]
 fn what_a_result_borrows() {
     let lender = |receiver: &str, params: &[&str], result: &str| {
         let it = collected(receiver, params, result).unwrap_or_else(|error| panic!("{error}"));
-        it.loans[0].lender
+        it.loans[0]
     };
     let [own, param] = [Arg::Receiver, Arg::Param(0)].map(Some);
     // One without a name is of `self`.
@@ -261,8 +397,29 @@ fn borrows_that_no_crate_needs() {
     for result in ["&mut Page", "Option<&mut Page>"] {
         refuses("&mut Page", &[], result, "it borrows Page as a `&mut`");
     }
-    collected("&mut Page", &[], "(&mut Mark, &mut [Mark])")
-        .unwrap_or_else(|error| panic!("{error}"));
+    refuses(
+        "&mut Page",
+        &[],
+        "&mut [Mark]",
+        "it borrows Vec_Mark as a `&mut`",
+    );
+    refuses(
+        "&mut Page",
+        &[],
+        "&mut Mark",
+        "it borrows a plain value as a `&mut`",
+    );
+}
+
+/// A copy has no place that anything could borrow from, so a type that lends a part of itself has a handle.
+#[test]
+fn a_type_that_lends_a_part() {
+    let is_object = |result: &str| {
+        let api = api_of("&Mark", &[], result).unwrap_or_else(|error| panic!("{error}"));
+        api.objects.iter().any(|it| it.name() == "Mark")
+    };
+    assert!(is_object("&[u8]") && is_object("Option<&str>"));
+    assert!(!is_object("u32") && !is_object("&'static str"));
 }
 
 #[test]

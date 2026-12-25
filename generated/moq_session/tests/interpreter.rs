@@ -29,7 +29,7 @@ macro_rules! agree {
 }
 
 agree! {
-    pair_cases / 24 peer_cases / 24 announce_cases / 120 life_cases / 24 list_cases / 48 frame_cases / 48
+    pair_cases / 24 peer_cases / 24 announce_cases / 120 life_cases / 24 list_cases / 48 frame_cases / 48 feed_cases / 24
 }
 
 const COUNT: u32 = 5000;
@@ -119,4 +119,17 @@ fn a_slow_group_outlives_many_that_follow() {
         let hash = moq_session::frame_cases(&script);
         assert!(hash >= 100, "{hash} after {steps} steps");
     }
+}
+
+/// Random datagrams that get lost, repeated and swapped, while the rights to them come and go, and so do their subscriptions. A failure
+/// also means that one came that wasn't sent so or not yet due, that one left without a right, or that a subscription doesn't end
+/// with its track.
+#[test]
+#[cfg_attr(miri, ignore = "the recorded cases are enough")]
+fn any_feed_comes_to_rest() {
+    scripts(15, COUNT, 400, |script| {
+        let hash = moq_session::feed_cases(script);
+        // Less says which `return` of `feeding.rt` it was.
+        assert!(hash >= 100, "{hash} from {script:?}");
+    });
 }

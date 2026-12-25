@@ -1,0 +1,11 @@
+-- How a datagram is taken apart, and what it counts.
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use List, length, min, take, ◌++◌, ◌-◌, ◌^◌, ◌≡◌, ◌≤◌
+
+-- The next packet, after 0-RTT ones that are skipped, and what is left.
+abbrev pub Splits : (old : List ℕ) → (start : ℕ) (packet new : List ℕ) → Type 0
+Splits old start packet new = (start ≤ length old) × (old ≡ take start old ++ (packet ++ new))
+
+-- As much as can be counted.
+abbrev pub clipped : ℕ → ℕ
+clipped bytes = min bytes (2 ^ 64 - 1)

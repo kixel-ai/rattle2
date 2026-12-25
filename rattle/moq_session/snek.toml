@@ -24,6 +24,8 @@ deps = [
   "session_asks",
   "session_routes",
   "session_lists",
+  "session_datagrams",
+  "track_datagrams",
 ]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
@@ -114,6 +116,7 @@ exports = [
   "moq_session::announcing::announce_cases",
   "moq_session::cases::pair_cases",
   "moq_session::cases::peer_cases",
+  "moq_session::feeding::feed_cases",
   "moq_session::frames::impl-Endpoint::close_headers",
   "moq_session::frames::impl-Endpoint::close_headers_reader",
   "moq_session::frames::impl-Endpoint::deflate",
@@ -134,6 +137,21 @@ exports = [
   "moq_session::framing::frame_cases",
   "moq_session::life::life_cases",
   "moq_session::naming::list_cases",
+  "moq_session::edge::impl-Endpoint::abort_datagrams",
+  "moq_session::edge::impl-Endpoint::close_datagram_reader",
+  "moq_session::edge::impl-Endpoint::datagram",
+  "moq_session::edge::impl-Endpoint::datagram_bytes",
+  "moq_session::edge::impl-Endpoint::datagrams_info",
+  "moq_session::edge::impl-Endpoint::finish_datagrams",
+  "moq_session::edge::impl-Endpoint::next_datagram",
+  "moq_session::edge::impl-Endpoint::open_datagrams",
+  "moq_session::edge::impl-Endpoint::poll_datagram",
+  "moq_session::edge::impl-Endpoint::read_datagrams",
+  "moq_session::edge::impl-Endpoint::recv_datagram",
+  "moq_session::edge::impl-Endpoint::set_datagram_max",
+  "moq_session::edge::impl-Endpoint::subscribe_datagrams",
+  "moq_session::edge::impl-Endpoint::update_datagrams",
+  "moq_session::edge::impl-Endpoint::write_datagram",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -141,6 +159,7 @@ interpreted = [
   "moq_session::announcing::announce_cases",
   "moq_session::cases::pair_cases",
   "moq_session::cases::peer_cases",
+  "moq_session::feeding::feed_cases",
   "moq_session::framing::frame_cases",
   "moq_session::life::life_cases",
   "moq_session::naming::list_cases",

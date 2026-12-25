@@ -278,7 +278,7 @@ So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, wi
 | `lite`: subscriptions with any ranges that change, in both directions | 5,947 | 3 | [`track_subscriber`](/rattle/track_subscriber) | [Those we serve](/quest/m11/moq-lite-session/ranges-served.md) and [those we ask for](/quest/m11/moq-lite-session/ranges-asked.md) |
 | `lite`: groups with timestamps, compression, and headers alone | 1,536 | [`session_frames`](/rattle/session_frames), and more in [`session_tracks`](/rattle/session_tracks) | the engine, [`flate`](/README.md#deflate) | [Done](/README.md#sessions), in 919 lines |
 | `lite`: fills and what a track says of itself | 2,107, with the FETCH of old versions | 1 | the engine | What a track says of itself is [done](/README.md#sessions), and the rest comes with [the ranges we ask for](/quest/m11/moq-lite-session/ranges-asked.md) |
-| `lite`: datagrams | 793 | 1 | [`track_datagrams`](/rattle/track_datagrams) | [Planned](/quest/m11/moq-lite-session/datagrams.md) |
+| `lite`: datagrams | 793 | [`session_datagrams`](/rattle/session_datagrams) | [`track_datagrams`](/rattle/track_datagrams) | [Done](/README.md#sessions), in 877 lines with [the session's part](/rattle/moq_session/src/datagrams.rt) |
 | `ietf`: one path as steps | | [`ietf_tracks`](/rattle/ietf_tracks), [`moq_ietf_session`](/rattle/moq_ietf_session) | | [Done](/README.md#one-path-of-moq-transport), in 2,624 lines |
 | `ietf`: setup, requests and their updates | 4,071 | 3 | that path | |
 | `ietf`: namespaces | 1,696 | 1 to 2 | setup and requests | |

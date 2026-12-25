@@ -1,286 +1,334 @@
-//! The Go that replays the calls of one crate. It knows what the package is called in Go, and never reads that.
+//! The Go that replays the calls of one crate.
 
-use crate::Error;
-use crate::c::{hex, is_name, number, parts, result, variant};
+use crate::walk::{Answer, Language, Part, Reply, Result, Shape, Text, Walk};
 use serde_json::Value;
-use snek_ffi::abi::Abi;
-use snek_ffi::go::{package, pascal};
-use snek_ffi::ir::{Field, Function, Receiver, Type};
-use std::collections::BTreeMap;
+use snek_ffi::abi::{Abi, Ty};
+use snek_ffi::go::{Go as Names, constant, field, package, pascal, variant};
+use snek_ffi::ir::{Access, Closure, Function, Type};
 use std::fmt::Write;
 
-type Result<T> = std::result::Result<T, Error>;
+struct Go<'a>(Names<'a>);
 
-struct Writer<'a> {
-    abi: &'a Abi<'a>,
-    package: String,
-    lines: String,
-    /// The Go variable of each object that has a name.
-    named: BTreeMap<String, String>,
-    count: usize,
-}
-
-/// `answered` has the names of the files in `mir/` with an answer for each line of `cases.txt`.
-pub fn program(abi: &Abi, calls: &[Value], answered: &[String]) -> Result<String> {
-    let mut writer = Writer {
-        abi,
-        package: package(abi),
-        lines: String::new(),
-        named: BTreeMap::new(),
-        count: 0,
-    };
-    for (n, call) in calls.iter().enumerate() {
-        let line = n + 1;
-        writeln!(writer.lines, "\tat = \"line {line} of calls.txt\"")?;
-        (writer.step(call)).map_err(|error| format!("line {line} of calls.txt: {error}"))?;
+/// `answered` has the functions whose answer to each line of `cases.txt` the interpreter wrote down.
+pub fn program(abi: &Abi, calls: &[Value], answered: &[&Function]) -> Result<String> {
+    let (lib, package) = (&abi.prefix, package(abi));
+    let of = format!("{package}.");
+    let names = Names { abi, package: &of };
+    let blocks = Walk::new(abi.api, Go(names)).blocks(calls, lib)?;
+    let (mut functions, mut steps) = (String::new(), String::new());
+    for (n, it) in blocks.iter().enumerate() {
+        let lines: String = it.lines.iter().map(|it| format!("\t{it}\n")).collect();
+        write!(
+            functions,
+            "{}func step_{package}_{n}() {{\n{lines}}}\n",
+            it.globals
+        )?;
+        writeln!(steps, "\t\t{{\"{}\", step_{package}_{n}}},", it.at)?;
     }
-    // A second call does nothing.
-    for it in writer.named.values() {
-        writeln!(writer.lines, "\t{it}.Free()\n\t{it}.Free()")?;
+    let mut cases = String::new();
+    for it in answered {
+        let (name, call) = (it.name(), names.name(it, None));
+        writeln!(
+            cases,
+            "\tcases(t, \"{lib}\", \"{name}\", func(it []byte) uint64 {{ return must({call}({of}Bytes_View(it))) }})"
+        )?;
     }
-    for (_, function) in abi.api.all() {
-        if answered.iter().any(|it| it == function.name()) {
-            let (name, go) = (function.name(), pascal(&function.path[1..]));
-            writeln!(
-                writer.lines,
-                "\tcases(t, \"{}\", \"{name}\", {}.{go})",
-                abi.prefix, writer.package
-            )?;
-        }
-    }
-    let Writer { package, lines, .. } = writer;
     let title = pascal(std::slice::from_ref(&package));
     Ok(format!(
-        "// Written by snek-ffi/examples/replay.\n\npackage replay\n\nimport (\n\t\"testing\"\n\n\t\"replay/go/{package}\"\n)\n\n\
-         func TestReplay{title}(t *testing.T) {{\n\tvar at string\n{lines}\t_ = at\n}}\n"
+        "// Written by snek-ffi/examples/replay.\n\npackage replay\n\nimport (\n\t\"testing\"\n\n\t\"replay/go/{package}\"\n)\n\n{functions}\n\
+         func TestReplay{title}(t *testing.T) {{\n\treplay(t, []step{{\n{steps}\t}})\n{cases}}}\n"
     ))
 }
 
-impl Writer<'_> {
-    fn name(&self, path: &[String]) -> String {
-        format!("{}.{}", self.package, pascal(&path[1..]))
-    }
+fn quoted(bytes: &[u8]) -> String {
+    let text: String = bytes.iter().map(|it| format!("\\x{it:02x}")).collect();
+    format!("\"{text}\"")
+}
 
-    fn go(&self, ty: &Type) -> Result<String> {
-        let api = self.abi.api;
+impl Go<'_> {
+    fn number(&self, ty: &Type, digits: &str) -> Result<String> {
+        let go = self.0.gives(ty);
         Ok(match ty {
-            Type::Bool => "bool".into(),
-            Type::Int(it) => match it.rust() {
-                "usize" => "uint".into(),
-                "isize" => "int".into(),
-                it => it
-                    .replace('u', "uint")
-                    .replace("i", "int")
-                    .replace("uintnt", "uint"),
-            },
-            Type::Str | Type::String => "string".into(),
-            Type::Slice | Type::Vec => "[]byte".into(),
-            Type::List(_, it) => format!("[]{}", self.go(it)?),
-            Type::Record(i) => self.name(&api.records[*i].path),
-            Type::Enum(i) => self.name(&api.enums[*i].path),
-            other => return Err(format!("no Go for {other:?}").into()),
+            Type::F32 => format!("float32_of({digits})"),
+            Type::F64 => format!("float64_of({digits})"),
+            Type::U128 | Type::I128 => {
+                let it: u128 = match digits.starts_with('-') {
+                    true => digits.parse::<i128>()?.cast_unsigned(),
+                    false => digits.parse()?,
+                };
+                let (low, high) = (it as u64, (it >> 64) as u64);
+                match ty {
+                    Type::U128 => format!("{go}{{{low}, {high}}}"),
+                    _ => format!("{go}{{{low}, {}}}", high.cast_signed()),
+                }
+            }
+            _ => format!("{go}({digits})"),
         })
     }
 
-    /// A Go expression of the value, of its own type.
-    fn value(&self, ty: &Type, value: &Value) -> Result<String> {
-        let api = self.abi.api;
-        Ok(match ty {
-            Type::Object(_) => (self.named.get(&value.to_string()))
-                .ok_or_else(|| format!("nothing is called {value} yet"))?
-                .clone(),
-            Type::Bool => value.as_bool().ok_or("not a bool")?.to_string(),
-            Type::Int(_) => format!("{}({})", self.go(ty)?, number(value)?),
-            Type::Str | Type::String => quoted(value.as_str().ok_or("not text")?.as_bytes()),
-            Type::Slice | Type::Vec => format!("[]byte({})", quoted(&hex(value)?)),
-            Type::List(_, item) => {
-                let all = value.as_array().ok_or("not a list")?.iter();
-                let all: Vec<String> = all.map(|it| self.value(item, it)).collect::<Result<_>>()?;
-                format!("{}{{{}}}", self.go(ty)?, all.join(", "))
-            }
-            Type::Option(_) if value.is_null() => "nil".into(),
-            Type::Option(inner)
-                if matches!(
-                    **inner,
-                    Type::Vec | Type::List(..) | Type::Object(_) | Type::Ref(..)
-                ) =>
-            {
-                self.value(inner, value)?
-            }
-            Type::Option(inner) => format!("some({})", self.value(inner, value)?),
-            Type::Ref(_, inner) => self.value(inner, value)?,
-            Type::Record(i) => {
-                let it = &api.records[*i];
-                let values = parts(&it.fields, it.tuple, value)?;
-                format!(
-                    "{}{{{}}}",
-                    self.go(ty)?,
-                    self.fields(&it.fields, it.tuple, &values)?
-                )
-            }
-            Type::Enum(i) => {
-                let it = &api.enums[*i];
-                let (_, found, values) = variant(&it.variants, value)?;
-                let name = self.go(ty)?;
-                match it.plain() {
-                    true => format!("{name}_{}", found.name),
-                    false => {
-                        let fields = self.fields(&found.fields, found.tuple, &values)?;
-                        format!("{name}({name}_{}{{{fields}}})", found.name)
-                    }
-                }
-            }
-            other => return Err(format!("no Go for {other:?}").into()),
-        })
-    }
-
-    fn fields(&self, fields: &[Field], is_tuple: bool, values: &[&Value]) -> Result<String> {
-        let mut all = Vec::new();
-        for (n, (it, value)) in fields.iter().zip(values).enumerate() {
-            let name = match (is_tuple, fields.len()) {
-                (true, 1) => "Value".to_string(),
-                (true, _) => format!("V{n}"),
-                _ => pascal(std::slice::from_ref(&it.name)),
-            };
-            all.push(format!("{name}: {}", self.value(&it.ty, value)?));
-        }
-        Ok(all.join(", "))
-    }
-
-    fn step(&mut self, call: &Value) -> Result<()> {
-        if let Some(name) = call["drop"].as_str() {
-            let key = serde_json::json!({ "object": name }).to_string();
-            let it = self.named.remove(&key).ok_or("nothing to drop")?;
-            writeln!(self.lines, "\t{it}.Free()")?;
-            return Ok(());
-        }
-        let name = call["call"].as_str().ok_or("no call")?;
-        let mut all = self.abi.api.all();
-        let found = all.find(|(_, it)| it.path[1..].join("::") == name);
-        let (owner, function) = found.ok_or_else(|| format!("Go has no {name}"))?;
-        self.call(owner.as_ref(), function, call)
-    }
-
-    fn call(&mut self, owner: Option<&Type>, function: &Function, call: &Value) -> Result<()> {
-        let mut given = call["args"].as_array().ok_or("no args")?.iter();
-        let mut moved = Vec::new();
-        let mut takes = |ty: &Type, value: &Value| {
-            if matches!(ty, Type::Object(i) if !self.abi.api.objects[*i].copy) {
-                moved.push(value.to_string());
-            }
-        };
-        let own = pascal(&function.path[function.path.len() - 1..]);
-        let mut callee = match (function.receiver, owner) {
-            (Some(receiver), Some(owner)) => {
-                let value = given.next().ok_or("no self")?;
-                if receiver == Receiver::Owned {
-                    takes(owner, value);
-                }
-                format!("{}.{own}", self.value(owner, value)?)
-            }
-            (None, Some(_)) if own == "New" => format!(
-                "{}.New{}",
-                self.package,
-                pascal(&function.path[1..function.path.len() - 1])
-            ),
-            _ => self.name(&function.path),
-        };
-        // A type comes first.
-        let api = self.abi.api;
-        let mut types =
-            (api.records.iter().map(|it| &it.path)).chain(api.enums.iter().map(|it| &it.path));
-        if function.receiver.is_none() && types.any(|it| self.name(it) == callee) {
-            callee.push('_');
-        }
-        let mut args = Vec::new();
-        let mut has_text = false;
-        for (param, value) in function.params.iter().zip(given) {
-            let given = self.value(&param.ty, value)?;
-            args.push(
-                match self.abi.owns(&param.ty)
-                    && !matches!(param.ty, Type::Object(_) | Type::Ref(..))
-                {
-                    true => format!("{}.Copy({given})", self.package),
-                    false => given,
-                },
-            );
-            takes(&param.ty, value);
-            self.abi.inside(&param.ty, &mut |it| {
-                has_text |= matches!(it, Type::Str | Type::String);
-            });
-        }
-        let has_handle = function.receiver.is_some()
-            || (function.params.iter()).any(|it| self.abi.has_handles(&it.ty));
-        let is_fallible = has_handle || has_text || function.err.is_some();
-        let made = format!("{callee}({})", args.join(", "));
-        let answer = &call["result"];
-        let (ok, is_optional) = match &function.ok {
-            Type::Option(it) => (&**it, true),
-            ty => (ty, false),
-        };
-        self.count += 1;
-        let n = self.count;
-        let (held, error) = match &function.err {
-            None => (answer, "nil".to_string()),
-            Some(err) => match result(answer)? {
-                (true, held) => (held, "nil".to_string()),
-                (false, held) => (&Value::Null, format!("error({})", self.value(err, held)?)),
-            },
-        };
-        match (function.ok == Type::Unit, is_fallible) {
-            (true, false) => writeln!(self.lines, "\t{made}")?,
-            (true, true) => writeln!(self.lines, "\tsame(t, at, {made}, {error})")?,
-            (false, false) => writeln!(self.lines, "\tgot{n} := {made}")?,
-            (false, true) => {
-                writeln!(
-                    self.lines,
-                    "\tgot{n}, err{n} := {made}\n\tsame(t, at, err{n}, {error})"
-                )?;
-            }
-        }
-        for it in moved {
-            self.named.remove(&it);
-        }
-        if function.ok == Type::Unit {
-            return Ok(());
-        }
-        if matches!(ok, Type::Object(_)) && !held.is_null() {
-            if !is_name(held) {
-                return Err("the interpreter shows more than its name".into());
-            }
-            writeln!(self.lines, "\tif got{n} == nil {{\n\t\tt.Fatal(at)\n\t}}")?;
-            if self
-                .named
-                .insert(held.to_string(), format!("got{n}"))
-                .is_some()
-            {
-                return Err(format!("another is called {held} still").into());
-            }
-            return Ok(());
-        }
-        // What has memory says so.
-        if self.abi.owns(ok) || matches!(ok, Type::Ref(..)) {
-            match error == "nil" && !(is_optional && held.is_null()) {
-                true => writeln!(
-                    self.lines,
-                    "\tholds(t, at, got{n}, {})",
-                    self.value(ok, held)?
-                )?,
-                false => writeln!(self.lines, "\tsame(t, at, got{n} == nil, true)")?,
-            }
-            return Ok(());
-        }
-        // What it returns beside an error is Go's zero.
-        let wanted = match error == "nil" {
-            true => self.value(&function.ok, held)?,
-            false => format!("zero(got{n})"),
-        };
-        writeln!(self.lines, "\tsame(t, at, got{n}, {wanted})")?;
-        Ok(())
+    fn is_handle(&self, ty: &Type) -> bool {
+        matches!(self.0.abi.ty(ty), Ty::Handle { .. })
     }
 }
 
-fn quoted(bytes: &[u8]) -> String {
-    let all: String = bytes.iter().map(|it| format!("\\x{it:02x}")).collect();
-    format!("\"{all}\"")
+impl Language for Go<'_> {
+    fn literal(&self, ty: &Type, shape: &Shape) -> Result<String> {
+        let go = self.0.gives(ty);
+        let api = self.0.abi.api;
+        let value = |name: &str, it: &str| match it.is_empty() {
+            true => String::new(),
+            false => format!("{name}: {it}"),
+        };
+        // A `()` has no expression here.
+        let all = |all: &[String]| {
+            let all = all.iter().map(|it| match it.is_empty() {
+                true => "struct{}{}",
+                false => it.as_str(),
+            });
+            all.collect::<Vec<_>>().join(", ")
+        };
+        Ok(match shape {
+            Shape::Bool(it) => it.to_string(),
+            Shape::Number(it) => self.number(ty, it)?,
+            Shape::None => format!("{go}{{}}"),
+            Shape::Some(it) => format!("{go}{{Some: true, {}}}", value("Value", it)),
+            Shape::Ok(it) => format!("{go}{{Ok: true, {}}}", value("Value", it)),
+            Shape::Err(it) => format!("{go}{{{}}}", value("Error", it)),
+            Shape::All(parts) => match ty {
+                Type::Record(i) => {
+                    let fields = api.records[*i].fields.iter().zip(parts);
+                    let fields: Vec<String> = fields
+                        .filter(|it| !it.1.is_empty())
+                        .map(|(it, value)| format!("{}: {value}", field(it)))
+                        .collect();
+                    format!("{go}{{{}}}", fields.join(", "))
+                }
+                _ => format!("{go}{{{}}}", all(parts)),
+            },
+            Shape::Variant(n, parts) => {
+                let Type::Enum(i) = ty else {
+                    return Err("a variant of no enum".into());
+                };
+                let it = &api.enums[*i].variants[*n];
+                let tag = constant(&go, it);
+                match (api.enums[*i].is_bare(), parts.is_empty()) {
+                    (true, _) => tag,
+                    (_, true) => format!("{go}{{Tag: {tag}}}"),
+                    _ => format!(
+                        "{go}{{Tag: {tag}, {}: {}{{{}}}}}",
+                        variant(it),
+                        self.0.payload(it),
+                        all(parts)
+                    ),
+                }
+            }
+        })
+    }
+
+    fn is(&self, ty: &Type, got: &str, shape: &Shape) -> Result<String> {
+        Ok(match shape {
+            Shape::Bool(it) => format!("{got} == {it}"),
+            Shape::Number(it) => match ty {
+                Type::F32 => format!("bits_of_float32({got}) == {it}"),
+                Type::F64 => format!("bits_of_float64({got}) == {it}"),
+                _ => format!("{got} == ({})", self.number(ty, it)?),
+            },
+            Shape::None => format!("!{got}.Some"),
+            Shape::Some(_) => format!("{got}.Some"),
+            Shape::Ok(_) => format!("{got}.Ok"),
+            Shape::Err(_) => format!("!{got}.Ok"),
+            Shape::Variant(n, _) => {
+                let Type::Enum(i) = ty else {
+                    return Err("a variant of no enum".into());
+                };
+                let it = &self.0.abi.api.enums[*i];
+                let tag = if it.is_bare() { "" } else { ".Tag" };
+                let wanted = constant(&self.0.gives(ty), &it.variants[*n]);
+                format!("{got}{tag} == {wanted}")
+            }
+            Shape::All(_) => "true".into(),
+        })
+    }
+
+    fn part(&self, ty: &Type, got: &str, part: Part) -> String {
+        let api = self.0.abi.api;
+        match (part, ty) {
+            (Part::Some | Part::Ok, _) => format!("{got}.Value"),
+            (Part::Err, _) => format!("{got}.Error"),
+            (Part::At(n), Type::Array(..)) => format!("{got}[{n}]"),
+            (Part::At(n), Type::Record(i)) => {
+                format!("{got}.{}", field(&api.records[*i].fields[n]))
+            }
+            (Part::Of(at, n), Type::Enum(i)) => {
+                let it = &api.enums[*i].variants[at];
+                format!("{got}.{}.{}", variant(it), field(&it.fields[n]))
+            }
+            (Part::At(n) | Part::Of(_, n), _) => format!("{got}.V{n}"),
+        }
+    }
+
+    fn check(&self, text: &mut Text, condition: &str) {
+        text.line(format!("check({condition}, `{condition}`)"));
+    }
+
+    fn bind(&self, text: &mut Text, ty: &Type, value: &str, is_global: bool) -> String {
+        if !is_global {
+            let name = text.fresh("own");
+            text.line(format!("{name} := {value}"));
+            text.line(format!("_ = {name}"));
+            return name;
+        }
+        let name = text.fresh(&format!("kept_{}", self.0.abi.prefix));
+        text.globals += &format!("var {name} {}\n", self.0.gives(ty));
+        text.line(format!("{name} = {value}"));
+        name
+    }
+
+    fn is_none(&self, ty: &Type, got: &str, is: bool) -> String {
+        match (self.is_handle(ty), is) {
+            (true, true) => format!("{got} == nil"),
+            (true, false) => format!("{got} != nil"),
+            (false, true) => format!("!{got}.Some"),
+            (false, false) => format!("{got}.Some"),
+        }
+    }
+
+    fn none(&self, ty: &Type) -> String {
+        match self.is_handle(ty) {
+            true => "nil".into(),
+            false => format!("{}{{}}", self.0.gives(ty)),
+        }
+    }
+
+    fn wrapped(&self, ty: &Type, it: String) -> String {
+        match self.is_handle(ty) {
+            true => it,
+            false => format!("{}{{true, {it}}}", self.0.gives(ty)),
+        }
+    }
+
+    fn some(&self, ty: &Type, got: &str) -> String {
+        match self.is_handle(ty) {
+            true => got.into(),
+            false => format!("{got}.Value"),
+        }
+    }
+
+    fn lend(&self, object: usize, handle: &str) -> String {
+        match self.0.abi.api.objects[object].form.is_sliced() {
+            true => format!("must({handle}.AsRef())"),
+            false => format!("{handle}.AsRef()"),
+        }
+    }
+
+    fn lend_mut(&self, _: usize, handle: &str) -> String {
+        format!("must({handle}.AsMut())")
+    }
+
+    fn change_plain(&self, variable: &str) -> String {
+        format!("(&{variable})")
+    }
+
+    fn free(&self, text: &mut Text, _: usize, handle: &str) {
+        text.line(format!("{handle}.Free()"));
+    }
+
+    fn view(&self, _: &mut Text, object: usize, bytes: &[u8]) -> String {
+        let (class, all) = (self.0.class(object), quoted(bytes));
+        match self.0.abi.api.objects[object].form.is_bytes() {
+            true => format!("{class}_View([]byte({all}))"),
+            false => format!("{class}_View({all}).Value"),
+        }
+    }
+
+    fn view_numbers(&self, _: &mut Text, object: usize, items: &[String]) -> String {
+        let item = self.0.abi.api.objects[object].form.block();
+        let item = item.map_or(String::new(), |it| self.0.gives(it));
+        let class = self.0.class(object);
+        format!("{class}_View([]{item}{{{}}})", items.join(", "))
+    }
+
+    fn view_mut(&self, text: &mut Text, object: usize, bytes: &[u8]) -> (String, String) {
+        let name = text.fresh("bytes");
+        let class = self.0.class(object);
+        text.line(format!("{name} := []byte({})", quoted(bytes)));
+        (
+            format!("{class}_ViewMut({name})"),
+            format!("{class}_View({name})"),
+        )
+    }
+
+    fn is_bytes(&self, _: usize, got: &str, bytes: &[u8]) -> String {
+        format!("is_bytes({got}, {})", quoted(bytes))
+    }
+
+    fn len(&self, got: &str) -> String {
+        format!("{got}.Len()")
+    }
+
+    fn number(&self, got: &str, at: usize) -> String {
+        format!("number({got}, {at})")
+    }
+
+    fn call(
+        &self,
+        text: &mut Text,
+        owner: Option<&Type>,
+        function: &Function,
+        args: Vec<String>,
+        answer: Answer,
+    ) -> Result<Vec<String>> {
+        let name = self.0.name(function, owner);
+        let is_built_in = self.0.is_built_in(function, owner);
+        let made = match (&function.access, &args[..]) {
+            (Access::Eq, [one, other]) if is_built_in => format!("({one} == {other})"),
+            (Access::Hash, [one]) if is_built_in => format!("hash({one})"),
+            (_, [this, args @ ..]) if function.receiver.is_some() => {
+                format!("{this}.{name}({})", args.join(", "))
+            }
+            (_, args) => format!("{name}({})", args.join(", ")),
+        };
+        let made = match (self.0.returns(function), self.0.abi.sig(function, owner)) {
+            (None, sig) => {
+                match sig.has_status() {
+                    true => self.check(text, &format!("{made} == nil")),
+                    false => text.line(made),
+                }
+                return Ok(Vec::new());
+            }
+            (_, sig) if sig.has_status() => format!("must({made})"),
+            _ => made,
+        };
+        let got = self.bind(text, &Type::Unit, &made, false);
+        let oks = function.oks();
+        let slots = |of: &str| -> Vec<String> {
+            let all = oks.iter().enumerate().filter(|it| *it.1 != Type::Unit);
+            all.map(|(n, _)| match oks.len() == 1 && !function.is_group() {
+                true => of.to_string(),
+                false => format!("{of}.V{n}"),
+            })
+            .collect()
+        };
+        Ok(match answer {
+            Answer::Whole => slots(&got),
+            Answer::Some | Answer::Ok => {
+                let flag = if answer == Answer::Ok { "Ok" } else { "Some" };
+                self.check(text, &format!("{got}.{flag}"));
+                slots(&format!("{got}.Value"))
+            }
+            Answer::None => {
+                self.check(text, &format!("!{got}.Some"));
+                Vec::new()
+            }
+            Answer::Err => {
+                self.check(text, &format!("!{got}.Ok"));
+                let err = function.err.iter().filter(|it| **it != Type::Unit);
+                err.map(|_| format!("{got}.Error")).collect()
+            }
+        })
+    }
+
+    fn callback(&self, _: &mut Text, _: &Closure, _: Vec<Reply>) -> Result<(String, String)> {
+        Err("Go has no callbacks yet".into())
+    }
 }

@@ -37,6 +37,14 @@ pub fn show<H: HeaderKey, O: OpenKey>(partial: PartialDecode, packet: &mut [u8],
     requires key { kuic_packet_specs.has_number partial.header ≡ true → key ≢ None }
     ensures { length packet.new ≡ length packet.old }
     ensures inside { elim result [ Some it ↦ elim it.packet [ Some read ↦ read.header_len ≤ length packet.new | None ↦ ⊤ ] | None ↦ ⊤ ] }
+    ensures shown {
+        elim result [
+            Some it ↦ elim it.packet [ Some read ↦ kuic_packet_specs.Shows partial.header read.header | None ↦ it.stateless_reset ≡ true ]
+            × (it.stateless_reset ≡ true → reset_token ≢ None)
+            | None ↦ (kuic_packet_specs.has_number partial.header ≡ true)
+            × elim key [ Some key ↦ length packet.old < partial.read + 4 + H-HeaderKey.sample key.now | None ↦ ⊥ ]
+        ]
+    }
 {
     // A reset has at least 5 bytes before the token.
     let stateless_reset = match reset_token {

@@ -1,0 +1,307 @@
+//! An open packet, whose number is new. Its frames follow one by one, and then it counts as read.
+
+use kongest::Controller;
+use kuic_ack::EcnCounts;
+use kuic_base::varint::VarInt;
+use kuic_fields::Side;
+use kuic_frame::{Frame, Frames, TransportError};
+use kuic_loss::Context;
+use kuic_numbers::Arrivals;
+use kuic_packet::{Header, SpaceId};
+use kuic_paths::Path;
+use kuic_timing::stats::FrameStats;
+use kuic_timing::PathTimer;
+use std::time::Duration;
+
+ghost { use Rattle.kuic_packet.types as packet_types };
+ghost { from Rattle.kuic_packet.specs use space_of };
+
+use crate::datagram::{Arrived, Mark};
+use crate::frames::{HandshakeFrame, Rules, asks, check, early, is_probing, type_of};
+
+/// What an open packet is, besides its frames.
+#[derive(Copy, Clone)]
+pub(crate) struct About {
+    pub(crate) header: Header,
+    pub(crate) number: u64,
+    /// How many bytes of its datagram it was, without its tag.
+    pub(crate) size: usize,
+    pub(crate) arrived: Arrived,
+    ghost small: { number < 2 ^ 62 },
+}
+
+/// A packet of any level.
+#[derive(Drop)]
+pub(crate) struct Contents<'a> {
+    about: About,
+    frames: Frames<'a>,
+    /// A frame was refused, so the packet can't count as read.
+    is_refused: bool,
+    /// The peer waits for an ACK of it.
+    asks: bool,
+    /// All its frames only probe the path (RFC 9000, section 9.1).
+    probes: bool,
+}
+
+impl<'a> Contents<'a> {
+    pub(crate) fn new(about: About, frames: Frames<'a>) -> Contents<'a>
+        ensures { result ≡ specs.unread about frames }
+    {
+        Contents { about, frames, is_refused: false, asks: false, probes: true }
+    }
+
+    /// Reads a frame, and gives the bytes that it was read from and all after them.
+    fn next(&mut self, stats: &mut FrameStats) -> Option<Result<(&'a [u8], Frame<'a>), TransportError>>
+        ensures inverse {
+            (ty : ℕ) (value : _) (body rest : List ℕ) → ty < 2 ^ 62 → specs.Reads ty value body rest
+            → self.old.frames.rest.now ≡ specs.varint ty ++ (body ++ rest)
+            → (result ≡ Some (Ok (self.old.frames.rest, value))) × (self.new.frames.rest.now ≡ rest)
+        }
+        ensures ends { result ≡ None → (self.old.frames.rest.now ≡ []) × (self.new.frames.rest.now ≡ []) }
+        ensures moves { result ≢ None → length self.new.frames.rest.now < length self.old.frames.rest.now }
+        ensures notes { specs.Notes self.old self.new (elim result [ Some (Ok it) ↦ specs.asks it.1 | _ ↦ false ]) (elim result [ Some (Ok it) ↦ specs.probes it.1 | _ ↦ true ]) (specs.refuses result) }
+        ensures bytes { (it : _) → result ≡ Some (Ok it) → it.0 ≡ self.old.frames.rest }
+    {
+        let bytes = self.frames.rest();
+        if bytes.is_empty() {
+            return None;
+        }
+        match self.frames.next()? {
+            Ok(frame) => {
+                stats.record(&frame);
+                self.asks |= asks(&frame);
+                self.probes &= is_probing(&frame);
+                Some(Ok((bytes, frame)))
+            }
+            Err(error) => {
+                self.is_refused = true;
+                Some(Err(error.error()))
+            }
+        }
+    }
+
+    /// The packet was read to its end. If it asks for an ACK, that is due at once if it `is_urgent`, or if the packet was marked CE. Says
+    /// whether no higher number of its space was read before.
+    fn note<C: Controller>(&self, path: &mut Path<C>, side: Side, is_urgent: bool) -> bool
+        ensures { specs.HearsAt path.old.spaces path.new.spaces (space_of self.now.about.header) self.now.about.number self.now.asks is_urgent self.now.about.arrived.mark }
+        ensures quiet { path.new.spaces.«data».acks.since ≡ path.old.spaces.«data».acks.since }
+        ensures newest { result ≡ specs.is_newest path.old.spaces (space_of self.now.about.header) self.now.about.number }
+        ensures rest { path.new ≡ record path.old { spaces = path.new.spaces; receiving_ecn = path.new.receiving_ecn; spin = path.new.spin } }
+    {
+        let About { header, number, arrived, .. } = self.about;
+        let Some(numbers) = path.spaces.get_mut(header.space()) else { return false };
+        if let Some(mark) = arrived.mark {
+            path.receiving_ecn = true;
+            count(&mut numbers.ecn_counters, mark);
+        }
+        if self.asks && (is_urgent || arrived.mark == Some(Mark::Ce)) {
+            numbers.acks.set_due();
+        }
+        numbers.acks.insert(number, arrived.stamp.unwrap_or(arrived.at));
+        let is_newest = number >= numbers.rx_packet;
+        if is_newest {
+            numbers.rx_packet = number;
+            // A client turns the bit, and a server returns it (RFC 9000, section 17.4).
+            path.spin = matches!(header, Header::Short { spin: true, .. }) != (side == Side::Client);
+        }
+        is_newest
+    }
+}
+
+fn count(counters: &mut EcnCounts, mark: Mark)
+    ensures { counters.new ≡ specs.marked (Some mark) counters.old }
+{
+    let counter = match mark {
+        Mark::Ect0 => &mut counters.ect0,
+        Mark::Ect1 => &mut counters.ect1,
+        Mark::Ce => &mut counters.ce,
+    };
+    *counter = VarInt::from_u64(counter.into_inner() + 1).unwrap_or(VarInt::MAX);
+}
+
+/// A packet that was read to its end.
+#[derive(Copy, Clone, Debug)]
+pub struct Read {
+    pub number: u64,
+    /// The peer waits for an ACK of it.
+    pub asks: bool,
+    /// All its frames only probe the path, so it doesn't move there.
+    pub probes: bool,
+    /// No higher number was read before.
+    pub is_newest: bool,
+}
+
+/// An Initial or Handshake packet. Read it to its end and [`finish`](Self::finish) it, or [`give_up`](Self::give_up).
+pub struct HandshakePacket<'a> {
+    pub(crate) contents: Contents<'a>,
+}
+
+impl<'a> HandshakePacket<'a> {
+    pub fn space(&self) -> SpaceId
+        ensures { result ≡ space_of self.now.contents.about.header }
+    {
+        self.contents.about.header.space()
+    }
+
+    pub fn number(&self) -> u64
+        ensures { result ≡ self.now.contents.about.number }
+    {
+        self.contents.about.number
+    }
+
+    /// Which has the ID that the peer chose.
+    pub fn header(&self) -> Header
+        ensures { result ≡ self.now.contents.about.header }
+    {
+        self.contents.about.header
+    }
+
+    /// The next frame. One that such a packet may not have, by RFC 9000's table 3, is refused.
+    pub fn next(&mut self, stats: &mut FrameStats) -> Option<Result<HandshakeFrame<'a>, TransportError>>
+        ensures table {
+            (ty : ℕ) (name rest : List ℕ) (it : _) → specs.ReadsVarint name ty → self.old.contents.frames.rest.now ≡ name ++ rest → result ≡ Some (Ok it)
+            → specs.in_handshake ty ≡ true
+        }
+        ensures inverse {
+            (ty : ℕ) (value : _) (body rest : List ℕ) → ty < 2 ^ 62 → specs.Reads ty value body rest → specs.in_handshake ty ≡ true
+            → self.old.contents.frames.rest.now ≡ specs.varint ty ++ (body ++ rest)
+            → (elim result [ Some (Ok it) ↦ specs.says ty value ≡ Some it | _ ↦ ⊥ ]) × (self.new.contents.frames.rest.now ≡ rest)
+        }
+        ensures ends { result ≡ None → (self.old.contents.frames.rest.now ≡ []) × (self.new.contents.frames.rest.now ≡ []) }
+        ensures moves { result ≢ None → length self.new.contents.frames.rest.now < length self.old.contents.frames.rest.now }
+        ensures notes {
+            (result ≡ None ⊎ (it : _) × (result ≡ Some (Ok it))) →
+            specs.Notes self.old.contents self.new.contents (elim result [ Some (Ok it) ↦ specs.asks_early it | _ ↦ false ])
+              (elim result [ Some (Ok it) ↦ specs.probes_early it | _ ↦ true ]) false
+        }
+        ensures refused { specs.refuses result ≡ true → self.new.contents.is_refused ≡ true }
+    {
+        let read = match self.contents.next(stats)? {
+            Ok((bytes, frame)) => early(type_of(bytes), frame),
+            Err(error) => Err(error),
+        };
+        self.contents.is_refused |= read.is_err();
+        Some(read)
+    }
+
+    /// Counts the packet as read, to be acknowledged at once if the peer waits for that (RFC 9000, section 13.2.1).
+    pub fn finish<C: Controller>(self, path: &mut Path<C>, side: Side) -> Read
+        requires { (self.contents.frames.rest.now ≡ []) × (self.contents.is_refused ≡ false) }
+        ensures { result ≡ specs.read self.contents path.old.spaces }
+        ensures heard {
+            specs.HearsAt path.old.spaces path.new.spaces (space_of self.contents.about.header) self.contents.about.number self.contents.asks true
+              self.contents.about.arrived.mark
+        }
+        ensures rest { path.new ≡ record path.old { spaces = path.new.spaces; receiving_ecn = path.new.receiving_ecn; spin = path.new.spin } }
+    {
+        let HandshakePacket { contents } = self;
+        let is_newest = contents.note(path, side, true);
+        let Contents { about, asks, probes, .. } = contents;
+        Read { number: about.number, asks, probes, is_newest }
+    }
+
+    /// The packet isn't read to its end, as the connection closes, or drops the packet. It's never acknowledged.
+    pub fn give_up(self) {
+        let HandshakePacket { contents: _ } = self;
+    }
+}
+
+/// A 1-RTT packet. Read it to its end and [`finish`](Self::finish) it, or [`give_up`](Self::give_up).
+pub struct DataPacket<'a> {
+    pub(crate) contents: Contents<'a>,
+    ghost data_level: { space_of contents.about.header ≡ packet_types.SpaceId.Data },
+}
+
+impl<'a> DataPacket<'a> {
+    pub fn number(&self) -> u64
+        ensures { result ≡ self.now.contents.about.number }
+    {
+        self.contents.about.number
+    }
+
+    pub fn arrived(&self) -> Arrived
+        ensures { result ≡ self.now.contents.about.arrived }
+    {
+        self.contents.about.arrived
+    }
+
+    /// How many bytes the address that sent the packet may count for its first PATH_CHALLENGE. The others count none, or a small packet
+    /// of many would have us send much there.
+    pub fn take_size(&mut self) -> usize
+        ensures { (result ≡ self.old.contents.about.size) × (self.new.contents ≡ specs.sizeless self.old.contents) }
+    {
+        std::mem::take(&mut self.contents.about.size)
+    }
+
+    /// The next frame. One that the peer may not send, by its side and our settings, is refused.
+    pub fn next(&mut self, rules: &Rules, stats: &mut FrameStats) -> Option<Result<Frame<'a>, TransportError>>
+        ensures allowed {
+            (it : _) → result ≡ Some (Ok it)
+            → specs.may_send rules.now it (length self.old.contents.frames.rest.now - length self.new.contents.frames.rest.now) ≡ true
+        }
+        ensures inverse {
+            (ty : ℕ) (value : _) (body rest : List ℕ) → ty < 2 ^ 62 → specs.Reads ty value body rest
+            → self.old.contents.frames.rest.now ≡ specs.varint ty ++ (body ++ rest)
+            → (result ≡ Some (Ok value)) × (self.new.contents.frames.rest.now ≡ rest)
+        }
+        ensures ends { result ≡ None → (self.old.contents.frames.rest.now ≡ []) × (self.new.contents.frames.rest.now ≡ []) }
+        ensures moves { result ≢ None → length self.new.contents.frames.rest.now < length self.old.contents.frames.rest.now }
+        ensures notes {
+            (result ≡ None ⊎ (it : _) × (result ≡ Some (Ok it))) →
+            specs.Notes self.old.contents self.new.contents (elim result [ Some (Ok it) ↦ specs.asks it | _ ↦ false ])
+              (elim result [ Some (Ok it) ↦ specs.probes it | _ ↦ true ]) false
+        }
+        ensures refused { specs.refuses result ≡ true → self.new.contents.is_refused ≡ true }
+    {
+        let read = match self.contents.next(stats)? {
+            Ok((bytes, frame)) => {
+                let size = bytes.len() - self.contents.frames.rest().len();
+                match check(rules, &frame, size) {
+                    Ok(()) => Ok(frame),
+                    Err(error) => Err(error),
+                }
+            }
+            Err(error) => Err(error),
+        };
+        self.contents.is_refused |= read.is_err();
+        Some(read)
+    }
+
+    /// Counts the packet as read, to be acknowledged within `max_ack_delay`, or sooner by what the peer asked for. `log` has when packets
+    /// came, for a peer that wants to know.
+    pub fn finish<C: Controller>(self, path: &mut Path<C>, context: Context, max_ack_delay: Duration, log: Option<&mut Arrivals>) -> Read
+        requires { (self.contents.frames.rest.now ≡ []) × (self.contents.is_refused ≡ false) }
+        ensures { result ≡ specs.read self.contents path.old.spaces }
+        ensures heard {
+            specs.HearsAt path.old.spaces path.new.spaces (space_of self.contents.about.header) self.contents.about.number self.contents.asks false
+              self.contents.about.arrived.mark
+        }
+        ensures answers { self.contents.asks ≡ true → path.new.spaces.«data».acks.is_due ≡ true ⊎ path.new.spaces.«data».acks.since ≢ None }
+        ensures rest {
+            path.new ≡ record path.old {
+              spaces = path.new.spaces; receiving_ecn = path.new.receiving_ecn; spin = path.new.spin; timers = path.new.timers;
+              next_bundled_ack_time = path.new.next_bundled_ack_time
+            }
+        }
+        ensures timers { specs.AcksLater path.old.timers.table.deadlines path.new.timers.table.deadlines }
+        ensures waits { path.old.spaces.«data».acks.since ≡ None → path.new.spaces.«data».acks.since ≢ None → specs.is_waiting path.new.timers ≡ true }
+    {
+        let DataPacket { contents } = self;
+        let is_newest = contents.note(path, context.side, false);
+        let Contents { about: About { number, arrived, .. }, asks, probes, .. } = contents;
+        if let (Some(log), Some(stamp)) = (log, arrived.stamp) {
+            log.received(number, stamp, path.data.current_mtu() as usize);
+        }
+        let numbers = &mut path.spaces.data;
+        if numbers.acks.received(context.now, number, asks, &numbers.dedup) {
+            path.timers.set(PathTimer::MaxAckDelay, context.now.saturating_add(max_ack_delay));
+            path.next_bundled_ack_time = Some(context.now);
+        }
+        Read { number, asks, probes, is_newest }
+    }
+
+    /// The packet isn't read to its end, as the connection closes. It's never acknowledged.
+    pub fn give_up(self) {
+        let DataPacket { contents: _ } = self;
+    }
+}

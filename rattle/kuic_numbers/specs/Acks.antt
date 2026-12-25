@@ -1,8 +1,16 @@
 -- The packets to acknowledge.
 from Prim.Native.Nat use ℕ
-from Rattle.kuic_base.specs.Sets use Intervals, covers
-from RattleGenerated.Prelude use true, ◌<◌, ◌^◌, ◌≡◌
+from Rattle.kuic_base.specs.Sets use All, Intervals, covers
+from RattleGenerated.Prelude use length, true, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌
 
 -- Each fits in a frame.
 abbrev pub Small : Intervals → Type 0
 Small ranges = (key : ℕ) → covers ranges key ≡ true → key < 2 ^ 62
+
+-- The number is to be acknowledged, or at least so many ranges are, all of later numbers.
+abbrev pub QueuedOr : (most key : ℕ) → Intervals → Type 0
+QueuedOr most key ranges = (covers ranges key ≡ true) ⊎ ((most ≤ length ranges) × All (λ (later : ℕ × ℕ). key < later.0) ranges)
+
+-- An ACK has room for 64.
+abbrev pub Queued : (key : ℕ) → Intervals → Type 0
+Queued = QueuedOr 64

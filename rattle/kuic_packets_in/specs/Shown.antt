@@ -1,0 +1,31 @@
+-- A packet whose header is shown, and what the keys make of it.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_frame.types use error-TransportError as TransportError
+from Rattle.kuic_keys.specs use Advanced, Keys, OnData, SameHandshake, Stays
+from Rattle.kuic_keys.types use open-Refused as Refused
+from Rattle.kuic_packet.types use decode-Packet as Packet, encode-Header as Header
+from Rattle.kuic_packets_in.types use open-Step as Step, open-Why as Why
+from RattleGenerated.Prelude use List, Option, Some, ◌≡◌, ◌⊎◌
+
+-- What the packet's header says once it's shown, where its payload starts, and the bytes of all of it.
+pub record Shown : Type 0 where
+  pub header : Header
+  pub header_len : ℕ
+  pub bytes : List ℕ
+
+abbrev pub shown : Packet → List ℕ → Shown
+shown read bytes = record { header = read.header; header_len = read.header_len; bytes = bytes }
+
+-- The peer's next key phase begins only with a packet that its key opens.
+abbrev pub Turns : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (path : ℕ) (old new : Keys O) → Shown → Type 0
+Turns opens path old new it =
+    SameHandshake old new × (new.failures ≡ old.failures) × (new.most_failures ≡ old.most_failures)
+    × ((new.one_rtt ≡ old.one_rtt)
+      ⊎ OnData (λ a b. Stays a b ⊎ (Advanced a b × ((number len : ℕ) × (opens a.next path number it.header_len it.bytes ≡ Some len)))) old.one_rtt new.one_rtt)
+
+-- What becomes of a packet that the keys refuse.
+abbrev pub Refuses : Refused → Step → Type 0
+Refuses Refused.Forged step = step ≡ Step.Dropped Why.Forged
+Refuses Refused.NoKeys step = step ≡ Step.Dropped Why.Unreadable
+Refuses Refused.Unprotected step = step ≡ Step.Dropped Why.Unreadable
+Refuses _ step = (error : TransportError) × (step ≡ Step.Fault error)

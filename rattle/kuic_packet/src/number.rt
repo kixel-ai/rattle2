@@ -105,11 +105,8 @@ impl PacketNumber {
 
     /// The number closest to the `expected` one that ends in these bytes (RFC 9000, appendix A.3).
     pub fn expand(self, expected: u64) -> u64
-        ensures {
-            (n : ℕ) → n < 2 ^ 62 → expected ≤ 2 ^ 62 → self.low ≡ n % 256 ^ self.len
-            → 2 * expected < 2 * n + 256 ^ self.len → 2 * n ≤ 2 * expected + 256 ^ self.len
-            → result ≡ n
-        }
+        ensures { (n : ℕ) → specs.StandsFor self expected n → result ≡ n }
+        ensures small { result < 2 ^ 62 }
     {
         let window = match self.len {
             1 => 0x100,

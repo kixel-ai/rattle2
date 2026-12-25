@@ -1,0 +1,161 @@
+//! The steps around a program's foreign code. Only a proof that takes axioms may wait for them.
+
+use crate::words::{IMAGE, all, bash, decimal, library_bodies, library_crates, rattle, read_all, read_step, say_all};
+use snek_key::request::Digest;
+use snek_ledger::ledger::Source;
+use snek_plan::crates::{Crate, File, Logic};
+use snek_plan::draft::Draft;
+use snek_plan::steps::{Planned, in_proofs, links, named, opens_verdict, option, root, sources};
+
+/// What a crate's `[foreign]` names, as it is now.
+#[derive(Drop)]
+pub struct Foreign {
+    /// The script that links the image, by its path in the checkout.
+    pub image: Vec<u8>,
+    /// The files that it is made of, by theirs, with the script.
+    pub sources: Vec<File>,
+    /// The path of the committed list of axioms in the crate's folder.
+    pub axioms: Vec<u8>,
+    /// What is there now, if anything is.
+    pub list: Option<Digest>,
+    /// How many bytes of stack that code can count on.
+    pub stack: u64,
+}
+
+/// How many bytes of stack that code can count on, if nothing says. A TLS handshake needs more than Rattle's own 100 KiB.
+pub const STACK: u64 = 1048576;
+
+/// Compiles all of these crates into one object. The last is a program, or a library with exports.
+pub fn object(it: &Crate, made: &[Planned]) -> Draft {
+    let mut draft = rattle(b"object", &object_of(it));
+    say_all(&mut draft, &[b"--crate-name", &it.name]);
+    library_crates(&mut draft);
+    say_all(&mut draft, &[b"-O3", b"--whole-program"]);
+    // The crate that the object is of comes first.
+    if made.len() > 0 {
+        body(&mut draft, &made[made.len() - 1]);
+        'crates: for i in 0..made.len() - 1 {
+            body(&mut draft, &made[i]);
+        }
+    }
+    library_bodies(&mut draft);
+    draft
+}
+
+fn body(draft: &mut Draft, of: &Planned) {
+    let path = in_proofs(&of.stem, b".rtb");
+    draft.say(&path);
+    read_step(draft, &path, of.bodies);
+}
+
+/// What that writes.
+pub fn object_of(it: &Crate) -> Vec<u8> {
+    in_proofs(&it.name, b".o")
+}
+
+/// What lists the names that the foreign code has to have.
+pub const IMPORTS: &'static [u8] = b"/proofs/imports.o";
+
+/// Lists those that this object lacks.
+pub fn imports(it: &Crate, compiled: usize) -> Draft {
+    let object = object_of(it);
+    let mut draft = rattle(b"imports", IMPORTS);
+    say_all(&mut draft, &[b"--crate-name", &it.name, &object]);
+    read_step(&mut draft, &object, compiled);
+    draft
+}
+
+/// Writes the Rust that a crate's calls to Rust go through.
+pub fn shims(it: &Crate, as_program: bool, made: &[Planned]) -> Draft {
+    let mut draft = rattle(b"shims", &shims_of(it));
+    named(&mut draft, it);
+    sources(&mut draft, it, made);
+    root(&mut draft, it, as_program);
+    draft
+}
+
+pub fn shims_of(it: &Crate) -> Vec<u8> {
+    in_proofs(&it.name, b".rs")
+}
+
+/// A file that the foreign code is linked with: its name, the step that writes it, and its path there.
+#[derive(Drop)]
+pub struct Written {
+    pub name: Vec<u8>,
+    pub step: usize,
+    pub path: Vec<u8>,
+}
+
+/// Links the foreign code, with a script of ours outside of the sandbox.
+pub fn image(foreign: &Foreign, written: &[Written]) -> Draft {
+    let mut draft = Draft::new();
+    draft.say(&foreign.image);
+    read_all(&mut draft, &foreign.sources);
+    'written: for it in written {
+        read_step(&mut draft, &it.path, it.step);
+    }
+    draft.write(IMAGE);
+    draft
+}
+
+/// Adds what is compiled to its foreign code, with no proof.
+pub fn link(it: &Crate, compiled: usize, image: Digest) -> Draft {
+    let object = object_of(it);
+    let mut draft = rattle(b"link", &unproved_of(it));
+    say_all(&mut draft, &[b"--unproved", b"--crate-name", &it.name, b"--image", IMAGE, b"--foreign-stack", &decimal(STACK), &object]);
+    read_step(&mut draft, &object, compiled);
+    draft.read(IMAGE, Source::File(image));
+    draft
+}
+
+/// The executable of a program that nothing proves.
+pub fn unproved_of(it: &Crate) -> Vec<u8> {
+    in_proofs(&it.name, b"-unproved")
+}
+
+/// Where the committed axioms of a program are, in the sandbox.
+fn committed_of(it: &Crate, foreign: &Foreign) -> Vec<u8> {
+    all(&[b"/crates/", &it.name, b"/", &foreign.axioms])
+}
+
+const COMPARE: &'static [u8] = b"if ! changes=$(diff <(grep -v '^    // Why: ' \"$1\") \"$2\"); then printf 'error: the verdict rests on other axioms than this file has. Read each that is new, say why it holds, and test it\\n --> %s:1:1\\n%s\\n' \"$1\" \"$changes\" >&2; exit 1; fi";
+
+/// Compares the axioms of a verdict, which this step listed there, with the committed ones.
+pub fn axioms(it: &Crate, foreign: &Foreign, joined: usize, list: &[u8]) -> Draft {
+    let committed = committed_of(it, foreign);
+    let mut draft = bash(COMPARE, b"axioms");
+    say_all(&mut draft, &[&committed, list]);
+    if let Some(digest) = foreign.list {
+        draft.read(&committed, Source::File(digest));
+    }
+    read_step(&mut draft, list, joined);
+    draft
+}
+
+/// The image that a program is added to, and what its proof takes as given of that.
+#[derive(Drop)]
+pub struct Joining {
+    pub image: Source,
+    pub stack: u64,
+    /// The crates or functions whose contracts the verdict may take as axioms.
+    pub axioms: Vec<Vec<u8>>,
+}
+
+/// Links the theorems of a program, and adds it to its foreign code. The verdict lists the axioms that it took.
+pub fn join(it: &Crate, logics: &Logic, made: &[Planned], own: (usize, usize), of: &Joining) -> Draft {
+    let output = in_proofs(&it.name, &[]);
+    let mut draft = opens_verdict(it, logics, &output);
+    say_all(&mut draft, &[b"-O3", b"--image", IMAGE, b"--foreign-stack", &decimal(of.stack)]);
+    'axioms: for axiom in &of.axioms {
+        option(&mut draft, b"--axiom", axiom);
+    }
+    links(&mut draft, it, made, own);
+    draft.read(IMAGE, of.image);
+    draft.write(&axioms_of(it));
+    draft
+}
+
+/// Where that lists them.
+pub fn axioms_of(it: &Crate) -> Vec<u8> {
+    in_proofs(&it.name, b".axioms")
+}

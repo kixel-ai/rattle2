@@ -1,10 +1,11 @@
 -- What the numbers of a set say about the ends of its ranges.
 from Prim.Native.Nat use ℕ
 from Rattle.kuic_base.specs.Sets use All, Apart, Intervals, covers
-from Rattle.kuic_numbers.specs.Acks use Small
+from Rattle.kuic_numbers.specs.Acks use Queued, Small
 from Rattle.kuic_base.specs.Lemmas.Ranges use same
-from RattleGenerated.Prelude use [], cond, false, inl, inr, leb, length, ltb, refl, true, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌∷◌
-from std.Path use sym, ◌∙◌
+from Rattle.core.types use ops-range-Range as Range
+from RattleGenerated.Prelude use None, Option, Some, [], cond, false, inl, inr, leb, length, ltb, refl, true, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from std.Path use subst, sym, ◌∙◌
 
 leb_true : (a b : ℕ) → a ≤ b → leb a b ≡ true
 leb_true a b is = grind only (is)
@@ -74,8 +75,32 @@ pub no_longer : (max : ℕ) (old new : Intervals) → Apart old → Apart new �
 no_longer max old new was is same_ =
     rw (same new (above max old) is (above_apart max old was) (λ key. same_ key ∙ sym (above_covers max old was key))) (above_shorter max old)
 
+all_after : (low high : ℕ) (ranges : Intervals) → low ≤ high → All (λ (it : ℕ × ℕ). high < it.0) ranges → All (λ (it : ℕ × ℕ). low < it.0) ranges
+all_after low high [] is after = _
+all_after low high (range ∷ rest) is after = (omega (is, after.0), all_after low high rest is after.1)
+
 pub largest_small : (ranges : Intervals) (key : ℕ) → All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges → covers ranges key ≡ true → key < 2 ^ 62
 largest_small [] key small is = absurd (grind only (is))
 largest_small (range ∷ rest) key small is =
     let cases : ((range.0 ≤ key) × (key < range.1)) ⊎ (covers rest key ≡ true) = grind only (is) in
     elim cases [ inl here ↦ omega (here.1, small.0) | inr more ↦ largest_small rest key small.1 more ]
+
+pops : (key : ℕ) (range : ℕ × ℕ) (rest : Intervals) → Apart (range ∷ rest) → 64 < length (range ∷ rest) → Queued key (range ∷ rest) → Queued key rest
+pops key range rest apart many (inl is) =
+    let cases : ((range.0 ≤ key) × (key < range.1)) ⊎ (covers rest key ≡ true) = grind only (is) in
+    elim cases [ inl here ↦ inr (omega many, all_after key range.1 rest (omega here.1) apart.1) | inr more ↦ inl more ]
+pops key range rest apart many (inr (_, after)) = inr (omega many, after.1)
+
+-- The first range may go while there are more than an ACK has room for, by what `pop_min` says.
+pub popped : (old new : Intervals) (first : Option (Range ℕ))
+    → elim first [ Some it ↦ (old ≡ (it.start, it.end) ∷ new) × (it.start < it.end) | None ↦ (old ≡ []) × (new ≡ []) ] → 64 < length old → Apart old → (key : ℕ)
+    → Queued key old → Queued key new
+popped old new (Some it) (is, _) many apart key queued =
+    pops key (it.start, it.end) new (subst Apart is apart) (subst (λ ranges. 64 < length ranges) is many) (subst (Queued key) is queued)
+popped old new None (none, _) many apart key queued = absurd (grind only (none, many))
+
+pub fewer : (old new : Intervals) (first : Option (Range ℕ))
+    → elim first [ Some it ↦ (old ≡ (it.start, it.end) ∷ new) × (it.start < it.end) | None ↦ (old ≡ []) × (new ≡ []) ]
+    → (Apart old → Apart new) × ((key : ℕ) → covers new key ≡ true → covers old key ≡ true)
+fewer old new (Some it) (is, _) = (λ apart. (subst Apart is apart).2, λ key has. grind only (is, has))
+fewer old new None (none, neither) = (λ apart. subst Apart (sym neither) _, λ key has. grind only (neither, has))

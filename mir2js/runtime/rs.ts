@@ -7,4 +7,5 @@
 export * from "./rs/float.ts";
 export * from "./rs/memory.ts";
 export * from "./rs/small.ts";
+export * from "./rs/values.ts";
 export * from "./rs/wide.ts";

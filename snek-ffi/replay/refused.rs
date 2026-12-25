@@ -5,7 +5,7 @@ use snek_ffi::{Library, read_without};
 use std::path::Path;
 
 /// Each export that has no C form, and what the refusal says of it.
-pub const REFUSED: [(&str, &str); 9] = [
+pub const REFUSED: [(&str, &str); 11] = [
     (
         "boundary::owned::impl-Loan::new",
         "type Loan: it isn't `Send`",
@@ -32,6 +32,14 @@ pub const REFUSED: [(&str, &str); 9] = [
     (
         "boundary::values::impl-Shelf::note",
         "it borrows Journal as a `&mut`",
+    ),
+    (
+        "boundary::crossing::after_mut",
+        "it borrows Vec_Acked as a `&mut`",
+    ),
+    (
+        "boundary::values::last_mut",
+        "it borrows a plain value as a `&mut`",
     ),
 ];
 

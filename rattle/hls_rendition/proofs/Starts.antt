@@ -25,7 +25,7 @@ some-of {one} is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) i
 
 pub sound-new : (it : Lister) → Begins it.listing.before it → it.listing.is_started ≡ false → (grid : Grid) → state grid ≡ empty
     → Sound grid it
-sound-new it (from, _, share, next, seen, none, live) off grid new =
+sound-new it (from, _, share, next, seen, none, live, _) off grid new =
     let nothing : held (state grid) ≡ [] = ap held new in
     let lists : Lists it.from.1 it.listing.before it.share it.next it.window.rows = record {
       start = ap (λ it. it.start) (sym from);

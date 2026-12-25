@@ -8,6 +8,7 @@ pub fn files(is_debug: bool) -> Vec<(String, String)> {
         ("rs/float.ts", include_str!("../runtime/rs/float.ts")),
         ("rs/memory.ts", include_str!("../runtime/rs/memory.ts")),
         ("rs/small.ts", include_str!("../runtime/rs/small.ts")),
+        ("rs/values.ts", include_str!("../runtime/rs/values.ts")),
         ("rs/wide.ts", include_str!("../runtime/rs/wide.ts")),
     ]
     .into_iter()

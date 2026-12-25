@@ -51,6 +51,8 @@ pub enum Wrong {
     ForeignRs,
     /// `[c]` beside one of those.
     OtherThanC,
+    /// `[js]` names nothing that JavaScript can call beside `[rs]`, or something that another table says too.
+    BadJs,
     /// `[oracle]` has no `harness`, so nothing would read the rest.
     NoHarness,
     /// Its `harness` needs either a `checkout` or what is `ported`.
@@ -153,6 +155,8 @@ pub fn number<'a>(table: Table<'a>) -> Option<(u8, &'a [u8])>
         Table::Upstreams => (14, &[]),
         Table::Upstream(text) => (15, text),
         Table::Pins(text) => (16, text),
+        Table::JsExports => (17, &[]),
+        Table::JsVec => (18, &[]),
     })
 }
 

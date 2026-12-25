@@ -1,8 +1,7 @@
 //! The lock of a library: what it exported when someone last wrote its `api.json`, and what a change of it would break.
 //!
 //! It keeps the whole [`Api`] but for the docs, so that any language's names can be made of it again. C is compared by its
-//! declarations, as a change of one item can change another's: when a function first returns a borrow of an object, that
-//! object's own `_ref` functions go. The types are compared too, as some differ and are the same in C: a null handle may be the
+//! declarations. The types are compared too, as some differ and are the same in C: a null handle may be the
 //! `None` of an `Option` or a mistake, and a `&mut T` leaves a handle to its caller where a `T` takes it.
 
 use crate::abi::Abi;
@@ -13,7 +12,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The number of the rules that make a C ABI of an [`Api`]. Count it up when the same `Api` gets another ABI.
-pub const RULES: u32 = 1;
+pub const RULES: u32 = 2;
 
 /// The name of the file, next to the crate's `snek.toml`.
 pub const FILE: &str = "api.json";
@@ -131,7 +130,7 @@ fn shapes(api: &Api) -> Result<BTreeMap<String, Value>, String> {
 /// The same with the path of each type in place of its number, which another type may have in another version.
 fn named(shape: Value, api: &Api) -> Value {
     let path = |kind: &str, at: usize| match kind {
-        "Object" => api.objects.get(at).map(|it| it.path.join("::")),
+        "Object" | "Slice" => api.objects.get(at).map(|it| it.path.join("::")),
         "Record" => api.records.get(at).map(|it| it.path.join("::")),
         "Enum" => api.enums.get(at).map(|it| it.path.join("::")),
         _ => None,

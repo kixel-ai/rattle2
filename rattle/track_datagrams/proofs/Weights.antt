@@ -1,0 +1,22 @@
+-- How what a track holds changes with one datagram.
+
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌
+from Rattle.track_datagrams.specs use cost, weight
+from Rattle.track_datagrams.types use held-Limits, held-Stored
+from RattleGenerated.Prelude use None, Some, length, ◌<◌
+from native.List use get_elem?, set
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌≡◌
+
+pub weight-push : (limits : held-Limits) (stored : List held-Stored) (it : held-Stored)
+    → weight limits (stored ++ [ it ]) ≡ weight limits stored + cost limits it.piece.len
+weight-push _ [] _ = omega
+weight-push limits (first ∷ rest) it = let more = weight-push limits rest it in grind only more
+
+-- Who read one changes nothing.
+pub weight-set : (limits : held-Limits) (stored : List held-Stored) (at : ℕ) (old new : held-Stored)
+    → get_elem? stored at ≡ Some old → new.piece ≡ old.piece → weight limits (set stored at new) ≡ weight limits stored
+weight-set _ [] _ _ _ _ _ = refl
+weight-set limits (first ∷ rest) zero old new is same = grind (is, same)
+weight-set limits (first ∷ rest) (suc at) old new is same =
+    let more = weight-set limits rest at old new (grind only is) same in grind only more

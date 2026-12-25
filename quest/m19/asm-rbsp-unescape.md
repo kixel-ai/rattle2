@@ -31,7 +31,6 @@ Implementation:
 
 ## Related
 
-- [Unescape bounded prefix with retry in kodecs_h265::Parser::parse_slice](/quest/m9/h265-slice-header-prefix.md) - removes the main large H.265 slice input to `rbsp::escape::unescape`, leaving `kodecs_h264` slices as the primary large-buffer caller
 - [Retire kodecs_h265 and rbsp shadow ports after kodecs graduation](/quest/m9/graduate/retire-kodecs-h265.md) - coordinates where `rbsp` lives once `moq-dev/kodecs#539` lands
 - [Widen h264_transform and rbsp::find to 512-bit Simd kernels](/quest/m19/avx512-simd-kernels.md) - owns 64-byte `rbsp::start_code::find` via portable `Simd`
 

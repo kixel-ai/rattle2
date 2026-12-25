@@ -19,8 +19,10 @@ mod ffi;
 mod image;
 mod js;
 mod lines;
+mod lookup;
 mod measure;
 mod mir;
+mod misses;
 mod older;
 mod oracle;
 mod repo;
@@ -35,6 +37,7 @@ mod tester;
 mod upstream;
 
 use anyhow::{Context, Result, bail, ensure};
+use clap::builder::NonEmptyStringValueParser;
 use clap::{Args, Parser, Subcommand};
 use mir::{Mirs, Named, Releases};
 use older::Older;
@@ -112,9 +115,9 @@ enum Task {
     Check {
         #[command(flatten)]
         chosen: Chosen,
-        /// Only try the functions whose names start with this, such as `coding-decode`, and not what they call. Give it
-        /// again for more
-        #[arg(long, value_name = "PREFIX")]
+        /// Only try the functions whose names start with this, such as `coding-decode`, and not what they call. Takes more
+        /// than one with commas between, or again
+        #[arg(long, value_name = "PREFIX", value_delimiter = ',', value_parser = NonEmptyStringValueParser::new())]
         only: Vec<String>,
         /// Print just what Rattle prints
         #[arg(long, conflicts_with = "json")]
@@ -175,6 +178,10 @@ enum Task {
         #[arg(long, conflicts_with = "json")]
         raw: bool,
     },
+    /// Find lemmas, specs and contracts of the pinned Rattle's libraries by name, each with the line that imports it
+    ///
+    /// Reads only that checkout, and proves nothing. Exits with 1 if it finds none.
+    Lookup(lookup::Lookup),
     /// Say what each crate is proven, tested or tried as, without running anything
     Status {
         #[command(flatten)]
@@ -655,6 +662,7 @@ impl Host {
         );
         let mut outcome = Outcome {
             ok: true,
+            is_narrow: matches!(mode, Mode::Trial { only } if !only.is_empty()),
             ran: Vec::new(),
             reused: 0,
             crates: Vec::new(),
@@ -1211,7 +1219,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 host.chains(&chosen.crates)?
             };
-            let ran = host.run(&chains, &Mode::Trial { only }, Policy::Reuse, Answers::Skip);
+            let mut ran = host.run(&chains, &Mode::Trial { only }, Policy::Reuse, Answers::Skip);
+            if let Ok((outcome, _)) = &mut ran {
+                misses::explain(&host, &chains, outcome);
+            }
             tidy(&host.store, limits);
             finish(ran?, chosen.json, raw)
         }
@@ -1295,6 +1306,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(done)
         }
+        Task::Lookup(it) => lookup::run(&it),
         Task::Status { chosen, target } => {
             let host = Host::open()?;
             let (lines, folders) = host.standings(&chosen.crates, target)?;

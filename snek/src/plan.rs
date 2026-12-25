@@ -134,6 +134,8 @@ pub enum Mode {
         /// The crates or functions whose contracts a verdict may take as axioms. Without a list, nothing is proved.
         axioms: Option<Vec<String>>,
     },
+    /// Only compile the MIR of the last one, which has the names of all its functions. This proves nothing.
+    Bodies,
     /// Try the proofs of the last one.
     Trial {
         /// Only of the functions whose names start with one of these, if there are any, and not of what those call.
@@ -764,6 +766,10 @@ impl Plan {
             }
             Mode::Foreign => {
                 self.foreign(&crates, last);
+                return Ok(());
+            }
+            Mode::Bodies => {
+                self.names(libraries, last);
                 return Ok(());
             }
             Mode::Joined {
@@ -1629,6 +1635,27 @@ impl Plan {
                 only: only.to_vec(),
             },
             needs,
+        );
+    }
+
+    /// Compiles just the MIR of a crate.
+    fn names(&mut self, libraries: &[Crate], last: &Crate) {
+        let mut planned = Vec::new();
+        for it in libraries {
+            let own = self.start(it, Role::Library, &below(it, &planned));
+            planned.push(own);
+        }
+        let role = if last.has("src/main.rt") {
+            Role::Program
+        } else {
+            Role::Library
+        };
+        let mut own = self.start(last, role, &planned);
+        self.bodies(last, &mut own, &planned);
+        self.aim(
+            &last.folder,
+            Claim::Unproved,
+            own.bodies.into_iter().collect(),
         );
     }
 

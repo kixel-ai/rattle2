@@ -339,9 +339,7 @@ dependencies = [
 name = "kio"
 version = "0.7.2"
 dependencies = [
- "crossbeam-epoch",
  "kio-macros",
- "libc",
  "nix",
  "parking_lot",
  "rand",
@@ -544,7 +542,6 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 name = "parity-kuic-endpoint"
 version = "0.0.0"
 dependencies = [
- "kio 0.7.2",
  "kuic",
  "kuic-sock",
  "kuic_endpoint",

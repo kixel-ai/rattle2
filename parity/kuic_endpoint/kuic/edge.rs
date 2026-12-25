@@ -71,8 +71,9 @@ pub(crate) fn fill_id(out: &mut [u8]) {
     out.copy_from_slice(&bytes[..out.len()]);
 }
 
+/// The port scales 32 bits.
 pub(crate) fn stride(end: u32) -> u32 {
-    (Rng.next_u64() % u64::from(end)) as u32
+    ((u64::from(Rng.next_u64() as u32) * u64::from(end)) >> 32) as u32
 }
 
 pub(crate) fn wall() -> Wall {

@@ -67,9 +67,27 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 ' $'\t\tedge::slot(self.key, source)\n'
 	# What a datagram costs beside its bytes, which is the size of a type of its own.
 	replace endpoint.rs $'\t(datagram_len + mem::size_of::<DatagramConnectionEvent>()) as u64\n' $'\tedge::buffered_size(datagram_len)\n'
+	# A connection without IDs that ends takes only its own address along, and not that of the next one there.
+	# shellcheck disable=SC2016
+	for side in incoming:addresses outgoing:addresses.remote; do
+		map=${side%:*}_connection_remotes key='&conn.'${side#*:}
+		replace endpoint.rs $'\t\tself.'"$map.remove($key);" $'\t\tif self.'"$map.get($key)"$' == Some(&ch) {\n\t\t\tself.'"$map.remove($key);"$'\n\t\t}'
+	done
 	# Only for its own tests.
 	replace cid_generator.rs $'\tfn from_sip_key(' $'\tpub(crate) fn from_sip_key('
 
+	# So that the scripts, which know all of its cases, compile.
+	perl -0pi -e 's/#\[non_exhaustive\]\n(pub enum Route )/$1/ or die' "$moq/rs/kuic-sock/src/demux.rs"
+
+	# `poll_close` also drains it.
+	cat >>"$moq/rs/kuic-sock/src/admission.rs" <<-'RUST'
+
+		impl Admission {
+			pub fn is_closed(&self) -> bool {
+				matches!(self.state.read().phase, Phase::Closed(_))
+			}
+		}
+	RUST
 	cat >>"$kuic/token.rs" <<-'RUST'
 
 		impl Token {

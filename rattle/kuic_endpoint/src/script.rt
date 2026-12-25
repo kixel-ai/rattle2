@@ -562,6 +562,18 @@ impl World {
         }
     }
 
+    /// Uses up most of the IDs of one byte, with 20 for each connection. After 192 they are scarce, and a few steps lead across that. One
+    /// attempt was there before.
+    fn crowd(&mut self, connections: u8) {
+        self.initial(0, 0, 0, 0);
+        for i in 0..connections {
+            self.dial(i, 0);
+            for _ in 0..3 {
+                self.new_ids(i, 7);
+            }
+        }
+    }
+
     fn step(&mut self, operation: u8, a: u8, b: u8, c: u8) {
         self.hash.word(operation as u64);
         let way = operation / 32;
@@ -629,6 +641,9 @@ pub fn endpoint_cases(bytes: &[u8]) -> u64 {
         out: Vec::new(),
         hash: Hash::new(),
     };
+    if at(head, 0) % 16 == 11 {
+        world.crowd(9 + at(head, 0) / 16 % 2);
+    }
     'steps: for step in steps.chunks(4) {
         world.step(at(step, 0), at(step, 1), at(step, 2), at(step, 3));
     }

@@ -114,6 +114,19 @@ fn a_shard_names_its_ids() {
         shard: Some(shard),
     };
     talks(Ids::Random { len: 20, shard: None }, ids, 2);
+    let Ok(mut endpoint) = Endpoint::insecure(&client(ids), 1) else {
+        panic!("valid settings");
+    };
+    let mut firsts: Vec<u8> = Vec::new();
+    for _ in 0..200 {
+        let begun = endpoint.dial(SERVER, 0);
+        firsts.push(begun.expect("a connection").start.ours[0]);
+    }
+    assert!(firsts.iter().all(|it| it % 8 == 3));
+    // The other bits are random.
+    firsts.sort();
+    firsts.dedup();
+    assert!(firsts.len() > 16);
 }
 
 /// Then an address has one connection.

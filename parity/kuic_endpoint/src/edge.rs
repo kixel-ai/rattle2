@@ -145,7 +145,7 @@ impl Admission {
     }
 
     pub(crate) fn phase(&self) -> Phase {
-        match self.it.poll_close(&kio::Waiter::noop()).is_ready() {
+        match self.it.is_closed() {
             true => Phase::Closed(()),
             false => Phase::Open,
         }

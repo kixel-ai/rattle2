@@ -10,6 +10,10 @@ pub fn word(chance: &mut Chance) -> u64 {
     chance.random_to(u64::MAX)
 }
 
+fn half(chance: &mut Chance) -> u32 {
+    (word(chance) % (1 << 32)) as u32
+}
+
 /// 16 bytes, as a number.
 pub fn nonce(chance: &mut Chance) -> u128 {
     let low = word(chance);
@@ -20,8 +24,7 @@ pub fn nonce(chance: &mut Chance) -> u128 {
 pub enum Generator {
     Random {
         it: RandomConnectionIdGenerator,
-        /// How many first bytes stand for a shard.
-        strides: u32,
+        is_sharded: bool,
     },
     Keyed(HashedConnectionIdGenerator),
 }
@@ -34,13 +37,13 @@ impl Generator {
                     return Err(Refused::IdLength);
                 }
                 let mut it = RandomConnectionIdGenerator::new(len);
-                let Some(shard) = shard else { return Ok(Generator::Random { it, strides: 0 }) };
+                let Some(shard) = shard else { return Ok(Generator::Random { it, is_sharded: false }) };
                 if len < 4 || shard.index >= shard.count || shard.count > 256 || shard.generations == 0 || shard.count % shard.generations != 0 {
                     return Err(Refused::Shard);
                 }
                 it.set_generations(shard.generations);
                 it.set_shard(shard.index, shard.count);
-                Ok(Generator::Random { it, strides: 256 / shard.count as u32 })
+                Ok(Generator::Random { it, is_sharded: true })
             }
             Ids::Keyed { key, legacy } => Ok(Generator::Keyed(HashedConnectionIdGenerator::new(key, legacy))),
         }
@@ -49,12 +52,12 @@ impl Generator {
     /// Makes one of 1 to 4 random numbers. Another connection may have it already.
     pub fn generate(&self, chance: &mut Chance) -> ConnectionId {
         match self {
-            Generator::Random { it, strides } => {
+            Generator::Random { it, is_sharded } => {
                 let mut bytes = [0; 20];
                 bytes[..8].copy_from_slice(&word(chance).to_le_bytes());
                 bytes[8..16].copy_from_slice(&word(chance).to_le_bytes());
-                bytes[16..].copy_from_slice(&((word(chance) % (1 << 32)) as u32).to_le_bytes());
-                let stride = if *strides == 0 { 0 } else { chance.random_to(*strides as u64 - 1) as u32 };
+                bytes[16..].copy_from_slice(&half(chance).to_le_bytes());
+                let stride = if *is_sharded { half(chance) } else { 0 };
                 it.generate_cid(bytes, stride)
             }
             Generator::Keyed(it) => {

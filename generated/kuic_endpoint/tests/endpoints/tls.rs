@@ -35,7 +35,8 @@ impl Keys {
 
     /// Each token has a key of its own, so the cipher's nonce may be zero.
     fn token_key(&self, nonce: &[u8]) -> aead::Key {
-        let okm = self.tokens.expand(&[nonce], &aead::AES_256_GCM);
+        let info = [nonce];
+        let okm = self.tokens.expand(&info, &aead::AES_256_GCM);
         aead::Key::from(okm.expect("a key"))
     }
 }
@@ -167,8 +168,8 @@ fn a_real_tls_works() {
     }
     net.run(SECOND);
     let reset = net.hosts[0].links.values_mut();
-    let reset = reset.filter(|it| matches!(it.conn.lost(), Some(Lost::Reset)));
-    assert_eq!(reset.count(), 4);
+    let reset = reset.map(|it| matches!(it.conn.lost(), Some(Lost::Reset)));
+    assert_eq!(reset.filter(|it| *it).count(), 4);
 
     let last = dial(&mut net, tokens[1].clone());
     assert!(net.hosts[1].links.values().all(|it| it.is_validated));

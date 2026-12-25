@@ -9,7 +9,6 @@ publish = false
 
 [dependencies]
 # Before the port in this order, which is Cargo's too: once it has seen our workspace, it takes moq's crates for ours.
-kio = { path = "../../.tmp/kuic_endpoint/moq/rs/kio" }
 kuic = { path = "../../.tmp/kuic_endpoint/moq/rs/kuic" }
 kuic-sock = { path = "../../.tmp/kuic_endpoint/moq/rs/kuic-sock" }
 port = { package = "kuic_endpoint", path = "../../generated/kuic_endpoint" }

@@ -14,3 +14,4 @@ pub mod maker;
 pub mod plan;
 pub mod printed;
 pub mod replay;
+pub mod same;

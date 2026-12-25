@@ -1,6 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Maker
+pub mod Puts
+pub mod Same
+
 from Rattle.core.specs.Lemmas.Auto use auto
+pub from Maker use *
+pub from Puts use *
+pub from Same use *
 
 pub ruleset default_tactic = auto

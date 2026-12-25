@@ -198,7 +198,7 @@ fn is(it: &Ledger, needs: &[usize], id: usize, wanted: &Draft) -> bool
 }
 
 /// Whether these are the same words.
-fn are_same(some: &[Vec<u8>], others: &[Vec<u8>]) -> bool
+pub fn are_same(some: &[Vec<u8>], others: &[Vec<u8>]) -> bool
     ensures { result ≡ true → some.now ≡ others.now }
 {
     if some.len() != others.len() {

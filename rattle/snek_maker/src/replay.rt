@@ -230,14 +230,12 @@ fn whole(plan: Plan, out: &mut Vec<u8>) {
     number(plan.steps.len(), out);
     'steps: for i in 0..plan.steps.len() {
         let step = &plan.steps[i];
-        if i < plan.labels.len() {
-            let label = &plan.labels[i];
-            number(rank(label.kind), out);
-            out.push(if is_reusable(label.kind) { 1 } else { 0 });
-            match &label.kept {
-                Some(it) => write(it, out),
-                None => write(b"", out),
-            }
+        let label = &plan.labels[i];
+        number(rank(label.kind), out);
+        out.push(if is_reusable(label.kind) { 1 } else { 0 });
+        match &label.kept {
+            Some(it) => write(it, out),
+            None => write(b"", out),
         }
         write(&plan.name(i), out);
         texts(&step.command, out);

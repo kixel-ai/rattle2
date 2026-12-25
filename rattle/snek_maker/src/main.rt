@@ -12,6 +12,7 @@ pub mod maker;
 pub mod plan;
 pub mod printed;
 pub mod replay;
+pub mod same;
 
 /// Reaches all of it, since a verdict keeps only what `main` uses.
 fn main() -> u8 {

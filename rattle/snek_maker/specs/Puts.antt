@@ -1,0 +1,73 @@
+-- What a plan is, whatever was added to it.
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌
+from Rattle.snek_ledger.specs.Commands use Text
+from Rattle.snek_ledger.specs.Steps use Has, at
+from Rattle.snek_ledger.types use ledger-Input as Input, ledger-Step as Step
+use Rattle.snek_ledger.types as ledger
+from Rattle.snek_maker.types use
+    Joined, Linked, Prove, Tests, crates-Given as Given, maker-Mode as Mode, plan-Aim as Aim, plan-Claim as Claim, plan-Plan as Plan
+from Rattle.snek_plan.types use draft-Draft as Draft
+from RattleGenerated.Prelude use Bool, Option, Some, false, true
+from native.List use length
+from std.List use List
+from std.Path use ◌≡◌
+
+-- The same inputs, whatever their order and however often each is there.
+abbrev pub SameInputs : List Input → List Input → Type 0
+SameInputs a b = ((x : Input) → Has a x → Has b x) × ((x : Input) → Has b x → Has a x)
+
+abbrev pub Writes : List Step → ℕ → Text → Type 0
+Writes steps from path = (other : Step) × (at steps from ≡ Some other) × Has other.outputs path
+
+-- All that these read of steps, those write.
+abbrev pub AreLinked : List Step → List Input → Type 0
+AreLinked steps inputs = (x : Input) (from : ℕ) → Has inputs x → x.source ≡ ledger.Step from → Writes steps from x.path
+
+-- Each step reads from another only what that writes, and that comes before it. So none waits for ever, and none is in a schedule before
+-- what it needs.
+abbrev pub IsLinked : List Step → Type 0
+IsLinked steps =
+    (id : ℕ) (step : Step) → at steps id ≡ Some step
+    → (x : Input) (from : ℕ) → Has step.inputs x → x.source ≡ ledger.Step from → (from < id) × Writes steps from x.path
+
+-- The step at this place runs, reads and writes just what the draft says. So a step that was there already is never taken for another.
+abbrev pub IsMade : List Step → ℕ → Draft → Bool → Type 0
+IsMade steps id draft has_checkout =
+    (step : Step) × (at steps id ≡ Some step) × (step.command ≡ draft.command) × (step.outputs ≡ draft.outputs)
+    × (step.has_checkout ≡ has_checkout) × SameInputs draft.inputs step.inputs
+
+-- No step that was there is another one now.
+abbrev pub Kept : List Step → List Step → Type 0
+Kept old new = (id : ℕ) (step : Step) → at old id ≡ Some step → at new id ≡ Some step
+
+-- ---- What it claims
+
+abbrev pub HasAim : List Aim → Text → Type 0
+HasAim aims folder = (id : ℕ) × (aim : Aim) × (at aims id ≡ Some aim) × (aim.folder ≡ folder)
+
+abbrev pub KeepsAims : List Aim → List Aim → Type 0
+KeepsAims old new = (folder : Text) → HasAim old folder → HasAim new folder
+
+-- The claim that was asked for last is this one.
+abbrev pub IsNewest : Plan → Text → Claim → List ℕ → Type 0
+IsNewest plan folder claim needs = at plan.aims plan.newest ≡ Some (record { folder = folder; claim = claim; needs = needs })
+
+-- It is at least about the crate in this folder.
+abbrev pub IsAbout : Plan → Text → Type 0
+IsAbout plan folder = (aim : Aim) × (at plan.aims plan.newest ≡ Some aim) × (aim.folder ≡ folder)
+
+-- That is the last of these.
+abbrev pub IsAboutLast : Plan → List Given → Type 0
+IsAboutLast plan crates = (given : Given) × (at crates (length crates - 1) ≡ Some given) × IsAbout plan given.folder
+
+-- Something is claimed of each of the first so many crates.
+abbrev pub AreClaimed : List Aim → List Given → ℕ → Type 0
+AreClaimed aims crates count = (id : ℕ) (given : Given) → id < count → at crates id ≡ Some given → HasAim aims given.folder
+
+-- Whether a mode proves the crates.
+abbrev pub proves : Mode → Bool
+proves (Prove _) = true
+proves Tests = true
+proves (Linked _) = true
+proves (Joined _ (Some _)) = true
+proves _ = false

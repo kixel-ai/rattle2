@@ -38,7 +38,9 @@ impl Around<'_> {
 }
 
 /// Adds a program to its foreign code, with a verdict that takes these axioms and lists them there.
-pub fn joined(plan: &mut Plan, of: &Around<'_>, own: Steps, to: &Joining) -> Result<(usize, Place), Refused> {
+pub fn joined(plan: &mut Plan, of: &Around<'_>, own: Steps, to: &Joining) -> Result<(usize, Place), Refused>
+    ensures { plan.new.aims ≡ plan.old.aims }
+{
     let Some(it) = of.crates.last() else {
         return Err(Refused::Empty);
     };
@@ -49,7 +51,10 @@ pub fn joined(plan: &mut Plan, of: &Around<'_>, own: Steps, to: &Joining) -> Res
 }
 
 /// Links a program's foreign code, adds the program to that, and compares the axioms that this took with those that someone committed.
-pub fn linked(plan: &mut Plan, of: &Around<'_>, own: Steps, foreign: &Foreign) -> Result<(), Refused> {
+pub fn linked(plan: &mut Plan, of: &Around<'_>, own: Steps, foreign: &Foreign) -> Result<(), Refused>
+    ensures about { result ≡ Ok tt → specs.IsAbout plan.new of.now.folder.now }
+    ensures kept { specs.KeepsAims plan.old.aims plan.new.aims }
+{
     let Some(it) = of.crates.last() else {
         return Err(Refused::Empty);
     };
@@ -70,7 +75,10 @@ pub fn linked(plan: &mut Plan, of: &Around<'_>, own: Steps, foreign: &Foreign) -
 }
 
 /// Writes what the foreign code is linked with, for a link by hand.
-pub fn foreign(plan: &mut Plan, crates: &[Crate], folder: &[u8], is_program: bool) -> Result<(), Refused> {
+pub fn foreign(plan: &mut Plan, crates: &[Crate], folder: &[u8], is_program: bool) -> Result<(), Refused>
+    ensures about { result ≡ Ok tt → specs.IsAbout plan.new folder.now }
+    ensures kept { specs.KeepsAims plan.old.aims plan.new.aims }
+{
     let Some(it) = crates.last() else {
         return Err(Refused::Empty);
     };
@@ -83,7 +91,10 @@ pub fn foreign(plan: &mut Plan, crates: &[Crate], folder: &[u8], is_program: boo
 }
 
 /// Adds what is compiled to its foreign code, with no proof.
-pub fn link(plan: &mut Plan, crates: &[Crate], folder: &[u8], is_program: bool, image: Digest) -> Result<(), Refused> {
+pub fn link(plan: &mut Plan, crates: &[Crate], folder: &[u8], is_program: bool, image: Digest) -> Result<(), Refused>
+    ensures about { result ≡ Ok tt → specs.IsAbout plan.new folder.now }
+    ensures kept { specs.KeepsAims plan.old.aims plan.new.aims }
+{
     let Some(it) = crates.last() else {
         return Err(Refused::Empty);
     };
@@ -96,7 +107,9 @@ pub fn link(plan: &mut Plan, crates: &[Crate], folder: &[u8], is_program: bool, 
 }
 
 /// The steps that write the names that the crates import, and the Rust that calls Rust, and each file that those write.
-fn written(plan: &mut Plan, crates: &[Crate], is_program: bool) -> Result<(Vec<usize>, Vec<Written>), Refused> {
+fn written(plan: &mut Plan, crates: &[Crate], is_program: bool) -> Result<(Vec<usize>, Vec<Written>), Refused>
+    ensures { plan.new.aims ≡ plan.old.aims }
+{
     let Some(last) = crates.last() else {
         return Err(Refused::Empty);
     };

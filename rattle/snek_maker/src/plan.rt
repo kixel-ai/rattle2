@@ -1,5 +1,6 @@
 //! The steps while they are put together, and what they are to show.
 
+use crate::same::{has, is_same, is_same_aim, is_same_source, is_same_text};
 use snek_builds::words::all;
 use snek_ledger::command::AN_MIR;
 use snek_ledger::ledger::{Input, Source, Step, copy};
@@ -182,6 +183,8 @@ pub struct Plan {
     /// The aim that was asked for last, which may be one that was there.
     pub newest: usize,
     pub exports: Vec<Export>,
+    ghost linked: { specs.IsLinked steps },
+    ghost labelled: { length labels ≡ length steps },
 }
 
 impl Plan {
@@ -191,7 +194,7 @@ impl Plan {
 
     /// What people call a step, such as `moq_wire.theorem`.
     pub fn name(&self, id: usize) -> Vec<u8> {
-        if id >= self.steps.len() || id >= self.labels.len() || self.steps[id].about >= self.names.len() {
+        if id >= self.steps.len() || self.steps[id].about >= self.names.len() {
             return Vec::new();
         }
         let step = &self.steps[id];
@@ -199,12 +202,20 @@ impl Plan {
     }
 
     /// Adds a step that sees no checkout and keeps nothing.
-    pub fn push(&mut self, kind: Kind, about: &[u8], draft: Draft) -> Result<usize, Refused> {
+    pub fn push(&mut self, kind: Kind, about: &[u8], draft: Draft) -> Result<usize, Refused>
+        ensures made { (id : _) → result ≡ Ok id → specs.IsMade self.new.steps id draft false }
+        ensures kept { specs.Kept self.old.steps self.new.steps }
+        ensures aims { self.new.aims ≡ self.old.aims }
+    {
         self.put(Label { kind, kept: None }, about, false, draft)
     }
 
     /// Adds a step, or finds the same one.
-    pub fn put(&mut self, label: Label, about: &[u8], has_checkout: bool, draft: Draft) -> Result<usize, Refused> {
+    pub fn put(&mut self, label: Label, about: &[u8], has_checkout: bool, draft: Draft) -> Result<usize, Refused>
+        ensures made { (id : _) → result ≡ Ok id → specs.IsMade self.new.steps id draft has_checkout }
+        ensures kept { specs.Kept self.old.steps self.new.steps }
+        ensures aims { self.new.aims ≡ self.old.aims }
+    {
         let next = self.steps.len();
         let Some(inputs) = arranged(draft.inputs) else {
             return Err(Refused::Broken(next));
@@ -230,7 +241,9 @@ impl Plan {
     }
 
     /// The number of this name.
-    fn number(&mut self, name: &[u8]) -> usize {
+    fn number(&mut self, name: &[u8]) -> usize
+        ensures { (self.new.steps ≡ self.old.steps) × (self.new.aims ≡ self.old.aims) × (self.new.labels ≡ self.old.labels) }
+    {
         'names: for i in 0..self.names.len() {
             if self.names[i].as_slice() == name {
                 return i;
@@ -241,16 +254,21 @@ impl Plan {
     }
 
     /// A step that is already there, which another aim needs too.
-    fn same(&self, step: &Step, kind: Kind) -> Option<usize> {
+    fn same(&self, step: &Step, kind: Kind) -> Option<usize>
+        ensures { (id : _) → result ≡ Some id → specs.at self.now.steps id ≡ Some step.now }
+    {
         'steps: for i in 0..self.steps.len() {
-            if i < self.labels.len() && rank(self.labels[i].kind) == rank(kind) && is_same(&self.steps[i], step) {
+            if rank(self.labels[i].kind) == rank(kind) && is_same(&self.steps[i], step) {
                 return Some(i);
             }
         }
         None
     }
 
-    pub fn aim(&mut self, folder: &[u8], claim: Claim, needs: Vec<usize>) {
+    pub fn aim(&mut self, folder: &[u8], claim: Claim, needs: Vec<usize>)
+        ensures newest { specs.IsNewest self.new folder.now claim needs }
+        ensures kept { specs.KeepsAims self.old.aims self.new.aims }
+    {
         let aim = Aim { folder: copy(folder), claim, needs };
         'aims: for i in 0..self.aims.len() {
             if is_same_aim(&self.aims[i], &aim) {
@@ -262,7 +280,9 @@ impl Plan {
         self.aims.push(aim);
     }
 
-    pub fn export(&mut self, name: Vec<u8>, step: usize, path: Vec<u8>) {
+    pub fn export(&mut self, name: Vec<u8>, step: usize, path: Vec<u8>)
+        ensures { self.new.aims ≡ self.old.aims }
+    {
         'exports: for it in &self.exports {
             if it.name == name && it.place.step == step && it.place.path == path {
                 return;
@@ -273,21 +293,18 @@ impl Plan {
 }
 
 /// These in the order of their paths, each once, or nothing if two give one path something else.
-fn arranged(inputs: Vec<Input>) -> Option<Vec<Input>> {
+fn arranged(inputs: Vec<Input>) -> Option<Vec<Input>>
+    ensures { (it : _) → result ≡ Some it → specs.SameInputs inputs it }
+{
     let mut inputs = inputs;
     inputs.sort_unstable_by(|a, b| a.path.cmp(&b.path));
     let mut out: Vec<Input> = Vec::new();
     'inputs: for it in inputs {
-        let is_there = match out.last() {
-            Some(last) if last.path == it.path => {
-                if !is_same_source(last.source, it.source) {
-                    return None;
-                }
-                true
+        if !out.is_empty() && is_same_text(&out[out.len() - 1].path, &it.path) {
+            if !is_same_source(out[out.len() - 1].source, it.source) {
+                return None;
             }
-            _ => false,
-        };
-        if !is_there {
+        } else {
             out.push(it);
         }
     }
@@ -295,92 +312,17 @@ fn arranged(inputs: Vec<Input>) -> Option<Vec<Input>> {
 }
 
 /// Whether each step that these name is there and writes that.
-fn are_linked(steps: &[Step], inputs: &[Input]) -> bool {
-    'inputs: for it in inputs {
-        if let Source::Step(id) = it.source {
-            if id >= steps.len() || !has(&steps[id].outputs, &it.path) {
-                return false;
+fn are_linked(steps: &[Step], inputs: &[Input]) -> bool
+    ensures { result ≡ true → specs.AreLinked steps.now inputs.now }
+{
+    'inputs: for i in 0..inputs.len() {
+        match inputs[i].source {
+            Source::File(_) => {}
+            Source::Step(id) => {
+                if id >= steps.len() || !has(&steps[id].outputs, &inputs[i].path) {
+                    return false;
+                }
             }
-        }
-    }
-    true
-}
-
-fn has(list: &[Vec<u8>], word: &[u8]) -> bool {
-    'words: for it in list {
-        if it.as_slice() == word {
-            return true;
-        }
-    }
-    false
-}
-
-/// Whether two steps do the same for the same crate. Then what one shows, the other does.
-fn is_same(a: &Step, b: &Step) -> bool {
-    a.about == b.about
-        && a.has_checkout == b.has_checkout
-        && a.is_kept == b.is_kept
-        && a.is_foreign == b.is_foreign
-        && a.outputs == b.outputs
-        && a.command == b.command
-        && are_same_inputs(&a.inputs, &b.inputs)
-}
-
-fn are_same_inputs(a: &[Input], b: &[Input]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    'inputs: for i in 0..a.len() {
-        if i >= b.len() || !is_same_source(a[i].source, b[i].source) || a[i].path != b[i].path {
-            return false;
-        }
-    }
-    true
-}
-
-fn is_same_source(a: Source, b: Source) -> bool {
-    match (a, b) {
-        (Source::File(a), Source::File(b)) => a == b,
-        (Source::Step(a), Source::Step(b)) => a == b,
-        _ => false,
-    }
-}
-
-fn is_same_aim(a: &Aim, b: &Aim) -> bool {
-    a.needs == b.needs && a.folder == b.folder && is_same_claim(&a.claim, &b.claim)
-}
-
-fn is_same_claim(a: &Claim, b: &Claim) -> bool {
-    match (a, b) {
-        (Claim::Proven(a), Claim::Proven(b)) => is_same_maybe(a, b),
-        (Claim::Conditional(of, a), Claim::Conditional(by, b)) => of == by && is_same_maybe(a, b),
-        (Claim::Tested(a), Claim::Tested(b)) => is_same_place(a, b),
-        (Claim::Trial(a), Claim::Trial(b)) => a == b,
-        (Claim::Unproved, Claim::Unproved) => true,
-        (Claim::Answered(a, ran), Claim::Answered(b, others)) => is_same_place(a, b) && are_same_places(ran, others),
-        _ => false,
-    }
-}
-
-fn is_same_maybe(a: &Option<Place>, b: &Option<Place>) -> bool {
-    match (a, b) {
-        (Some(a), Some(b)) => is_same_place(a, b),
-        (None, None) => true,
-        _ => false,
-    }
-}
-
-fn is_same_place(a: &Place, b: &Place) -> bool {
-    a.step == b.step && a.path == b.path
-}
-
-fn are_same_places(a: &[Place], b: &[Place]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    'places: for i in 0..a.len() {
-        if i >= b.len() || !is_same_place(&a[i], &b[i]) {
-            return false;
         }
     }
     true

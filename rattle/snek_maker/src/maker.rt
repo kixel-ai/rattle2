@@ -55,7 +55,11 @@ pub struct Kit {
 impl Plan {
     /// Adds what this mode takes for these crates, each after those that it uses. The last one can use all others. It says what a
     /// proven program is to print, if anything. A plan that was refused has steps that nothing asks for, so it is no use any more.
-    pub fn add(&mut self, all: &[Given], mode: &Mode, kit: &Kit, wanted: &Option<Wanted>) -> Result<(), Refused> {
+    pub fn add(&mut self, all: &[Given], mode: &Mode, kit: &Kit, wanted: &Option<Wanted>) -> Result<(), Refused>
+        ensures about { result ≡ Ok tt → specs.IsAboutLast self.new all.now }
+        ensures kept { specs.KeepsAims self.old.aims self.new.aims }
+        ensures claimed { result ≡ Ok tt → specs.proves mode.now ≡ true → specs.AreClaimed self.new.aims all.now (length all.now) }
+    {
         let role = match mode {
             Mode::Tests => Role::Tested,
             _ => Role::Own,
@@ -98,7 +102,7 @@ impl Plan {
             }
             Mode::Foreign => foreign(self, &crates, folder, is_program),
             Mode::Joined(image, None) => link(self, &crates, folder, is_program, *image),
-            Mode::Trial(only) => tried(self, all, &crates, is_program, &kit.logics, only),
+            Mode::Trial(only) => tried(self, folder, &crates, is_program, &kit.logics, only),
             Mode::Tests => tested(self, all, &crates, kit),
             Mode::Joined(image, Some(axioms)) => {
                 let made = below(self, all, &crates, &kit.logics)?;
@@ -133,7 +137,10 @@ impl Plan {
 }
 
 /// Proves all but the last of these, each as a library, and claims that.
-fn below(plan: &mut Plan, all: &[Given], crates: &[Crate], logics: &Logic) -> Result<Vec<Planned>, Refused> {
+fn below(plan: &mut Plan, all: &[Given], crates: &[Crate], logics: &Logic) -> Result<Vec<Planned>, Refused>
+    ensures kept { specs.KeepsAims plan.old.aims plan.new.aims }
+    ensures claimed { (it : _) → result ≡ Ok it → specs.AreClaimed plan.new.aims all.now (length crates.now - 1) }
+{
     let mut made = Vec::new();
     'crates: for i in 0..crates.len() {
         if i + 1 < crates.len() && i < all.len() {
@@ -148,7 +155,9 @@ fn below(plan: &mut Plan, all: &[Given], crates: &[Crate], logics: &Logic) -> Re
 }
 
 /// Compiles this, which no proof covers.
-pub fn tool(plan: &mut Plan, tool: Tool, tools: &Tools) -> Result<usize, Refused> {
+pub fn tool(plan: &mut Plan, tool: Tool, tools: &Tools) -> Result<usize, Refused>
+    ensures { plan.new.aims ≡ plan.old.aims }
+{
     plan.put(Label { kind: Kind::Build, kept: None }, name_of_tool(tool), true, compile_tool(tool, tools))
 }
 
@@ -160,7 +169,10 @@ pub fn unproved(it: &Crate) -> Vec<u8> {
 }
 
 /// Reports what is unproved, starting from AnTT's cache of the last trial.
-fn tried(plan: &mut Plan, all: &[Given], crates: &[Crate], is_program: bool, logics: &Logic, only: &[Vec<u8>]) -> Result<(), Refused> {
+fn tried(plan: &mut Plan, folder: &[u8], crates: &[Crate], is_program: bool, logics: &Logic, only: &[Vec<u8>]) -> Result<(), Refused>
+    ensures about { result ≡ Ok tt → specs.IsAbout plan.new folder.now }
+    ensures kept { specs.KeepsAims plan.old.aims plan.new.aims }
+{
     let (mut made, mut needs) = (Vec::new(), Vec::new());
     'crates: for i in 0..crates.len() {
         let it = &crates[i];
@@ -169,21 +181,25 @@ fn tried(plan: &mut Plan, all: &[Given], crates: &[Crate], is_program: bool, log
             needs.push(own.interface);
             needs.push(own.contracts);
             made.push(own);
-        } else if i < all.len() {
+        } else {
             let label = Label { kind: Kind::Trial, kept: Some(kept_by_trial(it)) };
             needs.push(plan.put(label, &it.name, false, trial(it, is_program, logics, &made, only))?);
             let mut names = Vec::new();
             add_all(&mut names, only);
-            plan.aim(&all[i].folder, Claim::Trial(names), needs);
+            plan.aim(folder, Claim::Trial(names), needs);
             return Ok(());
         }
     }
-    Ok(())
+    Err(Refused::Empty)
 }
 
 /// Proves the last of these with its tests, and Rattle's own program that runs one of them, and runs each.
-fn tested(plan: &mut Plan, all: &[Given], crates: &[Crate], kit: &Kit) -> Result<(), Refused> {
-    if crates.is_empty() || all.is_empty() {
+fn tested(plan: &mut Plan, all: &[Given], crates: &[Crate], kit: &Kit) -> Result<(), Refused>
+    ensures about { result ≡ Ok tt → specs.IsAboutLast plan.new all.now }
+    ensures kept { specs.KeepsAims plan.old.aims plan.new.aims }
+    ensures claimed { result ≡ Ok tt → specs.AreClaimed plan.new.aims all.now (length all.now) }
+{
+    if crates.is_empty() || crates.len() != all.len() {
         return Err(Refused::Empty);
     }
     let it = &crates[crates.len() - 1];

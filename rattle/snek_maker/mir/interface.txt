@@ -98,6 +98,7 @@ public_fn snek_maker::library::planned {
     parameter logics "&Logic" "snek_plan::crates::Logic"
     parameter made "&[Planned]" "snek_plan::steps::Planned"
     result "Result<Planned, Refused>" "snek_plan::steps::Planned" "snek_maker::plan::Refused"
+    clause "ensures"
 }
 public_fn snek_maker::library::library {
     doc Proves a library.
@@ -107,6 +108,7 @@ public_fn snek_maker::library::library {
     parameter logics "&Logic" "snek_plan::crates::Logic"
     parameter made "&[Planned]" "snek_plan::steps::Planned"
     result "Result<Planned, Refused>" "snek_plan::steps::Planned" "snek_maker::plan::Refused"
+    clause "ensures"
 }
 public_type snek_maker::library::Steps {
     doc The steps of a program that its verdict needs.
@@ -127,6 +129,7 @@ public_fn snek_maker::library::of_program {
     parameter logics "&Logic" "snek_plan::crates::Logic"
     parameter made "&[Planned]" "snek_plan::steps::Planned"
     result "Result<Steps, Refused>" "snek_maker::library::Steps" "snek_maker::plan::Refused"
+    clause "ensures"
 }
 public_fn snek_maker::library::compiled {
     doc Compiles the MIR of all of these, whose last may be a program. The numbers of what proves them are as in [`planned`].
@@ -135,6 +138,7 @@ public_fn snek_maker::library::compiled {
     parameter crates "&[Crate]" "snek_plan::crates::Crate"
     parameter is_program "bool"
     result "Result<Vec<Planned>, Refused>" "alloc::vec::Vec" "snek_plan::steps::Planned" "snek_maker::plan::Refused"
+    clause "ensures"
 }
 public_fn snek_maker::library::proof_of {
     doc All that has to pass for a library to be proven: its own steps, and those of all that it uses.
@@ -198,6 +202,7 @@ public_fn snek_maker::linked::joined {
     parameter own "Steps" "snek_maker::library::Steps"
     parameter to "&Joining" "snek_builds::foreign::Joining"
     result "Result<(usize, Place), Refused>" "snek_maker::plan::Place" "snek_maker::plan::Refused"
+    clause "ensures"
 }
 public_fn snek_maker::linked::linked {
     doc Links a program's foreign code, adds the program to that, and compares the axioms that this took with those that someone committed.
@@ -207,6 +212,8 @@ public_fn snek_maker::linked::linked {
     parameter own "Steps" "snek_maker::library::Steps"
     parameter foreign "&Foreign" "snek_builds::foreign::Foreign"
     result "Result<(), Refused>" "snek_maker::plan::Refused"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn snek_maker::linked::foreign {
     doc Writes what the foreign code is linked with, for a link by hand.
@@ -216,6 +223,8 @@ public_fn snek_maker::linked::foreign {
     parameter folder "&[u8]"
     parameter is_program "bool"
     result "Result<(), Refused>" "snek_maker::plan::Refused"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn snek_maker::linked::link {
     doc Adds what is compiled to its foreign code, with no proof.
@@ -226,6 +235,8 @@ public_fn snek_maker::linked::link {
     parameter is_program "bool"
     parameter image "[u8; 32]"
     result "Result<(), Refused>" "snek_maker::plan::Refused"
+    clause "ensures"
+    clause "ensures"
 }
 public_type snek_maker::maker::Level {
     doc How Rattle compiles a program from its proven MIR.
@@ -293,6 +304,9 @@ public_fn "snek_maker::maker::impl-Plan::add" {
     parameter kit "&Kit" "snek_maker::maker::Kit"
     parameter wanted "&Option<Wanted>" "snek_builds::programs::Wanted"
     result "Result<(), Refused>" "snek_maker::plan::Refused"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn snek_maker::maker::tool {
     doc Compiles this, which no proof covers.
@@ -301,6 +315,7 @@ public_fn snek_maker::maker::tool {
     parameter tool "Tool" "snek_builds::programs::Tool"
     parameter tools "&Tools" "snek_builds::programs::Tools"
     result "Result<usize, Refused>" "snek_maker::plan::Refused"
+    clause "ensures"
 }
 public_fn snek_maker::maker::unproved {
     doc What the file that no proof covers is called.
@@ -456,8 +471,8 @@ public_type snek_maker::plan::Refused {
 public_type snek_maker::plan::Plan {
     doc The steps, each after those that it needs, and what they show.
     derive "Drop"
-    field "steps" "Vec<Step>" public
-    field "labels" "Vec<Label>" public
+    field "steps" "Vec<Step>" public invariant
+    field "labels" "Vec<Label>" public invariant
     doc One for each step.
     field "names" "Vec<Vec<u8>>" public
     doc What the numbers in the steps name: a crate, or one with what it keeps or is asked.
@@ -465,6 +480,8 @@ public_type snek_maker::plan::Plan {
     field "newest" "usize" public
     doc The aim that was asked for last, which may be one that was there.
     field "exports" "Vec<Export>" public
+    ghost "linked"
+    ghost "labelled"
     send
     sync
     drop "snek_maker::plan::Plan::impl-Drop::drop"
@@ -491,6 +508,9 @@ public_fn "snek_maker::plan::impl-Plan::push" {
     parameter about "&[u8]"
     parameter draft "Draft" "snek_plan::draft::Draft"
     result "Result<usize, Refused>" "snek_maker::plan::Refused"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "snek_maker::plan::impl-Plan::put" {
     doc Adds a step, or finds the same one.
@@ -502,6 +522,9 @@ public_fn "snek_maker::plan::impl-Plan::put" {
     parameter has_checkout "bool"
     parameter draft "Draft" "snek_plan::draft::Draft"
     result "Result<usize, Refused>" "snek_maker::plan::Refused"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "snek_maker::plan::impl-Plan::aim" {
     on "Plan" "snek_maker::plan::Plan"
@@ -510,6 +533,8 @@ public_fn "snek_maker::plan::impl-Plan::aim" {
     parameter folder "&[u8]"
     parameter claim "Claim" "snek_maker::plan::Claim"
     parameter needs "Vec<usize>" "alloc::vec::Vec"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "snek_maker::plan::impl-Plan::export" {
     on "Plan" "snek_maker::plan::Plan"
@@ -518,6 +543,7 @@ public_fn "snek_maker::plan::impl-Plan::export" {
     parameter name "Vec<u8>" "alloc::vec::Vec"
     parameter step "usize"
     parameter path "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
 }
 public_fn snek_maker::printed::printed {
     doc Links a program's theorems for its MIR, and for an executable if anyone needs that, and prints what is wanted of them.
@@ -529,6 +555,8 @@ public_fn snek_maker::printed::printed {
     parameter wanted "&Option<Wanted>" "snek_builds::programs::Wanted"
     parameter tools "&Tools" "snek_builds::programs::Tools"
     result "Result<(), Refused>" "snek_maker::plan::Refused"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn snek_maker::replay::replay {
     doc Takes what every plan uses, the root's file, and the folder and the file of each crate. Then each is
@@ -546,6 +574,42 @@ public_fn snek_maker::replay::replayed {
     total
     parameter bytes "&[u8]"
     result "u64"
+}
+public_fn snek_maker::same::has {
+    total
+    parameter list "&[Vec<u8>]" "alloc::vec::Vec"
+    parameter word "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_maker::same::is_same_text {
+    total
+    parameter a "&[u8]"
+    parameter b "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_maker::same::is_same {
+    doc Whether two steps do the same for the same crate. Then what one shows, the other does.
+    total
+    parameter a "&Step" "snek_ledger::ledger::Step"
+    parameter b "&Step" "snek_ledger::ledger::Step"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_maker::same::is_same_source {
+    total
+    parameter a "Source" "snek_ledger::ledger::Source"
+    parameter b "Source" "snek_ledger::ledger::Source"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_maker::same::is_same_aim {
+    total
+    parameter a "&Aim" "snek_maker::plan::Aim"
+    parameter b "&Aim" "snek_maker::plan::Aim"
+    result "bool"
+    clause "ensures"
 }
 crate sha256
 crate snek_key

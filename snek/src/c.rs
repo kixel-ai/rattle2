@@ -100,7 +100,7 @@ fn build(
     };
     for program in &task.programs {
         let (folder, c) = of(manifest, program)?;
-        let folder = repo.root.join("rattle").join(folder);
+        let folder = repo.folder(folder);
         let binding = binding(c);
         let module = library::module(&folder, &binding, &options);
         library
@@ -140,7 +140,7 @@ fn size(path: &Path) -> Result<u64> {
 fn of<'t>(manifest: &'t Manifest, program: &str) -> Result<(&'t str, &'t C)> {
     let folder = manifest.folder(program)?;
     let c = manifest.c(folder);
-    let c = c.with_context(|| format!("rattle/{folder}/snek.toml has no [c]"))?;
+    let c = c.with_context(|| format!("{}/snek.toml has no [c]", manifest.path(folder)))?;
     Ok((folder, c))
 }
 

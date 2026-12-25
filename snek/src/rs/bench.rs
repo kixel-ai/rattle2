@@ -85,7 +85,8 @@ pub(super) fn targets<'a>(
         let benches = manifest.rs(folder).map_or(&[][..], |it| &it.benches);
         ensure!(
             !benches.is_empty() || crates.is_empty(),
-            "rattle/{folder}/snek.toml has no [[rs.benches]], so there is nothing to compare it with"
+            "{}/snek.toml has no [[rs.benches]], so there is nothing to compare it with",
+            manifest.path(folder)
         );
         if benches.is_empty() {
             without.push(name_of(folder).to_owned());
@@ -240,15 +241,15 @@ impl<'a> Base<'a> {
             Some(it) => it,
             None => {
                 let tree = Tree::of(self.repo, self.commit.clone())?;
-                fetch_mir(&tree.repo()).with_context(|| format!("can't build {}", self.commit))?;
+                fetch_mir(&tree.repo()?).with_context(|| format!("can't build {}", self.commit))?;
                 tree
             }
         };
-        let root = tree.repo().root;
+        let root = tree.repo()?.root;
         self.tree = Some(tree);
         let mut costs = Costs::new();
         if has(&root, package, target) {
-            let repo = Repo { root: root.clone() };
+            let repo = Repo::at(root.clone())?;
             upstream::prepare(&root, &repo.manifest()?, harness)
                 .with_context(|| format!("can't build {}", self.commit))?;
             let there = Swole::new(&root, package, target, self.by_clock);

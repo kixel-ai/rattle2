@@ -51,14 +51,28 @@ pub enum Runner {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Root {
+    /// The folder with the crates.
+    #[serde(default = "crates_dir")]
+    pub crates_dir: String,
     /// Where a crate's Rust is tested, unless its own file says.
+    #[serde(default = "host_only")]
     pub targets: Vec<Runner>,
     /// The repository on GitHub whose releases have the standard library and the MIR.
     pub repository: String,
     /// What proves all crates.
     pub rattle: Rattle,
     /// What the ports are from, by name.
+    #[serde(default)]
     pub upstream: BTreeMap<String, Upstream>,
+}
+
+/// The folder with the crates of a repository that says no other.
+pub fn crates_dir() -> String {
+    "rattle".to_owned()
+}
+
+fn host_only() -> Vec<Runner> {
+    [Runner::Host].into()
 }
 
 /// The pinned Rattle.
@@ -77,6 +91,8 @@ pub struct Rattle {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stdlib {
+    /// The repository on GitHub with that release, if it isn't the one that has the MIR.
+    pub repository: Option<String>,
     /// The release that has it.
     pub release: String,
     /// The hash of the bundle.
@@ -409,42 +425,39 @@ impl fmt::Display for Error {
             Error::Twice { program, name } => {
                 write!(f, "two crates that `{program}` needs are named `{name}`")
             }
-            Error::Same(name, [a, b]) => write!(f, "rattle/{a} and rattle/{b} are both `{name}`"),
+            Error::Same(name, [a, b]) => write!(f, "`{a}` and `{b}` are both `{name}`"),
             Error::NoDep(it, dep) => {
-                write!(
-                    f,
-                    "rattle/{it} uses `{dep}`, and rattle/{dep}/snek.toml isn't there"
-                )
+                write!(f, "`{it}` uses `{dep}`, which has no snek.toml")
             }
             Error::Cycle(it) => write!(f, "these crates use each other: {}", it.join(", ")),
             Error::NoStandIn(it, name) => {
                 write!(
                     f,
-                    "rattle/{it} has a stand-in for `{name}`, which it doesn't use"
+                    "`{it}` has a stand-in for `{name}`, which it doesn't use"
                 )
             }
             Error::BadPath(it, path) => {
                 write!(
                     f,
-                    "rattle/{it} names `{path}`, which isn't a plain path to something below"
+                    "`{it}` names `{path}`, which isn't a plain path to something below"
                 )
             }
-            Error::BadOracle(it, why) => write!(f, "the [oracle] of rattle/{it} {why}"),
+            Error::BadOracle(it, why) => write!(f, "the [oracle] of `{it}` {why}"),
             Error::ForeignRs(it) => {
                 write!(
                     f,
-                    "rattle/{it} has both [rs] and [foreign], and mir2rs translates no foreign call"
+                    "`{it}` has both [rs] and [foreign], and mir2rs translates no foreign call"
                 )
             }
             Error::OtherThanC(it, other) => {
                 write!(
                     f,
-                    "rattle/{it} has both [c] and [{other}], and a program is for only one of them"
+                    "`{it}` has both [c] and [{other}], and a program is for only one of them"
                 )
             }
             Error::BadJs(it) => write!(
                 f,
-                "rattle/{it} needs its exports either in [rs] or in [js], and `calls` where they are"
+                "`{it}` needs its exports either in [rs] or in [js], and `calls` where they are"
             ),
             Error::Unknown(it, known) => {
                 write!(
@@ -572,10 +585,19 @@ impl Oracle {
 impl Root {
     fn check(&self) -> Result<(), Error> {
         check_word(&self.repository)?;
+        check_path("the root", &self.crates_dir)?;
+        check_word(&self.crates_dir)?;
+        check_word(self.stdlib_repository())?;
         check_word(&self.rattle.stdlib.release)?;
         check_commit(&self.rattle.commit)?;
         let pins = self.upstream.values().flat_map(|it| it.pins.values());
         pins.map(String::as_str).try_for_each(check_commit)
+    }
+
+    /// The repository on GitHub whose release has the pinned standard library.
+    pub fn stdlib_repository(&self) -> &str {
+        let own = self.rattle.stdlib.repository.as_ref();
+        own.unwrap_or(&self.repository)
     }
 
     /// The commit of a pin such as `moq.wire`.
@@ -671,6 +693,11 @@ impl Manifest {
         Ok(manifest)
     }
 
+    /// The path in the repository of this folder's crate.
+    pub fn path(&self, folder: &str) -> String {
+        [self.root.crates_dir.as_str(), folder].join("/")
+    }
+
     /// The root's file.
     pub fn root(&self) -> &Root {
         &self.root
@@ -731,7 +758,7 @@ impl Manifest {
         let mut found = BTreeSet::new();
         for it in self.walk(folder)? {
             let answers = self.oracle(&it).and_then(|it| it.answers.as_ref());
-            found.extend(answers.map(|answers| format!("rattle/{it}/{answers}")));
+            found.extend(answers.map(|answers| format!("{}/{answers}", self.path(&it))));
         }
         Ok(found)
     }
@@ -876,7 +903,7 @@ impl Manifest {
                 };
                 match &found {
                     Some((other, before)) if *before != new => {
-                        let why = format!("wants other sources for {harness} than rattle/{other}");
+                        let why = format!("wants other sources for {harness} than `{other}`");
                         return Err(Error::BadOracle(folder.clone(), why));
                     }
                     _ => found = Some((folder, new)),

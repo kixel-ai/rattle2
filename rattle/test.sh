@@ -21,8 +21,9 @@ fail() {
 mkdir -p "$work/cache" "$work/one/rattle"
 ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/rattle2" "$work/cache/rattle2"
 export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/one
-cp flake.nix flake.lock rust-toolchain.toml snek.toml "$work/one"
-cp -r rattle/{sandbox.sh,print.sh,interpret.sh,steps.py,cases.py,mirtext,interpret,lines} "$work/one/rattle"
+cp snek.toml "$work/one"
+# Only the scripts of this test need it.
+cp rattle/sandbox.sh "$work/one/rattle"
 printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$snek" >"$work/one/rattle/snek.sh"
 # Its releases are folders.
 mkdir "$work/github"
@@ -68,7 +69,6 @@ RATTLE
 double=rattle/test_double/src/lib.rt program=rattle/test_program/src/main.rt
 mir=.tmp/proofs/test_program.mir
 
-# Nix takes a flake only from files that Git knows.
 git init -q .
 git add .
 
@@ -87,7 +87,7 @@ runs() {
 	[ "$status" = 6 ] || fail "$1 exits with $status"
 }
 
-# The sandbox asks Nix for its root once, also when many start together, and again when the flake changes or the root is gone.
+# The sandbox asks Nix for its root once, also when many start together, and again when the root is gone.
 pins=$(rattle/snek.sh pins)
 eval "$pins"
 new=$work/new/rattle2/$RATTLE_COMMIT
@@ -114,9 +114,6 @@ sandboxes "without a root" 1
 sandboxes "with a root" 1
 ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/rattle2/roots/flake-*[0-9a-f]
 sandboxes "whose root is gone" 2
-echo '# A comment.' >>flake.nix
-sandboxes "of another flake" 3
-git checkout -q flake.nix
 
 # Those of `snek` and of our scripts that start together on a host without the loader's cache share one, which none replaces.
 mkdir "$work/new/snek"
@@ -150,11 +147,7 @@ prove --executable || fail "the same again"
 says '0 steps ran'
 inodes | diff "$work/inodes" - >"$work/log" || fail "the same again wrote files"
 
-# What only starts a sandbox is in no key, and what a step sees there is.
-echo '# An edit.' >>rattle/sandbox.sh
-prove || fail "with another sandbox.sh"
-says '0 steps ran'
-git checkout -q rattle/sandbox.sh
+# What a step sees of this host is in its key.
 rm -r "$work/new/snek"
 ln -s "$work/cache/snek" "$work/new/snek"
 cold_status() { XDG_CACHE_HOME=$work/new "$snek" status rattle/test_program --target mir >"$work/log" 2>&1 || true; }
@@ -179,7 +172,7 @@ says 'wrote rattle/test_shipped/mir/program.sha256'
 silent 'DIFFERS'
 if "$snek" upload --check >"$work/log" 2>&1; then fail "a release has what nobody uploaded"; fi
 # shellcheck disable=SC2016 # They quote a command.
-says '`just upload shipped` uploads it'
+says '`snek upload shipped` uploads it'
 "$snek" upload >"$work/log" 2>&1 || fail "an upload"
 says 'uploaded the MIR of shipped'
 "$snek" upload --check >"$work/log" 2>&1 || fail "a release lacks what was uploaded"
@@ -232,7 +225,7 @@ sha256sum </dev/null | sed 's/-$/program.mir/' >"$beside/program.sha256"
 if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed a wrong hash"; fi
 says 'DIFFERS rattle/test_shipped/mir/program.sha256'
 # shellcheck disable=SC2016 # They quote a command.
-says '`just mir shipped` writes'
+says '`snek prove --write shipped` writes'
 if elsewhere fetch; then fail "a fetch found a wrong hash"; fi
 rm -r "$beside" && cp -r "$work/beside" "$beside"
 # Lines that nobody found, and those of another proof.

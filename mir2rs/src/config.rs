@@ -67,11 +67,20 @@ pub fn build() -> ExitCode {
     }
 }
 
+/// The `snek.toml` at a repository's root, of which `snek` has the rest.
+#[derive(Debug, Deserialize)]
+struct Root {
+    crates_dir: Option<PathBuf>,
+}
+
 /// The folder of the proven crates in the repository that has this one.
 pub fn rattle(here: &Path) -> Result<PathBuf> {
     let root = here.ancestors().find(|it| it.join("snek.toml").exists());
     let root = root.ok_or("no folder above it has a snek.toml")?;
-    Ok(root.join("rattle"))
+    let config = root.join("snek.toml");
+    let own: Root = toml::from_str(&read(&config)?)
+        .map_err(|error| format!("{}: {error}", config.display()))?;
+    Ok(root.join(own.crates_dir.unwrap_or_else(|| "rattle".into())))
 }
 
 /// The `[rs]` of the crate in this folder.

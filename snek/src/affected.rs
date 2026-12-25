@@ -17,7 +17,7 @@ pub fn is_stale(
     sources: &mut Sources<'_>,
     folder: &str,
 ) -> Result<bool> {
-    let place = repo.root.join("rattle").join(folder).join("mir");
+    let place = repo.folder(folder).join("mir");
     let was = fs::read_to_string(place.join(repo::SOURCES_FILE)).unwrap_or_default();
     Ok(was != sources.of(manifest, folder)?)
 }
@@ -40,7 +40,7 @@ pub fn folders(repo: &Repo, manifest: &Manifest, words: &[String]) -> Result<Vec
             continue;
         }
         if is_stale(repo, manifest, &mut sources, folder)?
-            || mir::committed(&repo.root.join("rattle").join(folder)).is_err()
+            || mir::committed(&repo.folder(folder)).is_err()
         {
             stale.push(name);
             found.push(folder.to_owned());
@@ -55,13 +55,13 @@ pub fn folders(repo: &Repo, manifest: &Manifest, words: &[String]) -> Result<Vec
     Ok(found)
 }
 
-/// The folder in rattle/ of a crate, by its name or by a path to it.
+/// The folder of a crate, by its name or by a path to it.
 fn named(repo: &Repo, manifest: &Manifest, word: &str) -> Result<String> {
     let by_name = manifest.folder(word);
     if by_name.is_err()
         && word.contains('/')
         && let Ok(path) = fs::canonicalize(word)
-        && let Ok(inside) = path.strip_prefix(fs::canonicalize(&repo.root)?.join("rattle"))
+        && let Ok(inside) = path.strip_prefix(fs::canonicalize(&repo.root)?.join(&repo.crates_dir))
         && let Some(folder) = inside.to_str().filter(|it| manifest.has(it))
     {
         return Ok(folder.to_owned());

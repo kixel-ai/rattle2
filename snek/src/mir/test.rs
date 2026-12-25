@@ -58,7 +58,7 @@ fn another_host_gets_what_one_uploads() {
         refused.contains("no release of o/r has the MIR of p q r"),
         "{refused}"
     );
-    assert!(refused.contains("`just upload p q r`"), "{refused}");
+    assert!(refused.contains("`snek upload p q r`"), "{refused}");
     let refused = releases.check(&named, Kind::Mir).unwrap_err().to_string();
     assert!(refused.contains("the MIR of p q r"), "{refused}");
 
@@ -85,7 +85,7 @@ fn lines_are_no_mir_even_with_the_same_hash() {
     let refused = releases.check(&named, Kind::Lines).unwrap_err().to_string();
     assert!(refused.contains("has the lines of p, which"), "{refused}");
     let refused = releases.fetch(&named, &theirs).unwrap_err().to_string();
-    assert!(refused.contains("`just lines p` makes"), "{refused}");
+    assert!(refused.contains("`snek lines p` makes"), "{refused}");
 
     ours.add(b"the MIR of p").unwrap();
     assert_eq!(releases.upload(&named, &ours).unwrap(), ["p"]);
@@ -196,5 +196,5 @@ fn files_of_two_proofs_are_refused() {
     }
     write("g_cases.txt", "left behind");
     let refused = committed(folder.path()).unwrap_err().to_string();
-    assert!(refused.contains("`just mir`"), "{refused}");
+    assert!(refused.contains("`snek prove --write`"), "{refused}");
 }

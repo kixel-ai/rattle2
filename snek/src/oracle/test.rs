@@ -11,7 +11,7 @@ fn fixture(more: &str, script: &str) -> (Fixture, Repo) {
     it.port("other", String::new());
     it.write("parity/c/run.sh", script);
     it.save();
-    let repo = Repo { root: it.root() };
+    let repo = Repo::at(it.root()).unwrap();
     (it, repo)
 }
 

@@ -1,6 +1,7 @@
 //! `snek ffi`: bindings that `snek-ffi` writes for a proven crate, or for a library of several. Only this module uses `snek-ffi`, so no edit to it makes a
 //! proof stale.
 
+use crate::bundle;
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Args, ValueEnum};
@@ -60,7 +61,7 @@ pub fn run(task: Task) -> Result<()> {
     let folder = match (is_several, manifest.folder(&task.program)) {
         (true, Ok(_)) => bail!("both a crate and a library are called {}", task.program),
         (true, Err(_)) => several,
-        (false, it) => repo.root.join("rattle").join(it?),
+        (false, it) => repo.folder(it?),
     };
     let out = (task.out).unwrap_or_else(|| repo.root.join(".tmp/ffi").join(&task.program));
     let library = snek_ffi::read(&folder).map_err(|it| anyhow!(it))?;
@@ -71,7 +72,9 @@ pub fn run(task: Task) -> Result<()> {
         task.breaking,
     )?;
     if is_several {
-        let runtime = repo.root.join("snek-std").display().to_string();
+        let runtime = bundle::runtime(&repo.root, "snek-std")?
+            .display()
+            .to_string();
         let goal = if task.size { Goal::Size } else { Goal::Speed };
         write(&out, snek_ffi::cargo(&folder, &runtime, goal))?;
     }
@@ -88,7 +91,9 @@ pub fn run(task: Task) -> Result<()> {
             }
             Language::Python => {
                 let paths = snek_ffi::python::Paths {
-                    runtime: repo.root.join("snek-python").display().to_string(),
+                    runtime: bundle::runtime(&repo.root, "snek-python")?
+                        .display()
+                        .to_string(),
                     crates: repo.root.join("generated").display().to_string(),
                 };
                 let files = snek_ffi::python::files(&library, &paths);

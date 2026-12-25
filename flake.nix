@@ -60,8 +60,12 @@
           inherit (pkgs.stdenv.hostPlatform) isLinux;
         in
         {
-          # The /usr that rattle/sandbox.sh shows to Rattle, which expects an ordinary Linux.
           packages = {
+            # `snek` for any repository, which on x86-64 Linux comes with the /usr that Rattle runs on.
+            snek = pkgs.callPackage ./snek/package.nix {
+              version = self.shortRev or self.dirtyShortRev or "unknown";
+              rattle-root = if system == "x86_64-linux" then self.packages.${system}.rattle-root else null;
+            };
             # What `snek-ffi/python/test.sh` tests an extension with, apart from the dev shell, so that no change to them builds that
             # anew: the oldest CPython that `abi3` is for, the newest, the one without a GIL, and what checks a stub.
             pythons = pkgs.linkFarm "pythons" {
@@ -72,6 +76,7 @@
             };
           }
           // lib.optionalAttrs isLinux {
+            # The /usr that Rattle sees, which expects an ordinary Linux. `snek` has this flake in it, to have Nix build that.
             rattle-root =
               (pkgs.buildFHSEnv {
                 name = "rattle";

@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# standalone.sh SNEK
+#
+# Tests this executable of `snek` in a repository that has none of our scripts, just a snek.toml and crates. On any host it gets
+# the MIR of `spike` and translates that. On x86-64 Linux it also proves a crate there, and checks that an edit of what is
+# bundled reaches the keys of the proof. Elsewhere it checks that `snek` refuses to prove.
+set -euo pipefail
+
+snek=$(realpath "$1")
+cd "$(dirname "$0")/../.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fail() {
+	cat "$work/log" >&2 || true
+	echo "FAIL: $*" >&2
+	exit 1
+}
+says() { grep -qF -- "$1" "$work/log" || fail "it doesn't say: $1"; }
+run() { "$snek" "$@" >"$work/log" 2>&1 || fail "snek $*"; }
+
+# `cargo` sets it, and `snek` would take our repository for the one that it is in.
+unset CARGO_MANIFEST_DIR
+mkdir -p "$work/other/rattle"
+cp -r rattle/spike "$work/other/rattle"
+cd "$work/other"
+git init -q
+echo .tmp/ >.gitignore
+echo 'repository = "kixel-ai/rattle2"' >snek.toml
+
+# Its sources are those that our MIR is of only if this `snek` prints as ours does.
+run fetch spike
+run rs emit spike --out "$work/rust"
+grep -q 'pub fn sum_of' "$work/rust/api.rs" || fail "the Rust has no sum_of"
+run js spike --out "$work/js"
+[ -d "$work/js/js_std" ] && [ -d "$work/js/spike" ] || fail "no TypeScript"
+run ffi spike --lang c,python --out "$work/ffi"
+[ -f .tmp/snek/runtime/snek-python/Cargo.toml ] || fail "the extension has no runtime"
+if "$snek" drift >"$work/log" 2>&1; then fail "a repository without ports has a drift"; fi
+says 'none of these ports any file'
+
+if [ "$(uname -sm)" != "Linux x86_64" ]; then
+	run status
+	says 'rattle/spike mir: unknown'
+	says 'and so has this host'
+	for words in prove check; do
+		if "$snek" "$words" spike >"$work/log" 2>&1; then fail "it can $words here"; fi
+		says 'Rattle runs only on x86-64 Linux, so nothing can be proven here'
+	done
+	echo "snek works in another repository, and proves nothing on this host"
+	exit
+fi
+if ! command -v nix >/dev/null && [ -z "${SNEK_RATTLE_ROOT:-}" ]; then
+	echo "snek works in another repository, and nothing was proven, as this host has no Nix"
+	exit
+fi
+
+rm -r rattle/spike
+mkdir -p rattle/doubled/{src,proofs}
+echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >rattle/doubled/proofs/Lib.antt
+cat >rattle/doubled/snek.toml <<'TOML'
+deps = ["record"]
+[rs]
+exports = ["doubled::double"]
+calls = "doubled::recorded"
+TOML
+cat >rattle/doubled/src/calls.rt <<'RATTLE'
+use crate::double;
+use record::{Log, call};
+
+struct Here;
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    call!(log, double(21));
+    log.into_text()
+}
+RATTLE
+cat >rattle/doubled/src/main.rt <<'RATTLE'
+//! A crate of another repository, which uses `record`.
+
+mod calls;
+
+#[total]
+pub fn double(x: u32) -> u64
+    ensures { result ≡ 2 * x }
+{
+    x as u64 * 2
+}
+
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
+#[unconfined]
+fn main() -> u8 {
+    recorded();
+    if double(3) == 6 { 0 } else { 1 }
+}
+RATTLE
+run toolchain
+run prove --write doubled
+says 'rattle/doubled: proven'
+grep -qF '{"call":"double","args":[21],"result":"42"}' rattle/doubled/mir/calls.txt || fail "the interpreter recorded no call"
+grep -q '  rattle/record/src/lib.rt$' rattle/doubled/mir/sources.sha256 || fail "the sources lack those of snek"
+run prove --check doubled
+says '0 steps ran'
+run rs emit doubled --out "$work/rust"
+grep -q 'pub fn double' "$work/rust/api.rs" || fail "the Rust has no double"
+[ "$(git ls-files -co --exclude-standard | grep -cv '^rattle/doubled/')" = 2 ] || fail "it wrote more than the crate's own files"
+
+# A program that only starts this one has no scripts in it.
+if [ "$(head -c 4 "$snek" | tail -c 3)" != ELF ] || ! grep -qF '# Runs the command, and prints how it ended' "$snek"; then
+	echo "snek proves a crate in another repository. It is a wrapper, so what is bundled in it wasn't edited"
+	exit
+fi
+# planted OUT TEXT: this executable with another comment in a script that is bundled, which no run has seen before.
+planted() {
+	python3 -I - "$snek" "$1" "$2" <<'PYTHON'
+import os, random, string, sys
+program, out, text = sys.argv[1:]
+old = open(program, "rb").read()
+text = text.encode()
+assert old.count(text) >= 1, "the script isn't in it"
+other = b"# " + "".join(random.choices(string.ascii_lowercase, k=len(text) - 2)).encode()
+with open(out, "wb") as file:
+    file.write(old.replace(text, other))
+os.chmod(out, 0o755)
+PYTHON
+}
+run status doubled --target mir
+says 'rattle/doubled mir: proven'
+# Every step runs in it, so none is proven any more.
+planted "$work/step" '# Runs the command, and prints how it ended'
+"$work/step" status doubled --target mir >"$work/log" 2>&1 || fail "a status with another step.sh"
+says 'rattle/doubled mir: stale'
+# Only what prints sees this one, and the proof stays.
+planted "$work/print" '# Runs in the sandbox. The folders are in rattle/'
+"$work/print" status doubled --target mir >"$work/log" 2>&1 || fail "a status with another print.sh"
+says 'rattle/doubled mir: proven'
+"$work/print" prove --write --json doubled 2>/dev/null >"$work/log" || fail "a proof with another print.sh"
+[ "$(jq -c .ran "$work/log")" = '["doubled.print"]' ] || fail "another print.sh ran other steps than that"
+jq -e '(.wrote | sort) == ["rattle/doubled/mir/program.sha256", "rattle/doubled/mir/sources.sha256"]' "$work/log" >/dev/null || fail "the sources are the same with another print.sh"
+
+echo "snek proves a crate in another repository, and what is bundled in it is in the keys"

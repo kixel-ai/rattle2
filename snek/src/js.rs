@@ -1,9 +1,11 @@
 //! `snek js`: TypeScript, which `mir2js` makes of proven MIR. Only this module uses `mir2js`, so no edit to it makes a proof stale.
 
+use crate::bundle;
+use crate::mir::{self, Mirs, Releases};
 use crate::repo::Repo;
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use clap::Args;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Args)]
 pub struct Emit {
@@ -18,16 +20,31 @@ pub struct Emit {
 }
 
 /// The crate whose package all others import.
-const LIBRARY: &str = "js_std";
+const LIBRARY: &str = bundle::JS_STD;
+
+/// Writes the one that `snek` brings below this folder, and gets its MIR if this host lacks it.
+fn brought(to: &Path) -> Result<PathBuf> {
+    let library = bundle::unpack_js_std(to)?;
+    let digest = mir::committed(&library)?;
+    let ours: toml::Table = toml::from_str(bundle::text("snek.toml")?)?;
+    let repository = ours.get("repository").and_then(toml::Value::as_str);
+    let releases = Releases::of(repository.context("ours has one")?);
+    let named = [(LIBRARY.to_owned(), digest)].into();
+    releases.fetch(&named, &Mirs::new(&crate::cache()?, mir::Kind::Mir))?;
+    Ok(library)
+}
 
 pub fn run(it: Emit) -> Result<()> {
     let repo = Repo::find()?;
     let manifest = repo.manifest()?;
-    let folder = |name: &str| -> Result<PathBuf> {
-        Ok(repo.root.join("rattle").join(manifest.folder(name)?))
-    };
+    let folder = |name: &str| -> Result<PathBuf> { Ok(repo.folder(manifest.folder(name)?)) };
     let out = it.out.unwrap_or_else(|| repo.root.join(".tmp/typescript"));
-    let [own, library] = [folder(&it.program)?, folder(LIBRARY)?];
+    let own = folder(&it.program)?;
+    let temporary = tempfile::tempdir()?;
+    let library = match manifest.has(LIBRARY) {
+        true => folder(LIBRARY)?,
+        false => brought(temporary.path())?,
+    };
     mir2js::write(&own, &library, &out, it.debug).map_err(|it| anyhow!(it))?;
     let shown = out.strip_prefix(&repo.root).unwrap_or(&out);
     println!("wrote {}", shown.join(&it.program).display());

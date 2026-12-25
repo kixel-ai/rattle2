@@ -94,13 +94,7 @@ impl Keys {
     }
 
     fn open(&self) -> Checkout {
-        Checkout::open(
-            Repo {
-                root: self.root.clone(),
-            },
-            &self.processes,
-        )
-        .unwrap()
+        Checkout::open(Repo::at(self.root.clone()).unwrap(), &self.processes).unwrap()
     }
 
     fn of(&self, name: &str) -> Digest {
@@ -264,7 +258,7 @@ fn said(built: &mut Built, checkout: &Checkout, name: &str, file: &Path, out: &P
 fn what_rustc_read_has_to_be_in_the_key() {
     let (_folder, root) = checkout();
     let processes = processes(&[]);
-    let checkout = Checkout::open(Repo { root: root.clone() }, &processes).unwrap();
+    let checkout = Checkout::open(Repo::at(root.clone()).unwrap(), &processes).unwrap();
     let made = root.join(".tmp/target");
     let out = made.join("out");
     fs::create_dir_all(&out).unwrap();
@@ -363,6 +357,19 @@ fn the_passes_of_quest_toml_name_what_they_depend_on() {
         }
         let paths = test["paths"].as_array().unwrap();
         let has = |path: &str| paths.iter().any(|it| it.as_str() == Some(path));
+        // What is bundled in `snek` is part of it.
+        if has("snek/**") || has("snek/src/**") {
+            let is_named = |file: &str| {
+                has(file)
+                    || file.starts_with("flake.") && has("flake.*")
+                    || Path::new(file)
+                        .ancestors()
+                        .any(|it| has(&format!("{}/**", it.display())))
+            };
+            for file in crate::bundle::names().chain(["snek/build.rs"]) {
+                assert!(is_named(file), "{name} lacks {file}");
+            }
+        }
         if test["run"].as_str().unwrap().contains("snek.sh test") {
             assert!(has("snek/**"), "{name} lacks snek/**");
             run_snek.push(name.as_str());

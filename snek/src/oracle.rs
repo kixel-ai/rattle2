@@ -31,11 +31,14 @@ pub fn parity(repo: &Repo, words: &Parity) -> Result<()> {
         && !words.crates.is_empty()
         && let Some((folder, ..)) = chosen.iter().find(|it| it.1.test.is_some())
     {
-        bail!("rattle/{folder} is compared by a test, which takes no --count");
+        bail!(
+            "{} is compared by a test, which takes no --count",
+            repo.path(folder)
+        );
     }
     for (folder, oracle, harness) in chosen {
         upstream::prepare(&repo.root, &manifest, harness)?;
-        eprintln!("comparing rattle/{folder} with {harness}");
+        eprintln!("comparing {} with {harness}", repo.path(folder));
         let work = Work::Compare(words.count.or(oracle.count));
         let mut command = work.command(&repo.root, folder, oracle, harness)?;
         let status = command.status();
@@ -43,7 +46,7 @@ pub fn parity(repo: &Repo, words: &Parity) -> Result<()> {
             .with_context(|| format!("can't start {command:?}"))?
             .success()
         {
-            failed.push(format!("rattle/{folder}"));
+            failed.push(repo.path(folder));
         }
     }
     ensure!(
@@ -59,14 +62,18 @@ pub fn record(repo: &Repo, names: &[String]) -> Result<()> {
     let manifest = repo.manifest()?;
     for (folder, oracle, harness) in chosen(&manifest, names)? {
         let Some(answers) = &oracle.answers else {
-            ensure!(names.is_empty(), "rattle/{folder} records no `answers`");
+            let shown = repo.path(folder);
+            ensure!(names.is_empty(), "{shown} records no `answers`");
             continue;
         };
         upstream::prepare(&repo.root, &manifest, harness)?;
-        eprintln!("recording what the original of rattle/{folder} answers");
+        eprintln!(
+            "recording what the original of {} answers",
+            repo.path(folder)
+        );
         let command = Work::Record.command(&repo.root, folder, oracle, harness)?;
         let new = repo.root.join(".tmp").join(name_of(harness));
-        let file = repo.root.join("rattle").join(folder).join(answers);
+        let file = repo.folder(folder).join(answers);
         match write_whole(
             command,
             &new.join(name_of(folder)).with_extension("answers"),
@@ -74,7 +81,7 @@ pub fn record(repo: &Repo, names: &[String]) -> Result<()> {
         )? {
             true => {
                 // A library's answers are for the tests of the programs above it.
-                let answers = format!("rattle/{folder}/{answers}");
+                let answers = format!("{}/{answers}", repo.path(folder));
                 let mut programs = Vec::new();
                 for (_, program) in manifest.programs() {
                     if manifest.answers(program)?.contains(&answers) {
@@ -82,7 +89,7 @@ pub fn record(repo: &Repo, names: &[String]) -> Result<()> {
                     }
                 }
                 println!(
-                    "{folder} has new answers. Run `just mir {}`",
+                    "{folder} has new answers. Run `snek prove --write --affected {}`",
                     programs.join(" ")
                 );
             }
@@ -131,7 +138,10 @@ fn chosen<'a>(
     let found = names.iter().map(|name| {
         let folder = manifest.folder(name)?;
         harness(folder).with_context(|| {
-            format!("the snek.toml of rattle/{folder} has no [oracle] with a `harness`")
+            format!(
+                "the snek.toml of {} has no [oracle] with a `harness`",
+                manifest.path(folder)
+            )
         })
     });
     found.collect()
@@ -170,7 +180,7 @@ impl Work {
             match self {
                 Work::Compare(count) => {
                     let count = count.with_context(|| {
-                        format!("the [oracle] of rattle/{folder} has no `count`; give --count")
+                        format!("the [oracle] of `{folder}` has no `count`; give --count")
                     })?;
                     command.args(["compare", name, &count.to_string()]);
                 }

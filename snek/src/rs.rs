@@ -138,7 +138,7 @@ fn emit(
     goal: Goal,
     exports: Option<&[String]>,
 ) -> Result<()> {
-    let folder = repo.root.join("rattle").join(manifest.folder(program)?);
+    let folder = repo.folder(manifest.folder(program)?);
     let out = out.unwrap_or_else(|| repo.root.join(".tmp/generated").join(program));
     fs::create_dir_all(&out)?;
     mir2rs::write(&folder, &out, goal, exports).map_err(|it| anyhow!(it))?;

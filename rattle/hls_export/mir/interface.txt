@@ -1369,6 +1369,12 @@ public_fn hls_export::request_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_fn hls_export::listing_cases {
+    doc No recorded answer has these: `parity/hls` can't run them, only Rattle's interpreter.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 public_impl hls_export "crate::fmt::Debug" for "Clock < >"
 public_impl hls_export "crate::fmt::Debug" for "Binding < >"
 public_impl hls_export "crate::fmt::Debug" for "Offer < >"

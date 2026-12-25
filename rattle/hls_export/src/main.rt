@@ -7,6 +7,7 @@ pub mod cases;
 pub mod clock;
 pub mod counts;
 pub mod export;
+mod listing;
 pub mod offer;
 pub mod query;
 pub mod range;
@@ -67,9 +68,14 @@ pub fn request_cases(bytes: &[u8]) -> u64 {
     mix(cases::requests(bytes).as_slice())
 }
 
+/// No recorded answer has these: `parity/hls` can't run them, only Rattle's interpreter.
+pub fn listing_cases(bytes: &[u8]) -> u64 {
+    mix(listing::listing(bytes).as_slice())
+}
+
 fn main() -> u8 {
     let bytes = [6, 13, 3, 1, 2, 0];
     let texts = media_cases(&bytes) ^ master_cases(&bytes) ^ mpd_cases(&bytes) ^ request_cases(&bytes);
     let tracks = export_cases(&bytes) ^ replace_cases(&bytes) ^ low_latency_cases(&bytes);
-    if grid_cases(&bytes) ^ tracks ^ texts == 0 { 1 } else { 0 }
+    if grid_cases(&bytes) ^ listing_cases(&bytes) ^ tracks ^ texts == 0 { 1 } else { 0 }
 }

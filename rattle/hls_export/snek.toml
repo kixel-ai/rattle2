@@ -118,6 +118,7 @@ exports = [
   "hls_export::cases::requests",
   "hls_export::export_cases",
   "hls_export::grid_cases",
+  "hls_export::listing_cases",
   "hls_export::low_latency_cases",
   "hls_export::master_cases",
   "hls_export::media_cases",
@@ -140,6 +141,7 @@ exports = [
 interpreted = [
   "hls_export::export_cases",
   "hls_export::grid_cases",
+  "hls_export::listing_cases",
   "hls_export::low_latency_cases",
   "hls_export::master_cases",
   "hls_export::media_cases",

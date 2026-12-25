@@ -11,6 +11,8 @@ use std::time::Duration;
 use crate::answers::Answers;
 use crate::lost::Lost;
 
+ghost { from Rattle.kuic_timing.types use state-Phase as Stage };
+
 /// How long things may take. None is forever.
 #[derive(Copy, Clone)]
 pub struct Limits {
@@ -88,13 +90,16 @@ impl Life {
     }
 
     /// How far the handshake is, until it completes.
-    pub fn handshake(&self) -> Option<&Handshake> {
+    pub fn handshake(&self) -> Option<&Handshake>
+        ensures { elim result [ Some it ↦ self.now.state.phase ≡ Stage.Handshake it.now | None ↦ specs.rank self.now.state.phase ≢ 0 ] }
+    {
         match self.state.phase() {
             Phase::Handshake(it) => Some(it),
             _ => None,
         }
     }
 
+    /// The same, to change what is known of it.
     pub fn handshake_mut(&mut self) -> Option<&mut Handshake>
         ensures { specs.rank self.new.state.phase ≡ specs.rank self.old.state.phase }
         ensures rest { self.new ≡ record self.old { state = self.new.state } }

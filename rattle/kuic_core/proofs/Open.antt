@@ -6,12 +6,15 @@ use Rattle.kuic_core.crate.needs as needs
 from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
 from Rattle.kuic_core.specs.Lemmas.Numbers use comes_left
 from Rattle.kuic_keys.contracts use keyring-Keyring-kept_invariants-Hidden, keyring-Keyring-read-Hidden
+from Rattle.kuic_packets_in.specs.Lemmas.Once use comes_gives
+from Rattle.kuic_packets_in.specs.Once use Gives
 from Rattle.kuic_packets_in.specs.Open use state
 from Rattle.kuic_packets_in.types use open-Reading
 from Rattle.std.contracts use
     collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden,
     string-String-read-Hidden
 from RattleGenerated.Prelude use None
+from std.Path use subst, sym
 
 pub hear-impl-Core-C-H-S-O-open-invariant_of-self {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄
     → needs.hear-impl-Core-C-H-S-O-open-invariant_of-self-goal {𝓁}
@@ -39,3 +42,18 @@ hear-impl-Core-C-H-S-O-open-returns generics known =
       token = known.match-phase.value; reset_token = known.as_ref.result; phase_start = None; frequency = known.args.opening.frequency
     }, known.context-context.ensures.value, grind_qf only (known.is_handshake.ensures.value, known.state-state.ensures.value),
      grind_qf only (known.is_draining.ensures.value, known.state-state.ensures.value), grind_qf only (known.open.ensures.value, known.end-self))
+
+pub hear-impl-Core-C-H-S-O-open-returns-clause-gives {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄
+    → needs.hear-impl-Core-C-H-S-O-open-returns-clause-gives-goal {𝓁}
+hear-impl-Core-C-H-S-O-open-returns-clause-gives generics known =
+    let self = known.args.self.old in
+    let reading : open-Reading =
+      record {
+        context = known.context-context.result; handshaking = known.is_handshake.result; draining = known.is_draining.result; may_move = known.args.opening.may_move;
+        token = known.match-phase.value; reset_token = known.as_ref.result; phase_start = None; frequency = known.args.opening.frequency
+      } in
+    let gives =
+      comes_gives generics.O-OpenKey.opens reading known.args.arrived (state self.route.path self.ring known.args.opening.timers.old self.kept)
+        (state known.borrow-open.new known.borrow-open-2.new known.args.opening.timers.new known.borrow-kept.new) known.args.sealed known.open.result
+        known.open.ensures.value in
+    subst (λ self_. Gives self.route.path.spaces self_.route.path.spaces known.open.result) (sym known.end-self) gives

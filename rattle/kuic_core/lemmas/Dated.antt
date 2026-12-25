@@ -4,12 +4,20 @@ mod Dated {𝓁} where
 from Rattle.kuic_core.specs.State {𝓁} use Empty
 from Rattle.kuic_loss.specs.Lemmas.Timer {𝓁} use all_dated, timed_new
 from Rattle.kuic_loss.specs.Timer {𝓁} use AllDated
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs {𝓁} use sent
 from Rattle.kuic_sent.specs.Flight {𝓁} use Drains, SameFlight
 from Rattle.kuic_sent.specs.Lemmas.Drains {𝓁} use drains_refl, same_drains
 from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
 from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_refl
 from Rattle.kuic_spaces.specs.Spaces use SameDates
 from Rattle.kuic_spaces.types use spaces-Spaces
+from RattleGenerated.Prelude use [], ◌≡◌
+
+-- By what `Path::new` says.
+pub empty : (tracked : flight-Outstanding) → ((space : SpaceId) → sent tracked space ≡ []) → Empty tracked
+unfolding Empty
+empty tracked none = none
 
 pub dated_new : (tracked : flight-Outstanding) (spaces : spaces-Spaces) → Empty tracked → AllDated tracked spaces
 unfolding Empty

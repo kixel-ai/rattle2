@@ -16,6 +16,7 @@ use kuic_timing::state::Handshake;
 use crate::core::Core;
 
 ghost { use Rattle.kuic_spaces.specs as space_specs };
+ghost { from Rattle.kuic_timing.specs use rank };
 
 impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Core<C, H, S, O> {
     /// Installs the keys of Initial packets, for a client's ID of the server, or that of its Retry.
@@ -53,6 +54,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// The path's address is the peer's, as it has our Handshake keys. Says whether that is new.
     pub fn validate(&mut self, now: Instant, frequency: &AckFrequencyState) -> bool
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures life { self.new.life ≡ self.old.life }
     {
         if self.route.path.data.validated {
             return false;
@@ -67,6 +69,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// The keys of Initial packets are of no more use. `window` is the most of the peer's handshake to keep.
     pub fn discard_initial(&mut self, now: Instant, packets: &mut PacketSpaces, window: u64, frequency: &AckFrequencyState)
         ensures { (self.new.life ≡ self.old.life) × space_specs.SameNumbers self.old.route.path.spaces self.new.route.path.spaces }
+        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
     {
         if !self.ring.has(SpaceId::Initial) {
             return;
@@ -83,6 +86,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// Initial carried goes again.
     pub fn retry<N: Session<H, S, O>>(&mut self, now: Instant, cid: ConnectionId, session: &mut N, packets: &mut PacketSpaces, window: u64, frequency: &AckFrequencyState)
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures phase { rank self.new.life.state.phase ≡ rank self.old.life.state.phase }
     {
         let hello = match self.life.handshake_mut() {
             Some(handshake) => handshake.client_hello.take(),
@@ -110,6 +114,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// The handshake is confirmed, so its keys are of no more use. Says whether that is new.
     pub fn confirm(&mut self, now: Instant, packets: &mut PacketSpaces, frequency: &AckFrequencyState) -> bool
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures life { self.new.life ≡ self.old.life }
     {
         if self.confirmed {
             return false;
@@ -126,6 +131,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// Changes the keys of 1-RTT, if the peer has seen those of now.
     pub fn update_keys<N: NextKeys<S, O>>(&mut self, session: &mut N) -> bool
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures life { self.new.life ≡ self.old.life }
     {
         self.ring.update(session)
     }
@@ -143,6 +149,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// Queues what is in flight of a level. Says whether there is something to send.
     fn requeue<T: Streams>(&mut self, space: SpaceId, packets: &mut PacketSpaces, streams: &mut T) -> bool
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures life { self.new.life ≡ self.old.life }
     {
         if !self.ring.has(space) {
             return false;
@@ -155,6 +162,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// The peer asked, and has nothing new to say, so it lacks some of ours (RFC 9002, section 6.2.3).
     pub fn resend_ours<T: Streams>(&mut self, now: Instant, packets: &mut PacketSpaces, streams: &mut T)
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures life { self.new.life ≡ self.old.life }
     {
         if !self.may_recover(now) {
             return;
@@ -170,6 +178,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// answer yet says its first message again.
     pub fn ask_theirs<T: Streams>(&mut self, now: Instant, packets: &mut PacketSpaces, streams: &mut T)
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures life { self.new.life ≡ self.old.life }
     {
         if !self.may_recover(now) {
             return;

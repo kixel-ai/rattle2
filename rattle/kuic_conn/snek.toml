@@ -21,12 +21,14 @@ deps = [
   "kuic_resend",
   "kuic_route",
   "kuic_send",
+  "kuic_sent",
   "kuic_settings",
   "kuic_spaces",
   "kuic_stream_state",
   "kuic_timing",
   "qmux_order",
   "qmux_streams",
+  "rangemap",
 ]
 
 # What it is a port of.

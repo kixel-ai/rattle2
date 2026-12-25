@@ -16,6 +16,8 @@ use qmux_order::Wake;
 
 use crate::conn::{Connection, Event};
 
+ghost { use Rattle.kuic_core.specs as core_specs };
+
 /// The exponent of a peer that didn't say one yet (RFC 9000, section 18.2).
 const ACK_DELAY_EXPONENT: u8 = 3;
 
@@ -26,7 +28,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     Connection<C, H, S, O, N, R, T, F>
 {
     /// An ACK came in a datagram that arrived `at` that time.
-    pub(crate) fn on_ack(&mut self, now: Instant, at: Instant, space: SpaceId, ack: &Ack<'_>) -> Result<(), TransportError> {
+    pub(crate) fn on_ack(&mut self, now: Instant, at: Instant, space: SpaceId, ack: &Ack<'_>) -> Result<(), TransportError>
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         let exponent = match &self.names.peer {
             Some(peer) => peer.ack_delay_exponent,
             None => ACK_DELAY_EXPONENT,
@@ -47,7 +52,11 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     }
 
     /// Does what a frame of a 1-RTT packet says. [`Rules`](kuic_packets_in::Rules) let it through.
-    pub(crate) fn frame(&mut self, now: Instant, frame: Frame<'_>, packet: &mut DataPacket<'_>) -> Result<(), TransportError> {
+    pub(crate) fn frame(&mut self, now: Instant, frame: Frame<'_>, packet: &mut DataPacket<'_>) -> Result<(), TransportError>
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures packet { (packet.new.contents.frames ≡ packet.old.contents.frames) × (packet.new.contents.is_refused ≡ packet.old.contents.is_refused) }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         let (streams, pending) = (&mut self.parts.streams, &mut self.parts.packets.data.pending);
         match frame {
             Frame::Padding | Frame::Ping | Frame::DataBlocked { .. } => {}
@@ -111,7 +120,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     }
 
     /// The peer asks for ACKs less or more often.
-    fn on_ack_frequency(&mut self, frame: &AckFrequency) -> Result<(), TransportError> {
+    fn on_ack_frequency(&mut self, frame: &AckFrequency) -> Result<(), TransportError>
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         let is_newer = match self.parts.frequency.received(frame) {
             Ok(it) => it,
             Err(error) => return Err(TransportError::new(Code::PROTOCOL_VIOLATION, error.reason())),
@@ -123,7 +135,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     }
 
     /// The peer says where our packets come from.
-    fn on_observed(&mut self, report: ObservedAddress) {
+    fn on_observed(&mut self, report: ObservedAddress)
+        ensures core { self.new.core ≡ self.old.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         let is_newer = match &self.names.observed {
             Some(it) => report.sequence.into_inner() > it.sequence.into_inner(),
             None => true,

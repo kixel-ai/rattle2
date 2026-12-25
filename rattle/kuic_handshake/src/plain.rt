@@ -26,7 +26,8 @@ pub struct Retry {
     pub token: Vec<u8>,
 }
 
-fn is_same(a: &ConnectionId, b: &ConnectionId) -> bool
+/// Whether two IDs are the same bytes.
+pub fn is_same(a: &ConnectionId, b: &ConnectionId) -> bool
     ensures { result ≡ true ↔ a.now ≡ b.now }
 {
     a.as_slice() == b.as_slice()
@@ -71,7 +72,7 @@ pub fn retry<H, S: PacketKey, O, N: Session<H, S, O>>(asked: &Asked, header: &He
         return None;
     }
     let token = packet.get(header_len..packet.len().checked_sub(TAG)?)?;
-    if token.is_empty() || !session.is_retry(&asked.dst_cid, packet) {
+    if token.is_empty() || packet.len() as u64 >= 1 << 62 || !session.is_retry(&asked.dst_cid, packet) {
         return None;
     }
     Some(Retry { src_cid: *src_cid, token: token.to_vec() })

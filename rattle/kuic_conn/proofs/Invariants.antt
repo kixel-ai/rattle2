@@ -1,0 +1,91 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_conn.crate.given use
+    hear-impl-Connection-C-H-S-O-N-R-T-F-data_packet-given,
+    hear-impl-Connection-C-H-S-O-N-R-T-F-handshake_packet-given,
+    hear-impl-Connection-C-H-S-O-N-R-T-F-late_data-given,
+    hear-impl-Connection-C-H-S-O-N-R-T-F-late_handshake-given,
+    hear-impl-Connection-C-H-S-O-N-R-T-F-on_datagram-given,
+    hear-impl-Connection-C-H-S-O-N-R-T-F-unlock-given,
+    hear-impl-Connection-C-H-S-O-N-R-T-F-read_early-given,
+    calls-impl-Connection-C-H-S-O-N-R-T-F-on_timeout-given,
+    conn-impl-Connection-C-H-S-O-N-R-T-F-queue_tokens-given,
+    frames-impl-Connection-C-H-S-O-N-R-T-F-on_ack-given
+from Rattle.kuic_conn.specs.Idle use Heard
+from Rattle.kuic_core.specs use Lasts
+from Rattle.kuic_life.specs use Waits
+from Rattle.kuic_settings.specs use IdleFits
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.kuic_keys.contracts use
+    keyring-Keyring-kept_invariants-Hidden, keyring-Keyring-read-Hidden
+from Rattle.rangemap.contracts use runs-Runs-read-Hidden
+from Rattle.std.contracts use
+    collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden, string-String-read-Hidden
+from RattleGenerated.Prelude use false, length, ◌≡◌
+
+abbrev pub hear-impl-Connection-C-H-S-O-N-R-T-F-data_packet {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → hear-impl-Connection-C-H-S-O-N-R-T-F-data_packet-given {𝓁, _} generics
+hear-impl-Connection-C-H-S-O-N-R-T-F-data_packet generics = record {
+  frames = λ now. Lasts now.args.self.old.core.life now.self.old.core.life now.args.self.old.core.route.path.spaces now.self.old.core.route.path.spaces × (now.packet.contents.is_refused ≡ false) × IdleFits now.self.old.parts.config × (now.self.old.names.ids.retry ≡ now.args.self.old.names.ids.retry);
+  frames-measure = λ now. length now.packet.contents.frames.rest.now;
+}
+
+abbrev pub hear-impl-Connection-C-H-S-O-N-R-T-F-handshake_packet {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → hear-impl-Connection-C-H-S-O-N-R-T-F-handshake_packet-given {𝓁, _} generics
+hear-impl-Connection-C-H-S-O-N-R-T-F-handshake_packet generics = record {
+  frames = λ now. Lasts now.args.self.old.core.life now.self.old.core.life now.args.self.old.core.route.path.spaces now.self.old.core.route.path.spaces × (now.packet.contents.is_refused ≡ false) × IdleFits now.self.old.parts.config × (now.self.old.names.ids.retry ≡ now.args.self.old.names.ids.retry);
+  frames-measure = λ now. length now.packet.contents.frames.rest.now;
+}
+
+abbrev pub hear-impl-Connection-C-H-S-O-N-R-T-F-late_data {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → hear-impl-Connection-C-H-S-O-N-R-T-F-late_data-given {𝓁, _} generics
+hear-impl-Connection-C-H-S-O-N-R-T-F-late_data generics = record {
+  frames = λ now. now.self.old.core ≡ now.args.self.old.core × IdleFits now.self.old.parts.config × (now.self.old.names.ids.retry ≡ now.args.self.old.names.ids.retry);
+  frames-measure = λ now. length now.packet.contents.frames.rest.now;
+}
+
+abbrev pub hear-impl-Connection-C-H-S-O-N-R-T-F-late_handshake {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → hear-impl-Connection-C-H-S-O-N-R-T-F-late_handshake-given {𝓁, _} generics
+hear-impl-Connection-C-H-S-O-N-R-T-F-late_handshake generics = record {
+  frames = λ now. now.self.old.core ≡ now.args.self.old.core × IdleFits now.self.old.parts.config × (now.self.old.names.ids.retry ≡ now.args.self.old.names.ids.retry);
+  frames-measure = λ now. length now.packet.contents.frames.rest.now;
+}
+
+abbrev pub hear-impl-Connection-C-H-S-O-N-R-T-F-on_datagram {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → hear-impl-Connection-C-H-S-O-N-R-T-F-on_datagram-given {𝓁, _} generics
+hear-impl-Connection-C-H-S-O-N-R-T-F-on_datagram generics = record {
+  packets = λ now. Lasts now.args.self.old.core.life now.self.old.core.life now.args.self.old.core.route.path.spaces now.self.old.core.route.path.spaces × IdleFits now.self.old.parts.config × Heard now.args.self.old.core.life now.self.old.core.life now.args.self.old.core.route.path.spaces now.self.old.core.route.path.spaces now.args.self.old.names.ids.retry now.self.old.names.ids.retry;
+  packets-measure = λ now. length now.datagram.rest.old;
+}
+
+abbrev pub hear-impl-Connection-C-H-S-O-N-R-T-F-unlock {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → hear-impl-Connection-C-H-S-O-N-R-T-F-unlock-given {𝓁, _} generics
+hear-impl-Connection-C-H-S-O-N-R-T-F-unlock generics = record {
+  locked = λ now. Lasts now.args.self.old.core.life now.self.old.core.life now.args.self.old.core.route.path.spaces now.self.old.core.route.path.spaces × IdleFits now.self.old.parts.config × Heard now.args.self.old.core.life now.self.old.core.life now.args.self.old.core.route.path.spaces now.self.old.core.route.path.spaces now.args.self.old.names.ids.retry now.self.old.names.ids.retry;
+}
+
+abbrev pub hear-impl-Connection-C-H-S-O-N-R-T-F-read_early {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → hear-impl-Connection-C-H-S-O-N-R-T-F-read_early-given {𝓁, _} generics
+hear-impl-Connection-C-H-S-O-N-R-T-F-read_early generics = record {
+  early = λ now. Lasts now.args.self.old.core.life now.self.old.core.life now.args.self.old.core.route.path.spaces now.self.old.core.route.path.spaces × IdleFits now.self.old.parts.config × (now.self.old.names.ids.retry ≡ now.args.self.old.names.ids.retry);
+}
+
+abbrev pub calls-impl-Connection-C-H-S-O-N-R-T-F-on_timeout {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → calls-impl-Connection-C-H-S-O-N-R-T-F-on_timeout-given {𝓁, _} generics
+calls-impl-Connection-C-H-S-O-N-R-T-F-on_timeout generics = record {
+  life = λ now. Lasts now.args.self.old.core.life now.self.old.core.life now.args.self.old.core.route.path.spaces now.self.old.core.route.path.spaces × IdleFits now.self.old.parts.config × (now.self.old.names.ids.retry ≡ now.args.self.old.names.ids.retry) × Waits now.args.self.old.core.life now.self.old.core.life;
+}
+
+abbrev pub conn-impl-Connection-C-H-S-O-N-R-T-F-queue_tokens {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → conn-impl-Connection-C-H-S-O-N-R-T-F-queue_tokens-given {𝓁, _} generics
+conn-impl-Connection-C-H-S-O-N-R-T-F-queue_tokens generics = record {
+  tokens = λ now. now.self.old.core ≡ now.args.self.old.core × IdleFits now.self.old.parts.config × (now.self.old.names.ids.retry ≡ now.args.self.old.names.ids.retry);
+}
+
+abbrev pub frames-impl-Connection-C-H-S-O-N-R-T-F-on_ack {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → frames-impl-Connection-C-H-S-O-N-R-T-F-on_ack-given {𝓁, _} generics
+frames-impl-Connection-C-H-S-O-N-R-T-F-on_ack generics = record {
+  reports = λ now. Lasts now.args.self.old.core.life now.self.old.core.life now.args.self.old.core.route.path.spaces now.self.old.core.route.path.spaces × IdleFits now.self.old.parts.config × (now.self.old.names.ids.retry ≡ now.args.self.old.names.ids.retry);
+}

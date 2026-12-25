@@ -17,5 +17,5 @@ pub mod session;
 
 pub use crypto::{expected, read, write};
 pub use params::{Ids, Peer};
-pub use plain::{Asked, Retry, refuses_version, retry};
+pub use plain::{Asked, Retry, is_same, refuses_version, retry};
 pub use session::Session;

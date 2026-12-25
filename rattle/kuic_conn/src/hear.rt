@@ -6,7 +6,7 @@ use kuic_core::Opening;
 use kuic_fields::{ConnectionId, Side};
 use kuic_frame::{Close, Frame, TransportError};
 use kuic_frames_out::Tokens;
-use kuic_handshake::Session;
+use kuic_handshake::{Session, is_same};
 use kuic_keys::OpenKey;
 use kuic_life::Lost;
 use kuic_numbers::Random;
@@ -18,13 +18,17 @@ use qmux_order::Wake;
 
 use crate::conn::Connection;
 
+ghost { use Rattle.kuic_core.specs as core_specs };
+
 /// No more packets than that wait for their keys.
 const MOST_LOCKED: usize = 4;
 
 /// Whether a packet goes to where the first one of its datagram does (RFC 9000, section 12.2).
-fn follows(first: &mut Option<ConnectionId>, cid: ConnectionId) -> bool {
+fn follows(first: &mut Option<ConnectionId>, cid: ConnectionId) -> bool
+    ensures { elim first.old [ Some it ↦ (result ≡ true ↔ it ≡ cid) × (first.new ≡ first.old) | None ↦ (result ≡ true) × (first.new ≡ Some cid) ] }
+{
     match first {
-        Some(it) => it.as_slice() == cid.as_slice(),
+        Some(it) => is_same(it, &cid),
         None => {
             *first = Some(cid);
             true
@@ -36,7 +40,13 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     Connection<C, H, S, O, N, R, T, F>
 {
     /// Takes a datagram that came to one of our IDs, and reads it in place.
-    pub fn on_datagram(&mut self, bytes: &mut [u8], arrived: Arrived) {
+    pub fn on_datagram(&mut self, bytes: &mut [u8], arrived: Arrived)
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures heard {
+            specs.Heard self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces self.old.names.ids.retry
+              self.new.names.ids.retry
+        }
+    {
         let now = arrived.at;
         // The connection is over, though nobody noticed yet, as when the process was stopped. The datagram can't change that any more.
         if self.core.life().is_idle(now) {
@@ -64,7 +74,13 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     }
 
     /// Reads the packets that wait for keys which are there by now.
-    fn unlock(&mut self, now: Instant) {
+    fn unlock(&mut self, now: Instant)
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures heard {
+            specs.Heard self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces self.old.names.ids.retry
+              self.new.names.ids.retry
+        }
+    {
         'locked: for _ in 0..MOST_LOCKED {
             let Some(mut it) = self.core.unlock() else { return };
             let arrived = it.arrived;
@@ -72,12 +88,36 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         }
     }
 
-    fn packet(&mut self, now: Instant, arrived: Arrived, sealed: Sealed<'_>) {
+    fn packet(&mut self, now: Instant, arrived: Arrived, sealed: Sealed<'_>)
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures heard {
+            specs.Heard self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces self.old.names.ids.retry
+              self.new.names.ids.retry
+        }
+    {
         let may_move = self.names.may_move;
         let opening = Opening { session: &mut self.session, timers: &mut self.timers, frequency: &self.parts.frequency, may_move };
         let was_handshake = self.core.life().state().is_handshake();
         let step = self.core.open(now, opening, arrived, sealed);
-        let read = match step {
+        if let Some(lost) = self.act(now, arrived, step) {
+            self.end(now, lost);
+            return;
+        }
+        if was_handshake && self.core.life().state().is_established() {
+            self.read_early(now);
+        }
+    }
+
+    /// What a packet does by what became of it. If the connection has to end, this says why.
+    fn act(&mut self, now: Instant, arrived: Arrived, step: Step<'_>) -> Option<Lost>
+        requires { specs.Whole step }
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures acts {
+            specs.Acts step self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces self.old.names.ids.retry
+              self.new.names.ids.retry
+        }
+    {
+        match step {
             Step::Dropped(_why) => None,
             Step::Locked { kept: _kept } => {
                 // The server's first answer may be lost rather than late.
@@ -98,18 +138,14 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             Step::Plain(plain) => self.plain(now, &plain).err(),
             Step::Handshake(packet) => self.handshake_packet(now, arrived, packet).err(),
             Step::Data(packet) => self.data_packet(now, packet).err(),
-        };
-        if let Some(lost) = read {
-            self.end(now, lost);
-            return;
-        }
-        if was_handshake && self.core.life().state().is_established() {
-            self.read_early(now);
         }
     }
 
     /// Reads the packets of 1-RTT that came before the handshake was complete.
-    fn read_early(&mut self, now: Instant) {
+    fn read_early(&mut self, now: Instant)
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         let early = self.core.take_early();
         'early: for it in &early {
             let read = match it.read() {
@@ -124,13 +160,20 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     }
 
     /// The packet is the peer's.
-    fn on_opened(&mut self, now: Instant, space: SpaceId) {
+    fn on_opened(&mut self, now: Instant, space: SpaceId)
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         if self.core.on_opened(now, space, &self.parts.frequency) {
             self.parts.streams.waits.wake_for(Wake::Stale);
         }
     }
 
-    fn handshake_packet(&mut self, now: Instant, arrived: Arrived, packet: HandshakePacket<'_>) -> Result<(), Lost> {
+    fn handshake_packet(&mut self, now: Instant, arrived: Arrived, packet: HandshakePacket<'_>) -> Result<(), Lost>
+        requires { packet.contents.is_refused ≡ false }
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         let mut packet = packet;
         if self.core.is_closed() {
             return self.late_handshake(packet);
@@ -162,6 +205,21 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
                 return Err(Lost::Fault(error));
             }
         }
+        self.after_handshake_packet(now, packet, before)?;
+        if let Err(error) = self.progress(now, space, highest) {
+            return Err(Lost::Fault(error));
+        }
+        self.core.on_heard(now, arrived.remote);
+        Ok(())
+    }
+
+    /// Counts a packet whose frames were read, and says what follows. `before` is how much of its level's handshake was read before it.
+    fn after_handshake_packet(&mut self, now: Instant, packet: HandshakePacket<'_>, before: u64) -> Result<(), Lost>
+        requires { (packet.contents.frames.rest.now ≡ []) × (packet.contents.is_refused ≡ false) }
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let space = packet.space();
         let read = self.core.finish_handshake(packet);
         if read.asks {
             // It said nothing new, so it lacks some of ours.
@@ -171,17 +229,17 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         } else if space == SpaceId::Handshake && self.core.side() == Side::Server {
             self.core.show_ack(&self.parts.packets);
         }
-        if let Err(error) = self.write_crypto(now) {
-            return Err(Lost::Fault(error));
+        match self.write_crypto(now) {
+            Ok(()) => Ok(()),
+            Err(error) => Err(Lost::Fault(error)),
         }
-        if let Err(error) = self.progress(now, space, highest) {
-            return Err(Lost::Fault(error));
-        }
-        self.core.on_heard(now, arrived.remote);
-        Ok(())
     }
 
-    fn data_packet(&mut self, now: Instant, packet: DataPacket<'_>) -> Result<(), Lost> {
+    fn data_packet(&mut self, now: Instant, packet: DataPacket<'_>) -> Result<(), Lost>
+        requires { packet.contents.is_refused ≡ false }
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         let mut packet = packet;
         if self.core.is_closed() {
             return self.late_data(packet);
@@ -223,7 +281,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     // ---- Once it's closed, only the peer's close counts (RFC 9000, section 10.2)
 
-    fn late_handshake(&mut self, packet: HandshakePacket<'_>) -> Result<(), Lost> {
+    fn late_handshake(&mut self, packet: HandshakePacket<'_>) -> Result<(), Lost>
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         let mut packet = packet;
         'frames: while let Some(Ok(frame)) = packet.next(&mut self.stats.frames_received) {
             if let HandshakeFrame::Close(it) = frame {
@@ -236,7 +297,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         Ok(())
     }
 
-    fn late_data(&mut self, packet: DataPacket<'_>) -> Result<(), Lost> {
+    fn late_data(&mut self, packet: DataPacket<'_>) -> Result<(), Lost>
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         let mut packet = packet;
         'frames: while let Some(Ok(frame)) = packet.next(&self.rules, &mut self.stats.frames_received) {
             if let Frame::Close(it) = frame {
@@ -250,7 +314,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     }
 
     /// The peer's newest packet came from another address, so it moved there.
-    fn migrate(&mut self, now: Instant, arrived: &Arrived) -> Result<(), TransportError> {
+    fn migrate(&mut self, now: Instant, arrived: &Arrived) -> Result<(), TransportError>
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         let local = match arrived.local {
             Some(it) => Some(it),
             None => self.core.route().local,

@@ -1,0 +1,7 @@
+-- The names that the crate's clauses use.
+pub mod Idle
+pub mod Lemmas
+pub from Idle use Acts, Heard, Whole, is_answered
+pub from Rattle.kuic_core.specs use Lasts
+pub from Rattle.kuic_handshake.specs use Refuses
+pub from Rattle.kuic_life.specs use Waits

@@ -6,7 +6,7 @@ use kuic_base::varint::VarInt;
 use kuic_fields::Side;
 use kuic_frame::{Code, Crypto, NewConnectionId, TransportError};
 use kuic_frames_out::Tokens;
-use kuic_handshake::{Asked, Peer, Session, expected, refuses_version, retry};
+use kuic_handshake::{Asked, Peer, Session, expected, is_same, refuses_version, retry};
 use kuic_keys::OpenKey;
 use kuic_life::Lost;
 use kuic_numbers::{Arrivals, Random};
@@ -20,6 +20,9 @@ use qmux_streams::Limits;
 
 use crate::conn::Connection;
 
+ghost { use Rattle.kuic_core.specs as core_specs };
+ghost { from Rattle.kuic_timing.specs use rank };
+
 /// The TLS alert of a message that lacks the transport parameters (RFC 9001, section 8.2).
 const MISSING_EXTENSION: u8 = 0x6d;
 
@@ -27,12 +30,18 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     Connection<C, H, S, O, N, R, T, F>
 {
     /// Queues what TLS says next, and installs the keys that it gives.
-    pub(crate) fn write_crypto(&mut self, now: Instant) -> Result<(), TransportError> {
+    pub(crate) fn write_crypto(&mut self, now: Instant) -> Result<(), TransportError>
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         self.core.write_crypto(now, &mut self.session, &mut self.parts.packets, &self.parts.frequency)
     }
 
     /// A CRYPTO frame came at a level.
-    pub(crate) fn read_crypto(&mut self, space: SpaceId, frame: &Crypto<'_>) -> Result<(), TransportError> {
+    pub(crate) fn read_crypto(&mut self, space: SpaceId, frame: &Crypto<'_>) -> Result<(), TransportError>
+        ensures core { self.new.core ≡ self.old.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         let level = expected(!self.core.life().state().is_handshake(), self.core.highest());
         if kuic_handshake::read(&mut self.parts.packets, &mut self.session, space, level, frame)? {
             self.parts.streams.waits.wake_for(Wake::Connected);
@@ -49,7 +58,24 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     }
 
     /// A packet came to a client that no key protects. Anyone may have sent it.
-    pub(crate) fn plain(&mut self, now: Instant, plain: &Plain<'_>) -> Result<(), Lost> {
+    pub(crate) fn plain(&mut self, now: Instant, plain: &Plain<'_>) -> Result<(), Lost>
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures heard {
+            specs.Heard self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces self.old.names.ids.retry
+              self.new.names.ids.retry
+        }
+        ensures deaf { specs.is_answered self.old.core.life.state.phase self.old.names.ids.retry ≡ true → (result ≡ Ok tt) × (self.new ≡ self.old) }
+        ensures phase { rank self.new.core.life.state.phase ≡ rank self.old.core.life.state.phase }
+        ensures ends {
+            result ≢ Ok tt
+              → specs.Refuses (record {
+                    dst_cid = self.old.names.ids.initial;
+                    src_cid = self.old.names.ours;
+                    version = self.old.names.version;
+                    is_answered = specs.is_answered self.old.core.life.state.phase self.old.names.ids.retry
+                  }) plain.now.header (drop plain.now.header_len plain.now.bytes.now)
+        }
+    {
         let is_named = match self.core.life().handshake() {
             Some(it) => it.rem_cid_set,
             None => return Ok(()),
@@ -69,7 +95,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     }
 
     /// Whether a packet of the handshake has the ID that the peer chose, which the first one says (RFC 9000, section 7.2).
-    pub(crate) fn is_named(&mut self, header: &Header) -> bool {
+    pub(crate) fn is_named(&mut self, header: &Header) -> bool
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         let cid = match header {
             Header::Initial { src_cid, .. } | Header::Handshake { src_cid, .. } => *src_cid,
             _ => return false,
@@ -83,11 +112,14 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             self.core.name_peer(cid);
             return true;
         }
-        cid.as_slice() == self.names.ids.source.as_slice()
+        is_same(&cid, &self.names.ids.source)
     }
 
     /// Goes on after a packet of the handshake was read. `before` is the highest level that had keys before it.
-    pub(crate) fn progress(&mut self, now: Instant, space: SpaceId, before: SpaceId) -> Result<(), TransportError> {
+    pub(crate) fn progress(&mut self, now: Instant, space: SpaceId, before: SpaceId) -> Result<(), TransportError>
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         if !self.core.life().state().is_handshake() {
             return Ok(());
         }
@@ -112,7 +144,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     }
 
     /// The handshake is confirmed: a server knows that once it's complete, and a client by HANDSHAKE_DONE (RFC 9001, section 4.1.2).
-    pub(crate) fn confirm(&mut self, now: Instant) {
+    pub(crate) fn confirm(&mut self, now: Instant)
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         if self.core.confirm(now, &mut self.parts.packets, &self.parts.frequency) {
             self.names.token = Vec::new();
             self.session.confirmed();
@@ -120,7 +155,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     }
 
     /// Takes what the peer says of itself.
-    fn take_params(&mut self) -> Result<(), TransportError> {
+    fn take_params(&mut self) -> Result<(), TransportError>
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         let Some(params) = self.session.params()? else {
             return Err(TransportError::new(Code::crypto(MISSING_EXTENSION), "transport parameters missing"));
         };
@@ -134,7 +172,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         Ok(())
     }
 
-    fn set_params(&mut self, params: &TransportParameters) {
+    fn set_params(&mut self, params: &TransportParameters)
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         let peer = Peer::new(params);
         let limits = Limits {
             bidi_local: params.initial_max_stream_data_bidi_local().into_inner(),
@@ -175,7 +216,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// A server stops with Initial packets at the client's first Handshake packet, which shows its address to be its own (RFC 9001,
     /// section 4.9.1, and RFC 9000, section 8.1).
-    pub(crate) fn on_handshake_keys(&mut self, now: Instant) {
+    pub(crate) fn on_handshake_keys(&mut self, now: Instant)
+        ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
         if self.core.side() == Side::Server {
             let window = self.parts.window();
             self.core.discard_initial(now, &mut self.parts.packets, window, &self.parts.frequency);

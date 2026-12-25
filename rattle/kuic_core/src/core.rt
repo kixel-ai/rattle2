@@ -17,7 +17,7 @@ use kuic_timing::{AckFrequencyState, PathTimer, PathTimerTable};
 use std::time::Duration;
 
 ghost { use Rattle.kuic_keys.specs as key_specs };
-ghost { from Rattle.kuic_life.specs use Later, is_over };
+ghost { from Rattle.kuic_life.specs use Later, Waits, is_over };
 ghost { from Rattle.kuic_spaces.specs use SameDates, SameNumbers };
 ghost { from Rattle.kuic_timing.specs use owes_close, path_timer, rank };
 ghost { from native.List use set };
@@ -170,6 +170,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// Does what the path's timers ask for by `now`.
     pub fn on_timeout<R: Random, F: Controllers<C>>(&mut self, now: Instant, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) -> Fired
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures life { self.new.life ≡ self.old.life }
     {
         let mut fired = Fired { black_hole: false, validated: false };
         let context = self.context(now);
@@ -194,6 +195,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// Does the next thing that the connection's life asks for by `now`. Ask again until nothing is due.
     pub fn on_life_timeout(&mut self, now: Instant, frequency: &AckFrequencyState) -> Option<Due>
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures waits { Waits self.old.life self.new.life }
         ensures over { is_over result ≡ true → rank self.new.life.state.phase ≡ 4 }
         ensures rest { result ≡ None → Later self.new.life.idle now × Later self.new.life.close now × Later self.new.life.stale now }
     {
@@ -276,6 +278,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// The peer takes datagrams up to this size.
     pub fn limit_mtu(&mut self, most: u16)
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures life { self.new.life ≡ self.old.life }
     {
         let data = &mut self.route.path.data;
         let before = data.mtud.current_mtu();
@@ -289,6 +292,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// Has the path tell the peer its address, with this number.
     pub fn report(&mut self, sequence: VarInt)
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures life { self.new.life ≡ self.old.life }
     {
         self.route.report(sequence);
     }
@@ -296,6 +300,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// Counts until now what held the path back.
     pub fn observe_congestion(&mut self, now: Instant)
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures life { self.new.life ≡ self.old.life }
     {
         let is_closed = self.is_closed();
         self.route.path.observe_congestion(now, is_closed);
@@ -313,6 +318,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// A packet of the peer's came to the closed connection.
     pub fn on_late_packet(&mut self)
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures waits { Waits self.old.life self.new.life }
         ensures phase { rank self.new.life.state.phase ≡ rank self.old.life.state.phase }
     {
         self.life.on_late_packet();
@@ -321,6 +327,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// No key may seal a close.
     pub fn give_up_close(&mut self)
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures waits { Waits self.old.life self.new.life }
         ensures sent { owes_close self.new.life.state.phase ≡ false }
     {
         self.life.on_close_sent();
@@ -329,8 +336,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// Ends the connection, and says whether it was open until now. Only the first reason counts.
     pub fn end(&mut self, lost: Lost, now: Instant, frequency: &AckFrequencyState) -> bool
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures waits { Waits self.old.life self.new.life }
         ensures closes { 2 ≤ rank self.new.life.state.phase }
-        ensures first { result ≡ true → self.new.life.lost ≡ Some lost }
+        ensures first { (result ≡ ltb (rank self.old.life.state.phase) 2) × (result ≡ true → self.new.life.lost ≡ Some lost) }
     {
         let pto = self.probe_timeout(self.highest, frequency);
         let was_open = self.life.end(lost, now, pto);

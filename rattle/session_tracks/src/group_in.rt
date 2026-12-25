@@ -115,6 +115,11 @@ impl GroupIn {
         self.group.is_some()
     }
 
+    /// Whether no more of it goes to the engine.
+    pub fn is_finished(&self) -> bool {
+        self.is_finished
+    }
+
     /// Whether it is this one of the engine's, and still comes.
     pub fn is_of(&self, group: Id) -> bool {
         self.group == Some(group) && !self.is_finished

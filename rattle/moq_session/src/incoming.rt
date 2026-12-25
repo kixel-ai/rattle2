@@ -161,11 +161,15 @@ impl Session {
         };
         let Some(feed) = self.incoming.get_mut(&key) else { return };
         match feed.turn(engine, name, is_clear) {
-            Turn::Idle => {
-                let due = feed.due();
-                self.wait(key, due);
-                self.wake_feed();
-                return;
+            Turn::Idle => return self.idle(key),
+            Turn::Settled(stream) => {
+                if !self.open_groups(stream).is_empty() {
+                    return self.idle(key);
+                }
+                if let Some(feed) = self.incoming.get_mut(&key) {
+                    feed.leave();
+                }
+                self.end_asker(engine, stream, false);
             }
             Turn::Wait => {
                 if !self.waiting.contains(&key) {
@@ -187,17 +191,23 @@ impl Session {
         self.go_on(key);
     }
 
+    /// A feed has nothing to do until something comes, or until its time.
+    fn idle(&mut self, key: u64) {
+        let due = match self.incoming.get(&key) {
+            Some(feed) => feed.due(),
+            None => None,
+        };
+        self.wait(key, due);
+        self.wake_feed();
+    }
+
     /// Has a feed look what may have been behind groups that this side lost.
     fn mend(&mut self, engine: &mut Engine, key: u64) {
         let now = self.timers.now();
-        let main = match self.incoming.get(&key) {
-            Some(feed) if feed.is_mending() => feed.stream(),
-            _ => return,
-        };
-        let Some(main) = main else { return };
-        let open = self.open_groups(main);
         if let Some(feed) = self.incoming.get_mut(&key) {
-            feed.mend(engine, now, open.as_slice());
+            if feed.is_mending() {
+                feed.mend(engine, now);
+            }
         }
     }
 
@@ -208,7 +218,7 @@ impl Session {
             let Some(id) = self.streams.at(slot) else { continue };
             let Some(stream) = self.streams.get(id) else { continue };
             if let Role::GroupIn(group) = &stream.role {
-                if group.subscription == subscription {
+                if group.subscription == subscription && !group.is_finished() {
                     open.push(group.key);
                 }
             }

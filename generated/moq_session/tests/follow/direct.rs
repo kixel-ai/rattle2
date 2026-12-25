@@ -1,7 +1,7 @@
 //! What the random runs found once, and each thing that a publisher may say, one at a time.
 
 use super::publisher::{Anchor, Group};
-use super::world::{Follower, From, Input, Want, World};
+use super::world::{At, Follower, From, Input, Want, World};
 use super::{DROP, LARGE, OLD, SKIP};
 use moq_session::Limits;
 
@@ -619,8 +619,9 @@ impl Talk {
                 if it.from.is_some() || self.world.publisher.subs[sub].is_over {
                     continue;
                 }
-                if let Some(Some(at)) = self.world.publisher.place(&it.range, 0) {
-                    self.start(sub, range, at);
+                if let Some(at) = self.world.publisher.place(&it.range, 0) {
+                    self.world.publisher.start(sub, range, at);
+                    self.settle();
                 }
             }
         }
@@ -694,4 +695,108 @@ fn a_track_can_end_before_a_range_that_got_none() {
     talk.settle();
     assert_eq!(talk.read(last), [0], "{:?}", talk.asks(sub));
     assert!(talk.is_over(last));
+}
+
+// ---- Timed groups that are lost before they say where they end
+
+/// A track with times, from a publisher that never hears that we stopped a group. The one at 20 covers ten units, and this side lost
+/// it and doesn't get it by asking again either. Gives a reader that has all before it.
+fn torn(skipped: Option<(u64, u64)>) -> (Talk, usize) {
+    let mut talk = Talk::new();
+    talk.world.publisher.is_timed = true;
+    talk.world.publisher.is_deaf = true;
+    talk.has(&[0, 10, 20, 30]);
+    let reader = talk.come(0, Want::ALL);
+    talk.answer();
+    talk.send(0, &[0, 10]);
+    assert_eq!(talk.read(reader), [0, 10]);
+    if let Some((from, to)) = skipped {
+        talk.lose(0, SKIP, from, to, 0);
+    }
+    talk.send(0, &[30]);
+    let lane = talk.world.publisher.send(0, 20);
+    let bytes = &mut talk.world.publisher.sent[lane].bytes;
+    let len = usize::from(bytes[1]);
+    // It starts at its second frame, which nobody asked for.
+    bytes[1 + len] = 1;
+    talk.settle();
+    assert!(talk.world.publisher.has_unheard, "it was stopped");
+    assert_eq!(talk.read(reader), [0, 10]);
+    assert_eq!(talk.subs(), 2, "it is asked for again");
+    talk.answer();
+    talk.lose(1, DROP, 20, 21, 0);
+    (talk, reader)
+}
+
+/// Nobody names the starts behind it, so they don't wait for that for good. Seeds 16400 and 59692: also if the publisher named some of them,
+/// right behind the group's start or further on.
+#[test]
+fn nobody_waits_for_what_a_lost_group_covered() {
+    for skipped in [None, Some((21, 23)), Some((25, 26)), Some((29, 30))] {
+        let (mut talk, reader) = torn(skipped);
+        talk.tell(Input::Advance(999));
+        assert_eq!(talk.read(reader), [0, 10], "it may still come");
+        talk.tell(Input::Advance(1000));
+        // They count as dropped now, so they are asked for once more, and there are none.
+        assert_eq!(talk.read(reader), [0, 10]);
+        assert_eq!(talk.subs(), 3);
+        let missing: Vec<Asked> = match skipped {
+            None => vec![(from(21), from(30))],
+            Some((21, to)) => vec![(from(to), from(30))],
+            Some((at, 30)) => vec![(from(21), from(at))],
+            Some((at, to)) => vec![(from(21), from(at)), (from(to), from(30))],
+        };
+        assert_eq!(talk.asks(2), missing);
+        talk.answer();
+        assert_eq!(talk.read(reader), [0, 10, 30], "{skipped:?}");
+    }
+}
+
+/// Seed 882: the last reader left before the time was up, so nothing is left to do then.
+#[test]
+fn a_lost_group_is_forgotten_with_its_subscription() {
+    let (mut talk, reader) = torn(None);
+    talk.leave(reader);
+    // `World::drive` says so if the endpoint is busy for good.
+    talk.tell(Input::Advance(1000));
+    let subs = &talk.world.publisher.subs;
+    assert!(subs.iter().all(|it| it.is_over || it.is_final), "{subs:?}");
+}
+
+/// Seed 43250: a group came whole by another subscription, so nothing behind it is open, and what is on its way still comes.
+#[test]
+fn a_group_that_came_elsewhere_isnt_a_lost_one() {
+    let mut talk = Talk::new();
+    talk.world.publisher.is_timed = true;
+    talk.world.publisher.is_deaf = true;
+    talk.has(&[0, 10, 20]);
+    talk.world.publisher.groups.get_mut(&20).unwrap().end = 30;
+    let reader = talk.come(0, Want::ALL);
+    talk.start(0, 0, 0);
+    talk.send(0, &[0]);
+    talk.read(reader);
+    let slow = talk.world.publisher.send(0, 10);
+    let later = talk.world.publisher.send(0, 20);
+    for lane in [slow, later] {
+        let head = talk.world.publisher.sent[lane].bytes.len() - 2;
+        talk.world
+            .deliver(&mut talk.follower, At::Group(lane), head);
+    }
+    // The first copy breaks off, and the next one is whole.
+    talk.world.publisher.cut(slow, 1, false);
+    talk.world
+        .deliver(&mut talk.follower, At::Group(slow), usize::MAX);
+    for now in [0, 500, 1000, 2000] {
+        talk.tell(Input::Advance(now));
+        talk.answer();
+        for sub in 1..talk.subs() {
+            if talk.world.publisher.subs[sub].is_owed(10) {
+                talk.send(sub, &[10]);
+            }
+        }
+        talk.read(reader);
+        assert!(!talk.world.publisher.subs[0].is_over, "at {now}");
+    }
+    talk.settle();
+    assert_eq!(talk.read(reader), [0, 10, 20]);
 }

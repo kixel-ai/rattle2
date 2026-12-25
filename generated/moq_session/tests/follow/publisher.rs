@@ -130,6 +130,12 @@ pub struct Publisher {
     pub sent: Vec<Lane>,
     /// The Subscribe IDs so far.
     ids: BTreeSet<u64>,
+    /// Its frames have times. All of a group's are at its start.
+    pub is_timed: bool,
+    /// The subscriber's transport reads a group's stream before the subscriber stops that, so the publisher never hears of it, and
+    /// whether there was such a group.
+    pub is_deaf: bool,
+    pub has_unheard: bool,
     /// Where it said that the track starts. A group from before that comes too late for whoever heard so.
     pub oldest: u64,
 }
@@ -282,8 +288,9 @@ impl Publisher {
             (2, true) => self.subscribe(stream, &mut body)?,
             (2, false) => self.update(stream, &mut body)?,
             (6, true) => {
-                // TRACK_INFO: descending, no times, and so on.
-                self.answer(stream).extend([6, 128, 0, 0, 0, 0, 0]);
+                // TRACK_INFO: a priority, no max age, one unit a second or no times, and so on.
+                let scale = self.is_timed.into();
+                self.answer(stream).extend([6, 128, 0, scale, 0, 0, 0]);
                 body.clear();
                 Some(())
             }
@@ -545,7 +552,12 @@ impl Publisher {
         }
         let group = self.groups[&key];
         for index in lane.sent..group.size {
-            lane.bytes.extend([2, byte(key, index)]);
+            lane.bytes.push(2);
+            // The first one is where the group starts, and says nothing of it.
+            if self.is_timed && index > 0 {
+                lane.bytes.push(0);
+            }
+            lane.bytes.push(byte(key, index));
         }
         lane.sent = group.size;
         if group.is_whole {
@@ -596,6 +608,10 @@ impl Publisher {
             return;
         }
         let end = self.groups.get(&key).map_or(key + 1, |it| it.end);
+        if self.is_deaf {
+            self.has_unheard |= key + 1 < end;
+            return;
+        }
         let sub = self.subs.iter().position(|it| it.id == id);
         let sub = sub.expect("it is one's");
         if key + 1 < end && !self.subs[sub].is_over {

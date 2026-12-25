@@ -312,6 +312,18 @@ impl Follower {
     }
 }
 
+/// What the endpoint has the transport do.
+fn told(event: &Event) -> String {
+    match event {
+        Event::Open { stream, .. } => format!("open {}", stream.serial()),
+        Event::Finish(stream) => format!("finish {}", stream.serial()),
+        Event::Reset(stream, code) => format!("reset {} with {code:#x}", stream.serial()),
+        Event::Stop(stream, code) => format!("stop {} with {code:#x}", stream.serial()),
+        Event::Read(stream) => format!("read {}", stream.serial()),
+        _ => "something else".into(),
+    }
+}
+
 /// A stream to the subscriber.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum At {
@@ -352,8 +364,13 @@ impl World {
 
     /// Does what the endpoint asks for.
     pub fn drive(&mut self, follower: &mut Follower) {
+        let says = std::env::var("SEED").is_ok();
         for _ in 0..100_000 {
-            match follower.end.next() {
+            let event = follower.end.next();
+            if says && !matches!(event, Event::Busy | Event::Idle | Event::Write(_)) {
+                println!("    it says {}", told(&event));
+            }
+            match event {
                 Event::Busy => {}
                 Event::Idle => return,
                 Event::Open {

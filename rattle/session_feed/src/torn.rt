@@ -9,40 +9,58 @@ ghost { use Rattle.session_parts.types as parts };
 use kio::clock::Instant;
 use session_parts::cover::RUNS_MAX;
 
+#[derive(Clone, Copy)]
+pub struct Lost {
+    pub key: u64,
+    /// Its publisher may still say more until then.
+    pub at: Instant,
+    /// It ends before this group at the latest, the first one after it that has a stream. `u64::MAX` as long as there is none.
+    pub until: u64,
+}
+
 #[derive(Drop)]
 pub struct Torn {
-    /// Their keys, and until when their publisher may still say more. The first is the oldest.
-    keys: Vec<(u64, Instant)>,
-    ghost few: { length keys ≤ parts.cover-RUNS_MAX },
+    /// The first is the one that was lost first.
+    groups: Vec<Lost>,
+    ghost few: { length groups ≤ parts.cover-RUNS_MAX },
 }
 
 impl Torn {
     pub fn new() -> Torn {
-        Torn { keys: Vec::new() }
+        Torn { groups: Vec::new() }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.keys.is_empty()
+        self.groups.is_empty()
     }
 
-    /// Adds one if it is new, which has time until `at`. Without room, the oldest has none any more, and comes back.
-    pub fn add(&mut self, key: u64, at: Instant) -> Option<u64> {
-        if self.keys.iter().any(|(it, _)| *it == key) {
+    /// Adds one if it is new. Without room, the oldest has no time any more, and comes back.
+    pub fn add(&mut self, lost: Lost) -> Option<Lost> {
+        if self.groups.iter().any(|it| it.key == lost.key) {
             return None;
         }
-        if self.keys.len() < RUNS_MAX {
-            self.keys.push((key, at));
+        if self.groups.len() < RUNS_MAX {
+            self.groups.push(lost);
             return None;
         }
-        let (oldest, _) = self.keys.remove(0);
-        self.keys.push((key, at));
+        let oldest = self.groups.remove(0);
+        self.groups.push(lost);
         Some(oldest)
     }
 
+    /// The track has this group.
+    pub fn learn(&mut self, key: u64) {
+        'groups: for it in self.groups.iter_mut() {
+            if it.key < key && key < it.until {
+                it.until = key;
+            }
+        }
+    }
+
     /// Takes the oldest.
-    pub fn pop(&mut self) -> Option<(u64, Instant)>
-        ensures { (it : _) → result ≡ Some it → length self.new.keys < length self.old.keys }
+    pub fn pop(&mut self) -> Option<Lost>
+        ensures { (it : _) → result ≡ Some it → length self.new.groups < length self.old.groups }
     {
-        if self.keys.is_empty() { None } else { Some(self.keys.remove(0)) }
+        if self.groups.is_empty() { None } else { Some(self.groups.remove(0)) }
     }
 }

@@ -47,7 +47,7 @@ abbrev pub starts-rest {𝓁} : starts-rest-given {𝓁, _}
 starts-rest = record { here = λ _. 0 ≤ 0; here-measure = λ now. 2 ^ 64 - now.from; }
 
 abbrev pub feed-impl-Feed-mend {𝓁} : feed-impl-Feed-mend-given {𝓁, _}
-feed-impl-Feed-mend = record { torn = λ _. 0 ≤ 0; torn-measure = λ now. length now.torn.keys; }
+feed-impl-Feed-mend = record { torn = λ _. 0 ≤ 0; torn-measure = λ now. length now.torn.groups; }
 
 abbrev pub feed-impl-Feed-mend_one {𝓁} : feed-impl-Feed-mend_one-given {𝓁, _}
-feed-impl-Feed-mend_one = record { known = λ _. 0 ≤ 0; owed = λ _. 0 ≤ 0; owed-measure = λ now. 2 ^ 64 - now.from; }
+feed-impl-Feed-mend_one = record { gaps = λ _. 0 ≤ 0; }

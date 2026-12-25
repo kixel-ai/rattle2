@@ -3,7 +3,7 @@
 use crate::ask::Ask;
 use crate::judge::{Fate, judge, wanted};
 use crate::starts::{Known, starts};
-use crate::torn::Torn;
+use crate::torn::{Lost, Torn};
 use kio::clock::Instant;
 use moq_coding::coding::DecodeError;
 use moq_coding::{Identity, Order, Path, StreamError};
@@ -38,7 +38,10 @@ pub enum Turn {
     Again(Asked),
     /// Say this on that stream.
     Update(Id, SubscribeUpdate),
-    /// Nothing more is owed on that stream.
+    /// Nothing more is owed on that stream, whose subscription follows what is wanted. Once none of its groups' streams is left,
+    /// call [`Feed::leave`] and end it. One that was given up may have come all the same.
+    Settled(Id),
+    /// Nothing more is owed on that stream, and it is over.
     Finish(Id),
     /// Nobody wants what is.
     Cancel(Id),
@@ -246,9 +249,14 @@ impl Feed {
             self.fills.push(ask);
         } else {
             self.main = Some(ask);
-            self.torn = Torn::new();
-            self.mending = None;
         }
+    }
+
+    /// The subscription that follows what is wanted is over, and nobody waits for more of what it lost.
+    pub fn leave(&mut self) {
+        self.torn = Torn::new();
+        self.mending = None;
+        self.main = None;
     }
 
     /// Whether the peer still has to say something about this group, and up to before which one that is the same for all.
@@ -370,8 +378,8 @@ impl Feed {
         if !self.is_followed {
             return Turn::Over(Outcome::Complete);
         }
-        match self.main.take() {
-            Some(main) => Turn::Finish(main.stream),
+        match self.stream() {
+            Some(stream) => Turn::Settled(stream),
             None => Turn::Idle,
         }
     }
@@ -388,7 +396,11 @@ impl Feed {
                 Ok(Edit::Change(msg)) => turn = Some(Turn::Update(main.stream, msg)),
                 Ok(Edit::Nothing) => {
                     turn = Some(if main.is_done() { Turn::Finish(main.stream) } else { Turn::Cancel(main.stream) });
-                    if self.is_followed { self.main = None } else { self.outcome = Some(Outcome::Complete) }
+                    if self.is_followed {
+                        self.leave();
+                    } else {
+                        self.outcome = Some(Outcome::Complete);
+                    }
                 }
                 Err(_) => return Some(Turn::Over(Outcome::Refused(StreamError::NotSupported.to_code()))),
             },
@@ -589,6 +601,7 @@ impl Feed {
             return false;
         }
         self.top = self.top.max(key.saturating_add(1));
+        self.torn.learn(key);
         if let Some(main) = &mut self.main {
             if let Some(low) = main.asked.learn(key) {
                 let _ = self.look.insert(low, key);
@@ -659,15 +672,26 @@ impl Feed {
         if self.stream() != Some(stream) || !self.may_span() {
             return;
         }
+        if let Some(end) = engine.closes(self.track, key) {
+            // It is here, as another subscription brought it.
+            self.account(engine, At::Main, key.saturating_add(1), end);
+            return;
+        }
         self.mending = Some(match self.mending {
             Some(it) if it <= at => it,
             _ => at,
         });
-        if let Some(oldest) = self.torn.add(key, at) {
-            if !self.mend_one(engine, oldest, open) {
+        let mut until = u64::MAX;
+        'known: for it in open {
+            if *it > key {
+                until = until.min(*it);
+            }
+        }
+        if let Some(oldest) = self.torn.add(Lost { key, at, until }) {
+            if !self.mend_one(engine, oldest) {
                 // It is the last that is known, so the next one isn't.
-                if let Some(next) = self.torn.add(oldest, at) {
-                    self.mend_one(engine, next, open);
+                if let Some(next) = self.torn.add(oldest) {
+                    self.mend_one(engine, next);
                 }
             }
         }
@@ -679,15 +703,15 @@ impl Feed {
     }
 
     /// Gives up the keys behind lost groups whose time is up.
-    pub fn mend(&mut self, engine: &mut Engine, now: Instant, open: &[u64]) {
+    pub fn mend(&mut self, engine: &mut Engine, now: Instant) {
         self.mending = None;
         let mut torn = std::mem::replace(&mut self.torn, Torn::new());
-        'torn: while let Some((key, at)) = torn.pop() {
-            let is_over = at <= now && self.mend_one(engine, key, open);
-            if !is_over && self.is_torn(key) {
-                let _ = self.torn.add(key, at);
-                if self.mending.is_none() && at > now {
-                    self.mending = Some(at);
+        'torn: while let Some(lost) = torn.pop() {
+            let is_over = lost.at <= now && self.mend_one(engine, lost);
+            if !is_over && self.torn_from(engine, lost).is_some() {
+                let _ = self.torn.add(lost);
+                if self.mending.is_none() && lost.at > now {
+                    self.mending = Some(lost.at);
                 }
             }
         }
@@ -701,44 +725,42 @@ impl Feed {
         }
     }
 
-    /// Whether nobody said what became of the key behind this group.
-    fn is_torn(&self, key: u64) -> bool {
-        let next = key.saturating_add(1);
-        self.may_span() && self.main.as_ref().is_some_and(|it| it.look(next).0)
+    /// The first key behind this group of which nobody said what became of it, if no other group is known before that. The peer may
+    /// have said that none starts at some between them, as this one still went on.
+    fn torn_from(&self, engine: &Engine, lost: Lost) -> Option<u64> {
+        if !self.may_span() {
+            return None;
+        }
+        let (from, _) = self.owed_by_main(lost.key.saturating_add(1))?;
+        if from >= lost.until {
+            return None;
+        }
+        match engine.newest(self.track, from.saturating_sub(1)) {
+            Some(it) if it.key > lost.key => None,
+            _ => Some(from),
+        }
     }
 
-    /// Gives up what is behind this group and before the next one that is known, or the track's end. What was asked for says nothing
-    /// of what there is. False if nothing is known yet.
-    fn mend_one(&mut self, engine: &mut Engine, key: u64, open: &[u64]) -> bool {
+    /// Gives up what is behind this group and before the next one, or the track's end. As long as neither is known, that is up to the
+    /// last one of which the peer said something: what was asked for says nothing of what there is. False if there may be more.
+    fn mend_one(&mut self, engine: &mut Engine, lost: Lost) -> bool {
         if self.told.is_none() {
             return false;
         }
-        if !self.is_torn(key) {
-            return true;
-        }
-        let next = key.saturating_add(1);
-        let known = match &self.main {
-            Some(main) if main.asked.is_started() => main.asked.cover().first(next, u64::MAX),
-            _ => return false,
-        };
-        let mut end = self.end.unwrap_or(u64::MAX).min(known.unwrap_or(u64::MAX));
-        'known: for it in open {
-            if *it >= next {
-                end = end.min(*it);
+        'gaps: for _ in 0..RUNS_MAX {
+            let Some(from) = self.torn_from(engine, lost) else { return true };
+            let known = match &self.main {
+                Some(main) if main.asked.is_started() => main.asked.cover().first(from, u64::MAX),
+                _ => return false,
+            };
+            let end = lost.until.min(self.end.unwrap_or(u64::MAX)).min(known.unwrap_or(u64::MAX));
+            let Some((start, to)) = self.owed_by_main(from) else { return true };
+            if end == u64::MAX || start >= end {
+                return false;
             }
+            self.lose(engine, At::Main, start, to.min(end), Loss::Dropped);
         }
-        if end == u64::MAX {
-            return false;
-        }
-        let mut from = next;
-        'owed: while let Some((start, to)) = self.owed_by_main(from) {
-            if start >= end {
-                break;
-            }
-            from = to.min(end);
-            self.lose(engine, At::Main, start, from, Loss::Dropped);
-        }
-        true
+        false
     }
 
     fn owed_by_main(&self, from: u64) -> Option<(u64, u64)>

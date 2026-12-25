@@ -98,6 +98,8 @@ impl Run {
         let mut follower = Follower::new(capacity, limits);
         let mut world = World::default();
         world.drive(&mut follower);
+        world.publisher.is_timed = seed.is_multiple_of(2);
+        world.publisher.is_deaf = seed.is_multiple_of(4);
         let says = std::env::var("SEED").is_ok();
         Run {
             random: Random(seed),
@@ -555,9 +557,11 @@ impl Run {
     /// Everything arrives, and the publisher serves all that is asked for.
     fn rest(&mut self) {
         self.come_to_rest();
-        // What a subscription lacks that the peer ended may still come for so long.
+        // What a subscription lacks that the peer ended may still come for so long, and what the peer didn't say of a group that
+        // was lost may still be said.
+        let has_unheard = std::mem::take(&mut self.world.publisher.has_unheard);
         let subs = &self.world.publisher.subs;
-        if subs.iter().any(|it| it.is_over && it.is_final) {
+        if has_unheard || subs.iter().any(|it| it.is_over && it.is_final) {
             self.now += 1000;
             self.tell(Input::Advance(self.now));
             self.come_to_rest();

@@ -934,6 +934,14 @@ impl Session {
             }
             self.streams.touch(at);
         }
+        if let Role::GroupIn(group) = &stream.role {
+            if !group.is_finished() {
+                // Its subscription may have waited for it.
+                if let Some((key, _)) = self.feed_of(group.subscription) {
+                    self.go_on(key);
+                }
+            }
+        }
         if stream.into_role().close(engine, 0).is_some() {
             // The driver never heard how its half ended, so the peer would wait for it.
             self.fail(SessionError::Internal);

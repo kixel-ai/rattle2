@@ -297,8 +297,9 @@ pub struct Replaced {
     /// What a request that waits had.
     held: Epoch,
     recording: Option<Recording>,
-    /// Whether the catalog did.
+    /// Whether the catalog did, and whether another broadcast had its publisher's next run before.
     is_failed: bool,
+    is_cut: bool,
 }
 
 const NAME: &[u8] = b"video";
@@ -310,7 +311,7 @@ impl Replaced {
         let mut rendition = Rendition::new(source(0, config), depth as u128, count);
         rendition.raise_target_duration(least);
         let held = rendition.epoch();
-        let mut it = Replaced { rendition, counts, depth, least, runs: 0, source: 0, held, recording: None, is_failed: false };
+        let mut it = Replaced { rendition, counts, depth, least, runs: 0, source: 0, held, recording: None, is_failed: false, is_cut: false };
         it.set_max_age(config);
         it
     }
@@ -403,7 +404,8 @@ impl Replaced {
     }
 
     pub fn fail_all(&mut self) {
-        self.is_failed = true;
+        // Nothing follows the catalog after a cut.
+        self.is_failed = self.is_failed || !self.is_cut;
         self.rendition.fail_all();
     }
 
@@ -412,6 +414,7 @@ impl Replaced {
     }
 
     pub fn cut(&mut self) {
+        self.is_cut = true;
         self.rendition.cut();
     }
 

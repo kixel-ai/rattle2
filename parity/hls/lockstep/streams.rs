@@ -13,7 +13,7 @@ use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 
 use super::super::rendition::{Demand, Rendition};
-use super::super::{Broadcaster, Kind, LowLatency};
+use super::super::{Broadcaster, Kind, LowLatency, log};
 use super::{Cursor, INTER, Viewer, legacy};
 use crate::server::Players;
 
@@ -395,7 +395,7 @@ impl Stream {
     ) {
         let name = format!("{change:?}");
         let name = name.split('(').next().unwrap_or_default();
-        super::super::log::note("change", 1, name);
+        log::note("change", 1, name);
         match change {
             Change::Track => {
                 let old = self.renditions[which].track;
@@ -659,17 +659,11 @@ fn stream(seed: u64) {
     }
     viewer.render();
     for (track, read) in stream.tracks.iter().zip(&viewer.read) {
-        super::super::log::note("track", *read as u64, &format!("{:?}", track.shape));
+        log::note("track", *read as u64, &format!("{:?}", track.shape));
     }
 }
 
 #[test]
 fn random_streams() {
-    let number =
-        |name, other| std::env::var(name).map_or(other, |it| it.parse().expect("a number"));
-    let first = number("SEED", 0);
-    for seed in first..first + number("STREAMS", 100) {
-        println!("seed {seed}");
-        stream(seed);
-    }
+    log::broadcasts(stream);
 }

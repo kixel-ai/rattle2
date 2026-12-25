@@ -387,7 +387,7 @@ mux-tests:
     rattle/snek.sh upstream parity/mux
     quest gate cargo test --manifest-path .tmp/mux/moq/rs/moq-mux/Cargo.toml --lib -- jitter::
 
-# Run moq-hls's own tests of its export, and this many random broadcasts through it, with rattle/hls_export beside each rendition: both have to list the same groups and write the same text. Prints what they compared, and why some renditions left the port behind.
+# Run moq-hls's own tests of its export, and this many random broadcasts through it, and as many that include others, with rattle/hls_export beside each: both have to list the same groups, write the same text and give a server's requests the same answers. Prints what they compared, and why some renditions left the port behind.
 hls-export-tests broadcasts="1000":
     rattle/snek.sh upstream parity/hls
     rm -f .tmp/hls/lockstep.tsv

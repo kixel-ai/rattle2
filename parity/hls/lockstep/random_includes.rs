@@ -14,7 +14,7 @@ use rand::rngs::StdRng;
 use rand::seq::IndexedRandom;
 use rand::{RngExt, SeedableRng};
 
-use super::super::super::{Broadcaster, Config, Include as At, Kind, driver, token};
+use super::super::super::{Broadcaster, Config, Include as At, Kind, driver, log, token};
 use super::super::Sources;
 
 /// What includes are called, some of which no URL can have.
@@ -336,18 +336,11 @@ async fn includes(seed: u64) {
 
 #[test]
 fn random_includes() {
-    let number = |name: &str| {
-        std::env::var(name)
-            .ok()
-            .map(|it| it.parse::<u64>().expect("a number"))
-    };
-    let first = number("SEED").unwrap_or(0);
-    for seed in first..first + number("STREAMS").unwrap_or(100) {
+    log::broadcasts(|seed| {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .start_paused(true)
             .build();
-        println!("SEED={seed}");
         runtime.expect("a runtime").block_on(includes(seed));
-    }
+    });
 }

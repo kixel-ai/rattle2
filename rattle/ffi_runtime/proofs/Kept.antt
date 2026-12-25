@@ -4,7 +4,6 @@ mod Kept {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, suc, ◌≤◌
 from Rattle.core.specs.Cells.Counting {𝓁} use halved_times
 from RattleContracts.Threads.Keys {𝓁} use key
-from RattleOwnership.Atom {𝓁} use is_atom_alive
 from RattleSep.Statements.Effects {𝓁} use addressing_part
 use Rattle.alloc.contracts {𝓁} as alloc
 from Rattle.alloc.specs.Heap use allocation
@@ -25,7 +24,8 @@ use Rattle.ffi_runtime.contracts {𝓁} as contracts
 use Rattle.ffi_runtime.crate.goals {𝓁} as goals
 use Rattle.ffi_runtime.crate.src
 from Rattle.ffi_runtime.specs.Kept use Place, holding, keeps, kept_definition, lends, lent_definition, read
-from Rattle.ffi_runtime.specs.Life use Id, atom_of, counter_of, ended_definition, lasting, piece_definition
+from Rattle.ffi_runtime.specs.Life use
+    as_now, atom_in, counter_in, ended_definition, is_going_on, lasting, name_in, now_in, piece_definition
 use Rattle.ffi_runtime.types {𝓁} as types
 from Rattle.std.specs.Lemmas.Threadless {𝓁} use in_std
 from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
@@ -40,10 +40,10 @@ from RattleDescriptions.Reader use AgreeBelow, model_size
 from RattleLanguage.Types use Concrete
 from RattleLanguage.Value use Pointer, Value, aggregate, ptr, to_values
 from RattleOwnership.Alive {𝓁} use alive
-from RattleOwnership.Formula {𝓁} use Definition, fatom, fdead, fown, fpoints
+from RattleOwnership.Formula {𝓁} use Definition, fdead, fown, fpoints, fvariable
 from RattleOwnership.Formula.Forms {𝓁} use flent_place
 from RattleOwnership.Meaning {𝓁} use defining, mean, own, shared
-from RattleOwnership.Model use Model, left_of, nil, number, number_of, pair, right_of
+from RattleOwnership.Model use Model, left_of, number, number_of, pair, right_of
 from RattleOwnership.Name {𝓁} use Name, concrete_of, elastic, item
 from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
@@ -108,7 +108,7 @@ value_agrees : {T : Type 0} {limit : ℕ} {f g : Model → T}
     → AgreeBelow limit f g → AgreeBelow limit (read f) (read g)
 value_agrees agrees = record {
   on = λ m small.
-      ap (λ value. record { id = left_of m; value = value })
+      ap (λ value. record { atom = name_in m; value = value })
         (agrees.on (right_of m) (omega (small, right_is_smaller m)));
 }
 
@@ -156,7 +156,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
 
     lent_twice : (m : Model) (v : Value) → is_lent m v ⊢ is_lent m v ∗ is_lent m v
     lent_twice m v = for_each λ z.
-        shared_twice lent_of (lasting (left_of m)) (right_of m) z.0.0
+        shared_twice lent_of (lasting (name_in m)) (right_of m) z.0.0
         ⨾ mono (choosing _ z itself) (choosing _ z itself)
 
     lent_copies : CopyLaws lent_name
@@ -233,7 +233,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           let instance calm = entered B t suits
           let T = x.T.name
           let m = left_of a.models
-          let id = left_of (left_of (right_of a.models))
+          let atom = left_of (right_of a.models)
           let Self = concrete_of (types.kept-Kept-name T)
           have [ "pre" ] [ "value" ] (first _ ⨾ first _)
           past_copies refl
@@ -250,7 +250,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           naming_latest_pointer refl λ typed. typed
           past_copies refl
           assigning refl
-          let ν = lasting id
+          let ν = lasting (number_of atom)
           have [ "place" ] [ "place" ] (place_lent m p T)
           update [ "place" ] [ "borrow", "lender" ] (lend emp ν (flent_place T whole m p))
           update [ "borrow" ] [ "shared" ] (share emp ν T whole m p)
@@ -264,7 +264,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
               ((contracts.kept-impl-Kept-T-new-contract.at_generics S.declarations x).callable.stated
                 a.ghost).result
           let LentSelf = concrete_of (types.kept-Lent-name T)
-          let one = pair id m
+          let one = pair atom m
           let both = variant 0 [ one, one ]
           leaving [ "lender", "block", "shared" ] refl (
               choosing _ both (
@@ -304,13 +304,13 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
               first _
               ⨾ mono
                   (owned_out (kept_means (has contracts.kept-Kept-ownership refl) T) Self m (first_value a.values))
-                  (first _ ⨾ owned_out ended_is _ _ _ ⨾ along (λ (id : Id). mean (fdead (lasting id))) facts.1.0))
+                  (first _ ⨾ owned_out ended_is _ _ _ ⨾ along (λ atom. mean (fdead (lasting atom))) facts.1.0))
           z ← obtain "kept" itself
           let p = z.0
           rewriting 0 refl (sym z.1)
           have [ "kept" ] [ "lender", "block" ] itself
           update [ "lender", "dead" ] [ "place", "_" ] (
-              take_back emp 0 (lasting (left_of m)) (flent_place T whole (right_of m) p))
+              take_back emp 0 (lasting (name_in m)) (flent_place T whole (right_of m) p))
           have [ "place" ] [ "place" ] (lent_place (right_of m) p T)
           past_copies refl
           assigning refl
@@ -330,29 +330,31 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
               choosing _ o.0 (with_clause λ _. ap (x.T.decode _) is_value))
 
   -- Whoever may read a piece knows that its life lasts as long.
-  piece_shares : Means types.life-Piece-head.id (arguments_of types.life-Piece-name) piece_definition
-      → (i : Id) (l : Pointer) (ϝ κ : Lifetime) (b : Name) (β : Lifetime)
+  piece_shares : (m : Model) (l : Pointer) (ϝ κ : Lifetime) (b : Name) (β : Lifetime)
       → Means types.life-Piece-head.id b piece_definition
-      → Shares (item (concrete_of types.life-Piece-name) types.life-Piece-head.id b) piece_definition ϝ κ β i l
-          (included κ (lasting i))
-  piece_shares _ i l ϝ κ b β below =
+      → Shares (item (concrete_of types.life-Piece-name) types.life-Piece-head.id b) piece_definition ϝ κ β m l
+          (included κ (lasting (atom_in (now_in m))))
+  piece_shares m l ϝ κ b β below =
       let Self = concrete_of types.life-Piece-name in
       let T = item Self types.life-Piece-head.id b in
+      let atom = atom_in (now_in m) in
+      let counter = counter_in (now_in m) in
       record {
         begins = λ r G σ lasts _. by do
           begin [ "borrow", "alive" ]
-          update [ "borrow", "alive" ] [ "all" ] (freeze_bytes G σ T r i l lasts)
+          update [ "borrow", "alive" ] [ "all" ] (freeze_bytes G σ T r m l lasts)
           v ← obtain "all" itself
           _ ← obtain "all" itself
           have [ "all" ] [ "_", "borrow", "alive" ] itself
-          update [ "borrow", "alive" ] [ "opened", "piece" ] (borrow_open G σ (fown T i v) lasts)
-          k ← obtain "piece" (owned_out below Self i v)
-          have [ "piece" ] [ "atom", "key" ] itself
-          update [ "opened", "atom", "key" ] [ "atom", "_", "alive" ] (
-              lend_one G (key (counter_of i) 0 k) σ (fown T i v)
-                (fatom (is_atom_alive (atom_of i) λ _. halved_times (suc k))) (⊑_refl {α = β})
-                (choosing _ k itself ⨾ owned_in below Self i v))
-          update [ "atom" ] [ "included" ] (outlives G β (atom_of i) λ _. halved_times (suc k))
+          update [ "borrow", "alive" ] [ "opened", "piece" ] (borrow_open G σ (fown T m v) lasts)
+          k ← obtain "piece" (owned_out below Self m v)
+          have [ "piece" ] [ "atom", "name", "key" ] (assoc _ _ _)
+          let share = halved_times (suc k)
+          let rest = mean (fvariable (name_in m) share (as_now atom counter)) ∗ key counter 0 k
+          update [ "opened", "atom", "name", "key" ] [ "atom", "_", "alive" ] (
+              lend_one G rest σ (fown T m v) (is_going_on atom share) (⊑_refl {α = β})
+                (assoc' _ _ _ ⨾ choosing _ k itself ⨾ owned_in below Self m v))
+          update [ "atom" ] [ "included" ] (outlives G β atom λ _. share)
           finish [ "included", "alive" ] itself;
         begins_pinned = tt;
         twice = included_twice _ _;
@@ -389,9 +391,9 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           assigning refl
           let live = ⊑_trans lasts (meet_left κ _)
           update [ "piece", "alive" ] [ "included", "alive" ] (
-              look_at piece_is (concrete_of types.life-Piece-name) τ i (pointer_of q) (included κ (lasting i)) live
-                (piece_shares piece_is i (pointer_of q) τ.lifetime κ))
-          have [ "included" ] [ "included" ] (along (λ (one : Id). included κ (lasting one)) facts.1.0)
+              look_at piece_is (concrete_of types.life-Piece-name) τ i (pointer_of q) (included κ (lasting (atom_in (now_in i)))) live
+                (piece_shares i (pointer_of q) τ.lifetime κ))
+          have [ "included" ] [ "included" ] (along (λ atom. included κ (lasting atom)) facts.1.0)
           have [ "included", "lent" ] [ "lent" ] (shared_included _ _ _ _ _)
           addressing_part refl refl z.0.1
           returning refl

@@ -1,6 +1,7 @@
 -- What a `Kept` and a `Lent` own. Both speak of a place that is lent for as long as their `Life` lasts.
+from Prim.Native.Nat use ℕ
 from Rattle.alloc.specs.Heap use allocation
-from Rattle.ffi_runtime.specs.Life use Id, lasting
+from Rattle.ffi_runtime.specs.Life use lasting, name_in
 from RattleAssertions.Shares use whole
 from RattleLanguage.Types use Concrete, Declarations
 from RattleLanguage.Value use Pointer, Value, aggregate, ptr, to_values
@@ -15,13 +16,13 @@ from std.List use [], ◌∷◌
 from std.Option use none
 from std.Path use ◌≡◌
 
--- What a clause sees: for which `Life` it is lent, and the value.
+-- What a clause sees: for which lifetime it is lent, and the value.
 pub record Term (T : Type 0) : Type 0 where
-  pub id : Id
+  pub atom : ℕ
   pub value : T
 
 abbrev pub read : {T : Type 0} (decode : Model → T) (model : Model) → Term T
-read decode model = record { id = left_of model; value = decode (right_of model) }
+read decode model = record { atom = name_in model; value = decode (right_of model) }
 
 abbrev pub holding : Concrete → Pointer → Value
 holding self p = aggregate self 0 (to_values [ ptr p ])
@@ -40,7 +41,7 @@ mod _ ⦃D : Declarations⦄ where
 mod _ {𝓁} ⦃D : Declarations⦄ where
   -- The way to get the value back once its life is over, and its memory.
   abbrev pub keeps : Name {𝓁} → Model → Pointer → Formula {𝓁}
-  keeps T m p = flender 0 (lasting (left_of m)) (flent_place T whole (right_of m) p) ⋆ allocation T p 1
+  keeps T m p = flender 0 (lasting (name_in m)) (flent_place T whole (right_of m) p) ⋆ allocation T p 1
 
   abbrev pub kept_definition : Concrete → Name {𝓁} → Definition {𝓁}
   kept_definition self T = record {
@@ -50,7 +51,7 @@ mod _ {𝓁} ⦃D : Declarations⦄ where
   }
 
   abbrev pub lends : Name {𝓁} → Model → Pointer → Formula {𝓁}
-  lends U m p = fshared U (lasting (left_of m)) (right_of m) p
+  lends U m p = fshared U (lasting (name_in m)) (right_of m) p
 
   abbrev pub lent_definition : Concrete → Name {𝓁} → Definition {𝓁}
   lent_definition self U = record {

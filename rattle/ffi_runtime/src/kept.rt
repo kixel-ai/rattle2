@@ -1,15 +1,15 @@
-//! Values that stay where they are while a `Life` lasts, and `&`s to them that aren't tied to any scope.
+//! Values that stay where they are while a lifetime lasts, and `&`s to them that aren't tied to any scope.
 //!
-//! `Kept::end` gives the value back, and needs its `Life` to be over. So nobody reads a part of a value that somebody
+//! `Kept::end` gives the value back, and needs its lifetime to be `Ended`. So nobody reads a part of a value that somebody
 //! changes, moves or drops. All that the functions do at run time is to pass a pointer on.
 
 ghost { use Rattle.core.specs.Traits.Clone as clone };
 
-use crate::life::{Ended, Life, Piece};
+use crate::life::{Ended, Idle, Piece};
 use std::boxed::Box;
 use std::marker::Owns;
 
-/// It is linear: only `end` takes it apart, once its `Life` is over.
+/// It is linear: only `end` takes it apart, once its lifetime is over.
 pub struct Kept<T>(*mut T);
 
 unsafe impl<T> Owns for Kept<T> {
@@ -50,8 +50,8 @@ impl<U> Clone for Lent<U> {
 impl<T> Kept<T> {
     #[inline]
     #[total]
-    pub fn new(value: Box<T>, life: &Life) -> (Kept<T>, Lent<T>)
-        ensures keeps { result.0 ≡ record { id = life.now.id; value = value } }
+    pub fn new(value: Box<T>, idle: &Idle) -> (Kept<T>, Lent<T>)
+        ensures keeps { result.0 ≡ record { atom = idle.now; value = value } }
         ensures lends { result.1 ≡ result.0 }
     {
         let place = unsafe { Box::into_raw_linear(value) };
@@ -61,7 +61,7 @@ impl<T> Kept<T> {
     #[inline]
     #[total]
     pub fn end(self, ended: Ended) -> Box<T>
-        requires { ended ≡ self.id }
+        requires { ended ≡ self.atom }
         ensures { result ≡ self.value }
     {
         let Ended(_) = ended;
@@ -74,7 +74,7 @@ impl<U> Lent<U> {
     #[inline]
     #[total]
     pub fn get<'a>(self, piece: &'a Piece) -> &'a U
-        requires { piece.now ≡ self.id }
+        requires { piece.now.atom ≡ self.atom }
         ensures { result.now ≡ self.value }
     {
         unsafe { &*self.0 }

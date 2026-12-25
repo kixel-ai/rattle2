@@ -1,186 +1,362 @@
--- `Life`, by hand: the four functions that do nothing but take a step of the lifetime logic.
+-- `life.rt`, by hand: functions that do nothing but take a step of the lifetime logic.
 from RattleGenerated.Prelude use ThisTarget
 mod Life {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, suc, ◌+◌
-from Rattle.core.specs.Cells.Counting {𝓁} use fcounted, fpool
+from Rattle.core.specs.Cells.Counting {𝓁} use fpool
 from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use
     Means, as_tuple, owned_in, owned_out, tuple_in, tuple_parts, without_parameters
-from Rattle.core.specs.Lemmas.Threads.Counting {𝓁} use all_back, count_down, count_up, new_counter, none_out, piece
+from Rattle.core.specs.Lemmas.Threads.Counting {𝓁} use
+    all_back, count_down, count_up, new_counter, none_out, some_left
 from Rattle.core.specs.Lemmas.Threads.Threadless {𝓁} use in_pool
 from Rattle.core.specs.Lemmas.Written use asked_possible, with_clause
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use with_plain
 use Rattle.ffi_runtime.contracts {𝓁} as contracts
-use Rattle.ffi_runtime.crate.contracts {𝓁} as private_contracts
 use Rattle.ffi_runtime.crate.goals {𝓁} as goals
 use Rattle.ffi_runtime.crate.src
 from Rattle.ffi_runtime.specs.Life use
-    Id, atom_of, counter_of, ended_definition, in_part, lasting, life_definition, piece_definition
+    a_piece, as_now, atom_in, counter_in, ended_definition, going_on, idle_definition, in_part, is_going_on, lasting,
+    life_definition, name_in, now_in, out_in, piece_definition, vacant_definition
 use Rattle.ffi_runtime.types {𝓁} as types
-from RattleAssertions.Assertion {𝓁} use Resources, ◌⊢◌
+from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
+from RattleAssertions.Derived {𝓁} use never
+from RattleAssertions.Quantifiers use truth
+from RattleAssertions.Shares use Share, whole
 from RattleContracts.Steps use implementing
 from RattleContracts.Steps {𝓁, 𝓁} use leaving
 from RattleDescriptions.DataType {𝓁} use fields_use, structure_in
 from RattleLanguage.Value use aggregate, to_values
+from RattleOwnership.Formula {𝓁} use fvariable
 from RattleOwnership.Meaning {𝓁} use defining, mean
-from RattleOwnership.Model use Model, left_of, number, number_of, pair, right_of
+from RattleOwnership.Model use Model, left_of, nil, number, number_of, pair, right_of
 from RattleOwnership.Name {𝓁} use concrete_of
 from RattleOwnership.References use variant
 from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
-from RattleOwnership.Stored.Setting {𝓁} use Defines
-from RattleOwnership.Values use first_value
+from RattleOwnership.Values use first_value, other_values
+from RattleSep.Derived {𝓁} use anything
+from RattleSep.Ghost {𝓁} use agree, change, exclusive, halve, rejoin
 from RattleSep.Obtaining use learn
 from RattleSep.Statements.Copies {𝓁} use past_copies
 from RattleSep.Statements.Steps {𝓁} use assigning, returning
 from RattleSpecs.Contract {𝓁} use the_logic
-from RattleSpecs.Proofs.SepAssertion {𝓁} use alone, along, first, itself, mono, second, under, ◌⨾◌
+from RattleSpecs.Proofs.SepAssertion {𝓁} use
+    alone, along, assoc, assoc', comm, first, forget, itself, mono, second, under, ◌⨾◌
 from RattleSpecs.Proofs.SepObtaining use obtain
-from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, for_each_beside, give
 from RattleSpecs.Proofs.SepScript {𝓁} use basic, have, update, ◌>>=◌, ◌>>◌
 from RattleStatements.Proofs.Calls {𝓁} use goal_contract, known_by
 from RattleTypes.Alive {𝓁} use atom_ends, atom_join, atom_split, dead_by_atom
-from RattleTypes.Builtin.Owned {𝓁} use data_in
+from RattleTypes.Builtin.Owned {𝓁} use data_in, interchange
 from RattleTypes.Rules.Borrows {𝓁} use ghost
 from RattleTypes.Rules.Inclusion {𝓁} use Fractional
-from RattleTypes.Rules.Loans {𝓁} use new_atom
+from RattleTypes.Rules.Loans {𝓁} use new_atom, new_variable
 from RattleTypes.Rules.Threadless {𝓁} use by_shape
 from RattleTyping.Givens {𝓁} use use_among
+from native.Decide use ℕ_discrete
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌∷◌
 from std.Option use none
 from std.Path use ap, refl, ◌≡◌
 
-pub life-Life-threads-by_hand : goals.life-Life-threads
-life-Life-threads-by_hand _ K _ =
-    let pool = λ (id : Id) (out : List Bool) (i : ℕ).
-        in_pool {K = K} (in_part id) (counter_of id) out i λ _. hlevel by_shape in
-    (hlevel (by_shape, pool), λ _. hlevel (by_shape, pool), hlevel (by_shape, pool))
+pub life-Vacant-threads-by_hand : goals.life-Vacant-threads
+life-Vacant-threads-by_hand _ _ _ = (hlevel by_shape, λ _. hlevel by_shape, hlevel by_shape)
 
-pub life-Piece-threads-by_hand : goals.life-Piece-threads
-life-Piece-threads-by_hand _ _ _ =
-    (hlevel by_shape, λ _. hlevel by_shape, hlevel by_shape)
+pub life-Idle-threads-by_hand : goals.life-Idle-threads
+life-Idle-threads-by_hand _ _ _ = (hlevel by_shape, λ _. hlevel by_shape, hlevel by_shape)
 
 pub life-Ended-threads-by_hand : goals.life-Ended-threads
-life-Ended-threads-by_hand _ _ _ =
-    (hlevel by_shape, λ _. hlevel by_shape, hlevel by_shape)
+life-Ended-threads-by_hand _ _ _ = (hlevel by_shape, λ _. hlevel by_shape, hlevel by_shape)
+
+pub life-Piece-threads-by_hand : goals.life-Piece-threads
+life-Piece-threads-by_hand _ _ _ = (hlevel by_shape, λ _. hlevel by_shape, hlevel by_shape)
+
+pub life-Life-threads-by_hand : goals.life-Life-threads
+life-Life-threads-by_hand _ K _ =
+    let pool = λ (name atom counter : ℕ) (out : List Bool) (i : ℕ).
+        in_pool {K = K} (in_part name atom counter) counter out i λ _. hlevel by_shape in
+    (hlevel (by_shape, pool), λ _. hlevel (by_shape, pool), hlevel (by_shape, pool))
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
-  parts : (id : Id) → Fractional (in_part id)
-  parts id = record {
-    split = λ r. atom_split (atom_of id) λ _. r;
-    join = λ r. atom_join (atom_of id) λ _. r;
+  parts : (name atom counter : ℕ) → Fractional (in_part name atom counter)
+  parts name atom counter = record {
+    split = λ r. mono (atom_split atom λ _. r) (halve _ name r _) ⨾ interchange _ _ _ _;
+    join = λ r. interchange _ _ _ _ ⨾ mono (atom_join atom λ _. r) (rejoin _ name r _);
   }
 
   -- A definition's own reading of what it owns, which for these is the same.
-  pool_in : (id : Id) (out : List Bool) (i : ℕ)
-      → let pool = fpool (in_part id) (counter_of id) out i in mean pool ⊢ defining pool
-  pool_in _ [] _ = itself
-  pool_in id (true ∷ rest) i = pool_in id rest (suc i)
-  pool_in id (false ∷ rest) i = mono itself (pool_in id rest (suc i))
+  pool_in : (name atom counter : ℕ) (out : List Bool) (i : ℕ)
+      → let pool = fpool (in_part name atom counter) counter out i in mean pool ⊢ defining pool
+  pool_in _ _ _ [] _ = itself
+  pool_in name atom counter (true ∷ rest) i = pool_in name atom counter rest (suc i)
+  pool_in name atom counter (false ∷ rest) i = mono itself (pool_in name atom counter rest (suc i))
 
-  counted_in : (id : Id) (n : ℕ)
-      → let all = fcounted (in_part id) (counter_of id) n in mean all ⊢ defining all
-  counted_in id n = for_each λ z. choosing _ z (pool_in id z.0 0)
+  life_in : (name atom counter out : ℕ)
+      → mean (going_on name atom counter out) ⊢ defining (going_on name atom counter out)
+  life_in name atom counter _ = for_each λ z. choosing _ z (pool_in name atom counter z.0 0)
+
+  two_names : (name other : ℕ) (share : Share) (x y : Model)
+      → mean (fvariable name whole x) ∗ mean (fvariable other share y) ⊢ truth (name ≡ other → ⊥)
+  two_names name other share x y = elim (ℕ_discrete name other) [
+    | yes e ↦
+        mono (along (λ n. mean (fvariable n whole x)) e) itself ⨾ exclusive _ other share x y ⨾ anything
+    | no differs ↦ forget ⨾ give differs
+  ]
+
+  name_is_taken : (name other atom counter : ℕ) (x : Model)
+      → mean (fvariable name whole x) ∗ mean (a_piece other atom counter) ⊢ truth (name ≡ other → ⊥)
+  name_is_taken name other atom counter x =
+      comm _ _
+      ⨾ for_each_beside _ _ λ i. comm _ _ ⨾ mono itself (first _ ⨾ second _) ⨾ two_names name other _ x _
+
+  -- Any piece of a name says the same as its life does.
+  same_now : (name atom counter out of_piece in_piece : ℕ)
+      → mean (going_on name atom counter out) ∗ mean (a_piece name of_piece in_piece)
+        ⊢ truth (as_now of_piece in_piece ≡ as_now atom counter)
+  same_now name atom counter out of_piece in_piece =
+      mono (some_left (parts name atom counter) counter out) itself
+      ⨾ for_each_beside _ _ λ r. comm _ _
+      ⨾ for_each_beside _ _ λ i. mono (first _ ⨾ second _) (second _) ⨾ agree _ name _ r _ _
+
+  pub life-impl-Vacant-new-by_hand : goals.life-impl-Vacant-new
+  life-impl-Vacant-new-by_hand G B x uses _ _ =
+      let K = known_by G B.callees goals.life-impl-Vacant-new-uses uses in
+      let has = use_among G B.callees goals.life-impl-Vacant-new-uses uses in
+      implementing src.life-impl-Vacant-new [] (goal_contract contracts.life-impl-Vacant-new-contract none B x) K refl refl λ g _ _ _ _. do
+        let vacant =
+            without_parameters types.life-Vacant-head (λ _. vacant_definition) (has contracts.life-Vacant-ownership refl)
+        update [] [ "name" ] (ghost _ (new_variable nil))
+        name ← obtain "name" itself
+        assigning refl
+        assigning refl
+        past_copies refl
+        returning refl
+        leaving [ "name" ] refl
+            (choosing _ (number name) (choosing _ nil itself ⨾ owned_in vacant _ _ _ ⨾ with_plain λ _. tt))
+
+  pub life-impl-Vacant-apart-by_hand : goals.life-impl-Vacant-apart
+  life-impl-Vacant-apart-by_hand G B x uses _ _ =
+      let K = known_by G B.callees goals.life-impl-Vacant-apart-uses uses in
+      let has = use_among G B.callees goals.life-impl-Vacant-apart-uses uses in
+      implementing src.life-impl-Vacant-apart [] (goal_contract contracts.life-impl-Vacant-apart-contract none B x) K refl refl λ g _ _ _ _. do
+        let vacant =
+            without_parameters types.life-Vacant-head (λ _. vacant_definition) (has contracts.life-Vacant-ownership refl)
+        let one = left_of g.0.models
+        let other = left_of (right_of g.0.models)
+        have [ "pre" ] [ "one", "other" ]
+            (first _ ⨾ mono (owned_out vacant _ _ _) (first _ ⨾ owned_out vacant _ _ _))
+        last ← obtain "one" itself
+        other_last ← obtain "other" itself
+        differ ← learn [ "one", "other" ] (two_names (number_of one) (number_of other) whole last other_last)
+        past_copies refl
+        assigning refl
+        returning refl
+        let Result =
+            ((contracts.life-impl-Vacant-apart-contract.at_generics S.declarations x).callable.stated g.0.ghost).result
+        let both = variant 0 [ one, other ]
+        leaving [ "one", "other" ] refl (
+            choosing _ both (
+              mono (choosing _ last itself ⨾ owned_in vacant _ _ _) (choosing _ other_last itself ⨾ owned_in vacant _ _ _ ⨾ alone)
+              ⨾ data_in ⦃B = G.runtime.builtins⦄
+                  (structure_in (as_tuple Result 2) S.declarations (tuple_parts Result).1) both
+                  (aggregate (concrete_of Result) 0 (to_values [ first_value g.0.values, first_value (other_values g.0.values) ])) refl
+              ⨾ tuple_in Result 2 (has (fields_use (as_tuple Result 2)) refl) both _
+              ⨾ with_clause λ _. record { same = (refl, refl); apart = differ }))
+
+  pub life-impl-Vacant-beside-by_hand : goals.life-impl-Vacant-beside
+  life-impl-Vacant-beside-by_hand G B x uses _ _ =
+      let K = known_by G B.callees goals.life-impl-Vacant-beside-uses uses in
+      let has = use_among G B.callees goals.life-impl-Vacant-beside-uses uses in
+      implementing src.life-impl-Vacant-beside [] (goal_contract contracts.life-impl-Vacant-beside-contract none B x) K refl refl λ g _ _ _ _. do
+        let vacant =
+            without_parameters types.life-Vacant-head (λ _. vacant_definition) (has contracts.life-Vacant-ownership refl)
+        let piece =
+            without_parameters types.life-Piece-head (λ _. piece_definition) (has contracts.life-Piece-ownership refl)
+        let one = left_of g.0.models
+        let piece_m = left_of (right_of g.0.models)
+        have [ "pre" ] [ "one", "piece" ]
+            (first _ ⨾ mono (owned_out vacant _ _ _) (first _ ⨾ owned_out piece _ _ _))
+        last ← obtain "one" itself
+        differ ← learn [ "one", "piece" ]
+            (name_is_taken (number_of one) (name_in piece_m) (atom_in (now_in piece_m)) (counter_in (now_in piece_m)) last)
+        past_copies refl
+        assigning refl
+        returning refl
+        let Result =
+            ((contracts.life-impl-Vacant-beside-contract.at_generics S.declarations x).callable.stated g.0.ghost).result
+        let both = variant 0 [ one, piece_m ]
+        leaving [ "one", "piece" ] refl (
+            choosing _ both (
+              mono (choosing _ last itself ⨾ owned_in vacant _ _ _) (owned_in piece _ _ _ ⨾ alone)
+              ⨾ data_in ⦃B = G.runtime.builtins⦄
+                  (structure_in (as_tuple Result 2) S.declarations (tuple_parts Result).1) both
+                  (aggregate (concrete_of Result) 0 (to_values [ first_value g.0.values, first_value (other_values g.0.values) ])) refl
+              ⨾ tuple_in Result 2 (has (fields_use (as_tuple Result 2)) refl) both _
+              ⨾ with_clause λ _. record { same = (refl, refl); apart = differ }))
+
+  pub life-impl-Idle-new-by_hand : goals.life-impl-Idle-new
+  life-impl-Idle-new-by_hand G B x uses _ _ =
+      let K = known_by G B.callees goals.life-impl-Idle-new-uses uses in
+      let has = use_among G B.callees goals.life-impl-Idle-new-uses uses in
+      implementing src.life-impl-Idle-new [] (goal_contract contracts.life-impl-Idle-new-contract none B x) K refl refl λ g _ _ _ _. do
+        let idle =
+            without_parameters types.life-Idle-head (λ _. idle_definition) (has contracts.life-Idle-ownership refl)
+        update [] [ "atom" ] (ghost _ new_atom)
+        atom ← obtain "atom" itself
+        assigning refl
+        assigning refl
+        past_copies refl
+        returning refl
+        leaving [ "atom" ] refl
+            (choosing _ (number atom) (owned_in idle _ _ _ ⨾ with_plain λ _. tt))
+
+  pub life-impl-Idle-end-by_hand : goals.life-impl-Idle-end
+  life-impl-Idle-end-by_hand G B x uses _ _ =
+      let K = known_by G B.callees goals.life-impl-Idle-end-uses uses in
+      let has = use_among G B.callees goals.life-impl-Idle-end-uses uses in
+      implementing src.life-impl-Idle-end [] (goal_contract contracts.life-impl-Idle-end-contract none B x) K refl refl λ g _ _ _ _. do
+        let idle =
+            without_parameters types.life-Idle-head (λ _. idle_definition) (has contracts.life-Idle-ownership refl)
+        let ended =
+            without_parameters types.life-Ended-head (λ _. ended_definition) (has contracts.life-Ended-ownership refl)
+        have [ "pre" ] [ "atom" ] (first _ ⨾ first _ ⨾ owned_out idle _ _ _)
+        update [ "atom" ] [ "dead" ] (basic (atom_ends _ ⨾ under (dead_by_atom _ [])))
+        past_copies refl
+        assigning refl
+        assigning refl
+        past_copies refl
+        returning refl
+        leaving [ "dead" ] refl (choosing _ (left_of g.0.models) (owned_in ended _ _ _ ⨾ with_clause λ _. refl))
 
   pub life-impl-Life-new-by_hand : goals.life-impl-Life-new
   life-impl-Life-new-by_hand G B x uses _ _ =
       let K = known_by G B.callees goals.life-impl-Life-new-uses uses in
       let has = use_among G B.callees goals.life-impl-Life-new-uses uses in
-      implementing src.life-impl-Life-new []
-        (goal_contract contracts.life-impl-Life-new-contract none B x) K refl refl
-        λ g _ _ _ _. do
-          let it = without_parameters types.life-Life-head (λ _. life_definition) (has contracts.life-Life-ownership refl)
-          update [] [ "atom" ] (ghost _ new_atom)
-          ν ← obtain "atom" itself
-          update [] [ "keys" ] (new_counter _)
-          γ ← obtain "keys" itself
-          let id : Id = pair (number ν) (number γ)
-          have [ "atom", "keys" ] [ "life" ] (none_out (in_part id) γ)
-          assigning refl
-          assigning refl
-          past_copies refl
-          returning refl
-          leaving [ "life" ] refl
-              (choosing _ (pair id (number 0)) (counted_in id 0 ⨾ owned_in it _ _ _ ⨾ with_clause λ _. refl))
+      implementing src.life-impl-Life-new [] (goal_contract contracts.life-impl-Life-new-contract none B x) K refl refl λ g _ _ _ _. do
+        let vacant =
+            without_parameters types.life-Vacant-head (λ _. vacant_definition) (has contracts.life-Vacant-ownership refl)
+        let idle =
+            without_parameters types.life-Idle-head (λ _. idle_definition) (has contracts.life-Idle-ownership refl)
+        let life =
+            without_parameters types.life-Life-head (λ _. life_definition) (has contracts.life-Life-ownership refl)
+        let name = number_of (left_of g.0.models)
+        let atom = number_of (left_of (right_of g.0.models))
+        have [ "pre" ] [ "name", "atom" ]
+            (first _ ⨾ mono (owned_out vacant _ _ _) (first _ ⨾ owned_out idle _ _ _))
+        last ← obtain "name" itself
+        update [] [ "keys" ] (new_counter _)
+        counter ← obtain "keys" itself
+        let now = as_now atom counter
+        update [ "name" ] [ "name" ] (basic (change _ name last now))
+        have [ "atom", "name", "keys" ] [ "life" ] (assoc' _ _ _ ⨾ none_out (in_part name atom counter) counter)
+        past_copies refl
+        assigning refl
+        assigning refl
+        returning refl
+        leaving [ "life" ] refl (
+            choosing _ (pair (number name) (pair now (number 0)))
+              (life_in name atom counter 0 ⨾ owned_in life _ _ _ ⨾ with_clause λ _. refl))
+
+  pub life-impl-Life-rest-by_hand : goals.life-impl-Life-rest
+  life-impl-Life-rest-by_hand G B x uses _ _ =
+      let K = known_by G B.callees goals.life-impl-Life-rest-uses uses in
+      let has = use_among G B.callees goals.life-impl-Life-rest-uses uses in
+      implementing src.life-impl-Life-rest [] (goal_contract contracts.life-impl-Life-rest-contract none B x) K refl refl λ g _ _ _ _. do
+        let vacant =
+            without_parameters types.life-Vacant-head (λ _. vacant_definition) (has contracts.life-Vacant-ownership refl)
+        let idle =
+            without_parameters types.life-Idle-head (λ _. idle_definition) (has contracts.life-Idle-ownership refl)
+        let life =
+            without_parameters types.life-Life-head (λ _. life_definition) (has contracts.life-Life-ownership refl)
+        let m = left_of g.0.models
+        let now = now_in m
+        facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+        have [ "pre" ] [ "atom", "name" ] (
+            first _ ⨾ first _ ⨾ owned_out life _ _ _
+            ⨾ along (λ n. mean (going_on (name_in m) (atom_in now) (counter_in now) n)) facts.1.0
+            ⨾ all_back (parts (name_in m) (atom_in now) (counter_in now)) (counter_in now))
+        past_copies refl
+        assigning refl
+        assigning refl
+        assigning refl
+        assigning refl
+        assigning refl
+        returning refl
+        let Result =
+            ((contracts.life-impl-Life-rest-contract.at_generics S.declarations x).callable.stated g.0.ghost).result
+        let both = variant 0 [ number (name_in m), number (atom_in now) ]
+        leaving [ "name", "atom" ] refl (
+            choosing _ both (
+              mono (choosing _ (as_now (atom_in now) (counter_in now)) itself ⨾ owned_in vacant _ _ _) (owned_in idle _ _ _ ⨾ alone)
+              ⨾ data_in ⦃B = G.runtime.builtins⦄
+                  (structure_in (as_tuple Result 2) S.declarations (tuple_parts Result).1) both
+                  (aggregate (concrete_of Result) 0 (to_values [ _, _ ])) refl
+              ⨾ tuple_in Result 2 (has (fields_use (as_tuple Result 2)) refl) both _
+              ⨾ with_clause λ _. (refl, refl)))
 
   pub life-impl-Life-split-by_hand : goals.life-impl-Life-split
   life-impl-Life-split-by_hand G B x uses _ _ =
       let K = known_by G B.callees goals.life-impl-Life-split-uses uses in
       let has = use_among G B.callees goals.life-impl-Life-split-uses uses in
-      implementing src.life-impl-Life-split []
-        (goal_contract private_contracts.life-impl-Life-split-contract none B x) K refl refl
-        λ g _ _ _ _. do
-          let it = without_parameters types.life-Life-head (λ _. life_definition) (has contracts.life-Life-ownership refl)
-          let piece_is = without_parameters types.life-Piece-head (λ _. piece_definition) (has contracts.life-Piece-ownership refl)
-          let Result =
-              ((private_contracts.life-impl-Life-split-contract.at_generics S.declarations x).callable.stated
-                g.0.ghost).result
-          let m = left_of g.0.models
-          let id = left_of m
-          let out = number_of (right_of m)
-          have [ "pre" ] [ "life" ] (first _ ⨾ first _ ⨾ owned_out it _ _ _)
-          have [ "life" ] [ "life", "piece" ] (count_up (parts id) (counter_of id) out)
-          let both = variant 0 [ pair id (number (suc out)), id ]
-          let one_more : suc out ≡ out + 1 = omega
-          past_copies refl
-          assigning refl
-          assigning refl
-          assigning refl
-          past_copies refl
-          returning refl
-          leaving [ "life", "piece" ] refl (
-              choosing _ both (
-                mono (counted_in id (suc out) ⨾ owned_in it _ _ _) (owned_in piece_is _ _ _ ⨾ alone)
-                ⨾ data_in ⦃B = G.runtime.builtins⦄
-                    (structure_in (as_tuple Result 2) S.declarations (tuple_parts Result).1) both
-                    (aggregate (concrete_of Result) 0 (to_values [ first_value g.0.values, _ ])) refl
-                ⨾ tuple_in Result 2 (has (fields_use (as_tuple Result 2)) refl) both _
-                ⨾ with_clause λ _. (ap (λ n. record { id = id; out = n }) one_more, refl)))
+      implementing src.life-impl-Life-split [] (goal_contract contracts.life-impl-Life-split-contract none B x) K refl refl λ g _ _ _ _. do
+        let life =
+            without_parameters types.life-Life-head (λ _. life_definition) (has contracts.life-Life-ownership refl)
+        let piece =
+            without_parameters types.life-Piece-head (λ _. piece_definition) (has contracts.life-Piece-ownership refl)
+        let m = left_of g.0.models
+        let now = now_in m
+        have [ "pre" ] [ "life", "piece" ] (
+            first _ ⨾ first _ ⨾ owned_out life _ _ _
+            ⨾ count_up (parts (name_in m) (atom_in now) (counter_in now)) (counter_in now) (out_in m))
+        past_copies refl
+        assigning refl
+        assigning refl
+        assigning refl
+        returning refl
+        let one_more : suc (out_in m) ≡ out_in m + 1 = omega
+        let Result =
+            ((contracts.life-impl-Life-split-contract.at_generics S.declarations x).callable.stated g.0.ghost).result
+        let both = variant 0 [ pair (number (name_in m)) (pair now (number (suc (out_in m)))), pair (number (name_in m)) (pair now nil) ]
+        leaving [ "life", "piece" ] refl (
+            choosing _ both (
+              mono (life_in (name_in m) (atom_in now) (counter_in now) (suc (out_in m)) ⨾ owned_in life _ _ _) (owned_in piece _ _ _ ⨾ alone)
+              ⨾ data_in ⦃B = G.runtime.builtins⦄
+                  (structure_in (as_tuple Result 2) S.declarations (tuple_parts Result).1) both
+                  (aggregate (concrete_of Result) 0 (to_values [ first_value g.0.values, _ ])) refl
+              ⨾ tuple_in Result 2 (has (fields_use (as_tuple Result 2)) refl) both _
+              ⨾ with_clause λ _. record { rest = ap (λ n. record { name = name_in m; atom = atom_in now; out = n }) one_more; piece = refl }))
 
   pub life-impl-Life-join-by_hand : goals.life-impl-Life-join
   life-impl-Life-join-by_hand G B x uses _ _ =
       let K = known_by G B.callees goals.life-impl-Life-join-uses uses in
       let has = use_among G B.callees goals.life-impl-Life-join-uses uses in
-      implementing src.life-impl-Life-join []
-        (goal_contract private_contracts.life-impl-Life-join-contract none B x) K refl refl
-        λ g _ _ _ _. do
-          let it = without_parameters types.life-Life-head (λ _. life_definition) (has contracts.life-Life-ownership refl)
-          let piece_is = without_parameters types.life-Piece-head (λ _. piece_definition) (has contracts.life-Piece-ownership refl)
-          let m = left_of g.0.models
-          let id = left_of m
-          facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
-          have [ "pre" ] [ "life" ] (
-              first _
-              ⨾ mono (owned_out it _ _ _)
-                  (first _ ⨾ owned_out piece_is _ _ _
-                    ⨾ along (λ (one : Id). piece (in_part one) (counter_of one)) facts.1.0)
-              ⨾ count_down (parts id) (counter_of id) (number_of (right_of m)))
-          left ← obtain "life" itself
-          past_copies refl
-          returning refl
-          leaving [ "life" ] refl (
-              choosing _ (pair id (number left.0))
-                (counted_in id left.0 ⨾ owned_in it _ _ _ ⨾ with_clause λ _. (refl, omega left.1)))
-
-  pub life-impl-Life-end-by_hand : goals.life-impl-Life-end
-  life-impl-Life-end-by_hand G B x uses _ _ =
-      let K = known_by G B.callees goals.life-impl-Life-end-uses uses in
-      let has = use_among G B.callees goals.life-impl-Life-end-uses uses in
-      implementing src.life-impl-Life-end []
-        (goal_contract contracts.life-impl-Life-end-contract none B x) K refl refl
-        λ g _ _ _ _. do
-          let it = without_parameters types.life-Life-head (λ _. life_definition) (has contracts.life-Life-ownership refl)
-          let ended_is = without_parameters types.life-Ended-head (λ _. ended_definition) (has contracts.life-Ended-ownership refl)
-          let m = left_of g.0.models
-          let id = left_of m
-          facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
-          have [ "pre" ] [ "atom" ] (
-              first _ ⨾ first _ ⨾ owned_out it _ _ _
-              ⨾ along (λ n. mean (fcounted (in_part id) (counter_of id) n)) facts.1.0
-              ⨾ all_back (parts id) (counter_of id))
-          update [ "atom" ] [ "dead" ] (basic (atom_ends _ ⨾ under (dead_by_atom _ [])))
-          past_copies refl
-          assigning refl
-          assigning refl
-          past_copies refl
-          returning refl
-          leaving [ "dead" ] refl (choosing _ id (owned_in ended_is _ _ _ ⨾ with_clause λ _. refl))
+      implementing src.life-impl-Life-join [] (goal_contract contracts.life-impl-Life-join-contract none B x) K refl refl λ g _ _ _ _. do
+        let life =
+            without_parameters types.life-Life-head (λ _. life_definition) (has contracts.life-Life-ownership refl)
+        let piece =
+            without_parameters types.life-Piece-head (λ _. piece_definition) (has contracts.life-Piece-ownership refl)
+        let m = left_of g.0.models
+        let k = left_of (right_of g.0.models)
+        let name = name_in m
+        let now = now_in m
+        facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+        have [ "pre" ] [ "life", "piece" ] (
+            first _
+            ⨾ mono (owned_out life _ _ _)
+                (first _ ⨾ owned_out piece _ _ _
+                  ⨾ along (λ n. mean (a_piece n (atom_in (now_in k)) (counter_in (now_in k)))) facts.1.0))
+        same ← learn [ "life", "piece" ]
+            (same_now name (atom_in now) (counter_in now) (out_in m) (atom_in (now_in k)) (counter_in (now_in k)))
+        have [ "life", "piece" ] [ "life" ] (
+            mono itself (along (λ (n : Model). mean (a_piece name (atom_in n) (counter_in n))) same)
+            ⨾ count_down (parts name (atom_in now) (counter_in now)) (counter_in now) (out_in m))
+        left ← obtain "life" itself
+        past_copies refl
+        returning refl
+        leaving [ "life" ] refl (
+            choosing _ (pair (number name) (pair now (number left.0)))
+              (life_in name (atom_in now) (counter_in now) left.0 ⨾ owned_in life _ _ _
+                ⨾ with_clause λ _. record {
+                    same = (refl, refl);
+                    its_piece = ap atom_in same;
+                    one_less = omega left.1;
+                  }))

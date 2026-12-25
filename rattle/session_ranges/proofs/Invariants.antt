@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌-◌, ◌≤◌
 from Rattle.session_ranges.crate.given use
-    once-count-given, ranges-impl-Ranges-covered-given, ranges-impl-Ranges-lowest_gap-given, ranges-impl-Ranges-settle-given
+    once-count-given, ranges-impl-Ranges-covered-given, ranges-impl-Ranges-settle-given
 from Rattle.session_ranges.specs use AllHad, had, has
 from RattleGenerated.Prelude use None, Some, length, true, ⊤, ◌≡◌
 
@@ -19,9 +19,6 @@ abbrev pub ranges-impl-Ranges-covered {𝓁} : ranges-impl-Ranges-covered-given 
 ranges-impl-Ranges-covered = record {
   spans = λ now. elim now.found [ Some it ↦ (now.args.from ≤ it.0) × (it.0 ≤ it.1) × (it.1 ≤ now.args.last) | None ↦ ⊤ ];
 }
-
-abbrev pub ranges-impl-Ranges-lowest_gap {𝓁} : ranges-impl-Ranges-lowest_gap-given {𝓁, _}
-ranges-impl-Ranges-lowest_gap = record { spans = λ now. elim now.lowest [ Some it ↦ it.0 ≤ it.1 | None ↦ ⊤ ]; }
 
 abbrev pub ranges-impl-Ranges-settle {𝓁} : ranges-impl-Ranges-settle-given {𝓁, _}
 ranges-impl-Ranges-settle = record {

@@ -10,7 +10,7 @@ use moq_session::{
 mod session_wire;
 
 use session_wire::{
-    Anchor, Answer, Asked, Edge, Edit, Fate, Slice, Why, answers, fates, slice, subscribe, update,
+    Anchor, Answer, Asked, Edge, Edit, Slice, Why, answers, slice, subscribe, update,
 };
 
 const INTERNAL: u32 = 0x0;
@@ -452,49 +452,35 @@ fn a_peer_has_so_many_ranges_at_once() {
     }
 }
 
-/// Where groups are far apart, and nobody says that none is between them, a subscription remembers less than 4,096 runs of what it
-/// told. Then it gives up the lowest gap, and says so.
+/// Where groups are far apart, and nobody says that none is between them, a subscription tells 4,096 runs of what it said apart. One
+/// more ends it, and the peer may ask again.
 #[test]
 #[cfg_attr(miri, ignore = "it takes many groups")]
 fn a_subscription_forgets_no_gap() {
     let mut peer = Peer::new(config(MANY, RangeLimits::new()));
-    let track = peer.track("v", Info::new(), (0..5000).map(|it| 3 * it));
+    let track = peer.track("v", Info::new(), (0..4096).map(|it| 3 * it));
     let at = peer.ask("v", &[Asked::ALL]);
-    assert_eq!(peer.keys(at).len(), 5000);
-    let lost: Vec<Answer> = peer.answers(at)[1..].to_vec();
-    let gaps = |count: u64| (0..count).map(|it| Answer::Lost(Why::Drop, 3 * it + 1, 3 * it + 3));
-    assert_eq!(lost, Vec::from_iter(gaps(5000 - 4095)));
-    // A group that comes there after all isn't sent.
-    assert!(peer.end.begin(track, 1).is_none_or(|it| {
-        peer.end.finish(it);
-        peer.drive();
-        !peer.keys(at).contains(&1)
-    }));
-    peer.end.finish_track(track);
-    peer.fin(at);
-    assert_eq!(peer.over_of(at), Some(Over::Fin));
-    let told = fates(&peer.answers(at), peer.slices(at).iter());
-    assert_eq!(told.len(), 3 * 4999 + 1);
-    let is_right = |(key, fate): (&u64, &Fate)| match key % 3 {
-        0 => *fate == Fate::Stream,
-        _ => *fate == Fate::Lost(Why::Drop),
-    };
-    assert!(told.iter().all(is_right));
-    // Without a gap in any range, it ends, and the peer may ask again.
-    let track = peer.track("w", Info::new(), (0..4096).map(|it| 3 * it));
-    let at = peer.ask("w", &[Asked::ALL]);
-    assert_eq!(peer.over_of(at), None);
-    let edit = Edit {
-        remove: vec![0],
-        add: vec![Asked::groups(20_000, 20_001)],
-        ..Edit::default()
-    };
-    peer.change(at, &edit);
+    assert_eq!(peer.keys(at).len(), 4096);
+    // What joins a run is fine, also a group that comes late.
+    peer.put(track, 1);
+    peer.end.declare_gap(track, 2, 3);
+    peer.put(track, 3 * 4095 + 1);
+    peer.drive();
+    assert_eq!(peer.keys(at)[4096..], [1, 3 * 4095 + 1]);
+    assert_eq!(peer.answers(at)[1..], [Answer::Lost(Why::Skip, 2, 3)]);
+    // That made room for one more, and the next one is too many.
     peer.put(track, 20_000);
     peer.drive();
+    assert_eq!(peer.over_of(at), None);
+    peer.put(track, 30_000);
+    peer.drive();
     assert_eq!(peer.over_of(at), Some(Over::Reset(TOO_FAR_BEHIND)));
-    let at = peer.ask("w", &[Asked::groups(20_000, 20_001)]);
-    assert_eq!(peer.keys(at), [20_000]);
+    // Nothing was called lost that wasn't.
+    assert_eq!(peer.answers(at).len(), 2);
+    let at = peer.ask("v", &[Asked::groups(20_000, 30_001)]);
+    let mut keys = peer.keys(at);
+    keys.sort_unstable();
+    assert_eq!(keys, [20_000, 30_000]);
 }
 
 /// A group gets too old for its live join while the peer doesn't read, just as what was said before took the last room. The peer

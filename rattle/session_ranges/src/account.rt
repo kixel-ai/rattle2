@@ -13,7 +13,7 @@ pub const RUNS_MAX: usize = 4096;
 #[derive(Drop)]
 pub struct Account {
     keys: RangeInclusiveSet,
-    /// It has every group, so nothing is ever sent or named again.
+    /// It was one run too many. It has every group then, so nothing is ever sent or named again.
     is_closed: bool,
     ghost bounded: { length keys ≤ types.account-RUNS_MAX },
 }
@@ -48,14 +48,6 @@ impl Account {
         ensures { result ≤ types.account-RUNS_MAX }
     {
         self.keys.len()
-    }
-
-    /// Whether the next group may be one run too many, so that a [gap](Account::lowest_gap) has to go first.
-    #[inline]
-    pub fn is_full(&self) -> bool
-        ensures { result ≡ (self.now.is_closed || leb types.account-RUNS_MAX (length self.now.keys)) }
-    {
-        self.is_closed || self.keys.len() >= RUNS_MAX
     }
 
     /// Whether it was one run too many, so that it can't tell any more what was said.
@@ -134,7 +126,8 @@ impl Account {
         Some((*gap.start(), *gap.end()))
     }
 
-    /// The first run of these groups of which nothing was said, which the caller has to name now.
+    /// The first run of these groups of which nothing was said, which the caller has to name now. `None` if there is none, or if it
+    /// was one run too many.
     pub fn name(&mut self, from: u64, last: u64) -> Option<Named>
         ensures {
             elim result [
@@ -145,7 +138,9 @@ impl Account {
         ensures grows { specs.Grows self.old self.new }
     {
         let (first, end) = self.missing(from, last)?;
-        self.add(first, end);
+        if !self.add(first, end) {
+            return None;
+        }
         Some(Named { first, last: end })
     }
 
@@ -154,21 +149,5 @@ impl Account {
         ensures { result ≡ true → specs.All from (last + 1) self.now }
     {
         self.missing(from, last).is_none()
-    }
-
-    /// The lowest of these groups of which nothing was said, up to the next one of which something was, if there are some both
-    /// before and after them.
-    pub fn lowest_gap(&self, from: u64, last: u64) -> Option<(u64, u64)>
-        ensures { elim result [ Some it ↦ (from ≤ it.0) × (it.0 ≤ it.1) × (it.1 ≤ last) | None ↦ ⊤ ] }
-    {
-        if from > last {
-            return None;
-        }
-        let first = (*self.keys.overlapping(&(from..=last)).next()?.end()).checked_add(1)?;
-        if first < from || first > last {
-            return None;
-        }
-        let end = (*self.keys.overlapping(&(first..=last)).next()?.start()).checked_sub(1)?;
-        if first <= end && end <= last { Some((first, end)) } else { None }
     }
 }

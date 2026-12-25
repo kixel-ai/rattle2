@@ -256,6 +256,10 @@ impl Publication {
         if !self.answers.pipe().is_open() {
             return Ok(Pumped::Idle);
         }
+        if self.account.is_closed() {
+            // It can't tell any more what it said. The subscriber may ask again.
+            return Err(StreamError::TooFarBehind);
+        }
         self.settle()?;
         // Nothing starts without the room for what it says at once.
         if self.answers.pipe().room() < 2 * ANSWER_MAX || !self.name_lost()? {
@@ -264,9 +268,6 @@ impl Publication {
         if self.is_through {
             self.finish();
             return Ok(Pumped::Idle);
-        }
-        if self.account.is_full() {
-            return self.make_room(engine);
         }
         let (Some(is_over), Some(next)) = (engine.is_over(self.track), engine.next_key(self.track)) else { return Ok(Pumped::Gone) };
         let pumped = self.look(engine, waker, has_room, is_over, next)?;
@@ -306,9 +307,6 @@ impl Publication {
             return Ok(Pumped::Again);
         }
         if let Some(key) = self.find(engine, next) {
-            if self.account.is_full() {
-                return self.make_room(engine);
-            }
             return self.open(engine, waker, key, has_room);
         }
         if is_over && self.opened.is_empty() && !self.name_rest(next)? {
@@ -399,7 +397,7 @@ impl Publication {
                 // It may have some of those that are under way.
                 self.is_retuned = true;
             }
-            if span.start() == From::Live(Duration::ZERO) {
+            if !is_over && start.is_some() && span.end() > next && span.start() == From::Live(Duration::ZERO) {
                 // Whoever joins at the live edge may want to start with a new group.
                 self.want(next);
             }
@@ -459,28 +457,16 @@ impl Publication {
 
     /// Whether it may name one more run of groups.
     pub(crate) fn has_room(&self) -> bool {
-        self.answers.pipe().room() >= ANSWER_MAX && !self.account.is_full()
-    }
-
-    /// One more group may be a run too many, so the lowest gap between groups of a range is given up, with a word. Without one,
-    /// the subscription ends, and the subscriber may ask again.
-    fn make_room(&mut self, engine: &Engine) -> Result<Pumped, StreamError>
-        ensures { elim result [ Ok it ↦ specs.Opens self.old it self.new | Err _ ↦ specs.Goes self.old self.new ] }
-    {
-        if self.account.is_closed() {
-            return Err(StreamError::TooFarBehind);
-        }
-        let Some((first, to)) = self.ranges.lowest_gap(&self.account) else { return Err(StreamError::TooFarBehind) };
-        self.name(first, to, Cause::Drop)?;
-        self.look_behind(engine, to);
-        Ok(Pumped::Again)
+        self.answers.pipe().room() >= ANSWER_MAX
     }
 
     /// Names these groups up to the last, of which nothing was said yet.
     pub(crate) fn name(&mut self, from: u64, last: u64, cause: Cause) -> Result<(), StreamError>
         ensures { specs.Goes self.old self.new }
     {
-        let Some(named) = self.account.name(from, last) else { return Ok(()) };
+        let Some(named) = self.account.name(from, last) else {
+            return if self.account.is_closed() { Err(StreamError::TooFarBehind) } else { Ok(()) };
+        };
         let (first, to) = named.into_run();
         self.tell(Groups { start: first, end: to.saturating_add(1) }, cause)
     }
@@ -535,7 +521,7 @@ impl Publication {
         }
         if !self.account.send(key) {
             engine.close_reader(reader);
-            return Err(StreamError::Internal);
+            return Err(if self.account.is_closed() { StreamError::TooFarBehind } else { StreamError::Internal });
         }
         self.ranges.pass(key);
         self.opened.push(key);

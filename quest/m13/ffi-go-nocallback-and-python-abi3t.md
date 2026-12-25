@@ -4,7 +4,7 @@
 
 Gate Go's `#cgo nocallback` directives on `snek-ffi`'s verified non-callback / destructor-purity checks, stop `GO_SPAN` in [`snek-ffi/src/go.rs`](/snek-ffi/src/go.rs) from passing a dangling or one-past-the-end Go pointer for empty borrows of Go's own memory, and fix `snek-python`'s free-threaded (`abi3t`) PEP 697 `PyObject_GetTypeData` contract violation and unsynchronized `static Class` initialization race so active Go and Python 3.15 free-threaded bindings are sound today.
 
-Non-goals: rewriting Python's extension in Rattle (owned by [`ffi-glue-direct.md`](/quest/m13/ffi-glue-direct.md)) or fixing recursive `no_foreign_callback` analysis (owned by [`ffi-recursive-no-callback.md`](/quest/m13/ffi-recursive-no-callback.md)).
+Non-goals: rewriting Python's extension in Rattle (owned by [`ffi-glue-direct.md`](/quest/m13/ffi-glue-direct.md)).
 
 ## Plan
 
@@ -34,7 +34,6 @@ Decided 2026-12-25:
 ## Related
 
 - [Write Python's extension in Rattle](/quest/m13/ffi-glue-direct.md) - inherits the PEP 697 and concurrent-init invariants when retiring `snek-python`
-- [Allow snek ffi no_foreign_callback for recursive functions without callbacks](/quest/m13/ffi-recursive-no-callback.md) - refines `no_foreign_callback` precision
 
 ## Hosts
 

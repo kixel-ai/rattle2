@@ -47,4 +47,4 @@ Implementation:
 ## Related
 
 - [kio: drop nix dependency (50k LOC + libc double-compile) and trim rand default features](https://github.com/moq-dev/moq/issues/14037) - remaining host `libc` duplicate lives upstream in `kio`
-- [Migrate to klaw 0.7](https://github.com/kixel-ai/rattle2/issues/324) - updates centralized workspace `klaw` pin cleanly once ready
+- [Migrate wait and generated model tests from klaw 0.6 to klaw 0.7](/quest/m9/migrate-klaw-0-7.md) - updates centralized workspace `klaw` pin cleanly once `0.7.0` publishes

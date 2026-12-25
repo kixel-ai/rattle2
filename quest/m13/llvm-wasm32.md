@@ -17,7 +17,7 @@ Decided 2026-12-25: ✅ implement native `Width::Bits32` in `mir2llvm` with bare
   - Add `Target::Wasm32` (`wasm32-unknown-unknown`, matching LLVM 23's wasm32 data layout) linked via `wasm-ld --no-entry --gc-sections --export=...` (honoring `[c.exports]` / export allowlists and hiding all internals).
 - **Safe 32-bit `.strict` lowering without `std` bloat:**
   - Because Rattle proves `core`/`alloc` only for 64-bit `usize`, lower `.strict` arithmetic, shifts, and `Exact` casts involving `usize`/`isize` (and any `.strict` op whose `rattle-ir` range is not proven to fit 32 bits) on `Width::Bits32` to checked overflow intrinsics branching to `call void @llvm.trap(); unreachable` — emitting a single 1-byte Wasm `unreachable` instruction with zero panic strings, zero `core::fmt`, and zero Rust `std`.
-  - Consume `rattle-ir`'s shared range facts from [the middle-end quest](/quest/m13/rattle-ir-middle-end.md) to elide provably-safe traps.
+  - Consume `rattle-ir`'s shared range facts from [rattle-ir-ranges-and-peers.md](/quest/m13/rattle-ir-ranges-and-peers.md) to elide provably-safe traps.
 - **SIMD default, `simd128` swizzle, and scalar fallback:**
   - Default `mir2llvm --target wasm32` codecs to `-mattr=+simd128` and add `llvm.wasm.swizzle` lowering in [`mir2llvm/src/vector.rs`](/mir2llvm/src/vector.rs) alongside NEON `tbl1` and x86 `pshufb`.
   - Support `--scalar` / no-`simd128` builds by invoking `rattle-ir`'s `mir/peers.txt`-verified scalar-peer selection hook (falling back to proven byte loops such as `rbsp::rest` / `wire_simd` scalar peers rather than LLVM-scalarized `<32 x i8>` vectors).
@@ -33,10 +33,12 @@ Decided 2026-12-25: ✅ implement native `Width::Bits32` in `mir2llvm` with bare
 
 ## Required
 
-- [Shared MIR optimization middle-end and scalar-peer hook in rattle-ir](/quest/m13/rattle-ir-middle-end.md) - supplies shared range analysis for 32-bit trap elision and `mir/peers.txt`-verified scalar-peer fallback
+- [Shared range analysis and verified scalar-peer selection in rattle-ir](/quest/m13/rattle-ir-ranges-and-peers.md) - supplies shared range analysis for 32-bit trap elision and `mir/peers.txt`-verified scalar-peer fallback
 
 ## Related
 
+- [Self-hosting verified MIR→MIR optimizer (`rattle/miropt`)](/quest/m14/miropt/README.md) - verified MIR→MIR passes can run before `mir2llvm --target wasm32`
+- [Spike mir2wasmgc: Rattle MIR straight to WebAssembly GC](/quest/m14/mir2wasmgc-spike.md) - companion WasmGC web-backend spike (while `mir2llvm --target wasm32` delivers LLVM `-O3` SIMD linear-memory codecs)
 - [Zero-patch 32-bit (wasm32/armv7) overflow proofs](/quest/m12/verdict32/README.md) - once a crate has a verified `verdict32` certificate, `mir2llvm --target wasm32` can also elide remaining 32-bit overflow traps for that crate
 - [Call a proven loop in place of lanes where a target has no vector registers](https://github.com/kixel-ai/rattle2/issues/239) - solved for `mir2llvm --target wasm32` here; stays open for `mir2rs` while `mir2rs` remains untouched during `crates.io` graduation
 - [Per-crate CGU splitting, stable symbols, and ThinLTO caching in mir2llvm](/quest/m13/llvm-cgu-thinlto.md) - shares CGU/symbol infrastructure in `mir2llvm`

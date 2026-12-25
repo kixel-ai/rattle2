@@ -1,5 +1,4 @@
-//! `bind FOLDER LANGUAGE OUT`: writes the binding of a library as `snek ffi` does, also with a planted mistake, which `snek` never
-//! has. FOLDER is a crate's own in `rattle/`, of which `boundary` is without what the language refuses, or that of a crate written by
+//! `bind FOLDER LANGUAGE OUT`: writes the binding of a library as `snek ffi` does. FOLDER is a crate's own in `rattle/`, of which `boundary` is without what the language refuses, or that of a crate written by
 //! hand with its `Api` in `api.json`.
 
 #[path = "../replay/by_language.rs"]

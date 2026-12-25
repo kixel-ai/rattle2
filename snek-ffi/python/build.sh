@@ -3,7 +3,7 @@
 #
 # Has `snek ffi` write the Python package of each crate to OUT/CRATE, and builds the extension of each for ABI, `abi3` or `abi3t`.
 # OUT is then a folder for PYTHONPATH. `waits` is written by hand, with its api.json, and `boundary` leaves out what Python refuses.
-# BIND is a program to run in place of `snek ffi`, as planted.sh has one with mistakes. PROFILE is `dev` unless it is set, and
+# PROFILE is `dev` unless it is set, and
 # EXTENSION_FLAGS are flags for rustc.
 set -euo pipefail
 
@@ -17,8 +17,8 @@ profile=${PROFILE:-dev}
 
 for it in "${crates[@]}"; do
 	# What `snek ffi` refuses: a crate that isn't Rattle's, or one with exports that no language gets.
-	if [ -n "${BIND:-}" ] || [ ! -d "rattle/$it" ] || [ "$it" = boundary ]; then
-		bind=${BIND:-$out/bind}
+	if [ ! -d "rattle/$it" ] || [ "$it" = boundary ]; then
+		bind=$out/bind
 		[ -x "$bind" ] || snek-ffi/example.sh bind "$bind"
 		"$bind" "$(ls -d "rattle/$it" "snek-ffi/$it" 2>/dev/null)" python "$out/made/$it"
 	else

@@ -82,20 +82,27 @@ pub fn on_timeout<C: Controller>(path: &mut Path<C>, context: Context, shared: &
         return black_hole;
     }
     let Some((_, space)) = probe_due(path, context, shared.frequency) else { return false };
-    if space == SpaceId::Data && path.pto_count >= MAX_DATA_BACKOFF {
-        path.keep_alive_probe = true;
-    } else {
-        // With nothing in flight the server may be held back by its limit, for which one is enough.
-        let is_deadlock = path.tracked().current().ack_eliciting() == 0 && !peer_validated(context, &path.spaces);
-        owe(&mut path.spaces, space, if is_deadlock { 1 } else { 2 });
-    }
+    // With nothing in flight the server may be held back by its limit, for which one is enough.
+    let is_deadlock = path.tracked().current().ack_eliciting() == 0 && !peer_validated(context, &path.spaces);
+    let mut owed = if is_deadlock { 1 } else { 2 };
     if space != SpaceId::Data {
         // The whole flight goes again and not just the oldest packet of one space (RFC 9002, section 6.2.4), or a server would spend
         // what it may send on padding.
         if let Some(both) = shared.packets.handshake.as_deref_mut() {
             path.resend_in_flight(SpaceId::Initial, 0, &mut both.initial.pending, shared.streams);
             path.resend_in_flight(SpaceId::Handshake, 0, &mut both.handshake.pending, shared.streams);
+            // Only a probe passes a full window, and no other timeout counts for what is lost in Initial already. The peer reads nothing of
+            // the Handshake packets without that, so they would fill the window for good.
+            if space == SpaceId::Handshake && !both.initial.pending.crypto().is_empty() {
+                owe(&mut path.spaces, SpaceId::Initial, 1);
+                owed = 1;
+            }
         }
+    }
+    if space == SpaceId::Data && path.pto_count >= MAX_DATA_BACKOFF {
+        path.keep_alive_probe = true;
+    } else {
+        owe(&mut path.spaces, space, owed);
     }
     path.probe_when_heard = space == SpaceId::Data && path.spaces.data.time_of_last_ack_eliciting.is_some() && !path.heard_since_sent;
     path.pto_count = path.pto_count.saturating_add(1);

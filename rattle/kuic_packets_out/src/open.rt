@@ -3,6 +3,7 @@
 use kongest::Controller;
 use kuic_fields::{ConnectionId, PathId};
 use kuic_frames_out::Carried;
+use kuic_frames_out::close::CLOSE_ROOM;
 use kuic_frames_out::crypto::CRYPTO_ROOM;
 use kuic_keys::{Keyring, NextKeys, OpenKey, Room};
 use kuic_numbers::Random;
@@ -118,7 +119,7 @@ pub fn begin<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey
     }
     let len = out.len();
     let end = capacity.saturating_sub(sizes.tag);
-    let needed = if space == SpaceId::Initial { CRYPTO_ROOM + 1 } else { 0 };
+    let needed = if space == SpaceId::Initial { CLOSE_ROOM.max(CRYPTO_ROOM + 1) } else { 0 };
     // The sample that hides the header starts four bytes behind the number's first. A packet is also longer than its ID by enough that a
     // stateless reset looks like one.
     let least = if len <= end { (len + (sizes.sample + 4).saturating_sub(short.len() + sizes.tag)).max(start + dst_cid.len() + 6) } else { len };

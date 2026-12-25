@@ -243,24 +243,23 @@ chance/with padded ACKs beyond the window: 7
 chance/MTU probes: 7
 chance/closed: 60
 chance/faults: 0
-conns/datagrams queued: 59
-conns/key phases: 14
-conns/turns: 3031
-conns/datagrams: 1765
-conns/frames: 1218
-conns/new IDs: 176
-conns/retired IDs: 85
-conns/streams: 63
-conns/tokens: 35
+conns/key phases: 18
+conns/turns: 4070
+conns/datagrams: 2152
+conns/frames: 1537
+conns/new IDs: 267
+conns/retired IDs: 129
+conns/streams: 77
+conns/tokens: 37
 conns/connected: 39
-conns/confirmed: 26
-conns/told its address: 12
+conns/confirmed: 35
+conns/told its address: 17
 conns/moves: 6
 conns/goes back: 0
-conns/closed with 7: 25
-conns/the peer closed with 7, 3 bytes: 10
-conns/the peer's fault APPLICATION_ERROR: 2
+conns/closed with 7: 23
+conns/the peer closed with 7, 3 bytes: 13
+conns/datagrams queued: 111
+conns/no handshake: 2
 conns/retries: 8
 conns/sent on from elsewhere: 3
-conns/no handshake: 1
-conns/no way to the peer: 1
+conns/timed out: 1

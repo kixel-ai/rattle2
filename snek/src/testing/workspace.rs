@@ -29,9 +29,6 @@ const READ_BY_TRANSLATOR: [&str; 10] = [
     "rattle/slab/snek.toml",
 ];
 
-/// The mistakes of `planted.py`. A key has the one that it is for.
-const MISTAKES: &str = "mir2rs/tests/planted.txt";
-
 /// What `cargo metadata` prints.
 #[derive(Debug, Deserialize)]
 pub struct Metadata {
@@ -284,7 +281,6 @@ impl Workspace {
                 found.extend(shared);
             }
         }
-        found.remove(MISTAKES);
         Ok(found)
     }
 

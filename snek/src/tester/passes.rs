@@ -150,12 +150,8 @@ impl Passes {
         ])
     }
 
-    pub fn path(&self, key: Digest) -> PathBuf {
+    fn path(&self, key: Digest) -> PathBuf {
         self.folder.join(key.to_string())
-    }
-
-    pub fn is_off(&self) -> bool {
-        self.is_off
     }
 
     /// Whether this passed, which keeps the pass for another month.

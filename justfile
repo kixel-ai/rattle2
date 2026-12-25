@@ -378,6 +378,11 @@ worker-measure *args:
 comb mode:
     quest gate generated/comb/kodecs.sh {{ mode }}
 
+# Test the translated CABAC engine inside kodecs-h264, also on all of its conformance streams (debug, release or asan).
+[group('parity')]
+h264-cabac mode:
+    quest gate generated/h264_cabac_spike/kodecs.sh {{ mode }}
+
 # Test the translated range decoder inside kodecs-opus (debug, release or asan), or compare their instructions (sim).
 [group('parity')]
 opus-range mode:

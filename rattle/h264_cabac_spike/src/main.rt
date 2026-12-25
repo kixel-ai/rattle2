@@ -1,0 +1,12 @@
+//! The arithmetic decoder of H.264's CABAC (9.3.1.2, 9.3.3.2), as kodecs-h264 has it. There is no `#![targets(..)]`, so each
+//! goal also holds for a 32-bit `usize`. It is a spike: kodecs-h264 has the syntax elements above it.
+#![total]
+#![never_panics]
+
+pub mod cases;
+pub mod engine;
+mod states;
+
+fn main() -> u8 {
+    if cases::engine_cases(&[3, 1, 2, 3, 4, 5, 6, 7, 8, 9]) == 0 { 1 } else { 0 }
+}

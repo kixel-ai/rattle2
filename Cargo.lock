@@ -417,6 +417,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "h264_cabac_spike"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "h264_mc_spike"
+version = "0.0.0"
+dependencies = [
+ "h264_mc_spike",
+ "mir2rs",
+ "record",
+]
+
+[[package]]
 name = "h264_transform"
 version = "0.0.0"
 dependencies = [

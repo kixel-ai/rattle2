@@ -127,6 +127,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`ffi_runtime`](#who-may-use-a-handle), rules for values that C has a handle of, gives each value one exclusive user or any number that share it, and refuses a borrow whose value changed, moved or was freed. No binding uses it yet | **Proven** by Rattle, about its MIR, for any number of threads, [as below](#who-may-use-a-handle) |
 | A C program gets the right answers of it, and each value is dropped once | **Tested**, [as below](#who-may-use-a-handle) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
+| [`h264_mc_spike` and `h264_cabac_spike`](#an-h264-decoders-kernels), H.264's motion compensation with `Simd` and its CABAC engine, never panic or go out of bounds. The first gives what the standard's equations say, and a decision of the second gives the bin, context and range of its tables | **Proven** by Rattle, about their MIR, [as below](#an-h264-decoders-kernels). Which `codIOffset` follows a decision, and the values of `bypass` and `exp_golomb`, are only **tested** |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`rbsp`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
@@ -4598,6 +4599,41 @@ The structs are plain in Rust, with public fields. What differs from kodecs:
 - The range decoder's `decode`, `icdf`, `uint` and `bits` give `None` where kodecs panics on a wrong table or total. How many bits were read counts modulo 2^32.
 - Not ported: the writers, the range encoder, and the bit reader's public functions. So CAVLC and CABAC still read with kodecs' own.
 
+### An H.264 decoder's kernels
+
+A spike of whether Rattle can hold the decoder of [`kodecs-h264`](https://github.com/moq-dev/kodecs/tree/e42b779facce8d9442ea578d11028d198cffe6a3/kodecs-h264/src/decode), by its two hardest loops. [`h264_mc_spike`](rattle/h264_mc_spike/src/main.rt) predicts blocks of luma and chroma with `Simd`, and [`h264_cabac_spike`](rattle/h264_cabac_spike/src/engine.rt) is the arithmetic decoder. Neither has `unsafe`. There is no slice, macroblock or deblocking around them.
+
+| Claim | How we know |
+|---|---|
+| Every function of both ends, and none panics, overflows or reads or writes out of bounds, whatever the arguments and bytes | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| Luma and chroma give exactly [the standard's equations](rattle/h264_mc_spike/specs/Lib.antt) (8.4.2.2, for all sizes and fractions, put or averaged), and write nothing else. The kernels with vectors and those of one sample at a time have the same contract, so they are equal, and take the same blocks | **Proven** |
+| A CABAC decision gives the bin, the next context and the range of [tables 9-44 and 9-45](rattle/h264_cabac_spike/specs/Lib.antt) | **Proven.** Which `codIOffset` comes next, and the values of `bypass` and `exp_golomb`, are **tested** |
+| `codIRange` is 256 to 511 and above `codIOffset` between any two bins. A decision takes at most 7 bits to renormalize, and a bypass bin 1 | **Proven** |
+| After `terminate` gives 1 there is no engine to decode with, until a new one starts, as after an `I_PCM` | Checked by the types of Rattle's compiler: it takes the engine, which has no copies, and gives one back only for a 0 |
+| Both answer as kodecs' own do | **Tested** by `just parity h264_mc_spike h264_cabac_spike`, on 100,000 random blocks with each of kodecs' sets of kernels, its scalar one included, and on 100,000 random scripts of bins |
+| kodecs-h264 decodes the same with our engine in it | **Tested** by [`just h264-cabac release`](generated/h264_cabac_spike/kodecs.sh): its unit tests, and all 99 conformance streams of ITU-T H.264.1. The modes `debug` and `asan` test it so, too. For that, kodecs borrows the engine where it copied its own |
+
+**The Rust is tested**, not proven: it gives what Rattle's interpreter and kodecs recorded in debug, release, AddressSanitizer, wasm32 and armv7, and the kernels also with SSE2, AVX2, NEON, `simd128` and no vectors. Miri takes some of the inputs. Once, those tests saw each of six mistakes planted in the translator.
+
+Port over kodecs' `unsafe` intrinsics or assembly, so below 1 is faster. Each is a geometric mean over fractions:
+
+| | SSE2, instructions | SSE2, time | AVX2, instructions | AVX2, time | NEON, time |
+|---|---|---|---|---|---|
+| Luma, 16 wide | 0.74 | 1.00 | 1.04 | 1.08 | 1.21 |
+| Luma, 8 wide | 0.76 | 0.92 | 0.71 | 0.94 | 1.21 |
+| Luma, 4 wide | 0.83 | 0.96 | 0.89 | 1.07 | 1.43 |
+| Chroma, 8 / 4 / 2 wide | 0.91 / 1.07 / 1.27 | 1.05 / 1.21 / 1.36 | 1.58 / 1.98 / 2.21 | 2.68 / 3.28 / 2.85 | 1.42 / 2.03 / 1.98 |
+| CABAC: decisions | 1.00 | 1.01 | | | 1.00 |
+| CABAC: bypass bins | 0.87 | 0.98 | | | 0.98 |
+| CABAC: both, with `terminate` | 0.87 | 0.87 | | | 0.61 |
+
+`just rs-bench h264_mc_spike h264_cabac_spike` repeats them, and `--wall` takes the time: here on a shared x86-64 desktop, the least of two runs, and on a shared Neoverse V3, where two runs differed by under 2% for most. AVX2 is beside what kodecs picks there, its assembly for 16-wide luma. For chroma, kodecs' SSE2 column is safe Rust that LLVM vectorizes, as it has no SSE2 kernel. CABAC has no vectors, so its first two columns are plain x86-64. On wasm32 with `simd128`, in wasmtime, kodecs has no kernels by hand. Beside its safe Rust, motion takes 0.92 of the time, from 0.29 for diagonal luma to 2.4 for a copy, and CABAC 1.07. None of this is a threshold.
+
+- **Chroma is behind since kodecs filters both planes in one vector**, and ours takes a call for each. A kernel for both would need a new contract, and no new operation.
+- **NEON is behind for want of two operations.** `mir2rs` refuses no operation that these kernels use, but [`narrow`](mir2rs/src/simd.rs) writes `vuzp1q_u8`, so LLVM can't merge the clamp before it, and where kodecs has one `sqrshrun`, ours has `add`, `sshr`, `smax`, `smin` and `uzp1`. The least addition is to translate `cast` of `simd_max(0).simd_min(255)` as one step (`vqmovun_s16`, `packus`, `i8x16.narrow_i16x8_u`), and `(a + b + 1) >> 1` of widened bytes as `vrhaddq_u8`, `pavgb` or `i8x16.avgr_u`. On 16 lanes, LLVM finds the latter only for each half.
+- **The order in which chroma sums its four products matters by up to 10% on NEON**, not the 60% that kodecs saw with intrinsics. Of seven orders, the three that add up a row and then add a product at a time to that sum, as ours does, took 4.18 to 4.31 µs for 256 blocks of 8 by 8, and the others 4.55 to 4.61. One of those is one of the three with the operands of each `+` swapped. At widths 4 and 2 they are within 5%.
+- **A multiplication by 4 stands for `<< 2`**: `mir2rs` checks the shift of each lane, and on AVX2 that wasn't inlined.
+
 ## Media parsers
 
 What [`moq-mux`](https://github.com/moq-dev/moq/tree/ed17f7d78b3229b9f5ecf359b1d1b74a91225427/rs/moq-mux) does to media without any IO, in [`moq_mux_core`](rattle/moq_mux_core): H.264 and H.265 units, AV1 units, fragmented MP4, edit lists, and the arithmetic of timestamps. [`rattle-mux`](mux) is that in safe Rust. It borrows what it reads:
@@ -5272,6 +5308,7 @@ just msf-js                     # list where moq's own Rust and TypeScript diffe
 just track-js                   # give moq's own TypeScript the scripts of a track, beside moq-net (needs the network)
 just json-js                    # list where moq's own Rust and TypeScript send other frames of the same values (needs the network)
 just kodecs-syntax-streams      # compare the H.264 parser with kodecs' own on ITU-T's conformance streams
+just h264-cabac release         # test the CABAC engine inside kodecs-h264, with all conformance streams (debug, release or asan)
 just opus-range release         # test the range decoder inside kodecs-opus (debug, release or asan), or count its instructions (sim)
 just route-algebra              # translate the rule and cases of kixel-net's Agda proof again, which `just prove` checks
 just mux-tests                  # run moq-mux's own jitter tests with the port beside the real buffer

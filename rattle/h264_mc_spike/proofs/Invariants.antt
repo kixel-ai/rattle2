@@ -1,0 +1,90 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use Rattle.h264_mc_spike.crate.given as given
+from Rattle.h264_mc_spike.specs use Fits, along, averages, eighth, filled, lanes, mean, painted, quarter
+from native.List use get_or, length
+from std.Bool use Bool
+from std.List use List
+from std.Path use ◌≡◌
+
+-- What a loop over rows keeps: both slices have the rows that are left.
+abbrev pub Rows : (width more : ℕ) (dst before src : List ℕ) (dst_stride src_stride to from left height : ℕ) → Type 0
+Rows width more dst before src dst_stride src_stride to from left height =
+    (length dst ≡ length before) × (left ≤ height) × (0 < left → Fits width more dst src dst_stride src_stride to from left)
+
+-- The rows that are left give the whole block.
+abbrev pub Paints : (average : Bool) (value : ℕ → ℕ) (width dst_stride src_stride : ℕ) (dst : List ℕ) (to from left : ℕ) (before : List ℕ) (at height : ℕ)
+    → Type 0
+Paints average value width dst_stride src_stride dst to from left before at height =
+    painted average value width dst_stride src_stride left dst to from ≡ painted average value width dst_stride src_stride height before 0 at
+
+abbrev pub luma-one {𝓁} : (g : _) → given.luma-one-given {𝓁, _} g
+luma-one g = record {
+  rows = λ now. Rows g.W 6 now.dst.old now.args.dst.old now.src.now now.dst_stride now.src_stride now.to now.from now.left now.height
+    × g.F-Rows.IsReady now.rows now.src.now now.src_stride now.from
+    × Paints now.average (g.F-Rows.value now.src.now now.src_stride) g.W now.dst_stride now.src_stride now.dst.old now.to now.from now.left now.args.dst.old now.at now.height;
+  rows-measure = λ now. now.left;
+}
+
+abbrev pub luma-two {𝓁} : (g : _) → given.luma-two-given {𝓁, _} g
+luma-two g = record {
+  rows = λ now. Rows g.W 6 now.dst.old now.args.dst.old now.src.now now.dst_stride now.src_stride now.to now.from now.left now.height
+    × g.F-Rows.IsReady now.f now.src.now now.src_stride (now.from + now.first)
+    × g.G-Rows.IsReady now.g now.src.now now.src_stride (now.from + now.second)
+    × Paints now.average (λ at. mean (g.F-Rows.value now.src.now now.src_stride (at + now.first)) (g.G-Rows.value now.src.now now.src_stride (at + now.second))) g.W now.dst_stride now.src_stride now.dst.old now.to now.from now.left now.args.dst.old now.at now.height;
+  rows-measure = λ now. now.left;
+}
+
+abbrev pub chroma-line {𝓁} : (g : _) → given.chroma-line-given {𝓁, _} g
+chroma-line g = record {
+  rows = λ now. Rows g.W 1 now.dst.old now.args.dst.old now.src.now now.dst_stride now.src_stride now.to now.from now.left now.height
+    × Paints now.average (along now.part now.next now.src.now) g.W now.dst_stride now.src_stride now.dst.old now.to now.from now.left now.args.dst.old now.at now.height;
+  rows-measure = λ now. now.left;
+}
+
+abbrev pub chroma-both {𝓁} : (g : _) → given.chroma-both-given {𝓁, _} g
+chroma-both g = record {
+  rows = λ now. Rows g.W 1 now.dst.old now.args.dst.old now.src.now now.dst_stride now.src_stride now.to now.from now.left now.height
+    × (now.near ≡ lanes g.W (λ i. get_or now.src.now (now.from + i) 0)) × (now.far ≡ lanes g.W (λ i. get_or now.src.now (now.from + 1 + i) 0))
+    × Paints now.average (eighth now.across now.down now.src.now now.src_stride) g.W now.dst_stride now.src_stride now.dst.old now.to now.from now.left now.args.dst.old now.at now.height;
+  rows-measure = λ now. now.left;
+}
+
+abbrev pub chroma-whole {𝓁} : (g : _) → given.chroma-whole-given {𝓁, _} g
+chroma-whole g = record {
+  rows = λ now. Rows g.W 1 now.dst.old now.args.dst.old now.src.now now.dst_stride now.src_stride now.to now.from now.left now.height
+    × Paints now.average (λ at. get_or now.src.now at 0) g.W now.dst_stride now.src_stride now.dst.old now.to now.from now.left now.args.dst.old now.at now.height;
+  rows-measure = λ now. now.left;
+}
+
+abbrev pub scalar-luma {𝓁} : given.scalar-luma-given {𝓁, _}
+scalar-luma = record {
+  rows = λ now. Rows now.width 6 now.dst.old now.args.dst.old now.src.now now.dst_stride now.src_stride now.to now.from now.left now.height
+    × Paints (averages now.write) (quarter now.across now.down now.src.now now.src_stride) now.width now.dst_stride now.src_stride now.dst.old now.to now.from now.left now.args.dst.old now.at now.height;
+  rows-measure = λ now. now.left;
+  columns = λ now. (length now.dst.old ≡ length now.args.dst.old) × (now.x ≤ now.width)
+    × Paints (averages now.write) (quarter now.across now.down now.src.now now.src_stride) now.width now.dst_stride now.src_stride
+        (filled (averages now.write) (quarter now.across now.down now.src.now now.src_stride) (now.width - now.x) now.dst.old (now.to + now.x) (now.from + now.x))
+        (now.to + now.dst_stride) (now.from + now.src_stride) (now.left - 1) now.args.dst.old now.at now.height;
+  columns-measure = λ now. now.width - now.x;
+}
+
+abbrev pub scalar-chroma {𝓁} : given.scalar-chroma-given {𝓁, _}
+scalar-chroma = record {
+  rows = λ now. Rows now.width 1 now.dst.old now.args.dst.old now.src.now now.dst_stride now.src_stride now.to now.from now.left now.height
+    × Paints (averages now.write) (eighth now.across now.down now.src.now now.src_stride) now.width now.dst_stride now.src_stride now.dst.old now.to now.from now.left now.args.dst.old now.at now.height;
+  rows-measure = λ now. now.left;
+  columns = λ now. (length now.dst.old ≡ length now.args.dst.old) × (now.x ≤ now.width)
+    × Paints (averages now.write) (eighth now.across now.down now.src.now now.src_stride) now.width now.dst_stride now.src_stride
+        (filled (averages now.write) (eighth now.across now.down now.src.now now.src_stride) (now.width - now.x) now.dst.old (now.to + now.x) (now.from + now.x))
+        (now.to + now.dst_stride) (now.from + now.src_stride) (now.left - 1) now.args.dst.old now.at now.height;
+  columns-measure = λ now. now.width - now.x;
+}
+
+abbrev pub calls-script {𝓁} : given.calls-script-given {𝓁, _}
+calls-script = record {
+  loop-at = λ now. now.at ≤ 120;
+  loop-at-measure = λ now. 120 - now.at;
+}

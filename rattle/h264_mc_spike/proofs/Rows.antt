@@ -1,0 +1,192 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Rows ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.core.specs.Numbers.Simd as Simd
+from Rattle.h264_mc_spike.crate.needs use rows-widened-returns-goal, rows-taps-returns-goal, rows-across-returns-goal,
+    rows-clipped-returns-goal, rows-halves-returns-goal, rows-centers-returns-goal, rows-means-returns-goal,
+    rows-impl-Rows-W-for-Whole-next-returns-goal, rows-impl-Rows-W-for-Across-next-returns-goal,
+    rows-impl-Rows-W-for-Down-W-next-returns-goal, rows-impl-Rows-W-for-Center-W-next-returns-goal,
+    rows-write-returns-clause-is-goal
+from Rattle.h264_mc_spike.specs use IsByte, IsSum, across, center, clip, down, half, half_of_halves, lanes, mean, sample, tapped, taps, whole, written
+from Rattle.h264_mc_spike.crate.proofs.Lanes use center16, center-small, half-small, clip16, half16, maps, mean8, same, splats, taken, taps-bound, taps16, zips
+from RattleIntegers.Integer use floor_div, negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌≤ℤ◌
+from Rattle.h264_mc_spike.crate.proofs.Painted use at-once, sized
+from native.List use drop, get_elem?, get_or, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Samples
+
+pub sample-small : (src : List ℕ) → ((i item : ℕ) → get_elem? src i ≡ some item → item < 2 ^ 8) → (at : ℕ) → get_or src at 0 < 256
+unfolding get_or get_elem?
+sample-small [] _ at = omega
+sample-small (x ∷ src) each zero = omega (each 0 x refl)
+sample-small (x ∷ src) each (suc at) = sample-small src (λ i item is. each (suc i) item is) at
+
+byte : (src : List ℕ) → ((at : ℕ) → get_or src at 0 < 256) → (at : ℕ) → IsByte (sample src at)
+byte src small at = let one = small at in (grind, grind)
+
+pub tapped-bound : (src : List ℕ) → ((at : ℕ) → get_or src at 0 < 256) → (at step : ℕ) → IsSum (tapped src at step)
+tapped-bound src small at step = let b = byte src small in taps-bound _ _ _ _ _ _ (b _) (b _) (b _) (b _) (b _) (b _)
+
+pub rows-widened-returns {𝓁} : rows-widened-returns-goal {𝓁}
+rows-widened-returns g known =
+    let src = known.args.src.now in
+    known.cast.ensures.value
+    ∙ maps g.W (known.from_array.ensures.value ∙ known.copy_chunk_at.ensures.value ∙ taken g.W known.args.at src known.requires)
+    ∙ same g.W (λ i. let small = sample-small src known.ranges.src-items (known.args.at + i) in grind only small)
+
+pub rows-taps-returns {𝓁} : rows-taps-returns-goal {𝓁}
+rows-taps-returns g known p q r s t u (each, a, b, c, d, e, f) =
+    let four = known.splat.ensures.value ∙ splats g.W (pos 4) in
+    let five = known.splat-2.ensures.value ∙ splats g.W (pos 5) in
+    let near = known.mul.ensures.value ∙ zips g.W (known.add.ensures.value ∙ zips g.W c d) four in
+    let inner = known.sub-inner.ensures.value ∙ zips g.W near (known.add-2.ensures.value ∙ zips g.W b e) in
+    known.add-4.ensures.value
+    ∙ zips g.W (known.add-3.ensures.value ∙ zips g.W a f) (known.mul-2.ensures.value ∙ zips g.W inner five)
+    ∙ same g.W (λ i. let (a, b, c, d, e, f) = each i in taps16 _ _ _ _ _ _ a b c d e f)
+
+pub rows-across-returns {𝓁} : rows-across-returns-goal {𝓁}
+rows-across-returns g known =
+    let src = known.args.src.now in
+    let at = known.args.at in
+    let small = sample-small src known.ranges.src-items in
+    known.taps.ensures.value _ _ _ _ _ _
+      ((λ i. (byte src small _, byte src small _, byte src small _, byte src small _, byte src small _, byte src small _)),
+        known.widened.ensures.value, known.widened-2.ensures.value, known.widened-3.ensures.value, known.widened-4.ensures.value,
+        known.widened-5.ensures.value, known.widened-6.ensures.value)
+    ∙ same g.W (λ i. grind)
+
+pub rows-clipped-returns {𝓁} : rows-clipped-returns-goal {𝓁}
+rows-clipped-returns g known p v =
+    known.cast.ensures.value
+    ∙ maps g.W (known.simd_min.ensures.value
+      ∙ zips g.W (known.simd_max.ensures.value ∙ zips g.W v (known.splat.ensures.value ∙ splats g.W (pos 0)))
+        (known.splat-2.ensures.value ∙ splats g.W (pos 255)))
+    ∙ same g.W (λ i. clip16 (p i))
+
+pub rows-halves-returns {𝓁} : rows-halves-returns-goal {𝓁}
+rows-halves-returns g known p each sums =
+    known.clipped.ensures.value _ (known.shr.ensures.value
+      ∙ zips g.W (known.add.ensures.value ∙ zips g.W sums (known.splat.ensures.value ∙ splats g.W (pos 16)))
+        (known.splat-2.ensures.value ∙ splats g.W (pos 5)))
+    ∙ same g.W (λ i. half16 (p i) (each i))
+
+pub rows-means-returns {𝓁} : rows-means-returns-goal {𝓁}
+rows-means-returns g known p q each a b =
+    let both = known.add.ensures.value ∙ zips g.W (known.cast.ensures.value ∙ maps g.W a) (known.cast-2.ensures.value ∙ maps g.W b) in
+    known.cast-3.ensures.value
+    ∙ maps g.W (known.shr.ensures.value
+      ∙ zips g.W (known.add-sums.ensures.value ∙ zips g.W both (known.splat.ensures.value ∙ splats g.W 1)) (known.splat-2.ensures.value ∙ splats g.W 1))
+    ∙ same g.W (λ i. mean8 (p i) (q i) (each i).0 (each i).1)
+
+pub rows-centers-returns {𝓁} : rows-centers-returns-goal {𝓁}
+rows-centers-returns g known p q r s t u (each, a, b, c, d, e, f) =
+    let two = known.splat-two.ensures.value ∙ splats g.W (pos 2) in
+    let outer = known.add.ensures.value ∙ zips g.W a f in
+    let middle = known.add-2.ensures.value ∙ zips g.W b e in
+    let inner = known.add-3.ensures.value ∙ zips g.W c d in
+    let fourth = known.shr.ensures.value ∙ zips g.W (known.sub.ensures.value ∙ zips g.W outer middle) two in
+    let sum = known.saturating_add-sum.ensures.value ∙ zips g.W (known.sub-2.ensures.value ∙ zips g.W fourth middle) inner in
+    let all = known.add-4.ensures.value ∙ zips g.W (known.shr-2.ensures.value ∙ zips g.W sum two) inner in
+    known.clipped.ensures.value _ (known.shr-3.ensures.value
+      ∙ zips g.W (known.add-5.ensures.value ∙ zips g.W all (known.splat.ensures.value ∙ splats g.W (pos 32)))
+        (known.splat-2.ensures.value ∙ splats g.W (pos 6)))
+    ∙ same g.W (λ i. let (a, b, c, d, e, f) = each i in center16 _ _ _ _ _ _ a b c d e f)
+
+
+
+
+-- ---- The filters
+
+six : (f : ℕ → ℤ) {a b c d e g a' b' c' d' e' g' : ℕ} → a ≡ a' → b ≡ b' → c ≡ c' → d ≡ d' → e ≡ e' → g ≡ g'
+    → taps (f a) (f b) (f c) (f d) (f e) (f g) ≡ taps (f a') (f b') (f c') (f d') (f e') (f g')
+six f a b c d e g = λ i. taps (f (a i)) (f (b i)) (f (c i)) (f (d i)) (f (e i)) (f (g i))
+
+pub rows-impl-Rows-W-for-Whole-next-returns {𝓁} : rows-impl-Rows-W-for-Whole-next-returns-goal {𝓁}
+unfolding whole
+rows-impl-Rows-W-for-Whole-next-returns g known =
+    let src = known.args.src.now in
+    let start = known.args.from + 2 * known.args.stride + 2 in
+    record {
+      is = known.from_array.ensures.value ∙ known.copy_chunk_at.ensures.value ∙ taken g.W start src (omega known.requires)
+        ∙ same g.W (λ i. ap (λ at. get_or src at 0) omega);
+      small = λ at. sample-small src known.ranges.src-items _;
+      ready = tt;
+    }
+
+pub rows-impl-Rows-W-for-Across-next-returns {𝓁} : rows-impl-Rows-W-for-Across-next-returns-goal {𝓁}
+unfolding across
+rows-impl-Rows-W-for-Across-next-returns g known =
+    let src = known.args.src.now in
+    let small = sample-small src known.ranges.src-items in
+    record {
+      is = known.halves.ensures.value _ (λ i. tapped-bound src small _ _) known.across.ensures.value
+        ∙ same g.W (λ i. ap (λ at. half (tapped src at 1)) omega);
+      small = λ at. half-small (tapped src (at + 2 * known.args.stride) 1);
+      ready = tt;
+    }
+
+pub rows-impl-Rows-W-for-Down-W-next-returns {𝓁} : rows-impl-Rows-W-for-Down-W-next-returns-goal {𝓁}
+unfolding down
+rows-impl-Rows-W-for-Down-W-next-returns g known =
+    let src = known.args.src.now in
+    let small = sample-small src known.ranges.src-items in
+    let (a, b, c, d, e) = known.requires.1 in
+    let read : (i : ℕ) → IsByte (sample src i) = byte src small in
+    record {
+      is = known.halves.ensures.value _ (λ i. taps-bound _ _ _ _ _ _ (read _) (read _) (read _) (read _) (read _) (read _))
+          (known.taps.ensures.value _ _ _ _ _ _
+            ((λ i. (read _, read _, read _, read _, read _, read _)), a, b, c, d, e, known.widened-f.ensures.value))
+        ∙ same g.W (λ i. ap half (six (sample src) omega omega omega omega omega omega));
+      small = λ at. half-small (tapped src (at + 2) known.args.stride);
+      ready = (
+        ap (λ it. it.above.a) known.end-self ∙ b ∙ same g.W (λ i. ap (sample src) omega),
+        ap (λ it. it.above.b) known.end-self ∙ c ∙ same g.W (λ i. ap (sample src) omega),
+        ap (λ it. it.above.c) known.end-self ∙ d ∙ same g.W (λ i. ap (sample src) omega),
+        ap (λ it. it.above.d) known.end-self ∙ e ∙ same g.W (λ i. ap (sample src) omega),
+        ap (λ it. it.above.e) known.end-self ∙ known.widened-f.ensures.value ∙ same g.W (λ i. ap (sample src) omega));
+    }
+
+pub rows-impl-Rows-W-for-Center-W-next-returns {𝓁} : rows-impl-Rows-W-for-Center-W-next-returns-goal {𝓁}
+unfolding center
+rows-impl-Rows-W-for-Center-W-next-returns g known =
+    let src = known.args.src.now in
+    let small = sample-small src known.ranges.src-items in
+    let (a, b, c, d, e) = known.requires.1 in
+    let read : (i : ℕ) → IsSum (tapped src i 1) = λ i. tapped-bound src small i 1 in
+    let row : ℕ → ℤ = λ at. tapped src at 1 in
+    record {
+      is = known.centers.ensures.value _ _ _ _ _ _
+            ((λ i. (read _, read _, read _, read _, read _, read _)), a, b, c, d, e, known.across-f.ensures.value)
+        ∙ same g.W (λ i. ap half_of_halves (six row omega omega omega omega omega omega));
+      small = λ at. center-small (taps (row at) (row (at + known.args.stride)) (row (at + 2 * known.args.stride)) (row (at + 3 * known.args.stride)) (row (at + 4 * known.args.stride)) (row (at + 5 * known.args.stride)));
+      ready = (
+        ap (λ it. it.above.a) known.end-self ∙ b ∙ same g.W (λ i. ap row omega),
+        ap (λ it. it.above.b) known.end-self ∙ c ∙ same g.W (λ i. ap row omega),
+        ap (λ it. it.above.c) known.end-self ∙ d ∙ same g.W (λ i. ap row omega),
+        ap (λ it. it.above.d) known.end-self ∙ e ∙ same g.W (λ i. ap row omega),
+        ap (λ it. it.above.e) known.end-self ∙ known.across-f.ensures.value ∙ same g.W (λ i. ap row omega));
+    }
+
+pub rows-write-returns-clause-is {𝓁} : rows-write-returns-clause-is-goal {𝓁}
+rows-write-returns-clause-is g known value from small samples =
+    let dst = known.args.dst.old in
+    let to = known.args.to in
+    let there : ℕ → ℕ = λ i. get_or dst (to + i) 0 in
+    let row : known.if-average.value ≡ lanes g.W (λ i. written known.args.average (value (from + i)) (there i)) =
+      elim known.if-average.branch [
+        | inl way ↦ way.value-is
+            ∙ way.means.ensures.value (λ i. value (from + i)) there (λ i. (small (from + i), sample-small dst known.ranges.dst-items (to + i)))
+                samples (way.from_array.ensures.value ∙ known.chunk_at_mut-row.ensures.before ∙ taken g.W to dst known.requires)
+            ∙ same g.W (λ i. ap (λ average. written average (value (from + i)) (there i)) (sym way.if-average.is))
+        | inr way ↦ way.value-is ∙ samples
+            ∙ same g.W (λ i. ap (λ average. written average (value (from + i)) (there i)) (sym way.if-average.is))
+      ] in
+    let new = known.end-row ∙ known.to_array-row.ensures.value ∙ row in
+    known.end-dst ∙ known.chunk_at_mut-row.ensures.after (ap length new ∙ sized g.W _)
+    ∙ ap (λ it. take to dst ++ it ++ drop (to + g.W) dst) new
+    ∙ sym (at-once known.args.average value g.W dst to from known.requires)

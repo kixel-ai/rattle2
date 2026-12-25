@@ -1,0 +1,40 @@
+deps = ["record"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+targets = ["host", "asan", "wasm32", "armv7", "simd"]
+# Whether each export that reaches a vector is compiled a second time for AVX2 and FMA, with all that it calls. A program then
+# picks one as it runs.
+avx2 = true
+# What safe Rust can call.
+exports = [
+  "h264_mc_spike::luma",
+  "h264_mc_spike::chroma",
+  "h264_mc_spike::scalar_luma",
+  "h264_mc_spike::scalar_chroma",
+]
+
+# What Rattle's interpreter runs, for the tests to compare. They compile its source as Rust, so it isn't translated.
+interpreted = ["h264_mc_spike::cases::motion_cases"]
+
+# It prints a line for each call in `mir/calls.txt`.
+calls = "h264_mc_spike::recorded"
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/h264_decoder"
+name = "kernels"
+# On x86-64, those are SSE2 beside SSE2, and AVX2 beside AVX2.
+pairs = [["*/plain]", "*/baseline]"], ["*/port]", "*/picked]"]]
+
+# What it has the numbers of, and what compares the two.
+[oracle]
+harness = "parity/h264_decoder"
+checkout = "kodecs.h264-decoder"
+answers = "kodecs.txt"
+count = 100000
+
+[oracle.files."kodecs.h264-decoder"]
+"kodecs-h264/src/decode/mc.rs" = "9af43c0fc0bf5da8e59685d3419ece89ffd0ab69"
+"kodecs-h264/src/decode/mc/kernels.rs" = "40c532708e6a3db361c65cabb0e7b874c83f170f"
+"kodecs-h264/src/decode/mc/simd.rs" = "6da4ee132598d928a91bcd14a5448221644b55ff"

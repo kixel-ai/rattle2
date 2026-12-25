@@ -166,6 +166,8 @@ strangers/to a client/other versions: versions 4
 strangers/to a client/a late Retry: unwanted
 strangers/to a client/a packet while draining: draining
 strangers/to a client/a stateless reset while draining: reset
+data/to a client/PADDING through a full router: D0[.] no ACK probe
+data/to a client/a PING through a full router: D1[p.] ACK
 data/to a server/a PING: D0[p.] ACK later
 data/to a server/PADDING: D1[.] ACK later probe
 data/to a server/a second PING: D3[p.] ACK
@@ -186,16 +188,16 @@ chance/with padded ACKs beyond the window: 7
 chance/MTU probes: 7
 chance/closed: 60
 chance/faults: 0
-pair/datagrams: 1383
-pair/packets read: 649
-pair/frames: 877
-pair/kept without keys: 57
-pair/kept until the handshake ended: 16
-pair/forged: 124
-pair/repeated: 141
-pair/from elsewhere: 147
-pair/unreadable: 106
-pair/unwanted: 23
-pair/key phases: 17
+pair/datagrams: 1461
+pair/packets read: 666
+pair/frames: 879
+pair/kept without keys: 58
+pair/kept until the handshake ended: 32
+pair/forged: 136
+pair/repeated: 160
+pair/from elsewhere: 171
+pair/unreadable: 96
+pair/unwanted: 25
+pair/key phases: 16
 pair/handshakes: 40
 pair/streams: 70

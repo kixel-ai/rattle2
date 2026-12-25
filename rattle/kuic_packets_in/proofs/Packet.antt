@@ -18,5 +18,5 @@ packet-impl-Contents-a-note-returns-clause-quiet generics known =
     let old = known.args.path.old.spaces in
     let new = known.borrow-get_mut.new in
     let lent = subst (Lends old new known.space.result) known.in-Some.is known.get_mut-numbers.ensures.lends in
-    let same : it.new.acks.since ≡ it.old.acks.since = grind_qf only (known.if-is_newest, known.insert.ensures.due, known.after-if-is_urgent) in
+    let same : it.new.acks.since ≡ it.old.acks.since = grind_qf only (known.if-is_newest, known.insert.ensures.due, known.after-if-asks) in
     grind_qf only (lends_since old new known.space.result it lent same, known.end-path)

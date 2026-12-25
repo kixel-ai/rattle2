@@ -80,10 +80,10 @@ impl<'a> Contents<'a> {
         }
     }
 
-    /// The packet was read to its end. An ACK of it is due at once if it `is_urgent`, or was marked CE. Says whether no higher number of its
-    /// space was read before.
+    /// The packet was read to its end. If it asks for an ACK, that is due at once if it `is_urgent`, or if the packet was marked CE. Says
+    /// whether no higher number of its space was read before.
     fn note<C: Controller>(&self, path: &mut Path<C>, side: Side, is_urgent: bool) -> bool
-        ensures { specs.HearsAt path.old.spaces path.new.spaces (space_of self.now.about.header) self.now.about.number is_urgent self.now.about.arrived.mark }
+        ensures { specs.HearsAt path.old.spaces path.new.spaces (space_of self.now.about.header) self.now.about.number self.now.asks is_urgent self.now.about.arrived.mark }
         ensures quiet { path.new.spaces.«data».acks.since ≡ path.old.spaces.«data».acks.since }
         ensures newest { result ≡ specs.is_newest path.old.spaces (space_of self.now.about.header) self.now.about.number }
         ensures rest { path.new ≡ record path.old { spaces = path.new.spaces; receiving_ecn = path.new.receiving_ecn; spin = path.new.spin } }
@@ -94,7 +94,7 @@ impl<'a> Contents<'a> {
             path.receiving_ecn = true;
             count(&mut numbers.ecn_counters, mark);
         }
-        if is_urgent || arrived.mark == Some(Mark::Ce) {
+        if self.asks && (is_urgent || arrived.mark == Some(Mark::Ce)) {
             numbers.acks.set_due();
         }
         numbers.acks.insert(number, arrived.stamp.unwrap_or(arrived.at));
@@ -189,13 +189,13 @@ impl<'a> HandshakePacket<'a> {
         requires { (self.contents.frames.rest.now ≡ []) × (self.contents.is_refused ≡ false) }
         ensures { result ≡ specs.read self.contents path.old.spaces }
         ensures heard {
-            specs.HearsAt path.old.spaces path.new.spaces (space_of self.contents.about.header) self.contents.about.number self.contents.asks
+            specs.HearsAt path.old.spaces path.new.spaces (space_of self.contents.about.header) self.contents.about.number self.contents.asks true
               self.contents.about.arrived.mark
         }
         ensures rest { path.new ≡ record path.old { spaces = path.new.spaces; receiving_ecn = path.new.receiving_ecn; spin = path.new.spin } }
     {
         let HandshakePacket { contents } = self;
-        let is_newest = contents.note(path, side, contents.asks);
+        let is_newest = contents.note(path, side, true);
         let Contents { about, asks, probes, .. } = contents;
         Read { number: about.number, asks, probes, is_newest }
     }
@@ -273,7 +273,7 @@ impl<'a> DataPacket<'a> {
         requires { (self.contents.frames.rest.now ≡ []) × (self.contents.is_refused ≡ false) }
         ensures { result ≡ specs.read self.contents path.old.spaces }
         ensures heard {
-            specs.HearsAt path.old.spaces path.new.spaces (space_of self.contents.about.header) self.contents.about.number false
+            specs.HearsAt path.old.spaces path.new.spaces (space_of self.contents.about.header) self.contents.about.number self.contents.asks false
               self.contents.about.arrived.mark
         }
         ensures answers { self.contents.asks ≡ true → path.new.spaces.«data».acks.is_due ≡ true ⊎ path.new.spaces.«data».acks.since ≢ None }

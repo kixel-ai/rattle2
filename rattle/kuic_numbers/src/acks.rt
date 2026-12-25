@@ -142,6 +142,7 @@ impl PendingAcks {
     pub fn received(&mut self, now: Instant, packet: u64, asks: bool, dedup: &Dedup) -> bool
         ensures { self.new.ranges ≡ self.old.ranges }
         ensures due { self.old.is_due ≡ true → self.new.is_due ≡ true }
+        ensures quiet { asks ≡ false → self.new.is_due ≡ self.old.is_due }
         ensures answers { asks ≡ true → self.new.is_due ≡ true ⊎ self.new.since ≢ None }
         ensures starts { self.old.since ≡ None → self.new.since ≢ None → result ≡ true }
     {

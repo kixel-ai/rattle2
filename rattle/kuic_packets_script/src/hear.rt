@@ -404,6 +404,12 @@ fn strangers(log: &mut Log) {
 
 /// What a 1-RTT packet does, and that forged ones end the connection.
 fn data(log: &mut Log) {
+    let mut client = Scene::new("data/to a client", Side::Client, SpaceId::Data, true);
+    for (number, what, frame) in [(0, "PADDING through a full router", 0), (1, "a PING through a full router", 1)] {
+        let packet = client.seal(SpaceId::Data, number, TOKEN, &[frame]);
+        client.hear(log, what, packet, 1, Some(Mark::Ce));
+    }
+    client.finish();
     let mut server = Scene::new("data/to a server", Side::Server, SpaceId::Data, true);
     server.frames(log, "a PING", SpaceId::Data, 0, &[1]);
     server.frames(log, "PADDING", SpaceId::Data, 1, &[0; 9]);

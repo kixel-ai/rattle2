@@ -1,3 +1,4 @@
+#![cfg_attr(not(unix), expect(unused, reason = "nothing gets here"))]
 //! The MDCT of FFmpeg's libavutil, by its public interface (`libavutil/tx.h`), from the library that `LIBAVUTIL` names.
 
 use std::ffi::{CString, c_char, c_int, c_void};
@@ -16,6 +17,7 @@ type Init = unsafe extern "C" fn(
 /// `AV_TX_FLOAT_MDCT`.
 const FLOAT_MDCT: c_int = 1;
 
+#[cfg(unix)]
 unsafe extern "C" {
     fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
     fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
@@ -32,7 +34,14 @@ pub struct Mdct {
 }
 
 impl Mdct {
+    /// `None`, as WebAssembly has no libraries.
+    #[cfg(not(unix))]
+    pub fn new(_: usize, _: f32) -> Option<Mdct> {
+        None
+    }
+
     /// `None` without the variable.
+    #[cfg(unix)]
     pub fn new(lines: usize, scale: f32) -> Option<Mdct> {
         let path = std::env::var("LIBAVUTIL").ok()?;
         let path = CString::new(path).expect("a path");

@@ -30,3 +30,6 @@ pairs = [["*/port]", "*/oxideav]"]]
 harness = "parity/aac"
 checkout = "oxideav.aac"
 count = 20000
+
+# The TypeScript that `snek js` makes of its MIR.
+[js]

@@ -1,99 +1,26 @@
 //! Every crate here, in every mode.
 
+use crate::checkout::{chain, crates, entries, root_file};
 use crate::plan::{Crate, Mode, Printing};
 use crate::simulate::{file, foreign, logic, tools};
 use crate::world::{Added, World};
 use crate::{modes, printing};
-use snek::Digest;
 use snek::manifest::Manifest;
-use snek::modules;
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Path, PathBuf};
-
-/// The checkout, wherever it was built.
-fn root() -> PathBuf {
-    let here = std::env::var_os("CARGO_MANIFEST_DIR").expect("a test that Cargo runs");
-    Path::new(&here).parent().expect("above parity/").to_owned()
-}
-
-fn find(folder: &Path, name: &str, found: &mut BTreeMap<String, String>) {
-    if let Ok(text) = fs::read_to_string(folder.join("snek.toml")) {
-        found.insert(name.to_owned(), text);
-    }
-    for entry in fs::read_dir(folder).expect("a folder") {
-        let entry = entry.expect("an entry");
-        let part = entry.file_name().into_string().expect("UTF-8");
-        if entry.file_type().expect("a kind").is_dir() && part != "mir" {
-            let name = format!("{name}/{part}");
-            find(&entry.path(), name.trim_start_matches('/'), found);
-        }
-    }
-}
-
-/// All files below a part of a crate, with their texts.
-fn read(folder: &Path, part: &str, files: &mut BTreeMap<String, Vec<u8>>) {
-    let Ok(entries) = fs::read_dir(folder.join(part)) else {
-        return;
-    };
-    for entry in entries {
-        let entry = entry.expect("an entry");
-        let name = entry.file_name().into_string().expect("UTF-8");
-        let path = format!("{part}/{name}");
-        if entry.file_type().expect("a kind").is_dir() {
-            read(folder, &path, files);
-        } else {
-            files.insert(path, fs::read(entry.path()).expect("a file"));
-        }
-    }
-}
-
-/// A crate as it is in this checkout.
-fn crate_in(folder: &str) -> Crate {
-    let at = root().join("rattle").join(folder);
-    let mut files = BTreeMap::new();
-    for part in ["src", "specs", "lemmas", "proofs"] {
-        read(&at, part, &mut files);
-    }
-    let sources: BTreeMap<_, _> = files
-        .iter()
-        .filter(|it| it.0.starts_with("src/"))
-        .map(|it| (it.0.clone(), String::from_utf8_lossy(it.1).into_owned()))
-        .collect();
-    Crate {
-        folder: format!("rattle/{folder}"),
-        files: files
-            .iter()
-            .map(|it| (it.0.clone(), Digest::of(it.1)))
-            .collect(),
-        below: Vec::new(),
-        // What tells is in the shell. Both are told the same.
-        is_foreign: sources.values().any(|it| it.contains("extern \"C\"")),
-        of_program: modules::of_program(&sources),
-    }
-}
 
 /// All of ours, with nothing to plan yet.
 fn ours() -> (World, BTreeMap<String, Crate>) {
-    let mut entries = BTreeMap::new();
-    find(&root().join("rattle"), "", &mut entries);
-    let crates = entries.keys().map(|it| (it.clone(), crate_in(it)));
-    let crates = crates.collect();
+    let entries = entries();
+    let crates = crates(&entries);
     let world = World {
         logic: logic(),
         tools: tools(),
-        root: fs::read_to_string(root().join("snek.toml")).expect("the root's"),
+        root: root_file(),
         entries,
         is_asked: false,
         added: Vec::new(),
     };
     (world, crates)
-}
-
-/// This crate after those that it uses.
-fn chain(manifest: &Manifest, crates: &BTreeMap<String, Crate>, folder: &str) -> Vec<Crate> {
-    let chain = manifest.chain(folder).expect("its chain");
-    chain.iter().map(|it| crates[it].clone()).collect()
 }
 
 /// What is printed of it, if we keep anything.

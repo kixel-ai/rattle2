@@ -1,0 +1,280 @@
+//! Reads a plan, what a schedule of it was asked and told, and what is then known of its claims and written down of them: how `snek`
+//! in Rust is compared with this.
+//!
+//! No contract says that the bytes are read right. Only that comparison does.
+
+use crate::assumes::Role;
+use crate::names::named;
+use crate::records::{Called, Record, Run, Stale, Status, StepRecord, Was, Why, recorded_run, status};
+use crate::standing::{Assumed, Standing, settle};
+use snek_builds::foreign::{Foreign, Joining};
+use snek_key::request::{Digest, Entry, Keys};
+use snek_ledger::ledger::Source;
+use snek_ledger::replay::{Reader, hashed};
+use snek_plan::replay::{files, subject};
+use snek_schedule::replay::{one, schedule};
+use snek_schedule::schedule::Schedule;
+
+/// A role with its own parts.
+#[derive(Drop)]
+enum Given {
+    AsLibrary,
+    WithForeign(Foreign),
+    InImage(Joining),
+}
+
+/// What else is known of each step: its name with whether it is a trial, and how its entry in the cache was damaged.
+#[derive(Drop)]
+struct Known {
+    called: Vec<Called>,
+    damage: Vec<Option<Vec<u8>>>,
+}
+
+/// Does all that the bytes say, up to the first thing that they don't say whole. After what `snek_schedule::replay` reads first and
+/// what else is known of each step, each is what that takes, or
+///
+/// - 7 with what a claim is about, its role, the claim and maybe a record, for what is known of it now,
+/// - 8 with the same but for a record, for what this run shows of it,
+/// - 9 with maybe a hash, and a text, for the names of axioms in it,
+/// - or 10 with a claim, whether the run reused nothing, what came of it, what it was about and maybe a record, for the next record.
+pub fn replay(bytes: &[u8]) -> Vec<u8> {
+    let mut reader = Reader { bytes, at: 0 };
+    let mut out = Vec::new();
+    let Some(Some(mut schedule)) = schedule(&mut reader) else {
+        return out;
+    };
+    let Some(known) = known(&mut reader, schedule.ledger.steps.len()) else {
+        return out;
+    };
+    // Each takes a byte at least.
+    'events: for _ in 0..bytes.len() {
+        let done = match reader.peek() {
+            Some(tag) if tag >= 7 => asked(&mut reader, &schedule, &known, &mut out),
+            _ => one(&mut reader, &mut schedule, &mut out),
+        };
+        if done.is_none() {
+            return out;
+        }
+    }
+    out
+}
+
+/// A hash of what `replay` writes, for the interpreter, which only prints numbers.
+pub fn replayed(bytes: &[u8]) -> u64 {
+    hashed(&replay(bytes))
+}
+
+fn known(reader: &mut Reader<'_>, count: usize) -> Option<Known> {
+    let (mut called, mut damage) = (Vec::new(), Vec::new());
+    'steps: for _ in 0..count {
+        called.push(Called { name: reader.text()?, is_trial: reader.flag()? });
+        damage.push(if reader.flag()? { Some(reader.text()?) } else { None });
+    }
+    Some(Known { called, damage })
+}
+
+fn asked(reader: &mut Reader<'_>, schedule: &Schedule, known: &Known, out: &mut Vec<u8>) -> Option<()> {
+    let tag = reader.byte()?;
+    if tag == 9 {
+        let it = Assumed { foreign: Vec::new(), list: if reader.flag()? { Some(reader.digest()?) } else { None } };
+        let list = reader.text()?;
+        match named(&it, &list) {
+            Some(names) => {
+                out.push(1);
+                texts(&names, out);
+            }
+            None => out.push(0),
+        }
+        return Some(());
+    }
+    if tag >= 10 {
+        let aim = reader.aim()?;
+        let run = Run { called: &known.called, damage: &known.damage, is_afresh: reader.flag()? };
+        let was = was(reader)?;
+        let only = reader.texts()?;
+        let last = if reader.flag()? { Some(record(reader)?) } else { None };
+        writes(&recorded_run(schedule, &aim, run, was, only, &last), out);
+        return Some(());
+    }
+    let of = subject(reader)?;
+    let given = given(reader)?;
+    let role = match &given {
+        Given::AsLibrary => Role::Library,
+        Given::WithForeign(it) => Role::Linked(it),
+        Given::InImage(it) => Role::Joined(it),
+    };
+    let aim = reader.aim()?;
+    if tag == 8 {
+        says(&settle(&schedule.ledger, &aim, &of, &role), out);
+        return Some(());
+    }
+    let last = if reader.flag()? { Some(record(reader)?) } else { None };
+    match status(&schedule.ledger, &aim, &of, &role, &known.called, &last) {
+        Status::Now(it) => says(&it, out),
+        Status::Stale(Stale { was, step, changed }) => {
+            out.push(20);
+            out.push(number_of(was));
+            text(&step, out);
+            texts(&changed, out);
+        }
+    }
+    Some(())
+}
+
+fn given(reader: &mut Reader<'_>) -> Option<Given> {
+    Some(match reader.byte()? {
+        0 => Given::AsLibrary,
+        1 => Given::WithForeign(Foreign {
+            image: reader.text()?,
+            sources: files(reader)?,
+            axioms: reader.text()?,
+            list: if reader.flag()? { Some(reader.digest()?) } else { None },
+            stack: pages(reader.number()?),
+        }),
+        _ => Given::InImage(Joining {
+            image: Source::File(reader.digest()?),
+            stack: pages(reader.number()?),
+            axioms: reader.texts()?,
+        }),
+    })
+}
+
+/// So many times 4 KiB.
+fn pages(count: usize) -> u64 {
+    if count < 65536 { count as u64 * 4096 } else { 0 }
+}
+
+fn was(reader: &mut Reader<'_>) -> Option<Was> {
+    Some(match reader.byte()? {
+        0 => Was::OnceProven,
+        1 => Was::OnceConditional,
+        2 => Was::OnceTested,
+        3 => Was::OnceTried,
+        _ => Was::OnceFailed,
+    })
+}
+
+fn number_of(it: Was) -> u8 {
+    match it {
+        Was::OnceProven => 0,
+        Was::OnceConditional => 1,
+        Was::OnceTested => 2,
+        Was::OnceTried => 3,
+        Was::OnceFailed => 4,
+    }
+}
+
+fn record(reader: &mut Reader<'_>) -> Option<Record> {
+    let was = was(reader)?;
+    let only = reader.texts()?;
+    let count = reader.number()?;
+    let mut steps = Vec::new();
+    'steps: for _ in 0..count {
+        let name = reader.text()?;
+        let keys = Keys { toolchain: reader.digest()?, command: reader.digest()?, key: reader.digest()? };
+        let many = reader.number()?;
+        let mut files = Vec::new();
+        'files: for _ in 0..many {
+            files.push(Entry { path: reader.text()?, digest: reader.digest()? });
+        }
+        // Why it ran then says nothing of now.
+        steps.push(StepRecord { name, keys, files, has_failed: reader.flag()?, why: Why::New });
+    }
+    Some(Record { was, only, steps })
+}
+
+fn writes(it: &Record, out: &mut Vec<u8>) {
+    out.push(number_of(it.was));
+    texts(&it.only, out);
+    number(it.steps.len(), out);
+    'steps: for one in &it.steps {
+        text(&one.name, out);
+        out.extend_from_copies(&one.keys.toolchain);
+        out.extend_from_copies(&one.keys.command);
+        out.extend_from_copies(&one.keys.key);
+        number(one.files.len(), out);
+        'files: for file in &one.files {
+            text(&file.path, out);
+            out.extend_from_copies(&file.digest);
+        }
+        out.push(one.has_failed as u8);
+        match &one.why {
+            Why::Reused => out.push(0),
+            Why::New => out.push(1),
+            Why::Changed(them) => {
+                out.push(2);
+                texts(them, out);
+            }
+            Why::Damaged(how) => {
+                out.push(3);
+                text(how, out);
+            }
+            Why::Absent => out.push(4),
+            Why::Asked => out.push(5),
+            Why::Always => out.push(6),
+        }
+    }
+}
+
+/// Writes a standing as `snek_ledger::replay` does, but that `Wrong` is 18 and the foreign crates come before the list.
+fn says(it: &Standing, out: &mut Vec<u8>) {
+    match it {
+        Standing::Proven(mir) => {
+            out.push(10);
+            hash(mir, out);
+        }
+        Standing::Conditional(given) => {
+            out.push(11);
+            texts(&given.foreign, out);
+            hash(&given.list, out);
+        }
+        Standing::Tested(report) => {
+            out.push(12);
+            out.extend_from_copies(report);
+        }
+        Standing::Trial => out.push(13),
+        Standing::Unproved => out.push(14),
+        Standing::Answered => out.push(15),
+        Standing::Failed { steps, blocked } => {
+            out.push(16);
+            numbers(steps, out);
+            numbers(blocked, out);
+        }
+        Standing::Unknown => out.push(17),
+        Standing::Wrong => out.push(18),
+    }
+}
+
+fn hash(it: &Option<Digest>, out: &mut Vec<u8>) {
+    match it {
+        Some(digest) => {
+            out.push(1);
+            out.extend_from_copies(digest);
+        }
+        None => out.push(0),
+    }
+}
+
+fn numbers(list: &[usize], out: &mut Vec<u8>) {
+    number(list.len(), out);
+    'numbers: for i in 0..list.len() {
+        number(list[i], out);
+    }
+}
+
+fn texts(them: &[Vec<u8>], out: &mut Vec<u8>) {
+    number(them.len(), out);
+    'texts: for it in them {
+        text(it, out);
+    }
+}
+
+fn text(it: &[u8], out: &mut Vec<u8>) {
+    number(it.len(), out);
+    out.extend_from_copies(it);
+}
+
+fn number(it: usize, out: &mut Vec<u8>) {
+    out.push((it % 256) as u8);
+    out.push((it / 256 % 256) as u8);
+}

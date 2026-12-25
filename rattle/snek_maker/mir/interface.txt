@@ -164,12 +164,6 @@ public_fn snek_maker::library::claim_of {
     parameter crates "&[Crate]" "snek_plan::crates::Crate"
     result "Claim" "snek_maker::plan::Claim"
 }
-public_fn snek_maker::library::foreign_of {
-    doc The names of those that may declare foreign functions.
-    total
-    parameter crates "&[Crate]" "snek_plan::crates::Crate"
-    result "Vec<Vec<u8>>" "alloc::vec::Vec" "alloc::vec::Vec"
-}
 public_fn snek_maker::library::add_all {
     total
     parameter to "&mut Vec<Vec<u8>>" "alloc::vec::Vec" "alloc::vec::Vec"

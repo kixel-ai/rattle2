@@ -33,7 +33,9 @@ const SOURCES: usize = 3;
 const GROUPS: usize = 8;
 
 /// How many frames a group has.
-fn length(key: usize) -> u64 {
+fn length(key: usize) -> u64
+    requires { key < 8 }
+{
     1 + (key as u64 * 2) % 5
 }
 
@@ -94,14 +96,23 @@ struct World {
     /// What the step itself says.
     line: String,
     text: String,
+    ghost well: { specs.IsWell resume },
 }
 
 fn source() -> Source {
     Source { is_there: true, parts: [Part { is_here: false, written: 0, is_dropped: false }; 8], asks: Vec::new() }
 }
 
-fn one(key: usize) -> Range<u64> {
+fn one(key: usize) -> Range<u64>
+    requires { key < 8 }
+{
     key as u64..key as u64 + 1
+}
+
+fn group_of(key: u64) -> usize
+    ensures { result < 8 }
+{
+    (key % 8) as usize
 }
 
 /// The last one first.
@@ -178,7 +189,9 @@ impl World {
         self.obey();
     }
 
-    fn step(&mut self, op: u8, key: usize) {
+    fn step(&mut self, op: u8, key: usize)
+        requires { key < 8 }
+    {
         let at = (op / 16) as usize % SOURCES;
         let is_there = self.sources[at].is_there;
         match op % 16 {
@@ -307,7 +320,7 @@ impl World {
                 }
             }
             Command::Drop(owed) => {
-                let key = owed.settle() as usize % GROUPS;
+                let key = group_of(owed.settle());
                 if let Some(group) = self.got[key].group.take() {
                     self.engine.abort(group);
                 }
@@ -320,7 +333,7 @@ impl World {
 
     /// The source is asked for more, and gives what it has of it.
     fn asks(&mut self, source: u64, ask: Ask) {
-        let at = source as usize % SOURCES;
+        let at = (source % 3) as usize;
         self.sources[at].asks.push(ask);
         'groups: for key in 0..GROUPS {
             if ask.first <= key as u64 && (key as u64) < ask.end {
@@ -383,10 +396,10 @@ impl World {
     fn tell(&mut self) {
         let mut text = String::new();
         let mut is_new = false;
-        'given: for _ in 0..64 {
+        'handed: for _ in 0..64 {
             match self.subscriber.poll(&mut self.engine, 0) {
                 Next::Group { key, reader } => {
-                    let key = key as usize % GROUPS;
+                    let key = group_of(key);
                     if self.got[key].reader.is_some() || self.got[key].is_over {
                         put(&mut text, "twice", key as u64);
                     }

@@ -1007,7 +1007,8 @@ public_fn "moq_origin::routes::impl-Routes::others" {
     result "Option<Vec<u64>>" "alloc::vec::Vec"
 }
 public_fn moq_origin::answer {
-    doc What a script gives: one for a front, as `scripts.rt` describes, or if its first byte is 128 or more, for an origin, as `origin.rt` does.
+    doc What a script gives. By its first byte, it is for a front below 64, as `scripts.rt` describes, for the resume of a track below 128, as
+    doc `resumes.rt` does, and else for an origin, as `origin.rt` does.
     total
     parameter script "&[u8]"
     result "Answer" "moq_origin::Answer"
@@ -1652,3 +1653,13 @@ public_type origin_judge::sweep::Tour {
     sync
     drop "origin_judge::sweep::Tour::impl-Drop::drop"
 }
+crate rangemap
+crate track_demand
+crate record
+crate slab
+crate track_late
+crate track_ledger
+crate track_parts
+crate track_engine
+crate track_resume
+crate track_subscriber

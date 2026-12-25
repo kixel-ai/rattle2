@@ -1,7 +1,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.moq_origin.crate.given use export-impl-Machine-tell-given, scripts-tell-given
+from Rattle.moq_origin.crate.given use
+    export-impl-Machine-tell-given, resumes-impl-World-asks-given, resumes-impl-World-bring-given, resumes-impl-World-close-given,
+    resumes-impl-World-obey-given, resumes-impl-World-step-given, resumes-impl-World-tell-given, resumes-turned-given, scripts-tell-given
+from Rattle.moq_origin.specs use IsWell
 from RattleGenerated.Prelude use length, ⊤, ◌≡◌
 
 abbrev pub export-impl-Machine-tell {𝓁} : export-impl-Machine-tell-given {𝓁, _}
@@ -17,4 +20,36 @@ scripts-tell = record {
   orders = λ _. ⊤;
   orders-measure = λ now. length now.machine.orders;
   sorted = λ _. ⊤;
+}
+
+abbrev pub resumes-turned {𝓁} : resumes-turned-given {𝓁, _}
+resumes-turned = record { commands = λ _. ⊤; commands-measure = λ now. length now.out; }
+
+abbrev pub resumes-impl-World-obey {𝓁} : resumes-impl-World-obey-given {𝓁, _}
+resumes-impl-World-obey = record {
+  rounds = λ now. IsWell now.self.old.resume;
+  commands = λ now. IsWell now.self.old.resume;
+  commands-measure = λ now. length now.said;
+}
+
+abbrev pub resumes-impl-World-close {𝓁} : resumes-impl-World-close-given {𝓁, _}
+resumes-impl-World-close = record { commands = λ _. ⊤; commands-measure = λ now. length now.out; }
+
+abbrev pub resumes-impl-World-step {𝓁} : resumes-impl-World-step-given {𝓁, _}
+resumes-impl-World-step = record {
+  feeds = λ now. IsWell now.self.old.resume;
+  feeds-then-not-is_never = λ now. IsWell now.self.old.resume;
+}
+
+abbrev pub resumes-impl-World-asks {𝓁} : resumes-impl-World-asks-given {𝓁, _}
+resumes-impl-World-asks = record { groups = λ now. IsWell now.self.old.resume; }
+
+abbrev pub resumes-impl-World-bring {𝓁} : resumes-impl-World-bring-given {𝓁, _}
+resumes-impl-World-bring = record { feeds = λ now. IsWell now.self.old.resume; frames = λ _. ⊤; }
+
+abbrev pub resumes-impl-World-tell {𝓁} : resumes-impl-World-tell-given {𝓁, _}
+resumes-impl-World-tell = record {
+  handed = λ now. IsWell now.self.old.resume;
+  groups = λ now. IsWell now.self.old.resume;
+  asked = λ now. IsWell now.self.old.resume;
 }

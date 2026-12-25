@@ -35,7 +35,7 @@ pub struct Collected {
     pub entries: usize,
     /// How many objects it deleted.
     pub objects: usize,
-    /// How many unpacked copies of objects it deleted, whose loss costs least.
+    /// How many files it deleted that are quick to make again: unpacked copies of objects, and the Rust of `snek rs emit`.
     pub copies: usize,
     /// How many bytes all of those had.
     pub freed: u64,

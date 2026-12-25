@@ -207,6 +207,7 @@ pub fn files(own: &Library, goal: Goal) -> Result<[(&'static str, String); 6]> {
         false => "",
     };
     let library = "// Written by mir2rs. Don't edit it.\n\
+         // Rattle proved the MIR that this is made of, for a 64-bit `core` and `alloc`. mir2rs and rustc are only tested.\n\
          mod api;\nmod mir;\n\
          #[allow(dead_code, improper_ctypes_definitions, unused_imports, unused_macros, reason = \"no crate needs all of it\")]\n\
          mod rt;\n\

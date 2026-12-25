@@ -5,6 +5,10 @@ version = "0.0.0"
 edition.workspace = true
 publish.workspace = true
 
+[lib]
+# It has none, and rustdoc reads what was built after cargo let go of its lock, while another task may write it again.
+doctest = false
+
 [dependencies]
 # rind for all of its cryptography, so without rustls's default provider.
 rcgen = { version = "0.14", default-features = false }

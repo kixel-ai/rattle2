@@ -551,6 +551,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jni-sys"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6377a88cb3910bee9b0fa88d4f42e1d2da8e79915598f65fb0c7ee14c878af2"
+dependencies = [
+ "jni-sys-macros",
+]
+
+[[package]]
+name = "jni-sys-macros"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264"
+dependencies = [
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "jobserver"
 version = "0.1.36"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1433,12 +1452,14 @@ dependencies = [
 name = "rattle2-moq"
 version = "0.0.0"
 dependencies = [
+ "jni-sys",
  "moq_auth",
  "moq_mux_core",
  "moq_wire",
  "rand",
  "rand_pcg",
  "record",
+ "rust2-std",
  "serde_json",
  "slab",
  "swole",
@@ -1564,6 +1585,15 @@ dependencies = [
  "memoffset",
  "rustc-hash 1.1.0",
  "text-size",
+]
+
+[[package]]
+name = "rust2-std"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9de68b74b063eca8338ef99226ae2ac57e8649a4280e427a78f254f22df9df71"
+dependencies = [
+ "bytes",
 ]
 
 [[package]]

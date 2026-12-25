@@ -156,6 +156,7 @@ impl Repo {
                 read_into(folder, part, store, &mut files)?;
             }
         }
+        files.retain(|it, _| !is_of_cargo(it));
         crate_of(shown, files, store)
     }
 
@@ -383,6 +384,9 @@ impl Sources<'_> {
                 .strip_prefix(own)
                 .unwrap_or(inside)
                 .trim_start_matches('/');
+            if is_of_cargo(part) {
+                return false;
+            }
             // Of a crate below, only what a step sees of a library.
             if own != folder {
                 let of_program = self.of_programs.get(own);
@@ -449,6 +453,12 @@ fn is_below(file: &str, folder: &str) -> bool {
         .is_some_and(|it| it.starts_with('/'))
 }
 
+/// Whether this file of a crate is only of the package of Rust in the same folder, which Rattle sees nothing of. So neither a new
+/// version of that nor `snek rs materialize` makes the MIR stale.
+pub fn is_of_cargo(part: &str) -> bool {
+    part.ends_with(".rs") || ["Cargo.toml", "Cargo.lock"].contains(&part)
+}
+
 /// What the manifests say that decides a program's MIR and answers, and nothing of the rest.
 fn settings(manifest: &Manifest, chain: &[String], folder: &str) -> Digest {
     let rattle = &manifest.root().rattle;
@@ -499,11 +509,12 @@ fn find(folder: &Path, name: &str, found: &mut Vec<(String, Entry)>) -> Result<(
     let failed = || format!("can't read {}", folder.display());
     for entry in fs::read_dir(folder).with_context(failed)? {
         let entry = entry.with_context(failed)?;
-        // No crate is in a part of another, and a link could lead anywhere.
+        // No crate is in a part of another, nor in what Cargo built there, which can have a copy of it. A link could lead anywhere.
         if !entry.file_type().with_context(failed)?.is_dir() {
             continue;
         }
-        let is_other = |it: &&str| (file.is_file() && PARTS.contains(it)) || OTHERS.contains(it);
+        let is_inside = |it: &str| PARTS.contains(&it) || it == "target";
+        let is_other = |it: &&str| (file.is_file() && is_inside(it)) || OTHERS.contains(it);
         if let Some(it) = entry.file_name().to_str().filter(|it| !is_other(it)) {
             find(
                 &entry.path(),

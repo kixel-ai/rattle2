@@ -10,6 +10,12 @@ moq_mux_core = { path = "../generated/moq_mux_core" }
 moq_wire = { path = "../generated/moq_wire" }
 slab = { path = "../generated/slab" }
 
+# What rust2-ffi adds to the bindings, which it builds with our lockfile. No target builds these here, so this only has the lockfile
+# choose their versions, for ffi/build.sh. Without them Cargo would take the newest there.
+[target.'cfg(any())'.dependencies]
+jni-sys = "0.4"
+rust2-std = "0.1.5"
+
 [dev-dependencies]
 rand = "0.10.5"
 rand_pcg = "0.10.3"

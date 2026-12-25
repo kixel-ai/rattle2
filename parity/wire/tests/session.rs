@@ -11,6 +11,7 @@ mod driver;
 #[path = "session/ranges.rs"]
 mod ranges;
 #[path = "../../../generated/session_wire.rs"]
+#[expect(dead_code, reason = "the tests of generated/moq_session use the rest")]
 mod session_wire;
 #[path = "session/tracks.rs"]
 mod tracks;

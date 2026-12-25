@@ -19,8 +19,17 @@ struct Crossing {
     values: Vec<Value>,
     /// For a slice, what an address that isn't null has to be aligned to.
     slice: Option<u64>,
-    /// A `&` of a type that is one address. C passes the address itself, and ours gets a `&` of a copy that lasts for the call.
-    is_lent: bool,
+    /// How C passes a reference that it passes the value of.
+    lent: Option<Lent>,
+}
+
+/// What ours gets a reference to, where C passes a value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lent {
+    /// A type that is one address. C passes the address itself, and ours gets a `&` of a copy that lasts for the call.
+    Pointer,
+    /// A borrow, whose struct C passes in memory that is the callee's.
+    Borrow,
 }
 
 /// What a function takes from C and gives back, or the other way around.
@@ -44,22 +53,30 @@ impl<'t> Emitter<'t, '_> {
         }
         let mut lent = Vec::new();
         for (&ty, it) in parameters.iter().zip(written) {
-            lent.push(self.is_lent(it)?);
-            if !lent.last().is_some_and(|it| *it) {
+            lent.push(self.lent(it)?);
+            if lent.last() == Some(&None) {
                 self.check_address(ty, it)?;
             }
         }
-        if lent.contains(&true) {
+        if lent.iter().any(Option::is_some) {
             self.check_leaves_nothing(source)?;
         }
         if let Some(it) = &source.result {
             self.check_address(result, it)?;
         }
         let mut crossings = Vec::new();
-        for (&ty, is_lent) in parameters.iter().zip(lent) {
-            crossings.push(Crossing {
-                is_lent,
-                ..self.crossing(ty)?
+        for (&ty, lent) in parameters.iter().zip(lent) {
+            crossings.push(match lent {
+                Some(Lent::Borrow) => Crossing {
+                    ty,
+                    values: vec![borrow()],
+                    slice: None,
+                    lent,
+                },
+                _ => Crossing {
+                    lent,
+                    ..self.crossing(ty)?
+                },
             });
         }
         let is_token = self.is_token(result)?;
@@ -87,7 +104,7 @@ impl<'t> Emitter<'t, '_> {
                 ty,
                 values: Vec::new(),
                 slice: None,
-                is_lent: false,
+                lent: None,
             });
         }
         let Some(element) = self.slice_of(ty) else {
@@ -95,7 +112,7 @@ impl<'t> Emitter<'t, '_> {
                 ty,
                 values: vec![self.c_value(ty)?],
                 slice: None,
-                is_lent: false,
+                lent: None,
             });
         };
         let one = |scalar: Scalar| Value {
@@ -108,7 +125,7 @@ impl<'t> Emitter<'t, '_> {
             ty,
             values: vec![one(POINTER), one(U64)],
             slice: Some(self.layout(element)?.align),
-            is_lent: false,
+            lent: None,
         })
     }
 
@@ -176,32 +193,78 @@ impl<'t> Emitter<'t, '_> {
         }
     }
 
-    /// Whether this is a `&` of a type that C has as the address in it.
-    fn is_lent(&mut self, written: &Written) -> Result<bool> {
+    /// Whether C passes the value for this reference.
+    fn lent(&mut self, written: &Written) -> Result<Option<Lent>> {
         let [path] = &written.paths[..] else {
-            return Ok(false);
+            return Ok(None);
         };
         let Some(text) = written.text.trim().strip_prefix('&') else {
-            return Ok(false);
+            return Ok(None);
         };
-        if !self.is_pointer_path(path) {
-            return Ok(false);
+        let is_borrow = self.is_borrow_path(path);
+        if !is_borrow && !self.is_pointer_path(path) {
+            return Ok(None);
         }
         let text = text.trim_start();
         let text = text.strip_prefix("'_ ").unwrap_or(text);
         if text.starts_with('\'') {
             return Err(format!(
-                "no translation for `{}` in C: C has the address in it alone, so the reference is to a copy, which lasts for the call. Leave its lifetime out",
+                "no translation for `{}` in C: C passes the value alone, so the reference is to a copy, which lasts for the call. Leave its lifetime out",
                 written.text
             ));
         }
+        // What ours changes in a borrow is lost with the copy, as in any struct that C passes.
+        let text = match is_borrow {
+            true => text.strip_prefix("mut ").unwrap_or(text),
+            false => text,
+        };
         if !is_name(text) {
-            return Ok(false);
+            return Ok(None);
         }
-        // The `&` is an address whatever it leads to, so nothing else looks at that.
+        // The reference is an address whatever it leads to, so nothing else looks at that.
         let ty = self.types.intern(Type::Named(path.clone(), Vec::new()));
+        if is_borrow {
+            self.check_borrow(ty, path)?;
+            return Ok(Some(Lent::Borrow));
+        }
         self.check_pointer(ty, path)?;
-        Ok(true)
+        Ok(Some(Lent::Pointer))
+    }
+
+    fn is_borrow_path(&self, path: &str) -> bool {
+        let binding = self.request.binding;
+        binding.is_some_and(|it| it.borrows.contains(path))
+    }
+
+    /// Refuses a type that is said to be a borrow, if any scalar in it isn't one of the four that C's struct has there. A variant
+    /// may leave some of them out, which C then never reads.
+    fn check_borrow(&mut self, ty: Id, path: &str) -> Result<()> {
+        let shape = self.request.interface.and_then(|it| it.types.get(path));
+        let Some(shape) = shape else {
+            return Err(self.no_type(ty, "it isn't a public type of our crates"));
+        };
+        if !shape.generics.is_empty() || !shape.lifetimes.is_empty() {
+            return Err(self.no_type(ty, "C has no generic types"));
+        }
+        let layout = self.layout(ty)?;
+        let mut scalars = Vec::new();
+        self.scalars_within(ty, 0, &mut scalars)?;
+        // A tag in an address is that address.
+        let is_known = |it: &(u64, Scalar)| match it.0 {
+            0 | 16 => it.1.bytes() == 8,
+            8 | 24 => it.1 == U64,
+            _ => false,
+        };
+        if (layout.size, layout.align) != (32, 8) || !scalars.iter().all(is_known) {
+            return Err(self.no_type(
+                ty,
+                "a borrow there is an address and a length, then the address of what lent it and an epoch",
+            ));
+        }
+        match self.has_cell(ty)? {
+            true => Err(self.no_type(ty, "it may change where a `&` leads to it")),
+            false => Ok(()),
+        }
     }
 
     /// Refuses a result that may have the lifetime of a copy. A parameter without a name for its lifetime leaves it nowhere else.
@@ -367,6 +430,7 @@ impl<'t> Emitter<'t, '_> {
                 )),
                 false => self.check_pointer(ty, &path),
             },
+            Type::Named(path, _) if self.is_borrow_path(&path) => self.check_borrow(ty, &path),
             // C has no such field, and its struct is the same.
             Type::Named(path, _) if path == PHANTOM && is_inside => Ok(()),
             Type::Named(path, arguments) => {
@@ -510,8 +574,21 @@ impl<'t> Emitter<'t, '_> {
         }
     }
 
-    /// Adds each scalar of a value at this offset, in every variant.
+    /// Adds each scalar of a value at this offset, in every variant, as C has it.
     fn scalars(&mut self, ty: Id, offset: u64, into: &mut Vec<(u64, Scalar)>) -> Result<()> {
+        if matches!(self.types.get(ty), Type::Named(path, _) if self.is_borrow_path(path)) {
+            into.extend(borrow().scalars.iter().map(|it| (offset + it.0, it.1)));
+            return Ok(());
+        }
+        self.scalars_within(ty, offset, into)
+    }
+
+    fn scalars_within(
+        &mut self,
+        ty: Id,
+        offset: u64,
+        into: &mut Vec<(u64, Scalar)>,
+    ) -> Result<()> {
         if let Some(it) = Scalar::of(self.types, ty) {
             into.push((offset, it));
             return Ok(());
@@ -633,13 +710,15 @@ impl<'t> Emitter<'t, '_> {
                 }
                 if it.slice.is_some() {
                     taken.extend(registers);
-                } else if it.is_lent {
+                } else if it.lent == Some(Lent::Pointer) {
                     let room = code.value(format_args!("alloca ptr, align 8"));
                     code.line(format_args!(
                         "store ptr {}, ptr {room}, align 8",
                         registers[0]
                     ));
                     arguments.push(format!("ptr {room}"));
+                } else if it.lent == Some(Lent::Borrow) {
+                    arguments.push(format!("ptr {}", registers[0]));
                 } else {
                     arguments.extend(ours(&mut code, &form, way, &registers));
                 }
@@ -712,7 +791,7 @@ impl<'t> Emitter<'t, '_> {
         let source = self.request.interface.and_then(|it| it.imports.get(path));
         let source = source.ok_or("its interface lacks it")?;
         let boundary = self.boundary(source, parameters, result)?;
-        if boundary.parameters.iter().any(|it| it.is_lent) {
+        if boundary.parameters.iter().any(|it| it.lent.is_some()) {
             return Err(
                 "C only borrows what it calls ours with, and not the other way around".into(),
             );
@@ -808,6 +887,16 @@ const NUMBERS: [&str; 15] = [
     "MaybeNan<f32>",
     "MaybeNan<f64>",
 ];
+
+/// C's struct of a borrow.
+fn borrow() -> Value {
+    Value {
+        size: 32,
+        align: 8,
+        scalars: vec![(0, POINTER), (8, U64), (16, POINTER), (24, U64)],
+        is_aggregate: true,
+    }
+}
 
 /// Whether this is the name of a type, with nothing but lifetimes after it.
 fn is_name(text: &str) -> bool {

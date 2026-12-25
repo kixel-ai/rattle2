@@ -151,6 +151,7 @@ fn binding(c: &C) -> Binding {
         opaque: c.opaque.clone(),
         handles: c.handles.clone(),
         pointers: c.pointers.clone(),
+        borrows: c.borrows.clone(),
     }
 }
 

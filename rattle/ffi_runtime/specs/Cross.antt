@@ -1,0 +1,42 @@
+-- What a call needs of a borrow that C gives it. C may give none, so whoever begins a use of one asks first.
+from Prim.Native.Nat use ℕ
+from Rattle.ffi_runtime.specs.Block use Spot
+from Rattle.ffi_runtime.specs.Handles use Shelves
+from Rattle.ffi_runtime.specs.Kept use Stays, Term
+from Rattle.ffi_runtime.specs.Life use Piece
+from Rattle.ffi_runtime.specs.Nodes use Names
+from Rattle.ffi_runtime.specs.Objects use Loans
+from Rattle.ffi_runtime.specs.Refs use Part
+from Rattle.ffi_runtime.types use cross-Borrow, cross-Loan, cross-Near
+from std.Option use none, some
+
+mod _ (T : Type 0) where
+  abbrev pub Borrow : Type 0
+  Borrow = cross-Borrow T Names Part
+
+  abbrev pub Near : Type 0
+  Near = cross-Near T Shelves Spot Stays Term ℕ ℕ Piece Loans Names Part
+
+abbrev pub Loan : Type 0
+Loan = cross-Loan Names
+
+mod _ {T : Type 0} where
+  abbrev pub IsSome : Borrow T → Type 0
+  IsSome (cross-Borrow.View none) = ⊥
+  IsSome (cross-Borrow.View (some _)) = Unit {0}
+  IsSome (cross-Borrow.Lent _) = Unit {0}
+
+  abbrev pub IsThere : Near T → Type 0
+  IsThere (cross-Near.Whole none) = ⊥
+  IsThere (cross-Near.Whole (some _)) = Unit {0}
+  IsThere (cross-Near.Lent _) = Unit {0}
+
+  abbrev pub IsWhole : Near T → Type 0
+  IsWhole (cross-Near.Whole none) = ⊥
+  IsWhole (cross-Near.Whole (some _)) = Unit {0}
+  IsWhole (cross-Near.Lent _) = ⊥
+
+abbrev pub IsLoan : Loan → Type 0
+IsLoan (cross-Loan.View none) = ⊥
+IsLoan (cross-Loan.View (some _)) = Unit {0}
+IsLoan (cross-Loan.Lent _) = Unit {0}

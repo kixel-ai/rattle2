@@ -23,6 +23,9 @@ pub struct Binding {
     /// The types of ours that are one address, and that C has as this address. It gives the value back with that, and also lends it so:
     /// for a `&` of one, C passes the address itself. Only we know what is there.
     pub pointers: BTreeSet<String>,
+    /// The types of ours that C keeps as a struct of two addresses, each with a number after it: a borrow, and what lent it. C copies
+    /// one as it likes and passes it by value, also for a `&` or `&mut` of one, which then leads to C's copy for the call.
+    pub borrows: BTreeSet<String>,
 }
 
 /// The file in a crate's folder with the contracts that its imports are trusted to keep.

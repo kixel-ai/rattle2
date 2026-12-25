@@ -256,6 +256,58 @@ public_fn ffi_cases::journal::reader_free {
     result "u32"
     clause "requires"
 }
+public_type ffi_cases::passed::Bytes {
+    doc Bytes of a value, or C's own.
+    derive "Drop"
+    field "lent" "Borrow<u8>" private
+    drop "ffi_cases::passed::Bytes::impl-Drop::drop"
+}
+public_type ffi_cases::passed::Room {
+    doc The same for C to write to.
+    derive "Drop"
+    field "lent" "Loan" private
+    drop "ffi_cases::passed::Room::impl-Drop::drop"
+}
+public_type ffi_cases::passed::JournalRef {
+    doc A journal, or one inside of another value.
+    field "lent" "Near<Vec<u8>>" private
+}
+public_fn ffi_cases::passed::journal_bytes {
+    unsafe
+    parameter journal "&mut JournalRef" "ffi_cases::passed::JournalRef"
+    parameter status "&mut u32"
+    result "Bytes" "ffi_cases::passed::Bytes"
+    clause "requires"
+    clause "ensures"
+}
+public_fn ffi_cases::passed::bytes_total {
+    unsafe
+    parameter bytes "Bytes" "ffi_cases::passed::Bytes"
+    parameter status "&mut u32"
+    result "u64"
+    clause "requires"
+}
+public_fn ffi_cases::passed::bytes_rest {
+    unsafe
+    parameter bytes "Bytes" "ffi_cases::passed::Bytes"
+    parameter status "&mut u32"
+    result "Bytes" "ffi_cases::passed::Bytes"
+    clause "requires"
+}
+public_fn ffi_cases::passed::journal_room {
+    unsafe
+    parameter journal "&Journal" "ffi_cases::journal::Journal"
+    parameter status "&mut u32"
+    result "Room" "ffi_cases::passed::Room"
+    clause "requires"
+}
+public_fn ffi_cases::passed::room_fill {
+    unsafe
+    parameter room "Room" "ffi_cases::passed::Room"
+    parameter byte "u8"
+    parameter status "&mut u32"
+    clause "requires"
+}
 public_type ffi_cases::tally::Tally {
     field "handle" "Handle<Exclusive<Counts>>" private
 }

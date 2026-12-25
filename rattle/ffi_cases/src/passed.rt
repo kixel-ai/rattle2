@@ -1,0 +1,137 @@
+//! Borrows as a struct that C passes by value, as `snek ffi` has them.
+
+use crate::bytes::total;
+use crate::code;
+use crate::journal::{Journal, all, all_mut};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::gate::{Status, unseen};
+
+/// Bytes of a value, or C's own.
+#[derive(Drop)]
+pub struct Bytes {
+    lent: Borrow<u8>,
+}
+
+/// The same for C to write to.
+#[derive(Drop)]
+pub struct Room {
+    lent: Loan,
+}
+
+/// A journal, or one inside of another value.
+pub struct JournalRef {
+    lent: Near<Vec<u8>>,
+}
+
+pub unsafe fn journal_bytes(journal: &mut JournalRef, status: &mut u32) -> Bytes
+    requires { ⊤ }
+    ensures { journal.new ≡ journal.old }
+{
+    if journal.lent.is_none() {
+        *status = code(Status::Moved);
+        return Bytes { lent: Borrow::none() };
+    }
+    match journal.lent.begin() {
+        Err(why) => {
+            *status = code(why);
+            Bytes { lent: Borrow::none() }
+        }
+        Ok(held) => {
+            let (held, lent) = held.lend(all);
+            held.end();
+            Bytes { lent: Borrow::new(lent) }
+        }
+    }
+}
+
+pub unsafe fn bytes_total(bytes: Bytes, status: &mut u32) -> u64
+    requires { ⊤ }
+{
+    let Bytes { lent } = bytes;
+    if lent.is_none() {
+        *status = code(Status::Moved);
+        return 0;
+    }
+    match lent.begin() {
+        Err(why) => {
+            *status = code(why);
+            0
+        }
+        Ok(held) => {
+            let sum = total(held.get());
+            held.end();
+            sum
+        }
+    }
+}
+
+pub unsafe fn bytes_rest(bytes: Bytes, status: &mut u32) -> Bytes
+    requires { ⊤ }
+{
+    let Bytes { lent } = bytes;
+    if lent.is_none() {
+        *status = code(Status::Moved);
+        return Bytes { lent };
+    }
+    match lent.begin() {
+        Err(why) => {
+            *status = code(why);
+            Bytes { lent: Borrow::none() }
+        }
+        Ok(held) => {
+            let (held, lent) = held.lend(|bytes| match bytes {
+                [_, rest @ ..] => rest,
+                [] => bytes,
+            });
+            held.end();
+            Bytes { lent }
+        }
+    }
+}
+
+pub unsafe fn journal_room(journal: &Journal, status: &mut u32) -> Room
+    requires { ⊤ }
+{
+    let object = journal.handle.object();
+    let (taken, seen) = object.take(unseen());
+    match taken {
+        Err(why) => {
+            *status = code(why);
+            Room { lent: Loan::none() }
+        }
+        Ok(taken) => {
+            let mut at = std::ptr::null_mut();
+            let mut len = 0;
+            let place = &mut at;
+            let count = &mut len;
+            let lend = object.own(taken).lend_mut(
+                move |bytes| {
+                    let bytes = all_mut(bytes);
+                    *place = bytes.as_mut_ptr();
+                    *count = bytes.len();
+                    bytes
+                },
+                seen,
+            );
+            Room { lent: Loan::new(at, len, lend) }
+        }
+    }
+}
+
+pub unsafe fn room_fill(room: Room, byte: u8, status: &mut u32)
+    requires { ⊤ }
+{
+    let Room { lent } = room;
+    if lent.is_none() {
+        *status = code(Status::Moved);
+        return;
+    }
+    match lent.begin() {
+        Err(why) => *status = code(why),
+        Ok(held) => {
+            let mut held = held;
+            held.get_mut().fill(byte);
+            held.end();
+        }
+    }
+}

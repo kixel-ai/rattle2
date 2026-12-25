@@ -167,6 +167,21 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
             ));
         }
     }
+    for it in request.binding.iter().flat_map(|it| &it.borrows) {
+        if !emitter.types.program.definitions.contains_key(it) {
+            return Err(format!(
+                "{it} can't be a borrow: this program has no such type"
+            ));
+        }
+        let has_other = |all: &Binding| {
+            all.opaque.contains(it) || all.handles.contains(it) || all.pointers.contains(it)
+        };
+        if request.binding.is_some_and(has_other) {
+            return Err(format!(
+                "{it} is a borrow, so it can't be opaque, a handle or a pointer too"
+            ));
+        }
+    }
     let mut exports = String::new();
     for path in request.exports {
         exports += &emitter

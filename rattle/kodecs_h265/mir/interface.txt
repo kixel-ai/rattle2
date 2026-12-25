@@ -304,6 +304,15 @@ public_fn kodecs_h265::nal::escapes_before {
     parameter offset "u32"
     result "u32"
 }
+public_fn kodecs_h265::nal::data_follows {
+    doc Whether a bit is set in what `payload` unescapes to from byte `limit` on, up to the first place that is wrong. It copies
+    doc nothing. All before `limit` has to be right. With `skip`, the first bit doesn't count.
+    total
+    parameter payload "&[u8]"
+    parameter limit "usize"
+    parameter skip "bool"
+    result "bool"
+}
 public_type kodecs_h265::parser::Parser {
     doc The parameter sets that a stream has sent, by id.
     derive "Drop"

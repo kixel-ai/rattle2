@@ -134,16 +134,14 @@ impl<'a> Script<'a> {
     }
 
     /// Some of `pieces` in a row, with numbers in between.
-    fn pieces(&mut self, pieces: &[&[u8]], most: u8) -> Vec<u8>
-        requires { 0 < specs.length pieces.now }
-    {
+    fn pieces(&mut self, pieces: &[&[u8]], most: u8) -> Vec<u8> {
         let mut text = Vec::new();
         for _ in 0..self.byte() % most.max(1) {
             let byte = self.byte();
-            if byte < 200 {
-                text.extend_from_slice(pieces[byte as usize % pieces.len()]);
-            } else {
+            if byte >= 200 {
                 put_digits(self.number(), &mut text);
+            } else if pieces.len() > 0 {
+                text.extend_from_slice(pieces[byte as usize % pieces.len()]);
             }
         }
         text
@@ -990,16 +988,20 @@ fn path(script: &mut Script<'_>) -> Vec<u8> {
         b"init..mp4", b"init.mp4", b"%2f%5C", b"%", b"%4", b"%zz%61", b"%ff", b"%40a", b"seg/x", b"1.m4s", b"tag.+7.m4s", b"a.b.c.d.m4s",
         "é".as_bytes(),
     ];
-    let files: [&[u8]; 8] = [
-        b"master.m3u8", b"manifest.mpd", b"media.m3u8", b"init.0123abcd.mp4", b"seg/r8-01234567.5.m4s", b"seg/run-7.r8-01234567.t12.m4s",
-        b"seg/r8-01234567.18446744073709551616.m4s", b"media%2Em3u8",
+    let files: [&[u8]; 16] = [
+        b"master.m3u8", b"manifest.mpd", b"media.m3u8", b"media.m3u8", b"init.0123abcd.mp4", b"init.0123abcd.mp4", b"seg/r8-01234567.5.m4s",
+        b"seg/run-7.r8-01234567.t12.m4s", b"seg/r8-01234567.18446744073709551615.m4s", b"seg/r8-01234567.18446744073709551616.m4s",
+        b"seg/r8-01234567.+5.m4s", b"seg/run-7.r8-01234567.t+12.m4s", b"seg/r8-01234567.-5.m4s", b"seg/r8-01234567.t.m4s",
+        b"seg/run-7.r8-01234567..m4s", b"media%2Em3u8",
     ];
+    let file = (script.byte() % 16) as usize;
     let bits = script.byte();
-    let file = (bits % 8) as usize;
     let mut parts: Vec<&[u8]> = Vec::new();
     parts.push(b"");
-    parts.push(b"live");
-    if bits / 8 % 4 == 0 {
+    if bits % 16 > 0 {
+        parts.push(b"live");
+    }
+    if bits % 4 == 1 {
         parts.push(b"%7Ea");
     }
     if file > 1 {

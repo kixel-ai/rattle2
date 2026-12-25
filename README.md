@@ -5236,6 +5236,7 @@ repository = "moq-dev/kodecs" # whose releases have the MIR of its programs
 - **`record`** comes with `snek`, for each crate that has it in its `deps`. So do `js_std` for `snek js`, and `snek-std` and `snek-python` for `snek ffi`, which go to `.tmp/snek/runtime`. A repository's own goes first, and so does an `[external.record]`. A crate that others pin by `[external]` can't use the one of `snek`: its repository needs a `record` of its own, or has to pin one. If yours use `record` too, `snek` then says what to pin.
 - **`snek ffi` writes a whole Cargo package** where no `generated/CRATE` has the Rust of a crate, as here: `cargo build` in `.tmp/ffi/CRATE` makes the library that C, C++ and Go call, and in `.tmp/ffi/CRATE/python` the extension.
 - **Git should ignore `.tmp/`**, where `snek` writes.
+- **`rattle/** -text` in `.gitattributes`** keeps Git for Windows from changing line endings, as `snek` hashes the files as they are. Without it, `fetch` there takes all MIR for that of other sources.
 
 | Where | How to get it | What it does |
 | --- | --- | --- |

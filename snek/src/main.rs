@@ -1080,9 +1080,16 @@ fn fetch(words: &[String]) -> Result<()> {
         }
     }
     let stale = stale.join(" ");
+    let endings = match cfg!(windows) {
+        true => format!(
+            ". If nobody edited them, Git may have changed their line endings, which `{}/** -text` in .gitattributes prevents",
+            repo.crates_dir
+        ),
+        false => String::new(),
+    };
     ensure!(
         stale.is_empty(),
-        "the MIR that Git has of {stale} is of other sources than these. On x86-64 Linux, `snek prove --write {stale}` proves them, and `snek upload {stale}` uploads it"
+        "the MIR that Git has of {stale} is of other sources than these. On x86-64 Linux, `snek prove --write {stale}` proves them, and `snek upload {stale}` uploads it{endings}"
     );
     let releases = Releases::of(&manifest.root().repository);
     for kind in mir::Kind::ALL {

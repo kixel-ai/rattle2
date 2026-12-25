@@ -98,11 +98,7 @@ fn api_of(receiver: &str, params: &[&str], result: &str) -> Result<Api> {
         types: types(),
         conversions: Vec::new(),
     };
-    let yes = Leaf {
-        no_foreign_callback: true,
-        no_block: true,
-    };
-    convert("c", &made, &HashMap::from([("c::f", yes)]))
+    convert("c", &made, &HashMap::from([("c::f", EffectFlags::NONE)]))
 }
 
 fn collected(receiver: &str, params: &[&str], result: &str) -> Result<Function> {

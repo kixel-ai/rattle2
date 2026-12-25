@@ -118,6 +118,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Those modules compute what the MIR says, for functions without floats such as all of `spike` and `varint` | **Proven** by Rattle, against its own semantics of MIR and ours of WebAssembly, for what our parser makes of the MIR, [as below](#what-the-modules-compute) |
 | So do the rest, such as `comb`, and that parser and our semantics are right | **Tested**, [as below](#what-the-modules-compute) |
 | [`mir2llvm`](#straight-to-llvm) writes LLVM's IR without `rustc`, and its objects compute what the MIR says | **Tested**, [as below](#straight-to-llvm) |
+| That IR, before LLVM optimizes it, means what the MIR does, for each function of nine crates | **Validated** by [`mir2llvm-tv`](#each-function-against-its-mir) with Z3 and Bitwuzla. That is no proof of Rattle's, and trusts more, [as below](#each-function-against-its-mir) |
 | [`c_abi`](#a-library-that-c-calls), functions that C calls and that call others in C, never panics, overflows or goes out of bounds, and gives what its contracts say | **Proven** by Rattle, about its MIR, for any C that keeps [six contracts](rattle/c_abi_models/imports.axioms), and if its callers keep each `requires` |
 | `mir2llvm` makes a library of it that C calls as `clang` would, and that shows only the names on a list | **Tested**, [as below](#a-library-that-c-calls), on [each platform](#every-platform) but iPhones and ARM64 Windows |
 | With `--debug`, debuggers and crash reports show the lines of the `.rt` source in it, and the names of parameters | **Tested**, [as below](#lines-for-a-debugger). No proof covers a line |
@@ -132,11 +133,12 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`mir2js`](#straight-to-typescript) translates MIR to TypeScript without WebAssembly | **Tested**, [as below](#straight-to-typescript), against Rattle's interpreter and `mir2rs` |
 | [`mir2wasmgc`](#straight-to-webassembly-gc), a prototype, translates MIR to WebAssembly that has the engine collect its garbage | **Tested**, [as below](#straight-to-webassembly-gc), against Rattle's interpreter and `mir2rs` |
 
+| [A package for crates.io](#a-proven-crate-on-cratesio) that `snek rs materialize` fills answers as Rattle's interpreter does, and builds without `snek` | **Tested**, [as below](#a-proven-crate-on-cratesio). No proof covers the Rust in it |
 | [`snek ffi`](#other-languages-without-rust2) gives C, C++, [Go](#go) and [Python](#python) the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter |
 | [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
 | Those axioms hold | **Tested**, [as below](#foreign-calls) |
 
-**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, `mir2llvm`, `mir2js`, the safe functions, the stand-ins, `rustc` and LLVM, is only tested. [A quest](quest/m12/mir2llvm-tv.md) plans to have an SMT solver check what `mir2llvm` writes against the MIR. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 31 functions of `core`, and that Rattle has no 32-bit host.
+**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, `mir2llvm`, `mir2js`, the safe functions, the stand-ins, `rustc` and LLVM, is only tested, but for one step: SMT solvers [check what `mir2llvm` writes](#each-function-against-its-mir) for nine crates against the MIR. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 31 functions of `core`, and that Rattle has no 32-bit host.
 
 `tally` and [`boundary`](rattle/boundary) only exist to test the translator. The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.
 
@@ -2599,7 +2601,7 @@ cache.push(group, slab.Bytes.view(b"next"))  # ends the borrow: each later use o
 | Claim | How we know |
 |---|---|
 | The crate's MIR has what [its section](#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle, and nothing after that is |
-| Each function of `moq_wire`, `slab` and `boundary` does what Rattle's interpreter does, but for the [seven of `boundary`](snek-ffi/replay/by_language.rs) that Python refuses | **Tested** by [`snek-ffi/python/test.sh`](snek-ffi/python/test.sh) on CPython 3.11, 3.15 and 3.15 without a GIL: each recorded call, by position and by name, and 43,024 other inputs. AddressSanitizer checks the Rust and finds what leaks. It fails if nothing calls a function |
+| Each function of `moq_wire`, `slab` and `boundary` does what Rattle's interpreter does, but for the [seven of `boundary`](snek-ffi/replay/by_language.rs) that Python refuses | **Tested** by [`snek-ffi/python/test.sh`](snek-ffi/python/test.sh) on CPython 3.15: each recorded call, by position and by name, and 43,024 other inputs. CPython 3.11 and 3.15 without a GIL make only `boundary`'s, by position. AddressSanitizer checks the Rust and finds what leaks. It fails if nothing calls a function |
 | A string, a list, a message and bytes go from one call into another with no copy, and no call allocates without saying so | **Tested** [there](snek-ffi/python/test.py), by [counting](snek-ffi/python/allocations.c) each allocation |
 | Threads may use one value, free it and read what it lent, all at once | **Tested** there too, with eight threads |
 | A call or a drop that waits for another thread lets that one have the GIL, and a value that isn't `Sync` has one user at a time | **Tested** with [a library written by hand](snek-ffi/waits/src/lib.rs), as no proven crate has either yet |
@@ -2642,11 +2644,11 @@ Python's GIL or a garbage collector may wait for a call that never waits itself.
 | `no_foreign_callback` | Run code that isn't the crate's own: a callback, or a [stand-in](#stand-ins) |
 | `no_block` | Loop, call itself again, wait on a futex, make a system call, or allocate or free, as an allocator may take a lock |
 
-[The walk](snek-ffi/src/leaf.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind.
+[`rattle-ir`](rattle-ir/src/mono/effects.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind.
 
 **These facts are about the crate's code, and not about the glue around it.** C's allocates a handle for each value with memory that a call returns, and takes the locks of the allocator and of its own pools for that. No thread runs anything but an allocation while it holds one of those, and a check of a borrow fails instead of waiting. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue. [Python's](snek-python/src/lib.rs) allocates and frees while it has the GIL, and lets go of it to drop a value whose type, or that of a part, hides its fields or borrows, as only such a drop may run code of the crate's.
 
-This is **tested**, and not proven. [Its tests](snek-ffi/src/leaf/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. 20 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
+This is **tested**, and not proven. [Its tests](rattle-ir/src/mono/effects/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. 20 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
 
 ## Routes
 
@@ -2874,7 +2876,7 @@ What differs from `moq-net`, which the scripts leave out:
 - **Who is told when.** The most patient reader says how long all of them wait for a missing group. If that one's budget shrinks, `moq-net` wakes the others when the old time is up, and ours at once.
 - **Too many gaps.** A publisher that leaves more than 4,096 gaps between its groups, and doesn't say that nothing comes there, ends each of its subscriptions in `moq-net`, with an error after which it may subscribe again. Ours goes on: the engine closes the gap that is there for the longest, and `track_subscriber` its lowest, so a group that comes there later isn't given, and nobody is told. [`moq_record`](rattle/moq_record) and [a session](#sessions) do as `moq-net`.
 - **Skips.** `moq-net` drops the unfinished groups in a range that a publisher skips, and refuses those that come later. Ours leaves them alone, and the publisher aborts them.
-- **Routes.** `moq-net` has a copy of a track for each route, and ours has one for all. So ours keeps what an old route gave, and asks the new one only for the rest. Both ask a route at most twice for the rest of a group, but `moq-net` counts a frame that a new route goes on with apart. If a route refuses the rest, `moq-net` waits for the next one, and ours leaves that to its caller.
+- **Routes.** `moq-net` has a copy of a track for each route, and ours has one for all. So ours keeps what an old route gave, and asks the new one only for the rest. Both ask a route at most twice for the rest of a group, but `moq-net` counts a frame that a new route goes on with apart. If a route refuses the rest, `moq-net` waits for the next one, and ours leaves that to its caller, as [`track_resume`](#resuming-a-track) does.
 - **Asking again.** Ours remembers, and bills, which groups can be asked for again, and in `moq-net` that is any key. An answer stays in ours while its reader is in it, and in `moq-net` until the reader took it.
 - **Once a track ended,** ours forgets its gaps, makes room for what its readers have on record, and can still be asked for groups that it lost. `moq-net` bills those gaps until the track is gone, and makes no room. The scripts have no broadcast, so in them `moq-net`'s can't be asked any more, and [our own script](rattle/moq_track/src/cases.rt) tests that alone.
 - **Short of memory.** If all tracks together have too much, `moq-net` drops what readers took of live groups before it drops cold ones, and asks for the middle again if somebody wants it. Ours drops cold groups first, and a reader that fell off the front goes on where the group still has frames, and is told which frame that is.
@@ -3467,7 +3469,7 @@ What [`moq-net`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da73
 
 **This holds only if its caller does its part:** it reads the table when told to, and says which route is the best and which are gone, for which there is [the origin](#origins). It says of each source when it closes, and answers each question. It does the commands in their order. It also says when a copy lags behind the one that `Watch` named, which moq judges in [`standby.rs`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/standby.rs).
 
-**The proof doesn't say** which commands a step gives, or that a track should move. It has no groups either. That a reader gets each group once is for [what comes next](quest/m11/moq-origin-resume.md).
+**The proof doesn't say** which commands a step gives, or that a track should move. It has no groups either. Which source brings which group, and that a reader gets each one once, is for [the resume](#resuming-a-track).
 
 **What a peer can make it cost.** Peers name tracks and announce routes, so [`Config`](rattle/moq_front/src/config.rt) bounds both:
 
@@ -3496,7 +3498,8 @@ What [`moq-net`'s origin](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96
 | Crate | Decides | Ports |
 |---|---|---|
 | [`origin_route`](rattle/origin_route) | Whom a route may serve, who may see it, how routes rank for a path, and which is the best | `origin.rs` |
-| [`origin_table`](rattle/origin_table) | Which routes there are, and which streams a judge found silent | `origin.rs` |
+| [`origin_index`](rattle/origin_index) | The routes of each prefix by their rank, their stream, how late their run is, and the relays that they lead through | `origin.rs` |
+| [`origin_table`](rattle/origin_table) | Which routes there are, which one a path gets, and which streams a judge found silent | `origin.rs` |
 | [`origin_fronts`](rattle/origin_fronts) | Which front a request gets, what each front reads of the table, and whether an answer still counts | `origin.rs` |
 | [`origin_list`](rattle/origin_list) | What a listing shows, and what its reader has yet to hear | `announced.rs`, `follow.rs` and `origin.rs` |
 | [`origin_judge`](rattle/origin_judge) | That the copy which is read lags, or that its stream is silent while another one goes on | `standby.rs`, `rival.rs` and `origin.rs` |
@@ -3507,15 +3510,16 @@ What [`moq-net`'s origin](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96
 |---|---|
 | **No panic or overflow, and every step ends** (`#![total]`) | **Proven** |
 | **The best route.** It stands, covers the path, may serve it, is one that the reader sees, and isn't among those that failed. No later run of its publisher and no closer way to its claim replaces it, and [none such comes before it](rattle/origin_route/specs/Rank.antt). There is none only if no route is left, or if the first one serves nobody there and hides the others. A judge's verdict puts another one in its place, but never leaves a path without | **Proven**, but for the verdict's choice of another, which is just what [the specification](rattle/origin_route/specs/Pick.antt) says |
+| **The index changes no answer.** It has just the routes of the table. The walk through it gives what a look at every route that covers the path would | **Proven** |
 | **A change stays at its prefix.** An announcement, an update, a withdrawal and a retraction file just the route that they should. The other routes there change at most in whether they may serve, and since when. Every front at or below the prefix is told, and any other would get the route that it had | **Proven** |
 | **A request gets a front of the route that would serve it**, or hears why not: no route, a handler that stands back for what is published here, or no room | **Proven** |
 | **A front hears just which of the routes that it left out are gone**, and the best of the others. `moq_front` relies on that | **Proven** |
 | **Whether an answer still counts.** One for a front's best route comes too late if the route or the front has another stream by now, or the path has another stream or a later run. If the route has left, it still counts as long as nothing better has come. One for another route of the front, or for a judge's rival, comes too late if the route has left or has another stream, or whoever asked wants another one. A later run doesn't matter to these | **Proven** to be [what the specification says](rattle/origin_fronts/specs/Fronts.antt), and **tested** to be what moq does |
-| **A listing's reader hears what the listing shows now.** It hears of a start only if it knew no stream by the name, of a restart only for another one, and of an end only of the one that it knew. Once nothing waits, it knows the stream that is shown | **Proven**, of the routes that the listing picked |
+| **A listing's reader hears what the listing shows now.** It hears of a start only if it knew no stream by the name, of a restart only for another one, and of an end only of the one that it knew. Once nothing waits, it knows the stream that is shown. At each prefix, that is of the best route which the listing's scope and its reader admit | **Proven** |
 | **It decides the same as moq's origin** | **Tested** by `just parity moq_origin`, on 200,000 random scripts, and beside moq's in the 2,433 tests that `moq-net` has for its model |
 | The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 more recorded scripts](rattle/moq_origin/moq.txt), and 1,802 inputs, in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), and on some of them in Miri |
 
-**Only tested:** which routes a listing picks, and when it is in sync. Which other routes a front hears of, and in what order. `follow`. When a copy lags, which streams a judge watches, that it takes turns at all, and when it calls one silent. When a route goes stale, and which verdicts are dropped.
+**Only tested:** when a listing is in sync. Which other routes a front hears of, and in what order. `follow`. When a copy lags, which streams a judge watches, that it takes turns at all, and when it calls one silent. When a route goes stale, and which verdicts are dropped.
 
 **We planted mistakes**, to see what each check is worth:
 
@@ -3525,20 +3529,31 @@ What [`moq-net`'s origin](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96
 | The code and its specification alike | 24 | Lemmas about the specification refuse 2, one of which let an earlier run of a publisher serve. The proof of an update refuses a third only because it names a step that is gone. The recorded answers see 15, and the tests of late answers there the other 6, which nothing saw before |
 | The Rust that `mir2rs` makes | 43 | The recorded answers see 39, more random scripts one, moq's own tests one, and the tests of late answers one. A judge that keeps probes which have left only costs memory, which its proof bounds |
 
-**What a peer can make it cost.** A pick ranks every route that covers the path, for about 460 instructions each, and peers choose how many there are. moq does so too for claims above the path, for about 890 each, but not for those at it. Instructions by Valgrind, with this many claims at one prefix:
+**What a peer can make it cost.** Peers choose how many routes a path has. [The index](rattle/origin_index/src/index.rt) keeps those of each prefix in their order, as moq's table does, so a pick takes the first one that may serve. It looks at the others of its stream only if one of them is of a later run, or if that first route isn't the closest way to its claim. Instructions by Valgrind, for ours as Rattle compiles it, with this many claims at one prefix:
 
 | | 1 | 100 | 1,000 |
 |---|---|---|---|
-| The best route for a path below them | 2,509 | 51,252 | 463,144 |
+| The best route for their own path | 1,706 | 1,922 | 2,391 |
+| The same if all have one stream | 1,702 | 1,839 | 1,881 |
+| moq's | 2,576 | 2,728 | 2,798 |
+| A request for their own path | 3,821 | 4,076 | 4,568 |
+| The same if all have one stream | 3,821 | 3,997 | 4,086 |
+| A request for a path that they don't cover | 1,475 | 1,475 | 1,475 |
+| Opening a listing | 7,396 | 9,303 | 17,795 |
+| One more announcement, with no listing or front | 7,145 | 8,267 | 9,170 |
+| The best route for a path below them, if all tie | 2,023 | 51,750 | 472,910 |
 | moq's | 3,940 | 92,210 | 894,579 |
 | moq's, if a listing has just that path as its root | 4,396 | 7,089 | 32,421 |
-| The best route for their own path | 2,139 | 48,923 | 442,833 |
-| moq's | 2,576 | 2,728 | 2,798 |
-| A request | 6,256 | 55,999 | 461,443 |
-| Opening a listing | 10,319 | 71,543 | 571,943 |
-| One more announcement, with no listing or front | 4,680 | 4,761 | 4,776 |
+| A request for a path below them, if all tie | 5,975 | 58,451 | 488,179 |
 
-An announcement or a withdrawal costs that little only while no relay has taken the prefix back. Then it goes over the hops of every route there, as an update does. A request picks once, twice if it names another stream than the best route's, and three times if a handler serves that. A change picks once for each listing that it reaches, and up to three times for each front. So [an index](quest/m11/moq-origin-resume.md) comes first, before anything uses this.
+So these still cost more with more routes, and each session has to limit its peer's:
+
+- A path below claims that tie. A hash of the path says which of them is the first, so no one order holds for all paths. Those that rank lower cost nothing.
+- Routes that rank first and that the reader doesn't see, and those of a stream with a later run.
+- A request that finds nothing looks at every route which covers the path, to say why. moq does so too.
+- An announcement or a withdrawal at a prefix that a relay has taken back goes over the hops of every route there.
+
+A request picks once, twice if it names another stream than the best route's, and three times if a handler serves that. A change picks once for each listing that it reaches, and up to three times for each front.
 
 | List | Bound |
 |---|---|
@@ -3551,6 +3566,45 @@ An announcement or a withdrawal costs that little only while no relay has taken 
 | The routes and their hops, the verdicts, the listings and the judges | The caller's. One limit for all would let a peer keep the others out, so each session has to limit its peer |
 
 **Left out:** the rule by which a claim of moq-lite-07 replaces a route of moq-lite-06 while relays migrate, that version's holds and quarantine, mounts, interests, replay, and feeds of frame headers.
+
+## Resuming a track
+
+[`track_resume`](rattle/track_resume) says how a track's readers go on when its route changes, or when a session is lost and comes back. It ports [`model/resume`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/resume.rs) of `moq-net`. moq doesn't use it yet.
+
+It holds no frames and knows no time. [`Resume`](rattle/track_resume/src/resume.rt) takes what happened, and gives [commands](rattle/track_resume/src/command.rt): ask this source for these groups, stop asking it, give these up, or drop a group that nobody brings any more. A [front](#fronts)'s `Splice` and `Reroute` are its `splice`, its `Park` is `park`, and its `Release` is `release`. The groups are in [`track_engine`](#tracks), which has one track for all sources, and `track_subscriber` reads them. [`resumes.rt`](rattle/moq_origin/src/resumes.rt) puts all three together.
+
+A new route takes over at the newest group that has begun, the **boundary**. It is asked for all that readers still want. The routes before it are only asked for what is below that, until those groups are whole.
+
+| | |
+|---|---|
+| **No panic or overflow, and every step ends** (`#![total]`) | **Proven** |
+| **No group twice.** A feed may begin a group only if nobody did and it is neither whole nor given up, and may go on with one only if somebody began it. By either it is the group's writer | **Proven** ([`begin`](rattle/track_resume/src/resume.rt)). That a reader isn't given one twice is proven of [its subscription](#tracks) too, also if a group was given up, and then comes from the next route |
+| **Nothing from the boundary on comes from a route that was replaced**, however many there were | **Proven** (`Well.under`, and `allowed` of `begin`) |
+| **A switch leaves no gap open.** Each group that readers want and that isn't settled is owed by the new route, which was asked for it now or before. After every step, some source owes each such group, unless there is no route and the front has yet to name the next one | **Proven** (`asked` of `splice`, and `Well.asked`) |
+| **What is given up is reported**, in the same step, but for groups that the caller itself says are whole or won't come | **Proven** (`told`), for each step |
+| **The track isn't over early.** It says so only once every group that readers want is settled, also while there is no route | **Proven** (`ends`), for each step |
+| **No waiting reader is forgotten.** Each group that has begun is a linear [`Owed`](rattle/track_resume/src/command.rt), which only its last frame or a `Drop` settles. While it is there, a source writes it, or its rest is wanted and owed as above | **Proven** (`Well.awaited`, and by its type) |
+| **It decides as moq**, but for [what differs](#where-the-resume-differs) | **Tested** by `just parity moq_origin`, on 200,000 random scripts of three sources and eight groups: which frames a reader has after each step, what is lost, what the route is asked for, and when the track is over |
+| The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 of the recorded scripts](rattle/moq_origin/moq.txt) and 1,801 inputs, in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
+
+moq checks the same with [`resume_model`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/resume_model.rs), on random switches of its own code. The proof holds for any number of routes and groups.
+
+**Only tested:** that a route is asked twice for the rest of a group and no more, that a route which was replaced stays the writer until the new one has more, and that the track is over as soon as it can be. **Not run by any script:** `park`, `end`, `start` and `reopen`. Only the proof covers these.
+
+**This holds only if its caller does its part:** it obeys the commands in their order, writes only what `begin` allows, says when a feed ended a group, a stream or itself, and gives each `Owed` back or drops its group. It decides by the clock what comes too late, as with `skip`.
+
+**What a peer can make it cost.** Each step first trims to 4,096 runs what is settled, what only the routes so far didn't have, and what the route doesn't have. That these stay so few isn't proven. Too many settled runs give up the lowest gap and report it, where moq ends the reader. A step looks at all runs, at each feed, and at each group that has begun and isn't whole. The caller has to limit those groups, as by the engine's budget.
+
+### Where the resume differs
+
+The scripts leave these out. [Tests of our own](generated/moq_origin/tests/resumes.rs) have the first three and the end, and nothing tests the other two:
+
+- **One source writes a group.** In moq, a reader goes on from whichever copy has more of it. Ours takes only the frames of one source, until the route has more.
+- **A route that lacks a group ends nothing.** If a reader is in a group from a route that was replaced, moq cuts it off once the new one says that it doesn't have that group. Ours goes on while the old one brings it.
+- **Whose fault a cut is.** Both ask a route twice for the rest of a group. moq also counts what a route before it cut, and a session that was lost, and then gives the group up. Ours counts only what this route cut, and else waits for another source that owes it, or for the next route.
+- **A loss is reported at once.** If it is below the boundary, moq says so only by an error at the track's end. If a group that was given up still comes from a later route, moq gives it to the same reader, and ours only to those that ask for it then.
+- **The end.** Ours is over once every group is whole or given up. moq also waits for the route to close its stream, and gives up what a replaced copy may still have once the reader's budget of time is spent. In ours, the caller says that by `skip`.
+- **What a replaced route is asked for.** Ours may ask for a bit more: all below the boundary that it was asked for before.
 
 ## MSF catalogs
 
@@ -3743,7 +3797,7 @@ The compiler itself decides what is covered, and its answer is **proven** too. [
 **What it rests on**, each only tested:
 
 - **The parser**, which reads the MIR, makes the generic types concrete and lays them out. The theorem assumes that its table has the sizes, offsets, tags and niches that Rattle's types have. Of these, only the rule that places a struct's fields is **proven**, by Rattle's own `place_in_order`.
-- **[Our semantics of WebAssembly](rattle/wasm/specs/Run.antt)**, which [`random_modules.py`](rattle/wasm/tests/random_modules.py) compares with wasmtime and V8 on random modules.
+- **[Our semantics of WebAssembly](rattle/wasm/specs/Run.antt)**, which agreed with wasmtime and V8 on random modules when we wrote it. [What compared them](https://github.com/kixel-ai/rattle2/blob/62ec7cdd/rattle/wasm/tests/random_modules.py) saw each of ten wrong definitions. Nothing runs that anymore, so no test sees a later mistake there.
 - **[How a single thread runs](rattle/mir2wasm/specs/Runs.antt)** what Rattle's semantics gives. It isn't tied to Rattle's own proof that its contracts hold of such runs.
 
 **The proof doesn't see a mistake in the parser**, such as `lt` read as `<=`, or an enum's fields over its tag. Only the comparison with Rattle's interpreter does.
@@ -3823,7 +3877,7 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
   - An array that Rattle takes or gives by value is shared and not copied, so whoever changes it later changes the other's too.
   - Any typed array is accepted as a slice, and one of a narrower type cuts what is stored there.
 - **A panic** is one `throw`. Rattle doesn't unwind, so the module can't be used after it.
-- **It refuses** `dyn`, pointers to functions, locks and what else needs a second thread, thread locals, comparisons and fills of anything but bytes, floats made of their bits, addresses as numbers, and what no crate of ours does with a vector. So there is no `HashMap`, whose table fills words that it reads as bytes. Each crate's `[js]` lists [the exports that this rules out](rattle/boundary/snek.toml) as `refused`, and [a test](mir2js/tests/crates.rs) checks why. `moq_msf` also refuses `fits`, which would translate, but which the interpreter never ran.
+- **It refuses** `dyn`, pointers to functions, locks and what else needs a second thread, thread locals, comparisons and fills of anything but bytes, floats made of their bits, addresses as numbers, and what no crate of ours does with a vector. Nor does it take a function that its crate only declares, as [the definition that the program has may be a model](rattle/c_abi_models). JavaScript proves nothing, so it gets no export with a `requires` or a linear type. There is no `HashMap`, whose table fills words that it reads as bytes. Each crate's `[js]` lists [the exports that this rules out](rattle/boundary/snek.toml) as `refused`, and [a test](mir2js/tests/crates.rs) checks why. `moq_msf` also refuses `fits`, which would translate, but which the interpreter never ran.
 - **Some exports are called by a script.** `moq_msf`'s own cases make floats of their bits, and `moq_json`'s never call four functions that only a caller needs. So [`msf.mjs`](mir2js/tests/msf.mjs) and [`json.mjs`](mir2js/tests/json.mjs) take the same steps by the exports, and have to give what the interpreter gave.
 - **Text has one `TextEncoder` and one `TextDecoder`** for all calls, as `workerd` keeps the memory of each one: 75 MB over 200,000 calls. [A test](mir2js/tests/text.mjs) counts them.
 
@@ -4002,6 +4056,36 @@ Bytes from a `Uint8Array` into a module, in ns:
 | `mirtext`, `rattle-ir`, `opt`, `llc` and `clang` | Trusted |
 
 **`noalias` on two equal pointers** goes unseen in every translated crate, as no recorded call passes one address twice. Only [a function that we wrote for it](mir2llvm/tests/small.mir) has two such pointers.
+
+### Each function against its MIR
+
+[`mir2llvm-tv`](mir2llvm-tv) reads the MIR and the IR that `mir2llvm` wrote for it, with all facts on and before `opt`, and shows for each function that whatever MIR defines, LLVM does the same: for all inputs and any number of rounds of a loop, and not only for the calls that a test makes. `just ci` runs it when `mir2llvm`, `rattle-ir` or the MIR of one of these crates changes, in 5 seconds after its build.
+
+| | How we know |
+|---|---|
+| Each function returns the same, writes the same to memory, and calls, waits and does atomics with the same arguments in the same order | **Validated**: Z3 or Bitwuzla decides what isn't the same term already |
+| It reads and writes only memory that MIR does there, divides and shifts by what LLVM defines, and computes with no byte that nobody set | **Validated**, the same way |
+| Each `nuw`, `nsw`, `nneg`, `exact`, `!range`, `!nonnull`, `llvm.assume`, `unreachable`, alignment and `noalias` holds | **Validated**, from what MIR's `strict` operators and valid values say. A `noalias` parameter of a function with a loop is refused, and `mir2llvm` writes none |
+| Statics have the right bytes, a `dyn` has a case for each type that can be there, and a function that C calls passes on its arguments | **Validated** |
+| It sees a mistake | **Tested** on [18 small modules](mir2llvm-tv/tests/controls.rs) with one thing wrong each: `<=` for `<`, an element past the end, another field, a swapped lane, `nsw` where it wraps, `exact` where there is a rest, a `!range` without the last tag, `noalias` on equal pointers, a loop that starts or steps wrong, a lost store, a lost `align 1`, a tag that is aligned to less than its size, a `memcpy` between places that may overlap, a table without its padding, a call of another function for a copy, and `noalias` on what a `memcmp` reads. The solvers have to give numbers for which it goes wrong |
+| Its own terms and layouts are right | **Tested**, on [random terms](mir2llvm-tv/tests/terms.rs) by both solvers, and on [random types](mir2llvm-tv/tests/layouts.rs) beside `rattle-ir`'s layouts, which share no code with these |
+
+**It validates all 19,895 functions, statics and tables that anything reaches** in `spike`, `varint`, `h264_transform`, `wire_simd`, `boundary`, `kuic_wire`, `moq_auth`, `moq_track`, `moq_wire` and three [files of MIR](mir2llvm/tests), with none refused and none that a solver gives up on. [`coverage.toml`](mir2llvm-tv/coverage.toml) lists the rest, and the gate fails on whatever is missing there or no longer true:
+
+- **Nine exports of `boundary` have no LLVM**, as `mir2llvm` refuses them: they take a closure from C or use one of Rust's stand-ins.
+- **141 functions and statics are never reached.** Nothing that was validated calls or names them where MIR lets it get to, mostly in a branch that a generic's arguments rule out. So nothing is said of what is in them.
+
+In the dev shell, `nix develop .#tv --command cargo run -p mir2llvm-tv -- --report FILE rattle/spike` writes a line for each function. Without a crate it takes all.
+
+**How it goes through a loop.** `mir2llvm` keeps MIR's blocks and loops, so both sides go through one function at once and stop at the top of each loop. There, every local that a round changes, the `alloca` for it, and all shared memory get new unknowns, after a check that both sides have the same on the way in. One round has to end with the same again. That is an induction over the rounds, for which nobody writes an invariant, and it needs three things to be sound:
+
+- A first pass guesses which `alloca` is for which local and what a round writes. The second pass takes nothing of it on trust: a wrong guess is a goal that fails.
+- Shared memory has a version, and both sides have the same one. It changes at each write, call and atomic, which have to match first, so what is read after is the same for both only at the same address.
+- It says that whatever comes of a loop is the same, and not that it ends.
+
+**What stays trusted:** [`mirtext`](rattle/mirtext), how `rattle-ir` reads its packages and resolves generics and tables, our reading of Rattle's rules for [layouts](mir2llvm-tv/src/layout.rs) and [MIR](mir2llvm-tv/src/source.rs) and of LLVM's [for its instructions](mir2llvm-tv/src/target.rs), Z3 and Bitwuzla, and the checker itself. It assumes that an `alloca` is apart from all memory that MIR has, that a float's operator gives the same bits on both sides, also for a NaN, and that the runtime allocates, waits and writes as `mir2llvm` declares it. LLVM's own verifier checks types.
+
+**What is still only tested** is everything after that text: `opt`, `llc`, the [runtime](mir2llvm/src/runtime.c), [what C calls](#a-library-that-c-calls) by [`crossing.rs`](mir2llvm/src/crossing.rs), other targets than x86-64 Linux, and the options `--debug`, `--checked` and `--asan`.
 
 ### How fast it builds
 
@@ -4843,7 +4927,8 @@ Less than we expected. Proving `sum` and compiling our Rattle tools both worked 
 [`snek`](snek) checks and proves crates. Each command has a short answer that starts with what failed, and `--json`:
 
 ```bash
-just check moq_ietf --only object  # try the functions whose names start with `object`, in seconds, which proves nothing. Repeat --only for more
+just check moq_ietf --only object,hop # try the functions whose names start with `object` or `hop`, in seconds, which proves nothing
+just lookup length append          # lemmas, specs and contracts of Rattle's libraries with these words in their names, and how to import each
 just prove moq_wire                # prove a crate and all below it, by its name or its folder in rattle/
 just prove --write moq_wire        # and keep its MIR, and rewrite the MIR's hash and the answers, as `just mir` does
 just prove path/to/lib path/to/bin # other folders, first to last. src/, specs/ and proofs/, with no Bazel and no sudo
@@ -4861,6 +4946,10 @@ just prune --dry-run               # say what is old in the cache of proofs, or 
 just migrate path/to/rust path/to/new --off feature=lab --dep path/to/lib # each --dep is a crate of native Rattle that it uses
 just migrate path/to/rust path/to/new --rust # keep it in Rattle's dialect of Rust, and prove only that it is memory-safe
 ```
+
+A failed `just check` prints each open goal. The first few have what is known there and the lines that would answer them, cut short for a whole crate and in full with `--only`, and the log that it names has the rest. A prefix that no function has gets those that someone may have meant, from the crate's compiled bodies.
+
+`just lookup` reads the libraries that proofs get, without AnTT. It prints an import only for what a proof can name, so through modules that are all `pub`, and names the sections whose parameters a lemma takes first. `just test-prove` has AnTT take each import that it can print.
 
 A program's proven MIR goes to `.tmp/proofs/NAME.mir`. `proven` is only ever Rattle's verdict on its own MIR: a trial says `trial`, Rattle's own binary passing its tests says `tested`, and what an edit made old says `stale`. What rests on contracts of [foreign code](#foreign-calls) says `conditional`, with the names of a program's axioms or of the crates that declare a library's, and never `proven`.
 
@@ -5060,6 +5149,8 @@ path = "rattle/rbsp"
 
 **`snek rs` is the Rust/LLVM backend for bootstrapping**, beside Rattle's own compiler, whose binaries `just prove --executable` makes. `snek rs emit` writes the Rust that a build makes, which only tests check. Both call the [`mir2rs`](mir2rs/src/lib.rs) library, and nothing that proves does. So an edit to the translator makes tests run again, and never a proof. Another translator starts from [`rattle-ir`](rattle-ir/src/lib.rs), the library that reads [a crate's package](#the-package-of-a-crate) for `mir2rs`: it gives the syntax, the types with nothing generic left, their layouts, and the types in each signature. It writes no code.
 
+**[`rattle_ir::mono`](rattle-ir/src/mono.rs) lowers a whole program once, and `mir2llvm` and `mir2js` write what it has.** It fills in every generic argument, finds which functions each table of a `dyn` leads to, and says where each function comes from: its MIR, the target's heap, the backend's runtime, C or a stand-in. Beside that are [what each function may do](rattle-ir/src/mono/effects.rs), such as wait, allocate or loop, and [what the crate exports](rattle-ir/src/export.rs). `snek ffi` and `snek inspect wide` read the first of those. Only a backend whose callers prove nothing asks which exports are safe for them: `mir2js` does, and `mir2llvm` doesn't. `mir2rs` still has all of this on its own. Rattle proves only the MIR that this starts from, and the lowering is **tested**.
+
 ### The package of a crate
 
 What Rattle proved of a crate leaves the sandbox as one file of JSON, `<hash>.rpkg.zst`, with:
@@ -5070,6 +5161,40 @@ What Rattle proved of a crate leaves the sandbox as one file of JSON, `<hash>.rp
 - `schema_version`: [`rattle-ir`](rattle-ir/src/pkg.rs) reads one version, and refuses any other, a field that it doesn't know and one that isn't there.
 
 The same crate always gives the same bytes. The hash is of the JSON and not of the compressed file, so another zstd changes nothing. `snek inspect mir spike` prints the MIR as text, which [`mir2wasm`](#straight-to-webassembly) reads and [`shown.mir`](rattle/spike/mir/shown.mir) has some of. Rattle's own MIR is what is **proven**. `mirtext`, the package, its reader and that text are only **tested**: all that we translate from it answers as Rattle's interpreter does on the crate's inputs.
+
+### A proven crate on crates.io
+
+A crate of Rattle can be a package of Rust in the same folder: a `Cargo.toml` beside its `snek.toml`. Copy [`snek/tests/consumer`](snek/tests/consumer), whose [`build.rs`](snek/tests/consumer/build.rs) uses only `std` and needs no `[build-dependencies]`, and set the name. Have Git ignore `target/` and the Rust, with `**/src/generated/`, as `src/generated/` in the root's `.gitignore` would match only there.
+
+| Where | What `build.rs` does | What it needs |
+|---|---|---|
+| A Git checkout | runs `snek rs emit`, with `--size` at `opt-level` `s` or `z` | `snek` on `PATH`, and the MIR from `snek fetch` |
+| A published package | takes `src/generated`, which it has | nothing: no `snek`, no `mir2rs` and no network |
+
+**Rattle proved the MIR, for a 64-bit `core` and `alloc`.** `mir2rs`, `rustc` and the package are only **tested**, which the crate's docs and what is generated say too.
+
+`snek rs emit` keeps the Rust in `~/.cache/snek/rs`, by the hash of the MIR, the crate's `snek.toml`, `snek` itself, `--size` and each `--export`. So the same again needs no MIR. That may have a tenth of `--cache-gb`, and `snek cache prune` tidies it too. Cargo can't tell that `snek` changed: run `cargo clean -p CRATE` after an update of it.
+
+A release takes three steps:
+
+```bash
+snek rs materialize CRATE     # writes src/generated
+snek rs verify-package CRATE  # packs it, then checks and tests that offline, with no snek on PATH and an empty cache
+cargo publish --allow-dirty   # or `release-plz release`, with `publish_allow_dirty = true`
+```
+
+- **Delete `src/generated` after a local try.** While it is there, a build takes it as it is, also after an edit of the crate.
+- **`verify-package` refuses** Rust that isn't of the committed MIR, a package that lacks the Rust or what was proven (`.rt`, `specs/`, `proofs/`, `mir/rpkg.sha256`), any other file of `mir/`, and more than the 10 MiB that crates.io takes. `--offline` binds only Cargo: nothing stops a build script from using the network.
+- **The published Rust is always the one for speed**, as a package can't have both. `opt-level = "s"` still works there, and gives a larger program than in a checkout.
+- **release-plz** needs `materialize` only before `release-plz release`. `release-plz update` and `release-pr` copy the repository without what Git ignores, so to them each package differs from the published one. They then take only the commits since the release's tag, so keep `git_tag_enable` on. We read that in [its source](https://github.com/release-plz/release-plz/blob/d83d34eb6021baaffb11851f20b1a1ad244f39b6/crates/release_plz_core/src/command/update/updater.rs#L734), and didn't run it.
+- **A new version makes no MIR stale.** `sources.sha256` has no `Cargo.toml`, `Cargo.lock` or `.rs` of a crate. It has all else that Git knows there, such as data in `tests/`.
+
+[A test](snek/tests/consumer.rs) does all but publish, with a package of each of these. In the checkout and in the package, it gives the answers of Rattle's interpreter on all recorded inputs:
+
+| Package | `.crate` |
+|---|---:|
+| `kodecs_h265` | 321 KiB |
+| `moq_auth` | 294 KiB |
 
 ### MIR for hosts without Rattle
 
@@ -5160,6 +5285,7 @@ just js-bench                   # compare that with the WebAssembly of mir2rs an
 just mir2wasm                   # prove the compiler to WebAssembly, and rewrite and test its modules
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just llvm                       # compare the objects of mir2llvm with Rattle's interpreter
+nix develop .#tv --command cargo run -p mir2llvm-tv # check each function that mir2llvm writes against its MIR, with Z3 and Bitwuzla
 just c c_abi_models             # make a shared and a static library that C calls, of proven MIR and with no Rust. `--target all` makes it for each platform, and `--debug` writes what debuggers need
 just lines c_abi_models         # write where each statement of its MIR is in the source, for `--debug`. Only on x86-64 Linux
 just platforms                  # run C programs with it on each platform that this host has

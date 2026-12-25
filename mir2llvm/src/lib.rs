@@ -18,7 +18,6 @@
 )]
 
 mod abi;
-mod binding;
 mod body;
 mod code;
 mod crossing;
@@ -40,7 +39,7 @@ use rattle_ir::syntax::Program;
 use rattle_ir::types::Types;
 use std::collections::BTreeSet;
 
-pub use binding::{AXIOMS, Binding};
+pub use rattle_ir::binding::{AXIOMS, Binding};
 pub use target::Target;
 
 /// The C that a translation is linked with: allocation, `abort`, the futex and standard output. It includes only headers that come
@@ -129,5 +128,5 @@ pub fn translate(
     if let Some(it) = request.binding {
         it.check(request.interface)?;
     }
-    emit::emit(&mut Types::new(program), request, options)
+    emit::emit(Types::new(program), request, options)
 }

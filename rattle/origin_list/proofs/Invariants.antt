@@ -4,13 +4,50 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.kixel_net.types use path-Path as Path
-from Rattle.origin_list.crate.given use buffer-impl-Buffer-owe-given
+from Rattle.core.specs.Traits.Iterator.Counted use IsExact
+from Rattle.kixel_net.specs.Path use within
+from Rattle.origin_list.crate.given use
+    buffer-impl-Buffer-owe-given, scope-impl-Scope-is_veiled-given, scope-impl-Scope-reaches-given, scope-impl-Scope-shares-given, scope-is_within-given
 from Rattle.origin_list.specs.Buffer use IsOrdered, mode_at
+from Rattle.origin_list.specs.Scope use is_near, is_shared, some
+from Rattle.origin_route.specs.Route use any_above, any_hides
+from Rattle.std.specs.Collections.BTree use keys
 from RattleGenerated.Prelude use ◌≡◌
+from std.Bool use cond, false
 
 abbrev pub buffer-impl-Buffer-owe {𝓁} : buffer-impl-Buffer-owe-given {𝓁, _}
 buffer-impl-Buffer-owe = record {
   pending = λ _. Unit {0};
   names = λ now.
     IsOrdered now.self.old.pending now.args.self.old.order × ((path : Path) → mode_at now.self.old.pending path ≡ mode_at now.args.self.old.pending path);
+}
+
+-- ---- What a listing shows
+
+abbrev pub scope-is_within {𝓁} : scope-is_within-given {𝓁, _}
+scope-is_within = record { heads = λ now. any_above now.heads-iterator now.args.path.now.text ≡ any_above now.args.heads.now now.args.path.now.text }
+
+abbrev pub scope-impl-Scope-reaches {𝓁} : scope-impl-Scope-reaches-given {𝓁, _}
+scope-impl-Scope-reaches = record {
+  allowed = λ now.
+    (now.is_allowed ≡ false)
+    × (some (is_near now.args.prefix.now.text) now.allowed-iterator ≡ some (is_near now.args.prefix.now.text) now.args.self.now.allowed);
+  exact = λ now.
+    IsExact now.exact-iterator
+    × (some (λ (it : Path). within now.args.prefix.now.text it.text) now.exact-iterator.left
+      ≡ some (λ (it : Path). within now.args.prefix.now.text it.text) (keys now.exact.now));
+}
+
+abbrev pub scope-impl-Scope-is_veiled {𝓁} : scope-impl-Scope-is_veiled-given {𝓁, _}
+scope-impl-Scope-is_veiled = record {
+  veils = λ now. any_hides now.veils-iterator now.args.prefix.now.text ≡ any_hides now.veils.now now.args.prefix.now.text
+}
+
+abbrev pub scope-impl-Scope-shares {𝓁} : scope-impl-Scope-shares-given {𝓁, _}
+scope-impl-Scope-shares = record {
+  served = λ now.
+    let route = now.args.route.now in
+    let root = now.args.self.now.root.text in
+    let asked = is_shared now.args.self.now route (cond (within route.prefix.text root) root route.prefix.text) in
+    IsExact now.served-iterator × (some asked now.served-iterator.left ≡ some asked (keys now.served.now));
 }

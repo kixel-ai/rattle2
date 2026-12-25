@@ -204,7 +204,7 @@ impl<'t> Debug<'t> {
     }
 }
 
-impl Emitter<'_, '_> {
+impl Emitter<'_> {
     /// The type of a parameter for debuggers. `None` if it takes no room.
     pub fn debug_type(&mut self, id: Id) -> Result<Option<Node>> {
         let layout = self.layout(id)?;
@@ -239,10 +239,10 @@ impl Emitter<'_, '_> {
                 let elements = self.nodes(format!("!{{!{count}}}"));
                 of("array_type", elements, &format!(", baseType: !{element}"))
             }
-            Type::Named(path, arguments) => {
+            Type::Named(..) => {
                 let mut fields = Vec::new();
                 if self.is_struct(id)? {
-                    let own = self.types.variants(&path, &arguments)?;
+                    let own = self.types.variants(id)?;
                     for (index, (field, at)) in own[0].iter().zip(&layout.offsets[0]).enumerate() {
                         let size = 8 * self.layout(*field)?.size;
                         let Some(ty) = self.debug_type(*field)? else {
@@ -273,13 +273,12 @@ impl Emitter<'_, '_> {
     }
 
     /// Whether what a value has in it may change where only a shared reference leads to it.
-    pub fn has_cell(&mut self, id: Id) -> Result<bool> {
+    pub fn has_cell(&self, id: Id) -> Result<bool> {
         Ok(match self.types.get(id).clone() {
             Type::Array(inner, _) | Type::MaybeUninit(inner) => self.has_cell(inner)?,
             Type::Named(path, _) if path == "core::cell::UnsafeCell" => true,
-            Type::Named(path, arguments) => {
-                let variants = self.types.variants(&path, &arguments)?;
-                for it in variants.into_iter().flatten() {
+            Type::Named(..) => {
+                for &it in self.types.variants(id)?.iter().flatten() {
                     if self.has_cell(it)? {
                         return Ok(true);
                     }

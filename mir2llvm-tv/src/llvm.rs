@@ -1,0 +1,1131 @@
+//! Reads LLVM's IR, as far as `mir2llvm` writes it. It shares nothing with that, and refuses by name whatever it doesn't know: an
+//! instruction, a flag, an attribute, metadata or a declaration.
+
+use std::collections::HashMap;
+
+pub type Result<T> = std::result::Result<T, String>;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ty {
+    Void,
+    Int(u32),
+    Pointer,
+    Float,
+    Double,
+    Vector(u32, Box<Ty>),
+    /// `[n x i8]`
+    Bytes(u64),
+    Struct(Vec<Ty>),
+}
+
+impl Ty {
+    /// The bits of a register of it, or of one lane.
+    pub fn lane_bits(&self) -> Result<u32> {
+        Ok(match self {
+            Ty::Int(bits) => *bits,
+            Ty::Pointer | Ty::Double => 64,
+            Ty::Float => 32,
+            Ty::Vector(_, lane) => lane.lane_bits()?,
+            _ => return Err(format!("{self:?} isn't a register's type")),
+        })
+    }
+
+    /// The type of a lane, or this one.
+    pub fn lane_type(&self) -> &Ty {
+        match self {
+            Ty::Vector(_, lane) => lane,
+            _ => self,
+        }
+    }
+
+    pub fn lanes(&self) -> Option<u32> {
+        match self {
+            Ty::Vector(count, _) => Some(*count),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Operand {
+    Register(usize),
+    /// A global's address, and how many bytes after it.
+    Global(String, i64),
+    /// A number at any width, or a float's bits.
+    Number(u128),
+    Undef,
+    Poison,
+    /// This in each lane.
+    Splat(Box<Operand>),
+}
+
+pub type Typed = (Ty, Operand);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Order {
+    Acquire,
+    Release,
+    Both,
+    Sequential,
+}
+
+/// What `nuw`, `nsw`, `exact` and `nneg` say of a result.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Flags {
+    pub nuw: bool,
+    pub nsw: bool,
+    pub exact: bool,
+    pub nneg: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Instruction {
+    /// The bytes and the alignment, and how many bits it is for if those are no bytes.
+    Alloca(u64, u64, Option<u32>),
+    Load {
+        ty: Ty,
+        from: Operand,
+        align: Option<u64>,
+        order: Option<Order>,
+        /// The first number that it can have, and the one after the last.
+        range: Option<(u128, u128)>,
+        nonnull: bool,
+    },
+    Store {
+        value: Typed,
+        to: Operand,
+        align: Option<u64>,
+        order: Option<Order>,
+    },
+    /// How many bytes each step is.
+    Step(u64, Operand, Operand),
+    Binary(String, Flags, Ty, Operand, Operand),
+    Compare(String, Ty, Operand, Operand),
+    CompareFloats(String, Ty, Operand, Operand),
+    Negate(Ty, Operand),
+    Cast(String, Flags, Typed, Ty),
+    Select(Typed, Typed, Typed),
+    ExtractValue(Operand, usize),
+    InsertValue(Ty, Operand, Typed, usize),
+    ExtractElement(Ty, Operand, Operand),
+    InsertElement(Ty, Operand, Typed, Operand),
+    Shuffle(Ty, Operand, Operand, Vec<u64>),
+    Phi(Ty, Vec<(Operand, String)>),
+    Call {
+        is_fast: bool,
+        result: Ty,
+        callee: Operand,
+        arguments: Vec<Argument>,
+    },
+    /// The empty assembly that hides a value from the optimizer.
+    Hide(Operand),
+    Update(String, Operand, Typed, Order),
+    CompareExchange(Operand, Typed, Typed, Order, Order),
+    Fence(Order),
+    Jump(String),
+    Branch(Operand, String, String),
+    Switch(Typed, String, Vec<(u128, String)>),
+    Return(Option<Typed>),
+    Unreachable,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Argument {
+    pub value: Typed,
+    pub align: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub result: Option<usize>,
+    pub does: Instruction,
+    /// For messages.
+    pub text: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Parameter {
+    pub ty: Ty,
+    pub register: usize,
+    pub noalias: bool,
+    pub extension: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct Function {
+    pub name: String,
+    /// The path in the comment before it. It is only a hint.
+    pub path: Option<String>,
+    pub is_fast: bool,
+    pub is_internal: bool,
+    pub parameters: Vec<Parameter>,
+    pub result: Ty,
+    pub extension: Option<String>,
+    pub registers: usize,
+    pub blocks: Vec<Vec<Line>>,
+    pub labels: HashMap<String, usize>,
+}
+
+/// A part of a global's first bytes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Initial {
+    Bytes(Vec<u8>),
+    Zeros(u64),
+    Address(String, i64),
+    Number(u32, u128),
+}
+
+#[derive(Debug)]
+pub struct Global {
+    pub is_constant: bool,
+    pub is_thread_local: bool,
+    pub initial: Vec<Initial>,
+    /// LLVM puts each part where its type may be, and not right after the last one.
+    pub is_padded: bool,
+    pub align: u64,
+}
+
+#[derive(Debug, Default)]
+pub struct Module {
+    pub functions: Vec<Function>,
+    pub names: HashMap<String, usize>,
+    pub globals: HashMap<String, Global>,
+}
+
+/// What the runtime has. Its attributes are assumed of it, so they have to be just these.
+const DECLARATIONS: [&str; 10] = [
+    r#"declare noalias ptr @mir2llvm_allocate(i64, i64 allocalign) nounwind allockind("alloc,uninitialized,aligned") allocsize(0) "alloc-family"="mir2llvm""#,
+    r#"declare noalias ptr @mir2llvm_allocate_zeroed(i64, i64 allocalign) nounwind allockind("alloc,zeroed,aligned") allocsize(0) "alloc-family"="mir2llvm""#,
+    "declare ptr @mir2llvm_reallocate(ptr, i64, i64, i64) nounwind",
+    r#"declare void @mir2llvm_deallocate(ptr allocptr, i64, i64) nounwind allockind("free") "alloc-family"="mir2llvm""#,
+    "declare void @mir2llvm_abort() noreturn nounwind cold",
+    "declare void @mir2llvm_holds(i1 zeroext) nounwind",
+    "declare void @mir2llvm_wait(ptr, i32, i64, i1 zeroext) nounwind",
+    "declare void @mir2llvm_wake(ptr, i32) nounwind",
+    "declare i64 @mir2llvm_write(i32, ptr, i64) nounwind",
+    "declare i32 @memcmp(ptr, ptr, i64) nounwind",
+];
+
+#[derive(Clone, Debug, PartialEq)]
+enum Token {
+    Word(String),
+    Register(String),
+    Global(String),
+    Metadata(String),
+    /// Its bytes.
+    Text(Vec<u8>),
+    Mark(char),
+}
+
+fn lex(line: &str) -> Result<Vec<Token>> {
+    let bytes = line.as_bytes();
+    let mut tokens = Vec::new();
+    let mut at = 0;
+    let is_name = |it: u8| it.is_ascii_alphanumeric() || matches!(it, b'_' | b'.' | b'$' | b'-');
+    let take = |at: &mut usize| {
+        let start = *at;
+        while *at < bytes.len() && is_name(bytes[*at]) {
+            *at += 1;
+        }
+        line[start..*at].to_string()
+    };
+    while at < bytes.len() {
+        match bytes[at] {
+            b' ' => at += 1,
+            b';' => break,
+            sigil @ (b'%' | b'@' | b'!' | b'#') => {
+                at += 1;
+                let name = take(&mut at);
+                tokens.push(match sigil {
+                    b'%' => Token::Register(name),
+                    b'@' => Token::Global(name),
+                    _ => Token::Metadata(name),
+                });
+            }
+            b'"' => {
+                let (text, next) = quoted(bytes, at + 1)?;
+                tokens.push(Token::Text(text));
+                at = next;
+            }
+            b'c' if bytes.get(at + 1) == Some(&b'"') => {
+                let (text, next) = quoted(bytes, at + 2)?;
+                tokens.push(Token::Text(text));
+                at = next;
+            }
+            it if is_name(it) => tokens.push(Token::Word(take(&mut at))),
+            it => {
+                tokens.push(Token::Mark(it as char));
+                at += 1;
+            }
+        }
+    }
+    Ok(tokens)
+}
+
+fn quoted(bytes: &[u8], mut at: usize) -> Result<(Vec<u8>, usize)> {
+    let mut text = Vec::new();
+    loop {
+        match bytes.get(at) {
+            None => return Err("a string has no end".into()),
+            Some(b'"') => return Ok((text, at + 1)),
+            Some(b'\\') => {
+                let digits = bytes.get(at + 1..at + 3).ok_or("an escape has no digits")?;
+                let digits = std::str::from_utf8(digits).map_err(|it| it.to_string())?;
+                text.push(u8::from_str_radix(digits, 16).map_err(|it| it.to_string())?);
+                at += 3;
+            }
+            Some(it) => {
+                text.push(*it);
+                at += 1;
+            }
+        }
+    }
+}
+
+struct Reader<'a> {
+    tokens: Vec<Token>,
+    at: usize,
+    registers: &'a mut HashMap<String, usize>,
+}
+
+impl Reader<'_> {
+    fn peek(&self) -> Option<&Token> {
+        self.tokens.get(self.at)
+    }
+
+    fn next(&mut self) -> Result<Token> {
+        let it = self.tokens.get(self.at).cloned();
+        self.at += 1;
+        it.ok_or("it ends early".into())
+    }
+
+    fn takes(&mut self, word: &str) -> bool {
+        let is_it = match self.peek() {
+            Some(Token::Word(it)) => it == word,
+            Some(Token::Mark(it)) => word.len() == 1 && word.starts_with(*it),
+            _ => false,
+        };
+        self.at += usize::from(is_it);
+        is_it
+    }
+
+    fn wants(&mut self, word: &str) -> Result<()> {
+        match self.takes(word) {
+            true => Ok(()),
+            false => Err(format!("`{word}` is missing before {:?}", self.peek())),
+        }
+    }
+
+    fn ends(&self) -> Result<()> {
+        match self.peek() {
+            None => Ok(()),
+            Some(it) => Err(format!("no rule for {it:?}")),
+        }
+    }
+
+    fn word(&mut self) -> Result<String> {
+        match self.next()? {
+            Token::Word(it) => Ok(it),
+            it => Err(format!("{it:?} isn't a word")),
+        }
+    }
+
+    fn count(&mut self) -> Result<u64> {
+        let word = self.word()?;
+        word.parse().map_err(|_| format!("{word} isn't a count"))
+    }
+
+    fn register(&mut self, name: &str) -> usize {
+        let next = self.registers.len();
+        *self.registers.entry(name.into()).or_insert(next)
+    }
+
+    fn label(&mut self) -> Result<String> {
+        self.wants("label")?;
+        match self.next()? {
+            Token::Register(it) => Ok(it),
+            it => Err(format!("{it:?} isn't a label")),
+        }
+    }
+
+    fn ty(&mut self) -> Result<Ty> {
+        if self.takes("<") {
+            let count = self.count()?;
+            self.wants("x")?;
+            let lane = self.ty()?;
+            self.wants(">")?;
+            let count = u32::try_from(count).map_err(|it| it.to_string())?;
+            return Ok(Ty::Vector(count, Box::new(lane)));
+        }
+        if self.takes("[") {
+            let count = self.count()?;
+            self.wants("x")?;
+            self.wants("i8")?;
+            self.wants("]")?;
+            return Ok(Ty::Bytes(count));
+        }
+        if self.takes("{") {
+            return Ok(Ty::Struct(self.types("}")?));
+        }
+        let word = self.word()?;
+        Ok(match word.as_str() {
+            "void" => Ty::Void,
+            "ptr" => Ty::Pointer,
+            "float" => Ty::Float,
+            "double" => Ty::Double,
+            _ => match word.strip_prefix('i').and_then(|it| it.parse().ok()) {
+                Some(bits @ 1..=128) => Ty::Int(bits),
+                _ => return Err(format!("no rule for the type `{word}`")),
+            },
+        })
+    }
+
+    fn types(&mut self, end: &str) -> Result<Vec<Ty>> {
+        let mut types = Vec::new();
+        while !self.takes(end) {
+            types.push(self.ty()?);
+            self.takes(",");
+        }
+        Ok(types)
+    }
+
+    fn number(&self, word: &str) -> Result<u128> {
+        let number = match word.strip_prefix('-') {
+            Some(it) => it.parse::<u128>().map(|it| it.wrapping_neg()),
+            None => word.parse(),
+        };
+        number.map_err(|_| format!("no rule for the constant `{word}`"))
+    }
+
+    fn operand(&mut self, ty: &Ty) -> Result<Operand> {
+        Ok(match self.next()? {
+            Token::Register(it) => Operand::Register(self.register(&it)),
+            Token::Global(it) => Operand::Global(it, 0),
+            Token::Word(word) => match (word.as_str(), ty) {
+                ("undef", _) => Operand::Undef,
+                ("poison", _) => Operand::Poison,
+                ("null", Ty::Pointer) => Operand::Number(0),
+                ("true", Ty::Int(1)) => Operand::Number(1),
+                ("false", Ty::Int(1)) => Operand::Number(0),
+                ("zeroinitializer", Ty::Vector(..)) => Operand::Splat(Box::new(Operand::Number(0))),
+                ("zeroinitializer", _) => Operand::Number(0),
+                ("splat", Ty::Vector(_, lane)) => {
+                    self.wants("(")?;
+                    let own = self.ty()?;
+                    if own != **lane {
+                        return Err("a splat of another type".into());
+                    }
+                    let value = self.operand(&own)?;
+                    self.wants(")")?;
+                    Operand::Splat(Box::new(value))
+                }
+                // `bitcast (i32 5 to float)` and `inttoptr (i64 8 to ptr)` keep all bits.
+                ("bitcast", Ty::Float | Ty::Double) | ("inttoptr", Ty::Pointer) => {
+                    self.wants("(")?;
+                    let own = self.ty()?;
+                    let value = self.operand(&own)?;
+                    self.wants("to")?;
+                    if self.ty()? != *ty || own.lane_bits()? != ty.lane_bits()? {
+                        return Err("a constant of another type".into());
+                    }
+                    self.wants(")")?;
+                    value
+                }
+                // A float in hexadecimal is always a `double`.
+                (_, Ty::Float | Ty::Double) => {
+                    let digits = word
+                        .strip_prefix("0x")
+                        .ok_or(format!("no rule for the constant `{word}`"))?;
+                    let bits = u64::from_str_radix(digits, 16).map_err(|it| it.to_string())?;
+                    Operand::Number(match ty {
+                        Ty::Float => match bits {
+                            // The only one there is, whose sign and first bit stay.
+                            0x7FF8_0000_0000_0000 => 0x7FC0_0000,
+                            _ => return Err(format!("no rule for the constant `{word}`")),
+                        },
+                        _ => bits.into(),
+                    })
+                }
+                (_, Ty::Int(_)) => Operand::Number(self.number(&word)?),
+                _ => return Err(format!("no rule for the constant `{word}`")),
+            },
+            it => return Err(format!("no rule for the operand {it:?}")),
+        })
+    }
+
+    fn typed(&mut self) -> Result<Typed> {
+        let ty = self.ty()?;
+        let value = self.operand(&ty)?;
+        Ok((ty, value))
+    }
+
+    fn pointer(&mut self) -> Result<Operand> {
+        self.wants("ptr")?;
+        self.operand(&Ty::Pointer)
+    }
+
+    fn order(&mut self) -> Result<Order> {
+        let word = self.word()?;
+        Ok(match word.as_str() {
+            "acquire" => Order::Acquire,
+            "release" => Order::Release,
+            "acq_rel" => Order::Both,
+            "seq_cst" => Order::Sequential,
+            _ => return Err(format!("no rule for the ordering `{word}`")),
+        })
+    }
+
+    fn align(&mut self) -> Result<Option<u64>> {
+        if !self.takes(",") {
+            return Ok(None);
+        }
+        self.wants("align")?;
+        let align = self.count()?;
+        match align.is_power_of_two() {
+            true => Ok(Some(align)),
+            false => Err(format!("the alignment {align}")),
+        }
+    }
+
+    fn flags(&mut self, allowed: &[&str]) -> Flags {
+        let mut flags = Flags::default();
+        loop {
+            let Some(Token::Word(word)) = self.peek() else {
+                return flags;
+            };
+            // One that isn't allowed here is no type either, so it is refused next.
+            if !allowed.contains(&word.as_str()) {
+                return flags;
+            }
+            match word.as_str() {
+                "nuw" => flags.nuw = true,
+                "nsw" => flags.nsw = true,
+                "exact" => flags.exact = true,
+                "nneg" => flags.nneg = true,
+                _ => return flags,
+            }
+            self.at += 1;
+        }
+    }
+
+    fn metadata(&mut self, name: &str) -> bool {
+        let is_it = matches!(self.peek(), Some(Token::Metadata(it)) if it == name);
+        self.at += usize::from(is_it);
+        is_it
+    }
+
+    fn instruction(&mut self) -> Result<Instruction> {
+        let word = self.word()?;
+        Ok(match word.as_str() {
+            "alloca" => {
+                let ty = self.ty()?;
+                let align = self.align()?.ok_or("an `alloca` without an alignment")?;
+                let bits = ty.lane_bits().ok().filter(|it| it % 8 != 0);
+                let bits = bits.map(|it| it * ty.lanes().unwrap_or(1));
+                Instruction::Alloca(stored_bytes(&ty)?, align, bits)
+            }
+            "load" => {
+                let is_atomic = self.takes("atomic");
+                let ty = self.ty()?;
+                self.wants(",")?;
+                let from = self.pointer()?;
+                let order = is_atomic.then(|| self.order()).transpose()?;
+                let align = match self.tokens.get(self.at + 1) {
+                    Some(Token::Metadata(_)) => None,
+                    _ => self.align()?,
+                };
+                let (mut range, mut nonnull) = (None, false);
+                while self.takes(",") {
+                    if self.metadata("nonnull") {
+                        nonnull = self.metadata("0");
+                        if !nonnull {
+                            return Err("`!nonnull` of other metadata".into());
+                        }
+                    } else if self.metadata("range") {
+                        range = Some(if self.metadata("1") {
+                            (0, 2)
+                        } else {
+                            if !self.metadata("") {
+                                return Err("`!range` of other metadata".into());
+                            }
+                            self.wants("{")?;
+                            let first = self.typed()?;
+                            self.wants(",")?;
+                            let last = self.typed()?;
+                            self.wants("}")?;
+                            match (first, last) {
+                                ((a, Operand::Number(first)), (b, Operand::Number(last)))
+                                    if a == ty && b == ty =>
+                                {
+                                    (first, last)
+                                }
+                                _ => return Err("a `!range` of another type".into()),
+                            }
+                        });
+                    } else {
+                        return Err(format!("no rule for the metadata {:?}", self.peek()));
+                    }
+                }
+                Instruction::Load {
+                    ty,
+                    from,
+                    align,
+                    order,
+                    range,
+                    nonnull,
+                }
+            }
+            "store" => {
+                let is_atomic = self.takes("atomic");
+                let value = self.typed()?;
+                self.wants(",")?;
+                let to = self.pointer()?;
+                let order = is_atomic.then(|| self.order()).transpose()?;
+                let align = self.align()?;
+                Instruction::Store {
+                    value,
+                    to,
+                    align,
+                    order,
+                }
+            }
+            "getelementptr" => {
+                let size = match self.ty()? {
+                    Ty::Int(8) => 1,
+                    Ty::Bytes(size) => size,
+                    it => return Err(format!("no rule for steps of {it:?}")),
+                };
+                self.wants(",")?;
+                let from = self.pointer()?;
+                self.wants(",")?;
+                self.wants("i64")?;
+                Instruction::Step(size, from, self.operand(&Ty::Int(64))?)
+            }
+            "add" | "sub" | "mul" | "shl" | "udiv" | "sdiv" | "lshr" | "ashr" | "urem" | "srem"
+            | "and" | "or" | "xor" | "fadd" | "fsub" | "fmul" | "fdiv" | "frem" => {
+                let allowed: &[&str] = match word.as_str() {
+                    "add" | "sub" | "mul" => &["nuw", "nsw"],
+                    "udiv" | "sdiv" | "lshr" | "ashr" => &["exact"],
+                    _ => &[],
+                };
+                let flags = self.flags(allowed);
+                let ty = self.ty()?;
+                let a = self.operand(&ty)?;
+                self.wants(",")?;
+                let b = self.operand(&ty)?;
+                Instruction::Binary(word, flags, ty, a, b)
+            }
+            "icmp" | "fcmp" => {
+                let how = self.word()?;
+                let ty = self.ty()?;
+                let a = self.operand(&ty)?;
+                self.wants(",")?;
+                let b = self.operand(&ty)?;
+                match word.as_str() {
+                    "icmp" => Instruction::Compare(how, ty, a, b),
+                    _ => Instruction::CompareFloats(how, ty, a, b),
+                }
+            }
+            "fneg" => {
+                let (ty, a) = self.typed()?;
+                Instruction::Negate(ty, a)
+            }
+            "trunc" | "zext" | "sext" | "bitcast" | "ptrtoint" | "ptrtoaddr" | "inttoptr"
+            | "sitofp" | "uitofp" | "fptosi" | "fptoui" | "fpext" | "fptrunc" => {
+                let allowed: &[&str] = match word.as_str() {
+                    "trunc" => &["nuw", "nsw"],
+                    "zext" => &["nneg"],
+                    _ => &[],
+                };
+                let flags = self.flags(allowed);
+                let from = self.typed()?;
+                self.wants("to")?;
+                Instruction::Cast(word, flags, from, self.ty()?)
+            }
+            "select" => {
+                let condition = self.typed()?;
+                self.wants(",")?;
+                let yes = self.typed()?;
+                self.wants(",")?;
+                let no = self.typed()?;
+                // It only says that no branch predicts it.
+                if self.takes(",") && !(self.metadata("unpredictable") && self.metadata("0")) {
+                    return Err(format!("no rule for the metadata {:?}", self.peek()));
+                }
+                Instruction::Select(condition, yes, no)
+            }
+            "extractvalue" => {
+                let (_, from) = self.typed()?;
+                self.wants(",")?;
+                Instruction::ExtractValue(from, self.count()? as usize)
+            }
+            "insertvalue" => {
+                let (ty, whole) = self.typed()?;
+                self.wants(",")?;
+                let part = self.typed()?;
+                self.wants(",")?;
+                Instruction::InsertValue(ty, whole, part, self.count()? as usize)
+            }
+            "extractelement" => {
+                let (ty, whole) = self.typed()?;
+                self.wants(",")?;
+                let (_, index) = self.typed()?;
+                Instruction::ExtractElement(ty, whole, index)
+            }
+            "insertelement" => {
+                let (ty, whole) = self.typed()?;
+                self.wants(",")?;
+                let part = self.typed()?;
+                self.wants(",")?;
+                let (_, index) = self.typed()?;
+                Instruction::InsertElement(ty, whole, part, index)
+            }
+            "shufflevector" => {
+                let (ty, a) = self.typed()?;
+                self.wants(",")?;
+                let (other, b) = self.typed()?;
+                if ty != other {
+                    return Err("a shuffle of two types".into());
+                }
+                self.wants(",")?;
+                let Ty::Vector(count, _) = self.ty()? else {
+                    return Err("a shuffle without a mask".into());
+                };
+                let mut picked = Vec::new();
+                if self.takes("zeroinitializer") {
+                    picked = vec![0; count as usize];
+                } else {
+                    self.wants("<")?;
+                    while !self.takes(">") {
+                        self.wants("i32")?;
+                        picked.push(self.count()?);
+                        self.takes(",");
+                    }
+                }
+                if picked.len() != count as usize {
+                    return Err("a shuffle's mask has another length".into());
+                }
+                Instruction::Shuffle(ty, a, b, picked)
+            }
+            "phi" => {
+                let ty = self.ty()?;
+                let mut ways = Vec::new();
+                loop {
+                    self.wants("[")?;
+                    let value = self.operand(&ty)?;
+                    self.wants(",")?;
+                    let Token::Register(from) = self.next()? else {
+                        return Err("a `phi` without a label".into());
+                    };
+                    self.wants("]")?;
+                    ways.push((value, from));
+                    if !self.takes(",") {
+                        break;
+                    }
+                }
+                Instruction::Phi(ty, ways)
+            }
+            "tail" => {
+                self.wants("call")?;
+                self.call()?
+            }
+            "call" => self.call()?,
+            "atomicrmw" => {
+                let how = self.word()?;
+                let to = self.pointer()?;
+                self.wants(",")?;
+                let value = self.typed()?;
+                Instruction::Update(how, to, value, self.order()?)
+            }
+            "cmpxchg" => {
+                let to = self.pointer()?;
+                self.wants(",")?;
+                let old = self.typed()?;
+                self.wants(",")?;
+                let new = self.typed()?;
+                Instruction::CompareExchange(to, old, new, self.order()?, self.order()?)
+            }
+            "fence" => Instruction::Fence(self.order()?),
+            "br" => {
+                if !self.takes("i1") {
+                    return Ok(Instruction::Jump(self.label()?));
+                }
+                let condition = self.operand(&Ty::Int(1))?;
+                self.wants(",")?;
+                let yes = self.label()?;
+                self.wants(",")?;
+                Instruction::Branch(condition, yes, self.label()?)
+            }
+            "switch" => {
+                let value = self.typed()?;
+                self.wants(",")?;
+                let other = self.label()?;
+                self.wants("[")?;
+                let mut cases = Vec::new();
+                while !self.takes("]") {
+                    let (ty, key) = self.typed()?;
+                    let Operand::Number(key) = key else {
+                        return Err("a case that isn't a number".into());
+                    };
+                    if ty != value.0 {
+                        return Err("a case of another type".into());
+                    }
+                    self.wants(",")?;
+                    cases.push((key, self.label()?));
+                }
+                Instruction::Switch(value, other, cases)
+            }
+            "ret" => match self.takes("void") {
+                true => Instruction::Return(None),
+                false => Instruction::Return(Some(self.typed()?)),
+            },
+            "unreachable" => Instruction::Unreachable,
+            _ => return Err(format!("no rule for the instruction `{word}`")),
+        })
+    }
+
+    fn call(&mut self) -> Result<Instruction> {
+        let is_fast = self.takes("fastcc");
+        let result = self.ty()?;
+        if self.takes("asm") {
+            self.wants("sideeffect")?;
+            let is_empty = self.next()? == Token::Text(Vec::new());
+            self.wants(",")?;
+            let is_hiding = self.next()? == Token::Text(b"r,~{memory}".to_vec());
+            if !is_empty || !is_hiding || result != Ty::Void {
+                return Err("no rule for assembly that does something".into());
+            }
+            self.wants("(")?;
+            let it = self.pointer()?;
+            self.wants(")")?;
+            return Ok(Instruction::Hide(it));
+        }
+        let callee = self.operand(&Ty::Pointer)?;
+        let name = match &callee {
+            Operand::Global(name, 0) => name.as_str(),
+            _ => "",
+        };
+        // Whatever else an argument may say has no rule.
+        let copies = name.starts_with("llvm.mem");
+        let is_of_c = !is_fast && !name.starts_with("llvm.");
+        self.wants("(")?;
+        let mut arguments = Vec::new();
+        while !self.takes(")") {
+            let ty = self.ty()?;
+            let mut align = 1;
+            if copies && self.takes("align") {
+                align = self.count()?;
+                if !align.is_power_of_two() {
+                    return Err(format!("the alignment {align}"));
+                }
+            }
+            // The runtime is C's, and reads more than the bit.
+            if is_of_c && ty == Ty::Int(1) {
+                self.wants("zeroext")?;
+            }
+            let value = self.operand(&ty)?;
+            arguments.push(Argument {
+                value: (ty, value),
+                align,
+            });
+            self.takes(",");
+        }
+        Ok(Instruction::Call {
+            is_fast,
+            result,
+            callee,
+            arguments,
+        })
+    }
+
+    /// A global's parts, and whether LLVM pads them.
+    fn initial(&mut self) -> Result<(Vec<Initial>, bool)> {
+        let is_packed = self.takes("<");
+        let types = match self.ty()? {
+            Ty::Struct(types) => types,
+            Ty::Bytes(count) if !is_packed => {
+                self.wants("zeroinitializer")?;
+                return Ok((vec![Initial::Zeros(count)], false));
+            }
+            it => return Err(format!("no rule for a global of {it:?}")),
+        };
+        if is_packed {
+            self.wants(">")?;
+            self.wants("<")?;
+        }
+        self.wants("{")?;
+        let mut parts = Vec::new();
+        for ty in types {
+            if self.ty()? != ty {
+                return Err("a global's part has another type".into());
+            }
+            parts.push(match ty {
+                Ty::Bytes(count) if self.takes("zeroinitializer") => Initial::Zeros(count),
+                Ty::Bytes(count) => match self.next()? {
+                    Token::Text(it) if it.len() as u64 == count => Initial::Bytes(it),
+                    it => return Err(format!("no rule for the bytes {it:?}")),
+                },
+                Ty::Pointer if self.takes("getelementptr") => {
+                    self.wants("(")?;
+                    self.wants("i8")?;
+                    self.wants(",")?;
+                    let Operand::Global(name, 0) = self.pointer()? else {
+                        return Err("an address in no global".into());
+                    };
+                    self.wants(",")?;
+                    self.wants("i64")?;
+                    let offset = self.count()?;
+                    self.wants(")")?;
+                    Initial::Address(name, offset as i64)
+                }
+                Ty::Pointer => match self.operand(&ty)? {
+                    Operand::Global(name, offset) => Initial::Address(name, offset),
+                    it => return Err(format!("no rule for the address {it:?}")),
+                },
+                Ty::Int(bits) => match self.operand(&ty)? {
+                    Operand::Number(it) => Initial::Number(bits, it),
+                    it => return Err(format!("no rule for the number {it:?}")),
+                },
+                it => return Err(format!("no rule for a global of {it:?}")),
+            });
+            self.takes(",");
+        }
+        self.wants("}")?;
+        if is_packed {
+            self.wants(">")?;
+        }
+        Ok((parts, !is_packed))
+    }
+}
+
+/// The bytes that a load or a store of a register touches.
+pub fn stored_bytes(ty: &Ty) -> Result<u64> {
+    Ok(match ty {
+        Ty::Bytes(count) => *count,
+        _ => (u64::from(ty.lane_bits()?) * u64::from(ty.lanes().unwrap_or(1))).div_ceil(8),
+    })
+}
+
+/// The alignment that a load or a store has if it names none.
+pub fn own_align(ty: &Ty) -> Result<u64> {
+    let lane =
+        |ty: &Ty| -> Result<u64> { Ok(u64::from(ty.lane_bits()?).div_ceil(8).next_power_of_two()) };
+    Ok(match ty {
+        Ty::Bytes(_) => 1,
+        // At least that: LLVM packs lanes of single bits.
+        Ty::Vector(count, own) => (lane(own)? * u64::from(*count)).next_power_of_two(),
+        _ => lane(ty)?,
+    })
+}
+
+/// The lines before the functions and after them that say nothing of one.
+const TARGET: [&str; 2] = [
+    r#"target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128""#,
+    r#"target triple = "x86_64-unknown-linux-gnu""#,
+];
+
+pub fn parse(text: &str) -> Result<Module> {
+    let mut module = Module::default();
+    let mut path = None;
+    let mut lines = text.lines().enumerate();
+    while let Some((number, line)) = lines.next() {
+        let place = |error: String| format!("line {}: {error}: {line}", number + 1);
+        if let Some(it) = line.strip_prefix("; ") {
+            path = Some(it.to_string());
+        } else if line.is_empty() || TARGET.contains(&line) || DECLARATIONS.contains(&line) {
+        } else if line.starts_with("define ") {
+            let mut function = header(line).map_err(place)?;
+            function.0.path = path.take();
+            body(&mut function, &mut lines)?;
+            let name = function.0.name.clone();
+            let next = module.functions.len();
+            module.functions.push(function.0);
+            if module.names.insert(name.clone(), next).is_some() {
+                return Err(format!("two functions are called {name}"));
+            }
+        } else if line.starts_with('@') {
+            let (name, it) = global(line).map_err(place)?;
+            if module.globals.insert(name.clone(), it).is_some() {
+                return Err(format!("two globals are called {name}"));
+            }
+        } else if line == "!0 = !{}" || line == "!1 = !{i8 0, i8 2}" {
+        } else if let Some(it) = line.strip_prefix("attributes #0 = { nounwind") {
+            let cpu = it.strip_prefix(" \"target-cpu\"=\"");
+            let cpu = cpu.and_then(|it| it.strip_suffix("\" }"));
+            let is_known = it == " }" || cpu.is_some_and(|it| !it.contains('"'));
+            if !is_known {
+                return Err(place("no rule for the attributes".into()));
+            }
+        } else {
+            return Err(place("no rule for the line".into()));
+        }
+    }
+    Ok(module)
+}
+
+type Names = HashMap<String, usize>;
+
+fn header(line: &str) -> Result<(Function, Names)> {
+    let mut registers = HashMap::new();
+    let mut reader = Reader {
+        tokens: lex(line)?,
+        at: 1,
+        registers: &mut registers,
+    };
+    let is_internal = reader.takes("internal");
+    let is_fast = reader.takes("fastcc");
+    let extension = |reader: &mut Reader| {
+        let mut all = ["zeroext", "signext"].into_iter();
+        all.find(|it| reader.takes(it)).map(String::from)
+    };
+    let own = extension(&mut reader);
+    let result = reader.ty()?;
+    let Token::Global(name) = reader.next()? else {
+        return Err("a function has no name".into());
+    };
+    reader.wants("(")?;
+    let mut parameters = Vec::new();
+    while !reader.takes(")") {
+        let ty = reader.ty()?;
+        let noalias = reader.takes("noalias");
+        let extension = extension(&mut reader);
+        let Token::Register(it) = reader.next()? else {
+            return Err("no rule for a parameter's attribute".into());
+        };
+        let register = reader.register(&it);
+        parameters.push(Parameter {
+            ty,
+            register,
+            noalias,
+            extension,
+        });
+        reader.takes(",");
+    }
+    if !reader.metadata("0") {
+        return Err("a function has other attributes".into());
+    }
+    // They only say how to optimize.
+    for it in ["alwaysinline", "inlinehint", "noinline"] {
+        reader.takes(it);
+    }
+    reader.takes("cold");
+    reader.wants("{")?;
+    reader.ends()?;
+    let function = Function {
+        name,
+        path: None,
+        is_fast,
+        is_internal,
+        parameters,
+        result,
+        extension: own,
+        registers: 0,
+        blocks: Vec::new(),
+        labels: HashMap::new(),
+    };
+    Ok((function, registers))
+}
+
+fn body<'l>(
+    (function, registers): &mut (Function, Names),
+    lines: &mut impl Iterator<Item = (usize, &'l str)>,
+) -> Result<()> {
+    let mut defined: std::collections::HashSet<usize> =
+        function.parameters.iter().map(|it| it.register).collect();
+    let (mut has_tail, mut has_alloca) = (false, false);
+    for (number, line) in lines {
+        let place = |error: String| format!("line {}: {error}: {line}", number + 1);
+        if line == "}" {
+            if has_tail && has_alloca {
+                let name = &function.name;
+                return Err(format!(
+                    "no rule for a `tail` call beside an `alloca`, in {name}"
+                ));
+            }
+            function.registers = registers.len();
+            return Ok(());
+        }
+        if let Some(label) = line.strip_suffix(':') {
+            let next = function.blocks.len();
+            function.blocks.push(Vec::new());
+            if function.labels.insert(label.into(), next).is_some() {
+                return Err(place("two blocks have one label".into()));
+            }
+            continue;
+        }
+        let mut reader = Reader {
+            tokens: lex(line).map_err(place)?,
+            at: 0,
+            registers,
+        };
+        let mut result = None;
+        if let Some(Token::Register(it)) = reader.peek().cloned() {
+            reader.at += 1;
+            reader.wants("=").map_err(place)?;
+            let own = reader.register(&it);
+            if !defined.insert(own) {
+                return Err(place("a register is set twice".into()));
+            }
+            result = Some(own);
+        }
+        // It says that the callee touches no `alloca` of this function.
+        has_tail |= reader.peek() == Some(&Token::Word("tail".into()));
+        let does = reader.instruction().map_err(place)?;
+        has_alloca |= matches!(does, Instruction::Alloca(..));
+        reader.ends().map_err(place)?;
+        let block = function.blocks.last_mut();
+        block
+            .ok_or_else(|| place("an instruction in no block".into()))?
+            .push(Line {
+                result,
+                does,
+                text: line.trim().into(),
+            });
+    }
+    Err(format!("{} has no end", function.name))
+}
+
+fn global(line: &str) -> Result<(String, Global)> {
+    let mut registers = HashMap::new();
+    let mut reader = Reader {
+        tokens: lex(line)?,
+        at: 0,
+        registers: &mut registers,
+    };
+    let Token::Global(name) = reader.next()? else {
+        return Err("a global has no name".into());
+    };
+    reader.wants("=")?;
+    reader.wants("internal")?;
+    let is_thread_local = reader.takes("thread_local");
+    let is_constant = reader.takes("constant");
+    if !is_constant {
+        reader.wants("global")?;
+    }
+    let (initial, is_padded) = reader.initial()?;
+    let align = match reader.align()? {
+        Some(it) => it,
+        // Without one it has its type's own.
+        None if is_padded => {
+            let mut most = 1;
+            for it in &initial {
+                most = most.max(match it {
+                    Initial::Number(bits, _) => own_align(&Ty::Int(*bits))?,
+                    Initial::Address(..) => own_align(&Ty::Pointer)?,
+                    Initial::Bytes(_) | Initial::Zeros(_) => 1,
+                });
+            }
+            most
+        }
+        None => 1,
+    };
+    reader.ends()?;
+    let global = Global {
+        is_constant,
+        is_thread_local,
+        initial,
+        is_padded,
+        align,
+    };
+    Ok((name, global))
+}

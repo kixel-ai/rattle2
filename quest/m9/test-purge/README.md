@@ -8,9 +8,8 @@ Non-goals: weakening Rattle's 64-bit MIR proofs, deleting `parity/` harnesses be
 
 ## Plan
 
-Three independently landable quests execute in parallel with zero cross-quest blockers:
+One quest is left:
 
 - **Single target-tagged minimal fixtures:** replace Cartesian `mir/cases.txt` + `mir/*_cases.txt` + verbatim `moq.txt`/`kodecs.txt` copies + duplicate `generated/*/tests/{moq,kodecs}.rs` replays with one compact target-tagged fixture per crate (`<fn> <hex> [<oracle_answer>]`) verified against Rattle's interpreter during `just mir`.
-- **CI compile & FFI matrix cleanup:** slim `mir2rs/src/test/simd.rs` in place (cutting its ~6,700 `-O3` monomorphizations while keeping cross-target runtime execution intact), pin and cache legacy `[tests.ffi]` until `m14` deletes `rust2`, narrow `snek-ffi/python/test.sh` and `snek-ffi/libraries.sh` overlap, and delete orphaned `rattle/wasm/tests/random_modules.py`.
 
 **Explicit trust base:** Rattle proves the MIR (64-bit `core`/`alloc`) for all proven crates. `mir2rs`, `mir2js`, `mir2llvm`, `snek-ffi`, `just parity`, differential replay tests, sanitizers, and `klaw` models are **tested** only, never claimed proved.

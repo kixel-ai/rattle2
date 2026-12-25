@@ -1,0 +1,491 @@
+//! Runs a track's resume on a script: `track_resume` says which source brings which group, `track_engine` holds what came, and a
+//! subscription reads all of it.
+//!
+//! There are three sources and eight groups, and a group has up to five frames. After the first byte, which says no more than what the
+//! script is for, each step is a byte and a group's. The first one counts modulo 16, and what is above that is the source.
+//!
+//! - 0 and 1: the track is read from this source now. One that is gone comes back with nothing.
+//! - 2 to 8: the source brings the next frame of the group that the reader doesn't have, if it is asked for that.
+//! - 9: the source ends the group before it was whole.
+//! - 10 and 11: the source doesn't have the group.
+//! - 12: the group was never made, says the source.
+//! - 13 and 14: the source is gone.
+//! - 15: with group 0, the track ends after the eighth group.
+//!
+//! Each step gives a line: the groups that the reader has more of, what is lost, and what the source that serves is asked for that
+//! neither has. The script ends with the track, or once that fails.
+
+use rangemap::set::RangeSet;
+use std::ops::Range;
+use track_demand::demand::{Order, Range as Wanted, Start};
+use track_engine::config::Config;
+use track_engine::engine::Engine;
+use track_engine::read::Step;
+use track_ledger::table::Id;
+use track_resume::command::Command;
+use track_resume::resume::{Begin, Resume};
+use track_subscriber::subscriber::{Next, Subscriber};
+
+use crate::reader::Reader;
+use crate::text::{put, put_word};
+
+const SOURCES: usize = 3;
+const GROUPS: usize = 8;
+
+/// How many frames a group has.
+fn length(key: usize) -> u64
+    requires { key < 8 }
+{
+    1 + (key as u64 * 2) % 5
+}
+
+/// What a source has of a group.
+#[derive(Clone, Copy)]
+struct Part {
+    is_here: bool,
+    written: u64,
+    /// It said that it doesn't have it.
+    is_dropped: bool,
+}
+
+/// A feed, and what its source is asked for on it.
+#[derive(Clone, Copy)]
+struct Ask {
+    feed: u64,
+    first: u64,
+    end: u64,
+}
+
+#[derive(Drop)]
+struct Source {
+    is_there: bool,
+    parts: [Part; 8],
+    asks: Vec<Ask>,
+}
+
+/// What the reader got of a group.
+#[derive(Clone, Copy)]
+struct Got {
+    /// The group, while it is written.
+    group: Option<Id>,
+    reader: Option<Id>,
+    frames: u64,
+    is_over: bool,
+    /// It was never made.
+    is_never: bool,
+    /// The reader was told that a route doesn't have it. It may still come from the next one.
+    is_lost: bool,
+    /// Some source brought it.
+    is_made: bool,
+}
+
+struct World {
+    engine: Engine,
+    track: Id,
+    subscriber: Subscriber,
+    resume: Resume,
+    out: Vec<Command>,
+    sources: [Source; 3],
+    got: [Got; 8],
+    route: Option<usize>,
+    /// The newest group when the route came.
+    from: u64,
+    is_ended: bool,
+    is_over: bool,
+    is_failed: bool,
+    /// What the step itself says.
+    line: String,
+    text: String,
+    ghost well: { specs.IsWell resume },
+}
+
+fn source() -> Source {
+    Source { is_there: true, parts: [Part { is_here: false, written: 0, is_dropped: false }; 8], asks: Vec::new() }
+}
+
+fn one(key: usize) -> Range<u64>
+    requires { key < 8 }
+{
+    key as u64..key as u64 + 1
+}
+
+fn group_of(key: u64) -> usize
+    ensures { result < 8 }
+{
+    (key % 8) as usize
+}
+
+/// The last one first.
+fn turned(mut out: Vec<Command>) -> Vec<Command> {
+    let mut turned = Vec::new();
+    'commands: while let Some(command) = out.pop() {
+        turned.push(command);
+    }
+    out.destroy_empty();
+    turned
+}
+
+pub fn run(script: &[u8]) -> String {
+    let mut engine = Engine::new(Config::new(1 << 30).with_expiry(u64::MAX).with_grace(u64::MAX));
+    let text = match engine.open_track(None, 0, false) {
+        Some(track) => {
+            engine.expect(track, 0);
+            let all = Wanted { start: Start::Oldest, end: None, priority: 0, order: Order::Descending };
+            match Subscriber::open(&mut engine, track, vec![all]) {
+                Some(subscriber) => return follow(engine, track, subscriber, script),
+                None => String::new(),
+            }
+        }
+        None => String::new(),
+    };
+    engine.close();
+    text
+}
+
+fn follow(engine: Engine, track: Id, subscriber: Subscriber, script: &[u8]) -> String {
+    let nothing = Got { group: None, reader: None, frames: 0, is_over: false, is_never: false, is_lost: false, is_made: false };
+    let mut world = World {
+        engine,
+        track,
+        subscriber,
+        resume: Resume::new(),
+        out: Vec::new(),
+        sources: [source(), source(), source()],
+        got: [nothing; 8],
+        route: None,
+        from: 0,
+        is_ended: false,
+        is_over: false,
+        is_failed: false,
+        line: String::new(),
+        text: String::new(),
+    };
+    world.want();
+    let mut reader = Reader::new();
+    reader.byte(script);
+    'steps: for _ in 0..script.len() {
+        if reader.is_done(script) || world.is_over || world.is_failed {
+            break;
+        }
+        let op = reader.byte(script);
+        let key = reader.byte(script);
+        world.step(op, key as usize % GROUPS);
+        world.tell();
+    }
+    world.close()
+}
+
+impl World {
+    /// What the reader still misses.
+    fn want(&mut self) {
+        let mut wanted = RangeSet::new();
+        wanted.insert(&(0..u64::MAX));
+        'groups: for key in 0..GROUPS {
+            if self.got[key].is_over {
+                wanted.remove(&one(key));
+            }
+        }
+        self.resume.want(wanted, &mut self.out);
+        self.obey();
+    }
+
+    fn step(&mut self, op: u8, key: usize)
+        requires { key < 8 }
+    {
+        let at = (op / 16) as usize % SOURCES;
+        let is_there = self.sources[at].is_there;
+        match op % 16 {
+            0 | 1 => if self.route != Some(at) && !self.is_ended {
+                if !is_there {
+                    self.sources[at] = source();
+                }
+                self.route = Some(at);
+                self.from = self.resume.newest().unwrap_or(0);
+                self.resume.splice(at as u64, &mut self.out);
+            },
+            2..=8 => {
+                let part = self.sources[at].parts[key];
+                if self.is_asked(at, key) && !part.is_dropped {
+                    let written = if part.is_here { part.written.max(self.got[key].frames) } else { self.got[key].frames };
+                    let written = written.saturating_add(1).min(length(key));
+                    self.sources[at].parts[key] = Part { is_here: true, written, is_dropped: false };
+                    self.got[key].is_made = true;
+                    self.bring(at, key);
+                }
+            }
+            9 => {
+                let part = self.sources[at].parts[key];
+                if part.is_here && part.written < length(key) {
+                    self.sources[at].parts[key].is_here = false;
+                    'feeds: for ask in self.sources[at].asks.clone() {
+                        self.resume.cut(ask.feed, key as u64, &mut self.out);
+                    }
+                }
+            }
+            10 | 11 => if is_there && !self.sources[at].parts[key].is_here && !self.got[key].is_never {
+                self.sources[at].parts[key].is_dropped = true;
+                'feeds: for ask in self.sources[at].asks.clone() {
+                    self.resume.drop(ask.feed, &one(key), &mut self.out);
+                }
+            },
+            12 => if self.is_asked(at, key) && !self.got[key].is_made && !self.sources[at].parts[key].is_dropped {
+                self.got[key].is_never = true;
+                put(&mut self.line, "skip", key as u64);
+                self.engine.declare_gap(self.track, key as u64, key as u64 + 1);
+                self.resume.skip(&one(key), &mut self.out);
+            },
+            13 | 14 => if is_there {
+                self.sources[at] = source();
+                self.sources[at].is_there = false;
+                self.resume.gone(at as u64, &mut self.out);
+                if self.route == Some(at) {
+                    self.route = None;
+                    if self.is_ended {
+                        self.is_failed = true;
+                        self.resume.release(&mut self.out);
+                    }
+                }
+            },
+            _ => if key == 0 && self.route.is_some() && !self.is_ended {
+                self.is_ended = true;
+                self.resume.finish(GROUPS as u64, &mut self.out);
+            },
+        }
+        self.obey();
+    }
+
+    /// Whether the source is asked for this group, and the reader still misses it.
+    fn is_asked(&self, at: usize, key: usize) -> bool
+        requires { at < 3 }
+        requires { key < 8 }
+    {
+        let got = self.got[key];
+        if got.is_over || got.is_never {
+            return false;
+        }
+        'asks: for ask in self.sources[at].asks.iter() {
+            if ask.first <= key as u64 && (key as u64) < ask.end {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Does what the resume says, and what follows of it.
+    fn obey(&mut self) {
+        'rounds: for _ in 0..1000 {
+            if self.out.is_empty() {
+                break;
+            }
+            let mut said = turned(std::mem::replace(&mut self.out, Vec::new()));
+            'commands: while let Some(command) = said.pop() {
+                self.command(command);
+            }
+            said.destroy_empty();
+        }
+    }
+
+    fn command(&mut self, command: Command) {
+        match command {
+            Command::Subscribe { feed, source, from } => self.asks(source, Ask { feed, first: from, end: u64::MAX }),
+            Command::Fill { feed, source, first, end } => self.asks(source, Ask { feed, first, end }),
+            Command::Cap { feed, end } => {
+                'sources: for at in 0..SOURCES {
+                    'asks: for ask in self.sources[at].asks.iter_mut() {
+                        if ask.feed == feed {
+                            ask.end = ask.end.min(end);
+                        }
+                    }
+                }
+            }
+            Command::Stop { feed } => {
+                'sources: for at in 0..SOURCES {
+                    let mut kept = Vec::new();
+                    'asks: for ask in self.sources[at].asks.iter() {
+                        if ask.feed != feed {
+                            kept.push(*ask);
+                        }
+                    }
+                    self.sources[at].asks = kept;
+                }
+            }
+            Command::Lose { first, end } => {
+                self.engine.skip(self.track, first, end);
+                'groups: for key in 0..GROUPS {
+                    // For what is from before the route, moq-net fails the reader when the track ends, and doesn't say it before.
+                    if first.max(self.from) <= key as u64 && (key as u64) < end && self.got[key].group.is_none() && !self.got[key].is_lost {
+                        self.got[key].is_lost = true;
+                        put(&mut self.line, "drop", key as u64);
+                    }
+                }
+            }
+            Command::Drop(owed) => {
+                let key = group_of(owed.settle());
+                if let Some(group) = self.got[key].group.take() {
+                    self.engine.abort(group);
+                }
+            }
+            Command::End => {
+                self.is_over = true;
+            }
+        }
+    }
+
+    /// The source is asked for more, and gives what it has of it.
+    fn asks(&mut self, source: u64, ask: Ask) {
+        let at = (source % 3) as usize;
+        self.sources[at].asks.push(ask);
+        'groups: for key in 0..GROUPS {
+            if ask.first <= key as u64 && (key as u64) < ask.end {
+                if self.sources[at].parts[key].is_dropped {
+                    self.resume.drop(ask.feed, &one(key), &mut self.out);
+                } else {
+                    self.bring(at, key);
+                }
+            }
+        }
+    }
+
+    /// How many frames of a group came that has begun.
+    fn came(&self, key: usize) -> u64
+        requires { key < 8 }
+    {
+        let Some(group) = self.got[key].group else { return 0 };
+        match self.engine.came(group) {
+            Some(came) => came.frames,
+            None => 0,
+        }
+    }
+
+    /// The source writes what it has of the group.
+    fn bring(&mut self, at: usize, key: usize)
+        requires { at < 3 }
+        requires { key < 8 }
+    {
+        let part = self.sources[at].parts[key];
+        if !part.is_here {
+            return;
+        }
+        'feeds: for ask in self.sources[at].asks.clone() {
+            let is_writer = self.resume.is_writer(ask.feed, key as u64);
+            if !is_writer && self.came(key) >= part.written && part.written < length(key) {
+                continue;
+            }
+            match self.resume.begin(ask.feed, key as u64) {
+                Begin::New => {
+                    self.got[key].group = self.engine.begin(self.track, key as u64);
+                }
+                Begin::Rest => {}
+                Begin::No => if !is_writer {
+                    continue;
+                },
+            }
+            let Some(group) = self.got[key].group else { continue };
+            'frames: for frame in self.came(key)..part.written {
+                self.engine.write(group, &[key as u8, (frame % 256) as u8], 0);
+            }
+            if part.written == length(key) {
+                self.engine.finish(group);
+                self.got[key].group = None;
+                self.resume.whole(ask.feed, key as u64, &mut self.out);
+            }
+        }
+    }
+
+    /// What the reader gets now, and what each source is asked for.
+    fn tell(&mut self) {
+        let mut text = String::new();
+        let mut is_new = false;
+        'handed: for _ in 0..64 {
+            match self.subscriber.poll(&mut self.engine, 0) {
+                Next::Group { key, reader } => {
+                    let key = group_of(key);
+                    if self.got[key].reader.is_some() || self.got[key].is_over {
+                        put(&mut text, "twice", key as u64);
+                    }
+                    self.got[key].reader = Some(reader);
+                }
+                _ => break,
+            }
+        }
+        'groups: for key in 0..GROUPS {
+            if let Some(reader) = self.got[key].reader {
+                is_new = self.read(key, reader, &mut text) || is_new;
+            }
+        }
+        if is_new {
+            self.want();
+        }
+        text.push_str(&std::mem::replace(&mut self.line, String::new()));
+        if let Some(at) = self.route {
+            'asked: for key in 0..GROUPS {
+                if at < SOURCES && self.is_asked(at, key) && !self.sources[at].parts[key].is_here && !self.sources[at].parts[key].is_dropped {
+                    put(&mut text, "asks", key as u64);
+                }
+            }
+        }
+        if self.is_failed {
+            text = String::from("fails ");
+        } else if self.is_over {
+            put_word(&mut text, "over");
+        }
+        text.push('\n');
+        self.text.push_str(&text);
+    }
+
+    /// The reader takes all that there is of a group. True if that ends.
+    fn read(&mut self, key: usize, reader: Id, text: &mut String) -> bool
+        requires { key < 8 }
+    {
+        let before = self.got[key].frames;
+        let mut end = "";
+        'polls: for _ in 0..64 {
+            match self.engine.poll(reader, 1) {
+                Step::Chunk { len: _, left: _ } => {
+                    if let Some(bytes) = self.engine.bytes(reader) {
+                        if bytes != &[key as u8, (self.got[key].frames % 256) as u8] {
+                            put_word(text, "wrong");
+                        }
+                    }
+                    self.got[key].frames = self.got[key].frames.saturating_add(1);
+                }
+                Step::Group(_) => {}
+                Step::Finished(_) => {
+                    end = "whole";
+                    break;
+                }
+                Step::Wait(_) => break,
+                _ => {
+                    end = "cut";
+                    break;
+                }
+            }
+        }
+        let is_over = end != "";
+        if is_over || self.got[key].frames != before {
+            put(text, "group", key as u64);
+            put(text, "has", self.got[key].frames);
+        }
+        if is_over {
+            put_word(text, end);
+            self.engine.close_reader(reader);
+            self.got[key].reader = None;
+            self.got[key].is_over = true;
+        }
+        is_over
+    }
+
+    fn close(self) -> String {
+        let World { mut engine, track: _, subscriber, resume, mut out, sources: _, got: _, route: _, from: _, is_ended: _, is_over: _, is_failed: _, line: _, text } = self;
+        resume.close(&mut out);
+        'commands: while let Some(command) = out.pop() {
+            if let Command::Drop(owed) = command {
+                owed.settle();
+            }
+        }
+        out.destroy_empty();
+        subscriber.close(&mut engine);
+        engine.close();
+        text
+    }
+}

@@ -69,7 +69,6 @@ paths = [
   "flake.*",
   "generated/*/Cargo.toml",
   # What compares an `imports.axioms`.
-  "mir2llvm/src/binding.rs",
   "mir2llvm/src/library.rs",
   # The foreign code of `rattle/native_ffi`.
   "native/**",
@@ -145,7 +144,9 @@ paths = [
   "rattle/boundary/mir/**",
   "rattle/c_abi_models/mir/**",
   "rattle/interpret.sh",
+  "rattle/kodecs_h265/**",
   "rattle/loudness/mir/**",
+  "rattle/moq_auth/**",
   "rattle/moq_jitter/mir/**",
   "rattle/native_ffi/native_ffi.verdict.axioms",
   "rattle/rbsp/mir/**",
@@ -263,6 +264,46 @@ after = ["mir"]
 run = """
 cargo test -p mir2llvm
 nix develop .#llvm --command "${CARGO_TARGET_DIR:-target}/debug/examples/check" gate
+"""
+
+# That every function that `mir2llvm` writes for these crates means what its MIR does, by Z3 and Bitwuzla, but for those that
+# `coverage.toml` lists. And that this sees eight kinds of mistakes in small modules, each with numbers for which it goes wrong.
+[tests.mir2llvm-tv]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "flake.*",
+  "generated/*/Cargo.toml",
+  "mir2llvm-tv/**",
+  "mir2llvm/src/**",
+  "mir2llvm/tests/*.mir",
+  "rattle-ir/**",
+  "rattle/boundary/mir/**",
+  "rattle/boundary/snek.toml",
+  "rattle/h264_transform/mir/**",
+  "rattle/h264_transform/snek.toml",
+  "rattle/kuic_wire/mir/**",
+  "rattle/kuic_wire/snek.toml",
+  "rattle/moq_auth/mir/**",
+  "rattle/moq_auth/snek.toml",
+  "rattle/moq_track/mir/**",
+  "rattle/moq_track/snek.toml",
+  "rattle/moq_wire/mir/**",
+  "rattle/moq_wire/snek.toml",
+  "rattle/spike/mir/**",
+  "rattle/spike/snek.toml",
+  "rattle/varint/mir/**",
+  "rattle/varint/snek.toml",
+  "rattle/wire_simd/mir/**",
+  "rattle/wire_simd/snek.toml",
+  "rust-toolchain.toml",
+]
+after = ["mir"]
+run = """
+cargo test -p mir2llvm-tv --no-run
+nix develop .#tv --command cargo test -p mir2llvm-tv
+nix develop .#tv --command "${CARGO_TARGET_DIR:-target}/debug/mir2llvm-tv"
 """
 
 # That each `api.json` is of its crate's MIR, what a leaf call is, and the runtime that the C glue of all crates shares.
@@ -575,10 +616,9 @@ paths = [
   "rattle/slab/mir/**",
   "record/**",
   "rust-toolchain.toml",
+  "snek-ffi/*/Cargo.toml",
 ]
 after = ["mir"]
-# As above.
-cache = false
 run = "ffi/test.sh"
 
 # Reads every quest and root file it links.

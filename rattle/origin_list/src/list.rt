@@ -1,17 +1,39 @@
 //! The listings of an origin. Each shows the best route that its reader may see at each prefix, and has yet to tell the reader what
 //! changed.
 
+ghost { use Rattle.kixel_net.specs as net };
+ghost { use Rattle.origin_route.specs as pick };
+ghost { use Rattle.origin_table.specs as tables };
+ghost { from Rattle.origin_route.types use Serving, Shown };
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use kixel_net::Path;
 use kixel_route::prefix::below;
 use origin_route::pick::Want;
 use origin_route::rank::priority;
+use origin_route::reader::Sees;
 use origin_route::route::{Horizon, Link, Nodes, Route, Server};
 use origin_table::table::Table;
 
 use crate::buffer::{Buffer, Current, Event, Gone, Shown};
 use crate::scope::Scope;
+
+/// Who reads a listing, for what it shows at one prefix.
+#[derive(Clone, Copy, Drop)]
+struct Reader<'a> {
+    scope: &'a Scope,
+    prefix: &'a Path,
+}
+
+impl Sees for Reader<'_> {
+    ghost admits = { specs.shows };
+
+    fn sees(&self, route: &Route) -> bool {
+        let is_open = if self.scope.is_lookup { route.authorizes(self.prefix) } else { route.grant.opens(self.prefix) };
+        is_open && self.scope.sees(route)
+    }
+}
 
 #[derive(Drop)]
 struct List {
@@ -60,26 +82,25 @@ fn current(route: &Route, is_ranked: bool) -> Current {
 
 impl List {
     /// The route that it shows at this prefix, which it calls `name`.
-    fn best<'a>(&self, table: &'a Table, name: &Path, prefix: &Path) -> Option<&'a Route> {
+    fn best<'a>(&self, table: &'a Table, name: &Path, prefix: &Path) -> Option<&'a Route>
+        ensures {
+            result ≡ pick.heard prefix.now.text
+                (tables.seen_at table.now.nodes
+                    (cond (self.now.scope.is_lookup || (eqb (length name.now.text) 0 && self.now.scope.is_covering)) (net.heads prefix.now.text) [ prefix.now.text ])
+                    (specs.shows (record { scope = record { now = self.now.scope }; prefix = prefix })))
+                (tables.in_force table.now prefix.now.text self.now.scope.horizon.nodes)
+                (cond self.now.scope.is_lookup Serving Shown)
+        }
+    {
         let scope = &self.scope;
-        if scope.is_lookup {
-            let mut seen = Vec::new();
-            'open: for route in table.open(prefix, &scope.horizon, &BTreeSet::new()) {
-                if scope.sees(route) {
-                    seen.push(route);
-                }
-            }
-            return table.first(prefix, scope.horizon.nodes, &seen, Want::Serving);
-        }
+        let want = if scope.is_lookup { Want::Serving } else { Want::Shown };
+        let reader = Reader { scope, prefix };
         // One that covers its root from above has the root's name too.
-        let all = if name.is_empty() && scope.is_covering { table.covering(prefix) } else { table.at(prefix) };
-        let mut seen = Vec::new();
-        'all: for route in all {
-            if scope.sees(route) && route.grant.opens(prefix) {
-                seen.push(route);
-            }
+        if scope.is_lookup || (name.is_empty() && scope.is_covering) {
+            table.first(prefix, &prefix.heads(), scope.horizon.nodes, &reader, want)
+        } else {
+            table.first(prefix, &[prefix.as_str()], scope.horizon.nodes, &reader, want)
         }
-        table.first(prefix, scope.horizon.nodes, &seen, Want::Shown)
     }
 
     /// The route that it showed still stands, and only gave way to one that was announced elsewhere. This node goes on claiming both.

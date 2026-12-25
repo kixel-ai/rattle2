@@ -2,4 +2,6 @@
 
 pub mod Buffer
 pub mod Lemmas
+pub mod Scope
 pub from Buffer use *
+pub from Scope use *

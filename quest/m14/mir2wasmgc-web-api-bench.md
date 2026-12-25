@@ -41,7 +41,7 @@ Not in scope: shipping either backend, its caller-facing API, a real WebTranspor
 - For each: throughput, median and p99 time of a call (in batches where the browser's clock is too coarse), bytes allocated and time in the garbage collector, and the time of the copies alone.
 - Time the same loop with no codec as well, so the report says how much of a frame the backend is, and how much the browser.
 - Chromium runs everything. Node and Bun have streams but no WebCodecs, so they run the loops without it, and the report says so.
-- Extend `just gc-bench` and its [`browser.mjs`](/mir2wasmgc/tests/browser.mjs) instead of starting another harness. It stops if any two variants give different bytes.
+- Extend `just gc-bench` and its [`browser.mjs`](/mir2js/tests/run/browser.mjs) instead of starting another harness. It stops if any two variants give different bytes.
 
 **Prototype:** build (c) and (d) on `moq_wire`'s framing and `moq_mux_core`, enough to run the loops. `mir2wasmgc` hasn't been tried on `moq_mux_core`, so first compare it with what Rattle's interpreter recorded, as [`crates.rs`](/mir2wasmgc/tests/crates.rs) does for the others. If the translator refuses part of it, report that, and use the exports that it takes. Keep every variant's loop in the benchmark, so the numbers can be measured again, but keep only the winner's code and tests in `mir2wasmgc` itself.
 

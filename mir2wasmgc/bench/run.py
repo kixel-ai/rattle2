@@ -16,7 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 OUT = REPO / ".tmp/gc-bench"
-TESTS = HERE.parent / "tests"
+TESTS = REPO / "mir2js/tests/run"
 ENGINES = {
     "Node": ["node", TESTS / "run.mjs"],
     "Bun": ["bun", TESTS / "run.mjs"],

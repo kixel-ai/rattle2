@@ -200,7 +200,7 @@ const CHECKS: Record<string, () => void> = {
 };
 
 /** The checks that failed, and how many there are. */
-export function run(): { count: number; failed: string[] } {
+export function main(): { count: number; failed: string[] } {
 	const failed: string[] = [];
 	for (const [name, check] of Object.entries(CHECKS)) {
 		try {

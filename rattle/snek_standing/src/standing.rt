@@ -1,0 +1,73 @@
+//! What this run shows of a crate.
+
+use crate::assumes::{Role, assumes};
+use snek_builds::foreign::foreign_of;
+use snek_key::request::Digest;
+use snek_ledger::ledger::Ledger;
+use snek_ledger::settle::{Aim, Standing as Shown};
+use snek_plan::covers::Subject;
+
+/// Rattle's proof of a crate's MIR that takes contracts of foreign functions as given.
+#[derive(Drop)]
+pub struct Assumed {
+    /// The crates that may declare those functions.
+    pub foreign: Vec<Vec<u8>>,
+    /// The hash of the list of them that a program's verdict wrote. A library has none.
+    pub list: Option<Digest>,
+}
+
+/// What is known of a crate, if nothing but this run says so. Hashes are of the files that its claim names.
+#[derive(Drop)]
+pub enum Standing {
+    /// Rattle proves its MIR.
+    Proven(Option<Digest>),
+    /// It does if these hold, which is never the same as `Proven`.
+    Conditional(Assumed),
+    /// Its tests pass.
+    Tested(Digest),
+    /// A trial found nothing.
+    Trial,
+    /// It was only compiled.
+    Unproved,
+    /// The interpreter's answers are there.
+    Answered,
+    /// These steps failed, and others didn't run because of that.
+    Failed { steps: Vec<usize>, blocked: Vec<usize> },
+    /// The plan claims what its steps can't show of these crates. That is a bug in what made it, and says nothing of them.
+    Wrong,
+    /// Something would have to run first.
+    Unknown,
+}
+
+/// What a plan shows of its last crate, given what was asked for. Both come from whoever asks, and never from the plan.
+pub fn settle(it: &Ledger, aim: &Aim, of: &Subject, role: &Role<'_>) -> Standing
+    ensures proven {
+        (mir : _) → result ≡ types.Proven mir
+        → specs.Covers it.now.steps aim.now of.now
+        × ((h : List specs.Run) → specs.Grounded h it.now → specs.IsProven h it.now aim.now mir)
+    }
+    ensures conditional {
+        (given : _) → result ≡ types.Conditional given
+        → specs.Assumes it.now.steps aim.now of.now role.now × (given.foreign ≡ specs.foreign_of of.now.chain)
+        × ((h : List specs.Run) → specs.Grounded h it.now → specs.IsConditional h it.now aim.now given.list)
+    }
+{
+    match snek_plan::covers::settle(it, aim, of) {
+        Shown::Proven(mir) => Standing::Proven(mir),
+        Shown::Conditional(list) => {
+            if assumes(it, aim, of, role) {
+                Standing::Conditional(Assumed { foreign: foreign_of(&of.chain), list })
+            } else {
+                Standing::Wrong
+            }
+        }
+        Shown::Tested(report) => Standing::Tested(report),
+        Shown::Trial => Standing::Trial,
+        Shown::Unproved => Standing::Unproved,
+        Shown::Answered => Standing::Answered,
+        Shown::Failed { steps, blocked } => {
+            if steps.is_empty() && blocked.is_empty() { Standing::Wrong } else { Standing::Failed { steps, blocked } }
+        }
+        Shown::Unknown => Standing::Unknown,
+    }
+}

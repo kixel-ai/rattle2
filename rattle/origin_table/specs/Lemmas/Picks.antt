@@ -1,0 +1,279 @@
+-- What the table gives for a path: every route that covers it is looked at, the pick is one of them, and a change elsewhere is none here.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use equals_itself, nat_total
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, nat_cmp
+from Rattle.kixel_net.specs.Lemmas.Paths use head_within, within_head
+from Rattle.kixel_net.specs.Path use heads, within
+from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
+from Rattle.origin_route.specs.Lemmas.Best use AtMost, Standing, best-is, best-none, first-is, first-none
+from Rattle.origin_route.specs.Lemmas.Heard use heard-fits, heard-none, heard-quiet
+from Rattle.origin_route.specs.Lemmas.Sets use Has, has-only, only-has
+from Rattle.origin_route.specs.Pick use against, best, heard, is_open, only, wanted
+from Rattle.origin_route.specs.Route use depth, looks_up, serves, stands
+from Rattle.origin_route.types use Any, One, Own, Serving, pick-Verdict as Verdict, route-Horizon as Horizon, route-Nodes as Whose, route-Route as Route
+from Rattle.origin_table.specs.Lemmas.Filed use by-text, node-is, same-id, same-path
+from Rattle.origin_table.specs.Table use
+    IsFiled, IsKept, IsNode, IsRight, Node, Nodes, OnlyAt, at, best_at, best_of_at, counting, covering, covers, does_stand, gather, in_force,
+    open_at, or_empty, or_nothing, path_cmp, routes, stands_in, verdicts_at
+from Rattle.origin_table.types use table-Filed as Filed, table-Table as Table
+from Rattle.std.specs.Collections.BTree use Ascends, BTreeMap, Each, lookup
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev Text : Type 0
+Text = List ℕ
+
+abbrev path : Text → Path
+path text = record { text = text }
+
+mod _ {A : Type 0} where
+  pub has-front : (it : A) (front back : List A) → Has it front → Has it (front ++ back)
+  has-front it [] back never = absurd never
+  has-front it (first ∷ front) back (inl is) = inl is
+  has-front it (first ∷ front) back (inr there) = inr (has-front it front back there)
+
+  pub has-back : (it : A) (front back : List A) → Has it back → Has it (front ++ back)
+  has-back it [] back has = has
+  has-back it (first ∷ front) back has = inr (has-back it front back has)
+
+  pub has-either : (it : A) (front back : List A) → Has it (front ++ back) → Has it front ⊎ Has it back
+  has-either it [] back has = inr has
+  has-either it (first ∷ front) back (inl is) = inl (inl is)
+  has-either it (first ∷ front) back (inr there) = elim (has-either it front back there) [ inl here ↦ inl (inr here) | inr later ↦ inr later ]
+
+-- ---- Every route that covers the path, and no other
+
+gathers : (nodes : Nodes) (list : List Text) (head : Text) (it : RefValue Route) → Has head list → Has it (at nodes head) → Has it (gather nodes list)
+gathers nodes [] head it never _ = absurd never
+gathers nodes (first ∷ rest) head it (inl is) has =
+    has-front it (at nodes first) (gather nodes rest) (subst (λ (head : Text). Has it (at nodes head)) is has)
+gathers nodes (first ∷ rest) head it (inr there) has = has-back it (at nodes first) (gather nodes rest) (gathers nodes rest head it there has)
+
+gathered : (nodes : Nodes) (list : List Text) (it : RefValue Route) → Has it (gather nodes list) → (head : Text) × Has head list × Has it (at nodes head)
+gathered nodes [] it never = absurd never
+gathered nodes (first ∷ rest) it has = elim (has-either it (at nodes first) (gather nodes rest) has) [
+    | inl here ↦ (first, inl refl, here)
+    | inr later ↦ let (head, there, has) = gathered nodes rest it later in (head, inr there, has)
+  ]
+
+-- A route is among those of the table that are filed at a prefix.
+abbrev pub IsAt : Nodes → (prefix : Text) → RefValue Route → Type 0
+IsAt nodes prefix it = Has it (at nodes prefix)
+
+-- Each route at a prefix that covers the path is one of those that are looked at.
+pub covering-has : (nodes : Nodes) (text prefix : Text) (it : RefValue Route) → IsAt nodes prefix it → within prefix text ≡ true
+    → Has it (covering nodes text)
+covering-has nodes text prefix it is covers = gathers nodes (heads text) prefix it (within_head text prefix covers) is
+
+right-routes : (prefix : Path) (node : List (ℕ × Filed)) (it : RefValue Route) → Each (IsRight prefix) node → Has it (routes node)
+    → it.now.prefix.text ≡ prefix.text
+right-routes prefix [] it _ never = absurd never
+right-routes prefix (first ∷ rest) it (one, _) (inl is) = ap (λ (it : RefValue Route). it.now.prefix.text) is ∙ one.1
+right-routes prefix (first ∷ rest) it (_, more) (inr there) = right-routes prefix rest it more there
+
+-- A node that is there, or none.
+node-at : (nodes : Nodes) (prefix : Text) → IsFiled nodes → IsNode (path prefix) (or_empty (lookup (looks_up prefix) nodes))
+node-at nodes prefix filed = by (lookup (looks_up prefix) nodes) (sym (by-text (path prefix) nodes))
+  where
+    by : (found : Option Node) → lookup (path_cmp (path prefix)) nodes ≡ found → IsNode (path prefix) (or_empty found)
+    by None _ = (tt, tt)
+    by (Some node) is = node-is nodes (path prefix) node filed is
+
+pub at-prefix : (nodes : Nodes) (prefix : Text) (it : RefValue Route) → IsFiled nodes → IsAt nodes prefix it → it.now.prefix.text ≡ prefix
+at-prefix nodes prefix it filed is =
+    right-routes (path prefix) (or_empty (lookup (looks_up prefix) nodes)) it (node-at nodes prefix filed).1 is
+
+-- And each of those is filed at its own prefix, which covers the path.
+pub covering-is : (nodes : Nodes) (text : Text) (it : RefValue Route) → IsFiled nodes → Has it (covering nodes text)
+    → IsAt nodes it.now.prefix.text it × (within it.now.prefix.text text ≡ true)
+covering-is nodes text it filed has =
+    let (head, there, is) = gathered nodes (heads text) it has in
+    let same = sym (at-prefix nodes head it filed is) in
+    (subst (λ (prefix : Text). IsAt nodes prefix it) same is,
+     subst (λ (prefix : Text). within prefix text ≡ true) same (head_within text head there))
+
+-- ---- The pick
+
+abbrev pub Open : Table → (text : Text) → Horizon → BTreeMap ℕ (Unit {0}) → RefValue Route → Type 0
+Open table text reader excluded it =
+    IsAt table.nodes it.now.prefix.text it × (within it.now.prefix.text text ≡ true) × (is_open text reader excluded it.now ≡ true)
+
+pub open-is : (table : Table) (text : Text) (reader : Horizon) (excluded : BTreeMap ℕ (Unit {0})) (it : RefValue Route)
+    → IsFiled table.nodes → Has it (open_at table.nodes text reader excluded) → Open table text reader excluded it
+open-is table text reader excluded it filed has =
+    let (there, on) = only-has (is_open text reader excluded) (covering table.nodes text) it has in
+    let (at, covers) = covering-is table.nodes text it filed there in
+    (at, covers, on)
+
+pub is-open : (table : Table) (text : Text) (reader : Horizon) (excluded : BTreeMap ℕ (Unit {0})) (it : RefValue Route)
+    → Open table text reader excluded it → Has it (open_at table.nodes text reader excluded)
+is-open table text reader excluded it (at, covers, on) =
+    has-only (is_open text reader excluded) (covering table.nodes text) it (covering-has table.nodes text it.now.prefix.text it at covers) on
+
+-- The best route of a path is one of the table that covers it, stands, may serve this reader there, and has somebody who answers.
+pub best-serves : (table : Table) (text : Text) (reader : Horizon) (excluded : BTreeMap ℕ (Unit {0})) (pick : RefValue Route)
+    → IsFiled table.nodes → best_at table text reader excluded ≡ Some pick
+    → Open table text reader excluded pick × (serves pick.now text ≡ true)
+best-serves table text reader excluded pick filed is =
+    let (has, does) = heard-fits text (open_at table.nodes text reader excluded) (in_force table text reader.nodes) Serving pick is in
+    (open-is table text reader excluded pick filed has, does refl)
+
+-- Unless a judge found its stream silent, the pick stands among all those, and none that does is before it.
+pub best-first : (table : Table) (text : Text) (reader : Horizon) (excluded : BTreeMap ℕ (Unit {0})) (winner : RefValue Route)
+    → best text (open_at table.nodes text reader excluded) ≡ Some winner
+    → against (in_force table text reader.nodes) winner.now.says.identity ≡ None
+    → (best_at table text reader excluded ≡ Some winner)
+      × Standing text (open_at table.nodes text reader excluded) winner
+      × ((it : RefValue Route) → Open table text reader excluded it → Standing text (open_at table.nodes text reader excluded) it
+          → AtMost text winner it)
+best-first table text reader excluded winner is quiet =
+    let all = open_at table.nodes text reader excluded in
+    let (stands, none) = first-is text all winner (best-is text all winner is).1 in
+    (heard-quiet text all (in_force table text reader.nodes) Serving winner is quiet, stands, λ it _ standing. none it standing)
+
+-- A path has none only if no route that this reader may have there stands, or the first of them hides the others and answers for nothing.
+pub best-missing : (table : Table) (text : Text) (reader : Horizon) (excluded : BTreeMap ℕ (Unit {0})) → best_at table text reader excluded ≡ None
+    → ((it : RefValue Route) → Standing text (open_at table.nodes text reader excluded) it → ⊥)
+      ⊎ ((it : RefValue Route) × Standing text (open_at table.nodes text reader excluded) it × (serves it.now text ≡ false)
+          × ((other : RefValue Route) → Standing text (open_at table.nodes text reader excluded) other → AtMost text it other))
+best-missing table text reader excluded is =
+    let all = open_at table.nodes text reader excluded in
+    elim (best-none text all (heard-none text all (in_force table text reader.nodes) Serving is)) [
+      | inl none ↦ inl (first-none text all none)
+      | inr (it, first, mute) ↦ let (stands, before) = first-is text all it first in inr (it, stands, mute, before)
+    ]
+
+-- ---- Whether a route still covers a path
+
+found-id : (id : ℕ) (node : List (ℕ × Filed)) (it : RefValue Route) (prefix : Path) → Ascends nat_cmp node → Each (IsRight prefix) node
+    → Has it (routes node) → it.now.id ≡ id → does_stand (lookup (nat_cmp id) node) ≡ stands it.now
+found-id id [] it prefix _ _ never _ = absurd never
+found-id id (first ∷ rest) it prefix (above, sorted) (one, more) (inl is) same =
+    let key : nat_cmp id first.0 ≡ Equal =
+      ap (nat_cmp id) (sym one.0 ∙ sym (ap (λ (it : RefValue Route). it.now.id) is) ∙ same) ∙ equals_itself nat_total id in
+    ap (λ it. does_stand (Rattle.std.specs.Collections.BTree.pick it None (Some first.1) (lookup (nat_cmp id) rest))) key
+      ∙ sym (ap (λ (it : RefValue Route). stands it.now) is)
+found-id id (first ∷ rest) it prefix (above, sorted) (one, more) (inr there) same =
+    by (nat_cmp id first.0) refl (found-id id rest it prefix sorted more there same)
+  where
+    later : (list : List (ℕ × Filed)) → Each (λ (it : ℕ × Filed). nat_cmp first.0 it.0 ≡ Less) list → Each (IsRight prefix) list
+        → Has it (routes list) → nat_cmp first.0 id ≡ Less
+    later [] _ _ never = absurd never
+    later (one ∷ list) (less, _) (right, _) (inl is) =
+        ap (nat_cmp first.0) (sym same ∙ ap (λ (it : RefValue Route). it.now.id) is ∙ right.0) ∙ less
+    later (one ∷ list) (_, less) (_, right) (inr there) = later list less right there
+    by : (order : Ordering) → nat_cmp id first.0 ≡ order → does_stand (lookup (nat_cmp id) rest) ≡ stands it.now
+        → does_stand (Rattle.std.specs.Collections.BTree.pick order None (Some first.1) (lookup (nat_cmp id) rest)) ≡ stands it.now
+    by Greater _ after = after
+    by Less is _ = absurd (let less = later rest above more there in grind only (is, less))
+    by Equal is _ = absurd (let less = later rest above more there in grind only (is, less))
+
+stands-there : (nodes : Nodes) (list : List Text) (id : ℕ) → stands_in nodes list id ≡ false → (head : Text) → Has head list
+    → does_stand (lookup (nat_cmp id) (or_empty (lookup (looks_up head) nodes))) ≡ false
+stands-there nodes [] id _ head never = absurd never
+stands-there nodes (first ∷ rest) id none head (inl is) =
+    ap (λ (head : Text). does_stand (lookup (nat_cmp id) (or_empty (lookup (looks_up head) nodes)))) is ∙ grind only none
+stands-there nodes (first ∷ rest) id none head (inr there) = stands-there nodes rest id (grind only none) head there
+
+-- A route that is said not to cover a path has gone from there: none of its id that covers it stands.
+pub gone-is : (nodes : Nodes) (text : Text) (id : ℕ) (it : RefValue Route) → IsFiled nodes → covers nodes text id ≡ false
+    → Has it (covering nodes text) → it.now.id ≡ id → stands it.now ≡ false
+gone-is nodes text id it filed none has same =
+    let (head, there, is) = gathered nodes (heads text) it has in
+    let (sorted, right) = node-at nodes head filed in
+    sym (found-id id (or_empty (lookup (looks_up head) nodes)) it (path head) sorted right is same)
+      ∙ stands-there nodes (heads text) id none head there
+
+abbrev Stays : (id : ℕ) → List (RefValue Route) → Type 0
+Stays id list = (it : RefValue Route) × Has it list × (it.now.id ≡ id) × (stands it.now ≡ true)
+
+found-one : (id : ℕ) (prefix : Path) (node : List (ℕ × Filed)) → Each (IsRight prefix) node
+    → does_stand (lookup (nat_cmp id) node) ≡ true → Stays id (routes node)
+found-one id prefix [] _ is = absurd (grind only is)
+found-one id prefix (first ∷ rest) (one, right) is = by (nat_cmp id first.0) refl (found-one id prefix rest right) is
+  where
+    by : (order : Ordering) → nat_cmp id first.0 ≡ order → (does_stand (lookup (nat_cmp id) rest) ≡ true → Stays id (routes rest))
+        → does_stand (Rattle.std.specs.Collections.BTree.pick order None (Some first.1) (lookup (nat_cmp id) rest)) ≡ true
+        → Stays id (routes (first ∷ rest))
+    by Less _ _ is = absurd (grind only is)
+    by Equal same _ is = (record { now = first.1.route }, inl refl, one.0 ∙ sym (same-id id first.0 same), is)
+    by Greater _ more is = let (it, has, same, stands) = more is in (it, inr has, same, stands)
+
+-- One that is said to cover it does: a route of its id stands there. So once none does, it is called gone.
+pub stays-is : (nodes : Nodes) (text : Text) (id : ℕ) → IsFiled nodes → covers nodes text id ≡ true → Stays id (covering nodes text)
+stays-is nodes text id filed = within-list (heads text)
+  where
+    within-list : (list : List Text) → stands_in nodes list id ≡ true → Stays id (gather nodes list)
+    within-list [] is = absurd (grind only is)
+    within-list (first ∷ rest) is = by (does_stand (lookup (nat_cmp id) (or_empty (lookup (looks_up first) nodes)))) refl (within-list rest) is
+      where
+        by : (it : Bool) → does_stand (lookup (nat_cmp id) (or_empty (lookup (looks_up first) nodes))) ≡ it
+            → (stands_in nodes rest id ≡ true → Stays id (gather nodes rest)) → (it || stands_in nodes rest id) ≡ true
+            → Stays id (gather nodes (first ∷ rest))
+        by true here _ _ =
+            let (it, has, same, stands) = found-one id (path first) (or_empty (lookup (looks_up first) nodes)) (node-at nodes first filed).1 here in
+            (it, has-front it (at nodes first) (gather nodes rest) has, same, stands)
+        by false _ more is = let (it, has, same, stands) = more is in (it, has-back it (at nodes first) (gather nodes rest) has, same, stands)
+
+-- ---- A change elsewhere
+
+at-same : (nodes other : Nodes) (head : Text) → lookup (path_cmp (path head)) other ≡ lookup (path_cmp (path head)) nodes → at other head ≡ at nodes head
+at-same nodes other head same =
+    ap (λ (found : Option Node). routes (or_empty found)) (by-text (path head) other ∙ same ∙ sym (by-text (path head) nodes))
+
+-- A head of the path that is the changed prefix would cover it.
+apart : (text : Text) (at head : Text) → within at text ≡ false → Has head (heads text) → is_eq (path_cmp (path head) (path at)) ≡ false
+apart text at head outside there = by (path_cmp (path head) (path at)) refl
+  where
+    by : (order : Ordering) → path_cmp (path head) (path at) ≡ order → is_eq order ≡ false
+    by Less _ = refl
+    by Greater _ = refl
+    by Equal is = absurd (let covers = head_within text head there in
+        let same = same-path (path head) (path at) is in
+        grind only (outside, subst (λ (it : Text). within it text ≡ true) same covers))
+
+gather-same : (old new : Nodes) (at text : Text) (list : List Text) → OnlyAt at old new → within at text ≡ false
+    → ((head : Text) → Has head list → Has head (heads text)) → gather new list ≡ gather old list
+gather-same old new at text [] _ _ _ = refl
+gather-same old new at text (first ∷ rest) only outside heads-of =
+    let one = at-same old new first (only (path first) (apart text at first outside (heads-of first (inl refl)))) in
+    let more = gather-same old new at text rest only outside (λ head there. heads-of head (inr there)) in
+    ap (λ it. it ++ gather new rest) one ∙ ap (λ it. Rattle.origin_table.specs.Table.at old first ++ it) more
+
+pub covering-same : (old new : Nodes) (at text : Text) → OnlyAt at old new → within at text ≡ false → covering new text ≡ covering old text
+covering-same old new at text only outside = gather-same old new at text (heads text) only outside (λ _ there. there)
+
+itself : (text at : Text) → within at text ≡ false → is_eq (path_cmp (path text) (path at)) ≡ false
+itself text at outside = apart text at text outside (Rattle.kixel_net.specs.Lemmas.Paths.itself_head text)
+
+pub force-same : (old new : Table) (at text : Text) (whose : Whose) → IsKept at old new → within at text ≡ false
+    → in_force new text whose ≡ in_force old text whose
+force-same old new at text Own _ _ = refl
+force-same old new at text (One _) _ _ = refl
+force-same old new at text Any (nodes, verdicts) outside =
+    let here = at-same old.nodes new.nodes text (nodes (path text) (itself text at outside)) in
+    let said : verdicts_at new.verdicts text ≡ verdicts_at old.verdicts text =
+      ap or_nothing (by-text (path text) new.verdicts.by_path ∙ verdicts (path text) (itself text at outside)
+        ∙ sym (by-text (path text) old.verdicts.by_path)) in
+    ap (λ (it : List (RefValue Route)). counting it (depth text) (verdicts_at new.verdicts text) (verdicts_at new.verdicts text)) here
+      ∙ ap (λ (all : List Verdict). counting (Rattle.origin_table.specs.Table.at old.nodes text) (depth text) all all) said
+
+-- What a path gets is what it got, if the change was at a prefix that doesn't cover it.
+pub best-same : (old new : Table) (at text : Text) (reader : Horizon) (excluded : BTreeMap ℕ (Unit {0})) → IsKept at old new
+    → within at text ≡ false → best_at new text reader excluded ≡ best_at old text reader excluded
+best-same old new at text reader excluded kept outside =
+    ap (λ (all : List (RefValue Route)). heard text (only (is_open text reader excluded) all) (in_force new text reader.nodes) Serving)
+        (covering-same old.nodes new.nodes at text kept.0 outside)
+      ∙ ap (λ (verdicts : List Verdict). heard text (open_at old.nodes text reader excluded) verdicts Serving)
+          (force-same old new at text reader.nodes kept outside)
+
+pub best-of-same : (old new : Table) (at text : Text) (reader : Horizon) (excluded : BTreeMap ℕ (Unit {0})) (identity : Identity)
+    → IsKept at old new → within at text ≡ false → best_of_at new text reader excluded identity ≡ best_of_at old text reader excluded identity
+best-of-same old new at text reader excluded identity kept outside =
+    ap (λ (all : List (RefValue Route)). best text (Rattle.origin_route.specs.Pick.of (only (is_open text reader excluded) all) identity))
+      (covering-same old.nodes new.nodes at text kept.0 outside)

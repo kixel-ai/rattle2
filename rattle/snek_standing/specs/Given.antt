@@ -1,0 +1,85 @@
+-- When a plan is that of a proof that takes the contracts of foreign functions as given.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.snek_builds.specs.Foreign use axioms, axioms_of, foreign_of, image, imports, join, object, shims, shims_of
+from Rattle.snek_builds.types use foreign-Foreign as Foreign, foreign-IMPORTS as IMPORTS, foreign-Joining as Joining, foreign-Written as Written
+from Rattle.snek_ledger.specs.Steps use at
+from Rattle.snek_ledger.types use Conditional, ledger-Step as Step, settle-Aim as Aim, settle-Place as Place
+use Rattle.snek_ledger.types as ledger
+from Rattle.snek_plan.specs.Plans use AreLibraries, Is, IsChain
+from Rattle.snek_plan.specs.Steps use bodies, interface, theorem_of_program
+from Rattle.snek_plan.types use covers-Subject as Subject, crates-Crate as Crate, crates-Logic as Logic, steps-Planned as Planned
+from Rattle.snek_standing.types use Joined, Library, Linked, assumes-Own as Own, assumes-Role as Role
+from RattleGenerated.Prelude use None, Some, eqb, false, true
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- The program's steps, and its verdict, which takes just these as axioms. The claim names the list of those that it took.
+pub record IsJoined (steps : List Step) (aim : Aim) (logics : Logic) (made : List Planned) (one : Crate) (own : Own) (joining : Joining)
+    : Type 0 where
+  pub place : Place
+  pub claims : aim.claim ≡ Conditional (Some place)
+  pub wrote : (place.step ≡ own.joined) × (place.path ≡ axioms_of one)
+  pub has_interface : Is steps aim.needs own.front (interface one true made)
+  pub has_bodies : Is steps aim.needs own.compiled (bodies one true made)
+  pub has_theorem : Is steps aim.needs own.checked (theorem_of_program one logics made)
+  pub has_verdict : Is steps aim.needs own.joined (join one logics made own.compiled own.checked joining)
+
+-- What the image is linked with: the names that the object lacks, and then for each of the first crates that is foreign what it
+-- calls Rust through. Only the last can be a program.
+pub data AreWritten (steps : List Step) (needs : List ℕ) (chain : List Crate) (made : List Planned) (listed : ℕ) : ℕ → List Written → Type 0 where
+  names : (file : Written) → file.step ≡ listed → file.path ≡ IMPORTS → AreWritten steps needs chain made listed zero [ file ]
+  ours : {i : ℕ} {files : List Written} (one : Crate)
+      → AreWritten steps needs chain made listed i files → at chain i ≡ Some one → one.is_foreign ≡ false
+      → AreWritten steps needs chain made listed (suc i) files
+  theirs : {i : ℕ} {files : List Written} (one : Crate) (file : Written)
+      → AreWritten steps needs chain made listed i files → at chain i ≡ Some one → one.is_foreign ≡ true
+      → file.path ≡ shims_of one → Is steps needs file.step (shims one (eqb (suc i) (length chain)) made)
+      → AreWritten steps needs chain made listed (suc i) (files ++ [ file ])
+
+-- The steps that link the foreign code of this program, and that compare what the verdict took with the committed list.
+pub record IsLinked (steps : List Step) (aim : Aim) (chain : List Crate) (made : List Planned) (one : Crate) (own : Own) (foreign : Foreign)
+    (linked : ℕ) : Type 0 where
+  pub whole : ℕ
+  pub listed : ℕ
+  pub compared : ℕ
+  pub written : List Written
+  pub has_object : Is steps aim.needs whole (object one made own.compiled)
+  pub has_imports : Is steps aim.needs listed (imports one whole)
+  pub has_shims : AreWritten steps aim.needs chain made listed (length chain) written
+  pub has_image : Is steps aim.needs linked (image foreign written)
+  pub has_axioms : Is steps aim.needs compared (axioms one foreign own.joined (axioms_of one))
+
+-- What the verdict of a program that is linked with this may take: all that its crates declare, and nothing else.
+abbrev pub joining_of : List Crate → Foreign → ℕ → Joining
+joining_of chain foreign linked = record { image = ledger.Step linked; stack = foreign.stack; axioms = foreign_of chain }
+
+pub record IsProgram (steps : List Step) (aim : Aim) (of : Subject) (made : List Planned) (joining : Joining) : Type 0 where
+  pub one : Crate
+  pub own : Own
+  pub is_last : (suc (length made) ≡ length of.chain) × (at of.chain (length made) ≡ Some one)
+  pub is_joined : IsJoined steps aim of.logic made one own joining
+
+abbrev pub IsLibrary : Aim → Subject → List Planned → Type 0
+IsLibrary aim of made =
+    (of.as_program ≡ false) × (length made ≡ length of.chain) × (aim.claim ≡ Conditional None) × ¬ (foreign_of of.chain ≡ [])
+
+abbrev pub IsAdded : List Step → Aim → Subject → List Planned → Joining → Type 0
+IsAdded steps aim of made joining = (of.as_program ≡ true) × IsProgram steps aim of made joining
+
+abbrev pub IsWhole : List Step → Aim → Subject → List Planned → Foreign → Type 0
+IsWhole steps aim of made foreign =
+    (of.as_program ≡ true) × (linked : ℕ) × (program : IsProgram steps aim of made (joining_of of.chain foreign linked))
+    × IsLinked steps aim of.chain made program.one program.own foreign linked
+
+abbrev pub AsRole : List Step → Aim → Subject → List Planned → Role → Type 0
+AsRole _ aim of made Library = IsLibrary aim of made
+AsRole steps aim of made (Joined joining) = IsAdded steps aim of made joining.now
+AsRole steps aim of made (Linked foreign) = IsWhole steps aim of made foreign.now
+
+-- The plan `steps` has all steps of such a proof of these crates, and the claim needs them.
+pub record Assumes (steps : List Step) (aim : Aim) (of : Subject) (role : Role) : Type 0 where
+  pub made : List Planned
+  pub chain : IsChain of.chain
+  pub below : AreLibraries steps aim.needs of.logic of.chain made
+  pub last : AsRole steps aim of made role

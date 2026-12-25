@@ -1,0 +1,485 @@
+//! Whether the stream that has a path is silent, while another one there goes on. It watches one other stream at a time.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use kixel_net::{Identity, Path};
+use origin_route::pick;
+use origin_route::rank::{Place, is_before, place};
+use origin_route::route::{Horizon, Route, Server, depth};
+use origin_table::table::Table;
+
+use crate::lag::{Extent, USUAL, doubled};
+use crate::sweep::Sweep;
+
+/// A track of the stream that somebody reads.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub struct Probe {
+    pub id: u64,
+    /// Which routes its front sees.
+    pub horizon: Horizon,
+    /// What its readers put up with.
+    pub budget: u64,
+    /// How far the copy is that they read.
+    pub reach: Option<Extent>,
+    /// Its standby has a frame that this copy lacks.
+    pub owes: bool,
+    /// The last sweep that its standby did.
+    pub swept: u64,
+    /// Whether the rival reports to it, as far as it was asked to.
+    pub is_heard: bool,
+    /// The rival reported a frame of the track since the last look.
+    pub is_news: bool,
+}
+
+/// The stream that is watched beside the one that has the path.
+#[derive(Clone, Drop)]
+pub struct Rival {
+    pub route: u64,
+    pub identity: Identity,
+    /// Those of the probes' fronts that see its route.
+    pub horizons: Vec<Horizon>,
+}
+
+/// How far asking the rival's route is.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum Asked {
+    Not,
+    Waiting,
+    /// It has a source.
+    Attached,
+    /// It has none, so it reports nothing until its turn is over.
+    Spent,
+}
+
+#[derive(Drop)]
+struct Turn {
+    rival: Rival,
+    asked: Asked,
+    /// When the stream that has the path got on last.
+    heard: u64,
+    /// When either of them did.
+    active: u64,
+    /// Since when the rival reports to each probe.
+    since: BTreeMap<u64, u64>,
+    ghost fresh: { asked ≡ types.Not → length since ≡ 0 },
+}
+
+/// What the judge finds.
+#[derive(Clone, Drop, Debug, PartialEq, Eq)]
+pub enum Finding {
+    /// The stream is silent, and this one goes on. The caller tells the table and all who read it.
+    Silent(Identity),
+    /// The rival's route is to be asked for the path, and the answer goes to [`Judge::answered`]. The caller looks again at once, since
+    /// this look didn't weigh the probes.
+    Ask(u64),
+    /// Nothing before this time, unless something changes.
+    Until(u64),
+    /// There is no rival.
+    Nothing,
+}
+
+/// What each probe's standby has to do.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum Call {
+    /// Look at each other route of the stream, for the sweep of this number.
+    Sweep(u64),
+    /// Stop that.
+    Rest,
+}
+
+/// The judge of one stream at one path.
+#[derive(Drop)]
+pub struct Judge {
+    path: Path,
+    identity: Identity,
+    /// Which routes the fronts of the probes see.
+    horizons: Vec<Horizon>,
+    /// The streams whose turn is still to come, the best last. One that comes later waits for the next pass, so each ends.
+    pass: Vec<Identity>,
+    /// A turn of this pass ended without a sound.
+    is_quiet: bool,
+    /// How many passes did, one after the other. The patience doubles with each.
+    doublings: u32,
+    turn: Option<Turn>,
+    /// How far each probe was.
+    reached: BTreeMap<u64, Option<Extent>>,
+    sweep: Option<Sweep>,
+    /// The number of the last sweep.
+    sweeps: u64,
+}
+
+// ---- The other streams at a path
+
+/// The routes that a judge may watch: those of other streams, which are announced at the path itself, and where asking for headers costs
+/// no more than that. A handler would start a job for it.
+fn watchable<'a>(table: &'a Table, path: &Path, horizons: &[Horizon], serving: &Identity) -> Vec<&'a Route>
+    ensures { result ≡ specs.watchable table.now.nodes path.now.text horizons.now serving.now }
+{
+    let depth = depth(path);
+    let mut found = Vec::new();
+    'routes: for route in table.at(path) {
+        if route.stands() && route.authorizes(path) && route.serves(path) && route.tier() == depth && !seen_by(horizons, route).is_empty()
+            && route.says.identity != *serving && route.is_probeable() && route.server != Server::Handler {
+            found.push(route);
+        }
+    }
+    found
+}
+
+/// Those of these that see the route.
+fn seen_by(horizons: &[Horizon], route: &Route) -> Vec<Horizon>
+    ensures { result ≡ specs.admitting route.now horizons.now }
+{
+    let mut found = Vec::new();
+    'horizons: for horizon in horizons {
+        if horizon.admits(route) {
+            found.push(*horizon);
+        }
+    }
+    found
+}
+
+fn rival(horizons: &[Horizon], route: &Route) -> Rival
+    ensures { Some result ≡ specs.as_rival horizons.now (Some route) }
+{
+    Rival { route: route.id, identity: route.says.identity.clone(), horizons: seen_by(horizons, route) }
+}
+
+/// The rival by this route, if it still is one.
+pub fn rival_at(table: &Table, path: &Path, horizons: &[Horizon], serving: &Identity, id: u64) -> Option<Rival> {
+    'routes: for route in pick::current(&watchable(table, path, horizons, serving)) {
+        if route.id == id {
+            return Some(rival(horizons, route));
+        }
+    }
+    None
+}
+
+/// The best route of this stream as a rival.
+pub fn rival_of(table: &Table, path: &Path, horizons: &[Horizon], serving: &Identity, identity: &Identity) -> Option<Rival>
+    ensures { result ≡ specs.rival_of table.now.nodes path.now.text horizons.now serving.now identity.now }
+{
+    let route = pick::first(path, &pick::of(&watchable(table, path, horizons, serving), identity))?;
+    Some(rival(horizons, route))
+}
+
+/// The other streams here, the best last. Those that were silent before come after all others.
+pub fn streams(table: &Table, path: &Path, horizons: &[Horizon], serving: &Identity) -> Vec<Identity>
+    ensures { length result ≤ specs.here table.now path.now.text }
+{
+    // The best route of each.
+    let mut best: BTreeMap<Identity, Place> = BTreeMap::new();
+    'routes: for route in pick::current(&watchable(table, path, horizons, serving)) {
+        let at = place(path, route);
+        let is_better = match best.get(&route.says.identity) {
+            Some(before) => is_before(&at, before),
+            None => true,
+        };
+        if is_better {
+            best.insert(route.says.identity.clone(), at);
+        }
+    }
+    let mut ranked = BTreeMap::new();
+    'best: for (identity, at) in best {
+        let is_silent = table.is_silenced(path, &identity);
+        ranked.insert((is_silent, at), identity);
+    }
+    let mut found = Vec::with_capacity(ranked.len());
+    'ranked: for (_, identity) in &ranked {
+        found.push(identity.clone());
+    }
+    found.reverse();
+    found
+}
+
+// ---- The judge
+
+impl Judge {
+    pub fn new(path: Path, identity: Identity) -> Judge {
+        Judge {
+            path,
+            identity,
+            horizons: Vec::new(),
+            pass: Vec::new(),
+            is_quiet: false,
+            doublings: 0,
+            turn: None,
+            reached: BTreeMap::new(),
+            sweep: None,
+            sweeps: 0,
+        }
+    }
+
+    /// The stream that is watched now, and how far asking its route is.
+    pub fn rival(&self) -> Option<(&Rival, Asked)>
+        ensures { specs.turn_seen result ≡ specs.turn_of self.now.turn }
+    {
+        match &self.turn {
+            Some(turn) => Some((&turn.rival, turn.asked)),
+            None => None,
+        }
+    }
+
+    /// The table changed at the path or above it.
+    pub fn select(&mut self, table: &Table, now: u64)
+        ensures passes { specs.Passes self.old self.new table.now }
+        ensures keeps { specs.Keeps self.old self.new }
+    {
+        let is_judged = match table.best(&self.path, &Horizon::ALL, &BTreeSet::new()) {
+            Some(winner) => winner.says.identity == self.identity && winner.is_probeable(),
+            None => false,
+        };
+        if !is_judged {
+            self.turn = None;
+            return;
+        }
+        if let Some(Turn { rival, .. }) = &self.turn {
+            if let Some(still) = rival_at(table, &self.path, &self.horizons, &self.identity, rival.route) {
+                if still.identity == rival.identity && still.horizons == rival.horizons {
+                    return;
+                }
+            }
+        }
+        self.advance(table, now);
+    }
+
+    /// The next stream has its turn. After the last one, a new pass begins.
+    fn advance(&mut self, table: &Table, now: u64)
+        ensures passes { specs.Passes self.old self.new table.now }
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures begins { specs.Reports self.new.turn 0 }
+    {
+        self.turn = None;
+        if self.next(table, now) {
+            return;
+        }
+        if self.is_quiet {
+            self.is_quiet = false;
+            self.doublings = self.doublings.saturating_add(1);
+        }
+        self.pass = streams(table, &self.path, &self.horizons, &self.identity);
+        self.next(table, now);
+    }
+
+    fn next(&mut self, table: &Table, now: u64) -> bool
+        ensures shorter { length self.new.pass ≤ length self.old.pass }
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures begins { specs.Reports self.old.turn 0 → specs.Reports self.new.turn 0 }
+    {
+        'pass: for _ in 0..self.pass.len() {
+            let Some(identity) = self.pass.pop() else { return false; };
+            if let Some(rival) = rival_of(table, &self.path, &self.horizons, &self.identity, &identity) {
+                self.turn = Some(Turn { rival, asked: Asked::Not, heard: now, active: now, since: BTreeMap::new() });
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether an answer of this route, which had that stream when it was asked, is still the rival's.
+    pub fn is_late(&self, table: &Table, route: u64, asked: &Identity) -> bool
+        ensures { result ≡ specs.is_late_for table.now self.now route asked.now }
+    {
+        let is_kept = match table.find(route) {
+            Some(route) => route.says.identity == *asked,
+            None => false,
+        };
+        let is_rival = match self.rival() {
+            Some((rival, _)) => rival.identity == *asked,
+            None => false,
+        };
+        !is_kept || !is_rival
+    }
+
+    /// The rival's route has a source or not, or that source has closed.
+    pub fn answered(&mut self, has_source: bool) {
+        if let Some(turn) = &mut self.turn {
+            turn.asked = if has_source { Asked::Attached } else { Asked::Spent };
+        }
+    }
+
+    /// Judges what was seen by the probes that somebody reads.
+    pub fn look(&mut self, table: &Table, probes: &[Probe], now: u64, out: &mut Vec<Call>) -> Finding
+        ensures passes { specs.Passes self.old self.new table.now }
+        ensures bounded { specs.IsBounded self.new (length probes.now) }
+    {
+        let mut horizons: Vec<Horizon> = Vec::new();
+        'horizons: for probe in probes {
+            if !horizons.contains(&probe.horizon) {
+                horizons.push(probe.horizon);
+            }
+        }
+        if !is_same(&horizons, &self.horizons) {
+            self.horizons = horizons;
+            self.select(table, now);
+        }
+        // Each turn that ends without a sound leads to the next, which begins now, so that one isn't over yet.
+        let Some(turn) = &mut self.turn else {
+            self.keep(probes);
+            self.rest(out);
+            return Finding::Nothing;
+        };
+        if turn.asked == Asked::Not {
+            turn.asked = Asked::Waiting;
+            let route = turn.rival.route;
+            self.keep(probes);
+            return Finding::Ask(route);
+        }
+        self.weigh(table, probes, now, out)
+    }
+
+    /// Lets go of the probes that have left.
+    fn keep(&mut self, probes: &[Probe])
+        ensures few { length self.new.reached ≤ length probes.now }
+        ensures same { specs.IsRest self.old self.new × (self.new.turn ≡ self.old.turn) }
+    {
+        let mut reached = BTreeMap::new();
+        'probes: for probe in probes {
+            if let Some(reach) = self.reached.get(&probe.id) {
+                reached.insert(probe.id, *reach);
+            }
+        }
+        self.reached = reached;
+    }
+
+    /// The sweep is off.
+    fn rest(&mut self, out: &mut Vec<Call>)
+        ensures { specs.IsRest self.old self.new × ((self.new.turn ≡ self.old.turn) × (self.new.reached ≡ self.old.reached)) }
+    {
+        if self.sweep.take().is_some() {
+            out.push(Call::Rest);
+        }
+    }
+
+    fn weigh(&mut self, table: &Table, probes: &[Probe], now: u64, out: &mut Vec<Call>) -> Finding
+        requires { length self.old.horizons ≤ length probes.now }
+        ensures passes { specs.Passes self.old self.new table.now }
+        ensures bounded { self.old.turn ≢ None → specs.IsBounded self.new (length probes.now) }
+    {
+        let Some(turn) = &mut self.turn else { return Finding::Nothing; };
+        let mut widest = 0;
+        let mut is_reported = false;
+        let mut is_ready = false;
+        let mut since = BTreeMap::new();
+        let mut reached = BTreeMap::new();
+        let mut has_moved = false;
+        'probes: for probe in probes {
+            widest = probe.budget.max(widest);
+            if turn.asked == Asked::Attached && turn.rival.horizons.contains(&probe.horizon) {
+                let from = match turn.since.get(&probe.id) {
+                    Some(from) => Some(*from),
+                    None => if probe.is_heard { Some(now) } else { None },
+                };
+                if let Some(from) = from {
+                    since.insert(probe.id, from);
+                }
+                if probe.is_news {
+                    is_reported = true;
+                    // What comes in the moment that it begins proves nothing.
+                    if let Some(from) = from {
+                        if from.saturating_add(probe.budget) <= now {
+                            is_ready = true;
+                        }
+                    }
+                }
+            }
+            let is_further = match self.reached.get(&probe.id) {
+                Some(before) => probe.reach.is_some() && probe.reach != *before,
+                None => false,
+            };
+            if probe.owes || is_further {
+                has_moved = true;
+            }
+            reached.insert(probe.id, probe.reach);
+        }
+        if probes.is_empty() {
+            widest = USUAL;
+        }
+        turn.since = since;
+        self.reached = reached;
+        if is_reported {
+            turn.active = now;
+        }
+        if has_moved {
+            turn.heard = now;
+            turn.active = now;
+        }
+        if has_moved || is_reported {
+            self.doublings = 0;
+        }
+        let heard = turn.heard;
+        let active = turn.active;
+        let rival = turn.rival.identity.clone();
+        if has_moved {
+            self.rest(out);
+        }
+        if is_ready && heard.saturating_add(widest) <= now {
+            if self.has_swept(probes, out) {
+                self.rest(out);
+                self.turn = None;
+                self.pass = Vec::new();
+                self.is_quiet = false;
+                self.doublings = 0;
+                return Finding::Silent(rival);
+            }
+        }
+        let until = active.saturating_add(doubled(widest, self.doublings));
+        if until > now {
+            return Finding::Until(until);
+        }
+        self.is_quiet = true;
+        self.advance(table, now);
+        self.begin(probes, out)
+    }
+
+    /// The turn that has just begun, if there is one.
+    fn begin(&mut self, probes: &[Probe], out: &mut Vec<Call>) -> Finding
+        requires { specs.Reports self.old.turn 0 }
+        ensures same { specs.IsRest self.old self.new × (self.new.reached ≡ self.old.reached) }
+        ensures begins { specs.Reports self.new.turn 0 }
+    {
+        match &mut self.turn {
+            Some(turn) => {
+                turn.asked = Asked::Waiting;
+                Finding::Ask(turn.rival.route)
+            }
+            None => {
+                self.rest(out);
+                Finding::Nothing
+            }
+        }
+    }
+
+    /// Whether each probe's standby has looked at the stream's other routes. If they weren't asked to, they are now.
+    fn has_swept(&mut self, probes: &[Probe], out: &mut Vec<Call>) -> bool
+        ensures same { specs.IsRest self.old self.new × ((self.new.turn ≡ self.old.turn) × (self.new.reached ≡ self.old.reached)) }
+        ensures asks { specs.Asks self.new.sweep (length probes.now) }
+    {
+        let mut swept = Vec::new();
+        'swept: for probe in probes {
+            swept.push((probe.id, probe.swept));
+        }
+        if let Some(sweep) = &mut self.sweep {
+            return sweep.is_done(&swept);
+        }
+        self.sweeps = self.sweeps.saturating_add(1);
+        let mut asked = BTreeSet::new();
+        'asked: for (probe, _) in &swept {
+            asked.insert(*probe);
+        }
+        self.sweep = Some(Sweep::new(self.sweeps, asked));
+        out.push(Call::Sweep(self.sweeps));
+        false
+    }
+}
+
+fn is_same(one: &[Horizon], other: &[Horizon]) -> bool
+    ensures { result ≡ true → length one.now ≡ length other.now }
+{
+    'one: for horizon in one {
+        if !other.contains(horizon) {
+            return false;
+        }
+    }
+    one.len() == other.len()
+}

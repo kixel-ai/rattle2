@@ -18,7 +18,7 @@ pub struct Runner {
     seen: (u64, u64),
 }
 
-fn error(number: u8) -> Error {
+pub fn error(number: u8) -> Error {
     match number % 3 {
         0 => Error::Transport(number.to_string()),
         1 => Error::Stream(crate::StreamError::Unroutable),
@@ -344,7 +344,7 @@ impl Runner {
     }
 }
 
-fn said(debug: &str) -> String {
+pub fn said(debug: &str) -> String {
     let inner = |name: &str| {
         debug
             .strip_prefix(name)?
@@ -393,9 +393,14 @@ fn told(index: u64, line: &str) -> String {
     }
 }
 
+/// Whether the port runs beside moq's fronts on this thread.
+pub fn set_beside(is_beside: bool) {
+    IS_ON.set(is_beside);
+}
+
 /// What moq-net's front does on a script, with the port beside it unless this is to be recorded.
 pub fn real(script: &[u8], is_beside: bool) -> String {
-    IS_ON.store(is_beside, std::sync::atomic::Ordering::Relaxed);
+    IS_ON.set(is_beside);
     let mut bytes = Bytes(script.iter());
     let options = [(); 4].map(|()| bytes.byte());
     let mut runner = Runner::new(options);
@@ -414,7 +419,7 @@ struct Route {
 
 /// Makes up a script from what moq's front asks for, mostly as its driver would answer. `below` gives a random number.
 pub fn script(below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
-    IS_ON.store(false, std::sync::atomic::Ordering::Relaxed);
+    IS_ON.set(false);
     let options = [below(4).min(1) as u8, below(12) as u8, 0, 0];
     let mut script = options.to_vec();
     let mut runner = Runner::new(options);

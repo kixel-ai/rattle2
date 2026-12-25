@@ -1,0 +1,270 @@
+-- What the index lists is a front of that path, so it holds no more than there are fronts.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, nat_total, text_total, tied
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, nat_cmp, text_cmp, text_eq
+from Rattle.kixel_net.specs.Path use then_equal
+from Rattle.kixel_net.types use path-Path as Path
+from Rattle.origin_fronts.specs.Fronts use Entries, Fine, Kept, Loses, Paths, Set, all_ids, has_path
+from Rattle.origin_fronts.specs.Lemmas.Index use entry-now, started-there
+from Rattle.origin_fronts.types use fronts-Entry as Entry
+from Rattle.origin_route.specs.Lemmas.Sets use same-lookup
+from Rattle.origin_table.specs.Lemmas.Counts use AllIn, Apart, each-found, pigeon
+from Rattle.origin_table.specs.Lemmas.Filed use path-total, same-id, same-path, same-text
+from Rattle.origin_table.specs.Table use path_cmp
+from Rattle.std.specs.Collections.BTree use Alters, Ascends, Each, Lends, altered, has, is_some, keyed, keys, lookup, pick, put
+from Rattle.std.specs.Lemmas.Ordered use lookup-altered, lookup-inserted, lookup-removed
+from RattleGenerated.Prelude use None, Option, Some, length
+from RattleOwnership.References use MutValue
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+some-is : {A : Type 0} (one other : A) → Some one ≡ Some other → one ≡ other
+some-is one other is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+-- ---- A set
+
+filled : (id : ℕ) (set : Set) → has (nat_cmp id) set ≡ true → 1 ≤ length set
+filled id [] is = absurd (grind only is)
+filled id (_ ∷ _) _ = omega
+
+pub fine-gets : (ok : List ℕ → ℕ → Bool) (text : List ℕ) (old new : Set) (id : ℕ) → Alters nat_cmp old new (nat_cmp id) (Some (id, tt)) (Some tt)
+    → ((other : ℕ) → has (nat_cmp other) old ≡ true → ok text other ≡ true) → ok text id ≡ true → Fine ok text new
+fine-gets ok text old new id alters were is = (
+    filled id new (now id ∙ ap (λ it. is_some (cond (is_eq it) (Some tt) (lookup (nat_cmp id) old))) (equals_itself nat_total id)),
+    alters.0.1.ascends,
+    λ other found. by_bool (is_eq (nat_cmp other id))
+      (λ same. ap (ok text) (same-id other id (tied (nat_cmp other id) same)) ∙ is)
+      (λ apart. were other (sym (now other ∙ ap (λ on. is_some (cond on (Some tt) (lookup (nat_cmp other) old))) apart) ∙ found)))
+  where
+    now : (other : ℕ) → has (nat_cmp other) new ≡ is_some (cond (is_eq (nat_cmp other id)) (Some tt) (lookup (nat_cmp other) old))
+    now other = ap (λ (it : Set). is_some (lookup (nat_cmp other) it)) alters.1
+        ∙ ap is_some (lookup-inserted nat_total id tt other old alters.0.0.ascends)
+
+pub fine-loses : (ok then : List ℕ → ℕ → Bool) (text : List ℕ) (old new : Set) (id : ℕ) → Alters nat_cmp old new (nat_cmp id) None None
+    → 1 ≤ length new → ((other : ℕ) → has (nat_cmp other) old ≡ true → ok text other ≡ true)
+    → ((other : ℕ) → is_eq (nat_cmp other id) ≡ false → ok text other ≡ true → then text other ≡ true) → Fine then text new
+fine-loses ok then text old new id alters some were stays = (some, alters.0.1.ascends,
+    λ other found. by_bool (is_eq (nat_cmp other id))
+      (λ same. absurd (grind only (sym (now other ∙ ap (λ on. is_some (cond on None (lookup (nat_cmp other) old))) same) ∙ found)))
+      (λ apart. stays other apart (were other (sym (now other ∙ ap (λ on. is_some (cond on None (lookup (nat_cmp other) old))) apart) ∙ found))))
+  where
+    now : (other : ℕ) → has (nat_cmp other) new ≡ is_some (cond (is_eq (nat_cmp other id)) None (lookup (nat_cmp other) old))
+    now other = ap (λ (it : Set). is_some (lookup (nat_cmp other) it)) alters.1
+        ∙ ap is_some (lookup-removed nat_total id other old alters.0.0.ascends)
+
+-- ---- The index
+
+tie-text : (path at : Path) → path.text ≡ at.text → is_eq (path_cmp path at) ≡ true
+tie-text path at same =
+    ap is_eq (sym (then_equal (text_cmp path.text at.text)) ∙ ap (text_cmp path.text) (sym same) ∙ equals_itself text_total path.text)
+
+pub kept-then : (then : List ℕ → ℕ → Bool) (old new : Paths) (at : Path) (added : Option (Path × Set)) (value : Option Set)
+    → (lookup (path_cmp at) old ≡ None → added ≡ keyed at value) → Alters path_cmp old new (path_cmp at) added value
+    → ((set : Set) → value ≡ Some set → Fine then at.text set)
+    → ((path : Path) (set : Set) → is_eq (path_cmp path at) ≡ false → lookup (path_cmp path) old ≡ Some set → Fine then path.text set)
+    → Kept then new
+kept-then then old new at added value fills alters here others = (alters.0.1.ascends, λ path set found.
+    by_bool (is_eq (path_cmp path at))
+      (λ same. subst (λ (text : List ℕ). Fine then text set) (sym (same-path path at (tied (path_cmp path at) same)))
+        (here set (sym (ap (λ on. cond on value (lookup (path_cmp path) old)) same) ∙ sym (now path) ∙ found)))
+      (λ apart. others path set apart (sym (ap (λ on. cond on value (lookup (path_cmp path) old)) apart) ∙ sym (now path) ∙ found)))
+  where
+    now : (path : Path) → lookup (path_cmp path) new ≡ cond (is_eq (path_cmp path at)) value (lookup (path_cmp path) old)
+    now path = ap (lookup (path_cmp path)) alters.1 ∙ lookup-altered path-total at added value path old alters.0.0.ascends fills
+
+pub kept-there : (ok : List ℕ → ℕ → Bool) (old new : Paths) (at : Path) (set : MutValue Set) (id : ℕ) → Lends path_cmp old new (path_cmp at) (Some set)
+    → Alters nat_cmp set.old set.new (nat_cmp id) (Some (id, tt)) (Some tt) → Kept ok old → ok at.text id ≡ true → Kept ok new
+kept-there ok old new at set id (is, alters) gets kept on =
+    kept-then ok old new at None (Some set.new) (λ none. absurd (grind only (is, none))) alters
+      (λ it same. subst (Fine ok at.text) (some-is set.new it same) (fine-gets ok at.text set.old set.new id gets (kept.1 at set.old is).2 on))
+      (λ path it _. kept.1 path it)
+
+pub kept-first : (ok : List ℕ → ℕ → Bool) (old new : Paths) (at : Path) (set empty : Set) (id : ℕ) → empty ≡ []
+    → Alters path_cmp old new (path_cmp at) (Some (at, set)) (Some set) → Alters nat_cmp empty set (nat_cmp id) (Some (id, tt)) (Some tt)
+    → Kept ok old → ok at.text id ≡ true → Kept ok new
+kept-first ok old new at set empty id none alters gets kept on =
+    kept-then ok old new at (Some (at, set)) (Some set) (λ _. refl) alters
+      (λ it same. subst (Fine ok at.text) (some-is set it same)
+        (fine-gets ok at.text empty set id gets (λ other found. absurd (grind only (ap (λ (it : Set). has (nat_cmp other) it) (sym none) ∙ found))) on))
+      (λ path it _. kept.1 path it)
+
+others-stay : (ok then : List ℕ → ℕ → Bool) (at : Path) (id : ℕ) → Loses ok then at.text id → (path : Path) (set : Set)
+    → is_eq (path_cmp path at) ≡ false → Fine ok path.text set → Fine then path.text set
+others-stay ok then at id loses path set apart (some, sorted, all) =
+    (some, sorted, λ other found. loses path.text other (all other found) (λ same. absurd (grind only (apart, tie-text path at same))))
+
+-- It loses the front, and there is another at that path.
+pub kept-one : (ok then : List ℕ → ℕ → Bool) (old new : Paths) (at : Path) (set : MutValue Set) (id : ℕ) → Lends path_cmp old new (path_cmp at) (Some set)
+    → Alters nat_cmp set.old set.new (nat_cmp id) None None → 1 ≤ length set.new → Kept ok old → Loses ok then at.text id → Kept then new
+kept-one ok then old new at set id (is, alters) gives some kept loses =
+    kept-then then old new at None (Some set.new) (λ none. absurd (grind only (is, none))) alters
+      (λ it same. subst (Fine then at.text) (some-is set.new it same)
+        (fine-loses ok then at.text set.old set.new id gives some (kept.1 at set.old is).2 (λ other apart on. loses at.text other on (λ _. apart))))
+      (λ path it apart found. others-stay ok then at id loses path it apart (kept.1 path it found))
+
+-- It was the last one there.
+pub kept-last : (ok then : List ℕ → ℕ → Bool) (old mid new : Paths) (at : Path) (set : MutValue Set) (id : ℕ) → Lends path_cmp old mid (path_cmp at) (Some set)
+    → Alters path_cmp mid new (path_cmp at) None None → Kept ok old → Loses ok then at.text id → Kept then new
+kept-last ok then old mid new at set id (is, alters) gives kept loses =
+    kept-then then mid new at None None (λ _. refl) gives (λ it never. absurd (grind only never))
+      (λ path it apart found. others-stay ok then at id loses path it apart (kept.1 path it
+        (sym (ap (λ on. cond on (Some set.new) (lookup (path_cmp path) old)) apart)
+          ∙ sym (lookup-altered path-total at None (Some set.new) path old alters.0.0.ascends (λ none. absurd (grind only (is, none))))
+          ∙ sym (ap (lookup (path_cmp path)) alters.1) ∙ found)))
+
+-- Nobody was there.
+pub kept-none : (ok then : List ℕ → ℕ → Bool) (paths : Paths) (at : Path) (id : ℕ) → lookup (path_cmp at) paths ≡ None → Kept ok paths
+    → Loses ok then at.text id → Kept then paths
+kept-none ok then paths at id none kept loses = (kept.0, λ path set found.
+    by_bool (is_eq (path_cmp path at))
+      (λ same. absurd (grind only (sym (same-lookup path-total path at paths (tied (path_cmp path at) same)) ∙ found, none)))
+      (λ apart. others-stay ok then at id loses path set apart (kept.1 path set found)))
+
+pub kept-more : (ok then : List ℕ → ℕ → Bool) (paths : Paths) → ((text : List ℕ) (id : ℕ) → ok text id ≡ true → then text id ≡ true)
+    → Kept ok paths → Kept then paths
+kept-more ok then paths more kept = (kept.0, λ path set found.
+    let (some, sorted, all) = kept.1 path set found in
+    (some, sorted, λ id has. more path.text id (all id has)))
+
+-- ---- Its size
+
+mod _ {A : Type 0} where
+  each-both : (P : A → Type 0) (one other : List A) → Each P one → Each P other → Each P (one ++ other)
+  each-both P [] other _ all = all
+  each-both P (_ ∷ rest) other (is, more) all = (is, each-both P rest other more all)
+
+apart-both : (one other : List ℕ) → Apart nat_cmp one → Apart nat_cmp other
+    → Each (λ (id : ℕ). Each (λ (it : ℕ). is_eq (nat_cmp it id) ≡ false) other) one → Apart nat_cmp (one ++ other)
+apart-both [] other _ more _ = more
+apart-both (first ∷ rest) other (apart, sorted) more (off, cross) =
+    (each-both (λ (it : ℕ). is_eq (nat_cmp it first) ≡ false) rest other apart off, apart-both rest other sorted more cross)
+
+-- The ids of a sorted set differ.
+keys-apart : (set : Set) → Ascends nat_cmp set → Apart nat_cmp (keys set)
+keys-apart [] _ = tt
+keys-apart (first ∷ rest) (above, sorted) = (each rest above, keys-apart rest sorted)
+  where
+    each : (rest : Set) → Each (λ (it : ℕ × Unit {0}). nat_cmp first.0 it.0 ≡ Less) rest → Each (λ (it : ℕ). is_eq (nat_cmp it first.0) ≡ false) (keys rest)
+    each [] _ = tt
+    each (next ∷ rest) (less, more) = (grind only less, each rest more)
+
+each-key : (P : ℕ → Type 0) (set : Set) → Ascends nat_cmp set → ((id : ℕ) → has (nat_cmp id) set ≡ true → P id) → Each P (keys set)
+each-key P set sorted all = over set (each-found nat_total (λ (id : ℕ) (_ : Unit {0}). P id) set sorted (λ id _ is. all id (ap is_some is)))
+  where
+    over : (set : Set) → Each (λ (it : ℕ × Unit {0}). P it.0) set → Each P (keys set)
+    over [] _ = tt
+    over (_ ∷ rest) (is, more) = (is, over rest more)
+
+-- A front of one path isn't one of another.
+one-path : (entries : Entries) (one other : List ℕ) (id : ℕ) → has_path entries one id ≡ true → has_path entries other id ≡ true → one ≡ other
+one-path entries one other id first second = by (lookup (nat_cmp id) entries) first second
+  where
+    by : (it : Option Entry) → elim it [ None ↦ false | Some entry ↦ text_eq entry.key.path.text one ] ≡ true
+        → elim it [ None ↦ false | Some entry ↦ text_eq entry.key.path.text other ] ≡ true → one ≡ other
+    by None is _ = absurd (grind only is)
+    by (Some entry) here there =
+        sym (same-text entry.key.path.text one (tied (text_cmp entry.key.path.text one) here))
+          ∙ same-text entry.key.path.text other (tied (text_cmp entry.key.path.text other) there)
+
+there-is : (entries : Entries) (text : List ℕ) (id : ℕ) → has_path entries text id ≡ true → is_some (lookup (nat_cmp id) entries) ≡ true
+there-is entries text id is = by (lookup (nat_cmp id) entries) is
+  where
+    by : (it : Option Entry) → elim it [ None ↦ false | Some entry ↦ text_eq entry.key.path.text text ] ≡ true → is_some it ≡ true
+    by None is = is
+    by (Some _) _ = refl
+
+all-in : (entries : Entries) (paths : Paths) → Each (λ (it : Path × Set). Fine (has_path entries) it.0.text it.1) paths → AllIn nat_cmp entries (all_ids paths)
+all-in entries [] _ = tt
+all-in entries (first ∷ rest) ((_, sorted, all), more) =
+    each-both (λ (id : ℕ). is_some (lookup (nat_cmp id) entries) ≡ true) (keys first.1) (all_ids rest)
+      (each-key (λ (id : ℕ). is_some (lookup (nat_cmp id) entries) ≡ true) first.1 sorted (λ id has. there-is entries first.0.text id (all id has)))
+      (all-in entries rest more)
+
+far : (entries : Entries) (at : Path) (id : ℕ) (rest : Paths) → has_path entries at.text id ≡ true
+    → Each (λ (it : Path × Set). path_cmp at it.0 ≡ Less) rest → Each (λ (it : Path × Set). Fine (has_path entries) it.0.text it.1) rest
+    → Each (λ (it : ℕ). is_eq (nat_cmp it id) ≡ false) (all_ids rest)
+far entries at id [] _ _ _ = tt
+far entries at id (first ∷ rest) is (less, above) ((_, sorted, all), more) =
+    each-both (λ (it : ℕ). is_eq (nat_cmp it id) ≡ false) (keys first.1) (all_ids rest)
+      (each-key (λ (it : ℕ). is_eq (nat_cmp it id) ≡ false) first.1 sorted (λ other has. by_bool (is_eq (nat_cmp other id))
+        (λ same. absurd (grind only (less, tie-text at first.0 (one-path entries at.text first.0.text id is
+          (ap (has_path entries first.0.text) (sym (same-id other id (tied (nat_cmp other id) same))) ∙ all other has)))))
+        (λ apart. apart)))
+      (far entries at id rest is above more)
+
+all-apart : (entries : Entries) (paths : Paths) → Ascends path_cmp paths
+    → Each (λ (it : Path × Set). Fine (has_path entries) it.0.text it.1) paths → Apart nat_cmp (all_ids paths)
+all-apart entries [] _ _ = tt
+all-apart entries (first ∷ rest) (above, sorted) ((_, in-order, all), more) =
+    apart-both (keys first.1) (all_ids rest) (keys-apart first.1 in-order) (all-apart entries rest sorted more)
+      (each-key (λ (id : ℕ). Each (λ (it : ℕ). is_eq (nat_cmp it id) ≡ false) (all_ids rest)) first.1 in-order
+        (λ id has. far entries first.0 id rest (all id has) above more))
+
+-- The index lists no more than there are fronts.
+pub index-fits : (entries : Entries) (paths : Paths) → Ascends nat_cmp entries → Kept (has_path entries) paths
+    → length (all_ids paths) ≤ length entries
+index-fits entries paths sorted kept =
+    let each = each-found path-total (λ (path : Path) (set : Set). Fine (has_path entries) path.text set) paths kept.0 kept.1 in
+    pigeon nat_total (all_ids paths) entries sorted (all-apart entries paths kept.0 each) (all-in entries paths each)
+
+-- ---- Entries that change
+
+pub same-size : (old new : Entries) (id : ℕ) (entry : MutValue Entry) → Lends nat_cmp old new (nat_cmp id) (Some entry) → length new ≡ length old
+same-size old new id entry (is, alters) = ap length alters.1 ∙ by old is
+  where
+    by : (list : Entries) → lookup (nat_cmp id) list ≡ Some entry.old → length (altered (nat_cmp id) None (Some entry.new) list) ≡ length list
+    by [] is = absurd (grind only is)
+    by (first ∷ rest) is = on (nat_cmp id first.0) is (by rest)
+      where
+        on : (it : Ordering) → pick it None (Some first.1) (lookup (nat_cmp id) rest) ≡ Some entry.old
+            → (lookup (nat_cmp id) rest ≡ Some entry.old → length (altered (nat_cmp id) None (Some entry.new) rest) ≡ length rest)
+            → length (pick it (put None (first ∷ rest)) (put (keyed first.0 (Some entry.new)) rest) (first ∷ altered (nat_cmp id) None (Some entry.new) rest))
+              ≡ length (first ∷ rest)
+        on Less is _ = absurd (grind only is)
+        on Equal _ _ = refl
+        on Greater is after = omega (after is)
+
+-- A front that changes keeps its path.
+pub path-lent : (old new : Entries) (id : ℕ) (entry : MutValue Entry) → Lends nat_cmp old new (nat_cmp id) (Some entry) → entry.new.key.path ≡ entry.old.key.path
+    → (text : List ℕ) (other : ℕ) → has_path old text other ≡ true → has_path new text other ≡ true
+path-lent old new id entry lent keeps text other on =
+    ap is-at (entry-now old new id entry other lent) ∙ by_bool (is_eq (nat_cmp other id))
+      (λ same. ap (λ on. is-at (cond on (Some entry.new) (lookup (nat_cmp other) old))) same
+        ∙ ap (λ (path : Path). text_eq path.text text) keeps
+        ∙ sym (ap is-at (ap (λ (id : ℕ). lookup (nat_cmp id) old) (same-id other id (tied (nat_cmp other id) same)) ∙ lent.0)) ∙ on)
+      (λ apart. ap (λ on. is-at (cond on (Some entry.new) (lookup (nat_cmp other) old))) apart ∙ on)
+  where
+    is-at : Option Entry → Bool
+    is-at found = elim found [ None ↦ false | Some entry ↦ text_eq entry.key.path.text text ]
+
+pub path-start : (old new : Entries) (id : ℕ) (entry : Entry) → lookup (nat_cmp id) old ≡ None → Alters nat_cmp old new (nat_cmp id) (Some (id, entry)) (Some entry)
+    → (text : List ℕ) (other : ℕ) → has_path old text other ≡ true → has_path new text other ≡ true
+path-start old new id entry none alters text other on =
+    ap is-at (ap (lookup (nat_cmp other)) alters.1 ∙ lookup-inserted nat_total id entry other old alters.0.0.ascends) ∙ by_bool (is_eq (nat_cmp other id))
+      (λ same. absurd (grind only (sym (ap is-at (ap (λ (id : ℕ). lookup (nat_cmp id) old) (same-id other id (tied (nat_cmp other id) same)) ∙ none)) ∙ on)))
+      (λ apart. ap (λ on. is-at (cond on (Some entry) (lookup (nat_cmp other) old))) apart ∙ on)
+  where
+    is-at : Option Entry → Bool
+    is-at found = elim found [ None ↦ false | Some entry ↦ text_eq entry.key.path.text text ]
+
+pub path-new : (old new : Entries) (id : ℕ) (entry : Entry) → Alters nat_cmp old new (nat_cmp id) (Some (id, entry)) (Some entry) → has_path new entry.key.path.text id ≡ true
+path-new old new id entry alters =
+    ap is-at (started-there old new id entry alters) ∙ ap is_eq (equals_itself text_total entry.key.path.text)
+  where
+    is-at : Option Entry → Bool
+    is-at found = elim found [ None ↦ false | Some it ↦ text_eq it.key.path.text entry.key.path.text ]
+
+pub path-ended : (old new : Entries) (id : ℕ) (entry : Entry) → lookup (nat_cmp id) old ≡ Some entry → Alters nat_cmp old new (nat_cmp id) None None
+    → Loses (has_path old) (has_path new) entry.key.path.text id
+path-ended old new id entry there alters text other on never =
+    ap is-at (ap (lookup (nat_cmp other)) alters.1 ∙ lookup-removed nat_total id other old alters.0.0.ascends) ∙ by_bool (is_eq (nat_cmp other id))
+      (λ same. absurd (grind only (never (at same), same)))
+      (λ apart. ap (λ on. is-at (cond on None (lookup (nat_cmp other) old))) apart ∙ on)
+  where
+    is-at : Option Entry → Bool
+    is-at found = elim found [ None ↦ false | Some entry ↦ text_eq entry.key.path.text text ]
+    at : is_eq (nat_cmp other id) ≡ true → text ≡ entry.key.path.text
+    at same = sym (same-text entry.key.path.text text (tied (text_cmp entry.key.path.text text)
+      (sym (ap is-at (ap (λ (id : ℕ). lookup (nat_cmp id) old) (same-id other id (tied (nat_cmp other id) same)) ∙ there)) ∙ on)))

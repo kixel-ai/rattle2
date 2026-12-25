@@ -1,0 +1,307 @@
+//! The listings of an origin. Each shows the best route that its reader may see at each prefix, and has yet to tell the reader what
+//! changed.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use kixel_net::Path;
+use kixel_route::prefix::below;
+use origin_route::pick::Want;
+use origin_route::rank::priority;
+use origin_route::route::{Horizon, Link, Nodes, Route, Server};
+use origin_table::table::Table;
+
+use crate::buffer::{Buffer, Current, Event, Gone, Shown};
+use crate::scope::Scope;
+
+#[derive(Drop)]
+struct List {
+    scope: Scope,
+    shown: BTreeMap<Path, Current>,
+    buffer: Buffer,
+    ghost heard: { specs.IsHeard shown buffer },
+}
+
+/// A session that has yet to send all that it has at or below a prefix.
+#[derive(Clone, Drop)]
+struct Awaited {
+    prefix: Path,
+    link: Link,
+}
+
+/// Every listing.
+#[derive(Drop)]
+pub struct Lists {
+    lists: BTreeMap<u64, List>,
+    /// The listings by where their routes are.
+    heads: BTreeMap<Path, BTreeSet<u64>>,
+    awaited: BTreeMap<u64, Awaited>,
+    /// The number of the next listing or awaited session.
+    next: u64,
+    is_closed: bool,
+}
+
+fn current(route: &Route, is_ranked: bool) -> Current {
+    let says = &route.says;
+    let shown = Shown {
+        identity: says.identity.clone(),
+        epoch: says.epoch,
+        hops: says.hops.clone(),
+        cost: says.cost,
+        auth: says.auth,
+        peer: if route.link == Link::Local { None } else { says.peer },
+        node: says.node,
+        above: says.above,
+        is_available: says.is_available,
+        is_draining: says.is_draining,
+        priority: if is_ranked { Some(priority(route)) } else { None },
+    };
+    Current { shown, is_served: matches!(route.server, Server::Session | Server::Handler), prefix: route.prefix.clone(), route: route.id }
+}
+
+impl List {
+    /// The route that it shows at this prefix, which it calls `name`.
+    fn best<'a>(&self, table: &'a Table, name: &Path, prefix: &Path) -> Option<&'a Route> {
+        let scope = &self.scope;
+        if scope.is_lookup {
+            let mut seen = Vec::new();
+            'open: for route in table.open(prefix, &scope.horizon, &BTreeSet::new()) {
+                if scope.sees(route) {
+                    seen.push(route);
+                }
+            }
+            return table.first(prefix, scope.horizon.nodes, &seen, Want::Serving);
+        }
+        // One that covers its root from above has the root's name too.
+        let all = if name.is_empty() && scope.is_covering { table.covering(prefix) } else { table.at(prefix) };
+        let mut seen = Vec::new();
+        'all: for route in all {
+            if scope.sees(route) && route.grant.opens(prefix) {
+                seen.push(route);
+            }
+        }
+        table.first(prefix, scope.horizon.nodes, &seen, Want::Shown)
+    }
+
+    /// The route that it showed still stands, and only gave way to one that was announced elsewhere. This node goes on claiming both.
+    fn is_displaced(&self, table: &Table, name: &Path, prefix: &Path, best: Option<&Route>) -> bool {
+        if self.scope.horizon.nodes != Nodes::Own {
+            return false;
+        }
+        let Some(last) = self.shown.get(name) else { return false; };
+        let Some(best) = best else { return false; };
+        if best.says.identity == last.shown.identity {
+            return false;
+        }
+        let below = table.below(best.id);
+        'routes: for route in table.at(&last.prefix) {
+            let is_last = route.says.identity == last.shown.identity;
+            if is_last && self.scope.sees(route) && route.grant.opens(prefix) && table.below(route.id) != below {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Looks again at what it calls `name`. A route that it no longer has went that way.
+    fn look(&mut self, table: &Table, name: &Path, gone: Gone) {
+        let prefix = self.scope.prefix(name);
+        let best = self.best(table, name, &prefix);
+        let gone = if self.is_displaced(table, name, &prefix, best) { Gone::Offline } else { gone };
+        let Some(route) = best else {
+            if let Some(last) = self.shown.remove(name) {
+                self.buffer.retract(name, last.shown, gone);
+            }
+            return;
+        };
+        let new = current(route, self.scope.is_ranked);
+        match self.shown.insert(name.clone(), new.clone()) {
+            None => self.buffer.announce(name, new.shown),
+            Some(old) => {
+                let is_lookup = self.scope.is_lookup;
+                if old.shown.identity != new.shown.identity {
+                    self.buffer.restart(name, old.shown, gone == Gone::Offline, new.shown);
+                } else if old.shown != new.shown || old.is_served != new.is_served || (is_lookup && old.route != new.route) {
+                    self.buffer.change(name, &new, old, is_lookup);
+                }
+            }
+        }
+    }
+}
+
+impl Lists {
+    pub fn new() -> Lists {
+        Lists { lists: BTreeMap::new(), heads: BTreeMap::new(), awaited: BTreeMap::new(), next: 0, is_closed: false }
+    }
+
+    /// How many there are.
+    pub fn len(&self) -> usize {
+        self.lists.len()
+    }
+
+    /// Starts one, with all that is there now, or with nothing if all have ended.
+    pub fn open(&mut self, table: &Table, scope: Scope) -> u64 {
+        let id = self.next;
+        self.next = id.saturating_add(1);
+        if self.is_closed {
+            let mut buffer = Buffer::new(0);
+            buffer.close();
+            self.lists.insert(id, List { scope, shown: BTreeMap::new(), buffer });
+            return id;
+        }
+        let heads = scope.heads();
+        let mut names = BTreeSet::new();
+        'heads: for head in &heads {
+            'above: for above in head.ancestors() {
+                self.name_at(table, &scope, &above, &mut names);
+            }
+            'below: for below in table.beneath(head) {
+                self.name_at(table, &scope, below, &mut names);
+            }
+        }
+        let mut waiting: usize = 0;
+        'awaited: for (_, awaited) in &self.awaited {
+            if scope.awaits(&awaited.prefix, awaited.link) {
+                waiting = waiting.saturating_add(1);
+            }
+        }
+        let mut list = List { scope, shown: BTreeMap::new(), buffer: Buffer::new(waiting) };
+        'names: for name in names {
+            list.look(table, &name, Gone::Ended);
+        }
+        if waiting == 0 {
+            list.buffer.owe();
+        }
+        self.lists.insert(id, list);
+        'hang: for head in heads {
+            let mut ids = match self.heads.remove(&head) {
+                Some(ids) => ids,
+                None => BTreeSet::new(),
+            };
+            ids.insert(id);
+            self.heads.insert(head, ids);
+        }
+        id
+    }
+
+    fn name_at(&self, table: &Table, scope: &Scope, prefix: &Path, names: &mut BTreeSet<Path>) {
+        if table.at(prefix).is_empty() {
+            return;
+        }
+        if let Some(name) = scope.name(prefix) {
+            names.insert(name);
+        }
+    }
+
+    /// Nobody reads it any more.
+    pub fn close(&mut self, id: u64) {
+        let Some(list) = self.lists.remove(&id) else { return; };
+        'heads: for head in list.scope.heads() {
+            if let Some(mut ids) = self.heads.remove(&head) {
+                ids.remove(&id);
+                if !ids.is_empty() {
+                    self.heads.insert(head, ids);
+                }
+            }
+        }
+    }
+
+    /// Those that may show a route at this prefix, or one that awaits it.
+    fn touching(&self, prefix: &Path) -> BTreeSet<u64> {
+        let mut found = BTreeSet::new();
+        'above: for head in prefix.heads() {
+            if let Some(ids) = self.heads.get(head) {
+                'above_ids: for id in ids {
+                    found.insert(*id);
+                }
+            }
+        }
+        'below: for (_, ids) in below(&self.heads, prefix) {
+            'below_ids: for id in ids {
+                found.insert(*id);
+            }
+        }
+        found
+    }
+
+    /// The routes at this prefix have changed. If one is there no longer, it went that way. Gives the listings that have to read.
+    pub fn changed(&mut self, table: &Table, prefix: &Path, gone: Gone) -> Vec<u64> {
+        let mut woken = Vec::new();
+        'lists: for id in self.touching(prefix) {
+            if let Some(list) = self.lists.get_mut(&id) {
+                if let Some(name) = list.scope.name(prefix) {
+                    let had = list.buffer.len();
+                    list.look(table, &name, gone);
+                    if list.buffer.len() > 0 && had == 0 {
+                        woken.push(id);
+                    }
+                }
+            }
+        }
+        woken
+    }
+
+    // ---- Being in sync
+
+    /// A session has yet to send what it has at or below this prefix. A listing that may show that isn't in sync before.
+    pub fn await_session(&mut self, prefix: Path, link: Link) -> u64 {
+        let id = self.next;
+        self.next = id.saturating_add(1);
+        'lists: for list in self.touching(&prefix) {
+            if let Some(list) = self.lists.get_mut(&list) {
+                if list.scope.awaits(&prefix, link) {
+                    list.buffer.wait();
+                }
+            }
+        }
+        self.awaited.insert(id, Awaited { prefix, link });
+        id
+    }
+
+    /// The session has sent it, or won't.
+    pub fn landed(&mut self, id: u64) {
+        let Some(Awaited { prefix, link }) = self.awaited.remove(&id) else { return; };
+        'lists: for list in self.touching(&prefix) {
+            if let Some(list) = self.lists.get_mut(&list) {
+                if list.scope.awaits(&prefix, link) {
+                    list.buffer.landed();
+                }
+            }
+        }
+    }
+
+    // ---- Reading
+
+    /// The next change that the reader of this one hasn't read.
+    pub fn next(&mut self, id: u64) -> Option<Event>
+        ensures { specs.Hears (specs.listing self.old id) result }
+    {
+        self.lists.get_mut(&id)?.buffer.next()
+    }
+
+    /// The change by this name, before its turn.
+    pub fn take(&mut self, id: u64, name: &Path) -> Option<Event>
+        ensures { specs.HearsOf (specs.listing self.old id) name.now result }
+    {
+        self.lists.get_mut(&id)?.buffer.take(name)
+    }
+
+    /// How many changes its reader has yet to read.
+    pub fn waiting(&self, id: u64) -> usize {
+        match self.lists.get(&id) {
+            Some(list) => list.buffer.len(),
+            None => 0,
+        }
+    }
+
+    pub fn buffer(&self, id: u64) -> Option<&Buffer> {
+        Some(&self.lists.get(&id)?.buffer)
+    }
+
+    /// The origin is gone. Each reader still gets what it has yet to read.
+    pub fn end(&mut self) {
+        self.is_closed = true;
+        'lists: for (_, list) in &mut self.lists {
+            list.buffer.close();
+        }
+    }
+}

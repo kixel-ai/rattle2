@@ -1,0 +1,92 @@
+-- The goals of `src/assumes.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Assumes ⦃this_target : ThisTarget⦄ where
+
+use Rattle.snek_standing.crate.needs as needs
+from Rattle.snek_builds.specs.Foreign use shims
+from Rattle.snek_ledger.specs.Steps use at
+from Rattle.snek_ledger.types use Conditional
+from Rattle.snek_plan.specs.Lemmas.Texts use same_text
+from Rattle.snek_plan.specs.Plans use Is
+from Rattle.snek_standing.specs.Given use AreWritten, IsProgram, names, ours, theirs
+from RattleGenerated.Prelude use List, Some, [], eqb, inl, inr, length, ℕ, true, ◌+◌, ◌++◌, ◌∷◌, ◌<◌, ◌≡◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+from Prim.Native.Nat use suc
+from Rattle.snek_builds.types use foreign-Written as Written
+from Rattle.snek_plan.types use crates-Crate as Crate, draft-Draft as Draft, steps-Planned as Planned
+from Rattle.snek_ledger.types use ledger-Step as Step
+
+-- What was made is what the specs say, so the step is that one too.
+is_that : {steps : List Step} {needs : List ℕ} {id : ℕ} {made wanted : Draft} → made ≡ wanted → Is steps needs id made → Is steps needs id wanted
+is_that {steps} {needs} {id} = subst (Is steps needs id)
+
+pub assumes-is_joined-returns {𝓁} : needs.assumes-is_joined-returns-goal {𝓁}
+assumes-is_joined-returns known yes_it_is = record {
+  place = known.in-Some.field-0;
+  claims = known.in-Conditional.is ∙ ap Conditional known.in-Some.is;
+  wrote =
+    (known.if-step-joined.is,
+      sym known.deref.ensures.value ∙ same_text _ _ (sym known.is_same-is_named.ensures.value ∙ known.if-not-is_named.is)
+      ∙ known.deref-2.ensures.value ∙ known.axioms_of.ensures.value);
+  has_interface = through (is_that known.interface.ensures.value (known.is-has_interface.ensures.value known.if-not-has_interface.is));
+  has_bodies = through (is_that known.bodies.ensures.value (known.is-has_bodies.ensures.value known.if-not-has_bodies.is));
+  has_theorem = through (is_that known.theorem_of_program.ensures.value (known.is-has_theorem.ensures.value known.if-not-has_theorem.is));
+  has_verdict = through (is_that known.join.ensures.value (known.is.ensures.value yes_it_is))
+}
+  where
+    through : {id : ℕ} {wanted : Draft} → Is known.args.it.now.steps known.as_slice-needs.result.now id wanted
+        → Is known.args.it.now.steps known.args.aim.now.needs id wanted
+    through {id} {wanted} = subst (λ it. Is known.args.it.now.steps it id wanted) known.as_slice-needs.ensures.value
+
+pub assumes-is_whole-returns {𝓁} : needs.assumes-is_whole-returns-goal {𝓁}
+assumes-is_whole-returns known yes_it_is =
+    elim known.after-if-has_program.branch [
+    | inl way ↦
+      let program : IsProgram _ _ _ _ _ = record {
+        one = known.element-value.value;
+        own = record {
+          front = known.element-needs-2.value; compiled = known.element-needs-3.value; checked = known.element-needs-4.value;
+          joined = known.element-needs-5.value
+        };
+        is_last = (omega, grind);
+        is_joined = grind
+      } in
+      (grind only known.if-not-as_program.is, known.element-needs.value, program, way.is_linked.ensures.value way.if-is_linked.is)
+    | inr way ↦ absurd (grind_qf only (way.value-is, yes_it_is))
+    ]
+
+-- The list and how far it goes, named anew.
+renamed : {steps : List Step} {needs : List ℕ} {chain : List Crate} {made : List Planned} {listed i j : ℕ} {files others : List Written}
+    → i ≡ j → files ≡ others → AreWritten steps needs chain made listed i files → AreWritten steps needs chain made listed j others
+renamed {steps} {needs} {chain} {made} {listed} {files = files} {others = others} index same it =
+    subst (AreWritten steps needs chain made listed _) same (subst (λ n. AreWritten steps needs chain made listed n files) index it)
+
+pub assumes-written-crates-init {𝓁} : needs.assumes-written-crates-init-goal {𝓁}
+assumes-written-crates-init known =
+    (renamed refl (sym (known.push.ensures.value ∙ ap (λ it. it ++ [ first ]) known.new-files.ensures.value))
+      (names first refl known.copy.ensures.value),
+      omega)
+  where
+    first : Written
+    first = record { name = known.new.result; step = known.args.listed; path = known.copy.result }
+
+pub assumes-written-crates-preserved {𝓁} : needs.assumes-written-crates-preserved-goal {𝓁}
+assumes-written-crates-preserved known =
+    let next : suc known.crates.i ≡ known.i.result = omega in
+    (elim known.if-is_foreign.branch [
+      | inl way ↦
+        let one = known.element-value.value in
+        let made = known.args.made.now in
+        let role = known.crates.i + 1 in
+        let same : way.shims.result ≡ shims one (eqb (suc known.crates.i) (length known.args.of.now.chain)) made =
+          way.shims.ensures.value ∙ ap (λ n. shims one (eqb role n) made) way.len-then-is_foreign-2.ensures.value
+          ∙ ap (λ n. shims one (eqb n (length known.args.of.now.chain)) made) omega in
+        renamed next (sym (way.files-is ∙ way.push-then-is_foreign.ensures.value))
+          (theirs one _ known.crates.invariant.0 there way.if-is_foreign.is way.shims_of.ensures.value
+            (is_that same (way.is-has_shims.ensures.value way.if-not-has_shims.is)))
+      | inr way ↦ renamed next (sym way.files-is) (ours known.element-value.value known.crates.invariant.0 there way.if-is_foreign.is)
+    ],
+      omega)
+  where
+    there : at known.args.of.now.chain known.crates.i ≡ Some known.element-value.value
+    there = sym (ap (λ it. at it known.crates.i) known.deref-one.ensures.value) ∙ known.element-value.is

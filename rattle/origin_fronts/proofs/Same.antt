@@ -1,0 +1,125 @@
+-- Keys and runs that compare equal, or are clones, are the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Same ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.contracts use
+    cmp-scalars-impl-PartialEq-for-bool-members, cmp-scalars-impl-PartialEq-for-u64-members, option-Option-impl-PartialEq-members
+from Rattle.core.specs.Lemmas.Traits.Cmp use tied
+from Rattle.core.specs.Traits.Clone use Exact, IsEquality, Relation
+from Rattle.core.specs.Traits.Cmp use IsTotalOrder, Ordering, is_eq, nat_cmp, text_cmp
+from Rattle.kixel_net.contracts use identity-Identity-impl-PartialEq-members, node-NodeId-impl-PartialEq-members, path-Path-impl-PartialEq-members
+from Rattle.kixel_net.types use identity-Identity as Identity, node-NodeId as NodeId, path-Path as Path
+from Rattle.kixel_route.contracts use offer-NodeName-impl-PartialEq-members
+from Rattle.kixel_route.types use offer-NodeName as NodeName
+from Rattle.origin_fronts.contracts use
+    fronts-Key-impl-Clone-members, fronts-Key-impl-Ord-members, fronts-Key-impl-PartialEq-members, fronts-Run-impl-PartialEq-members
+from Rattle.origin_fronts.types use fronts-Key as Key, fronts-Run as Run
+from Rattle.origin_route.contracts use route-Horizon-impl-PartialEq-members, route-Nodes-impl-PartialEq-members
+from Rattle.origin_route.types use Any, One, Own, route-Horizon as Horizon, route-Nodes as Nodes
+from Rattle.origin_table.specs.Lemmas.Filed use same-text
+from Rattle.std.specs.Collections.BTree use is_some
+from RattleGenerated.Prelude use None, Option, Some, refl, ◌≡◌
+from std.Bool use Bool, false, true, ◌&&◌
+from std.Path use ap, sym, ◌∙◌
+
+fst-of : (a b : Bool) → a && b ≡ true → a ≡ true
+fst-of true _ _ = refl
+fst-of false _ is = is
+
+snd-of : (a b : Bool) → a && b ≡ true → b ≡ true
+snd-of true _ is = is
+snd-of false _ is = absurd (grind only is)
+
+same-path {𝓁} : (one other : Path) → (path-Path-impl-PartialEq-members {𝓁}).eq one other ≡ true → one ≡ other
+same-path one other is = λ i. record { text = same-text one.text other.text (tied (text_cmp one.text other.text) (fst-of _ _ is)) i }
+
+same-number : (x y : ℕ) → is_eq (nat_cmp x y) ≡ true → x ≡ y
+same-number x y is = grind (is)
+
+same-bool {𝓁} : (x y : Bool) → (cmp-scalars-impl-PartialEq-for-bool-members {𝓁}).eq x y ≡ true → x ≡ y
+same-bool true true _ = refl
+same-bool false false _ = refl
+same-bool true false is = absurd (grind only is)
+same-bool false true is = absurd (grind only is)
+
+same-maybe {𝓁} : (x y : Option ℕ) → (option-Option-impl-PartialEq-members {𝓁} ℕ (cmp-scalars-impl-PartialEq-for-u64-members {𝓁})).eq x y ≡ true → x ≡ y
+same-maybe None None _ = refl
+same-maybe None (Some _) is = absurd (grind only is)
+same-maybe (Some _) None is = absurd (grind only is)
+same-maybe (Some x) (Some y) is = ap Some (same-number x y (fst-of _ _ is))
+
+same-id {𝓁} : (x y : NodeId) → (node-NodeId-impl-PartialEq-members {𝓁}).eq x y ≡ true → x ≡ y
+same-id x y is = λ i. record { id = same-number x.id y.id (fst-of _ _ is) i }
+
+same-name {𝓁} : (x y : NodeName) → (offer-NodeName-impl-PartialEq-members {𝓁}).eq x y ≡ true → x ≡ y
+same-name x y is =
+    let marked = same-bool {𝓁} x.marked y.marked (fst-of _ _ (snd-of _ _ is)) in
+    let relay = same-id {𝓁} x.relay y.relay (fst-of _ _ is) in
+    λ i. record { relay = relay i; marked = marked i }
+
+same-nodes {𝓁} : (x y : Nodes) → (route-Nodes-impl-PartialEq-members {𝓁}).eq x y ≡ true → x ≡ y
+same-nodes Any Any _ = refl
+same-nodes Own Own _ = refl
+same-nodes (One x) (One y) is = ap One (same-name {𝓁} x y (fst-of _ _ is))
+same-nodes Any Own is = absurd (grind only is)
+same-nodes Any (One _) is = absurd (grind only is)
+same-nodes Own Any is = absurd (grind only is)
+same-nodes Own (One _) is = absurd (grind only is)
+same-nodes (One _) Any is = absurd (grind only is)
+same-nodes (One _) Own is = absurd (grind only is)
+
+same-horizon {𝓁} : (one other : Horizon) → (route-Horizon-impl-PartialEq-members {𝓁}).eq one other ≡ true → one ≡ other
+same-horizon one other is =
+    let after = snd-of _ _ is in
+    let then = snd-of _ _ after in
+    let next = snd-of _ _ then in
+    let last = snd-of _ _ next in
+    fields (same-maybe {𝓁} _ _ (fst-of _ _ is)) (same-bool {𝓁} _ _ (fst-of _ _ after)) (same-bool {𝓁} _ _ (fst-of _ _ then))
+      (same-maybe {𝓁} _ _ (fst-of _ _ next)) (same-nodes {𝓁} _ _ (fst-of _ _ last))
+  where
+    fields : one.exclude ≡ other.exclude → one.is_local ≡ other.is_local → one.is_upstream ≡ other.is_upstream → one.max_hops ≡ other.max_hops
+        → one.nodes ≡ other.nodes → one ≡ other
+    fields a b c d e = λ i. record { exclude = a i; is_local = b i; is_upstream = c i; max_hops = d i; nodes = e i }
+
+same-identity {𝓁} : (x y : Identity) → (identity-Identity-impl-PartialEq-members {𝓁}).eq x y ≡ true → x ≡ y
+same-identity x y is =
+    let text = same-text x.text y.text (tied (text_cmp x.text y.text) (fst-of _ _ is)) in
+    let minted = same-bool {𝓁} x.minted y.minted (fst-of _ _ (snd-of _ _ is)) in
+    λ i. record { text = text i; minted = minted i }
+
+pub same-run {𝓁} : (x y : Run) → (fronts-Run-impl-PartialEq-members {𝓁}).eq x y ≡ true → x ≡ y
+same-run x y is =
+    let identity = same-identity {𝓁} x.identity y.identity (fst-of _ _ is) in
+    let epoch = same-number x.epoch y.epoch (fst-of _ _ (snd-of _ _ is)) in
+    λ i. record { identity = identity i; epoch = epoch i }
+
+same-pin {𝓁} : (x y : Option Identity) → (option-Option-impl-PartialEq-members {𝓁} Identity (identity-Identity-impl-PartialEq-members {𝓁})).eq x y ≡ true → x ≡ y
+same-pin None None _ = refl
+same-pin None (Some _) is = absurd (grind only is)
+same-pin (Some _) None is = absurd (grind only is)
+same-pin (Some x) (Some y) is = ap Some (same-identity {𝓁} x y (fst-of _ _ is))
+
+-- ---- Keys, by their order
+
+abbrev pub key_cmp {𝓁} : Key → Key → Ordering
+key_cmp = (fronts-Key-impl-Ord-members {𝓁}).cmp
+
+pub key-total {𝓁} : IsTotalOrder (key_cmp {𝓁})
+key-total = (fronts-Key-impl-Ord-members {𝓁}).total
+
+pub same-key {𝓁} : (x y : Key) → is_eq (key_cmp {𝓁} x y) ≡ true → x ≡ y
+same-key x y ties =
+    let is : (fronts-Key-impl-PartialEq-members {𝓁}).eq x y ≡ true = (fronts-Key-impl-Ord-members {𝓁}).matches_eq x y ∙ ties in
+    let path = same-path {𝓁} x.path y.path (fst-of _ _ is) in
+    let horizon = same-horizon {𝓁} x.horizon y.horizon (fst-of _ _ (snd-of _ _ is)) in
+    let pin = same-pin {𝓁} x.pin y.pin (fst-of _ _ (snd-of _ _ (snd-of _ _ is))) in
+    λ i. record { path = path i; horizon = horizon i; pin = pin i }
+
+law : {A : Type 0} (R : Relation A) (exact : Exact R) → is_some exact ≡ true → IsEquality R
+law R None is = absurd (grind only is)
+law R (Some it) _ = it
+
+pub cloned-key {𝓁} : (it clone : Key) → (fronts-Key-impl-Clone-members {𝓁}).is_clone it clone → it ≡ clone
+cloned-key it clone is = sym (law (fronts-Key-impl-Clone-members {𝓁}).is_clone (fronts-Key-impl-Clone-members {𝓁}).exact refl it clone is)

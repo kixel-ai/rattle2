@@ -1,0 +1,54 @@
+-- Relays stay few at each prefix, if a change prunes those of its own.
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, tied
+from Rattle.core.specs.Traits.Cmp use is_eq
+from Rattle.kixel_net.types use path-Path as Path
+from Rattle.origin_route.specs.Pick use only
+from Rattle.origin_route.types use route-Route as Route
+from Rattle.origin_table.specs.Lemmas.Filed use by-text, only-altered, only-lent, only-none, only-then, same-path
+from Rattle.origin_table.specs.Table use IsFew, IsPruned, Node, OnlyAt, at, kept_at, or_empty, path_cmp, routes
+from Rattle.origin_table.types use table-Table as Table
+from Rattle.std.specs.Collections.BTree use BTreeMap, Lends, lookup
+from RattleGenerated.Prelude use None, Option, Some, length
+from RattleOwnership.References use MutValue, RefValue
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub only-lends : {V : Type 0} (old new : BTreeMap Path V) (path : Path) (found : Option (MutValue V)) → Lends path_cmp old new (path_cmp path) found
+    → OnlyAt path.text old new
+only-lends old new path None lent = only-none path.text old new lent.1
+only-lends old new path (Some it) lent = only-lent old new path it lent
+
+-- ---- Both maps that say how many there are
+
+abbrev pub Both : (text : List ℕ) (old new : Table) → Type 0
+Both text old new = OnlyAt text old.nodes new.nodes × OnlyAt text old.withdrawn new.withdrawn
+
+pub both-same : (text : List ℕ) (old new : Table) → new.nodes ≡ old.nodes → new.withdrawn ≡ old.withdrawn → Both text old new
+both-same text old new nodes kept = (only-none text old.nodes new.nodes nodes, only-none text old.withdrawn new.withdrawn kept)
+
+pub both-then : (text : List ℕ) (old mid new : Table) → Both text old mid → Both text mid new → Both text old new
+both-then text old mid new one two = (
+    only-then text old.nodes mid.nodes new.nodes one.0 two.0,
+    only-then text old.withdrawn mid.withdrawn new.withdrawn one.1 two.1)
+
+pub few-still : (text : List ℕ) (old new : Table) → Both text old new → IsFew (at new.nodes text) (kept_at new text) → IsPruned old → IsPruned new
+few-still text old new (nodes, kept) here was path = by_bool (is_eq (path_cmp path (record { text = text })))
+    (λ same. subst (λ (it : List ℕ). IsFew (at new.nodes it) (kept_at new it)) (sym (same-path path (record { text = text }) (tied (path_cmp path (record { text = text })) same))) here)
+    (λ apart.
+      let at-other : at new.nodes path.text ≡ at old.nodes path.text = ap (λ (it : Option Node). routes (or_empty it))
+            (by-text path new.nodes ∙ nodes path apart ∙ sym (by-text path old.nodes)) in
+      let kept-other : kept_at new path.text ≡ kept_at old path.text = by-text path new.withdrawn ∙ kept path apart ∙ sym (by-text path old.withdrawn) in
+      subst (λ here. IsFew here (kept_at new path.text)) (sym at-other) (subst (IsFew (at old.nodes path.text)) (sym kept-other) (was path)))
+
+-- ---- Those that a reader may use
+
+pub only-fewer : (is : Route → Bool) (all : List (RefValue Route)) → length (only is all) ≤ length all
+only-fewer is [] = omega
+only-fewer is (first ∷ rest) = by (is first.now) (only-fewer is rest)
+  where
+    by : (it : Bool) → length (only is rest) ≤ length rest → length (cond it (first ∷ only is rest) (only is rest)) ≤ length (first ∷ rest)
+    by true after = omega after
+    by false after = omega after

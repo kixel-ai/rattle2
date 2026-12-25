@@ -2,7 +2,7 @@
 from Prim.Native.Nat use ℕ, ◌^◌, ◌<◌
 from Rattle.snek_file.types use
     checks-Checked as Checked, entry-Entry as Entry, entry-Foreign as Foreign, entry-Js as Js, entry-Rs as Rs, entry-Wanted as Wanted, root-Pin as Pin,
-    root-Root as Root
+    root-Root as Root, sources-File as File
 from Rattle.snek_tables.specs.Keys use Bytes, Ref, is_hex
 from Rattle.snek_tables.specs.Lemmas.Paths use IsBetween
 from Rattle.snek_tables.specs.Places use Heads, Sets, ref
@@ -104,6 +104,10 @@ NamesPin lines pin =
       ⊎ Heads lines [ ref (bytes "oracle"), ref (bytes "files"), pin ]
       ⊎ Sets lines (named [ bytes "rs", bytes "benches" ]) (ref (bytes "checkout")) (Text pin)
 
+-- The crate ports this file.
+abbrev pub Ports : List Line → File → Type 0
+Ports lines it = Sets lines [ ref (bytes "oracle"), ref (bytes "files"), it.pin ] it.path (Text it.hash)
+
 abbrev pub Neither : {A B : Type 0} → Option A → Option B → Type 0
 Neither (Some _) (Some _) = ⊥
 Neither _ _ = ⊤
@@ -131,7 +135,7 @@ CrateIs lines it =
     TextsAt lines [] (bytes "deps") it.entry.deps × RsIs lines it.entry.rs × CIs lines it.entry.c × JsIs lines it.entry.js
       × ForeignIs lines it.entry.foreign
       × TextAt lines [ bytes "oracle" ] (bytes "answers") it.entry.answers × KeysAt lines [ bytes "rs", bytes "stand-ins" ] it.stand_ins
-      × ((pin : Ref) → Has pin it.pins ↔ NamesPin lines pin)
+      × ((pin : Ref) → Has pin it.pins ↔ NamesPin lines pin) × ((file : File) → Has file it.ported ↔ Ports lines file)
       × Neither it.entry.rs it.entry.foreign × Neither it.entry.c it.entry.rs × Neither it.entry.c it.entry.foreign
       × JsFits it.entry it.entry.js
       × AreBelow it.entry.foreign × IfBelow it.entry.answers × HasOneValue lines

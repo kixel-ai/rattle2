@@ -1,5 +1,6 @@
 //! What both are asked, as `rattle/snek_maker/src/replay.rt` reads it, and what `snek` answers, as that writes it.
 
+use crate::checkout;
 use crate::plan::{
     self, Aim, Claim, Crate, From, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools,
 };
@@ -359,10 +360,7 @@ impl World {
     }
 
     pub fn manifest(&self) -> Manifest {
-        let root = toml::from_str(&self.root).expect("the root's file");
-        let entries = self.entries.iter();
-        let entries = entries.map(|it| (it.0.clone(), toml::from_str(it.1).expect("a crate's")));
-        Manifest::new(root, entries.collect::<Vec<_>>()).expect("a manifest")
+        checkout::manifest(&self.root, &self.entries)
     }
 
     pub fn made(&self) -> Made {
@@ -386,14 +384,7 @@ impl World {
         for it in &self.added {
             let mut crates = it.crates.clone();
             if !it.has_own {
-                let mut before = Vec::new();
-                let last = crates.len().saturating_sub(1);
-                for (index, one) in crates.iter_mut().enumerate() {
-                    let folder = one.folder.strip_prefix("rattle/");
-                    let folder = folder.filter(|it| index != last && manifest.has(it));
-                    one.below = manifest.seen(folder, before.clone());
-                    before.push(one.name().to_owned());
-                }
+                checkout::fill(&manifest, &mut crates);
             }
             let printing = it.printing.as_ref();
             let done = plan.add(&crates, &it.mode, &self.logic, &self.tools, printing);

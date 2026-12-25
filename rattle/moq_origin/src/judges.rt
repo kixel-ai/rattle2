@@ -1,0 +1,115 @@
+//! What finds a route or a stream silent, for Rust.
+
+use kixel_net::Path;
+use origin_judge::lag::{Debt, Extent, Lag, Owed, budget};
+use origin_judge::rival::{Asked, Call, Finding, Judge, Probe};
+
+use crate::routes::{Routes, Sight, horizon, identity};
+
+/// A track of the stream that somebody reads, as [`Probe`].
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Sample {
+    pub id: u64,
+    pub sight: Sight,
+    /// What its readers ask for, where the largest number is no limit.
+    pub widest: u64,
+    pub extent: Option<Extent>,
+    pub owes: bool,
+    pub swept: u64,
+    pub is_heard: bool,
+    pub is_news: bool,
+}
+
+/// What a judge finds, as [`Finding`].
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub enum Verdict {
+    /// This stream goes on, and the one that has the path doesn't. A session may have made up its name.
+    Silent(String, bool),
+    Ask(u64),
+    Until(u64),
+    Nothing,
+}
+
+/// The stream that a judge watches.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Other {
+    pub route: u64,
+    pub identity: String,
+    pub is_minted: bool,
+    pub asked: Asked,
+}
+
+fn probe(sample: Sample) -> Option<Probe> {
+    let Sample { id, sight, widest, extent, owes, swept, is_heard, is_news } = sample;
+    Some(Probe { id, horizon: horizon(sight)?, budget: budget(widest), reach: extent, owes, swept, is_heard, is_news })
+}
+
+/// What a standby's copy has to be asked about.
+pub fn owed(lag: &Lag) -> Vec<Owed> {
+    lag.owed().to_vec()
+}
+
+/// What it says of each of them.
+pub fn settle(lag: &mut Lag, debts: Vec<Debt>) {
+    lag.settle(&debts);
+}
+
+impl Routes {
+    /// Starts the judge of a stream at a path.
+    pub fn judge(&mut self, path: &str, of: (&str, bool)) -> Option<u64> {
+        let judge = Judge::new(Path::new(path).ok()?, identity(of.0, of.1)?);
+        let id = self.next_judge;
+        self.next_judge = id.saturating_add(1);
+        self.judges.insert(id, judge);
+        Some(id)
+    }
+
+    pub fn judge_ended(&mut self, id: u64) {
+        self.judges.remove(&id);
+    }
+
+    /// The table changed at the judge's path or above it.
+    pub fn judge_selects(&mut self, id: u64, now: u64) {
+        if let Some(judge) = self.judges.get_mut(&id) {
+            judge.select(&self.table, now);
+        }
+    }
+
+    /// What it finds by these, and what each one's standby has to do.
+    pub fn judge_looks(&mut self, id: u64, samples: Vec<Sample>, now: u64) -> Option<(Verdict, Vec<Call>)> {
+        let mut probes = Vec::new();
+        'samples: for sample in &samples {
+            probes.push(probe(*sample)?);
+        }
+        let mut calls = Vec::new();
+        let verdict = match self.judges.get_mut(&id)?.look(&self.table, &probes, now, &mut calls) {
+            Finding::Silent(live) => Verdict::Silent(live.as_str().to_string(), live.is_minted()),
+            Finding::Ask(route) => Verdict::Ask(route),
+            Finding::Until(at) => Verdict::Until(at),
+            Finding::Nothing => Verdict::Nothing,
+        };
+        Some((verdict, calls))
+    }
+
+    /// The rival's route has a source or not, or that source has closed.
+    pub fn judge_answered(&mut self, id: u64, has_source: bool) {
+        if let Some(judge) = self.judges.get_mut(&id) {
+            judge.answered(has_source);
+        }
+    }
+
+    /// Whether the answer of a route that had this stream when it was asked comes too late.
+    pub fn is_judge_late(&self, id: u64, route: u64, asked: (&str, bool)) -> Option<bool> {
+        Some(self.judges.get(&id)?.is_late(&self.table, route, &identity(asked.0, asked.1)?))
+    }
+
+    pub fn rival(&self, id: u64) -> Option<Other> {
+        let (rival, asked) = self.judges.get(&id)?.rival()?;
+        Some(Other {
+            route: rival.route,
+            identity: rival.identity.as_str().to_string(),
+            is_minted: rival.identity.is_minted(),
+            asked,
+        })
+    }
+}

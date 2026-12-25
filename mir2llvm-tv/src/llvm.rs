@@ -181,6 +181,8 @@ pub struct Global {
     pub is_constant: bool,
     pub is_thread_local: bool,
     pub initial: Vec<Initial>,
+    /// LLVM puts each part where its type may be, and not right after the last one.
+    pub is_padded: bool,
     pub align: u64,
 }
 
@@ -349,11 +351,6 @@ impl Reader<'_> {
 
     fn ty(&mut self) -> Result<Ty> {
         if self.takes("<") {
-            if self.takes("{") {
-                let parts = self.types("}")?;
-                self.wants(">")?;
-                return Ok(Ty::Struct(parts));
-            }
             let count = self.count()?;
             self.wants("x")?;
             let lane = self.ty()?;
@@ -834,16 +831,21 @@ impl Reader<'_> {
         })
     }
 
-    fn initial(&mut self) -> Result<Vec<Initial>> {
+    /// A global's parts, and whether LLVM pads them.
+    fn initial(&mut self) -> Result<(Vec<Initial>, bool)> {
+        let is_packed = self.takes("<");
         let types = match self.ty()? {
             Ty::Struct(types) => types,
-            Ty::Bytes(count) => {
+            Ty::Bytes(count) if !is_packed => {
                 self.wants("zeroinitializer")?;
-                return Ok(vec![Initial::Zeros(count)]);
+                return Ok((vec![Initial::Zeros(count)], false));
             }
             it => return Err(format!("no rule for a global of {it:?}")),
         };
-        let is_packed = self.takes("<");
+        if is_packed {
+            self.wants(">")?;
+            self.wants("<")?;
+        }
         self.wants("{")?;
         let mut parts = Vec::new();
         for ty in types {
@@ -885,7 +887,7 @@ impl Reader<'_> {
         if is_packed {
             self.wants(">")?;
         }
-        Ok(parts)
+        Ok((parts, !is_packed))
     }
 }
 
@@ -894,6 +896,18 @@ pub fn stored_bytes(ty: &Ty) -> Result<u64> {
     Ok(match ty {
         Ty::Bytes(count) => *count,
         _ => (u64::from(ty.lane_bits()?) * u64::from(ty.lanes().unwrap_or(1))).div_ceil(8),
+    })
+}
+
+/// The alignment that a load or a store has if it names none.
+pub fn own_align(ty: &Ty) -> Result<u64> {
+    let lane =
+        |ty: &Ty| -> Result<u64> { Ok(u64::from(ty.lane_bits()?).div_ceil(8).next_power_of_two()) };
+    Ok(match ty {
+        Ty::Bytes(_) => 1,
+        // At least that: LLVM packs lanes of single bits.
+        Ty::Vector(count, own) => (lane(own)? * u64::from(*count)).next_power_of_two(),
+        _ => lane(ty)?,
     })
 }
 
@@ -1011,9 +1025,16 @@ fn body<'l>(
 ) -> Result<()> {
     let mut defined: std::collections::HashSet<usize> =
         function.parameters.iter().map(|it| it.register).collect();
+    let (mut has_tail, mut has_alloca) = (false, false);
     for (number, line) in lines {
         let place = |error: String| format!("line {}: {error}: {line}", number + 1);
         if line == "}" {
+            if has_tail && has_alloca {
+                let name = &function.name;
+                return Err(format!(
+                    "no rule for a `tail` call beside an `alloca`, in {name}"
+                ));
+            }
             function.registers = registers.len();
             return Ok(());
         }
@@ -1040,7 +1061,10 @@ fn body<'l>(
             }
             result = Some(own);
         }
+        // It says that the callee touches no `alloca` of this function.
+        has_tail |= reader.peek() == Some(&Token::Word("tail".into()));
         let does = reader.instruction().map_err(place)?;
+        has_alloca |= matches!(does, Instruction::Alloca(..));
         reader.ends().map_err(place)?;
         let block = function.blocks.last_mut();
         block
@@ -1071,7 +1095,7 @@ fn global(line: &str) -> Result<(String, Global)> {
     if !is_constant {
         reader.wants("global")?;
     }
-    let initial = reader.initial()?;
+    let (initial, is_padded) = reader.initial()?;
     // Without one it has its type's own.
     let align = reader.align()?.unwrap_or(1);
     reader.ends()?;
@@ -1079,6 +1103,7 @@ fn global(line: &str) -> Result<(String, Global)> {
         is_constant,
         is_thread_local,
         initial,
+        is_padded,
         align,
     };
     Ok((name, global))

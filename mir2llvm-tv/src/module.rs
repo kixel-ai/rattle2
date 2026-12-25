@@ -46,8 +46,13 @@ pub struct Table<'p> {
     pub trait_name: String,
     pub part: Option<usize>,
     pub numbers: Vec<u128>,
+    pub way: Way<'p>,
+}
+
+pub enum Way<'p> {
     /// The body of a `with_witness`, and what its terms are outside of it.
-    pub opened: Option<(&'p Opened, Environment)>,
+    Opened(&'p Opened, Environment),
+    Dispatch(Purpose),
 }
 
 /// What came of a function.
@@ -456,7 +461,11 @@ impl<'p> Module<'p> {
             Initial::Number(64, shape.size.into()),
             Initial::Number(64, shape.align.into()),
         ];
-        match global.initial == expected && global.is_constant && !global.is_thread_local {
+        match global.initial == expected
+            && global.is_padded
+            && global.is_constant
+            && !global.is_thread_local
+        {
             true => Ok(nothing()),
             false => failed(format!("{name} isn't what its type needs")),
         }
@@ -489,18 +498,27 @@ impl<'p> Module<'p> {
                 if self.types.trait_of(witness)? != it.trait_name {
                     continue;
                 }
-                if let Some((body, outside)) = &it.opened {
-                    let mut environment = outside.clone();
-                    environment.push(Ok(witness));
-                    self.types.add_terms(&body.terms, &mut environment, 0);
-                    if !arms::fits(
-                        &mut self.types,
-                        &mut HashSet::new(),
-                        &body.body,
-                        &environment,
-                    ) {
-                        continue;
+                let gets_there = match &it.way {
+                    Way::Opened(body, outside) => {
+                        let mut environment = outside.clone();
+                        environment.push(Ok(witness));
+                        self.types.add_terms(&body.terms, &mut environment, 0);
+                        let mut seen = HashSet::new();
+                        arms::fits(&mut self.types, &mut seen, &body.body, &environment)
                     }
+                    // A call with other types would be undefined.
+                    Way::Dispatch(Purpose::Call(index, more, types, result)) => {
+                        let (path, arguments) =
+                            self.types.method(witness, &it.trait_name, *index, more)?;
+                        let (own, own_result) = self.types_of(&path, &arguments)?;
+                        own.len() == types.len()
+                            && self.are_same(own_result, *result)
+                            && own.iter().zip(types).all(|(a, b)| self.are_same(*a, *b))
+                    }
+                    Way::Dispatch(_) => true,
+                };
+                if !gets_there {
+                    continue;
                 }
                 return failed(format!(
                     "a `dyn` of {} has no case for the table {number}",
@@ -584,38 +602,11 @@ impl<'p> Module<'p> {
             }
             obligations = walk.obligations;
         }
-        // One whose method has other types would be undefined to call, so its table is never there.
-        let mut all: Vec<(u128, Id)> = Vec::new();
-        for (&number, &table) in &self.tables {
-            all.push((number, table));
-        }
-        if let Purpose::Call(index, more, types, result) = purpose {
-            for (number, table) in all {
-                let witness = match part {
-                    None => table,
-                    Some(part) => match self.types.part(table, part, 0) {
-                        Ok(it) if matches!(self.types.get(it), Type::Witness(..)) => it,
-                        _ => continue,
-                    },
-                };
-                if numbers.contains(&number) || self.types.trait_of(witness)? != trait_name {
-                    continue;
-                }
-                let (path, arguments) = self.types.method(witness, trait_name, *index, more)?;
-                let (own, own_result) = self.types_of(&path, &arguments)?;
-                let is_fine = own.len() == types.len()
-                    && self.are_same(own_result, *result)
-                    && own.iter().zip(types).all(|(a, b)| self.are_same(*a, *b));
-                if !is_fine {
-                    numbers.push(number);
-                }
-            }
-        }
         self.opens(Table {
             trait_name: trait_name.into(),
             part,
             numbers,
-            opened: None,
+            way: Way::Dispatch(purpose.clone()),
         });
         Ok(Checked { obligations })
     }
@@ -648,6 +639,9 @@ impl<'p> Module<'p> {
             symbols: BTreeMap::new(),
         };
         self.initial(&item.initial, &environment, 0, &mut image)?;
+        if global.is_padded {
+            return failed(format!("LLVM pads between the parts of {name}"));
+        }
         let mut at = 0;
         for it in &global.initial {
             let bytes = match it {

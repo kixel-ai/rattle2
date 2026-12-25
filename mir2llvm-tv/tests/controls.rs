@@ -167,6 +167,53 @@ fn noalias_on_equal_pointers() {
     );
 }
 
+/// Without an alignment, LLVM takes the type's own.
+#[test]
+fn an_alignment_that_is_gone() {
+    catches(
+        "fn t::f(_0: non_null) -> u32 { let _1: u32 _1 = load *(_0: u32).unaligned return _1 }",
+        "ptr %a0, align 1",
+        "ptr %a0",
+        "aligned to 4",
+    );
+}
+
+/// The tag is in the middle of a type that is aligned to 4. If it were taken to be aligned to 8, then nothing after it would be checked,
+/// as the field before it says otherwise.
+#[test]
+fn a_tag_that_is_aligned_to_less() {
+    catches(
+        "fn t::f(_0: non_null) -> u32 {
+           term t0 = t::Own
+           let _1: u32 let _2: u64
+           _2 = load *(_0: t0).0.0
+           _1 = variant_at *(_0: t0)
+           return _1
+         }
+         type t::Pair { variant(u32, u32) valid 0 99 }
+         type t::Own { term t0 = t::Pair variant(u64, u32, t0) variant() }",
+        "align 1",
+        "align 8",
+        "aligned to 8",
+    );
+}
+
+#[test]
+fn a_memcpy_between_places_that_overlap() {
+    catches(
+        "fn t::f(_0: non_null, _1: non_null) -> u32 {
+           term t0 = [u64; 8]
+           let _2: t0
+           _2 = load *(_0: t0)
+           store *(_1: t0) = _2
+           return 0:u32
+         }",
+        "ptr align 8 %a1, ptr align 8 %v1",
+        "ptr align 8 %a1, ptr align 8 %a0",
+        "overlap",
+    );
+}
+
 /// The three words of an array, added up. An induction over the rounds has to see each of these.
 const LOOP: &str = "fn t::f(_0: non_null) -> u32 {
    term t0 = [u32; 3]
@@ -227,6 +274,12 @@ fn what_has_no_rule() {
     let why = walk(mir, &odd, &["t::f".to_string()]).expect_err("nobody knows it");
     assert!(why.contains("`frobnicate`"), "{why}");
     let odd = module.replace(
+        "  %v1 = call fastcc",
+        "  %v0 = alloca i32, align 4\n  %v1 = tail call fastcc",
+    );
+    let why = walk(mir, &odd, &["t::f".to_string()]).expect_err("the callee may touch it");
+    assert!(why.contains("`tail`"), "{why}");
+    let odd = module.replace(
         "; t::f",
         "@stray = internal global [4 x i8] zeroinitializer, align 4\n; t::f",
     );
@@ -236,4 +289,21 @@ fn what_has_no_rule() {
         .find(|it| it.name == "stray")
         .expect("it is there");
     assert_eq!(found.kind, Kind::Unreached, "{found:?}");
+}
+
+/// LLVM pads a struct that isn't packed, so the same parts are elsewhere.
+#[test]
+fn a_table_without_its_padding() {
+    let mir = "fn t::f() -> non_null { term t0 = impl \"t::Own\" let _0: non_null _0 = table_pointer t0 return _0 }
+               impl \"t::Own\" { trait t::Trait term t0 = u32 part t0 }";
+    let module = translate(mir);
+    for it in verdicts(mir, &module) {
+        assert_eq!(it.kind, Kind::Validated, "{it:?}\n{module}");
+    }
+    let wrong = module.replace("{ i32, i64, i64 } {", "<{ i32, i64, i64 }> <{");
+    let wrong = wrong.replace("i64 4, i64 4 }", "i64 4, i64 4 }>");
+    let all = verdicts(mir, &wrong);
+    let found = all.iter().find(|it| it.kind == Kind::Failed);
+    let found = found.expect("the size is at another offset");
+    assert!(found.name.starts_with("table."), "{found:?}");
 }

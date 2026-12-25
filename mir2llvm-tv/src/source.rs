@@ -269,8 +269,11 @@ impl Walk<'_, '_> {
                 })?;
                 if let Some((pointer, size)) = read {
                     self.touches(state, None, pointer, size);
-                    if !place.is_unaligned {
-                        self.given_aligned(state, pointer, size.min(8))?;
+                    // A tag among a struct's valid numbers may be aligned to less than its size.
+                    let shape = self.shape(place.ty)?;
+                    let is_aligned = shape.align >= size && shape.tag.0.is_multiple_of(size);
+                    if !place.is_unaligned && is_aligned && size <= 8 {
+                        self.given_aligned(state, pointer, size)?;
                     }
                 }
                 Value::Scalar(it)

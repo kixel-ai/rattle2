@@ -6,7 +6,7 @@
 //! whole of the loop's invariant, and an induction over the times that a program gets there.
 
 use crate::llvm::{Instruction, Line, Operand as Llvm, Order as Ordering, Ty as Type_};
-use crate::module::{Module, Purpose, Symbol, Table};
+use crate::module::{Module, Purpose, Symbol, Table, Way};
 use crate::rope::{Piece, Rope};
 use crate::source::{Address, Witness};
 use crate::term::T;
@@ -989,7 +989,7 @@ impl<'m, 'p> Walk<'m, 'p> {
             trait_name: opened.trait_name.clone(),
             part: None,
             numbers: cases.iter().map(|it| it.0).collect(),
-            opened: Some((opened, self.environment.clone())),
+            way: Way::Opened(opened, self.environment.clone()),
         });
         self.joins(ways, label)
     }

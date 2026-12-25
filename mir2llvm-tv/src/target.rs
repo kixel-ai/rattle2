@@ -1,6 +1,6 @@
 //! What LLVM's instructions do, by its language reference. Those that nothing else can see run here, until one that can be seen comes.
 
-use crate::llvm::{Argument, Instruction, Line, Operand, Ty, stored_bytes};
+use crate::llvm::{Argument, Instruction, Line, Operand, Ty, own_align, stored_bytes};
 use crate::rope::{Piece, Rope};
 use crate::term::{Arithmetic, Count, Float, Op, T};
 use crate::walk::{Private, Reg, State, Step, Stop, Walk, failed};
@@ -214,7 +214,8 @@ impl<'p> Walk<'_, 'p> {
                 {
                     return Err("writing bits that fill no byte".into());
                 }
-                self.reaches(state, to, bytes.len(), align.unwrap_or(1), true)?;
+                let align = align.map_or_else(|| own_align(ty), Ok)?;
+                self.reaches(state, to, bytes.len(), align, true)?;
                 Ok(Write { to, bytes })
             }
             Instruction::Call {
@@ -235,11 +236,32 @@ impl<'p> Walk<'_, 'p> {
                 } else {
                     self.copied(state, &arguments[1], size)?
                 };
+                if name.starts_with("llvm.memcpy")
+                    && let Reg::Term(from) =
+                        self.operand(state, &Ty::Pointer, &arguments[1].value.1)?
+                {
+                    let is_fine = self.are_apart(from, to, size);
+                    self.must(state, is_fine, &|| {
+                        "`memcpy` between places that don't overlap".into()
+                    });
+                }
                 self.reaches(state, to, size, arguments[0].align, true)?;
                 Ok(Write { to, bytes })
             }
             _ => failed("LLVM doesn't write where MIR does"),
         }
+    }
+
+    /// Whether two places of this size are one or share no byte.
+    fn are_apart(&mut self, a: T, b: T, size: u64) -> T {
+        let size = self.m.terms.number(size);
+        let [after, before] = [(a, b), (b, a)].map(|(a, b)| {
+            let distance = self.m.terms.sub(a, b);
+            self.m.terms.at_most(false, size, distance)
+        });
+        let is_apart = self.m.terms.and(after, before);
+        let is_one = self.m.terms.equal(a, b);
+        self.m.terms.or(is_one, is_apart)
     }
 
     fn filled(&mut self, state: &mut State, arguments: &[Argument], size: u64) -> Step<Rope> {
@@ -322,7 +344,7 @@ impl<'p> Walk<'_, 'p> {
                 nonnull,
             } => {
                 let size = stored_bytes(ty)?;
-                let align = align.unwrap_or(1);
+                let align = align.map_or_else(|| own_align(ty), Ok)?;
                 let bytes = match self.operand(state, &Ty::Pointer, from)? {
                     Reg::Private(it) => self.read_private(state, &it, size, align)?,
                     Reg::Term(it) => {
@@ -349,7 +371,8 @@ impl<'p> Walk<'_, 'p> {
                 };
                 let it = self.operand(state, ty, value)?;
                 let bytes = self.bytes_of(ty, &it)?;
-                self.write_private(state, &to, bytes, align.unwrap_or(1))?;
+                let align = align.map_or_else(|| own_align(ty), Ok)?;
+                self.write_private(state, &to, bytes, align)?;
             }
             Instruction::Step(size, from, index) => {
                 let index = self.number(state, &Ty::Int(64), index)?;

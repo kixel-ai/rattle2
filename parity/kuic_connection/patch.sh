@@ -74,6 +74,12 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace connection/spaces.rs $'\t) -> bool {\n\t\tif !ack_eliciting {\n' $'\t) -> bool {\n\t\tlet marked = std::mem::take(&mut self.marked);\n\t\tself.immediate_ack_required |= marked && ack_eliciting;\n\t\tif !ack_eliciting {\n'
 	# Once a server confirms the handshake, what it already sent in 1-RTT has its probe timeout, and not only after the next packet.
 	replace connection/mod.rs $'\t\t\t\tself.state.establish();\n' $'\t\t\t\tself.state.establish();\n\t\t\t\tif self.side.is_server() {\n\t\t\t\t\tself.set_loss_detection_timer(now, path);\n\t\t\t\t}\n'
+	# Keys change only as RFC 9001, section 6.1, allows: once the handshake is confirmed, and the peer acknowledged a packet of this phase.
+	replace connection/mod.rs $'\t\tself.update_keys(None, false);\n\t\ttrue\n' $'\t\tif self.spaces[SpaceId::Handshake].crypto.is_some()\n\t\t\t|| self.paths[R::ZERO].spaces.data.largest_acked_packet.is_none_or(|acked| acked < self.rng.phase_start)\n\t\t{\n\t\t\treturn false;\n\t\t}\n\t\tself.update_keys(None, false);\n\t\ttrue\n'
+	replace connection/mod.rs $'\t\tif !self.state.is_established() {\n\t\t\tdebug!("ignoring forced' $'\t\tif self.state.is_handshake() {\n\t\t\tdebug!("ignoring forced'
+	replace connection/mod.rs $'\t\ttrace!("executing key update");\n' $'\t\ttrace!("executing key update");\n\t\tself.rng.phase_start = self.paths[R::ZERO].spaces.data.next_packet_number;\n'
+	# The port closes in time to seal that with the same key.
+	replace connection/packet_builder.rs $'\t\t// Only a space with keys sends, which no discard has freed\n' $'\t\tif !conn.state.is_closed() && super::edge::is_last_seal(conn, space_id) {\n\t\t\tsuper::edge::differs("a key has no seal left but that of a close");\n\t\t}\n\n\t\t// Only a space with keys sends, which no discard has freed\n'
 	# A datagram is one read, however many packets it has.
 	replace connection/mod.rs $'\t\tself.stats.udp_rx.ios += 1;\n' ''
 	replace connection/mod.rs $'\t\tself.stats.udp_rx.datagrams += 1;\n' $'\t\tself.stats.udp_rx.datagrams += 1;\n\t\tself.stats.udp_rx.ios += 1;\n'

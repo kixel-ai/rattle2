@@ -259,13 +259,17 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         }
         let read = self.core.finish_data(packet, now, self.parts.frequency.max_ack_delay(), self.arrivals.as_mut());
         self.parts.streams.queue_max_streams(&mut self.parts.packets.data.pending);
-        if let Some(lost) = close {
-            return Err(lost);
-        }
+        // A peer that says goodbye from another address gets the answer there.
         if read.is_newest && !read.probes && self.names.may_move && !self.core.route().is_at(arrived.remote, arrived.local) {
             if let Err(error) = self.migrate(now, &arrived) {
-                return Err(Lost::Fault(error));
+                return Err(match close {
+                    Some(lost) => lost,
+                    None => Lost::Fault(error),
+                });
             }
+        }
+        if let Some(lost) = close {
+            return Err(lost);
         }
         self.core.on_heard(now, arrived.remote);
         Ok(())

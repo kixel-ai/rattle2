@@ -239,7 +239,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     pub fn update_keys(&mut self) -> bool
         ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
-        self.core.update_keys(&mut self.session)
+        self.core.life().state().is_established() && self.core.update_keys(&mut self.session)
     }
 
     /// Queues a datagram, for which others that wait may go. Says whether it's still there after that, or None if it's too long for the path,

@@ -75,7 +75,7 @@ fn show(
         let shown: Vec<String> = words[from..to]
             .iter()
             .enumerate()
-            .filter(|(at, _)| *at < 70 || (from + at).abs_diff(same) < 20)
+            .filter(|(at, _)| *at < 70 || (from + at).abs_diff(same) < 20 || from + at + 40 >= to)
             .map(|(at, word)| match from + at == same {
                 true => format!("[{at}:]>>{word}<<"),
                 false => word.to_string(),

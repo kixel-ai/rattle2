@@ -467,7 +467,9 @@ impl End {
             20 => {
                 if let Some(it) = self.writes.get(a as usize % self.writes.len().max(1)) {
                     let id = it.id;
-                    match self.conn.observe_acks(id, b as u64 * 16) {
+                    // `kuic` has no offset beyond what was written.
+                    let offset = self.conn.progress(id).offset.min(b as u64 * 16);
+                    match self.conn.observe_acks(id, offset) {
                         Some(report) => hash.report(&report),
                         None => hash.word(0),
                     }

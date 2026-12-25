@@ -77,6 +77,14 @@ pub(crate) fn differs(cause: &'static str) {
     with_log(|log| log.causes.push((log.words.len(), cause)));
 }
 
+/// Whether the port seals nothing more with a key but a close.
+pub(super) fn is_last_seal<R: super::route::Route>(conn: &Conn<R>, space: SpaceId) -> bool {
+    let of = &conn.spaces[space];
+    let Some(keys) = &of.crypto else { return false };
+    let few = if space == SpaceId::Data { 2 } else { 1 };
+    of.sent_with_keys + few >= keys.packet.local.confidentiality_limit()
+}
+
 /// The send window counts the port's slabs, without which the two write different amounts once it is full.
 pub(super) fn counts_slabs() -> bool {
     true
@@ -873,7 +881,7 @@ impl Connection {
     }
 
     pub fn update_keys(&mut self) -> bool {
-        self.conn.force_key_update()
+        self.conn.state.is_established() && self.conn.force_key_update()
     }
 
     pub fn set_limits(&mut self, from: Limits) -> Result<(), Invalid> {

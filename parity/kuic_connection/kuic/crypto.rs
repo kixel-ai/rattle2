@@ -232,6 +232,8 @@ pub(crate) struct Rng {
     tickets: u8,
     /// How many packets came to the connection since it closed, which only has its random numbers to itself.
     late: u64,
+    /// Our first number in the key phase of now, or one below it that no packet has.
+    pub(in crate::connection) phase_start: u64,
 }
 
 impl Rng {
@@ -241,6 +243,7 @@ impl Rng {
             draw: Draw(u64::from_le_bytes(first)),
             tickets: u8::MAX,
             late: 0,
+            phase_start: 0,
         }
     }
 

@@ -26,7 +26,6 @@ exports = [
   "hls_export::export::groups",
   "hls_export::export::groups_at",
   "hls_export::export::has_our_rules",
-  "hls_export::export::hold_back",
   "hls_export::export::include_uri",
   "hls_export::export::manifest",
   "hls_export::export::multivariant",

@@ -6,7 +6,7 @@ from Rattle.hls_export.types use
     Open, Refused, Unannounced, Unnamed, Unserved
 from Rattle.hls_playlist.types use master-Kind as Kind, Audio, Video
 from Rattle.hls_window.types use window-Phase as Phase, Ended, Failed, Live
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, ltb, max, min, not, true, ◌&&◌, ◌||◌, ◌∷◌, ◌≡◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, ltb, min, not, true, ◌&&◌, ◌||◌, ◌∷◌, ◌≡◌
 
 -- ---- One rendition
 
@@ -172,9 +172,3 @@ or_depth _ (Some least) = least
 abbrev pub presentation : (catalog : Phase) (depth : ℕ) (has_start : Bool) → List Added → Presentation
 presentation catalog depth has_start all = cond (is_failed catalog || (any fails all && not (any answers all))) Refused
     (cond (not (any has_segments all) || (any gets_more all && not has_start)) Nothing (Of (or_depth depth (least all)) (not (any gets_more all))))
-
--- ---- What renditions share
-
-abbrev pub longest : List ℕ → ℕ
-longest [] = 0
-longest (it ∷ rest) = max it (longest rest)

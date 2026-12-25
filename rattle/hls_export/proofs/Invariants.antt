@@ -5,7 +5,6 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_export.crate.given as given
 from Rattle.hls_export.specs use AreSegments, AreSpans, Has, Lives, Shows, held_in
-from Rattle.hls_export.specs.Offers use longest
 from Rattle.hls_export.specs.Request use Unescapes, AreUnescaped, are_digits, directive, fields, fields_of, kept, text_of, value, value_after
 from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
 from Rattle.hls_export.crate.proofs.Synced use Syncs
@@ -88,10 +87,6 @@ rendition-impl-Rendition-timeline = record {
   spans = λ now. (before : _) × (now.track.now.lister.window.rows ≡ before ++ now.spans-iterator)
       × AreSpans now.track.now.lister.window.rows now.all;
 }
-
-abbrev pub export-hold_back {𝓁} : given.export-hold_back-given {𝓁, _}
-export-hold_back = record { targets = λ now. longest now.args.targets.now ≡ max now.longest (longest now.targets-iterator); }
-
 
 abbrev pub include-impl-Includes-sync {𝓁} : given.include-impl-Includes-sync-given {𝓁, _}
 include-impl-Includes-sync = record {

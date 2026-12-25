@@ -225,15 +225,15 @@ impl Broadcaster {
             return refusal(offer);
         }
         let listed = self.port_listed();
-        let mut targets = Vec::new();
+        let mut hold_back = 0;
         for it in listed.iter().map(|it| &**it).chain([rendition]) {
             let Some(target) = it.ask_port(port::Rendition::part_target_so_far) else {
                 return Answer::Apart;
             };
-            targets.push(target);
+            hold_back = hold_back.max(target);
         }
         let low_latency = port::LowLatency {
-            hold_back: port::hold_back(&targets),
+            hold_back,
             is_delta: query.is_some_and(port::takes_delta),
         };
         let clock = rendition.port_clock();

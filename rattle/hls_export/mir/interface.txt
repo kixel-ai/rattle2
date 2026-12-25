@@ -346,13 +346,6 @@ public_fn hls_export::export::report {
     parameter playlist "&mut Vec<u8>" "alloc::vec::Vec"
     clause "ensures"
 }
-public_fn hls_export::export::hold_back {
-    doc What `LowLatency` holds back: the longest `part_target_so_far` of the renditions that a player may switch between.
-    total
-    parameter targets "&[u128]"
-    result "u128"
-    clause "ensures"
-}
 public_fn hls_export::export::bit_rate {
     doc The bits per second of a segment that was served whole, with this many bytes. One that was cut short counts as long as the others
     doc are, so that it doesn't raise the `bandwidth` that the multivariant playlist has. Times are in nanoseconds.

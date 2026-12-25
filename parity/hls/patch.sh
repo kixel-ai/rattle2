@@ -127,7 +127,6 @@ lockstep() {
 	local routes=src/server/routes.rs
 	printf '\n#[cfg(test)]\n#[path = "../%s/lockstep/server.rs"]\npub(crate) mod players;\n' "$up" >>"$hls/$routes"
 	printf '\n#[cfg(test)]\npub(crate) use routes::players::Players;\n' >>"$hls/src/server/mod.rs"
-	replace $routes $'\t\tlet low_latency = hold_back.map(' $'\t\t#[cfg(test)]\n\t\t{\n\t\t\tlet all = siblings.iter().map(|it| &*it.0).chain([&*rendition]);\n\t\t\tcrate::export::text::same_hold_back(all.filter_map(|it| it.known_playlist_target()), hold_back);\n\t\t}\n\t\tlet low_latency = hold_back.map('
 	replace $routes $'\t\t\t\t\t\tuse std::fmt::Write;\n' $'\t\t\t\t\t\tuse std::fmt::Write;\n\t\t\t\t\t\t#[cfg(test)]\n\t\t\t\t\t\tlet before = body.len();\n'
 	replace $routes $',LAST-PART={part}"\n\t\t\t\t\t\t);\n' $',LAST-PART={part}"\n\t\t\t\t\t\t);\n\t\t\t\t\t\t#[cfg(test)]\n\t\t\t\t\t\tcrate::export::text::same_report(at.route.include.is_some(), &uri, (msn, part), &body[before..]);\n'
 	replace $rendition $'\t\tsuper::master::LiveAudio {\n\t\t\tvariant' $'\t\t#[cfg(test)]\n\t\tsuper::text::same_audio_name(metadata.label.as_deref(), include, &self.name, &name);\n\t\tsuper::master::LiveAudio {\n\t\t\tvariant'

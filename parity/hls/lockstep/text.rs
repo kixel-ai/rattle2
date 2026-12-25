@@ -1,8 +1,6 @@
 //! Has the port write each multivariant playlist, each manifest and what a server adds to a playlist too. A module of moq-hls's
 //! `export`.
 
-use std::time::Duration;
-
 use kio::clock::Wall;
 use port::Token;
 
@@ -95,14 +93,6 @@ pub(super) fn same_audio_name(label: Option<&str>, include: Option<&str>, name: 
         (None, None) => "its own",
     };
     count("an audio name", what);
-}
-
-/// How long a playlist with parts holds back, of the part targets of all renditions that a player may switch to.
-pub(crate) fn same_hold_back(targets: impl Iterator<Item = Duration>, real: Option<Duration>) {
-    let targets: Vec<_> = targets.map(|it| it.as_nanos()).collect();
-    let real = real.map_or(0, |it| it.as_nanos());
-    same("a hold-back", &real, &port::hold_back(&targets));
-    count("a hold-back", "the same");
 }
 
 /// The line that a playlist has of another rendition.

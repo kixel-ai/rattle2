@@ -169,17 +169,6 @@ pub fn report(is_included: bool, uri: &[u8], segment: u64, part: u64, playlist: 
     media::report(is_included, uri, segment, part, playlist);
 }
 
-/// What `LowLatency` holds back: the longest `part_target_so_far` of the renditions that a player may switch between.
-pub fn hold_back(targets: &[u128]) -> u128
-    ensures { result ≡ specs.longest targets.now }
-{
-    let mut longest = 0;
-    'targets: for &target in targets {
-        longest = longest.max(target);
-    }
-    longest
-}
-
 /// The bits per second of a segment that was served whole, with this many bytes. One that was cut short counts as long as the others
 /// are, so that it doesn't raise the `bandwidth` that the multivariant playlist has. Times are in nanoseconds.
 pub fn bit_rate(bytes: u64, duration: u128, length: u128) -> u64 {

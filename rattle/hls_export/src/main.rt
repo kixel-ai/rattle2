@@ -17,7 +17,7 @@ pub mod route;
 pub use clock::Clock;
 pub use counts::Counts;
 pub use export::{
-    Recorded, bit_rate, cut_groups, emit, groups, groups_at, has_our_rules, hold_back, include_uri, manifest, multivariant, part_groups,
+    Recorded, bit_rate, cut_groups, emit, groups, groups_at, has_our_rules, include_uri, manifest, multivariant, part_groups,
     recorded, rendition_uri, report, request, size, skip, source, timestamp, token,
 };
 pub use include::{Event, Included, Includes, Listing, Lookup, Reading, Share};

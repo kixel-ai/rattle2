@@ -1,12 +1,12 @@
 public_fn snek_schedule::replay::schedule {
-    doc Reads a plan, what a schedule has to know of each step, the policy and how many may run at once. None inside if that has no end.
+    doc Reads a plan, what a schedule has to know of each step, the policy and the budget. None inside if that has no end.
     total
     parameter reader "&mut Reader<'_>" "snek_ledger::replay::Reader"
     result "Option<Option<Schedule>>" "snek_schedule::schedule::Schedule"
 }
 public_fn snek_schedule::replay::replay {
     doc Does all that the bytes say to one schedule, up to the first thing that they don't say whole. After the plan come each step's rank
-    doc and whether it is reusable, the policy and how many may run at once. Then each is
+    doc and weight and whether it is reusable, the policy and the budget. Then each is
     doc
     doc - 0, for what is next,
     doc - 1 or 2 and a step, for what the cache has, with files for 1,
@@ -36,6 +36,8 @@ public_type snek_schedule::schedule::Kind {
     derive "Copy"
     field "rank" "usize" public
     doc Of those that could start, one with a lower rank does so first.
+    field "weight" "usize" public
+    doc How much of the budget it takes while it runs. It takes one at least, and all of it at most.
     field "is_reusable" "bool" public
     doc Whether another run may use what it made.
     send
@@ -133,27 +135,40 @@ public_type snek_schedule::schedule::Schedule {
     doc A plan on its way. What came of its steps is in the ledger, which says what that proves.
     derive "Drop"
     field "ledger" "Ledger" public invariant
-    field "kinds" "Vec<Kind>" public
+    field "kinds" "Vec<Kind>" public invariant
     doc One for each step.
     field "marks" "Vec<Mark>" public invariant
     field "policy" "Policy" public invariant
-    field "jobs" "usize" public invariant
-    doc How many steps may run at once.
+    field "budget" "usize" public invariant
+    doc How much may run at once, by weight.
     field "running" "usize" public invariant
+    doc How much does.
+    field "waiters" "Vec<Vec<usize>>" private invariant
+    doc For each step, those that read from it, once for each file.
+    field "remaining" "Vec<usize>" private invariant
+    doc For each step, how many of its files are still to come.
+    field "strays" "Vec<bool>" private
+    doc For each step, whether it reads a file that its producer doesn't declare, and so never can run once that ends. It only decides how
+    doc soon that is noticed, so nothing is proven of it.
+    field "turns" "BinaryHeap<Reverse<usize>>" private invariant
+    doc The steps to look at, the lowest first.
+    field "ready" "BinaryHeap<Reverse<(usize, usize)>>" private invariant
+    doc Those that could run, by rank and then number.
     ghost "sound"
+    ghost "queued"
     send
     sync
     drop "snek_schedule::schedule::Schedule::impl-Drop::drop"
 }
 public_fn "snek_schedule::schedule::impl-Schedule::new" {
-    doc Starts a plan, unless a step reads from one that isn't before it, or none may run.
+    doc Starts a plan, unless a step reads from one that isn't before it, or nothing may run.
     on "Schedule" "snek_schedule::schedule::Schedule"
     total
     parameter toolchain "Toolchain" "snek_ledger::ledger::Toolchain"
     parameter steps "Vec<Step>" "alloc::vec::Vec" "snek_ledger::ledger::Step"
     parameter kinds "Vec<Kind>" "alloc::vec::Vec" "snek_schedule::schedule::Kind"
     parameter policy "Policy" "snek_schedule::schedule::Policy"
-    parameter jobs "usize"
+    parameter budget "usize"
     result "Option<Self>" "snek_schedule::schedule::Schedule"
     clause "ensures"
     clause "ensures"
@@ -162,6 +177,8 @@ public_fn "snek_schedule::schedule::impl-Schedule::new" {
 }
 public_fn "snek_schedule::schedule::impl-Schedule::next" {
     doc What can start now, or nothing until something ends. If nothing is on its way either, the plan is over.
+    doc
+    doc The first of those that could run waits until it fits the budget, and none overtakes it.
     on "Schedule" "snek_schedule::schedule::Schedule"
     total
     receiver "&mut self" "snek_schedule::schedule::Schedule"
@@ -301,8 +318,11 @@ public_type snek_ledger::ledger::State {
 public_type snek_ledger::ledger::Ledger {
     derive "Drop"
     field "toolchain" "Toolchain" public
-    field "steps" "Vec<Step>" public
+    field "steps" "Vec<Step>" public invariant
     field "states" "Vec<State>" public
+    field "are_proofs" "Vec<bool>" private invariant
+    doc Of each step, whether its command is that of a proof without axioms. Many claims rest on one step, so each is read once.
+    ghost "read"
     send
     sync
     drop "snek_ledger::ledger::Ledger::impl-Drop::drop"

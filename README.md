@@ -4926,14 +4926,26 @@ A source is named if [the text says so outside of comments](rattle/snek_standing
 | `none_is_forgotten` | Once the plan is over, a step whose files all came was found or ran to its end, unless nothing may run |
 | `always_ends` | A run has at most four orders and answers for each step. And if `next` gives nothing while nothing is on its way, then the plan is over |
 
-It says `Passed` only of a step that was told as passed, and `Reused` only of one that was told as whole, and the ledger then has it as done. It takes each answer that it waits for. No more run at once than may, and what the ledger proves of its history holds after each call too. An answer that it didn't ask for changes nothing, and it takes no plan in which a step reads from one that isn't before it, or in which nothing may run at once. The Rust believes such an answer, and would wait forever for such a plan. `snek` makes neither.
+It says `Passed` only of a step that was told as passed, and `Reused` only of one that was told as whole, and the ledger then has it as done. It takes each answer that it waits for. Each step has a weight, and what runs at once never weighs more than the budget, where a step that weighs more than all of it runs alone. What the ledger proves of its history holds after each call too. An answer that it didn't ask for changes nothing, and it takes no plan in which a step reads from one that isn't before it, or whose budget is 0. The Rust believes such an answer, and would wait forever for such a plan. `snek` makes neither.
 
 | It trusts | For |
 |---|---|
 | Whoever drives it | That each order is carried out and answered once. If a step never ends, then neither does the plan |
-| Whoever ranks the kinds of steps | Only the order in which they start |
+| Whoever ranks and weighs the steps | Only the order in which they start, and how many run at once |
 
-**What is only tested** is which step goes first, that as many run at once as can, what may be reused, that a step which lacks an output isn't done, and that the ledger hears of one that is missing. [A test](parity/tests/schedule/main.rs) drives the Rust with random answers, tells the Rattle the same, and compares every order, how far each answer brings a step, and what the ledger has. It also gives the Rattle answers that nobody waits for.
+**It looks at a step again only when something came of the last one that it waits for,** or when one of them never will. [What its counts and queues say](rattle/snek_schedule/specs/Marks.antt) of each step is part of what is proven, as `IsQueued`: none that could run is forgotten, and none that couldn't is among those to start.
+
+**What is only tested** is which step goes first, that as many run at once as can, what may be reused, that a step which lacks an output isn't done, and that the ledger hears of one that is missing. [A test](parity/tests/schedule/main.rs) drives the Rust with random answers, tells the Rattle the same, and compares every order, how far each answer brings a step, and what the ledger has. It also gives the Rattle answers that nobody waits for. The Rust `Session` has no weights yet, so with those [a plain schedule](parity/tests/schedule/scan.rs) that looks at every step each time takes its place, after the same test compared it with the Rust. Five mistakes planted by hand in the translated Rust, such as a step that weighs nothing, each failed that test.
+
+**How long all of this takes.** For 500 made-up crates, which need 6,532 steps with 162,364 inputs, and 1,000 claims that a crate is proven, `just snek-bench` gives these times, without what it takes to read the plan and the claims. The host was a Core Ultra 7 270K Plus, and each is the least of 15 runs, one with all of it less one with just the reading:
+
+| What is decided | Rust of `mir2rs`, `opt-level = 1` | Rattle's own executable |
+|---|---|---|
+| [Ledger](#the-ledger-in-rattle) and [plan](#the-plan-in-rattle): every step is told, and every claim checked against its crates | 69 ms | 23 ms |
+| Schedule: every step is ordered and told, none from the cache | 5 ms | 4 ms |
+| **Both** | **74 ms** | **27 ms** |
+
+Most of the first is the SHA-256 of each key and the comparison of each step with what its crate needs. A library that many crates use is compared once, as [what was seen of it is kept](rattle/snek_plan/src/memo.rt), and the proofs cover that too.
 
 ### How fast a crate is
 
@@ -4980,7 +4992,7 @@ If a count rises and `memset` or `memcpy` is why, look at `--wall` too.
 
 ### MIR for hosts without Rattle
 
-Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MIR itself. [Beside it](rattle/spike/mir/program.sha256) are the hashes of the interface, the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash, an interface or an answer differs from what Git has. `just mir` writes these files, and `just upload` uploads the MIR to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if no release has it. [The lines of a crate for a debugger](#lines-for-a-debugger) go the same way.
+Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MIR itself. [Beside it](rattle/spike/mir/program.sha256) are the hashes of the interface, the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash, an interface or an answer differs from what Git has. `just mir` writes these files, for a named crate also those of each program that uses it and has the MIR of other sources, and `just upload` or `just mir --upload` uploads the MIR to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if no release has it. [The lines of a crate for a debugger](#lines-for-a-debugger) go the same way.
 
 Any other host gets the MIR with `just fetch`, which `just ci` runs, and refuses bytes with another hash and sources that changed since. It can then test the Rust, but nothing is `proven` there. A plain `cargo build` never uses the network: without the MIR, it fails and names these commands.
 
@@ -5038,12 +5050,13 @@ just native-relay-bench         # compare its instructions and time for each fra
 just cancellation-sim           # prove rattle/cancellation, compare its two receivers, and count the instructions of each
 just relay-test                 # test groups of many frames in moq's relay with either design in it
 just relay-process              # count a real moq-relay's instructions for each frame with each, over QUIC, 20 minutes
+just snek-bench                 # time what snek's kernel in Rattle decides of 500 crates
 just thread-costs               # count what it costs to wake, to reply, to share and to keep something for each thread
 just worker-measure heap 2048   # print what an engine per worker and moq's shared track hold, or how old messages get (latency 50 1 2048)
 just kongest                    # prove rattle/kongest, and compare it with moq's
 just flate-native               # count the DEFLATE codec's instructions and cycles through mir2rs and as Rattle compiles it at -O3
 just drift                      # list what changed in moq and kodecs since we ported it, or since we ported some crates
-just mir                        # prove what we ship as Rust again, keep its MIR, and rewrite the MIR's hashes and the answers (or name some: just mir moq_wire)
+just mir                        # prove what we ship as Rust again, keep its MIR, and rewrite the MIR's hashes and the answers (or name a crate, to do that for it and for each program on it whose MIR is older: just mir kio. `--upload` uploads it too)
 just upload                     # upload the MIR that this host proved, for hosts without Rattle
 just fetch                      # get the MIR that this host lacks
 just parity moq_wire            # compare a port with what it was ported from, on random inputs, or all of them without a name
@@ -5087,6 +5100,7 @@ just miri-cases kongest kongest_cases  # choose again which recorded cases Miri 
 just test-prove                 # test `snek` on true and false contracts, and with a damaged cache
 just stdlib                     # prove the standard library from source instead, which takes minutes
 just stdlib32                   # see what fails of it for pointers of 32 bits
+just stdlib32-programs spike    # print which functions of a program are proved only for 64 bits
 just bootstrap                  # build the compiler from source instead, which takes hours
 just on azure-x64 bootstrap     # run one on a copy on another host, where its results stay
 ```

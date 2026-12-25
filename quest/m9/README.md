@@ -9,7 +9,7 @@ Turn what is already proven into something other languages can use, and pay back
 - Export the proven authorization and media cores to Rust, TypeScript, Python and C from one package, with real names and documentation, and compare them with `moq/js` in Node and in a browser (done).
 - Give the H.265, AV1 and archive ports the parts that a caller needs to replace the original (done).
 - Make our vector kernels at least as fast as the hand-written ones, or say why not.
-- Keep our remaining ungraduated copies in step with `moq`.
-- Package `snek` for external repositories (`mir.moq.dev` HTTPS MIR store, zero-`build-dep` `crates.io` `.rs` materialization, pinned external Git Rattle deps) and graduate `kodecs_h265` + `rbsp` into `moq-dev/kodecs` as Vertical Slice #1.
+- Keep our remaining ungraduated copies in step with `moq` and `kodecs`, collapse `parity/*` into one pinned workspace per upstream repo, and clean up workspace fixtures, `stdlib32/catalog.txt`, `README.md`, and `quest.toml`.
+- Package `snek` for external repositories (typed `.rpkg.zst` bundles, `mir.moq.dev` HTTPS store, zero-`build-dep` `crates.io` `.rs` materialization, pinned external Git Rattle deps) and graduate `kodecs_h265` + `rbsp` into `moq-dev/kodecs` as Vertical Slice #1.
 
 Decided 2026-12-23: ✅ drop the port of `moq-e2ee`, since `moq` [plans to delete it](https://github.com/moq-dev/moq/blob/main/quest/0.23/delete-e2ee.md) in 0.23 and [PR 38](https://github.com/kixel-ai/rattle2/pull/38) had dropped it already (rejected: porting it).

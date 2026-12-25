@@ -2,7 +2,7 @@
 
 ## Goal
 
-Fewer things to trust between a contract and what runs. The proof core of `snek` becomes a native Rattle binary. Lean proofs for four compiled WebAssembly leaves (`varint`, `packet`, `auth`, `lite`) are done; `mir2wasm` soundness is done for functions without floats, in [`m17`](/quest/m17/README.md).
+Fewer things to trust between a contract and what runs. `snek`'s trimmed 4-crate certificate-checking kernel (`snek_key`, `snek_ledger`, `snek_plan`, `snek_standing` + `declares_foreign`) becomes a native Rattle runner (`snek-runner`) behind the untrusted Rust planner. Lean proofs for four compiled WebAssembly leaves (`varint`, `packet`, `auth`, `lite`) are done; `mir2wasm` soundness is done for functions without floats, in [`m17`](/quest/m17/README.md).
 
 ## Plan
 

@@ -4,14 +4,15 @@
 
 Emit the shared `snek-ffi` `Api` TypeScript surface directly from `mir2js` so one TypeScript program (including `using` blocks) compiles and runs unchanged across Web (`snek js`), Node (`snek ffi --lang node`), and React Native (`snek ffi --lang react-native`), with zero-cost `[Symbol.dispose]()` on owned handles, sound `U53` (proven `<= 2^53 - 1`) vs branded `U64`/`I64`/`U128`/`I128` integers, explicit zero-copy `Uint8Array` views, and a single layout-erased `Vec<T>` class in `js_std`.
 
-Non-goals: building the Node-API addon, React Native JSI TurboModule, or the shared `snek-ffi` `.d.ts` generator itself (owned by [Node and React Native by snek ffi](/quest/m13/ffi-node-and-react-native.md)), or adding silent copies/UTF-8 encodings at API boundaries.
+Non-goals: building the Node-API addon or React Native JSI TurboModule themselves (covered by [Node and React Native by snek ffi](/quest/m13/ffi-node-and-react-native.md)), or adding silent copies/UTF-8 encodings at API boundaries.
 
 ## Plan
 
 Decided 2026-12-25: ✅ emit the unified `Api` `.d.ts` shared across `snek js`, Node, and React Native with zero-cost `[Symbol.dispose]()` on `snek js` owned handles, branded `U53`/`U64`/`I64`/`U128`/`I128` integers (keeping `number | Limbs`, never `bigint`), explicit zero-copy `Uint8Array` views, and a single layout-erased `Vec<T>` class in `js_std` (updating the 2026-12-24 per-type translated `Vec` decision if `mir2js` stays after [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md); rejected: keeping per-type Rattle-translated `Vec_<T>_*` glue in every crate; leaving `[Symbol.dispose]` native-only so Web and Node/RN diverge on `using`).
 
-- **Consume the shared `snek-ffi` `.d.ts` generator from [`m13`](/quest/m13/ffi-node-and-react-native.md):**
-  - Emit the `Api` class/record/union surface directly from `mir2js` against the shared `.d.ts` module built in [Node and React Native](/quest/m13/ffi-node-and-react-native.md) (replacing flat tuple exports and [`mir2js/src/shell.rs`](/mir2js/src/shell.rs)'s `Vec_<T>_*` flat wrappers): plain `Record`s cross as typed JS objects, `Option<T>` as `T | undefined`, fieldless enums as unions, and owned handles (`Vec`, `RattleString`, `BTreeMap`, crate objects with `Drop`) as classes.
+- **Shared `snek-ffi` `.d.ts` generator from [`snek-ffi/src/ir.rs`](/snek-ffi/src/ir.rs) (`Api`):**
+  - Coordinate the shared TypeScript declaration module in `snek-ffi` with [Node and React Native](/quest/m13/ffi-node-and-react-native.md): because `.d.ts` generation depends only on `snek-ffi`'s existing `Api`, whichever quest lands first factors the shared `.d.ts` generator into `snek-ffi` (honoring the exact `U53`/`U64`/`I64`/`U128`/`I128`, `[Symbol.dispose]()`, explicit `Uint8Array` views, and layout-erased `Vec<T>` contract) and the other consumes it directly — avoiding blocking `mir2js` and `moq_auth` graduation on the native C/Python/React Native addon chain.
+  - Emit the `Api` class/record/union surface directly from `mir2js` (replacing flat tuple exports and [`mir2js/src/shell.rs`](/mir2js/src/shell.rs)'s `Vec_<T>_*` flat wrappers): plain `Record`s cross as typed JS objects, `Option<T>` as `T | undefined`, fieldless enums as unions, and owned handles (`Vec`, `RattleString`, `BTreeMap`, crate objects with `Drop`) as classes.
 - **Portable `[Symbol.dispose]()` across Web, Node, and React Native:**
   - Put `[Symbol.dispose](): void` on the shared `js_std` handle base class (`mir2js/runtime/rs/values.ts`, with `Symbol.dispose ?? Symbol.for("Symbol.dispose")` shim for engines lacking native `Symbol.dispose`).
   - In release builds it is a ~25-byte empty no-op; in debug builds it marks the handle consumed so use-after-dispose traps during JS tests, matching native handle safety.
@@ -34,11 +35,11 @@ Decided 2026-12-25: ✅ emit the unified `Api` `.d.ts` shared across `snek js`, 
 
 ## Required
 
-- [Node and React Native by snek ffi](/quest/m13/ffi-node-and-react-native.md) - builds the shared `snek-ffi` `.d.ts` generator that `snek js` reuses
 - [Shared range analysis and verified scalar-peer selection in rattle-ir](/quest/m13/rattle-ir-ranges-and-peers.md) - supplies the `<= 2^53 - 1` range facts deciding `U53` vs `U64`
 
 ## Related
 
+- [Node and React Native by snek ffi](/quest/m13/ffi-node-and-react-native.md) - shares the `snek-ffi` `.d.ts` generator module (whichever lands first builds it and the other consumes it)
 - [Compile MoQ's proven cores to TypeScript](/quest/m14/mir2js-collections-and-moq.md) - measures final wrapped sizes and `moq/js` parity
 - [Single-copy JS B-tree at the RawMap boundary](/quest/m14/mir2js/rawmap-btree.md) - supplies `BTreeMap` in `js_std`
 - [Opt-in mir2llvm WASM sidecar packaging for DSP and codec crates](/quest/m14/mir2js-wasm-sidecar.md) - reuses the shared `Api` scalar/record/disposal types for `/wasm` subpaths

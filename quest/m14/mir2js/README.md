@@ -8,7 +8,7 @@ Non-goals: running `mir2js`-only optimizations before the WasmGC spike reports, 
 
 ## Plan
 
-This epic holds the five `mir2js`-specific optimization, collection, byte-scan, export-split, and unified-`Api` quests behind a single web-backend gate so no `mir2js`-only work runs if WebAssembly GC wins, while shared infrastructure ([`rattle/miropt`](/quest/m14/miropt/README.md), [`rattle-ir` range/scalar-peer analysis](/quest/m13/rattle-ir-ranges-and-peers.md), [`mir2llvm --target wasm32`](/quest/m13/llvm-wasm32.md), and the shared `.d.ts` generator in [Node and React Native](/quest/m13/ffi-node-and-react-native.md)) proceeds unblocked.
+This epic holds the five `mir2js`-specific optimization, collection, byte-scan, export-split, and unified-`Api` quests behind a single web-backend gate so no `mir2js`-only work runs if WebAssembly GC wins, while shared infrastructure ([`rattle/miropt`](/quest/m14/miropt/README.md), [`rattle-ir` range/scalar-peer analysis](/quest/m13/rattle-ir-ranges-and-peers.md), and [`mir2llvm --target wasm32`](/quest/m13/llvm-wasm32.md)) proceeds unblocked.
 
 - **Compiler & JS representation:** active-variant 1-slot data enums, GC-aware pure-free `Drop` elimination and dead drop-flag sweeping, and JS-specific read-only small `&T` / fixed-array scalarization layered on top of verified `rattle/miropt` output.
 - **Single-copy collections:** a monomorphic JS B-tree in `js_std` at Rattle's internal `RawMap` boundary, cutting the 415 kB `BTreeMap` monomorphization tax and 3–18× map slowdown.

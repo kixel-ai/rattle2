@@ -12,7 +12,7 @@ Not in scope: publishing, and replacing a package of `moq`.
 
 **An API for callers**
 
-- Built by [Unified Api TypeScript surface, Symbol.dispose, and layout-erased Vec](/quest/m14/mir2js/unified-api-and-js-std.md) on top of the shared `.d.ts` generator from [Node and React Native](/quest/m13/ffi-node-and-react-native.md) (with zero-cost `[Symbol.dispose]()`, branded `U53` for values proven `<= 2^53 - 1` vs `U64`/`I64`/`U128`/`I128`, zero-copy `Uint8Array` `&[u8]` inputs, and layout-erased `Vec<T>` in `js_std`), counted in the final sizes.
+- Built by [Unified Api TypeScript surface, Symbol.dispose, and layout-erased Vec](/quest/m14/mir2js/unified-api-and-js-std.md) sharing one `.d.ts` generator in `snek-ffi` with [Node and React Native](/quest/m13/ffi-node-and-react-native.md) (with zero-cost `[Symbol.dispose]()`, branded `U53` for values proven `<= 2^53 - 1` vs `U64`/`I64`/`U128`/`I128`, zero-copy `Uint8Array` `&[u8]` inputs, and layout-erased `Vec<T>` in `js_std`), counted in the final sizes.
 - `BTreeMap` (including `moq_auth`'s `Grant` fields) is served by the single-copy JS B-tree at the `RawMap` boundary ([Single-copy JS B-tree at the RawMap boundary](/quest/m14/mir2js/rawmap-btree.md)) instead of 74 monomorphized Rattle copies.
 
 **What a crate would have to use first**
@@ -58,7 +58,7 @@ The compiler, collection, byte-scan, export-split, and unified-`Api` work is fac
 
 ## Related
 
-- [Node and React Native](/quest/m13/ffi-node-and-react-native.md) - builds the shared `.d.ts` generator
+- [Node and React Native](/quest/m13/ffi-node-and-react-native.md) - shares the `snek-ffi` `.d.ts` generator contract
 - [Verified MIR optimizer](/quest/m14/miropt/README.md) - shared verified inlining/DCE/SROA feeding all backends
 - [Shared range analysis and verified scalar-peer selection in rattle-ir](/quest/m13/rattle-ir-ranges-and-peers.md) - shared range and scalar-peer analysis
 - [Opt-in mir2llvm WASM sidecar packaging for DSP and codec crates](/quest/m14/mir2js-wasm-sidecar.md) - optional `/wasm` sidecar packaging for compute/DSP crates

@@ -60,6 +60,20 @@ impl Asked {
         }
     }
 
+    /// The first group that it asks for, if it says which.
+    pub fn low(&self) -> Option<u64> {
+        match self.range.start {
+            Some(Anchor::Absolute(at)) => Some(at.group),
+            Some(Anchor::Joined { at, max: _ }) => Some(at.group),
+            _ => None,
+        }
+    }
+
+    /// Whether it asks for this group by its key, wherever it starts then.
+    pub fn asks(&self, key: u64) -> bool {
+        self.is_live && matches!(self.low(), Some(low) if low <= key) && key < self.end()
+    }
+
     /// How many frames of a group it doesn't want.
     pub fn skips(&self, key: u64) -> u64 {
         match self.range.start {

@@ -806,6 +806,131 @@ fn the_time_of_a_lost_group_is_named() {
     assert_eq!(peer.over_of(at), Some(Over::Fin));
 }
 
+/// The words on lost groups that a subscription heard.
+fn named(peer: &Peer, at: usize) -> Vec<Answer> {
+    let is_lost = |it: &Answer| matches!(it, Answer::Lost(..));
+    peer.answers(at).into_iter().filter(is_lost).collect()
+}
+
+/// A range started in the time of a group that it doesn't have, which was still open. Once that ends, the peer hears that no group
+/// starts there, and doesn't wait for one until the track ends.
+#[test]
+fn the_time_of_an_open_group_is_named_once_it_ends() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", timed(None), 0..0);
+    let open = put_until(&mut peer, track, 14, None);
+    // `append` would say already that no group is between the two.
+    let next = peer.end.begin(track, 16).unwrap();
+    assert_eq!(peer.end.write_at(next, 16, &[7], 0), Some(1));
+    let at = peer.ask("v", &[Asked::groups(15, 16)]);
+    peer.fin(at);
+    let start = Answer::Start(0, Some(15), Edge::Largest(16, 0, false));
+    assert_eq!(peer.answers(at), [start]);
+    assert!(peer.end.finish_at(open, 16));
+    peer.drive();
+    assert_eq!(named(&peer, at), [Answer::Lost(Why::Skip, 15, 16)]);
+    assert_eq!(peer.over_of(at), Some(Over::Fin));
+}
+
+/// The same for ranges that still wait for their START, as the open group is the newest.
+#[test]
+fn a_range_in_the_time_of_an_open_group_starts_once_it_ends() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", timed(None), 0..0);
+    let open = put_until(&mut peer, track, 140, None);
+    let ranges = [Asked::groups(150, 155), Asked::groups(152, 1000)];
+    let at = peer.ask("v", &ranges);
+    assert_eq!(peer.answers(at), []);
+    assert!(peer.end.finish_at(open, 160));
+    peer.drive();
+    let edge = Edge::Largest(140, 0, true);
+    let expected = [
+        Answer::Start(0, None, edge),
+        Answer::Lost(Why::Skip, 150, 155),
+        Answer::Start(1, Some(160), edge),
+        Answer::Lost(Why::Skip, 155, 160),
+    ];
+    assert_eq!(peer.answers(at), expected);
+    // An update has the group itself sent, whose end covers what was named.
+    let edit = Edit {
+        add: vec![Asked::groups(140, 158)],
+        ..Edit::default()
+    };
+    peer.change(at, &edit);
+    assert_eq!(heads(&peer), [140]);
+    assert_eq!(named(&peer, at).len(), 2);
+    put_until(&mut peer, track, 200, Some(300));
+    peer.end.finish_track(track);
+    peer.fin(at);
+    let named = named(&peer, at);
+    assert_eq!(named[2..], [Answer::Lost(Why::Skip, 160, 200)]);
+    assert_eq!(heads(&peer), [140, 200]);
+    assert_eq!(peer.over_of(at), Some(Over::Fin));
+}
+
+/// A range takes only some frames of a group, so its stream ends before the group does and doesn't say where that is. Another range
+/// has the keys behind it.
+#[test]
+fn the_time_of_a_group_that_a_range_cut_is_named() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", timed(None), 0..0);
+    let open = put_until(&mut peer, track, 140, None);
+    // So that the other range has its answer before the group ends.
+    let next = peer.end.begin(track, 200).unwrap();
+    assert_eq!(peer.end.write_at(next, 200, &[7], 0), Some(1));
+    let first = Asked {
+        end: Anchor::At(140, 1),
+        ..Asked::groups(140, 0)
+    };
+    let at = peer.ask("v", &[first, Asked::groups(141, 1000)]);
+    assert_eq!(peer.answers(at).len(), 2);
+    let mut keys = heads(&peer);
+    keys.sort_unstable();
+    assert_eq!(keys, [140, 200]);
+    let overs = peer.given.iter().filter(|it| it.over == Some(Over::Fin));
+    assert_eq!(overs.filter(|it| it.bytes.first() == Some(&0)).count(), 1);
+    assert_eq!(named(&peer, at), []);
+    assert!(peer.end.finish_at(open, 160));
+    peer.drive();
+    assert_eq!(named(&peer, at), [Answer::Lost(Why::Skip, 141, 160)]);
+}
+
+/// So many groups end while the peer doesn't read that the track forgets some of these changes. The peer hears of all once it does.
+#[test]
+fn no_end_of_a_group_is_forgotten() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", timed(None), 0..0);
+    let groups: Vec<Group> = (0..40)
+        .map(|it| {
+            let group = peer.end.begin(track, 10 * it).unwrap();
+            assert_eq!(peer.end.write_at(group, 10 * it, &[7], 0), Some(1));
+            group
+        })
+        .collect();
+    // Behind each group, but none of them.
+    let ranges: Vec<Asked> = (0..39)
+        .map(|it| Asked::groups(10 * it + 5, 10 * it + 8))
+        .collect();
+    let at = peer.ask("v", &ranges);
+    peer.fin(at);
+    assert_eq!(peer.answers(at).len(), 39);
+    // Nothing is driven in between.
+    for (it, group) in (1..).zip(groups) {
+        assert!(peer.end.finish_at(group, 10 * it));
+    }
+    peer.drive();
+    let expected: Vec<Answer> = (0..39)
+        .map(|it| Answer::Lost(Why::Skip, 10 * it + 5, 10 * it + 8))
+        .collect();
+    let mut all = named(&peer, at);
+    all.sort_by_key(|it| match it {
+        Answer::Lost(_, from, _) => *from,
+        _ => 0,
+    });
+    assert_eq!(all, expected);
+    assert_eq!(peer.over_of(at), Some(Over::Fin));
+}
+
 /// A subscriber tells only so many runs of keys apart, so it hears of a gap no sooner than of the group before that.
 #[test]
 fn a_gap_is_named_after_the_group_before_it() {

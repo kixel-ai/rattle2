@@ -393,6 +393,9 @@ impl Publication {
                     span.answer(start);
                 }
             }
+            if let From::Group(from) = span.start() {
+                self.name_inside(engine, from, span.end())?;
+            }
             if !self.opened.is_empty() {
                 // It may have some of those that are under way.
                 self.is_retuned = true;

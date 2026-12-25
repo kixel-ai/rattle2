@@ -6,6 +6,7 @@ use moq_coding::StreamError;
 use session_tracks::wire::Limit;
 use track_demand::demand;
 use track_engine::engine::Engine;
+use track_parts::holes::Hole;
 
 /// How many keys without a word one step goes through.
 const STEPS: u32 = 64;
@@ -59,7 +60,33 @@ impl Publication {
             steps -= 1;
             // Most gaps of a long track may be before all ranges.
             let Some((start, stop)) = self.ranges.covered(at, last) else { break };
-            let Some(hole) = engine.hole(self.track, start) else { break };
+            let (start, gap) = if self.kind.is_timed {
+                match self.account.missing(start, stop) {
+                    Some((first, to)) => (first, Some(to)),
+                    None => {
+                        let Some(next) = stop.checked_add(1) else { break };
+                        at = next;
+                        continue;
+                    }
+                }
+            } else {
+                (start, None)
+            };
+            let hole = match (engine.hole(self.track, start), gap) {
+                (Some(it), None) => it,
+                (None, None) => break,
+                (Some(it), Some(_)) if it.from <= start => it,
+                (it, Some(to)) => match (engine.span_over(self.track, start), it) {
+                    // The group that has this time isn't theirs, or its stream didn't say where it ends.
+                    (Some((_, end)), _) => Hole { from: start, end, is_skip: true },
+                    (None, Some(it)) if it.from <= to => it,
+                    _ => {
+                        let Some(next) = to.checked_add(1) else { break };
+                        at = next;
+                        continue;
+                    }
+                },
+            };
             let (first, to) = (hole.from.max(start), hole.end.saturating_sub(1).min(stop));
             if first > to {
                 at = first;
@@ -99,6 +126,18 @@ impl Publication {
         }
         self.holes = None;
         Ok(true)
+    }
+
+    /// A range that ends before `end` starts behind the group that has its first key, so nothing else says what became of the keys
+    /// up to there. That group may still say so itself if another range has it.
+    pub(crate) fn name_inside(&mut self, engine: &Engine, from: u64, end: u64) -> Result<(), StreamError>
+        ensures { specs.Goes self.old self.new }
+    {
+        let Some((_, stop)) = engine.span_over(self.track, from) else { return Ok(()) };
+        if from >= end || self.spoken_for(engine, from).is_some() {
+            return Ok(());
+        }
+        self.name(from, stop.min(end) - 1, Cause::Skip)
     }
 
     /// Finds what got too late since the last time, for each range, and when more does. A group that nothing was said of is

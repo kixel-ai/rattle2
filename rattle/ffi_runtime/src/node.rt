@@ -8,8 +8,10 @@ use crate::life::{Idle, Piece};
 use history::Seen;
 use std::cell::HasKey;
 use std::marker::Model;
-use std::slot::Slot;
-use std::sync::KeyedMutex;
+use std::algebra::Half;
+use std::boxed::Box;
+use std::slot::{Slot, from_array};
+use std::sync::{KeyedMutex, Mutex};
 
 /// It is empty only while the thread that has the lock takes a step.
 #[derive(Drop)]
@@ -32,6 +34,46 @@ pub struct Node {
 impl Model for Node {
     ghost Value = { Names };
     ghost Node = { λ locked. names_in locked.first.gate };
+}
+
+#[inline]
+#[total]
+pub(crate) fn full<T>(value: T) -> Slot<T>
+    ensures { result ≡ Some value }
+{
+    let [slot] = from_array([value]);
+    slot
+}
+
+/// A node that lends nothing, and what the object needs that takes it.
+#[derive(Drop)]
+pub(crate) struct Free {
+    pub(crate) node: &'static Node,
+    pub(crate) link: Half,
+    ghost fits: { specs.nodes.IsLink node.now link 0 },
+}
+
+/// The nodes that lent a value before. A node's memory stays a node's, since borrows of that value may still name it.
+static FREE: Mutex<Vec<Free>> = Mutex::new(Vec::new());
+
+/// One that lent a value before, if there is one.
+#[inline]
+#[partial]
+pub(crate) fn pooled() -> Option<Free> {
+    let mut free = FREE.lock();
+    let node = free.pop();
+    free.unlock();
+    node
+}
+
+impl Free {
+    #[inline]
+    #[partial]
+    pub(crate) fn give_back(self) {
+        let mut free = FREE.lock();
+        free.push(self);
+        free.unlock();
+    }
 }
 
 /// A use that has the value alone, and hasn't touched it yet. So a call that takes many values may give them all back.
@@ -70,6 +112,15 @@ impl Reserved {
 }
 
 impl Node {
+    /// It lasts as long as the process.
+    #[inline]
+    #[total]
+    pub(crate) fn new(gate: Gate) -> &'static Node
+        ensures { result.now ≡ names gate }
+    {
+        Box::leak(Box::new(Node { locked: KeyedMutex::new(Locked { gate: full(gate) }) }))
+    }
+
     /// Takes one step, or more that others see as one.
     #[inline]
     #[partial]

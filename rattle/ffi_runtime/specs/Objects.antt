@@ -3,11 +3,12 @@ from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Threads.Algebra.Parts use Owned
 from Rattle.ffi_runtime.specs.Kept use Term
 from Rattle.ffi_runtime.specs.Life use Piece
-from Rattle.ffi_runtime.specs.Gate use encode, refuses, replay, shares
-from Rattle.ffi_runtime.specs.Nodes use Names, Refuses, link_code
+from Rattle.ffi_runtime.specs.Gate use
+    Event, empties, encode, fills, is_moved, lent, moved, refuses, replay, shares, takes
+from Rattle.ffi_runtime.specs.Nodes use Happened, IsTurn, Names, Refuses, count, link_code
 from Rattle.ffi_runtime.types use
-    Empty, object-Content, object-Inner, object-Object, object-Owned, object-Place, object-Shared
-from Rattle.ffi_runtime.types use gate-Status as Status
+    Empty, gate-Rest, gate-Turn as Turn, object-Content, object-End, object-Inner, object-Object, object-Out, object-Owned, object-Place, object-Shared
+from Rattle.ffi_runtime.types use gate-Status, gate-Status as Status
 from Rattle.history.specs use Log
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleOwnership.Model use Model
@@ -39,11 +40,23 @@ mod _ (T : Type 0) where
   abbrev pub Owned-Value : Type 0
   Owned-Value = object-Owned T Names
 
+  abbrev pub End : Type 0
+  End = object-End T Term Term ℕ ℕ Names
+
+  abbrev pub Out : Type 0
+  Out = object-Out T Term Term
+
+-- What a value needs to move into a node that was empty.
+abbrev pub Settles : gate-Rest ℕ → Turn → (fresh : ℕ) → (link : Owned) → Type 0
+Settles rest turn fresh link =
+    IsTurn turn rest.own.name rest.link.1.name 0 × (link.name ≡ rest.link.1.name)
+      × ((replay rest.log.items).phase ≡ lent false 0) × ((replay rest.log.items).atom ≡ fresh)
+
 mod _ {T : Type 0} where
   -- What the turn's half counts says what is here.
   abbrev pub IsPlace : Place T → (lends : ℕ) → Type 0
   IsPlace Empty lends = lends ≡ 0
-  IsPlace (object-Place.Shared kept lent) lends = (lends ≡ link_code kept.atom false) × (lent.atom ≡ kept.atom)
+  IsPlace (object-Place.Shared kept lends_it) lends = (lends ≡ link_code kept.atom false) × (lends_it.atom ≡ kept.atom)
 
   abbrev pub keys : Content T → Keys
   keys it = record { link = it.link.1.name; life = it.life.1 }
@@ -70,3 +83,33 @@ mod _ {T : Type 0} where
       by past fresh (Err status) = Refuses (refuses (replay past) (shares fresh)) (some status)
       by past fresh (Ok it) =
           (refuses (replay past) (shares fresh) ≡ none) × (it.node.now ≡ of) × (it.lent.atom ≡ (replay seen.items).atom)
+
+  abbrev pub Settled : Names → Result (Inner T × Log) T → Type 0
+  Settled _ (Err _) = Unit {0}
+  Settled of (Ok (inner, seen)) = (fresh : ℕ) × Happened of (fills fresh) seen × (inner.link.name ≡ of.link)
+
+  -- After all that was before, its owner took the value and moved it out, at once.
+  abbrev pub TakesOut : Names → Log → Type 0
+  TakesOut of seen =
+      (past : List Model) × (seen ≡ record { name = of.log; items = (past ++ [ encode takes ]) ++ [ encode empties ] })
+        × (refuses (replay past) takes ≡ none)
+
+  abbrev pub FindsGone : Names → Log → Type 0
+  FindsGone of seen =
+      (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] }) × ((replay past).phase ≡ moved)
+
+  abbrev pub IsBusy : Names → Status → Log → Type 0
+  IsBusy of status seen =
+      (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
+        × Refuses (refuses (replay past) takes) (some status) × (status ≡ gate-Status.Moved → ⊥)
+
+  abbrev pub Outs : Names → Out T → Log → Type 0
+  Outs of (object-Out.Gone (some _) link) seen = TakesOut of seen × (link.name ≡ of.link) × (count link ≡ 0)
+  Outs of (object-Out.Gone none link) seen = FindsGone of seen × (link.name ≡ of.link) × (count link ≡ 0)
+  Outs of (object-Out.Busy inner status) seen = IsBusy of status seen × (inner.link.name ≡ of.link)
+
+  -- A value comes out if one was there. The object stays if some use goes on.
+  abbrev pub Ends : Names → End T → Log → Type 0
+  Ends of (object-End.Gone (some _)) seen = TakesOut of seen
+  Ends of (object-End.Gone none) seen = FindsGone of seen
+  Ends of (object-End.Busy it status) seen = IsBusy of status seen × (it.node.now ≡ of)

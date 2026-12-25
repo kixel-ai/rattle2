@@ -5198,6 +5198,7 @@ What Rattle proved of a crate leaves the sandbox as one file of JSON, `<hash>.rp
 - `interface`: what each public item asks of a caller, with every type as the compiler resolved it, so nothing has to find what a name in the source stands for.
 - `targets`: the `#![targets]` of each crate that is in it.
 - `schema_version`: [`rattle-ir`](rattle-ir/src/pkg.rs) reads one version, and refuses any other, a field that it doesn't know and one that isn't there.
+- `metadata`, which may be left out: only for diagnostics. It is the one place whose keys a reader doesn't have to know, so nothing that a proof or a safe caller relies on may be there. `mirtext` doesn't write it yet.
 
 The same crate always gives the same bytes. The hash is of the JSON and not of the compressed file, so another zstd changes nothing. `snek inspect mir spike` prints the MIR as text, which [`mir2wasm`](#straight-to-webassembly) reads and [`shown.mir`](rattle/spike/mir/shown.mir) has some of. Rattle's own MIR is what is **proven**. `mirtext`, the package, its reader and that text are only **tested**: all that we translate from it answers as Rattle's interpreter does on the crate's inputs.
 
@@ -5208,11 +5209,12 @@ A crate of Rattle can be a package of Rust in the same folder: a `Cargo.toml` be
 | Where | What `build.rs` does | What it needs |
 |---|---|---|
 | A Git checkout | runs `snek rs emit`, with `--size` at `opt-level` `s` or `z` | `snek` on `PATH`, and the MIR from `snek fetch` |
-| A published package | takes `src/generated`, which it has | nothing: no `snek`, no `mir2rs` and no network |
+| A published package | takes `src/generated`, which it has, and fails if that isn't of the `mir/rpkg.sha256` and `snek.toml` beside it | nothing: no `snek`, no `mir2rs` and no network |
+| A checkout with `src/generated` | the same, and fails if the `snek` on `PATH` has another translator | a `snek` only for that last check |
 
 **Rattle proved the MIR, for a 64-bit `core` and `alloc`.** `mir2rs`, `rustc` and the package are only **tested**, which the crate's docs and what is generated say too.
 
-`snek rs emit` keeps the Rust in `~/.cache/snek/rs`, by the hash of the MIR, the crate's `snek.toml`, `snek` itself, `--size` and each `--export`. So the same again needs no MIR. That may have a tenth of `--cache-gb`, and `snek cache prune` tidies it too. Cargo can't tell that `snek` changed: run `cargo clean -p CRATE` after an update of it.
+`snek rs emit` keeps the Rust in `~/.cache/snek/rs`, by the hash of the MIR, the crate's `snek.toml`, the translator, `--size` and each `--export`. So the same again needs no MIR, also after an edit of the rest of `snek`. `snek rs translator-digest` prints the hash of that translator, which is of the sources of `mir2rs` and `rattle-ir`. That may have a tenth of `--cache-gb`, and `snek cache prune` tidies it too. Cargo can't tell that `snek` changed: run `cargo clean -p CRATE` after an update of it.
 
 A release takes three steps:
 
@@ -5222,7 +5224,8 @@ snek rs verify-package CRATE  # packs it, then checks and tests that offline, wi
 cargo publish --allow-dirty   # or `release-plz release`, with `publish_allow_dirty = true`
 ```
 
-- **Delete `src/generated` after a local try.** While it is there, a build takes it as it is, also after an edit of the crate.
+- **Delete `src/generated` after a local try.** While it is there, a build takes it. It fails once `mir/rpkg.sha256`, `snek.toml` or the translator of the `snek` on `PATH` is another one, but an edit of a `.rt` alone changes none of these.
+- **A published package never asks the `snek` on `PATH`**, as whoever builds it can't write its Rust again. Its `build.rs` knows it by the `Cargo.toml.orig` that Cargo adds, so `cargo publish` doesn't check the translator either: `verify-package` does.
 - **`verify-package` refuses** Rust that isn't of the committed MIR, a package that lacks the Rust or what was proven (`.rt`, `specs/`, `proofs/`, `mir/rpkg.sha256`), any other file of `mir/`, and more than the 10 MiB that crates.io takes. `--offline` binds only Cargo: nothing stops a build script from using the network.
 - **The published Rust is always the one for speed**, as a package can't have both. `opt-level = "s"` still works there, and gives a larger program than in a checkout.
 - **release-plz** needs `materialize` only before `release-plz release`. `release-plz update` and `release-pr` copy the repository without what Git ignores, so to them each package differs from the published one. They then take only the commits since the release's tag, so keep `git_tag_enable` on. We read that in [its source](https://github.com/release-plz/release-plz/blob/d83d34eb6021baaffb11851f20b1a1ad244f39b6/crates/release_plz_core/src/command/update/updater.rs#L734), and didn't run it.

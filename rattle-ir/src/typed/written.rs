@@ -2,7 +2,7 @@
 
 use crate::interface::{self, Access, Signature};
 use crate::surface::{STRING, Surface, VEC};
-use crate::syntax::{Int, Program, Ty};
+use crate::syntax::{Int, Ty};
 use crate::types::{Id, Result, Type, Types};
 
 const GLOBAL: &str = "alloc::alloc::Global";
@@ -10,25 +10,8 @@ const GLOBAL_ALLOCATOR: &str = "alloc::alloc::impl-Allocator-for-Global";
 const OPTION: &str = "core::option::Option";
 const RESULT: &str = "core::result::Result";
 
-/// All types of a program, which may take a new one or not.
-pub trait Known {
-    fn program(&self) -> &Program;
-    /// The number of a type. It fails if the program has none and nothing can add it.
-    fn number_of(&mut self, ty: Type) -> Result<Id>;
-}
-
-impl Known for Types<'_> {
-    fn program(&self) -> &Program {
-        self.program
-    }
-
-    fn number_of(&mut self, ty: Type) -> Result<Id> {
-        Ok(self.intern(ty))
-    }
-}
-
 /// The type that a signature names. MIR doesn't say which one a reference leads to.
-pub fn id_of(types: &mut impl Known, surface: &Surface) -> Result<Id> {
+pub fn id_of(types: &mut Types, surface: &Surface) -> Result<Id> {
     const NUMBERS: [Int; 10] = [
         Int::U8,
         Int::U16,
@@ -59,29 +42,29 @@ pub fn id_of(types: &mut impl Known, surface: &Surface) -> Result<Id> {
         Surface::String => named(STRING, Vec::new()),
         Surface::Vec(element) => {
             let element = id_of(types, element)?;
-            let global = types.number_of(named(GLOBAL, Vec::new()))?;
+            let global = types.intern(named(GLOBAL, Vec::new()));
             let witness = Type::Witness(GLOBAL_ALLOCATOR.into(), Vec::new());
-            let witness = types.number_of(witness)?;
+            let witness = types.intern(witness);
             named(VEC, vec![element, global, witness])
         }
         Surface::Option(it) => named(OPTION, vec![id_of(types, it)?]),
         Surface::Result(ok, err) => named(RESULT, vec![id_of(types, ok)?, id_of(types, err)?]),
         Surface::Tuple(fields) => {
-            let path = tuple(types.program(), fields.len()).ok_or_else(refused)?;
+            let path = tuple(types, fields.len()).ok_or_else(refused)?;
             let fields = fields.iter().map(|it| id_of(types, it));
             Type::Named(path, fields.collect::<Result<_>>()?)
         }
         Surface::Array { element, len } => Type::Array(id_of(types, element)?, *len),
         _ => return Err(refused()),
     };
-    types.number_of(ty)
+    Ok(types.intern(ty))
 }
 
 /// The path of a tuple with this many fields, if the program has one: the one type that the compiler made and that just has its
 /// generic arguments.
-fn tuple(program: &Program, count: usize) -> Option<String> {
+fn tuple(types: &Types, count: usize) -> Option<String> {
     let fields: Vec<Ty> = (0..count).map(Ty::Term).collect();
-    let all = program.definitions.iter();
+    let all = types.program.definitions.iter();
     let mut all = all.filter(|(path, it)| {
         path.starts_with("generated_")
             && it.generics.parameters == count

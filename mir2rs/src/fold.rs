@@ -40,6 +40,12 @@ fn numbered(text: &str) -> (String, Statements) {
     (out, numbers)
 }
 
+/// The address of a function with such a name. It is the same in a copy for AVX2, as MIR has one function there, and may
+/// compare it.
+pub fn pointer(name: &str) -> String {
+    format!("crate::mir::{name} as *const () as *mut u8")
+}
+
 /// A name that [`Folded::text`] replaces.
 pub fn name(plain: &str) -> String {
     format!("{MARK}{plain}{MARK}")

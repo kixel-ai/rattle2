@@ -85,6 +85,8 @@ pub struct Emitter<'t, 'p> {
     /// The Rust module that takes the place of each of these crates.
     pub stand_ins: &'t BTreeMap<String, String>,
     pub modules: Modules<'t>,
+    /// The types of which MIR gets a value while Rust still has its own, behind a `&`.
+    pub shared: Vec<Id>,
     /// The impls in the interface that have become Rust.
     pub converted: BTreeSet<usize>,
     /// The library's items so far.
@@ -152,6 +154,7 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
             interface: request.interface,
             stand_ins: request.stand_ins,
             modules: Modules::new(request.modules),
+            shared: Vec::new(),
             converted: BTreeSet::new(),
             api: Api::default(),
             kinds: HashMap::new(),
@@ -456,7 +459,7 @@ impl Emitter<'_, '_> {
                     let (parameters, result) = self.signature(&path, &arguments)?;
                     if let Purpose::Pointer(_) = dispatch.purpose {
                         let name = self.function(&path, &arguments)?;
-                        format!("{name} as *const () as *mut u8")
+                        fold::pointer(&name)
                     } else {
                         let own = [&parameters[..], &[result]].concat();
                         let asked = [&method.parameters[..], &[method.result]].concat();
@@ -658,7 +661,7 @@ impl Emitter<'_, '_> {
             Constant::Function(path, arguments) => {
                 let arguments = pick(environment, arguments)?;
                 let name = self.function(path, &arguments)?;
-                format!("{name} as *const () as *mut u8")
+                fold::pointer(&name)
             }
             Constant::Table(term) => {
                 let witness = crate::types::lookup(environment, *term)?;

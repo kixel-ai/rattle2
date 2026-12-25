@@ -41,6 +41,30 @@ fn bytes_compare_in_order_and_without_a_sign() {
     assert_eq!(compare(b"", b""), 0);
 }
 
+/// As in Rattle, whose `Bulk.antt` asks nothing of a pointer to no bytes. Miri runs this too.
+#[test]
+fn null_has_no_bytes_to_copy_or_fill() {
+    use std::ptr::{null, null_mut};
+    let mut bytes = [1u8, 2, 3];
+    let own = bytes.as_mut_ptr();
+    // SAFETY: there are no bytes, and then as many as each pointer has.
+    unsafe {
+        for (from, to) in [
+            (null(), null_mut()),
+            (null(), own),
+            (own.cast_const(), null_mut()),
+        ] {
+            rt::copy_bytes(from, to, 0);
+            rt::copy_bytes_nonoverlapping(from, to, 0);
+            rt::fill_bytes(to, 9, 0);
+        }
+        rt::copy_bytes(own, own.add(1), 2);
+        rt::copy_bytes_nonoverlapping([7u8].as_ptr(), own, 1);
+        rt::fill_bytes(own.add(2), 9, 1);
+    }
+    assert_eq!(bytes, [7, 1, 9]);
+}
+
 #[test]
 fn a_futex_sleeps_only_while_its_word_is_the_same() {
     use std::sync::atomic::{AtomicU32, Ordering};

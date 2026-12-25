@@ -255,6 +255,32 @@ fn a_wake_has_its_count() {
     }
 }
 
+/// Rattle asks nothing of a pointer to no bytes.
+#[test]
+fn a_bulk_operation_on_no_bytes_takes_null() {
+    let mir = "
+        fn f(_0: raw_pointer, _1: raw_pointer, _2: usize) -> i8 {
+            let _3: unit let _4: i8
+            _3 = bulk fill_bytes(_1, 7:u8, _2)
+            _3 = bulk copy_bytes(_0, _1, _2)
+            _3 = bulk copy_nonoverlapping(_0, _1, _2)
+            _4 = bulk compare_bytes(_0, _1, _2)
+            return _4
+        }";
+    let main = "
+        let null = std::ptr::null_mut::<u8>();
+        let (mut to, mut from) = ([0u8; 2], [1u8; 2]);
+        let none = mir::f(null, null, 0);
+        let some = mir::f(to.as_mut_ptr(), from.as_mut_ptr(), 2);
+        println!(\"{none} {some} {to:?} {from:?}\");";
+    assert_eq!(run(mir, &["f"], main), "0 0 [7, 7] [7, 7]\n");
+    let text = translate(mir, &["f".to_string()]).expect("a translation");
+    for name in ["fill_bytes", "copy_bytes", "copy_bytes_nonoverlapping"] {
+        assert!(text.contains(&format!("rt::{name}(")), "{text}");
+    }
+    assert!(!text.contains("core::ptr::copy") && !text.contains("write_bytes"));
+}
+
 /// Each `dyn`'s type has its own `_3`, and an `exit` goes past where they end.
 #[test]
 fn a_local_of_a_witness_ends_with_it() {

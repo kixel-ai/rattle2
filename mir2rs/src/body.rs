@@ -498,18 +498,12 @@ impl Body<'_, '_, '_> {
         let (size, _) = self.operand(size)?;
         let unit = self.unit();
         let (value, ty) = match bulk {
-            Bulk::Copy => (
-                format!("core::ptr::copy::<u8>({second}, {first}, {size})"),
-                unit,
-            ),
+            Bulk::Copy => (format!("rt::copy_bytes({second}, {first}, {size})"), unit),
             Bulk::CopyNonoverlapping => (
-                format!("core::ptr::copy_nonoverlapping::<u8>({second}, {first}, {size})"),
+                format!("rt::copy_bytes_nonoverlapping({second}, {first}, {size})"),
                 unit,
             ),
-            Bulk::Fill => (
-                format!("core::ptr::write_bytes::<u8>({first}, {second}, {size})"),
-                unit,
-            ),
+            Bulk::Fill => (format!("rt::fill_bytes({first}, {second}, {size})"), unit),
             Bulk::Compare => (
                 format!("rt::compare_bytes({first}, {second}, {size})"),
                 self.emitter.types.intern(Type::Int(Int::I8)),
@@ -1167,7 +1161,7 @@ impl Body<'_, '_, '_> {
             return Ok(format!("{name}({pointer})"));
         }
         let (name, _) = self.callee(callee, &[], unit)?;
-        Ok(format!("{name} as *const () as *mut u8"))
+        Ok(fold::pointer(&name))
     }
 
     // ---- Places

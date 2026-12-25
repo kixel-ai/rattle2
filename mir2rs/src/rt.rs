@@ -551,6 +551,42 @@ pub unsafe fn compare_bytes(left: *const u8, right: *const u8, size: usize) -> i
     }
 }
 
+// In Rattle a pointer of these may be null if there are no bytes. Rust's `write_bytes` doesn't say that it takes one, and only
+// newer versions of the other two do.
+
+/// # Safety
+/// The first has to be readable, and the second writable, for this many bytes.
+#[inline(always)]
+pub const unsafe fn copy_bytes(from: *const u8, to: *mut u8, size: usize) {
+    if size == 0 {
+        return;
+    }
+    // SAFETY: the caller promises it, and neither is null as there is something to copy.
+    unsafe { core::ptr::copy(from, to, size) }
+}
+
+/// # Safety
+/// As for [`copy_bytes`], and the two mustn't overlap.
+#[inline(always)]
+pub const unsafe fn copy_bytes_nonoverlapping(from: *const u8, to: *mut u8, size: usize) {
+    if size == 0 {
+        return;
+    }
+    // SAFETY: the caller promises it, and neither is null as there is something to copy.
+    unsafe { core::ptr::copy_nonoverlapping(from, to, size) }
+}
+
+/// # Safety
+/// It has to be writable for this many bytes.
+#[inline(always)]
+pub const unsafe fn fill_bytes(to: *mut u8, byte: u8, size: usize) {
+    if size == 0 {
+        return;
+    }
+    // SAFETY: the caller promises it, and it isn't null as there is something to write.
+    unsafe { core::ptr::write_bytes(to, byte, size) }
+}
+
 /// Rattle's allocator takes a size of 0, and Rust's doesn't. Null is a failure.
 #[inline]
 pub fn allocate(size: usize, align: usize, is_zeroed: bool) -> *mut u8 {
@@ -617,6 +653,26 @@ pub fn vec_parts<T>(items: Vec<T>) -> (*mut u8, usize, usize) {
     };
     let mut items = core::mem::ManuallyDrop::new(items);
     (items.as_mut_ptr().cast(), items.capacity(), items.len())
+}
+
+/// The parts of a `Vec` that Rust keeps. They are only to read, for as long as the reference is there.
+#[inline]
+#[expect(clippy::ptr_arg, reason = "a slice has no capacity")]
+pub fn vec_ref_parts<T>(items: &Vec<T>) -> (*const u8, usize, usize) {
+    const {
+        assert!(
+            size_of::<T>() > 0,
+            "Rattle counts the room for these differently"
+        )
+    };
+    (items.as_ptr().cast(), items.capacity(), items.len())
+}
+
+/// As [`vec_ref_parts`], for the bytes of a `String`.
+#[inline]
+#[expect(clippy::ptr_arg, reason = "a `str` has no capacity")]
+pub fn string_ref_parts(text: &String) -> (*const u8, usize, usize) {
+    (text.as_ptr(), text.capacity(), text.len())
 }
 
 /// # Safety

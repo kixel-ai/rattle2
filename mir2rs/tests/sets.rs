@@ -72,6 +72,82 @@ fn a_copy_that_would_change_nothing_is_refused() {
     assert!(error.contains(message), "{error}");
 }
 
+/// A program may compare a pointer that a copy made with one of the plain functions'.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn a_function_has_one_address_in_both_sets() {
+    let mir = r#"
+        fn c::f(_0: f64) -> f64 {
+            let _1: f64 let _2: raw_pointer
+            _1 = mul_add.any_nan f64 _0, _0, _0
+            _2 = call c::direct() _2 = call c::known() _2 = call c::opened() _2 = call c::stored()
+            return _1
+        }
+        fn c::direct() -> raw_pointer { let _0: raw_pointer _0 = function_pointer c::g return _0 }
+        fn c::known() -> raw_pointer {
+            term t0 = u32 term t1 = impl "c::one" let _0: raw_pointer let _1: bool
+            _0 = function_pointer method t1.c::Named.0 return _0
+        }
+        fn c::opened() -> raw_pointer {
+            term t0 = u32 term t1 = impl "c::one" let _0: raw_pointer let _1: non_null
+            _1 = table_pointer t1
+            with_witness _1: c::Named as t2 { _0 = function_pointer method t2.c::Named.0 }
+            return _0
+        }
+        fn c::stored() -> raw_pointer {
+            let _0: raw_pointer let _1: non_null
+            _1 = static_pointer c::S _0 = load *(_1: raw_pointer) return _0
+        }
+        fn c::g(_0: f64) -> f64 { let _1: f64 _1 = mul_add.any_nan f64 _0, _0, 1:f64 return _1 }
+        static c::S: raw_pointer { initial function c::g }
+        impl "c::one" { trait c::Named term t0 = u32 part t0 method c::g }
+    "#;
+    let files = crate_of(FLOATS, mir, true).expect("a translation");
+    let (own, copy) = file(&files, "mir.rs")
+        .split_once("pub mod avx2 {")
+        .expect("two copies");
+    // The number that the one with this name has.
+    let named = |name: &str| {
+        let end = format!("_{name}(");
+        let line = own.lines().find(|it| it.contains(&end)).expect(name);
+        let name = line.strip_prefix("pub unsafe fn ").expect("a function");
+        name.split('(').next().expect("a name").to_owned()
+    };
+    let mut checks = String::new();
+    for name in ["direct", "known", "opened", "stored"].map(named) {
+        assert!(copy.contains(&format!(" fn {name}(")), "{name}: {copy}");
+        checks += &format!("(mir::{name}(), mir::avx2::{name}()),");
+    }
+    let folder = tempfile::tempdir().expect("a folder");
+    for (name, text) in &files {
+        let main = match *name {
+            // Whoever has no AVX2 may not call a copy.
+            "lib.rs" => format!(
+                "\nfn main() {{ if simd::choice::has_avx2() {{ unsafe {{\n\
+                 let all = [{checks}];\n\
+                 for (own, copy) in all {{ assert_eq!((own, copy), (all[0].0, all[0].0)); }}\n}} }} }}\n"
+            ),
+            _ => String::new(),
+        };
+        std::fs::write(folder.path().join(name), text.clone() + &main).expect("a file");
+    }
+    // Without optimizing, rustc never merges two functions that do the same.
+    let program = folder.path().join("main");
+    for command in [
+        std::process::Command::new("rustc")
+            .args(["--edition", "2024", "-Cdebug-assertions=on", "-o"])
+            .args([&program, &folder.path().join("lib.rs")]),
+        &mut std::process::Command::new(&program),
+    ] {
+        let output = command
+            .current_dir(folder.path())
+            .output()
+            .expect("it starts");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{errors}");
+    }
+}
+
 /// Each function that rustc makes of a crate at full speed, with its instructions, for any x86-64.
 #[cfg(target_arch = "x86_64")]
 fn instructions(name: &str) -> Vec<(String, Vec<String>)> {

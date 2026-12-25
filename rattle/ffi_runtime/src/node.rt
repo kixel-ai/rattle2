@@ -1,0 +1,298 @@
+//! Nodes: each one lends one value at a time, to any number of threads. A node is never freed, so whoever keeps a borrow of
+//! a value that is gone may still ask the node, which says that the borrow ended.
+
+ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, Held, Names, Took, Whose, names, names_in };
+
+use crate::gate::{Gate, Hold, Status, Take, Turn};
+use crate::lend::Lend;
+use crate::life::{Idle, Piece};
+use history::Seen;
+use std::cell::HasKey;
+use std::marker::Model;
+use std::algebra::Half;
+use std::boxed::Box;
+use std::slot::{Slot, from_array};
+use std::sync::{KeyedMutex, Mutex};
+
+/// It is empty only while the thread that has the lock takes a step.
+#[derive(Drop)]
+struct Locked {
+    gate: Slot<Gate>,
+    ghost full: { (it : _) × (gate ≡ Some it) },
+}
+
+impl HasKey for Locked {
+    ghost Key = { Names };
+    ghost key = { λ it. names_in it.gate };
+}
+
+/// A contract sees the names that whatever goes with it has.
+#[derive(Drop)]
+pub struct Node {
+    locked: KeyedMutex<Locked>,
+}
+
+impl Model for Node {
+    ghost Value = { Names };
+    ghost Node = { λ locked. names_in locked.first.gate };
+}
+
+#[inline]
+#[total]
+pub(crate) fn full<T>(value: T) -> Slot<T>
+    ensures { result ≡ Some value }
+{
+    let [slot] = from_array([value]);
+    slot
+}
+
+/// A node that lends nothing, and what the object needs that takes it.
+#[derive(Drop)]
+pub(crate) struct Free {
+    pub(crate) node: &'static Node,
+    pub(crate) link: Half,
+    ghost fits: { specs.nodes.IsLink node.now link 0 },
+}
+
+/// The nodes that lent a value before. A node's memory stays a node's, since borrows of that value may still name it.
+static FREE: Mutex<Vec<Free>> = Mutex::new(Vec::new());
+
+/// One that lent a value before, if there is one.
+#[inline]
+#[partial]
+pub(crate) fn pooled() -> Option<Free> {
+    let mut free = FREE.lock();
+    let node = free.pop();
+    free.unlock();
+    node
+}
+
+impl Free {
+    #[inline]
+    #[partial]
+    pub(crate) fn give_back(self) {
+        let mut free = FREE.lock();
+        free.push(self);
+        free.unlock();
+    }
+}
+
+/// A use that has the value alone, and hasn't touched it yet. So a call that takes many values may give them all back.
+pub struct Reserved {
+    pub(crate) node: &'static Node,
+    pub(crate) turn: Turn,
+    pub(crate) idle: Idle,
+    /// Whether the value is lent as a `&mut`.
+    pub(crate) loan: bool,
+    ghost fits: { specs.nodes.IsTaken node.now turn idle loan },
+}
+
+/// A use through a borrow, which keeps what lent it from ending the borrow.
+pub enum Held {
+    Shares(Piece),
+    Alone(Turn, Idle),
+}
+
+impl Reserved {
+    /// The use ends, and left the value as it was, so what the value lent stands.
+    #[inline]
+    #[partial]
+    pub fn give_back(self, since: Seen) -> Seen
+        ensures { Happened self.node.now since specs.gate.returns result }
+    {
+        let Reserved { node, turn, idle, loan: _ } = self;
+        node.step(move |gate|
+            requires {
+                (loan : _) × Whose (names gate) turn idle (specs.gate.taken loan) (specs.nodes.link_code idle loan)
+            }
+            ensures { (names result.0 ≡ names gate) × Happened (names gate) since specs.gate.returns result.1 }
+        {
+            let mut gate = gate.follows(since).give_back(turn, idle);
+            let seen = gate.witness();
+            (gate, seen)
+        })
+    }
+}
+
+impl Node {
+    /// It lasts as long as the process.
+    #[inline]
+    #[total]
+    pub(crate) fn new(gate: Gate) -> &'static Node
+        ensures { result.now ≡ names gate }
+    {
+        Box::leak(Box::new(Node { locked: KeyedMutex::new(Locked { gate: full(gate) }) }))
+    }
+
+    /// Takes one step, or more that others see as one.
+    #[inline]
+    #[partial]
+    pub(crate) fn step<R, F: FnOnce(Gate) -> (Gate, R)>(&self, step: F) -> R
+        requires allowed { (gate : _) → names gate ≡ self.now → F-FnOnce.pre step gate }
+        requires keeps_names {
+            (gate : _) (out : _) → names gate ≡ self.now → F-FnOnce.post step gate out → names out.0 ≡ names gate
+        }
+        ensures ran { (gate : _) × (new : _) × (names gate ≡ self.now) × F-FnOnce.post step gate (new, result) }
+    {
+        self.locked.with(move |locked|
+            requires { (gate : _) → locked.old.gate ≡ Some gate → F-FnOnce.pre step gate }
+            ensures {
+                (gate : _) × (new : _) × (locked.old.gate ≡ Some gate) × (locked.new.gate ≡ Some new)
+                × F-FnOnce.post step gate (new, result)
+            }
+        {
+            let (gate, out) = step(locked.gate.take());
+            locked.gate.put(gate);
+            out
+        })
+    }
+
+    /// A use ends that shared the value or a loan of it.
+    #[inline]
+    #[partial]
+    pub fn leave(&self, piece: Piece, since: Seen) -> Seen
+        requires { piece.name ≡ self.now.life }
+        ensures { Happened self.now since specs.gate.leaves result }
+    {
+        self.step(move |gate|
+            requires { piece.name ≡ (names gate).life }
+            ensures { (names result.0 ≡ names gate) × Happened (names gate) since specs.gate.leaves result.1 }
+        {
+            let mut gate = gate.follows(since).leave(piece);
+            let seen = gate.witness();
+            (gate, seen)
+        })
+    }
+
+    /// A use of the lender itself begins that has the value alone.
+    #[inline]
+    #[partial]
+    pub fn take(&'static self, since: Seen) -> (Result<Reserved, Status>, Seen)
+        ensures { Took self.now since result.0 result.1 }
+    {
+        let (taken, seen) = self.step(move |gate|
+            ensures { (names result.0 ≡ names gate) × specs.nodes.TookTurn (names gate) since result.1.0 result.1.1 }
+        {
+            match gate.follows(since).take() {
+                Take::Refused(gate, status) => {
+                    let mut gate = gate;
+                    let seen = gate.witness();
+                    (gate, (Err(status), seen))
+                }
+                Take::Goes(gate, turn, idle, loan) => {
+                    let mut gate = gate;
+                    let seen = gate.witness();
+                    (gate, (Ok((turn, idle, loan)), seen))
+                }
+            }
+        });
+        match taken {
+            Ok((turn, idle, loan)) => (Ok(Reserved { node: self, turn, idle, loan }), seen),
+            Err(status) => (Err(status), seen),
+        }
+    }
+
+    /// It ends, and has put a value that is lent for this lifetime.
+    #[inline]
+    #[partial]
+    pub(crate) fn renew(&'static self, turn: Turn, loan: bool, fresh: Idle, since: Seen) -> Lend
+        requires { specs.nodes.IsRenewed self.now turn loan fresh }
+        ensures { (result.node.now ≡ self.now) × Happened self.now since (specs.gate.renews loan fresh) result.seen }
+    {
+        let (epoch, seen) = self.step(move |gate|
+            requires { specs.nodes.IsRenewed (names gate) turn loan fresh }
+            ensures {
+                (names result.0 ≡ names gate) × Happened (names gate) since (specs.gate.renews loan fresh) result.1.1
+                × specs.nodes.Counts result.1.0 (specs.gate.replay result.1.1.items)
+            }
+        {
+            let mut gate = gate.follows(since).renew(turn, loan, fresh);
+            let epoch = gate.epoch();
+            let seen = gate.witness();
+            (gate, (epoch, seen))
+        });
+        Lend { node: self, epoch, seen }
+    }
+
+    /// It ends, and has moved the value out.
+    #[inline]
+    #[partial]
+    pub(crate) fn empty(&self, turn: Turn, since: Seen) -> Seen
+        requires { specs.nodes.IsEmptied self.now turn }
+        ensures { Happened self.now since specs.gate.empties result }
+    {
+        self.step(move |gate|
+            requires { specs.nodes.IsEmptied (names gate) turn }
+            ensures { (names result.0 ≡ names gate) × Happened (names gate) since specs.gate.empties result.1 }
+        {
+            let mut gate = gate.follows(since).empty(turn);
+            let seen = gate.witness();
+            (gate, seen)
+        })
+    }
+
+    /// A use begins through a borrow that was lent at this epoch, when the log was so. If it is the only one of a `&mut`,
+    /// nobody else may use the value until it ends.
+    #[inline]
+    #[partial]
+    pub fn hold(&self, epoch: u64, exclusive: bool, lent: Seen, since: Seen) -> (Result<Held, Status>, Seen)
+        ensures { Held self.now lent since epoch exclusive result.0 result.1 }
+    {
+        self.step(move |gate|
+            ensures { (names result.0 ≡ names gate) × Held (names gate) lent since epoch exclusive result.1.0 result.1.1 }
+        {
+            match gate.follows(lent).follows(since).hold(epoch, exclusive) {
+                Hold::Refused(gate, status) => {
+                    let mut gate = gate;
+                    let seen = gate.witness();
+                    (gate, (Err(status), seen))
+                }
+                Hold::Shares(gate, piece) => {
+                    let mut gate = gate;
+                    let seen = gate.witness();
+                    (gate, (Ok(Held::Shares(piece)), seen))
+                }
+                Hold::Goes(gate, turn, idle) => {
+                    let mut gate = gate;
+                    let seen = gate.witness();
+                    (gate, (Ok(Held::Alone(turn, idle)), seen))
+                }
+            }
+        })
+    }
+
+    /// It ends, on any thread.
+    #[inline]
+    #[partial]
+    pub fn release(&self, held: Held, since: Seen) -> Seen
+        requires { specs.nodes.IsHeld self.now held }
+        ensures { Happened self.now since (specs.nodes.release_of held) result }
+    {
+        match held {
+            Held::Shares(piece) => self.leave(piece, since),
+            Held::Alone(turn, idle) => self.step(move |gate|
+                requires { Whose (names gate) turn idle specs.gate.alone (specs.nodes.link_code idle true) }
+                ensures { (names result.0 ≡ names gate) × Happened (names gate) since specs.gate.releases result.1 }
+            {
+                let mut gate = gate.follows(since).release(turn, idle);
+                let seen = gate.witness();
+                (gate, seen)
+            }),
+        }
+    }
+
+    /// All borrows end that the value lent, though some use may still share it.
+    #[inline]
+    #[partial]
+    pub fn retire(&self, since: Seen) -> Seen
+        ensures { Happened self.now since specs.gate.retires result }
+    {
+        self.step(move |gate|
+            ensures { (names result.0 ≡ names gate) × Happened (names gate) since specs.gate.retires result.1 }
+        {
+            let mut gate = gate.follows(since).retire();
+            let seen = gate.witness();
+            (gate, seen)
+        })
+    }
+}

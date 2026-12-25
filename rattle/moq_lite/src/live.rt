@@ -163,6 +163,11 @@ impl LiveRanges {
         self.live.len().saturating_sub(1)
     }
 
+    /// The bytes that the live ranges take on the wire.
+    pub fn size(&self) -> usize {
+        self.size
+    }
+
     /// The Range ID the next range added takes.
     pub fn next(&self) -> u64 {
         self.next

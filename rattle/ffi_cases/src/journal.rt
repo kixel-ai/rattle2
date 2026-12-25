@@ -1,0 +1,242 @@
+//! Bytes that C adds to, and a reader that borrows them.
+
+use crate::bytes::{BytesMut, BytesRef, total};
+use crate::claims::take_both;
+use crate::code;
+use ffi_runtime::gate::unseen;
+use ffi_runtime::handle::{Handle, Keep};
+use ffi_runtime::object::{End, Object};
+use std::boxed::Box;
+use std::mem::MaybeUninit;
+
+pub struct Journal {
+    handle: Handle<Vec<u8>>,
+}
+
+/// It has a journal, and reads on from here.
+struct Reading {
+    keep: Keep<Vec<u8>>,
+    next: usize,
+}
+
+pub struct Reader {
+    object: Object<Reading>,
+}
+
+pub unsafe fn new() -> Box<Journal>
+    requires { ⊤ }
+{
+    let (handle, _) = Handle::new(Box::new(Vec::new()));
+    Box::new(Journal { handle })
+}
+
+/// Drops the bytes, or lets a reader do that which still has them. If C holds them itself, they are never freed.
+pub unsafe fn free(journal: Box<Journal>) -> u32
+    requires { ⊤ }
+{
+    let Journal { handle } = *journal;
+    let (end, _) = handle.free(unseen());
+    ended(end)
+}
+
+fn ended(end: Option<End<Vec<u8>>>) -> u32 {
+    match end {
+        None => 0,
+        Some(End::Gone(_bytes)) => 0,
+        Some(End::Busy(object, status)) => {
+            object.leak();
+            code(status)
+        }
+    }
+}
+
+pub unsafe fn close(journal: &Journal) -> u32
+    requires { ⊤ }
+{
+    let (closed, _) = journal.handle.object().close(unseen());
+    match closed {
+        Err(status) => code(status),
+        Ok(_) => 0,
+    }
+}
+
+pub unsafe fn push(journal: &Journal, byte: u8) -> u32
+    requires { ⊤ }
+{
+    let object = journal.handle.object();
+    let (taken, seen) = object.take(unseen());
+    match taken {
+        Err(status) => code(status),
+        Ok(taken) => {
+            let mut owned = object.own(taken);
+            owned.value.push(byte);
+            let _ = object.put_back(owned, false, seen);
+            0
+        }
+    }
+}
+
+pub unsafe fn sum(journal: &Journal, out: &mut u64) -> u32
+    requires { ⊤ }
+{
+    let (shared, seen) = journal.handle.object().share(unseen());
+    match shared {
+        Err(status) => code(status),
+        Ok(shared) => {
+            *out = total(shared.get());
+            shared.end(seen);
+            0
+        }
+    }
+}
+
+/// Takes the bytes of the second one, or leaves both as they were.
+pub unsafe fn append(journal: &Journal, from: &Journal) -> u32
+    requires { ⊤ }
+{
+    let (appended, _, _) = take_both(journal.handle.object(), from.handle.object(), unseen(), unseen());
+    match appended {
+        Err(status) => code(status),
+        Ok(_) => 0,
+    }
+}
+
+/// Takes the bytes, and leaves an empty shell.
+pub unsafe fn finish(journal: &Journal, out: &mut u64) -> u32
+    requires { ⊤ }
+{
+    let object = journal.handle.object();
+    let (taken, seen) = object.take(unseen());
+    match taken {
+        Err(status) => code(status),
+        Ok(taken) => {
+            let (bytes, _) = object.own(taken).move_out(seen);
+            *out = total(&bytes);
+            0
+        }
+    }
+}
+
+pub unsafe fn as_ref(journal: &Journal, out: &mut MaybeUninit<BytesRef>) -> u32
+    requires { ⊤ }
+{
+    let (shared, seen) = journal.handle.object().share(unseen());
+    match shared {
+        Err(status) => code(status),
+        Ok(shared) => {
+            let (shared, lent) = shared.lend(all);
+            shared.end(seen);
+            out.write(BytesRef { lent });
+            0
+        }
+    }
+}
+
+pub(crate) fn all(bytes: &Vec<u8>) -> &[u8]
+    ensures { result.now ≡ bytes.now }
+{
+    bytes
+}
+
+/// C may write to these bytes until something else uses the journal. That is proven, but not that the address leads to them: a raw
+/// one stands in for a loan with a type, which `ffi_runtime` lacks.
+pub unsafe fn as_mut(journal: &Journal, place: &mut *mut u8, len: &mut usize, out: &mut MaybeUninit<BytesMut>) -> u32
+    requires { ⊤ }
+{
+    let object = journal.handle.object();
+    let (taken, seen) = object.take(unseen());
+    match taken {
+        Err(status) => code(status),
+        Ok(taken) => {
+            let mut owned = object.own(taken);
+            *place = owned.value.as_mut_ptr();
+            *len = owned.value.len();
+            out.write(BytesMut { lend: object.put_back(owned, true, seen) });
+            0
+        }
+    }
+}
+
+/// It borrows the journal until it is freed, and keeps its bytes if C frees the journal first.
+pub unsafe fn reader(journal: &Journal, status: &mut u32) -> Option<Box<Reader>>
+    requires { ⊤ }
+{
+    let (keep, _) = journal.handle.keep(unseen());
+    match keep {
+        Err(why) => {
+            *status = code(why);
+            None
+        }
+        Ok(keep) => {
+            let (object, _) = Object::new(Box::new(Reading { keep, next: 0 }));
+            Some(Box::new(Reader { object }))
+        }
+    }
+}
+
+/// The next byte, or -1 after the last one.
+pub unsafe fn reader_next(reader: &Reader, out: &mut i32) -> u32
+    requires { ⊤ }
+{
+    let (taken, seen) = reader.object.take(unseen());
+    match taken {
+        Err(status) => code(status),
+        Ok(taken) => {
+            let mut owned = reader.object.own(taken);
+            let next = owned.value.next;
+            let byte = owned.value.keep.get().get(next).copied();
+            match byte {
+                None => *out = -1,
+                Some(byte) => {
+                    owned.value.next = next + 1;
+                    *out = byte as i32;
+                }
+            }
+            let _ = reader.object.put_back(owned, false, seen);
+            0
+        }
+    }
+}
+
+/// Lends the bytes after those that it read, until it reads on or is freed.
+pub unsafe fn reader_rest(reader: &Reader, out: &mut MaybeUninit<BytesRef>) -> u32
+    requires { ⊤ }
+{
+    let (shared, seen) = reader.object.share(unseen());
+    match shared {
+        Err(status) => code(status),
+        Ok(shared) => {
+            let (shared, lent) = shared.lend(unread);
+            shared.end(seen);
+            out.write(BytesRef { lent });
+            0
+        }
+    }
+}
+
+fn unread(reading: &Reading) -> &[u8] {
+    match reading.keep.get().get(reading.next..) {
+        Some(bytes) => bytes,
+        None => &[],
+    }
+}
+
+/// Its borrow of the journal ends after its own value is gone.
+pub unsafe fn reader_free(reader: Box<Reader>) -> u32
+    requires { ⊤ }
+{
+    let Reader { object } = *reader;
+    let (end, _) = object.end(unseen());
+    match end {
+        End::Gone(None) => 0,
+        End::Gone(Some(reading)) => {
+            let Reading { keep, next: _ } = *reading;
+            let (end, _) = keep.end(unseen());
+            ended(end)
+        }
+        End::Busy(object, status) => {
+            object.leak();
+            code(status)
+        }
+    }
+}

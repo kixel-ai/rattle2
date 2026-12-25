@@ -149,6 +149,7 @@ fn binding(c: &C) -> Binding {
         exports: c.exports.clone(),
         imports: c.imports.clone(),
         opaque: c.opaque.clone(),
+        handles: c.handles.clone(),
     }
 }
 

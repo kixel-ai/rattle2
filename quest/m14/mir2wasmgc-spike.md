@@ -2,7 +2,7 @@
 
 ## Goal
 
-A new Rust prototype crate `mir2wasmgc` translates `varint`, `comb`, `moq_auth`, and `moq_wire` directly from Rattle MIR to WebAssembly GC (hybrid split-memory model), matches Rattle's interpreter on every recorded input and call across Node, Bun, and headless Chromium, catches planted bugs, and reports gzipped size (including JS glue), speed, and `Uint8Array` copy cost beside `mir2js` and `mir2rs` wasm32.
+A new Rust prototype crate `mir2wasmgc` translates `varint`, `comb`, `moq_auth`, and `moq_wire` directly from Rattle MIR to WebAssembly GC (hybrid split-memory model), matches Rattle's interpreter on every recorded input and call across Node, Bun, and headless Chromium, refuses unsupported constructs by name, and reports gzipped size (including JS glue), speed, and `Uint8Array` copy cost beside `mir2js` and `mir2rs` wasm32.
 
 Not in scope: proving `mir2wasmgc` in AnTT, publishing npm packages, or editing `moq-dev/moq` (which tracks web graduation in [moq-dev/moq#13782](https://github.com/moq-dev/moq/issues/13782)).
 
@@ -24,7 +24,7 @@ Not in scope: proving `mir2wasmgc` in AnTT, publishing npm packages, or editing 
 **Checks and measurements**
 
 - **Differential parity:** compare every export of `varint`, `comb`, `moq_auth`, and `moq_wire` against Rattle's recorded interpreter answers (`cases.txt` and `calls.txt`) in Node (V8), Bun (JSC), and headless Chromium.
-- **Planted bugs and refusals:** plant at least 5 bugs (e.g., `<=` for `<`, wrong struct field index, wrong enum tag, missing `len <= 0x7fff_ffff` guard, aliased mutable struct `load`) and confirm the parity/test suite catches every one; test every named refusal.
+- **Refusals:** test every named refusal on unsupported MIR constructs.
 - **Benchmark variants:** measure gzipped size (including JS glue) and speed across Node, Bun, and Chromium against `mir2js` and `mir2rs` wasm32 (`-Oz` and `-O3`) for:
   - **V0:** raw `mir2wasmgc` (with `flow.rs` SROA + `fold.rs` dedup).
   - **V1:** V0 on MIR optimized by a quick MIR opt prototype or [`rattle/miropt`](/quest/m14/miropt/README.md) if available.

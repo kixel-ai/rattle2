@@ -22,14 +22,13 @@ Decided 2026-12-25:
   - Refactor [`mir2llvm/src/emit.rs`](/mir2llvm/src/emit.rs) + [`crossing.rs`](/mir2llvm/src/crossing.rs) + [`binding.rs`](/mir2llvm/src/binding.rs) and [`mir2js/src/emit.rs`](/mir2js/src/emit.rs) + [`describe.rs`](/mir2js/src/describe.rs) to consume `&LoweredUnit` (`ExportSchema` + `MonoProgram`, with `mir2js` running its pointer-target specialization `(MonoFuncId, TargetProfile)` purely over `&MonoProgram`).
 - **Proven vs tested & verification:**
   - **Proven** by Rattle: only the input MIR; everything in `rattle-ir` and downstream emitters is **tested only**.
-  - Run full `just ci` (`mir2llvm`, `mir2js`, `snek-ffi`, `snek-ffi-c`, `snek-ffi-libraries`, `snek-ffi-python`, `snek-ffi-planted`, `tools`), verifying byte-identical `api.json` locks and identical interpreter replay across all backends while leaving `mir2rs/` unchanged.
-  - Plant mistakes in `EffectTable` (dropping `MAY_ALLOC` or `LOOPS_OR_RECURSES` on `is_leaf`, missing a 64-bit constant on `NEEDS_64BIT`) and `ExportSchema` (wrong `is_sync`, wrong discriminant, missing `requires` refusal on safe surfaces) and confirm tests catch every one.
+  - Run full `just ci` (`mir2llvm`, `mir2js`, `snek-ffi`, `snek-ffi-c`, `snek-ffi-libraries`, `snek-ffi-python`, `tools`), verifying byte-identical `api.json` locks and identical interpreter replay across all backends while leaving `mir2rs/` unchanged.
+  - Add unit and refusal tests covering `EffectTable` (`MAY_ALLOC`, `LOOPS_OR_RECURSES`, `NEEDS_64BIT`) and `ExportSchema` (`is_sync`, discriminants, safe-surface `requires`/linear refusals vs `mir2llvm` allowance) without adding mutant hooks.
 
 ## Related
 
 - [Replace text program.mir and interface.txt with typed .rpkg.zst bundles](/quest/m9/graduate/rpkg-artifact-format.md) - feeds typed resolved `TyTree`s cleanly into `ExportSchema` (can land in either order; `rattle-ir` keeps a clean loader boundary)
 - [Migrate mir2rs onto rattle-ir's shared middle-end and sever snek-ffi from mir2rs](/quest/m13/mir2rs-on-rattle-ir.md) - migrates `mir2rs`, deletes `mir2rs/src/api.rs`, switches `snek-ffi/src/collect.rs` to `ExportSchema`, and drops `mir2rs` from `snek-ffi` once `m9/graduate` finishes
-- [Unify compiler and FFI fault injection onto one FaultScope and runner](/quest/m13/unified-fault-scope.md) - shares `rattle-ir` infrastructure
 - [Write the C functions of snek ffi in Rattle](/quest/m13/ffi-glue-c.md) - consumes `ExportSchema` directly without `mir2rs`
 
 ## Hosts

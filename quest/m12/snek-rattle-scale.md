@@ -20,7 +20,7 @@ Decided 2026-12-25: ✅ upgrade the kept verified kernel crates (`snek_schedule`
   - Add a zero-copy `has_asked(&self, id)` readiness check in [`ledger.rt`](/rattle/snek_ledger/src/ledger.rt) so `is_ready()` stops cloning `Toolchain`, `command`, `outputs`, and all `inputs` on every `passed`/`found`/`failed`/`missed` call, and index output lookups cleanly.
 - **Proven vs tested:**
   - **Proven** by Rattle (64-bit MIR): all existing theorems of `snek_schedule`, `snek_plan`, and `snek_ledger` continue to hold with zero new axioms.
-  - **Tested:** exact step-order and verdict parity across `parity/tests/{schedule,plan,ledger}`, all planted bugs in both code and specs, and a 500-crate / ~6,500-step benchmark timing all three crates (verifying `<100 ms` total decision time at `opt-level = 1` and in Rattle's native x86-64 binary).
+  - **Tested:** exact step-order and verdict parity across `parity/tests/{schedule,plan,ledger}`, and a 500-crate / ~6,500-step benchmark timing all three crates (verifying `<100 ms` total decision time at `opt-level = 1` and in Rattle's native x86-64 binary).
 
 ## Related
 

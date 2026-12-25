@@ -17,7 +17,7 @@ Non-goals: floating branch/tag refs, semver resolution, or a Rattle package regi
   - Hash every file under the external crate's `src/`, `specs/`, `lemmas/`, and `proofs/` (plus its `snek.toml` and transitive deps) into `sources.sha256` and `snek`'s proof step keys, and mount it read-only into Rattle's sandbox identically to local crates.
   - Ensure `snek fetch` / `snek rs emit` on non-x86-64 hosts need only the committed `mir/rpkg.sha256` (never forcing a Git fetch just to translate already-proved MIR).
 - **Verification:**
-  - Add unit and integration tests using a local bare Git repo as the external dependency, proving a dependent crate on x86-64 Linux, and planting mistakes: mutated file inside cached external checkout, swapped `rev`, missing `sources.sha256` entry, and floating branch ref — verifying every one is refused.
+  - Add unit and integration tests using a local bare Git repo as the external dependency, proving a dependent crate on x86-64 Linux, and negative fixture tests verifying refusal of a mutated file inside a cached external checkout, a swapped `rev`, a missing `sources.sha256` entry, and a floating branch ref.
 
 ## Related
 

@@ -1,0 +1,30 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.session_ranges.crate.given use
+    once-count-given, ranges-impl-Ranges-covered-given, ranges-impl-Ranges-settle-given
+from Rattle.session_ranges.specs use AllHad, had, has
+from RattleGenerated.Prelude use None, Some, length, true, ⊤, ◌≡◌
+
+-- Whatever was spoken of is in the account.
+abbrev pub once-count {𝓁} : once-count-given {𝓁, _}
+once-count = record {
+  calls = λ now.
+    (now.count ≤ 1) × (now.count ≡ 1 → has now.account.old now.args.key ≡ true)
+    × (has now.args.account.old now.args.key ≡ true → (now.count ≡ 0) × (has now.account.old now.args.key ≡ true));
+}
+
+abbrev pub ranges-impl-Ranges-covered {𝓁} : ranges-impl-Ranges-covered-given {𝓁, _}
+ranges-impl-Ranges-covered = record {
+  spans = λ now. elim now.found [ Some it ↦ (now.args.from ≤ it.0) × (it.0 ≤ it.1) × (it.1 ≤ now.args.last) | None ↦ ⊤ ];
+}
+
+abbrev pub ranges-impl-Ranges-settle {𝓁} : ranges-impl-Ranges-settle-given {𝓁, _}
+ranges-impl-Ranges-settle = record {
+  live = λ now. (now.at ≤ length now.old) × AllHad now.args.self.old.spans now.spans × ((it : _) → had now.args.self.old.spans it ≡ had now.old it);
+  old = λ now. now.at ≤ length now.old;
+  old-measure = λ now. length now.old - now.at;
+  rest = λ now. now.at ≤ length now.old;
+  rest-measure = λ now. length now.old - now.at;
+}

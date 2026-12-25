@@ -367,6 +367,24 @@ fn foreign(root: &Path) -> Vec<Job<'_>> {
             run: Box::new(move |folder| linked(root, folder, &variant, |_| ())),
         });
     }
+    for variant in [tested(), all()] {
+        jobs.push(Job {
+            name: format!("ffi_cases-{}", variant.name),
+            run: Box::new(move |folder| used(root, folder, &variant, None)),
+        });
+    }
+    // What C has to keep, and AddressSanitizer sees if it doesn't.
+    for (mistake, message) in [
+        ("leak", "detected memory leaks"),
+        ("double", "heap-use-after-free"),
+        ("double-moved", "heap-use-after-free"),
+    ] {
+        jobs.push(seen(
+            &format!("ffi_cases-{mistake}"),
+            message,
+            move |folder| used(root, folder, &tested(), Some(mistake)),
+        ));
+    }
     jobs.push(seen("crossings-OtherRules", "in another way", |folder| {
         crossings(folder, Some(Mistake::OtherRules))
     }));
@@ -531,11 +549,27 @@ fn linked(
     let (text, count) = caller::program(&interface, &foreign.binding, &calls)?;
     let source = folder.join("calls.c");
     std::fs::write(&source, text).map_err(|it| it.to_string())?;
-    for (kind, library) in [("shared", &built.shared), ("static", &built.archive)] {
-        let program = folder.join(kind);
+    for (kind, program) in programs(&source, &built, folder, options)? {
+        tools::run(&mut Command::new(&program)).map_err(|it| format!("{kind}: {it}"))?;
+    }
+    Ok(format!(" ({count} calls)"))
+}
+
+/// This C program with the shared library and with the static one.
+fn programs(
+    source: &Path,
+    built: &Built,
+    folder: &Path,
+    options: &Options,
+) -> Result<[(&'static str, PathBuf); 2]> {
+    let all = [
+        ("shared", folder.join("shared")),
+        ("static", folder.join("static")),
+    ];
+    for ((_, program), library) in all.iter().zip([&built.shared, &built.archive]) {
         let mut clang = tools::clang(options.target);
         clang.args(["-std=c23", "-O1", "-Wall", "-Wextra", "-Werror"]);
-        clang.arg(&source).arg(library).arg("-lm");
+        clang.arg(source).arg(library).arg("-lm");
         clang.arg(format!("-Wl,-rpath,{}", folder.display()));
         if options.is_sanitized {
             let sanitizer = PathBuf::from(mir2llvm::tools::address_sanitizer()?);
@@ -543,10 +577,21 @@ fn linked(
             clang.args(["-fsanitize=address", "-shared-libasan"]);
             clang.arg(format!("-Wl,-rpath,{}", sanitizer.display()));
         }
-        tools::run(clang.arg("-o").arg(&program))?;
-        tools::run(&mut Command::new(&program)).map_err(|it| format!("{kind}: {it}"))?;
+        tools::run(clang.arg("-o").arg(program))?;
     }
-    Ok(format!(" ({count} calls)"))
+    Ok(all)
+}
+
+/// A C program uses `ffi_runtime` through the library of `ffi_cases`, or makes this mistake with it.
+fn used(root: &Path, folder: &Path, variant: &Variant, mistake: Option<&str>) -> Result<String> {
+    let own = root.join("rattle/ffi_cases");
+    let (built, _, _) = library(&own, "ffi_cases", folder, variant, |_| ())?;
+    for (kind, program) in programs(&own.join("test.c"), &built, folder, &variant.options)? {
+        let mut program = Command::new(&program);
+        program.env("ASAN_OPTIONS", "detect_leaks=1").args(mistake);
+        tools::run(&mut program).map_err(|it| format!("{kind}: {it}"))?;
+    }
+    Ok(String::new())
 }
 
 /// Makes the library of a crate with a `[c]`, as it is after these changes.

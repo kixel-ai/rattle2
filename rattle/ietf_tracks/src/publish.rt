@@ -6,7 +6,7 @@ use crate::talk::{ANSWER_MAX, Response, Ticket};
 use crate::wire::{largest, resolve};
 use moq_ietf::{Filter, PublishDoneStatus, RequestOk, SubscribeUpdate, priority};
 use session_parts::cover::Cover;
-use session_tracks::publish::GROUPS_MAX;
+use session_tracks::group_out::GROUPS_MAX;
 use session_tracks::wire::{From, Placed, Slice};
 use track_engine::engine::Engine;
 use track_engine::read::{Ended, Step};
@@ -57,7 +57,7 @@ pub struct Publication {
     most: usize,
     /// Why it ends.
     end: Option<PublishDoneStatus>,
-    ghost few: { most ≤ tracks.publish-GROUPS_MAX },
+    ghost few: { most ≤ tracks.group_out-GROUPS_MAX },
 }
 
 impl Publication {
@@ -92,7 +92,7 @@ impl Publication {
             self.next = match it.start {
                 From::Group(key) => key,
                 // A filter is never one of these.
-                From::Newest | From::Time(_) => 0,
+                From::Oldest | From::Live(_) | From::Time(_) => 0,
             };
         }
     }

@@ -537,7 +537,8 @@ fn frame_at(end: &mut Endpoint, group: Group, time: u64, len: usize) {
     assert_eq!(end.write_at(group, time, &vec![3; len], 0), Some(len));
 }
 
-/// Each key that no group starts at gets a name once at most: from GROUP_END, or a DROP for what that leaves.
+/// Each key that no group starts at gets a name once at most: from GROUP_END, or a SKIP for what that leaves, as `append` says that
+/// none is there.
 #[test]
 fn a_hole_is_named_once() {
     // Where the first group ends, and whether that is before the next one starts.
@@ -585,8 +586,8 @@ fn a_hole_is_named_once() {
         }
         let wanted = match end {
             Some(6) => vec![],
-            Some(end) => vec![(2, end as u8, 6)],
-            None => vec![(2, 1, 6)],
+            Some(end) => vec![(3, end as u8, 6)],
+            None => vec![(3, 1, 6)],
         };
         assert_eq!(names(&mut end_0), wanted, "{end:?} {is_early}");
     }

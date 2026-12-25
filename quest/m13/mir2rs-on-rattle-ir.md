@@ -20,7 +20,7 @@ Decided 2026-12-25: ✅ keep `mir2rs` untouched while `m9/graduate` stabilizes `
   - If [ffi-glue-c.md](/quest/m13/ffi-glue-c.md) and [ffi-glue-direct.md](/quest/m13/ffi-glue-direct.md) have not yet retired `snek-ffi/src/package.rs::cargo()` (`mir2rs::Library::read`), move that 40-line Rust-package wrapper into its sole caller [`snek/src/ffi.rs`](/snek/src/ffi.rs) (which already depends on `mir2rs`), then remove `mir2rs` from `snek-ffi/Cargo.toml` and confirm `cargo tree -p snek-ffi` has zero dependency on `mir2rs`.
 - **Proven vs tested & verification:**
   - **Proven** by Rattle: only the input MIR (64-bit `core`/`alloc`). Everything in `mir2rs` and `snek-ffi` is **tested only**.
-  - Run full `just ci` (`host`, `asan`, `wasm32`, `armv7`, `simd`, `avx2`, `snek-ffi`, `snek-ffi-c`, `snek-ffi-libraries`, `snek-ffi-python`), `just miri`, `just mir2rs-corpus`, and all fault-injection tests, verifying byte-identical `api.json` locks.
+  - Run full `just ci` (`host`, `asan`, `wasm32`, `armv7`, `simd`, `avx2`, `snek-ffi`, `snek-ffi-c`, `snek-ffi-libraries`, `snek-ffi-python`), `just miri`, `just mir2rs-corpus`, and `mir2rs/tests/refuse.rs`, verifying byte-identical `api.json` locks.
   - Run `just size` (`moq_wire`, `moq_route`, `rangemap`, `wait`, `slab`) and `just rs-bench` confirming zero `wasm32` bundle-size or instruction-count regressions.
 
 ## Required

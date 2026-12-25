@@ -27,7 +27,7 @@ Decided 2026-12-25:
 - **Proven vs tested & verification:**
   - **Proven** by Rattle (64-bit MIR): each crate's proven MIR remains unchanged.
   - **Tested only:** `mirtext` JSON extraction, `rattle-ir` `.rpkg` decoding, `snek inspect mir` text rendering, and all downstream backends.
-  - Re-extract `.rpkg.zst` for all translated crates, confirm identical interpreter differential replay across `mir2rs`, `mir2llvm`, `mir2js`, and `snek-ffi`, verify `snek inspect mir` output round-trips through `rattle/mir2wasm` and `rattle/corpus`, add a regression test exporting a function whose signature uses a type alias (previously refused by `refuse_alias`), and plant mistakes (bad `schema_version`, corrupted JSON, mismatched `rpkg.sha256`, dropped `#[total]`/`ghost` metadata) confirming every one is refused loudly.
+  - Re-extract `.rpkg.zst` for all translated crates, confirm identical interpreter differential replay across `mir2rs`, `mir2llvm`, `mir2js`, and `snek-ffi`, verify `snek inspect mir` output round-trips through `rattle/mir2wasm` and `rattle/corpus`, add a regression test exporting a function whose signature uses a type alias (previously refused by `refuse_alias`), and add unit tests verifying loud refusal on bad `schema_version`, corrupted JSON, mismatched `rpkg.sha256`, and dropped `#[total]`/`ghost` metadata without adding mutant hooks.
 
 ## Related
 

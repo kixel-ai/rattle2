@@ -1,0 +1,196 @@
+-- Who may use one value, as a machine that knows nothing of threads. Whatever a node answers is what this answers after all
+-- that happened to the node before, in the order of its log.
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌^◌, ◌-◌
+from RattleOwnership.Model use Model, left_of, number, number_of, pair, right_of
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌, foldl
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The highest epoch that a node counts to. No borrow of it ever stands, so that what comes after it needs no number.
+abbrev pub limit : ℕ
+limit = 2 ^ 64 - 1
+
+pub data Phase : Type 0 where
+  -- No value is here.
+  moved : Phase
+  -- It is lent, as a `&mut` if this is a loan, and so many uses share it, among them those through a borrow.
+  lent : (loan : Bool) (uses : ℕ) → Phase
+  -- One use has the loan alone.
+  alone : Phase
+  -- One use has the value itself, which was lent as a `&mut` before or not.
+  taken : (loan : Bool) → Phase
+
+pub record State : Type 0 where
+  -- A borrow stands while its epoch does.
+  pub epoch : ℕ
+  -- The lifetime for which the value is lent.
+  pub atom : ℕ
+  pub phase : Phase
+
+pub data Refusal : Type 0 where
+  is_moved : Refusal
+  is_exclusive : Refusal
+  is_borrowed : Refusal
+  is_outlived : Refusal
+
+pub data Event : Type 0 where
+  -- A value moves in.
+  fills : (atom : ℕ) → Event
+  -- A use of the lender itself starts that shares the value. One that ends a loan starts a lifetime.
+  shares : (atom : ℕ) → Event
+  -- A use that shares ends.
+  leaves : Event
+  -- A use of the lender itself starts that has the value alone.
+  takes : Event
+  -- That use ends, and nothing changed.
+  returns : Event
+  -- That use ends, and may have changed the value, or lent it as a `&mut`.
+  renews : (loan : Bool) (atom : ℕ) → Event
+  -- That use ends, and the value is gone.
+  empties : Event
+  -- A use through a borrow of this epoch starts, which shares it or, for a `&mut`, has it alone.
+  holds : (epoch : ℕ) (exclusive : Bool) → Event
+  -- One that had a loan alone ends.
+  releases : Event
+  -- The lender's owner freed it while something that shares it goes on.
+  retires : Event
+
+abbrev pub stands : (epoch now : ℕ) → Bool
+stands epoch now = eqb epoch now && ltb epoch limit
+
+-- ---- Whether it refuses, and why
+
+abbrev pub refuses_full : (uses : ℕ) → Option Refusal
+refuses_full uses = cond (ltb uses limit) none (some is_borrowed)
+
+abbrev pub refuses_shared : Phase → Option Refusal
+refuses_shared moved = some is_moved
+refuses_shared (lent false uses) = refuses_full uses
+refuses_shared (lent true zero) = none
+refuses_shared (lent true (suc _)) = some is_exclusive
+refuses_shared alone = some is_exclusive
+refuses_shared (taken _) = some is_exclusive
+
+abbrev pub refuses_alone : Phase → Option Refusal
+refuses_alone moved = some is_moved
+refuses_alone (lent _ zero) = none
+refuses_alone _ = some is_borrowed
+
+-- Of a borrow that stands.
+abbrev pub refuses_held : Phase → (exclusive : Bool) → Option Refusal
+refuses_held moved _ = some is_outlived
+refuses_held (lent _ uses) false = refuses_full uses
+refuses_held (lent true zero) true = none
+refuses_held (lent _ _) true = some is_borrowed
+refuses_held alone _ = some is_borrowed
+refuses_held (taken _) _ = some is_exclusive
+
+abbrev pub refuses : State → Event → Option Refusal
+refuses now (shares _) = refuses_shared now.phase
+refuses now takes = refuses_alone now.phase
+refuses now (holds epoch exclusive) =
+    cond (stands epoch now.epoch) (refuses_held now.phase exclusive) (some is_outlived)
+refuses _ _ = none
+
+-- ---- What it is afterwards
+
+abbrev pub one_more : Phase → Phase
+one_more (lent loan uses) = lent loan (uses + 1)
+one_more phase = phase
+
+abbrev pub one_less : Phase → Phase
+one_less (lent loan uses) = lent loan (uses - 1)
+one_less phase = phase
+
+abbrev pub is_loan : Phase → Bool
+is_loan (lent loan _) = loan
+is_loan _ = false
+
+abbrev pub given_back : Phase → Phase
+given_back (taken loan) = lent loan 0
+given_back phase = phase
+
+abbrev pub after_shared : State → (atom : ℕ) → (loan : Bool) → State
+after_shared now atom false = record { epoch = now.epoch; atom = now.atom; phase = one_more now.phase }
+after_shared now atom true = record { epoch = now.epoch + 1; atom = atom; phase = lent false 1 }
+
+abbrev pub after_held : Phase → (exclusive : Bool) → Phase
+after_held phase false = one_more phase
+after_held _ true = alone
+
+-- A value only moves in where none is.
+abbrev pub after_filled : State → (atom : ℕ) → Phase → State
+after_filled now atom moved = record { epoch = now.epoch; atom = atom; phase = lent false 0 }
+after_filled now _ _ = now
+
+abbrev pub after : State → Event → State
+after now (fills atom) = after_filled now atom now.phase
+after now (shares atom) = after_shared now atom (is_loan now.phase)
+after now leaves = record { epoch = now.epoch; atom = now.atom; phase = one_less now.phase }
+after now takes = record { epoch = now.epoch; atom = now.atom; phase = taken (is_loan now.phase) }
+after now returns = record { epoch = now.epoch; atom = now.atom; phase = given_back now.phase }
+after now (renews loan atom) = record { epoch = now.epoch + 1; atom = atom; phase = lent loan 0 }
+after now empties = record { epoch = now.epoch + 1; atom = now.atom; phase = moved }
+after now (holds _ exclusive) = record { epoch = now.epoch; atom = now.atom; phase = after_held now.phase exclusive }
+after now releases = record { epoch = now.epoch; atom = now.atom; phase = lent true 0 }
+after now retires = record { epoch = now.epoch + 1; atom = now.atom; phase = now.phase }
+
+abbrev pub unless : Option Refusal → (now after : State) → State
+unless none _ after = after
+unless (some _) now _ = now
+
+-- What is refused changes nothing.
+abbrev pub next : State → Event → State
+next now event = unless (refuses now event) now (after now event)
+
+-- ---- The log, whose items are trees of numbers
+
+abbrev pub bit : Bool → ℕ
+bit false = 0
+bit true = 1
+
+abbrev pub is_bit : ℕ → Bool
+is_bit zero = false
+is_bit (suc _) = true
+
+abbrev pub item : (kind one other : ℕ) → Model
+item kind one other = pair (number kind) (pair (number one) (number other))
+
+abbrev pub encode : Event → Model
+encode (fills atom) = item 0 atom 0
+encode (shares atom) = item 1 atom 0
+encode leaves = item 2 0 0
+encode takes = item 3 0 0
+encode returns = item 4 0 0
+encode (renews loan atom) = item 5 (bit loan) atom
+encode empties = item 6 0 0
+encode (holds epoch exclusive) = item 7 epoch (bit exclusive)
+encode releases = item 8 0 0
+encode retires = item 9 0 0
+
+abbrev pub decoded : (kind one other : ℕ) → Event
+decoded zero one _ = fills one
+decoded (suc zero) one _ = shares one
+decoded (suc (suc zero)) _ _ = leaves
+decoded (suc (suc (suc zero))) _ _ = takes
+decoded (suc (suc (suc (suc zero)))) _ _ = returns
+decoded (suc (suc (suc (suc (suc zero))))) one other = renews (is_bit one) other
+decoded (suc (suc (suc (suc (suc (suc zero)))))) _ _ = empties
+decoded (suc (suc (suc (suc (suc (suc (suc zero))))))) one other = holds one (is_bit other)
+decoded (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) _ _ = releases
+decoded _ _ _ = retires
+
+abbrev pub decode : Model → Event
+decode m = decoded (number_of (left_of m)) (number_of (left_of (right_of m))) (number_of (right_of (right_of m)))
+
+abbrev pub start : State
+start = record { epoch = 0; atom = 0; phase = moved }
+
+abbrev pub advance : State → Model → State
+advance now it = next now (decode it)
+
+-- How a node is after all this happened to it.
+unfoldable pub replay : List Model → State
+replay items = foldl advance start items

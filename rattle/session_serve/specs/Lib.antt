@@ -1,0 +1,43 @@
+-- What a subscription may do with the groups of its ranges.
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.session_ranges.specs use All, Grows, has, in_span
+from Rattle.session_ranges.types use account-Account, span-Span
+from Rattle.session_serve.types use Open, publish-Publication, publish-Pumped
+from Rattle.session_tracks.types use group_out-GROUPS_MAX
+from RattleGenerated.Prelude use [], List, false, length, true, ⊤, ℕ, ◌<◌, ◌∷◌, ◌≡◌
+
+pub from Rattle.session_ranges.specs use Grows
+
+abbrev pub account_of : publish-Publication → account-Account
+account_of it = it.account
+
+-- Nothing was said of any group.
+abbrev pub fresh : account-Account
+fresh = record { keys = []; is_closed = false }
+
+-- It has no more groups under way or lost than it may.
+abbrev pub Few : publish-Publication → Type 0
+Few it = length it.lost + length it.opened ≤ group_out-GROUPS_MAX
+
+-- It dealt with no group.
+abbrev pub SameBooks : (old new : publish-Publication) → Type 0
+SameBooks old new = (new.account ≡ old.account) × (new.opened ≡ old.opened)
+
+-- It opened none, and forgot none.
+abbrev pub Goes : (old new : publish-Publication) → Type 0
+Goes old new = Grows old.account new.account × (new.opened ≡ old.opened)
+
+-- A group that gets a stream had none before and wasn't named, and never gets another one.
+abbrev pub Opens : publish-Publication → publish-Pumped → publish-Publication → Type 0
+Opens old (Open _ key _ _) new = (has old.account key ≡ false) × (has new.account key ≡ true) × Grows old.account new.account
+Opens old _ new = Goes old new
+
+-- Each of these ranges has its answer, and something was said of each of its groups before `end`.
+unfoldable pub AllTold : (end : ℕ) → account-Account → List span-Span → Type 0
+AllTold _ _ [] = ⊤
+AllTold end account (it ∷ more) =
+  (it.is_answered ≡ true) × ((key : ℕ) → key < end → in_span it key ≡ true → has account key ≡ true) × AllTold end account more
+
+abbrev pub Served : (end : ℕ) → publish-Publication → Type 0
+Served end it = AllTold end it.account it.ranges.spans

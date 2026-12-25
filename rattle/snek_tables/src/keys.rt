@@ -239,7 +239,8 @@ fn of_c(key: &[u8]) -> Option<Kind>
     ensures { result ≡ specs.of_c key.now }
 {
     let more = one(key, b"interpreted", Kind::SomeTexts, one(key, b"calls", Kind::AText, one(key, b"shown", Kind::SomeTexts, None)));
-    one(key, b"opaque", Kind::SomeTexts, one(key, b"sources", Kind::SomeTexts, one(key, b"host", Kind::SomeTexts, more)))
+    let more = one(key, b"sources", Kind::SomeTexts, one(key, b"host", Kind::SomeTexts, more));
+    one(key, b"opaque", Kind::SomeTexts, one(key, b"handles", Kind::SomeTexts, more))
 }
 
 fn of_js_vec(key: &[u8]) -> Option<Kind>

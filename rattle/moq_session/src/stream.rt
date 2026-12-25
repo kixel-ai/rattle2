@@ -2,8 +2,9 @@
 
 use session_tracks::group_in::GroupIn;
 use session_tracks::group_out::GroupOut;
+use session_ranges::budget::Budget;
+use session_serve::publish::Publication;
 use session_tracks::lite::Lite;
-use session_tracks::publish::Publication;
 use session_tracks::subscribe::{Outcome, Subscription};
 use moq_coding::Path;
 use track_engine::engine::Engine;
@@ -90,6 +91,10 @@ pub enum Role {
 #[derive(Drop)]
 pub struct Held {
     pub broadcast: Path,
+    /// Its number among those of that path.
+    pub shelf: u64,
+    /// The track may start a new group for whoever asks for one.
+    pub refreshes: bool,
     /// The peer may only have it with this.
     pub permit: Option<Permit>,
 }
@@ -119,6 +124,8 @@ pub enum News {
     /// A subscription is over.
     Done(Outcome),
     Heard(Notice),
+    /// A subscriber of this track wants a new group, of this key or a later one.
+    Wanted(Id, u64),
 }
 
 pub type Stream = streams::Stream<Role, News>;
@@ -256,8 +263,9 @@ impl Role {
         }
     }
 
-    /// The engine's part of it goes. Gives our half, if it has one, and how it ended if the driver doesn't know.
-    pub fn close(self, engine: &mut Engine, code: u32) -> Option<How> {
+    /// The engine's part of it goes, and what it has of the budget. Gives our half, if it has one, and how it ended if the driver
+    /// doesn't know.
+    pub fn close(self, engine: &mut Engine, budget: &mut Budget, code: u32) -> Option<How> {
         let pipe = match self {
             Role::Fresh(pipe) => pipe,
             Role::Over(pipe) => pipe,
@@ -266,9 +274,9 @@ impl Role {
             Role::InfoIn(it, _) => Some(it.into_pipe()),
             Role::Asked(it) => Some(it.into_pipe()),
             Role::Publication(it, _) => {
-                let mut it = it;
-                it.stop(engine);
-                Some(it.into_answers().into_pipe())
+                let (answers, share) = it.close(engine);
+                budget.give_back(share);
+                Some(answers.into_pipe())
             }
             Role::Subscription(it) => Some(it.close(engine)),
             Role::GroupOut(it, _) => Some(it.close(engine).into_pipe()),

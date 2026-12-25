@@ -4661,7 +4661,7 @@ Before there is a plan, [`snek_reads`](rattle/snek_reads) makes of the files tha
 | `left_out_is` | A program is left out, with a note, exactly if it or a crate below it calls foreign code and it names no image |
 | `of_image_is`, `missing_is` | An image comes from exactly those files that Git lists at or below a path of `[foreign]`, and exactly the paths without any are missing |
 | [`comes_from_is`](rattle/snek_reads/lemmas/Sources.antt) | A program comes from [exactly the files that `Counts` names](rattle/snek_reads/lemmas/Sources.antt), by the innermost crate that each is in |
-| `one_sources`, `one_setting` | Two texts of `sources.sha256` are equal only if they name the same files in the same order with the same hashes, and the manifests say the same of what counts. Or two texts are known that have the same SHA-256 |
+| `one_sources`, `one_setting` | If no path has a line's end in it, two texts of `sources.sha256` are equal only if they name the same files in the same order with the same hashes, and the manifests say the same of what counts. Or two texts are known that have the same SHA-256 |
 
 | It trusts | For |
 |---|---|

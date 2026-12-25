@@ -163,7 +163,7 @@ pub fn report(is_included: bool, uri: &[u8], segment: u64, part: u64, playlist: 
 
 /// What `LowLatency` holds back: the longest `part_target_so_far` of the renditions that a player may switch between.
 pub fn hold_back(targets: &[u128]) -> u128
-    ensures { specs.IsLongest targets.now result }
+    ensures { result ≡ specs.longest targets.now }
 {
     let mut longest = 0;
     'targets: for &target in targets {

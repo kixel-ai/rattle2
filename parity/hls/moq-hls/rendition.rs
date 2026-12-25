@@ -288,7 +288,7 @@ impl Config {
 }
 
 /// The tags that a script has.
-fn tag(it: u8) -> &'static str {
+pub(crate) fn tag(it: u8) -> &'static str {
     match it {
         0 => "r8-00000000",
         1 => "r8-11111111",
@@ -305,7 +305,29 @@ pub(crate) enum Served {
     ButLast,
 }
 
-/// Whose groups the URL of a part needs, as `Rendition::share` finds them, and which.
+/// Whose groups a URL needs, as `Rendition::share` finds them, and which.
+pub(super) fn fetched<T>(
+    newest: &Rendition,
+    id: &Id,
+    who: impl Fn(&Rendition) -> T,
+) -> Option<(T, Vec<u64>, Served)> {
+    let older = newest.lineage();
+    let owner = older.iter().find(|it| it.live.serves(&id.tag, id.at));
+    let owner = owner.map_or(newest, |it| it);
+    let plan = owner.fetch_own(id, false).ok().flatten()?.plan;
+    let served = match plan {
+        Plan::Row(_) => Served::Whole,
+        Plan::Open { .. } => Served::SoFar,
+        Plan::Cut(_) => Served::ButLast,
+    };
+    Some((
+        who(owner),
+        plan.groups().prefix(usize::MAX).to_vec(),
+        served,
+    ))
+}
+
+/// The same for the URL of a part, which is of the run under way.
 pub(super) fn part_groups<T>(
     newest: &Rendition,
     tag: &str,
@@ -317,20 +339,7 @@ pub(super) fn part_groups<T>(
         tag: tag.into(),
         at: segments::At::Sequence(segment),
     };
-    let older = newest.lineage();
-    let owner = older.iter().find(|it| it.live.serves(tag, id.at));
-    let owner = owner.map_or(newest, |it| it);
-    let plan = owner.fetch_own(&id, false).ok().flatten()?.plan;
-    let served = match plan {
-        Plan::Row(_) => Served::Whole,
-        Plan::Open { .. } => Served::SoFar,
-        Plan::Cut(_) => Served::ButLast,
-    };
-    Some((
-        who(owner),
-        plan.groups().prefix(usize::MAX).to_vec(),
-        served,
-    ))
+    fetched(newest, &id, who)
 }
 
 /// A rendition whose watcher runs.
@@ -842,6 +851,15 @@ impl Replaced {
     }
 }
 
+fn put_fetched(it: Option<(u128, Vec<u64>, Served)>, out: &mut Vec<u8>) {
+    if let Some((id, groups, served)) = it {
+        put(id, out);
+        groups.iter().for_each(|&it| put(it.into(), out));
+        out.push(served as u8);
+    }
+    out.push(0);
+}
+
 impl Replaced {
     pub(crate) fn declare_rate(&mut self, rate: u64) {
         let target = part_target(self.newest.segment, Some(f64::from_bits(rate)));
@@ -893,18 +911,64 @@ impl Replaced {
         out.push(0);
     }
 
+    /// The number of one that the catalog had.
+    fn id(&self, one: &Rendition) -> u128 {
+        let mut all = self.all.iter();
+        let id = all.position(|it| std::ptr::eq(it.as_ptr(), one));
+        id.expect("the catalog had it") as u128
+    }
+
     pub(crate) fn part_groups(&self, it: u8, segment: u64, out: &mut Vec<u8>) {
-        let who = |one: &Rendition| {
-            self.all
-                .iter()
-                .position(|it| std::ptr::eq(it.as_ptr(), one))
-        };
-        if let Some((id, groups, served)) = part_groups(&self.newest, tag(it), segment, who) {
-            put(id.expect("the catalog had it") as u128, out);
-            groups.iter().for_each(|&it| put(it.into(), out));
-            out.push(served as u8);
+        let who = |one: &Rendition| self.id(one);
+        put_fetched(part_groups(&self.newest, tag(it), segment, who), out);
+    }
+
+    pub(crate) fn ask(&self, tag: &[u8], segment: u64, is_other: bool, out: &mut Vec<u8>) {
+        let (one, waiter) = (&self.newest, &kio::Waiter::noop());
+        for it in [
+            one.poll_refused(waiter).is_ready(),
+            one.poll_servable(waiter),
+            one.poll_playable(waiter).is_ready(),
+            one.poll_represented(waiter).is_ready(),
+            one.is_enabled() && one.is_advertised(),
+            one.lineage().iter().any(|it| it.live.poll_rows(waiter).is_ready()),
+            one.poll_init(waiter).is_ready(),
+        ] {
+            out.push(it.into());
         }
-        out.push(0);
+        let tag = std::str::from_utf8(tag).expect("a tag is text");
+        let mut all = one.lineage();
+        all.push(one.clone());
+        let row = all.iter().find_map(|it| it.live.row(tag, segment));
+        let millis = |it: super::segments::Row| {
+            u64::try_from(it.media.as_millis().expect("it has a time")).unwrap_or(0)
+        };
+        let media = row.map_or(segment, millis);
+        let run = (self.runs > 0) != is_other;
+        for at in [
+            segments::At::Sequence(segment),
+            segments::At::Sequence(segment.saturating_add(1)),
+            segments::At::Pts(media),
+            segments::At::Pts(media.saturating_add(1)),
+        ] {
+            let id = Id {
+                generation: run.then(|| format!("run{}", self.runs % 8)),
+                tag: tag.into(),
+                at,
+            };
+            out.push(one.poll_indexed(waiter, &id).is_pending().into());
+            put_fetched(fetched(one, &id, |it| self.id(it)), out);
+        }
+        // As `Rendition::init_with_sources` finds it.
+        for init in 0..8 {
+            let hash = format!("0000000{init}");
+            let is_named = |it: &&Arc<Rendition>| {
+                let init = it.run().init;
+                init.is_some_and(|it| it.hash == hash)
+            };
+            let found = all.iter().find(is_named);
+            put_option(found.map(|it| self.id(it)), out);
+        }
     }
 
     pub(crate) fn last_part(&self, out: &mut Vec<u8>) -> (u64, u64) {

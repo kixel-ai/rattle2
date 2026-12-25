@@ -5,11 +5,54 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_export.crate.given as given
 from Rattle.hls_export.specs use AreSegments, AreSpans, Has, Lives, Shows, held_in
+from Rattle.hls_export.specs.Offers use any, each, has_video, is_listable, is_listed, is_over_or, is_playable, is_settled, is_shown_video, is_started, is_there, is_waited, is_waited_video, longest
+from Rattle.hls_export.specs.Request use Unescapes, AreUnescaped, are_digits, directive, fields, fields_of, kept, text_of, value, value_after
+from Rattle.hls_export.crate.proofs.Texts use Joins, Skips, left
 from Rattle.hls_rendition.specs use all_shown
 from Rattle.hls_window.specs use length
-from RattleGenerated.Prelude use None, Some, ⊤, ◌++◌, ◌≡◌
-from Prim.Native.Nat use ◌-◌, ◌≤◌
+from RattleGenerated.Prelude use List, None, Option, Some, false, max, not, ⊤, ◌&&◌, ◌++◌, ◌||◌, ◌≡◌
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
 from native.List use take
+
+abbrev pub query-cut {𝓁} : given.query-cut-given {𝓁, _}
+query-cut = record {
+  cut = λ now. (now.at ≤ length now.text.now) × Skips now.byte (take now.at now.text.now);
+  cut-measure = λ now. length now.text - now.at;
+}
+
+abbrev pub query-value {𝓁} : given.query-value-given {𝓁, _}
+query-value = record {
+  fields = λ now. directive now.name.now now.query.now ≡ value now.name.now (fields_of 38 (text_of now.rest));
+  fields-measure = λ now. left (text_of now.rest);
+}
+
+abbrev pub query-child_query {𝓁} : given.query-child_query-given {𝓁, _}
+query-child_query = record {
+  fields = λ now. (done : List (List ℕ)) × (kept (fields 38 now.query.now) ≡ done ++ kept (fields_of 38 (text_of now.rest)))
+      × Joins now.is_some done now.out;
+  fields-measure = λ now. left (text_of now.rest);
+}
+
+abbrev pub query-number {𝓁} : given.query-number-given {𝓁, _}
+query-number = record {
+  loop-byte = λ now. (are_digits now.text.now ≡ are_digits now.byte-iterator) × (value_after 0 now.text.now ≡ value_after now.value now.byte-iterator);
+}
+
+-- What is still to come makes the rest of it, whatever that is.
+abbrev pub route-unescape {𝓁} : given.route-unescape-given {𝓁, _}
+route-unescape = record {
+  bytes = λ now. (more : List ℕ) → Unescapes now.rest.now more → Unescapes now.part.now (now.out ++ more);
+  bytes-measure = λ now. length now.rest;
+}
+
+abbrev pub route-parts {𝓁} : given.route-parts-given {𝓁, _}
+route-parts = record {
+  parts = λ now. (more : List (List ℕ)) → AreUnescaped (fields_of 47 (text_of now.rest)) more → AreUnescaped (fields 47 now.path.now) (now.out ++ more);
+  parts-measure = λ now. left (text_of now.rest);
+}
+
+abbrev pub cases-put_digits {𝓁} : given.cases-put_digits-given {𝓁, _}
+cases-put_digits = record { digits = λ now. ⊤; digits-measure = λ now. now.rest; loop-digit = λ now. ⊤; }
 
 abbrev pub cases-put {𝓁} : given.cases-put-given {𝓁, _}
 cases-put = record { bytes = λ now. ⊤; bytes-measure = λ now. now.rest; }
@@ -40,4 +83,28 @@ abbrev pub rendition-impl-Rendition-timeline {𝓁} : given.rendition-impl-Rendi
 rendition-impl-Rendition-timeline = record {
   spans = λ now. (before : _) × (now.track.now.lister.window.rows ≡ before ++ now.spans-iterator)
       × AreSpans now.track.now.lister.window.rows now.all;
+}
+
+abbrev pub export-hold_back {𝓁} : given.export-hold_back-given {𝓁, _}
+export-hold_back = record { targets = λ now. longest now.args.targets.now ≡ max now.longest (longest now.targets-iterator); }
+
+abbrev pub offer-is_ready {𝓁} : given.offer-is_ready-given {𝓁, _}
+offer-is_ready = record { offers = λ now. any is_playable now.args.offers.now ≡ any is_playable now.offers-iterator; }
+
+abbrev pub offer-is_settled {𝓁} : given.offer-is_settled-given {𝓁, _}
+offer-is_settled = record {
+  offers = λ now. is_settled now.catalog now.args.offers.now ≡ each (is_there now.catalog) now.offers-iterator
+      && ((now.waits || any is_waited now.offers-iterator) || (now.has_any || any (is_listed now.catalog) now.offers-iterator));
+}
+
+abbrev pub offer-is_listable {𝓁} : given.offer-is_listable-given {𝓁, _}
+offer-is_listable = record { offers = λ now. any (is_listable now.catalog) now.args.offers.now ≡ any (is_listable now.catalog) now.offers-iterator; }
+
+abbrev pub offer-is_started {𝓁} : given.offer-is_started-given {𝓁, _}
+offer-is_started = record { offers = λ now. is_started now.args.offers.now ≡ is_started now.offers-iterator; }
+
+abbrev pub offer-has_video {𝓁} : given.offer-has_video-given {𝓁, _}
+offer-has_video = record {
+  offers = λ now. has_video now.args.offers.now
+      ≡ any is_shown_video now.offers-iterator || not (now.waits || any is_waited_video now.offers-iterator);
 }

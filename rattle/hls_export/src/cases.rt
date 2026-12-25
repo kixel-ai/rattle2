@@ -618,6 +618,18 @@ fn put_low_latency(op: u8, script: &Script<'_>, it: &Replaced, out: &mut Vec<u8>
     }
 }
 
+/// What a server asks as a player loads a segment near one that the playlist has, or any other.
+fn ask(script: &mut Script<'_>, it: &Replaced, out: &mut Vec<u8>) {
+    let choice = script.byte();
+    let mut text = Vec::new();
+    it.playlist(&mut text);
+    let later = (choice / 32) as u64;
+    match url(&text, choice % 32) {
+        Some((tag, number)) => it.ask(&tag, number.saturating_add(later), later % 2 == 1, out),
+        None => it.ask(api::tag(choice % 4), script.number(), later % 2 == 1, out),
+    }
+}
+
 fn tracks(bytes: &[u8], has_parts: bool) -> Vec<u8> {
     let mut script = Script { rest: bytes };
     let mut out = Vec::new();
@@ -742,7 +754,7 @@ fn tracks(bytes: &[u8], has_parts: bool) -> Vec<u8> {
                     pace = pace_of(script.byte());
                 }
                 12..=15 => pace = pace_of(script.byte()),
-                _ => it.playlist(&mut out),
+                _ => ask(&mut script, &it, &mut out),
             },
             29 => {
                 let choice = script.byte();
@@ -758,7 +770,7 @@ fn tracks(bytes: &[u8], has_parts: bool) -> Vec<u8> {
                 }
             }
             30 => it.timeline(&mut out),
-            _ => it.playlist(&mut out),
+            _ => ask(&mut script, &it, &mut out),
         }
         if was_waiting && !it.is_waiting() || again > 0 && !it.is_waiting() {
             // The next track is read from where its subscription starts, which may be groups that the last one had.
@@ -787,6 +799,7 @@ fn tracks(bytes: &[u8], has_parts: bool) -> Vec<u8> {
         put_low_latency(1, &script, &it, &mut out);
     }
     it.timeline(&mut out);
+    ask(&mut script, &it, &mut out);
     out
 }
 

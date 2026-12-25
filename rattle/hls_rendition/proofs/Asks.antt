@@ -6,23 +6,17 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
 from Rattle.hls_escape.types use text-Token as Token
 from Rattle.hls_rendition.crate.needs use
-    tracks-impl-Tracks-standing-left-requires-goal, tracks-impl-Tracks-standing-returns-goal,
+    tracks-impl-Tracks-lists_now-returns-goal, tracks-impl-Tracks-standing-returns-goal,
     tracks-impl-Tracks-has_reached-reached-preserved-goal, tracks-impl-Tracks-has_reached-returns-then-eq-goal,
     tracks-impl-Tracks-init_source-before-preserved-goal, tracks-impl-Tracks-init_source-returns-then-is_named-goal,
     tracks-impl-Tracks-init_source-returns-then-is_named-2-goal, tracks-impl-Tracks-init_source-returns-goal
 from Rattle.hls_rendition.crate.proofs.Entries use at-append, shown-append, shown-length
 from Rattle.hls_rendition.crate.proofs.Order use few-inherited
-from Rattle.hls_rendition.specs use all_shown, entries, get_elem?, inherited, inits, inits_of, is_named, is_some, length, named, newer_inits, next_init, shown_as
+from Rattle.hls_rendition.specs use all_shown, entries, get_elem?, inherited, inits, inits_of, is_named, is_some, length, lists_now, named, newer_inits, next_init, shown_as
 from Rattle.hls_rendition.types use listed-Listed as Listed, track-Track as Track, tracks-Tracks as Tracks
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, inl, inr, ltb, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
-
-within : (it : Tracks) (rows : List Listed) {count : ℕ} → (all_shown rows ≡ entries it) × (count ≡ inherited it) → count ≤ length rows
-within it rows (same, count) = omega (few-inherited it, count, ap length same, shown-length rows)
-
-pub tracks-impl-Tracks-standing-left-requires {𝓁} : tracks-impl-Tracks-standing-left-requires-goal {𝓁}
-tracks-impl-Tracks-standing-left-requires known = within known.args.self.now known.held-held.result.0 known.held-held.ensures.value
 
 pub tracks-impl-Tracks-standing-returns {𝓁} : tracks-impl-Tracks-standing-returns-goal {𝓁}
 tracks-impl-Tracks-standing-returns known =
@@ -30,7 +24,7 @@ tracks-impl-Tracks-standing-returns known =
     let (same, count) = known.held-held.ensures.value in
     let size : known.len.result ≡ length (entries it) = known.len.ensures.value ∙ sym (shown-length known.held-held.result.0) ∙ ap length same in
     (known.phase.ensures.value, known.is_some.ensures.value ∙ ap is_some known.init.ensures.value,
-      ap (λ count. ltb count known.len.result) count ∙ ap (λ size. ltb (inherited it) size) size, λ on. grind only (on, count))
+      ap (λ count. ltb count known.len.result) count ∙ ap (λ size. ltb (inherited it) size) size, ap (ltb 0) count)
 
 pub tracks-impl-Tracks-has_reached-reached-preserved {𝓁} : tracks-impl-Tracks-has_reached-reached-preserved-goal {𝓁}
 tracks-impl-Tracks-has_reached-reached-preserved known =
@@ -83,13 +77,13 @@ after-front name it done rest is none =
       ∙ ap (named name) (append_assoc (inits_of done) (inits_of rest) (newer_inits it))
       ∙ named-after name (inits_of done) (inits_of rest ++ newer_inits it) none
 
-after-now : (name : List ℕ) (it : Tracks) → (it.is_stale ≡ true) ⊎ (is_named name it.now.init ≡ false) → named name (newer_inits it) ≡ named name (next_init it.next)
-after-now name it (inl stale) = ap (λ on. named name (cond on [] (inits_of [ it.now ]) ++ next_init it.next)) stale
-after-now name it (inr other) = split it.is_stale
+after-now : (name : List ℕ) (it : Tracks) → (lists_now it ≡ false) ⊎ (is_named name it.now.init ≡ false) → named name (newer_inits it) ≡ named name (next_init it.next)
+after-now name it (inl left) = ap (λ on. named name (cond on (inits_of [ it.now ]) [] ++ next_init it.next)) left
+after-now name it (inr other) = split (lists_now it)
   where
-    split : (is : Bool) → named name (cond is [] (inits_of [ it.now ]) ++ next_init it.next) ≡ named name (next_init it.next)
-    split true = refl
-    split false = ap (λ on. cond on (Some it.now.source.id) (named name (next_init it.next))) other
+    split : (is : Bool) → named name (cond is (inits_of [ it.now ]) [] ++ next_init it.next) ≡ named name (next_init it.next)
+    split false = refl
+    split true = ap (λ on. cond on (Some it.now.source.id) (named name (next_init it.next))) other
 
 pub tracks-impl-Tracks-init_source-before-preserved {𝓁} : tracks-impl-Tracks-init_source-before-preserved-goal {𝓁}
 tracks-impl-Tracks-init_source-before-preserved known =
@@ -122,11 +116,11 @@ tracks-impl-Tracks-init_source-returns-then-is_named-2 known =
     let name = known.args.name.now in
     let self = known.args.self.now in
     let empty = (rw known.in-None.is at known.next.ensures.value).lower.0 in
-    let on = ap (is_named name) (sym known.init-then-not-is_stale.ensures.value) ∙ sym known.is_named-then-not-is_stale.ensures.value
-          ∙ known.if-is_named-then-not-is_stale.is in
+    let on = ap (is_named name) (sym known.init-then-lists_now.ensures.value) ∙ sym known.is_named-then-lists_now.ensures.value
+          ∙ known.if-is_named-then-lists_now.is in
     ap (λ source. Some source.id) known.source-then-is_named.ensures.value
       ∙ sym (after-front name self done [] (all-before is empty) none
-          ∙ ap (λ on. named name (cond on [] (inits_of [ self.now ]) ++ next_init self.next)) known.if-not-is_stale.is
+          ∙ ap (λ on. named name (cond on (inits_of [ self.now ]) [] ++ next_init self.next)) (sym known.lists_now.ensures.value ∙ known.if-lists_now.is)
           ∙ named-here name self.now.source.id self.now.init (next_init self.next) on)
 
 pub tracks-impl-Tracks-init_source-returns {𝓁} : tracks-impl-Tracks-init_source-returns-goal {𝓁}
@@ -135,7 +129,7 @@ tracks-impl-Tracks-init_source-returns known =
     let name = known.args.name.now in
     let self = known.args.self.now in
     let empty = (rw known.in-None.is at known.next.ensures.value).lower.0 in
-    let left = after-front name self done [] (all-before is empty) none ∙ after-now name self (elim known.not-then-not-is_stale.branch [ inl way ↦ inl way.if-not-is_stale.is | inr way ↦ inr (ap (is_named name) (sym way.init-then-not-is_stale.ensures.value) ∙ sym way.is_named-then-not-is_stale.ensures.value ∙ way.if-is_named-then-not-is_stale.is) ]) in
+    let left = after-front name self done [] (all-before is empty) none ∙ after-now name self (elim known.not-then-lists_now.branch [ inl way ↦ inl (sym known.lists_now.ensures.value ∙ way.if-lists_now.is) | inr way ↦ inr (ap (is_named name) (sym way.init-then-lists_now.ensures.value) ∙ sym way.is_named-then-lists_now.ensures.value ∙ way.if-is_named-then-lists_now.is) ]) in
     elim known.match-next.branch [
       | inl way ↦
           let next = way.in-Some-next.field-0 in

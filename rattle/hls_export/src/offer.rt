@@ -23,14 +23,6 @@ pub enum Binding {
     Unnamed,
 }
 
-/// Whether the catalog still changes.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
-pub enum Catalog {
-    Open,
-    Ended,
-    Failed,
-}
-
 /// A rendition as the catalog has it, and how far it is.
 #[derive(Debug, Clone, Copy, Drop)]
 pub struct Offer {
@@ -83,19 +75,19 @@ impl Offer {
 
     /// Whether the multivariant playlist has it, and the reports in other playlists. One that is refused is left out, so that players
     /// start with another, unless the catalog failed and all are.
-    pub fn is_listed(self, catalog: Catalog) -> bool
+    pub fn is_listed(self, catalog: Phase) -> bool
         ensures { result ≡ specs.is_listed catalog self }
     {
-        self.is_enabled && self.is_playable() && (catalog == Catalog::Failed || !self.is_refused())
+        self.is_enabled && self.is_playable() && (catalog == Phase::Failed || !self.is_refused())
             && (self.binding != Binding::Unserved || self.standing.has_older)
     }
 }
 
 /// Whether some rendition has a media playlist, or none ever will. The manifest waits for this first.
-pub fn is_ready(offers: &[Offer], catalog: Catalog) -> bool
-    ensures { result ≡ true → (catalog ≢ types.Open) ⊎ specs.Some specs.is_playable offers.now }
+pub fn is_ready(offers: &[Offer], catalog: Phase) -> bool
+    ensures { result ≡ specs.is_over_or catalog (specs.any specs.is_playable offers.now) }
 {
-    if catalog != Catalog::Open {
+    if catalog != Phase::Live {
         return true;
     }
     'offers: for offer in offers {
@@ -108,10 +100,10 @@ pub fn is_ready(offers: &[Offer], catalog: Catalog) -> bool
 
 /// Whether the multivariant playlist waits for none of these renditions: it has each that it would wait for. If there is none, it
 /// waits until it has any, or until the catalog ends.
-pub fn is_settled(offers: &[Offer], catalog: Catalog) -> bool
-    ensures { result ≡ true → specs.Settled catalog offers.now }
+pub fn is_settled(offers: &[Offer], catalog: Phase) -> bool
+    ensures { result ≡ specs.is_settled catalog offers.now }
 {
-    let mut waits = catalog != Catalog::Open;
+    let mut waits = catalog != Phase::Live;
     let mut has_any = false;
     'offers: for offer in offers {
         let is_listed = offer.is_listed(catalog);
@@ -127,15 +119,15 @@ pub fn is_settled(offers: &[Offer], catalog: Catalog) -> bool
 }
 
 /// Whether any of these may be listed, so that the multivariant playlist doesn't wait for a broadcast that nothing serves.
-pub fn is_listable(offers: &[Offer], catalog: Catalog) -> bool
-    ensures { result ≡ true → specs.Some (specs.is_listable catalog) offers.now }
+pub fn is_listable(offers: &[Offer], catalog: Phase) -> bool
+    ensures { result ≡ specs.any (specs.is_listable catalog) offers.now }
 {
     'offers: for offer in offers {
         let is_served = match offer.binding {
             Binding::Unannounced | Binding::Unserved => false,
             _ => true,
         };
-        if offer.is_enabled && is_served && (catalog == Catalog::Failed || !offer.is_refused()) {
+        if offer.is_enabled && is_served && (catalog == Phase::Failed || !offer.is_refused()) {
             return true;
         }
     }
@@ -145,7 +137,7 @@ pub fn is_listable(offers: &[Offer], catalog: Catalog) -> bool
 /// Whether the manifest waits for no segment. All renditions start theirs together, so it waits for the first that it can, in the
 /// order that it has them.
 pub fn is_started(offers: &[Offer]) -> bool
-    ensures { result ≡ true → specs.Started offers.now }
+    ensures { result ≡ specs.is_started offers.now }
 {
     'offers: for offer in offers {
         if offer.is_awaited() {
@@ -158,7 +150,7 @@ pub fn is_started(offers: &[Offer]) -> bool
 /// Whether the manifest waits for no video: it has one, or there is none to wait for. A player that finds none in its first manifest
 /// plays none.
 pub fn has_video(offers: &[Offer]) -> bool
-    ensures { result ≡ true → specs.HasVideo offers.now }
+    ensures { result ≡ specs.has_video offers.now }
 {
     let mut waits = false;
     'offers: for offer in offers {
@@ -192,7 +184,7 @@ pub enum Presentation {
     /// Nothing yet.
     Nothing,
     /// An error: the catalog's, or that of the first rendition which is refused.
-    Failed,
+    Refused,
     /// A manifest that says this, with each rendition that `add` took.
     Of { window: u128, is_finished: bool },
 }
@@ -209,8 +201,8 @@ impl Outline {
     pub fn add(&mut self, offer: Offer, is_building: bool, timeline: &[Span], depth: u128) -> bool
         ensures { result ≡ specs.is_in_manifest offer }
         ensures adds {
-            let one : specs.Entry = record { offer = offer; is_building = is_building; count = specs.length timeline.now; depth = depth } in
-            (all : _) → specs.Outlines all self.old → specs.Outlines (all ++ [ one ]) self.new
+            let one : specs.Added = record { offer = offer; is_building = is_building; count = specs.length timeline.now; depth = depth } in
+            (all : _) → specs.Outlines all self.old → specs.Outlines (one ∷ all) self.new
         }
     {
         if !offer.is_enabled || offer.binding == Binding::Unnamed {
@@ -244,11 +236,11 @@ impl Outline {
 
     /// `depth` is how far back all playlists go, and `has_start` whether it is known when the time 0 was, which a manifest that goes on
     /// has to say.
-    pub fn end(self, catalog: Catalog, depth: u128, has_start: bool) -> Presentation
-        ensures { (all : _) → specs.Outlines all self → specs.Presents catalog depth has_start all result }
+    pub fn end(self, catalog: Phase, depth: u128, has_start: bool) -> Presentation
+        ensures { (all : _) → specs.Outlines all self → result ≡ specs.presentation catalog depth has_start all }
     {
-        if catalog == Catalog::Failed || self.has_failed && !self.has_any {
-            return Presentation::Failed;
+        if catalog == Phase::Failed || self.has_failed && !self.has_any {
+            return Presentation::Refused;
         }
         if !self.has_segments || self.is_live && !has_start {
             return Presentation::Nothing;

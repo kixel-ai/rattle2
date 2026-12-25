@@ -495,7 +495,7 @@ impl Tracks {
         Standing {
             phase: self.phase(),
             has_rows: held.len() > inherited,
-            has_older: inherited > left(&held, inherited, self.depth),
+            has_older: inherited > 0,
             has_init: self.init().is_some(),
         }
     }
@@ -536,6 +536,14 @@ impl Tracks {
         }
     }
 
+    /// Whether the playlist still has the track that is read, or will. One that another replaced leaves it with its last row, once it
+    /// ended.
+    fn lists_now(&self) -> bool
+        ensures { result ≡ specs.lists_now self.now }
+    {
+        !self.is_stale && (self.next.is_none() || !self.now.is_over() || self.now.window().len() > 0)
+    }
+
     /// The `id` of the source whose init segment has this name, for the URL that a playlist has for it. `None` if there is none, or
     /// the newest's isn't built yet.
     pub fn init_source(&self, name: &[u8]) -> Option<u64>
@@ -546,7 +554,7 @@ impl Tracks {
                 return Some(track.source().id);
             }
         }
-        if !self.is_stale && is_named(self.now.init(), name) {
+        if self.lists_now() && is_named(self.now.init(), name) {
             return Some(self.now.source().id);
         }
         match &self.next {
@@ -814,7 +822,7 @@ impl Tracks {
             all.push(self.now.source().id);
             return all;
         };
-        if !self.now.is_over() || !self.is_stale && self.now.window().len() > 0 {
+        if !self.now.is_over() || self.lists_now() {
             all.push(self.now.source().id);
         }
         all.push(next.source.id);

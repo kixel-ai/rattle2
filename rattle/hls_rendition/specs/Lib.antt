@@ -584,6 +584,11 @@ abbrev pub is_named : (name : List ℕ) → Option Token → Bool
 is_named _ None = false
 is_named name (Some init) = list_eq eqb init.text name
 
+-- ---- What a playlist is as a whole
+
+abbrev pub is_live : Window → Bool
+is_live it = elim it.phase [ Live ↦ true | Ended ↦ false | Failed ↦ false ]
+
 -- Each track that the playlist has rows of, and the newest, with its init segment.
 abbrev pub inits_of : List Track → List (ℕ × Option Token)
 inits_of [] = []
@@ -593,8 +598,12 @@ abbrev pub next_init : Option Waiting → List (ℕ × Option Token)
 next_init None = []
 next_init (Some next) = [ (next.source.id, next.init) ]
 
+-- The playlist still has the track that is read, or will. One that another replaced leaves it with its last row, once it ended.
+abbrev pub lists_now : Tracks → Bool
+lists_now it = not it.is_stale && elim it.next [ Some _ ↦ is_live it.now.lister.window || ltb 0 (length it.now.lister.window.rows) | None ↦ true ]
+
 abbrev pub newer_inits : Tracks → List (ℕ × Option Token)
-newer_inits it = cond it.is_stale [] (inits_of [ it.now ]) ++ next_init it.next
+newer_inits it = cond (lists_now it) (inits_of [ it.now ]) [] ++ next_init it.next
 
 abbrev pub inits : Tracks → List (ℕ × Option Token)
 inits it = inits_of it.before ++ newer_inits it
@@ -603,11 +612,6 @@ inits it = inits_of it.before ++ newer_inits it
 abbrev pub named : (name : List ℕ) → List (ℕ × Option Token) → Option ℕ
 named _ [] = None
 named name ((id, init) ∷ rest) = cond (is_named name init) (Some id) (named name rest)
-
--- ---- What a playlist is as a whole
-
-abbrev pub is_live : Window → Bool
-is_live it = elim it.phase [ Live ↦ true | Ended ↦ false | Failed ↦ false ]
 
 -- Whether more rows arrive. If the catalog dropped a track that was never read, those of the one before it still do.
 abbrev pub phase_of : Tracks → Phase
@@ -630,10 +634,10 @@ init_of it = elim it.next [ Some next ↦ next.init | None ↦ it.now.init ]
 abbrev pub is_some : {A : Type 0} → Option A → Bool
 is_some it = elim it [ Some _ ↦ true | None ↦ false ]
 
--- How far it is. What `has_older` leaves out is that tracks before the newest may have rows that already left the playlist.
+-- How far it is.
 abbrev pub IsStanding : Tracks → Standing → Type 0
 IsStanding it result = (result.phase ≡ phase_of it) × (result.has_init ≡ is_some (init_of it))
-    × (result.has_rows ≡ ltb (inherited it) (length (entries it))) × (result.has_older ≡ true → 0 < inherited it)
+    × (result.has_rows ≡ ltb (inherited it) (length (entries it))) × (result.has_older ≡ ltb 0 (inherited it))
 
 -- It changes whenever the playlist starts anew.
 abbrev pub epoch_of : Tracks → Epoch

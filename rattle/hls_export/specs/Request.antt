@@ -1,7 +1,7 @@
 -- What a request says: its query, the bytes that it wants, and the path of its URL.
 
 from Prim.Native.Nat use ℕ, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.core.specs.Traits.Cmp use text_eq
+from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.hls_escape.specs use between
 from Rattle.hls_export.types use
     range-Span as Span, route-File as File, route-Place as Place, route-Route as Route,
@@ -32,6 +32,11 @@ onto x (one ∷ others) = (x ∷ one) ∷ others
 abbrev pub fields : (byte : ℕ) → List ℕ → List (List ℕ)
 fields _ [] = [ [] ]
 fields byte (x ∷ rest) = cond (eqb x byte) ([] ∷ fields byte rest) (onto x (fields byte rest))
+
+-- Those of the text that is left, if there is any.
+abbrev pub fields_of : (byte : ℕ) → Option (List ℕ) → List (List ℕ)
+fields_of _ None = []
+fields_of byte (Some text) = fields byte text
 
 abbrev pub text_of : Option (RefValue (List ℕ)) → Option (List ℕ)
 text_of None = None
@@ -74,7 +79,7 @@ skip = [ 95, 72, 76, 83, 95, 115, 107, 105, 112 ]
 
 abbrev pub is_directive : (field : List ℕ) → Bool
 is_directive field =
-    text_eq (before 61 field) msn || (text_eq (before 61 field) part || text_eq (before 61 field) skip)
+    list_eq eqb (before 61 field) msn || (list_eq eqb (before 61 field) part || list_eq eqb (before 61 field) skip)
 
 -- The fields that aren't for the server alone.
 abbrev pub kept : List (List ℕ) → List (List ℕ)
@@ -89,7 +94,7 @@ KeepsOthers query (Some child) = fields 38 child ≡ kept (fields 38 query)
 -- What the first field with this name has.
 abbrev pub value : (name : List ℕ) → List (List ℕ) → Option (List ℕ)
 value _ [] = None
-value name (field ∷ rest) = cond (text_eq (before 61 field) name) (Some (or_empty (after 61 field))) (value name rest)
+value name (field ∷ rest) = cond (list_eq eqb (before 61 field) name) (Some (or_empty (after 61 field))) (value name rest)
 
 abbrev pub directive : (name query : List ℕ) → Option (List ℕ)
 directive name query = value name (fields 38 query)
@@ -110,7 +115,7 @@ reload query = reload_of (directive msn query) (directive part query)
 abbrev pub takes_delta : (query : List ℕ) → Bool
 takes_delta query = elim (directive skip query) [
   | None ↦ false
-  | Some it ↦ text_eq it [ 89, 69, 83 ] || text_eq it [ 118, 50 ]
+  | Some it ↦ list_eq eqb it [ 89, 69, 83 ] || list_eq eqb it [ 118, 50 ]
 ]
 
 -- ---- Bytes

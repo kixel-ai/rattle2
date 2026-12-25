@@ -6,15 +6,17 @@ use hls_mpd::{self as mpd, Manifest, Representation, Span};
 use hls_parts::Answer;
 use hls_playlist::{self as playlist, Kind, master, media};
 use hls_rendition::{By, Epoch, Recording, Source};
+use hls_window::Phase;
 
 use crate::cases::{put, put_all, put_option};
 use crate::clock::Clock;
 use crate::counts::Counts;
 use crate::export;
+use crate::offer::{Binding, Offer};
 use crate::query::{self, Reload};
 use crate::range::Range;
 use crate::rendition::{Found, LowLatency, Rendition, Served};
-use crate::route::{File, Place, route};
+use crate::route::{File, Place, SegmentName, route};
 
 pub use hls_grid::Timestamp;
 pub use hls_playlist::{Audio, Open, Part, Segment, Snapshot, Video};
@@ -254,7 +256,7 @@ pub struct Config {
 }
 
 /// The tags that a script has.
-fn tag(it: u8) -> &'static [u8] {
+pub fn tag(it: u8) -> &'static [u8] {
     match it {
         0 => b"r8-00000000",
         1 => b"r8-11111111",
@@ -295,6 +297,8 @@ pub struct Replaced {
     /// What a request that waits had.
     held: Epoch,
     recording: Option<Recording>,
+    /// Whether the catalog did.
+    is_failed: bool,
 }
 
 const NAME: &[u8] = b"video";
@@ -306,7 +310,7 @@ impl Replaced {
         let mut rendition = Rendition::new(source(0, config), depth as u128, count);
         rendition.raise_target_duration(least);
         let held = rendition.epoch();
-        let mut it = Replaced { rendition, counts, depth, least, runs: 0, source: 0, held, recording: None };
+        let mut it = Replaced { rendition, counts, depth, least, runs: 0, source: 0, held, recording: None, is_failed: false };
         it.set_max_age(config);
         it
     }
@@ -399,6 +403,7 @@ impl Replaced {
     }
 
     pub fn fail_all(&mut self) {
+        self.is_failed = true;
         self.rendition.fail_all();
     }
 
@@ -482,6 +487,21 @@ impl Replaced {
     }
 }
 
+fn put_fetched(fetched: Option<(u64, &[u64], Served)>, out: &mut Vec<u8>) {
+    if let Some((id, groups, served)) = fetched {
+        put(id as u128, out);
+        for &start in groups {
+            put(start as u128, out);
+        }
+        out.push(match served {
+            Served::Whole => 1,
+            Served::SoFar => 2,
+            Served::ButLast => 3,
+        });
+    }
+    out.push(0);
+}
+
 impl Replaced {
     pub fn declare_rate(&mut self, rate: u64) {
         self.rendition.declare_rate(rate);
@@ -537,18 +557,38 @@ impl Replaced {
 
     /// What there is to fetch for the URL of a part.
     pub fn part_groups(&self, it: u8, segment: u64, out: &mut Vec<u8>) {
-        if let Some((id, groups, served)) = export::part_groups(&self.rendition, tag(it), segment) {
-            put(id as u128, out);
-            for &start in groups {
-                put(start as u128, out);
-            }
-            out.push(match served {
-                Served::Whole => 1,
-                Served::SoFar => 2,
-                Served::ButLast => 3,
-            });
+        put_fetched(export::part_groups(&self.rendition, tag(it), segment), out);
+    }
+
+    /// How a server lists it, and what requests get: for the URL of a segment, also of another run, and for each init segment.
+    pub fn ask(&self, tag: &[u8], segment: u64, is_other: bool, out: &mut Vec<u8>) {
+        let offer = Offer { kind: Kind::Video, is_enabled: true, binding: Binding::Open, standing: self.rendition.standing() };
+        let catalog = if self.is_failed { Phase::Failed } else { Phase::Live };
+        for it in [offer.is_refused(), offer.is_awaited(), offer.is_playable(), offer.is_represented(), offer.is_listed(catalog)] {
+            out.push(it as u8);
         }
-        out.push(0);
+        out.push(offer.standing.has_older as u8);
+        out.push(offer.standing.has_init as u8);
+        let media = match self.rendition.segment(tag, segment) {
+            Some(it) => u64::try_from(it.row.media / 1_000_000).unwrap_or(0),
+            None => segment,
+        };
+        let run = if (self.runs > 0) == is_other { None } else { Some(self.run().bytes().to_vec()) };
+        let mut name = SegmentName { generation: run, tag: tag.to_vec(), by: By::Number(segment) };
+        for by in [By::Number(segment), By::Number(segment.saturating_add(1)), By::Millis(media), By::Millis(media.saturating_add(1))] {
+            name.by = by;
+            out.push(self.rendition.awaits(&name) as u8);
+            put_fetched(self.rendition.fetch(&name), out);
+        }
+        for init in 0..8 {
+            put_option(
+                match self.rendition.init_source(&[b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0' + init]) {
+                    Some(it) => Some(it as u128),
+                    None => None,
+                },
+                out,
+            );
+        }
     }
 
     /// The newest part, or zero for both, and what waits for more.

@@ -1,0 +1,139 @@
+-- What a request says.
+from RattleGenerated.Prelude use ThisTarget
+mod Asked ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.hls_export.crate.needs use
+    query-child_query-fields-preserved-goal, query-child_query-fields-smaller-goal, query-cut-cut-preserved-goal, query-cut-returns-goal,
+    query-cut-returns-then-text-byte-goal, query-number-returns-in_err-checked_mul-goal, query-number-returns-in_err-value-goal,
+    query-value-fields-preserved-goal, query-value-fields-smaller-goal, query-value-returns-then-eq-goal
+from Rattle.hls_export.crate.proofs.Texts use
+    Joins, Skips, cut-here, cut-nowhere, fields-one, joins-more, kept-none, kept-one, left, left-less, skips-next, too-large, value-cut, value-grows
+from Rattle.hls_export.specs.Request use after, before, fields, fields_of, is_directive, kept, or_empty, text_of, value
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌
+from RattleOwnership.References use RefValue
+from native.List use drop, length, take, take-append-drop, take-length, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Cutting a text
+
+pub query-cut-cut-preserved {𝓁} : query-cut-cut-preserved-goal {𝓁}
+query-cut-cut-preserved known =
+    let (_, skips) = known.cut.invariant in
+    let text = known.args.text.now in
+    let next = take_next text known.cut.at known.element-text.is in
+    (omega (known.cut-test.is, known.len.ensures.value, known.at.is),
+      subst (Skips known.args.byte) (sym (ap (λ at. take at text) known.at.is ∙ next))
+        (skips-next known.args.byte (take known.cut.at text) known.element-text.value (grind (known.if-text-byte.is)) skips))
+
+pub query-cut-returns-then-text-byte {𝓁} : query-cut-returns-then-text-byte-goal {𝓁}
+query-cut-returns-then-text-byte known =
+    let (_, skips) = known.cut.invariant in
+    let text = known.args.text.now in
+    let at = known.cut.at in
+    let rest = drop_next text at known.element-text.is in
+    let is = sym (take-append-drop at text) ∙ ap (λ rest. take at text ++ rest) rest in
+    let (one, two) = cut-here known.args.byte text (take at text) (drop (at + 1) text) known.element-text.value is (grind (known.if-text-byte.is)) skips in
+    (known.split_at-before.ensures.front ∙ one,
+      ap Some (known.split_at.ensures.rest ∙ ap (drop 1) (known.split_at-before.ensures.rest ∙ rest)) ∙ two)
+
+pub query-cut-returns {𝓁} : query-cut-returns-goal {𝓁}
+query-cut-returns known =
+    let (_, skips) = known.cut.invariant in
+    let text = known.args.text.now in
+    cut-nowhere known.args.byte text (take known.cut.at text)
+      (sym (take_of_length-le text (omega (known.cut-test.is, known.len.ensures.value)))) skips
+
+-- ---- The query
+
+-- The fields from here on.
+here : {rest : Option (RefValue (List ℕ))} {it : RefValue (List ℕ)} → rest ≡ Some it → text_of rest ≡ Some it.now
+here is = ap text_of is
+
+pub query-value-returns-then-eq {𝓁} : query-value-returns-then-eq-goal {𝓁}
+query-value-returns-then-eq known =
+    let name = known.args.name.now in
+    let text = known.in-Some.field-0.now in
+    let (field, _) = known.cut-field.ensures.value in
+    let (key, its) = known.cut-key.ensures.value in
+    let is : list_eq eqb known.cut-key.result.0.now name ≡ true = grind_qf only (known.eq.ensures.value, known.if-eq.is) in
+    let same : list_eq eqb (before 61 (before 38 text)) name ≡ true = ap (λ key. list_eq eqb key name) (sym (key ∙ ap (before 61) field)) ∙ is in
+    let has : known.match-value.value.now ≡ or_empty (after 61 (before 38 text))
+          = elim known.match-value.branch [
+              | inl way ↦ ap (λ it. it.now) way.value-is ∙ ap or_empty (sym (ap text_of way.in-Some-value.is) ∙ its ∙ ap (after 61) field)
+              | inr way ↦ ap (λ it. it.now) way.value-is ∙ ap or_empty (sym (ap text_of way.in-None-value.is) ∙ its ∙ ap (after 61) field)
+            ] in
+    ap Some has ∙ sym (known.fields.invariant ∙ ap (λ rest. value name (fields_of 38 rest)) (here known.in-Some.is) ∙ value-cut name text
+      ∙ ap (λ on. cond on (Some (or_empty (after 61 (before 38 text)))) (value name (fields_of 38 (after 38 text)))) same)
+
+pub query-value-fields-preserved {𝓁} : query-value-fields-preserved-goal {𝓁}
+query-value-fields-preserved known =
+    let name = known.args.name.now in
+    let text = known.in-Some.field-0.now in
+    let (field, rest) = known.cut-field.ensures.value in
+    let (key, _) = known.cut-key.ensures.value in
+    let is : list_eq eqb known.cut-key.result.0.now name ≡ false = grind_qf only (known.eq.ensures.value, known.if-eq.is) in
+    let other : list_eq eqb (before 61 (before 38 text)) name ≡ false = ap (λ key. list_eq eqb key name) (sym (key ∙ ap (before 61) field)) ∙ is in
+    known.fields.invariant ∙ ap (λ rest. value name (fields_of 38 rest)) (here known.in-Some.is) ∙ value-cut name text
+      ∙ ap (λ on. cond on (Some (or_empty (after 61 (before 38 text)))) (value name (fields_of 38 (after 38 text)))) other
+      ∙ ap (λ rest. value name (fields_of 38 rest)) (sym rest)
+
+pub query-child_query-fields-preserved {𝓁} : query-child_query-fields-preserved-goal {𝓁}
+query-child_query-fields-preserved known =
+    let (done, is, joins) = known.fields.invariant in
+    let text = known.in-Some.field-0.now in
+    let (field, rest) = known.cut-field.ensures.value in
+    let so-far = is ∙ ap (λ rest. done ++ kept (fields_of 38 rest)) (here known.in-Some.is) in
+    let more = ap (λ rest. kept (fields_of 38 rest)) (sym rest) in
+    let named = ap is_directive (sym field) ∙ sym known.is_directive.ensures.value in
+    elim known.if-not-is_directive.branch [
+      | inl way ↦
+          let one = kept-one text (named ∙ way.if-not-is_directive.is) in
+          (done ++ [ before 38 text ],
+            so-far ∙ ap (λ all. done ++ all) (one ∙ ap (λ all. before 38 text ∷ all) more) ∙ sym (append_assoc done [ before 38 text ] _),
+            subst (λ is. Joins is (done ++ [ before 38 text ]) known.if-not-is_directive.out) (sym way.is_some-is)
+              (ap (fields 38) (way.out-is ∙ way.write.ensures.value) ∙ elim way.if-is_some.branch [
+                | inl more ↦
+                    ap (λ out. fields 38 (out ++ known.cut-field.result.0.now)) (more.out-is ∙ more.push.ensures.value)
+                      ∙ ap (λ one. fields 38 ((known.fields.out ++ [ 38 ]) ++ one)) field
+                      ∙ joins-more text known.fields.out done (subst (λ is. Joins is done known.fields.out) more.if-is_some.is joins)
+                | inr first ↦
+                    let (none, empty) = subst (λ is. Joins is done known.fields.out) first.if-is_some.is joins in
+                    ap (λ out. fields 38 (out ++ known.cut-field.result.0.now)) (first.out-is ∙ empty) ∙ ap (fields 38) field
+                      ∙ fields-one 38 text ∙ ap (λ done. done ++ [ before 38 text ]) (sym none)
+              ]))
+      | inr way ↦
+          (done, so-far ∙ ap (λ all. done ++ all) (kept-none text (named ∙ way.if-not-is_directive.is) ∙ more),
+            subst (λ is. Joins is done known.if-not-is_directive.out) (sym way.is_some-is) (subst (Joins known.fields.is_some done) (sym way.out-is) joins))
+    ]
+
+less : {before now : Option (List ℕ)} {text : List ℕ} → before ≡ Some text → now ≡ after 38 text → left now < left before
+less {text} was is = rw (is, was) (left-less 38 text)
+
+pub query-value-fields-smaller {𝓁} : query-value-fields-smaller-goal {𝓁}
+query-value-fields-smaller known = less (here known.in-Some.is) known.cut-field.ensures.value.1
+
+pub query-child_query-fields-smaller {𝓁} : query-child_query-fields-smaller-goal {𝓁}
+query-child_query-fields-smaller known = less (here known.in-Some.is) known.cut-field.ensures.value.1
+
+-- ---- Numbers
+
+pub query-number-returns-in_err-checked_mul {𝓁} : query-number-returns-in_err-checked_mul-goal {𝓁}
+query-number-returns-in_err-checked_mul known =
+    let (_, is) = known.loop-byte.invariant in
+    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let large : 2 ^ 64 ≤ known.loop-byte.value * 10 = grind only (known.checked_mul.ensures.value, known.in_err-checked_mul.is) in
+    let most = value-grows (known.loop-byte.value * 10 + (known.in-Some.field-0.now - 48)) known.borrow-next.new in
+    sym (too-large known.args.text.now (rw (is, next) (omega (large, most))))
+
+pub query-number-returns-in_err-value {𝓁} : query-number-returns-in_err-value-goal {𝓁}
+query-number-returns-in_err-value known =
+    let (_, is) = known.loop-byte.invariant in
+    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let ten : known.in_ok-checked_mul.field-0 ≡ known.loop-byte.value * 10 = grind only (known.checked_mul.ensures.value, known.in_ok-checked_mul.is) in
+    let large : 2 ^ 64 ≤ known.in_ok-checked_mul.field-0 + (known.in-Some.field-0.now - 48) = grind only (known.checked_add-value.ensures.value, known.in_err-value.is) in
+    let most = value-grows (known.loop-byte.value * 10 + (known.in-Some.field-0.now - 48)) known.borrow-next.new in
+    sym (too-large known.args.text.now (rw (is, next) (omega (ten, large, most))))

@@ -37,8 +37,8 @@ if [[ $to = "$ours"* ]]; then
 	done
 fi
 
-cargo build -q -p migrate
-migrate() { cargo run -q -p migrate -- "$@"; }
+cargo build -q --manifest-path migrate/Cargo.toml
+migrate() { cargo run -q --manifest-path migrate/Cargo.toml -- "$@"; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 

@@ -1,0 +1,21 @@
+//! Scripts on Rattle's own `BTreeMap` and `Arc`, which `snek js` translates with them. The interpreter's answers are in
+//! `mir/calls.txt`, and the tests of `mir2js` compare them.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+mod calls;
+pub mod maps;
+pub mod shared;
+
+/// Prints `mir/calls.txt`.
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
+#[unconfined]
+fn main() -> u8 {
+    recorded();
+    0
+}

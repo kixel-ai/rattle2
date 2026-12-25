@@ -1,0 +1,239 @@
+crate collections "x86_64-linux"
+public_fn collections::maps::mix {
+    doc Goes on from a number that says what came before.
+    parameter hash "u32"
+    parameter word "u32"
+    result "u32"
+}
+public_fn collections::maps::short {
+    doc All numbers here are short.
+    parameter it "u64"
+    result "u32"
+}
+public_impl collections::maps "Key" for "u64"
+public_impl collections::maps "Key" for "(i64, u64)"
+public_impl collections::maps "Key" for "String"
+public_type collections::maps::Numbers {
+    derive "Drop"
+    field "map" "BTreeMap<u64, u32>" private
+    send
+    sync
+    drop "collections::maps::Numbers::impl-Drop::drop"
+}
+public_fn "collections::maps::impl-Numbers::new" {
+    on "Numbers" "collections::maps::Numbers"
+    result "Numbers" "collections::maps::Numbers"
+}
+public_fn "collections::maps::impl-Numbers::keys" {
+    doc Makes this many random keys, and does nothing with a map.
+    on "Numbers" "collections::maps::Numbers"
+    receiver "&self" "collections::maps::Numbers"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Numbers::fill" {
+    doc Inserts this many random keys, and says which values they took the place of.
+    on "Numbers" "collections::maps::Numbers"
+    receiver "&mut self" "collections::maps::Numbers"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Numbers::find" {
+    doc Looks up this many random keys, and changes the value of each.
+    on "Numbers" "collections::maps::Numbers"
+    receiver "&mut self" "collections::maps::Numbers"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Numbers::forth" {
+    doc All entries in order.
+    on "Numbers" "collections::maps::Numbers"
+    receiver "&self" "collections::maps::Numbers"
+    result "u32"
+}
+public_fn "collections::maps::impl-Numbers::back" {
+    doc All entries from the last one on.
+    on "Numbers" "collections::maps::Numbers"
+    receiver "&self" "collections::maps::Numbers"
+    result "u32"
+}
+public_fn "collections::maps::impl-Numbers::near" {
+    doc The entries after and before each of this many random keys.
+    on "Numbers" "collections::maps::Numbers"
+    receiver "&self" "collections::maps::Numbers"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Numbers::remove" {
+    doc Removes this many random keys, and says which values they had.
+    on "Numbers" "collections::maps::Numbers"
+    receiver "&mut self" "collections::maps::Numbers"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Numbers::drain" {
+    doc Takes the first entry until this many are gone.
+    on "Numbers" "collections::maps::Numbers"
+    receiver "&mut self" "collections::maps::Numbers"
+    parameter count "u32"
+    result "u32"
+}
+public_type collections::maps::Pairs {
+    derive "Drop"
+    field "map" "BTreeMap<(i64, u64), u32>" private
+    send
+    sync
+    drop "collections::maps::Pairs::impl-Drop::drop"
+}
+public_fn "collections::maps::impl-Pairs::new" {
+    on "Pairs" "collections::maps::Pairs"
+    result "Pairs" "collections::maps::Pairs"
+}
+public_fn "collections::maps::impl-Pairs::keys" {
+    doc Makes this many random keys, and does nothing with a map.
+    on "Pairs" "collections::maps::Pairs"
+    receiver "&self" "collections::maps::Pairs"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Pairs::fill" {
+    doc Inserts this many random keys, and says which values they took the place of.
+    on "Pairs" "collections::maps::Pairs"
+    receiver "&mut self" "collections::maps::Pairs"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Pairs::find" {
+    doc Looks up this many random keys, and changes the value of each.
+    on "Pairs" "collections::maps::Pairs"
+    receiver "&mut self" "collections::maps::Pairs"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Pairs::forth" {
+    doc All entries in order.
+    on "Pairs" "collections::maps::Pairs"
+    receiver "&self" "collections::maps::Pairs"
+    result "u32"
+}
+public_fn "collections::maps::impl-Pairs::back" {
+    doc All entries from the last one on.
+    on "Pairs" "collections::maps::Pairs"
+    receiver "&self" "collections::maps::Pairs"
+    result "u32"
+}
+public_fn "collections::maps::impl-Pairs::near" {
+    doc The entries after and before each of this many random keys.
+    on "Pairs" "collections::maps::Pairs"
+    receiver "&self" "collections::maps::Pairs"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Pairs::remove" {
+    doc Removes this many random keys, and says which values they had.
+    on "Pairs" "collections::maps::Pairs"
+    receiver "&mut self" "collections::maps::Pairs"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Pairs::drain" {
+    doc Takes the first entry until this many are gone.
+    on "Pairs" "collections::maps::Pairs"
+    receiver "&mut self" "collections::maps::Pairs"
+    parameter count "u32"
+    result "u32"
+}
+public_type collections::maps::Names {
+    derive "Drop"
+    field "map" "BTreeMap<String, u32>" private
+    send
+    sync
+    drop "collections::maps::Names::impl-Drop::drop"
+}
+public_fn "collections::maps::impl-Names::new" {
+    on "Names" "collections::maps::Names"
+    result "Names" "collections::maps::Names"
+}
+public_fn "collections::maps::impl-Names::keys" {
+    doc Makes this many random keys, and does nothing with a map.
+    on "Names" "collections::maps::Names"
+    receiver "&self" "collections::maps::Names"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Names::fill" {
+    doc Inserts this many random keys, and says which values they took the place of.
+    on "Names" "collections::maps::Names"
+    receiver "&mut self" "collections::maps::Names"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Names::find" {
+    doc Looks up this many random keys, and changes the value of each.
+    on "Names" "collections::maps::Names"
+    receiver "&mut self" "collections::maps::Names"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Names::forth" {
+    doc All entries in order.
+    on "Names" "collections::maps::Names"
+    receiver "&self" "collections::maps::Names"
+    result "u32"
+}
+public_fn "collections::maps::impl-Names::back" {
+    doc All entries from the last one on.
+    on "Names" "collections::maps::Names"
+    receiver "&self" "collections::maps::Names"
+    result "u32"
+}
+public_fn "collections::maps::impl-Names::near" {
+    doc The entries after and before each of this many random keys.
+    on "Names" "collections::maps::Names"
+    receiver "&self" "collections::maps::Names"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Names::remove" {
+    doc Removes this many random keys, and says which values they had.
+    on "Names" "collections::maps::Names"
+    receiver "&mut self" "collections::maps::Names"
+    parameter seed "u32"
+    parameter count "u32"
+    result "u32"
+}
+public_fn "collections::maps::impl-Names::drain" {
+    doc Takes the first entry until this many are gone.
+    on "Names" "collections::maps::Names"
+    receiver "&mut self" "collections::maps::Names"
+    parameter count "u32"
+    result "u32"
+}
+public_fn collections::shared::owners {
+    doc Makes and drops owners of one value, and says after each whether it has only one. Only that one can change it.
+    parameter count "u32"
+    result "u32"
+}
+public_fn collections::shared::swapped {
+    doc Swaps two of those again and again, and changes the one that is first each time.
+    parameter count "u32"
+    result "u32"
+}
+public_impl collections "Show < Here >" for "Names"
+public_impl collections "Show < Here >" for "Numbers"
+public_impl collections "Show < Here >" for "Pairs"
+crate record

@@ -8,7 +8,6 @@ use crate::config::{HEAD, manifest};
 use crate::element::Element;
 use crate::emit::{Emitter, Shared};
 use crate::runtime;
-use rattle_ir::plant;
 use rattle_ir::proof::hash_of;
 use rattle_ir::types::Result;
 use std::collections::BTreeSet;
@@ -76,7 +75,7 @@ impl Text {
         let names = shared.names().into_iter().map(str::to_string);
         Ok(Text {
             runtime,
-            hash: plant!(hash_of(all.as_bytes()), "js-same-hash" => "0".repeat(64))[..8].into(),
+            hash: hash_of(all.as_bytes())[..8].into(),
             link,
             names: names.collect(),
         })

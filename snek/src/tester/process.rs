@@ -44,7 +44,7 @@ struct Running {
 }
 
 /// This process's own variables, without what `cargo run` adds for the program that it runs, which would tell another Cargo and
-/// the tests that they are part of `snek`.
+/// the tests that they are part of `snek`, and without what has tests take few inputs, which only a target says.
 pub fn inherited() -> Environment {
     let is_ours = |name: &OsStr| {
         let name = name.to_string_lossy();
@@ -55,6 +55,7 @@ pub fn inherited() -> Environment {
                 | "CARGO_MANIFEST_PATH"
                 | "CARGO_PRIMARY_PACKAGE"
                 | "RUST_RECURSION_COUNT"
+                | "SNEK_SMOKE"
         ) || name.starts_with("CARGO_PKG_")
             || name.starts_with("CARGO_BIN_")
     };

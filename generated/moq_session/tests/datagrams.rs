@@ -8,6 +8,9 @@ use moq_session::{
     Limits, Origin, Probing, RangeLimits, Rights, Sending, Start, Stream, Written,
 };
 
+/// Whether to take few inputs, as Miri does and a build without optimizations. `snek test` sets the variable.
+const IS_SMOKE: bool = cfg!(miri) || option_env!("SNEK_SMOKE").is_some();
+
 const VIOLATION: u32 = 0x3;
 
 const INTERNAL: u32 = 0x0;
@@ -600,7 +603,7 @@ fn updates_pile_up_nowhere() {
     let stream = peer.ask(&asking(0, "a", "v", 0));
     let held = peer.end.held();
     let updates: Vec<u8> = (0..1000).flat_map(|it| [1, it as u8]).collect();
-    let rounds = if cfg!(miri) { 1 } else { 100 };
+    let rounds = if IS_SMOKE { 1 } else { 100 };
     for _ in 0..rounds {
         let mut rest = &updates[..];
         while !rest.is_empty() {
@@ -645,7 +648,7 @@ fn a_slow_driver_gets_the_newest() {
     let mut peer = Peer::new();
     let track = peer.offer("v", 0);
     peer.ask(&asking(0, "a", "v", 0));
-    let count = if cfg!(miri) { 300 } else { 10_000 };
+    let count = if IS_SMOKE { 300 } else { 10_000 };
     for time in 0..count {
         peer.put(track, time, &[0; 1000]);
     }
@@ -761,7 +764,7 @@ fn a_flood_leaves_the_newest() {
     let mut peer = Peer::new();
     let (stream, _, reader) = peer.subscribe();
     peer.say(stream, INFO);
-    let count = if cfg!(miri) { 300 } else { 100_000 };
+    let count = if IS_SMOKE { 300 } else { 100_000 };
     for time in 0..count {
         peer.end.recv_datagram(&datagram(0, time, &[0; 1000]));
         peer.end.recv_datagram(&datagram(1, time, &[0; 1000]));

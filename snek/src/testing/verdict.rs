@@ -42,21 +42,84 @@ pub fn passed_in(output: &str) -> u64 {
     counts.fold(0, u64::saturating_add)
 }
 
-/// Whether rustdoc may find a test in this Rust: it takes any fenced or indented text in a comment for one.
+/// Whether rustdoc may find a test in this Rust: it takes for one any indented text in a comment, and any fenced text that isn't said
+/// to be something else. In doubt there is one, as rustdoc then looks itself.
 pub fn has_example(text: &str) -> bool {
-    text.lines().any(|line| {
+    // The kind of comment, and the character and length of the fence that is open in it.
+    let mut open: Option<(&str, char, usize)> = None;
+    for line in text.lines() {
         let line = line.trim_start();
-        let comment = line
-            .strip_prefix("///")
-            .or_else(|| line.strip_prefix("//!"));
-        comment.is_some_and(|it| {
-            let rest = it.trim_start_matches(' ');
-            it.starts_with("     ")
-                || it.starts_with('\t')
-                || rest.starts_with("```")
-                || rest.starts_with("~~~")
-        })
-    })
+        let Some((kind, comment)) = line.split_at_checked(3) else {
+            open = None;
+            continue;
+        };
+        if !matches!(kind, "///" | "//!") {
+            open = None;
+            continue;
+        }
+        let fence = fence(comment);
+        if let Some((_, mark, length)) = open.filter(|it| it.0 == kind) {
+            let is_end = fence.is_some_and(|it| it.0 == mark && it.1 >= length && it.2.is_empty());
+            if is_end {
+                open = None;
+            }
+            continue;
+        }
+        open = None;
+        if comment.starts_with("     ") || comment.starts_with('\t') {
+            return true;
+        }
+        if let Some((mark, length, language)) = fence {
+            if is_rust(language) {
+                return true;
+            }
+            open = Some((kind, mark, length));
+        }
+    }
+    false
+}
+
+/// The character and length of the fence that a line of a comment is, and what it says after that.
+fn fence(comment: &str) -> Option<(char, usize, &str)> {
+    let text = comment.trim();
+    let mark = text.chars().next().filter(|it| matches!(it, '`' | '~'))?;
+    let rest = text.trim_start_matches(mark);
+    let length = text.len().saturating_sub(rest.len());
+    // Text with a backtick after it is code within a line.
+    let is_fence = length >= 3 && !(mark == '`' && rest.contains('`'));
+    is_fence.then(|| (mark, length, rest.trim()))
+}
+
+/// Whether rustdoc may compile what is fenced with this. It compiles what has no word that it doesn't know, or one that is only
+/// for Rust.
+fn is_rust(language: &str) -> bool {
+    // Its classes and remarks, which say nothing of the language.
+    if language.contains(['{', '(']) {
+        return true;
+    }
+    let words = || language.split([',', ' ', '\t']).filter(|it| !it.is_empty());
+    if words().any(|it| it == "ignore") {
+        return false;
+    }
+    let is_known = |it: &str| {
+        let is_error = it
+            .strip_prefix('E')
+            .is_some_and(|it| it.len() == 4 && it.bytes().all(|it| it.is_ascii_digit()));
+        // `ignore-` is only for some targets.
+        is_error
+            || it.starts_with("edition")
+            || it.starts_with("ignore-")
+            || matches!(
+                it,
+                "rust"
+                    | "should_panic"
+                    | "no_run"
+                    | "compile_fail"
+                    | "test_harness"
+                    | "standalone_crate"
+            )
+    };
+    words().next().is_none() || words().any(is_known)
 }
 
 /// How the tests of some crates ended.

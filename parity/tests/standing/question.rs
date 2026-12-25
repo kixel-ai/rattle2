@@ -2,8 +2,9 @@
 
 use crate::crates::{Subject, made_again, proving, tells};
 use crate::ledger::{Standing, settle, standing};
-use crate::plan::{Aim, Claim, Kind, Mode, Plan};
+use crate::plan::{Aim, Claim, Kind, Mode, Plan, StepId};
 use crate::run::{Run, World};
+use crate::session::State;
 use crate::simulate::Random;
 use crate::transcript::Transcript;
 use snek::Digest;
@@ -69,6 +70,10 @@ impl<'a> Question<'a> {
 
     pub fn plan(&self) -> &'a Plan {
         self.run.plan
+    }
+
+    pub fn state(&self, id: StepId) -> &State {
+        self.run.session.state(id)
     }
 
     /// What `snek` shows of a claim.
@@ -209,6 +214,17 @@ impl<'a> Question<'a> {
             to.files(&one.inputs);
             flag(to, one.has_failed);
         }
+    }
+
+    /// What the Rattle says of a claim, whatever `snek` does. Nothing else was asked.
+    pub fn verdict(mut self, aim: &Aim, of: &Subject, role: Option<&Mode>) -> String {
+        self.claim(8, aim, of, role);
+        let mut bytes = self.head;
+        bytes.extend(&self.run.transcript.bytes);
+        let out = snek_standing::replay(&bytes);
+        let left = out.get(self.run.wanted.len()..).expect("the session's");
+        let plan = self.run.plan;
+        Answers { left, plan }.next(false, false)
     }
 
     /// Asks the Rattle all of it, and compares each answer.

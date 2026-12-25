@@ -1,0 +1,273 @@
+//! Sums up all that a connection answers.
+
+use crate::types::{Address, Config, Event, Fail, Frames, Ip, Limits, Lost, Report, Stats, Transmit, Udp};
+use crate::edge::VarInt;
+
+const SEED: u64 = 0xcbf29ce484222325;
+
+#[derive(Drop)]
+pub struct Hash {
+    pub value: u64,
+}
+
+impl Hash {
+    pub fn new() -> Hash {
+        Hash { value: SEED }
+    }
+
+    pub fn word(&mut self, word: u64) {
+        self.value = (self.value ^ word).wrapping_mul(0x100000001b3);
+    }
+
+    /// Says what the next words are, for who looks for the first that differs.
+    pub fn mark(&mut self, name: &str) {
+        self.word(name.len() as u64);
+    }
+
+    pub fn flag(&mut self, flag: bool) {
+        self.word(if flag { 1 } else { 0 });
+    }
+
+    pub fn bytes(&mut self, bytes: &[u8]) {
+        self.word(bytes.len() as u64);
+        for byte in bytes {
+            self.word(*byte as u64);
+        }
+    }
+
+    pub fn some(&mut self, word: Option<u64>) {
+        match word {
+            Some(word) => {
+                self.word(2);
+                self.word(word);
+            }
+            None => self.word(3),
+        }
+    }
+
+    pub fn number(&mut self, number: Option<VarInt>) {
+        match number {
+            Some(number) => self.some(Some(number.get())),
+            None => self.some(None),
+        }
+    }
+
+    pub fn address(&mut self, at: Address) {
+        match at.ip {
+            Ip::V4(ip) => self.bytes(&ip),
+            Ip::V6(ip) => self.bytes(&ip),
+        }
+        self.word(at.port as u64);
+        self.word(at.scope as u64);
+    }
+
+    pub fn fail(&mut self, fail: Fail) {
+        match fail {
+            Fail::ConnectionLost => self.word(10),
+            Fail::Closed => self.word(11),
+            Fail::Stopped(code) => self.word(100u64.saturating_add(code.get())),
+            Fail::Reset(code) => self.word(300u64.saturating_add(code.get())),
+            Fail::Truncated(code) => self.word(500u64.saturating_add(code.get())),
+            Fail::Evicted => self.word(12),
+            Fail::TooLarge => self.word(13),
+            Fail::Unsupported => self.word(14),
+            Fail::NoGroup => self.word(15),
+        }
+    }
+
+    pub fn done(&mut self, result: Result<(), Fail>) {
+        match result {
+            Ok(()) => self.word(4),
+            Err(fail) => self.fail(fail),
+        }
+    }
+
+    pub fn transmit(&mut self, it: &Transmit, out: &[u8]) {
+        self.mark("transmit");
+        self.address(it.remote);
+        self.word(it.size as u64);
+        self.word(it.segment as u64);
+        self.flag(it.ecn);
+        match it.local {
+            Some(Ip::V4(ip)) => self.bytes(&ip),
+            Some(Ip::V6(ip)) => self.bytes(&ip),
+            None => self.word(0),
+        }
+        self.bytes(out);
+    }
+
+    pub fn report(&mut self, it: &Report) {
+        for word in [it.id, it.offset, it.unsent, it.unacked] {
+            self.word(word);
+        }
+    }
+
+    pub fn event(&mut self, event: &Event) {
+        self.mark("event");
+        match event {
+            Event::NeedIds(count) => self.some(Some(*count as u64)),
+            Event::Retired(number) => {
+                self.word(20);
+                self.word(*number);
+            }
+            Event::ResetToken(remote, token) => {
+                self.address(*remote);
+                self.bytes(token);
+            }
+            Event::Token(token) => self.bytes(token),
+            Event::Report(it) => self.report(it),
+            Event::Draining => self.word(21),
+            Event::Drained => self.word(22),
+        }
+    }
+
+    pub fn lost(&mut self, lost: &Lost) {
+        self.mark("lost");
+        match lost {
+            Lost::Closed(code, reason) => {
+                self.word(30);
+                self.word(code.get());
+                self.bytes(reason);
+            }
+            Lost::Fault(code, frame, reason) => {
+                self.word(31);
+                self.word(code.get());
+                self.number(*frame);
+                self.bytes(reason.as_bytes());
+            }
+            Lost::PeerClosed(code, reason) => {
+                self.word(32);
+                self.word(code.get());
+                self.bytes(reason);
+            }
+            Lost::PeerFault(code, frame, reason) => {
+                self.word(33);
+                self.word(code.get());
+                self.number(*frame);
+                self.bytes(reason);
+            }
+            Lost::Reset => self.word(34),
+            Lost::VersionMismatch => self.word(35),
+            Lost::HandshakeTimeout => self.word(36),
+            Lost::TimedOut => self.word(37),
+            Lost::Unreachable => self.word(38),
+        }
+    }
+
+    fn udp(&mut self, it: &Udp) {
+        for word in [it.datagrams, it.bytes, it.ios] {
+            self.word(word);
+        }
+    }
+
+    fn frames(&mut self, it: &Frames) {
+        self.mark("frames");
+        for word in [it.acks, it.ack_frequency, it.crypto, it.connection_close, it.data_blocked, it.datagram, it.handshake_done as u64] {
+            self.word(word);
+        }
+        for word in [it.immediate_ack, it.max_data, it.max_stream_data, it.max_streams_bidi, it.max_streams_uni, it.new_connection_id] {
+            self.word(word);
+        }
+        for word in [it.new_token, it.observed_address, it.path_challenge, it.path_response, it.ping, it.reset_stream] {
+            self.word(word);
+        }
+        for word in [it.retire_connection_id, it.stream_data_blocked, it.streams_blocked_bidi, it.streams_blocked_uni, it.stop_sending, it.stream] {
+            self.word(word);
+        }
+    }
+
+    /// The settings that a connection has by itself, but for the limits, of which it has none.
+    pub fn defaults(&mut self, it: &Config) {
+        self.mark("defaults");
+        self.some(it.idle_timeout);
+        for word in [it.handshake_timeout, it.packet_threshold as u64, it.initial_rtt, it.persistent_congestion_threshold as u64, it.initial_mtu as u64] {
+            self.word(word);
+        }
+        for word in [it.min_mtu as u64, it.max_ack_delay, it.receive_timestamps as u64, it.datagram_send_buffer as u64, it.crypto_buffer as u64] {
+            self.word(word);
+        }
+        self.word(match it.datagram_receive_buffer {
+            Some(bytes) => bytes as u64,
+            None => 0,
+        });
+        for flag in [it.send_fairness, it.pad_to_mtu, it.mtu_discovery, it.allow_spin, it.segmentation_offload, it.reset_stream_at] {
+            self.flag(flag);
+        }
+    }
+
+    pub fn stats(&mut self, it: &Stats) {
+        self.mark("stats");
+        self.udp(&it.udp_sent);
+        self.udp(&it.udp_received);
+        self.frames(&it.frames_sent);
+        self.frames(&it.frames_received);
+        let path = &it.path;
+        self.mark("path");
+        self.address(path.remote);
+        self.some(path.bandwidth);
+        for word in [path.rtt, path.min_rtt, path.window, path.mtu as u64, path.congestion_events, path.spurious_congestion_events] {
+            self.word(word);
+        }
+        for word in [path.lost_packets, path.lost_bytes, path.sent_packets, path.sent_mtu_probes, path.lost_mtu_probes, path.black_holes] {
+            self.word(word);
+        }
+        for word in [path.sent_bandwidth_probes, path.sent_bandwidth_probe_bytes, path.window_blocked, path.pacing_blocked] {
+            self.word(word);
+        }
+        let credit = &it.credit;
+        self.mark("credit");
+        for word in [credit.receive_window, credit.stream_receive_window, credit.available, credit.peak, credit.held, credit.evicted] {
+            self.word(word);
+        }
+        for word in [credit.held_by_readers, credit.held_by_evicted, credit.stalls, credit.stalled] {
+            self.word(word);
+        }
+    }
+}
+
+pub fn varint(number: u64) -> VarInt {
+    match VarInt::new(number) {
+        Some(number) => number,
+        None => VarInt::from_u32(0),
+    }
+}
+
+pub fn pick(list: &[u64], at: u8) -> u64 {
+    match list.get(at as usize % list.len().max(1)) {
+        Some(it) => *it,
+        None => 0,
+    }
+}
+
+/// None for 0.
+pub fn some(list: &[u64], at: u8) -> Option<u64> {
+    let it = pick(list, at);
+    if it == 0 { None } else { Some(it) }
+}
+
+const MILLI: u64 = 1_000_000;
+
+pub fn limits(a: u8, b: u8) -> Limits {
+    Limits {
+        max_streams: some(&[0, 0, 3, 1], a),
+        receive_window: some(&[0, 0, 2000, 30_000], a / 4),
+        stream_receive_window: some(&[0, 0, 900, 9000], a / 16),
+        send_window: some(&[0, 0, 5000, 20_000], a / 64),
+        receive_rate: some(&[0, 0, 0, 50_000], b),
+        send_rate: some(&[0, 0, 0, 100_000], b / 4),
+        ping_interval: some(&[0, 0, 700 * MILLI, 5000 * MILLI], b / 16),
+    }
+}
+
+/// What a byte of limits and two others pick. Most of it is what a connection has by itself.
+pub fn config(from: Config, a: u8, b: u8, c: u8) -> Config {
+    let mut it = from;
+    it.limits = limits(a, b);
+    it.idle_timeout = some(&[30_000 * MILLI, 30_000 * MILLI, 4000 * MILLI, 0], b / 64);
+    it.handshake_timeout = 10_000 * MILLI;
+    it.initial_mtu = if c % 4 == 3 { 1400 } else { 1200 };
+    it.pad_to_mtu = c / 4 % 8 == 7;
+    it.segmentation_offload = c / 32 % 4 != 3;
+    it.receive_timestamps = if c / 128 == 1 { 8 } else { 0 };
+    it
+}

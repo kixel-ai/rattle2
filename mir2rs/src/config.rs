@@ -45,8 +45,6 @@ pub fn build() -> ExitCode {
         let package = package.to_str().ok_or("the package's name isn't UTF-8")?;
         let here = PathBuf::from(variable("CARGO_MANIFEST_DIR")?);
         let folder = find(&rattle(&here)?, package)?;
-        #[cfg(feature = "planted")]
-        println!("cargo::rerun-if-env-changed={}", crate::planted::VARIABLE);
         // Cargo itself runs a build script again when the translator changes.
         for input in ["snek.toml", HASH, INTERFACE] {
             println!("cargo::rerun-if-changed={}", folder.join(input).display());

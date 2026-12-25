@@ -22,10 +22,7 @@ fn add<T>(
             }
             Some(it) if is_same(&name, it, &item) => {}
             Some(_) => {
-                plant!(
-                    return Err(format!("{name} isn't the same in both programs")),
-                    "js-join" => {}
-                );
+                return Err(format!("{name} isn't the same in both programs"));
             }
         }
     }

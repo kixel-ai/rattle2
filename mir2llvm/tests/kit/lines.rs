@@ -6,7 +6,7 @@
 use super::tools::{self, LIMIT, run, run_within};
 use super::{Crate, platforms};
 use mir2llvm::library::{Built, Library};
-use mir2llvm::{Mistake, Options, Target};
+use mir2llvm::{Options, Target};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -22,13 +22,6 @@ const CALLS: [(&str, &str); 6] = [
     ("c_abi_later", "raw::later("),
     ("c_abi_swapped", "raw::swapped("),
     ("c_abi_shifted", "raw::shifted("),
-];
-
-/// The mistakes in debug information, and what the check says of each.
-pub const MISTAKES: [(Mistake, &str); 3] = [
-    (Mistake::NextLine, "at a line that has no `raw::"),
-    (Mistake::OtherFile, "no source is called rattle/other/"),
-    (Mistake::NextName, "has other parameters"),
 ];
 
 /// A function at an address: the one that is there, or one that LLVM put that into.
@@ -240,18 +233,12 @@ fn symbolize(shared: &Path, folder: &Path, all: &[u64]) -> Result<BTreeMap<u64, 
 }
 
 /// Compares each instruction of a library with the source, and says how many have a line.
-pub fn check(
-    root: &Path,
-    folder: &Path,
-    target: Target,
-    mistake: Option<Mistake>,
-) -> Result<String> {
+pub fn check(root: &Path, folder: &Path, target: Target) -> Result<String> {
     let options = |level| Options {
         target,
         facts: mir2llvm::Facts::ALL,
         is_checked: level == 0,
         has_debug: true,
-        mistake,
         ..Options::default()
     };
     let (mut known, mut all) = (0, 0);

@@ -6,16 +6,15 @@
 
 use crate::body::{Body, Kind, Value};
 use crate::bounds::{self, Instance, Known};
-use crate::facts::{Facts, Sum};
-use crate::flow::{self, Flow};
 use crate::fold::{self, Written};
 use crate::form::{Form, Forms, Leaf, Part, Unit};
 use crate::lines::Lines;
 use crate::ops::{self, Literal};
-use crate::vars::{Target, Var, Vars};
 use rattle_ir::layout::{Layout, Width};
-use rattle_ir::plant;
 use rattle_ir::syntax::{Callee, Constant, Format, Function, Generic, Int, Projection, Term};
+use rattle_ir::typed::facts::{Facts, Sum};
+use rattle_ir::typed::flow::{self, Flow};
+use rattle_ir::typed::vars::{Target, Var, Vars};
 use rattle_ir::types::{Environment, HEAP, Held, Id, Result, Type, Types, lookup};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt::Write;
@@ -80,7 +79,7 @@ fn is_shared(path: &str) -> bool {
 
 pub struct Emitter<'t, 'p> {
     pub types: &'t mut Types<'p>,
-    pub vars: Vars,
+    pub vars: Vars<Unit>,
     /// Whether to check what Rattle proved.
     pub is_debug: bool,
     /// Whether this is the module that others take functions from.
@@ -207,10 +206,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
                     field.ok_or_else(|| format!("a place has no field {variant}.{index}"))?;
                 ty = field.ty;
                 let count = self.form(ty)?.parts.len();
-                lengths = plant!(
-                    lengths[field.part..field.part + count].to_vec(),
-                    "js-length-of-a-field" => vec![true; count]
-                );
+                lengths = lengths[field.part..field.part + count].to_vec();
             }
         }
         Ok(lengths)
@@ -381,22 +377,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
     pub fn function(&mut self, instance: &Instance, vars: &[Var]) -> Result<(String, Rc<Known>)> {
         if let Some(shared) = &self.shared {
             let key = (instance.clone(), self.vars.key(vars));
-            let found = plant!(
-                shared.functions.get(&key),
-                // One for memory of another type, which is an array of numbers for TypeScript all the same.
-                "js-other-memory" => {
-                    let of = |int: Int| {
-                        let is_it = |ty: &Id| *self.types.get(*ty) == Type::Int(int);
-                        let memory = self.memory.iter().find(|(ty, _)| is_it(ty));
-                        memory.and_then(|it| *it.1).map(|it| self.vars.key(&[it]))
-                    };
-                    let [Some(bytes), Some(others)] = [Int::U8, Int::I8].map(of) else {
-                        return Err("no memory of bytes and of others".into());
-                    };
-                    let other = (key.0.clone(), key.1.replace(&bytes, &others));
-                    shared.functions.get(&other).or(shared.functions.get(&key))
-                }
-            );
+            let found = shared.functions.get(&key);
             if let Some(name) = found {
                 self.taken.insert(name.clone());
                 return Ok((name.clone(), shared.known[instance].clone()));
@@ -560,7 +541,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
         let instances: Vec<Instance> = exports.iter().map(|it| it.instance.clone()).collect();
         // Another module can call all that the library shares, with any numbers.
         let is_library = self.is_library;
-        let is_any = |path: &str| plant!(is_library && is_shared(path), "js-own-callers" => false);
+        let is_any = |path: &str| is_library && is_shared(path);
         self.known = bounds::find(self, &instances, is_any)
             .map_err(|error| format!("in the ranges of integers: {error}"))?;
         self.vars.settle();
@@ -716,7 +697,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             Some(it) => it,
             None => body.lines.print(&names),
         };
-        if lines.contains(crate::body::ADDRESS) {
+        if lines.contains(rattle_ir::typed::facts::ADDRESS) {
             return Err("no translation for an address as a number".into());
         }
         let own = body.emitter.types.names(arguments);
@@ -821,7 +802,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 false => Ok("0".into()),
             };
         };
-        let slots = plant!(unit.slots, "js-copy-size" => 1) as i64;
+        let slots = unit.slots as i64;
         let own = unit.bytes as i64;
         let mut texts = Vec::new();
         for (name, times) in &bytes.terms {

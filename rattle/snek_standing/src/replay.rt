@@ -4,6 +4,8 @@
 //! No contract says that the bytes are read right. Only that comparison does.
 
 use crate::assumes::Role;
+use crate::foreign::declares_foreign;
+use crate::modules::{Read, of_program};
 use crate::names::named;
 use crate::records::{Called, Record, Run, Stale, Status, StepRecord, Was, Why, recorded_run, status};
 use crate::standing::{Assumed, Standing, settle};
@@ -36,7 +38,9 @@ struct Known {
 /// - 7 with what a claim is about, its role, the claim and maybe a record, for what is known of it now,
 /// - 8 with the same but for a record, for what this run shows of it,
 /// - 9 with maybe a hash, and a text, for the names of axioms in it,
-/// - or 10 with a claim, whether the run reused nothing, what came of it, what it was about and maybe a record, for the next record.
+/// - 10 with a claim, whether the run reused nothing, what came of it, what it was about and maybe a record, for the next record,
+/// - or 11 with the files of a crate, each a path and a text whose length has 4 bytes, for whether each declares foreign code and
+///   whether only the crate's program has it.
 pub fn replay(bytes: &[u8]) -> Vec<u8> {
     let mut reader = Reader { bytes, at: 0 };
     let mut out = Vec::new();
@@ -87,7 +91,10 @@ fn asked(reader: &mut Reader<'_>, schedule: &Schedule, known: &Known, out: &mut 
         }
         return Some(());
     }
-    if tag >= 10 {
+    if tag >= 11 {
+        return sources(reader, out);
+    }
+    if tag == 10 {
         let aim = reader.aim()?;
         let run = Run { called: &known.called, damage: &known.damage, is_afresh: reader.flag()? };
         let was = was(reader)?;
@@ -119,6 +126,38 @@ fn asked(reader: &mut Reader<'_>, schedule: &Schedule, known: &Known, out: &mut 
         }
     }
     Some(())
+}
+
+fn sources(reader: &mut Reader<'_>, out: &mut Vec<u8>) -> Option<()> {
+    let count = reader.number()?;
+    let mut files = Vec::new();
+    'files: for _ in 0..count {
+        files.push((reader.text()?, long(reader)?));
+    }
+    let mut read = Vec::new();
+    'read: for it in &files {
+        read.push(Read { path: &it.0, text: &it.1 });
+    }
+    'foreign: for it in &files {
+        out.push(declares_foreign(&it.1) as u8);
+    }
+    'marks: for is_of_program in of_program(&read) {
+        out.push(is_of_program as u8);
+    }
+    Some(())
+}
+
+fn long(reader: &mut Reader<'_>) -> Option<Vec<u8>> {
+    let low = reader.number()?;
+    let count = reader.number()?.checked_mul(65536)?.checked_add(low)?;
+    let end = reader.at.checked_add(count)?;
+    if end > reader.bytes.len() {
+        return None;
+    }
+    let mut out = Vec::new();
+    out.extend_from_copies(&reader.bytes[reader.at..end]);
+    reader.at = end;
+    Some(out)
 }
 
 fn given(reader: &mut Reader<'_>) -> Option<Given> {

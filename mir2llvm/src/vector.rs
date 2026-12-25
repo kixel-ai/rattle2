@@ -3,7 +3,6 @@
 use crate::body::Body;
 use crate::code::{Code, Kind, Scalar, U8, U32};
 use crate::form::Leaf;
-use crate::planted;
 use crate::value::{self, Value};
 use rattle_ir::syntax::*;
 use rattle_ir::types::{Id, Result, Type};
@@ -186,8 +185,7 @@ impl Body<'_, '_, '_> {
                 if indices.iter().any(|&it| it as u64 >= left + right) {
                     return Err("a shuffle has no such lane".into());
                 }
-                let more = planted!(self.code.options, LaneOrder => 1, 0);
-                let picked = indices.iter().map(|&it| it as u64 ^ more);
+                let picked = indices.iter().map(|&it| it as u64);
                 if left == right {
                     let picked: Vec<String> = picked.map(|it| format!("i32 {it}")).collect();
                     let ty = first.text();

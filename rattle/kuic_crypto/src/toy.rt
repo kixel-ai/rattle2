@@ -1,0 +1,151 @@
+//! A handshake that has the shape of TLS 1.3 and no secrets, for tests alone. It has no contract, so that `kuic` can run the same file.
+//!
+//! What each side says of itself is in its first message. A key is a number, and each direction of a level has another one, so that a packet
+//! which comes back to who sent it is forged.
+
+/// How many bytes each message has: the client's first, the server's two, and the client's last. The first fills no datagram alone, and the
+/// server may not send all of its second before the client answered.
+const HELLO: usize = 1500;
+const ANSWER: usize = 90;
+const PROOF: usize = 4000;
+const FINISHED: usize = 40;
+
+/// What both ends make their keys of. Each key phase of 1-RTT adds one.
+const HANDSHAKE: u64 = 1 << 32;
+const DATA: u64 = 2 << 32;
+
+/// Repeats itself, so that a run does.
+#[derive(Copy, Clone)]
+pub struct Draw(pub u64);
+
+impl Draw {
+    pub fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(0x1405_7b7e_f767_814f);
+        self.0 ^ self.0 >> 29
+    }
+
+    /// A number below `end`, or 0.
+    pub fn below(&mut self, end: u64) -> u64 {
+        self.next().checked_rem(end).unwrap_or(0)
+    }
+}
+
+/// What a connection ID makes of the keys of Initial packets.
+fn initial(dst_cid: &[u8]) -> u64 {
+    let mut secret: u32 = 0x811c_9dc5;
+    for &byte in dst_cid {
+        secret = (secret ^ byte as u32).wrapping_mul(0x0100_0193);
+    }
+    secret as u64
+}
+
+#[derive(Clone)]
+#[derive(Drop)]
+pub struct Toy {
+    is_client: bool,
+    /// What it says of itself.
+    says: Vec<u8>,
+    /// What came, by level.
+    came: (Vec<u8>, Vec<u8>, usize),
+    /// How many times it had something to write.
+    step: u8,
+    phase: u32,
+    /// How many packets a key may seal, and all together fail to open.
+    pub seals: u64,
+    pub failures: u64,
+}
+
+impl Toy {
+    pub fn new(is_client: bool, says: Vec<u8>, seals: u64, failures: u64) -> Toy {
+        Toy { is_client, says, came: (Vec::new(), Vec::new(), 0), step: 0, phase: 0, seals, failures }
+    }
+
+    pub fn is_client(&self) -> bool {
+        self.is_client
+    }
+
+    /// The numbers of the keys that seal and open.
+    fn both(&self, secret: u64) -> (u64, u64) {
+        let (ours, theirs) = (secret.wrapping_mul(2), secret.wrapping_mul(2).wrapping_add(1));
+        if self.is_client { (ours, theirs) } else { (theirs, ours) }
+    }
+
+    pub fn initial(&self, dst_cid: &[u8]) -> (u64, u64) {
+        self.both(initial(dst_cid))
+    }
+
+    /// The keys of the next key phase.
+    pub fn next(&mut self) -> (u64, u64) {
+        self.phase = self.phase.wrapping_add(1);
+        self.both(DATA.wrapping_add(self.phase as u64))
+    }
+
+    /// The message that has what the peer says of itself.
+    fn heard(&self) -> &[u8] {
+        if self.is_client { &self.came.1 } else { &self.came.0 }
+    }
+
+    /// What the peer says of itself, once all of that came.
+    pub fn params(&self) -> Option<Vec<u8>> {
+        let heard = self.heard();
+        let len = u16::from_be_bytes([*heard.get(0)?, *heard.get(1)?]) as usize;
+        Some(heard.get(2..2 + len)?.to_vec())
+    }
+
+    /// Takes bytes of a level. Says whether what the peer says of itself is there since this call, or `None` if they don't belong there.
+    pub fn read(&mut self, level: u8, bytes: &[u8]) -> Option<bool> {
+        let knew = self.params().is_some();
+        let (came, most) = match level {
+            0 => (&mut self.came.0, if self.is_client { ANSWER } else { HELLO }),
+            1 => (&mut self.came.1, if self.is_client { PROOF } else { FINISHED }),
+            _ => {
+                self.came.2 = self.came.2.saturating_add(bytes.len());
+                // The tickets of TLS 1.3, of any length. A client sends nothing like that.
+                return if self.is_client { Some(false) } else { None };
+            }
+        };
+        came.extend_from_slice(bytes);
+        if came.len() > most {
+            return None;
+        }
+        Some(!knew && self.params().is_some())
+    }
+
+    /// What it has to say, and the keys of the next level once they are ready.
+    pub fn write(&mut self) -> (Vec<u8>, Option<(u64, u64)>) {
+        let (first, second) = (self.came.0.len(), self.came.1.len());
+        let (len, keys) = match (self.is_client, self.step) {
+            (true, 0) => (HELLO, None),
+            (true, 1) if first == ANSWER => (0, Some(HANDSHAKE)),
+            (true, 2) if second == PROOF => (FINISHED, Some(DATA)),
+            (false, 0) if first == HELLO => (ANSWER, Some(HANDSHAKE)),
+            (false, 1) => (PROOF, Some(DATA)),
+            _ => return (Vec::new(), None),
+        };
+        self.step = self.step.saturating_add(1);
+        let mut out = Vec::new();
+        if len == HELLO || len == PROOF {
+            out.extend_from_slice(&u16::try_from(self.says.len()).unwrap_or(u16::MAX).to_be_bytes());
+            out.extend_from_slice(&self.says);
+        }
+        if out.len() < len {
+            out.resize(len, 5);
+        }
+        let keys = match keys {
+            Some(secret) => Some(self.both(secret)),
+            None => None,
+        };
+        (out, keys)
+    }
+
+    pub fn is_handshaking(&self) -> bool {
+        self.came.1.len() < if self.is_client { PROOF } else { FINISHED }
+    }
+}
+
+/// The token that a server gives for later connections.
+pub fn token(number: u8, port: u16) -> Vec<u8> {
+    let mut out = [number; 60].to_vec();
+    out.extend_from_slice(&port.to_be_bytes());
+    out
+}

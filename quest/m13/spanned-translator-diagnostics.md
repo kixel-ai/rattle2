@@ -41,4 +41,3 @@ Implementation:
 
 ## Related
 
-- [Close mir2rs, rattle/mirtext, and rattle-ir soundness and parity gaps](/quest/m12/mir2rs-mirtext-and-rattle-ir-soundness.md) - earlier `mirtext` extraction fixes

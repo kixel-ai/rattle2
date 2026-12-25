@@ -3,7 +3,8 @@
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌+◌
 from Rattle.kio.types use clock-Instant
 from RattleGenerated.Prelude use Bool, None, Option, Some, false, length, not, true, ◌&&◌
-from Rattle.session_parts.types use pipe-Life, pipe-Pipe, share-Used, timers-Alarm, timers-Timer
+from Rattle.rangemap.specs use covers
+from Rattle.session_parts.types use cover-Cover, pipe-Life, pipe-Pipe, share-Used, timers-Alarm, timers-Timer
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌
 
@@ -16,6 +17,18 @@ is_live _ = false
 
 abbrev pub is_open : pipe-Pipe → Bool
 is_open pipe = not pipe.ends && is_live pipe.life
+
+-- ---- What is accounted for
+
+abbrev pub has : cover-Cover → ℕ → Bool
+has it = covers it.keys
+
+-- All keys from the first one to before the second.
+abbrev pub HasAll : cover-Cover → (start end : ℕ) → Type 0
+HasAll it start end = (key : ℕ) → start ≤ key → key < end → has it key ≡ true
+
+abbrev pub HasNone : cover-Cover → (start end : ℕ) → Type 0
+HasNone it start end = (key : ℕ) → start ≤ key → key < end → has it key ≡ false
 
 -- ---- Shares
 

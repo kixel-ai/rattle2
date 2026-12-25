@@ -1,0 +1,143 @@
+//! Ranges, as a track's readers want them and as the wire has them.
+
+use moq_coding::Order;
+use moq_lite::{Anchor, Policy, Position, Range};
+use session_parts::cover::Cover;
+use std::time::Duration;
+use track_demand::demand::{self as demand, Start};
+
+/// A tick of the engine, in milliseconds.
+const TICK: u64 = 100;
+
+/// A time that readers count in ticks.
+pub fn lag(ticks: u64) -> Duration {
+    Duration::from_millis(ticks.saturating_mul(TICK))
+}
+
+/// How long a reader waits at least if it waits for so many milliseconds, in the engine's ticks. It is one more, as
+/// `session_tracks::wire::ticks` has it.
+pub fn budget(max: Option<u64>) -> u64 {
+    match max {
+        None => u64::MAX,
+        Some(0) => 0,
+        Some(ticks) => ticks.saturating_add(1),
+    }
+}
+
+/// Up to which budget readers go on without a group that was too old for `max_age`.
+pub fn settled(max_age: Duration) -> u64 {
+    let millis = max_age.as_secs().saturating_mul(1000).saturating_add((max_age.subsec_nanos() / 1_000_000) as u64);
+    (millis / TICK).saturating_add(1)
+}
+
+/// How the wire has what a track's readers want.
+pub fn wired(range: &demand::Range) -> Range {
+    let start = match range.start {
+        Start::Oldest => None,
+        Start::Time(time) => Some(Anchor::Time(time)),
+        Start::Live { min, max } => Some(Anchor::Live {
+            min: match min {
+                Some(ticks) => Some(lag(ticks)),
+                None => None,
+            },
+            max: match max {
+                Some(ticks) => Some(lag(ticks)),
+                None => None,
+            },
+        }),
+    };
+    let end = match range.end {
+        Some(time) => Some(Anchor::Time(time)),
+        None => None,
+    };
+    let order = match range.order {
+        demand::Order::Ascending => Order::Ascending,
+        demand::Order::Descending => Order::Descending,
+    };
+    Range { start, end, priority: range.priority, order }
+}
+
+/// For how long a group of a live range may be late. `None` for all others too, which wait for good.
+pub fn max_age(range: &Range) -> Option<Duration> {
+    match range.start {
+        Some(Anchor::Live { min: _, max }) => max,
+        Some(Anchor::Joined { at: _, max }) => max,
+        _ => None,
+    }
+}
+
+/// The same start, but a live one waits for so long.
+fn waiting(start: Option<Anchor>, max: Option<Duration>) -> Option<Anchor> {
+    match start {
+        Some(Anchor::Live { min, max: _ }) => Some(Anchor::Live { min, max }),
+        Some(Anchor::Joined { at, max: _ }) => Some(Anchor::Joined { at, max }),
+        start => start,
+    }
+}
+
+/// The range without what an update changes in place: how urgent it is, and how long it waits.
+pub fn bare(range: &Range) -> Range {
+    Range { start: waiting(range.start, None), end: range.end, priority: 0, order: Order::Descending }
+}
+
+/// The range that the peer has, for what is wanted now.
+pub fn retuned(live: &Range, wanted: &Range) -> Range {
+    Range { start: waiting(live.start, max_age(wanted)), end: live.end, priority: wanted.priority, order: wanted.order }
+}
+
+pub fn position(group: u64) -> Position
+    ensures { (result.group ≡ group) × (result.frame ≡ 0) }
+{
+    Position { group, frame: 0 }
+}
+
+/// The first group that a range may have, as far as it says so itself.
+pub fn low(range: &Range) -> u64
+    ensures { result ≡ specs.low range.now }
+{
+    match range.start {
+        Some(Anchor::Absolute(at)) => at.group,
+        Some(Anchor::Joined { at, max: _ }) => at.group,
+        _ => 0,
+    }
+}
+
+/// A range ends before this group.
+pub fn high(range: &Range) -> u64
+    ensures { result ≡ specs.high range.now }
+{
+    match range.end {
+        None => u64::MAX,
+        Some(Anchor::Absolute(at)) => at.group,
+        // The one that has this time is part of it.
+        Some(Anchor::Time(at)) => at.saturating_add(1),
+        // No range ends like this.
+        Some(_) => u64::MAX,
+    }
+}
+
+/// A range that starts at this group, without those at its start and its end that `cover` has. `None` if it has all.
+pub fn trim(range: &Range, base: u64, cover: &Cover) -> Option<Range>
+    ensures { specs.Trims range.now base cover.now result }
+{
+    let end = high(range);
+    let at = cover.first_missing(base);
+    if at >= end {
+        return None;
+    }
+    let start = match range.start {
+        Some(Anchor::Live { .. }) | Some(Anchor::Joined { .. }) => Anchor::Joined { at: position(at), max: max_age(range) },
+        _ => Anchor::Absolute(position(at)),
+    };
+    let mut rest = Range { start: Some(start), ..*range };
+    let last = cover.first_of(end);
+    if at < last && last < end {
+        rest.end = Some(Anchor::Absolute(position(last)));
+    }
+    Some(rest)
+}
+
+/// The more urgent of both, so that nothing goes later than it was asked to.
+pub fn urgent(one: Policy, other: Policy) -> Policy {
+    if one.covers(&other) { one } else { other }
+}

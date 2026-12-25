@@ -1,0 +1,461 @@
+//! One subscription: the ranges that the peer has of it, and which groups it still owes.
+//!
+//! The peer owes a group while some range has it, and nothing said yet what became of it. [`Asked::look`] says so of each
+//! group, and proves it.
+
+use crate::fit::{RANGES_MAX, fit};
+use crate::range::{bare, high, low, retuned, trim};
+use moq_coding::coding::DecodeError;
+use moq_lite::{Anchor, Edge, Groups, LiveRanges, Range, RangeEdit, SubscribeResponse, SubscribeUpdate, Version};
+use session_parts::cover::Cover;
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+/// A range as the peer gets it, and why.
+#[derive(Clone, Copy)]
+pub struct Wanted {
+    pub range: Range,
+    /// What its readers want, which may be more. See [`bare`].
+    pub wish: Range,
+    /// None of its groups is before this one.
+    pub low: u64,
+}
+
+impl Wanted {
+    pub fn new(range: Range) -> Wanted
+        ensures { result.range ≡ range }
+    {
+        Wanted { range, wish: bare(&range), low: low(&range) }
+    }
+}
+
+/// A range that the peer has.
+#[derive(Clone, Copy)]
+struct Span {
+    /// Its Range ID.
+    id: u64,
+    wish: Range,
+    low: u64,
+    /// Where it starts, once the peer said so.
+    from: Option<u64>,
+    /// It ends before this group.
+    high: u64,
+}
+
+impl Span {
+    /// None before this comes by it, as far as is known.
+    fn opens(&self) -> u64
+        ensures { result ≡ specs.opens self.now }
+    {
+        match self.from {
+            Some(from) => from,
+            None => self.low,
+        }
+    }
+}
+
+/// Why the peer doesn't send a group.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Loss {
+    /// Not on this subscription. It may have it.
+    Dropped,
+    /// There is none, and never will be.
+    Skipped,
+    /// It was too late for a range that waits for so long.
+    Old(Duration),
+}
+
+/// What an answer said.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Said {
+    /// None from the first group to before the second comes by some range that could have had it.
+    Start(u64, u64),
+    /// Nothing that matters any more.
+    Nothing,
+    /// The track ends before this group.
+    End(u64),
+    /// These don't come, from the first to before the second.
+    Lost(u64, u64, Loss),
+}
+
+/// How to get from the ranges that the peer has to others.
+pub enum Edit {
+    /// They are the same.
+    Same,
+    Change(SubscribeUpdate),
+    /// All that is wanted came, or was given up.
+    Nothing,
+}
+
+/// The ranges don't fit in a message.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TooLarge;
+
+#[derive(Drop)]
+pub struct Asked {
+    /// Our name for it: its Subscribe ID.
+    pub id: u64,
+    ranges: LiveRanges,
+    /// The same ranges.
+    spans: Vec<Span>,
+    /// The groups that came, or that the peer gave up.
+    cover: Cover,
+    /// Some range was answered.
+    is_started: bool,
+    /// The track ends before this group.
+    end: Option<u64>,
+    /// After the last group that came.
+    top: u64,
+}
+
+impl Asked {
+    /// The caller says SUBSCRIBE with these.
+    pub fn new(version: Version, id: u64, wanted: &[Wanted]) -> Asked {
+        let mut ranges = Vec::new();
+        let mut spans = Vec::new();
+        let mut next: u64 = 0;
+        'wanted: for it in wanted {
+            ranges.push(it.range);
+            spans.push(Span { id: next, wish: it.wish, low: it.low, from: None, high: high(&it.range) });
+            next = next.saturating_add(1);
+        }
+        let ranges = LiveRanges::new(version, ranges.as_slice());
+        Asked { id, ranges, spans, cover: Cover::new(), is_started: false, end: None, top: 0 }
+    }
+
+    /// What the peer has, by Range ID.
+    pub fn ranges(&self) -> Vec<Range> {
+        let mut ranges = Vec::new();
+        'ranges: for (_, range) in self.ranges.numbered() {
+            ranges.push(range);
+        }
+        ranges
+    }
+
+    /// Some range was answered, so its groups can be read. Before that, nobody knows whether one before them is still to come.
+    pub fn is_started(&self) -> bool {
+        self.is_started
+    }
+
+    /// Where the track ends, if the peer said so.
+    pub fn end(&self) -> Option<u64> {
+        self.end
+    }
+
+    pub fn cover(&self) -> &Cover
+        ensures { result.now ≡ self.now.cover }
+    {
+        &self.cover
+    }
+
+    /// The first group that may still come by it.
+    pub fn lowest(&self) -> u64 {
+        let mut lowest = u64::MAX;
+        'spans: for span in self.spans.iter() {
+            lowest = lowest.min(span.opens());
+        }
+        lowest
+    }
+
+    /// Whether the peer owes this group, and up to before which one that is the same for all.
+    pub fn look(&self, key: u64) -> (bool, u64)
+        ensures further { key < 2 ^ 64 - 1 → key < result.1 }
+        ensures owes { (it : ℕ) → key ≤ it → it < result.1 → specs.owes self.now it ≡ result.0 }
+    {
+        let end = self.end.unwrap_or(u64::MAX);
+        if key >= end {
+            return (false, u64::MAX);
+        }
+        let Some((from, to)) = self.cover.missing(key, end) else { return (false, end) };
+        if from > key {
+            return (false, from);
+        }
+        let mut until = to;
+        let mut is_in = false;
+        'spans: for span in self.spans.iter() {
+            let opens = span.opens();
+            if key < opens {
+                until = until.min(opens);
+            } else if key < span.high {
+                is_in = true;
+                until = until.min(span.high);
+            }
+        }
+        (is_in, until)
+    }
+
+    /// The first groups from this one on that the peer owes: from the first to before the second.
+    pub fn owed(&self, from: u64) -> Option<(u64, u64)>
+        ensures {
+            elim result [
+                Some run ↦ (from ≤ run.0) × (run.0 < run.1)
+                  × ((it : ℕ) → from ≤ it → it < run.0 → specs.owes self.now it ≡ false)
+                  × ((it : ℕ) → run.0 ≤ it → it < run.1 → specs.owes self.now it ≡ true)
+                | None ↦ (it : ℕ) → from ≤ it → it < 2 ^ 64 - 1 → specs.owes self.now it ≡ false
+            ]
+        }
+    {
+        let mut key = from;
+        'keys: while key < u64::MAX {
+            let (is_owed, until) = self.look(key);
+            if is_owed {
+                return Some((key, until));
+            }
+            key = until;
+        }
+        None
+    }
+
+    /// Whether the peer owes nothing more, and never will.
+    pub fn is_settled(&self) -> bool
+        ensures { result ≡ true → (key : ℕ) → key < 2 ^ 64 - 1 → specs.owes self.now key ≡ false }
+    {
+        (self.is_started || self.end.is_some()) && self.owed(0).is_none()
+    }
+
+    /// A stream says that it has this group. False if the track has none there.
+    pub fn name(&mut self, key: u64) -> bool {
+        if self.end.is_some_and(|end| key >= end) {
+            return false;
+        }
+        self.top = self.top.max(key.saturating_add(1));
+        true
+    }
+
+    /// Accounts for groups: they came, or won't. If there are too many gaps, it gives up the lowest, and says which.
+    pub fn account(&mut self, start: u64, end: u64) -> Option<(u64, u64)> {
+        self.cover.insert(start, end)
+    }
+
+    /// Reads an answer. An error closes the session.
+    pub fn hear(&mut self, answer: SubscribeResponse) -> Result<Said, DecodeError> {
+        match answer {
+            SubscribeResponse::Start(it) => {
+                if !self.ranges.assigned(it.id) {
+                    return Err(DecodeError::InvalidValue);
+                }
+                let follows = self.ranges.get(it.id).is_some_and(|range| range.follows_live());
+                self.is_started = true;
+                'spans: for span in self.spans.iter_mut() {
+                    if span.id != it.id {
+                        continue;
+                    }
+                    if span.from.is_some() || follows && it.largest == Edge::Unknown {
+                        return Err(DecodeError::InvalidValue);
+                    }
+                    let from = it.start.unwrap_or(span.high);
+                    span.from = Some(from);
+                    return Ok(Said::Start(span.low, from));
+                }
+                // We took it back meanwhile.
+                Ok(Said::Nothing)
+            }
+            SubscribeResponse::End(it) => {
+                if self.end.is_some() {
+                    return Err(DecodeError::InvalidValue);
+                }
+                self.end = Some(it.group);
+                Ok(Said::End(it.group))
+            }
+            SubscribeResponse::Drop(it) => self.lose(it.groups, Loss::Dropped),
+            SubscribeResponse::Skip(it) => self.lose(it.groups, Loss::Skipped),
+            SubscribeResponse::Old(it) => self.lose(it.groups, Loss::Old(it.max_age)),
+            // Neither is in lite-07.
+            SubscribeResponse::Ok(_) | SubscribeResponse::Path(_) => Err(DecodeError::Version),
+        }
+    }
+
+    /// Whether some group came that the track can't have, as it ends before.
+    pub fn is_malformed(&self) -> bool {
+        self.end.is_some_and(|end| end < self.top)
+    }
+
+    fn lose(&self, groups: Groups, loss: Loss) -> Result<Said, DecodeError> {
+        if !self.is_started {
+            return Err(DecodeError::InvalidValue);
+        }
+        // What is past the end says nothing.
+        let end = groups.end.min(self.end.unwrap_or(u64::MAX));
+        if groups.start >= end { Ok(Said::Nothing) } else { Ok(Said::Lost(groups.start, end, loss)) }
+    }
+
+    // ---- Changes
+
+    /// Where a range starts that the peer would have to resolve, if that is known already.
+    fn base(&self, range: &Range) -> Option<u64> {
+        match range.start {
+            Some(Anchor::Absolute(at)) => return Some(at.group),
+            Some(Anchor::Joined { at, max: _ }) => return Some(at.group),
+            // The group that has it came, and starts before.
+            Some(Anchor::Time(at)) if self.cover.contains(at) => return Some(at),
+            _ => {}
+        }
+        // The peer answered the same start before, and wouldn't go back.
+        let start = bare(range).start;
+        'spans: for span in self.spans.iter() {
+            if span.wish.start == start && span.from.is_some() {
+                return span.from;
+            }
+        }
+        None
+    }
+
+    /// How to ask for a range that the peer doesn't have, without what came or was given up at its start and its end. `None` if
+    /// that is all of it.
+    pub fn place(&self, range: &Range) -> Option<Wanted>
+        ensures {
+            elim result [
+                Some it ↦ (it.range ≡ range.now)
+                  ⊎ ((base : ℕ) × specs.Trims range.now base self.now.cover (Some it.range))
+                | None ↦ (base : ℕ) × specs.Trims range.now base self.now.cover None
+            ]
+        }
+    {
+        let Some(base) = self.base(range) else { return Some(Wanted::new(*range)) };
+        let rest = trim(range, base, &self.cover)?;
+        Some(Wanted { range: rest, wish: bare(range), low: low(&rest) })
+    }
+
+    /// Which of the ranges that the peer has is this one: `exactly`, or but for how urgent it is and how long it waits.
+    fn find(&self, range: &Range, exactly: bool, taken: &[bool]) -> Option<usize> {
+        let wish = bare(range);
+        'spans: for at in 0..self.spans.len().min(taken.len()) {
+            let span = self.spans[at];
+            if taken[at] || span.wish != wish {
+                continue;
+            }
+            let Some(live) = self.ranges.get(span.id) else { continue };
+            if !exactly || retuned(live, range) == *live {
+                return Some(at);
+            }
+        }
+        None
+    }
+
+    /// Asks for these from now on. The caller says so, or nothing changed.
+    ///
+    /// A range that the peer has already stays as it is. Others are placed after what came, as the peer sends no group again.
+    pub fn edit(&mut self, wants: &[Range]) -> Result<Edit, TooLarge> {
+        let mut taken = Vec::new();
+        'spans: for _ in self.spans.iter() {
+            taken.push(false);
+        }
+        // Those that nothing changes come first, or two that differ in how urgent they are might trade places.
+        let mut found = Vec::new();
+        'same: for want in wants {
+            let at = self.find(want, true, &taken);
+            if let Some(at) = at {
+                if at < taken.len() {
+                    taken[at] = true;
+                }
+            }
+            found.push(at);
+        }
+        let mut placed = Vec::new();
+        'wants: for index in 0..wants.len().min(found.len()) {
+            let want = &wants[index];
+            let at = match found[index] {
+                Some(at) => Some(at),
+                None => self.find(want, false, &taken),
+            };
+            if let Some(at) = at {
+                if at < taken.len() && at < self.spans.len() {
+                    taken[at] = true;
+                    let span = self.spans[at];
+                    if let Some(live) = self.ranges.get(span.id) {
+                        placed.push((Some(span.id), Wanted { range: retuned(live, want), wish: span.wish, low: span.low }));
+                        continue;
+                    }
+                }
+            }
+            if let Some(it) = self.place(want) {
+                placed.push((None, it));
+            }
+        }
+        if placed.len() > RANGES_MAX {
+            placed = self.squeeze(placed);
+        }
+        if placed.is_empty() {
+            return Ok(Edit::Nothing);
+        }
+        self.change(&placed)
+    }
+
+    /// Joins ranges until there are few enough.
+    fn squeeze(&self, placed: Vec<(Option<u64>, Wanted)>) -> Vec<(Option<u64>, Wanted)> {
+        let mut all = Vec::new();
+        'placed: for (_, it) in placed {
+            all.push(it);
+        }
+        let mut taken = Vec::new();
+        'spans: for _ in self.spans.iter() {
+            taken.push(false);
+        }
+        let mut joined = Vec::new();
+        'joined: for it in fit(all, RANGES_MAX) {
+            // The peer may have it since the last time.
+            let mut id = None;
+            'live: for at in 0..self.spans.len().min(taken.len()) {
+                let span = self.spans[at];
+                let is_it = match self.ranges.get(span.id) {
+                    Some(live) => bare(live) == bare(&it.range),
+                    None => false,
+                };
+                if is_it && !taken[at] {
+                    taken[at] = true;
+                    id = Some(span.id);
+                    break;
+                }
+            }
+            joined.push((id, it));
+        }
+        joined
+    }
+
+    fn change(&mut self, placed: &[(Option<u64>, Wanted)]) -> Result<Edit, TooLarge> {
+        let mut wanted = Vec::new();
+        let mut keys = BTreeMap::new();
+        // Range IDs count up from 0, so none of these is one.
+        let mut fresh = u64::MAX;
+        let mut news = BTreeMap::new();
+        'placed: for (id, it) in placed {
+            let key = match id {
+                Some(id) => {
+                    keys.insert(*id, *id);
+                    *id
+                }
+                None => {
+                    news.insert(fresh, *it);
+                    fresh
+                }
+            };
+            fresh = fresh.saturating_sub(1);
+            wanted.push((key, it.range));
+        }
+        let mut ranges = self.ranges.clone();
+        let Ok((edit, added)) = ranges.edit_keyed(&wanted, &keys) else { return Err(TooLarge) };
+        let is_same = match &edit {
+            RangeEdit::Edit { remove, add, retune } => remove.is_empty() && add.is_empty() && retune.is_empty(),
+            RangeEdit::Replace(_) => false,
+        };
+        if is_same {
+            return Ok(Edit::Same);
+        }
+        let mut spans = Vec::new();
+        'spans: for span in self.spans.iter() {
+            if keys.contains_key(&span.id) {
+                spans.push(*span);
+            }
+        }
+        'added: for (id, key) in added.iter() {
+            if let Some(it) = news.get(key) {
+                spans.push(Span { id: *id, wish: it.wish, low: it.low, from: None, high: high(&it.range) });
+            }
+        }
+        let policy = ranges.top();
+        self.spans = spans;
+        self.ranges = ranges;
+        let msg = SubscribeUpdate { wanted_group: None, priority: policy.priority, max_delay: None, ranges: edit, order: policy.order };
+        Ok(Edit::Change(msg))
+    }
+}

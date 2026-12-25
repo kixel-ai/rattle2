@@ -1,0 +1,32 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.session_wants.crate.given use
+    asked-impl-Asked-look-given, asked-impl-Asked-owed-given, fit-fit-given, fit-put-given
+from Rattle.session_parts.specs use has
+from Rattle.session_wants.specs use ends_at, in_any, owes
+from RattleGenerated.Prelude use false, length, ℕ, ◌-◌, ◌||◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌
+
+-- Up to `until`, all are in the ranges that were looked at or in none of them, and a later range decides for all alike.
+abbrev pub asked-impl-Asked-look {𝓁} : asked-impl-Asked-look-given {𝓁, _}
+asked-impl-Asked-look = record {
+  spans = λ now. (now.key < now.until) × (now.until ≤ now.to)
+      × ((it : ℕ) → now.key ≤ it → it < now.until
+        → in_any now.self.now.spans it ≡ (now.is_in || in_any now.spans-iterator it));
+}
+
+abbrev pub asked-impl-Asked-owed {𝓁} : asked-impl-Asked-owed-given {𝓁, _}
+asked-impl-Asked-owed = record {
+  keys = λ now. (now.args.from ≤ now.key) × ((it : ℕ) → now.args.from ≤ it → it < now.key → owes now.self.now it ≡ false);
+  keys-measure = λ now. 2 ^ 64 - now.key;
+}
+
+abbrev pub fit-fit {𝓁} : fit-fit-given {𝓁, _}
+fit-fit = record {
+  ranges = λ _. 0 ≤ 0;
+  gaps = λ _. 0 ≤ 0;
+  gaps-measure = λ now. length now.placed;
+}
+
+abbrev pub fit-put {𝓁} : fit-put-given {𝓁, _}
+fit-put = record { place = λ _. 0 ≤ 0; place-measure = λ now. now.at; }

@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.track_engine.crate.given use
-    answers-impl-Engine-give_up_for-given, answers-impl-Engine-reopen-given,
+    answers-impl-Engine-give_up_for-given, answers-impl-Engine-reopen-given, answers-impl-Engine-whole_until-given,
     engine-impl-Engine-end-given, engine-impl-Engine-write_frame-given, moves-impl-Engine-reroute-given,
     policy-impl-Engine-bill_gaps-given,
     policy-impl-Engine-bill_lost-given, policy-impl-Engine-forget_dead-given, policy-impl-Engine-lose-given,
@@ -11,7 +11,7 @@ from Rattle.track_engine.crate.given use
     sessions-impl-Engine-reclaim-given, sessions-impl-Engine-release_floor-given, sessions-impl-Engine-release_floors-given,
     sessions-impl-Engine-shed_taken-given, track_ledger-table-Table-is_parametric-goal
 from native.List use length-map
-from RattleGenerated.Prelude use [], length, ◌-◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use [], length, ◌-◌, ◌^◌, ◌≡◌, ◌≤◌
 
 -- A bound on how many there are says nothing of what they are.
 pub track_ledger-table-Table-is_parametric {𝓁} : track_ledger-table-Table-is_parametric-goal {𝓁}
@@ -27,6 +27,12 @@ abbrev pub answers-impl-Engine-reopen {𝓁} : answers-impl-Engine-reopen-given 
 answers-impl-Engine-reopen = record {
   keys = λ _. 0 ≤ 0;
   keys-measure = λ now. now.end - now.key;
+}
+
+abbrev pub answers-impl-Engine-whole_until {𝓁} : answers-impl-Engine-whole_until-given {𝓁, _}
+answers-impl-Engine-whole_until = record {
+  groups = λ _. 0 ≤ 0;
+  groups-measure = λ now. 2 ^ 64 - now.key;
 }
 
 abbrev pub engine-impl-Engine-end {𝓁} : engine-impl-Engine-end-given {𝓁, _}

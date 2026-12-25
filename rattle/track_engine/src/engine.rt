@@ -12,7 +12,7 @@ use track_parts::owed::Moment;
 use track_late::arrivals::Arrivals;
 use track_ledger::ledger::{Bill, Entry, FREE, Ledger, PINNED};
 use track_ledger::table::{Id, Table};
-use track_parts::timeline::{Landed, Timeline};
+use track_parts::timeline::{Landed, Spot, Timeline};
 
 /// A frame write outranks what was only inserted in the same tick, and a read outranks both.
 pub(crate) const WRITE_BOOST: u64 = 1;
@@ -324,6 +324,12 @@ impl Engine {
     pub fn finish_track(&mut self, track: Id) {
         let Some(it) = self.tracks.get_mut(track) else { return };
         it.line.finish(&mut self.woken);
+        self.wind_down(track);
+    }
+
+    /// It has no newest group that is worth more than others any more.
+    #[total]
+    pub(crate) fn wind_down(&mut self, track: Id) {
         self.bill_gaps(track);
         self.leave_order(track);
         let Some(it) = self.tracks.get_mut(track) else { return };
@@ -381,7 +387,9 @@ impl Engine {
             cached.answered = cached.answered || is_answer;
             return if is_answer { Some(id) } else { None };
         }
-        if !it.line.is_open() || key == u64::MAX {
+        // The source still has to answer for what is late.
+        let is_taken = it.line.is_open() || it.answers && matches!(it.line.find(key), Spot::Late { .. });
+        if !is_taken || key == u64::MAX {
             return None;
         }
         let id = self.insert(track, key, false)?;
@@ -561,7 +569,7 @@ impl Engine {
                 return;
             }
             // The newest was dropped, and is here again, or this one was skipped and came after all.
-            Landed::Late if key.saturating_add(1) == it.line.next() => false,
+            Landed::Late if it.line.is_open() && key.saturating_add(1) == it.line.next() => false,
             Landed::Late => {
                 it.order.push_back(id);
                 self.refresh(id);

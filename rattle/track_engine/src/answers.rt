@@ -11,12 +11,12 @@ use track_parts::owed::Moment;
 use track_parts::timeline::{Hole, Spot};
 
 impl Engine {
-    /// The source of this track answers from now on, and for evicted groups too.
+    /// Whether the source of this track answers from now on, and for evicted groups too.
     #[total]
-    pub fn set_answers(&mut self, track: Id) {
+    pub fn set_answers(&mut self, track: Id, answers: bool) {
         if let Some(it) = self.tracks.get_mut(track) {
-            it.answers = true;
-            it.fills = true;
+            it.answers = answers;
+            it.fills = answers;
         }
         self.regrace(track);
     }
@@ -34,6 +34,50 @@ impl Engine {
         if let Some(it) = self.tracks.get_mut(track) {
             it.line.start_after(end, &mut self.woken);
         }
+    }
+
+    /// The track goes on at `end`, whatever its source has before. What isn't here of that is late.
+    #[total]
+    pub fn pass(&mut self, track: Id, end: u64) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        it.line.pass(end, self.now, &mut self.woken);
+        it.due.wall = it.due.wall.min(self.now.saturating_add(it.grace));
+        self.due = self.due.min(it.due.wall);
+        self.bill_gaps(track);
+    }
+
+    /// The track ended where it is now. What is late may still come.
+    #[total]
+    pub fn close_tail(&mut self, track: Id) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        it.line.close(&mut self.woken);
+        self.wind_down(track);
+    }
+
+    /// For how many ticks some reader waits for a late group. `None` if one always does.
+    #[total]
+    pub fn widest(&self, track: Id) -> Option<u64> {
+        self.tracks.get(track)?.demand.widest()
+    }
+
+    /// The first key after a time, and after the group that has it, that isn't whole here, if all groups between are. `None`
+    /// if it isn't known which group has that time.
+    #[total]
+    pub fn whole_until(&self, track: Id, time: u64) -> Option<u64> {
+        let it = self.tracks.get(track)?;
+        let first = self.group_in(track, 0, time, Order::Descending)?;
+        let mut key = first;
+        'groups: while let Some(id) = it.line.get(key) {
+            let Some(cached) = self.groups.get(id) else { break };
+            if cached.group.is_open() || cached.is_cut {
+                break;
+            }
+            key = cached.group.closes().unwrap_or(0).max(key.saturating_add(1));
+            if key == u64::MAX {
+                break;
+            }
+        }
+        if key > time || first == time { Some(key) } else { None }
     }
 
     /// The source has the missing groups from `from` to before `end` only for a reader that waits for more than `age`, or that

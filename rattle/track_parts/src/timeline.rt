@@ -204,6 +204,33 @@ impl Timeline {
         }
     }
 
+    /// The track goes on at `end`, whatever is there before. What isn't here of that is late.
+    #[total]
+    pub fn pass(&mut self, end: u64, now: u64, woken: &mut Vec<u64>)
+        ensures { self.new.groups ≡ self.old.groups }
+    {
+        let next = self.tail.next();
+        if end <= next {
+            return;
+        }
+        if next == 0 {
+            self.first = None;
+        }
+        self.tail.land(end, woken);
+        if let Some(gap) = Gap::new(next, end - 1, now, None, 0) {
+            self.gaps.push_back(gap);
+            self.oldest = self.oldest.min(now);
+        }
+    }
+
+    /// No group comes after those that are here or late. The late ones still may.
+    #[total]
+    pub fn close(&mut self, woken: &mut Vec<u64>)
+        ensures { (self.new.groups ≡ self.old.groups) × (self.new.gaps ≡ self.old.gaps) }
+    {
+        self.tail.finish(woken);
+    }
+
     /// These may come after all, and whoever waits for one does so since `opened`. They are in order. One that has a group which
     /// is here or late, or that the track isn't at yet, is left out.
     #[total]

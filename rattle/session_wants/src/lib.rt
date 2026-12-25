@@ -1,0 +1,10 @@
+//! What one moq-lite-07 SUBSCRIBE asks for, as that changes, and which groups are still to come by it.
+//!
+//! [`Asked`] is the subscriber's side of a Subscribe Stream. It has no IO, no engine and no track: it turns the ranges that
+//! readers want into an edit of those that the peer has, and says of each group whether the peer still owes it.
+#![total]
+#![never_panics]
+
+pub mod asked;
+pub mod fit;
+pub mod range;

@@ -1,0 +1,58 @@
+-- What ranges ask for, and what is still to come.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.moq_lite.types use Absolute, Joined, Live, Time, ranges-Anchor, ranges-Range
+from Rattle.session_parts.specs use HasAll, has
+from Rattle.session_wants.types use asked-Asked, asked-Span
+from Rattle.session_parts.types use cover-Cover
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, leb, ltb, min, not, true, ⊤, ◌&&◌, ◌||◌, ◌⊎◌, ◌≡◌
+from std.List use List, [], ◌∷◌
+
+-- ---- A range by itself
+
+abbrev pub low : ranges-Range → ℕ
+low range = elim range.start [
+    | Some (Absolute at) ↦ at.group
+    | Some (Joined at _) ↦ at.group
+    | Some (Time _) ↦ 0
+    | Some (Live _ _) ↦ 0
+    | None ↦ 0
+    ]
+
+abbrev pub high : ranges-Range → ℕ
+high range = elim range.end [
+    | Some (Absolute at) ↦ at.group
+    | Some (Time at) ↦ min (at + 1) (2 ^ 64 - 1)
+    | Some (Joined _ _) ↦ 2 ^ 64 - 1
+    | Some (Live _ _) ↦ 2 ^ 64 - 1
+    | None ↦ 2 ^ 64 - 1
+    ]
+
+-- What is left of a range that starts at `base`, once all is out of its start and end that is accounted for. It has all that
+-- isn't, and starts with a group that isn't.
+abbrev pub Trims : ranges-Range → (base : ℕ) → cover-Cover → Option ranges-Range → Type 0
+Trims range base cover None = HasAll cover base (high range)
+Trims range base cover (Some rest) =
+    (base ≤ low rest) × (low rest < high rest) × (high rest ≤ high range)
+    × (has cover (low rest) ≡ false)
+    × HasAll cover base (low rest) × HasAll cover (high rest) (high range)
+
+-- ---- What the peer owes
+
+abbrev pub opens : asked-Span → ℕ
+opens span = elim span.from [ Some from ↦ from | None ↦ span.low ]
+
+abbrev pub in_span : asked-Span → ℕ → Bool
+in_span span key = leb (opens span) key && ltb key span.high
+
+abbrev pub in_any : List asked-Span → ℕ → Bool
+in_any [] _ = false
+in_any (span ∷ rest) key = in_span span key || in_any rest key
+
+abbrev pub ends_at : Option ℕ → ℕ
+ends_at (Some end) = end
+ends_at None = 2 ^ 64 - 1
+
+-- Some range has it, it is before the end of the track, and nothing said yet what became of it.
+abbrev pub owes : asked-Asked → ℕ → Bool
+owes it key = ltb key (ends_at it.end) && not (has it.cover key) && in_any it.spans key

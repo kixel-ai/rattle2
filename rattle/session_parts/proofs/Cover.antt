@@ -1,0 +1,102 @@
+-- The first key that a set doesn't have is where the first of its gaps starts.
+from RattleGenerated.Prelude use ThisTarget
+mod Cover ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌, ◌-◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.core.specs.Traits.Iterator use YieldsFirstBy
+from Rattle.rangemap.specs use AreGaps, Has, Runs, covers, gap_of, within
+from Rattle.rangemap.specs.Lemmas.Ranges use at_none, one_has
+from Rattle.session_parts.crate.needs use
+    cover-impl-Cover-missing-returns-goal
+from Rattle.core.types use ops-range-RangeInclusive
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, inl, inr, false, leb, ltb, max, min, not, true, ◌&&◌, ◌⊎◌, ⊤
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev Gap : Type 0
+Gap = ℕ × (ℕ × Unit {0})
+
+-- What is before the first run isn't in any.
+under : (gap : Gap) (rest : Runs (Unit {0})) (key : ℕ) → key < gap.0
+    → (first : ℕ) (run : ℕ × Unit {0}) → Has (gap ∷ rest) first run → within first run.0 key ≡ false
+under gap rest key less first run has = by_ordering (nat_cmp first gap.0)
+    (λ is. absurd (grind_qf only (is, has)))
+    (λ is. grind_qf (is, less))
+    (λ is. grind_qf (is, less))
+
+abbrev IsGap : (start last : ℕ) → Runs (Unit {0}) → Gap → Type 0
+IsGap start last runs gap =
+    (gap.0 ≤ gap.1.0) × (start ≤ gap.0) × (gap.1.0 ≤ last)
+    × ((key : ℕ) → start ≤ key → key < gap.0 → covers runs key ≡ true)
+    × ((key : ℕ) → gap.0 ≤ key → key ≤ gap.1.0 → covers runs key ≡ false)
+
+pub first_gap : (start last : ℕ) (runs : Runs (Unit {0})) (gap : Gap) (rest : Runs (Unit {0}))
+    → AreGaps start last runs (gap ∷ rest) → IsGap start last runs gap
+first_gap start last runs gap rest are =
+    let ordered : gap.0 ≤ gap.1.0 = (are.kept.1 gap.0 gap.1 (one_has gap rest)).0 in
+    let inside : (key : ℕ) → gap.0 ≤ key → key ≤ gap.1.0 → (within start last key ≡ true) × (covers runs key ≡ false) =
+      λ key from to.
+        let has : covers (gap ∷ rest) key ≡ true = grind_qf (from, to) in
+        grind_qf only (has, are.covers key) in
+    let above : start ≤ gap.0 = grind_qf ((inside gap.0 omega ordered).0) in
+    let below : gap.1.0 ≤ last = grind_qf ((inside gap.1.0 ordered omega).0) in
+    (ordered, above, below, λ key from less.
+        let none : covers (gap ∷ rest) key ≡ false = grind_qf (at_none (gap ∷ rest) key are.kept.0 (under gap rest key less)) in
+        let at = are.covers key in
+        let fits : key ≤ last = omega (less, ordered, below) in
+        let within_it : within start last key ≡ true = grind_qf (from, fits) in
+        grind_qf only (none, at, within_it),
+      λ key from to. (inside key from to).1)
+
+abbrev Range : Type 0
+Range = ops-range-RangeInclusive ℕ
+
+abbrev closed : Range → Option (ℕ × ℕ)
+closed it = cond (not it.is_exhausted && leb it.start it.end) (Some (it.start, it.end)) None
+
+abbrev Finds : (start last : ℕ) → Runs (Unit {0}) → Option Range → Type 0
+Finds start last runs found = elim found [
+    | Some it ↦ IsGap start last runs (it.start, (it.end, _))
+    | None ↦ (key : ℕ) → start ≤ key → key ≤ last → covers runs key ≡ true
+    ]
+
+pub finds : (start last : ℕ) (range : Range) (runs gaps rest : Runs (Unit {0})) (found : Option Range)
+    → start ≤ last
+    → range.start ≡ start → range.end ≡ last → range.is_exhausted ≡ false
+    → elim (closed range) [ Some it ↦ AreGaps it.0 it.1 runs gaps | None ↦ gaps ≡ [] ]
+    → YieldsFirstBy (gap_of closed) gaps found rest
+    → Finds start last runs found
+finds start last range runs gaps rest found some begins ends fresh gives yields =
+    let its : closed range ≡ Some (start, last) = grind_qf (some, begins, ends, fresh) in
+    let are : AreGaps start last runs gaps =
+      subst (λ it. elim it [ Some it ↦ AreGaps it.0 it.1 runs gaps | None ↦ gaps ≡ [] ]) its gives in
+    by_found found yields are
+  where
+    by_found : (found : Option Range) → YieldsFirstBy (gap_of closed) gaps found rest → AreGaps start last runs gaps → Finds start last runs found
+    by_found None yields are = λ key from to.
+        let at = subst (λ gaps. covers gaps key ≡ (within start last key && not (covers runs key))) yields.0 (are.covers key) in
+        let inside : within start last key ≡ true = grind_qf (from, to) in
+        grind_qf only (at, inside)
+    by_found (Some it) yields are =
+        let is = first_gap start last runs (gap_of closed it) rest (subst (AreGaps start last runs) yields are) in
+        let same : gap_of closed it ≡ (it.start, (it.end, _)) = grind_qf (is.0) in
+        subst (IsGap start last runs) same is
+
+pub cover-impl-Cover-missing-returns {𝓁} : cover-impl-Cover-missing-returns-goal {𝓁}
+cover-impl-Cover-missing-returns known =
+    let gap = known.in_ok-gap.field-0 in
+    let last : ℕ = known.args.end - 1 in
+    let runs = known.args.self.now.keys in
+    let found = finds known.args.start last known.new.result runs known.gaps.result known.borrow-next.new known.next-gap.result
+        (omega known.if-start-end.is) known.new.ensures.value.0 known.new.ensures.value.1 known.new.ensures.value.2
+        known.gaps.ensures.value known.next-gap.ensures.value.lower in
+    let is : IsGap known.args.start last runs (gap.start, (gap.end, _)) = subst (Finds known.args.start last runs) known.in_ok-gap.is found in
+    let first : known.start.result.now ≡ gap.start = known.start.ensures.value in
+    let after : known.saturating_add.result ≡ gap.end + 1 =
+      omega (known.saturating_add.ensures.value, known.end.ensures.value, is.2, known.ranges.end) in
+    (omega (first, is.1), omega (first, after, is.0), omega (after, is.2, known.if-start-end.is),
+      λ key from less. is.3 key from (omega (first, less)),
+      λ key from less. is.4 key (omega (first, from)) (omega (after, less)))

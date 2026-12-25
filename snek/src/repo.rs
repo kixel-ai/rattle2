@@ -200,9 +200,10 @@ impl Repo {
                     files.insert(path.to_owned(), store.add_bytes(bytes)?);
                 }
             }
-        } else {
-            ensure!(folder.is_dir(), "{shown} is no folder");
+            files.retain(|it, _| !is_of_cargo(it));
+            return crate_of(shown, files, store);
         }
+        ensure!(folder.is_dir(), "{shown} is no folder");
         for part in PARTS {
             if fs::symlink_metadata(folder.join(part)).is_ok() {
                 read_into(folder, part, store, &mut files)?;
@@ -212,10 +213,10 @@ impl Repo {
         crate_of(shown, files, store)
     }
 
-    /// The files of the crate at this path, if only `snek` has it.
+    /// The files of the crate at this path, if only `snek` has it. Without a snek.toml, a folder there is no crate.
     fn brought(&self, path: &str) -> Option<Vec<(&'static str, &'static [u8])>> {
         let files = bundle::crate_at(self.inside(path)?)?;
-        (!self.root.join(path).exists()).then_some(files)
+        (!self.root.join(path).join("snek.toml").exists()).then_some(files)
     }
 
     /// Reads what the crate in this folder says of its foreign code. Also returns what it names that isn't there, which
@@ -295,8 +296,11 @@ impl Repo {
         let brought = brought.map(|(path, bytes)| (path.to_owned(), bytes));
         let mut brought: BTreeMap<_, _> = brought.collect();
         let record = self.path("record");
-        for (path, bytes) in self.brought(&record).unwrap_or_default() {
-            brought.insert(format!("{record}/{path}"), bytes);
+        if let Some(own) = self.brought(&record) {
+            files.retain(|it| !is_below(it, &record));
+            for (path, bytes) in own {
+                brought.insert(format!("{record}/{path}"), bytes);
+            }
         }
         Ok(Sources {
             repo: self,

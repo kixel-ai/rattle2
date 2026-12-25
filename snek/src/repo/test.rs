@@ -495,6 +495,13 @@ fn another_repository_gets_the_pins_and_the_crates_of_snek() {
     let lib = record.files["src/lib.rt"];
     assert!(before.contains(&format!("{lib}  rattle/record/src/lib.rt\n")));
 
+    // A folder of that name which is no crate changes nothing.
+    write(&repo.root.join("rattle/record/README.md"), b"").unwrap();
+    write(&repo.root.join("rattle/record/src/more.rt"), b"// no").unwrap();
+    let same = repo.read(&repo.folder("record"), &store).unwrap();
+    assert_eq!(same.files, record.files);
+    assert_eq!(sources_of_p(&repo), before);
+    fs::remove_file(repo.root.join("rattle/record/src/more.rt")).unwrap();
     // Its own goes first, whole.
     write(&repo.root.join("rattle/record/snek.toml"), b"").unwrap();
     write(&repo.root.join("rattle/record/src/lib.rt"), b"// own").unwrap();

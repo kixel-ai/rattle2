@@ -41,9 +41,9 @@ pub fn run(it: Emit) -> Result<()> {
     let out = it.out.unwrap_or_else(|| repo.root.join(".tmp/typescript"));
     let own = folder(&it.program)?;
     let temporary = tempfile::tempdir()?;
-    let library = match manifest.has(LIBRARY) {
-        true => folder(LIBRARY)?,
-        false => brought(temporary.path())?,
+    let library = match manifest.folder(LIBRARY) {
+        Ok(it) => repo.folder(it),
+        Err(_) => brought(temporary.path())?,
     };
     mir2js::write(&own, &library, &out, it.debug).map_err(|it| anyhow!(it))?;
     let shown = out.strip_prefix(&repo.root).unwrap_or(&out);

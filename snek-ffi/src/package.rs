@@ -104,6 +104,12 @@ pub fn plain(folder: &Path, goal: Goal) -> Result<Files> {
 }
 
 fn rust(source: &mir2rs::Library, goal: Goal) -> Result<Files> {
+    if let Some((name, module)) = source.stand_ins.first_key_value() {
+        return Err(format!(
+            "no package of {} is written here, as the Rust module {module} stands in for its crate {name}: a package in generated/ has to depend on that",
+            source.name
+        ));
+    }
     let manifest = format!(
         r#"# Written by `snek ffi`. Do not edit.
 [package]

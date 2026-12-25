@@ -49,6 +49,20 @@ fn boundary(put_back: Option<&str>) -> Result<Library, String> {
     refused::boundary(Path::new("../rattle/boundary"), put_back)
 }
 
+/// The package would lack what stands in, and not build.
+#[test]
+fn no_package_of_a_crate_with_a_stand_in() {
+    let folder = Path::new("../rattle/boundary");
+    let goal = snek_ffi::Goal::Speed;
+    for refused in [
+        snek_ffi::plain(folder, goal),
+        snek_ffi::cargo(folder, "snek-std", goal),
+    ] {
+        let error = refused.expect_err("a refusal");
+        assert!(error.contains("stands in for its crate clock"), "{error}");
+    }
+}
+
 /// Each shape that no crate of ours needs is refused by its name, with the MIR of a function that has it.
 #[test]
 fn shapes_that_no_language_gets() {

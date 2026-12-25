@@ -328,7 +328,7 @@ impl Folded {
             let Function { text, of, docs, .. } = &self.functions[name];
             // rustc takes no `inline(always)` beside a `target_feature`. A function with it is compiled as a part of its
             // callers, which have the features. With a mere `inline` beside them, LLVM leaves loops over vectors in calls, which
-            // take up to 58% more instructions. One compiled apart would be slow and still right, since Rust passes vectors in
+            // took up to 58% more instructions in `rs bench h264_transform`. One compiled apart would be slow and still right, since Rust passes vectors in
             // memory. Only what the library calls is compiled by itself.
             let plain = text.strip_prefix(INLINE_ALWAYS);
             let (attributes, text) = match plain {

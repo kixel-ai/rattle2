@@ -121,12 +121,31 @@ impl Emitter<'_, '_> {
         if !self.is_eq(id)? {
             return Ok(false);
         }
-        let path = self.path_of(id)?;
-        let shape = &self.interface.types[&path];
         Ok(match &*self.kind(id)? {
             Kind::Value(it) => it.traits.hash,
-            Kind::Opaque(_) => !shape.has_own("Hash"),
+            Kind::Opaque(_) => self.has_no_own_hash(id)?,
         })
+    }
+
+    /// Whether no crate writes the hash of this type of numbers, nor of a part of it.
+    fn has_no_own_hash(&mut self, id: Id) -> Result<bool> {
+        let parts = match self.types.get(id).clone() {
+            Type::Array(element, _) => vec![element],
+            Type::Named(path, arguments) => {
+                let shape = self.interface.types.get(&path);
+                if shape.is_some_and(|it| it.has_own("Hash")) {
+                    return Ok(false);
+                }
+                self.types.variants(&path, &arguments)?.concat()
+            }
+            _ => return Ok(true),
+        };
+        for it in parts {
+            if !self.has_no_own_hash(it)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Each number of an opaque value, from the place that has it, if it has nothing else. A comparison of these reads no

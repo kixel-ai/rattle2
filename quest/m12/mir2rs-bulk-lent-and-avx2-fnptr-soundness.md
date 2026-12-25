@@ -4,7 +4,7 @@
 
 Eliminate three remaining Rust UB and semantic-divergence bugs in `mir2rs`: guard zero-length `Bulk::{Copy, CopyNonoverlapping, Fill}` calls against null-pointer UB, eliminate Stacked/Tree Borrows UB when `lent()` converts a shared `&T` containing `Vec`/`String` via `core::ptr::read` + `Vec::as_mut_ptr()`, and emit canonical `mir::` function-pointer addresses across `mod avx2` so `fn_ptr == fn_ptr` never diverges under `avx2 = true`.
 
-Non-goals: refactoring `mir2rs` onto `rattle-ir` (frozen during `m9/graduate` per [`mir2rs-on-rattle-ir.md`](/quest/m13/mir2rs-on-rattle-ir.md)) or duplicating the `ops.rs` / `fold.rs` `#[target_feature]` fixes already claimed by `mir2rs-mirtext-and-rattle-ir-soundness.md`.
+Non-goals: refactoring `mir2rs` onto `rattle-ir` (frozen during `m9/graduate` per [`mir2rs-on-rattle-ir.md`](/quest/m13/mir2rs-on-rattle-ir.md)) or adding `#[target_feature]` to the helpers in `mod avx2`, which [PR #373](https://github.com/kixel-ai/rattle2/pull/373) measured and left out.
 
 ## Plan
 

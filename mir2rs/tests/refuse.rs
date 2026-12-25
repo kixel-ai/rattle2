@@ -846,20 +846,31 @@ fn what_an_opaque_type_compares() {
         Some("self.0.f0 == other.0.f0 && self.0.f1 == other.0.f1")
     );
     // Rattle derives neither, or only one of them, or the crate wrote its own.
-    // Without a hash of the crate's own, Rust's hashes what `==` compares.
-    let hashed = |marks: &str| {
-        let lines = format!("derive \"Copy\"\n{both}{marks}field \"a\" \"u8\" private\nsend\nsync");
-        let api = takes_struct("T", &lines, "variant(u8)").expect("an opaque struct");
-        assert!(api.contains("impl Eq for T {}"), "{api}");
-        api.contains("core::hash::Hash for T ")
-    };
-    assert!(hashed("") && !hashed("implements \"Hash\"\n"));
-    assert!(hashed("derive \"Hash\"\nimplements \"Hash\"\n"));
     let own = "implements \"PartialEq\"\nimplements \"Eq\"\n";
     for marks in ["", "derive \"PartialEq\"\n", own] {
         assert_eq!(equal(marks, "u64", numbers), None, "{marks}");
     }
     assert_eq!(equal(both, "f64", "variant(u8, f64)"), None);
+}
+
+/// It has a hash of what its `==` compares, unless the crate writes one for it or for a part.
+#[test]
+fn what_an_opaque_type_hashes() {
+    let hashed = |marks: &str, of_part: &str| {
+        let own = "derive \"Copy\"\nderive \"PartialEq\"\nderive \"Eq\"\nsend\nsync\n";
+        let interface = function("parameter x \"T\" \"c::T\"\nresult \"u32\"")
+            + &format!("public_type c::T {{\n{own}{marks}field \"a\" \"Part\" private\n}}\n")
+            + &format!("public_type c::Part {{\n{own}{of_part}field \"a\" \"u8\" private\n}}\n");
+        let mir = "fn c::f(_0: t0) -> u32 { term t0 = c::T return 0:u32 }
+            type c::T { term t0 = c::Part variant(t0) } type c::Part { variant(u8) }";
+        let api = export(&interface, mir, "").expect(marks);
+        assert!(api.contains("impl Eq for T {}"), "{api}");
+        api.contains("core::hash::Hash for T ")
+    };
+    let own = "implements \"Hash\"\n";
+    let derived = "derive \"Hash\"\nimplements \"Hash\"\n";
+    assert!(hashed("", "") && hashed(derived, derived));
+    assert!(!hashed(own, "") && !hashed("", own) && !hashed(derived, own));
 }
 
 #[test]

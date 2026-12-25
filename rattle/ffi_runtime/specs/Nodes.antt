@@ -5,9 +5,10 @@ from Rattle.core.specs.Threads.Algebra.Parts use Owned
 from Rattle.ffi_runtime.specs.Gate use
     Event, Phase, Refusal, State, alone, bit, encode, fills, holds, is_borrowed, is_exclusive, is_loan, is_moved, is_outlived, leaves, lent, limit, moved, refuses, releases, renews, replay, returns, shares, taken, takes
 from Rattle.ffi_runtime.specs.Life use Life, Piece
+from Rattle.ffi_runtime.specs.Owners use IsNobody, name_of
 from Rattle.ffi_runtime.types use
     Alone, Borrowed, Ends, Exclusive, Full, Lent, Moved, Outlived, Shares, Taken, gate-Fill, gate-Gate, gate-Hold, gate-Phase,
-    gate-Rest, gate-Start, gate-Take, gate-Status as Status, gate-Turn as Turn,
+    gate-Rest, gate-Start, gate-Take, gate-Status as Status, gate-Turn,
     lend-Entered, lend-Lend, lend-Use, node-Held, node-Reserved
 from Rattle.history.specs use Log
 from RattleOwnership.Model use Model
@@ -19,26 +20,32 @@ from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 -- The generated types take what contracts see of our own ones.
+abbrev pub Loaned : Type 0 → Type 0
+Loaned _ = ℕ
+
+abbrev pub Turn : Type 0
+Turn = gate-Turn Loaned
+
 abbrev pub Gate : Type 0
-Gate = gate-Gate Life ℕ
+Gate = gate-Gate Life ℕ Loaned
 
 abbrev pub Holds : Type 0
-Holds = gate-Phase Life ℕ
+Holds = gate-Phase Life ℕ Loaned
 
 abbrev pub Rest : Type 0
-Rest = gate-Rest ℕ
+Rest = gate-Rest Life ℕ
 
 abbrev pub Start : Type 0
-Start = gate-Start ℕ Life Piece ℕ
+Start = gate-Start ℕ Life Piece ℕ Loaned
 
 abbrev pub Take : Type 0
-Take = gate-Take ℕ Life ℕ
+Take = gate-Take ℕ Life ℕ Loaned
 
 abbrev pub Hold : Type 0
-Hold = gate-Hold ℕ Life Piece ℕ
+Hold = gate-Hold ℕ Life Piece ℕ Loaned
 
 abbrev pub Fill : Type 0
-Fill = gate-Fill ℕ Life ℕ
+Fill = gate-Fill ℕ Life Piece ℕ Loaned
 
 -- ---- What the two pairs of halves count
 
@@ -48,12 +55,21 @@ turn_code atom (taken loan) = 3 * atom + 1 + bit loan
 turn_code atom alone = 3 * atom + 3
 turn_code _ _ = 0
 
--- What the value is lent as, and for which lifetime. It is 0 once the value is gone.
+-- What the value is lent as, and for which lifetime. It is 0 once the value is gone, and 1 while a use has its place.
 abbrev pub link_code : (atom : ℕ) (loan : Bool) → ℕ
-link_code atom loan = 2 * atom + 1 + bit loan
+link_code atom loan = 2 * atom + 2 + bit loan
+
+abbrev pub away : ℕ
+away = 1
+
+-- What a turn has the bytes of is lent as a `&mut`, for the lifetime of those bytes.
+abbrev pub Views : Option ℕ → (lends : ℕ) → Type 0
+Views none _ = Unit {0}
+Views (some atom) lends = lends ≡ link_code atom true
 
 abbrev pub IsTurn : Turn → (mine link : ℕ) → (lends : ℕ) → Type 0
 IsTurn turn mine link lends = (turn.mine.name ≡ mine) × (turn.link.name ≡ link) × (count turn.link ≡ lends)
+    × Views turn.view lends
 
 -- ---- What is under the lock
 
@@ -102,6 +118,8 @@ pub record Names : Type 0 where
   pub life : ℕ
   pub turn : ℕ
   pub link : ℕ
+  -- Of the lifetime for which the value's block is lent.
+  pub block : ℕ
 
 -- What a borrow names of its lender: an epoch that it had when the log was so, while a value was there.
 abbrev pub IsLend : Names → (epoch : ℕ) → (seen : Log) → Type 0
@@ -114,10 +132,13 @@ lent_for seen = (replay seen.items).atom
 abbrev pub names : Gate → Names
 names gate = record {
   log = gate.log.name; life = life_name gate.phase; turn = gate.own.name; link = gate.link.1.name;
+  block = name_of gate.block;
 }
 
 abbrev pub rest_names : Rest → Names
-rest_names rest = record { log = rest.log.name; life = rest.name; turn = rest.own.name; link = rest.link.1.name }
+rest_names rest = record {
+  log = rest.log.name; life = rest.name; turn = rest.own.name; link = rest.link.1.name; block = name_of rest.block;
+}
 
 abbrev pub now : Gate → State
 now gate = replay gate.log.items
@@ -167,10 +188,10 @@ abbrev pub Whose : Names → Turn → (atom : ℕ) → Phase → (lends : ℕ) �
 Whose of turn atom phase lends = IsTurn turn of.turn of.link lends × (count turn.mine ≡ turn_code atom phase)
 
 abbrev pub Takes : Gate → Take → Type 0
-Takes old (gate-Take.Refused new status) = Leads old takes new × Refuses (refuses (now old) takes) (some status)
+Takes old (gate-Take.Refused new status) = Leads old takes new × Refuses (refuses (now old) takes) (some status) × (new.block ≡ old.block)
 Takes old (gate-Take.Goes new turn idle loan) =
     Leads old takes new × (refuses (now old) takes ≡ none) × (idle ≡ (now old).atom) × (loan ≡ is_loan (now old).phase)
-      × Whose (names old) turn idle (taken loan) (link_code idle loan)
+      × (new.block ≡ old.block) × Whose (names old) turn idle (taken loan) (link_code idle loan)
 
 abbrev pub IsHold : Gate → (at : ℕ) (exclusive : Bool) → Hold → Type 0
 IsHold old at exclusive (gate-Hold.Refused new status) =
@@ -182,10 +203,12 @@ IsHold old at exclusive (gate-Hold.Goes new turn idle) =
     Leads old (holds at exclusive) new × (refuses (now old) (holds at exclusive) ≡ none) × (exclusive ≡ true)
       × (idle ≡ (now old).atom) × Whose (names old) turn idle alone (link_code idle true)
 
-abbrev pub Fills : Gate → (fresh : ℕ) → Fill → Type 0
-Fills old fresh (Full new idle) = (new ≡ old) × ((now old).phase ≢ moved) × (idle ≡ fresh)
-Fills old fresh (gate-Fill.Goes new turn idle) =
+abbrev pub Fills : Gate → (fresh its_block : ℕ) → Fill → Type 0
+Fills old fresh its_block (Full new idle again) =
+    (new ≡ old) × ((now old).phase ≡ moved → IsNobody old.block → ⊥) × (idle ≡ fresh) × (again ≡ its_block)
+Fills old fresh its_block (gate-Fill.Goes new turn idle piece) =
     LeadsTo old (fills fresh) new × ((now old).phase ≡ moved) × (idle ≡ fresh)
+      × (piece ≡ record { name = (names old).block; atom = its_block })
       × IsTurn turn (names old).turn (names old).link 0
 
 -- The turn says that the value is lent for this lifetime, as the log does.
@@ -197,7 +220,7 @@ Lends rest turn fresh uses =
 -- ---- What any thread sees
 
 abbrev pub names_in : Option Gate → Names
-names_in none = record { log = 0; life = 0; turn = 0; link = 0 }
+names_in none = record { log = 0; life = 0; turn = 0; link = 0; block = 0 }
 names_in (some gate) = names gate
 
 -- At some time while the call ran, this happened to the node, after all that had by then. What its caller had seen is part of that.
@@ -213,10 +236,10 @@ Filled of seen =
       × ((replay past).phase ≡ moved)
 
 abbrev pub Reserved : Type 0
-Reserved = node-Reserved ℕ Names
+Reserved = node-Reserved ℕ Loaned Names
 
 abbrev pub Held-Value : Type 0
-Held-Value = node-Held ℕ Piece
+Held-Value = node-Held ℕ Piece Loaned
 
 -- What a use that has the value alone gives back, if it left the value as it was, lent it anew, or moved it out.
 abbrev pub IsTaken : Names → Turn → (idle : ℕ) (loan : Bool) → Type 0
@@ -304,7 +327,7 @@ Uses lend since answer seen =
     by past (Ok it) = (refuses (replay past) (holds lend.epoch false) ≡ none) × (it.lend ≡ lend)
 
 abbrev pub Entered : Type 0
-Entered = lend-Entered ℕ Names
+Entered = lend-Entered ℕ Loaned Names
 
 -- The use has a loan alone, or was refused for what the machine says.
 abbrev pub Enters : Lend → (since : Log) → Result Entered Status → Log → Type 0

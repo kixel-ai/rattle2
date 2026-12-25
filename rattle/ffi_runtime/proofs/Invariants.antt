@@ -1,0 +1,90 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.ffi_runtime.crate.given use
+    gate-impl-Gate-agree-given, gate-impl-Gate-empty-given, gate-impl-Gate-excludes-given, gate-impl-Gate-fill-given, gate-impl-Gate-give_back-given, gate-impl-Gate-hold-given, gate-impl-Gate-leave-given, gate-impl-Gate-new-given, gate-impl-Gate-release-given, gate-impl-Gate-renew-given, gate-impl-Gate-retire-given, gate-impl-Gate-share-given, gate-impl-Gate-take-given, gate-unseen-given
+from Rattle.ffi_runtime.specs.Gate use
+    alone, empties, encode, fills, holds, is_loan, leaves, releases, renews, replay, retires, returns, shares, taken, takes
+from Rattle.ffi_runtime.specs.Nodes use link_code, turn_code
+from Rattle.core.contracts use slot-Slot-read
+from RattleDescriptions.Reader use Reader
+from RattleGenerated.Logic.Types.Forms use read_code
+from RattleOwnership.Ends use Ends
+from RattleLanguage.Types use Declarations
+from RattleOwnership.Model use Model, left_of, number, pair, right_of
+from Prim.Native.Nat use suc, zero, ℕ
+from std.List use []
+from std.Bool use false
+from std.Option use Option, none, some
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub gate-impl-Gate-new {𝓁} : gate-impl-Gate-new-given {𝓁}
+gate-impl-Gate-new = record { new-2-ghosts = record { items = [] } }
+
+abbrev pub gate-impl-Gate-agree {𝓁} : gate-impl-Gate-agree-given {𝓁}
+gate-impl-Gate-agree = record {
+  update-ghosts = λ _. record { change = λ count. count };
+  update-in-Moved-ghosts = λ _. record { change = λ count. count };
+}
+
+abbrev pub gate-impl-Gate-share {𝓁} : gate-impl-Gate-share-given {𝓁}
+gate-impl-Gate-share = record {
+  append-ghosts = λ args. record { next = encode (shares args.fresh) };
+}
+
+abbrev pub gate-impl-Gate-leave {𝓁} : gate-impl-Gate-leave-given {𝓁}
+gate-impl-Gate-leave = record {
+  append-ghosts = λ _. record { next = encode leaves };
+}
+
+abbrev pub gate-impl-Gate-take {𝓁} : gate-impl-Gate-take-given {𝓁}
+gate-impl-Gate-take = record {
+  append-ghosts = λ _. record { next = encode takes };
+  update-ghosts = λ args. record { change = λ _. turn_code (replay args.self.log.items).atom (taken (is_loan (replay args.self.log.items).phase)) };
+}
+
+abbrev pub gate-impl-Gate-give_back {𝓁} : gate-impl-Gate-give_back-given {𝓁}
+gate-impl-Gate-give_back = record {
+  append-ghosts = λ _. record { next = encode returns };
+  update-ghosts = λ _. record { change = λ _. 0 };
+}
+
+abbrev pub gate-impl-Gate-renew {𝓁} : gate-impl-Gate-renew-given {𝓁}
+gate-impl-Gate-renew = record {
+  append-ghosts = λ args. record { next = encode (renews args.loan args.fresh) };
+  update-ghosts = λ _. record { change = λ _. 0 };
+}
+
+abbrev pub gate-impl-Gate-empty {𝓁} : gate-impl-Gate-empty-given {𝓁}
+gate-impl-Gate-empty = record {
+  append-ghosts = λ _. record { next = encode empties };
+  update-ghosts = λ _. record { change = λ _. 0 };
+}
+
+abbrev pub gate-impl-Gate-fill {𝓁} : gate-impl-Gate-fill-given {𝓁}
+gate-impl-Gate-fill = record {
+  append-ghosts = λ args. record { next = encode (fills args.fresh) };
+}
+
+abbrev pub gate-impl-Gate-hold {𝓁} : gate-impl-Gate-hold-given {𝓁}
+gate-impl-Gate-hold = record {
+  append-ghosts = λ args. record { next = encode (holds args.at args.exclusive) };
+  update-ghosts = λ args. record { change = λ _. turn_code (replay args.self.log.items).atom alone };
+}
+
+abbrev pub gate-impl-Gate-release {𝓁} : gate-impl-Gate-release-given {𝓁}
+gate-impl-Gate-release = record {
+  append-ghosts = λ _. record { next = encode releases };
+  update-ghosts = λ _. record { change = λ _. 0 };
+}
+
+abbrev pub gate-impl-Gate-retire {𝓁} : gate-impl-Gate-retire-given {𝓁}
+gate-impl-Gate-retire = record {
+  append-ghosts = λ _. record { next = encode retires };
+}
+
+abbrev pub gate-impl-Gate-excludes {𝓁} : gate-impl-Gate-excludes-given {𝓁}
+gate-impl-Gate-excludes = record { update-ghosts = λ _. record { change = λ count. count } }
+
+abbrev pub gate-unseen {𝓁} : gate-unseen-given {𝓁}
+gate-unseen = record { new-ghosts = record { items = [] } }

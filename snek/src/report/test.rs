@@ -57,6 +57,9 @@ fn a_goal_has_its_facts_and_how_to_answer_it() {
             assert_eq!(text.matches(&line).count(), 1, "{line}{text}");
         }
     }
+    // So has what the goals are about.
+    assert!(text.contains("\n  given loop-i-measure : g-loop-i-measure → ℕ\n"));
+    assert!(text.contains("-- the contract of `f-closure-1-FnOnce-call_once`"));
     assert!(text.contains("\n    abbrev pub g {𝓁} : g-given {𝓁, _}\n"));
     assert!(text.contains(".tmp/snek/log/it.trial.txt"));
 }
@@ -88,6 +91,13 @@ fn a_whole_crate_shows_only_its_first_goals_in_full() {
 }
 
 #[test]
+fn a_goal_by_hand_loses_no_facts() {
+    let text = text(include_str!("../../tests/refused/by_hand.txt"), true);
+    let (_, after) = text.split_once("  goal from_raw_parts-requires").unwrap();
+    assert!(!after.contains("no longer known"), "{after}");
+}
+
+#[test]
 fn a_cut_falls_between_letters() {
     assert_eq!(cut("ℕ → ℕ", Some(2)), "ℕ  …");
     assert_eq!(cut("ℕ → ℕ", Some(5)), "ℕ → ℕ");
@@ -100,7 +110,14 @@ fn what_someone_may_have_meant_is_below_a_miss() {
     it.failures[0].report.problems[0]
         .details
         .push("this crate has `g-f`".to_owned());
+    // Another crate may lack it too, and have something else.
+    let mut other = outcome("error: no function's name starts with `f`\n\n", true);
+    other.failures[0].report.problems[0]
+        .details
+        .push("rattle/other has `h-f`".to_owned());
+    it.failures.append(&mut other.failures);
     let text = it.text(&BTreeMap::new());
+    assert!(text.contains("  rattle/other has `h-f`\n"));
     assert!(
         text.starts_with("error: no function's name starts with `f`\n  this crate has `g-f`\n")
     );

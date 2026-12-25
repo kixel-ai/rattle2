@@ -192,6 +192,18 @@ impl Index {
                 file: file.to_owned(),
                 line: at.saturating_add(1),
             }));
+            if first == "data" {
+                for (below, names, text) in constructors(&item) {
+                    let line = at.saturating_add(below).saturating_add(1);
+                    owner.items.extend(names.into_iter().map(|name| Item {
+                        name,
+                        text: text.clone(),
+                        sections: sections.clone(),
+                        file: file.to_owned(),
+                        line,
+                    }));
+                }
+            }
         }
         children
     }
@@ -279,6 +291,32 @@ impl Index {
     fn item(&self, home: &Home) -> Option<&Item> {
         self.modules.get(&home.0)?.items.get(home.1)
     }
+}
+
+/// The names on each line of a `data` that declares constructors, with how far below its first line that is, and all of it.
+fn constructors(data: &[&str]) -> Vec<(usize, Vec<String>, String)> {
+    let mut lines = data
+        .iter()
+        .enumerate()
+        .skip_while(|it| !ends_header(it.1))
+        .skip(1)
+        .filter_map(|(at, line)| Some((at, *line, indent_of(line)?)))
+        .peekable();
+    let Some(indent) = lines.peek().map(|it| it.2) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    while let Some((at, line, _)) = lines.next() {
+        let mut whole = vec![line];
+        while let Some((_, line, _)) = lines.next_if(|it| it.2 > indent) {
+            whole.push(line);
+        }
+        let names = line.split_whitespace();
+        let names = names.take_while(|it| *it != ":" && !it.starts_with(['{', '(', '⦃']));
+        let names = names.map(str::to_owned).collect();
+        found.push((at, names, dedent(&whole, indent)));
+    }
+    found
 }
 
 /// How far in a line starts, if it has any code.

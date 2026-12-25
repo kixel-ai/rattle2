@@ -188,10 +188,13 @@ fn facts(text: &mut String, before: Option<&Goal>, goal: &Goal, room: Room) {
     }
 }
 
+fn starts_answer(line: &str) -> bool {
+    line.ends_with("like this:")
+}
+
 /// How Rattle says to answer the goals. It shows that for one of them, so the others that have their facts here follow.
 fn answers(text: &mut String, it: &Problem, shown: &[Goal]) {
-    let starts = |line: &&String| line.ends_with("like this:");
-    let advice = it.details.iter().skip_while(|line| !starts(line));
+    let advice = it.details.iter().skip_while(|it| !starts_answer(it));
     let advice: Vec<_> = advice.map(|it| it.trim_end()).collect();
     for line in &advice {
         let _ = writeln!(text, "  {line}");
@@ -228,9 +231,16 @@ fn problem(text: &mut String, it: &Problem, room: &mut Room) {
     let _ = writeln!(text, "error: {}{}", place.unwrap_or_default(), it.message);
     let (shown, rest) = it.goals.split_at(room.goals.min(it.goals.len()));
     room.goals = room.goals.saturating_sub(shown.len());
+    // What an invariant is about, and the contracts of closures.
+    if room.width.is_none() && !shown.is_empty() {
+        for line in it.details.iter().take_while(|it| !starts_answer(it)) {
+            let _ = writeln!(text, "  {}", line.trim_end());
+        }
+    }
     let mut before = None;
     for (index, goal) in it.goals.iter().enumerate() {
-        if index < shown.len() {
+        // Rattle prints no facts for one by hand, which doesn't mean that they are lost.
+        if index < shown.len() && !goal.hypotheses.is_empty() {
             facts(text, before, goal, *room);
             before = Some(goal);
         }
@@ -264,7 +274,7 @@ impl Outcome {
     /// The short answer.
     pub fn text(&self, folders: &BTreeMap<String, String>) -> String {
         let mut text = String::new();
-        // Two steps may refuse the same line.
+        // Two steps may refuse the same line. Two crates may lack the same prefix, and then have other names.
         let mut said = BTreeSet::new();
         let mut room = if self.is_narrow { NARROW } else { BROAD };
         for failure in &self.failures {
@@ -276,7 +286,7 @@ impl Outcome {
                 );
             }
             for it in &failure.report.problems {
-                if said.insert(&it.text) {
+                if said.insert((&it.text, &it.details)) {
                     problem(&mut text, it, &mut room);
                 }
             }

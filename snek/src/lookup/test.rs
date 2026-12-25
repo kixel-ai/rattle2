@@ -100,6 +100,7 @@ fn each_kind_of_declaration_is_read() {
          pub first second :\n    ℕ\n    → ℕ\nfirst n = n\n\
          pub ends-- : ℕ\n\
          pub record Pair : Type 0 where\n  pub left : ℕ\n\n\
+         pub data Kind (A : Type 0)\n    : Type 0 where\n  none-of also : Kind A\n  made-by :\n    A → Kind A\n\n\
          pub ruleset rules = (short,\n    first)\n\n\
          mod _ (n : ℕ)\n    ⦃m : ℕ⦄\n  where\n  pub inner : ℕ\n\n\
          pub mod Named where\n  pub block : ℕ\n\n\
@@ -123,6 +124,8 @@ fn each_kind_of_declaration_is_read() {
         one("pair").signature,
         "pub record Pair : Type 0 where\n  pub left : ℕ"
     );
+    assert_eq!(one("also").import, "from lib use also");
+    assert_eq!(one("made-by").signature, "made-by :\n  A → Kind A");
     assert!(one("rules").signature.ends_with("first)"));
     assert_eq!(one("inner").sections, ["mod _ (n : ℕ) ⦃m : ℕ⦄ where"]);
     assert_eq!(one("inner").import, "from lib use inner");
@@ -172,7 +175,7 @@ fn a_contract_has_its_place_and_no_body() {
     let it = Pinned::new(&[
         (
             "third_party/vec.rt",
-            "impl<T> Vec<T> {\n    /// Adds.\n    #[inline]\n    pub const fn push(\n        &mut self,\n        value: T,\n    ) -> u8\n    \
+            "impl<T> Vec<T>\nwhere\n    T: Copy,\n{\n    /// Adds.\n    #[inline]\n    pub const fn push(\n        &mut self,\n        value: T,\n    ) -> u8\n    \
              where\n        T: Copy,\n        requires { 0 < room }\n        ensures* pushes {\n            self.new ≡ value\n        }\n    \
              {\n        fn push_inside() {}\n        1\n    }\n\n    fn push_plain(&self) -> u8 {\n        1\n    }\n}\n\n\
              pub(crate) unsafe fn push_free(it: u8)\n    ensures { ⊤ }\n{\n}\n",
@@ -194,15 +197,15 @@ fn a_contract_has_its_place_and_no_body() {
     let [push, free] = &found[..] else {
         unreachable!()
     };
-    assert_eq!(push.owner.as_deref(), Some("impl<T> Vec<T>"));
-    assert_eq!((push.module.as_str(), push.line), ("core::vec", 4));
+    assert_eq!(push.owner.as_deref(), Some("impl<T> Vec<T> where T: Copy,"));
+    assert_eq!((push.module.as_str(), push.line), ("core::vec", 7));
     assert_eq!(push.file, "library/core/src/vec.rt");
     assert!(push.text.starts_with("pub const fn push(\n    &mut self,"));
     assert!(
         push.text
             .ends_with("ensures* pushes {\n        self.new ≡ value\n    }")
     );
-    assert_eq!((&free.owner, free.line), (&None, 24));
+    assert_eq!((&free.owner, free.line), (&None, 27));
 }
 
 #[test]

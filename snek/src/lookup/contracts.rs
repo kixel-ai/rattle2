@@ -110,7 +110,14 @@ fn of_file(module: &str, file: &str, text: &str) -> Vec<Contract> {
         let words = code.trim_start_matches("pub ");
         let words = words.trim_start_matches("unsafe ");
         if words.starts_with("impl") || words.starts_with("trait ") {
-            let head = code.trim_end().trim_end_matches('{').trim_end();
+            let mut head = code.trim_end().to_owned();
+            while !head.ends_with(['{', '}', ';'])
+                && let Some((_, line)) = lines.next()
+            {
+                head.push(' ');
+                head.push_str(line.trim());
+            }
+            let head = head.trim_end_matches('{').trim_end();
             owners.push((indent, head.to_owned()));
             continue;
         }

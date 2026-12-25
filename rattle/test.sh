@@ -336,7 +336,7 @@ if "$snek" check rattle/test_program --only other,main >"$work/log" 2>&1; then f
 says 'known.' && says 'goal returns' && says 'main-returns-goal'
 if "$snek" check rattle/test_program --only othr >"$work/log" 2>&1; then fail "a trial of nothing passed"; fi
 # shellcheck disable=SC2016 # They quote a name.
-says 'this crate has `other`'
+says 'rattle/test_program has `other`'
 sed -i '/^fn other/,$d' "$program"
 mkdir -p rattle/test_double/wrapper/{src,proofs}
 echo 'deps = ["test_double"]' >rattle/test_double/wrapper/snek.toml
@@ -355,6 +355,8 @@ grep '^from ' "$work/log" | sort -u | awk '{ print $0 " as n" NR }' >"$work/impo
 "$snek" check "$work/imports" >"$work/log" 2>&1 || fail "an import of lookup"
 "$snek" lookup length append >"$work/log" || fail "a lookup"
 says 'from std.List use length-append'
+"$snek" lookup some >"$work/log" || fail "a lookup of a constructor"
+says 'from std.Option use some'
 "$snek" lookup slice split_at >"$work/log" || fail "a lookup of a contract"
 says 'requires { middle ≤ length self.now }'
 if "$snek" lookup no_such_lemma >"$work/log"; then fail "a lookup found nothing and passed"; fi

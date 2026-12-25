@@ -28,8 +28,9 @@ check *arguments: toolchain
 
 # Find lemmas, specs and contracts of the pinned Rattle's libraries whose names have all these words, each with the line that imports it.
 [group('core')]
+[positional-arguments]
 lookup +words: toolchain
-    rattle/snek.sh lookup {{ words }}
+    rattle/snek.sh lookup "$@"
 
 # Prove crates of Rattle, by name or folder. A program's MIR goes to .tmp/proofs/NAME.mir.
 [group('core')]

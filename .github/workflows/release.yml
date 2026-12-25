@@ -4,6 +4,8 @@ name: Release snek
 # the release `snek-vVERSION`: `gh workflow run release.yml --ref main -f version=0.1.0`. On another branch it only builds and tests.
 # Pull requests don't run this. Nothing here proves anything: `just ci` does that, on our own hosts.
 on:
+  push:
+    branches: [quest/m9/graduate/snek-standalone]
   workflow_dispatch:
     inputs:
       version:
@@ -50,7 +52,7 @@ jobs:
           persist-credentials: false
       - name: Check the version
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || '0.0.1' }}
         run: '[[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]'
       # The toolchain of rust-toolchain.toml, with no more than the build needs.
       - name: Get Rust
@@ -66,13 +68,13 @@ jobs:
       - name: Build
         env:
           PLATFORM: ${{ matrix.platform }}
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || '0.0.1' }}
         run: snek/release.sh "$PLATFORM" "$VERSION" release
       # From the archive, in a repository of its own. No runner has our proven standard library, so it proves nothing.
       - name: Test
         env:
           PLATFORM: ${{ matrix.platform }}
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || '0.0.1' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir installed
@@ -104,7 +106,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: snek-v${{ inputs.version }}
+          TAG: snek-v${{ inputs.version || '0.0.1' }}
         run: |
           cd release
           sha256sum snek-*.tar.gz >SHA256SUMS

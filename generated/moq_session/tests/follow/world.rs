@@ -376,6 +376,8 @@ pub struct World {
     pub publisher: Publisher,
     /// What the endpoint calls the groups' streams that it accepted.
     names: Vec<u64>,
+    /// Those of the publisher that ended here, and that it didn't stop.
+    ended: BTreeSet<usize>,
     /// Those of which it takes no more now.
     held: BTreeSet<At>,
     /// The endpoint's own streams with one direction.
@@ -508,6 +510,11 @@ impl World {
         }
     }
 
+    /// Whether all of a group's stream arrived, and its end.
+    pub fn is_read(&self, lane: usize) -> bool {
+        self.ended.contains(&lane)
+    }
+
     /// The streams that have something for the endpoint.
     pub fn full(&self) -> Vec<At> {
         let has_more =
@@ -553,6 +560,10 @@ impl World {
         let lane = self.lane(at);
         if lane.bytes.is_empty() {
             lane.is_over = true;
+            if let At::Group(at) = at {
+                self.ended.insert(at);
+            }
+            let lane = self.lane(at);
             let input = match lane.reset {
                 Some(code) => Input::Reset(name, code),
                 None => Input::Fin(name),

@@ -871,8 +871,8 @@ impl Endpoint {
     /// `follow` besides, such as one that takes another's place: a group that comes twice counts once, none is given up that
     /// another one still brings, and `track` takes no more once the last of them is over. Another one after that has it go on.
     /// Without an identity, the peer chooses one of that path. Once that ended, no other takes its place. `None` if it
-    /// can't be asked for, or if something else feeds `track`: another path, identity or name, or `is_meta` differs. `info` says
-    /// what the frames have, as soon as there is a group.
+    /// can't be asked for, or if one with another path, identity or name feeds `track`. `info` says what the frames have, as soon as
+    /// there is a group.
     pub fn subscribe(
         &mut self, path: &str, identity: Option<&Identity>, name: &str, start: Start, end: Option<u64>, priority: i8, track: Track,
     ) -> Option<Stream> {

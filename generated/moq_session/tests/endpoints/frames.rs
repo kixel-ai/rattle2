@@ -909,3 +909,134 @@ fn a_time_is_of_one_frame() {
     }
     assert_eq!(times, [Some(0), Some(4), None]);
 }
+
+/// Two subscriptions bring one group, and the first one is over somewhere within it. The other one goes on in place, and a reader gets
+/// every byte once, however the frames are on the wire.
+#[test]
+#[cfg_attr(miri, ignore = "every place of a stream takes too long")]
+fn another_subscription_completes_a_group() {
+    let infos = [
+        Info::new(),
+        timed(false, None),
+        timed(true, None),
+        Info {
+            is_compressed: true,
+            ..Info::new()
+        },
+    ];
+    let frames = [vec![3; 70], vec![], vec![4], (0..200).collect::<Vec<u8>>()];
+    for info in infos {
+        for count in 0.. {
+            let (mut pair, source, sink, first) = offered(info, Start::Oldest);
+            let other = pair.ends[1]
+                .subscribe("a", None, "v", Start::Oldest, None, 0, sink)
+                .expect("a track takes several");
+            pair.settle();
+            let group = pair.ends[0].append(source, 3).unwrap();
+            let mut all = Vec::new();
+            for (at, frame) in frames.iter().enumerate() {
+                let wire = match info.is_compressed {
+                    true => pair.ends[0].deflate(group, frame).unwrap(),
+                    false => frame.clone(),
+                };
+                let taken = match info.timescale {
+                    Some(_) => pair.ends[0].write_at(group, 3 + at as u64, &wire, 0),
+                    None => pair.ends[0].write(group, &wire, 0),
+                };
+                assert_eq!(taken, Some(wire.len()));
+                all.push(Read::Frame(wire));
+            }
+            assert!(match info.timescale {
+                Some(_) => pair.ends[0].finish_at(group, 9),
+                None => pair.ends[0].finish(group),
+            });
+            while pair.drive(0) {}
+            // Both are on their way, and only so much of the first one comes.
+            let lane = pair.group(0);
+            let name = pair.accept(lane).unwrap();
+            let len = pair.lanes[lane].bytes.len();
+            let bytes: Vec<u8> = pair.lanes[lane].bytes.drain(..count).collect();
+            assert_eq!(pair.ends[1].recv(name, &bytes), count);
+            pair.held = Some(lane);
+            pair.settle();
+            pair.ends[1].unsubscribe(first);
+            pair.settle();
+            let reader = pair.ends[1].open_reader(sink, Some(3)).unwrap();
+            let mut found = read(&mut pair.ends[1], reader);
+            // That no group starts between them.
+            found.retain(|it| *it != Read::Lost);
+            all.insert(0, Read::Group(3));
+            all.push(Read::Finished);
+            assert_eq!(found, all, "{info:?} {count}");
+            assert!(!pair.is_complete(other));
+            if count == len {
+                break;
+            }
+        }
+    }
+}
+
+/// The same for the headers alone.
+#[test]
+#[cfg_attr(miri, ignore = "every place of a stream takes too long")]
+fn another_subscription_completes_headers() {
+    for info in [Info::new(), timed(false, None), timed(true, None)] {
+        for count in 0.. {
+            let (mut pair, source, _, whole) = offered(info, Start::Oldest);
+            pair.ends[1].unsubscribe(whole);
+            pair.settle();
+            let sink = pair.ends[1].open_headers().unwrap();
+            let [first, other] = [0; 2].map(|_| {
+                pair.ends[1]
+                    .subscribe_headers("a", None, "v", Start::Oldest, None, 0, sink)
+                    .expect("a track takes several")
+            });
+            pair.settle();
+            let group = pair.ends[0].append(source, 3).unwrap();
+            let sizes = [70, 0, 5000, 1];
+            for (at, len) in sizes.into_iter().enumerate() {
+                let frame = vec![7; len];
+                let taken = match (info.timescale, info.is_compressed) {
+                    (None, _) => pair.ends[0].write(group, &frame, 0),
+                    (_, false) => pair.ends[0].write_at(group, 3 + at as u64, &frame, 0),
+                    (_, true) => {
+                        let slice = pair.ends[0].deflate(group, &frame).unwrap();
+                        pair.ends[0].write_at(group, 3 + at as u64, &slice, 0)
+                    }
+                };
+                assert!(taken.is_some());
+            }
+            assert!(match info.timescale {
+                Some(_) => pair.ends[0].finish_at(group, 9),
+                None => pair.ends[0].finish(group),
+            });
+            while pair.drive(0) {}
+            let lane = pair.group(0);
+            let name = pair.accept(lane).unwrap();
+            let len = pair.lanes[lane].bytes.len();
+            let bytes: Vec<u8> = pair.lanes[lane].bytes.drain(..count).collect();
+            assert_eq!(pair.ends[1].recv(name, &bytes), count);
+            pair.held = Some(lane);
+            pair.settle();
+            pair.ends[1].unsubscribe(first);
+            pair.settle();
+            let mut reader = pair.ends[1].open_headers_reader(sink, Some(3)).unwrap();
+            let mut found = Vec::new();
+            loop {
+                match pair.ends[1].poll_headers(&mut reader, 0) {
+                    Head::Frame { size, .. } => found.push(size),
+                    Head::Finished(key) => break assert_eq!(key, 3),
+                    Head::Group(_) | Head::Lost => {}
+                    Head::Wait | Head::Cut(_) | Head::End => panic!("{info:?} {count}: {found:?}"),
+                }
+            }
+            assert_eq!(found, sizes.map(|it| it as u64), "{info:?} {count}");
+            pair.ends[1].close_headers_reader(reader);
+            pair.ends[1].unsubscribe(other);
+            pair.ends[1].close_headers(sink);
+            if count == len {
+                break;
+            }
+        }
+    }
+}

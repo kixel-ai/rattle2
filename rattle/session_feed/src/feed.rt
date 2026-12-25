@@ -1059,7 +1059,8 @@ impl Feed {
                 engine.pass(self.track, to);
             }
         }
-        if self.decides(rest) {
+        // That a group never was is true for all.
+        if is_skipped || self.decides(rest) {
             let mut key = from;
             'free: while let Some((start, end)) = rest.free(key, to) {
                 if is_skipped {

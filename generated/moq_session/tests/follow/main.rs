@@ -9,6 +9,7 @@ mod publisher;
 #[path = "../../../session_endpoints.rs"]
 #[expect(dead_code, reason = "the tests of endpoints use the rest")]
 mod session_endpoints;
+mod several;
 mod world;
 
 use moq_session as session;

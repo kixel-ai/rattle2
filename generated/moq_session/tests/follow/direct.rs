@@ -5,12 +5,12 @@ use super::world::{At, Follower, From, Input, Want, World};
 use super::{DROP, LARGE, OLD, SKIP};
 use moq_session::{Endpoint, Event, Limits, Since, Step, Stream, Track, Wish};
 
-const LIMITS: Limits = Limits {
+pub const LIMITS: Limits = Limits {
     streams: 256,
     groups: 32,
 };
 
-const NEWEST: Want = Want {
+pub const NEWEST: Want = Want {
     from: From::Live(Some(0), None),
     ..Want::ALL
 };
@@ -28,17 +28,17 @@ fn from(at: u64) -> Anchor {
     Anchor::Position(at, 0)
 }
 
-struct Talk {
-    world: World,
-    follower: Follower,
+pub struct Talk {
+    pub world: World,
+    pub follower: Follower,
 }
 
 impl Talk {
-    fn new() -> Talk {
+    pub fn new() -> Talk {
         Talk::with(LARGE, LIMITS)
     }
 
-    fn with(capacity: u64, limits: Limits) -> Talk {
+    pub fn with(capacity: u64, limits: Limits) -> Talk {
         let mut follower = Follower::new(capacity, limits);
         let mut world = World::default();
         world.drive(&mut follower);
@@ -46,7 +46,7 @@ impl Talk {
     }
 
     /// The publisher has these groups, which are whole and end before the next one starts.
-    fn has(&mut self, keys: &[u64]) {
+    pub fn has(&mut self, keys: &[u64]) {
         for (at, key) in keys.iter().enumerate() {
             let end = keys.get(at + 1).copied().unwrap_or(key + 1);
             let group = Group {
@@ -58,78 +58,78 @@ impl Talk {
         }
     }
 
-    fn tell(&mut self, input: Input) {
+    pub fn tell(&mut self, input: Input) {
         self.world.tell(&mut self.follower, input);
     }
 
-    fn come(&mut self, start: u64, want: Want) -> usize {
+    pub fn come(&mut self, start: u64, want: Want) -> usize {
         self.tell(Input::Come(Some(start), Some(want)));
         self.settle();
         self.follower.readers.len() - 1
     }
 
     /// What this changes for the peer is only on its way.
-    fn come_unheard(&mut self, start: u64, want: Want) -> usize {
+    pub fn come_unheard(&mut self, start: u64, want: Want) -> usize {
         self.tell(Input::Come(Some(start), Some(want)));
         self.follower.readers.len() - 1
     }
 
-    fn change(&mut self, reader: usize, want: Option<Want>) {
+    pub fn change(&mut self, reader: usize, want: Option<Want>) {
         self.tell(Input::Change(reader, want));
         self.settle();
     }
 
-    fn leave(&mut self, reader: usize) {
+    pub fn leave(&mut self, reader: usize) {
         self.tell(Input::Leave(reader));
         self.settle();
     }
 
     /// All that was said on both sides arrives.
-    fn settle(&mut self) {
+    pub fn settle(&mut self) {
         self.world.settle(&mut self.follower);
     }
 
     /// What a subscription asks for now, in the order in which they came.
-    fn asks(&self, sub: usize) -> Vec<Asked> {
+    pub fn asks(&self, sub: usize) -> Vec<Asked> {
         let ranges = self.world.publisher.subs[sub].ranges.iter();
         ranges.map(|it| (it.range.start, it.range.end)).collect()
     }
 
-    fn subs(&self) -> usize {
+    pub fn subs(&self) -> usize {
         self.world.publisher.subs.len()
     }
 
     /// The publisher says where a range starts.
-    fn start(&mut self, sub: usize, range: usize, from: u64) {
+    pub fn start(&mut self, sub: usize, range: usize, from: u64) {
         self.world.publisher.start(sub, range, Some(from));
         self.settle();
     }
 
-    fn send(&mut self, sub: usize, keys: &[u64]) {
+    pub fn send(&mut self, sub: usize, keys: &[u64]) {
         for key in keys {
             self.world.publisher.send(sub, *key);
         }
         self.settle();
     }
 
-    fn lose(&mut self, sub: usize, kind: u8, from: u64, to: u64, max: u64) {
+    pub fn lose(&mut self, sub: usize, kind: u8, from: u64, to: u64, max: u64) {
         self.world.publisher.lose(sub, kind, from, to, max);
         self.settle();
     }
 
     /// The groups that a reader got so far.
-    fn read(&mut self, reader: usize) -> Vec<u64> {
+    pub fn read(&mut self, reader: usize) -> Vec<u64> {
         self.tell(Input::Read(reader));
         self.settle();
         self.follower.readers[reader].whole.clone()
     }
 
     /// Whether a group is in the cache. If not, it isn't asked for any more.
-    fn is_here(&mut self, key: u64) -> bool {
+    pub fn is_here(&mut self, key: u64) -> bool {
         self.follower.finds(key..key + 1).contains("Group")
     }
 
-    fn is_over(&self, reader: usize) -> bool {
+    pub fn is_over(&self, reader: usize) -> bool {
         self.follower.readers[reader].is_over
     }
 }
@@ -1160,7 +1160,7 @@ fn no_group_is_given_twice_as_ranges_change() {
 
 impl Talk {
     /// The publisher answers all ranges that it can.
-    fn answer(&mut self) {
+    pub fn answer(&mut self) {
         for sub in 0..self.subs() {
             for range in 0..self.asks(sub).len() {
                 let it = &self.world.publisher.subs[sub].ranges[range];
@@ -1176,7 +1176,7 @@ impl Talk {
     }
 
     /// Sends all that is asked for.
-    fn serve(&mut self) {
+    pub fn serve(&mut self) {
         for sub in 0..self.subs() {
             for key in 0..200 {
                 if self.world.publisher.groups.contains_key(&key)

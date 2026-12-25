@@ -1,0 +1,99 @@
+//! Sums up all that a script sees.
+
+use kuic_connection::types::{Address, Arrived, Ip};
+
+const SEED: u64 = 0xcbf2_9ce4_8422_2325;
+
+#[derive(Drop)]
+pub struct Hash {
+    pub value: u64,
+}
+
+impl Hash {
+    pub fn new() -> Hash {
+        Hash { value: SEED }
+    }
+
+    pub fn word(&mut self, word: u64) {
+        self.value = (self.value ^ word).wrapping_mul(0x100_0000_01b3);
+    }
+
+    pub fn flag(&mut self, flag: bool) {
+        self.word(if flag { 1 } else { 0 });
+    }
+
+    pub fn bytes(&mut self, bytes: &[u8]) {
+        self.word(bytes.len() as u64);
+        for byte in bytes {
+            self.word(*byte as u64);
+        }
+    }
+
+    pub fn some(&mut self, word: Option<u64>) {
+        match word {
+            Some(word) => {
+                self.word(2);
+                self.word(word);
+            }
+            None => self.word(3),
+        }
+    }
+
+    pub fn maybe(&mut self, bytes: Option<&[u8]>) {
+        match bytes {
+            Some(bytes) => {
+                self.word(2);
+                self.bytes(bytes);
+            }
+            None => self.word(3),
+        }
+    }
+
+    fn ip(&mut self, ip: Ip) {
+        match ip {
+            Ip::V4(ip) => self.bytes(&ip),
+            Ip::V6(ip) => self.bytes(&ip),
+        }
+    }
+
+    pub fn local(&mut self, local: Option<Ip>) {
+        match local {
+            Some(ip) => self.ip(ip),
+            None => self.word(3),
+        }
+    }
+
+    pub fn address(&mut self, at: Address) {
+        self.ip(at.ip);
+        self.word(at.port as u64);
+        self.word(at.scope as u64);
+    }
+
+    pub fn arrived(&mut self, it: &Arrived) {
+        self.address(it.remote);
+        self.local(it.local);
+        self.flag(it.mark.is_some());
+        self.word(it.at);
+        self.some(it.stamp);
+    }
+}
+
+pub fn pick(list: &[u64], at: u8) -> u64 {
+    match list.get(at as usize % list.len().max(1)) {
+        Some(it) => *it,
+        None => 0,
+    }
+}
+
+/// The same for a size, of which none is near 2^32.
+pub fn count(list: &[u64], at: u8) -> usize {
+    (pick(list, at) % (1 << 31)) as usize
+}
+
+/// The byte there, or 0 behind the end.
+pub fn at(bytes: &[u8], at: usize) -> u8 {
+    match bytes.get(at) {
+        Some(it) => *it,
+        None => 0,
+    }
+}

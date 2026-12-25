@@ -1,0 +1,103 @@
+//! Connection IDs, and the random numbers that they are made of.
+
+use crate::types::{Ids, Refused};
+use kuic_crypto::Chance;
+use kuic_fields::ConnectionId;
+use kuic_numbers::Random;
+use kuic_tokens::{HashedConnectionIdGenerator, RandomConnectionIdGenerator};
+
+pub fn word(chance: &mut Chance) -> u64 {
+    chance.random_to(u64::MAX)
+}
+
+fn half(chance: &mut Chance) -> u32 {
+    (word(chance) % (1 << 32)) as u32
+}
+
+/// 16 bytes, as a number.
+pub fn nonce(chance: &mut Chance) -> u128 {
+    let low = word(chance);
+    (word(chance) as u128) << 64 | low as u128
+}
+
+#[derive(Drop)]
+pub enum Generator {
+    Random {
+        it: RandomConnectionIdGenerator,
+        is_sharded: bool,
+    },
+    Keyed(HashedConnectionIdGenerator),
+}
+
+impl Generator {
+    pub fn new(ids: Ids) -> Result<Generator, Refused> {
+        match ids {
+            Ids::Random { len, shard } => {
+                if len > 20 {
+                    return Err(Refused::IdLength);
+                }
+                let mut it = RandomConnectionIdGenerator::new(len);
+                let Some(shard) = shard else { return Ok(Generator::Random { it, is_sharded: false }) };
+                if len < 4 || shard.index >= shard.count || shard.count > 256 || shard.generations == 0 || shard.count % shard.generations != 0 {
+                    return Err(Refused::Shard);
+                }
+                it.set_generations(shard.generations);
+                it.set_shard(shard.index, shard.count);
+                Ok(Generator::Random { it, is_sharded: true })
+            }
+            Ids::Keyed { key, legacy } => Ok(Generator::Keyed(HashedConnectionIdGenerator::new(key, legacy))),
+        }
+    }
+
+    /// Makes one of 1 to 4 random numbers. Another connection may have it already.
+    pub fn generate(&self, chance: &mut Chance) -> ConnectionId {
+        match self {
+            Generator::Random { it, is_sharded } => {
+                let mut bytes = [0; 20];
+                bytes[..8].copy_from_slice(&word(chance).to_le_bytes());
+                bytes[8..16].copy_from_slice(&word(chance).to_le_bytes());
+                bytes[16..].copy_from_slice(&half(chance).to_le_bytes());
+                let stride = if *is_sharded { half(chance) } else { 0 };
+                it.generate_cid(bytes, stride)
+            }
+            Generator::Keyed(it) => {
+                let [a, b, c, d, e, _, _, _] = word(chance).to_le_bytes();
+                it.generate_cid([a, b, c, d, e])
+            }
+        }
+    }
+
+    pub fn validate(&self, id: &ConnectionId) -> bool {
+        match self {
+            Generator::Random { it, .. } => it.validate(id),
+            Generator::Keyed(it) => it.validate(id),
+        }
+    }
+
+    /// How many bytes each has.
+    pub fn len(&self) -> usize
+        ensures { result ≤ 20 }
+    {
+        match self {
+            Generator::Random { it, .. } => it.cid_len(),
+            Generator::Keyed(it) => it.cid_len(),
+        }
+    }
+
+    /// Whether so many are more than all but 1 in `2^shift` that there can be. With more than 32 random bits, they never run out.
+    pub fn is_scarce(&self, held: u64, shift: u32) -> bool
+        requires { shift < 64 }
+    {
+        let bits = match self {
+            Generator::Random { it, .. } => it.entropy_bits(),
+            Generator::Keyed(it) => it.entropy_bits(),
+        };
+        if bits == 0 || bits > 32 {
+            return false;
+        }
+        let space = 1u64 << bits;
+        // With 2 or 4 of them, one stays free too.
+        let reserve = (space >> shift).max(1);
+        held > space.saturating_sub(reserve)
+    }
+}

@@ -1,0 +1,52 @@
+-- The toy key and signature do what a crypto provider has to.
+from RattleGenerated.Prelude use ThisTarget
+mod Toys ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_endpoint.crate.needs as needs
+from Prim.Native.Nat use ◌-◌
+from Rattle.core.specs.Lemmas.Auto use with_lists
+from Rattle.kuic_endpoint.specs use padding, signature
+from Rattle.kuic_endpoint.types use secret-Secret as Secret
+from Rattle.kuic_fields.specs.Lemmas.Lists use splits
+from Rattle.kuic_provider.specs use signature_length
+from RattleGenerated.Prelude use Bool, List, drop, false, length, refl, take, true, ℕ, ◌+◌, ◌++◌, ◌≡◌
+from native.List use length-append, length-take_of_le, replicate, take-append-drop
+from std.Path use ap, sym, ◌∙◌
+
+ends : (all plain nonce : List ℕ) (len : ℕ) → all ≡ plain ++ nonce → length nonce ≡ 16 → len ≡ length all - 16
+    → (take len all ≡ plain) × (drop len all ≡ nonce)
+ends all plain nonce len is sized at =
+    let both = splits len all plain nonce is (omega (ap length is, length-append plain nonce, sized, at)) in
+    (both.0, both.1)
+
+pub secret-open-returns-then-not-eq-clause-opens {𝓁} : needs.secret-open-returns-then-not-eq-clause-opens-goal {𝓁}
+secret-open-returns-then-not-eq-clause-opens known plain is =
+    let both = ends known.args.data.old plain known.args.nonce.now known.in-Some.field-0 is known.requires (grind (known.len.ensures.value, known.checked_sub-len.ensures.value, known.in-Some.is)) in
+    let same : known.index.result.now ≡ known.args.nonce.now = known.index.ensures.value ∙ ap (drop known.in-Some.field-0) known.deref.ensures.value ∙ both.1 in
+    absurd (grind (with_lists, same, known.eq.ensures.value, known.if-not-eq.is))
+
+pub secret-open-returns-clause-own {𝓁} : needs.secret-open-returns-clause-own-goal {𝓁}
+secret-open-returns-clause-own known is =
+    let same : known.index.result.now ≡ known.args.nonce.now = grind (with_lists, known.eq.ensures.value, known.if-not-eq.is) in
+    let back : drop known.in-Some.field-0 known.args.data.old ≡ known.args.nonce.now = ap (drop known.in-Some.field-0) (sym known.deref.ensures.value) ∙ sym known.index.ensures.value ∙ same in
+    sym (take-append-drop known.in-Some.field-0 known.args.data.old) ∙ ap (λ l. l ++ drop known.in-Some.field-0 known.args.data.old) (sym known.truncate.ensures.keeps) ∙ ap (λ l. known.args.data.new ++ l) back
+
+pub secret-open-returns-clause-opens {𝓁} : needs.secret-open-returns-clause-opens-goal {𝓁}
+secret-open-returns-clause-opens known plain is =
+    let both = ends known.args.data.old plain known.args.nonce.now known.in-Some.field-0 is known.requires (grind (known.len.ensures.value, known.checked_sub-len.ensures.value, known.in-Some.is)) in
+    (refl, known.truncate.ensures.keeps ∙ both.0)
+
+long : (text : List ℕ) → length (take 32 (text ++ padding)) ≡ 32
+unfolding replicate
+long text = length-take_of_le 32 (text ++ padding) (omega (length-append text padding))
+
+pub signs : (key : Secret) (text : List ℕ) → length (signature key text) ≡ 32
+signs Secret.Toy text = long text
+signs (Secret.Foreign id) text = signature_length id text
+
+pub secret-impl-HmacKey-for-Secret-signature_len-returns {𝓁} : needs.secret-impl-HmacKey-for-Secret-signature_len-returns-goal {𝓁}
+secret-impl-HmacKey-for-Secret-signature_len-returns known = record { value = (omega, omega); sized = signs known.args.self.now }
+
+pub secret-start-returns {𝓁} : needs.secret-start-returns-goal {𝓁}
+unfolding replicate
+secret-start-returns known = grind (known.truncate.ensures.keeps, known.extend_from_copies-2.ensures.value, known.extend_from_copies.ensures.value, known.new-all.ensures.value)

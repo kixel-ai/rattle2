@@ -176,6 +176,14 @@ mod _ {𝓁} ⦃the-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}�
       | inr way ↦ subst (λ it. Moves (at known.args.self.old.peers other) (at it.peers other)) (sym way.end-self) (stays (at known.args.self.old.peers other))
     ]
 
+  pub dials-impl-Dials-D-lost-returns-clause-wishes : needs.dials-impl-Dials-D-lost-returns-clause-wishes-goal {𝓁}
+  dials-impl-Dials-D-lost-returns-clause-wishes _ known thaws other = elim known.if-not-is_frozen.branch [
+      | inl way ↦
+        one_wishes known.args.peer other Found None (at known.args.self.old.peers) (at known.args.self.new.peers)
+          way.turn.ensures.turned (way.turn.ensures.others other)
+      | inr way ↦ absurd (grind only (way.if-not-is_frozen.is, thaws))
+    ]
+
   marks : {D : Type 0} (peer other : List ℕ) (number : ℕ) (old new : Names (Entry D)) (got : Option (MutValue (Entry D)))
       → (got ≡ None → (at old peer ≡ None) × (new ≡ old))
       → ((it : MutValue (Entry D)) → got ≡ Some it → (Some it.new ≡ marked number (Some it.old)) × (at old peer ≡ Some it.old)

@@ -2,6 +2,6 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.kuic_provider.specs use stub_is_right, stub_opens
+from Rattle.kuic_provider.specs use stub_is_right, stub_opens, stub_sealed, stub_signature
 
-pub ruleset default_tactic = (auto, stub_is_right, stub_opens)
+pub ruleset default_tactic = (auto, stub_is_right, stub_opens, stub_sealed, stub_signature)

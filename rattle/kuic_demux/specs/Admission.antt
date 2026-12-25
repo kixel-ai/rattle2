@@ -1,0 +1,22 @@
+-- What the phases of `admission.rt` mean.
+from Rattle.kuic_demux.types use admission-Phase as Phase
+from std.Bool use Bool, false, true
+
+abbrev pub refuses : Phase → Bool
+refuses Phase.Open = false
+refuses Phase.Draining = false
+refuses Phase.Stopped = true
+refuses (Phase.Closed _) = true
+
+-- Whether it closes when the last connection leaves.
+abbrev pub ends : Phase → Bool
+ends Phase.Open = false
+ends Phase.Draining = true
+ends Phase.Stopped = true
+ends (Phase.Closed _) = true
+
+abbrev pub is_closed : Phase → Bool
+is_closed Phase.Open = false
+is_closed Phase.Draining = false
+is_closed Phase.Stopped = false
+is_closed (Phase.Closed _) = true

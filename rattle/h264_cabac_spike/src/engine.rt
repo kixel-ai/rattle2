@@ -13,7 +13,8 @@ const FAR: u64 = 1 << 60;
 /// The arithmetic decoding engine over the data of a slice, between two bins.
 ///
 /// It has no way to go on after [`Terminated::End`], which `terminate` gives instead of an engine: 9.3.1.2 then needs a new one.
-#[derive(Clone, Copy, Drop)]
+/// So that no caller keeps the old one, it isn't `Clone`.
+#[derive(Drop)]
 pub struct Engine<'a> {
     data: &'a [u8],
     /// The byte after the last one that `bits` counts. Zeros follow the data.
@@ -57,7 +58,7 @@ impl Context {
 }
 
 /// What the bin of `end_of_slice_flag` or of an `mb_type` of `I_PCM` leaves.
-#[derive(Clone, Copy, Drop)]
+#[derive(Drop)]
 pub enum Terminated<'a> {
     /// The bin was 0, and the engine goes on.
     Next(Engine<'a>),
@@ -184,9 +185,9 @@ impl<'a> Engine<'a> {
 
     /// Renormalizes (9.3.3.2.2) at once: as many steps as `range` has zeros before it, and never over 7.
     #[inline(always)]
-    fn shifted(self, value: u64, range: u64) -> Engine<'a>
-        requires { (8 ≤ self.bits) × (2 ^ 56 ≤ range) × (range % 2 ^ 55 ≡ 0) × (value < range) × (range < 2 ^ 64) }
-        ensures { (specs.range result ≡ specs.renormalized (range / 2 ^ 55)) × (specs.consumed result ≡ specs.consumed self + specs.steps (range / 2 ^ 55)) }
+    fn shifted(&self, value: u64, range: u64) -> Engine<'a>
+        requires { (8 ≤ self.now.bits) × (2 ^ 56 ≤ range) × (range % 2 ^ 55 ≡ 0) × (value < range) × (range < 2 ^ 64) }
+        ensures { (specs.range result ≡ specs.renormalized (range / 2 ^ 55)) × (specs.consumed result ≡ specs.consumed self.now + specs.steps (range / 2 ^ 55)) }
     {
         let shift = range.leading_zeros();
         Engine {
@@ -225,12 +226,13 @@ impl<'a> Engine<'a> {
         }
         ensures ends { (consumed : _) → result ≡ types.End consumed → (specs.range self - 2 ≤ specs.offset self) × (consumed ≡ specs.consumed self) }
     {
+        let consumed = self.consumed();
         let mut it = self;
         if it.bits < 8 {
             it.refill();
         }
         let range = it.range - (2 << ALIGN);
-        if it.value >= range { Terminated::End(self.consumed()) } else { Terminated::Next(it.shifted(it.value, range)) }
+        if it.value >= range { Terminated::End(consumed) } else { Terminated::Next(it.shifted(it.value, range)) }
     }
 
     /// The suffix of order `k` of a UEGk code (9.3.2.3), in bypass bins. It is `None` for one with a 1 at 2^16 or more, and

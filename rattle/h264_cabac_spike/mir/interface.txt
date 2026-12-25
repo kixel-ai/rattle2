@@ -9,9 +9,8 @@ public_type h264_cabac_spike::engine::Engine {
     doc The arithmetic decoding engine over the data of a slice, between two bins.
     doc
     doc It has no way to go on after [`Terminated::End`], which `terminate` gives instead of an engine: 9.3.1.2 then needs a new one.
+    doc So that no caller keeps the old one, it isn't `Clone`.
     lifetime "'a"
-    derive "Clone"
-    derive "Copy"
     derive "Drop"
     field "data" "&'a [u8]" private
     field "pos" "u64" private invariant
@@ -29,7 +28,6 @@ public_type h264_cabac_spike::engine::Engine {
     ghost "near"
     send
     sync
-    implements "Clone"
     drop "h264_cabac_spike::engine::Engine::impl-Drop::drop"
 }
 public_type h264_cabac_spike::engine::Context {
@@ -63,8 +61,6 @@ public_fn "h264_cabac_spike::engine::impl-Context::state" {
 public_type h264_cabac_spike::engine::Terminated {
     doc What the bin of `end_of_slice_flag` or of an `mb_type` of `I_PCM` leaves.
     lifetime "'a"
-    derive "Clone"
-    derive "Copy"
     derive "Drop"
     enum
     variant "Next" tuple
@@ -75,7 +71,6 @@ public_type h264_cabac_spike::engine::Terminated {
     field "0" "u64" private
     send
     sync
-    implements "Clone"
     drop "h264_cabac_spike::engine::Terminated::impl-Drop::drop"
 }
 public_fn "h264_cabac_spike::engine::impl-Engine-a::start" {

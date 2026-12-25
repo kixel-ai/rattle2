@@ -4469,9 +4469,9 @@ A spike of whether Rattle can hold the decoder of [`kodecs-h264`](https://github
 | Luma and chroma give exactly [the standard's equations](rattle/h264_mc_spike/specs/Lib.antt) (8.4.2.2, for all sizes and fractions, put or averaged), and write nothing else. The kernels with vectors and those of one sample at a time have the same contract, so they are equal, and take the same blocks | **Proven** |
 | A CABAC decision gives the bin, the next context and the range of [tables 9-44 and 9-45](rattle/h264_cabac_spike/specs/Lib.antt) | **Proven.** Which `codIOffset` comes next, and the values of `bypass` and `exp_golomb`, are **tested** |
 | `codIRange` is 256 to 511 and above `codIOffset` between any two bins. A decision takes at most 7 bits to renormalize, and a bypass bin 1 | **Proven** |
-| After `terminate` gives 1 there is no engine to decode with, until a new one starts, as after an `I_PCM` | **Proven** by its type: it takes the engine, and gives one back only for a 0 |
+| After `terminate` gives 1 there is no engine to decode with, until a new one starts, as after an `I_PCM` | Checked by the types of Rattle's compiler: it takes the engine, which has no copies, and gives one back only for a 0 |
 | Both answer as kodecs' own do | **Tested** by `just parity h264_mc_spike h264_cabac_spike`, on 100,000 random blocks with each of kodecs' sets of kernels, its scalar one included, and on 100,000 random scripts of bins |
-| kodecs-h264 decodes the same with our engine in it | **Tested** by [`just h264-cabac`](generated/h264_cabac_spike/kodecs.sh): its unit tests, and all 99 conformance streams of ITU-T H.264.1, in debug, release and AddressSanitizer |
+| kodecs-h264 decodes the same with our engine in it | **Tested** by [`just h264-cabac`](generated/h264_cabac_spike/kodecs.sh): its unit tests, and all 99 conformance streams of ITU-T H.264.1, in debug, release and AddressSanitizer. For that, kodecs borrows the engine where it copied its own |
 
 **The Rust is tested**, not proven: it gives what Rattle's interpreter and kodecs recorded in debug, release, AddressSanitizer, wasm32 and armv7, and the kernels also with SSE2, AVX2, NEON, `simd128` and no vectors. Miri takes some of the inputs. Once, those tests saw each of six mistakes planted in the translator.
 
@@ -4483,11 +4483,11 @@ Port over kodecs' `unsafe` intrinsics or assembly, so below 1 is faster. Each is
 | Luma, 8 wide | 0.76 | 0.92 | 0.71 | 0.94 | 1.21 |
 | Luma, 4 wide | 0.83 | 0.96 | 0.89 | 1.07 | 1.43 |
 | Chroma, 8 / 4 / 2 wide | 0.91 / 1.07 / 1.27 | 1.05 / 1.21 / 1.36 | 1.58 / 1.98 / 2.21 | 2.68 / 3.28 / 2.85 | 1.42 / 2.03 / 1.98 |
-| CABAC: decisions | 1.00 | 0.98 | | | 1.01 |
-| CABAC: bypass bins | 1.00 | 0.99 | | | 1.00 |
-| CABAC: both, with `terminate` | 0.89 | 0.85 | | | 0.62 |
+| CABAC: decisions | 1.00 | 1.01 | | | 1.00 |
+| CABAC: bypass bins | 0.87 | 0.98 | | | 0.98 |
+| CABAC: both, with `terminate` | 0.87 | 0.87 | | | 0.61 |
 
-`just rs-bench h264_mc_spike h264_cabac_spike` repeats them, and `--wall` takes the time: here on a shared x86-64 desktop, the least of two runs, and on a shared Neoverse V3, where two runs differed by under 2% for most. AVX2 is beside what kodecs picks there, its assembly for 16-wide luma. For chroma, kodecs' SSE2 column is safe Rust that LLVM vectorizes, as it has no SSE2 kernel. CABAC has no vectors, so its first two columns are plain x86-64. On wasm32 with `simd128`, in wasmtime, kodecs has no kernels by hand. Beside its safe Rust, motion takes 0.91 of the time, from 0.29 for diagonal luma to 2.4 for a copy, and CABAC 1.08. None of this is a threshold.
+`just rs-bench h264_mc_spike h264_cabac_spike` repeats them, and `--wall` takes the time: here on a shared x86-64 desktop, the least of two runs, and on a shared Neoverse V3, where two runs differed by under 2% for most. AVX2 is beside what kodecs picks there, its assembly for 16-wide luma. For chroma, kodecs' SSE2 column is safe Rust that LLVM vectorizes, as it has no SSE2 kernel. CABAC has no vectors, so its first two columns are plain x86-64. On wasm32 with `simd128`, in wasmtime, kodecs has no kernels by hand. Beside its safe Rust, motion takes 0.92 of the time, from 0.29 for diagonal luma to 2.4 for a copy, and CABAC 1.07. None of this is a threshold.
 
 - **Chroma is behind since kodecs filters both planes in one vector**, and ours takes a call for each. A kernel for both would need a new contract, and no new operation.
 - **NEON is behind for want of two operations.** `mir2rs` refuses no operation that these kernels use, but [`narrow`](mir2rs/src/simd.rs) writes `vuzp1q_u8`, so LLVM can't merge the clamp before it, and where kodecs has one `sqrshrun`, ours has `add`, `sshr`, `smax`, `smin` and `uzp1`. The least addition is to translate `cast` of `simd_max(0).simd_min(255)` as one step (`vqmovun_s16`, `packus`, `i8x16.narrow_i16x8_u`), and `(a + b + 1) >> 1` of widened bytes as `vrhaddq_u8`, `pavgb` or `i8x16.avgr_u`. On 16 lanes, LLVM finds the latter only for each half.

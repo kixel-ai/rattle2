@@ -8,7 +8,7 @@ use kuic_core::{Common, Core};
 use kuic_probe::BandwidthProbe;
 use qmux_order::Wake;
 use kuic_fields::{PathId, PathStatus};
-use kuic_frame::{Code, TransportError};
+use kuic_frame::{Code, Frame, TransportError};
 use kuic_keys::OpenKey;
 use kuic_loss::Shared;
 use kuic_packet::{HeaderKey, PacketKey};
@@ -168,6 +168,11 @@ impl Many {
         self.paths.get() as u64
     }
 
+    /// A frame came.
+    pub fn count(&mut self, frame: &Frame<'_>) {
+        self.received.record(frame);
+    }
+
     /// How many frames about paths were sent, and how many were received.
     pub fn stats(&self) -> (&PathFrameStats, &PathFrameStats) {
         (&self.sent, &self.received)
@@ -184,6 +189,7 @@ impl Many {
     pub(crate) fn collect<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>)
         ensures lasts { core_specs.Continues core.old core.new }
         ensures waits { Waits core.old.life core.new.life }
+        ensures life { core.new.life ≡ core.old.life }
         ensures rest { self.new ≡ record self.old { events = self.new.events } }
     {
         self.take(core.ids_mut().take_events());
@@ -201,6 +207,7 @@ impl Many {
     pub fn go<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>, path: PathId) -> bool
         ensures lasts { core_specs.Continues core.old core.new }
         ensures waits { Waits core.old.life core.new.life }
+        ensures life { core.new.life ≡ core.old.life }
         ensures at { result ≡ true → core.new.route.id.field-0 ≡ path.field-0 }
     {
         self.collect(core);
@@ -211,6 +218,7 @@ impl Many {
     pub fn home<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>)
         ensures lasts { core_specs.Continues core.old core.new }
         ensures waits { Waits core.old.life core.new.life }
+        ensures life { core.new.life ≡ core.old.life }
     {
         let to = core.carrier();
         self.go(core, to);
@@ -265,7 +273,7 @@ impl Many {
     }
 
     /// The path that a frame names. It has to be one that we allow (RFC 10069, section 4).
-    pub(crate) fn named<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&self, core: &Core<C, H, S, O>, path: VarInt) -> Result<PathId, TransportError> {
+    pub fn named<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&self, core: &Core<C, H, S, O>, path: VarInt) -> Result<PathId, TransportError> {
         match PathId::from_varint(path) {
             Some(it) if it.0 <= core.ledger().through().0 => Ok(it),
             _ => Err(violation("path ID above the limit")),

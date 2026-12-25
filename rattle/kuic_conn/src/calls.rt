@@ -4,30 +4,40 @@ use kio::clock::Instant;
 use kongest::Controller;
 use kuic_base::varint::VarInt;
 use kuic_core::{Header, Lent};
-use kuic_fields::Dir;
+use kuic_fields::{Dir, PathId, PathStatus};
 use kuic_frame::TransportError;
 use kuic_frames_out::Tokens;
 use kuic_handshake::Session;
 use kuic_keys::OpenKey;
 use kuic_life::{Due, Lost};
+use kuic_multipath::{Env, Open, OpenError};
 use kuic_numbers::Random;
 use kuic_packet::{HeaderKey, PacketKey};
 use kuic_packets_out::Transmit;
 use kuic_resend::IssuedCid;
-use kuic_route::Around;
+use kuic_route::{Around, Silence};
 use kuic_route::moves::Controllers;
 use kuic_settings::{Bucket, Limits, LimitsError, Rate};
 use kuic_stream_state::StreamsState;
-use kuic_timing::{Timer, earlier};
+use kuic_timing::{PathTimer, Timer, earlier};
 use qmux_order::Wake;
 
-use crate::conn::{Connection, Event};
+use crate::conn::{Connection, Event, env};
 
 ghost { use Rattle.kuic_core.specs as core_specs };
 ghost { from Rattle.kuic_life.specs use Later };
 ghost { from Rattle.kuic_life.types use lost-Lost as Lost };
 ghost { from Rattle.kuic_probe.specs use resumes };
 ghost { from Rattle.kuic_timing.specs use IsFirst, earlier, owes_close, rank };
+
+/// Datagrams that are to go, and where they leave.
+#[derive(Copy, Clone)]
+pub struct Sent {
+    pub transmit: Transmit,
+    pub path: PathId,
+    /// What [`Open`] calls the socket. None is where the connection began.
+    pub socket: Option<u32>,
+}
 
 fn is_due(at: Option<Instant>, now: Instant) -> bool {
     match at {
@@ -43,12 +53,13 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// When to call [`Self::on_timeout`] next.
     ///
-    /// It's the first deadline of its life, its path, its keys and IDs, and, while it's open, of the credit that it gives and of its probe.
+    /// It's the first deadline of its life, its paths, its keys and IDs, and, while it's open, of the credit that it gives and of its probe.
     pub fn next_timeout(&self) -> Option<Instant>
         ensures {
-            (path own credit : _) × IsFirst self.now.core.route.path.timers.table.deadlines path × IsFirst self.now.timers.table.deadlines own
+            (path rest own credit : _) × IsFirst self.now.core.route.path.timers.table.deadlines path × IsFirst self.now.timers.table.deadlines own
+              × (self.now.core.others ≡ [] → self.now.core.route.more ≡ None → rest ≡ None)
               × (let life = self.now.core.life in
-                let always = earlier (earlier (earlier (earlier life.idle life.close) life.stale) path) own in
+                let always = earlier (earlier (earlier (earlier (earlier life.idle life.close) life.stale) path) rest) own in
                 result ≡ cond (leb 2 (rank life.state.phase)) always (earlier always (earlier credit (resumes self.now.probe.phase))))
         }
     {
@@ -72,6 +83,32 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         }
         self.probe.handle_timeout(now);
         // A connection that is over needs nothing else.
+        if self.core.life().is_idle(now) {
+            self.on_life(now);
+        }
+        self.on_paths(now);
+        if self.takes(Timer::KeyDiscard, now) {
+            self.core.forget_prev();
+        }
+        if self.takes(Timer::PushNewCid, now) {
+            self.on_ids_expired(now);
+        }
+        // Whoever these held back asks again.
+        self.takes(Timer::Pacing, now);
+        self.takes(Timer::KeepAliveProbe, now);
+        self.on_life(now);
+        self.forget_retired();
+        self.parts.streams.settle_grants(now);
+        self.observe(now);
+    }
+
+    /// The timers of the whole connection.
+    fn on_life(&mut self, now: Instant)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures waits { specs.Waits self.old.core.life self.new.core.life }
+        ensures done { Later self.new.core.life.idle now × Later self.new.core.life.close now × Later self.new.core.life.stale now }
+    {
         'life: while let Some(due) = self.core.on_life_timeout(now, &self.parts.frequency) {
             match due {
                 Due::Ended => self.silence(now),
@@ -80,27 +117,61 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             }
         }
         self.tell_end();
+    }
+
+    /// The timers of each path.
+    fn on_paths(&mut self, now: Instant)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures waits { specs.Waits self.old.core.life self.new.core.life }
+    {
+        let Some(many) = self.many.as_deref_mut() else {
+            self.on_path_timer(PathTimer::LossDetection, now);
+            self.on_path_timer(PathTimer::PathValidation, now);
+            self.on_path_timer(PathTimer::KeepAlive, now);
+            self.on_path_timer(PathTimer::MaxAckDelay, now);
+            return;
+        };
+        if let Err(error) = many.on_timeout(&mut self.core, &mut env!(self, now)) {
+            self.end(now, Lost::Fault(error));
+        }
+    }
+
+    /// A timer of the only path.
+    fn on_path_timer(&mut self, timer: PathTimer, now: Instant)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures life { self.new.core.life ≡ self.old.core.life }
+    {
         let (max_udp_payload, limits) = (self.names.max_udp_payload(), self.names.limits());
         let mut around = Around { random: &mut self.random, controllers: &mut self.controllers, max_udp_payload, limits };
-        let fired = self.core.on_timeout(now, &mut self.parts.shared(), &mut around);
-        if fired.shrank || fired.validated {
+        let fired = self.core.on_timeout(timer, now, &mut self.parts.shared(), &mut around);
+        if !fired.is_due {
+            return;
+        }
+        let is_validated = fired.validation == Some(Silence::Small);
+        if fired.shrank || is_validated {
             self.drop_oversized();
         }
-        if fired.validated {
+        if is_validated {
             self.report_address();
         }
-        if self.takes(Timer::KeyDiscard, now) {
-            self.core.forget_prev();
+        if timer == PathTimer::LossDetection {
+            // A loss shrinks the window that the request goes by.
+            self.check_frequency();
         }
-        if self.takes(Timer::PushNewCid, now) {
-            self.core.ids_mut().on_ids_expired(now, &mut self.timers);
+    }
+
+    /// Our oldest IDs are to be replaced.
+    fn on_ids_expired(&mut self, now: Instant)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures waits { specs.Waits self.old.core.life self.new.core.life }
+    {
+        match self.many.as_deref_mut() {
+            Some(many) => many.on_ids_expired(&mut self.core, &mut env!(self, now)),
+            None => self.core.ids_mut().on_ids_expired(now, &mut self.timers),
         }
-        // Whoever these held back asks again.
-        self.takes(Timer::Pacing, now);
-        self.takes(Timer::KeepAliveProbe, now);
-        self.core.route().ids.forget_retired(&mut self.parts.packets.data.pending);
-        self.parts.streams.settle_grants(now);
-        self.observe(now);
     }
 
     fn takes(&mut self, timer: Timer, now: Instant) -> bool
@@ -117,7 +188,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     // ---- Sending
 
     /// Fills `out` with datagrams for one address, at most `datagrams` of them. Ask again until there are none.
-    pub fn transmit(&mut self, now: Instant, datagrams: usize, out: &mut Vec<u8>) -> Option<Transmit>
+    pub fn transmit(&mut self, now: Instant, datagrams: usize, out: &mut Vec<u8>) -> Option<Sent>
         ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures silent { 2 ≤ rank self.old.core.life.state.phase → owes_close self.old.core.life.state.phase ≡ false → (result ≡ None) × (out.new ≡ []) × (self.new ≡ self.old) }
     {
@@ -127,9 +198,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             return None;
         }
         let was_closed = state.is_closed();
-        let (transmit, fault) = self.send(now, datagrams, out);
-        if !fault || was_closed || transmit.is_some() {
-            return transmit;
+        let (sent, fault) = self.send(now, datagrams, out);
+        if !fault || was_closed || sent.is_some() {
+            return sent;
         }
         // The connection just closed, which the peer should hear.
         if !self.core.life().state().owes_close() {
@@ -139,17 +210,67 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     }
 
     /// Sends once, and says whether that couldn't go on.
-    fn send(&mut self, now: Instant, datagrams: usize, out: &mut Vec<u8>) -> (Option<Transmit>, bool)
+    fn send(&mut self, now: Instant, datagrams: usize, out: &mut Vec<u8>) -> (Option<Sent>, bool)
         ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
         let is_full = self.parts.streams.prepare_transmit(now);
         // What sending finds held back is a new wait.
         self.observe(now);
+        if self.many.is_some() {
+            self.forget_stale();
+            if !self.core.is_closed() {
+                let (sent, fault) = self.send_owed(now, datagrams, is_full, out);
+                if fault || sent.is_some() {
+                    return (sent, fault);
+                }
+            }
+            // If the last usable path was abandoned, the data waits for an ID.
+            if self.core.route().id.0 != 0 && !self.core.sends() {
+                out.clear();
+                return (None, false);
+            }
+        }
+        self.send_here(now, datagrams, is_full, out)
+    }
+
+    /// Drops the frames that no path needs any more.
+    fn forget_stale(&mut self)
+        ensures core { self.new.core ≡ self.old.core }
+    {
+        self.forget_retired();
+        if let Some(many) = self.many.as_deref() {
+            many.forget_stale(&self.core, &mut self.parts.packets.data.pending);
+        }
+    }
+
+    /// The paths without the data send only frames of their own, such as a challenge. So they go first, and the data can't starve them.
+    fn send_owed(&mut self, now: Instant, datagrams: usize, is_full: bool, out: &mut Vec<u8>) -> (Option<Sent>, bool)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+    {
+        let mut at = None;
+        'paths: while let Some(path) = self.core.owing(at) {
+            at = Some(path);
+            if self.go(path) {
+                let (sent, fault) = self.send_here(now, datagrams, is_full, out);
+                self.go_home();
+                if fault || sent.is_some() {
+                    return (sent, fault);
+                }
+            }
+        }
+        (None, false)
+    }
+
+    /// Sends on the path in use.
+    fn send_here(&mut self, now: Instant, datagrams: usize, is_full: bool, out: &mut Vec<u8>) -> (Option<Sent>, bool)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+    {
         let (grease, limits) = match &self.names.peer {
             Some(peer) => (peer.grease, peer.frequency),
             None => (false, None),
         };
         let header = Header { src_cid: self.names.ours, token: &self.names.token, version: self.names.version, grease, spins: self.names.spins };
+        let (phase, asked) = (self.core.phase(), self.parts.frequency.sequence());
         let lent = Lent {
             shared: self.parts.shared(),
             limits,
@@ -162,26 +283,52 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             timers: &mut self.timers,
             rate: self.rate.as_mut(),
             udp: &mut self.stats.sent,
+            common: match self.many.as_deref_mut() {
+                Some(many) => Some(many.common()),
+                None => None,
+            },
         };
         let outcome = self.core.transmit(now, &header, datagrams, is_full, lent, out);
-        let Some(fault) = outcome.fault else { return (outcome.transmit, false) };
+        let sent = match outcome.transmit {
+            Some(transmit) => {
+                let route = self.core.route();
+                let socket = match route.more.as_deref() {
+                    Some(more) => more.socket,
+                    None => None,
+                };
+                Some(Sent { transmit, path: route.id, socket })
+            }
+            None => None,
+        };
+        if let Some(many) = self.many.as_deref_mut() {
+            many.on_sent(&mut self.core, &self.parts.frequency, asked);
+            if self.core.phase() != phase {
+                many.forget_phases(&mut self.core);
+            }
+        }
+        let Some(fault) = outcome.fault else { return (sent, false) };
         let (code, reason) = fault.reason();
         self.end(now, Lost::Fault(TransportError::new(code, reason)));
         if fault.is_fatal() {
             // No key may seal a close either.
             self.core.give_up_close();
         }
-        (outcome.transmit, true)
+        (sent, true)
     }
 
     // ---- The endpoint
 
     /// Our IDs that [`NeedIds`](kuic_route::Event::NeedIds) asked for, of which there were `asked`.
-    pub fn on_new_ids(&mut self, asked: u32, ids: &[IssuedCid], now: Instant)
+    pub fn on_new_ids(&mut self, path: PathId, asked: u32, ids: &[IssuedCid], now: Instant)
         ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
-        if !self.core.is_closed() {
-            self.core.ids_mut().on_new_ids(asked, ids, now, &mut self.parts.packets.data.pending, &mut self.timers);
+        match self.many.as_deref_mut() {
+            Some(many) => many.on_new_ids(&mut self.core, &mut env!(self, now), path, asked, ids),
+            None => {
+                if !self.core.is_closed() && path.0 == 0 {
+                    self.core.ids_mut().on_new_ids(asked, ids, now, &mut self.parts.packets.data.pending, &mut self.timers);
+                }
+            }
         }
     }
 
@@ -192,7 +339,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         if self.core.is_closed() {
             return;
         }
-        self.core.ids_mut().switch_id_if_room(&mut self.parts.packets.data.pending, 1);
+        let paths = self.paths();
+        self.core.ids_mut().switch_id_if_room(&mut self.parts.packets.data.pending, paths);
         self.ping();
     }
 
@@ -239,7 +387,11 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     pub fn update_keys(&mut self) -> bool
         ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
-        self.core.life().state().is_established() && self.core.update_keys(&mut self.session)
+        let changes = self.core.life().state().is_established() && self.core.update_keys(&mut self.session);
+        if changes && let Some(many) = self.many.as_deref_mut() {
+            many.forget_phases(&mut self.core);
+        }
+        changes
     }
 
     /// Queues a datagram, for which others that wait may go. Says whether it's still there after that, or None if it's too long for the path,
@@ -285,6 +437,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         }
         if let Some(interval) = limits.ping_interval {
             self.core.set_ping_interval(interval, &self.parts.frequency);
+            if let Some(many) = self.many.as_deref_mut() {
+                many.arm_keep_alive(&mut self.core, &self.parts.frequency);
+            }
         }
         self.parts.streams.waits.wake_for(Wake::Transmit);
         Ok(())
@@ -295,10 +450,62 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
         self.controllers = controllers;
-        self.core.set_congestion(now, &self.parts.frequency, &mut self.random, &mut self.controllers);
+        match self.many.as_deref_mut() {
+            Some(many) => many.set_congestion(&mut self.core, &mut env!(self, now)),
+            None => self.core.set_congestion(now, &self.parts.frequency, &mut self.random, &mut self.controllers),
+        }
         self.probe.restart();
         // The new window and pacer may let go what the old ones held back.
         self.parts.streams.waits.wake_for(Wake::Transmit);
+    }
+
+    /// Opens a path, which gets the lowest number that neither end used. It sends nothing until the handshake is confirmed and the peer gives
+    /// an ID for it, and has the data once it's the best.
+    pub fn open_path(&mut self, now: Instant, open: Open) -> Result<PathId, OpenError>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures waits { specs.Waits self.old.core.life self.new.core.life }
+    {
+        if self.core.is_closed() {
+            return Err(OpenError::Lost);
+        }
+        let is_fixed = match &self.names.peer {
+            Some(peer) => peer.is_fixed,
+            None => false,
+        };
+        let is_client = self.is_client();
+        let Some(many) = self.many.as_deref_mut() else { return Err(OpenError::NotNegotiated) };
+        if !is_client {
+            return Err(OpenError::NotClient);
+        }
+        many.open(&mut self.core, &mut env!(self, now), open, is_fixed)
+    }
+
+    /// Abandons a path if another can take over, and tells the peer. What it had in flight goes on the others.
+    pub fn abandon_path(&mut self, now: Instant, path: PathId) -> Result<(), OpenError>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures waits { specs.Waits self.old.core.life self.new.core.life }
+    {
+        if self.core.is_closed() {
+            return Err(OpenError::Lost);
+        }
+        match self.many.as_deref_mut() {
+            Some(many) => many.leave(&mut self.core, &mut env!(self, now), path),
+            None => Err(if path.0 == 0 { OpenError::Last } else { OpenError::Unknown }),
+        }
+    }
+
+    /// Tells the peer how we want a path used. One that either end calls a backup has the data only while no other answers.
+    pub fn set_path_status(&mut self, now: Instant, path: PathId, status: PathStatus) -> Result<(), OpenError>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures waits { specs.Waits self.old.core.life self.new.core.life }
+    {
+        if self.core.is_closed() {
+            return Err(OpenError::Lost);
+        }
+        match self.many.as_deref_mut() {
+            Some(many) => many.set_status(&mut self.core, &mut env!(self, now), path, status),
+            None => Err(OpenError::NotNegotiated),
+        }
     }
 
     /// Fills what the application leaves of this rate, in bytes a second, with data that is in flight, while the controller looks for more.

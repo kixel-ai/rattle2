@@ -3,12 +3,13 @@
 use kio::clock::Instant;
 use kongest::Controller;
 use kuic_core::Opening;
-use kuic_fields::{ConnectionId, Side};
+use kuic_fields::{ConnectionId, PathId, Side};
 use kuic_frame::{Close, Frame, TransportError};
 use kuic_frames_out::Tokens;
 use kuic_handshake::{Session, is_same};
 use kuic_keys::OpenKey;
 use kuic_life::Lost;
+use kuic_multipath::Env;
 use kuic_numbers::Random;
 use kuic_packet::{FixedLength, HeaderKey, PacketKey, SpaceId};
 use kuic_packets_in::{Arrived, DataPacket, Datagram, HandshakeFrame, HandshakePacket, Sealed, Step};
@@ -16,7 +17,7 @@ use kuic_route::Around;
 use kuic_route::moves::Controllers;
 use qmux_order::Wake;
 
-use crate::conn::Connection;
+use crate::conn::{Connection, env};
 
 ghost { use Rattle.kuic_core.specs as core_specs };
 
@@ -39,8 +40,8 @@ fn follows(first: &mut Option<ConnectionId>, cid: ConnectionId) -> bool
 impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: Session<H, S, O> + Drop, R: Random + Drop, T: Tokens + Drop, F: Controllers<C> + Drop>
     Connection<C, H, S, O, N, R, T, F>
 {
-    /// Takes a datagram that came to one of our IDs, and reads it in place.
-    pub fn on_datagram(&mut self, bytes: &mut [u8], arrived: Arrived)
+    /// Takes a datagram that came to one of our IDs for a path, and reads it in place.
+    pub fn on_datagram(&mut self, path: PathId, bytes: &mut [u8], arrived: Arrived)
         ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures heard { specs.Hears self.old self.new }
     {
@@ -50,9 +51,84 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             self.on_timeout(now);
             return;
         }
-        if arrived.remote != self.core.route().path.data.remote && !self.names.may_move {
+        if !self.reach(path, bytes, &arrived) {
             return;
         }
+        self.read(bytes, arrived);
+        self.go_home();
+    }
+
+    /// Takes the path of a datagram into use. If it isn't there, the peer may open it by that. Says whether the datagram is to be read.
+    fn reach(&mut self, path: PathId, bytes: &mut [u8], arrived: &Arrived) -> bool
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures heard { specs.Hears self.old self.new }
+    {
+        if self.many.is_none() {
+            return path.0 == 0 && self.may_come(arrived);
+        }
+        if !self.go(path) && !(self.accept(path, bytes, arrived) && self.go(path)) {
+            return false;
+        }
+        if self.may_come(arrived) {
+            return true;
+        }
+        self.go_home();
+        false
+    }
+
+    /// Whether the peer may send from there.
+    fn may_come(&self, arrived: &Arrived) -> bool {
+        self.names.may_move || arrived.remote == self.core.route().path.data.remote
+    }
+
+    /// Takes a path into use, and says whether it's there.
+    pub(crate) fn go(&mut self, path: PathId) -> bool
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures life { self.new.core.life ≡ self.old.core.life }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures heard { specs.Hears self.old self.new }
+    {
+        match self.many.as_deref_mut() {
+            Some(many) => many.go(&mut self.core, path),
+            None => path.0 == 0,
+        }
+    }
+
+    /// Takes the path with the data into use, as it is between calls.
+    pub(crate) fn go_home(&mut self)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures life { self.new.core.life ≡ self.old.core.life }
+        ensures heard { specs.Hears self.old self.new }
+    {
+        if let Some(many) = self.many.as_deref_mut() {
+            many.home(&mut self.core);
+        }
+    }
+
+    /// Opens a path that the peer started, if a key opens the first packet. That is opened again once the path is there.
+    fn accept(&mut self, path: PathId, bytes: &mut [u8], arrived: &Arrived) -> bool
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures heard { specs.Hears self.old self.new }
+    {
+        let ids = FixedLength::new(self.names.ours.as_slice().len());
+        let mut datagram = Datagram::peek(bytes);
+        let Some(sealed) = datagram.next(&ids, self.names.grease) else { return false };
+        let Some(many) = self.many.as_deref_mut() else { return false };
+        match many.accept(&mut self.core, &mut env!(self, arrived.at), path, &sealed, arrived) {
+            Ok(is_open) => is_open,
+            Err(error) => {
+                self.end(arrived.at, Lost::Fault(error));
+                false
+            }
+        }
+    }
+
+    /// Reads a datagram that came on the path in use.
+    fn read(&mut self, bytes: &mut [u8], arrived: Arrived)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures heard { specs.Hears self.old self.new }
+    {
+        let now = arrived.at;
         self.stats.received.on_sent(1, bytes.len());
         let ids = FixedLength::new(self.names.ours.as_slice().len());
         let grease = self.names.grease;
@@ -63,11 +139,24 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
                 continue;
             }
             self.packet(now, arrived, sealed);
+            self.close_here(now, arrived);
             self.unlock(now);
         }
         self.core.count(credit, &arrived, &self.parts.frequency);
-        self.core.route().ids.forget_retired(&mut self.parts.packets.data.pending);
+        self.forget_retired();
         self.observe(now);
+    }
+
+    /// Drops the frames for IDs of ours that the peer retired by now.
+    pub(crate) fn forget_retired(&mut self)
+        ensures core { self.new.core ≡ self.old.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let pending = &mut self.parts.packets.data.pending;
+        match self.many.as_deref() {
+            Some(many) => many.forget_retired(&self.core, pending),
+            None => self.core.route().ids.forget_retired(pending),
+        }
     }
 
     /// Reads the packets that wait for keys which are there by now.
@@ -79,6 +168,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             let Some(mut it) = self.core.unlock() else { return };
             let arrived = it.arrived;
             self.packet(now, arrived, it.sealed());
+            self.close_here(now, arrived);
         }
     }
 
@@ -86,16 +176,45 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures heard { specs.Hears self.old self.new }
     {
-        let may_move = self.names.may_move;
-        let opening = Opening { session: &mut self.session, timers: &mut self.timers, frequency: &self.parts.frequency, may_move };
         let was_handshake = self.core.life().state().is_handshake();
-        let step = self.core.open(now, opening, arrived, sealed);
+        let step = self.open(now, arrived, sealed);
         if let Some(lost) = self.act(now, arrived, step) {
             self.end(now, lost);
+        } else if was_handshake && self.core.life().state().is_established() {
+            self.start_paths(now);
+            self.read_early(now);
+        }
+    }
+
+    /// Opens a packet, which does nothing yet but take its number.
+    fn open<'a>(&mut self, now: Instant, arrived: Arrived, sealed: Sealed<'a>) -> Step<'a>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures life { self.new.core.life ≡ self.old.core.life }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures gives { specs.Brings (specs.books self.old.core) (specs.books self.new.core) result }
+    {
+        let may_move = self.names.may_move;
+        let multipath = self.many.is_some();
+        let opening = Opening { session: &mut self.session, timers: &mut self.timers, frequency: &self.parts.frequency, may_move, multipath };
+        let was = self.core.phase();
+        let step = self.core.open(now, opening, arrived, sealed);
+        if let (Step::Data(packet), Some(many)) = (&step, self.many.as_deref_mut()) {
+            many.on_phase(&mut self.core, packet.number(), packet.phase(), was);
+        }
+        step
+    }
+
+    /// A packet came on the path in use. If the connection is to say that it's closed, that goes there, as this path answers.
+    fn close_here(&mut self, now: Instant, arrived: Arrived)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures waits { specs.Waits self.old.core.life self.new.core.life }
+        ensures heard { specs.Hears self.old self.new }
+    {
+        if !self.core.life().state().owes_close() || arrived.remote != self.core.route().path.data.remote {
             return;
         }
-        if was_handshake && self.core.life().state().is_established() {
-            self.read_early(now);
+        if let Some(many) = self.many.as_deref_mut() {
+            many.close_here(&mut self.core, &mut env!(self, now));
         }
     }
 
@@ -137,7 +256,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     {
         let early = self.core.take_early();
         'early: for it in &early {
-            let read = match it.read() {
+            let read = match it.read(self.many.is_some()) {
                 Ok(packet) => self.data_packet(now, packet),
                 Err(error) => Err(Lost::Fault(error)),
             };
@@ -153,6 +272,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
+        if self.many.is_some() {
+            self.core.on_path_heard(now, &self.parts.frequency);
+        }
         if self.core.on_opened(now, space, &self.parts.frequency) {
             self.parts.streams.waits.wake_for(Wake::Stale);
         }
@@ -183,7 +305,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             let done = match packet.next(&mut self.stats.frames_received) {
                 None => break,
                 Some(Ok(HandshakeFrame::Padding | HandshakeFrame::Ping)) => Ok(()),
-                Some(Ok(HandshakeFrame::Ack(ack))) => self.on_ack(now, arrived.at, space, &ack),
+                Some(Ok(HandshakeFrame::Ack(ack))) => self.on_ack(now, arrived.at, space, PathId(0), &ack),
                 Some(Ok(HandshakeFrame::Crypto(it))) => self.read_crypto(space, &it),
                 Some(Ok(HandshakeFrame::Close(it))) => {
                     // The rest of the packet still counts.
@@ -255,7 +377,12 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
                     close = Some(Lost::of(&it));
                     Ok(())
                 }
-                Some(Ok(frame)) => self.frame(now, frame, &mut packet),
+                Some(Ok(frame)) => {
+                    if let Some(many) = self.many.as_deref_mut() {
+                        many.count(&frame);
+                    }
+                    self.frame(now, frame, &mut packet)
+                }
                 Some(Err(error)) => Err(error),
             };
             if let Err(error) = done {
@@ -307,6 +434,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     {
         let mut packet = packet;
         'frames: while let Some(Ok(frame)) = packet.next(&self.rules, &mut self.stats.frames_received) {
+            if let Some(many) = self.many.as_deref_mut() {
+                many.count(&frame);
+            }
             if let Frame::Close(it) = frame {
                 packet.give_up();
                 return Err(Lost::of(&it));
@@ -326,6 +456,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             Some(it) => Some(it),
             None => self.core.route().local,
         };
+        if let Some(many) = self.many.as_deref_mut() {
+            return many.migrate(&mut self.core, &mut env!(self, now), arrived.remote, local);
+        }
         let (max_udp_payload, limits) = (self.names.max_udp_payload(), self.names.limits());
         let mut around = Around { random: &mut self.random, controllers: &mut self.controllers, max_udp_payload, limits };
         self.core.migrate(now, arrived.remote, local, &mut self.parts.shared(), &mut around);

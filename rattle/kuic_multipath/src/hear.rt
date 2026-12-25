@@ -96,13 +96,14 @@ impl Many {
         }
     }
 
-    /// The peer moved the path in use, as its newest packet came from elsewhere. One that the packet abandoned moves no more.
-    pub fn migrate<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R: Random, F: Controllers<C>>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, remote: SocketAddr, local: Option<IpAddr>)
+    /// The peer moved the path in use, as its newest packet came from elsewhere. One that the packet abandoned moves no more. The path goes to
+    /// another ID of the peer's, so that nobody can tell by it that the peer is the same (RFC 9000, section 9.5).
+    pub fn migrate<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R: Random, F: Controllers<C>>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, remote: SocketAddr, local: Option<IpAddr>) -> Result<(), TransportError>
         ensures lasts { core_specs.Continues core.old core.new }
         ensures waits { Waits core.old.life core.new.life }
     {
         if core.route().is_abandoned() {
-            return;
+            return Ok(());
         }
         let was_live = is_live(core);
         core.migrate(env.now, remote, local, &mut env.shared, &mut env.around);
@@ -117,6 +118,7 @@ impl Many {
             self.report(core);
             self.rank(core, env);
         }
+        core.ids_mut().switch_id(&mut env.shared.packets.data.pending, self.paths())
     }
 
     // ---- Frames about paths

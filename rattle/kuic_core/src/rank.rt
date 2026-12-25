@@ -162,7 +162,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     }
 
     /// The lowest path after this one that may send, and owes frames of its own. The one with the data sends those anyway.
-    pub fn owing(&self, after: Option<PathId>) -> Option<PathId> {
+    pub fn owing(&self, after: Option<PathId>) -> Option<PathId>
+        ensures { elim result [ Some next ↦ elim after [ Some it ↦ it.field-0 < next.field-0 | None ↦ ⊤ ] | None ↦ ⊤ ] }
+    {
         let mut at = after;
         'paths: while let Some(path) = self.after(at) {
             at = Some(path);

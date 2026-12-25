@@ -119,8 +119,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         ensures life { self.new.life ≡ self.old.life }
     {
         if remote == self.route.path.data.remote {
-            let is_closed = self.is_closed();
-            self.route.path.on_heard(now, is_closed);
+            let is_silent = self.is_closed() || self.route.is_abandoned();
+            self.route.path.on_heard(now, is_silent);
         }
     }
 

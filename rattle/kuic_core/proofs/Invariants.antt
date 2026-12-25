@@ -65,6 +65,6 @@ core-impl-Core-C-H-S-O-next_timeout generics = record {
 abbrev pub rank-impl-Core-C-H-S-O-owing {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄
     → (generics : _) → rank-impl-Core-C-H-S-O-owing-given {𝓁, _} generics
 rank-impl-Core-C-H-S-O-owing generics = record {
-  paths = λ now. ⊤;
+  paths = λ now. elim now.args.after [ Some it ↦ elim now.at [ Some at ↦ it.field-0 ≤ at.field-0 | None ↦ ⊥ ] | None ↦ ⊤ ];
   paths-measure = λ now. elim now.at [ Some it ↦ 2 ^ 32 - it.field-0 | None ↦ 2 ^ 32 + 1 ];
 }

@@ -24,6 +24,8 @@ impl Many {
         ensures lasts { core_specs.Continues core.old core.new }
         ensures waits { Waits core.old.life core.new.life }
     {
+        // Path 0 answers again, as its backoff ended, and others may have the data from now on.
+        self.on_path_up(core, env);
         let at = core.route().id;
         let mut is_several = false;
         'paths: for path in all(core) {
@@ -33,7 +35,6 @@ impl Many {
             }
         }
         self.go(core, at);
-        self.rank(core, env);
         if is_several {
             env.wake();
         }
@@ -43,18 +44,21 @@ impl Many {
     pub fn on_phase<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>, number: u64, phase: bool, was: bool)
         ensures lasts { core_specs.Continues core.old core.new }
         ensures waits { Waits core.old.life core.new.life }
+        ensures life { core.new.life ≡ core.old.life }
     {
         if core.phase() != was {
+            // The packet started the phase, which the keys know already.
             self.forget_phases(core);
+        } else {
+            core.note_phase(number, phase == was);
         }
-        let is_current = phase == core.phase();
-        core.note_phase(number, is_current);
     }
 
     /// The keys changed, of whose phase no path has a packet yet.
     pub fn forget_phases<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>)
         ensures lasts { core_specs.Continues core.old core.new }
         ensures waits { Waits core.old.life core.new.life }
+        ensures life { core.new.life ≡ core.old.life }
     {
         let at = core.route().id;
         'paths: for path in all(core) {
@@ -96,6 +100,7 @@ impl Many {
     pub fn observe<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>, now: Instant)
         ensures lasts { core_specs.Continues core.old core.new }
         ensures waits { Waits core.old.life core.new.life }
+        ensures life { core.new.life ≡ core.old.life }
     {
         let at = core.route().id;
         'paths: for path in all(core) {

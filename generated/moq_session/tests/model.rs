@@ -18,8 +18,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
 use moq_session as session;
 use moq_session::{
-    Announced, Config, DatagramReader, DatagramTrack, Endpoint, Event, Found, Identity, Info,
-    Limits, Listed, Origin, Probing, Reader, Rights, Sending, Start, Stream, Token, Track, Written,
+    Announced, Config, DatagramReader, DatagramTrack, Endpoint, Event, Found, Head, HeadersReader,
+    Identity, Inflated, Inflater, Info, Limits, Listed, Origin, Probing, Reader, Rights, Sending,
+    Start, Step, Stream, Token, Track, Written,
 };
 
 #[path = "../../session_model.rs"]
@@ -63,6 +64,20 @@ const OTHER_HEARD: &str = "a listing has other tracks than the broadcast";
 const OTHER_FED: &str = "a datagram is missing, or came when nobody waited for it";
 const CLOSED: &str = "the connection was closed";
 const OTHER_GIVEN: &str = "the subscriber got a group of another broadcast";
+
+/// What the track's frames have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Carries {
+    Payloads,
+    /// They have times and are compressed, and a group's key is when it starts. It ends before the next one starts, so there is a hole
+    /// after each.
+    Timed,
+    /// The same, of which the subscriber gets the headers alone.
+    Headers,
+}
+
+/// How far the groups of a timed track are apart.
+const APART: u64 = 3;
 
 /// What breaks, as if the publisher had this bug.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -165,6 +180,7 @@ struct Scene {
     /// How many bytes a direction of a stream holds, and a group's frame has.
     room: usize,
     size: u64,
+    carries: Carries,
     /// How many streams an endpoint has, and groups at once for the subscription.
     streams: u32,
     at_once: u32,
@@ -201,6 +217,7 @@ const SCENE: Scene = Scene {
     ends: None,
     room: 64,
     size: 12,
+    carries: Carries::Payloads,
     streams: 256,
     at_once: 32,
     is_setup_late: false,
@@ -311,10 +328,14 @@ struct End {
     track: Track,
     /// How long each frame is.
     size: u64,
+    carries: Carries,
     names: Option<Identity>,
     subscription: Option<Stream>,
     token: Option<Token>,
     reader: Option<Reader>,
+    /// What it reads a timed track with, and the group that it is in.
+    timed: Option<Timed>,
+    key: u64,
     /// What the reader has of a group, the groups that it had, and whether it saw the end.
     bytes: Vec<u8>,
     groups: Vec<u64>,
@@ -328,6 +349,12 @@ struct End {
     sent: Vec<Vec<u8>>,
     input: Option<DatagramReader>,
     broken: Option<&'static str>,
+}
+
+/// What a subscriber reads a timed track with.
+enum Timed {
+    Inflated(Reader, Inflater),
+    Headers(HeadersReader),
 }
 
 /// A listing as its application has it.
@@ -401,11 +428,17 @@ impl End {
         } else {
             Rights::all()
         };
-        let mut end = Endpoint::with_config(1 << 16, 256, 16, config, rights, None, None);
+        // An encoder alone takes 210 KiB.
+        let capacity = match scene.carries {
+            Carries::Payloads => 1 << 16,
+            Carries::Timed | Carries::Headers => 1 << 20,
+        };
+        let mut end = Endpoint::with_config(capacity, 256, 16, config, rights, None, None);
         let track = end.open_track().expect("room");
         let names = scene.names.filter(|_| scene.bug != Bug::Unnamed);
         let names = names.map(named);
         let (mut reader, mut subscription, mut token) = (None, None, None);
+        let mut timed = None;
         if has_tokens && side == SUBSCRIBER {
             token = Some(end.present(b"t").expect("room"));
         }
@@ -431,10 +464,18 @@ impl End {
             }
         } else if side == PUBLISHER {
             if scene.is_offered {
-                assert!(end.publish("a", &named("a"), "v", Info::new(), track));
+                let mut info = Info::new();
+                if scene.carries != Carries::Payloads {
+                    info.timescale = Some(1000);
+                    info.is_compressed = true;
+                }
+                assert!(end.publish("a", &named("a"), "v", info, track));
             }
             for key in 0..scene.before {
-                group(&mut end, track, key, scene.size);
+                match scene.carries {
+                    Carries::Payloads => group(&mut end, track, key, scene.size),
+                    _ => timed_group(&mut end, track, key, scene.size),
+                }
             }
             if scene.is_over {
                 end.finish_track(track);
@@ -445,8 +486,19 @@ impl End {
                 group(&mut end, other, RIVAL, scene.size);
                 end.finish_track(other);
             }
+        } else if scene.carries == Carries::Headers {
+            let headers = end.open_headers().expect("room");
+            let reads = end.open_headers_reader(headers, Some(0)).expect("room");
+            timed = Some(Timed::Headers(reads));
+            let (names, start) = (names.as_ref(), Start::Oldest);
+            subscription = end.subscribe_headers("a", names, "v", start, None, 0, headers);
         } else {
-            reader = Some(end.open_reader(track, Some(0)).expect("room"));
+            let reads = end.open_reader(track, Some(0)).expect("room");
+            if scene.carries == Carries::Timed {
+                timed = Some(Timed::Inflated(reads, Inflater::new(scene.size)));
+            } else {
+                reader = Some(reads);
+            }
             if !has_tokens {
                 subscription =
                     end.subscribe("a", names.as_ref(), "v", Start::Oldest, None, 0, track);
@@ -457,10 +509,13 @@ impl End {
             streams: BTreeMap::new(),
             track,
             size: scene.size,
+            carries: scene.carries,
             names,
             subscription,
             token,
             reader,
+            timed,
+            key: 0,
             bytes: Vec::new(),
             groups: Vec::new(),
             is_read: false,
@@ -508,6 +563,10 @@ impl End {
             Input::Withdraw => self.end.withdraw(self.token.expect("it had one")),
             Input::Goaway(millis) => assert!(self.end.goaway("", Some(*millis))),
             Input::Finish => self.end.finish_session(),
+            Input::Group if self.carries != Carries::Payloads => {
+                timed_group(&mut self.end, self.track, *groups, self.size);
+                *groups += 1;
+            }
             _ => return self.tell_any(groups, input),
         }
         0
@@ -634,7 +693,83 @@ impl End {
         if self.groups.contains(&RIVAL) {
             self.broken = Some(OTHER_GIVEN);
         }
+        if let Some(mut timed) = self.timed.take() {
+            while self.read_timed(&mut timed) {}
+            self.timed = Some(timed);
+        }
     }
+
+    /// Reads one step of a timed track. False if there is nothing now.
+    fn read_timed(&mut self, timed: &mut Timed) -> bool {
+        match timed {
+            Timed::Inflated(reader, inflater) => match self.end.poll(*reader, 0) {
+                Step::Wait => return false,
+                Step::End => {
+                    self.is_read = true;
+                    return false;
+                }
+                Step::Group(key) => self.enter(key),
+                Step::Chunk { left, .. } => {
+                    if self.end.time(*reader) != Some(self.key) {
+                        self.broken = Some("a frame has another time");
+                    }
+                    match self.end.inflate(*reader, left, inflater) {
+                        Inflated::More => {}
+                        Inflated::Frame(_) => self.bytes.extend(inflater.next_part().expect("one")),
+                        _ => self.broken = Some("a frame can't be inflated"),
+                    }
+                }
+                Step::Finished(_) => {
+                    let is_right = self.bytes == frame(self.key / APART, self.size);
+                    self.finish(is_right);
+                }
+                Step::Cut(_) => self.broken = Some("a whole group ended as if it was cut"),
+                Step::Lost => {}
+            },
+            Timed::Headers(reader) => match self.end.poll_headers(reader, 0) {
+                Head::Wait => return false,
+                Head::End => {
+                    self.is_read = true;
+                    return false;
+                }
+                Head::Group(key) => self.enter(key),
+                // As if it had come.
+                Head::Frame { time, size } => {
+                    let is_right = size == self.size && time == Some(self.key);
+                    self.bytes = vec![0; if is_right { size as usize } else { 0 }];
+                }
+                Head::Finished(_) => {
+                    let is_whole = self.bytes.len() as u64 == self.size;
+                    self.finish(is_whole);
+                }
+                Head::Cut(_) => self.broken = Some("a whole group ended as if it was cut"),
+                Head::Lost => {}
+            },
+        }
+        true
+    }
+
+    fn enter(&mut self, key: u64) {
+        self.key = key;
+        self.bytes.clear();
+    }
+
+    fn finish(&mut self, is_right: bool) {
+        if is_right {
+            self.groups.push(self.key / APART);
+        } else {
+            self.broken = Some("a group has other bytes");
+        }
+    }
+}
+
+/// The same group on a timed track, compressed.
+fn timed_group(end: &mut Endpoint, track: Track, number: u64, size: u64) {
+    let time = number * APART;
+    let group = end.append(track, time).expect("room");
+    let bytes = end.deflate(group, &frame(number, size)).expect("room");
+    assert_eq!(end.write_at(group, time, &bytes, 0), Some(bytes.len()));
+    assert!(end.finish_at(group, time + 1));
 }
 
 fn say(end: &mut Endpoint, feeds: &mut Feeds, it: &Say) -> bool {
@@ -1127,6 +1262,34 @@ fn holds(scene: Scene, outcomes: &[Ended]) {
             .expect("no bound");
         assert!(end.is_some(), "{scene:?}: {outcome:?}");
     }
+}
+
+/// A timed track of compressed frames, with holes that nobody waits for: if only a timer got the reader past one, it would never end.
+#[test]
+fn a_timed_track_comes_whole() {
+    let scene = Scene {
+        carries: Carries::Timed,
+        ..SCENE
+    };
+    holds(scene, &[Ended::Complete]);
+}
+
+#[test]
+fn few_streams_stop_no_timed_track() {
+    let scene = Scene {
+        carries: Carries::Timed,
+        ..FEW
+    };
+    holds(scene, &[Ended::Complete]);
+}
+
+#[test]
+fn headers_alone_come_whole() {
+    let scene = Scene {
+        carries: Carries::Headers,
+        ..SCENE
+    };
+    holds(scene, &[Ended::Complete]);
 }
 
 #[test]

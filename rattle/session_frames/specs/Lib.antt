@@ -1,0 +1,9 @@
+-- The names that the crate's clauses use.
+from Rattle.session_frames.types use Frame, inflate-Inflated as Inflated
+from RattleGenerated.Prelude use List, length, ℕ, ⊤, ◌≡◌, ◌≤◌
+pub from Rattle.moq_data.specs.Flate use bound, joined
+
+-- A frame has as many bytes as it says, and no more than the reader takes.
+abbrev pub Gives : (limit : ℕ) (parts : List (List ℕ)) → Inflated → Type 0
+Gives limit parts (Frame size) = (size ≤ limit) × (length (joined parts) ≡ size)
+Gives _ _ _ = ⊤

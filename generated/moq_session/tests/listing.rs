@@ -846,34 +846,15 @@ fn a_listing_holds_no_session_open() {
 fn some_tracks_cannot_be_offered() {
     let mut end = endpoint(Origin::new(7), Rights::all());
     let track = end.open_track().unwrap();
-    let wrong = [
-        Info {
-            max_age: Some(3000),
+    // More units per second than a number has bits for.
+    for (timescale, is_one) in [(1 << 62, false), (0, false), (90_000, true)] {
+        let info = Info {
+            timescale: Some(timescale),
             ..plain()
-        },
-        Info {
-            timescale: Some(1),
-            ..plain()
-        },
-        Info {
-            is_compressed: true,
-            ..plain()
-        },
-        Info {
-            refresh_ratio: Some(1),
-            ..plain()
-        },
-        Info {
-            refresh_interval: Some(1),
-            ..plain()
-        },
-    ];
-    for info in wrong {
-        assert!(
-            !end.publish("a", &named("one"), "v", info, track),
-            "{:?}",
-            info.max_age
-        );
+        };
+        let name = format!("at {timescale}");
+        assert_eq!(end.publish("a", &named("one"), &name, info, track), is_one);
+        end.unpublish(track);
     }
     assert!(!end.publish("a", &named("one"), &"x".repeat(4097), plain(), track));
     for (length, is_one) in [(0, false), (1, true), (256, true), (257, false)] {

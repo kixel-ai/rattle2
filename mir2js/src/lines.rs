@@ -10,6 +10,8 @@ pub enum Line {
     Set(String, String),
     /// Calls something, and sets variables to what it gives.
     Call(Vec<String>, String),
+    /// Sets a variable to a new array, and then each of its elements to what the last text computes for the index `i`.
+    Lanes(String, String, u64, String),
 }
 
 #[derive(Default)]
@@ -141,6 +143,10 @@ impl Lines {
                     // An empty name leaves out what nothing reads.
                     all => writeln!(text, "{indent}[{}] = {call};", all.join(", ")),
                 },
+                Line::Lanes(name, new, count, each) => writeln!(
+                    text,
+                    "{indent}{name} = {new};\n{indent}for (let i = 0; i < {count}; i++) {name}[i] = {each};"
+                ),
             };
         }
         text
@@ -200,7 +206,7 @@ impl Lines {
         loop {
             let before = read.len();
             for (_, line) in &self.lines {
-                if let Line::Set(name, _) = line
+                if let Line::Set(name, _) | Line::Lanes(name, ..) = line
                     && !read.contains(name)
                 {
                     continue;
@@ -215,8 +221,9 @@ impl Lines {
                 break;
             }
         }
-        self.lines
-            .retain(|(_, line)| !matches!(line, Line::Set(name, _) if !read.contains(name)));
+        self.lines.retain(|(_, line)| {
+            !matches!(line, Line::Set(name, _) | Line::Lanes(name, ..) if !read.contains(name))
+        });
         for (_, line) in &mut self.lines {
             if let Line::Call(names, _) = line {
                 for name in names.iter_mut() {
@@ -248,7 +255,9 @@ impl Lines {
         let mut lines: Vec<(usize, Line)> = Vec::new();
         for (depth, mut line) in std::mem::take(&mut self.lines) {
             while let Some((above, Line::Set(name, value))) = lines.last() {
+                // A loop would compute it for each lane.
                 if *above != depth
+                    || matches!(line, Line::Lanes(..))
                     || !is_once(name)
                     || !line
                         .texts()
@@ -341,20 +350,20 @@ impl Line {
     /// What it reads. A line of text can also set what is on its left, but only in memory.
     fn texts(&self) -> [&String; 1] {
         match self {
-            Line::Text(it) | Line::Set(_, it) | Line::Call(_, it) => [it],
+            Line::Text(it) | Line::Set(_, it) | Line::Call(_, it) | Line::Lanes(.., it) => [it],
         }
     }
 
     fn texts_mut(&mut self) -> [&mut String; 1] {
         match self {
-            Line::Text(it) | Line::Set(_, it) | Line::Call(_, it) => [it],
+            Line::Text(it) | Line::Set(_, it) | Line::Call(_, it) | Line::Lanes(.., it) => [it],
         }
     }
 
     fn names(&self) -> &[String] {
         match self {
             Line::Text(_) => &[],
-            Line::Set(name, _) => std::slice::from_ref(name),
+            Line::Set(name, _) | Line::Lanes(name, ..) => std::slice::from_ref(name),
             Line::Call(names, _) => names,
         }
     }

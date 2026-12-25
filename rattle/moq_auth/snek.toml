@@ -70,6 +70,9 @@ calls = "moq_auth::recorded"
 [[rs.benches]]
 package = "parity/auth"
 
+# The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]`.
+[js]
+
 # What it is a port of, and what compares the two.
 [oracle]
 harness = "parity/auth"

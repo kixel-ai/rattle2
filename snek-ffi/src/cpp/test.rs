@@ -10,7 +10,11 @@ fn text(test: &str, change: impl FnOnce(&mut Api)) -> String {
         serde_json::from_str(include_str!("../../replay/lent.json")).expect("an API");
     change(&mut api);
     let name = "lent".into();
-    let library = Library { name, api };
+    let library = Library {
+        name,
+        api,
+        sources: Default::default(),
+    };
     let folder = std::env::temp_dir().join(format!("snek-ffi-{}-{test}", std::process::id()));
     let all = crate::files(&library).expect("C").into_iter();
     for (path, text) in all.chain(files(&library).expect("C++")) {

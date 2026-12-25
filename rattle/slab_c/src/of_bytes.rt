@@ -55,7 +55,7 @@ pub unsafe fn slab_Bytes_as_mut(c_self: Option<&slab_Bytes>, c_status: Option<&m
 pub unsafe fn slab_Bytes_zeroed(c_len: usize) -> Option<slab_Bytes>
     requires { ⊤ }
 {
-    let given = call::zeroed(c_len);
+    let given = call::zeroed(c_len, 0);
     Some(slab_Bytes { handle: call::handle(given) })
 }
 

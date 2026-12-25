@@ -11,8 +11,13 @@ use crate::collect::Sources;
 use crate::ir::{Access, Arg, Field, Form, Function, Mutability, Type, Variant};
 use crate::name::{escape, join, parameter, snake};
 use crate::package::Files;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+
+pub mod names;
+
+use names::Names;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -22,10 +27,12 @@ pub fn crate_of(library: &str) -> String {
 }
 
 /// The crate with the C functions of a library whose header has the hash `contract`.
-pub fn files(abi: &Abi, sources: &Sources, contract: u64) -> Result<Files> {
+pub fn files(abi: &Abi, sources: &Sources, names: &Names, contract: u64) -> Result<Files> {
     let mut writer = Writer {
         abi,
         sources,
+        names,
+        crates: RefCell::default(),
         types: String::new(),
         modules: BTreeMap::new(),
         exports: BTreeMap::new(),
@@ -78,6 +85,9 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 struct Writer<'a> {
     abi: &'a Abi<'a>,
     sources: &'a Sources,
+    names: &'a Names,
+    /// Those that it names something of.
+    crates: RefCell<BTreeSet<String>>,
     /// The C types, and what makes a value of each and back.
     types: String,
     modules: BTreeMap<String, String>,
@@ -143,7 +153,8 @@ impl Writer<'_> {
             ),
         );
         let crates: Vec<&str> = self.abi.api.crates.iter().map(String::as_str).collect();
-        let mut deps: BTreeSet<&str> = crates.iter().copied().collect();
+        let named = self.crates.borrow();
+        let mut deps: BTreeSet<&str> = named.iter().map(String::as_str).collect();
         deps.extend(["ffi_runtime", "history"]);
         let list = |all: &BTreeSet<String>| {
             all.iter()
@@ -340,11 +351,27 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
 
     /// Where the crate has a type that it has a name for.
     fn path(&self, ty: &Type) -> Result<String> {
+        self.public(&self.source(ty)?)
+    }
+
+    /// Where the source of a type is, which is its name in MIR.
+    fn source(&self, ty: &Type) -> Result<String> {
         let path = self.abi.api.path(ty).cloned().unwrap_or_default();
         let found = self.sources.types.get(&path);
         found
             .cloned()
             .ok_or(format!("no source has the type {}", path.join("::")))
+    }
+
+    /// How this crate names what a source has at this path.
+    fn public(&self, path: &str) -> Result<String> {
+        let found = self.names.public(path);
+        let found = found.ok_or(format!(
+            "no crate exports {path}, which others can't name then"
+        ))?;
+        let name = found.split("::").next().unwrap_or_default().to_string();
+        self.crates.borrow_mut().insert(name);
+        Ok(found)
     }
 
     /// What a handle of an object has.
@@ -421,7 +448,8 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
             Ty::Out(it) => format!(
                 "&mut Slot<{}>",
                 match &**it {
-                    Ty::Handle { object, .. } => self.abi.object(*object),
+                    // Null is none, and room for one that is never none has the same bytes.
+                    Ty::Handle { object, .. } => format!("Option<{}>", self.abi.object(*object)),
                     it => self.parameter(it)?.replace("&mut ", ""),
                 }
             ),
@@ -453,9 +481,8 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
     /// C's value of a Rattle one.
     fn lower(&self, ty: &Type, value: &str) -> String {
         match ty {
-            Type::Enum(i) if self.abi.api.enums[*i].is_kind => {
-                format!("lower_{}({value})", self.abi.enumeration(*i))
-            }
+            // Only a `match` of our own makes one.
+            Type::Enum(i) if self.abi.api.enums[*i].is_kind => value.into(),
             _ if self.is_same(ty) => value.into(),
             Type::U128 => format!("lower_u128({value})"),
             Type::I128 => format!("lower_i128({value})"),
@@ -791,7 +818,7 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
         let record = &self.abi.api.records[i];
         if let Some(room) = &record.opaque {
             let unit = format!("[u{}; {}]", 8 * room.unit(), room.units());
-            self.values.insert(self.path(&ty)?, unit);
+            self.values.insert(self.source(&ty)?, unit);
             return self.given(&ty);
         }
         let (name, own) = (self.key(&ty), self.own(&ty)?);
@@ -998,6 +1025,10 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
         if sig.has_status() {
             panics.push("(c_status ≡ None)".into());
         }
+        if function.access == Access::Item {
+            // The length that says so is the value's.
+            panics.push("⊤".into());
+        }
         let mut passes: Vec<Pass> = Vec::new();
         for (arg, ty) in &args {
             let undo: String = passes
@@ -1138,7 +1169,13 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
                         );
                         Ok(Pass {
                             undo: Some(format!("{name}.undo();")),
-                            ready: Some(format!("let {name} = {name}.into_value(){inner};")),
+                            ready: Some(match (&function.access, arg) {
+                                // It stays, if it is another variant.
+                                (Access::Take(Some(_)), Arg::Receiver) => {
+                                    format!("let mut {name} = {name}.own();")
+                                }
+                                _ => format!("let {name} = {name}.into_value(){inner};"),
+                            }),
                             ..Pass::plain(name)
                         })
                     }
@@ -1296,7 +1333,8 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
             return Err("it gives a borrow beside another value".into());
         }
         let ty = &function.ok;
-        let (is_option, lent) = (ty.some() != ty, ty.some());
+        let is_item = function.access == Access::Item;
+        let (is_option, lent) = (is_item || ty.some() != ty, ty.some());
         let Type::Ref(m, target) = lent else {
             return Err("it gives no borrow".into());
         };
@@ -1395,8 +1433,11 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
         let _ = match is_option {
             true => writeln!(
                 out,
-                "    if !is_some {{ return {}; }}\n    {ret} {{ lent: {lent} }}",
-                self.nothing(&sig.ret)?
+                "    if !is_some {{ {}; }}\n    {ret} {{ lent: {lent} }}",
+                match is_item {
+                    true => "missing()".to_string(),
+                    false => format!("return {}", self.nothing(&sig.ret)?),
+                }
             ),
             false => writeln!(out, "    {ret} {{ lent: {lent} }}"),
         };
@@ -1412,10 +1453,41 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
         variant: &str,
     ) -> Result<String> {
         let own = owner.ok_or("it has no type")?;
-        let path = self.path(own)?;
-        // `argument` moved it out, and this call looks at it first.
-        let _ = (path, sig, function, variant);
-        Err("it takes one variant apart".into())
+        let Type::Object(i) = own else {
+            return Err("only a handle leaves a value where it is".into());
+        };
+        let object = &self.abi.api.objects[*i];
+        let Form::Enum(all) = &object.form else {
+            return Err("it has no variants".into());
+        };
+        let it = variant_of(all, &Some(variant.to_string())).ok_or("no such variant")?;
+        let path = format!("{}::{}", self.path(own)?, ident(&it.name));
+        let names: Vec<String> = (0..it.fields.len()).map(|n| format!("f{n}")).collect();
+        let fields = it.fields.iter().zip(&names);
+        let fields: Vec<String> = fields
+            .map(|(field, name)| format!("{}: {name}", ident(&field.name)))
+            .collect();
+        let whole = match &names[..] {
+            [it] if !function.is_group() => it.clone(),
+            _ => format!("({},)", names.join(", ")),
+        };
+        let (get, inner) = match object.sync {
+            true => ("get_mut()", ""),
+            false => ("get_mut().get_mut()", ".into_inner()"),
+        };
+        let other = match all.len() {
+            1 => "",
+            _ => ", _other => unreachable!()",
+        };
+        let mut out = format!(
+            "    let is_it = match own.{get} {{ {path} {{ .. }} => true{} }};\n    if !is_it {{\n        call::put_back(own);\n        return {};\n    }}\n    \
+             let given = match call::move_out(own){inner} {{ {path} {{ {} }} => Some({whole}){other} }};\n",
+            if all.len() == 1 { "" } else { ", _ => false" },
+            self.nothing(&sig.ret)?,
+            fields.join(", ")
+        );
+        out += &self.give(function, sig, "given")?;
+        Ok(out)
     }
 
     /// Gives C what a call gave.
@@ -1461,8 +1533,12 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
         let write = |name: &str, ty: &Type, value: &str| -> Result<String> {
             Ok(match ty {
                 Type::Unit => String::new(),
-                ty if ty.some() != ty => {
-                    return Err("it gives an optional handle beside another value".into());
+                ty if ty.is_object() => {
+                    format!(
+                        "            {}.put(Some({}));\n",
+                        raw(name),
+                        one(ty, value)?
+                    )
                 }
                 ty => format!("            {}.put({});\n", raw(name), one(ty, value)?),
             })
@@ -1515,7 +1591,7 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
                 let source = source.ok_or("no source has it")?;
                 match owner {
                     Some(_) => format!("{}::{}({all})", path()?, ident(function.name())),
-                    None => format!("{source}({all})"),
+                    None => format!("{}({all})", self.public(source)?),
                 }
             }
             Access::From { .. } | Access::Into => return Err("it is a conversion".into()),
@@ -1607,13 +1683,36 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
                 _ => return Err("no such field".into()),
             },
             Access::New => format!("std::vec::Vec::with_capacity({all})"),
-            Access::Zeroed => format!("call::zeroed({all})"),
+            Access::Zeroed => match form {
+                Some(Form::List(it)) => {
+                    let zero = self.zero(it).filter(|_| self.is_same(it));
+                    let zero = zero.ok_or("only a list of numbers is filled with zeros")?;
+                    format!("call::zeroed({all}, {zero})")
+                }
+                _ => return Err("only a list is filled with zeros".into()),
+            },
             Access::Push => format!("{first}.push({})", pass[1]),
             Access::Pop => match function.is_group() {
                 true => format!("match {first}.pop() {{ None => None, Some(it) => Some((it,)) }}"),
                 false => format!("{first}.pop()"),
             },
-            Access::Item => return Err("it gives an item by its index".into()),
+            Access::Item => match form {
+                Some(Form::List(it)) => {
+                    let lent = self.lend(it, "it", true);
+                    match it.is_plain() {
+                        true => format!(
+                            "match {first}.get({}) {{ None => missing(), Some(it) => {lent} }}",
+                            pass[1]
+                        ),
+                        // The caller of this looks at whether it is there.
+                        false => format!(
+                            "match {first}.get({}) {{ None => None, Some(it) => Some({lent}) }}",
+                            pass[1]
+                        ),
+                    }
+                }
+                _ => return Err("only a list has items".into()),
+            },
             Access::Clone => match form {
                 Some(Form::String) => format!("std::string::String::from({first})"),
                 Some(Form::List(_)) => format!("{first}.to_vec()"),
@@ -1625,7 +1724,8 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
                 format!("std::hash::hash_one(&{first})")
             }
             Access::Hash => format!("std::hash::hash_one({first})"),
-            Access::Debug => format!("std::format!(\"{{:?}}\", {first})"),
+            Access::Debug if form.is_some_and(Form::is_sliced) => format!("call::debug(&{first})"),
+            Access::Debug => format!("call::debug({first})"),
         })
     }
 

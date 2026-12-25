@@ -4,8 +4,11 @@
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Args, ValueEnum};
+use snek::manifest::{Manifest, name_of};
 use snek_ffi::lock::Lock;
+use snek_ffi::rattle::names::Names;
 use snek_ffi::{Files, Goal, Library};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -80,9 +83,10 @@ pub fn run(task: Task) -> Result<()> {
             Language::C => {
                 write(&out, snek_ffi::files(&library))?;
                 let glue = snek_ffi::rattle::crate_of(&library.name);
+                let names = names(&repo, &manifest, &library)?;
                 write(
                     &repo.root.join("rattle").join(glue),
-                    snek_ffi::crossing(&library),
+                    snek_ffi::crossing(&library, &names),
                 )?;
             }
             Language::Cpp => {
@@ -104,6 +108,22 @@ pub fn run(task: Task) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// How another crate names what these have, and those below them.
+fn names(repo: &Repo, manifest: &Manifest, library: &Library) -> Result<Names> {
+    let mut names = Names::default();
+    let mut folders = BTreeSet::new();
+    for name in &library.api.crates {
+        let chain = manifest.chain(manifest.folder(name)?);
+        folders.extend(chain.with_context(|| format!("no crate is named {name}"))?);
+    }
+    for it in folders {
+        let folder = repo.root.join("rattle").join(&it);
+        let added = names.add(name_of(&it), &folder);
+        added.map_err(|it| anyhow!(it))?;
+    }
+    Ok(names)
 }
 
 fn write(out: &Path, files: Result<Files, String>) -> Result<()> {

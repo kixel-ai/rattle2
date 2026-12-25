@@ -251,7 +251,8 @@ impl Library<'_> {
         for it in stand_ins(target, &system(options), &work, self.limit)? {
             linker.arg(it.strip_prefix(folder).unwrap_or(&it));
         }
-        if options.is_sanitized {
+        // Elsewhere the program that loads the library has it, which may be another compiler's. Two of them can't be in one process.
+        if options.is_sanitized && target.is_apple() {
             // What loads the library may lack the path to it.
             let sanitizer = PathBuf::from(tools::address_sanitizer()?);
             let folder = sanitizer.parent().ok_or("it is in no folder")?;

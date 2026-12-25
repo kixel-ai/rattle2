@@ -1,0 +1,386 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn moq_wire_FetchObject_free(c_self: Option<moq_wire_FetchObject>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let moq_wire_FetchObject { handle } = c_self;
+    let _ = call::free(handle);
+}
+
+pub unsafe fn moq_wire_FetchObject_debug(c_self: &mut moq_wire_FetchObject_ref, c_status: Option<&mut i32>) -> Option<moq_wire_String>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = call::debug(own.get());
+    own.end();
+    Some(moq_wire_String { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_FetchObject_which(c_self: &mut moq_wire_FetchObject_ref, c_status: Option<&mut i32>) -> moq_wire_FetchObject_Kind
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_FetchObject_Kind::Object;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::drafts::FetchObject::Object { .. } => moq_wire_FetchObject_Kind::Object, moq_wire::drafts::FetchObject::EndOfRange { .. } => moq_wire_FetchObject_Kind::EndOfRange, moq_wire::drafts::FetchObject::EndOfGroup { .. } => moq_wire_FetchObject_Kind::EndOfGroup, };
+    own.end();
+    given
+}
+
+pub unsafe fn moq_wire_FetchObject_new_object(c_subgroup: moq_wire_FetchSubgroup, c_group: moq_wire_option_u64, c_object: moq_wire_option_u64, c_priority: moq_wire_option_u8, c_properties: Option<&moq_wire_Bytes>, c_status: Option<&mut i32>) -> Option<moq_wire_FetchObject>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) }
+{
+    let a4 = match c_properties { None => None, Some(it) => Some(match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    }) };
+    let a4 = match a4 { None => None, Some(it) => Some(it.into_value()) };
+    let given = moq_wire::drafts::FetchObject::Object { subgroup: lift_moq_wire_FetchSubgroup(c_subgroup), group: lift_moq_wire_option_u64(c_group), object: lift_moq_wire_option_u64(c_object), priority: lift_moq_wire_option_u8(c_priority), properties: a4 };
+    Some(moq_wire_FetchObject { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_FetchObject_get_object_subgroup(c_self: &mut moq_wire_FetchObject_ref, c_status: Option<&mut i32>) -> moq_wire_option_FetchSubgroup
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_FetchSubgroup::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::drafts::FetchObject::Object { subgroup: it, .. } => Some(it.clone()), _ => None };
+    own.end();
+    lower_moq_wire_option_FetchSubgroup(given)
+}
+
+pub unsafe fn moq_wire_FetchObject_get_object_group(c_self: &mut moq_wire_FetchObject_ref, c_status: Option<&mut i32>) -> moq_wire_option_u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_u64::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::drafts::FetchObject::Object { group: it, .. } => it.clone(), _ => None };
+    own.end();
+    lower_moq_wire_option_u64(given)
+}
+
+pub unsafe fn moq_wire_FetchObject_get_object_object(c_self: &mut moq_wire_FetchObject_ref, c_status: Option<&mut i32>) -> moq_wire_option_u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_u64::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::drafts::FetchObject::Object { object: it, .. } => it.clone(), _ => None };
+    own.end();
+    lower_moq_wire_option_u64(given)
+}
+
+pub unsafe fn moq_wire_FetchObject_get_object_priority(c_self: &mut moq_wire_FetchObject_ref, c_status: Option<&mut i32>) -> moq_wire_option_u8
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_u8::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::drafts::FetchObject::Object { priority: it, .. } => it.clone(), _ => None };
+    own.end();
+    lower_moq_wire_option_u8(given)
+}
+
+pub unsafe fn moq_wire_FetchObject_get_object_properties(c_self: &mut moq_wire_FetchObject_ref, c_status: Option<&mut i32>) -> moq_wire_Bytes_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_Bytes_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::FetchObject::Object { properties: it, .. } => match it { None => None, Some(it) => Some(it.as_slice()) }, _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
+    if !is_some { return moq_wire_Bytes_ref { lent: Borrow::none() }; }
+    moq_wire_Bytes_ref { lent: lent }
+}
+
+pub unsafe fn moq_wire_FetchObject_into_object(c_self: Option<&moq_wire_FetchObject>, c_out0: &mut Slot<moq_wire_FetchSubgroup>, c_out1: &mut Slot<moq_wire_option_u64>, c_out2: &mut Slot<moq_wire_option_u64>, c_out3: &mut Slot<moq_wire_option_u8>, c_out4: &mut Slot<Option<moq_wire_Bytes>>, c_status: Option<&mut i32>) -> bool
+    requires { c_out4.old ≡ None }
+    requires { c_out3.old ≡ None }
+    requires { c_out2.old ≡ None }
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::drafts::FetchObject::Object { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return false;
+    }
+    let given = match call::move_out(own) { moq_wire::drafts::FetchObject::Object { subgroup: f0, group: f1, object: f2, priority: f3, properties: f4 } => Some((f0, f1, f2, f3, f4,)), _other => unreachable!() };
+    match given {
+        Some((r0, r1, r2, r3, r4,)) => {
+            c_out0.put(lower_moq_wire_FetchSubgroup(r0));
+            c_out1.put(lower_moq_wire_option_u64(r1));
+            c_out2.put(lower_moq_wire_option_u64(r2));
+            c_out3.put(lower_moq_wire_option_u8(r3));
+            c_out4.put(match r4 { None => None, Some(it) => Some(moq_wire_Bytes { handle: call::handle(it) }) });
+            true
+        }
+        None => false,
+    }
+}
+
+pub unsafe fn moq_wire_FetchObject_new_end_of_range(c_reason: u64, c_group: u64, c_object: u64) -> Option<moq_wire_FetchObject>
+    requires { ⊤ }
+{
+    let given = moq_wire::drafts::FetchObject::EndOfRange { reason: c_reason, group: c_group, object: c_object };
+    Some(moq_wire_FetchObject { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_FetchObject_get_end_of_range_reason(c_self: &mut moq_wire_FetchObject_ref, c_status: Option<&mut i32>) -> moq_wire_option_u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_u64::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::drafts::FetchObject::EndOfRange { reason: it, .. } => Some(it.clone()), _ => None };
+    own.end();
+    lower_moq_wire_option_u64(given)
+}
+
+pub unsafe fn moq_wire_FetchObject_get_end_of_range_group(c_self: &mut moq_wire_FetchObject_ref, c_status: Option<&mut i32>) -> moq_wire_option_u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_u64::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::drafts::FetchObject::EndOfRange { group: it, .. } => Some(it.clone()), _ => None };
+    own.end();
+    lower_moq_wire_option_u64(given)
+}
+
+pub unsafe fn moq_wire_FetchObject_get_end_of_range_object(c_self: &mut moq_wire_FetchObject_ref, c_status: Option<&mut i32>) -> moq_wire_option_u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_u64::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::drafts::FetchObject::EndOfRange { object: it, .. } => Some(it.clone()), _ => None };
+    own.end();
+    lower_moq_wire_option_u64(given)
+}
+
+pub unsafe fn moq_wire_FetchObject_into_end_of_range(c_self: Option<&moq_wire_FetchObject>, c_status: Option<&mut i32>) -> moq_wire_option_tuple_u64_u64_u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_tuple_u64_u64_u64::None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::drafts::FetchObject::EndOfRange { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return moq_wire_option_tuple_u64_u64_u64::None;
+    }
+    let given = match call::move_out(own) { moq_wire::drafts::FetchObject::EndOfRange { reason: f0, group: f1, object: f2 } => Some((f0, f1, f2,)), _other => unreachable!() };
+    lower_moq_wire_option_tuple_u64_u64_u64(given)
+}
+
+pub unsafe fn moq_wire_FetchObject_new_end_of_group(c_track: bool) -> Option<moq_wire_FetchObject>
+    requires { ⊤ }
+{
+    let given = moq_wire::drafts::FetchObject::EndOfGroup { track: c_track };
+    Some(moq_wire_FetchObject { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_FetchObject_get_end_of_group_track(c_self: &mut moq_wire_FetchObject_ref, c_status: Option<&mut i32>) -> moq_wire_option_bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_bool::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::drafts::FetchObject::EndOfGroup { track: it, .. } => Some(it.clone()), _ => None };
+    own.end();
+    lower_moq_wire_option_bool(given)
+}
+
+pub unsafe fn moq_wire_FetchObject_into_end_of_group(c_self: Option<&moq_wire_FetchObject>, c_status: Option<&mut i32>) -> moq_wire_option_bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_bool::None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::drafts::FetchObject::EndOfGroup { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return moq_wire_option_bool::None;
+    }
+    let given = match call::move_out(own) { moq_wire::drafts::FetchObject::EndOfGroup { track: f0 } => Some(f0), _other => unreachable!() };
+    lower_moq_wire_option_bool(given)
+}
+
+pub unsafe fn moq_wire_FetchObject_clone(c_self: &mut moq_wire_FetchObject_ref, c_status: Option<&mut i32>) -> Option<moq_wire_FetchObject>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().clone();
+    own.end();
+    Some(moq_wire_FetchObject { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_FetchObject_eq(c_self: &mut moq_wire_FetchObject_ref, c_other: &mut moq_wire_FetchObject_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.begin() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_FetchObject_hash(c_self: &mut moq_wire_FetchObject_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(own.get());
+    own.end();
+    given
+}
+

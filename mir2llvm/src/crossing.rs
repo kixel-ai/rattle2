@@ -474,6 +474,11 @@ impl<'t> Emitter<'t, '_> {
                 let text = self.numbers_of(&path).unwrap_or_default().to_string();
                 self.check_numbers(ty, &path, &text)
             }
+            // Rattle's own is a struct of that one field.
+            Type::Named(path, arguments) if path == MAYBE_UNINIT => match arguments[..] {
+                [inner] if is_inside => self.check_c(inner, true),
+                _ => Err(self.no_type(ty, "it is only a field there")),
+            },
             // C has no such field, and its struct is the same.
             Type::Named(path, _) if path == PHANTOM && is_inside => Ok(()),
             Type::Named(path, arguments) => {
@@ -524,7 +529,7 @@ impl<'t> Emitter<'t, '_> {
         match self.types.get(ty) {
             Type::NonNull => true,
             Type::MaybeUninit(inner) | Type::Array(inner, _) => self.has_address(*inner),
-            Type::Named(path, arguments) if path == OPTION => {
+            Type::Named(path, arguments) if [OPTION, MAYBE_UNINIT].contains(&path.as_str()) => {
                 arguments.iter().any(|it| self.has_address(*it))
             }
             Type::Named(..) => self.slice_of(ty).is_some(),
@@ -539,10 +544,18 @@ impl<'t> Emitter<'t, '_> {
         // C has room there for the address, which is all that one is.
         if let (Some(it), [path]) = (room_for(text), &written.paths[..])
             && self.is_pointer_path(path)
-            && is_name(it)
         {
-            let ty = self.types.intern(Type::Named(path.clone(), Vec::new()));
-            return self.check_pointer(ty, path);
+            let some = it
+                .strip_prefix("Option<")
+                .and_then(|it| it.strip_suffix('>'));
+            if is_name(some.unwrap_or(it)) {
+                let ty = self.types.intern(Type::Named(path.clone(), Vec::new()));
+                self.check_pointer(ty, path)?;
+                return match some.is_none() || self.is_address(ty)? {
+                    true => Ok(()),
+                    false => Err("only an address can be missing".into()),
+                };
+            }
         }
         loop {
             let inner = |start, end| text.strip_prefix(start)?.strip_suffix(end);
@@ -933,6 +946,7 @@ const OPTION: &str = "core::option::Option";
 const RESULT: &str = "core::result::Result";
 const BOX: &str = "alloc::boxed::Box";
 const PHANTOM: &str = "core::marker::PhantomData";
+const MAYBE_UNINIT: &str = "core::mem::maybe_uninit::MaybeUninit";
 
 /// The numbers that C has too, as the source names them.
 const NUMBERS: [&str; 15] = [

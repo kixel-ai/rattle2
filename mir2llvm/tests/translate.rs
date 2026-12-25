@@ -366,6 +366,31 @@ fn a_reference_leads_to_what_c_has() {
     }
 }
 
+/// Rattle's own `MaybeUninit` is a struct of what may be there, which C has as a field alone, and what it leads to counts.
+#[test]
+fn a_field_may_have_no_value() {
+    let types = "type t::U { term t0 = non_null term t1 = core::mem::maybe_uninit::MaybeUninit<t0> variant(t1) }
+        type core::mem::maybe_uninit::MaybeUninit<t0> { term t1 = maybe_uninit t0 variant(t1) }";
+    for (field, message) in [
+        ("MaybeUninit<&u8>", None),
+        (
+            "MaybeUninit<&T>",
+            Some("nothing says that C has the layout of `T`"),
+        ),
+    ] {
+        let shapes =
+            format!("public_type t::U {{\nrepr \"C\"\nfield \"it\" \"{field}\" public\n}}\n");
+        let made = to_c("t::U", "\"U\" \"t::U\"", types, &shapes);
+        match message {
+            None => assert!(made.is_ok(), "{field}: {:?}", made.err()),
+            Some(it) => assert!(made.is_err_and(|error| error.contains(it)), "{field}"),
+        }
+    }
+    let alone = "u32 term t2 = core::mem::maybe_uninit::MaybeUninit<t1>";
+    let error = to_c(alone, "\"MaybeUninit<u32>\"", types, "").unwrap_err();
+    assert!(error.contains("it is only a field there"), "{error}");
+}
+
 /// `t::Object` is opaque, `t::Owned` is a strong reference to one, and `t::Token` has no bytes.
 const OPAQUE: &str = "type t::Object { variant(u64) }
     type t::Owned { term t0 = t::Object term t1 = alloc::alloc::Global term t2 = alloc::boxed::Box<t0, t1> variant(t2) }

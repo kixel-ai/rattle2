@@ -4,6 +4,7 @@ use crate::abi::Abi;
 use crate::collect::{Sources, collect};
 use crate::ir::Api;
 use crate::lock::Lock;
+use crate::rattle::names::Names;
 use crate::{glue, header, rattle};
 use mir2rs::Goal;
 use std::path::Path;
@@ -71,9 +72,9 @@ pub fn files(library: &Library) -> Result<Files> {
 }
 
 /// The crate of Rattle with the C functions that the header of [`files`] declares, for a folder [`crate_of`](crate::rattle::crate_of) it.
-pub fn crossing(library: &Library) -> Result<Files> {
+pub fn crossing(library: &Library, names: &Names) -> Result<Files> {
     let abi = Abi::new(&library.api, &library.name)?;
-    rattle::files(&abi, &library.sources, header::header(&abi).contract)
+    rattle::files(&abi, &library.sources, names, header::header(&abi).contract)
 }
 
 /// The Cargo package of a library of several crates, beside its [`files`]: the Rust that `mir2rs` makes of all of them, which no

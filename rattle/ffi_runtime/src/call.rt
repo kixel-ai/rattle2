@@ -9,6 +9,7 @@ use crate::node::{Node, Reserved};
 use crate::object::{Object, Owned};
 use history::Seen;
 use std::boxed::Box;
+use std::fmt::{Debug, Write};
 use std::marker::Unconditional;
 use std::process::abort;
 use std::str::from_utf8;
@@ -91,6 +92,16 @@ impl<'a, T> Taken<'a, T> {
     }
 }
 
+/// A use ends, and its value moves out. Its handle is empty then.
+#[inline]
+#[partial]
+pub fn move_out<T>(owned: Owned<'_, T>) -> T
+    ensures { result ≡ owned.spot.value }
+{
+    let (value, _) = owned.move_out(unseen());
+    value
+}
+
 /// A use of a value that it may have changed ends.
 #[inline]
 #[partial]
@@ -148,11 +159,19 @@ pub fn lend_mut<T: 'static, F: FnOnce(&mut T) -> &mut [u8] + Unconditional>(owne
     Loan::new(at, len, lend)
 }
 
-/// This many bytes for C to fill.
+/// What `{:?}` writes. An implementation that gives up leaves what it had by then, where `format!` would panic.
 #[partial]
-pub fn zeroed(len: usize) -> Vec<u8> {
+pub fn debug<T: Debug>(value: &T) -> String {
+    let mut text = String::new();
+    let _ = write!(text, "{value:?}");
+    text
+}
+
+/// This many of a number for C to fill.
+#[partial]
+pub fn zeroed<T: Copy + Drop>(len: usize, zero: T) -> Vec<T> {
     let mut all = Vec::with_capacity(len);
-    all.resize(len, 0);
+    all.resize(len, zero);
     all
 }
 
@@ -257,6 +276,20 @@ impl<T: Sync + 'static> Nearby<T> {
                 (Nearby::Lent(Single { held }), Text { lent: Borrow::new(lent) })
             }
         }
+    }
+}
+
+impl<U: 'static> Reading<U> {
+    /// Lends text of it, for as long as what lent this one stays as it is.
+    #[inline]
+    #[partial]
+    pub fn lend_text<F: FnOnce(&[U]) -> &str + Unconditional>(self, part: F) -> (Reading<U>, Text) {
+        let (held, lent) = self.lend(move |items|
+            ensures { specs.cross.IsUtf8 result.now }
+        {
+            part(items).as_bytes()
+        });
+        (held, Text { lent })
     }
 }
 

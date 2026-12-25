@@ -143,7 +143,12 @@ impl<U: 'static> Reading<U> {
     /// Lends a part of it, for as long as what lent this one stays as it is.
     #[inline]
     #[partial]
-    pub fn lend<V: Sync + 'static, F: FnOnce(&[U]) -> &[V] + Unconditional>(self, part: F) -> (Reading<U>, Borrow<V>) {
+    pub fn lend<V: Sync + 'static, F: FnOnce(&[U]) -> &[V] + Unconditional>(self, part: F) -> (Reading<U>, Borrow<V>)
+        ensures {
+            (items : _) × (specs.cross.leads_to result.1 ≡ Some items)
+            × F-FnOnce.post part (record { now = specs.cross.read_by self }) (record { now = items })
+        }
+    {
         match self {
             Reading::View(items) => (Reading::View(items), Borrow::View(Some(part(items)))),
             Reading::Lent(held) => {

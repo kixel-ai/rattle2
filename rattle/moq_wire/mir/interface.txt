@@ -1,3 +1,216 @@
+public_type moq_wire::cases::Decoded {
+    doc A message that was read, and then written again.
+    derive "Drop"
+    field "consumed" "usize" private
+    field "written" "Option<Vec<u8>>" private
+    doc None if its version can't carry what it read.
+    send
+    sync
+    drop "moq_wire::cases::Decoded::impl-Drop::drop"
+}
+public_fn "moq_wire::cases::impl-Decoded::consumed" {
+    doc How many bytes the message had.
+    on "Decoded" "moq_wire::cases::Decoded"
+    total
+    receiver "&self" "moq_wire::cases::Decoded"
+    result "usize"
+}
+public_fn "moq_wire::cases::impl-Decoded::written" {
+    doc The bytes that we would send for the same message.
+    on "Decoded" "moq_wire::cases::Decoded"
+    total
+    receiver "&self" "moq_wire::cases::Decoded"
+    result "Option<&[u8]>"
+}
+public_fn moq_wire::cases::lite {
+    doc Reads a message of moq-lite, whose versions are 1 to 7. `None` if it is malformed, or there is no such message or
+    doc version.
+    total
+    parameter version "u8"
+    parameter kind "u8"
+    parameter bytes "&[u8]"
+    result "Option<Decoded>" "moq_wire::cases::Decoded"
+}
+public_fn moq_wire::cases::ietf {
+    doc Reads a message of moq-transport, whose drafts are 18, 20, 22 and 23. `None` if it is malformed, or there is no such
+    doc message or draft.
+    total
+    parameter draft "u8"
+    parameter kind "u8"
+    parameter bytes "&[u8]"
+    result "Option<Decoded>" "moq_wire::cases::Decoded"
+}
+public_type moq_wire::cases::Trace {
+    doc Bytes that a script or a stream gave.
+    derive "Drop"
+    field "bytes" "Vec<u8>" private
+    send
+    sync
+    drop "moq_wire::cases::Trace::impl-Drop::drop"
+}
+public_fn "moq_wire::cases::impl-Trace::bytes" {
+    on "Trace" "moq_wire::cases::Trace"
+    total
+    receiver "&self" "moq_wire::cases::Trace"
+    result "&[u8]"
+}
+public_fn moq_wire::cases::clock {
+    doc Runs the script on `clock.rt`.
+    total
+    parameter bytes "&[u8]"
+    result "Trace" "moq_wire::cases::Trace"
+}
+public_fn moq_wire::cases::ledger {
+    doc Runs the script on `ledger.rt`.
+    total
+    parameter bytes "&[u8]"
+    result "Trace" "moq_wire::cases::Trace"
+}
+public_fn moq_wire::cases::ledger_flow {
+    doc Runs a subscriber's own steps on `ledger.rt`, of whose groups `late` in 256 come late. Gives a hash of what it said.
+    total
+    parameter late "u8"
+    parameter groups "u32"
+    result "u64"
+}
+public_fn moq_wire::cases::paths {
+    doc Runs the script on `paths.rt`.
+    total
+    parameter bytes "&[u8]"
+    result "Trace" "moq_wire::cases::Trace"
+}
+public_fn moq_wire::cases::times {
+    doc Runs the script on `times.rt`.
+    total
+    parameter bytes "&[u8]"
+    result "Trace" "moq_wire::cases::Trace"
+}
+public_fn moq_wire::cases::codes {
+    doc Runs the script on `codes.rt`.
+    total
+    parameter bytes "&[u8]"
+    result "Trace" "moq_wire::cases::Trace"
+}
+public_fn moq_wire::cases::objects {
+    doc Runs the script on `objects.rt`.
+    total
+    parameter bytes "&[u8]"
+    result "Trace" "moq_wire::cases::Trace"
+}
+public_fn moq_wire::cases::options {
+    doc Runs the script on `options.rt`.
+    total
+    parameter bytes "&[u8]"
+    result "Trace" "moq_wire::cases::Trace"
+}
+public_fn moq_wire::cases::ranges {
+    doc Runs the script on `ranges.rt`.
+    total
+    parameter bytes "&[u8]"
+    result "Trace" "moq_wire::cases::Trace"
+}
+public_fn moq_wire::cases::requests {
+    doc Runs the script on `requests.rt`.
+    total
+    parameter bytes "&[u8]"
+    result "Trace" "moq_wire::cases::Trace"
+}
+public_fn moq_wire::cases::adverts {
+    doc Runs the script on `adverts.rt`.
+    total
+    parameter bytes "&[u8]"
+    result "Trace" "moq_wire::cases::Trace"
+}
+public_fn moq_wire::cases::sessions {
+    doc Runs the script on `sessions.rt`.
+    total
+    parameter bytes "&[u8]"
+    result "Trace" "moq_wire::cases::Trace"
+}
+public_fn moq_wire::cases::announces {
+    doc Reads a stream of moq-lite's announcements, and resolves the bases that their paths name. The bytes are the events.
+    total
+    parameter version "u8"
+    parameter bytes "&[u8]"
+    result "Option<Trace>" "moq_wire::cases::Trace"
+}
+public_fn moq_wire::cases::lite_cases {
+    doc What the message in a case gives, as the fuzz targets of moq-net pick it: its version, its kind, and its bytes.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::cases::ietf_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::cases::message_cases {
+    doc As [`lite_cases`], for a message that is a value in [`messages`], and also over a Kixel link.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::cases::clock_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::cases::ledger_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::cases::paths_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::cases::times_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::cases::codes_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::cases::objects_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::cases::options_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::cases::ranges_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::cases::requests_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::cases::adverts_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::cases::sessions_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_wire::cases::announces_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 public_type moq_wire::drafts::Draft {
     doc A draft of moq-transport.
     derive "Clone"
@@ -5,6 +218,8 @@ public_type moq_wire::drafts::Draft {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     enum
     variant "Draft18" unit
     variant "Draft20" unit
@@ -13,6 +228,7 @@ public_type moq_wire::drafts::Draft {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::Draft::impl-Drop::drop"
@@ -24,6 +240,8 @@ public_type moq_wire::drafts::DraftKind {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     enum
     variant "Setup" unit
     variant "Goaway" unit
@@ -56,6 +274,7 @@ public_type moq_wire::drafts::DraftKind {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::DraftKind::impl-Drop::drop"
@@ -66,6 +285,7 @@ public_type moq_wire::drafts::DraftMessage {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "Setup" tuple
     doc The options, in the order of their numbers when they are written. An even one has a varint, and an odd one bytes.
@@ -133,6 +353,7 @@ public_type moq_wire::drafts::DraftRead {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "message" "DraftMessage" public
     field "consumed" "usize" public
     send
@@ -148,6 +369,8 @@ public_type moq_wire::drafts::DraftGoaway {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "uri" "String" public
     doc Where to connect instead, or empty for the same place.
     field "timeout" "u64" public
@@ -157,6 +380,7 @@ public_type moq_wire::drafts::DraftGoaway {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::DraftGoaway::impl-Drop::drop"
@@ -167,6 +391,8 @@ public_type moq_wire::drafts::RequestError {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "error_code" "u64" public
     field "reason_phrase" "String" public
     field "retry_interval" "u64" public
@@ -174,6 +400,7 @@ public_type moq_wire::drafts::RequestError {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::RequestError::impl-Drop::drop"
@@ -184,6 +411,8 @@ public_type moq_wire::drafts::DraftProperties {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "max_cache_duration" "Option<u64>" public
     doc How many milliseconds a relay may keep objects.
     field "timescale" "Option<u64>" public
@@ -201,6 +430,7 @@ public_type moq_wire::drafts::DraftProperties {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::DraftProperties::impl-Drop::drop"
@@ -211,6 +441,7 @@ public_type moq_wire::drafts::DraftSubscribe {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "request_id" "u64" public
     field "track_namespace" "String" public
     field "track_name" "String" public
@@ -244,6 +475,8 @@ public_type moq_wire::drafts::DraftSubscribeOk {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "track_alias" "u64" public
     field "largest" "Option<Location>" public
     doc The track's largest object, if it has any.
@@ -251,6 +484,7 @@ public_type moq_wire::drafts::DraftSubscribeOk {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::DraftSubscribeOk::impl-Drop::drop"
@@ -261,6 +495,7 @@ public_type moq_wire::drafts::DraftSubscribeUpdate {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "request_id" "u64" public
     field "subscriber_priority" "Option<u8>" public
     field "forward" "Option<bool>" public
@@ -283,6 +518,7 @@ public_type moq_wire::drafts::Publish {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "authorization_token" "Option<Token>" public
     field "request_id" "u64" public
     field "track_namespace" "String" public
@@ -311,6 +547,8 @@ public_type moq_wire::drafts::PublishOk {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "forward" "bool" public
     field "subscriber_priority" "Option<u8>" public
     doc `None` leaves it as it is.
@@ -323,6 +561,7 @@ public_type moq_wire::drafts::PublishOk {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::PublishOk::impl-Drop::drop"
@@ -333,6 +572,8 @@ public_type moq_wire::drafts::PublishDone {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "status_code" "u64" public
     field "stream_count" "u64" public
     doc How many streams the subscription had.
@@ -340,6 +581,7 @@ public_type moq_wire::drafts::PublishDone {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::PublishDone::impl-Drop::drop"
@@ -350,6 +592,8 @@ public_type moq_wire::drafts::FetchType {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     enum
     variant "Standalone" named
     doc A range of a track, with its end. Through draft-18.
@@ -373,6 +617,7 @@ public_type moq_wire::drafts::FetchType {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::FetchType::impl-Drop::drop"
@@ -383,6 +628,7 @@ public_type moq_wire::drafts::DraftFetch {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "authorization_token" "Option<Token>" public
     field "request_id" "u64" public
     field "subscriber_priority" "u8" public
@@ -407,6 +653,8 @@ public_type moq_wire::drafts::FetchOk {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "end_of_track" "bool" public
     doc Through draft-22.
     field "end_location" "Location" public
@@ -418,6 +666,7 @@ public_type moq_wire::drafts::FetchOk {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::FetchOk::impl-Drop::drop"
@@ -428,6 +677,7 @@ public_type moq_wire::drafts::TrackStatus {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "authorization_token" "Option<Token>" public
     field "request_id" "u64" public
     field "track_namespace" "String" public
@@ -447,12 +697,15 @@ public_type moq_wire::drafts::TrackStatusOk {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "largest" "Option<Location>" public
     doc The track's largest object, if it has any.
     field "properties" "DraftProperties" public
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::TrackStatusOk::impl-Drop::drop"
@@ -463,12 +716,15 @@ public_type moq_wire::drafts::Route {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "hops" "Vec<u64>" public
     doc The hops that it passed, its publisher's first. 0 is one that isn't known.
     field "cost" "u64" public
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::Route::impl-Drop::drop"
@@ -479,6 +735,7 @@ public_type moq_wire::drafts::PublishNamespace {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "request_id" "u64" public
     field "track_namespace" "String" public
     field "route" "Option<Route>" public
@@ -497,6 +754,7 @@ public_type moq_wire::drafts::PublishNamespaceUpdate {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "request_id" "u64" public
     field "hops" "Option<Vec<u64>>" public
     field "cost" "Option<u64>" public
@@ -514,6 +772,7 @@ public_type moq_wire::drafts::SubscribeNamespace {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "authorization_token" "Option<Token>" public
     field "request_id" "u64" public
     field "namespace" "String" public
@@ -532,6 +791,8 @@ public_type moq_wire::drafts::Namespace {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "suffix" "String" public
     doc The namespace below the request's.
     field "route" "Option<Route>" public
@@ -539,6 +800,7 @@ public_type moq_wire::drafts::Namespace {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::Namespace::impl-Drop::drop"
@@ -549,6 +811,7 @@ public_type moq_wire::drafts::SubscribeTracks {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "request_id" "u64" public
     field "prefix" "String" public
     field "forward" "bool" public
@@ -570,12 +833,15 @@ public_type moq_wire::drafts::PublishSkipped {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "suffix" "String" public
     doc The track's namespace below the request's.
     field "track_name" "String" public
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::PublishSkipped::impl-Drop::drop"
@@ -586,6 +852,8 @@ public_type moq_wire::drafts::FetchObject {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     enum
     variant "Object" named
     doc An object. A number that is absent follows from the object before.
@@ -608,6 +876,7 @@ public_type moq_wire::drafts::FetchObject {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::FetchObject::impl-Drop::drop"
@@ -618,6 +887,8 @@ public_type moq_wire::drafts::DatagramBody {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     enum
     variant "Payload" tuple
     field "0" "Vec<u8>" private
@@ -627,6 +898,7 @@ public_type moq_wire::drafts::DatagramBody {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::DatagramBody::impl-Drop::drop"
@@ -637,6 +909,8 @@ public_type moq_wire::drafts::DraftDatagram {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "track_alias" "u64" public
     field "group_id" "u64" public
     field "object_id" "Option<u64>" public
@@ -651,6 +925,7 @@ public_type moq_wire::drafts::DraftDatagram {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::drafts::DraftDatagram::impl-Drop::drop"
@@ -692,6 +967,8 @@ public_type moq_wire::messages::Kind {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     enum
     variant "Group" unit
     variant "Probe" unit
@@ -729,6 +1006,7 @@ public_type moq_wire::messages::Kind {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Kind::impl-Drop::drop"
@@ -739,6 +1017,8 @@ public_type moq_wire::messages::Message {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     enum
     variant "Group" tuple
     field "0" "Group" private
@@ -807,6 +1087,7 @@ public_type moq_wire::messages::Message {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Message::impl-Drop::drop"
@@ -817,11 +1098,14 @@ public_type moq_wire::messages::Read {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "message" "Message" public
     field "consumed" "usize" public
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Read::impl-Drop::drop"
@@ -833,6 +1117,8 @@ public_type moq_wire::messages::ReadError {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     enum
     variant "Short" unit
     doc More bytes have to arrive first. Never for a datagram, which has all of its own.
@@ -846,6 +1132,7 @@ public_type moq_wire::messages::ReadError {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::ReadError::impl-Drop::drop"
@@ -856,6 +1143,8 @@ public_type moq_wire::messages::Datagram {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "subscribe" "u64" public
     doc The subscription that it is for.
     field "sequence" "Option<u64>" public
@@ -866,6 +1155,7 @@ public_type moq_wire::messages::Datagram {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Datagram::impl-Drop::drop"
@@ -876,11 +1166,14 @@ public_type moq_wire::messages::AuthError {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "code" "u64" public
     field "reason" "String" public
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::AuthError::impl-Drop::drop"
@@ -891,6 +1184,8 @@ public_type moq_wire::messages::AuthOk {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "publish" "Vec<String>" public
     doc The prefixes that the opener may publish to the acceptor.
     field "subscribe" "Vec<String>" public
@@ -900,6 +1195,7 @@ public_type moq_wire::messages::AuthOk {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::AuthOk::impl-Drop::drop"
@@ -910,6 +1206,8 @@ public_type moq_wire::messages::AuthReply {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     enum
     variant "Ok" tuple
     field "0" "AuthOk" private
@@ -918,6 +1216,7 @@ public_type moq_wire::messages::AuthReply {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::AuthReply::impl-Drop::drop"
@@ -928,6 +1227,8 @@ public_type moq_wire::messages::Client {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "versions" "Vec<u64>" public
     doc The numbers of the versions that the client supports, the one it prefers first.
     field "parameters" "Vec<u8>" public
@@ -935,6 +1236,7 @@ public_type moq_wire::messages::Client {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Client::impl-Drop::drop"
@@ -945,6 +1247,8 @@ public_type moq_wire::messages::Server {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "version" "u64" public
     doc The number of the version that the server selected.
     field "parameters" "Vec<u8>" public
@@ -952,6 +1256,7 @@ public_type moq_wire::messages::Server {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Server::impl-Drop::drop"
@@ -963,6 +1268,8 @@ public_type moq_wire::messages::NodeName {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "relay" "u64" public
     doc Its number, which is never 0.
     field "marked" "bool" public
@@ -970,6 +1277,7 @@ public_type moq_wire::messages::NodeName {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::NodeName::impl-Drop::drop"
@@ -980,6 +1288,8 @@ public_type moq_wire::messages::Identity {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "text" "String" public
     doc 1 to 256 bytes.
     field "minted" "bool" public
@@ -987,6 +1297,7 @@ public_type moq_wire::messages::Identity {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Identity::impl-Drop::drop"
@@ -997,6 +1308,8 @@ public_type moq_wire::messages::Setup {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "probe" "ProbeLevel" public
     doc What the sender can probe.
     field "path" "Option<String>" public
@@ -1020,6 +1333,7 @@ public_type moq_wire::messages::Setup {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Setup::impl-Drop::drop"
@@ -1030,12 +1344,15 @@ public_type moq_wire::messages::AnnounceRequest {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "prefix" "String" public
     field "exclude_hop" "u64" public
     doc Skip what passed this hop, unless it is 0. Only lite-04 and lite-05 have it.
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::AnnounceRequest::impl-Drop::drop"
@@ -1047,6 +1364,8 @@ public_type moq_wire::messages::AnnounceOk {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "origin" "u64" public
     doc The sender's hop, or 0.
     field "active" "u64" public
@@ -1054,6 +1373,7 @@ public_type moq_wire::messages::AnnounceOk {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::AnnounceOk::impl-Drop::drop"
@@ -1064,6 +1384,8 @@ public_type moq_wire::messages::PathRef {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "base" "u64" public
     doc 1 for the latest announcement, 2 for the one before it, and 0 for none. Always 0 before lite-07.
     field "keep" "u64" public
@@ -1072,6 +1394,7 @@ public_type moq_wire::messages::PathRef {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::PathRef::impl-Drop::drop"
@@ -1083,12 +1406,15 @@ public_type moq_wire::messages::RouteHop {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "node" "NodeName" public
     field "session" "u64" public
     doc 0 for the first hop.
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::RouteHop::impl-Drop::drop"
@@ -1099,6 +1425,8 @@ public_type moq_wire::messages::Offer {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "path" "Vec<RouteHop>" public
     field "draining" "bool" public
     field "priority" "i8" public
@@ -1107,6 +1435,7 @@ public_type moq_wire::messages::Offer {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Offer::impl-Drop::drop"
@@ -1117,6 +1446,8 @@ public_type moq_wire::messages::Claim {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "epoch" "u64" public
     field "above" "u64" public
     field "cost" "u64" public
@@ -1129,6 +1460,7 @@ public_type moq_wire::messages::Claim {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Claim::impl-Drop::drop"
@@ -1139,12 +1471,15 @@ public_type moq_wire::messages::Interest {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "prefix" "String" public
     field "hidden" "bool" public
     doc Whether it wants hidden claims too.
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Interest::impl-Drop::drop"
@@ -1155,6 +1490,8 @@ public_type moq_wire::messages::Announce {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     enum
     variant "Active" named
     doc A broadcast is there, and takes the next announce id. Before lite-07.
@@ -1218,6 +1555,7 @@ public_type moq_wire::messages::Announce {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Announce::impl-Drop::drop"
@@ -1228,6 +1566,8 @@ public_type moq_wire::messages::Anchor {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     enum
     variant "Absolute" tuple
     doc A frame. A range starts with it, and ends before it.
@@ -1247,6 +1587,7 @@ public_type moq_wire::messages::Anchor {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Anchor::impl-Drop::drop"
@@ -1257,6 +1598,8 @@ public_type moq_wire::messages::Range {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "start" "Option<Anchor>" public
     doc `None` for the oldest group that is young enough.
     field "end" "Option<Anchor>" public
@@ -1267,6 +1610,7 @@ public_type moq_wire::messages::Range {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Range::impl-Drop::drop"
@@ -1277,6 +1621,8 @@ public_type moq_wire::messages::Subscribe {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "id" "u64" public
     field "broadcast" "String" public
     field "identity" "Option<Identity>" public
@@ -1295,6 +1641,7 @@ public_type moq_wire::messages::Subscribe {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Subscribe::impl-Drop::drop"
@@ -1306,6 +1653,8 @@ public_type moq_wire::messages::Retune {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "id" "u64" public
     doc Which of the subscription's ranges.
     field "policy" "Policy" public
@@ -1314,6 +1663,7 @@ public_type moq_wire::messages::Retune {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Retune::impl-Drop::drop"
@@ -1324,6 +1674,8 @@ public_type moq_wire::messages::RangeEdit {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     enum
     variant "Replace" tuple
     doc These are all. Before lite-07.
@@ -1336,6 +1688,7 @@ public_type moq_wire::messages::RangeEdit {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::RangeEdit::impl-Drop::drop"
@@ -1346,6 +1699,8 @@ public_type moq_wire::messages::SubscribeUpdate {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "wanted_group" "Option<u64>" public
     doc Asks for this group or a later one.
     field "priority" "i8" public
@@ -1356,6 +1711,7 @@ public_type moq_wire::messages::SubscribeUpdate {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::SubscribeUpdate::impl-Drop::drop"
@@ -1367,6 +1723,8 @@ public_type moq_wire::messages::SubscribeOk {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "priority" "i8" public
     field "max_delay" "u64" public
     field "start_group" "Option<u64>" public
@@ -1374,6 +1732,7 @@ public_type moq_wire::messages::SubscribeOk {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::SubscribeOk::impl-Drop::drop"
@@ -1385,12 +1744,15 @@ public_type moq_wire::messages::SubscribeOld {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "groups" "Groups" public
     field "max_age" "u64" public
     doc How old they could have been.
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::SubscribeOld::impl-Drop::drop"
@@ -1401,6 +1763,8 @@ public_type moq_wire::messages::SubscribeResponse {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     enum
     variant "Ok" tuple
     field "0" "SubscribeOk" private
@@ -1420,6 +1784,7 @@ public_type moq_wire::messages::SubscribeResponse {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::SubscribeResponse::impl-Drop::drop"
@@ -1430,6 +1795,8 @@ public_type moq_wire::messages::Fetch {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "broadcast" "String" public
     field "track" "String" public
     field "priority" "i8" public
@@ -1441,6 +1808,7 @@ public_type moq_wire::messages::Fetch {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Fetch::impl-Drop::drop"
@@ -1451,6 +1819,8 @@ public_type moq_wire::messages::Track {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "broadcast" "String" public
     field "identity" "Option<Identity>" public
     doc The stream that the subscriber expects. From lite-07 on.
@@ -1460,6 +1830,7 @@ public_type moq_wire::messages::Track {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Track::impl-Drop::drop"
@@ -1471,6 +1842,8 @@ public_type moq_wire::messages::Refresh {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "ratio" "Option<u32>" public
     doc Once a group has this many times the bytes of its first frame after it.
     field "interval" "Option<u64>" public
@@ -1478,6 +1851,7 @@ public_type moq_wire::messages::Refresh {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Refresh::impl-Drop::drop"
@@ -1489,6 +1863,8 @@ public_type moq_wire::messages::TrackInfo {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "refresh" "Refresh" public
     doc From lite-07 on.
     field "priority" "i8" public
@@ -1502,6 +1878,7 @@ public_type moq_wire::messages::TrackInfo {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::TrackInfo::impl-Drop::drop"
@@ -1512,6 +1889,8 @@ public_type moq_wire::messages::TrackProperties {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "draft" "Draft" public
     doc The draft that its publisher spoke.
     field "values" "Vec<Property>" public
@@ -1519,6 +1898,7 @@ public_type moq_wire::messages::TrackProperties {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::TrackProperties::impl-Drop::drop"
@@ -1529,6 +1909,8 @@ public_type moq_wire::messages::Tracks {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     field "broadcast" "String" public
     field "identity" "Option<Identity>" public
     doc The stream that the subscriber expects.
@@ -1537,6 +1919,7 @@ public_type moq_wire::messages::Tracks {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Tracks::impl-Drop::drop"
@@ -1548,12 +1931,15 @@ public_type moq_wire::messages::TrackKind {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     enum
     variant "Groups" unit
     variant "Datagrams" unit
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::TrackKind::impl-Drop::drop"
@@ -1565,6 +1951,8 @@ public_type moq_wire::messages::Listed {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     enum
     variant "Groups" tuple
     field "0" "TrackInfo" private
@@ -1573,6 +1961,7 @@ public_type moq_wire::messages::Listed {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Listed::impl-Drop::drop"
@@ -1583,6 +1972,8 @@ public_type moq_wire::messages::TracksEvent {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
+    derive "Debug"
     enum
     variant "Added" named
     field "name" "String" private
@@ -1602,6 +1993,7 @@ public_type moq_wire::messages::TracksEvent {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::TracksEvent::impl-Drop::drop"
@@ -1612,6 +2004,8 @@ public_type moq_wire::messages::Datagrams {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "id" "u64" public
     doc The number that its datagrams have.
     field "broadcast" "String" public
@@ -1624,6 +2018,7 @@ public_type moq_wire::messages::Datagrams {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::Datagrams::impl-Drop::drop"
@@ -1635,6 +2030,8 @@ public_type moq_wire::messages::DatagramsInfo {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     field "priority" "i8" public
     doc Breaks a tie between tracks.
     field "timescale" "Option<u64>" public
@@ -1642,6 +2039,7 @@ public_type moq_wire::messages::DatagramsInfo {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::DatagramsInfo::impl-Drop::drop"
@@ -1652,6 +2050,8 @@ public_type moq_wire::messages::DatagramsResponse {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Debug"
+    derive "Hash"
     enum
     variant "Info" tuple
     field "0" "DatagramsInfo" private
@@ -1661,6 +2061,7 @@ public_type moq_wire::messages::DatagramsResponse {
     send
     sync
     implements "Clone"
+    implements "Debug"
     implements "PartialEq"
     implements "Eq"
     drop "moq_wire::messages::DatagramsResponse::impl-Drop::drop"
@@ -1716,219 +2117,6 @@ public_fn moq_wire::path::relative_path {
     parameter path "&str"
     parameter base "&str"
     result "Result<Option<String>, Error>" "std::string::String" "kixel_net::path::Error"
-}
-public_type moq_wire::Decoded {
-    doc A message that was read, and then written again.
-    derive "Drop"
-    field "consumed" "usize" private
-    field "written" "Option<Vec<u8>>" private
-    doc None if its version can't carry what it read.
-    send
-    sync
-    drop "moq_wire::Decoded::impl-Drop::drop"
-}
-public_fn "moq_wire::impl-Decoded::consumed" {
-    doc How many bytes the message had.
-    on "Decoded" "moq_wire::Decoded"
-    total
-    receiver "&self" "moq_wire::Decoded"
-    result "usize"
-}
-public_fn "moq_wire::impl-Decoded::written" {
-    doc The bytes that we would send for the same message.
-    on "Decoded" "moq_wire::Decoded"
-    total
-    receiver "&self" "moq_wire::Decoded"
-    result "Option<&[u8]>"
-}
-public_fn moq_wire::lite {
-    doc Reads a message of moq-lite, whose versions are 1 to 7. `None` if it is malformed, or there is no such message or
-    doc version.
-    total
-    parameter version "u8"
-    parameter kind "u8"
-    parameter bytes "&[u8]"
-    result "Option<Decoded>" "moq_wire::Decoded"
-}
-public_fn moq_wire::ietf {
-    doc Reads a message of moq-transport, whose drafts are 18, 20, 22 and 23. `None` if it is malformed, or there is no such
-    doc message or draft.
-    total
-    parameter draft "u8"
-    parameter kind "u8"
-    parameter bytes "&[u8]"
-    result "Option<Decoded>" "moq_wire::Decoded"
-}
-public_type moq_wire::Trace {
-    doc Bytes that a script or a stream gave.
-    derive "Drop"
-    field "bytes" "Vec<u8>" private
-    send
-    sync
-    drop "moq_wire::Trace::impl-Drop::drop"
-}
-public_fn "moq_wire::impl-Trace::bytes" {
-    on "Trace" "moq_wire::Trace"
-    total
-    receiver "&self" "moq_wire::Trace"
-    result "&[u8]"
-}
-public_fn moq_wire::clock {
-    doc Runs the script on `clock.rt`.
-    total
-    parameter bytes "&[u8]"
-    result "Trace" "moq_wire::Trace"
-}
-public_fn moq_wire::ledger {
-    doc Runs the script on `ledger.rt`.
-    total
-    parameter bytes "&[u8]"
-    result "Trace" "moq_wire::Trace"
-}
-public_fn moq_wire::ledger_flow {
-    doc Runs a subscriber's own steps on `ledger.rt`, of whose groups `late` in 256 come late. Gives a hash of what it said.
-    total
-    parameter late "u8"
-    parameter groups "u32"
-    result "u64"
-}
-public_fn moq_wire::paths {
-    doc Runs the script on `paths.rt`.
-    total
-    parameter bytes "&[u8]"
-    result "Trace" "moq_wire::Trace"
-}
-public_fn moq_wire::times {
-    doc Runs the script on `times.rt`.
-    total
-    parameter bytes "&[u8]"
-    result "Trace" "moq_wire::Trace"
-}
-public_fn moq_wire::codes {
-    doc Runs the script on `codes.rt`.
-    total
-    parameter bytes "&[u8]"
-    result "Trace" "moq_wire::Trace"
-}
-public_fn moq_wire::objects {
-    doc Runs the script on `objects.rt`.
-    total
-    parameter bytes "&[u8]"
-    result "Trace" "moq_wire::Trace"
-}
-public_fn moq_wire::options {
-    doc Runs the script on `options.rt`.
-    total
-    parameter bytes "&[u8]"
-    result "Trace" "moq_wire::Trace"
-}
-public_fn moq_wire::ranges {
-    doc Runs the script on `ranges.rt`.
-    total
-    parameter bytes "&[u8]"
-    result "Trace" "moq_wire::Trace"
-}
-public_fn moq_wire::requests {
-    doc Runs the script on `requests.rt`.
-    total
-    parameter bytes "&[u8]"
-    result "Trace" "moq_wire::Trace"
-}
-public_fn moq_wire::adverts {
-    doc Runs the script on `adverts.rt`.
-    total
-    parameter bytes "&[u8]"
-    result "Trace" "moq_wire::Trace"
-}
-public_fn moq_wire::sessions {
-    doc Runs the script on `sessions.rt`.
-    total
-    parameter bytes "&[u8]"
-    result "Trace" "moq_wire::Trace"
-}
-public_fn moq_wire::announces {
-    doc Reads a stream of moq-lite's announcements, and resolves the bases that their paths name. The bytes are the events.
-    total
-    parameter version "u8"
-    parameter bytes "&[u8]"
-    result "Option<Trace>" "moq_wire::Trace"
-}
-public_fn moq_wire::lite_cases {
-    doc What the message in a case gives, as the fuzz targets of moq-net pick it: its version, its kind, and its bytes.
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn moq_wire::ietf_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn moq_wire::message_cases {
-    doc As [`lite_cases`], for a message that is a value in [`messages`], and also over a Kixel link.
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn moq_wire::clock_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn moq_wire::ledger_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn moq_wire::paths_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn moq_wire::times_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn moq_wire::codes_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn moq_wire::objects_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn moq_wire::options_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn moq_wire::ranges_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn moq_wire::requests_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn moq_wire::adverts_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn moq_wire::sessions_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn moq_wire::announces_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
 }
 public_impl moq_wire "Show < Here >" for "Decoded"
 public_impl moq_wire "Show < Here >" for "Trace"
@@ -2036,6 +2224,65 @@ public_impl moq_wire "Show < Here >" for "FetchSubgroup"
 public_impl moq_wire "Show < Here >" for "FetchObject"
 public_impl moq_wire "Show < Here >" for "DatagramBody"
 public_impl moq_wire "Show < Here >" for "DraftDatagram"
+public_impl moq_wire "crate::fmt::Debug" for "Draft < >"
+public_impl moq_wire "crate::fmt::Debug" for "DraftKind < >"
+public_impl moq_wire "crate::fmt::Debug" for "DraftGoaway < >"
+public_impl moq_wire "crate::fmt::Debug" for "RequestError < >"
+public_impl moq_wire "crate::fmt::Debug" for "DraftProperties < >"
+public_impl moq_wire "crate::fmt::Debug" for "DraftSubscribeOk < >"
+public_impl moq_wire "crate::fmt::Debug" for "PublishOk < >"
+public_impl moq_wire "crate::fmt::Debug" for "PublishDone < >"
+public_impl moq_wire "crate::fmt::Debug" for "FetchType < >"
+public_impl moq_wire "crate::fmt::Debug" for "FetchOk < >"
+public_impl moq_wire "crate::fmt::Debug" for "TrackStatusOk < >"
+public_impl moq_wire "crate::fmt::Debug" for "Route < >"
+public_impl moq_wire "crate::fmt::Debug" for "Namespace < >"
+public_impl moq_wire "crate::fmt::Debug" for "PublishSkipped < >"
+public_impl moq_wire "crate::fmt::Debug" for "FetchObject < >"
+public_impl moq_wire "crate::fmt::Debug" for "DatagramBody < >"
+public_impl moq_wire "crate::fmt::Debug" for "DraftDatagram < >"
+public_impl moq_wire "crate::fmt::Debug" for "Kind < >"
+public_impl moq_wire "crate::fmt::Debug" for "Message < >"
+public_impl moq_wire "crate::fmt::Debug" for "Read < >"
+public_impl moq_wire "crate::fmt::Debug" for "ReadError < >"
+public_impl moq_wire "crate::fmt::Debug" for "Datagram < >"
+public_impl moq_wire "crate::fmt::Debug" for "AuthError < >"
+public_impl moq_wire "crate::fmt::Debug" for "AuthOk < >"
+public_impl moq_wire "crate::fmt::Debug" for "AuthReply < >"
+public_impl moq_wire "crate::fmt::Debug" for "Client < >"
+public_impl moq_wire "crate::fmt::Debug" for "Server < >"
+public_impl moq_wire "crate::fmt::Debug" for "NodeName < >"
+public_impl moq_wire "crate::fmt::Debug" for "Identity < >"
+public_impl moq_wire "crate::fmt::Debug" for "Setup < >"
+public_impl moq_wire "crate::fmt::Debug" for "AnnounceRequest < >"
+public_impl moq_wire "crate::fmt::Debug" for "AnnounceOk < >"
+public_impl moq_wire "crate::fmt::Debug" for "PathRef < >"
+public_impl moq_wire "crate::fmt::Debug" for "RouteHop < >"
+public_impl moq_wire "crate::fmt::Debug" for "Offer < >"
+public_impl moq_wire "crate::fmt::Debug" for "Claim < >"
+public_impl moq_wire "crate::fmt::Debug" for "Interest < >"
+public_impl moq_wire "crate::fmt::Debug" for "Announce < >"
+public_impl moq_wire "crate::fmt::Debug" for "Anchor < >"
+public_impl moq_wire "crate::fmt::Debug" for "Range < >"
+public_impl moq_wire "crate::fmt::Debug" for "Subscribe < >"
+public_impl moq_wire "crate::fmt::Debug" for "Retune < >"
+public_impl moq_wire "crate::fmt::Debug" for "RangeEdit < >"
+public_impl moq_wire "crate::fmt::Debug" for "SubscribeUpdate < >"
+public_impl moq_wire "crate::fmt::Debug" for "SubscribeOk < >"
+public_impl moq_wire "crate::fmt::Debug" for "SubscribeOld < >"
+public_impl moq_wire "crate::fmt::Debug" for "SubscribeResponse < >"
+public_impl moq_wire "crate::fmt::Debug" for "Fetch < >"
+public_impl moq_wire "crate::fmt::Debug" for "Track < >"
+public_impl moq_wire "crate::fmt::Debug" for "Refresh < >"
+public_impl moq_wire "crate::fmt::Debug" for "TrackInfo < >"
+public_impl moq_wire "crate::fmt::Debug" for "TrackProperties < >"
+public_impl moq_wire "crate::fmt::Debug" for "Tracks < >"
+public_impl moq_wire "crate::fmt::Debug" for "TrackKind < >"
+public_impl moq_wire "crate::fmt::Debug" for "Listed < >"
+public_impl moq_wire "crate::fmt::Debug" for "TracksEvent < >"
+public_impl moq_wire "crate::fmt::Debug" for "Datagrams < >"
+public_impl moq_wire "crate::fmt::Debug" for "DatagramsInfo < >"
+public_impl moq_wire "crate::fmt::Debug" for "DatagramsResponse < >"
 crate kio
 crate paths
 crate kixel_net
@@ -2046,6 +2293,7 @@ public_type kixel_net::path::Error {
     derive "Clone"
     derive "Eq"
     derive "PartialEq"
+    derive "Hash"
     enum
     variant "TooLong" unit
     doc Longer than [`MAX_BYTES`].
@@ -2077,6 +2325,7 @@ public_type moq_coding::coding::error::EncodeError {
     derive "PartialEq"
     derive "Eq"
     derive "Drop"
+    derive "Hash"
     enum
     variant "BoundsExceeded" unit
     doc An integer was too large for the QUIC varint range.
@@ -2153,6 +2402,7 @@ public_type moq_coding::object::Value {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "Int" tuple
     doc A varint, under an even number.
@@ -2175,6 +2425,7 @@ public_type moq_coding::object::Property {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "id" "u64" public
     doc Which property it is.
     field "value" "Value" public
@@ -2222,6 +2473,7 @@ public_type moq_ietf::fetch::FetchSubgroup {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "Zero" unit
     doc Subgroup zero.
@@ -2251,6 +2503,7 @@ public_type moq_ietf::filter::Filter {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "Unfiltered" unit
     doc Every object, from the start of the track.
@@ -2279,6 +2532,7 @@ public_type moq_ietf::filter::EndLocation {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "group" "u64" public
     field "object" "Option<u64>" public
     doc The last object in the group, or `None` for all of it.
@@ -2299,6 +2553,7 @@ public_type moq_ietf::filter::Fill {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "group_order" "Option<GroupOrder>" public
     field "filter" "Option<Filter>" public
     field "range_filters" "bool" public
@@ -2319,6 +2574,7 @@ public_type moq_ietf::group::GroupOrder {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "Any" unit
     doc As the publisher likes.
@@ -2342,6 +2598,7 @@ public_type moq_ietf::group::GroupFlags {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "has_extensions" "bool" public
     doc The group has extensions.
     field "has_subgroup" "bool" public
@@ -2371,6 +2628,7 @@ public_type moq_ietf::group::GroupHeader {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "track_alias" "u64" public
     field "group_id" "u64" public
     field "sub_group_id" "u64" public
@@ -2393,6 +2651,7 @@ public_type moq_ietf::location::Location {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "group" "u64" public
     field "object" "u64" public
     send
@@ -2411,6 +2670,7 @@ public_type moq_ietf::request::RequestOk {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "active" "Option<u64>" public
     doc MoQ Active Count: how many NAMESPACE messages follow before the subscription is synced. Only on the answer to a
     doc SUBSCRIBE_NAMESPACE, when negotiated.
@@ -2433,6 +2693,7 @@ public_type moq_ietf::token::Token {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "kind" "u64" public
     doc The wire Token Type, naming how [`value`](Token::value) is encoded.
     field "value" "Vec<u8>" public
@@ -2456,6 +2717,7 @@ public_type moq_lite::datagram::DatagramsUpdate {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "priority" "i8" public
     send
     sync
@@ -2473,6 +2735,7 @@ public_type moq_lite::group::Group {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "subscribe" "u64" public
     field "key" "u64" public
     doc The group's key, which since lite-07 is when it starts.
@@ -2494,6 +2757,7 @@ public_type moq_lite::info::SessionInfo {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "bitrate" "Option<u64>" public
     doc The bitrate in bits per second, or `None` if unknown.
     send
@@ -2512,6 +2776,7 @@ public_type moq_lite::probe::Probe {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "bitrate" "Option<u64>" public
     doc The bitrate in bits per second, or `None` if unknown.
     field "rtt" "Option<u64>" public
@@ -2583,6 +2848,7 @@ public_type moq_lite::setup::ProbeLevel {
     derive "Eq"
     derive "PartialOrd"
     derive "Ord"
+    derive "Hash"
     enum
     variant "None" unit
     doc No probing. Equivalent to omitting the parameter.
@@ -2615,6 +2881,7 @@ public_type moq_lite::setup::Role {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "Publisher" unit
     doc The client will publish tracks (ingest); the server must consume.
@@ -2636,6 +2903,7 @@ public_type moq_lite::stream::ControlType {
     derive "Clone"
     derive "Copy"
     derive "Drop"
+    derive "Hash"
     enum
     variant "Session" unit
     variant "Announce" unit
@@ -2664,6 +2932,7 @@ public_type moq_lite::stream::DataType {
     derive "Clone"
     derive "Copy"
     derive "Drop"
+    derive "Hash"
     enum
     variant "Group" unit
     doc A group of frames (the only data stream on every version).
@@ -2693,6 +2962,7 @@ public_type moq_lite::subscribe::SubscribeStart {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "id" "u64" public
     doc The range's Range ID. Before lite-07 always 0, the one range.
     field "start" "Option<u64>" public
@@ -2717,6 +2987,7 @@ public_type moq_lite::subscribe::Edge {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "Unknown" unit
     doc Not known, as when a relay answers a bounded range from its cache.
@@ -2741,6 +3012,7 @@ public_type moq_lite::subscribe::Largest {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "position" "Position" public
     doc The newest group and its last frame so far.
     field "ended" "bool" public
@@ -2765,6 +3037,7 @@ public_type moq_lite::subscribe::SubscribeEnd {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "group" "u64" public
     send
     sync
@@ -2782,6 +3055,7 @@ public_type moq_lite::subscribe::Groups {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "start" "u64" public
     field "end" "u64" public
     send
@@ -2807,6 +3081,7 @@ public_type moq_lite::subscribe::SubscribeDrop {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "groups" "Groups" public
     doc The dropped group keys.
     send
@@ -2825,6 +3100,7 @@ public_type moq_lite::subscribe::SubscribeSkip {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "groups" "Groups" public
     doc The skipped group keys.
     send
@@ -2843,6 +3119,7 @@ public_type moq_lite::track::Compression {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "None" unit
     doc Frames travel as written.

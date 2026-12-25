@@ -1,0 +1,243 @@
+//! The codecs and the scripts by number and by bytes, and what the interpreter runs of them.
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_lite::Version;
+
+use crate::messages::{self, Kind, read, write};
+
+/// A message that was read, and then written again.
+#[derive(Drop)]
+pub struct Decoded {
+    consumed: usize,
+    /// None if its version can't carry what it read.
+    written: Option<Vec<u8>>,
+}
+
+impl Decoded {
+    pub(crate) fn new(consumed: usize, written: Result<(), EncodeError>, w: Encoder) -> Decoded {
+        let bytes = w.finish();
+        Decoded { consumed, written: if written.is_ok() { Some(bytes) } else { None } }
+    }
+
+    /// How many bytes the message had.
+    pub fn consumed(&self) -> usize {
+        self.consumed
+    }
+
+    /// The bytes that we would send for the same message.
+    pub fn written(&self) -> Option<&[u8]> {
+        match &self.written {
+            Some(bytes) => Some(bytes.as_slice()),
+            None => None,
+        }
+    }
+}
+
+/// Reads a message of moq-lite, whose versions are 1 to 7. `None` if it is malformed, or there is no such message or
+/// version.
+pub fn lite(version: u8, kind: u8, bytes: &[u8]) -> Option<Decoded> {
+    crate::lite::decode(crate::lite::version(version)?, kind, bytes).ok()
+}
+
+/// Reads a message of moq-transport, whose drafts are 18, 20, 22 and 23. `None` if it is malformed, or there is no such
+/// message or draft.
+pub fn ietf(draft: u8, kind: u8, bytes: &[u8]) -> Option<Decoded> {
+    crate::ietf::decode(crate::ietf::version(draft)?, kind, bytes).ok()
+}
+
+/// Bytes that a script or a stream gave.
+#[derive(Drop)]
+pub struct Trace {
+    bytes: Vec<u8>,
+}
+
+impl Trace {
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.as_slice()
+    }
+}
+
+/// Runs the script on `clock.rt`.
+pub fn clock(bytes: &[u8]) -> Trace {
+    Trace { bytes: crate::clock::run(bytes) }
+}
+
+/// Runs the script on `ledger.rt`.
+pub fn ledger(bytes: &[u8]) -> Trace {
+    Trace { bytes: crate::ledger::run(bytes) }
+}
+
+/// Runs a subscriber's own steps on `ledger.rt`, of whose groups `late` in 256 come late. Gives a hash of what it said.
+pub fn ledger_flow(late: u8, groups: u32) -> u64 {
+    crate::ledger::flow(late, groups)
+}
+
+/// Runs the script on `paths.rt`.
+pub fn paths(bytes: &[u8]) -> Trace {
+    Trace { bytes: crate::paths::run(bytes) }
+}
+
+/// Runs the script on `times.rt`.
+pub fn times(bytes: &[u8]) -> Trace {
+    Trace { bytes: crate::times::run(bytes) }
+}
+
+/// Runs the script on `codes.rt`.
+pub fn codes(bytes: &[u8]) -> Trace {
+    Trace { bytes: crate::codes::run(bytes) }
+}
+
+/// Runs the script on `objects.rt`.
+pub fn objects(bytes: &[u8]) -> Trace {
+    Trace { bytes: crate::objects::run(bytes) }
+}
+
+/// Runs the script on `options.rt`.
+pub fn options(bytes: &[u8]) -> Trace {
+    Trace { bytes: crate::options::run(bytes) }
+}
+
+/// Runs the script on `ranges.rt`.
+pub fn ranges(bytes: &[u8]) -> Trace {
+    Trace { bytes: crate::ranges::run(bytes) }
+}
+
+/// Runs the script on `requests.rt`.
+pub fn requests(bytes: &[u8]) -> Trace {
+    Trace { bytes: crate::requests::run(bytes) }
+}
+
+/// Runs the script on `adverts.rt`.
+pub fn adverts(bytes: &[u8]) -> Trace {
+    Trace { bytes: crate::adverts::run(bytes) }
+}
+
+/// Runs the script on `sessions.rt`.
+pub fn sessions(bytes: &[u8]) -> Trace {
+    Trace { bytes: crate::sessions::run(bytes) }
+}
+
+/// Reads a stream of moq-lite's announcements, and resolves the bases that their paths name. The bytes are the events.
+pub fn announces(version: u8, bytes: &[u8]) -> Option<Trace> {
+    Some(Trace { bytes: crate::announce::resolve(crate::lite::version(version)?, bytes) })
+}
+
+/// Folds bytes into a hash.
+fn mix(hash: u64, bytes: &[u8]) -> u64 {
+    let mut hash = hash;
+    for it in bytes {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}
+
+fn sum(decoded: Option<Decoded>) -> u64 {
+    match decoded {
+        None => 0,
+        Some(it) => mix(it.consumed() as u64, it.written().unwrap_or(&[1])),
+    }
+}
+
+/// What the message in a case gives, as the fuzz targets of moq-net pick it: its version, its kind, and its bytes.
+pub fn lite_cases(bytes: &[u8]) -> u64 {
+    match bytes {
+        [version, kind, rest @ ..] => sum(lite(*version % 7 + 1, *kind % 33, rest)),
+        _ => 0,
+    }
+}
+
+pub fn ietf_cases(bytes: &[u8]) -> u64 {
+    match bytes {
+        [version, kind, rest @ ..] => {
+            let draft = match *version {
+                23 => 23,
+                other => 18 + other % 3 * 2,
+            };
+            sum(ietf(draft, *kind % 27, rest))
+        }
+        _ => 0,
+    }
+}
+
+/// As [`lite_cases`], for a message that is a value in [`messages`], and also over a Kixel link.
+pub fn message_cases(bytes: &[u8]) -> u64 {
+    let [version, kind, rest @ ..] = bytes else { return 0 };
+    let version = match *version % 8 {
+        0 => Version::Lite01,
+        1 => Version::Lite02,
+        2 => Version::Lite03,
+        3 => Version::Lite04,
+        4 => Version::Lite05,
+        5 => Version::Lite06,
+        6 => Version::Lite07,
+        _ => Version::Kixel,
+    };
+    let kind = match *kind % 33 {
+        13 => Kind::Group,
+        17 => Kind::Probe,
+        18 => Kind::Datagram,
+        25 => Kind::AuthError,
+        _ => return 0,
+    };
+    let Ok(it) = read(version, kind, rest) else { return 0 };
+    let messages::Read { message, consumed } = it;
+    match write(version, message) {
+        Ok(bytes) => mix(consumed as u64, &bytes),
+        Err(_) => mix(consumed as u64, &[1]),
+    }
+}
+
+pub fn clock_cases(bytes: &[u8]) -> u64 {
+    mix(1, clock(bytes).bytes())
+}
+
+pub fn ledger_cases(bytes: &[u8]) -> u64 {
+    mix(1, ledger(bytes).bytes())
+}
+
+pub fn paths_cases(bytes: &[u8]) -> u64 {
+    mix(1, paths(bytes).bytes())
+}
+
+pub fn times_cases(bytes: &[u8]) -> u64 {
+    mix(1, times(bytes).bytes())
+}
+
+pub fn codes_cases(bytes: &[u8]) -> u64 {
+    mix(1, codes(bytes).bytes())
+}
+
+pub fn objects_cases(bytes: &[u8]) -> u64 {
+    mix(1, objects(bytes).bytes())
+}
+
+pub fn options_cases(bytes: &[u8]) -> u64 {
+    mix(1, options(bytes).bytes())
+}
+
+pub fn ranges_cases(bytes: &[u8]) -> u64 {
+    mix(1, ranges(bytes).bytes())
+}
+
+pub fn requests_cases(bytes: &[u8]) -> u64 {
+    mix(1, requests(bytes).bytes())
+}
+
+pub fn adverts_cases(bytes: &[u8]) -> u64 {
+    mix(1, adverts(bytes).bytes())
+}
+
+pub fn sessions_cases(bytes: &[u8]) -> u64 {
+    mix(1, sessions(bytes).bytes())
+}
+
+pub fn announces_cases(bytes: &[u8]) -> u64 {
+    let (version, rest) = match bytes.split_first() {
+        Some((version, rest)) => (*version, rest),
+        None => (0, bytes),
+    };
+    match announces(version, rest) {
+        Some(it) => mix(1, it.bytes()),
+        None => 0,
+    }
+}

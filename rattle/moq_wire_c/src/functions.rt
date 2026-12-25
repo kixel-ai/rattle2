@@ -1,0 +1,800 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn moq_wire_lite(c_version: u8, c_kind: u8, c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Decoded>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a2 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::lite(c_version, c_kind, a2.get());
+    a2.end();
+    match given { None => None, Some(it) => Some(moq_wire_Decoded { handle: call::handle(it) }) }
+}
+
+pub unsafe fn moq_wire_ietf(c_draft: u8, c_kind: u8, c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Decoded>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a2 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::ietf(c_draft, c_kind, a2.get());
+    a2.end();
+    match given { None => None, Some(it) => Some(moq_wire_Decoded { handle: call::handle(it) }) }
+}
+
+pub unsafe fn moq_wire_read(c_version: moq_wire_Version, c_kind: moq_wire_Kind, c_bytes: moq_wire_Bytes_ref, c_out: &mut Slot<Option<moq_wire_Read>>, c_err: &mut Slot<moq_wire_ReadError>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a2 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::messages::read(lift_moq_wire_Version(c_version), lift_moq_wire_Kind(c_kind), a2.get());
+    a2.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(moq_wire_Read { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_moq_wire_ReadError(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn moq_wire_write(c_version: moq_wire_Version, c_message: Option<&moq_wire_Message>, c_out: &mut Slot<Option<moq_wire_Bytes>>, c_err: &mut Slot<moq_wire_EncodeError>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_message ≡ None) }
+{
+    let a1 = match c_message { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    } };
+    let a1 = a1.into_value();
+    let given = moq_wire::messages::write(lift_moq_wire_Version(c_version), a1);
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(moq_wire_Bytes { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_moq_wire_EncodeError(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn moq_wire_read_draft(c_draft: moq_wire_Draft, c_kind: moq_wire_DraftKind, c_cluster: bool, c_bytes: moq_wire_Bytes_ref, c_out: &mut Slot<Option<moq_wire_DraftRead>>, c_err: &mut Slot<moq_wire_ReadError>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a3 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::drafts::read_draft(lift_moq_wire_Draft(c_draft), lift_moq_wire_DraftKind(c_kind), c_cluster, a3.get());
+    a3.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(moq_wire_DraftRead { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_moq_wire_ReadError(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn moq_wire_write_draft(c_draft: moq_wire_Draft, c_message: Option<&moq_wire_DraftMessage>, c_out: &mut Slot<Option<moq_wire_Bytes>>, c_err: &mut Slot<moq_wire_EncodeError>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_message ≡ None) }
+{
+    let a1 = match c_message { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    } };
+    let a1 = a1.into_value();
+    let given = moq_wire::drafts::write_draft(lift_moq_wire_Draft(c_draft), a1);
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(moq_wire_Bytes { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_moq_wire_EncodeError(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn moq_wire_message_id(c_draft: moq_wire_Draft, c_kind: moq_wire_DraftKind) -> moq_wire_option_u64
+    requires { ⊤ }
+{
+    let given = moq_wire::drafts::message_id(lift_moq_wire_Draft(c_draft), lift_moq_wire_DraftKind(c_kind));
+    lower_moq_wire_option_u64(given)
+}
+
+pub unsafe fn moq_wire_check_path(c_path: moq_wire_String_ref, c_err: &mut Slot<moq_wire_Error>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_path.lent.lent)) }
+{
+    if c_path.lent.is_none() { missing() }
+    let a0 = match c_path.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::path::check_path(a0.get());
+    a0.end();
+    match given {
+        Ok(r0) => {
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_moq_wire_Error(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn moq_wire_join_paths(c_path: moq_wire_String_ref, c_other: moq_wire_String_ref, c_out: &mut Slot<Option<moq_wire_String>>, c_err: &mut Slot<moq_wire_Error>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_path.lent.lent)) ⊎ (¬ (IsSome c_other.lent.lent)) }
+{
+    if c_path.lent.is_none() { missing() }
+    let a0 = match c_path.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a1 = match c_other.lent.begin() {
+        Err(why) => {
+            a0.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::path::join_paths(a0.get(), a1.get());
+    a0.end();
+    a1.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(moq_wire_String { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_moq_wire_Error(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn moq_wire_strip_prefix(c_path: moq_wire_String_ref, c_prefix: moq_wire_String_ref, c_out: &mut Slot<Option<moq_wire_String>>, c_err: &mut Slot<moq_wire_Error>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_path.lent.lent)) ⊎ (¬ (IsSome c_prefix.lent.lent)) }
+{
+    if c_path.lent.is_none() { missing() }
+    let a0 = match c_path.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_prefix.lent.is_none() { missing() }
+    let a1 = match c_prefix.lent.begin() {
+        Err(why) => {
+            a0.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::path::strip_prefix(a0.get(), a1.get());
+    a0.end();
+    a1.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(match r0 { None => None, Some(it) => Some(moq_wire_String { handle: call::handle(it) }) });
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_moq_wire_Error(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn moq_wire_resolve_path(c_base: moq_wire_String_ref, c_relative: moq_wire_String_ref, c_out: &mut Slot<Option<moq_wire_String>>, c_err: &mut Slot<moq_wire_Error>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_base.lent.lent)) ⊎ (¬ (IsSome c_relative.lent.lent)) }
+{
+    if c_base.lent.is_none() { missing() }
+    let a0 = match c_base.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_relative.lent.is_none() { missing() }
+    let a1 = match c_relative.lent.begin() {
+        Err(why) => {
+            a0.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::path::resolve_path(a0.get(), a1.get());
+    a0.end();
+    a1.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(moq_wire_String { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_moq_wire_Error(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn moq_wire_relative_path(c_path: moq_wire_String_ref, c_base: moq_wire_String_ref, c_out: &mut Slot<Option<moq_wire_String>>, c_err: &mut Slot<moq_wire_Error>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_path.lent.lent)) ⊎ (¬ (IsSome c_base.lent.lent)) }
+{
+    if c_path.lent.is_none() { missing() }
+    let a0 = match c_path.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_base.lent.is_none() { missing() }
+    let a1 = match c_base.lent.begin() {
+        Err(why) => {
+            a0.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::path::relative_path(a0.get(), a1.get());
+    a0.end();
+    a1.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(match r0 { None => None, Some(it) => Some(moq_wire_String { handle: call::handle(it) }) });
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_moq_wire_Error(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn moq_wire_clock(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Trace>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::clock(a0.get());
+    a0.end();
+    Some(moq_wire_Trace { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_ledger(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Trace>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::ledger(a0.get());
+    a0.end();
+    Some(moq_wire_Trace { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_ledger_flow(c_late: u8, c_groups: u32) -> u64
+    requires { ⊤ }
+{
+    let given = moq_wire::ledger_flow(c_late, c_groups);
+    given
+}
+
+pub unsafe fn moq_wire_paths(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Trace>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::paths(a0.get());
+    a0.end();
+    Some(moq_wire_Trace { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_times(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Trace>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::times(a0.get());
+    a0.end();
+    Some(moq_wire_Trace { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_codes(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Trace>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::codes(a0.get());
+    a0.end();
+    Some(moq_wire_Trace { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_objects(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Trace>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::objects(a0.get());
+    a0.end();
+    Some(moq_wire_Trace { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_options(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Trace>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::options(a0.get());
+    a0.end();
+    Some(moq_wire_Trace { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_ranges(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Trace>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::ranges(a0.get());
+    a0.end();
+    Some(moq_wire_Trace { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_requests(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Trace>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::requests(a0.get());
+    a0.end();
+    Some(moq_wire_Trace { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_adverts(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Trace>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::adverts(a0.get());
+    a0.end();
+    Some(moq_wire_Trace { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_sessions(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Trace>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::sessions(a0.get());
+    a0.end();
+    Some(moq_wire_Trace { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_announces(c_version: u8, c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> Option<moq_wire_Trace>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a1 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::announces(c_version, a1.get());
+    a1.end();
+    match given { None => None, Some(it) => Some(moq_wire_Trace { handle: call::handle(it) }) }
+}
+
+pub unsafe fn moq_wire_lite_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::lite_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_ietf_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::ietf_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_message_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::message_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_clock_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::clock_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_ledger_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::ledger_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_paths_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::paths_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_times_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::times_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_codes_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::codes_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_objects_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::objects_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_options_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::options_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_ranges_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::ranges_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_requests_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::requests_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_adverts_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::adverts_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_sessions_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::sessions_cases(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_announces_cases(c_bytes: moq_wire_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a0 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::announces_cases(a0.get());
+    a0.end();
+    given
+}
+

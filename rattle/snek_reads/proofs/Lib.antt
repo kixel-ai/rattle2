@@ -5,6 +5,8 @@ pub mod Foreign
 pub from Foreign use *
 pub mod Listing
 pub from Listing use *
+pub mod Modules
+pub from Modules use *
 pub mod Words
 pub from Words use *
 

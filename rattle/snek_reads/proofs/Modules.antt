@@ -1,0 +1,394 @@
+-- The goals of `src/modules.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Modules ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_bound, at_drop, at_end, at_front, at_set_other, at_set_same, drop_next, has_some, same_or_not
+from Rattle.snek_ledger.specs.Commands use is_same
+from Rattle.snek_plan.types use crates-File as File, crates-SRC as SRC
+use Rattle.snek_reads.crate.needs as needs
+from Rattle.snek_reads.specs.Lemmas.Modules use IsSearch, ended, fewer, no_program, started, step
+from Rattle.snek_reads.specs.Foreign use declares_foreign
+from Rattle.snek_reads.specs.Modules use
+    AreFollowed, AreOfProgram, HasBoth, calls, code, code_from, declares, find_from, first_mark, followed, hides, is_source, lefts, marked,
+    module_of, names, names_from, names_here, opens
+from Rattle.snek_reads.specs.Words use is_letter, starts
+from Rattle.snek_manifest.specs.Crates use name_of
+from Rattle.snek_reads.types use Done, Left, Open, Other, listing-SLASH as SLASH, modules-Mark as Mark, modules-Read as Read
+from Rattle.snek_tables.specs.Keys use Bytes
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb, ltb
+from native.List use drop, drop_of_length-le, get_elem?, get_elem?-eq-none, length, length-append, set
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- find
+
+next_find : (files : List Read) (path : Bytes) (i : ℕ) (one : Read) → get_elem? files i ≡ Some one
+    → find_from i (drop i files) path ≡ cond (is_same one.path.now path) (Some i) (find_from (i + 1) (drop (i + 1) files) path)
+next_find files path i one is = ap (λ it. find_from i it path) (drop_next files i is)
+
+pub modules-find-returns-then-eq {𝓁} : needs.modules-find-returns-then-eq-goal {𝓁}
+modules-find-returns-then-eq known =
+    let files = known.args.files.now in let path = known.args.path.now in let i = known.files.i in
+    let same : is_same known.element-files.value.path.now path ≡ true = grind_qf only (known.eq.ensures.value, known.if-eq.is) in
+    sym (known.files.invariant.0 ∙ next_find files path i known.element-files.value known.element-files.is
+      ∙ ap (λ it. cond it (Some i) (find_from (i + 1) (drop (i + 1) files) path)) same)
+
+pub modules-find-files-preserved {𝓁} : needs.modules-find-files-preserved-goal {𝓁}
+modules-find-files-preserved known =
+    let files = known.args.files.now in let path = known.args.path.now in let i = known.files.i in
+    let isnt : is_same known.element-files.value.path.now path ≡ false = grind_qf only (known.eq.ensures.value, known.if-eq.is) in
+    rw known.i.is
+      (known.files.invariant.0 ∙ next_find files path i known.element-files.value known.element-files.is
+        ∙ ap (λ it. cond it (Some i) (find_from (i + 1) (drop (i + 1) files) path)) isnt,
+        omega)
+
+-- ---- start
+
+same_some : {A : Type 0} {place : Option A} {one other : A} → place ≡ Some one → place ≡ Some other → one ≡ other
+same_some one other = grind_qf only (one, other)
+
+-- One more is right after those that are.
+one_more : {A B : Type 0} (from : List A) (out : List B) (i : ℕ) (one : A) (now : B) (Is : ℕ → A → B) → length out ≡ i
+    → get_elem? from i ≡ Some one → now ≡ Is i one
+    → ((at : ℕ) (it : A) → at < i → get_elem? from at ≡ Some it → get_elem? out at ≡ Some (Is at it))
+    → (at : ℕ) (it : A) → at < i + 1 → get_elem? from at ≡ Some it → get_elem? (out ++ [ now ]) at ≡ Some (Is at it)
+one_more from out i one now Is long here is were at it less there = elim (same_or_not at i) [
+  | inl same ↦
+    let it_is : it ≡ one = same_some (sym (ap (get_elem? from) same) ∙ there) here in
+    ap (get_elem? (out ++ [ now ])) (same ∙ sym long) ∙ at_end out now ∙ ap Some (is ∙ ap (Is i) (sym it_is) ∙ ap (λ at. Is at it) (sym same))
+  | inr other ↦ at_front out [ now ] at (omega only (less, other, long)) ∙ were at it (omega only (less, other)) there
+]
+
+pub modules-start-files-preserved {𝓁} : needs.modules-start-files-preserved-goal {𝓁}
+modules-start-files-preserved known =
+    let files = known.args.files.now in let library = known.args.library in let i = known.files.i in
+    let one = has_some files i omega in
+    let source = is_source one.0 in
+    let is : known.if-i-library.value ≡ first_mark library i one.0 = elim known.if-i-library.branch [
+      | inl way ↦
+        let same : eqb i library ≡ true = grind only way.if-i-library.is in
+        way.value-is ∙ sym (ap (λ it. cond it Open (cond source Left Other)) same)
+      | inr way ↦
+        let isnt : eqb i library ≡ false = grind only way.if-i-library.is in
+        let ends : is_source way.element-files.value ≡ way.ends_with.result = grind_qf only way.ends_with.ensures.value in
+        let named : source ≡ way.ends_with.result = ap is_source (same_some one.1 way.element-files.is) ∙ ends in
+        way.value-is ∙ (elim way.if-ends_with.branch [
+          | inl more ↦ more.value-is ∙ sym (ap (λ it. cond it Left Other) (named ∙ more.if-ends_with.is))
+          | inr more ↦ more.value-is ∙ sym (ap (λ it. cond it Left Other) (named ∙ more.if-ends_with.is))
+        ]) ∙ sym (ap (λ it. cond it Open (cond source Left Other)) isnt)
+    ] in
+    let pushed : known.files.out ++ [ known.if-i-library.value ] ≡ known.borrow-push.new = sym known.push.ensures.value in
+    rw known.i.is
+      (ap length (sym pushed) ∙ length-append known.files.out [ known.if-i-library.value ] ∙ ap (λ it. it + 1) known.files.invariant.0,
+        omega,
+        λ at it less there. ap (λ out. get_elem? out at) (sym pushed)
+          ∙ one_more files known.files.out i one.0 known.if-i-library.value (first_mark library) known.files.invariant.0 one.1 is
+            known.files.invariant.2 at it less there)
+
+pub modules-start-returns {𝓁} : needs.modules-start-returns-goal {𝓁}
+modules-start-returns known =
+    let files = known.args.files.now in
+    let all : length files ≤ known.files.i = omega in
+    (known.files.invariant.0 ∙ omega, λ at it here. known.files.invariant.2 at it (omega (at_bound files at here, all)) here)
+
+-- ---- open
+
+pub modules-open-returns-clause-none {𝓁} : needs.modules-open-returns-clause-none-goal {𝓁}
+modules-open-returns-clause-none known _ at is =
+    known.marks.invariant.0 at (omega (at_bound known.args.marks.now at is)) is
+
+-- ---- follow
+
+pub modules-follow-files-preserved {𝓁} : needs.modules-follow-files-preserved-goal {𝓁}
+modules-follow-files-preserved known =
+    let files = known.args.files.now in let code = known.args.code.now in let i = known.files.i in let marks = known.files.marks in
+    let mark = known.element-marks.value in let after = known.after-match-marks.marks in
+    let one = has_some files i omega in
+    let less : i < length marks = at_bound marks i known.element-marks.is in
+    -- What becomes of the mark here, and that no other changes.
+    let now : (get_elem? after i ≡ Some (followed code one.0 mark)) × ((at : ℕ) → at ≢ i → get_elem? after at ≡ get_elem? marks at) =
+      elim known.after-match-marks.branch [
+        | inl way ↦
+          let same : names code one.0.path.now ≡ way.names.result =
+            ap (λ it. names code it.path.now) (same_some one.1 way.element-files.is) ∙ sym way.names.ensures.value in
+          let left : (is : Bool) → way.names.result ≡ is → followed code one.0 mark ≡ cond is Open Left =
+            λ is so. ap (followed code one.0) way.in-Left.is ∙ ap (λ it. cond it Open Left) (same ∙ so) in
+          elim way.if-names.branch [
+            | inl more ↦
+              let is : after ≡ set marks i Open = way.marks-is ∙ more.marks-is in
+              (ap (λ it. get_elem? it i) is ∙ at_set_same marks i Open less ∙ ap Some (sym (left true more.if-names.is)),
+                λ at other. ap (λ it. get_elem? it at) is ∙ at_set_other marks i at Open other)
+            | inr more ↦
+              let is : after ≡ marks = way.marks-is ∙ more.marks-is in
+              (ap (λ it. get_elem? it i) is ∙ known.element-marks.is ∙ ap Some (way.in-Left.is ∙ sym (left false more.if-names.is)),
+                λ at _. ap (λ it. get_elem? it at) is)
+          ]
+        | inr way ↦
+          let same : followed code one.0 mark ≡ mark = elim way.in_default.is [
+            | inl is ↦ rw is.is refl
+            | inr (inl is) ↦ rw is.is refl
+            | inr (inr is) ↦ rw is.is refl
+          ] in
+          (ap (λ it. get_elem? it i) way.marks-is ∙ known.element-marks.is ∙ ap Some (sym same), λ at _. ap (λ it. get_elem? it at) way.marks-is)
+      ] in
+    rw known.i.is
+      (omega (known.after-match-marks.marks-keeps_length, known.files.invariant.0),
+        omega (known.files.invariant.0),
+        λ at it was there old. elim (same_or_not at i) [
+          | inl same ↦
+            let is : ltb at (i + 1) ≡ true = grind only same in
+            let wasnt : ltb i i ≡ false = grind in
+            let it_is : it ≡ one.0 = same_some (sym (ap (get_elem? files) same) ∙ there) one.1 in
+            let here : get_elem? marks i ≡ Some was =
+              sym (ap (get_elem? marks) same) ∙ known.files.invariant.2 at it was there old
+                ∙ ap (λ at. Some (cond (ltb at i) (followed code it was) was)) same
+                ∙ ap (λ is. Some (cond is (followed code it was) was)) wasnt in
+            let was_is : was ≡ mark = same_some here known.element-marks.is in
+            ap (get_elem? after) same ∙ now.0 ∙ ap Some (ap (λ it. followed code it mark) (sym it_is) ∙ ap (followed code it) (sym was_is))
+              ∙ sym (ap (λ is. Some (cond is (followed code it was) was)) is)
+          | inr other ↦
+            let is : ltb at i ≡ ltb at (i + 1) = grind only other in
+            now.1 at other ∙ known.files.invariant.2 at it was there old ∙ ap (λ is. Some (cond is (followed code it was) was)) is
+        ])
+
+pub modules-follow-returns {𝓁} : needs.modules-follow-returns-goal {𝓁}
+modules-follow-returns known =
+    let files = known.args.files.now in let code = known.args.code.now in let i = known.files.i in let marks = known.files.marks in
+    let all : (length files ≤ i) ⊎ (length marks ≤ i) = elim known.not-then-i-len.branch [
+      | inl way ↦ inl omega
+      | inr way ↦ inr (omega (way.len-then-i-len.ensures.value, way.if-i-len-then-i-len.is))
+    ] in
+    (ap length known.end-marks ∙ known.files.invariant.0, λ at it mark there old.
+      let less : at < i = elim all [
+        | inl every ↦ omega only (at_bound files at there, every)
+        | inr every ↦ omega only (at_bound known.args.marks.old at old, every, known.files.invariant.0)
+      ] in
+      let is : ltb at i ≡ true = grind only less in
+      ap (λ marks. get_elem? marks at) known.end-marks ∙ known.files.invariant.2 at it mark there old
+        ∙ ap (λ is. Some (cond is (followed code it mark) mark)) is)
+
+-- ---- code
+
+opens_next : (first : ℕ) (rest : Bytes) (next : ℕ) → get_elem? rest 0 ≡ Some next → opens first rest ≡ eqb first SLASH && eqb next SLASH
+opens_next _ [] _ never = absurd (grind_qf only never)
+opens_next first (next ∷ _) other is = ap (λ it. eqb first SLASH && eqb it SLASH) (same_some refl is)
+
+opens_none : (first : ℕ) (rest : Bytes) → get_elem? rest 0 ≡ None → opens first rest ≡ false
+opens_none _ [] _ = refl
+opens_none _ (_ ∷ _) never = absurd (grind_qf only never)
+
+opens_not : (first : ℕ) (rest : Bytes) → ¬ (first ≡ 47) → opens first rest ≡ false
+opens_not _ [] _ = refl
+opens_not first (next ∷ _) isnt = let no : eqb first SLASH ≡ false = grind only isnt in ap (λ it. it && eqb next SLASH) no
+
+or-true : (it : Bool) → it || true ≡ true
+or-true true = refl
+or-true false = refl
+
+or-false : (it : Bool) → it || false ≡ it
+or-false true = refl
+or-false false = refl
+
+and-false : (it : Bool) → it && false ≡ false
+and-false true = refl
+and-false false = refl
+
+or_assoc : (one other last : Bool) → one || (other || last) ≡ (one || other) || last
+or_assoc true _ _ = refl
+or_assoc false _ _ = refl
+
+pub modules-code-bytes-preserved {𝓁} : needs.modules-code-bytes-preserved-goal {𝓁}
+modules-code-bytes-preserved known =
+    let text = known.args.text.now in let i = known.bytes.i in let one = known.element-text.value in let rest = drop (i + 1) text in
+    let was = known.bytes.is_comment in let now = known.if-it-eq10.is_comment in
+    let is : hides was one rest ≡ now = elim known.if-it-eq10.branch [
+      | inl way ↦
+        let line : eqb one 10 ≡ true = grind only way.if-it-eq10.is in
+        ap (λ it. cond it false (was || opens one rest)) line ∙ sym way.is_comment-is
+      | inr way ↦
+        let same : eqb one 10 ≡ false = grind only way.if-it-eq10.is in
+        ap (λ it. cond it false (was || opens one rest)) same
+          ∙ (elim way.after-if-it-eq47.branch [
+            | inl more ↦
+              let first : eqb one SLASH ≡ true = grind only more.if-it-eq47.is in
+              let second : eqb more.element-text-2.value SLASH ≡ true = grind only more.if-text-eq47.is in
+              ap (λ it. was || it)
+                  (opens_next one rest more.element-text-2.value (at_drop text (i + 1) ∙ more.element-text-2.is)
+                    ∙ ap (λ it. it && eqb more.element-text-2.value SLASH) first ∙ second)
+                ∙ or-true was ∙ sym more.is_comment-is
+            | inr more ↦
+              let none : opens one rest ≡ false = elim more.not-then-it-eq47.branch [
+                | inl isnt ↦ opens_not one rest isnt.if-it-eq47.is
+                | inr (inl isnt) ↦
+                  let short : length text ≤ i + 1 = omega (isnt.if-i-len.is) in
+                  opens_none one rest (at_drop text (i + 1) ∙ get_elem?-eq-none text short)
+                | inr (inr isnt) ↦
+                  let second : eqb isnt.element-text-2.value SLASH ≡ false = grind only isnt.if-text-eq47.is in
+                  opens_next one rest isnt.element-text-2.value (at_drop text (i + 1) ∙ isnt.element-text-2.is)
+                    ∙ ap (λ it. eqb one SLASH && it) second ∙ and-false (eqb one SLASH)
+              ] in
+              ap (λ it. was || it) none ∙ or-false was ∙ sym more.is_comment-is
+          ])
+        ∙ sym way.is_comment-is
+    ] in
+    let out : known.if-not-is_comment.out ≡ known.bytes.out ++ cond now [] [ one ] = elim known.if-not-is_comment.branch [
+      | inl way ↦
+        way.out-is ∙ way.push.ensures.value ∙ ap (λ it. known.bytes.out ++ cond it [] [ one ]) (sym way.if-not-is_comment.is)
+      | inr way ↦
+        way.out-is ∙ sym (append-nil known.bytes.out) ∙ ap (λ it. known.bytes.out ++ cond it [] [ one ]) (sym way.if-not-is_comment.is)
+    ] in
+    rw known.i.is
+      (known.bytes.invariant.0 ∙ ap (λ it. known.bytes.out ++ code_from was it) (drop_next text i known.element-text.is)
+        ∙ ap (λ it. known.bytes.out ++ (cond it [] [ one ] ++ code_from it rest)) is
+        ∙ sym (append_assoc known.bytes.out (cond now [] [ one ]) (code_from now rest)) ∙ ap (λ it. it ++ code_from now rest) (sym out),
+        omega)
+
+-- ---- names
+
+pub modules-names-bytes-preserved {𝓁} : needs.modules-names-bytes-preserved-goal {𝓁}
+modules-names-bytes-preserved known =
+    let code = known.args.code.now in let path = known.args.path.now in let i = known.bytes.i in let one = known.element-code.value in
+    let inside = known.bytes.is_inside in let whole = known.index-rest.result.now in let rest = drop (i + 1) code in
+    let whole_is : whole ≡ drop i code = known.index-rest.ensures.value in
+    let file : starts whole (name_of path) ≡ false =
+      ap (starts whole) (sym known.name_of-file.ensures.value)
+        ∙ grind_qf only (known.starts_with.ensures.value, known.if-starts_with.is) in
+    let word : not inside && declares whole (module_of path) ≡ false = elim known.not-then-not-is_inside.branch [
+      | inl way ↦ ap (λ it. not it && declares whole (module_of path)) way.if-not-is_inside.is
+      | inr way ↦
+        ap (λ it. not inside && it)
+            (ap (declares whole) (sym known.module_of-module.ensures.value) ∙ sym way.declares.ensures.value ∙ way.if-declares.is)
+          ∙ and-false (not inside)
+    ] in
+    let none : names_here inside whole path ≡ false =
+      ap (λ it. it || (not inside && declares whole (module_of path))) file ∙ word in
+    let next : drop i code ≡ one ∷ rest = drop_next code i known.element-code.is in
+    rw known.i.is
+      (known.bytes.invariant.0 ∙ ap (λ it. names_from inside it path) next
+        ∙ ap (λ it. it || names_from (is_letter one) rest path) (ap (λ it. names_here inside it path) (sym (whole_is ∙ next)) ∙ none)
+        ∙ ap (λ it. names_from it rest path) (sym known.is_letter-is_inside.ensures.value),
+        omega)
+
+-- ---- of_program
+
+-- The same of what stands behind the borrows.
+are_followed : (files : List Read) (text : Bytes) (marks after : List Mark) (at : ℕ) {seen : Bytes} {before done : List Mark}
+    → AreFollowed files seen before done → seen ≡ code text → before ≡ set marks at Done → done ≡ after
+    → AreFollowed files (code text) (set marks at Done) after
+are_followed files text marks after at {seen} {before} {done} are code_is before_is after_is =
+    subst (λ it. AreFollowed files it (set marks at Done) after) code_is
+      (subst (λ it. AreFollowed files seen it after) before_is (subst (AreFollowed files seen before) after_is are))
+
+pub modules-of_program-returns-else {𝓁} : needs.modules-of_program-returns-else-goal {𝓁}
+modules-of_program-returns-else known =
+    let files = known.args.files.now in
+    let isnt : ¬ HasBoth files = λ (library, program, has, also). elim known.not-in-Some.branch [
+      | inl way ↦ grind_qf only (has, known.find.ensures.value, way.in-None.is)
+      | inr way ↦ grind_qf only (also, known.find-2.ensures.value, way.in-None-2.is)
+    ] in
+    subst (AreOfProgram files) (sym known.none.ensures.value) (no_program files isnt)
+
+pub modules-of_program-search-init {𝓁} : needs.modules-of_program-search-init-goal {𝓁}
+modules-of_program-search-init known =
+    started known.args.files.now known.in-Some.field-0 known.start-marks.result (sym known.find.ensures.value ∙ known.in-Some.is)
+      known.start-marks.ensures.value
+
+pub modules-of_program-in_bounds-value {𝓁} : needs.modules-of_program-in_bounds-value-goal {𝓁}
+modules-of_program-in_bounds-value known =
+    let same : known.deref_mut.result.old ≡ known.deref.result.now = grind_qf only (known.deref.ensures.value, known.deref_mut.ensures.before) in
+    let less = at_bound known.deref.result.now known.in-Some-open.field-0 (known.open.ensures.found _ known.in-Some-open.is) in
+    omega (less, ap length same)
+
+pub modules-of_program-in_bounds-files {𝓁} : needs.modules-of_program-in_bounds-files-goal {𝓁}
+modules-of_program-in_bounds-files known =
+    let same : known.search.marks ≡ known.deref.result.now = grind_qf only known.deref.ensures.value in
+    let less = at_bound known.deref.result.now known.in-Some-open.field-0 (known.open.ensures.found _ known.in-Some-open.is) in
+    omega (less, ap length same, known.search.invariant.long)
+
+pub modules-of_program-search-preserved {𝓁} : needs.modules-of_program-search-preserved-goal {𝓁}
+modules-of_program-search-preserved known =
+    let files = known.args.files.now in let at = known.in-Some-open.field-0 in let marks = known.search.marks in
+    let one = known.element-files.value in let after = known.borrow-deref_mut-in-Some.new in
+    let same : marks ≡ known.deref.result.now = grind_qf only known.deref.ensures.value in
+    let is : get_elem? marks at ≡ Some Open = ap (λ it. get_elem? it at) same ∙ known.open.ensures.found at known.in-Some-open.is in
+    step files known.in-Some.field-0 at one marks after known.search.invariant is known.element-files.is
+      (are_followed files one.text.now marks after at (known.follow.ensures.value)
+        (grind_qf only (known.deref-in-Some.ensures.value, known.code.ensures.value))
+        (grind_qf only (known.deref_mut-in-Some.ensures.before, known.deref_mut.ensures.after, known.deref_mut.ensures.before, known.end-value))
+        (grind_qf only known.deref_mut-in-Some.ensures.after))
+
+pub modules-of_program-search-smaller {𝓁} : needs.modules-of_program-search-smaller-goal {𝓁}
+modules-of_program-search-smaller known =
+    let files = known.args.files.now in let at = known.in-Some-open.field-0 in let marks = known.search.marks in
+    let one = known.element-files.value in let after = known.borrow-deref_mut-in-Some.new in
+    let same : marks ≡ known.deref.result.now = grind_qf only known.deref.ensures.value in
+    let is : get_elem? marks at ≡ Some Open = ap (λ it. get_elem? it at) same ∙ known.open.ensures.found at known.in-Some-open.is in
+    fewer files (code one.text.now) marks after at known.search.invariant.long is
+      (are_followed files one.text.now marks after at (known.follow.ensures.value)
+        (grind_qf only (known.deref-in-Some.ensures.value, known.code.ensures.value))
+        (grind_qf only (known.deref_mut-in-Some.ensures.before, known.deref_mut.ensures.after, known.deref_mut.ensures.before, known.end-value))
+        (grind_qf only known.deref_mut-in-Some.ensures.after))
+
+pub modules-of_program-returns {𝓁} : needs.modules-of_program-returns-goal {𝓁}
+modules-of_program-returns known =
+    let files = known.args.files.now in let marks = known.search.marks in
+    let same : known.deref.result.now ≡ marks = grind_qf only known.deref.ensures.value in
+    let also : known.deref-2.result.now ≡ marks = grind_qf only known.deref-2.ensures.value in
+    subst (AreOfProgram files) (sym (known.lefts.ensures.value ∙ ap lefts also))
+      (ended files known.in-Some.field-0 marks known.search.invariant (sym known.find.ensures.value ∙ known.in-Some.is)
+        (λ at is. known.open.ensures.none known.in-None-open.is at (ap (λ it. get_elem? it at) same ∙ is)) known.in-Some-2.field-0
+        (sym known.find-2.ensures.value ∙ known.in-Some-2.is))
+
+-- ---- given
+
+abbrev as_file : Read → Bool → File
+as_file it is_of_program = record { path = it.path.now; digest = it.digest; is_of_program = is_of_program }
+
+pub modules-given-files-preserved {𝓁} : needs.modules-given-files-preserved-goal {𝓁}
+modules-given-files-preserved known =
+    let files = known.args.files.now in let marks = known.of_program-marks.result in let i = known.files.i in
+    let one = known.element-files.value in let mark = known.element-value.value in let was = known.files.is_foreign in
+    let same : known.deref.result.now ≡ marks = grind_qf only known.deref.ensures.value in
+    let mark_is : get_elem? marks i ≡ Some mark = ap (λ it. get_elem? it i) (sym same) ∙ known.element-value.is in
+    let more = drop (i + 1) files in let next = drop_next files i known.element-files.is in
+    let here = starts one.path.now SRC && declares_foreign one.text.now in
+    let same_start : known.starts_with.result ≡ starts one.path.now SRC = grind_qf only known.starts_with.ensures.value in
+    let now : was || here ≡ known.after-if-starts_with.is_foreign = elim known.after-if-starts_with.branch [
+      | inl way ↦
+        let is : here ≡ true =
+          ap (λ it. it && declares_foreign one.text.now) (sym same_start ∙ way.if-starts_with.is)
+            ∙ sym way.declares_foreign.ensures.value ∙ way.if-declares_foreign.is in
+        ap (λ it. was || it) is ∙ or-true was ∙ sym way.is_foreign-is
+      | inr way ↦
+        let isnt : here ≡ false = elim way.not-then-starts_with.branch [
+          | inl case ↦ ap (λ it. it && declares_foreign one.text.now) (sym same_start ∙ case.if-starts_with.is)
+          | inr case ↦
+            ap (λ it. starts one.path.now SRC && it) (sym case.declares_foreign.ensures.value ∙ case.if-declares_foreign.is)
+              ∙ and-false (starts one.path.now SRC)
+        ] in
+        ap (λ it. was || it) isnt ∙ or-false was ∙ sym way.is_foreign-is
+    ] in
+    let file : as_file one mark ≡ record { path = known.copy.result; digest = one.digest; is_of_program = mark } =
+      ap (λ path. record { path = path; digest = one.digest; is_of_program = mark }) (sym known.copy.ensures.value) in
+    rw known.i.is
+      (known.files.invariant.0 ∙ ap (λ it. known.files.out ++ marked it (drop i marks)) next
+        ∙ ap (λ it. known.files.out ++ marked (one ∷ more) it) (drop_next marks i mark_is)
+        ∙ sym (append_assoc known.files.out [ as_file one mark ] (marked more (drop (i + 1) marks)))
+        ∙ ap (λ it. known.files.out ++ [ it ] ++ marked more (drop (i + 1) marks)) file
+        ∙ ap (λ it. it ++ marked more (drop (i + 1) marks)) (sym known.push.ensures.value),
+        known.files.invariant.1 ∙ ap (λ it. was || calls it) next ∙ or_assoc was here (calls more) ∙ ap (λ it. it || calls more) now,
+        omega)
+
+pub modules-given-returns {𝓁} : needs.modules-given-returns-goal {𝓁}
+modules-given-returns known =
+    let files = known.args.files.now in let marks = known.of_program-marks.result in let i = known.files.i in
+    let none : drop i files ≡ [] = drop_of_length-le files omega in
+    (known.copy-2.ensures.value, known.new.ensures.value,
+      sym (known.files.invariant.1 ∙ ap (λ it. known.files.is_foreign || calls it) none ∙ or-false known.files.is_foreign),
+      (marks, sym (known.files.invariant.0 ∙ ap (λ it. known.files.out ++ marked it (drop i marks)) none ∙ append-nil known.files.out),
+        known.of_program-marks.ensures.value))

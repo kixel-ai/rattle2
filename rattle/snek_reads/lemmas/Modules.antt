@@ -1,0 +1,337 @@
+-- The search for what a library names, from its root on.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, has_some, same_or_not
+from Rattle.snek_ledger.specs.Commands use is_same
+from Rattle.snek_plan.specs.Lemmas.Texts use same_text
+from Rattle.snek_plan.types use steps-LIB_ROOT as LIB, steps-MAIN_ROOT as MAIN
+from Rattle.snek_reads.specs.Modules use
+    AreFollowed, AreOfProgram, HasBoth, IsOnlyOfProgram, IsStart, Names, Reached, code, find, find_from, first_mark, followed, is_left,
+    is_source, lefts, named, names, nones, root
+from Rattle.snek_reads.types use Done, Left, Open, Other, modules-Mark as Mark, modules-RT as RT, modules-Read as Read
+from Rattle.snek_tables.specs.Keys use Bytes
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb, ltb
+from native.List use get_elem?, length, length-set, set
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What the marks say while the search goes on.
+pub record IsSearch (files : List Read) (library : ℕ) (marks : List Mark) : Type 0 where
+  pub long : length marks ≡ length files
+  pub open_reached : (at : ℕ) → get_elem? marks at ≡ Some Open → Reached files at
+  pub done_reached : (at : ℕ) → get_elem? marks at ≡ Some Done → Reached files at
+  pub done_followed : (from at : ℕ) → get_elem? marks from ≡ Some Done → Names files from at → get_elem? marks at ≢ Some Left
+  pub root_found : get_elem? marks library ≢ Some Left
+  pub sources : (at : ℕ) (it : Read) → get_elem? files at ≡ Some it → get_elem? marks at ≡ Some Left → is_source it ≡ true
+  pub others : (at : ℕ) (it : Read) → get_elem? files at ≡ Some it → get_elem? marks at ≡ Some Other → is_source it ≡ false
+
+-- How many files the search can still open or follow.
+abbrev pub weight : Mark → ℕ
+weight Left = 1
+weight Open = 1
+weight Done = 0
+weight Other = 0
+
+abbrev pub pending : List Mark → ℕ
+pending [] = 0
+pending (first ∷ rest) = weight first + pending rest
+
+same_some : {A : Type 0} {place : Option A} {one other : A} → place ≡ Some one → place ≡ Some other → one ≡ other
+same_some one other = grind_qf only (one, other)
+
+-- Whatever a test says.
+split : (is : Bool) → (is ≡ true) ⊎ (is ≡ false)
+split true = inl refl
+split false = inr refl
+
+-- ---- Where the search starts
+
+as_first : (library at : ℕ) (it : Read)
+    → ((at ≡ library) × (first_mark library at it ≡ Open))
+      ⊎ ((is_source it ≡ true) × (first_mark library at it ≡ Left))
+      ⊎ ((is_source it ≡ false) × (first_mark library at it ≡ Other))
+as_first library at it = elim (split (eqb at library)) [
+  | inl same ↦ inl (grind only same, ap (λ is. cond is Open (cond (is_source it) Left Other)) same)
+  | inr isnt ↦
+    let skip : first_mark library at it ≡ cond (is_source it) Left Other = ap (λ is. cond is Open (cond (is_source it) Left Other)) isnt in
+    elim (split (is_source it)) [
+      | inl source ↦ inr (inl (source, skip ∙ ap (λ is. cond is Left Other) source))
+      | inr other ↦ inr (inr (other, skip ∙ ap (λ is. cond is Left Other) other))
+    ]
+]
+
+pub started : (files : List Read) (library : ℕ) (marks : List Mark) → find files LIB ≡ Some library → IsStart files library marks
+    → IsSearch files library marks
+started files library marks found (long, are) = record {
+  long = long;
+  open_reached = λ at is. let (it, here) = of at is in elim (as_first library at it) [
+    | inl (same, _) ↦ root at (found ∙ ap Some (sym same))
+    | inr (inl (_, left)) ↦ absurd (grind_qf only (is, are at it here, left))
+    | inr (inr (_, other)) ↦ absurd (grind_qf only (is, are at it here, other))
+  ];
+  done_reached = λ at is. let (it, here) = of at is in absurd (never_done at it (same_some (are at it here) is));
+  done_followed = λ from _ is _. let (it, here) = of from is in absurd (never_done from it (same_some (are from it here) is));
+  root_found = λ is. let (it, here) = of library is in elim (as_first library library it) [
+    | inl (_, opened) ↦ grind_qf only (is, are library it here, opened)
+    | inr (inl (source, _)) ↦ grind_qf only (is, are library it here, first library it)
+    | inr (inr (_, other)) ↦ grind_qf only (is, are library it here, other)
+  ];
+  sources = λ at it here is. elim (as_first library at it) [
+    | inl (_, opened) ↦ absurd (grind_qf only (is, are at it here, opened))
+    | inr (inl (source, _)) ↦ source
+    | inr (inr (_, other)) ↦ absurd (grind_qf only (is, are at it here, other))
+  ];
+  others = λ at it here is. elim (as_first library at it) [
+    | inl (_, opened) ↦ absurd (grind_qf only (is, are at it here, opened))
+    | inr (inl (_, left)) ↦ absurd (grind_qf only (is, are at it here, left))
+    | inr (inr (isnt, _)) ↦ isnt
+  ];
+}
+  where
+    of : (at : ℕ) {mark : Mark} → get_elem? marks at ≡ Some mark → (it : Read) × (get_elem? files at ≡ Some it)
+    of at is = has_some files at (omega (at_bound marks at is, long))
+    first : (at : ℕ) (it : Read) → first_mark at at it ≡ Open
+    first at it = let is : eqb at at ≡ true = grind in ap (λ is. cond is Open (cond (is_source it) Left Other)) is
+    never_done : (at : ℕ) (it : Read) → first_mark library at it ≢ Done
+    never_done at it is = elim (as_first library at it) [
+      | inl (_, opened) ↦ grind_qf only (is, opened)
+      | inr (inl (_, left)) ↦ grind_qf only (is, left)
+      | inr (inr (_, other)) ↦ grind_qf only (is, other)
+    ]
+
+-- ---- One file is followed
+
+-- What the mark of a file was before that.
+was_open : (code : Bytes) (it : Read) (mark : Mark) → followed code it mark ≡ Open
+    → (mark ≡ Open) ⊎ ((mark ≡ Left) × (names code it.path.now ≡ true))
+was_open _ _ Open _ = inl refl
+was_open code it Left is = elim (split (names code it.path.now)) [
+  | inl is_named ↦ inr (refl, is_named)
+  | inr isnt ↦ absurd (grind_qf only (sym is ∙ ap (λ is. cond is Open Left) isnt))
+]
+was_open _ _ Done never = absurd (grind_qf only never)
+was_open _ _ Other never = absurd (grind_qf only never)
+
+was_left : (code : Bytes) (it : Read) (mark : Mark) → followed code it mark ≡ Left → (mark ≡ Left) × (names code it.path.now ≡ false)
+was_left _ _ Open never = absurd (grind_qf only never)
+was_left code it Left is = elim (split (names code it.path.now)) [
+  | inl is_named ↦ absurd (grind_qf only (sym is ∙ ap (λ is. cond is Open Left) is_named))
+  | inr isnt ↦ (refl, isnt)
+]
+was_left _ _ Done never = absurd (grind_qf only never)
+was_left _ _ Other never = absurd (grind_qf only never)
+
+never_new : (code : Bytes) (it : Read) (mark : Mark) → (followed code it mark ≡ mark) ⊎ (followed code it mark ≡ Open)
+never_new code it Left = elim (split (names code it.path.now)) [
+  | inl is_named ↦ inr (ap (λ is. cond is Open Left) is_named)
+  | inr isnt ↦ inl (ap (λ is. cond is Open Left) isnt)
+]
+never_new _ _ Open = inl refl
+never_new _ _ Done = inl refl
+never_new _ _ Other = inl refl
+
+was_done : (code : Bytes) (it : Read) (mark : Mark) → followed code it mark ≡ Done → mark ≡ Done
+was_done code it mark is = elim (never_new code it mark) [
+  | inl same ↦ sym same ∙ is
+  | inr opened ↦ absurd (grind_qf only (is, opened))
+]
+
+was_other : (code : Bytes) (it : Read) (mark : Mark) → followed code it mark ≡ Other → mark ≡ Other
+was_other code it mark is = elim (never_new code it mark) [
+  | inl same ↦ sym same ∙ is
+  | inr opened ↦ absurd (grind_qf only (is, opened))
+]
+
+mod _ (files : List Read) (library at : ℕ) (one : Read) (marks after : List Mark)
+    (search : IsSearch files library marks) (opened : get_elem? marks at ≡ Some Open) (here : get_elem? files at ≡ Some one)
+    (are : AreFollowed files (code one.text.now) (set marks at Done) after) where
+
+  -- The file, and its mark before.
+  before : (i : ℕ) (mark : Mark) → get_elem? after i ≡ Some mark
+      → (it : Read) × (was : Mark) × (get_elem? files i ≡ Some it) × (followed (code one.text.now) it was ≡ mark)
+        × (((i ≡ at) × (was ≡ Done)) ⊎ (get_elem? marks i ≡ Some was))
+  before i mark is =
+      let less : i < length files = omega (at_bound after i is, are.0, length-set marks at Done, search.long) in
+      let (it, there) = has_some files i less in
+      let (was, old) = has_some (set marks at Done) i (omega (less, length-set marks at Done, search.long)) in
+      (it, was, there, same_some (are.1 i it was there old) is, elim (same_or_not i at) [
+        | inl same ↦
+          inl (same, same_some (sym (ap (get_elem? (set marks at Done)) same) ∙ old) (at_set_same marks at Done (at_bound marks at opened)))
+        | inr other ↦ inr (sym (at_set_other marks at i Done other) ∙ old)
+      ])
+
+  pub step : IsSearch files library after
+  step = record {
+    long = are.0 ∙ length-set marks at Done ∙ search.long;
+    open_reached = λ i is. let (it, was, there, now, old) = before i Open is in elim (was_open (code one.text.now) it was now) [
+      | inl same ↦ elim old [
+        | inl (_, done) ↦ absurd (grind_qf only (same, done))
+        | inr kept ↦ search.open_reached i (kept ∙ ap Some same)
+      ]
+      | inr (left, names) ↦ elim old [
+        | inl (_, done) ↦ absurd (grind_qf only (left, done))
+        | inr kept ↦
+          named at i (search.open_reached at opened) (one, it, here, there, search.sources i it there (kept ∙ ap Some left), names)
+      ]
+    ];
+    done_reached = λ i is. let (it, was, there, now, old) = before i Done is in elim old [
+      | inl (same, _) ↦ search.open_reached i (ap (get_elem? marks) same ∙ opened)
+      | inr kept ↦ search.done_reached i (kept ∙ ap Some (was_done (code one.text.now) it was now))
+    ];
+    done_followed = λ from i done names left.
+      let (it, was, there, now, old) = before i Left left in
+      let (was_it, isnt) = was_left (code one.text.now) it was now in
+      let (source_was, first, _, first_now, first_old) = before from Done done in
+      elim old [
+        | inl (_, never) ↦ grind_qf only (was_it, never)
+        | inr kept ↦ elim first_old [
+          | inl (same, _) ↦
+            let (source, other, source_at, other_at, _, is) = names in
+            let source_is : source ≡ one = same_some (sym (ap (get_elem? files) same) ∙ source_at) here in
+            let other_is : other ≡ it = same_some other_at there in
+            grind_qf only (isnt, is, source_is, other_is)
+          | inr was_so ↦
+            search.done_followed from i (was_so ∙ ap Some (was_done (code one.text.now) source_was first first_now)) names (kept ∙ ap Some was_it)
+        ]
+      ];
+    root_found = λ left.
+      let (it, was, _, now, old) = before library Left left in let (was_it, _) = was_left (code one.text.now) it was now in elim old [
+        | inl (_, never) ↦ grind_qf only (was_it, never)
+        | inr kept ↦ search.root_found (kept ∙ ap Some was_it)
+      ];
+    sources = λ i other other_at left.
+      let (it, was, there, now, old) = before i Left left in let (was_it, _) = was_left (code one.text.now) it was now in elim old [
+        | inl (_, never) ↦ absurd (grind_qf only (was_it, never))
+        | inr kept ↦ search.sources i other other_at (kept ∙ ap Some was_it)
+      ];
+    others = λ i other other_at is.
+      let (it, was, there, now, old) = before i Other is in let was_it = was_other (code one.text.now) it was now in elim old [
+        | inl (_, never) ↦ absurd (grind_qf only (was_it, never))
+        | inr kept ↦ search.others i other other_at (kept ∙ ap Some was_it)
+      ];
+  }
+
+-- To open a file leaves as much to do.
+as_heavy : (code : Bytes) (it : Read) (mark : Mark) → weight (followed code it mark) ≡ weight mark
+as_heavy code it Left = elim (split (names code it.path.now)) [
+  | inl is_named ↦ ap (λ is. weight (cond is Open Left)) is_named
+  | inr isnt ↦ ap (λ is. weight (cond is Open Left)) isnt
+]
+as_heavy _ _ Open = refl
+as_heavy _ _ Done = refl
+as_heavy _ _ Other = refl
+
+still_pending : (files : List Read) (code : Bytes) (marks after : List Mark) → length marks ≤ length files → AreFollowed files code marks after
+    → pending after ≡ pending marks
+still_pending _ _ [] [] _ _ = refl
+still_pending _ _ [] (_ ∷ _) _ (long, _) = absurd (omega only long)
+still_pending _ _ (_ ∷ _) [] _ (long, _) = absurd (omega only long)
+still_pending [] _ (_ ∷ _) (_ ∷ _) long _ = absurd (omega only long)
+still_pending (it ∷ files) code (mark ∷ marks) (now ∷ after) long (same, are) =
+    let first : now ≡ followed code it mark = same_some refl (are 0 it mark refl refl) in
+    omega (ap weight first, as_heavy code it mark,
+      still_pending files code marks after omega (omega, λ i other was there old. are (suc i) other was there old))
+
+done_weighs : (marks : List Mark) (at : ℕ) → get_elem? marks at ≡ Some Open → pending (set marks at Done) + 1 ≡ pending marks
+done_weighs [] _ never = absurd (grind_qf only never)
+done_weighs (mark ∷ marks) zero is = let opened : mark ≡ Open = same_some refl is in omega (ap weight opened)
+done_weighs (_ ∷ marks) (suc at) is = omega (done_weighs marks at is)
+
+pub fewer : (files : List Read) (code : Bytes) (marks after : List Mark) (at : ℕ) → length marks ≡ length files
+    → get_elem? marks at ≡ Some Open → AreFollowed files code (set marks at Done) after → pending after < pending marks
+fewer files code marks after at long opened are =
+    omega (still_pending files code (set marks at Done) after (omega (length-set marks at Done, long)) are, done_weighs marks at opened)
+
+-- ---- Where the search ends
+
+found_from : (count : ℕ) (files : List Read) (path : Bytes) (at : ℕ) → find_from count files path ≡ Some at
+    → (i : ℕ) × (it : Read) × (at ≡ count + i) × (get_elem? files i ≡ Some it) × (it.path.now ≡ path)
+found_from _ [] _ _ never = absurd (grind_qf only never)
+found_from count (first ∷ rest) path at is = by (found_from (count + 1) rest path at) (split (is_same first.path.now path))
+  where
+    Found : Type 0
+    Found = (i : ℕ) × (it : Read) × (at ≡ count + i) × (get_elem? (first ∷ rest) i ≡ Some it) × (it.path.now ≡ path)
+    by : (find_from (count + 1) rest path ≡ Some at
+          → (i : ℕ) × (it : Read) × (at ≡ count + 1 + i) × (get_elem? rest i ≡ Some it) × (it.path.now ≡ path))
+        → (is_same first.path.now path ≡ true) ⊎ (is_same first.path.now path ≡ false) → Found
+    by _ (inl same) =
+        let now : Some count ≡ Some at = sym (ap (λ it. cond it (Some count) (find_from (count + 1) rest path)) same) ∙ is in
+        (0, first, omega (same_some refl (sym now)), refl, same_text first.path.now path same)
+    by more (inr other) =
+        let (i, it, at_is, there, path_is) = more (sym (ap (λ it. cond it (Some count) (find_from (count + 1) rest path)) other) ∙ is) in
+        (suc i, it, omega only at_is, there, path_is)
+
+pub found_there : (files : List Read) (path : Bytes) (at : ℕ) → find files path ≡ Some at
+    → (it : Read) × (get_elem? files at ≡ Some it) × (it.path.now ≡ path)
+found_there files path at is =
+    let (i, it, at_is, there, path_is) = found_from 0 files path at is in
+    let same : at ≡ i = omega only at_is in (it, ap (get_elem? files) same ∙ there, path_is)
+
+left_at : (marks : List Mark) (at : ℕ) → get_elem? (lefts marks) at ≡ Some true → get_elem? marks at ≡ Some Left
+left_at [] _ never = absurd (grind_qf only never)
+left_at (Left ∷ _) zero _ = refl
+left_at (Open ∷ _) zero never = absurd (grind_qf only never)
+left_at (Done ∷ _) zero never = absurd (grind_qf only never)
+left_at (Other ∷ _) zero never = absurd (grind_qf only never)
+left_at (_ ∷ marks) (suc at) is = left_at marks at is
+
+at_left : (marks : List Mark) (at : ℕ) → get_elem? marks at ≡ Some Left → get_elem? (lefts marks) at ≡ Some true
+at_left [] _ never = absurd (grind_qf only never)
+at_left (mark ∷ _) zero is = ap (λ it. Some (is_left it)) (same_some refl is)
+at_left (_ ∷ marks) (suc at) is = at_left marks at is
+
+as_many : (marks : List Mark) → length (lefts marks) ≡ length marks
+as_many [] = refl
+as_many (_ ∷ rest) = ap suc (as_many rest)
+
+mod _ (files : List Read) (library : ℕ) (marks : List Mark) (search : IsSearch files library marks)
+    (found : find files LIB ≡ Some library) (none : (at : ℕ) → get_elem? marks at ≢ Some Open) where
+
+  -- A source that isn't left is done.
+  is_done : (at : ℕ) (it : Read) → get_elem? files at ≡ Some it → is_source it ≡ true → get_elem? marks at ≢ Some Left
+      → get_elem? marks at ≡ Some Done
+  is_done at it here source isnt = by (has_some marks at (omega (at_bound files at here, search.long)))
+    where
+      by : (mark : Mark) × (get_elem? marks at ≡ Some mark) → get_elem? marks at ≡ Some Done
+      by (Left, is) = absurd (isnt is)
+      by (Open, is) = absurd (none at is)
+      by (Done, is) = is
+      by (Other, is) = absurd (grind_qf only (source, search.others at it here is))
+
+  all_done : (at : ℕ) → Reached files at → get_elem? marks at ≡ Some Done
+  all_done at (root _ is) =
+      let same : at ≡ library = same_some is found in let (it, here, path) = found_there files LIB at is in
+      is_done at it here (ap (λ path. is_source (record { path = record { now = path }; text = it.text; digest = it.digest })) path)
+        (λ left. search.root_found (ap (get_elem? marks) (sym same) ∙ left))
+  all_done at (named from _ reached names) =
+      let (_, it, _, here, source, _) = names in is_done at it here source (search.done_followed from at (all_done from reached) names)
+
+  stays_left : (at : ℕ) (it : Read) → get_elem? files at ≡ Some it → is_source it ≡ true → ¬ Reached files at → get_elem? marks at ≡ Some Left
+  stays_left at it here source never = by (has_some marks at (omega (at_bound files at here, search.long)))
+    where
+      by : (mark : Mark) × (get_elem? marks at ≡ Some mark) → get_elem? marks at ≡ Some Left
+      by (Left, is) = is
+      by (Open, is) = absurd (never (search.open_reached at is))
+      by (Done, is) = absurd (never (search.done_reached at is))
+      by (Other, is) = absurd (grind_qf only (source, search.others at it here is))
+
+  pub ended : (program : ℕ) → find files MAIN ≡ Some program → AreOfProgram files (lefts marks)
+  ended program has = (as_many marks ∙ search.long, λ at. (
+    λ is.
+      let left = left_at marks at is in let (it, here) = has_some files at (omega (at_bound marks at left, search.long)) in
+      ((library, program, found, has), it, here, search.sources at it here left, λ reached. grind_qf only (left, all_done at reached)),
+    λ only_of. let (_, it, here, source, never) = only_of in at_left marks at (stays_left at it here source never)))
+
+never_only : (files : List Read) (at : ℕ) → get_elem? (nones files) at ≢ Some true
+never_only [] _ never = grind_qf only never
+never_only (_ ∷ _) zero never = grind_qf only never
+never_only (_ ∷ rest) (suc at) is = never_only rest at is
+
+as_long : (files : List Read) → length (nones files) ≡ length files
+as_long [] = refl
+as_long (_ ∷ rest) = ap suc (as_long rest)
+
+pub no_program : (files : List Read) → ¬ HasBoth files → AreOfProgram files (nones files)
+no_program files isnt = (as_long files, λ at. (λ is. absurd (never_only files at is), λ only_of. absurd (isnt only_of.0)))

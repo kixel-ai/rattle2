@@ -1506,7 +1506,7 @@ It shares the order, the line of writers and the credit with [QMux](#qmux), in `
 
 A native relay needs a TLS stack, an AEAD, and many datagrams in one system call, and Rattle's library has none of them. [`rattle/native_ffi`](rattle/native_ffi/src/main.rt) is a spike that borrows all three. It does a TLS handshake with `rustls` and `rind`, seals QUIC packets with the keys, sends them over loopback in runs that the kernel cuts up (GSO) and joins again (GRO), and opens them. It ships nothing, and `just native-ffi` runs it.
 
-[`native_crypto`](rattle/native_crypto) calls [Rust](native/src/tls.rs), behind the `PacketKey` and `HeaderKey` of [`kuic_packet`](#quic-wire). [`native_udp`](rattle/native_udp) calls [176 lines of C](native/src/udp.c) around `sendmmsg` and `recvmmsg`, which keep no state.
+[`native_crypto`](rattle/native_crypto) calls [Rust](native/src/tls.rs), behind the `PacketKey` and `HeaderKey` of [`kuic_packet`](#quic-wire). [`native_udp`](rattle/native_udp) calls [189 lines of C](native/src/udp.c) around `sendmmsg` and `recvmmsg`, which keep no state.
 
 | | |
 |---|---|

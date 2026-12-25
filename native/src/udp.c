@@ -124,6 +124,30 @@ int32_t rattle2_udp_send(int32_t socket, bool is_v6, const struct entry *entries
 	return sent < 0 ? -errno : sent;
 }
 
+// Whether it has a value of so many bytes.
+static bool holds(const struct cmsghdr *it, size_t size) {
+	return it->cmsg_len >= CMSG_LEN(size);
+}
+
+// Takes the ECN bits and the segments' size from what came with a message, and skips a value that is too short.
+// Only the tests call it from outside.
+void rattle2_udp_read_control(struct entry *it, struct msghdr *message) {
+	for (struct cmsghdr *at = CMSG_FIRSTHDR(message); at != NULL; at = CMSG_NXTHDR(message, at)) {
+		if (at->cmsg_level == IPPROTO_IP && at->cmsg_type == IP_TOS && holds(at, 1)) {
+			it->ecn = *CMSG_DATA(at) & ECN;
+		} else if (at->cmsg_level == IPPROTO_IPV6 && at->cmsg_type == IPV6_TCLASS && holds(at, sizeof(int))) {
+			int class;
+			memcpy(&class, CMSG_DATA(at), sizeof(class));
+			it->ecn = (uint32_t)class & ECN;
+		} else if (at->cmsg_level == IPPROTO_UDP && at->cmsg_type == UDP_GRO && holds(at, sizeof(int))) {
+			// Linux gives an `int` here (`udp_cmsg_recv`), though it takes a `uint16_t` for UDP_SEGMENT.
+			int size;
+			memcpy(&size, CMSG_DATA(at), sizeof(size));
+			it->segment = (uint16_t)size;
+		}
+	}
+}
+
 // Fills the first entries, each up to its `len`, with what has already come. An entry that is too short for a datagram
 // loses its end, and says so with a `len` of 0.
 int32_t rattle2_udp_receive(int32_t socket, struct entry *entries, size_t count, uint8_t *bytes, size_t length) {
@@ -139,6 +163,7 @@ int32_t rattle2_udp_receive(int32_t socket, struct entry *entries, size_t count,
 			return -EINVAL;
 		}
 		addresses[i] = (union address){0};
+		memset(&controls[i], 0, sizeof(controls[i]));
 		pieces[i] = (struct iovec){bytes + entries[i].start, entries[i].len};
 		messages[i].msg_hdr = (struct msghdr){
 		    .msg_name = &addresses[i],
@@ -158,19 +183,7 @@ int32_t rattle2_udp_receive(int32_t socket, struct entry *entries, size_t count,
 		struct msghdr *message = &messages[i].msg_hdr;
 		*it = (struct entry){.start = it->start, .len = message->msg_flags & MSG_TRUNC ? 0 : messages[i].msg_len};
 		read_address(it, &addresses[i]);
-		for (struct cmsghdr *at = CMSG_FIRSTHDR(message); at != NULL; at = CMSG_NXTHDR(message, at)) {
-			if (at->cmsg_level == IPPROTO_IP && at->cmsg_type == IP_TOS) {
-				it->ecn = *CMSG_DATA(at) & ECN;
-			} else if (at->cmsg_level == IPPROTO_IPV6 && at->cmsg_type == IPV6_TCLASS) {
-				int class;
-				memcpy(&class, CMSG_DATA(at), sizeof(class));
-				it->ecn = (uint32_t)class & ECN;
-			} else if (at->cmsg_level == IPPROTO_UDP && at->cmsg_type == UDP_GRO) {
-				int size;
-				memcpy(&size, CMSG_DATA(at), sizeof(size));
-				it->segment = (uint16_t)size;
-			}
-		}
+		rattle2_udp_read_control(it, message);
 	}
 	return received;
 }

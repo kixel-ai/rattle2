@@ -130,14 +130,10 @@ qmux: 2010 functions, 1094 of the library, 0 only for 64 bits
 rangemap: 874 functions, 791 of the library, 0 only for 64 bits
 rbsp: 45 functions, 42 of the library, 0 only for 64 bits
 slab: 690 functions, 570 of the library, 0 only for 64 bits
-snek_goals: 389 functions, 353 of the library, 0 only for 64 bits
 snek_ledger: 490 functions, 400 of the library, 0 only for 64 bits
-snek_maker: 1181 functions, 718 of the library, 0 only for 64 bits
-snek_manifest: 818 functions, 644 of the library, 0 only for 64 bits
 snek_plan: 614 functions, 422 of the library, 0 only for 64 bits
 snek_schedule: 444 functions, 383 of the library, 0 only for 64 bits
 snek_standing: 725 functions, 429 of the library, 0 only for 64 bits
-snek_toml: 465 functions, 428 of the library, 0 only for 64 bits
 spike: 312 functions, 307 of the library, 1 only for 64 bits
   spike::impl-TryFrom-a-u8-for-Summable-a::try_from
 varint: 17 functions, 4 of the library, 0 only for 64 bits

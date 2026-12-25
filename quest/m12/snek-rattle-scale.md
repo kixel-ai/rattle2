@@ -4,7 +4,7 @@
 
 The three algorithmic bottlenecks in the kept 6-crate verified `snek` kernel (`snek_schedule`, `snek_plan`, and `snek_ledger`) run in near-linear `O(V + E)` / `O(N log N)` time with all existing soundness theorems preserved, keeping total native kernel decision time under 100 ms on a 500-crate (~6,500-step) workspace so [cutting over `m12`](/quest/m12/snek-native-rattle.md) never regresses speed at scale.
 
-Non-goals: scaling `snek_maker` or `snek_manifest` (both retired by [Trim m12 native Rattle TCB to the 6 proven kernel crates](/quest/m12/snek-kernel-trim.md)), writing the native I/O shell or switching the default binary (handled in [snek-native-rattle.md](/quest/m12/snek-native-rattle.md)), or changing any verdict or cache-key contract.
+Non-goals: writing the native I/O shell or switching the default binary (handled in [snek-native-rattle.md](/quest/m12/snek-native-rattle.md)), or changing any verdict or cache-key contract.
 
 ## Plan
 
@@ -25,7 +25,6 @@ Decided 2026-12-25: ✅ upgrade the kept verified kernel crates (`snek_schedule`
 ## Related
 
 - [Sub-second snek status, O(V+E) weighted Rust scheduler, and multi-crate check](/quest/m9/snek-scale-status.md) - matching `O(V + E)` scheduler in Rust `snek`
-- [Trim m12 native Rattle TCB to the 6 proven kernel crates](/quest/m12/snek-kernel-trim.md) - retires `snek_maker` and `snek_manifest`
 - [Move snek's proof kernel to a native Rattle runner](/quest/m12/snek-native-rattle.md) - requires this quest before switching the default on x86-64 Linux
 
 ## Hosts

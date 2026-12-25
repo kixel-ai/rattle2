@@ -6,7 +6,7 @@ use snek::answers::Wanted;
 use snek::explain::Record;
 use snek::ledger::Target;
 use snek::manifest::{self, Entry, Manifest, Root};
-use snek::modules;
+use snek::modules::{declares_foreign, of_program};
 use snek::plan::{Crate, Foreign, Logic, Tools};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -137,20 +137,18 @@ impl Repo {
                 read_into(folder, part, store, &mut files)?;
             }
         }
-        let (mut is_foreign, mut sources) = (false, BTreeMap::new());
+        let mut sources = BTreeMap::new();
         for (path, digest) in &files {
             if path.starts_with("src/") {
-                let text = fs::read(store.file(*digest)?)?;
-                is_foreign |= declares_foreign(&text);
-                sources.insert(path.clone(), String::from_utf8_lossy(&text).into_owned());
+                sources.insert(path.clone(), fs::read(store.file(*digest)?)?);
             }
         }
         Ok(Crate {
             folder: shown.to_owned(),
             files,
             below: Vec::new(),
-            is_foreign,
-            of_program: modules::of_program(&sources),
+            is_foreign: sources.values().any(|it| declares_foreign(it)),
+            of_program: of_program(&sources),
         })
     }
 
@@ -166,10 +164,7 @@ impl Repo {
         for path in declared.sources.iter().chain([&declared.image]) {
             let mut found = BTreeMap::new();
             for file in self.listed(path)? {
-                // Git still knows one that was just deleted.
-                if fs::symlink_metadata(self.root.join(&file)).is_ok() {
-                    read_into(&self.root, &file, store, &mut found)?;
-                }
+                read_into(&self.root, &file, store, &mut found)?;
             }
             if found.is_empty() {
                 missing.push(path.clone());
@@ -194,7 +189,7 @@ impl Repo {
         Ok((foreign, missing))
     }
 
-    /// The files below this path that Git knows or would add.
+    /// The files below this path that Git knows or would add. It still knows one that was just deleted, which isn't here.
     fn listed(&self, path: &str) -> Result<BTreeSet<String>> {
         let listed = output(
             Command::new("git")
@@ -202,7 +197,9 @@ impl Repo {
                 .args(["--exclude-standard", "--", path])
                 .current_dir(&self.root),
         )?;
-        Ok(listed.split_terminator('\0').map(str::to_owned).collect())
+        let files = listed.split_terminator('\0');
+        let files = files.filter(|it| fs::symlink_metadata(self.root.join(it)).is_ok());
+        Ok(files.map(str::to_owned).collect())
     }
 
     /// These files and folders in rattle/.
@@ -239,6 +236,10 @@ impl Repo {
             hashes: BTreeMap::new(),
             of_programs: BTreeMap::new(),
         })
+    }
+
+    fn bytes(&self, path: &str) -> Result<Vec<u8>> {
+        fs::read(self.root.join(path)).with_context(|| format!("can't read {path}"))
     }
 
     fn state(&self) -> PathBuf {
@@ -415,10 +416,7 @@ impl Sources<'_> {
             let digest = match self.hashes.get(&file) {
                 Some(it) => *it,
                 None => {
-                    let Some(bytes) = read(&self.repo.root.join(&file))? else {
-                        continue;
-                    };
-                    let digest = Digest::of(&bytes);
+                    let digest = Digest::of(&self.repo.bytes(&file)?);
                     self.hashes.insert(file.clone(), digest);
                     digest
                 }
@@ -433,22 +431,11 @@ impl Sources<'_> {
         let mut sources = BTreeMap::new();
         for file in &self.files {
             let own = file.strip_prefix(&folder).filter(|it| is_below(it, "src"));
-            if let Some(own) = own
-                && let Some(text) = read(&self.repo.root.join(file))?
-            {
-                sources.insert(own.to_owned(), String::from_utf8_lossy(&text).into_owned());
+            if let Some(own) = own {
+                sources.insert(own.to_owned(), self.repo.bytes(file)?);
             }
         }
-        Ok(modules::of_program(&sources))
-    }
-}
-
-/// A file that Git knows, unless it was just deleted.
-fn read(path: &Path) -> Result<Option<Vec<u8>>> {
-    match fs::read(path) {
-        Ok(it) => Ok(Some(it)),
-        Err(it) if it.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(it) => Err(it).with_context(|| format!("can't read {}", path.display())),
+        Ok(of_program(&sources))
     }
 }
 
@@ -536,16 +523,6 @@ pub fn place(path: &Path, fill: impl FnOnce(&mut NamedTempFile) -> Result<()>) -
     fill(&mut file).with_context(failed)?;
     file.persist(path).with_context(failed)?;
     Ok(())
-}
-
-/// Whether a source has an `extern` that isn't clearly Rattle's own. It may be in a comment, and then the crate only seems to
-/// rest on more than it does.
-pub fn declares_foreign(source: &[u8]) -> bool {
-    let source = String::from_utf8_lossy(source);
-    source.split("extern").skip(1).any(|after| {
-        !after.starts_with(|it: char| it.is_alphanumeric() || it == '_')
-            && !after.trim_start().starts_with("\"Rattle\"")
-    })
 }
 
 /// The names of the logic's libraries, which the bundle lists in order.

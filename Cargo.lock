@@ -1049,14 +1049,10 @@ dependencies = [
  "rand",
  "rand_pcg",
  "snek",
- "snek_goals",
  "snek_ledger",
- "snek_maker",
- "snek_manifest",
  "snek_plan",
  "snek_schedule",
  "snek_standing",
- "snek_toml",
  "toml",
 ]
 
@@ -1768,28 +1764,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "snek_goals"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
-]
-
-[[package]]
 name = "snek_ledger"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
-]
-
-[[package]]
-name = "snek_maker"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
-]
-
-[[package]]
-name = "snek_manifest"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -1811,13 +1786,6 @@ dependencies = [
 
 [[package]]
 name = "snek_standing"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
-]
-
-[[package]]
-name = "snek_toml"
 version = "0.0.0"
 dependencies = [
  "mir2rs",

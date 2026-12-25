@@ -42,7 +42,7 @@ pub struct Config {
 
 const CARGO: &str = "Cargo.toml";
 
-/// What we read of the `Cargo.toml` of a package in generated/.
+/// What we read of the `Cargo.toml` of a package whose build script calls [`build`].
 #[derive(Deserialize)]
 struct Cargo {
     package: CargoPackage,

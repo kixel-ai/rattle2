@@ -15,7 +15,7 @@ mkdir "$out"
 
 ffi/build.sh "$out/built" &
 build=$!
-cargo run --release -p rattle2-moq --example vectors -- rattle/moq_wire/moq.txt >"$out/vectors.jsonl"
+cargo run --locked --release -p rattle2-moq --example vectors -- rattle/moq_wire/moq.txt >"$out/vectors.jsonl"
 wait "$build"
 
 # The loop below calls these two.

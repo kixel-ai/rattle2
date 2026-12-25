@@ -19,7 +19,8 @@ from Rattle.moq_session.crate.given use
     life-impl-Ledger-clear-given,
     life-decide-given,
     life-life_cases-given,
-    hear-impl-Session-open_groups-given, hear-impl-Session-recv_message-given, hear-impl-Session-release-given, hear-impl-Session-retune-given, hear-impl-Session-withdraw-given,
+    hear-impl-Session-open_groups-given, hear-impl-Session-recv_message-given, hear-impl-Session-release-given,
+    serve-impl-Session-retune-given, serve-impl-Session-withdraw-given,
     session-impl-Session-close-given, session-impl-Session-conclude_one-given,
     session-impl-Session-evicted-given, session-impl-Session-is_quiet-given,
     naming-number-given, naming-impl-Scene-agree-given, naming-impl-Scene-read-given, naming-impl-Scene-read_one-given,
@@ -41,8 +42,8 @@ hear-impl-Session-open_groups = record { streams = λ _. 0 ≤ 0; }
 abbrev pub hear-impl-Session-release {𝓁} : hear-impl-Session-release-given {𝓁, _}
 hear-impl-Session-release = record { streams = λ now. Whole now.self.old; }
 
-abbrev pub hear-impl-Session-retune {𝓁} : hear-impl-Session-retune-given {𝓁, _}
-hear-impl-Session-retune = record { streams = λ now. Whole now.self.old; }
+abbrev pub serve-impl-Session-retune {𝓁} : serve-impl-Session-retune-given {𝓁, _}
+serve-impl-Session-retune = record { streams = λ now. Whole now.self.old; }
 
 abbrev pub hear-impl-Session-recv_message {𝓁} : hear-impl-Session-recv_message-given {𝓁, _}
 hear-impl-Session-recv_message = record {
@@ -50,8 +51,8 @@ hear-impl-Session-recv_message = record {
   messages-measure = λ now. now.left;
 }
 
-abbrev pub hear-impl-Session-withdraw {𝓁} : hear-impl-Session-withdraw-given {𝓁, _}
-hear-impl-Session-withdraw = record { streams = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old; }
+abbrev pub serve-impl-Session-withdraw {𝓁} : serve-impl-Session-withdraw-given {𝓁, _}
+serve-impl-Session-withdraw = record { streams = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old; }
 
 abbrev pub session-impl-Session-close {𝓁} : session-impl-Session-close-given {𝓁, _}
 session-impl-Session-close = record {

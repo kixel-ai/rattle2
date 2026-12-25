@@ -1,0 +1,68 @@
+//! A value that isn't `Sync`: one call at a time uses it, on any thread.
+
+use crate::bytes::BytesMut;
+use crate::code;
+use ffi_runtime::gate::unseen;
+use ffi_runtime::lone::Lone;
+use ffi_runtime::object::{End, Object};
+use std::boxed::Box;
+use std::cell::Cell;
+use std::mem::MaybeUninit;
+
+pub struct Tally {
+    object: Object<Lone<Cell<u64>>>,
+}
+
+pub unsafe fn new() -> Box<Tally>
+    requires { ⊤ }
+{
+    let (object, _) = Object::new(Box::new(Lone::new(Cell::new(0))));
+    Box::new(Tally { object })
+}
+
+/// It only needs a `&` of the value, and still has it alone. So it lends nothing, and ends no borrow but a `&mut` one.
+pub unsafe fn add(tally: &Tally, by: u64, out: &mut u64) -> u32
+    requires { ⊤ }
+{
+    let (looks, seen) = tally.object.alone(unseen());
+    match looks {
+        Err(status) => code(status),
+        Ok(looks) => {
+            *out = looks.get().with(|value: &mut Cell<u64>| -> u64 {
+                value.set(value.get().wrapping_add(by));
+                value.get()
+            });
+            looks.give_back(seen);
+            0
+        }
+    }
+}
+
+/// Lends the count as a `&mut`, and C gets no address of it. The next use of the tally ends that.
+pub unsafe fn as_mut(tally: &Tally, out: &mut MaybeUninit<BytesMut>) -> u32
+    requires { ⊤ }
+{
+    let (taken, seen) = tally.object.take(unseen());
+    match taken {
+        Err(status) => code(status),
+        Ok(taken) => {
+            let owned = tally.object.own(taken);
+            out.write(BytesMut { lend: tally.object.put_back(owned, true, seen) });
+            0
+        }
+    }
+}
+
+pub unsafe fn free(tally: Box<Tally>) -> u32
+    requires { ⊤ }
+{
+    let Tally { object } = *tally;
+    let (end, _) = object.end(unseen());
+    match end {
+        End::Gone(_value) => 0,
+        End::Busy(object, status) => {
+            object.leak();
+            code(status)
+        }
+    }
+}

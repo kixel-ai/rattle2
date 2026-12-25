@@ -20,8 +20,7 @@ Implementation:
   - When implementing this quest, add a dedicated `[tests.avx512]` gate test in [`quest.toml`](/quest.toml) with **`cache = false`** so a pass from a non-AVX-512 x86-64 host (such as Core Ultra 7 270K) can never be reused to skip AVX-512 execution on an AVX-512 host (`desktop` Ryzen 9 9950X). On hosts lacking `x86-64-v4`, print clearly that AVX-512 execution was not tested on this CPU while still running the unit/QEMU fallback tests.
   - Differential parity against Rattle's interpreter across all three tiers (`SSE2`, `AVX2+FMA`, `x86-64-v4`) in debug, release, and ASan on an AVX-512 host, plus feature-override testing via Cargo feature `sets`.
   - **Feature-predicate testing:** test the pure CPUID/XCR0 tier-selection function with injected synthetic bitmasks missing **one required bit at a time** (including XCR0 ZMM/opmask state bits and each of `avx512f`, `bw`, `vl`, `dq`, `cd`, `avx2`, `fma`), since `qemu-user` TCG lacks AVX-512 and cannot distinguish individual AVX-512 sub-features. Keep QEMU (`qemu64`, Haswell `no-fma`) for end-to-end "no AVX-512 at all / no AVX2 / no FMA" execution checks.
-  - Disassembly checks in [`mir2rs/tests/sets.rs`](/mir2rs/tests/sets.rs) and `mir2llvm` tests confirming `%zmm` appears only in the `x86-64-v4` copy.
-  - Planted mistakes: missing `target_feature`, CPUID predicate ignoring one required bit (`avx512bw`, `avx512vl`, or XCR0), AVX2 copy calling into AVX-512 copy, and wrong `zmm` lane order — verify CI catches every one.
+  - Disassembly checks in [`mir2rs/tests/sets.rs`](/mir2rs/tests/sets.rs) and `mir2llvm` tests confirming `%zmm` appears only in the `x86-64-v4` copy and that the AVX2 copy never calls into the AVX-512 copy.
   - Measure code-size and compile-time delta on opt-in crates (`h264_transform`, `wire_simd`).
 
 ## Related

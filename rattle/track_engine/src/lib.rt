@@ -10,6 +10,7 @@ pub mod find;
 mod late;
 mod moves;
 mod pace;
+pub mod outcome;
 mod parts;
 mod policy;
 pub mod read;

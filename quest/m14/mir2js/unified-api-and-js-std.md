@@ -30,7 +30,7 @@ Decided 2026-12-25: ✅ emit the unified `Api` `.d.ts` shared across `snek js`, 
   - **Proven** by Rattle: the crate's MIR. **Tested only:** `mir2js` `Api` marshaling, `[Symbol.dispose]`, branded wide guards, and layout-erased `Vec<T>`.
   - Replay all recorded calls of all seven MoQ cores, `js_std` (including `Vec<usize>` with `usize::MAX`), and `boundary` through the generated `Api` surface in Node, Bun, headless Chromium, and Node debug builds.
   - Verify with `tsc --strict` that one shared TypeScript consumer (using `using`, `Uint8Array`, `Vec<T>`, `RattleString`, `U64`, and `U53`) compiles cleanly against the shared `.d.ts` emitted for both `snek js` and Node/React Native.
-  - Plant bugs (use-after-dispose not caught in debug, plain `2**53` accepted silently as `U64`, `I64` accepted for `U64`, general `usize` typed as plain `number`/`U53` breaking `usize::MAX` in `js_std`, mutating through `VecRef`, unintended copy on `&[u8]` input) and confirm tests catch each one.
+  - Add runtime and `tsc --strict` negative tests covering debug use-after-dispose checks, rejecting plain `2**53` as `U64`, rejecting `I64` for `U64`, preserving `usize::MAX` in `js_std`, rejecting mutation through `VecRef`, and verifying zero copies on `&[u8]` inputs.
   - Measure wrapper size overhead across all seven MoQ crates and report in [`README.md`](/README.md).
 
 ## Required

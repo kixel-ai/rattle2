@@ -1,0 +1,40 @@
+//! That whatever is called, in any order, no group is spoken of twice: neither with two streams, nor by two names, nor by one
+//! of each. Only the proof needs this, and nothing calls it.
+
+use crate::account::Account;
+
+/// What a publisher does with an [`Account`].
+#[derive(Clone, Copy)]
+pub enum Call {
+    Send(u64),
+    Name(u64, u64),
+    Cover(u64, u64),
+}
+
+/// How many of these calls spoke of this group.
+pub fn count(account: &mut Account, calls: &[Call], key: u64) -> u64
+    ensures { result ≤ 1 }
+    ensures known { specs.has account.old key ≡ true → result ≡ 0 }
+{
+    let mut count = 0;
+    'calls: for call in calls {
+        let is_said = match *call {
+            Call::Send(it) => account.send(it) && it == key,
+            Call::Name(from, last) => match account.name(from, last) {
+                Some(named) => {
+                    let (first, last) = named.into_run();
+                    first <= key && key <= last
+                }
+                None => false,
+            },
+            Call::Cover(from, last) => {
+                account.cover(from, last);
+                false
+            }
+        };
+        if is_said {
+            count += 1;
+        }
+    }
+    count
+}

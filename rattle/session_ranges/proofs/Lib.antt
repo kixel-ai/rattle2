@@ -1,0 +1,21 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Answers
+pub from Answers use
+    ranges-impl-Ranges-settle-returns-then-not-is_changed-clause-answers,
+    ranges-impl-Ranges-settle-returns-then-len-saturating_add-clause-answers,
+    ranges-impl-Ranges-settle-returns-else-new-clause-answers,
+    ranges-impl-Ranges-settle-returns-then-len-saturating_add-2-clause-answers,
+    ranges-impl-Ranges-settle-live-init,
+    ranges-impl-Ranges-settle-live-preserved,
+    ranges-impl-Ranges-settle-live-preserved-2,
+    ranges-impl-Ranges-settle-returns-clause-answers
+
+pub mod Missing
+pub from Missing use
+    account-impl-Account-missing-returns
+
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub ruleset default_tactic = auto

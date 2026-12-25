@@ -2,18 +2,20 @@
 //! is, so that goes out before the rest came.
 
 use crate::lite::Lite;
-use crate::publish::Lost;
-use lite_parts::talk::HEAD_MAX;
-use crate::wire::{Slice, VERSION, ticks};
+use lite_parts::talk::{Cause, HEAD_MAX};
+use crate::wire::{Limit, Slice, VERSION};
 use moq_coding::StreamError;
-use moq_lite::{Group, Groups};
+use moq_lite::Group;
 use track_engine::engine::Engine;
 use track_engine::find::Verdict;
+use track_engine::outcome::Lag;
 use track_engine::read::Step;
 use session_parts::pipe::Pipe;
-use std::time::Duration;
 use track_ledger::table::Id;
 use track_parts::owed::Moment;
+
+/// How many groups of a subscription are open at once.
+pub const GROUPS_MAX: usize = 32;
 
 /// A chunk of up to so many bytes is copied behind its length, so that small frames go out in one write.
 const SMALL: usize = 512;
@@ -69,14 +71,14 @@ pub struct GroupOut<F> {
     pub publication: Id,
     track: Id,
     key: u64,
-    max_age: Option<Duration>,
-    /// How late it may be for its subscriber, and for anyone.
-    budget: Moment,
-    age: u64,
-    /// Its publisher keeps no group for longer than some media.
-    ages: bool,
+    /// How late it may be for its subscriber.
+    limit: Limit,
+    /// How late its subscription's ranges want it as they do now.
+    holds: Moment,
+    /// How late it may be for anyone.
+    age: Moment,
     reader: Id,
-    /// When a later group came, if this one was evicted since.
+    /// When a later group came, if this one was evicted since. `u64::MAX` if none had by then.
     evicted: Option<u64>,
     /// Which of its frames go out, and the index of the next one.
     slice: Slice,
@@ -84,8 +86,8 @@ pub struct GroupOut<F> {
     /// What is written next of the reader's last chunk: where it starts, and how much is left.
     at: usize,
     left: usize,
-    /// What the subscriber has to hear of on its Subscribe Stream.
-    pub lost: Option<Lost>,
+    /// Why the subscriber has to hear on its Subscribe Stream that it won't come.
+    pub lost: Option<Cause>,
     /// It was reset because nobody wants it. Its stream may not have said where it ends.
     pub is_cancelled: bool,
 }
@@ -103,16 +105,15 @@ impl GroupOut<Lite> {
 
 impl<F: Framing> GroupOut<F> {
     /// The caller says on `frames` which group it is.
-    pub fn new(frames: F, publication: Id, track: Id, key: u64, slice: Slice, max_age: Option<Duration>, reader: Id) -> GroupOut<F> {
+    pub fn new(frames: F, publication: Id, track: Id, key: u64, slice: Slice, limit: Limit, reader: Id) -> GroupOut<F> {
         GroupOut {
             frames,
             publication,
             track,
             key,
-            max_age,
-            budget: Moment::at(ticks(max_age)),
-            age: u64::MAX,
-            ages: false,
+            limit,
+            holds: Moment::never(),
+            age: Moment::never(),
             reader,
             evicted: None,
             slice,
@@ -124,45 +125,51 @@ impl<F: Framing> GroupOut<F> {
         }
     }
 
-    /// The same for a track whose media has times, or whose publisher keeps no group for longer than `age` ticks.
-    pub fn with_patience(mut self, budget: Moment, age: Moment) -> GroupOut<F> {
-        self.budget = budget;
-        self.age = age.wall;
-        self.ages = age.media != u64::MAX;
+    /// The same if its publisher keeps no group for longer.
+    pub fn kept_for(mut self, age: Moment) -> GroupOut<F> {
+        self.age = age;
         self
     }
 
+    #[inline]
     pub fn key(&self) -> u64 {
         self.key
     }
 
     /// Its time is up. Only the subscriber's own max age is named, and only if that is why.
     fn expire(&mut self, engine: &Engine) {
-        if let Verdict::LateForAll = engine.verdict(self.track, self.key, u64::MAX, self.budget) {
-            self.max_age = None;
+        if let Verdict::LateForAll = engine.verdict(self.track, self.key, u64::MAX, self.limit.budget) {
+            self.limit = Limit::none();
         }
         self.give_up(StreamError::Old);
     }
 
     /// Whether its time is up, by either clock.
     fn is_late(&self, engine: &Engine) -> bool {
-        self.due(engine) <= engine.now()
-            || ((self.ages || self.budget.media != u64::MAX) && !matches!(engine.verdict(self.track, self.key, u64::MAX, self.budget), Verdict::Fresh))
+        let budget = self.limit.budget;
+        self.due_after(engine, budget.wall.min(self.age.wall)) <= engine.now()
+            || ((self.age.media != u64::MAX || budget.media != u64::MAX) && !matches!(engine.verdict(self.track, self.key, u64::MAX, budget), Verdict::Fresh))
     }
 
     /// Resets it. The reset may overtake the GROUP, so the Subscribe Stream names the group too.
     fn give_up(&mut self, error: StreamError) {
         self.left = 0;
         if self.frames.pipe().is_open() || self.frames.pipe().len() > 0 {
-            let max_age = if error == StreamError::Old { self.max_age } else { None };
-            self.lost = Some(Lost { groups: Groups { start: self.key, end: self.key.saturating_add(1) }, max_age });
+            self.lost = Some(match self.limit.max_age {
+                Some(max_age) if error == StreamError::Old => Cause::Old(max_age),
+                _ => Cause::Drop,
+            });
             self.frames.pipe_mut().reset(F::code(&error));
         }
     }
 
-    /// The subscriber or the session wants no more of it.
+    /// The subscriber or the session wants no more of it. A subscriber that evicted it may not know yet which group it was, as
+    /// nobody here hears what it acknowledged.
     pub fn cancel(&mut self, code: u32) {
         self.left = 0;
+        if code == F::code(&StreamError::Evicted) && self.lost.is_none() {
+            self.lost = Some(Cause::Drop);
+        }
         self.is_cancelled = true;
         self.frames.pipe_mut().reset(code);
     }
@@ -176,24 +183,49 @@ impl<F: Framing> GroupOut<F> {
         is_its
     }
 
-    /// The subscription has another max age, which holds for what is under way too.
-    pub fn retune(&mut self, engine: &mut Engine, max_age: Option<Duration>, budget: Moment) {
-        self.max_age = max_age;
-        self.budget = budget;
-        engine.set_budget(self.reader, budget);
+    /// The subscription wants it for so long after a later group came, and as it says now until it `holds` no more.
+    pub fn retune(&mut self, engine: &mut Engine, limit: Limit, holds: Moment) {
+        self.holds = holds;
+        if self.limit.max_age != limit.max_age {
+            self.limit = limit;
+            engine.set_budget(self.reader, limit.budget);
+        }
     }
 
-    /// When its time is up, also if nothing of it can be written. The engine only tells those who wait for a chunk.
+    /// The subscription wants it up to this frame now, if not to its end. What went out already stays so.
+    pub fn stop_before(&mut self, end: Option<u64>) {
+        self.slice.end = end;
+    }
+
+    /// How late it is.
+    pub fn lag(&self, engine: &Engine) -> Lag {
+        match self.evicted {
+            Some(_) => Lag { passed: self.passed(engine), behind: None },
+            None => engine.lag(self.track, self.key),
+        }
+    }
+
+    /// When a later group came. One that was evicted as the newest may still get one, and of others the engine may forget it.
+    fn passed(&self, engine: &Engine) -> u64 {
+        engine.passed(self.track, self.key).min(self.evicted.unwrap_or(u64::MAX))
+    }
+
+    /// Whether its subscription may want it otherwise now, though it isn't too late.
+    pub fn is_unsettled(&self, engine: &Engine) -> bool {
+        !self.holds.is_never() && self.lag(engine).is_past(self.holds, engine.now()) && !self.is_late(engine)
+    }
+
+    /// When its time is up, or that of the most urgent range that wants it, also if nothing of it can be written. The engine only
+    /// tells those who wait for a chunk.
     pub fn due(&self, engine: &Engine) -> u64 {
-        let patience = self.budget.wall.min(self.age);
-        if patience == u64::MAX || (!self.frames.pipe().is_open() && self.frames.pipe().len() == 0) {
+        self.due_after(engine, self.limit.budget.wall.min(self.age.wall).min(self.holds.wall))
+    }
+
+    fn due_after(&self, engine: &Engine, count: u64) -> u64 {
+        if count == u64::MAX || (!self.frames.pipe().is_open() && self.frames.pipe().len() == 0) {
             return u64::MAX;
         }
-        let passed = match self.evicted {
-            Some(it) => it,
-            None => engine.passed(self.track, self.key),
-        };
-        passed.saturating_add(patience)
+        self.passed(engine).saturating_add(count)
     }
 
     /// The bytes to write next. None if there are none, or if the group went, which `wrote` finds out.
@@ -224,7 +256,7 @@ impl<F: Framing> GroupOut<F> {
         self.at = self.at.saturating_add(rest);
         self.left -= rest;
         if self.left > 0 && engine.bytes(self.reader).is_none() {
-            if self.due(engine) <= engine.now() { self.expire(engine) } else { self.give_up(StreamError::Evicted) }
+            if self.is_late(engine) { self.expire(engine) } else { self.give_up(StreamError::Evicted) }
         }
     }
 
@@ -286,12 +318,19 @@ impl<F: Framing> GroupOut<F> {
                 return false;
             }
             if self.frames.left() == 0 && self.slice.end.is_some_and(|end| self.next >= end) {
-                // The subscriber wants none of the rest, and nobody says whether there is any.
-                self.finish(false, None);
+                // The subscriber wants none of the rest, but hears it if there is none.
+                let is_whole = matches!(engine.poll(self.reader, waker), Step::Finished(_));
+                self.finish(is_whole, if is_whole { engine.closes(self.track, self.key) } else { None });
                 return false;
             }
             match engine.poll(self.reader, waker) {
-                Step::Wait(_) => return false,
+                Step::Wait(_) => {
+                    if self.slice.end.is_some_and(|end| self.slice.first >= end) {
+                        // An update left it nothing of the group.
+                        self.finish(false, None);
+                    }
+                    return false;
+                }
                 Step::Chunk { len, left } => {
                     if self.next >= self.slice.first {
                         if self.frames.is_plain() {
@@ -332,10 +371,9 @@ impl<F: Framing> GroupOut<F> {
             publication: _,
             track: _,
             key: _,
-            max_age: _,
-            budget: _,
+            limit: _,
+            holds: _,
             age: _,
-            ages: _,
             reader,
             evicted: _,
             slice: _,

@@ -1,7 +1,7 @@
 //! What Rattle's interpreter and the translation both run of the tracks that a broadcast has: one end tells, and the other
 //! keeps a list by what it hears, which has to be that of the first in the end.
 
-use crate::edge::{Config, DatagramTrack, Endpoint, Event, Identity, Info, Kind, Limits, Listed, Origin, Probing, Rights, Stream, Track};
+use crate::edge::{Config, DatagramTrack, Endpoint, Event, Identity, Info, Kind, Limits, Listed, Origin, Probing, RangeLimits, Rights, Stream, Track};
 use session_checks::pair::Pair;
 use session_checks::script::{Script, fold};
 use kixel_net::identity::wire::{decoded, minted};
@@ -357,7 +357,7 @@ pub fn list_cases(bytes: &[u8]) -> u64 {
         _ => Limits { streams: 256, groups: 32 },
     };
     let most = if how / 4 % 4 == 0 { 2 } else { 100 };
-    let first = Config { limits, is_client: false, takes_tokens: false, probing: Probing::None, origin: Origin::new(7) };
+    let first = Config { limits, ranges: RangeLimits::new(), is_client: false, takes_tokens: false, probing: Probing::None, origin: Origin::new(7) };
     let second = Config { origin: Origin { tracks: most, ..Origin::new(9) }, is_client: true, ..first };
     let mut ends = Vec::new();
     ends.push(Endpoint::with_config(1 << 20, 32, 400, first, Rights::all(), None, None));

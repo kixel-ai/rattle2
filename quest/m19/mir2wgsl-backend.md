@@ -27,7 +27,7 @@ Architecture & refusal rules:
 - **CI, testing & trust base:**
   - Add `naga` and `wgpu` dev-dependencies to [`Cargo.toml`](/Cargo.toml) and Mesa Lavapipe (`mesa` Vulkan ICD) to [`flake.nix`](/flake.nix) so `just ci` executes emitted shaders headlessly on Linux x86-64 and ARM64 without needing physical GPUs.
   - Prove a small smoke kernel crate (`rattle/wgsl_smoke`: vector add, structured nested-loop clamp, `#[repr(C)]` uniform struct, multi-word struct return) and verify 100% bit-exact parity across Rattle's interpreter, `mir2rs`, and `wgpu` Lavapipe (plus real GPU when present).
-  - Test refusal-by-name on ≥14 unsupported constructs (`&mut [u32]`, `f32`, `MaybeNan`, `Abort`, heap `Vec`, `u64`, `&[u8]`, atomics, `dyn`, recursion, etc.) and plant ≥6 translator bugs (swapped operator, wrong shift direction, wrong uniform field offset, dropped loop exit, wrong storage binding index, unsigned/signed div mismatch) — every planted bug must be caught by `just ci`.
+  - Test refusal-by-name on ≥14 unsupported constructs (`&mut [u32]`, `f32`, `MaybeNan`, `Abort`, heap `Vec`, `u64`, `&[u8]`, atomics, `dyn`, recursion, etc.) and verify `naga` reflection matches emitted Rust/TS uniform layouts and bind-group indices.
   - Document explicitly in [`README.md`](/README.md): Rattle proves MIR termination, bounds, arithmetic, and functional contracts; `mir2wgsl`, generated `@compute` store wrappers, binding descriptors, `naga`, and GPU drivers are **tested**.
 
 ## Related

@@ -162,7 +162,7 @@ impl Session {
                 match self.shelves.get(&msg.broadcast, number) {
                     Some(shelf) => {
                         let listing = Listing::new(pipe, VERSION, shelf);
-                        stream.role.put(Role::Listing(listing, Held { broadcast: msg.broadcast, permit: Some(permit) }));
+                        stream.role.put(Role::Listing(listing, Held { broadcast: msg.broadcast, shelf: number, refreshes: false, permit: Some(permit) }));
                     }
                     None => stream.role.put(Role::Over(Some(pipe))),
                 }

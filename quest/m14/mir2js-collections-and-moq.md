@@ -20,7 +20,7 @@ Not in scope: publishing, and replacing a package of `moq`.
 None of the seven uses these, so they stay refused by name. Counted on their MIR, those use `BTreeMap` and `BTreeSet`, `VecDeque`, `Arc`, and vectors of 16 and 32 bytes.
 
 - **`HashMap`:** its table fills 64-bit words that it reads as bytes, which a block of slots can't hold. Rattle's functions for that table would need ones of ours, as [`instead.mir`](/mir2js/src/instead.mir) does. JavaScript's `Map` iterates in another order than Rattle's.
-- **`dyn`:** the whole program is known, so a table becomes a switch over the types that reach it. Refuse one that isn't closed. Plant a wrong case.
+- **`dyn`:** the whole program is known, so a table becomes a switch over the types that reach it. Refuse one that isn't closed, and test dispatch across every concrete variant.
 
 **Size and speed of the code**
 

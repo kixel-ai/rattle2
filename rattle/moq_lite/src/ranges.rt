@@ -177,7 +177,7 @@ impl Range {
     }
 
     /// This range's live join max age, or `None` without a limit or for one that is not a live join.
-    pub(crate) fn max_age(&self) -> Option<Duration> {
+    pub fn max_age(&self) -> Option<Duration> {
         match self.start {
             Some(Anchor::Live { min: _, max }) => max,
             Some(Anchor::Joined { at: _, max }) => max,

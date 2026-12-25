@@ -14,11 +14,8 @@
 - Which route a reader goes on with belongs to [origins](/quest/m11/moq-origin-resume.md). This only offers a `Joined` start for it.
 - **Prove** besides: what is asked covers what the readers want and wasn't given up, no group is asked for twice in one subscription, and nobody who waits is forgotten, by the engine's linear `Owed`.
 - **Compare** what goes on the wire with `moq-net` in `just parity`, for random readers that come, change and leave.
+- **Run both sides** against each other, in `klaw` and by random scripts: [`session_serve`](/rattle/session_serve) already answers for any ranges.
 - **Plant** a reader that is settled by an OLD which is too narrow, a DROP that is kept for good, a group that is asked for again in vain, and a change that is never sent.
-
-## Related
-
-- [Serve any ranges, which change](/quest/m11/moq-lite-session/ranges-served.md) - the other side. Whichever lands second runs both against each other
 
 ## Hosts
 

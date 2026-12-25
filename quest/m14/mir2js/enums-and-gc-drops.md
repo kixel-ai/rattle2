@@ -28,7 +28,7 @@ Static analysis of the cached MIR for MoQ's seven cores after [PR #272](https://
 - **Proven vs tested & checks:**
   - **Proven** by Rattle: the input MIR (and `rattle/miropt`'s verified passes on covered functions). **Tested only:** active-variant enum lowering, GC drop elimination, JS-specific scalarization, and emitted TypeScript.
   - Replay all recorded interpreter calls and inputs for all seven MoQ cores, `varint`, `boundary`, `kuic_base`, and `collections` in Node, Bun, headless Chromium, and Node debug builds, plus `--no-js-opt` vs optimized differential checks.
-  - Plant one bug per transformation (wrong active-variant field slot, deleting a side-effecting `Drop`, deleting an observed `Arc::drop`, aliased mutation of a `Copy` boxed enum, promoting a `with_storage` that still escapes past `drop`, scalarizing a dynamically indexed `[u8; N]`) and confirm `mir2js/tests/planted.py` catches each one.
+  - Add targeted unit and differential tests covering active-variant field slots, side-effecting `Drop` preservation, observed `Arc::drop` preservation, `Copy` boxed enum aliasing, escaping `with_storage` past `drop`, and dynamically indexed `[u8; N]` preservation (without `mir2js/tests/planted.py`, deleted by [`delete-mutants`](/quest/m9/test-purge/delete-mutants.md)).
   - Report minified+gzipped sizes, function counts, V8/Bun times, and `mir2js` CI gate replay CPU-seconds before vs after in [`README.md`](/README.md).
 
 **Decisions**

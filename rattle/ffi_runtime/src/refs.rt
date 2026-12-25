@@ -1,0 +1,87 @@
+//! Borrows that whoever has them keeps between calls, as long as they like. The value may change, move out or go in between,
+//! and then a use through the borrow is refused before it reads anything.
+
+ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, IsLend, lent_for };
+ghost { from Rattle.ffi_runtime.specs.Refs use UsesPart };
+
+use crate::gate::Status;
+use crate::lend::{Lend, Use};
+use crate::part::Part;
+use history::Seen;
+
+/// Part of a value, and what lent it.
+#[derive(Drop)]
+pub struct Ref<U: 'static> {
+    pub(crate) lend: Lend,
+    pub(crate) part: Part<U>,
+    ghost fits: { part.atom ≡ lent_for lend.seen },
+    ghost lends: { IsLend lend.node.now lend.epoch lend.seen },
+}
+
+/// A use through one.
+pub struct Using<U: 'static> {
+    of: Use,
+    part: Part<U>,
+    ghost fits: { part.atom ≡ lent_for of.lend.seen },
+}
+
+impl<U: 'static> Ref<U> {
+    /// C copies a borrow as it likes.
+    #[inline]
+    #[total]
+    pub fn again(&mut self) -> Ref<U>
+        ensures same { self.new ≡ self.old }
+        ensures copied { result ≡ self.old }
+    {
+        Ref { lend: self.lend.again(), part: self.part }
+    }
+
+    /// A use begins, unless the borrow is over or something else has the value alone.
+    #[inline]
+    #[partial]
+    pub fn hold(self, since: Seen) -> (Result<Using<U>, Status>, Seen)
+        ensures { UsesPart self since result.0 result.1 }
+    {
+        let Ref { lend, part } = self;
+        let (held, seen) = lend.hold(since);
+        match held {
+            Err(status) => (Err(status), seen),
+            Ok(of) => (Ok(Using { of, part }), seen),
+        }
+    }
+}
+
+impl<U: 'static> Using<U> {
+    #[inline]
+    #[total]
+    pub fn get(&self) -> &[U]
+        ensures { result.now ≡ self.now.part.value }
+    {
+        self.part.get(&self.of.piece)
+    }
+
+    /// Lends a part of this part. It names the value that lent this one, so it lasts as long as this one does.
+    #[inline]
+    #[partial]
+    pub fn lend<V: Sync + 'static, F: FnOnce(&[U]) -> &[V] + Unconditional>(self, part: F) -> (Using<U>, Ref<V>)
+        ensures same { result.0 ≡ self }
+        ensures lender { result.1.lend ≡ self.of.lend }
+        ensures part { F-FnOnce.post part (record { now = self.part.value }) (record { now = result.1.part.value }) }
+    {
+        let Using { of: Use { lend, piece }, part: whole } = self;
+        let mut lend = lend;
+        let by = lend.again();
+        let (part, piece) = whole.part(piece, part);
+        (Using { of: Use { lend, piece }, part: whole }, Ref { lend: by, part })
+    }
+
+    /// It ends, on any thread.
+    #[inline]
+    #[partial]
+    pub fn end(self, since: Seen) -> Seen
+        ensures { Happened self.of.lend.node.now since specs.gate.leaves result }
+    {
+        let Using { of, part: _ } = self;
+        of.end(since)
+    }
+}

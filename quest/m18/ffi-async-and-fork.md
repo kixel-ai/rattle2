@@ -20,7 +20,7 @@ Decided 2026-12-25: ✅ extend `snek ffi` with async task/cancellation and fork 
   - **Kotlin / Swift / Node / React Native**: map task handles to `suspend` coroutines (keeping JNI handle keep-alive fences on Android API 26+), Swift `async throws` with task cancellation, and JS `Promise` / `AbortSignal`.
 - **Verification:**
   - Exercise concurrent completion-vs-cancellation races, dispatcher teardown, and Python `fork` tests under ASan and TSan across C, C++, Python, Go, Kotlin, Swift, Node, and React Native.
-  - Plant a double-callback, a leaked cancelled result, and a missing post-`fork` guard — confirm each is caught by tests or Rattle's proof.
+  - Verify callback-once delivery, zero leaks on concurrent cancel-vs-complete under ASan/TSan, and post-`fork` `RuntimeError` + clean child exit directly in the language test suites (alongside Rattle's proof of the task state machine).
 
 ## Required
 

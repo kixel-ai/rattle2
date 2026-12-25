@@ -5133,4 +5133,4 @@ just bootstrap                  # build the compiler from source instead, which 
 just on azure-x64 bootstrap     # run one on a copy on another host, where its results stay
 ```
 
-Rattle is [pinned](snek.toml) to one commit, and only ever runs in [a sandbox](rattle/sandbox.sh) that can't see your home directory. It stays in `~/.cache/rattle2`.
+Rattle is [pinned](snek.toml) to one commit, and only ever runs in a sandbox that can't see your home directory: [`snek`'s](snek/src/sandbox.rs) for each step of a proof, and [our scripts'](rattle/sandbox.sh) for the rest. It stays in `~/.cache/rattle2`.

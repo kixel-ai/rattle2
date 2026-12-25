@@ -249,7 +249,7 @@ pub(crate) struct Reader {
     /// If it asks for the newest groups, it wants all from this one on, whatever others ask for meanwhile. `None` as long as
     /// that isn't known.
     pub since: Option<u64>,
-    /// It read a group, or its source said where that is. Before that, it may want older ones too.
+    /// Its source said where that is. Before that, it is only the newest one that was here.
     pub is_sure: bool,
     /// What it has on record elsewhere.
     pub record: Bill,

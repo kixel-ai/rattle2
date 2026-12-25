@@ -340,10 +340,6 @@ impl Engine {
         if let Some(it) = self.readers.get_mut(reader) {
             it.group = Some(id);
             it.position = 0;
-            if !it.is_sure {
-                it.since = Some(it.since.unwrap_or(it.next).min(it.next));
-                it.is_sure = true;
-            }
         }
         if let Some(cached) = self.groups.get_mut(id) {
             cached.was_read = true;
@@ -363,6 +359,12 @@ impl Engine {
         let (track, from, end, budget) = (it.track, it.next, it.end, it.budget);
         if from >= end {
             return Step::End(Ended::Range);
+        }
+        if let (Some(since), true) = (it.since, it.is_sure) {
+            if from < since {
+                // What others still wait for before that isn't for this one.
+                return self.skip_to(reader, since);
+            }
         }
         let mut key = from;
         // What is before this is gone, and not only too late.

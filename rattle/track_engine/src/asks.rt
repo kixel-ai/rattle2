@@ -3,7 +3,7 @@
 
 use crate::engine::{Engine, Event};
 use crate::parts::Reader;
-use track_demand::demand::{Order, Range};
+use track_demand::demand::{Order, Range, Start};
 use track_ledger::table::Id;
 use track_parts::owed::Moment;
 
@@ -62,6 +62,8 @@ impl Engine {
         self.regrace(track);
         if let Some(range) = range {
             has_news = answers && self.reopen(track, range, since) || has_news;
+            // The source says where that starts, even if others want the same.
+            has_news = has_news || answers && matches!(range.start, Start::Live { min: Some(_), .. });
         }
         if has_news {
             self.events.push_back(Event::Asked { track });
@@ -107,7 +109,7 @@ impl Engine {
 
 /// A reader is never left to wait for what it wanted before.
 #[total]
-fn retune(it: &mut Reader, end: u64, budget: Moment, woken: &mut Vec<u64>)
+pub(crate) fn retune(it: &mut Reader, end: u64, budget: Moment, woken: &mut Vec<u64>)
     ensures free { it.new.parked ≡ None }
     ensures woken { elim it.old.parked [ Some parked ↦ woken.new ≡ woken.old ++ [ parked.waker ] | None ↦ woken.new ≡ woken.old ] }
 {

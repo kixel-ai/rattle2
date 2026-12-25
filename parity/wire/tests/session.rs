@@ -8,6 +8,8 @@ mod control;
 mod datagrams;
 #[path = "../src/driver.rs"]
 mod driver;
+#[path = "session/follow.rs"]
+mod follow;
 #[path = "session/frames.rs"]
 mod frames;
 #[path = "session/tracks.rs"]

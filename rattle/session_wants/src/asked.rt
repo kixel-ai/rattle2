@@ -150,8 +150,8 @@ pub enum Said {
         from: u64,
         /// It was asked for from the oldest on.
         is_oldest: bool,
-        /// It was for the newest groups, and those that start at most this long before them.
-        back: Option<Duration>,
+        /// It was for the newest groups, and those that start at most this long before them, but for none from the second on.
+        back: Option<(Duration, u64)>,
     },
     /// Nothing that matters any more.
     Nothing,
@@ -396,7 +396,7 @@ impl Asked {
                     span.found = it.start;
                     let is_oldest = it.start.is_some() && asks_oldest;
                     let back = match span.wish.start {
-                        Some(Anchor::Live { min, max: _ }) => min,
+                        Some(Anchor::Live { min: Some(min), max: _ }) => Some((min, high(&span.wish))),
                         _ => None,
                     };
                     return Ok(Said::Start { low: opens.min(learned.unwrap_or(from)), from, is_oldest, back });

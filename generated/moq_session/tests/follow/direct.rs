@@ -212,9 +212,10 @@ fn a_group_that_is_too_old_for_others_is_asked_for_again() {
     assert_eq!(talk.read(patient), [0, 1]);
 }
 
-/// Seed 182501: while nobody knows where one reader starts, another one doesn't say it.
+/// Seed 182501: a reader that comes for the same newest groups as another one starts where the peer said, also on the next
+/// subscription.
 #[test]
-fn a_live_range_isnt_placed_for_who_knows_nothing() {
+fn who_joins_a_live_range_starts_where_that_does() {
     let mut talk = Talk::new();
     talk.has(&[30]);
     let first = talk.come(33, NEWEST);
@@ -224,7 +225,7 @@ fn a_live_range_isnt_placed_for_who_knows_nothing() {
     talk.tell(Input::Follow(None));
     talk.settle();
     let ranges = talk.asks(1);
-    assert_eq!(ranges[0], (Anchor::Live(Some(0), None), Anchor::None));
+    assert_eq!(ranges[0], (Anchor::Joined(30, 0, None), Anchor::None));
     talk.start(1, 0, 30);
     talk.send(1, &[30]);
     assert_eq!(talk.read(second), [30]);
@@ -695,6 +696,64 @@ fn a_track_can_end_before_a_range_that_got_none() {
     talk.settle();
     assert_eq!(talk.read(last), [0], "{:?}", talk.asks(sub));
     assert!(talk.is_over(last));
+}
+
+// ---- What the comparison with `moq-net` found
+
+/// A reader of old groups goes to the newest one. What is between isn't fetched, wherever it was.
+#[test]
+fn who_goes_to_the_newest_group_leaves_the_rest() {
+    let mut talk = Talk::new();
+    talk.has(&(0..100).collect::<Vec<u64>>());
+    let reader = talk.come(0, Want::ALL);
+    talk.start(0, 0, 0);
+    talk.send(0, &[0, 1]);
+    assert_eq!(talk.read(reader), [0, 1]);
+    talk.change(reader, Some(NEWEST));
+    talk.start(0, 0, 99);
+    assert_eq!(
+        (talk.subs(), talk.asks(0).len()),
+        (1, 1),
+        "{:?}",
+        talk.asks(0)
+    );
+    talk.send(0, &[99]);
+    assert_eq!(talk.read(reader), [0, 1, 99]);
+}
+
+/// Another reader has all that this one wants, but only the peer knows where that starts.
+#[test]
+fn who_wants_the_newest_group_waits_for_no_old_one() {
+    let mut talk = Talk::new();
+    talk.has(&(0..100).collect::<Vec<u64>>());
+    talk.come(0, Want::ALL);
+    talk.start(0, 0, 0);
+    let live = talk.come(0, NEWEST);
+    assert_eq!(talk.asks(0).len(), 2);
+    talk.start(0, 1, 99);
+    talk.send(0, &[99]);
+    assert_eq!(talk.read(live), [99]);
+}
+
+/// All that readers want is here, and then they want more. Nothing comes twice, as it goes on by the same subscription.
+#[test]
+fn a_subscription_stays_for_its_readers() {
+    let mut talk = Talk::new();
+    talk.has(&[0, 1, 2, 3]);
+    let want = |end| Want {
+        end: Some(end),
+        ..Want::ALL
+    };
+    let reader = talk.come(0, want(1));
+    talk.start(0, 0, 0);
+    talk.send(0, &[0, 1]);
+    assert_eq!(talk.read(reader), [0, 1]);
+    talk.change(reader, Some(want(3)));
+    talk.answer();
+    talk.serve();
+    assert_eq!(talk.read(reader), [0, 1, 2, 3]);
+    let sent = talk.world.publisher.sent.len();
+    assert_eq!((talk.subs(), sent), (1, 4));
 }
 
 // ---- Timed groups that are lost before they say where they end

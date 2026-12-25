@@ -3,6 +3,7 @@
 //! Such a group is late until then, and not gone, also if the track is past it since long. A reader's own patience still
 //! limits how long it waits.
 
+use crate::asks::retune;
 use crate::engine::Engine;
 use rangemap::one_sided::at_or_after;
 use track_demand::demand::{Order, Range, Start};
@@ -16,7 +17,7 @@ use track_parts::timeline::{Hole, Spot};
 pub struct Since {
     /// They want all from this group on. `None` as long as none is here that says so.
     pub from: Option<u64>,
-    /// They want none before it. Otherwise nobody knows yet, or they want all that there is.
+    /// The source said so. Otherwise nobody knows yet, or they want all that there is.
     pub is_sure: bool,
     pub range: Range,
 }
@@ -100,7 +101,6 @@ impl Engine {
     #[total]
     pub fn since(&self, track: Id) -> Vec<Since> {
         let mut found: Vec<Since> = Vec::new();
-        let first = self.group_in(track, 0, u64::MAX, Order::Ascending);
         'readers: for slot in 0..self.readers.slots() {
             let Some(reader) = self.readers.at(slot) else { continue };
             let Some(it) = self.readers.get(reader) else { continue };
@@ -111,11 +111,7 @@ impl Engine {
             let (from, is_sure) = match range.start {
                 // It goes back to the oldest group for each reader, wherever the first one here is.
                 Start::Live { min: None, .. } => (Some(it.next), false),
-                // One that came before all groups wants whatever came since.
-                Start::Live { .. } => match it.since.or(first) {
-                    Some(since) => (Some(since.max(it.next)), it.is_sure || it.since.is_none()),
-                    None => (None, false),
-                },
+                Start::Live { .. } => (it.since.map(|since| since.max(it.next)), it.is_sure),
                 _ => continue,
             };
             let mut is_known = false;
@@ -135,17 +131,21 @@ impl Engine {
         found
     }
 
-    /// The source starts here for readers of the newest groups that go back for so many ticks.
+    /// The source starts here for readers of the newest groups that go back for so many ticks and want none from `high` on. If it said so `before` they came, they
+    /// start at the newest group that was here then, but not before that.
     #[total]
-    pub fn start_live(&mut self, track: Id, back: u64, from: u64) {
-        let first = self.group_in(track, 0, u64::MAX, Order::Ascending).unwrap_or(from);
+    pub fn start_live(&mut self, track: Id, back: u64, high: u64, from: u64, before: bool) {
         'readers: for slot in 0..self.readers.slots() {
             let Some(reader) = self.readers.at(slot) else { continue };
             let Some(it) = self.readers.get_mut(reader) else { continue };
-            let Some(Range { start: Start::Live { min: Some(min), max: _ }, .. }) = it.asks else { continue };
-            if it.track == track && min == back && !it.is_sure {
-                it.since = Some(it.since.unwrap_or(first.max(it.next)).min(from));
+            let Some(Range { start: Start::Live { min: Some(min), max: _ }, end, .. }) = it.asks else { continue };
+            let ends = end.map_or(u64::MAX, |last| last.saturating_add(1));
+            if it.track == track && min == back && ends == high && !it.is_sure {
+                it.since = Some(if before { it.since.unwrap_or(from).max(from) } else { from });
                 it.is_sure = true;
+                // It may wait for an older one.
+                let (end, budget) = (it.end, it.budget);
+                retune(it, end, budget, &mut self.woken);
             }
         }
     }

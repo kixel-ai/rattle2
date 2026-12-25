@@ -128,6 +128,17 @@ fn teach(engine: &Engine, track: Id, wants: &[Want], asked: &mut Asked) {
     }
 }
 
+/// Tells the engine where the newest groups are, for who came after the peer had said so.
+fn join(engine: &mut Engine, track: Id, wants: &[Want], asked: &Asked) {
+    'wants: for want in wants {
+        if let Some(Anchor::Live { min: Some(back), .. }) = want.range.start {
+            if let Some(Some(from)) = asked.has(&want.range) {
+                engine.start_live(track, ticks(back), high(&want.range), from, true);
+            }
+        }
+    }
+}
+
 impl Feed {
     /// The caller says what to ask for.
     pub fn new(track: Id, broadcast: Path, identity: Option<Identity>, name: String, range: Range) -> Feed {
@@ -379,8 +390,9 @@ impl Feed {
             return Turn::Over(Outcome::Complete);
         }
         match self.stream() {
-            Some(stream) => Turn::Settled(stream),
-            None => Turn::Idle,
+            Some(stream) if self.end.is_some() => Turn::Settled(stream),
+            // Readers may want more, and another subscription would bring what came by this one again.
+            _ => Turn::Idle,
         }
     }
 
@@ -423,6 +435,7 @@ impl Feed {
         }
         if let Some(main) = &mut self.main {
             teach(engine, self.track, wants.as_slice(), &mut main.asked);
+            join(engine, self.track, wants.as_slice(), &main.asked);
         }
         self.is_behind = false;
         // Any group may be wanted now that wasn't, or the other way round.
@@ -792,8 +805,8 @@ impl Feed {
             Said::Nothing => {}
             Said::Start { low, from, is_oldest, back } => match at {
                 At::Main => {
-                    if let Some(back) = back {
-                        engine.start_live(self.track, ticks(back), from);
+                    if let Some((back, high)) = back {
+                        engine.start_live(self.track, ticks(back), high, from, false);
                     }
                     if is_oldest {
                         self.oldest = Some(from);

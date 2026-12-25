@@ -29,8 +29,9 @@ pub fn starts(engine: &Engine, track: Id, ranges: &[Range], main: &Option<Ask>, 
     'ranges: for range in ranges {
         let base = match range.start {
             Some(Anchor::Time(time)) => engine.whole_at(track, time),
-            // Within a subscription nothing comes twice, so the peer may as well say so again: older ones may have come since.
-            None | Some(Anchor::Live { min: None, .. }) => if main.is_none() { known.oldest } else { None },
+            // Within a subscription nothing comes twice, so the peer may as well say so again: older ones may have come since, unless
+            // there can't be any.
+            None | Some(Anchor::Live { min: None, .. }) => if main.is_none() || known.oldest == Some(0) { known.oldest } else { None },
             Some(Anchor::Live { .. }) => match (begun(since.as_slice(), range), known.resume) {
                 (Some(from), Some(resume)) => Some(from.min(resume)),
                 (Some(from), None) => Some(rest(engine, track, fills, from)),
@@ -50,14 +51,19 @@ pub fn starts(engine: &Engine, track: Id, ranges: &[Range], main: &Option<Ask>, 
             // Whatever has all that they want starts at the oldest group too.
             continue;
         }
-        let Some(from) = it.from else { continue };
-        let from = rest(engine, track, fills, from);
-        let mut is_known = !it.is_sure && !asks(main, &range);
+        // Only the peer knows where the newest group is, and says so of this range alone. So it is asked for even if others have all
+        // of it, and stays, so that nobody has to say so again.
+        let is_own = !it.is_sure || asks(main, &range);
+        let from = match it.from {
+            Some(from) if it.is_sure => Some(rest(engine, track, fills, from)),
+            _ => None,
+        };
+        let mut is_known = false;
         'wants: for want in wants.iter() {
-            is_known = is_known || covers(want, main, &range, from, it.is_sure);
+            is_known = is_known || covers(want, main, &range, from, is_own);
         }
         if !is_known {
-            wants.push(Want { range, base: Some(from) });
+            wants.push(Want { range, base: from });
         }
     }
     wants
@@ -115,23 +121,27 @@ fn coming(fills: &[Ask], from: u64) -> u64 {
     until
 }
 
-/// Whether readers of this range who want all `from` one group on get that by what others want.
-fn covers(want: &Want, main: &Option<Ask>, range: &Range, from: u64, is_sure: bool) -> bool {
+/// Whether readers of this range who want all `from` one group on get that by what others want. If only the peer knows where that is,
+/// or if this `is_own`, it has to be the same range.
+fn covers(want: &Want, main: &Option<Ask>, range: &Range, from: Option<u64>, is_own: bool) -> bool {
     let other = &want.range;
     let is_enough = high(other) >= high(range) && other.policy().covers(&range.policy())
         && longer(max_age(other), max_age(range)) == max_age(other);
-    if !is_enough {
+    let is_same = bare(other).start == bare(range).start;
+    if !is_enough || is_own && !is_same {
         return false;
     }
-    let is_same = bare(other).start == bare(range).start;
     let asked = match main {
         Some(main) => main.asked.has(other),
         None => None,
     };
-    match (asked, want.base) {
-        (Some(_), _) if is_same => true,
-        (Some(start), _) => start.is_some_and(|start| start <= from),
-        (None, Some(base)) => base <= from,
-        (None, None) => is_same && !is_sure,
+    let start = match asked {
+        Some(start) => start,
+        None => want.base,
+    };
+    match (start, from) {
+        (Some(start), Some(from)) => start <= from,
+        (_, None) => is_same,
+        (None, Some(_)) => false,
     }
 }

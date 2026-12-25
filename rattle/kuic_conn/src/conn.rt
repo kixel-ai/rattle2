@@ -182,7 +182,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         let spins = config.allow_spin && random.random_to(7) != 0;
         let path = Path::new(data, Spaces::with_handshake(now), PacketNumberFilter::new(&mut random));
         let ids = CidState::new(ours.as_slice().len(), lifetime, now, issued);
-        let route = Route::new(PathId(0), path, local, ids, theirs);
+        let route = Route::new(path, local, kuic_route::Ids::new(PathId(0), remote, ids, theirs));
         let (token, expected_token) = match side {
             Side::Client => (token, Vec::new()),
             Side::Server => (Vec::new(), token),
@@ -283,7 +283,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// What the endpoint or the application has to hear of next.
     pub fn next_event(&mut self) -> Option<Event> {
-        if let Some(event) = self.core.route_mut().next_event() {
+        if let Some(event) = self.core.ids_mut().next_event() {
             return Some(Event::Route(event));
         }
         self.events.pop_front()
@@ -332,7 +332,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         }
         if let Some(sequence) = VarInt::from_u64(self.names.reports).ok() {
             self.names.reports = self.names.reports.saturating_add(1);
-            self.core.route_mut().report(sequence);
+            self.core.report(sequence);
         }
     }
 
@@ -375,8 +375,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     /// Counts until now what writers and the path wait for.
     pub(crate) fn observe(&mut self, now: Instant) {
         self.parts.streams.observe(now);
-        let is_closed = self.core.is_closed();
-        self.core.route_mut().path.observe_congestion(now, is_closed);
+        self.core.observe_congestion(now);
     }
 
     /// Everything can go.

@@ -72,7 +72,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         let ping = self.life.ask_interval(slow);
         let established = self.life.state().is_established();
         let envelope = Envelope {
-            dst_cid: self.route.theirs.active(),
+            dst_cid: self.route.ids.active(),
             src_cid: header.src_cid,
             token: header.token,
             version: header.version,
@@ -86,7 +86,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
             None => None,
         };
         let ask = Ask { context, envelope, datagrams, established, reason: reason.as_ref(), is_full, ping };
-        let sources = Sources { config, packets, streams, frequency, limits, probe, arrivals, ids: &self.route.ours, tokens, stats: frames };
+        let sources = Sources { config, packets, streams, frequency, limits, probe, arrivals, ids: self.route.ids.ours(), tokens, stats: frames };
         let mut sender = Sender { sources, session, random, timers, liveness, rate, udp };
         let outcome = transmit(&mut self.route.path, &mut self.ring, &ask, &mut sender, out);
         if let Some(space) = outcome.asked {

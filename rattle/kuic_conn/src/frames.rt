@@ -78,9 +78,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
             Frame::NewConnectionId(it) => {
                 let side = self.core.side();
-                self.core.route_mut().on_new_id(&it, side, pending, 1)?;
+                self.core.ids_mut().on_new_id(&it, side, pending, 1)?;
             }
-            Frame::RetireConnectionId(it) => self.core.route_mut().on_retired_id(it.sequence.into_inner(), &mut self.timers)?,
+            Frame::RetireConnectionId(it) => self.core.ids_mut().on_retired_id(it.sequence.into_inner(), &mut self.timers)?,
             Frame::PathChallenge(token) => {
                 let (number, arrived, size) = (packet.number(), packet.arrived(), packet.take_size());
                 let knows_frequency = self.names.limits().is_some();

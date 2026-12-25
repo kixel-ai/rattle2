@@ -50,7 +50,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// A packet came to a client that no key protects. Anyone may have sent it.
     pub(crate) fn plain(&mut self, now: Instant, plain: &Plain<'_>) -> Result<(), Lost> {
-        let is_named = match self.core.life_mut().handshake_mut() {
+        let is_named = match self.core.life().handshake() {
             Some(it) => it.rem_cid_set,
             None => return Ok(()),
         };
@@ -74,7 +74,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             Header::Initial { src_cid, .. } | Header::Handshake { src_cid, .. } => *src_cid,
             _ => return false,
         };
-        let is_first = match self.core.life_mut().handshake_mut() {
+        let is_first = match self.core.life().handshake() {
             Some(it) => !it.rem_cid_set && matches!(header, Header::Initial { .. }),
             None => false,
         };
@@ -129,7 +129,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         // The peer may use more of our IDs by now.
         if let Some(peer) = &self.names.peer {
             let most = peer.most_ids as u16;
-            self.core.route_mut().issue_first(most);
+            self.core.ids_mut().issue_first(most);
         }
         Ok(())
     }
@@ -152,29 +152,23 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             Some(it) => it.into_inner(),
             None => 0,
         };
-        self.core.life_mut().set_idle_timeout(peer.idle_timeout(ours));
+        self.core.set_idle_timeout(peer.idle_timeout(ours));
         self.parts.frequency.set_peer_max_ack_delay(peer.max_ack_delay);
         let most = params.max_receive_timestamps_per_ack().into_inner();
         if most != 0 {
             let exponent = params.receive_timestamps_exponent().into_inner().min(20) as u32;
             self.arrivals = Some(Arrivals::new(most, exponent));
         }
-        let route = self.core.route_mut();
+        self.core.limit_mtu(peer.max_udp_payload);
+        let ids = self.core.ids_mut();
         if let Some(token) = params.stateless_reset_token() {
-            route.set_reset_token(token);
+            ids.set_reset_token(token);
         }
         if let Some(preferred) = params.preferred_address() {
             let frame = NewConnectionId::new(None, VarInt::from_u32(1), VarInt::from_u32(0), preferred.connection_id(), preferred.stateless_reset_token());
             if let Some(frame) = frame {
-                let _ = route.theirs.insert(&frame);
+                ids.prefer(&frame);
             }
-        }
-        let data = &mut route.path.data;
-        let before = data.mtud.current_mtu();
-        data.mtud.on_peer_max(peer.max_udp_payload);
-        let mtu = data.mtud.current_mtu();
-        if mtu != before {
-            data.congestion.on_mtu_update(mtu);
         }
         self.names.peer = Some(peer);
     }

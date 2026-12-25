@@ -2,6 +2,7 @@
 
 use kio::clock::Instant;
 use kongest::Controller;
+use kuic_base::varint::VarInt;
 use kuic_fields::Side;
 use kuic_keys::{Keyring, OpenKey};
 use kuic_life::{Due, Life, Lost};
@@ -10,7 +11,7 @@ use kuic_numbers::Random;
 use kuic_packet::{HeaderKey, PacketKey, SpaceId};
 use kuic_packets_in::Kept;
 use kuic_route::moves::Controllers;
-use kuic_route::{Around, Route};
+use kuic_route::{Around, Ids, Route};
 use kuic_timing::{AckFrequencyState, PathTimer};
 use std::time::Duration;
 
@@ -82,16 +83,13 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         &self.life
     }
 
-    pub fn life_mut(&mut self) -> &mut Life {
-        &mut self.life
-    }
-
     pub fn route(&self) -> &Route<C> {
         &self.route
     }
 
-    pub fn route_mut(&mut self) -> &mut Route<C> {
-        &mut self.route
+    /// The path's connection IDs.
+    pub fn ids_mut(&mut self) -> &mut Ids {
+        &mut self.route.ids
     }
 
     pub fn is_closed(&self) -> bool {
@@ -108,7 +106,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
 
     /// How many bytes come around the frames of a 1-RTT packet, at most.
     pub fn overhead(&self) -> usize {
-        self.ring.overhead_1rtt(self.route.theirs.active().as_slice().len() as u8, 4)
+        self.ring.overhead_1rtt(self.route.ids.active().as_slice().len() as u8, 4)
     }
 
     // ---- Its timers
@@ -205,7 +203,46 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         self.route.path.timers.set(PathTimer::KeepAlive, at);
     }
 
+    // ---- What the path is told
+
+    /// The peer takes datagrams up to this size.
+    pub fn limit_mtu(&mut self, most: u16) {
+        let data = &mut self.route.path.data;
+        let before = data.mtud.current_mtu();
+        data.mtud.on_peer_max(most);
+        let mtu = data.mtud.current_mtu();
+        if mtu != before {
+            data.congestion.on_mtu_update(mtu);
+        }
+    }
+
+    /// Has the path tell the peer its address, with this number.
+    pub fn report(&mut self, sequence: VarInt) {
+        self.route.report(sequence);
+    }
+
+    /// Counts until now what held the path back.
+    pub fn observe_congestion(&mut self, now: Instant) {
+        let is_closed = self.is_closed();
+        self.route.path.observe_congestion(now, is_closed);
+    }
+
     // ---- Its end
+
+    /// The peer said how long it stays.
+    pub fn set_idle_timeout(&mut self, idle: Option<Duration>) {
+        self.life.set_idle_timeout(idle);
+    }
+
+    /// A packet of the peer's came to the closed connection.
+    pub fn on_late_packet(&mut self) {
+        self.life.on_late_packet();
+    }
+
+    /// No key may seal a close.
+    pub fn give_up_close(&mut self) {
+        self.life.on_close_sent();
+    }
 
     /// Ends the connection, and says whether it was open until now. Only the first reason counts.
     pub fn end(&mut self, lost: Lost, now: Instant, frequency: &AckFrequencyState) -> bool {

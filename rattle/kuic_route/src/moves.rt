@@ -164,7 +164,7 @@ impl<C: Controller> Route<C> {
         let before = patience(&self.path, delay);
         // What went to an address that never answered is given up, with that address.
         let left = self.path.data.first_packet;
-        let keep = if self.path.data.challenge.is_none() { Some(self.theirs.active()) } else { None };
+        let keep = if self.path.data.challenge.is_none() { Some(self.ids.active()) } else { None };
         let is_kept = keep.is_some();
         let has_previous = self.path.previous().is_some();
         if !self.path.migrate(context.now, data, self.local, keep) {
@@ -217,7 +217,7 @@ impl<C: Controller> Route<C> {
         if let Some(request) = shared.frequency.latest() {
             self.path.data.congestion.on_ack_frequency_update(request.ack_eliciting_threshold, request.max_ack_delay);
         }
-        self.expect_reset();
+        self.ids.on_moved(self.path.data.remote);
         if let Some(limits) = &around.limits {
             check_ack_frequency(&self.path, limits, shared);
         }

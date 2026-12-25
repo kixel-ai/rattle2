@@ -1,22 +1,11 @@
 //! A path with all that is its own.
 
 use kongest::Controller;
-use kuic_cids::{CidQueue, CidState};
-use kuic_fields::{ConnectionId, PathId, ResetToken};
+use kuic_fields::PathId;
 use kuic_paths::Path;
-use std::collections::VecDeque;
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 
-/// What the endpoint has to do for a path.
-#[derive(Copy, Clone)]
-pub enum Event {
-    /// To issue so many more of our IDs, for [`Route::on_new_ids`].
-    NeedIds { path: PathId, count: u32 },
-    /// To route no more to the ID of ours with this number, which the peer retired.
-    Retired { path: PathId, sequence: u64 },
-    /// To end the connection if this token comes from this address.
-    ResetToken { path: PathId, remote: SocketAddr, token: ResetToken },
-}
+use crate::ids::Ids;
 
 #[derive(Drop)]
 pub struct Route<C> {
@@ -24,44 +13,13 @@ pub struct Route<C> {
     pub path: Path<C>,
     /// The address of ours that the path uses, if the socket says it.
     pub local: Option<IpAddr>,
-    /// Our IDs, which the peer sends to.
-    pub ours: CidState,
-    /// The peer's.
-    pub theirs: CidQueue,
-    /// What a stateless reset from the peer has, for the ID that we send to.
-    reset_token: Option<ResetToken>,
-    events: VecDeque<Event>,
+    pub ids: Ids,
 }
 
 impl<C: Controller> Route<C> {
-    /// `cid` is the peer's ID to send to.
-    pub fn new(id: PathId, path: Path<C>, local: Option<IpAddr>, ours: CidState, cid: ConnectionId) -> Route<C> {
-        Route { id, path, local, ours, theirs: CidQueue::new(cid), reset_token: None, events: VecDeque::new() }
-    }
-
-    pub fn reset_token(&self) -> Option<&ResetToken> {
-        self.reset_token.as_ref()
-    }
-
-    /// The token for the ID that we send to from now on.
-    pub fn set_reset_token(&mut self, token: ResetToken) {
-        self.reset_token = Some(token);
-        self.expect_reset();
-    }
-
-    /// Has the endpoint look for the token from the path's address, once either is new.
-    pub(crate) fn expect_reset(&mut self) {
-        if let Some(token) = self.reset_token {
-            self.tell(Event::ResetToken { path: self.id, remote: self.path.data.remote, token });
-        }
-    }
-
-    pub(crate) fn tell(&mut self, event: Event) {
-        self.events.push_back(event);
-    }
-
-    /// What the endpoint has to do next.
-    pub fn next_event(&mut self) -> Option<Event> {
-        self.events.pop_front()
+    pub fn new(path: Path<C>, local: Option<IpAddr>, ids: Ids) -> Route<C>
+        ensures { (result.path ≡ path) × (result.id ≡ ids.path) }
+    {
+        Route { id: ids.path(), path, local, ids }
     }
 }

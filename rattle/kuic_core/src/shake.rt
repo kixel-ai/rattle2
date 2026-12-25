@@ -36,7 +36,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
 
     /// The peer chose its ID, in the first packet of its that a key opened.
     pub fn name_peer(&mut self, cid: ConnectionId) {
-        self.route.theirs.update_initial_cid(cid);
+        self.route.ids.name(cid);
         if let Some(handshake) = self.life.handshake_mut() {
             handshake.rem_cid_set = true;
         }
@@ -74,7 +74,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
             None => None,
         };
         self.discard_initial(now, packets, window, frequency);
-        self.route.theirs.update_initial_cid(cid);
+        self.route.ids.name(cid);
         self.start(&cid, session);
         if let (Some(hello), Some(initial)) = (hello, packets.get_mut(SpaceId::Initial)) {
             initial.pending.queue_crypto(Crypto { offset: 0, data: hello });

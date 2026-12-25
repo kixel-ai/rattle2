@@ -4,7 +4,7 @@
 //! one [`Route`] for each.
 //!
 //! - [`route`] is the path with all that is its own.
-//! - [`ids`] is what the peer's frames about connection IDs do, and what we ask the endpoint for.
+//! - [`ids`] is its connection IDs: what the peer's frames about them do, and what we ask the endpoint for.
 //! - [`moves`] is the address that a path is at: how the peer shows that it is there, how it moves, and how the path goes back.
 
 #![never_panics]
@@ -14,5 +14,6 @@ pub mod ids;
 pub mod moves;
 pub mod route;
 
+pub use ids::{Event, Ids};
 pub use moves::{Answer, Around};
-pub use route::{Event, Route};
+pub use route::Route;

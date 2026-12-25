@@ -38,7 +38,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
             Phase::Handshake(it) => &it.expected_token,
             _ => &[],
         };
-        let reset = match self.route.reset_token() {
+        let reset = match self.route.ids.reset_token() {
             Some(it) => Some(it.0),
             None => None,
         };
@@ -187,5 +187,6 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     ) {
         let context = self.context(now);
         self.route.migrate(remote, local, context, shared, around);
+        self.route.path.spin = false;
     }
 }

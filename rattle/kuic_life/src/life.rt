@@ -88,6 +88,13 @@ impl Life {
     }
 
     /// How far the handshake is, until it completes.
+    pub fn handshake(&self) -> Option<&Handshake> {
+        match self.state.phase() {
+            Phase::Handshake(it) => Some(it),
+            _ => None,
+        }
+    }
+
     pub fn handshake_mut(&mut self) -> Option<&mut Handshake>
         ensures { specs.rank self.new.state.phase ≡ specs.rank self.old.state.phase }
         ensures rest { self.new ≡ record self.old { state = self.new.state } }

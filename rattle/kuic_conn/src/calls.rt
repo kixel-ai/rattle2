@@ -84,12 +84,12 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             self.core.forget_prev();
         }
         if self.takes(Timer::PushNewCid, now) {
-            self.core.route_mut().on_ids_expired(now, &mut self.timers);
+            self.core.ids_mut().on_ids_expired(now, &mut self.timers);
         }
         // Whoever these held back asks again.
         self.takes(Timer::Pacing, now);
         self.takes(Timer::KeepAliveProbe, now);
-        self.core.route().forget_retired(&mut self.parts.packets.data.pending);
+        self.core.route().ids.forget_retired(&mut self.parts.packets.data.pending);
         self.parts.streams.settle_grants(now);
         self.observe(now);
     }
@@ -151,7 +151,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         self.end(now, Lost::Fault(TransportError::new(code, reason)));
         if fault.is_fatal() {
             // No key may seal a close either.
-            self.core.life_mut().on_close_sent();
+            self.core.give_up_close();
         }
         (outcome.transmit, true)
     }
@@ -161,7 +161,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     /// Our IDs that [`NeedIds`](kuic_route::Event::NeedIds) asked for, of which there were `asked`.
     pub fn on_new_ids(&mut self, asked: u32, ids: &[IssuedCid], now: Instant) {
         if !self.core.is_closed() {
-            self.core.route_mut().on_new_ids(asked, ids, now, &mut self.parts.packets.data.pending, &mut self.timers);
+            self.core.ids_mut().on_new_ids(asked, ids, now, &mut self.parts.packets.data.pending, &mut self.timers);
         }
     }
 
@@ -170,7 +170,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         if self.core.is_closed() {
             return;
         }
-        self.core.route_mut().switch_id_if_room(&mut self.parts.packets.data.pending, 1);
+        self.core.ids_mut().switch_id_if_room(&mut self.parts.packets.data.pending, 1);
         self.ping();
     }
 
@@ -186,7 +186,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     /// Closes the connection. What wasn't sent yet never is.
     pub fn close(&mut self, now: Instant, code: VarInt, reason: Vec<u8>) {
         // A server that never answered won't answer the close either, so nobody has to wait for it.
-        let is_unanswered = match self.core.life_mut().handshake_mut() {
+        let is_unanswered = match self.core.life().handshake() {
             Some(it) => !it.rem_cid_set,
             None => false,
         };

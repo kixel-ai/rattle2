@@ -59,7 +59,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             self.unlock(now);
         }
         self.core.count(credit, &arrived, &self.parts.frequency);
-        self.core.route().forget_retired(&mut self.parts.packets.data.pending);
+        self.core.route().ids.forget_retired(&mut self.parts.packets.data.pending);
         self.observe(now);
     }
 
@@ -232,7 +232,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             }
         }
         packet.give_up();
-        self.core.life_mut().on_late_packet();
+        self.core.on_late_packet();
         Ok(())
     }
 
@@ -245,7 +245,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             }
         }
         packet.give_up();
-        self.core.life_mut().on_late_packet();
+        self.core.on_late_packet();
         Ok(())
     }
 
@@ -260,8 +260,6 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         self.core.migrate(now, arrived.remote, local, &mut self.parts.shared(), &mut around);
         self.drop_oversized();
         // So that nobody can tell by the ID that the peer is the same (RFC 9000, section 9.5).
-        self.core.route_mut().switch_id(&mut self.parts.packets.data.pending, 1)?;
-        self.core.route_mut().path.spin = false;
-        Ok(())
+        self.core.ids_mut().switch_id(&mut self.parts.packets.data.pending, 1)
     }
 }

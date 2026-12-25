@@ -146,7 +146,6 @@ refused = [
   "boundary::operators",
   "boundary::vectors",
   "boundary::zoo",
-  "boundary::aliases::logged",
   "boundary::levels",
   "boundary::count_cases",
   "boundary::deposit_cases",

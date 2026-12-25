@@ -12,7 +12,7 @@ plant() {
 	# Rust's callers don't see this one: they give arguments by their place.
 	parameter-name)
 		# Where the package is read, since another package would have another hash.
-		sed -i '/^    pub fn read(json: &\[u8\])/a let json = \&String::from_utf8_lossy(json).replace("\\"name\\":\\"sent\\"", "\\"name\\":\\"SENT\\"").replace("\\"name\\":\\"received\\"", "\\"name\\":\\"sent\\"").replace("\\"name\\":\\"SENT\\"", "\\"name\\":\\"received\\"").into_bytes()[..];' \
+		sed -i '/^    pub fn read(json: &\[u8\])/a let json = \&String::from_utf8_lossy(json).replace("{\\"name\\":\\"sent\\"", "{\\"name\\":\\"SENT\\"").replace("{\\"name\\":\\"received\\"", "{\\"name\\":\\"sent\\"").replace("{\\"name\\":\\"SENT\\"", "{\\"name\\":\\"received\\"").into_bytes()[..];' \
 			rattle-ir/src/pkg.rs
 		;;
 	# The numbers of two variants of one enum, as the Python and the .wasm both get them.

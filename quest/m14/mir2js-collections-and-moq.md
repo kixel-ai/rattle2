@@ -12,22 +12,24 @@ Not in scope: publishing, and replacing a package of `moq`.
 
 **An API for callers**
 
-- The exports are flat but for a `Vec` and a `String`. Wrap them in what the `.d.ts` of [Node and React Native](/quest/m13/ffi-node-and-react-native.md) says, once that is there, and count the wrappers in the sizes. An `Option` is `T | undefined` there. The variant's number and the block, index and count of a slice are only for the flat exports.
-- Of the seven, only `moq_auth`'s `Grant` has a map that a caller sees, a `BTreeMap<String, String>` in two of its fields. The wrapper needs a way to make one and to read it. Do as for a `Vec`, which the maintainer decided for maps and `Arc` too: each package has the functions for the keys and values that its exports need, translated from Rattle's own. [`element.rs`](/mir2js/src/element.rs) finds those of a `Vec`, and a map needs a class of its own in `values.ts` and `shell.rs`.
-- Only functions of `alloc`, `std`, `heap` and `js_std` are shared, with the same generic arguments and the same memory. Those of `core` stay in each package, as they are small and get faster with what is known of one caller.
+- Wrap the flat exports in the unified `Api` surface from [Unified Api TypeScript surface, Symbol.dispose, and layout-erased Vec](/quest/m14/mir2js-unified-api-and-js-std.md) (shared with [Node and React Native](/quest/m13/ffi-node-and-react-native.md), with zero-cost `[Symbol.dispose]()`, branded `U64`/`U53`, zero-copy `Uint8Array` `&[u8]` inputs, and layout-erased `Vec<T>` in `js_std`), and count that surface in the final sizes.
+- `BTreeMap` (including `moq_auth`'s `Grant` fields) moves to a single-copy JS B-tree at the `RawMap` boundary ([Single-copy JS B-tree at the RawMap boundary](/quest/m14/mir2js-rawmap-btree.md)) instead of 74 monomorphized Rattle copies.
 
 **What a crate would have to use first**
 
 None of the seven uses these, so they stay refused by name. Counted on their MIR, those use `BTreeMap` and `BTreeSet`, `VecDeque`, `Arc`, and vectors of 16 and 32 bytes.
 
-- **`HashMap`:** its table fills 64-bit words that it reads as bytes, which a block of slots can't hold. Rattle's functions for that table would need ones of ours, as a `BTreeMap`'s node has in [`instead.mir`](/mir2js/src/instead.mir). JavaScript's `Map` iterates in another order than Rattle's.
+- **`HashMap`:** its table fills 64-bit words that it reads as bytes, which a block of slots can't hold. Rattle's functions for that table would need ones of ours, as [`instead.mir`](/mir2js/src/instead.mir) does. JavaScript's `Map` iterates in another order than Rattle's.
 - **`dyn`:** the whole program is known, so a table becomes a switch over the types that reach it. Refuse one that isn't closed. Plant a wrong case.
 
 **Size and speed of the code**
 
-- **One copy for all layouts of a key and a value.** `moq_route` has 74, which are 415 of its 783 gzipped kB. Functions that differ only in how many slots a value has could take that number as an argument, for any generic code.
-- **Inline small functions.** Many give several values in an array, which V8 and Bun only leave out when they inline the call. Rattle marks them, so `mir2js` could do it, but only where the output doesn't grow. `mir2js/bench/maps.py` shows what it wins for a map, which is 3 to 18 times slower than rust2's.
-- Rattle searches bytes with vectors, which is 10 to 20 times slower here than a loop. A function of ours in `instead.mir` for each such search would do, if one shows in a profile.
+The compiler, collection, byte-scan, export-split, and DSP sidecar optimizations are split into parallel quests so this quest finishes `moq/js` parity checks, `qmux` single-call recording, whole-script checks, and the final crate-by-crate report card:
+
+- [Active-variant enums, GC drop elimination, and MIR-opt in mir2js](/quest/m14/mir2js-enums-and-gc-drops.md) - cuts non-map bundle bloat (383–406 slot enums, 440/444 GC-dead custom drops, un-inlined helpers).
+- [Single-copy JS B-tree at the RawMap boundary](/quest/m14/mir2js-rawmap-btree.md) - eliminates the 415 kB `BTreeMap` tax and 3–18× map slowdown.
+- [Scalarized stdlib byte scans and fast 64-bit arithmetic in mir2js](/quest/m14/mir2js-simd-and-wide-ops.md) - fixes 10–20× stdlib SIMD scans and wide-int slowdowns.
+- [Split shipping exports and add per-message moq_wire exports](/quest/m14/mir2js-wire-splits-and-exports.md) - removes test-harness bloat from shipped packages and owns [#173](https://github.com/kixel-ai/rattle2/issues/173).
 
 **Checks**
 
@@ -39,19 +41,20 @@ None of the seven uses these, so they stay refused by name. Counted on their MIR
 
 **Measure**
 
-- For each crate: the gzipped size when a bundler takes all of it and when it takes one function, beside `moq/js`.
-- `moq_wire` has one `read` for all 29 messages of moq-lite, and a bundler can't drop an arm of a `match`. Measure `read` alone against the messages that a player needs. Only if that matters, export a function for each kind from Rattle too.
-- Speed in V8 on Node and in Chromium, with the WebAssembly of `snek rs` in a table of its own.
+- For each crate: the shipped gzipped size (excluding test harnesses) when a bundler takes all of it and when it takes one function or a player message subset, beside `moq/js`.
+- Speed in V8 on Node, Bun, and Chromium, with the WebAssembly of `snek rs` (and `mir2llvm` WASM sidecars for DSP crates) in a table of its own.
 - Say for each crate whether it could replace `moq`'s JavaScript, and if not, what stands in the way.
-- The README says what is proven, which is Rattle's MIR alone, and what is tested: `mir2js`, its runtime and V8.
-
-## Closes
-
-- [moq_wire: one read and write for all messages can't be tree-shaken](https://github.com/kixel-ai/rattle2/issues/173)
+- The README says what is proven, which is Rattle's MIR alone, and what is tested: `mir2js`, its runtime, the JS `RawMap` B-tree, and V8.
 
 ## Related
 
-- [Node and React Native](/quest/m13/ffi-node-and-react-native.md) - writes the shared `.d.ts`
+- [Node and React Native](/quest/m13/ffi-node-and-react-native.md) - shares the `.d.ts` contract
+- [Active-variant enums, GC drop elimination, and MIR-opt in mir2js](/quest/m14/mir2js-enums-and-gc-drops.md) - cuts non-map bundle size and allocations
+- [Single-copy JS B-tree at the RawMap boundary](/quest/m14/mir2js-rawmap-btree.md) - cuts the 415 kB `BTreeMap` tax and 3–18× map slowdown
+- [Scalarized stdlib byte scans and fast 64-bit arithmetic in mir2js](/quest/m14/mir2js-simd-and-wide-ops.md) - fixes 10–20× stdlib SIMD scans and wide-int slowdowns
+- [Split shipping exports and add per-message moq_wire exports](/quest/m14/mir2js-wire-splits-and-exports.md) - owns `#173`, test-harness export splitting, and zero-copy `Datagram` spans
+- [Unified Api TypeScript surface, Symbol.dispose, and layout-erased Vec](/quest/m14/mir2js-unified-api-and-js-std.md) - emits the shared `Api` surface
+- [Dual JS and mir2llvm WASM sidecar packaging for DSP and codec crates](/quest/m14/mir2js-wasm-sidecar.md) - optional `/wasm` sidecar seam for compute/DSP crates
 
 ## Hosts
 

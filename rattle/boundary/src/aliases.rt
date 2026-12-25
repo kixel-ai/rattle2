@@ -22,7 +22,7 @@ pub type Log = Journal;
 pub type Raw = *const u8;
 
 /// It names one in a field.
-#[derive(Drop)]
+#[derive(Drop, Clone, Debug)]
 pub struct Route {
     pub port: Port,
     pub others: Option<Ports>,

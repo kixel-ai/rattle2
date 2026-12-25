@@ -4,14 +4,16 @@
 
 Cut false task-cache invalidations by 2×–5× across `quest.toml` (eliminating stale `"rattle/**/snek.toml"` and redundant default-shell `"flake.*"` globs), stop re-running `snek-std`'s 56.3 s debug `loom` models on 73% of merges (and speed them up 3× with `[profile.dev.package.loom]`), stop re-running `parity`'s 21 s `scale` test on 79% of merges, and tune excessive `-O3` dev-test compile profiles where measured beneficial.
 
-Non-goals: breaking Cargo/FFI lock convoys or adding `[setup.snek]` (owned by [`cargo-lock-convoy-and-setup`](/quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md)), removing `snek-std` early (owned by [`ffi-glue-c`](/quest/m13/ffi-glue-c.md)), or caching `[tests.native]` across hosts (its Linux `UDP_SEGMENT`/`UDP_GRO` tests exercise real host kernels).
+Non-goals: breaking Cargo/FFI lock convoys or adding `[setup.snek]` (owned by [`cargo-lock-convoy-and-setup`](/quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md)), removing `snek-std` early (owned by [`ffi-glue-direct`](/quest/m13/ffi-glue-direct.md)), or caching `[tests.native]` across hosts (its Linux `UDP_SEGMENT`/`UDP_GRO` tests exercise real host kernels).
 
 ## Plan
 
 Decided 2026-12-25:
-- ✅ Split `[tests.snek-std]` out of `[tests.snek-ffi]` and add `[profile.dev.package.loom] opt-level = 3` now rather than waiting for [`ffi-glue-c`](/quest/m13/ffi-glue-c.md) to delete `snek-std`, since the split is ~15 lines and saves ~50 s on 73% of merges immediately (measured: `snek-std` drops from 56.3 s to 18.7 s optimized, and skips ~99% of merges via cache).
+- ✅ Split `[tests.snek-std]` out of `[tests.snek-ffi]` and add `[profile.dev.package.loom] opt-level = 3` now rather than waiting for [`ffi-glue-direct`](/quest/m13/ffi-glue-direct.md) to delete `snek-std`, since the split is ~15 lines and saves ~50 s on 73% of merges immediately (measured: `snek-std` drops from 56.3 s to 18.7 s optimized, and skips ~99% of merges via cache).
 - ✅ Split `[tests.plans-standing]` (`cargo test -p parity --test standing`, ~4–12 s) out of `[tests.plans]` so `rattle/**/{src,proofs,specs,lemmas}/**` no longer triggers the 21 s `scale` + `plan`/`ledger`/`schedule` suite on 79% of merges (rejected: dropping repo-wide standing parity coverage).
 - ✅ Keep `[tests.native]` `cache = false` because [`native/tests/contracts/udp.rs`](/native/tests/contracts/udp.rs) exercises host kernel UDP behavior (rejected: sharing `[tests.native]` passes across hosts).
+
+**The `loom` models of `snek-std` are gone** since https://github.com/kixel-ai/rattle2/pull/333, and its 56.3 s and 18.7 s above were measured with them. Only `fanout` and `lock_free` use `loom` now, so measure again before the split and the `loom` profile.
 
 Implementation:
 
@@ -32,4 +34,4 @@ Implementation:
 
 ## Related
 
-- [Write the C functions in Rattle, proven with the crate, and drop the Rust glue](/quest/m13/ffi-glue-c.md) - eventually removes `snek-std` once C glue moves to proven Rattle
+- [Write Python's extension in Rattle](/quest/m13/ffi-glue-direct.md) - removes `snek-std`

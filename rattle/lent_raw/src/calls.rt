@@ -1,0 +1,24 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::types::*;
+
+pub struct lent_Tally_add_then {
+    _at: (),
+}
+
+pub struct lent_Tally_add_then_data {
+    _at: (),
+}
+
+pub struct lent_sum_after_then {
+    _at: (),
+}
+
+pub struct lent_sum_after_then_data {
+    _at: (),
+}
+
+unsafe extern "Rattle" {
+    pub safe fn lent_Tally_add_then_call(function: &lent_Tally_add_then, data: Option<&lent_Tally_add_then_data>);
+    pub safe fn lent_sum_after_then_call(function: &lent_sum_after_then, data: Option<&lent_sum_after_then_data>);
+}

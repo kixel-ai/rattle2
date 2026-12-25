@@ -105,7 +105,7 @@ impl Closed {
 }
 
 /// What a lease has to do now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Due {
     /// Ask the auth server again.
     Revalidate,

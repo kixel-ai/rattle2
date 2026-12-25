@@ -7,7 +7,7 @@ use crate::owned::{Journal, hash};
 const MOST: u16 = 1500;
 
 /// A packet that arrived. `unused` needs its invariant.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Acked {
     packet: u64,
     size: u16,
@@ -85,14 +85,14 @@ impl Signal {
 }
 
 /// Why some bytes aren't a signal. Rust sees these numbers.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Refused {
     Short = 3,
     Unknown = 7,
 }
 
 /// Rattle gives an enum with one variant no tag.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Only {
     Pair(u8, u32),
 }
@@ -133,7 +133,7 @@ pub fn encode(signal: Signal, out: &mut Vec<u8>) {
 /// Makes a signal from its kind and the bytes after that. Missing ones are zeros, but there has to be one.
 pub fn decode(bytes: &[u8]) -> Result<Signal, Refused> {
     let Some((kind, rest)) = bytes.split_first() else { return Err(Refused::Short) };
-    let number = crate::number(rest, 0);
+    let number = crate::cases::number(rest, 0);
     Ok(match *kind % 8 {
         0 => Signal::Idle,
         1 => Signal::Level((number % 4294967296) as u32),
@@ -288,7 +288,7 @@ pub fn crossing_cases(bytes: &[u8]) -> u64 {
                 Err(Refused::Short) => 3,
                 Err(Refused::Unknown) => 7,
             },
-            1 => match Acked::new(crate::number(more, 0), (byte as u16).wrapping_mul(8)) {
+            1 => match Acked::new(crate::cases::number(more, 0), (byte as u16).wrapping_mul(8)) {
                 Some(ack) => {
                     acks.push(ack);
                     acks_number(&acks)
@@ -326,7 +326,7 @@ pub fn crossing_cases(bytes: &[u8]) -> u64 {
                 Part::Acks { acks } => acks_number(acks),
             },
             _ => {
-                let Only::Pair(small, large) = swapped(Only::Pair(byte, (crate::number(more, 0) % 4294967296) as u32));
+                let Only::Pair(small, large) = swapped(Only::Pair(byte, (crate::cases::number(more, 0) % 4294967296) as u32));
                 (small as u64).wrapping_mul(257).wrapping_add(large as u64)
             }
         };

@@ -8,7 +8,7 @@ use ffi_runtime::handle::{End, Handle, Keep};
 use std::mem::MaybeUninit;
 
 pub struct Journal {
-    handle: Handle<Vec<u8>>,
+    pub(crate) handle: Handle<Vec<u8>>,
 }
 
 /// It has a journal, and reads on from here.

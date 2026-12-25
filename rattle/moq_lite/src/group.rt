@@ -8,7 +8,7 @@ use moq_coding::{Error, StreamError};
 use crate::{Message, Version};
 
 /// GROUP: which group of which subscription the stream has.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub struct Group {
     pub subscribe: u64,
     /// The group's key, which since lite-07 is when it starts.

@@ -1,0 +1,410 @@
+//! Borrows as C has them: an address, a length, and what lent it. C keeps one in a struct of 32 bytes, copies it as it likes and
+//! passes it by value.
+//!
+//! The node of a borrow is null if nothing here lent it. Then C made it itself: of its own bytes, or of a handle.
+
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend, lent_for };
+ghost { from Rattle.ffi_runtime.specs.Refs use Part as Lends };
+ghost { from native.List use length };
+
+use crate::gate::{Status, unseen};
+use crate::handle::Handle;
+use crate::lend::{Entered, Lend};
+use crate::object::{Object, Shared};
+use crate::part::Part;
+use crate::refs::{Ref, Using};
+use std::marker::Unconditional;
+use std::mem::MaybeUninit;
+
+/// A [`Ref`] in the order of C's struct. The part's address hides that it is never null, so that only the node tells this from what
+/// C made.
+#[repr(C)]
+#[derive(Drop)]
+pub struct Packed<U: 'static> {
+    part: MaybeUninit<Part<U>>,
+    lend: Lend,
+    ghost fits: { (it : Lends U) × (part ≡ Some it) × (it.atom ≡ lent_for lend.seen) },
+}
+
+impl<U: 'static> Packed<U> {
+    #[inline]
+    #[total]
+    fn new(lent: Ref<U>) -> Packed<U>
+        ensures { result.part ≡ Some lent.part }
+    {
+        let Ref { lend, part } = lent;
+        Packed { part: MaybeUninit::new(part), lend }
+    }
+
+    #[inline]
+    #[total]
+    fn open(self) -> Ref<U>
+        ensures { self.part ≡ Some result.part }
+    {
+        let Packed { part, lend } = self;
+        Ref { lend, part: unsafe { part.assume_init() } }
+    }
+
+    #[inline]
+    #[total]
+    fn again(&mut self) -> Packed<U>
+        ensures { self.new ≡ self.old }
+    {
+        Packed { part: self.part, lend: self.lend.again() }
+    }
+}
+
+/// A borrow of a list, or of bytes.
+#[derive(Drop)]
+pub enum Borrow<U: 'static> {
+    /// What C has and keeps as it is for as long as anything borrows from it. None if the address is null.
+    View(Option<&'static [U]>),
+    Lent(Packed<U>),
+}
+
+/// A use of one.
+pub enum Reading<U: 'static> {
+    View(&'static [U]),
+    Lent(Using<U>),
+}
+
+impl<U: 'static> Borrow<U> {
+    #[inline]
+    #[total]
+    pub fn new(lent: Ref<U>) -> Borrow<U>
+        ensures { specs.cross.leads_to result ≡ Some lent.part.value }
+    {
+        Borrow::Lent(Packed::new(lent))
+    }
+
+    /// The same for what lent one value. C has no such value of its own.
+    #[inline]
+    #[total]
+    pub fn near(self) -> Near<U> {
+        match self {
+            Borrow::View(_) => Near::none(),
+            Borrow::Lent(lent) => Near::Lent(lent),
+        }
+    }
+
+    #[inline]
+    #[total]
+    pub fn none() -> Borrow<U>
+        ensures { specs.cross.leads_to result ≡ None }
+    {
+        Borrow::View(None)
+    }
+
+    #[inline]
+    #[total]
+    pub fn is_none(&self) -> bool
+        ensures some { result ≡ false → specs.cross.IsSome self.now }
+        ensures none { result ≡ true → ¬ (specs.cross.IsSome self.now) }
+    {
+        match self {
+            Borrow::View(None) => true,
+            _ => false,
+        }
+    }
+
+    /// A use begins.
+    #[inline]
+    #[partial]
+    pub fn begin(self) -> Result<Reading<U>, Status>
+        requires { specs.cross.IsSome self }
+        ensures { specs.cross.Reads self result }
+    {
+        match self {
+            Borrow::View(None) => unreachable!(),
+            Borrow::View(Some(items)) => Ok(Reading::View(items)),
+            Borrow::Lent(lent) => {
+                let (held, _) = lent.open().hold(unseen());
+                match held {
+                    Err(status) => Err(status),
+                    Ok(held) => Ok(Reading::Lent(held)),
+                }
+            }
+        }
+    }
+}
+
+impl<U: 'static> Reading<U> {
+    #[inline]
+    #[total]
+    pub fn get(&self) -> &[U]
+        ensures { result.now ≡ specs.cross.read_by self.now }
+    {
+        match self {
+            Reading::View(items) => items,
+            Reading::Lent(held) => held.get(),
+        }
+    }
+
+    /// Lends a part of it, for as long as what lent this one stays as it is.
+    #[inline]
+    #[partial]
+    pub fn lend<V: Sync + 'static, F: FnOnce(&[U]) -> &[V] + Unconditional>(self, part: F) -> (Reading<U>, Borrow<V>)
+        ensures {
+            (items : _) × (specs.cross.leads_to result.1 ≡ Some items)
+            × F-FnOnce.post part (record { now = specs.cross.read_by self }) (record { now = items })
+        }
+    {
+        match self {
+            Reading::View(items) => (Reading::View(items), Borrow::View(Some(part(items)))),
+            Reading::Lent(held) => {
+                let (held, lent) = held.lend(part);
+                (Reading::Lent(held), Borrow::new(lent))
+            }
+        }
+    }
+
+    #[inline]
+    #[partial]
+    pub fn end(self) {
+        match self {
+            Reading::View(_) => {}
+            Reading::Lent(held) => {
+                held.end(unseen());
+            }
+        }
+    }
+}
+
+/// A borrow of one value: all of a handle's, or one that a value has inside.
+pub enum Near<T: 'static> {
+    /// C made it of a handle, which it still has. None if the address is null.
+    Whole(Option<Handle<T>>),
+    Lent(Packed<T>),
+}
+
+/// A use of a list that has one item.
+pub struct Single<T: 'static> {
+    pub(crate) held: Using<T>,
+    ghost one: { length held.part.value ≡ 1 },
+}
+
+/// A use of one.
+pub enum Nearby<T: 'static> {
+    Whole(Shared<T>),
+    Lent(Single<T>),
+}
+
+impl<T: 'static> Near<T> {
+    #[inline]
+    #[total]
+    pub fn new(lent: Ref<T>) -> Near<T> {
+        Near::Lent(Packed::new(lent))
+    }
+
+    #[inline]
+    #[total]
+    pub fn none() -> Near<T> {
+        Near::Whole(None)
+    }
+
+    #[inline]
+    #[total]
+    pub fn is_none(&self) -> bool
+        ensures some { result ≡ false → specs.cross.IsThere self.now }
+        ensures none { result ≡ true → ¬ (specs.cross.IsThere self.now) }
+    {
+        match self {
+            Near::Whole(None) => true,
+            _ => false,
+        }
+    }
+
+    /// The handle, for a value that each use has to have alone. No part of one is lent as such.
+    #[inline]
+    #[total]
+    pub fn whole(&self) -> Option<&Handle<T>>
+        ensures { result ≡ None → ¬ (specs.cross.IsWhole self.now) }
+    {
+        match self {
+            Near::Whole(Some(handle)) => Some(handle),
+            _ => None,
+        }
+    }
+}
+
+impl<T: Sync + 'static> Near<T> {
+    /// A use begins. C has the borrow for longer, and keeps it as it is.
+    #[inline]
+    #[partial]
+    pub fn begin(&mut self) -> Result<Nearby<T>, Status>
+        requires { specs.cross.IsThere self.old }
+        ensures { self.new ≡ self.old }
+    {
+        match self {
+            Near::Whole(None) => unreachable!(),
+            Near::Whole(Some(handle)) => {
+                let (shared, _) = handle.object().share(unseen());
+                match shared {
+                    Err(status) => Err(status),
+                    Ok(shared) => Ok(Nearby::Whole(shared)),
+                }
+            }
+            Near::Lent(lent) => {
+                let (held, _) = lent.again().open().hold(unseen());
+                match held {
+                    Err(status) => Err(status),
+                    Ok(held) => single(held),
+                }
+            }
+        }
+    }
+}
+
+/// Whoever lent one value lent a list of one.
+#[inline]
+#[partial]
+fn single<T: 'static>(held: Using<T>) -> Result<Nearby<T>, Status> {
+    let is_one = match held.get() {
+        [_] => true,
+        _ => false,
+    };
+    if is_one {
+        return Ok(Nearby::Lent(Single { held }));
+    }
+    held.end(unseen());
+    Err(Status::Outlived)
+}
+
+impl<T: Sync + 'static> Nearby<T> {
+    #[inline]
+    #[total]
+    pub fn get(&self) -> &T {
+        match self {
+            Nearby::Whole(shared) => shared.get(),
+            Nearby::Lent(single) => match single.held.get() {
+                [it] => it,
+                _ => unreachable!(),
+            },
+        }
+    }
+
+    /// Lends a part of it, for as long as what lent this one stays as it is.
+    #[inline]
+    #[partial]
+    pub fn lend<V: Sync + 'static, F: FnOnce(&T) -> &[V] + Unconditional + Drop>(self, part: F) -> (Nearby<T>, Borrow<V>) {
+        match self {
+            Nearby::Whole(shared) => {
+                let (shared, lent) = shared.lend(part);
+                (Nearby::Whole(shared), Borrow::new(lent))
+            }
+            Nearby::Lent(Single { held }) => {
+                let (held, lent) = held.lend(move |items| match items {
+                    [it] => part(it),
+                    _ => &[],
+                });
+                (Nearby::Lent(Single { held }), Borrow::new(lent))
+            }
+        }
+    }
+
+    #[inline]
+    #[partial]
+    pub fn end(self) {
+        match self {
+            Nearby::Whole(shared) => {
+                shared.end(unseen());
+            }
+            Nearby::Lent(Single { held }) => {
+                held.end(unseen());
+            }
+        }
+    }
+}
+
+/// What C writes bytes through.
+#[derive(Drop)]
+pub enum Loan {
+    /// C's own bytes, or none.
+    View(Option<&'static mut [u8]>),
+    Lent(Place),
+}
+
+/// A loan, and where C finds its bytes. A use goes by the loan alone.
+#[repr(C)]
+#[derive(Drop)]
+pub struct Place {
+    at: *mut u8,
+    len: usize,
+    lend: Lend,
+}
+
+/// A use of one.
+pub enum Writing {
+    View(&'static mut [u8]),
+    Lent(Entered),
+}
+
+impl Loan {
+    #[inline]
+    #[total]
+    pub fn new(at: *mut u8, len: usize, lend: Lend) -> Loan {
+        Loan::Lent(Place { at, len, lend })
+    }
+
+    #[inline]
+    #[total]
+    pub fn none() -> Loan {
+        Loan::View(None)
+    }
+
+    #[inline]
+    #[total]
+    pub fn is_none(&self) -> bool
+        ensures some { result ≡ false → specs.cross.IsLoan self.now }
+        ensures none { result ≡ true → ¬ (specs.cross.IsLoan self.now) }
+    {
+        match self {
+            Loan::View(None) => true,
+            _ => false,
+        }
+    }
+
+    #[inline]
+    #[partial]
+    pub fn begin(self) -> Result<Writing, Status>
+        requires { specs.cross.IsLoan self }
+    {
+        match self {
+            Loan::View(None) => unreachable!(),
+            Loan::View(Some(bytes)) => Ok(Writing::View(bytes)),
+            Loan::Lent(place) => {
+                let Place { at: _, len: _, lend } = place;
+                let (held, _) = lend.enter(unseen());
+                match held {
+                    Err(status) => Err(status),
+                    Ok(held) => Ok(Writing::Lent(held)),
+                }
+            }
+        }
+    }
+}
+
+impl Writing {
+    #[inline]
+    #[total]
+    pub fn get_mut(&mut self) -> &mut [u8] {
+        match self {
+            Writing::View(bytes) => bytes,
+            Writing::Lent(held) => match held.get_mut() {
+                Some(bytes) => bytes,
+                None => &mut [],
+            },
+        }
+    }
+
+    #[inline]
+    #[partial]
+    pub fn end(self) {
+        match self {
+            Writing::View(_) => {}
+            Writing::Lent(held) => {
+                held.end(unseen());
+            }
+        }
+    }
+}

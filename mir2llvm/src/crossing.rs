@@ -201,7 +201,13 @@ impl<'t> Emitter<'t, '_> {
                 written.text
             ));
         }
-        Ok(is_name(text))
+        if !is_name(text) {
+            return Ok(false);
+        }
+        // The `&` is an address whatever it leads to, so nothing else looks at that.
+        let ty = self.types.intern(Type::Named(path.clone(), Vec::new()));
+        self.check_pointer(ty, path)?;
+        Ok(true)
     }
 
     /// Refuses a result that may have the lifetime of a copy. A parameter without a name for its lifetime leaves it nowhere else.

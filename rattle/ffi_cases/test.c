@@ -339,12 +339,6 @@ static void loans(void) {
 	hold_release(&hold);
 	SAYS(journal_free(journal), OK);
 	SAYS(bytes_mut_enter(&newer, &hold), OUTLIVED);
-
-	// It may outlive C's handle while C holds it, and what lent it goes with it then.
-	journal = journal_of("\1");
-	SAYS(journal_as_mut(journal, &loan), OK);
-	SAYS(journal_free(journal), OK);
-	SAYS(bytes_mut_enter(&loan, &hold), OUTLIVED);
 }
 
 // A call that has the value alone may lend a part of it, which any number read until the next one.

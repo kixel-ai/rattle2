@@ -561,10 +561,13 @@ fn a_pointer_is_the_address_in_it() {
             "it isn't a public type of our crates",
         ),
     ] {
-        let written = format!("parameter it \"Handle\" {handle}\nresult \"u32\"");
+        // The same goes for one that no function takes but by a `&`.
         let taken = f("t0", "u32", "return 0:u32");
-        let error = pointer(&taken, &types, shapes, &written).expect_err(message);
-        assert!(error.contains(message), "{types}: {error}");
+        for (mir, written) in [(&taken, "Handle"), (&lent, "&Handle")] {
+            let source = format!("parameter it \"{written}\" {handle}\nresult \"u32\"");
+            let error = pointer(mir, &types, shapes, &source).expect_err(message);
+            assert!(error.contains(message), "{written}, {types}: {error}");
+        }
     }
 }
 

@@ -8,11 +8,11 @@ from Rattle.snek_ledger.types use
     command-AN_EXPORT_OUTPUT as AN_EXPORT_OUTPUT, command-AN_INTERFACE as AN_INTERFACE,
     command-AN_LIBRARY_CRATES as AN_LIBRARY_CRATES, command-AN_LOGIC as AN_LOGIC, command-AN_LOGIC_HASHES as AN_LOGIC_HASHES,
     command-AN_MIR as AN_MIR, command-AN_O3 as AN_O3, command-AN_OUTPUT as AN_OUTPUT, command-AN_SPEC as AN_SPEC,
-    command-AN_THREADS as AN_THREADS, command-AN_UNTRACKED as AN_UNTRACKED, command-AN_WHOLE_PROGRAM as AN_WHOLE_PROGRAM,
+    command-AN_TESTS as AN_TESTS, command-AN_THREADS as AN_THREADS, command-AN_UNTRACKED as AN_UNTRACKED, command-AN_WHOLE_PROGRAM as AN_WHOLE_PROGRAM,
     command-BODIES as BODIES, command-CONTRACTS as CONTRACTS, command-INTERFACE as INTERFACE, command-RATTLE as RATTLE,
     command-THEOREM as THEOREM, command-TYPING as TYPING, command-VERDICT as VERDICT
 use Rattle.snek_ledger.types as ledger
-from Rattle.snek_plan.specs.Crates use is_in, is_one_of, is_there
+from Rattle.snek_plan.specs.Crates use is_in, is_one_of, is_there, stem
 from Rattle.snek_plan.types use
     crates-ANTT as ANTT, crates-Crate as Crate, crates-LEMMAS as LEMMAS, crates-Logic as Logic, crates-PROOFS as PROOFS,
     crates-Part as Part, crates-SPECS as SPECS, draft-Draft as Draft, steps-Making as Making, steps-Planned as Planned,
@@ -107,7 +107,7 @@ logic checked hashes names it = libraries names (option AN_LOGIC_HASHES hashes (
 abbrev pub each_interface : List Text → Text → Text → List Planned → Draft → Draft
 each_interface _ _ _ [] it = it
 each_interface below before end (first ∷ rest) it =
-    let path = in_proofs first.name end in
+    let path = in_proofs first.stem end in
     each_interface below before end rest
       (cond (is_one_of below first.name) (read path (ledger.Step first.interface) (option before path it)) it)
 
@@ -121,10 +121,10 @@ sources below made it = interfaces below AN_CODEGEN_INTERFACE RTC made (interfac
 abbrev pub each_contracts : List Text → Text → List Planned → Draft → Draft
 each_contracts _ _ [] it = it
 each_contracts below beside (first ∷ rest) it =
-    let path = in_proofs first.name DOT_CONTRACTS in
+    let path = in_proofs first.stem DOT_CONTRACTS in
     each_contracts below beside rest
       (cond (is_one_of below first.name)
-        (read (in_proofs first.name beside) (ledger.Step first.contracts)
+        (read (in_proofs first.stem beside) (ledger.Step first.contracts)
           (read path (ledger.Step first.contracts) (option AN_CONTRACTS path it)))
         it)
 
@@ -134,13 +134,13 @@ contracts_below below beside made it = each_contracts below beside made (library
 abbrev pub all_bodies : List Text → List Planned → Draft → Draft
 all_bodies _ [] it = it
 all_bodies below (first ∷ rest) it =
-    let path = in_proofs first.name RTB in
+    let path = in_proofs first.stem RTB in
     all_bodies below rest (cond (is_one_of below first.name) (read path (ledger.Step first.bodies) (option AN_BODIES path it)) it)
 
 abbrev pub all_typings : List Text → List Planned → Draft → Draft
 all_typings _ [] it = it
 all_typings below (first ∷ rest) it =
-    let path = in_proofs first.name DOT_TYPING in
+    let path = in_proofs first.stem DOT_TYPING in
     all_typings below rest (cond (is_one_of below first.name) (read path (ledger.Step first.typing) (say path it)) it)
 
 abbrev pub common : List Text → Logic → List Planned → Draft → Draft
@@ -185,28 +185,35 @@ root one as_program it = see one as_program Src one.files (say (at_path one (con
 
 -- ---- The steps
 
+abbrev pub testing : Crate → Draft → Draft
+testing one it =
+    record { command = cond one.is_tested (it.command ++ [ AN_TESTS ]) it.command; inputs = it.inputs; outputs = it.outputs }
+
+abbrev pub named : Crate → Draft → Draft
+named one it = testing one (option AN_CRATE_NAME one.name it)
+
 -- What Rattle is told first in each step, which reads nothing yet.
 abbrev pub opens_interface : Crate → Draft
 opens_interface one =
-    let layouts = in_proofs one.name RTC in
-    write layouts (option AN_CODEGEN_OUTPUT layouts (option AN_CRATE_NAME one.name (start INTERFACE (in_proofs one.name RTI))))
+    let layouts = in_proofs (stem one) RTC in
+    write layouts (option AN_CODEGEN_OUTPUT layouts (named one (start INTERFACE (in_proofs (stem one) RTI))))
 
 abbrev pub opens_bodies : Crate → Draft
 opens_bodies one =
-    let exported = in_proofs one.name RTG in
-    write exported (option AN_EXPORT_OUTPUT exported (option AN_CRATE_NAME one.name (start BODIES (in_proofs one.name RTB))))
+    let exported = in_proofs (stem one) RTG in
+    write exported (option AN_EXPORT_OUTPUT exported (named one (start BODIES (in_proofs (stem one) RTB))))
 
 abbrev pub opens_contracts : Crate → Draft
 opens_contracts one =
-    let a = start_proof CONTRACTS (in_proofs one.name DOT_CONTRACTS) in
-    let b = write (in_proofs one.name DOT_RECORDS) (write (in_proofs one.name DOT_LAYOUTS) (write (in_proofs one.name DOT_BELOW) a)) in
-    option AN_LIBRARY_CRATES ALL_OF_LIBRARY (option AN_CRATE_NAME one.name b)
+    let a = start_proof CONTRACTS (in_proofs (stem one) DOT_CONTRACTS) in
+    let b = write (in_proofs (stem one) DOT_RECORDS) (write (in_proofs (stem one) DOT_LAYOUTS) (write (in_proofs (stem one) DOT_BELOW) a)) in
+    testing one (option AN_LIBRARY_CRATES ALL_OF_LIBRARY (option AN_CRATE_NAME one.name b))
 
 abbrev pub opens_theorem : Crate → Draft
-opens_theorem one = option AN_CRATE_NAME one.name (start_proof THEOREM (in_proofs one.name DOT_THEOREM))
+opens_theorem one = named one (start_proof THEOREM (in_proofs (stem one) DOT_THEOREM))
 
 abbrev pub opens_typing : Crate → Draft
-opens_typing one = option AN_CRATE_NAME one.name (start_proof TYPING (in_proofs one.name DOT_TYPING))
+opens_typing one = named one (start_proof TYPING (in_proofs (stem one) DOT_TYPING))
 
 abbrev pub interface : Crate → Bool → List Planned → Draft
 interface one as_program made = root one as_program (sources one.below made (opens_interface one))
@@ -222,9 +229,9 @@ contracts one logics made =
 -- The contracts that this step checked.
 abbrev pub own_contracts : Crate → ℕ → Draft → Draft
 own_contracts one checked it =
-    let stated = in_proofs one.name DOT_CONTRACTS in
+    let stated = in_proofs (stem one) DOT_CONTRACTS in
     let a = read stated (ledger.Step checked) (option AN_CONTRACTS stated it) in
-    read (in_proofs one.name DOT_RECORDS) (ledger.Step checked) (read (in_proofs one.name DOT_BELOW) (ledger.Step checked) a)
+    read (in_proofs (stem one) DOT_RECORDS) (ledger.Step checked) (read (in_proofs (stem one) DOT_BELOW) (ledger.Step checked) a)
 
 abbrev pub theorem : Crate → Logic → List Planned → ℕ → Draft
 theorem one logics made checked =
@@ -242,7 +249,7 @@ theorem_of_program one logics made =
 -- Of the proofs that this step checked.
 abbrev pub typing : Crate → Logic → List Planned → ℕ → Draft
 typing one logics made checked =
-    let proved = in_proofs one.name DOT_THEOREM in
+    let proved = in_proofs (stem one) DOT_THEOREM in
     let a = logic CRATES_LOGIC CRATES_HASHES logics.crates (opens_typing one) in
     read proved (ledger.Step checked) (say proved (contracts_below one.below DOT_LAYOUTS made a))
 
@@ -256,18 +263,23 @@ says Mir it = say AN_MIR it
 says Executable it = it
 says Fast it = say AN_WHOLE_PROGRAM (say AN_O3 it)
 
+abbrev pub starts_verdict : Crate → Logic → Text → Draft
+starts_verdict one logics output =
+    logic LINUX_LOGIC LINUX_HASHES logics.linux (option AN_CRATE_NAME one.name (start_proof VERDICT output))
+
 abbrev pub opens_verdict : Crate → Logic → Making → Draft
-opens_verdict one logics making =
-    let a = option AN_CRATE_NAME one.name (start_proof VERDICT (made_by one.name making)) in
-    says making (logic LINUX_LOGIC LINUX_HASHES logics.linux a)
+opens_verdict one logics making = says making (starts_verdict one logics (made_by one.name making))
 
 abbrev pub own_bodies : Crate → ℕ → Draft → Draft
 own_bodies one compiled it =
     let mir = in_proofs one.name RTB in read mir (ledger.Step compiled) (option AN_BODIES mir it)
 
--- Of the MIR and the proofs that these steps checked.
-abbrev pub verdict : Crate → Logic → List Planned → ℕ → ℕ → Making → Draft
-verdict one logics made compiled checked making =
+-- The MIR and the proofs that these steps checked, with those of all that it uses.
+abbrev pub links : Crate → List Planned → ℕ → ℕ → Draft → Draft
+links one made compiled checked it =
     let proved = in_proofs one.name DOT_THEOREM in
-    let a = own_bodies one compiled (all_bodies one.below made (library AN_BODIES RTB (opens_verdict one logics making))) in
+    let a = own_bodies one compiled (all_bodies one.below made (library AN_BODIES RTB it)) in
     read proved (ledger.Step checked) (say proved (all_typings one.below made (library_theorems a)))
+
+abbrev pub verdict : Crate → Logic → List Planned → ℕ → ℕ → Making → Draft
+verdict one logics made compiled checked making = links one made compiled checked (opens_verdict one logics making)

@@ -3,6 +3,7 @@
 //! MIR uses one local for many things that have nothing to do with each other, such as pointers to other types. Here, each
 //! set of assignments that some read sees together becomes a variable of its own.
 
+use crate::form::{Form, Part};
 use rattle_ir::syntax::*;
 use rattle_ir::types::Result;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -21,7 +22,7 @@ pub struct Flow {
     /// The variables that the parameters start in.
     pub parameters: Vec<usize>,
     /// The locals with the address of a storage that only loads and stores of its own fields use. It can be variables.
-    pub plain: HashSet<usize>,
+    plain: HashSet<usize>,
 }
 
 impl Flow {
@@ -34,6 +35,16 @@ impl Flow {
         let it = self.writes.get(&(statement as *const Statement));
         it.copied()
             .ok_or("a store to a local that nothing leads to".into())
+    }
+
+    /// The variable that a statement sets, if it sets one.
+    pub fn written(&self, statement: *const Statement) -> Option<usize> {
+        self.writes.get(&statement).copied()
+    }
+
+    /// Whether the storage with this local's address is variables. An array is always memory.
+    pub fn is_plain(&self, local: usize, form: &Form) -> bool {
+        self.plain.contains(&local) && !form.parts.iter().any(|it| matches!(it, Part::Array(..)))
     }
 }
 

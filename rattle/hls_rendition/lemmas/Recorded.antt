@@ -1,0 +1,326 @@
+-- What a recording has of a rendition, over any number of calls.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.hls_rendition.specs use
+    Ascends, Climbs, FindsFrom, HasAll, Hears, IsOneOf, Plays, ends, front, is_gap, lost_of, passed, phase_of, readable, resets_of
+from Rattle.hls_rendition.types use
+    Done, Pending, Ready, listed-Listed as Listed, recording-Lost as Lost, recording-Next as Next, recording-Recording as Recording,
+    tracks-Tracks as Tracks
+use Rattle.hls_rendition.types as types
+from Rattle.hls_window.specs.Lemmas.Kept use
+    climbs-back, climbs-more, each-below, each-low, each-one, ends-append, one-back, one-either, one-front
+from Rattle.hls_window.types use Live, listing-Row as Row
+from RattleGenerated.Prelude use Err, List, None, Ok, Option, Result, Some, [], false, inl, inr, refl, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from native.Decide use dec_lt
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- A recording that began on `start`, and any calls since in any order. `taken` is what it recorded, oldest first. `seen` has each
+-- row that there was at one of them, also if that left again, and `from` is the first that it doesn't skip. `held` is the last that
+-- `next` found, unless it was recorded or skipped.
+pub data Story (start : Tracks) : (now : Tracks) → Recording → (held : Option Row) → (from : ℕ) → (taken seen : List Row) → Type 0 where
+  -- What `record` promises.
+  Begins : (at : Recording) → (at.resets ≡ resets_of start) × (at.next ≡ lost_of start) × (at.listed ≡ front start) → Ascends start
+      → Story start start at None at.next [] (readable start)
+  -- What any call promises that changes the rendition.
+  Changes : {old : Tracks} {at : Recording} {held : Option Row} {from : ℕ} {taken seen : List Row} (new : Tracks)
+      → Story start old at held from taken seen → Plays old new → Story start new at held from taken (seen ++ readable new)
+  -- What `next` promises. Its other answers leave the recording as it is.
+  Finds : {now : Tracks} {at new : Recording} {held : Option Row} {from : ℕ} {taken seen : List Row} (it : Listed)
+      → Story start now at held from taken seen → Hears now at new (Ok (Ready it)) → Ascends now
+      → Story start now new (Some it.row.now) from taken seen
+  -- What `read`, `emit` and `skip` promise.
+  Looks : {now : Tracks} {at : Recording} {held : Option Row} {from : ℕ} {taken seen : List Row}
+      → Story start now at held from taken seen → Story start now (record at { listed = at.next }) held from taken seen
+  Takes : {now : Tracks} {at : Recording} {from : ℕ} {taken seen : List Row} (row : Row)
+      → Story start now at (Some row) from taken seen
+      → Story start now (passed (record at { listed = at.next })) None from (taken ++ [ row ]) seen
+  Skips : {now : Tracks} {at : Recording} {held : Option Row} {from : ℕ} {taken seen : List Row}
+      → Story start now at held from taken seen → at.next < at.listed → Story start now (passed at) None (passed at).next taken seen
+
+-- ---- What stays true
+
+-- Unless all rows were dropped since.
+record Holds (now : Tracks) (at : Recording) (held : Option Row) (from : ℕ) (taken seen : List Row) : Type 0 where
+  ahead : at.next ≤ front now
+  was : at.listed ≤ front now
+  here : (row : Row) → IsOneOf row (readable now) → IsOneOf row seen
+  one : (row : Row) → held ≡ Some row → (row.segment < front now)
+      × ((other : Row) → IsOneOf other seen → is_gap other ≡ false → from ≤ other.segment → other.segment ≡ row.segment → other ≡ row)
+  all : (row : Row) → IsOneOf row seen → is_gap row ≡ false → from ≤ row.segment
+      → IsOneOf row taken ⊎ ((at.next ≤ row.segment) × (IsOneOf row (readable now) ⊎ (row.segment < lost_of now)))
+
+record Keeps (start now : Tracks) (at : Recording) (held : Option Row) (from : ℕ) (taken seen : List Row) : Type 0 where
+  climbs : Climbs 0 taken
+  behind : ends 0 taken ≤ at.next
+  is : (row : Row) → held ≡ Some row → (row.segment ≡ at.next) × (row.segment < 18446744073709551615)
+  small : at.next ≤ 18446744073709551615
+  begun : (taken ≡ []) ⊎ (at.listed ≤ at.next)
+  first : from ≤ at.next
+  place : (from ≡ lost_of start) ⊎ (from ≤ front start)
+  most : (at.listed ≤ front start) ⊎ (at.listed ≤ at.next)
+  resets : at.resets ≤ resets_of now
+  holds : at.resets ≡ resets_of now → at.resets < 18446744073709551615 → Holds now at held from taken seen
+
+is-it : {one other : Row} → Some one ≡ Some other → one ≡ other
+is-it {one} is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+changes : {start old : Tracks} {at : Recording} {held : Option Row} {from : ℕ} {taken seen : List Row} (new : Tracks)
+    → Keeps start old at held from taken seen → Plays old new → Keeps start new at held from taken (seen ++ readable new)
+changes {start} {old} {at} {held} {from} {taken} {seen} new was (rise, serves) = record {
+  climbs = was.climbs;
+  behind = was.behind;
+  is = was.is;
+  small = was.small;
+  begun = was.begun;
+  first = was.first;
+  place = was.place;
+  most = was.most;
+  resets = omega (was.resets, rise);
+  holds = λ same few.
+    let before : at.resets ≡ resets_of old = omega (same, rise, was.resets) in
+    let holds = was.holds before few in
+    let now = serves (omega (same, before)) (omega (same, few)) in
+    let still : (row : Row) → IsOneOf row seen → is_gap row ≡ false → from ≤ row.segment
+          → IsOneOf row taken ⊎ ((at.next ≤ row.segment) × (IsOneOf row (readable new) ⊎ (row.segment < lost_of new)))
+          = λ row one media le. elim (holds.all row one media le) [
+              | inl one ↦ inl one
+              | inr (next, inl one) ↦ inr (next, now.kept row one media)
+              | inr (next, inr lost) ↦ inr (next, inr (omega (lost, now.lost)))
+            ] in
+    record {
+      ahead = omega (holds.ahead, now.end);
+      was = omega (holds.was, now.end);
+      here = λ row one. one-back seen (readable new) row one;
+      one = λ row found. (omega ((holds.one row found).0, now.end), λ other one media le same. elim (one-either seen (readable new) other one) [
+        | inl one ↦ (holds.one row found).1 other one media le same
+        | inr one ↦ elim (now.more other one) [
+            | inl one ↦ (holds.one row found).1 other (holds.here other one) media le same
+            | inr late ↦ absurd (omega (late, same, (holds.one row found).0))
+          ]
+      ]);
+      all = λ row one media le. elim (one-either seen (readable new) row one) [
+        | inl one ↦ still row one media le
+        | inr one ↦ elim (now.more row one) [
+            | inl one ↦ still row (holds.here row one) media le
+            | inr late ↦ inr (omega (holds.ahead, late), inl one)
+          ]
+      ];
+    };
+}
+
+finds : {start now : Tracks} {at new : Recording} {held : Option Row} {from : ℕ} {taken seen : List Row} (it : Listed)
+    → Keeps start now at held from taken seen → Hears now at new (Ok (Ready it)) → Ascends now
+    → Keeps start now new (Some it.row.now) from taken seen
+finds {start} {now} {at} {new} {held} {from} {taken} {seen} it was ((resets, lost), is, (before, after, split, le, early)) (climbs, fits, _, most) =
+    subst (λ new. Keeps start now new (Some row) from taken seen) (sym is) (record {
+      climbs = was.climbs;
+      behind = omega (was.behind, le);
+      is = λ found same. subst (λ found. (found.segment ≡ row.segment) × (found.segment < 18446744073709551615)) (is-it same) (refl, omega (below, most));
+      small = omega (below, most);
+      begun = elim was.begun [ | inl none ↦ inl none | inr past ↦ inr (omega (past, le)) ];
+      first = omega (was.first, le);
+      place = was.place;
+      most = elim was.most [ | inl old ↦ inl old | inr past ↦ inr (omega (past, le)) ];
+      resets = was.resets;
+      holds = λ same few.
+        let holds = was.holds same few in
+        record {
+          ahead = omega below;
+          was = holds.was;
+          here = holds.here;
+          one = λ found same. subst (λ found. (found.segment < front now)
+                × ((other : Row) → IsOneOf other seen → is_gap other ≡ false → from ≤ other.segment → other.segment ≡ found.segment → other ≡ found))
+            (is-it same) (below, λ other one media first same. elim (holds.all other one media first) [
+              | inl one ↦ absurd (omega (each-one taken other (each-below 0 taken was.climbs) one, was.behind, le, same))
+              | inr (next, inl one) ↦ elim (placed other one) [
+                  | inl less ↦ absurd (omega (less, next))
+                  | inr (inl is) ↦ is
+                  | inr (inr more) ↦ absurd (omega (more, same))
+                ]
+              | inr (_, inr gone) ↦ absurd (omega (gone, lost, le, same))
+            ]);
+          all = λ other one media first. elim (holds.all other one media first) [
+            | inl one ↦ inl one
+            | inr (next, inl one) ↦ inr (elim (placed other one) [
+                | inl less ↦ absurd (omega (less, next))
+                | inr (inl is) ↦ omega (ap (λ it. it.segment) is)
+                | inr (inr more) ↦ omega more
+              ], inl one)
+            | inr (next, inr gone) ↦ absurd (omega (next, gone, lost))
+          ];
+        };
+    })
+  where
+    row : Row
+    row = it.row.now
+    below : row.segment < front now
+    below = omega (each-one (readable now) row (each-below 0 (readable now) climbs)
+        (subst (IsOneOf row) (sym split) (one-back before (row ∷ after) row (inl refl))), fits)
+    placed : (other : Row) → IsOneOf other (readable now) → (other.segment < at.next) ⊎ ((other ≡ row) ⊎ (row.segment < other.segment))
+    placed other one = elim (one-either before (row ∷ after) other (subst (IsOneOf other) split one)) [
+      | inl one ↦ inl (each-one before other early one)
+      | inr (inl is) ↦ inr (inl is)
+      | inr (inr one) ↦ inr (inr (omega (each-one after other (each-low (row.segment + 1) after
+          (climbs-back 0 before (row ∷ after) (subst (Climbs 0) split climbs)).1) one)))
+    ]
+
+takes : {start now : Tracks} {at : Recording} {from : ℕ} {taken seen : List Row} (row : Row) → Keeps start now at (Some row) from taken seen
+    → Keeps start now (passed (record at { listed = at.next })) None from (taken ++ [ row ]) seen
+takes {start} {now} {at} {from} {taken} {seen} row was =
+    let (is, small) = was.is row refl in
+    record {
+      climbs = climbs-more 0 taken row was.climbs (omega (was.behind, is));
+      behind = omega (ends-append 0 taken [ row ], is, small);
+      is = λ _ none. absurd (cc (none));
+      small = omega;
+      begun = inr (omega was.small);
+      first = omega (was.first, was.small);
+      place = was.place;
+      most = inr (omega was.small);
+      resets = was.resets;
+      holds = λ same few.
+        let holds = was.holds same few in
+        let (less, only) = holds.one row refl in
+        record {
+          ahead = omega (less, is);
+          was = holds.ahead;
+          here = holds.here;
+          one = λ _ none. absurd (cc (none));
+          all = λ other one media first. elim (holds.all other one media first) [
+            | inl one ↦ inl (one-front taken [ row ] other one)
+            | inr (next, how) ↦ elim (dec_lt row.segment other.segment) [
+                | yes more ↦ inr (omega (is, more), how)
+                | no less ↦ inl (one-back taken [ row ] other (inl (only other one media first (omega (less, next, is)))))
+              ]
+          ];
+        };
+    }
+
+skips : {start now : Tracks} {at : Recording} {held : Option Row} {from : ℕ} {taken seen : List Row} → Keeps start now at held from taken seen
+    → at.next < at.listed → Keeps start now (passed at) None (passed at).next taken seen
+skips was less = record {
+  climbs = was.climbs;
+  behind = omega (was.behind, was.small);
+  is = λ _ none. absurd (cc (none));
+  small = omega;
+  begun = elim was.begun [ | inl none ↦ inl none | inr past ↦ absurd (omega (past, less)) ];
+  first = omega;
+  place = elim was.most [ | inl old ↦ inr (omega (old, less)) | inr past ↦ absurd (omega (past, less)) ];
+  most = elim was.most [ | inl old ↦ inl old | inr past ↦ absurd (omega (past, less)) ];
+  resets = was.resets;
+  holds = λ same few.
+    let holds = was.holds same few in
+    record {
+      ahead = omega (holds.was, less);
+      was = holds.was;
+      here = holds.here;
+      one = λ _ none. absurd (cc (none));
+      all = λ other one media first. elim (holds.all other one media (omega (first, was.first, was.small))) [
+        | inl one ↦ inl one
+        | inr (_, how) ↦ inr (first, how)
+      ];
+    };
+}
+
+keeps : {start now : Tracks} {at : Recording} {held : Option Row} {from : ℕ} {taken seen : List Row}
+    → Story start now at held from taken seen → Keeps start now at held from taken seen
+keeps (Begins at (resets, next, listed) (_, _, lost, most)) = record {
+  climbs = _;
+  behind = omega;
+  is = λ _ none. absurd (cc (none));
+  small = omega (next, lost, most);
+  begun = inl refl;
+  first = omega;
+  place = inl next;
+  most = inl (omega listed);
+  resets = omega resets;
+  holds = λ _ _. record {
+    ahead = omega (next, lost);
+    was = omega listed;
+    here = λ _ one. one;
+    one = λ _ none. absurd (cc (none));
+    all = λ _ one _ first. inr (first, inl one);
+  };
+}
+keeps (Changes new story plays) = changes new (keeps story) plays
+keeps (Finds it story hears climbs) = finds it (keeps story) hears climbs
+keeps (Looks story) =
+    let was = keeps story in
+    record {
+      climbs = was.climbs;
+      behind = was.behind;
+      is = was.is;
+      small = was.small;
+      begun = inr omega;
+      first = was.first;
+      place = was.place;
+      most = inr omega;
+      resets = was.resets;
+      holds = λ same few.
+        let holds = was.holds same few in
+        record { ahead = holds.ahead; was = holds.ahead; here = holds.here; one = holds.one; all = holds.all };
+    }
+keeps (Takes row story) = takes row (keeps story)
+keeps (Skips story less) = skips (keeps story) less
+
+-- ---- What a recording has
+
+-- The numbers of what it recorded rise, so that has each segment at most once and in order. It has skipped none but those that were
+-- there as it began, and those before its first.
+pub in-order : {start now : Tracks} {at : Recording} {held : Option Row} {from : ℕ} {taken seen : List Row}
+    → Story start now at held from taken seen → Climbs 0 taken × ((from ≡ lost_of start) ⊎ (from ≤ front start))
+in-order story =
+    let is = keeps story in
+    (is.climbs, is.place)
+
+-- Unless `next` says that it lost some, each segment with media that there ever was since is recorded or still to come. That is true
+-- until a rendition has dropped all its rows 2^64 - 1 times.
+pub nothing-missed : {start now : Tracks} {at : Recording} {held : Option Row} {from : ℕ} {taken seen : List Row}
+    → Story start now at held from taken seen → at.resets < 18446744073709551615 → HasAll now at
+    → (row : Row) → IsOneOf row seen → is_gap row ≡ false → from ≤ row.segment
+    → IsOneOf row taken ⊎ ((at.next ≤ row.segment) × IsOneOf row (readable now))
+nothing-missed story few (same, lost) row one media first = elim (((keeps story).holds same few).all row one media first) [
+  | inl one ↦ inl one
+  | inr (next, inl one) ↦ inr (next, one)
+  | inr (next, inr gone) ↦ absurd (omega (next, gone, lost))
+]
+
+-- And once `next` finds no more, each is recorded.
+pub all-recorded : {start now : Tracks} {at : Recording} {held : Option Row} {from : ℕ} {taken seen : List Row}
+    → Story start now at held from taken seen → at.resets < 18446744073709551615 → HasAll now at → FindsFrom at.next (readable now) None
+    → (row : Row) → IsOneOf row seen → is_gap row ≡ false → from ≤ row.segment → IsOneOf row taken
+all-recorded {now = now} story few has none row one media first = elim (nothing-missed story few has row one media first) [
+  | inl one ↦ one
+  | inr (next, one) ↦ absurd (omega (next, each-one (readable now) row none one))
+]
+
+-- ---- That it ends
+
+-- Once the last track is over, `next` never says that a segment may follow. If a recording missed nothing, it finds one, or hears how the
+-- rendition ended.
+pub answers : (now : Tracks) (at new : Recording) (answer : Result Next Lost) → phase_of now ≢ Live → HasAll now at → Hears now at new answer
+    → ((it : Listed) × (answer ≡ Ok (Ready it))) ⊎ ((answer ≡ Ok Done) ⊎ (answer ≡ Ok types.Failed))
+answers now at new (Err _) _ (same, _) (_, inl other) = absurd (other same)
+answers now at new (Err _) _ (_, lost) (_, inr missed) = absurd (omega (lost, missed))
+answers now at new (Ok (Ready it)) _ _ _ = inl (it, refl)
+answers now at new (Ok Pending) over _ (_, _, _, live) = absurd (over live)
+answers now at new (Ok Done) _ _ _ = inr (inl refl)
+answers now at new (Ok types.Failed) _ _ _ = inr (inr refl)
+
+-- So many segments, each found and then recorded.
+pub data Reads (now : Tracks) (old : Recording) : Recording → (count : ℕ) → Type 0 where
+  Starts : Reads now old old 0
+  Reads-on : {at found : Recording} {count : ℕ} (it : Listed) → Reads now old at count → Hears now at found (Ok (Ready it)) → Ascends now
+      → Reads now old (passed (record found { listed = found.next })) (count + 1)
+
+-- There are no more than numbers from its place to the front, and it still misses nothing. So it hears that the rendition ended after
+-- at most that many.
+pub few-left : {now : Tracks} {old new : Recording} {count : ℕ} → Reads now old new count → HasAll now old → old.next ≤ front now
+    → (old.next + count ≤ new.next) × (new.next ≤ front now) × HasAll now new
+few-left Starts has le = (omega, le, has)
+few-left {now} {old} (Reads-on {at} {found} {count} it reads ((resets, lost), is, (before, after, split, late, early)) (climbs, fits, low, most)) has le =
+    let (more, _, _) = few-left reads has le in
+    let row = it.row.now in
+    let below : row.segment < front now = omega (each-one (readable now) row (each-below 0 (readable now) climbs)
+          (subst (IsOneOf row) (sym split) (one-back before (row ∷ after) row (inl refl))), fits) in
+    let next = ap (λ it. it.next) is in
+    (omega (more, late, next, below, most), omega (next, below), (ap (λ it. it.resets) is ∙ resets, omega (lost, late, next, below, most)))

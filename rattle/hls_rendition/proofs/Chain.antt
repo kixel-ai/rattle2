@@ -190,7 +190,7 @@ pairs-same before old new (source, turn, from) chain =
 
 pub waits-goes : (before : List Track) (old new : Track) (is_stale : Bool) (it : Waiting) → Goes old new → Waits before old is_stale it
     → Waits before new is_stale it
-waits-goes before old new is_stale it (_, turn, _, _, share, listing, _, _) (over, less, broken) =
+waits-goes before old new is_stale it (_, turn, _, _, share, listing, _, _, _) (over, less, broken) =
     (limit-is share over, omega (turn, less), λ fresh some. broken fresh (elim some [ inl any ↦ inl any | inr on ↦ inr (sym listing ∙ on) ]))
 
 -- What is always true of a playlist's tracks.
@@ -330,6 +330,30 @@ tracks-front it gone before is (chain, waits, whole, stale) = (
     last-none : (one other : List Track) → one ++ other ≡ [] → other ≡ []
     last-none [] other none = none
     last-none (_ ∷ one) other none = absurd (cc (none))
+
+-- The publisher restarted, which leaves none before the one that is read.
+pub tracks-restart : (it : Tracks) (now : Track) (next : Option Waiting) (is_stale : Bool) → AreTracks it
+    → Goes (record it.now { init = None }) now
+    → ((old new : Waiting) × (it.next ≡ Some old) × (next ≡ Some new) × (is_stale ≡ true) × (it.before ≡ []))
+        ⊎ ((it.next ≡ None) × (next ≡ None) × (is_stale ≡ it.is_stale))
+    → AreTracks (record it { now = now; next = next; is_stale = is_stale })
+tracks-restart it now next is_stale (chain, waits, whole, stale) goes how = (
+    pairs-same it.before it.now now (goes.0, goes.1, goes.3) chain,
+    λ other is. elim how [
+      | inl (old, _, was, _, on, _) ↦
+          let (over, less, _) = waits old was in
+          (limit-is goes.4 over, omega (goes.1, less), λ fresh. absurd (cc (fresh, on)))
+      | inr (_, none, _) ↦ absurd (cc (none, is))
+    ],
+    λ none on. elim how [
+      | inl (_, _, _, some, _, _) ↦ absurd (cc (none, some))
+      | inr (was, _, _) ↦ limit-all (goes.4 ∙ ap limit (whole was on))
+    ],
+    λ on. elim how [
+      | inl (_, _, _, some, _, empty) ↦ (empty, λ none. cc (none, some))
+      | inr (was, _, same) ↦ absurd ((stale (sym same ∙ on)).1 was)
+    ]
+  )
 
 -- The track that was read is one of those before, unless it has no row or those that it has don't count.
 abbrev pub IsPassed : (old : Tracks) (before : List Track) → Type 0

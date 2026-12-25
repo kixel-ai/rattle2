@@ -5,8 +5,9 @@ use hls_grid::Timestamp;
 use hls_mpd::{self as mpd, Manifest};
 use hls_parts::Request;
 use hls_playlist::{Audio, Kind, Video, master};
-use hls_rendition::{Epoch, Size, Source};
+use hls_rendition::{Epoch, Recording, Size, Source};
 
+use crate::clock::Clock;
 use crate::rendition::{Rendition, Served};
 
 /// Part of a URL that needs no escaping. `None` for text with anything but ASCII letters, digits, `-` and `_`.
@@ -57,9 +58,59 @@ pub fn request(segment: u64, part: Option<u64>, epoch: Epoch) -> Request {
 }
 
 /// The same for a segment as the DASH manifest names it: by its start in milliseconds.
-pub fn groups_at<'a>(rendition: &'a Rendition, tag: &[u8], millis: u64) -> Option<(u64, &'a [u64])> {
-    let segment = rendition.segment_at(tag, millis)?;
-    groups(rendition, tag, segment)
+pub fn groups_at<'a>(rendition: &'a Rendition, tag: &[u8], millis: u64) -> Option<(u64, &'a [u64])>
+    ensures { specs.FetchesAt tag.now millis (specs.entries rendition.now.tracks) result }
+{
+    let it = rendition.segment_at(tag, millis)?;
+    Some((it.source().id, it.row.groups.starts()))
+}
+
+/// A segment that a recording found.
+#[derive(Clone, Copy, Drop)]
+pub struct Recorded<'a> {
+    pub segment: u64,
+    /// The `id` of the source to fetch from, and of the init segment that it needs.
+    pub source: u64,
+    /// What to fetch, as `groups` gives it. None for a gap, of which there is no media.
+    pub groups: &'a [u64],
+    /// Where the segment starts and ends, and where its media starts, in nanoseconds.
+    pub start: u128,
+    pub end: u128,
+    pub media: u128,
+    /// How many discontinuities came before it or start with it.
+    pub discontinuity: u64,
+    /// When it was, if there is a clock, in nanoseconds since 1970.
+    pub date: Option<u64>,
+}
+
+/// The segment that `Rendition::next` found.
+pub fn recorded<'a>(rendition: &'a Rendition, recording: &Recording, clock: Option<Clock>) -> Option<Recorded<'a>> {
+    let it = rendition.recorded(recording)?;
+    let row = it.row;
+    Some(Recorded {
+        segment: row.segment,
+        source: it.source().id,
+        groups: if row.is_gap() { &[] } else { row.groups.starts() },
+        start: row.start,
+        end: row.end,
+        media: row.media,
+        discontinuity: row.discontinuity,
+        date: match clock {
+            Some(clock) => clock.date(row.media),
+            None => None,
+        },
+    })
+}
+
+/// The recording has the segment that it found, so it goes on after that.
+pub fn emit(recording: &mut Recording) {
+    recording.emit();
+}
+
+/// The track no longer serves the segment that the recording found, so it goes on after that. False if it can't, as it began before
+/// the segment, and would omit it.
+pub fn skip(recording: &mut Recording) -> bool {
+    recording.skip()
 }
 
 /// The multivariant playlist. Its URLs are each video's, once for each group of audio, or without video each audio's.

@@ -35,6 +35,13 @@ impl Row {
         self.content.is_none()
     }
 
+    /// Whether its media starts at `millis` milliseconds, as the DASH manifest names it.
+    pub fn starts_at(&self, millis: u64) -> bool
+        ensures { result ≡ specs.starts_at millis self.now }
+    {
+        !self.is_gap() && self.media / 1_000_000 == millis as u128
+    }
+
     /// How long its `EXTINF` is.
     pub fn duration(&self) -> u128
         ensures { result ≡ self.now.end - self.now.start }
@@ -86,6 +93,7 @@ pub struct Listing {
     is_started: bool,
     before: Before,
     ghost fits: { before.discontinuity ≤ 18446744073709551615 },
+    ghost small: { before.start ≤ 18446744073709551615 },
 }
 
 impl Listing {

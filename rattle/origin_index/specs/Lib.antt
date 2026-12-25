@@ -1,0 +1,113 @@
+-- What the index has for each prefix.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.types use cmp-Reverse as Reverse
+from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, is_eq, nat_cmp
+from Rattle.kixel_net.specs.Path use text_cmp
+from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
+from Rattle.origin_index.types use index-Index as Index, index-Ranks as Ranks
+from Rattle.origin_route.specs.Pick use identity_cmp
+from Rattle.origin_route.specs.Rank use place, place_cmp
+pub from Rattle.origin_route.specs.Route use looks_up
+from Rattle.origin_route.specs.Route use any_is
+from Rattle.origin_route.types use rank-Place as Place, route-Route as Route
+pub from Rattle.std.specs.Collections.BTree use lookup, seen
+from Rattle.std.specs.Collections.BTree use BTreeMap, has
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+pub mod Lemmas
+
+abbrev pub Set : Type 0 → Type 0
+Set V = BTreeMap V (Unit {0})
+
+abbrev pub Ids : Type 0
+Ids = Set ℕ
+
+abbrev pub or_nobody : {V : Type 0} → Option (Set V) → Set V
+or_nobody None = []
+or_nobody (Some ids) = ids
+
+mod _ {K V : Type 0} (cmp : K → K → Ordering) (by : V → V → Ordering) where
+  -- Whether the id is under this key.
+  abbrev pub is_posted : BTreeMap K (Set V) → K → (id : V) → Bool
+  is_posted all key id = has (by id) (or_nobody (lookup (cmp key) all))
+
+  abbrev pub is_that : (key : K) (id : V) → (other : K) (it : V) → Bool
+  is_that key id other it = is_eq (cmp other key) && is_eq (by it id)
+
+  -- One more id is under a key, and all else is as it was.
+  abbrev pub IsPosted : (key : K) (id : V) → (old new : BTreeMap K (Set V)) → Type 0
+  IsPosted key id old new = (other : K) (it : V) → is_posted new other it ≡ (is_that key id other it || is_posted old other it)
+
+  abbrev pub IsUnposted : (key : K) (id : V) → (old new : BTreeMap K (Set V)) → Type 0
+  IsUnposted key id old new = (other : K) (it : V) → is_posted new other it ≡ (not (is_that key id other it) && is_posted old other it)
+
+-- ---- One prefix
+
+abbrev pub no_ranks : Ranks
+no_ranks = record { places = []; streams = record { ids = [] }; links = record { ids = [] }; runs = record { ids = [] } }
+
+-- Where a route stands for its own prefix.
+abbrev pub own_place : Route → Place
+own_place it = place it.prefix.text it
+
+abbrev pub is_placed : Ranks → Place → Bool
+is_placed it at = has (place_cmp at) it.places
+
+abbrev pub is_stream : Ranks → Identity → (id : ℕ) → Bool
+is_stream it identity id = is_posted identity_cmp nat_cmp it.streams.ids identity id
+
+abbrev pub is_linked : Ranks → (relay id : ℕ) → Bool
+is_linked it relay id = is_posted nat_cmp nat_cmp it.links.ids relay id
+
+abbrev pub is_through : (relay : ℕ) → Route → Bool
+is_through relay it = eqb it.says.via relay || any_is relay it.says.hops
+
+-- An epoch and an id. The latest epoch comes first.
+abbrev pub Run : Type 0
+Run = Reverse ℕ × ℕ
+
+abbrev pub run_cmp : Run → Run → Ordering
+run_cmp one other = and_then (nat_cmp other.0.field-0 one.0.field-0) (and_then (nat_cmp one.1 other.1) Equal)
+
+abbrev pub own_run : Route → Run
+own_run it = (record { field-0 = it.says.epoch }, it.id)
+
+abbrev pub is_run : Ranks → Identity → Run → Bool
+is_run it identity run = is_posted identity_cmp run_cmp it.runs.ids identity run
+
+-- A route is there now, and all others are as they were.
+abbrev pub IsAdded : Route → (old new : Ranks) → Type 0
+IsAdded route old new =
+    ((at : Place) → is_placed new at ≡ (is_eq (place_cmp at (own_place route)) || is_placed old at))
+    × ((identity : Identity) (id : ℕ) → is_stream new identity id ≡ (is_that identity_cmp nat_cmp route.says.identity route.id identity id || is_stream old identity id))
+    × ((relay id : ℕ) → is_linked new relay id ≡ ((is_through relay route && is_eq (nat_cmp id route.id)) || is_linked old relay id))
+    × ((identity : Identity) (run : Run) → is_run new identity run ≡ (is_that identity_cmp run_cmp route.says.identity (own_run route) identity run || is_run old identity run))
+
+abbrev pub IsRemoved : Route → (old new : Ranks) → Type 0
+IsRemoved route old new =
+    ((at : Place) → is_placed new at ≡ (not (is_eq (place_cmp at (own_place route))) && is_placed old at))
+    × ((identity : Identity) (id : ℕ) → is_stream new identity id ≡ (not (is_that identity_cmp nat_cmp route.says.identity route.id identity id) && is_stream old identity id))
+    × ((relay id : ℕ) → is_linked new relay id ≡ (not (is_through relay route && is_eq (nat_cmp id route.id)) && is_linked old relay id))
+    × ((identity : Identity) (run : Run) → is_run new identity run ≡ (not (is_that identity_cmp run_cmp route.says.identity (own_run route) identity run) && is_run old identity run))
+
+-- ---- All of them
+
+abbrev pub or_no_ranks : Option Ranks → Ranks
+or_no_ranks None = no_ranks
+or_no_ranks (Some it) = it
+
+abbrev pub ranks_at : Index → (text : List ℕ) → Ranks
+ranks_at it text = or_no_ranks (lookup (looks_up text) it.ranks)
+
+abbrev pub path_cmp : Path → Path → Ordering
+path_cmp one other = and_then (text_cmp one.text other.text) Equal
+
+-- Every other prefix has what it had.
+abbrev pub IsElsewhere : (text : List ℕ) → (old new : Index) → Type 0
+IsElsewhere text old new = (other : Path) → is_eq (path_cmp other (record { text = text })) ≡ false
+    → lookup (path_cmp other) new.ranks ≡ lookup (path_cmp other) old.ranks

@@ -1,0 +1,36 @@
+-- What is known of the streams stays right as more of them are.
+
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, tied
+from Rattle.core.specs.Traits.Cmp use is_eq
+from Rattle.kixel_net.types use identity-Identity as Identity
+from Rattle.origin_index.specs.Lemmas use changed
+from Rattle.origin_route.specs.Lemmas.Best use identity-total
+from Rattle.origin_route.specs.Lemmas.Streams use current-of, identity-is
+from Rattle.origin_route.specs.Pick use identity_cmp, is_current, is_of, is_running, is_same_identity, of, runs
+from Rattle.origin_route.types use pick-Runs as Runs, route-Route as Route
+from Rattle.origin_table.specs.Table use AreKnown
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, lookup
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub known-more : (all : List (RefValue Route)) (key : Identity) (old new : BTreeMap Identity Runs) → AreKnown all old
+    → Alters identity_cmp old new (identity_cmp key) (Some (key, runs (of all key))) (Some (runs (of all key))) → AreKnown all new
+known-more all key old new known alters identity found is it ours =
+    let now = changed identity-total key (Some (key, runs (of all key))) (Some (runs (of all key))) old new (λ _. refl) alters identity in
+    by_bool (is_eq (identity_cmp identity key))
+      (λ on.
+        let same = some-is (runs (of all key)) found (sym (now ∙ ap (λ on. cond on (Some (runs (of all key))) (lookup (identity_cmp identity) old)) on) ∙ is) in
+        ap (λ (it' : Runs). is_running it' it) (sym same)
+          ∙ current-of all key it (moved identity it (tied (identity_cmp identity key) on) ours))
+      (λ off. known identity found (sym (now ∙ ap (λ on. cond on (Some (runs (of all key))) (lookup (identity_cmp identity) old)) off) ∙ is) it ours)
+  where
+    some-is : (one other : Runs) → Some one ≡ Some other → one ≡ other
+    some-is one other is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+    moved : (identity : Identity) (it : Route) → identity_cmp identity key ≡ Rattle.core.specs.Traits.Cmp.Equal
+        → is_same_identity it.says.identity identity ≡ true → is_of key it ≡ true
+    moved identity it same ours =
+        identity-is it.says.identity key
+          ∙ ap is_eq (identity-total.congr it.says.identity identity key (tied (identity_cmp it.says.identity identity) (sym (identity-is it.says.identity identity) ∙ ours)) ∙ same)

@@ -86,6 +86,11 @@ rs-inspect *args:
 test-prove: toolchain
     quest gate rattle/test.sh
 
+# Test `snek` with Rattle on a crate that uses those of other repositories, which stand on this host.
+[group('test')]
+test-external: toolchain
+    quest gate rattle/test_external.sh
+
 # Test `just migrate` on small crates of Rust, and rattle/thiserror.
 [group('test')]
 test-migrate: toolchain

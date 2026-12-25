@@ -1,12 +1,13 @@
-//! Compares moq-net's origin, and its front by which a broadcast is served, with our translation of the port, on random scripts and in
-//! moq's own tests, or records what moq's do. `parity/words.rs` has what it is told. `moq-net/real.rs` and `origin.rs` make up scripts and
-//! do their steps with moq's own code, and the other files there run the port beside that.
+//! Compares moq-net's origin, its front by which a broadcast is served, and its resume by which a reader goes from one route to the next,
+//! with our translation of the port, on random scripts and in moq's own tests, or records what moq's do. `parity/words.rs` has what it is
+//! told. `moq-net/real.rs`, `origin.rs` and `resume.rs` make up scripts and do their steps with moq's own code, and the other files there
+//! run the port beside that.
 
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
 
-use moq_net::parity::{front, origin};
+use moq_net::parity::{front, origin, resume};
 
 #[path = "../../words.rs"]
 mod words;
@@ -143,17 +144,19 @@ fn hexadecimal(script: &[u8]) -> String {
 fn main() {
     let front: (Script, Real) = (front::script, front::real);
     let origin: (Script, Real) = (origin::script, origin::real);
+    let resume: (Script, Real) = (resume::script, resume::real);
     let (_, work) = words::asked();
     match work {
         Work::Compare(count) => {
             std::thread::scope(|scope| {
                 scope.spawn(|| compare("fronts", count, &mut Random(count), front));
                 scope.spawn(|| compare("origins", count, &mut Random(count + 1), origin));
+                scope.spawn(|| compare("resumes", count, &mut Random(count + 2), resume));
             });
             tests();
         }
         Work::Record => {
-            for (script, real) in [front, origin] {
+            for (script, real) in [front, origin, resume] {
                 let mut random = Random(1500);
                 for _ in 0..1500 {
                     let script = script(&mut |end| random.below(end));

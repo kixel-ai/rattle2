@@ -25,7 +25,7 @@ Decided 2026-12-25: ✅ replace Rattle's internal `RawMap` core (~12–15 primit
 - **Proven vs tested & checks:**
   - **Proven** by Rattle: every caller's MIR against `BTreeMap`'s contracts and the new `rattle/collections` test scripts. **Tested only:** the JS `RawMap` B-tree, comparator bridge, and cursor/iterator adapters.
   - Replay all recorded calls and random scripts of the extended `rattle/collections` (`u64`, `(i64, u64)`, `String`, multi-slot structs, nested maps, `Arc` values, swapped values) and all seven MoQ cores in Node, Bun, headless Chromium, and Node debug builds.
-  - Add differential and unit tests for the JS B-tree covering node splits, forward/backward iteration order, duplicate key overwrites returning old values, live `get_mut` slots for multi-slot values, inclusive/exclusive range bounds, `pop_first` rebalancing, and `Arc` value drop counts (without `mir2js/tests/planted.py`, deleted by [`delete-mutants`](/quest/m9/test-purge/delete-mutants.md)).
+  - Add differential and unit tests for the JS B-tree covering node splits, forward/backward iteration order, duplicate key overwrites returning old values, live `get_mut` slots for multi-slot values, inclusive/exclusive range bounds, `pop_first` rebalancing, and `Arc` value drop counts.
   - Run `mir2js/bench/maps.py` against `rust2`'s TS tree and report V8/Bun ns/entry and `moq_route`/`qmux`/`moq_track`/`moq_wire` gzipped size deltas in [`README.md`](/README.md).
 
 ## Related

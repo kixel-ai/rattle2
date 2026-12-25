@@ -150,7 +150,7 @@ impl Surface {
                 let found = paths.next();
                 if found.is_none_or(|it| {
                     let last = it.rsplit("::").next();
-                    plant!(last != Some(name), "crate-alias" => last.is_none())
+                    last != Some(name)
                 }) {
                     return Err(format!(
                         "`{name}` isn't the name of a public type of the crate"

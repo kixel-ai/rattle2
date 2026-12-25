@@ -5,7 +5,6 @@ use crate::describe::{differs, id_of};
 use crate::emit::{Emitter, array_type};
 use crate::form::Leaf;
 use rattle_ir::interface::Interface;
-use rattle_ir::plant;
 use rattle_ir::surface::{STRING, Surface};
 use rattle_ir::types::{Id, Result, Type};
 use std::collections::{BTreeMap, BTreeSet};
@@ -85,7 +84,7 @@ impl Shape {
         match self {
             Shape::Scalar(name) => name.clone(),
             Shape::String => STRING.into(),
-            Shape::Named(path) => plant!(path.clone(), "js-same-type" => last(path).into()),
+            Shape::Named(path) => path.clone(),
             Shape::Vec(_) => format!("Vec<{parts}>"),
             Shape::Option(_) => format!("Option<{parts}>"),
             Shape::Result(_) => format!("Result<{parts}>"),
@@ -109,7 +108,7 @@ impl Shape {
             Shape::String => return "RattleString".into(),
             Shape::Named(path) => {
                 let same = paths.iter().filter(|it| last(it) == last(path)).count();
-                return match plant!(same, "js-same-name" => 1) {
+                return match same {
                     1 => last(path).into(),
                     _ => path.replace("::", "_"),
                 };
@@ -190,7 +189,7 @@ impl Elements {
     pub fn ty(&mut self, emitter: &Emitter, surface: &Surface, id: Id) -> Result<String> {
         let shape = Shape::read(emitter, surface, id)?;
         let ty = shape.ty();
-        if plant!(!self.library.contains(&id), "js-any-vec" => false) {
+        if !self.library.contains(&id) {
             let own = (id, surface.clone(), shape);
             self.own.entry(ty.clone()).or_insert(own);
         }

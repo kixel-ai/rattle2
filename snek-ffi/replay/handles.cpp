@@ -1,7 +1,5 @@
 // What C++ may do with objects, borrows and threads that no recorded call does, and what it may not. That the C functions check
 // each call, handles.c tests.
-//
-// `leak`, `double` and `double-moved` make a mistake that AddressSanitizer has to see, or a test that passes with it says nothing.
 
 #include "boundary.hpp"
 #include "lent.hpp"
@@ -306,26 +304,14 @@ static void threads() {
 	std::thread([counter = std::move(counter)] { CHECK(counter.as_ref().add(2) == 3); }).join();
 }
 
-int main(int argc, char **argv) {
-	const std::string_view mode = argc == 2 ? argv[1] : "";
-	if (mode == "leak") {
-		CHECK(Journal::new_().c_release());
-	} else if (mode == "double") {
-		const Journal journal = Journal::new_();
-		(void)Journal(journal.c_raw());
-	} else if (mode == "double-moved") {
-		Bytes bytes = Bytes::zeroed(2);
-		(void)boundary::Event::new_data(std::move(bytes));
-		(void)Bytes(bytes.c_raw());
-	} else {
-		at = "moves", moves();
-		at = "stays", stays();
-		at = "holds", holds();
-		at = "lends", lends();
-		at = "borrows", borrows();
-		at = "alone", alone();
-		at = "values", values();
-		at = "callbacks", callbacks();
-		at = "threads", threads();
-	}
+int main(void) {
+	at = "moves", moves();
+	at = "stays", stays();
+	at = "holds", holds();
+	at = "lends", lends();
+	at = "borrows", borrows();
+	at = "alone", alone();
+	at = "values", values();
+	at = "callbacks", callbacks();
+	at = "threads", threads();
 }

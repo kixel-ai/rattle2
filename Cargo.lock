@@ -836,7 +836,6 @@ dependencies = [
 name = "mir2llvm"
 version = "0.0.0"
 dependencies = [
- "mir2llvm",
  "mir2rs",
  "rattle-ir",
  "serde_json",

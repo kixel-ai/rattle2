@@ -25,7 +25,7 @@ Non-goals: implementing WASM `simd128` kernels (handled by [`mir2llvm --target w
 - **Proven vs tested & checks:**
   - **Proven** by Rattle: the input MIR (and `mir/peers.txt` scalar-peer equivalence theorems). **Tested only:** scalar stdlib replacements, range summaries, inline fast-paths, and `(lo, hi)` loop lowering.
   - Replay all recorded calls for `varint`, `moq_mux_core`, `moq_auth`, `moq_wire`, `moq_route`, `qmux`, `slab`, `mir2js/tests/wide.mjs`, `bounds.mir`, and `programs.rs` in Node, Bun, Chromium, and Node debug builds, including caller-constructed `EditEntry` inputs with `>= 2^53` `Limbs64` fields.
-  - Add targeted differential and unit tests covering byte search boundary indices, ASCII `0x80` boundaries, `Repr::valid` bounds, export-parameter struct fields like `EditEntry.duration` not unsoundly narrowed from internal stores alone, signed/unsigned fast-path comparisons, and `(lo, hi)` multiply/add carry propagation (without `mir2js/tests/planted.py`, deleted by [`delete-mutants`](/quest/m9/test-purge/delete-mutants.md)).
+  - Add targeted differential and unit tests covering byte search boundary indices, ASCII `0x80` boundaries, `Repr::valid` bounds, export-parameter struct fields like `EditEntry.duration` not unsoundly narrowed from internal stores alone, signed/unsigned fast-path comparisons, and `(lo, hi)` multiply/add carry propagation.
   - Measure `just js-bench` (`varint::size`, `varint::value`, `varint::written`) and 4 KiB byte/`rbsp` scans in V8 and Bun and update [`README.md`](/README.md).
 
 ## Required

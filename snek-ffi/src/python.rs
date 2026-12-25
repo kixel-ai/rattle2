@@ -13,7 +13,6 @@ use crate::collect::with_parts;
 use crate::ir::{Access, Api, Arg, Form, Function, Mutability, Receiver, Type, Variant, each};
 use crate::name::snake;
 use crate::package::{Files, Library};
-use rattle_ir::plant;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -472,9 +471,8 @@ impl Writer<'_> {
             let member = member(v);
             let _ = write!(stub, "\t{member} = {number}\n{}", docstring(&v.docs, "\t"));
             let _ = write!(variants, "({}, {number}), ", c(&member));
-            let taken = plant!(number, "python-variant" => number ^ 1);
             let _ = write!(gives, "{own}::{} => {n}, ", ident(&v.name));
-            let _ = write!(takes, "{taken} => Ok({own}::{}), ", ident(&v.name));
+            let _ = write!(takes, "{number} => Ok({own}::{}), ", ident(&v.name));
         }
         let count = it.variants.len();
         let _ = writeln!(
@@ -778,7 +776,7 @@ impl Writer<'_> {
                 format!(
                     "rt::lent::<O{i}>({value}, {}, {})",
                     *m == Mutability::Mut,
-                    plant!(lender, "python-lender-lost" => "::std::ptr::null_mut()".to_string())
+                    lender
                 )
             }
             (Type::Object(_), _) => format!("{value}.give()"),
@@ -827,10 +825,7 @@ impl Writer<'_> {
             lines.push(format!("let l{n} = {lift}?;"));
         }
         let call = self.rust.call(function, owner, &name, &|arg| match arg {
-            Arg::Param(n) => match plant!(false, "python-argument-swap" => matches!(&params[..], [one, other] if one.ty == other.ty)) {
-                true => format!("l{}", 1 - n),
-                false => format!("l{n}"),
-            },
+            Arg::Param(n) => format!("l{n}"),
             _ => "l".into(),
         });
         let slots: Vec<(&Type, Option<Arg>)> = function.slots().collect();
@@ -865,13 +860,6 @@ impl Writer<'_> {
             "let out = {run}-> ::std::result::Result<_, rt::Status> {{\n\t\t{}\n\t\tOk({lowered})\n\t}}{end};\n\tlet out = rt::checked(AT, out)?;",
             call.before()
         ));
-        lines.push(plant!(String::new(), "python-freed-twice" => {
-            let all = params.iter().enumerate().filter_map(|(n, it)| match &it.ty {
-                Type::Object(i) => Some(format!("{}::free(l{n});", self.rust.holder(*i))),
-                _ => None,
-            });
-            all.collect()
-        }));
         let given = match is_whole {
             true => self.give(oks[0].0, oks[0].1, "it"),
             false => {
@@ -1000,8 +988,7 @@ pub extern "C" fn PyModExport__native() -> *mut rt::ffi::PySlot {{
 
 /// Whether a call neither runs foreign code nor waits, so that it can keep the GIL.
 fn is_leaf(function: &Function) -> bool {
-    let is_leaf = function.no_foreign_callback && function.no_block;
-    plant!(is_leaf, "always-leaf" => true)
+    function.no_foreign_callback && function.no_block
 }
 
 const STUB: &str = r#"

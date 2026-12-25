@@ -16,9 +16,6 @@
     deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
 )]
 
-#[macro_use]
-pub mod planted;
-
 pub mod arms;
 pub mod interface;
 mod join;

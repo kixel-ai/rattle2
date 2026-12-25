@@ -5,7 +5,6 @@ use crate::debug::{self, Scope as Written};
 use crate::emit::{Dispatch, Emitter, Method, Purpose};
 use crate::form::Form;
 use crate::once;
-use crate::planted;
 use crate::value::{self, Value};
 use rattle_ir::arms;
 use rattle_ir::layout::Layout;
@@ -204,8 +203,7 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
         let mut all = Vec::new();
         let known = written.parameters(types.len());
         for (index, it) in known.iter().enumerate() {
-            let next = &known[(index + 1) % known.len()].name;
-            let name = planted!(self.code.options, NextName => next, &it.name);
+            let name = &it.name;
             if name == "_" {
                 continue;
             }
@@ -1374,8 +1372,7 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
         let mut range = String::new();
         // All numbers aren't a range to LLVM.
         if self.code.trusts(is_on) && most - least + 1 < 1 << (8 * size) {
-            let short = planted!(self.code.options, ShortRange if most > least => 1, 0);
-            let end = (most + 1 - short) % (1 << (8 * size));
+            let end = (most + 1) % (1 << (8 * size));
             range = format!(", !range !{{{own} {least}, {own} {end}}}");
         }
         let tag = self
@@ -1485,8 +1482,6 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
             return Err("an index isn't a `usize` or an `isize`".into());
         }
         let size = self.emitter.layout(at.ty)?.size;
-        let count = planted!(self.code.options, Bounds
-            => self.code.value(format_args!("add i64 {count}, 1")), count);
         if size > 0 {
             at.pointer = self.code.value(format_args!(
                 "getelementptr [{size} x i8], ptr {}, i64 {count}",

@@ -5,7 +5,6 @@
 //! that never moves, and a store changes just what the MIR's store changes.
 
 use rattle_ir::layout::Width;
-use rattle_ir::plant;
 use rattle_ir::syntax::{Format, Int};
 use rattle_ir::types::{Id, Result, Type, Types};
 use std::collections::HashMap;
@@ -150,12 +149,10 @@ fn length_fields(types: &mut Types, path: &str, arguments: &[Id]) -> Result<&'st
     let has_size = types
         .layout(*element, Width::Bits64)
         .is_ok_and(|it| it.size > 0);
-    Ok(
-        match plant!(has_size && has_slots(types, *element)?, "js-length-of-nothing" => true) {
-            true => fields,
-            false => &[],
-        },
-    )
+    Ok(match has_size && has_slots(types, *element)? {
+        true => fields,
+        false => &[],
+    })
 }
 
 /// Whether a value takes a slot. The form says so too, but that of a type that holds a `Vec` of itself never ends.

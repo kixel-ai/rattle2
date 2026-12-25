@@ -7,10 +7,10 @@
 //!   `slots` wants. The garbage collector does what `free` is for.
 //! - **`swap`** goes through a large value's bytes. Ours moves the value, as Rattle's does with a small one.
 
+use rattle_ir::parse;
 use rattle_ir::proof::hash_of;
 use rattle_ir::syntax::Program;
 use rattle_ir::types::Result;
-use rattle_ir::{parse, plant};
 use std::fmt::Debug;
 
 const TEXT: &str = include_str!("instead.mir");
@@ -98,10 +98,7 @@ fn check(path: &str, item: &impl Debug) -> Result<()> {
 
 /// Puts ours in the place of Rattle's, where a program has those.
 pub fn put(program: &mut Program) -> Result<()> {
-    // Some of a node's keys and values that move over each other in the wrong direction.
-    let text =
-        plant!(TEXT.to_string(), "js-shift" => TEXT.replace("(_11, _10, _9)", "(_10, _11, _9)"));
-    let ours = parse::parse(&text)?;
+    let ours = parse::parse(TEXT)?;
     for (path, own) in &program.functions {
         if path.starts_with(OF_BLOCK) || ours.functions.contains_key(path) {
             check(path, own)?;

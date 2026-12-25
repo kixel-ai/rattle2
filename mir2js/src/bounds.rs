@@ -22,7 +22,6 @@ use crate::emit::Emitter;
 use crate::flow::{Flow, in_vector};
 use crate::form::{Form, Leaf, Part};
 use crate::range::{self, Range, SAFE};
-use rattle_ir::plant;
 use rattle_ir::syntax::*;
 use rattle_ir::types::{Environment, Held, Id, Result, Type, lookup};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -125,10 +124,7 @@ pub fn find(
             }
             let (all, times) = given.entry(callee.clone()).or_default();
             let mut next = all.clone();
-            join_all(
-                &mut next,
-                plant!(&ranges, "js-first-caller" => if is_new { &ranges } else { all }),
-            );
+            join_all(&mut next, &ranges);
             if *times > PATIENCE {
                 for (own, next) in all.iter().zip(&mut next) {
                     *next = own.widen(*next);
@@ -688,16 +684,8 @@ impl Walk<'_, '_, '_, '_> {
                     return Err("a condition isn't a `bool`".into());
                 };
                 let mut other = state.clone();
-                self.holds(
-                    &mut state,
-                    is_true,
-                    plant!(true, "js-other-branch" => false),
-                );
-                self.holds(
-                    &mut other,
-                    is_true,
-                    plant!(false, "js-other-branch" => true),
-                );
+                self.holds(&mut state, is_true, true);
+                self.holds(&mut other, is_true, false);
                 let after = self.statements(on_true, Some(state))?;
                 let other = self.statements(on_false, Some(other))?;
                 return Ok(self.join(at, false, false, after, other));
@@ -736,9 +724,6 @@ impl Walk<'_, '_, '_, '_> {
                     let end = self.statements(body, Some(head.clone()))?;
                     let exits = self.scopes.pop().and_then(|it| it.1);
                     let again = self.join(at, false, false, end, exits);
-                    if plant!(false, "js-one-round" => true) {
-                        break;
-                    }
                     let is_long = round >= PATIENCE;
                     let next = self.join(at, true, is_long, Some(head), again);
                     head = next.ok_or("a loop has no start")?;
@@ -1170,13 +1155,7 @@ impl Walk<'_, '_, '_, '_> {
         let (x, y) = (self.range(state, a), self.range(state, b));
         let range = match op {
             Binary::Shl(_) | Binary::Shr(_) => range::shift(op, int, x, y),
-            _ => {
-                let exact = range::binary(op, int, x, y);
-                plant!(exact, "js-sum-of-any" => match op {
-                    Binary::Add(Mode::Strict) if exact.greatest > SAFE => Range::new(0, SAFE),
-                    _ => exact,
-                })
-            }
+            _ => range::binary(op, int, x, y),
         };
         let value = self.result(state, of, 0, range);
         let test = match op {

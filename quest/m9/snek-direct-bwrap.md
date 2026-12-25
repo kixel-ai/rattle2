@@ -20,7 +20,7 @@ Decided 2026-12-25: ✅ exec `bwrap` directly from `snek` for `--sealed` steps w
   - Document the one-time cache-key bump explicitly in the PR; [standalone `snek`](/quest/m9/graduate/snek-standalone.md) uses this exact same sealed-spec key rule so the one-time re-prove is not paid twice.
 - **Verification (tested, not proven):**
   - Test concurrent cold/warm `ld.so.cache` startup across parallel isolated fixtures without overloading host CPUs, confirming zero `No such file or directory` bind failures.
-  - Verify a host-launcher-only edit (or an edit to interactive `rattle/sandbox.sh`) does not change `Sandbox::digest`, while changing `step.sh`, `root`, `ld.so.cache` bytes, or any sealed mount/env entry invalidates the key (with unit/integration tests in `snek`; `snek/planted.py` is deleted by [`delete-mutants`](/quest/m9/test-purge/delete-mutants.md)).
+  - Verify a host-launcher-only edit (or an edit to interactive `rattle/sandbox.sh`) does not change `Sandbox::digest`, while changing `step.sh`, `root`, `ld.so.cache` bytes, or any sealed mount/env entry invalidates the key (with unit/integration tests in `snek`).
   - Run `rattle/test.sh` and measure per-step sandbox startup latency before vs after.
 
 ## Closes

@@ -4,7 +4,6 @@
 //! the same if they have the same text up to the names of functions that are the same. So these names are all that can differ, and
 //! it starts with all of one text in one class, and splits a class while two in there call functions of two classes.
 
-use rattle_ir::plant;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::ops::Range;
@@ -83,8 +82,7 @@ pub fn fold(functions: &[Written]) -> (String, HashMap<String, String>) {
             let number = split.len();
             next.push(*split.entry((*own, calls)).or_insert(number));
         }
-        let is_done = plant!(split.len() == count, "js-fold" => true);
-        if is_done {
+        if split.len() == count {
             break;
         }
         count = split.len();

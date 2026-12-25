@@ -23,7 +23,7 @@ license: Apache-2.0
 >
 > **Low-level & non-advertised features:** read [references/features.md](references/features.md) before adding a `Mutex`, `unsafe`, or foreign glue — it is the single reference for atomics (`Atomic<T>`, `KeyedOnce`/`SetOnce`/`TakeOnce`, `AtomicInvariant`), `specs/Allows.antt` OOM-abort freedom, allocators, slice/bulk/math helpers, proof modularity, and native-only `asm fn`/linear `Future`s/`std::os::linux`, with exact paths, caveats, and `mir2rs` support.
 >
-> **No proof-contract mutant runners here:** ignore the vendored "break the body on purpose" line below; rely on Rattle's proofs and differential parity tests instead (keep translator negative tests such as `mir2rs/tests/planted.py`).
+> **No proof-contract mutant runners here:** ignore the vendored "break the body on purpose" line below; rely on Rattle's proofs and differential parity tests instead.
 
 Rattle looks like Rust, but contracts and proofs are written in AnTT, a proof assistant like Agda. Paths here start at the root of Rattle's repository, which holds `rattle/` and `antt/`. From another Bazel module, the `local_path_override` in `MODULE.bazel` names the `rattle/` folder.
 

@@ -31,8 +31,6 @@ mod library;
 mod lines;
 mod module;
 mod ops;
-#[cfg(feature = "planted")]
-mod planted;
 mod range;
 mod runtime;
 mod shell;

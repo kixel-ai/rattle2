@@ -4,7 +4,6 @@
 mod attempt;
 mod checkout;
 mod miri;
-mod mistakes;
 mod passes;
 mod process;
 mod scratch;
@@ -24,7 +23,7 @@ use snek::testing::targets::{Host, INTERPRETER, TOOLS, Target, Tool, choose, nam
 use snek::testing::workspace::TRANSLATOR;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::thread;
@@ -40,9 +39,6 @@ pub struct Words {
     /// Take no earlier pass, and record none
     #[arg(long, env = "RATTLE2_NO_CACHE", value_parser = clap::builder::FalseyValueParser::new())]
     pub no_cache: bool,
-    /// Answer the mistakes that mir2rs/tests/planted.py writes to stdin
-    #[arg(long, hide = true, conflicts_with_all = ["crates", "targets", "cargo"])]
-    mistakes: bool,
     /// Run Cargo with these arguments in this folder instead, as the one target does. No pass counts
     #[arg(last = true, value_name = "CARGO_ARGUMENT", conflicts_with = "crates")]
     pub cargo: Vec<OsString>,
@@ -307,16 +303,6 @@ pub fn run(words: &Words, caches: &Path) -> Result<ExitCode> {
         is_arm_linux: host.arch == "aarch64" && host.os == "linux",
         lanes: cpus.div_euclid(8).max(2),
     };
-    if words.mistakes {
-        let mut asked = String::new();
-        std::io::stdin().read_to_string(&mut asked)?;
-        let asked = serde_json::from_str(&asked).context("these aren't planted.py's mistakes")?;
-        let answer = mistakes::answer(&tester, &passes, &host, &asked, translators)?;
-        passes.forget();
-        serde_json::to_writer(std::io::stdout().lock(), &answer)?;
-        return Ok(ExitCode::SUCCESS);
-    }
-
     if !chosen.skipped.is_empty() {
         let skipped = chosen
             .skipped

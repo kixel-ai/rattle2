@@ -48,7 +48,7 @@ pub fn engine_cases(script: &[u8]) -> u64 {
                     // As after an `I_PCM`, at the next byte.
                     Terminated::End(consumed) => {
                         hash.add(consumed);
-                        let at = (consumed / 8 + 1).min(data.len() as u64) as usize;
+                        let at = consumed.div_ceil(8).min(data.len() as u64) as usize;
                         let Some(next) = Engine::start(data, at) else {
                             return hash.0;
                         };

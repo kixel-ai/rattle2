@@ -16,3 +16,5 @@ for index in range(150):
     size = random.choice([0, 1, 2, 7, 8, 9, 20, 60, 120])
     data = random.choice([random.randbytes(size), bytes(size), b"\xfd" * size])
     print(bytes([count, *steps, *contexts, *data]).hex())
+# Seven bypass bins and an end at bit 16, so that the next engine starts at byte 2 and skips none.
+print(bytes([8, *[5] * 7, 7, *bytes(16), 0x01, 0xFC, 0x00, 0x80, 0x00, 0x00]).hex())

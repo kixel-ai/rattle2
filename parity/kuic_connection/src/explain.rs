@@ -68,6 +68,7 @@ fn show(
     same: usize,
 ) {
     println!("{name}:");
+    let all = std::env::var_os("ALL").is_some();
     let last = marks.partition_point(|&(at, _)| at <= same);
     for index in last.saturating_sub(before)..marks.len().min(last + 4) {
         let (from, mark) = marks[index];
@@ -75,7 +76,7 @@ fn show(
         let shown: Vec<String> = words[from..to]
             .iter()
             .enumerate()
-            .filter(|(at, _)| *at < 70 || (from + at).abs_diff(same) < 20 || from + at + 40 >= to)
+            .filter(|(at, _)| all || *at < 70 || (from + at).abs_diff(same) < 20 || from + at + 40 >= to)
             .map(|(at, word)| match from + at == same {
                 true => format!("[{at}:]>>{word}<<"),
                 false => word.to_string(),

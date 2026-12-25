@@ -80,6 +80,14 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace connection/mod.rs $'\t\ttrace!("executing key update");\n' $'\t\ttrace!("executing key update");\n\t\tself.rng.phase_start = self.paths[R::ZERO].spaces.data.next_packet_number;\n'
 	# The port closes in time to seal that with the same key.
 	replace connection/packet_builder.rs $'\t\t// Only a space with keys sends, which no discard has freed\n' $'\t\tif !conn.state.is_closed() && super::edge::is_last_seal(conn, space_id) {\n\t\t\tsuper::edge::differs("a key has no seal left but that of a close");\n\t\t}\n\n\t\t// Only a space with keys sends, which no discard has freed\n'
+	# The streams are of a later moq, by which a stream that starts with less than its window gets the rest only once its reader took some.
+	replace connection/streams/recv.rs '(diff >= threshold || short)' '(diff >= threshold && (self.window.is_some() || taken >= self.sent_max_stream_data / 8) || short)'
+	# A datagram from another address doesn't change when a packet to this one counts as lost.
+	replace connection/mod.rs $'\t\tself.end_datagram(now, path, was_anti_amplification_blocked);\n\t\tNone' $'\t\tself.end_datagram(now, path, was_anti_amplification_blocked && credited);\n\t\tNone'
+	# Handshake data that waits to go again needs no PING with it.
+	replace connection/mod.rs $'\t\tlet any = !recovered.is_empty();\n\t\tspaces::queue_crypto(&mut space.pending.crypto, recovered);\n\t\tany\n' $'\t\tspaces::queue_crypto(&mut space.pending.crypto, recovered);\n\t\t!space.pending.crypto.is_empty()\n'
+	# A packet from another address than the server's isn't kept for later keys, and nobody answers it.
+	replace connection/mod.rs $'\t\t\t// The ServerHello may be lost instead of delayed, even when the buffer is full.\n' $'\t\t\tif remote != self.paths[path].data.remote {\n\t\t\t\treturn Step::Next;\n\t\t\t}\n\t\t\t// The ServerHello may be lost instead of delayed, even when the buffer is full.\n'
 	# A datagram is one read, however many packets it has.
 	replace connection/mod.rs $'\t\tself.stats.udp_rx.ios += 1;\n' ''
 	replace connection/mod.rs $'\t\tself.stats.udp_rx.datagrams += 1;\n' $'\t\tself.stats.udp_rx.datagrams += 1;\n\t\tself.stats.udp_rx.ios += 1;\n'

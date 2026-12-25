@@ -91,6 +91,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
             None => None,
         };
         self.discard_initial(now, packets, window, frequency);
+        if let Some(numbers) = self.route.path.spaces.get_mut(SpaceId::Initial) {
+            // The first message asks too.
+            numbers.ping_pending = false;
+        }
         self.route.ids.name(cid);
         self.start(&cid, session);
         if let (Some(hello), Some(initial)) = (hello, packets.get_mut(SpaceId::Initial)) {

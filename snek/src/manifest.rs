@@ -227,6 +227,9 @@ pub struct C {
     /// The types of ours that C only has the address of.
     #[serde(default)]
     pub handles: BTreeSet<String>,
+    /// The types of ours that are one address, which C has as that.
+    #[serde(default)]
+    pub pointers: BTreeSet<String>,
     /// The C files in the crate's folder that are part of the library, such as those with the imports.
     #[serde(default)]
     pub sources: Vec<String>,

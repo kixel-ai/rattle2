@@ -46,12 +46,12 @@ pub(crate) fn full<T>(value: T) -> Slot<T>
     slot
 }
 
-/// A node that lends nothing, and what the object needs that takes it.
+/// A node that lends nothing, and what the object needs that takes it. The gate tells what the link's other half counts.
 #[derive(Drop)]
 pub(crate) struct Free {
     pub(crate) node: &'static Node,
     pub(crate) link: Half,
-    ghost fits: { specs.nodes.IsLink node.now link 0 },
+    ghost fits: { link.name ≡ node.now.link },
 }
 
 /// The nodes that lent a value before. A node's memory stays a node's, since borrows of that value may still name it.

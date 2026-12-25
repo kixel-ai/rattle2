@@ -371,3 +371,13 @@ fn an_oracle_that_makes_no_sense_is_refused() {
     let text = "[oracle]\nharness = \"/etc\"\ncheckout = \"moq.wire\"";
     assert!(refused(text).contains("/etc"));
 }
+
+#[test]
+fn a_library_lists_its_handles_and_pointers() {
+    let read = |text: &str| toml::from_str::<Entry>(text);
+    let entry =
+        read("[c]\nhandles = [\"a::Held\"]\npointers = [\"a::Handle\"]\nexports = {}").unwrap();
+    let c = entry.c.unwrap();
+    assert!(c.handles.contains("a::Held") && c.pointers.contains("a::Handle"));
+    assert!(read("[c]\npointer = [\"a::Handle\"]\nexports = {}").is_err());
+}

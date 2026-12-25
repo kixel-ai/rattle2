@@ -29,5 +29,5 @@ macro_rules! agree {
 }
 
 agree! {
-    claims_cases text_cases grant_cases wire_cases lease_cases leaf_cases
+    claims_cases text_cases grant_cases wire_cases lease_cases
 }

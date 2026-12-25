@@ -158,19 +158,6 @@ mir2wasm-bugs: toolchain
 cpython-bugs: toolchain
     quest gate python3 -I rattle/cpython_bytes/bugs.py
 
-# Compile the leaves in wasm2lean to WebAssembly, or only these, and check the Lean proofs about those bytes. Only azure-x64
-# and azure-arm may run Lean.
-[group('spikes')]
-wasm2lean *leaves:
-    wasm2lean/toolchain.sh
-    quest gate wasm2lean/leaves.sh {{ leaves }}
-
-# Check that each proof fails when `mir2rs` gets one comparison wrong, and that the claim is then proven wrong.
-[group('spikes')]
-wasm2lean-bugs *leaves:
-    wasm2lean/toolchain.sh
-    quest gate wasm2lean/leaves.sh --planted {{ leaves }}
-
 # Compare rattle/mir2wasm with `mir2rs`, rustc and LLVM: how fast each compiles, and how large and how fast its modules are.
 [group('bench')]
 mir2wasm-bench: toolchain

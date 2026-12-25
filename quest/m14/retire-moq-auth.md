@@ -31,7 +31,6 @@ Steps once [moq-dev/moq#13783](https://github.com/moq-dev/moq/issues/13783) land
 ## Related
 
 - [Retire kodecs_h265 and rbsp shadow ports after kodecs graduation](/quest/m9/graduate/retire-kodecs-h265.md) - Vertical Slice #1 preceding `moq_auth`
-- [Delete wasm2lean and fix README provenance](/quest/m12/delete-wasm2lean.md) - retires `wasm2lean/` before `moq_auth` graduates
 
 ## Hosts
 

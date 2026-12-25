@@ -451,6 +451,7 @@ dependencies = [
  "rand",
  "serde",
  "thiserror",
+ "tracing",
 ]
 
 [[package]]

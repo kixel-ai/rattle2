@@ -1,4 +1,4 @@
-//! moq-net's messages for moq-lite, and its SETUP for either protocol.
+//! moq-net's messages for moq-lite.
 
 #![total]
 
@@ -9,7 +9,6 @@ mod datagram;
 mod fetch;
 mod goaway;
 mod group;
-pub mod handshake;
 mod identity;
 pub mod ietf;
 mod info;

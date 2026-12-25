@@ -1,0 +1,105 @@
+-- What a function's body keeps true of memory and of the stack.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2wasm.specs.Lower use align_up
+from Rattle.mir2wasm.specs.Means use Clear, Crowded, HasStack, Kept, Live, Mirrors, is_frame_align
+from Rattle.wasm.specs.Run use World
+from RattleMemory.Memory use Memory
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, false, false≢true, true, ◌||◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The caller's stack ends at `top`, and the function takes this much of it.
+pub record Stack (large most top frame : ℕ) : Type 0 where
+  pub aligned : top % 16 ≡ 0
+  pub rounded : frame % 16 ≡ 0
+  pub small : top < 2 ^ 32
+  pub inside : top ≤ large
+  pub room : 0 < frame → frame + 16 ≤ top
+  pub no_more : frame ≤ most
+
+-- With this much of the frame in use.
+pub record Framed (large top frame used : ℕ) (memory : Memory) (world : World) : Type 0 where
+  pub mirrors : Mirrors memory world
+  pub global : world.global ≡ top - frame
+  pub size : world.size ≡ large
+  pub clear : Clear memory 16 (top - used)
+
+pub kept-refl : (large top frame used : ℕ) (memory : Memory) (world : World) → Framed large top frame used memory world
+    → Kept large (top - frame) memory memory world
+kept-refl large top frame used memory world it =
+    record { mirrors = it.mirrors; global = it.global; size = it.size; live = λ address live. live }
+
+pub kept-trans : (large between stack : ℕ) (memory first second : Memory) (one two : World)
+    → Kept large between memory first one → Kept large stack first second two → Kept large stack memory second two
+kept-trans large between stack memory first second one two before after = record {
+  mirrors = after.mirrors;
+  global = after.global;
+  size = after.size;
+  live = λ address live. before.live address (after.live address live)
+}
+
+pub framed-after : (large top frame used : ℕ) (memory after : Memory) (world changed : World) → Framed large top frame used memory world
+    → Kept large (top - frame) memory after changed → Framed large top frame used after changed
+framed-after large top frame used memory after world changed before kept = record {
+  mirrors = kept.mirrors;
+  global = kept.global;
+  size = kept.size;
+  clear = λ address first past live. before.clear address first past (kept.live address live)
+}
+
+-- A callee's stack ends where this function's frame begins.
+pub has_stack : (large most top frame used : ℕ) (memory : Memory) (world : World) → Stack large most top frame
+    → Framed large top frame used memory world → used ≤ frame → HasStack memory world
+has_stack large most top frame used memory world stack framed within = record {
+  aligned = rw framed.global (omega (stack.aligned, stack.rounded, stack.room));
+  inside = omega (framed.global, framed.size, stack.inside);
+  small = omega (framed.global, stack.small);
+  clear = λ address first past live. framed.clear address first (omega (past, framed.global, within)) live
+}
+
+-- Too many calls for the callee's stack are too many for the caller's.
+pub crowded : (most fewer top frame global : ℕ) → frame ≤ most → global ≡ top - frame → Crowded most fewer global
+    → Crowded most (suc fewer) top
+crowded most fewer top frame global small is (some_room , full) = (some_room, more)
+  where
+    next : suc (suc fewer) * most ≡ most + suc fewer * most
+    next = grind
+
+    more : top < 16 + suc (suc fewer) * most
+    more = omega (next, full, is, small)
+
+-- Where the stack is doesn't matter to a block.
+pub mirrors-global : (memory : Memory) (world : World) (global : ℕ) → Mirrors memory world → Mirrors memory (record world { global = global })
+mirrors-global memory world global it =
+    record { small = it.small; bytes = it.bytes; inside = it.inside; same = it.same; apart = it.apart }
+
+-- ---- A variable of the frame
+
+by_align : (P : ℕ → Type 0) (align : ℕ) → is_frame_align align ≡ true → P 1 → P 2 → P 4 → P 8 → P 16 → P align
+by_align P align is one two four eight sixteen = by_tests (eqb align 1) (eqb align 2) (eqb align 4) (eqb align 8) (eqb align 16) refl refl refl refl refl is
+  where
+    at : (n : ℕ) → P n → eqb align n ≡ true → P align
+    at n p same = subst P (sym ((eqb-eq-true_iff align n).0 same)) p
+
+    by_tests : (a b c d e : Bool) → eqb align 1 ≡ a → eqb align 2 ≡ b → eqb align 4 ≡ c → eqb align 8 ≡ d → eqb align 16 ≡ e
+        → a || (b || (c || (d || e))) ≡ true → P align
+    by_tests true b c d e is_a is_b is_c is_d is_e is = at 1 one is_a
+    by_tests false true c d e is_a is_b is_c is_d is_e is = at 2 two is_b
+    by_tests false false true d e is_a is_b is_c is_d is_e is = at 4 four is_c
+    by_tests false false false true e is_a is_b is_c is_d is_e is = at 8 eight is_d
+    by_tests false false false false true is_a is_b is_c is_d is_e is = at 16 sixteen is_e
+    by_tests false false false false false is_a is_b is_c is_d is_e is = absurd (false≢true is)
+
+-- It is below what is in use, and is aligned.
+pub reserved : (align : ℕ) → is_frame_align align ≡ true → (top needed : ℕ) → top % 16 ≡ 0 → align_up needed align ≤ top
+    → (needed ≤ align_up needed align) × ((top - align_up needed align) % align ≡ 0)
+reserved align is =
+    by_align (λ align. (top needed : ℕ) → top % 16 ≡ 0 → align_up needed align ≤ top
+        → (needed ≤ align_up needed align) × ((top - align_up needed align) % align ≡ 0))
+      align is
+      (λ top needed aligned inside. (grind_qf, grind_qf))
+      (λ top needed aligned inside. (grind_qf, grind_qf))
+      (λ top needed aligned inside. (grind_qf, grind_qf))
+      (λ top needed aligned inside. (grind_qf, grind_qf))
+      (λ top needed aligned inside. (grind_qf, grind_qf))

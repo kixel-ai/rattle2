@@ -1,0 +1,16 @@
+-- What may be in flight.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_packets_out.types use gate-Allowance, gate-Beyond
+from RattleGenerated.Prelude use max, min, ◌+◌, ◌-◌, ◌^◌, ◌≡◌, ◌≤◌
+
+abbrev pub total : gate-Beyond → ℕ
+total it = it.loss_probe + it.keep_alive + it.acks
+
+-- What is in flight, and what may still go, is no more than the largest window that the controller gave, or than what was in flight at the
+-- start, but for the probes and the padded ACKs that are counted by name. Of what is in flight a path sees no more than 2^64 - 1 bytes.
+abbrev pub Covered : (start bytes : ℕ) → gate-Allowance → Type 0
+Covered start bytes it = min bytes (2 ^ 64 - 1) + it.left ≤ max start it.window + total it.beyond
+
+-- With so many bytes in flight, before and after, all that went is covered. No keep-alive probe is among it.
+unfoldable pub Spends : (before after : ℕ) (old new : gate-Allowance) → Type 0
+Spends before after old new = ((start : ℕ) → Covered start before old → Covered start after new) × (new.beyond.keep_alive ≡ old.beyond.keep_alive)

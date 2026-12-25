@@ -9,6 +9,10 @@ use crate::tail::{Gap, Tail};
 use rangemap::one_sided::at_or_after;
 use std::collections::{BTreeMap, VecDeque};
 
+/// The most gaps that a track keeps, as many runs as moq-net's `ledger::MAX_RUNS`. A group that comes late and a skip look at all
+/// of them, and a peer says how many there are.
+pub const GAPS_MAX: usize = 4096;
+
 /// What a track has for a key.
 #[derive(Clone, Copy)]
 pub enum Spot {
@@ -41,6 +45,8 @@ pub struct Timeline {
     first: Option<u64>,
     /// When the first group landed.
     began: u64,
+    /// Its key.
+    origin: u64,
     /// The newest key that it had, plus one. The next one may have to be later still, as `reach` says.
     newest: u64,
     /// No gap was opened before this.
@@ -56,12 +62,14 @@ pub struct Timeline {
 impl Timeline {
     #[total]
     pub fn new() -> Timeline {
-        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new(), first: None, began: 0, newest: 0, oldest: u64::MAX, ahead: None }
+        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new(), first: None, began: 0, origin: 0, newest: 0, oldest: u64::MAX, ahead: None }
     }
 
     #[inline]
     #[total]
-    pub fn groups(&self) -> &BTreeMap<u64, Id> {
+    pub fn groups(&self) -> &BTreeMap<u64, Id>
+        ensures { result.now ≡ self.now.groups }
+    {
         &self.groups
     }
 
@@ -76,6 +84,13 @@ impl Timeline {
     #[total]
     pub fn next(&self) -> u64 {
         self.newest
+    }
+
+    /// The key of the group that landed first. 0 if none did.
+    #[inline]
+    #[total]
+    pub fn origin(&self) -> u64 {
+        self.origin
     }
 
     #[inline]
@@ -128,6 +143,7 @@ impl Timeline {
         if next == 0 {
             self.first = Some(start.min(key));
             self.began = now;
+            self.origin = key;
         }
         self.tail.land(key + 1, woken);
         self.newest = key + 1;
@@ -151,11 +167,16 @@ impl Timeline {
         Landed::Newest { leaves_gap }
     }
 
-    /// The groups from `from` to before `end` never come. Those who wait for one are woken.
+    /// The groups from `from` to before `end` never come. Those who wait for one are woken. Saying it `again` does nothing.
     #[total]
     pub fn skip(&mut self, from: u64, end: u64, woken: &mut Vec<u64>)
         requires { from < end }
         ensures { self.new.groups ≡ self.old.groups }
+        ensures past { specs.Past from (end - 1) self.new.gaps }
+        ensures again {
+            end ≤ self.old.tail.next → specs.Past from (end - 1) self.old.gaps
+                → (self.new.gaps ≡ self.old.gaps) × (self.new.tail ≡ self.old.tail) × (woken.new ≡ woken.old)
+        }
     {
         if !self.gaps.is_empty() {
             self.close_gaps(from, end - 1, woken);
@@ -204,6 +225,7 @@ impl Timeline {
     pub fn close_gaps(&mut self, from: u64, to: u64, woken: &mut Vec<u64>)
         ensures out { specs.Past from to self.new.gaps }
         ensures same { (self.new.groups ≡ self.old.groups) × (self.new.tail ≡ self.old.tail) }
+        ensures idle { specs.Past from to self.old.gaps → (self.new.gaps ≡ self.old.gaps) × (woken.new ≡ woken.old) }
     {
         let mut kept = VecDeque::new();
         'gaps: while let Some(gap) = self.gaps.pop_front() {
@@ -269,6 +291,17 @@ impl Timeline {
                 true
             }
             None => false,
+        }
+    }
+
+    /// Gives up on the gaps that are there for the longest until few enough are left.
+    #[inline]
+    #[total]
+    pub fn trim(&mut self, woken: &mut Vec<u64>)
+        ensures { length self.new.gaps ≤ types.timeline-GAPS_MAX }
+    {
+        'gaps: while self.gaps.len() > GAPS_MAX {
+            self.pop_gap(woken);
         }
     }
 
@@ -431,7 +464,7 @@ impl Timeline {
     #[total]
     pub fn end_of(mut self, woken: &mut Vec<u64>) {
         self.finish(woken);
-        let Timeline { groups: _, tail, gaps, first: _, began: _, newest: _, oldest: _, ahead: _ } = self;
+        let Timeline { groups: _, tail, gaps, first: _, began: _, origin: _, newest: _, oldest: _, ahead: _ } = self;
         tail.end_of(woken);
         gaps.destroy_empty();
     }

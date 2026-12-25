@@ -78,7 +78,12 @@ impl Engine {
         let budget = Moment::at(budget);
         let reader = Reader { track, next, end, budget, group: None, position: 0, parked: None, asks: None, record };
         match self.readers.insert(reader) {
-            Ok(id) => Some(id),
+            Ok(id) => {
+                if let Some(it) = self.tracks.get_mut(track) {
+                    it.readers = it.readers.saturating_add(1);
+                }
+                Some(id)
+            }
             Err(reader) => {
                 self.end_reader(reader);
                 None
@@ -103,6 +108,9 @@ impl Engine {
         self.record(reader, 0);
         if let Some(it) = self.readers.take(reader) {
             self.free_writers(it.track, reader.slot(), 0, 0);
+            if let Some(track) = self.tracks.get_mut(it.track) {
+                track.readers = track.readers.saturating_sub(1);
+            }
             self.end_reader(it);
         }
     }
@@ -136,7 +144,7 @@ impl Engine {
     /// Whether the reader's token is still there, so that another look would find nothing.
     #[inline]
     #[total]
-    fn is_parked(&self, track: Id, parked: Parked) -> bool {
+    pub(crate) fn is_parked(&self, track: Id, parked: Parked) -> bool {
         match parked.place {
             Place::Group(id) => match self.groups.get(id) {
                 Some(cached) => cached.group.epoch() == parked.ticket.epoch(),
@@ -155,7 +163,7 @@ impl Engine {
 
     /// Takes the reader's token back, if nothing woke it.
     #[total]
-    fn unpark(&mut self, reader: Id) {
+    pub(crate) fn unpark(&mut self, reader: Id) {
         self.untie(reader);
         if let Some(it) = self.readers.get_mut(reader) {
             it.parked = None;

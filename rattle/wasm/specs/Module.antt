@@ -4,9 +4,9 @@
 -- Rules: https://webassembly.github.io/spec/core/valid/modules.html
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌, ◌<◌
-from Rattle.wasm.specs.Instr use Fits, Scope, Signed, Steps, encode_all, finish, list, start, val_code
+from Rattle.wasm.specs.Instr use Fits, Scope, Signed, Steps, encode_all, finish, flatten, start, val_code
 from Rattle.wasm.specs.Leb use signed, unsigned
-from Rattle.wasm.types use code-Instr as Instr, state-State as State,
+from Rattle.wasm.types use code-Instr as Instr, module-Function as Function, module-Module as Module, state-State as State,
     types-Export as Export, types-Signature as Signature, types-Val as Val
 from RattleIntegers.Integer use ℤ
 from RattleGenerated.Prelude use Err, Ok, Result
@@ -26,30 +26,13 @@ abbrev pub Unique : {A : Type 0} → List A → Type 0
 Unique [] = Unit
 Unique (it ∷ rest) = Each (λ other. it ≡ other → ⊥) rest × Unique rest
 
-pub record Function : Type 0 where
-  -- Its variables, which come after its parameters.
-  pub locals : List Val
-  -- Its instructions, without the `end` that comes last.
-  pub code : List Instr
-
-pub record Module : Type 0 where
-  -- Each function's, in order.
-  pub signatures : List Signature
-  pub functions : List Function
-  -- Of functions. Besides these, `memory` is the memory.
-  pub exports : List Export
-  -- How large the memory is at the start.
-  pub pages : ℕ
-  -- The global's first value.
-  pub global : ℤ
-
 -- ---- Which are valid
 
 abbrev pub IsFunction : (all : List Signature) → Signature → Function → Type 0
 IsFunction all type it =
     (length it.locals ≤ most)
-    × Each Fits it.code
-    × Steps (record { signatures = all; locals = type.params ++ it.locals; result = type.result }) it.code start finish
+    × Each Fits (flatten it.code)
+    × Steps (record { signatures = all; locals = type.params ++ it.locals; results = type.results }) (flatten it.code) start finish
 
 -- These functions have these signatures.
 abbrev pub AreFunctions : (all types : List Signature) → List Function → Type 0
@@ -94,7 +77,7 @@ abbrev pub val_bytes : Val → List ℕ
 val_bytes val = [ val_code val ]
 
 abbrev pub signature_bytes : Signature → List ℕ
-signature_bytes it = 0x60 ∷ vector val_bytes it.params ++ vector val_bytes (list it.result)
+signature_bytes it = 0x60 ∷ vector val_bytes it.params ++ vector val_bytes it.results
 
 -- Neighbors of one type may share an entry.
 abbrev pub ungroup : List (ℕ × Val) → List Val
@@ -112,7 +95,7 @@ abbrev pub IsBody : Function → List ℕ → Type 0
 IsBody it bytes =
     (locals : List ℕ)
     × AreLocals it.locals locals
-    × (let body = locals ++ encode_all it.code ++ [ 0x0b ] in (length body ≤ most) × (bytes ≡ sized body))
+    × (let body = locals ++ encode_all (flatten it.code) ++ [ 0x0b ] in (length body ≤ most) × (bytes ≡ sized body))
 
 abbrev pub AreBodies : List Function → List ℕ → Type 0
 AreBodies [] bytes = bytes ≡ []
@@ -165,14 +148,9 @@ Encodes it bytes =
 
 -- ---- What the crate promises
 
--- The bytes are a valid module with these functions and exports.
-abbrev pub IsModule :
-    List Signature → List Export → (pages : ℕ) (global : ℤ) → (bytes : List ℕ) → Type 0
-IsModule signatures exports pages global bytes =
-    (functions : List Function)
-    × (let it : Module = record {
-          signatures = signatures; functions = functions; exports = exports; pages = pages; global = global
-        } in Valid it × Encodes it bytes)
+-- The module is valid, and these are its bytes.
+abbrev pub IsModule : Module → (bytes : List ℕ) → Type 0
+IsModule it bytes = Valid it × Encodes it bytes
 
 abbrev pub Gives : {A E : Type 0} → (A → Type 0) → Result A E → Type 0
 Gives Is (Ok it) = Is it
@@ -180,21 +158,14 @@ Gives _ (Err _) = Unit
 
 -- The bytes are some valid module.
 abbrev pub IsWasm : List ℕ → Type 0
-IsWasm bytes = (it : Module) × Valid it × Encodes it bytes
+IsWasm bytes = (it : Module) × IsModule it bytes
 
 -- ---- What is known in between
 
--- These bytes are instructions that lead to this state.
-abbrev pub Runs : Scope → List ℕ → State → Type 0
-Runs scope bytes state = (code : List Instr) × (bytes ≡ encode_all code) × Each Fits code × Steps scope code start state
-
--- These bytes are the first of the functions.
-abbrev pub Written : List Signature → (count : ℕ) → List ℕ → Type 0
-Written signatures count bytes =
-    (functions : List Function)
-    × (count ≤ length signatures)
-    × AreFunctions signatures (take count signatures) functions
-    × AreBodies functions bytes
+-- The bytes of these instructions were written, and they are valid from one state to the other.
+abbrev pub Writes : Scope → List Instr → (before after : List ℕ) → (from to : State) → Type 0
+Writes scope code before after from to =
+    (after ≡ before ++ encode_all code) × Each Fits code × Steps scope code from to
 
 abbrev pub WritesSized : (bytes : List ℕ) → (before after : List ℕ) → Type 0
 WritesSized bytes before after = (length bytes ≤ most) × (after ≡ before ++ sized bytes)

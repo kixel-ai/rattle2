@@ -4,7 +4,7 @@ ghost { use Rattle.session_control.specs as ending };
 ghost { use Rattle.session_control.types as rights };
 
 use crate::session::{CONTROLS, Session};
-use crate::stream::{Notice, Role, Stream};
+use crate::stream::{News, Notice, Role, Stream};
 use kio::clock::Instant;
 use moq_coding::{SessionError, StreamError};
 use moq_ietf::Token as Credential;
@@ -17,8 +17,8 @@ use session_control::leave::Why;
 use session_control::present::Replied;
 use session_control::probe::{Ask, UNKNOWN};
 use session_parts::pipe::Pipe;
-use session_parts::read;
-use session_parts::talk::Once;
+use lite_parts::read;
+use lite_parts::talk::Once;
 use session_parts::timers::Alarm;
 use session_tracks::wire::VERSION;
 use std::time::Duration;
@@ -64,7 +64,7 @@ impl Session {
         let Some(stream) = self.streams.get_mut(id) else { return };
         if let Role::Answer(it) = &mut stream.role {
             if it.is_connection() && it.grant(rights, until) {
-                self.touch(id);
+                self.streams.touch(id);
             }
         }
     }
@@ -91,7 +91,7 @@ impl Session {
                     it.grant(rights, until);
                 }
             }
-            self.touch(id);
+            self.streams.touch(id);
         } else {
             self.expire_one(Source::Token(id));
         }
@@ -101,7 +101,7 @@ impl Session {
 
     /// Gives a token no rights any more. False if the peer presents it no more, or it was refused already.
     ///
-    /// What it alone gave is sent no more: [`Stream::bytes`] needs a permit of now, which `recheck` gives to what is still
+    /// What it alone gave is sent no more: [`Role::bytes`](crate::stream::Role::bytes) needs a permit of now, which `recheck` gives to what is still
     /// covered.
     pub fn refuse(&mut self, engine: &mut Engine, id: Id, code: u32, reason: &str) -> bool
         ensures { result ≡ true → ending.Without (rights.Token id) self.new.access.held }
@@ -122,7 +122,7 @@ impl Session {
                 it.refuse(code, reason);
             }
         }
-        self.touch(id);
+        self.streams.touch(id);
     }
 
     /// Takes the rights of a token away, if it has any.
@@ -166,23 +166,20 @@ impl Session {
         }
     }
 
-    /// The rights changed: ends the subscriptions of the peer that they don't cover any more, and gives the others a permit
-    /// that is current.
+    /// The rights changed: ends the subscriptions and listings of the peer that they don't cover any more, and gives the others
+    /// a permit that is current.
     fn recheck(&mut self, engine: &mut Engine)
         ensures keeps { specs.Keeps self.old self.new }
     {
         'publications: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             let Some(stream) = self.streams.get_mut(id) else { continue };
-            if !matches!(stream.role, Role::Publication(_)) {
-                continue;
-            }
-            let permit = match &stream.broadcast {
-                Some(it) => self.access.allows(it.as_str()),
-                None => None,
+            let held = match &mut stream.role {
+                Role::Publication(_, held) | Role::Listing(_, held) => held,
+                _ => continue,
             };
-            stream.permit = permit;
-            if permit.is_none() {
+            held.permit = self.access.allows(held.broadcast.as_str());
+            if held.permit.is_none() {
                 self.withdraw(engine, id, StreamError::Unauthorized);
             }
         }
@@ -190,17 +187,19 @@ impl Session {
             let Some(id) = self.streams.at(slot) else { continue };
             let publication = match self.streams.get(id) {
                 Some(stream) => match &stream.role {
-                    Role::GroupOut(it) => it.publication,
+                    Role::GroupOut(it, _) => it.publication,
                     _ => continue,
                 },
                 None => continue,
             };
             let permit = match self.streams.get(publication) {
-                Some(it) => it.permit,
-                None => None,
+                Some(Stream { role: Role::Publication(_, held), .. }) => held.permit,
+                _ => None,
             };
             if let Some(stream) = self.streams.get_mut(id) {
-                stream.permit = permit;
+                if let Role::GroupOut(_, it) = &mut stream.role {
+                    *it = permit;
+                }
             }
         }
     }
@@ -219,11 +218,11 @@ impl Session {
             }
             Presented::Token => {
                 if self.takes_tokens {
-                    stream.notice = Some(Notice::Token);
+                    stream.news = Some(News::Heard(Notice::Token));
                 } else {
                     it.refuse(SessionError::Unsupported.to_code(), "no tokens are taken");
                 }
-                self.touch(id);
+                self.streams.touch(id);
                 Ok(true)
             }
         }
@@ -237,7 +236,7 @@ impl Session {
             }
         }
         self.revoke(engine, id);
-        self.touch(id);
+        self.streams.touch(id);
     }
 
     /// Reads the peer's GOAWAY.
@@ -252,7 +251,7 @@ impl Session {
         self.leave.hear(msg.uri)?;
         *heard = true;
         stream.inbox.skip(count);
-        stream.notice = Some(Notice::Goaway);
+        stream.news = Some(News::Heard(Notice::Goaway));
         self.reroute();
         Ok(true)
     }
@@ -263,17 +262,18 @@ impl Session {
         let read: Option<(ReceivedSetup, usize)> = read::next(&stream.inbox, VERSION)?;
         let Some((msg, count)) = read else { return Ok(false) };
         stream.inbox.skip(count);
-        match stream.take() {
-            Role::SetupIn(_) => stream.put(Role::SetupIn(true)),
-            role => stream.put(role),
+        match stream.role.take() {
+            Role::SetupIn(_) => stream.role.put(Role::SetupIn(true)),
+            role => stream.role.put(role),
         }
         // Only a client says these.
         if self.leave.is_client() && (msg.role_present || msg.setup.path.is_some() || msg.setup.token.is_some()) {
             return Err(SessionError::ProtocolViolation);
         }
-        stream.notice = Some(Notice::Setup);
+        stream.news = Some(News::Heard(Notice::Setup));
         self.peer = Some(msg.setup);
         self.reroute();
+        self.meet_listings();
         self.try_ask(engine);
         Ok(true)
     }
@@ -295,7 +295,7 @@ impl Session {
     /// Presents a token until it is withdrawn, or the connection's own credential if it is empty. Gives its number. `None` if
     /// there are too many tokens or streams, it is too long, or the session is going away.
     pub fn present(&mut self, engine: &mut Engine, token: &[u8]) -> Option<u64> {
-        if self.is_closed || self.leave.is_going() || self.room(false, true) == 0 {
+        if self.is_closed || self.leave.is_going() || self.streams.room(false, true) == 0 {
             return None;
         }
         let number = self.credentials.add(token)?;
@@ -392,7 +392,7 @@ impl Session {
             once.finish();
         }
         self.regrant();
-        self.touch(id);
+        self.streams.touch(id);
         Ok(true)
     }
 
@@ -435,7 +435,7 @@ impl Session {
                 None => false,
             };
             if is_its {
-                self.touch(id);
+                self.streams.touch(id);
             }
         }
     }
@@ -482,7 +482,7 @@ impl Session {
     pub fn set_target(&mut self, target: Option<u64>) {
         self.target = target;
         if let Some(id) = self.ask {
-            self.touch(id);
+            self.streams.touch(id);
         }
     }
 
@@ -511,7 +511,7 @@ impl Session {
         if !self.wants_estimate || !is_known || self.ask.is_some() || self.has_no_estimate || self.leave.is_going() || self.is_closed {
             return;
         }
-        if self.room(false, true) == 0 {
+        if self.streams.room(false, true) == 0 {
             // Once one ended, it tries again.
             return;
         }
@@ -524,7 +524,7 @@ impl Session {
             self.ask = None;
             self.has_no_estimate = true;
             if let Some(stream) = self.streams.get_mut(id) {
-                stream.notice = Some(Notice::Estimate);
+                stream.news = Some(News::Heard(Notice::Estimate));
             }
         }
         self.cut(id, StreamError::Cancel);
@@ -575,7 +575,7 @@ impl Session {
     pub(crate) fn try_goaway(&mut self, engine: &mut Engine)
         ensures keeps { specs.Keeps self.old self.new }
     {
-        if self.is_closed || self.room(false, true) == 0 {
+        if self.is_closed || self.streams.room(false, true) == 0 {
             // Once one ended, it tries again.
             return;
         }
@@ -617,7 +617,7 @@ impl Session {
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             if let Some(stream) = self.streams.get(id) {
-                if matches!(stream.role, Role::Publication(_) | Role::GroupOut(_) | Role::InfoOut(_) | Role::Asked(_)) {
+                if matches!(stream.role, Role::Publication(_, _) | Role::GroupOut(_, _) | Role::InfoOut(_) | Role::Asked(_)) {
                     return true;
                 }
             }

@@ -1,0 +1,229 @@
+-- A struct, an enum or an array is made of its parts.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2wasm.crate.proofs.Expressions use chain
+from Rattle.mir2wasm.crate.proofs.Locals use sets_right
+from Rattle.mir2wasm.crate.proofs.Numbers use at, the
+from Rattle.mir2wasm.crate.proofs.Parts use each, is_none, only_variant, parts_of
+from Rattle.mir2wasm.crate.proofs.Slices use Same, cut-same, put, put-above, put-below, put-is, put-length, same-less, same-trans
+from Rattle.mir2wasm.crate.proofs.Values use both, holds-length, not_true
+from Rattle.mir2wasm.specs.Lower use
+    all_vals, constant, construct, count_of, element_of, field_sets, fields_of, leaves_of, narrowed, scalar_of, sets, val_of, vals_of, variants_of
+from Rattle.mir2wasm.specs.Means use
+    HoldAll, HoldElements, HoldFields, Holds, covers_construct, covers_parts, covers_type, covers_types, covers_variants, fields_fit, is_enum, parts_in, times, types_in
+from Rattle.mir2wasm.types use types-Field as FieldAt, types-Scalar as Scalar, types-Type as TypeAt
+use Rattle.wasm.specs.Run as wasm
+from Rattle.wasm.specs.Run use Calls, World, bits_of, goes, i32, steps
+from Rattle.wasm.types use LocalSet, code-Instr as Instr, types-Signature as Signature
+from RattleLanguage.Options use all, is_some
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value, Values, aggregate, next_value, no_values, to_values
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use
+    drop, drop-drop, get_elem?, length, length-append, length-drop, length-map, length-reverse, length-take_of_le, take, take-append-drop
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], append_assoc, reverse, reverse-append, reverse-reverse, ◌++◌, ◌∷◌
+from std.Option use Option, get_or, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (table : List TypeAt) where
+  pub fit-past : (fields : List FieldAt) (first past : ℕ) → fields_fit table first past fields ≡ true → first ≤ past
+  fit-past [] first past fit = (leb-eq-true_iff _ _).0 fit
+  fit-past (field ∷ fields) first past fit =
+      let (after, others) = both (leb first field.leaf) _ fit in
+      omega ((leb-eq-true_iff first field.leaf).0 after, fit-past fields (field.leaf + count_of table field.ty) past others)
+
+  -- The other variables may change.
+  pub hold-same : (fields : List FieldAt) (values : Values) (own other : List wasm.Value) (first past : ℕ)
+      → fields_fit table first past fields ≡ true → Same own other first past → HoldFields table fields values own → HoldFields table fields values other
+  hold-same [] no_values own other first past fit same hold = hold
+  hold-same [] (next_value _ _) own other first past fit same hold = absurd hold
+  hold-same (_ ∷ _) no_values own other first past fit same hold = absurd hold
+  hold-same (field ∷ fields) (next_value value values) own other first past fit same (holds , hold) =
+      let (after, others) = both (leb first field.leaf) _ fit in
+      let after = (leb-eq-true_iff first field.leaf).0 after in
+      let inside = fit-past fields (field.leaf + count_of table field.ty) past others in
+      (subst (Holds table field.ty value)
+          (cut-same own other field.leaf (count_of table field.ty) (same-less own other first past _ _ after inside same)) holds,
+        hold-same fields values own other (field.leaf + count_of table field.ty) past others
+          (same-less own other first past _ _ omega omega same) hold)
+
+  -- What takes values off the stack into some of a value's variables, but into none before `first`.
+  abbrev pub Sets : (before own after : List wasm.Value) (code : List Instr) (top : List wasm.Value) (first : ℕ)
+      (Good : List wasm.Value → Type 0) → Type 0
+  Sets before own after code top first Good =
+      (new : List wasm.Value) × (length new ≡ length own) × Same own new 0 first × Good new
+      × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+        → steps calls signatures code (at (before ++ (own ++ after)) (top ++ stack) world) ≡ goes (at (before ++ (new ++ after)) stack world))
+
+  pub put_right : (before own after : List wasm.Value) (leaf : ℕ) (held : List wasm.Value) → leaf + length held ≤ length own
+      → (calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+      → steps calls signatures (sets (length before + leaf) (length held)) (at (before ++ (own ++ after)) (reverse held ++ stack) world)
+        ≡ goes (at (before ++ (put leaf held own ++ after)) stack world)
+  put_right before own after leaf held inside calls signatures stack world =
+      let count = length held in
+      let old = take count (drop leaf own) in
+      let rest = drop (leaf + count) own in
+      let front = before ++ take leaf own in
+      let split : own ≡ take leaf own ++ (old ++ rest) =
+        sym (take-append-drop leaf own)
+        ∙ ap (take leaf own ++◌) (sym (take-append-drop count (drop leaf own)) ∙ ap (old ++◌) (drop-drop count leaf own)) in
+      let around : (middle : List wasm.Value)
+          → before ++ ((take leaf own ++ (middle ++ rest)) ++ after) ≡ front ++ (middle ++ (rest ++ after)) =
+        λ middle. simp (append_assoc) in
+      let whole : before ++ (own ++ after) ≡ front ++ (old ++ (rest ++ after)) = ap (λ own. before ++ (own ++ after)) split ∙ around old in
+      let first : length front ≡ length before + leaf =
+        omega (length-append before (take leaf own), length-take_of_le leaf own omega) in
+      let size : length old ≡ length (reverse held) =
+        length-take_of_le count (drop leaf own) (omega (length-drop leaf own, inside)) ∙ sym (length-reverse held) in
+      let does = sets_right calls signatures world (reverse held) old front (rest ++ after) stack size in
+      subst (λ (goal : ℕ × ℕ × List wasm.Value × List wasm.Value).
+          steps calls signatures (sets goal.0 goal.1) (at goal.2 (reverse held ++ stack) world) ≡ goes (at goal.3 stack world))
+        (λ i. (first i, length-reverse held i, sym whole i,
+          (ap (λ held. front ++ (held ++ (rest ++ after))) (reverse-reverse held) ∙ sym (around held)) i)) does
+
+  field_sets_right : (fields : List FieldAt) (values : List Value) (held before own after : List wasm.Value) (first past : ℕ)
+      → fields_fit table first past fields ≡ true → past ≤ length own → covers_types table (types_in fields) ≡ true
+      → HoldAll table (types_in fields) values held
+      → Sets before own after (field_sets table (length before) fields) (reverse held) first (HoldFields table fields (to_values values))
+  field_sets_right [] [] held before own after first past fit inside typed is =
+      (own, refl, λ i _ _. refl, tt, λ calls signatures stack world. ap (λ held. goes (at (before ++ (own ++ after)) (reverse held ++ stack) world)) is)
+  field_sets_right [] (_ ∷ _) held before own after first past fit inside typed hold = absurd hold
+  field_sets_right (_ ∷ _) [] held before own after first past fit inside typed hold = absurd hold
+  field_sets_right (field ∷ fields) (value ∷ values) held before own after first past fit inside typed (one , more , all , holds , hold) =
+      let (after_first, others) = both (leb first field.leaf) _ fit in
+      let after_first = (leb-eq-true_iff first field.leaf).0 after_first in
+      let (one_typed, others_typed) = both (covers_type table field.ty) _ typed in
+      let size : length one ≡ count_of table field.ty = holds-length table field.ty value one one_typed holds in
+      let ends = fit-past fields (field.leaf + count_of table field.ty) past others in
+      let (new, same_size, same, good, does) =
+        field_sets_right fields values more before own after (field.leaf + count_of table field.ty) past others inside others_typed hold in
+      let room : field.leaf + length one ≤ length new = omega (size, same_size, ends, inside) in
+      (put field.leaf one new, put-length field.leaf one new room ∙ same_size,
+        same-trans own new (put field.leaf one new) 0 first (same-less own new 0 _ 0 first omega omega same)
+          (same-less new (put field.leaf one new) 0 field.leaf 0 first omega after_first (put-below field.leaf one new room)),
+        (subst (Holds table field.ty value)
+            (sym (put-is field.leaf one new room) ∙ ap (λ count. take count (drop field.leaf (put field.leaf one new))) size) holds,
+          hold-same fields (to_values values) new (put field.leaf one new) (field.leaf + count_of table field.ty) past others
+            (subst (λ count. Same new (put field.leaf one new) (field.leaf + count) past) size (put-above field.leaf one new room past)) good),
+        λ calls signatures stack world.
+          let turned : reverse held ++ stack ≡ reverse more ++ (reverse one ++ stack) =
+            ap (λ held. reverse held ++ stack) all ∙ ap (◌++ stack) (reverse-append one more) ∙ append_assoc (reverse more) (reverse one) stack in
+          ap (λ stack. steps calls signatures (field_sets table (length before) (field ∷ fields)) (at (before ++ (own ++ after)) stack world)) turned
+          ∙ chain calls signatures (field_sets table (length before) fields) (sets (length before + field.leaf) (count_of table field.ty)) _ _ _
+            (does calls signatures (reverse one ++ stack) world)
+            (ap (λ count. steps calls signatures (sets (length before + field.leaf) count) (at (before ++ (new ++ after)) (reverse one ++ stack) world))
+                (sym size)
+              ∙ put_right before new after field.leaf one room calls signatures stack world))
+
+  -- What the elements of an array are.
+  hold_elements : (element count : ℕ) (values : List Value) (held : List wasm.Value) → HoldAll table (times count element) values held
+      → HoldElements table element count (to_values values) held
+  hold_elements element zero [] held is = is
+  hold_elements element zero (_ ∷ _) held hold = absurd hold
+  hold_elements element (suc count) [] held hold = absurd hold
+  hold_elements element (suc count) (value ∷ values) held (one , more , all , holds , hold) =
+      (one, more, all, holds, hold_elements element count values more hold)
+
+  no_scalar : (ty : ℕ) → covers_variants table ty ≡ true → scalar_of table ty ≡ none
+  no_scalar zero covered = absurd (false≢true covered)
+  no_scalar (suc ty) covered = is_none (scalar_of table (suc ty)) (not_true _ (both _ (not (is_some (scalar_of table (suc ty)))) covered).1)
+
+  -- A value of its parts, of which the last is on top.
+  pub construct_right : (ty variant : ℕ) (own_type : Concrete) (values : List Value) (held before own after : List wasm.Value)
+      → covers_construct table ty variant ≡ true → length own ≡ count_of table ty
+      → HoldAll table (parts_in table ty variant) values held → length held ≡ length (all_vals table (parts_in table ty variant))
+      → Sets before own after (construct table (length before) ty variant) (reverse held) 0 (Holds table ty (aggregate own_type variant (to_values values)))
+  construct_right ty variant own_type values held before own after covered size hold held_size =
+      by_element (element_of table ty) refl covered hold held_size
+    where
+      by_element : (found : Option (ℕ × ℕ)) → element_of table ty ≡ found
+          → elim found [
+            | some _ ↦ eqb variant 0 && covers_parts table ty && not (is_some (scalar_of table ty))
+            | none ↦
+                covers_variants table ty && is_some (get_elem? (variants_of table ty) variant)
+                && covers_types table (types_in (fields_of table ty variant))
+          ] ≡ true
+          → HoldAll table (elim found [ some (element , count) ↦ times count element | none ↦ types_in (fields_of table ty variant) ]) values held
+          → length held ≡ length (all_vals table (elim found [ some (element , count) ↦ times count element | none ↦ types_in (fields_of table ty variant) ]))
+          → Sets before own after (construct table (length before) ty variant) (reverse held) 0 (Holds table ty (aggregate own_type variant (to_values values)))
+      by_element (some (element , count)) is covered hold held_size =
+          let (others, scalar) = both (eqb variant 0 && covers_parts table ty) _ covered in
+          let (_, parts) = both (eqb variant 0) _ others in
+          let total : count_of table ty ≡ count * count_of table element = (eqb-eq-true_iff _ _).0 (rw is at parts) in
+          let held_size : length held ≡ count_of table ty = held_size ∙ all-times count element ∙ sym total in
+          (held, held_size ∙ sym size, λ i _ below. absurd (omega below),
+            (is_none (scalar_of table ty) (not_true _ scalar), held_size, rw is (hold_elements element count values held hold)),
+            λ calls signatures stack world.
+              rw is
+                (subst (λ (goal : ℕ × List wasm.Value).
+                    steps calls signatures (sets (length before) goal.0) (at (before ++ (own ++ after)) (reverse held ++ stack) world)
+                    ≡ goes (at (before ++ (goal.1 ++ after)) stack world))
+                  (λ i. ((length-reverse held ∙ held_size) i, reverse-reverse held i))
+                  (sets_right calls signatures world (reverse held) own before after stack (size ∙ sym held_size ∙ sym (length-reverse held)))))
+        where
+          all-times : (count element : ℕ) → length (all_vals table (times count element)) ≡ count * count_of table element
+          all-times zero element = omega
+          all-times (suc count) element =
+              length-append (vals_of table element) (all_vals table (times count element))
+              ∙ ap (◌+ length (all_vals table (times count element))) (length-map (leaves_of table element) val_of)
+              ∙ ap (count_of table element +◌) (all-times count element) ∙ omega
+      by_element none is covered hold held_size =
+          let (others, typed) = both (covers_variants table ty && is_some (get_elem? (variants_of table ty) variant)) _ covered in
+          let (variants, known) = both (covers_variants table ty) _ others in
+          let (_, few, fit) = parts_of table ty variants in
+          by_variant (get_elem? (variants_of table ty) variant) refl known few fit (no_scalar ty variants) typed hold
+        where
+          by_variant : (found : Option (List FieldAt)) → get_elem? (variants_of table ty) variant ≡ found → is_some found ≡ true
+              → length (variants_of table ty) < 2 ^ 32
+              → all (fields_fit table (cond (is_enum table ty) 1 0) (count_of table ty)) (variants_of table ty) ≡ true
+              → scalar_of table ty ≡ none → covers_types table (types_in (get_or found [])) ≡ true
+              → HoldAll table (types_in (get_or found [])) values held
+              → Sets before own after (construct table (length before) ty variant) (reverse held) 0 (Holds table ty (aggregate own_type variant (to_values values)))
+          by_variant none at_variant known few fit scalar typed hold = absurd (false≢true known)
+          by_variant (some fields) at_variant known few fit scalar typed hold =
+              subst (λ code. Sets before own after code (reverse held) 0 (Holds table ty (aggregate own_type variant (to_values values))))
+                (sym code_is)
+                (by_kind (is_enum table ty) refl
+                  (field_sets_right fields values held before own after (cond (is_enum table ty) 1 0) (count_of table ty)
+                    (each _ (variants_of table ty) variant fields fit at_variant) (omega size) typed hold)
+                  (each _ (variants_of table ty) variant fields fit at_variant))
+            where
+              code_is : construct table (length before) ty variant
+                  ≡ field_sets table (length before) fields ++ cond (is_enum table ty) [ constant Scalar.U32 variant, LocalSet (length before) ] []
+              code_is = rw (is, at_variant) refl
+
+              small : variant < 2 ^ 32
+              small = omega (only_variant (variants_of table ty) variant fields at_variant, few)
+
+              by_kind : (is_many : Bool) → is_enum table ty ≡ is_many
+                  → Sets before own after (field_sets table (length before) fields) (reverse held) (cond is_many 1 0) (HoldFields table fields (to_values values))
+                  → fields_fit table (cond is_many 1 0) (count_of table ty) fields ≡ true
+                  → Sets before own after
+                    (field_sets table (length before) fields ++ cond is_many [ constant Scalar.U32 variant, LocalSet (length before) ] [])
+                    (reverse held) 0 (Holds table ty (aggregate own_type variant (to_values values)))
+              by_kind false many (new, same_size, same, good, does) fit =
+                  (new, same_size, same,
+                    (scalar, same_size ∙ size, rw is (fields, at_variant, λ is_many. absurd (false≢true (sym many ∙ is_many)), good)),
+                    λ calls signatures stack world.
+                      chain calls signatures (field_sets table (length before) fields) [] _ _ _ (does calls signatures stack world) refl)
+              by_kind true many (new, same_size, same, good, does) fit =
+                  let room : 0 + 1 ≤ length new = omega (fit-past fields 1 (count_of table ty) fit, same_size, size) in
+                  let one = [ i32 variant ] in
+                  (put 0 one new, put-length 0 one new room ∙ same_size, λ i _ below. absurd (omega below),
+                    (scalar, put-length 0 one new room ∙ same_size ∙ size,
+                      rw is (fields, at_variant, λ _. refl,
+                        hold-same fields (to_values values) new (put 0 one new) 1 (count_of table ty) fit (put-above 0 one new room (count_of table ty)) good)),
+                    λ calls signatures stack world.
+                      chain calls signatures (field_sets table (length before) fields) [ constant Scalar.U32 variant, LocalSet (length before) ] _ _ _
+                        (does calls signatures stack world)
+                        (ap (λ (goal : ℕ × ℕ).
+                            steps calls signatures [ LocalSet goal.0 ] (at (before ++ (new ++ after)) (i32 goal.1 ∷ stack) world))
+                          (λ i. (first_is i, bits_are i))
+                          ∙ put_right before new after 0 one room calls signatures stack world))
+                where
+                  first_is : length before ≡ length before + 0 + 0
+                  first_is = omega
+
+                  bits_are : bits_of 32 (narrowed Scalar.U32 variant) ≡ variant
+                  bits_are = grind_qf small

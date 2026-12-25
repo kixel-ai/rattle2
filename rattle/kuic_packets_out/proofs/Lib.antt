@@ -1,0 +1,22 @@
+-- The proofs of kuic_packets_out.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kuic_packets_out.specs.Lemmas.Gate use
+    spends, spends_between, spends_covered, spends_first, spends_keep_alive, spends_last, spends_none, spends_then
+from Rattle.kuic_packets_out.specs.Lemmas.Number use took_lends, took_none
+from Rattle.kuic_packets_out.specs.Lemmas.Step use
+    begins, begins_lost, begins_none, good_armed, good_fresh, good_idles, good_taken, good_timed, good_under, idles, idles_address, idles_after,
+    idles_between, idles_bytes, idles_first, idles_flight, idles_last, idles_refl, idles_same, idles_steps, idles_then, idles_timer, joins_one,
+    keys_steps, leaves, moves, moves_first, sends, sends_alone, steps_address, steps_good, steps_refl, steps_then
+from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_data, same_dates_refl, same_dates_then
+from Rattle.kuic_spaces.specs.Lemmas.Numbers use same_numbers_data, same_numbers_refl, same_numbers_then
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic =
+    (append-nil, append_assoc, auto, begins, begins_lost, begins_none, good_armed, good_fresh, good_idles, good_taken, good_timed, good_under,
+     idles, idles_address, idles_after, idles_between, idles_bytes, idles_first, idles_flight, idles_last, idles_refl, idles_same, idles_steps,
+     idles_then, idles_timer, joins_one, keys_steps, leaves, moves, moves_first, same_dates_data, same_dates_refl, same_dates_then,
+     same_numbers_data, same_numbers_refl, same_numbers_then, sends, sends_alone, spends, spends_between, spends_covered, spends_first,
+     spends_keep_alive, spends_last, spends_none, spends_then, steps_address, steps_good, steps_refl, steps_then, took_lends, took_none)

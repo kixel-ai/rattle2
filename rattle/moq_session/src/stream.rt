@@ -1,7 +1,5 @@
 //! One stream of a session, whatever it is for.
 
-ghost { use Rattle.session_parts.types as parts };
-
 use session_tracks::group_in::GroupIn;
 use session_tracks::group_out::GroupOut;
 use session_tracks::publish::Publication;
@@ -11,12 +9,12 @@ use track_engine::engine::Engine;
 use session_control::access::{Access, Permit};
 use session_control::answer::Answer;
 use session_control::probe::{Ask, Report};
-use session_parts::announce::Says;
-use session_parts::control::Silent;
+use lite_parts::announce::Says;
 use session_parts::half::How;
-use session_parts::inbox::Inbox;
-use session_parts::pipe::Pipe;
-use session_parts::talk::{Answers, Frames, Once};
+use session_parts::pipe::{Pipe, Silent};
+use session_lists::{Hearing, Listing};
+use lite_parts::talk::{Answers, Frames, Once};
+use session_streams::stream::{self as streams, Role as _};
 use track_ledger::table::Id;
 
 /// What a stream is for, and what it knows.
@@ -24,14 +22,14 @@ use track_ledger::table::Id;
 /// To add a kind of stream:
 ///
 /// 1. Give it one variant here, whose type is in a crate of its own. It keeps what that stream knows, with a type of
-///    `session_parts::talk` to write with. What several streams share is a field of the [`Session`](crate::session::Session).
+///    `lite_parts::talk` to write with. What several streams share is a field of the [`Session`](crate::session::Session).
 /// 2. Name it by its number in `Session::greet` if the peer opens it. If we do, keep it with `Session::add`, which gives it a
 ///    place among those of its kind, or none.
 /// 3. Every `match` on a role names all of them, so the compiler lists the rest: its [`Pipe`] here, and in `hear.rt` what it
 ///    does when bytes came (`hear`), when the peer ended (`fin`, `reset`) or stopped it (`stopped`), and when it was touched
 ///    (`work`).
 ///
-/// A step that has more to do calls `Session::touch`, and one that has to wait calls `Session::sleep` with an instant, which
+/// A step that has more to do calls `Streams::touch`, and one that has to wait calls `Session::sleep` with an instant, which
 /// touches it then. An error for the session goes to `Session::fail`, and one for the stream to `Session::cut`.
 pub enum Role {
     /// The peer opened it, and hasn't said what for. One in both directions has our half.
@@ -48,9 +46,10 @@ pub enum Role {
     InfoIn(Once, Id),
     /// The peer will say SUBSCRIBE.
     Asked(Answers),
-    Publication(Publication),
+    Publication(Publication, Held),
     Subscription(Subscription),
-    GroupOut(GroupOut<Frames>),
+    /// The peer may only have what it sends with this.
+    GroupOut(GroupOut<Frames>, Option<Permit>),
     /// The peer will say GROUP.
     Group,
     GroupIn(GroupIn),
@@ -70,9 +69,23 @@ pub enum Role {
     RoutesOut(Says),
     /// The same of the peer's.
     RoutesIn,
+    /// The peer will say TRACKS.
+    Listed(Pipe),
+    /// The tracks of a broadcast, for the peer.
+    Listing(Listing, Held),
+    /// Those of one of the peer's.
+    Hearing(Hearing),
 }
 
-/// What the application has to hear of a stream.
+/// What a stream sends of a broadcast.
+#[derive(Drop)]
+pub struct Held {
+    pub broadcast: Path,
+    /// The peer may only have it with this.
+    pub permit: Option<Permit>,
+}
+
+/// What else came on a stream.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Notice {
     /// The peer's SETUP came.
@@ -85,145 +98,72 @@ pub enum Notice {
     Estimate,
     /// It wants another bitrate, or none any more.
     Target,
+    /// It said more of the tracks of a broadcast.
+    Listed,
 }
 
-/// How the driver opens a stream.
+/// What the application has to hear of a stream.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Opened {
-    pub is_bidi: bool,
-    /// Higher goes first.
-    pub priority: i8,
+pub enum News {
+    /// A subscription is over.
+    Done(Outcome),
+    Heard(Notice),
 }
 
-pub struct Stream {
-    pub role: Role,
-    pub inbox: Inbox,
-    /// It is in the session's queue, before this one.
-    pub is_queued: bool,
-    pub after: Option<Id>,
-    /// What the driver has to be told: to open it, to stop its peer, or to offer bytes again that weren.t taken.
-    pub open: Option<Opened>,
-    pub stop: Option<u32>,
-    pub done: Option<Outcome>,
-    pub notice: Option<Notice>,
-    /// What it sends of a track, the peer may only have with this.
-    pub permit: Option<Permit>,
-    /// The broadcast of a publication.
-    pub broadcast: Option<Path>,
-    pub rereads: bool,
-    /// The peer has more bytes that weren't taken, and there is no use in offering them yet.
-    pub is_waiting: bool,
-    /// The driver knows that there are bytes.
-    pub is_offered: bool,
-    /// There may be something to do.
-    pub is_busy: bool,
-    /// Nothing more is read.
-    pub is_deaf: bool,
-    /// The peer ended its half, and that has to wait until the group before it can be read.
-    pub is_ending: bool,
-    /// The peer opened it.
-    pub is_theirs: bool,
-    pub is_bidi: bool,
+pub type Stream = streams::Stream<Role, News>;
+
+/// One that the peer opened.
+pub fn theirs(is_bidi: bool) -> Stream {
+    let pipe = if is_bidi { Some(Pipe::new()) } else { None };
+    Stream::theirs(Role::Fresh(pipe), is_bidi)
 }
 
-impl Stream {
-    pub fn theirs(is_bidi: bool) -> Stream {
-        let pipe = if is_bidi { Some(Pipe::new()) } else { None };
-        Stream {
-            role: Role::Fresh(pipe),
-            inbox: Inbox::new(),
-            is_queued: false,
-            after: None,
-            open: None,
-            stop: None,
-            done: None,
-            notice: None,
-            permit: None,
-            broadcast: None,
-            rereads: false,
-            is_waiting: false,
-            is_offered: false,
-            is_busy: false,
-            is_deaf: false,
-            is_ending: false,
-            is_theirs: true,
-            is_bidi,
-        }
-    }
-
-    pub fn ours(role: Role, opened: Opened) -> Stream {
-        Stream {
-            role,
-            inbox: Inbox::new(),
-            is_queued: false,
-            after: None,
-            open: Some(opened),
-            stop: None,
-            done: None,
-            notice: None,
-            permit: None,
-            broadcast: None,
-            rereads: false,
-            is_waiting: false,
-            is_offered: false,
-            is_busy: true,
-            is_deaf: !opened.is_bidi,
-            is_ending: false,
-            is_theirs: false,
-            is_bidi: opened.is_bidi,
-        }
-    }
-
-    pub fn pipe(&self) -> Option<&Pipe> {
-        match &self.role {
+impl streams::Role for Role {
+    fn pipe(&self) -> Option<&Pipe> {
+        match self {
             Role::Fresh(Some(it)) | Role::Over(Some(it)) => Some(it),
             Role::SetupOut(it) | Role::InfoOut(it) | Role::InfoIn(it, _) => Some(it.pipe()),
             Role::Asked(it) => Some(it.pipe()),
-            Role::Publication(it) => Some(it.answers.pipe()),
+            Role::Publication(it, _) => Some(it.answers.pipe()),
             Role::Subscription(it) => Some(it.asks.pipe()),
-            Role::GroupOut(it) => Some(it.frames.pipe()),
+            Role::GroupOut(it, _) => Some(it.frames.pipe()),
             Role::Answer(it) => Some(it.pipe()),
             Role::Token(it, _) | Role::GoawayOut(it) => Some(it.pipe()),
             Role::Report(it) => Some(it.pipe()),
             Role::Ask(it) => Some(it.pipe()),
             Role::GoawayIn(it, _) => Some(it.pipe()),
             Role::RoutesOut(it) => Some(it.pipe()),
+            Role::Listed(it) => Some(it),
+            Role::Listing(it, _) => Some(it.pipe()),
+            Role::Hearing(it) => Some(it.pipe()),
             Role::Fresh(None) | Role::Over(None) | Role::SetupIn(_) | Role::Group | Role::GroupIn(_) | Role::RoutesIn => None,
         }
     }
 
-    pub fn pipe_mut(&mut self) -> Option<&mut Pipe> {
-        match &mut self.role {
+    fn pipe_mut(&mut self) -> Option<&mut Pipe> {
+        match self {
             Role::Fresh(Some(it)) | Role::Over(Some(it)) => Some(it),
             Role::SetupOut(it) | Role::InfoOut(it) | Role::InfoIn(it, _) => Some(it.pipe_mut()),
             Role::Asked(it) => Some(it.pipe_mut()),
-            Role::Publication(it) => Some(it.answers.pipe_mut()),
+            Role::Publication(it, _) => Some(it.answers.pipe_mut()),
             Role::Subscription(it) => Some(it.asks.pipe_mut()),
-            Role::GroupOut(it) => Some(it.frames.pipe_mut()),
+            Role::GroupOut(it, _) => Some(it.frames.pipe_mut()),
             Role::Answer(it) => Some(it.pipe_mut()),
             Role::Token(it, _) | Role::GoawayOut(it) => Some(it.pipe_mut()),
             Role::Report(it) => Some(it.pipe_mut()),
             Role::Ask(it) => Some(it.pipe_mut()),
             Role::GoawayIn(it, _) => Some(it.pipe_mut()),
             Role::RoutesOut(it) => Some(it.pipe_mut()),
+            Role::Listed(it) => Some(it),
+            Role::Listing(it, _) => Some(it.pipe_mut()),
+            Role::Hearing(it) => Some(it.pipe_mut()),
             Role::Fresh(None) | Role::Over(None) | Role::SetupIn(_) | Role::Group | Role::GroupIn(_) | Role::RoutesIn => None,
         }
     }
 
-    /// How many bytes it holds.
-    pub fn held(&self) -> usize
-        ensures { result ≤ parts.inbox-IN_MAX + parts.pipe-OUT_MAX }
-    {
-        let out = match self.pipe() {
-            Some(it) => it.held(),
-            None => 0,
-        };
-        self.inbox.held() + out
-    }
-
-    pub fn has_bytes(&self) -> bool {
-        match &self.role {
-            Role::GroupOut(it) => it.has_bytes(),
+    fn has_bytes(&self) -> bool {
+        match self {
+            Role::GroupOut(it, _) => it.has_bytes(),
             _ => match self.pipe() {
                 Some(it) => it.len() > 0,
                 None => false,
@@ -231,22 +171,38 @@ impl Stream {
         }
     }
 
+    /// The application has to hear how a listing ended.
+    fn is_over(&self) -> bool {
+        match self {
+            Role::Hearing(it) => it.is_over(),
+            _ => true,
+        }
+    }
+}
+
+impl Role {
     /// The bytes to write next. Those of a track only while the peer may have them.
     pub fn bytes<'a>(&'a self, engine: &'a Engine, access: &Access) -> &'a [u8]
-        ensures { 0 < length result.now → specs.SendsTrack self.now.role → specs.Permitted access.now self.now.permit }
+        ensures { 0 < length result.now → specs.MaySend access.now self.now }
     {
-        match &self.role {
-            Role::GroupOut(it) => {
-                if !self.is_permitted(access) {
+        match self {
+            Role::GroupOut(it, permit) => {
+                if !is_permitted(*permit, access) {
                     return &[];
                 }
                 it.bytes(engine)
             }
-            Role::Publication(it) => {
-                if !self.is_permitted(access) {
+            Role::Publication(it, held) => {
+                if !is_permitted(held.permit, access) {
                     return &[];
                 }
                 it.answers.pipe().pending()
+            }
+            Role::Listing(it, held) => {
+                if !is_permitted(held.permit, access) {
+                    return &[];
+                }
+                it.pipe().pending()
             }
             _ => match self.pipe() {
                 Some(it) => it.pending(),
@@ -255,95 +211,38 @@ impl Stream {
         }
     }
 
-    fn is_permitted(&self, access: &Access) -> bool
-        ensures { result ≡ true → specs.Permitted access.now self.now.permit }
-    {
-        match self.permit {
-            Some(it) => access.is_current(it),
-            None => false,
-        }
-    }
-
-    /// Takes what it knows, for [`Stream::put`] to put something else there.
+    /// Takes what it knows, for [`Role::put`] to put something else there.
     pub fn take(&mut self) -> Role
-        ensures { (result ≡ self.old.role) × (self.new.role ≡ types.Over None) }
+        ensures { (result ≡ self.old) × (self.new ≡ types.Over None) }
     {
-        std::mem::replace(&mut self.role, Role::Over(None))
+        std::mem::replace(self, Role::Over(None))
     }
 
     pub fn put(&mut self, role: Role)
-        requires { self.old.role ≡ types.Over None }
+        requires { self.old ≡ types.Over None }
     {
-        match std::mem::replace(&mut self.role, role) {
+        match std::mem::replace(self, role) {
             Role::Over(None) => {}
             _role => unreachable!(),
         }
     }
 
-    /// What is sent on it is given up, and nothing more is read.
-    pub fn cut(&mut self, code: u32) {
-        if let Some(pipe) = self.pipe_mut() {
-            pipe.reset(code);
-        }
-        self.mute(code);
-    }
-
-    /// Nothing more is read.
-    pub fn mute(&mut self, code: u32) {
-        if !self.is_deaf {
-            self.is_deaf = true;
-            self.stop = Some(code);
-        }
-        self.rereads = false;
-        self.is_ending = false;
-        self.inbox = Inbox::new();
-    }
-
-    /// Whether nothing is left to do or to say.
-    pub fn is_over(&self) -> bool {
-        let is_told = match self.pipe() {
-            Some(it) => it.is_told(),
-            None => true,
-        };
-        is_told && self.is_deaf && !self.is_ending && self.open.is_none() && self.stop.is_none() && self.done.is_none() && self.notice.is_none() && !self.is_busy
-    }
-
     /// The engine's part of it goes. Gives our half, if it has one, and how it ended if the driver doesn't know.
     pub fn close(self, engine: &mut Engine, code: u32) -> Option<How> {
-        let Stream {
-            role,
-            inbox: _,
-            is_queued: _,
-            after: _,
-            open: _,
-            stop: _,
-            done: _,
-            notice: _,
-            permit: _,
-            broadcast: _,
-            rereads: _,
-            is_waiting: _,
-            is_offered: _,
-            is_busy: _,
-            is_deaf: _,
-            is_ending: _,
-            is_theirs: _,
-            is_bidi: _,
-        } = self;
-        let pipe = match role {
+        let pipe = match self {
             Role::Fresh(pipe) => pipe,
             Role::Over(pipe) => pipe,
             Role::SetupOut(it) => Some(it.into_pipe()),
             Role::InfoOut(it) => Some(it.into_pipe()),
             Role::InfoIn(it, _) => Some(it.into_pipe()),
             Role::Asked(it) => Some(it.into_pipe()),
-            Role::Publication(it) => {
+            Role::Publication(it, _) => {
                 let mut it = it;
                 it.stop(engine);
                 Some(it.into_answers().into_pipe())
             }
             Role::Subscription(it) => Some(it.close(engine)),
-            Role::GroupOut(it) => Some(it.close(engine).into_pipe()),
+            Role::GroupOut(it, _) => Some(it.close(engine).into_pipe()),
             Role::Answer(it) => Some(it.into_pipe()),
             Role::Token(it, _) => Some(it.into_pipe()),
             Role::GoawayOut(it) => Some(it.into_pipe()),
@@ -351,6 +250,9 @@ impl Stream {
             Role::Ask(it) => Some(it.into_pipe()),
             Role::GoawayIn(it, _) => Some(it.into_pipe()),
             Role::RoutesOut(it) => Some(it.into_pipe()),
+            Role::Listed(it) => Some(it),
+            Role::Listing(it, _) => Some(it.into_pipe()),
+            Role::Hearing(it) => Some(it.into_pipe()),
             Role::SetupIn(_) | Role::Group | Role::RoutesIn => None,
             Role::GroupIn(it) => {
                 let mut it = it;
@@ -362,5 +264,14 @@ impl Stream {
             Some(pipe) => pipe.abandon(code),
             None => None,
         }
+    }
+}
+
+fn is_permitted(permit: Option<Permit>, access: &Access) -> bool
+    ensures { result ≡ true → specs.Permitted access.now permit }
+{
+    match permit {
+        Some(it) => access.is_current(it),
+        None => false,
     }
 }

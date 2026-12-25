@@ -6,7 +6,7 @@ from Rattle.moq_track.crate.given use
     cases-read_all-given, cases-read_one-given, cases-run-given, drift-choose-given, drift-create-given,
     drift-drain-given, drift-trace-given, drift-wake-given, heads-take-given, heads-trace-given, moves-look-given,
     moves-read-given, moves-trace-given, moves-write-given, quiet-is_whole-given, quiet-run-given,
-    script-finish_read-given, script-trace-given, words-mixed-given
+    script-finish_read-given, script-trace-given, wanted-steps-given, wanted-wake-given, words-mixed-given
 from RattleGenerated.Prelude use length, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
 
 abbrev pub cases-answer_all {𝓁} : cases-answer_all-given {𝓁, _}
@@ -51,6 +51,18 @@ cases-run = record {
   close = λ _. 0 ≤ 0;
   spares = λ _. 0 ≤ 0;
   spares-measure = λ now. length now.engine.spares;
+}
+
+abbrev pub wanted-steps {𝓁} : wanted-steps-given {𝓁, _}
+wanted-steps = record {
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. length now.bytes - now.step;
+}
+
+abbrev pub wanted-wake {𝓁} : wanted-wake-given {𝓁, _}
+wanted-wake = record {
+  woken = λ _. 0 ≤ 0;
+  woken-measure = λ now. now.left;
 }
 
 abbrev pub words-mixed {𝓁} : words-mixed-given {𝓁, _}

@@ -1,0 +1,102 @@
+-- Texts and their parts.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌
+from Rattle.snek_goals.specs.Pieces use Ref, Text, after, is, is_empty, number, number_from, onto_first, pieces, ref, split, trimmed, with_first
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- What the loops keep true
+
+abbrev pub prefixed : Text → Ref × Option Ref → Ref × Option Ref
+prefixed front parts = (ref (front ++ parts.0.now), parts.1)
+
+pub prefixed_more : (front : Text) (one : ℕ) (parts : Ref × Option Ref) → prefixed front (with_first one parts) ≡ prefixed (front ++ [ one ]) parts
+prefixed_more front one parts = ap (λ it. (ref it, parts.1)) (sym (append_assoc front [ one ] parts.0.now))
+
+abbrev pub size : Option Ref → ℕ
+size None = 0
+size (Some rest) = suc (length rest.now)
+
+-- ---- A text and its first part
+
+abbrev pub parts_of : ℕ → Option Ref → List Ref
+parts_of _ None = []
+parts_of byte (Some rest) = pieces byte rest.now
+
+pub first_piece : (byte : ℕ) (text : Text) → pieces byte text ≡ (split byte text).0 ∷ parts_of byte (split byte text).1
+unfolding pieces split
+first_piece byte [] = refl
+first_piece byte (first ∷ rest) = go (eqb first byte) (split byte rest) (first_piece byte rest)
+  where
+    go : (same : Bool) (parts : Ref × Option Ref) → pieces byte rest ≡ parts.0 ∷ parts_of byte parts.1
+        → cond same (ref [] ∷ pieces byte rest) (onto_first first (pieces byte rest))
+          ≡ (cond same (ref [], Some (ref rest)) (with_first first parts)).0
+            ∷ parts_of byte (cond same (ref [], Some (ref rest)) (with_first first parts)).1
+    go true _ _ = refl
+    go false parts is = ap (onto_first first) is
+
+pub shorter : (byte : ℕ) (text : Text) (rest : Ref) → (split byte text).1 ≡ Some rest → suc (length rest.now) ≤ length text
+unfolding split
+shorter byte [] rest is = grind only is
+shorter byte (first ∷ more) rest is = go (eqb first byte) (shorter byte more rest) is
+  where
+    go : (same : Bool) → ((split byte more).1 ≡ Some rest → suc (length rest.now) ≤ length more)
+        → (cond same (ref [], Some (ref more)) (with_first first (split byte more))).1 ≡ Some rest
+        → suc (length rest.now) ≤ suc (length more)
+    go true _ is = grind only is
+    go false later is = let found = later is in omega
+
+pub number_of_some : (text : Text) → 1 ≤ length text → number text ≡ number_from 0 text
+unfolding number
+number_of_some [] some = absurd omega
+number_of_some (_ ∷ _) _ = refl
+
+-- ---- One step of a loop
+
+pub after_nothing : (text : Text) → after [] text ≡ Some (ref text)
+unfolding after
+after_nothing [] = refl
+after_nothing (_ ∷ _) = refl
+
+pub after_end : (one : ℕ) (word : Text) → after (one ∷ word) [] ≡ None
+unfolding after
+after_end _ _ = refl
+
+pub after_same : (one other : ℕ) (word text : Text) → other ≡ one → after (one ∷ word) (other ∷ text) ≡ after word text
+unfolding after
+after_same one other word text is = grind
+
+pub after_other : (one other : ℕ) (word text : Text) → ¬ (other ≡ one) → after (one ∷ word) (other ∷ text) ≡ None
+unfolding after
+after_other one other word text isnt = grind
+
+pub split_end : (byte : ℕ) → split byte [] ≡ (ref [], None)
+unfolding split
+split_end _ = refl
+
+pub split_here : (byte one : ℕ) (rest : Text) → one ≡ byte → split byte (one ∷ rest) ≡ (ref [], Some (ref rest))
+unfolding split
+split_here byte one rest is = grind
+
+pub split_later : (byte one : ℕ) (rest : Text) → ¬ (one ≡ byte) → split byte (one ∷ rest) ≡ with_first one (split byte rest)
+unfolding split
+split_later byte one rest isnt = grind
+
+pub trimmed_end : trimmed [] ≡ []
+unfolding trimmed
+trimmed_end = refl
+
+pub trimmed_space : (one : ℕ) (rest : Text) → one ≡ 32 → trimmed (one ∷ rest) ≡ trimmed rest
+unfolding trimmed
+trimmed_space one rest is = grind
+
+pub trimmed_other : (one : ℕ) (rest : Text) → ¬ (one ≡ 32) → trimmed (one ∷ rest) ≡ one ∷ rest
+unfolding trimmed
+trimmed_other one rest isnt = grind
+
+pub empty_is : (text : Text) → eqb (length text) 0 ≡ is_empty text
+empty_is [] = refl
+empty_is (_ ∷ _) = grind

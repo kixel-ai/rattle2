@@ -1,0 +1,11 @@
+# `just miri-cases moq_mux_fmp4 remux_cases` chose these cases for Miri: the index of each, a hash of its input, and where its lines start.
+command just miri-cases moq_mux_fmp4 remux_cases
+recorded db3067f50ad03ce7
+cases 2308
+22 da8964df3f46db70 2916 66
+54 01350651abcfe85c 7170 162
+85 6e94e5e94f244a1b 11377 255
+320 a38d9a0888800dbb 43896 960
+359 e15525fd0eeae259 48977 1077
+1776 2b72dd7315b24c6b 595514 12290
+1992 4da463b174c7ca90 635386 12938

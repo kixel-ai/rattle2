@@ -1,7 +1,8 @@
-//! A recording's cursor over the real window. A child of moq-hls's `export/segments.rs`, whose cursor is private.
+//! A recording's cursor over the real window, and what a reader of parts shares. A child of moq-hls's `export/segments.rs`, whose cursor is private.
 
+use super::super::rendition::Cut;
 use super::super::{nanos, span};
-use super::{Cursor, Next, Producer};
+use super::{Cursor, Next, Parts, Producer};
 use crate::open::put;
 
 pub(crate) struct Reader(Cursor);
@@ -30,4 +31,8 @@ impl Reader {
             }
         }
     }
+}
+
+pub(crate) fn cut(parts: &Parts) -> &Cut {
+    parts.cut()
 }

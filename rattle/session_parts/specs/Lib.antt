@@ -1,26 +1,13 @@
--- What a stream may say next, and when the timers of a session are.
+-- Whether a stream may say more, and when the timers of a session are.
 
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌+◌
 from Rattle.kio.types use clock-Instant
 from RattleGenerated.Prelude use Bool, None, Option, Some, false, length, not, true, ◌&&◌
-from Rattle.session_parts.types use announce-MESSAGE_MAX, announce-Says, pipe-Life, pipe-OUT_MAX, pipe-Pipe, share-Used, timers-Alarm, timers-Timer
+from Rattle.session_parts.types use pipe-Life, pipe-Pipe, share-Used, timers-Alarm, timers-Timer
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌
 
--- ---- An Announce Stream
-
--- The next message may be of any kind: no edit goes on, and no batch of claims waits for its floor.
-abbrev pub Idle : announce-Says → Type 0
-Idle it = (it.editing ≡ false) × (it.batching ≡ false)
-
--- A route may be said.
-abbrev pub Routes : announce-Says → Type 0
-Routes it = (it.routing ≡ true) × (it.answered ≡ true) × Idle it
-
--- Nothing was said yet.
-abbrev pub Silent : announce-Says → Type 0
-Silent it =
-  (it.routing ≡ false) × (it.owes ≡ false) × (it.answered ≡ false) × (it.asking ≡ false) × Idle it × (it.pipe.ends ≡ false)
+-- ---- A pipe
 
 -- Whether more may be written.
 abbrev pub is_live : pipe-Life → Bool
@@ -29,10 +16,6 @@ is_live _ = false
 
 abbrev pub is_open : pipe-Pipe → Bool
 is_open pipe = not pipe.ends && is_live pipe.life
-
--- Any message fits.
-abbrev pub Room : announce-Says → Type 0
-Room it = (is_open it.pipe ≡ true) × (length it.pipe.out + announce-MESSAGE_MAX ≤ pipe-OUT_MAX)
 
 -- ---- Shares
 

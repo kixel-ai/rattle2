@@ -1,0 +1,27 @@
+-- Which number a packet has.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_spaces.specs use SameDates, next_of, numbers_at
+from Rattle.kuic_spaces.types use spaces-Spaces
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, true, ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
+
+abbrev pub is : (a b : SpaceId) → Bool
+is SpaceId.Initial SpaceId.Initial = true
+is SpaceId.Handshake SpaceId.Handshake = true
+is SpaceId.Data SpaceId.Data = true
+is _ _ = false
+
+-- The space took numbers, and this one last, if any is to be used.
+unfoldable pub Took : (old new : spaces-Spaces) → SpaceId → Option ℕ → Type 0
+Took old new space number =
+    SameDates old new × (next_of old space ≤ next_of new space) × ((other : SpaceId) → other ≢ space → next_of new other ≡ next_of old other)
+    × elim number [ Some it ↦ (next_of old space ≤ it) × (it < next_of new space) | None ↦ ⊤ ]
+
+-- The packet that isn't sealed yet.
+abbrev pub taken : SpaceId → Option ℕ → Option (SpaceId × ℕ)
+taken _ None = None
+taken space (Some number) = Some (space, number)
+
+-- How many loss probes a space owes.
+abbrev pub owed : spaces-Spaces → SpaceId → ℕ
+owed it space = elim (numbers_at it space) [ Some numbers ↦ numbers.loss_probes | None ↦ 0 ]

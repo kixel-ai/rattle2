@@ -1,0 +1,73 @@
+//! The packet that ends a connection.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_frame::{ApplicationClose, Close, Code, ConnectionClose};
+use kuic_packet::SpaceId;
+use kuic_paths::Path;
+use kuic_spaces::PacketSpaces;
+use kuic_timing::stats::FrameStats;
+
+use crate::acks::{Room, write_acks};
+use crate::crypto::{unacked, write_again};
+
+/// A close frame starts only in a packet with this much room, which holds one without a reason.
+pub const CLOSE_ROOM: usize = 25;
+
+/// No reason needs to be longer. A packet cuts it much shorter.
+const LONGEST: usize = 1 << 14;
+
+fn cut(reason: &[u8]) -> &[u8]
+    ensures { length result.now ≤ 2 ^ 14 }
+{
+    if reason.len() <= LONGEST { reason } else { &reason[..LONGEST] }
+}
+
+/// The close to send in this space. `None` is for a peer that closed first.
+///
+/// Before 1-RTT, whoever reads it may not be the peer, so it says nothing of the application (RFC 9000, section 10.2.3).
+fn close_in<'a>(reason: Option<&Close<'a>>, space: SpaceId) -> Close<'a>
+    ensures { length (specs.reason result) < 2 ^ 62 }
+{
+    let code = match reason {
+        Some(Close::Connection(it)) => return Close::Connection(ConnectionClose { code: it.code, frame: it.frame, reason: cut(it.reason) }),
+        Some(Close::Application(it)) if space == SpaceId::Data => return Close::Application(ApplicationClose { code: it.code, reason: cut(it.reason) }),
+        Some(_) => Code::APPLICATION_ERROR,
+        None => Code::NO_ERROR,
+    };
+    Close::Connection(ConnectionClose { code, frame: None, reason: &[] })
+}
+
+/// How a connection ends.
+#[derive(Copy, Clone)]
+pub struct Farewell<'a> {
+    /// `None` if the peer closed first.
+    pub reason: Option<&'a Close<'a>>,
+    /// The packet has the handshake's unacknowledged bytes in place of the close, if this many are left after them. Without them the
+    /// peer couldn't read the 1-RTT close that follows.
+    pub finish_first: Option<usize>,
+}
+
+/// Fills a packet that ends the connection: ACKs, as the peer may have had no other, and the close, if that still fits.
+///
+/// Nothing is marked as sent, so that another one has it all again.
+pub fn write_close<C: Controller>(path: &Path<C>, packets: &PacketSpaces, space: SpaceId, farewell: Farewell<'_>, now: Instant, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
+    ensures { specs.Stays end out.old out.new }
+{
+    if let Some(numbers) = path.spaces.get(space) {
+        let room = Room { end: end.saturating_sub(CLOSE_ROOM), reserve: 0, trim: false };
+        if write_acks(numbers, path.receiving_ecn, None, now, room, out).is_some() {
+            stats.acks = stats.acks.saturating_add(1);
+        }
+    }
+    if let Some(spare) = farewell.finish_first {
+        let frames = unacked(path, packets, space);
+        if !frames.is_empty() && write_again(&frames, spare, stats, end, out) {
+            return;
+        }
+    }
+    let room = end.saturating_sub(out.len());
+    if room >= CLOSE_ROOM {
+        close_in(farewell.reason, space).write(out, room);
+    }
+}

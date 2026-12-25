@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just parity moq_route moq_track moq_session` needs moq's repository, which `snek` gets.
+# Not a member of the root's workspace: only `just parity moq_session moq_ietf_session` needs moq's repository, which `snek` gets.
 [workspace]
 
 [package]
@@ -7,16 +7,9 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
-[dependencies]
-kixel-net = { path = "../../.tmp/wire/moq/rs/kixel-net", features = ["_fuzz"] }
-moq-net = { path = "../../.tmp/wire/moq/rs/moq-net", features = ["_fuzz"] }
-moq_route = { path = "../../generated/moq_route" }
-moq_track = { path = "../../generated/moq_track" }
-rand = "0.10.5"
-rand_pcg = "0.10.3"
-
 [dev-dependencies]
 bytes = "1"
+moq-net = { path = "../../.tmp/wire/moq/rs/moq-net", features = ["_fuzz"] }
 moq_ietf_session = { path = "../../generated/moq_ietf_session" }
 moq_session = { path = "../../generated/moq_session" }
 kio = { path = "../../.tmp/wire/moq/rs/kio" }
@@ -31,26 +24,8 @@ harness = false
 name = "ietf"
 harness = false
 
-[[bench]]
-name = "cases"
-harness = false
-
-[[bench]]
-name = "track"
-harness = false
-
 # So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
 [profile.fuzz]
 inherits = "release"
 debug-assertions = true
 overflow-checks = true
-
-# moq-net bills its types by their size, and some are larger with debug assertions.
-[profile.cache]
-inherits = "fuzz"
-
-[profile.cache.package."*"]
-debug-assertions = false
-
-[profile.cache.package.moq_track]
-debug-assertions = true

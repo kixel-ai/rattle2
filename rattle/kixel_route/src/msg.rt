@@ -112,7 +112,7 @@ pub enum Msg {
         /// Peer node at the far end of the closed session.
         far: NodeName,
     },
-    /// `node` sent GOAWAY.
+    /// `node` sent GOAWAY, as only an older relay says. The router checks it, ignores it, and never sends it.
     Drain {
         /// Draining node.
         node: NodeName,

@@ -1,6 +1,6 @@
-//! A module, and the function in it that is being written.
+//! A module and its bytes.
 
-use crate::code::{END, Instr, encode};
+use crate::code::{Code, END, Instr, encode};
 use crate::leb::write_unsigned;
 use crate::section::{
     write_exports, write_functions, write_global, write_header, write_locals, write_memory, write_section, write_sized,
@@ -12,175 +12,192 @@ use crate::types::{Export, Invalid, Signature, Val};
 /// The most of anything that a module can have.
 const MOST: usize = 0xffff_ffff;
 
-/// Functions are written in the order that they are declared. There is one memory, and one global, an `i32` that a
-/// function may change.
+#[derive(Drop)]
+pub struct Function {
+    /// Its variables, which come after its parameters and start as zero.
+    pub locals: Vec<Val>,
+    /// Its instructions, without the `end` that comes last. Every path returns.
+    pub code: Code,
+}
+
+/// There is one memory, which it exports as `memory`, and one global, an `i32` that a function may change.
 #[derive(Drop)]
 pub struct Module {
-    signatures: Vec<Signature>,
-    exports: Vec<Export>,
-    /// The functions that are done, each with its size in front, and how many.
-    bodies: Vec<u8>,
-    count: usize,
-    /// The one that is being written: what it gives, its parameters and then its variables, and its instructions.
-    result: Option<Val>,
-    locals: Vec<Val>,
-    code: Vec<u8>,
-    state: State,
-    ghost written: { specs.Written signatures count bodies },
-    ghost runs: { specs.Runs record { signatures = signatures; locals = locals; result = result } code state },
-    ghost exported: { specs.Exported (length signatures) exports },
+    /// Each function's, in order.
+    pub signatures: Vec<Signature>,
+    pub functions: Vec<Function>,
+    pub exports: Vec<Export>,
+    /// How large the memory is at the start, in pages of 64 KiB.
+    pub pages: u32,
+    /// The global's first value.
+    pub global: i32,
 }
 
 impl Module {
-    pub fn new() -> Module {
-        Module {
-            signatures: Vec::new(),
-            exports: Vec::new(),
-            bodies: Vec::new(),
-            count: 0,
-            result: None,
-            locals: Vec::new(),
-            code: Vec::new(),
-            state: State::new(),
-        }
-    }
-
-    /// How many functions are declared.
-    pub fn declared(&self) -> usize {
-        self.signatures.len()
-    }
-
-    /// How many functions are done.
-    pub fn done(&self) -> usize {
-        self.count
-    }
-
-    /// Whether what comes next can't run, until a construct ends.
-    pub fn is_dead(&self) -> bool {
-        self.state.is_dead
-    }
-
-    /// Gives the function's index.
-    pub fn declare(&mut self, signature: Signature) -> Result<u32, Invalid> {
-        let index = self.signatures.len();
-        if index >= MOST {
-            return Err(Invalid);
-        }
-        self.signatures.push(signature);
-        Ok(index as u32)
-    }
-
-    /// Under a name of ASCII, which nothing else has.
-    pub fn export(&mut self, name: &[u8], function: u32) -> Result<(), Invalid> {
-        if function as usize >= self.signatures.len() || name == b"memory" {
-            return Err(Invalid);
-        }
-        for &byte in name {
-            // Any other would have to be UTF-8.
-            if byte >= 0x80 {
-                return Err(Invalid);
-            }
-        }
-        for it in &self.exports {
-            if it.name.as_slice() == name {
-                return Err(Invalid);
-            }
-        }
-        let mut copy = Vec::new();
-        copy.extend_from_copies(name);
-        self.exports.push(Export { name: copy, function });
-        Ok(())
-    }
-
-    /// Starts the first function that isn't done, or starts it again.
-    pub fn begin(&mut self) -> Result<(), Invalid> {
-        let Some(signature) = self.signatures.get(self.count) else {
-            return Err(Invalid);
-        };
-        let mut locals = Vec::new();
-        locals.extend_from_copies(&signature.params);
-        self.result = signature.result;
-        self.locals = locals;
-        self.code = Vec::new();
-        self.state = State::new();
-        Ok(())
-    }
-
-    /// A new variable, which starts as zero.
-    pub fn local(&mut self, val: Val) -> Result<u32, Invalid> {
-        let index = self.locals.len();
-        if index >= MOST {
-            return Err(Invalid);
-        }
-        self.locals.push(val);
-        Ok(index as u32)
-    }
-
-    /// Ends the function, which has to have returned. Nothing of it is left for the next one.
-    pub fn end_function(&mut self) -> Result<(), Invalid> {
-        let Some(signature) = self.signatures.get(self.count) else {
-            return Err(Invalid);
-        };
-        let params = signature.params.len();
-        let State { stack, nesting, is_dead } = &self.state;
-        if !*is_dead || !nesting.is_empty() || !stack.is_empty() || self.result != signature.result {
-            return Err(Invalid);
-        }
-        if params > self.locals.len() || self.locals.len() > MOST {
-            return Err(Invalid);
-        }
-        if &self.locals[..params] != signature.params.as_slice() {
-            return Err(Invalid);
-        }
-        let mut body = Vec::new();
-        write_locals(&mut body, &self.locals[params..]);
-        body.extend_from_copies(&self.code);
-        body.push(END);
-        write_sized(&mut self.bodies, &body)?;
-        self.count += 1;
-        self.locals = Vec::new();
-        self.code = Vec::new();
-        self.state = State::new();
-        Ok(())
-    }
-
-    /// The whole module, with `pages` of 64 KiB, and the global's first value. It exports its memory as `memory`.
-    pub fn finish(self, pages: u32, global: i32) -> Result<Vec<u8>, Invalid>
-        ensures { specs.Gives (specs.IsModule self.signatures self.exports pages global) result }
+    /// Its bytes, if it is valid.
+    pub fn write(&self) -> Result<Vec<u8>, Invalid>
+        ensures { specs.Gives (specs.IsModule self.now) result }
     {
-        let Module { signatures, exports, bodies, count, .. } = self;
-        if count != signatures.len() || count > MOST || pages > 0x1_0000 {
+        let Module { signatures, functions, exports, pages, global } = self;
+        if signatures.len() > MOST || *pages > 0x1_0000 {
             return Err(Invalid);
         }
+        check_exports(exports, signatures.len())?;
         let mut types = Vec::new();
-        write_types(&mut types, &signatures)?;
-        let mut functions = Vec::new();
-        write_functions(&mut functions, count);
+        write_types(&mut types, signatures)?;
+        let mut indices = Vec::new();
+        write_functions(&mut indices, signatures.len());
         let mut memory = Vec::new();
-        write_memory(&mut memory, pages);
+        write_memory(&mut memory, *pages);
         let mut globals = Vec::new();
-        write_global(&mut globals, global);
+        write_global(&mut globals, *global);
         let mut exported = Vec::new();
-        write_exports(&mut exported, &exports)?;
+        write_exports(&mut exported, exports)?;
         let mut code = Vec::new();
-        write_unsigned(&mut code, count as u64);
-        code.extend_from_copies(&bodies);
+        write_unsigned(&mut code, signatures.len() as u64);
+        write_bodies(&mut code, signatures, functions)?;
 
         let mut out = Vec::new();
         write_header(&mut out);
         write_section(&mut out, 1, &types)?;
-        write_section(&mut out, 3, &functions)?;
+        write_section(&mut out, 3, &indices)?;
         write_section(&mut out, 5, &memory)?;
         write_section(&mut out, 6, &globals)?;
         write_section(&mut out, 7, &exported)?;
         write_section(&mut out, 10, &code)?;
         Ok(out)
     }
+}
 
-    /// Goes on with the function by an instruction, which has to be valid there.
-    pub fn push(&mut self, instr: Instr) -> Result<(), Invalid> {
-        self.state.step(instr, &self.signatures, &self.locals, self.result)?;
-        encode(&mut self.code, instr);
-        Ok(())
+/// Each names a function, by ASCII that nothing else has.
+fn check_exports(exports: &[Export], functions: usize) -> Result<(), Invalid>
+    ensures { result ≡ Ok tt → specs.Exported functions exports.now }
+{
+    let mut at = 0;
+    'exports: while at < exports.len() {
+        let it = &exports[at];
+        if it.function as usize >= functions || it.name.as_slice() == b"memory" {
+            return Err(Invalid);
+        }
+        'bytes: for &byte in &it.name {
+            // Any other would have to be UTF-8.
+            if byte >= 0x80 {
+                return Err(Invalid);
+            }
+        }
+        'others: for other in &exports[..at] {
+            if other.name.as_slice() == it.name.as_slice() {
+                return Err(Invalid);
+            }
+        }
+        at += 1;
     }
+    Ok(())
+}
+
+fn write_bodies(out: &mut Vec<u8>, signatures: &[Signature], functions: &[Function]) -> Result<(), Invalid>
+    ensures {
+        result ≡ Ok tt
+        → specs.AreFunctions signatures.now signatures.now functions.now
+        × ((bytes : List ℕ) × specs.AreBodies functions.now bytes × (out.new ≡ out.old ++ bytes))
+    }
+{
+    if functions.len() != signatures.len() {
+        return Err(Invalid);
+    }
+    let mut at = 0;
+    'functions: while at < functions.len() {
+        write_body(out, signatures, &signatures[at], &functions[at])?;
+        at += 1;
+    }
+    Ok(())
+}
+
+fn write_body(out: &mut Vec<u8>, signatures: &[Signature], signature: &Signature, it: &Function) -> Result<(), Invalid>
+    ensures {
+        result ≡ Ok tt
+        → specs.IsFunction signatures.now signature.now it.now
+        × ((bytes : List ℕ) × specs.IsBody it.now bytes × (out.new ≡ out.old ++ bytes))
+    }
+{
+    if it.locals.len() > MOST {
+        return Err(Invalid);
+    }
+    let mut locals = Vec::new();
+    locals.extend_from_copies(&signature.params);
+    locals.extend_from_copies(&it.locals);
+    let mut body = Vec::new();
+    write_locals(&mut body, &it.locals);
+    let mut state = State::new();
+    write_code(&mut body, &mut state, &it.code, signatures, &locals, &signature.results)?;
+    let State { stack, nesting, is_dead } = &state;
+    if !*is_dead || !nesting.is_empty() || !stack.is_empty() {
+        return Err(Invalid);
+    }
+    body.push(END);
+    write_sized(out, &body)
+}
+
+fn write_code(
+    out: &mut Vec<u8>,
+    state: &mut State,
+    code: &Code,
+    signatures: &[Signature],
+    locals: &[Val],
+    results: &[Val],
+) -> Result<(), Invalid>
+    ensures {
+        result ≡ Ok tt
+        → specs.Writes record { signatures = signatures.now; locals = locals.now; results = results.now }
+            (specs.flatten code.now) out.old out.new state.old state.new
+    }
+{
+    match code {
+        Code::Plain(instrs) => {
+            'instrs: for &instr in instrs {
+                write_instr(out, state, instr, signatures, locals, results)?;
+            }
+            return Ok(());
+        }
+        Code::Then(first, rest) => {
+            write_code(out, state, first, signatures, locals, results)?;
+            return write_code(out, state, rest, signatures, locals, results);
+        }
+        Code::InBlock(body) => {
+            write_instr(out, state, Instr::Block, signatures, locals, results)?;
+            write_code(out, state, body, signatures, locals, results)?;
+            return write_instr(out, state, Instr::End, signatures, locals, results);
+        }
+        Code::InLoop(body) => {
+            write_instr(out, state, Instr::Loop, signatures, locals, results)?;
+            write_code(out, state, body, signatures, locals, results)?;
+            return write_instr(out, state, Instr::End, signatures, locals, results);
+        }
+        Code::InIf(on_true, on_false) => {
+            write_instr(out, state, Instr::If, signatures, locals, results)?;
+            write_code(out, state, on_true, signatures, locals, results)?;
+            write_instr(out, state, Instr::Else, signatures, locals, results)?;
+            write_code(out, state, on_false, signatures, locals, results)?;
+            return write_instr(out, state, Instr::End, signatures, locals, results);
+        }
+    }
+}
+
+fn write_instr(
+    out: &mut Vec<u8>,
+    state: &mut State,
+    instr: Instr,
+    signatures: &[Signature],
+    locals: &[Val],
+    results: &[Val],
+) -> Result<(), Invalid>
+    ensures {
+        result ≡ Ok tt
+        → specs.Writes record { signatures = signatures.now; locals = locals.now; results = results.now }
+            [ instr ] out.old out.new state.old state.new
+    }
+{
+    state.step(instr, signatures, locals, results)?;
+    encode(out, instr);
+    Ok(())
 }

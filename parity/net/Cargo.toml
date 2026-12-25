@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just parity moq_wire moq_model` needs moq's repository, which `snek` gets.
+# Not a member of the root's workspace: only `just parity moq_wire moq_model moq_route moq_track` needs moq's repository, which `snek` gets.
 [workspace]
 
 [package]
@@ -8,8 +8,11 @@ edition = "2024"
 publish = false
 
 [dependencies]
+kixel-net = { path = "../../.tmp/net/moq/rs/kixel-net", features = ["_fuzz"] }
 moq-net = { path = "../../.tmp/net/moq/rs/moq-net", features = ["_fuzz"] }
 moq_model = { path = "../../generated/moq_model" }
+moq_route = { path = "../../generated/moq_route" }
+moq_track = { path = "../../generated/moq_track" }
 moq_wire = { path = "../../generated/moq_wire" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"
@@ -17,10 +20,20 @@ rattle-model = { path = "../../model" }
 serde_json = "1"
 
 [dev-dependencies]
+bytes = "1"
+kio = { path = "../../.tmp/net/moq/rs/kio" }
 swole = "=0.2.0"
 
 [[bench]]
 name = "cases"
+harness = false
+
+[[bench]]
+name = "routes"
+harness = false
+
+[[bench]]
+name = "track"
 harness = false
 
 [[bench]]
@@ -32,3 +45,13 @@ harness = false
 inherits = "release"
 debug-assertions = true
 overflow-checks = true
+
+# moq-net bills its types by their size, and some are larger with debug assertions.
+[profile.cache]
+inherits = "fuzz"
+
+[profile.cache.package."*"]
+debug-assertions = false
+
+[profile.cache.package.moq_track]
+debug-assertions = true

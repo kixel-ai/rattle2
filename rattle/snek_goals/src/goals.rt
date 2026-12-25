@@ -1,0 +1,464 @@
+//! What each line of a report is.
+
+use crate::pieces::{after, is, number, split, trimmed};
+
+/// How many errors Rattle prints of more.
+pub const MOST_PRINTED: u64 = 100;
+
+/// Something that isn't proven.
+#[derive(Clone, Copy)]
+pub struct Goal<'a> {
+    pub name: &'a [u8],
+    /// The line that it comes from, if it comes from one.
+    pub line: Option<u64>,
+    pub claim: &'a [u8],
+    /// Whether it is about a block that is proven by hand, which has no facts but its own.
+    pub is_by_hand: bool,
+}
+
+/// What a line is.
+#[derive(Clone, Copy)]
+pub enum Kind<'a> {
+    /// It can't be read, so whoever wants to know has to see it.
+    Unknown,
+    /// Nothing is on it.
+    Empty,
+    /// How many errors there are more than were printed.
+    Count(u64),
+    /// Starts an error: its message, the function if its goals are open, and whether no goal could be read though there are some.
+    Error(&'a [u8], Option<&'a [u8]>, bool),
+    /// The file, line and column of the error above.
+    Place(&'a [u8], u64, u64),
+    /// Shows that place.
+    Source,
+    /// What the error says besides, such as how to answer its goals.
+    Detail,
+    /// The name and the type of what the goals below may use, and how many lines on that is still so.
+    Fact(&'a [u8], &'a [u8], usize),
+    /// Goes on with the fact above.
+    More,
+    /// The names of facts that the goals below can't use any more.
+    Gone(&'a [u8]),
+    Goal(Goal<'a>),
+    /// About the goal above.
+    Hint(&'a [u8]),
+}
+
+/// A line, without its end.
+#[derive(Clone, Copy)]
+pub struct Line<'a> {
+    pub text: &'a [u8],
+    pub kind: Kind<'a>,
+}
+
+/// Where in a report the next line is.
+#[derive(Clone, Copy)]
+pub enum Part {
+    /// Below no error.
+    Outside,
+    /// Below an error's first line, and whether it has goals.
+    Top(bool),
+    /// Where so many lines may still show the place.
+    Shown(bool, u8),
+    /// Below a place that can't be read.
+    Odd,
+    /// Below an error without goals.
+    Told,
+    /// Among goals and what they may use.
+    Facts,
+    /// In the contract of a closure, before the goals.
+    Contract,
+    /// Below the goals, where it says how to answer them.
+    Advice,
+}
+
+/// What a line that is further in belongs to.
+#[derive(Clone, Copy)]
+pub enum Last {
+    Nothing,
+    InFact,
+    InGoal,
+}
+
+/// What the lines so far say of the next one.
+#[derive(Clone, Copy)]
+pub struct Reader {
+    pub part: Part,
+    pub last: Last,
+    /// Whether this error has a goal so far.
+    pub has_goal: bool,
+    /// How many errors there were, up to one more than Rattle prints.
+    pub errors: u64,
+}
+
+/// Says what each line of a report is.
+pub fn parse(text: &[u8]) -> Vec<Line<'_>>
+    ensures { result ≡ specs.report text.now }
+{
+    let mut lines = Vec::new();
+    let mut now = Reader { part: Part::Outside, last: Last::Nothing, has_goal: false, errors: 0 };
+    let mut rest = Some(text);
+    'lines: while let Some(text) = rest {
+        let (line, more) = split(b'\n', text);
+        let (next, kind) = read(now, line);
+        lines.push(Line { text: line, kind });
+        now = next;
+        rest = more;
+    }
+    settle(&mut lines);
+    lines
+}
+
+/// What a line is, given those above it.
+fn read(now: Reader, text: &[u8]) -> (Reader, Kind<'_>)
+    ensures { result ≡ specs.read now text.now }
+{
+    if text.is_empty() {
+        return (Reader { part: Part::Outside, ..now }, Kind::Empty);
+    }
+    if let Some(count) = count(text) {
+        let now = Reader { part: Part::Outside, ..now };
+        // It is right about how many come before it, or we misread one.
+        if count <= MOST_PRINTED && count == now.errors {
+            return (now, Kind::Count(0));
+        }
+        if count > MOST_PRINTED && now.errors == MOST_PRINTED {
+            return (now, Kind::Count(count - MOST_PRINTED));
+        }
+        return (now, Kind::Unknown);
+    }
+    if let Some(message) = after(b"error: ", text) {
+        let function = function(message);
+        let has_goals = function.is_some() || is(b"these invariants of its values aren't proved", message);
+        let errors = if now.errors <= MOST_PRINTED { now.errors + 1 } else { now.errors };
+        let next = Reader { part: Part::Top(has_goals), last: Last::Nothing, has_goal: false, errors };
+        return (next, Kind::Error(message, function, has_goals));
+    }
+    match now.part {
+        Part::Outside | Part::Odd => (now, Kind::Unknown),
+        Part::Top(has_goals) => match arrow(text) {
+            None => below(now, has_goals, text),
+            Some(None) => (Reader { part: Part::Odd, ..now }, Kind::Unknown),
+            Some(Some((file, line, column))) => {
+                (Reader { part: Part::Shown(has_goals, 3), ..now }, Kind::Place(file, line, column))
+            }
+        },
+        Part::Shown(has_goals, left) => {
+            if left > 0 && shows(left, text) {
+                return (Reader { part: Part::Shown(has_goals, left - 1), ..now }, Kind::Source);
+            }
+            below(now, has_goals, text)
+        }
+        Part::Told => told(now, text),
+        _ => inside(now, text),
+    }
+}
+
+/// A line below an error and its place.
+fn below(now: Reader, has_goals: bool, text: &[u8]) -> (Reader, Kind<'_>)
+    ensures { result ≡ specs.below now has_goals text.now }
+{
+    if has_goals { inside(Reader { part: Part::Facts, ..now }, text) } else { told(Reader { part: Part::Told, ..now }, text) }
+}
+
+/// A line of an error that has no goals, so one that is a goal is an error of ours.
+fn told(now: Reader, text: &[u8]) -> (Reader, Kind<'_>)
+    ensures { result ≡ specs.told now text.now }
+{
+    if let Some(line) = after(b"    ", text) {
+        if let Some(rest) = goal_start(line) {
+            if goal(rest.0, rest.1).is_some() {
+                return (now, Kind::Unknown);
+            }
+        }
+    }
+    (now, Kind::Detail)
+}
+
+/// A line of an error that has goals.
+fn inside(now: Reader, text: &[u8]) -> (Reader, Kind<'_>)
+    ensures { result ≡ specs.inside now text.now }
+{
+    let unknown = Reader { last: Last::Nothing, ..now };
+    let Some(line) = after(b"    ", text) else {
+        return (unknown, Kind::Unknown);
+    };
+    if let Some((is_by_hand, rest)) = goal_start(line) {
+        return match now.part {
+            Part::Facts => match goal(is_by_hand, rest) {
+                Some(goal) => (Reader { last: Last::InGoal, has_goal: true, ..now }, Kind::Goal(goal)),
+                None => (unknown, Kind::Unknown),
+            },
+            // Only goals that we misread could be here.
+            _ => (unknown, Kind::Unknown),
+        };
+    }
+    match now.part {
+        Part::Facts => known(now, line),
+        Part::Contract => {
+            let part = if after(b"-- the goals of ", line).is_some() { Part::Facts } else { Part::Contract };
+            (Reader { part, ..now }, Kind::Detail)
+        }
+        _ => (now, Kind::Detail),
+    }
+}
+
+/// A line among the goals that isn't one.
+fn known(now: Reader, line: &[u8]) -> (Reader, Kind<'_>)
+    ensures { result ≡ specs.known now line.now }
+{
+    let nothing = Reader { last: Last::Nothing, ..now };
+    if after(b"-- the contract of ", line).is_some() {
+        return (Reader { part: Part::Contract, ..nothing }, Kind::Detail);
+    }
+    if let Some(rest) = after(b"given ", line) {
+        return (nothing, if fact(rest).is_some() { Kind::Detail } else { Kind::Unknown });
+    }
+    let Some(line) = after(b"  ", line) else {
+        return if now.has_goal { (Reader { part: Part::Advice, ..now }, Kind::Detail) } else { (nothing, Kind::Unknown) };
+    };
+    if let Some(names) = after(b"-- no longer known: ", line) {
+        return (nothing, Kind::Gone(names));
+    }
+    if let Some(note) = after(b"-- ", line) {
+        return (now, if is_goal(now.last) { Kind::Hint(note) } else { Kind::Detail });
+    }
+    // The ways that led here are below the fact that has them.
+    if after(b" ", line).is_some() || after(b"|", line).is_some() || after(b"}", line).is_some() {
+        return if is_fact(now.last) { (now, Kind::More) } else { (nothing, Kind::Unknown) };
+    }
+    match fact(line) {
+        Some((name, claim)) => (Reader { last: Last::InFact, ..now }, Kind::Fact(name, claim, 0)),
+        None => (nothing, Kind::Unknown),
+    }
+}
+
+fn is_goal(last: Last) -> bool
+    ensures { result ≡ specs.is_goal last }
+{
+    match last {
+        Last::InGoal => true,
+        _ => false,
+    }
+}
+
+fn is_fact(last: Last) -> bool
+    ensures { result ≡ specs.is_fact last }
+{
+    match last {
+        Last::InFact => true,
+        _ => false,
+    }
+}
+
+/// `found N errors`, which ends a report.
+fn count(text: &[u8]) -> Option<u64>
+    ensures { result ≡ specs.count text.now }
+{
+    let (digits, rest) = split(b' ', after(b"found ", text)?);
+    let rest = after(b"error", rest?)?;
+    if rest.is_empty() || is(b"s", rest) { number(digits) } else { None }
+}
+
+/// The function whose goals are open, by the message.
+fn function(message: &[u8]) -> Option<&[u8]>
+    ensures { result ≡ specs.function message.now }
+{
+    let (name, rest) = split(b'`', after(b"`", message)?);
+    after(b" has goals that ", rest?)?;
+    Some(name)
+}
+
+/// `--> FILE:LINE:COLUMN`, or `None` in it if the place can't be read.
+fn arrow(text: &[u8]) -> Option<Option<(&[u8], u64, u64)>>
+    ensures { result ≡ specs.arrow text.now }
+{
+    Some(place(after(b"--> ", trimmed(text))?))
+}
+
+fn place(text: &[u8]) -> Option<(&[u8], u64, u64)>
+    ensures { result ≡ specs.place text.now }
+{
+    let (file, rest) = split(b':', text);
+    let (line, rest) = split(b':', rest?);
+    let column = number(rest?)?;
+    Some((file, number(line)?, column))
+}
+
+/// Whether a line shows the place: an empty margin, then the line of the source with its number, and what underlines it.
+fn shows(left: u8, text: &[u8]) -> bool
+    ensures { result ≡ specs.shows left text.now }
+{
+    if left != 2 {
+        return is_margin(text);
+    }
+    match split(b' ', text) {
+        (digits, Some(rest)) => number(digits).is_some() && after(b"| ", rest).is_some(),
+        _ => false,
+    }
+}
+
+fn is_margin(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_margin text.now }
+{
+    'bytes: for &byte in text {
+        if byte != b' ' && byte != b'|' && byte != b'^' {
+            return false;
+        }
+    }
+    true
+}
+
+/// What is after the word that starts a goal, and whether that goal is by hand.
+fn goal_start(line: &[u8]) -> Option<(bool, &[u8])>
+    ensures { result ≡ specs.goal_start line.now }
+{
+    if let Some(rest) = after(b"goal ", line) {
+        return Some((false, rest));
+    }
+    Some((true, after(b"by hand ", line)?))
+}
+
+/// `NAME : CLAIM` or `NAME, line LINE : CLAIM`.
+fn goal(is_by_hand: bool, text: &[u8]) -> Option<Goal<'_>>
+    ensures { result ≡ specs.goal is_by_hand text.now }
+{
+    let (name, has_comma, rest) = name(text)?;
+    if !has_comma {
+        let claim = after(b": ", rest)?;
+        return Some(Goal { name, line: None, claim, is_by_hand });
+    }
+    let (digits, rest) = split(b' ', after(b"line ", rest)?);
+    let claim = after(b": ", rest?)?;
+    let line = number(digits)?;
+    Some(Goal { name, line: Some(line), claim, is_by_hand })
+}
+
+/// `NAME : TYPE`, or `NAME :` if all of its type is below.
+fn fact(text: &[u8]) -> Option<(&[u8], &[u8])>
+    ensures { result ≡ specs.fact text.now }
+{
+    let (name, has_comma, rest) = name(text)?;
+    if has_comma {
+        return None;
+    }
+    let rest = after(b":", rest)?;
+    if rest.is_empty() {
+        return Some((name, rest));
+    }
+    Some((name, after(b" ", rest)?))
+}
+
+/// A name with no space and no comma in it, whether a comma follows, and what is after the space below that.
+fn name(text: &[u8]) -> Option<(&[u8], bool, &[u8])>
+    ensures { result ≡ specs.name text.now }
+{
+    let (word, rest) = split(b' ', text);
+    let rest = rest?;
+    let (name, more) = split(b',', word);
+    if name.is_empty() {
+        return None;
+    }
+    match more {
+        None => Some((name, false, rest)),
+        Some(more) => if more.is_empty() { Some((name, true, rest)) } else { None },
+    }
+}
+
+/// What is below a line in the same error.
+#[derive(Clone, Copy)]
+struct Below {
+    has_goal: bool,
+    /// Whether one of the goals may use facts.
+    uses: bool,
+}
+
+/// Settles what only the lines below can say: which goals use a fact, and whether an error has any.
+fn settle(lines: &mut Vec<Line<'_>>)
+    ensures { lines.new ≡ specs.settled lines.old }
+{
+    let mut i = lines.len();
+    let mut found = Below { has_goal: false, uses: false };
+    'lines: while i > 0 {
+        i -= 1;
+        let line = lines[i];
+        let kind = settled(line.kind, found, &lines[i + 1..]);
+        lines[i] = Line { text: line.text, kind };
+        found = with(kind, found);
+    }
+}
+
+/// A line's kind, given what is below it.
+fn settled<'a>(kind: Kind<'a>, found: Below, below: &[Line<'_>]) -> Kind<'a>
+    ensures { result ≡ specs.settled_kind kind found below.now }
+{
+    match kind {
+        Kind::Error(message, function, has_goals) => Kind::Error(message, function, has_goals && !found.has_goal),
+        // Rattle prints a fact only for a goal, so there is one that we can't read.
+        Kind::Fact(name, claim, _) => if found.uses { Kind::Fact(name, claim, reach(name, below)) } else { Kind::Unknown },
+        Kind::More => if found.uses { Kind::More } else { Kind::Unknown },
+        _ => kind,
+    }
+}
+
+fn with(kind: Kind<'_>, found: Below) -> Below
+    ensures { result ≡ specs.with kind found }
+{
+    match kind {
+        Kind::Error(_, _, _) => Below { has_goal: false, uses: false },
+        Kind::Goal(goal) => Below { has_goal: true, uses: !goal.is_by_hand || found.uses },
+        _ => found,
+    }
+}
+
+/// How many of these lines come before one that says that the fact is gone, or before the next error.
+fn reach(name: &[u8], lines: &[Line<'_>]) -> usize
+    ensures { result ≡ specs.reach name.now lines.now }
+{
+    let mut i = 0;
+    'lines: while i < lines.len() {
+        if ends(name, lines[i].kind) {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
+fn ends(name: &[u8], kind: Kind<'_>) -> bool
+    ensures { result ≡ specs.ends name.now kind }
+{
+    match kind {
+        Kind::Error(_, _, _) => true,
+        Kind::Gone(names) => is_among(name, names),
+        _ => false,
+    }
+}
+
+/// Whether this name is one of these, which have a comma and a space between them.
+fn is_among(name: &[u8], names: &[u8]) -> bool
+    ensures { result ≡ specs.is_among name.now names.now }
+{
+    let mut rest = Some(names);
+    'names: while let Some(names) = rest {
+        let (word, more) = split(b' ', names);
+        if is(name, split(b',', word).0) {
+            return true;
+        }
+        rest = more;
+    }
+    false
+}
+
+/// Whether the goal on one line may use the fact on another.
+pub fn uses(lines: &[Line<'_>], goal: usize, fact: usize) -> bool
+    ensures { result ≡ specs.uses lines.now goal fact }
+{
+    if goal >= lines.len() || fact >= goal {
+        return false;
+    }
+    match (lines[goal].kind, lines[fact].kind) {
+        (Kind::Goal(it), Kind::Fact(_, _, reach)) => !it.is_by_hand && goal - fact <= reach,
+        _ => false,
+    }
+}

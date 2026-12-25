@@ -1,0 +1,194 @@
+public_type snek_goals::goals::Goal {
+    doc Something that isn't proven.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "name" "&'a [u8]" public
+    field "line" "Option<u64>" public
+    doc The line that it comes from, if it comes from one.
+    field "claim" "&'a [u8]" public
+    field "is_by_hand" "bool" public
+    doc Whether it is about a block that is proven by hand, which has no facts but its own.
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_goals::goals::Kind {
+    doc What a line is.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Unknown" unit
+    doc It can't be read, so whoever wants to know has to see it.
+    variant "Empty" unit
+    doc Nothing is on it.
+    variant "Count" tuple
+    doc How many errors there are more than were printed.
+    field "0" "u64" private
+    variant "Error" tuple
+    doc Starts an error: its message, the function if its goals are open, and whether no goal could be read though there are some.
+    field "0" "&'a [u8]" private
+    field "1" "Option<&'a [u8]>" private
+    field "2" "bool" private
+    variant "Place" tuple
+    doc The file, line and column of the error above.
+    field "0" "&'a [u8]" private
+    field "1" "u64" private
+    field "2" "u64" private
+    variant "Source" unit
+    doc Shows that place.
+    variant "Detail" unit
+    doc What the error says besides, such as how to answer its goals.
+    variant "Fact" tuple
+    doc The name and the type of what the goals below may use, and how many lines on that is still so.
+    field "0" "&'a [u8]" private
+    field "1" "&'a [u8]" private
+    field "2" "usize" private
+    variant "More" unit
+    doc Goes on with the fact above.
+    variant "Gone" tuple
+    doc The names of facts that the goals below can't use any more.
+    field "0" "&'a [u8]" private
+    variant "Goal" tuple
+    field "0" "Goal<'a>" private
+    variant "Hint" tuple
+    doc About the goal above.
+    field "0" "&'a [u8]" private
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_goals::goals::Line {
+    doc A line, without its end.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "text" "&'a [u8]" public
+    field "kind" "Kind<'a>" public
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_goals::goals::Part {
+    doc Where in a report the next line is.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Outside" unit
+    doc Below no error.
+    variant "Top" tuple
+    doc Below an error's first line, and whether it has goals.
+    field "0" "bool" private
+    variant "Shown" tuple
+    doc Where so many lines may still show the place.
+    field "0" "bool" private
+    field "1" "u8" private
+    variant "Odd" unit
+    doc Below a place that can't be read.
+    variant "Told" unit
+    doc Below an error without goals.
+    variant "Facts" unit
+    doc Among goals and what they may use.
+    variant "Contract" unit
+    doc In the contract of a closure, before the goals.
+    variant "Advice" unit
+    doc Below the goals, where it says how to answer them.
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_goals::goals::Last {
+    doc What a line that is further in belongs to.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Nothing" unit
+    variant "InFact" unit
+    variant "InGoal" unit
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_goals::goals::Reader {
+    doc What the lines so far say of the next one.
+    derive "Clone"
+    derive "Copy"
+    field "part" "Part" public
+    field "last" "Last" public
+    field "has_goal" "bool" public
+    doc Whether this error has a goal so far.
+    field "errors" "u64" public
+    doc How many errors there were, up to one more than Rattle prints.
+    send
+    sync
+    implements "Clone"
+}
+public_fn snek_goals::goals::parse {
+    doc Says what each line of a report is.
+    total
+    parameter text "&[u8]"
+    result "Vec<Line<'_>>" "alloc::vec::Vec" "snek_goals::goals::Line"
+    clause "ensures"
+}
+public_fn snek_goals::goals::uses {
+    doc Whether the goal on one line may use the fact on another.
+    total
+    parameter lines "&[Line<'_>]" "snek_goals::goals::Line"
+    parameter goal "usize"
+    parameter fact "usize"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_goals::pieces::after {
+    doc The text after `word`, if it starts with that.
+    total
+    lifetime "'a"
+    parameter word "&[u8]"
+    parameter text "&'a [u8]"
+    result "Option<&'a [u8]>"
+    clause "ensures"
+}
+public_fn snek_goals::pieces::is {
+    doc Whether the text is this word.
+    total
+    parameter word "&[u8]"
+    parameter text "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_goals::pieces::split {
+    doc What is before the first of this byte, and what is after it if there is one.
+    total
+    parameter byte "u8"
+    parameter text "&[u8]"
+    result "(&[u8], Option<&[u8]>)"
+    clause "ensures"
+}
+public_fn snek_goals::pieces::trimmed {
+    doc The text without the spaces that it starts with.
+    total
+    parameter text "&[u8]"
+    result "&[u8]"
+    clause "ensures"
+}
+public_fn snek_goals::pieces::number {
+    doc The number that these digits are, if it fits.
+    total
+    parameter text "&[u8]"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn snek_goals::replay::replay {
+    doc Reads a report and writes each line's kind, as its number and what it has. A text has its length before it, and a goal has the facts
+    doc that it may use after it, each by the number of its line.
+    total
+    parameter text "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn snek_goals::replay::replayed {
+    doc A hash of what `replay` writes, for the interpreter, which only prints numbers.
+    total
+    parameter text "&[u8]"
+    result "u64"
+}

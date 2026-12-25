@@ -1,0 +1,56 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Best
+pub mod Runs
+
+from Rattle.track_subscriber.crate.needs use
+    subscriber-impl-Subscriber-candidate-spans-preserved-goal, unread-impl-Gone-around-returns-goal, unread-impl-Gone-around-returns-in-Some-goal
+from Rattle.track_subscriber.crate.proofs.Best use FoundIn, better, covered
+from Rattle.track_subscriber.crate.proofs.Runs use covers_run
+from Rattle.track_subscriber.specs use groups_of, wants
+from RattleGenerated.Prelude use inl, inr, min, true, ℕ, ◌≡◌, ◌≤◌, ◌∷◌
+from std.Path use subst
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub unread-impl-Gone-around-returns-in-Some {𝓁} : unread-impl-Gone-around-returns-in-Some-goal {𝓁}
+unread-impl-Gone-around-returns-in-Some known =
+    let it = known.in-Some.field-0 in
+    let had = known.args.self.had.now in
+    let runs = covers_run had it.start (it.end, _) in
+    (grind_qf, grind_qf, λ key above below. grind_qf only (runs key grind_qf grind_qf))
+
+pub unread-impl-Gone-around-returns {𝓁} : unread-impl-Gone-around-returns-goal {𝓁}
+unread-impl-Gone-around-returns known =
+    let it = known.in_ok-run.field-0 in
+    let late = known.args.self.late.now in
+    let runs = covers_run late it.0.start (it.0.end, it.1.now) in
+    (grind_qf, grind_qf, λ key above below. grind_qf only (runs key grind_qf grind_qf))
+
+pub subscriber-impl-Subscriber-candidate-spans-preserved {𝓁} : subscriber-impl-Subscriber-candidate-spans-preserved-goal {𝓁}
+subscriber-impl-Subscriber-candidate-spans-preserved known =
+    let it = known.args.self.now in
+    let (best, first, inside) = known.spans.invariant in
+    let span = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let walks : known.spans.spans-iterator ≡ span ∷ rest = grind_qf in
+    let found = known.next_in-found in
+    let sooner = known.sooner-best in
+    let all : (key : ℕ) → wants (span ∷ rest) key ≡ true → wants it.spans key ≡ true =
+      λ key has. inside key (grind_qf only (walks, has)) in
+    let groups = groups_of known.args.engine.now it.track in
+    ( better it groups known.args.low known.args.high span rest known.spans.best found.result sooner.result best
+        (subst (λ first. FoundIn it groups first (min span.last known.args.high) found.result) known.max.ensures.value
+          (subst (λ last. FoundIn it groups known.max.result last found.result) known.min.ensures.value found.ensures.left))
+        all known.ranges.high sooner.ensures.which
+    , λ key above below is. elim (first key above below is) [
+        | inl goes ↦ inl (sooner.ensures.one key goes)
+        | inr has ↦ elim (covered span rest key (grind_qf only (walks, has))) [
+            | inl (over, under) ↦ inl (sooner.ensures.other key (found.ensures.goes_first key
+                (grind_qf only (known.max.ensures.value, over, above)) (grind_qf only (known.min.ensures.value, under, below)) is.1))
+            | inr later ↦ inr later
+          ]
+      ]
+    , λ key has. all key (grind_qf only has)
+    )

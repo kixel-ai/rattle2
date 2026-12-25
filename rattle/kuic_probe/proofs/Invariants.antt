@@ -4,6 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.kuic_probe.crate.given use bandwidth-any_duplicate-given, bandwidth-first_source-given, bandwidth-impl-BandwidthProbe-write_from-given, black_hole-impl-Detector-keep_above-given, black_hole-impl-Detector-replace_least-given
 from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
+from Rattle.kuic_frame.specs.Rooms use Stays
 from RattleGenerated.Prelude use length, ◌^◌, ◌≡◌, ◌-◌, ◌<◌, ◌≤◌
 
 abbrev pub black_hole-impl-Detector-keep_above {𝓁} : black_hole-impl-Detector-keep_above-given {𝓁, _}
@@ -34,6 +35,6 @@ bandwidth-first_source generics = record {
 abbrev pub bandwidth-impl-BandwidthProbe-write_from {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → 
     (generics : _) → bandwidth-impl-BandwidthProbe-write_from-given {𝓁, _} generics
 bandwidth-impl-BandwidthProbe-write_from generics = record {
-  packets = λ now. now.self.old.target ≡ now.args.self.old.target;
+  packets = λ now. (now.self.old.target ≡ now.args.self.old.target) × Stays now.max_size now.args.packet.old now.packet.old;
   packets-measure = λ now. 2 ^ 64 - now.low;
 }

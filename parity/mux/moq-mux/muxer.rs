@@ -2,11 +2,10 @@
 
 use std::time::Duration;
 
-use bytes::Bytes;
-use hang::catalog::{AudioCodec, AudioConfig, H264, VideoCodec, VideoConfig};
+use hang::catalog::{AudioCodec, AudioConfig, Container, H264, VideoCodec, VideoConfig};
 use moq_net::Timescale;
 
-use super::{HangWire, Kind, Muxer, VideoTransform, build_video_transform};
+use super::{HangWire, Kind, Muxer};
 
 /// A catalog entry whose declared depth and possible reordering are these.
 pub(crate) fn video(kind: crate::writer::Kind) -> VideoConfig {
@@ -57,34 +56,23 @@ pub(crate) fn muxer(kind: crate::writer::Kind) -> Result<Muxer, u8> {
     })
 }
 
-/// One as `Muxer::video` makes it, but for a size that only the codec's record says.
-pub(crate) fn of_video(config: VideoConfig, timescale: Timescale) -> Muxer {
-    let transform = build_video_transform(&config);
-    let description = config.description.clone().filter(|it| !it.is_empty());
-    of(Kind::Video(config), timescale, transform, description)
-}
-
-/// One as `Muxer::audio` makes it.
-pub(crate) fn of_audio(config: AudioConfig, timescale: Timescale) -> Muxer {
-    let description = config.description.clone().filter(|it| !it.is_empty());
-    of(Kind::Audio(config), timescale, None, description)
-}
-
-/// Reads no samples.
-fn of(
-    kind: Kind,
-    timescale: Timescale,
-    transform: Option<VideoTransform>,
-    description: Option<Bytes>,
-) -> Muxer {
-    Muxer {
-        kind,
-        latest: None,
-        container: HangWire::try_from(&VideoConfig::new(VideoCodec::VP8)).expect("a container"),
-        transform,
-        description,
-        timescale,
-        default_frame: Duration::ZERO,
-        opus: false,
+/// Makes one as always, but for this scale, and doesn't open the init segment of its container to read samples.
+pub(crate) fn of_video(config: &VideoConfig, timescale: Timescale) -> crate::Result<Muxer> {
+    let mut plain = config.clone();
+    (plain.container, plain.framerate) = (Container::Legacy, None);
+    let mut muxer = Muxer::video(&plain)?;
+    if let Kind::Video(own) = &mut muxer.kind {
+        (own.container, own.framerate) = (config.container.clone(), config.framerate);
     }
+    muxer.timescale = timescale;
+    Ok(muxer)
+}
+
+pub(crate) fn of_audio(config: &AudioConfig, timescale: Timescale) -> crate::Result<Muxer> {
+    let mut plain = config.clone();
+    (plain.container, plain.sample_rate) = (Container::Legacy, 48_000);
+    let mut muxer = Muxer::audio(&plain)?;
+    muxer.kind = Kind::Audio(config.clone());
+    muxer.timescale = timescale;
+    Ok(muxer)
 }

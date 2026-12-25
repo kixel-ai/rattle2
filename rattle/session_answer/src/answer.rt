@@ -11,7 +11,7 @@ use moq_lite::Version;
 use moq_lite::announce::RequestSize;
 use moq_lite::compress::AnnounceEncoder;
 use moq_net::route::Moved;
-use session_parts::announce::{Says, Stepped};
+use lite_parts::announce::{Says, Stepped};
 
 use crate::out;
 
@@ -85,7 +85,6 @@ enum Step {
     /// All claims of this node's were said, as of this revision.
     Floor(NodeName, Rev),
     Dead(Hop, NodeName),
-    Drain(NodeName),
     /// A change to a claim without a route.
     Change(Broadcast, Change),
     /// The peer's edit takes effect.
@@ -502,7 +501,6 @@ impl Answer {
                 self.later(Step::Floor(origin, floor));
             }
             Msg::Dead { hop, far } => self.later(Step::Dead(hop, far)),
-            Msg::Drain { node } => self.later(Step::Drain(node)),
             Msg::Announce { changes } => {
                 'changes: for (broadcast, change) in changes {
                     self.later(Step::Change(broadcast, change));
@@ -526,8 +524,8 @@ impl Answer {
                 }
             }
             Msg::Synced(path) => return self.synced(node, key, &path),
-            // The other half asks.
-            Msg::Ask(_) => {}
+            // The other half asks. Only older relays send DRAIN: that a session drains goes with its routes.
+            Msg::Ask(_) | Msg::Drain { .. } => {}
         }
         Ok(())
     }
@@ -619,14 +617,13 @@ impl Answer {
             _ if !says.is_routing() => false,
             Step::Route(origin, offer) => self.route(says, origin, offer),
             Step::Dead(hop, far) => says.dead(out::hop(hop), out::node(far)),
-            Step::Drain(node) => says.drain(out::node(node)),
         };
         if is_said { Ok(Stepped::More) } else { Err(INTERNAL) }
     }
 
     /// The peer's edit takes effect: both sides forget the claims within the prefixes that it removed.
     fn edited(&mut self, says: &mut Says, request: Request) -> bool
-        requires { (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+        requires { (says.old.editing ≡ false) × (says.old.pen.pipe.ends ≡ false) }
     {
         if !says.is_owing() || says.is_batching() || !says.ok() {
             return false;
@@ -686,7 +683,7 @@ impl Answer {
 
     /// Says SYNCED for a prefix, once all that it reads is said, unless a grant or an edit is about to change that.
     fn certify(&mut self, says: &mut Says, id: u64) -> bool
-        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.batching ≡ false) × (says.old.pipe.ends ≡ false) }
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.batching ≡ false) × (says.old.pen.pipe.ends ≡ false) }
     {
         if self.regranting.is_some() || self.has_grant() {
             return true;
@@ -708,7 +705,7 @@ impl Answer {
     }
 
     fn route(&mut self, says: &mut Says, origin: NodeName, offer: Option<Offer>) -> bool
-        requires { (says.old.answered ≡ true) × (says.old.routing ≡ true) × (says.old.editing ≡ false) × (says.old.batching ≡ false) × (says.old.pipe.ends ≡ false) }
+        requires { (says.old.answered ≡ true) × (says.old.routing ≡ true) × (says.old.editing ≡ false) × (says.old.batching ≡ false) × (says.old.pen.pipe.ends ≡ false) }
     {
         match offer {
             Some(offer) => {
@@ -730,7 +727,7 @@ impl Answer {
 
     /// A claim under a route changes.
     fn claim(&mut self, says: &mut Says, origin: NodeName, broadcast: Broadcast, change: Change) -> bool
-        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pen.pipe.ends ≡ false) }
     {
         // The peer's last edit may have ended the route.
         let Some(sent) = self.routes.get_mut(&origin) else { return true };
@@ -753,7 +750,7 @@ impl Answer {
     }
 
     fn floor(&mut self, says: &mut Says, origin: NodeName, revision: Rev) -> bool
-        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pen.pipe.ends ≡ false) }
     {
         let Some(sent) = self.routes.get(&origin) else { return !says.is_batching() };
         says.is_routing() && says.floor(sent.id, revision)
@@ -761,7 +758,7 @@ impl Answer {
 
     /// A claim without a route changes.
     fn change(&mut self, says: &mut Says, broadcast: Broadcast, change: Change) -> bool
-        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pen.pipe.ends ≡ false) }
     {
         let is_lost = change.is_lost();
         let told = match change {
@@ -775,7 +772,7 @@ impl Answer {
 
     /// Brings what the peer has of a claim in line with what the node told and the grant shows.
     fn sync(&mut self, says: &mut Says, broadcast: Broadcast, is_lost: bool) -> bool
-        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pen.pipe.ends ≡ false) }
     {
         let (path, identity) = broadcast;
         let is_shown = self.shows(&path);

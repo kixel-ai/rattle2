@@ -88,7 +88,9 @@ paths = [
   "**/Cargo.toml",
   "Cargo.*",
   "migrate/src/**",
-  "mir2llvm/src/runtime.c",
+  "mir2llvm/src/*.c",
+  "mir2llvm/tests/*.mir",
+  "mir2llvm/tests/programs/**",
   "mir2llvm/tests/small.*",
   "native/src/udp.c",
   "parity/*.txt",
@@ -133,9 +135,12 @@ paths = [
   "rattle/loudness/mir/**",
   "rattle/rbsp/mir/**",
   "rattle/slab/mir/**",
+  "rattle/snek_goals/mir/**",
   "rattle/snek_ledger/mir/**",
+  "rattle/snek_manifest/mir/**",
   "rattle/snek_plan/mir/**",
   "rattle/snek_schedule/mir/**",
+  "rattle/snek_toml/mir/**",
   "rust-toolchain.toml",
   "snek-ffi/*/Cargo.toml",
   "snek.toml",
@@ -145,8 +150,8 @@ after = ["mir"]
 run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
 
 # That LLVM's objects of `mir2llvm` compute what Rattle's interpreter recorded, keep to their memory and every fact, that C
-# calls a library of `c_abi` as `clang` would and CPython one of `cpython_bytes`, and that this sees 18 planted mistakes. Its replays call the others through the Rust API
-# that `mir2rs` writes, so a change to that runs it too. A change to `mirtext` does when it changes the MIR, whose hash is in `mir/`.
+# calls a library of `c_abi` as `clang` would and CPython one of `cpython_bytes`, that the runtime works here, that each target's library
+# is as its packagers want it, and that this sees 22 planted mistakes. Its replays call the others through the Rust API that `mir2rs` writes, so a change to that runs it too. A change to `mirtext` does when it changes the MIR, whose hash is in `mir/`.
 [tests.mir2llvm]
 tier = "gate"
 paths = [
@@ -367,6 +372,33 @@ for it in $found; do
 done
 exit $failed
 '''
+
+# The TypeScript of `mir2js`, in Node and Bun, against what Rattle's interpreter recorded and what `mir2rs`'s Rust gives. Then
+# that these tests would see a mistake in it.
+[tests.mir2js]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "flake.*",
+  "generated/*/Cargo.toml",
+  "generated/build.rs",
+  "generated/lib.rs",
+  "mir2js/**",
+  "mir2rs/**",
+  "rattle-ir/**",
+  "rattle/**/snek.toml",
+  "rattle/**/mir/**",
+  "rattle/record/src/calls.rt",
+  "record/**",
+  "rust-toolchain.toml",
+  "stand-ins/**",
+]
+after = ["mir"]
+run = """
+cargo test -p mir2js
+mir2js/tests/planted.py
+"""
 
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
 [tests.native]

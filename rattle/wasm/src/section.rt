@@ -43,17 +43,20 @@ pub fn write_types(out: &mut Vec<u8>, signatures: &[Signature]) -> Result<(), In
 fn write_signature(out: &mut Vec<u8>, signature: &Signature) -> Result<(), Invalid>
     ensures { result ≡ Ok tt → out.new ≡ out.old ++ specs.signature_bytes signature.now }
 {
-    if signature.params.len() > 0xffff_ffff {
+    out.push(0x60);
+    write_vals(out, &signature.params)?;
+    write_vals(out, &signature.results)
+}
+
+fn write_vals(out: &mut Vec<u8>, vals: &[Val]) -> Result<(), Invalid>
+    ensures { result ≡ Ok tt → out.new ≡ out.old ++ specs.vector specs.val_bytes vals.now }
+{
+    if vals.len() > 0xffff_ffff {
         return Err(Invalid);
     }
-    out.push(0x60);
-    write_unsigned(out, signature.params.len() as u64);
-    'params: for &val in &signature.params {
+    write_unsigned(out, vals.len() as u64);
+    'vals: for &val in vals {
         out.push(val.code());
-    }
-    match signature.result {
-        Some(val) => out.extend_from_copies(&[1, val.code()]),
-        None => out.push(0),
     }
     Ok(())
 }

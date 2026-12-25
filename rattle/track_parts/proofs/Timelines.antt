@@ -32,7 +32,7 @@ from Rattle.track_parts.crate.needs use
 from Rattle.core.specs.Sequences.Slice use GetsOr, LendsAt
 from Rattle.track_parts.crate.proofs.Spans use
     Behind, above_less, apart_above, apart_first, apart_there, apart_under, from_more, from_put, from_removed, gaps_lent, none_below, still_ends, apart_none, apart_put, apart_removed, behind_more, below_more, below_put, below_removed, not_for, not_in_gaps,
-    outside_above, outside_push, part_of_gap, past_push, put_in, quiet_all, quiet_set, same_ends, taken_out, QuietTo
+    outside_above, outside_push, part_of_gap, past_next, past_push, still_all, put_in, quiet_all, quiet_set, same_ends, taken_out, QuietTo
 from Rattle.track_parts.specs use AllAfter, AllIn, Fine, GapsBelow, Keys, KeysAbove, KeysBelow, KeysFrom, KeysOutside, NotFor, NotInGaps, Outside, Past, SameEnds, StartsBy
 from Rattle.core.specs.Traits.Cmp use nat_cmp
 from Rattle.std.specs.Collections.BTree use altered
@@ -147,6 +147,7 @@ timeline-impl-Timeline-close_gaps-gaps-init known =
       kept_behind = subst (GapsBelow old.tail.next) (sym known.new-kept.ensures.value) tt;
       kept_apart = subst (λ it. KeysOutside it old.groups) (sym known.new-kept.ensures.value) (apart_none old.groups);
       out = subst (Past known.args.from known.args.to) (sym known.new-kept.ensures.value) tt;
+      idle = λ _. (ap (λ it. it ++ old.gaps) known.new-kept.ensures.value, refl);
     }
 
 pub timeline-impl-Timeline-close_gaps-gaps-preserved {𝓁} : timeline-impl-Timeline-close_gaps-gaps-preserved-goal {𝓁}
@@ -171,6 +172,10 @@ timeline-impl-Timeline-close_gaps-gaps-preserved known =
       kept_apart = more.1;
       out = subst (Past known.args.from known.args.to) (sym known.push_back.ensures.value)
         (past_push known.args.from known.args.to known.gaps.kept one held.out past);
+      idle = λ still.
+        (still_all known.gaps.kept known.borrow-push_back.new known.gaps.self-gaps known.borrow-pop_front.new known.args.self.old.gaps one
+          known.push_back.ensures.value (sym known.pop_front.ensures.first ∙ known.in-Some.is) known.pop_front.ensures.rest
+          (held.idle still).0, (held.idle still).1);
     }
 
 -- What is kept so far.
@@ -240,6 +245,10 @@ timeline-impl-Timeline-close_gaps-gaps-preserved-2 known =
       kept_behind = above.0;
       kept_apart = above.1;
       out = above.2;
+      idle = λ still.
+        let way = past_next from to known.gaps.kept known.gaps.self-gaps known.borrow-pop_front.new known.args.self.old.gaps one
+          (sym known.pop_front.ensures.first ∙ known.in-Some.is) known.pop_front.ensures.rest (held.idle still).0 still in
+        absurd (elim way [ inl over ↦ omega (over, inside.0) | inr under ↦ omega (under, inside.1) ]);
     }
 
 -- ---- `finish` and `land`

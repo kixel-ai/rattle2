@@ -14,8 +14,8 @@ use mux_order::lane::Kind;
 pub struct Rendition {
     /// 0 to 4 are H.264, H.265, AV1, VP8 and VP9. 5 to 7 are Opus, AAC and FLAC. 8 is another video, and the rest other audio.
     pub codec: u8,
-    /// The numbers of the codec's string.
-    pub details: [u8; 8],
+    /// The numbers of the codec's string. Of H.265 they are what its record has from the profile to the level.
+    pub details: [u8; 12],
     /// Its H.264 or H.265 has parameter sets in the samples.
     pub is_in_band: bool,
     pub width: Option<u32>,
@@ -83,7 +83,7 @@ fn record(it: &Rendition) -> Option<&[u8]> {
 }
 
 fn video(it: &Rendition) -> Video<'_> {
-    let [a, b, c, d, e, f, g, h] = it.details;
+    let [a, b, c, d, e, f, g, h, ..] = it.details;
     Video {
         codec: match it.codec {
             0 => VideoCodec::H264 { in_band: it.is_in_band },
@@ -273,7 +273,7 @@ fn h265_picture(level: u8) -> Option<u64>
 
 /// How many frames ahead the level of an H.264 or H.265 allows a frame to be decoded, if its pictures have a size.
 fn level_reorder(it: &Rendition) -> Option<u64> {
-    let [a, b, c, _, _, _, g, _] = it.details;
+    let [a, b, c, .., level] = it.details;
     let (width, height) = (it.width? as u64, it.height? as u64);
     if it.codec == 0 {
         let blocks = width.div_ceil(16) * height.div_ceil(16);
@@ -282,7 +282,7 @@ fn level_reorder(it: &Rendition) -> Option<u64> {
         }
         return Some(h264_room(a, b, c)? / blocks);
     }
-    let (size, most) = (width * height, h265_picture(g)?);
+    let (size, most) = (width * height, h265_picture(level)?);
     Some(if size <= most / 4 {
         15
     } else if size <= most / 2 {

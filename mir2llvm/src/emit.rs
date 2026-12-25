@@ -532,12 +532,8 @@ impl<'p> Emitter<'_, 'p> {
                 code.line(format_args!("ret void"));
             }
         }
-        let storage = match self.options.target.triple().contains("windows") {
-            true => "dllexport ",
-            false => "",
-        };
         Ok(format!(
-            "\ndefine {storage}{declared} @{}({}) #0 {{\nentry:\n{}}}\n",
+            "\ndefine {declared} @{}({}) #0 {{\nentry:\n{}}}\n",
             symbol(path),
             own.join(", "),
             code.text

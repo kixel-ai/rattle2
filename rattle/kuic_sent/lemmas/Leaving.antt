@@ -72,7 +72,11 @@ mod _ {T : Type 0} where
   takes_ends next old (number ∷ rest) new (there, is) ends =
       takes_ends next (without number old) rest new is (each_without {P = λ n. n < next} number old ends)
 
-  above : (n next : ℕ) (all : List (ℕ × T)) → EndsBefore all next → next ≤ n → find n all ≡ None
+  pub leaves_ends : (next : ℕ) (old new : List (ℕ × T)) → Leaves old new → EndsBefore old next → EndsBefore new next
+  unfolding Leaves
+  leaves_ends next old new (out, taken) ends = takes_ends next old out new taken ends
+
+  pub above : (n next : ℕ) (all : List (ℕ × T)) → EndsBefore all next → next ≤ n → find n all ≡ None
   above n next all ends over = absent n all (each_map all (λ it under is. absurd (omega (under, over, is))) ends)
 
   joins : (n : ℕ) (all : List (ℕ × T)) (it : ℕ × T) → EndsBefore all it.0 → present n (all ++ [ it ]) ≡ cond (eqb it.0 n) 1 0 + present n all

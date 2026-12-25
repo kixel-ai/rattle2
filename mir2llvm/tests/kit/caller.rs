@@ -248,25 +248,28 @@ pub fn program(interface: &Interface, binding: &Binding, calls: &str) -> Result<
             }
         }
         for it in conditions {
-            let _ = writeln!(main, "    check({it}, {count}, \"{it}\");");
+            let _ = writeln!(
+                main,
+                "    check({it}, \"line {count} of calls.txt: {it} doesn't hold\");"
+            );
         }
         main += "  }\n";
     }
     let types = &caller.types;
     let text = format!(
-        "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <string.h>\n\n\
+        "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\nint puts(const char *text);\n\
          {types}\n{declared}
-static float float_of(uint32_t bits) {{ float it; memcpy(&it, &bits, sizeof it); return it; }}
-static double double_of(uint64_t bits) {{ double it; memcpy(&it, &bits, sizeof it); return it; }}
-static uint32_t bits_of_float(float it) {{ uint32_t bits; memcpy(&bits, &it, sizeof it); return bits; }}
-static uint64_t bits_of_double(double it) {{ uint64_t bits; memcpy(&bits, &it, sizeof it); return bits; }}
+static float float_of(uint32_t bits) {{ float it; __builtin_memcpy(&it, &bits, sizeof it); return it; }}
+static double double_of(uint64_t bits) {{ double it; __builtin_memcpy(&it, &bits, sizeof it); return it; }}
+static uint32_t bits_of_float(float it) {{ uint32_t bits; __builtin_memcpy(&bits, &it, sizeof it); return bits; }}
+static uint64_t bits_of_double(double it) {{ uint64_t bits; __builtin_memcpy(&bits, &it, sizeof it); return bits; }}
 
 static int calls;
 static void counted(void *context) {{ ++*(int *)context; }}
 
 static int failures;
-static void check(bool is_so, int line, const char *what) {{
-  if (!is_so) failures += 1, printf(\"line %d of calls.txt: %s doesn't hold\\n\", line, what);
+static void check(bool is_so, const char *what) {{
+  if (!is_so) failures += 1, puts(what);
 }}
 
 int main(void) {{

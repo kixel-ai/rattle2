@@ -1,4 +1,4 @@
-//! What moq-net's own track runs too, in `parity/wire/moq-net/moves.rs`: groups that readers ask for, from a source that
+//! What moq-net's own track runs too, in `parity/net/moq-net/moves.rs`: groups that readers ask for, from a source that
 //! another one replaces at any time. Each new source has to be asked for the same groups from the same frames on, and each
 //! reader gets every byte once.
 

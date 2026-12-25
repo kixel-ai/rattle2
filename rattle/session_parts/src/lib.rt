@@ -1,18 +1,13 @@
-//! What a moq-lite session is made of: send halves that end once, messages that go only where the protocol has them, and
-//! buffers with a bound.
+//! What a session of either protocol is made of: send halves that end once, buffers with a bound, and timers.
 //!
 //! [`half::Half`] and [`half::Ending`] are linear, so a stream that was opened can't be forgotten: it is finished or reset,
-//! and its driver is told of that, once. The types in [`talk`] and [`announce`] are what a session writes with. Each asks for
-//! the state that allows its message. Those of another protocol write with a [`pipe::Pen`].
+//! and its driver is told of that, once. A protocol writes with a [`pipe::Pen`], in types whose methods ask for the state that
+//! allows their message.
 #![total]
 
-pub mod announce;
-pub mod control;
 pub mod cover;
 pub mod half;
 pub mod inbox;
 pub mod pipe;
-pub mod read;
 pub mod share;
-pub mod talk;
 pub mod timers;

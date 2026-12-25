@@ -8,6 +8,11 @@ Not in scope: publishing, and replacing a package of `moq`.
 
 ## Plan
 
+**Before the collections**
+
+- **`usize` first.** [The spike](/README.md#straight-to-typescript) lost most of its time to sums of indexes, each a call that looks whether both numbers are plain. Find which ones always are, such as lengths and indexes, and use JavaScript's own operators for those. `just js-bench` measures it.
+- **An API for callers:** the exports are flat. Wrap them in what the `.d.ts` of [Node and React Native](/quest/m13/ffi-node-and-react-native.md) says, once that is there, and count the wrappers in the sizes.
+
 **The standard library**
 
 - A crate `rattle/js_std` exports Rattle's `Vec` for bytes, for each type of number and for objects, `String`, and later the maps. `snek js` makes the shared package of it, as of any crate.
@@ -43,9 +48,9 @@ Not in scope: publishing, and replacing a package of `moq`.
 
 - [moq_wire: one read and write for all messages can't be tree-shaken](https://github.com/kixel-ai/rattle2/issues/173)
 
-## Required
+## Related
 
-- [The mir2js spike](/quest/m14/mir2js-core-spike.md) - has the translator and the runtime
+- [Node and React Native](/quest/m13/ffi-node-and-react-native.md) - writes the shared `.d.ts`
 
 ## Hosts
 

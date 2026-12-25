@@ -324,8 +324,9 @@ fn a_source_that_is_gone_is_never_skipped() {
     let manifest = repo.manifest().unwrap();
     let git =
         |words: &[&str]| output(Command::new("git").args(words).current_dir(&repo.root)).unwrap();
-    let gone = repo.root.join("rattle/a/src/gone.rt");
-    for path in [&gone, &repo.root.join("rattle/p/src/gone.rt")] {
+    // The first is read for what the library names, and both for their hashes.
+    for path in ["rattle/a/src/gone.rt", "rattle/p/gone.txt"] {
+        let path = &repo.root.join(path);
         let before = sources_of_p(&repo);
         fs::write(path, "").unwrap();
         git(&["add", "rattle"]);

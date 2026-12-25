@@ -135,7 +135,7 @@ UNIT = [
     ("store.rs", "digest.parse() == Ok(Digest::of(text.as_bytes()))", "digest.len() == 64"),
     ("repo.rs", "    let kind = fs::symlink_metadata(&whole)", "    let kind = fs::metadata(&whole)"),
     # What decides whether a program's files are of these sources.
-    ("repo.rs", "        parts.extend([&rs.exports, &rs.interpreted, &rs.shown]", "        parts.extend([&rs.interpreted, &rs.interpreted, &rs.shown]"),
+    ("repo.rs", "        parts.extend([&it.exports, &it.interpreted, &it.shown]", "        parts.extend([&it.interpreted, &it.interpreted, &it.shown]"),
     ("repo.rs", "        parts.push(manifest.chain(it).unwrap_or_default().join(\" \"));\n", ""),
     ("repo.rs", "            owners.max_by_key(|it| it.len())", "            owners.min_by_key(|it| it.len())"),
     ("repo.rs", "file.exists() || !folder.join(\"proofs\").exists()", "true"),

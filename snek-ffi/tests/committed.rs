@@ -30,6 +30,9 @@ fn locks() {
     let mut folders = Vec::new();
     locked(Path::new("../rattle"), &mut folders);
     assert!(!folders.is_empty());
+    // A library of several crates.
+    assert!(Path::new("../ffi").join(FILE).exists());
+    folders.push("../ffi".into());
     for folder in folders {
         let library = snek_ffi::read(&folder).unwrap_or_else(|error| panic!("{error}"));
         let committed = fs::read_to_string(folder.join(FILE)).expect("the lock");
@@ -37,7 +40,7 @@ fn locks() {
             committed == library.lock().text().expect("a text"),
             "{} isn't of this MIR: run `snek ffi {} --lang c --lock`",
             folder.join(FILE).display(),
-            library.name
+            folder.file_name().unwrap_or_default().display()
         );
     }
 }

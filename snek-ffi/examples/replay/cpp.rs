@@ -1,8 +1,7 @@
 //! The C++ that replays the calls of one crate. Its plain values are C's.
 
 use crate::c::{is, literal, part, quoted, steps};
-use crate::walk::{Answer, Language, Part, Reply, Result, Shape, Text, Walk};
-use serde_json::Value;
+use crate::walk::{Answer, Language, Part, Recorded, Reply, Result, Shape, Text, Walk};
 use snek_ffi::abi::Abi;
 use snek_ffi::cpp::{Cpp as Names, Place};
 use snek_ffi::ir::{Access, Closure, Function, Type};
@@ -11,11 +10,11 @@ use std::fmt::Write;
 struct Cpp<'a>(Names<'a>);
 
 /// `answered` has the functions whose answer to each line of `cases.txt` the interpreter wrote down.
-pub fn program(abi: &Abi, calls: &[Value], answered: &[&Function]) -> Result<String> {
+pub fn program(abi: &Abi, calls: &[Recorded], answered: &[&Function]) -> Result<String> {
     let lib = &abi.prefix;
     let names = Names(abi);
     let mut walk = Walk::new(abi.api, Cpp(names));
-    let (functions, mut body) = steps(&mut walk, calls, lib)?;
+    let (functions, mut body) = steps(&mut walk, calls)?;
     for it in answered {
         let (name, call) = (it.name(), names.name(it, Place::Namespace));
         writeln!(

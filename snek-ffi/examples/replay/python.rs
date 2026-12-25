@@ -1,7 +1,6 @@
 //! The Python that replays the calls of one crate. mypy checks it against the stub too.
 
-use crate::walk::{Answer, Language, Part, Reply, Result, Shape, Text, Walk};
-use serde_json::Value;
+use crate::walk::{Answer, Language, Part, Recorded, Reply, Result, Shape, Text, Walk};
 use snek_ffi::ir::{Access, Api, Closure, Function, Type};
 use snek_ffi::python::{Python as Names, member, parameter};
 use std::cell::RefCell;
@@ -22,7 +21,7 @@ pub fn program(
     library: &str,
     api: &Api,
     left_out: &[&str],
-    calls: &[Value],
+    calls: &[Recorded],
     answered: &[&Function],
     is_named: bool,
 ) -> Result<String> {
@@ -33,7 +32,7 @@ pub fn program(
         is_named,
         called: &called,
     };
-    let blocks = Walk::new(api, python).blocks(calls, library)?;
+    let blocks = Walk::new(api, python).blocks(calls)?;
     let (mut functions, mut steps) = (String::new(), String::new());
     for (n, it) in blocks.iter().enumerate() {
         let lines: String = it.lines.iter().map(|it| format!("    {it}\n")).collect();

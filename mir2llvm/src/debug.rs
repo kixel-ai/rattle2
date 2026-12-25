@@ -31,6 +31,8 @@ pub struct Debug<'t> {
     nodes: Vec<String>,
     /// The number of each, so that a function that is written again has the same.
     numbers: HashMap<String, Node>,
+    /// The parameters of each function that has names for them, both by their nodes.
+    kept: HashMap<Node, Node>,
     unit: Node,
 }
 
@@ -56,6 +58,7 @@ impl<'t> Debug<'t> {
             lines,
             nodes: Vec::new(),
             numbers: HashMap::new(),
+            kept: HashMap::new(),
             unit: 0,
         };
         let file = debug.file(NO_FILE);
@@ -153,9 +156,7 @@ impl<'t> Debug<'t> {
         }
         let all: Vec<String> = variables.iter().map(|it| format!("!{it}")).collect();
         let all = self.node(format!("!{{{}}}", all.join(", ")));
-        let text = &mut self.nodes[scope.node - FIRST];
-        text.truncate(text.len() - 1);
-        let _ = write!(text, ", retainedNodes: !{all})");
+        self.kept.insert(scope.node, all);
     }
 
     /// Adds the function to its definition, and a place to each instruction that has none yet.
@@ -193,7 +194,13 @@ impl<'t> Debug<'t> {
         let version = "!{i32 2, !\"Debug Info Version\", i32 3}";
         let all = self.nodes.iter().map(String::as_str);
         for (number, node) in all.chain([format, version]).enumerate() {
-            let _ = writeln!(text, "!{} = {node}", FIRST + number);
+            let number = FIRST + number;
+            let _ = match (self.kept.get(&number), node.strip_suffix(')')) {
+                (Some(all), Some(node)) => {
+                    writeln!(text, "!{number} = {node}, retainedNodes: !{all})")
+                }
+                _ => writeln!(text, "!{number} = {node}"),
+            };
         }
         text
     }

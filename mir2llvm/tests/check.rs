@@ -13,6 +13,7 @@ use kit::{Crate, Foreign, caller, cases, lines, packaged, tools};
 use mir2llvm::library::{self, Built, Library};
 use mir2llvm::{Facts, Mistake, Options, Request, Target};
 use rattle_ir::interface::Interface;
+use rattle_ir::lines::{Lines, Parameter, Written};
 use rattle_ir::{interface, proof};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -334,7 +335,10 @@ fn job<'t>(it: &'t Replay, variant: Variant) -> Job<'t> {
 fn gate(replays: &[Replay]) -> Vec<Job<'_>> {
     let mut jobs = vec![Job {
         name: "small".into(),
-        run: Box::new(|folder| small(folder, None).map(|_| String::new())),
+        run: Box::new(|folder| {
+            small(folder, None, false)?;
+            small(&folder.join("debug"), None, true).map(|_| String::new())
+        }),
     }];
     for it in replays {
         jobs.push(job(it, tested()));
@@ -824,17 +828,30 @@ fn crossings(folder: &Path, mistake: Option<Mistake>) -> Result<String> {
 }
 
 /// Runs what `small.c` has to say about `small.mir`.
-fn small(folder: &Path, mistake: Option<Mistake>) -> Result<()> {
+fn small(folder: &Path, mistake: Option<Mistake>, has_debug: bool) -> Result<()> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let options = Options {
         target: tools::host(),
         facts: Facts::ALL,
         mistake,
+        has_debug,
         ..Options::default()
     };
     let exports = ["small::exclusive", "small::steps"].map(String::from);
+    // The table that this function gets last has it written twice, and with debug information its parameters too.
+    let steps = Written {
+        file: "small.rt".into(),
+        line: Some(1),
+        parameters: vec![Parameter {
+            name: "count".into(),
+            is_mutable: false,
+        }],
+        statements: Vec::new(),
+    };
+    let lines = Lines([("small::steps".to_owned(), steps)].into());
     let request = Request {
         exports: &exports,
+        lines: has_debug.then_some(&lines),
         ..Request::default()
     };
     let module = folder.join("module.ll");
@@ -870,10 +887,12 @@ fn mistakes(replays: &[Replay]) -> Vec<Job<'_>> {
     ];
     let mut jobs = vec![Job {
         name: "small-NoAlias".into(),
-        run: Box::new(|folder| match small(folder, Some(Mistake::NoAlias)) {
-            Err(error) if error.contains("exit status: 2") => Ok(" (seen)".into()),
-            outcome => Err(format!("no test sees it: {outcome:?}")),
-        }),
+        run: Box::new(
+            |folder| match small(folder, Some(Mistake::NoAlias), false) {
+                Err(error) if error.contains("exit status: 2") => Ok(" (seen)".into()),
+                outcome => Err(format!("no test sees it: {outcome:?}")),
+            },
+        ),
     }];
     for (mistake, name, mut variant, message) in all {
         let Some(it) = replays.iter().find(|it| it.subject.name == name) else {

@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 use kodecs_h265::{Nalu, Parser, SliceHeader, Sps, Units, Vps};
 
+pub mod long;
 #[path = "../../../sorted.rs"]
 mod sorted;
 
@@ -36,7 +37,12 @@ pub fn stream(bytes: &[u8]) -> String {
     sorted(&out)
 }
 
-fn unit(nalu: &Nalu, parser: &mut Parser, independent: &mut Option<SliceHeader>, out: &mut String) {
+pub fn unit(
+    nalu: &Nalu,
+    parser: &mut Parser,
+    independent: &mut Option<SliceHeader>,
+    out: &mut String,
+) {
     let (kind, layer, temporal_id) = (nalu.kind(), nalu.layer(), nalu.temporal_id());
     write!(out, "{kind} {layer} {temporal_id} {} ", hash(nalu.data())).expect("room");
     match kind {

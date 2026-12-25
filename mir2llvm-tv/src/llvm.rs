@@ -133,7 +133,6 @@ pub enum Instruction {
 pub struct Argument {
     pub value: Typed,
     pub align: u64,
-    pub extension: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -802,24 +801,32 @@ impl Reader<'_> {
             return Ok(Instruction::Hide(it));
         }
         let callee = self.operand(&Ty::Pointer)?;
+        let name = match &callee {
+            Operand::Global(name, 0) => name.as_str(),
+            _ => "",
+        };
+        // Whatever else an argument may say has no rule.
+        let copies = name.starts_with("llvm.mem");
+        let is_of_c = !is_fast && !name.starts_with("llvm.");
         self.wants("(")?;
         let mut arguments = Vec::new();
         while !self.takes(")") {
             let ty = self.ty()?;
-            let (mut align, mut extension) = (1, None);
-            if self.takes("align") {
+            let mut align = 1;
+            if copies && self.takes("align") {
                 align = self.count()?;
-            }
-            for it in ["zeroext", "signext"] {
-                if self.takes(it) {
-                    extension = Some(it.to_string());
+                if !align.is_power_of_two() {
+                    return Err(format!("the alignment {align}"));
                 }
+            }
+            // The runtime is C's, and reads more than the bit.
+            if is_of_c && ty == Ty::Int(1) {
+                self.wants("zeroext")?;
             }
             let value = self.operand(&ty)?;
             arguments.push(Argument {
                 value: (ty, value),
                 align,
-                extension,
             });
             self.takes(",");
         }
@@ -943,9 +950,9 @@ pub fn parse(text: &str) -> Result<Module> {
             }
         } else if line == "!0 = !{}" || line == "!1 = !{i8 0, i8 2}" {
         } else if let Some(it) = line.strip_prefix("attributes #0 = { nounwind") {
-            let it = it.strip_suffix(" }").unwrap_or(it);
-            let is_known = it.is_empty()
-                || it.starts_with(" \"target-cpu\"=\"") && it.matches('"').count() == 4;
+            let cpu = it.strip_prefix(" \"target-cpu\"=\"");
+            let cpu = cpu.and_then(|it| it.strip_suffix("\" }"));
+            let is_known = it == " }" || cpu.is_some_and(|it| !it.contains('"'));
             if !is_known {
                 return Err(place("no rule for the attributes".into()));
             }
@@ -1096,8 +1103,22 @@ fn global(line: &str) -> Result<(String, Global)> {
         reader.wants("global")?;
     }
     let (initial, is_padded) = reader.initial()?;
-    // Without one it has its type's own.
-    let align = reader.align()?.unwrap_or(1);
+    let align = match reader.align()? {
+        Some(it) => it,
+        // Without one it has its type's own.
+        None if is_padded => {
+            let mut most = 1;
+            for it in &initial {
+                most = most.max(match it {
+                    Initial::Number(bits, _) => own_align(&Ty::Int(*bits))?,
+                    Initial::Address(..) => own_align(&Ty::Pointer)?,
+                    Initial::Bytes(_) | Initial::Zeros(_) => 1,
+                });
+            }
+            most
+        }
+        None => 1,
+    };
     reader.ends()?;
     let global = Global {
         is_constant,

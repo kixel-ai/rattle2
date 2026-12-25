@@ -42,9 +42,9 @@ fn entries(root: &Path) -> Result<Vec<Entry>> {
             others: BTreeSet::new(),
         };
         for (key, names) in own {
-            let names = names.as_array().into_iter().flatten();
-            let names: Option<Vec<String>> =
-                names.map(|it| it.as_str().map(String::from)).collect();
+            let names: Option<Vec<String>> = names
+                .as_array()
+                .and_then(|it| it.iter().map(|it| it.as_str().map(String::from)).collect());
             let names = names.ok_or_else(|| format!("{key} isn't a list of paths"))?;
             let kind = match key.as_str() {
                 "exports" => {

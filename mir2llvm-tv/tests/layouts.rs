@@ -72,6 +72,10 @@ fn program(random: &mut Random, count: usize) -> String {
         if random.below(6) == 0 {
             let _ = write!(rest, " align {}", 1 << random.below(6));
         }
+        if random.below(8) == 0 {
+            let first = random.below(300);
+            let _ = write!(rest, " valid {first} {}", first + random.below(300));
+        }
         if random.below(10) == 0 {
             rest += " hides_niche";
         }

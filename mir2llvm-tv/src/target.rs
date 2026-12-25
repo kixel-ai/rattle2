@@ -1019,7 +1019,9 @@ impl<'p> Walk<'_, 'p> {
                 ("ucmp" | "scmp", &[a, b]) if width == 8 => {
                     walk.m.terms.three_way(first == "scmp", a, b)
                 }
-                ("fshl" | "fshr", &[a, b, c]) => walk.m.terms.funnel(first == "fshl", a, b, c),
+                ("fshl" | "fshr", &[a, b, c]) if width.is_power_of_two() => {
+                    walk.m.terms.funnel(first == "fshl", a, b, c)
+                }
                 ("bswap", &[a]) => walk.m.terms.swap_bytes(a),
                 ("bitreverse", &[a]) => walk.m.terms.reverse_bits(a),
                 ("ctpop", &[a]) => walk.m.terms.count(Count::Ones, a),
@@ -1148,7 +1150,8 @@ impl<'p> Walk<'_, 'p> {
         let align = self
             .object(state, target)?
             .align
-            .min(1 << size.trailing_zeros());
+            .min(1 << size.trailing_zeros())
+            .min(1 << offset.trailing_zeros().min(63));
         let owner = std::mem::replace(&mut state.objects[target].owner, crate::walk::Owner::Result);
         state.objects.push(crate::walk::Object {
             owner: crate::walk::Owner::Own,

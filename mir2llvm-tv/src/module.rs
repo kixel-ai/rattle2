@@ -463,6 +463,7 @@ impl<'p> Module<'p> {
         ];
         match global.initial == expected
             && global.is_padded
+            && global.align % 8 == 0
             && global.is_constant
             && !global.is_thread_local
         {

@@ -505,11 +505,11 @@ impl Layouts {
         }
         let mut niche = plan.niche;
         if let Some((first, last)) = repr.valid {
-            if plan.size > 8 || first > last {
+            let count = power(plan.size.min(8).into());
+            let past = (u128::from(last) + 1).min(count);
+            if plan.size > 8 || u128::from(first) >= past {
                 return Err(format!("{name} has another range of numbers than its size"));
             }
-            let count = power(plan.size.into());
-            let past = (u128::from(last) + 1).min(count);
             niche = Niche {
                 bytes: Range {
                     start: 0,

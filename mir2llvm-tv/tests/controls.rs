@@ -286,6 +286,35 @@ fn what_has_no_rule() {
     );
     let why = walk(mir, &odd).expect_err("the callee may touch it");
     assert!(why.contains("`tail`"), "{why}");
+    // Each says something that nothing here checks.
+    for (from, to) in [
+        (
+            "{ nounwind }",
+            "{ nounwind \"target-cpu\"=\"x86-64\" noreturn }",
+        ),
+        (
+            "@f0.f(i32 %a0, i32 %a1)\n",
+            "@f0.f(i32 zeroext %a0, i32 %a1)\n",
+        ),
+        (
+            "@f0.f(i32 %a0, i32 %a1)\n",
+            "@f0.f(i32 align 64 %a0, i32 %a1)\n",
+        ),
+    ] {
+        assert_eq!(module.matches(from).count(), 1, "{from}\n{module}");
+        walk(mir, &module.replace(from, to)).expect_err(to);
+    }
+    let branch = "fn t::f(_0: bool) -> u32 { let _1: u32 cond _0 { _1 = 1:u32 } else { _1 = 2:u32 } return _1 }";
+    let odd = translate(branch);
+    assert_eq!(odd.matches("  store i32 1,").count(), 1, "{odd}");
+    let odd = odd.replace(
+        "  store i32 1,",
+        "  %own = alloca i32, align 4\n  store i32 1,",
+    );
+    let all = verdicts(branch, &odd);
+    let found = all.iter().find(|it| it.kind == Kind::Refused);
+    let found = found.expect("the other way lacks it");
+    assert!(found.why.contains("`alloca`"), "{found:?}");
     // Two pointers may be apart in each round, and not in two of them.
     let odd = translate(LOOP).replace("@f0.f(ptr %a0) #0 {", "@f0.f(ptr noalias %a0) #0 {");
     let all = verdicts(LOOP, &odd);
@@ -318,5 +347,10 @@ fn a_table_without_its_padding() {
     let all = verdicts(mir, &wrong);
     let found = all.iter().find(|it| it.kind == Kind::Failed);
     let found = found.expect("the size is at another offset");
+    assert!(found.name.starts_with("table."), "{found:?}");
+    let wrong = module.replace("i64 4, i64 4 }", "i64 4, i64 4 }, align 1");
+    let all = verdicts(mir, &wrong);
+    let found = all.iter().find(|it| it.kind == Kind::Failed);
+    let found = found.expect("its loads need 8");
     assert!(found.name.starts_with("table."), "{found:?}");
 }

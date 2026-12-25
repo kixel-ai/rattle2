@@ -529,6 +529,10 @@ impl<'m, 'p> Walk<'m, 'p> {
         if rest.iter().any(|it| it.live != state.live) {
             return failed("two ways join with other memory");
         }
+        let count = state.objects.len();
+        if rest.iter().any(|it| it.objects.len() != count) {
+            return Err("an `alloca` that only one of two ways has".into());
+        }
         state
             .facts
             .retain(|it| rest.iter().all(|way| way.known.contains(it)));

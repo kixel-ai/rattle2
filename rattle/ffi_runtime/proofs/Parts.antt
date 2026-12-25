@@ -19,7 +19,7 @@ use Rattle.ffi_runtime.crate.contracts {𝓁} as private_contracts
 use Rattle.ffi_runtime.crate.goals {𝓁} as goals
 from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use lent_means, piece_shares, right_is_smaller
 use Rattle.ffi_runtime.crate.src
-from Rattle.ffi_runtime.specs.Life use atom_in, lasting, name_in, now_in, piece_definition
+from Rattle.ffi_runtime.specs.Life use atom_in, lasting, name_in, now_in, piece_definition, piece_lent
 from Rattle.ffi_runtime.specs.Parts use HoldsSlice, holding, lends, part_definition, read
 use Rattle.ffi_runtime.types {𝓁} as types
 from Rattle.core.specs.Lemmas.Written use implies
@@ -96,7 +96,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
   slice_included U α κ m w =
       comm _ _ ⨾ for_each_beside _ _ λ is. comm _ _ ⨾ shared_places_included U α κ _ _ ⨾ give is
 
-  slice_defining : (U : Name) (κ : Lifetime) (m : Model) (w : Value)
+  pub slice_defining : (U : Name) (κ : Lifetime) (m : Model) (w : Value)
       → let it = fshared_slice U κ (pointer_of (slice_start w)) (slice_length w) m in mean it ⊢ defining it
   slice_defining U κ m w = for_each λ is. shared_places_defining U κ _ _ ⨾ give is
 
@@ -127,7 +127,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
     abbrev part_name : Name
     part_name = item its_self types.part-Part-head.id a
 
-    part_means : Means types.part-Part-head.id a (part_definition its_self item_of)
+    pub part_means : Means types.part-Part-head.id a (part_definition its_self item_of)
     part_means = record {
       family = λ b. part_definition (fixed_in b).self (parameter_in types.part-Part-head b 0);
       defines = defines;
@@ -242,9 +242,9 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           rewriting 0 refl (sym z.2)
           let live = ⊑_trans lasts (meet_left κ _)
           update [ "piece", "alive" ] [ "included", "alive" ] (
-              look_at piece_is (concrete_of types.life-Piece-name) τ i (pointer_of q) (included κ (lasting (atom_in (now_in i)))) live
+              look_at piece_is (concrete_of types.life-Piece-name) τ i (pointer_of q) (mean (piece_lent κ i)) live
                 (piece_shares i (pointer_of q) τ.lifetime κ))
-          have [ "included" ] [ "included" ] (along (λ atom. included κ (lasting atom)) facts.1.0)
+          have [ "included" ] [ "included" ] (first _ ⨾ along (λ atom. included κ (lasting atom)) facts.1.0)
           have [ "included", "part" ] [ "part" ] (slice_included U κ (lasting (name_in m)) (right_of m) z.0)
           assigning refl
           typed ← typing_latest refl

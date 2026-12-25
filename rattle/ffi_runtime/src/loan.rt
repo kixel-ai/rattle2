@@ -1,0 +1,111 @@
+//! Values that are lent as a `&mut` while a lifetime lasts. Whoever has the loan may change what it leads to, such as C through its
+//! address, and `KeptMut::end` gives the value back as it is then.
+//!
+//! All that the functions do at run time is to pass a pointer on.
+
+use crate::block::Spot;
+use crate::life::{Ended, Idle};
+use crate::part::Part;
+use std::marker::{Owns, PhantomData, Unconditional};
+
+/// It is linear: only `end` takes it apart, once its lifetime is over. A contract sees which place it is, and not what is there.
+pub struct KeptMut<T>(*mut T);
+
+unsafe impl<T> Owns for KeptMut<T> {
+    ghost Value = { specs.loan.Keeps };
+    ghost decode = { λ _. specs.loan.keeps_of };
+    ghost definition = { specs.loan.kept_definition Self-mir T-name };
+}
+
+unsafe impl<T: Send> Send for KeptMut<T> {}
+unsafe impl<T: Send> Sync for KeptMut<T> {}
+
+/// The part of the value that is lent, such as the bytes of a `Vec`. There is only one, and it takes the whole lifetime to use it.
+/// A contract sees which lifetime that is. It doesn't see what is there, as C may write there at any time.
+#[derive(Drop)]
+pub struct PartMut<U: 'static>(&'static mut [U], PhantomData<*mut U>);
+
+unsafe impl<U: 'static> Owns for PartMut<U> {
+    ghost Value = { ℕ };
+    ghost decode = { λ _. specs.life.name_in };
+    ghost definition = { specs.loan.part_definition Self-mir U-name };
+}
+
+unsafe impl<U: Send + 'static> Send for PartMut<U> {}
+unsafe impl<U: Sync + 'static> Sync for PartMut<U> {}
+
+/// These keep the call of a closure out of the proof by hand.
+#[inline]
+#[partial]
+fn pick<T: 'static, U: 'static, F: FnOnce(&mut T) -> &mut [U] + Unconditional>(value: &mut T, part: F) -> &mut [U]
+    ensures { F-FnOnce.post part value result }
+{
+    part(value)
+}
+
+#[inline]
+#[partial]
+fn view<T: 'static, U: 'static, F: FnOnce(&mut T) -> &[U] + Unconditional>(value: &mut T, part: F) -> &[U]
+    ensures { F-FnOnce.post part value result }
+{
+    part(value)
+}
+
+impl<T: 'static> KeptMut<T> {
+    #[inline]
+    #[partial]
+    pub fn lend<U: 'static, F: FnOnce(&mut T) -> &mut [U] + Unconditional>(
+        spot: Spot<T>,
+        idle: Idle,
+        part: F,
+    ) -> (KeptMut<T>, PartMut<U>, Idle)
+        ensures keeps { result.0 ≡ record { atom = idle; at = spot.at } }
+        ensures lends { (result.1 ≡ idle) × (result.2 ≡ idle) }
+        ensures part { (then : T) × (lent : _) × F-FnOnce.post part (record { old = spot.value; new = then }) lent }
+    {
+        let Spot(place) = spot;
+        (KeptMut(place), PartMut(pick(unsafe { &mut *place }, part), PhantomData), idle)
+    }
+
+    /// The same for a part that is only read. So a call that has a `&mut` may lend a `&`, to any number of uses.
+    #[inline]
+    #[partial]
+    pub fn lend_shared<U: 'static, F: FnOnce(&mut T) -> &[U] + Unconditional>(
+        spot: Spot<T>,
+        idle: Idle,
+        part: F,
+    ) -> (KeptMut<T>, Part<U>, Idle)
+        ensures keeps { result.0 ≡ record { atom = idle; at = spot.at } }
+        ensures lends { (result.1.atom ≡ idle) × (result.2 ≡ idle) }
+        ensures part {
+            (then : T) × F-FnOnce.post part (record { old = spot.value; new = then }) (record { now = result.1.value })
+        }
+    {
+        let Spot(place) = spot;
+        (KeptMut(place), Part(view(unsafe { &mut *place }, part), PhantomData), idle)
+    }
+}
+
+impl<T> KeptMut<T> {
+    #[inline]
+    #[total]
+    pub fn end(self, ended: Ended) -> Spot<T>
+        requires { ended ≡ self.atom }
+        ensures { result.at ≡ self.at }
+    {
+        let Ended(_) = ended;
+        let KeptMut(place) = self;
+        Spot(place)
+    }
+}
+
+impl<U: 'static> PartMut<U> {
+    #[inline]
+    #[total]
+    pub fn get_mut<'a>(&'a mut self, idle: &'a Idle) -> &'a mut [U]
+        requires { idle.now ≡ self.old }
+        ensures { self.new ≡ self.old }
+    {
+        &mut *self.0
+    }
+}

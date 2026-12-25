@@ -6,9 +6,9 @@
 use crate::abi::{self, Convention, Part, Value, Way};
 use crate::code::{Code, Kind, POINTER, Scalar, U64};
 use crate::emit::Emitter;
-use crate::form::Form;
+use crate::form::{Form, Valid};
 use crate::value::{self, at};
-use rattle_ir::interface::{self, MUT_SLICE, SLICE, Shape, Signature};
+use rattle_ir::interface::{self, Access, MUT_SLICE, SLICE, Shape, Signature};
 use rattle_ir::layout::Layout;
 use rattle_ir::types::{Id, Result, Type};
 
@@ -19,6 +19,8 @@ struct Crossing {
     values: Vec<Value>,
     /// For a slice, what an address that isn't null has to be aligned to.
     slice: Option<u64>,
+    /// A `&` of a type that is one address. C passes the address itself, and ours gets a `&` of a copy that lasts for the call.
+    is_lent: bool,
 }
 
 /// What a function takes from C and gives back, or the other way around.
@@ -39,13 +41,23 @@ impl<'t> Emitter<'t, '_> {
         if written.len() != parameters.len() {
             return Err("its interface has other parameters".into());
         }
+        let mut lent = Vec::new();
         for (&ty, it) in parameters.iter().zip(written) {
-            self.check_address(ty, it, false)?;
+            lent.push(self.is_lent(it)?);
+            if !lent.last().is_some_and(|it| *it) {
+                self.check_address(ty, it, false)?;
+            }
+        }
+        if lent.contains(&true) {
+            Self::check_leaves_nothing(source)?;
         }
         self.check_address(result, &source.result, false)?;
         let mut crossings = Vec::new();
-        for &ty in parameters {
-            crossings.push(self.crossing(ty)?);
+        for (&ty, is_lent) in parameters.iter().zip(lent) {
+            crossings.push(Crossing {
+                is_lent,
+                ..self.crossing(ty)?
+            });
         }
         let is_token = self.is_token(result)?;
         let result = match self.types.get(result) {
@@ -72,6 +84,7 @@ impl<'t> Emitter<'t, '_> {
                 ty,
                 values: Vec::new(),
                 slice: None,
+                is_lent: false,
             });
         }
         let Some(element) = self.slice_of(ty) else {
@@ -79,6 +92,7 @@ impl<'t> Emitter<'t, '_> {
                 ty,
                 values: vec![self.c_value(ty)?],
                 slice: None,
+                is_lent: false,
             });
         };
         let one = |scalar: Scalar| Value {
@@ -91,6 +105,7 @@ impl<'t> Emitter<'t, '_> {
             ty,
             values: vec![one(POINTER), one(U64)],
             slice: Some(self.layout(element)?.align),
+            is_lent: false,
         })
     }
 
@@ -123,10 +138,83 @@ impl<'t> Emitter<'t, '_> {
         self.is_opaque(ty) || binding.is_some_and(|it| it.handles.contains(path))
     }
 
+    /// Whether C has one as the address in it.
+    fn is_pointer(&self, ty: Id) -> bool {
+        let Type::Named(path, _) = self.types.get(ty) else {
+            return false;
+        };
+        self.is_pointer_path(path)
+    }
+
+    fn is_pointer_path(&self, path: &str) -> bool {
+        let binding = self.request.binding;
+        binding.is_some_and(|it| it.pointers.contains(path))
+    }
+
+    /// Refuses a type that is said to be one address, and has more than that or may change where only a `&` leads to it.
+    fn check_pointer(&mut self, ty: Id, path: &str) -> Result<()> {
+        let shape = self.request.interface.and_then(|it| it.types.get(path));
+        let Some(shape) = shape else {
+            return Err(self.no_type(ty, "it isn't a public type of our crates"));
+        };
+        if !shape.generics.is_empty() || !shape.lifetimes.is_empty() {
+            return Err(self.no_type(ty, "C has no generic types"));
+        }
+        let form = self.form(ty)?;
+        let is_address =
+            matches!(form.leaves.as_deref(), Some([it]) if it.offset == 0 && it.scalar == POINTER);
+        if !is_address || form.layout.size != 8 {
+            return Err(self.no_type(ty, "it isn't one address, and nothing more"));
+        }
+        // C's address is the value, so what ours gets a `&` of is a copy.
+        match self.has_cell(ty)? {
+            true => Err(self.no_type(ty, "it may change where a `&` leads to it")),
+            false => Ok(()),
+        }
+    }
+
+    /// Whether this is a `&` of a type that C has as the address in it.
+    fn is_lent(&mut self, written: &interface::Type) -> Result<bool> {
+        let interface::Type::Reference {
+            access: Access::Shared,
+            lifetime,
+            target,
+        } = written
+        else {
+            return Ok(false);
+        };
+        let Some(path) = plain(target).filter(|it| self.is_pointer_path(it)) else {
+            return Ok(false);
+        };
+        if !interface::is_elided(lifetime) {
+            return Err(format!(
+                "no translation for `{written}` in C: C has the address in it alone, so the reference is to a copy, which lasts for the call. Leave its lifetime out"
+            ));
+        }
+        // The `&` is an address whatever it leads to, so nothing else looks at that.
+        let ty = self.types.intern(Type::Named(path.into(), Vec::new()));
+        self.check_pointer(ty, path)?;
+        Ok(true)
+    }
+
+    /// Refuses a result that may have the lifetime of a copy. A parameter without a name for its lifetime leaves it nowhere else.
+    fn check_leaves_nothing(source: &Signature) -> Result<()> {
+        match source.result.lifetimes().is_empty() {
+            true => Ok(()),
+            false => Err(format!(
+                "no translation for the result `{}` in C: it may lead to the copy of an address that lasts for the call",
+                source.result
+            )),
+        }
+    }
+
     /// Whether this is an address that is never null, and that C has as nothing more. A `Box` is one of what one side alone knows:
     /// nothing of ours can free what only C knows, and C can only give a handle back. The `check_c` of it comes first.
     fn is_address(&mut self, ty: Id) -> Result<bool> {
-        let ty = self.within(ty)?;
+        // A `repr(transparent)` one is on the list itself, and not what it has inside.
+        let is_listed =
+            matches!(self.types.get(ty), Type::Named(path, _) if self.is_pointer_path(path));
+        let ty = if is_listed { ty } else { self.within(ty)? };
         Ok(match self.types.get(ty).clone() {
             Type::NonNull => true,
             Type::Named(path, arguments) if path == BOX => {
@@ -135,6 +223,12 @@ impl<'t> Emitter<'t, '_> {
                     .is_some_and(|&it| self.is_known_by_one(it));
                 // An allocator may have bytes too.
                 is_only && self.layout(ty)?.size == 8
+            }
+            Type::Named(path, _) if self.is_pointer_path(&path) => {
+                self.check_pointer(ty, &path)?;
+                let form = self.form(ty)?;
+                let leaves = form.leaves.as_deref();
+                leaves.is_some_and(|it| it.iter().all(|it| it.valid == Valid::NonNull))
             }
             _ => false,
         })
@@ -188,6 +282,7 @@ impl<'t> Emitter<'t, '_> {
         // The variants of an enum have their tag in one place.
         scalars.dedup();
         let is_aggregate = match self.types.get(ty) {
+            _ if self.is_pointer(ty) => false,
             Type::Named(path, _) if [OPTION, RESULT, BOX].contains(&path.as_str()) => false,
             // An enum without data is its tag.
             Type::Named(..) => {
@@ -251,6 +346,13 @@ impl<'t> Emitter<'t, '_> {
                     "only our heap can free one, unless its type is opaque or a handle",
                 )),
             },
+            Type::Named(path, _) if self.is_pointer_path(&path) => match is_inside {
+                true => Err(self.no_type(
+                    ty,
+                    "C has the address in it, which goes by itself, as a `&` without `mut` or to a `&mut MaybeUninit`",
+                )),
+                false => self.check_pointer(ty, &path),
+            },
             // C has no such field, and its struct is the same.
             Type::Named(path, _) if path == PHANTOM && is_inside => Ok(()),
             Type::Named(path, arguments) => {
@@ -305,18 +407,39 @@ impl<'t> Emitter<'t, '_> {
 
     fn check_target(&mut self, written: &interface::Type, is_field: bool) -> Result<()> {
         use interface::Type as Of;
+        // C has room there for the address, which is all that one is.
+        if let Of::Reference {
+            access: Access::Unique,
+            target,
+            ..
+        } = written
+            && let Some(path) = room_for(target)
+            && self.is_pointer_path(path)
+        {
+            let ty = self.types.intern(Type::Named(path.into(), Vec::new()));
+            return self.check_pointer(ty, path);
+        }
         // Goes past all that is before a number or a type of our crates.
         let mut ty = written;
+        let mut is_indexed = false;
         loop {
             ty = match ty {
                 Of::Pointer { .. } => return Ok(()),
                 Of::Reference { target, .. } => target,
-                Of::MaybeUninit(it) | Of::Array(it, _) => it,
+                Of::MaybeUninit(it) => it,
+                Of::Array(it, _) => {
+                    is_indexed = true;
+                    it
+                }
                 Of::Named {
                     path, arguments, ..
                 } => match (path.as_str(), &arguments[..]) {
                     (NON_NULL, _) => return Ok(()),
-                    (SLICE | MUT_SLICE | MAYBE_UNINIT, [it]) => it,
+                    (MAYBE_UNINIT, [it]) => it,
+                    (SLICE | MUT_SLICE, [it]) => {
+                        is_indexed = true;
+                        it
+                    }
                     (OPTION, [it]) => {
                         let is_address = matches!(it, Of::Reference { .. })
                             || [Some(NON_NULL), Some(SLICE), Some(MUT_SLICE)].contains(&it.path());
@@ -344,7 +467,12 @@ impl<'t> Emitter<'t, '_> {
                 let own = self.types.intern(Type::Named(path.clone(), Vec::new()));
                 let shape = self.request.interface.and_then(|it| it.types.get(path));
                 if self.is_known_by_one(own) {
-                    return Ok(());
+                    return match is_indexed {
+                        true => Err(format!(
+                            "only one side knows the size of a `{ty}`, so the other can't find the next one"
+                        )),
+                        false => Ok(()),
+                    };
                 }
                 if shape.is_some() {
                     return self.check_c(own, true);
@@ -502,6 +630,13 @@ impl<'t> Emitter<'t, '_> {
                 }
                 if it.slice.is_some() {
                     taken.extend(registers);
+                } else if it.is_lent {
+                    let room = code.value(format_args!("alloca ptr, align 8"));
+                    code.line(format_args!(
+                        "store ptr {}, ptr {room}, align 8",
+                        registers[0]
+                    ));
+                    arguments.push(format!("ptr {room}"));
                 } else {
                     arguments.extend(ours(&mut code, &form, way, &registers));
                 }
@@ -574,6 +709,11 @@ impl<'t> Emitter<'t, '_> {
         let source = self.request.interface.and_then(|it| it.imports.get(path));
         let source = source.ok_or("its interface lacks it")?;
         let boundary = self.boundary(source, parameters, result)?;
+        if boundary.parameters.iter().any(|it| it.is_lent) {
+            return Err(
+                "C only borrows what it calls ours with, and not the other way around".into(),
+            );
+        }
         let signature = self.signature(parameters, result)?;
         let form = self.form(result)?;
         let mut code = Code::new(self.options);
@@ -648,6 +788,27 @@ const BOX: &str = "alloc::boxed::Box";
 const PHANTOM: &str = "core::marker::PhantomData";
 const MAYBE_UNINIT: &str = "core::mem::maybe_uninit::MaybeUninit";
 const NON_NULL: &str = "core::ptr::NonNull";
+
+/// The path of a type without type arguments.
+fn plain(ty: &interface::Type) -> Option<&str> {
+    match ty {
+        interface::Type::Named {
+            path, arguments, ..
+        } if arguments.is_empty() => Some(path),
+        _ => None,
+    }
+}
+
+/// What a function writes to memory of its caller's, by what the parameter leads to.
+fn room_for(target: &interface::Type) -> Option<&str> {
+    match target {
+        interface::Type::MaybeUninit(it) => plain(it),
+        interface::Type::Named {
+            path, arguments, ..
+        } if path == MAYBE_UNINIT => plain(arguments.first()?),
+        _ => None,
+    }
+}
 
 /// Whether C has the same registers for a value as our own calls.
 fn is_same(form: &Form, parts: &[Part]) -> bool {

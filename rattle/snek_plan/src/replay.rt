@@ -5,6 +5,8 @@
 
 use crate::covers::{Subject, settle};
 use crate::crates::{Crate, File, Logic};
+use crate::memo::Checked;
+use snek_ledger::ledger::Ledger;
 use snek_ledger::replay::{Reader, hashed, one, say};
 
 /// Reads files with whether only the program has each.
@@ -49,19 +51,34 @@ pub fn replay(bytes: &[u8]) -> Vec<u8> {
     // Each takes a byte at least.
     'events: for _ in 0..bytes.len() {
         if reader.peek() == Some(6) {
-            let _ = reader.byte();
-            let Some(of) = subject(&mut reader) else {
+            if claims(&mut reader, &ledger, &mut out).is_none() {
                 return out;
-            };
-            let Some(aim) = reader.aim() else {
-                return out;
-            };
-            say(&settle(&ledger, &aim, &of), &mut out);
+            }
         } else if one(&mut reader, &mut ledger, &mut out).is_none() {
             return out;
         }
     }
     out
+}
+
+/// Says what is known of each claim up to the next thing that isn't one. The plan stays as it is, so each library is checked once.
+fn claims(reader: &mut Reader<'_>, ledger: &Ledger, out: &mut Vec<u8>) -> Option<()> {
+    let mut plan: Option<Checked<'_>> = None;
+    'claims: for _ in reader.at..reader.bytes.len() {
+        if reader.peek() != Some(6) {
+            break;
+        }
+        let _ = reader.byte();
+        let of = subject(reader)?;
+        let aim = reader.aim()?;
+        let mut checked = match plan {
+            Some(it) => it,
+            None => Checked::new(ledger, &of.logic),
+        };
+        say(&settle(&mut checked, &aim, &of), out);
+        plan = Some(checked);
+    }
+    Some(())
 }
 
 /// A hash of what `replay` writes, for the interpreter, which only prints numbers.

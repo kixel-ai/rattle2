@@ -92,6 +92,18 @@ pub struct Entered {
 }
 
 impl Entered {
+    /// The bytes that the loan leads to, unless it leads to none. They are read and written in place.
+    #[inline]
+    #[total]
+    pub fn get_mut(&mut self) -> Option<&mut [u8]>
+        ensures { self.new ≡ self.old }
+    {
+        match &mut self.turn.view {
+            None => None,
+            Some(view) => Some(view.get_mut(&self.idle)),
+        }
+    }
+
     /// It ends, on any thread. The loan stands.
     #[inline]
     #[partial]

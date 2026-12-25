@@ -39,7 +39,7 @@ shares_its {of} {at_lend} {since} {seen} {at} (name, counts, there) held is =
 pub lend-impl-Lend-hold-invariant_of-result {𝓁} : lend-impl-Lend-hold-invariant_of-result-goal {𝓁}
 lend-impl-Lend-hold-invariant_of-result = λ known.
     let same = known.again-node.ensures.copied ∙ sym known.again-node.ensures.same in
-    let held = shares_its known.again-node.range-invariant.fits known.hold-held.ensures.value
+    let held = shares_its {of = known.again-node.result.node.now} known.again-node.range-invariant.fits known.hold-held.ensures.value
         (known.in-Ok.is ∙ ap Ok known.in-Shares.is) in
     record {
       fits = subst (λ (it : Lend). known.in-Shares.field-0 ≡ record { name = it.node.now.life; atom = lent_for it.seen }) same held;

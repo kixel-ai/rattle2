@@ -8,7 +8,7 @@ use crate::code::{Code, Scalar, literal};
 use crate::debug::{Debug, Scope, quoted};
 use crate::form::Form;
 use crate::value::{self, Value};
-use crate::{Options, Request, symbol};
+use crate::{Binding, Options, Request, symbol};
 use rattle_ir::arms::Instance;
 use rattle_ir::interface;
 use rattle_ir::syntax::{Constant, Function, Inline, Term};
@@ -152,6 +152,19 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
         }
         if request.binding.is_some_and(|all| all.opaque.contains(it)) {
             return Err(format!("{it} is opaque, so it can't be a handle of ours"));
+        }
+    }
+    for it in request.binding.iter().flat_map(|it| &it.pointers) {
+        if !emitter.types.program.definitions.contains_key(it) {
+            return Err(format!(
+                "{it} can't be a pointer: this program has no such type"
+            ));
+        }
+        let has_other = |all: &Binding| all.opaque.contains(it) || all.handles.contains(it);
+        if request.binding.is_some_and(has_other) {
+            return Err(format!(
+                "{it} is a pointer, so it can't be opaque or a handle too"
+            ));
         }
     }
     let mut exports = String::new();

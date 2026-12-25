@@ -1,0 +1,349 @@
+-- The goals of the counts and queues, and of what a step waits for.
+from RattleGenerated.Prelude use ThisTarget
+mod Counts ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, same_or_not, take_next
+use Rattle.snek_schedule.crate.needs as needs
+from Rattle.snek_ledger.specs.Lemmas.Trees use at_pushed, read_there, same_some
+from Rattle.snek_ledger.specs.Steps use Has, ask, at, read_all, request
+from Rattle.snek_ledger.types use ledger-Input as Input, ledger-Step as Step
+use Rattle.snek_ledger.types as ledger
+from Rattle.snek_schedule.specs.Lemmas.Queues use
+    added_either, added_itself, added_others, any_perm, entered_none, entered_one, first_queues, load_none, number_itself, reads_pushed,
+    same_number, told_none, told_one
+from Rattle.snek_schedule.specs.Lemmas.Stories use sum_pushed
+from Rattle.snek_schedule.specs.Marks use
+    AreTold, Entered, HasInput, IsOrdered, IsQueued, IsTaken, Marked, count, in_turn, is_choice, is_from, is_open, is_running, is_step,
+    is_turn, reads_from, sum, times, to_come
+from Rattle.core.types use cmp-Reverse as Reverse
+from Rattle.std.specs.Collections.BinaryHeap use Takes
+from std.List use Perm
+from Rattle.snek_schedule.types use Blocked, Missing, Waiting, schedule-Mark as Mark
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, length, true, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Prim.Native.Nat use suc, zero
+from native.List use Perm-length-eq, drop, drop_of_length-le, get_elem?-eq-none, lengths, set, take, take_of_length-le
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub schedule-is_after-returns {𝓁} : needs.schedule-is_after-returns-goal {𝓁}
+schedule-is_after-returns known _ input from there is =
+    let below = at_bound known.args.inputs.now there.0 there.1 in
+    known.inputs.invariant.0 there.0 from input omega there.1 is
+
+pub schedule-is_ordered-returns {𝓁} : needs.schedule-is_ordered-returns-goal {𝓁}
+schedule-is_ordered-returns known _ id step is =
+    let below = at_bound known.args.steps.now id is in
+    known.steps.invariant.0 id step omega is
+
+-- ---- Counts
+
+pub schedule-count-inputs-preserved {𝓁} : needs.schedule-count-inputs-preserved-goal {𝓁}
+schedule-count-inputs-preserved known =
+    let inputs = known.args.inputs.now in let input = known.element-inputs.value in let i = known.inputs.i in
+    let next : count (drop i inputs) ≡ is_step input.source + count (drop (i + 1) inputs) = ap count (drop_next inputs i known.element-inputs.is) in
+    let at_i : count (drop known.i.result inputs) ≡ count (drop (i + 1) inputs) = ap (λ i. count (drop i inputs)) known.i.is in
+    let was = known.inputs.invariant in
+    let below = at_bound inputs i known.element-inputs.is in
+    elim known.match-source.branch [
+    | inl way ↦
+      let one : is_step input.source ≡ 0 = ap is_step way.in-File.is in
+      (omega (next, at_i, one, was.0, way.count-is), omega (known.i.is, below), omega (known.i.is, way.count-is, was.2))
+    | inr way ↦
+      let one : is_step input.source ≡ 1 = ap is_step way.in-Step.is in
+      (omega (next, at_i, one, was.0, way.count-is, way.count.is), omega (known.i.is, below), omega (known.i.is, way.count-is, way.count.is, was.2))
+    ]
+
+pub schedule-tell-waiters-preserved {𝓁} : needs.schedule-tell-waiters-preserved-goal {𝓁}
+schedule-tell-waiters-preserved known =
+    let them = known.args.waiters.now in let i = known.waiters.i in let one = known.element-waiters.value in
+    let old = known.args.remaining.old in let now = known.waiters.remaining in
+    let turns = known.args.turns.old in let mid = known.waiters.turns in
+    let was = known.waiters.invariant.0 in let next = known.if-id-len.remaining in let after = known.if-id-len.turns in
+    let taken : take i them ++ [ one ] ≡ take known.i.result them = sym (take_next them i known.element-waiters.is) ∙ ap (λ i. take i them) (sym known.i.is) in
+    (subst (λ them. AreTold them old next turns after) taken
+      (elim known.if-id-len.branch [
+        | inl way ↦
+          let there : at now one ≡ Some way.element-value.value = ap (λ it. at it one) (sym way.deref.ensures.value) ∙ way.element-value.is in
+          let next_is : next ≡ set now one (way.element-value.value - 1) =
+            way.remaining-is ∙ sym (way.deref_mut.ensures.after) ∙ way.end-value
+            ∙ ap (λ it. set it one way.saturating_sub-left.result) way.deref_mut.ensures.before
+            ∙ ap (set now one) way.saturating_sub-left.ensures.value in
+          elim way.after-if-is_gone.branch [
+          | inl push ↦
+            let same : after ≡ push.borrow-push.new = way.turns-is ∙ push.turns-is in
+            told_one (take i them) old now next turns mid after one way.element-value.value was there next_is
+              (λ id is. ap (in_turn id) same ∙ any_perm (is_turn id) push.borrow-push.new (record { field-0 = one } ∷ mid) push.push.ensures.value
+                ∙ grind only is)
+              (λ _. ap (in_turn one) same ∙ any_perm (is_turn one) push.borrow-push.new (record { field-0 = one } ∷ mid) push.push.ensures.value
+                ∙ grind only (number_itself one one refl))
+              (omega (ap length same, Perm-length-eq push.push.ensures.value))
+          | inr none ↦
+            let same : after ≡ mid = way.turns-is ∙ none.turns-is in
+            told_one (take i them) old now next turns mid after one way.element-value.value was there next_is
+              (λ id is. ap (in_turn id) same ∙ is) (λ zero. absurd (none.if-left-eq0.is (way.saturating_sub-left.ensures.value ∙ zero)))
+              (omega (ap length same))
+          ]
+        | inr way ↦
+          subst (λ next. AreTold (take i them ++ [ one ]) old next turns after) (sym way.remaining-is)
+            (subst (AreTold (take i them ++ [ one ]) old now turns) (sym way.turns-is)
+              (told_none (take i them) old now turns mid one was (get_elem?-eq-none now (omega (way.if-id-len.is, known.len-2.ensures.value)))))
+      ]),
+      let below = at_bound them i known.element-waiters.is in omega (known.i.is, below))
+
+pub schedule-tell-returns {𝓁} : needs.schedule-tell-returns-goal {𝓁}
+schedule-tell-returns known =
+    let them = known.args.waiters.now in
+    let all : take known.waiters.i them ≡ them = take_of_length-le them (omega (known.waiters-test.is, known.len.ensures.value)) in
+    subst (λ now. AreTold them known.args.remaining.old known.args.remaining.new known.args.turns.old now) (sym known.end-turns)
+      (subst (λ now. AreTold them known.args.remaining.old now known.args.turns.old known.waiters.turns) (sym known.end-remaining)
+        (subst (λ them. AreTold them known.args.remaining.old known.waiters.remaining known.args.turns.old known.waiters.turns) all
+          known.waiters.invariant.0))
+
+-- ---- Waiters
+
+pub schedule-enter-inputs-preserved {𝓁} : needs.schedule-enter-inputs-preserved-goal {𝓁}
+schedule-enter-inputs-preserved known =
+    let inputs = known.args.inputs.now in let i = known.inputs.i in let input = known.element-inputs.value in let id = known.args.id in
+    let old = known.args.waiters.old in let now = known.inputs.waiters in let next = known.match-source.waiters in
+    let was = known.inputs.invariant.0 in
+    let taken : take i inputs ++ [ input ] ≡ take known.i.result inputs = sym (take_next inputs i known.element-inputs.is) ∙ ap (λ i. take i inputs) (sym known.i.is) in
+    (subst (λ inputs. Entered inputs id old next) taken
+      (elim known.match-source.branch [
+        | inl way ↦
+          subst (Entered (take i inputs ++ [ input ]) id old) (sym way.waiters-is)
+            (entered_none (take i inputs) input id old now was (λ from _. ap (is_from from) way.in-File.is))
+        | inr way ↦
+          let from = way.in-Step.field-0 in
+          elim way.if-from-len.branch [
+          | inl push ↦
+            entered_one (take i inputs) input id from old now next push.element-value.value was way.in-Step.is
+              (sym (ap (λ it. at it from) push.deref_mut.ensures.before) ∙ push.element-value.is)
+              (way.waiters-is ∙ push.waiters-is ∙ sym push.deref_mut.ensures.after ∙ push.end-value
+                ∙ ap (λ it. set it from push.borrow-push.new) push.deref_mut.ensures.before ∙ ap (set now from) push.push.ensures.value)
+          | inr none ↦
+            subst (Entered (take i inputs ++ [ input ]) id old) (sym (way.waiters-is ∙ none.waiters-is))
+              (entered_none (take i inputs) input id old now was (λ k below.
+                ap (is_from k) way.in-Step.is
+                ∙ apart k from (omega (below, none.if-from-len.is, way.len-in-Step.ensures.value))))
+          ]
+      ]),
+      let below = at_bound inputs i known.element-inputs.is in omega (known.i.is, below))
+  where
+    apart : (k from : ℕ) → k < from → is_from k (ledger.Step from) ≡ 0
+    apart k from less = grind
+
+pub schedule-enter-returns {𝓁} : needs.schedule-enter-returns-goal {𝓁}
+schedule-enter-returns known =
+    let inputs = known.args.inputs.now in
+    let all : take known.inputs.i inputs ≡ inputs = take_of_length-le inputs (omega (known.inputs-test.is, known.len.ensures.value)) in
+    subst (Entered inputs known.args.id known.args.waiters.old) (sym known.end-waiters)
+      (subst (λ inputs. Entered inputs known.args.id known.args.waiters.old known.inputs.waiters) all known.inputs.invariant.0)
+
+pub schedule-enlist-empty-preserved {𝓁} : needs.schedule-enlist-empty-preserved-goal {𝓁}
+schedule-enlist-empty-preserved known =
+    let now = known.push.ensures.value in
+    (grind auto, λ from them is. elim (at_pushed known.empty.waiters known.new.result from (sym (ap (λ it. at it from) now) ∙ is)) [
+      | inl there ↦ known.empty.invariant.1 from them there
+      | inr same ↦ sym same ∙ known.new.ensures.value
+    ])
+
+pub schedule-enlist-steps-preserved {𝓁} : needs.schedule-enlist-steps-preserved-goal {𝓁}
+schedule-enlist-steps-preserved known =
+    let steps = known.args.steps.now in let id = known.steps.id in let step = known.element-steps.value in
+    let was = known.steps.invariant in let entered = known.enter.ensures.value in
+    let below = at_bound steps id known.element-steps.is in
+    let taken : take known.id.result steps ≡ take id steps ++ [ step ] =
+      ap (λ i. take i steps) known.id.is ∙ take_next steps id known.element-steps.is in
+    let many : length (take id steps) ≡ id = grind only (lengths, was.1) in
+    (entered.0 ∙ was.0, omega (known.id.is, below), λ from one them is.
+      let before = entered.1 from them is in
+      before.2 one
+      ∙ ap (λ n. n + cond (eqb id one) (times from known.deref.result.now) 0) (was.2 from one before.0 before.1)
+      ∙ ap (λ inputs. reads_from (take id steps) from one + cond (eqb id one) (times from inputs) 0) known.deref.ensures.value
+      ∙ ap (λ n. reads_from (take id steps) from one + cond (eqb n one) (times from step.inputs) 0) (sym many)
+      ∙ sym (reads_pushed (take id steps) step from one)
+      ∙ ap (λ steps. reads_from steps from one) (sym taken))
+
+pub schedule-enlist-returns-clause-tells {𝓁} : needs.schedule-enlist-returns-clause-tells-goal {𝓁}
+schedule-enlist-returns-clause-tells known from id them is =
+    let steps = known.args.steps.now in
+    known.steps.invariant.2 from id them is
+    ∙ ap (λ steps. reads_from steps from id) (take_of_length-le steps (omega (known.steps-test.is, known.len-3.ensures.value)))
+
+-- ---- Those that could run
+
+pub schedule-take-returns-then-is_open {𝓁} : needs.schedule-take-returns-then-is_open-goal {𝓁}
+schedule-take-returns-then-is_open known =
+    let marks = known.args.marks.now in let was = known.ready.invariant in let one = known.in-Some.field-0 in
+    let now = known.borrow-pop.new in let old = known.ready.ready in let first = known.args.ready.old in
+    let moves : Perm (one ∷ now) old = subst (λ it. Takes old it now) known.in-Some.is known.pop.ensures.contents in
+    let opens : Marked marks one.field-0.1 is_open true =
+      (known.element-marks.value, known.element-marks.is, sym known.is_open.ensures.value ∙ known.if-is_open.is) in
+    subst (IsTaken marks first (Some one.field-0)) (sym known.end-ready) (record {
+      was = λ it is.
+        let same : one.field-0.1 ≡ it.1 = ap (λ it. it.1) (same_some is) in
+        (was.0 it.1 (added_itself (is_choice it.1) one now old moves (number_itself it.1 one.field-0.1 (sym same))),
+          subst (λ id. Marked marks id is_open true) same opens);
+      fewer = λ id is. was.0 id (added_others (is_choice id) one now old moves is);
+      others = λ id waits is. elim (added_either (is_choice id) one now old moves (was.1 id waits is)) [
+        | inl same ↦ inr (one.field-0, refl, sym (same_number one.field-0.1 id same))
+        | inr so ↦ inl so
+      ];
+      none = λ is. absurd (grind_qf only is)
+    })
+
+pub schedule-take-ready-preserved {𝓁} : needs.schedule-take-ready-preserved-goal {𝓁}
+schedule-take-ready-preserved known =
+    let marks = known.args.marks.now in let was = known.ready.invariant in let one = known.in-Some.field-0 in
+    let now = known.borrow-pop.new in let old = known.ready.ready in
+    let moves : Perm (one ∷ now) old = subst (λ it. Takes old it now) known.in-Some.is known.pop.ensures.contents in
+    (λ id is. was.0 id (added_others (is_choice id) one now old moves is),
+      λ id waits is. elim (added_either (is_choice id) one now old moves (was.1 id waits is)) [
+        | inl same ↦
+          let there : at marks one.field-0.1 ≡ Some waits.0 = ap (at marks) (sym (same_number one.field-0.1 id same)) ∙ waits.1 in
+          elim known.not-then-id-len.branch [
+          | inl way ↦ absurd (omega (at_bound marks one.field-0.1 there, way.if-id-len.is, known.len.ensures.value))
+          | inr way ↦
+            let mark : way.element-marks.value ≡ waits.0 = same_some (sym way.element-marks.is ∙ there) in
+            absurd (grind_qf only (sym way.if-is_open.is ∙ way.is_open.ensures.value ∙ ap is_open mark ∙ waits.2))
+          ]
+        | inr so ↦ so
+      ])
+
+pub schedule-take-ready-smaller {𝓁} : needs.schedule-take-ready-smaller-goal {𝓁}
+schedule-take-ready-smaller known =
+    let now = known.borrow-pop.new in let old = known.ready.ready in
+    let moves : Perm (known.in-Some.field-0 ∷ now) old = subst (λ it. Takes old it now) known.in-Some.is known.pop.ensures.contents in
+    omega (Perm-length-eq moves)
+
+-- ---- A new schedule
+
+pub schedule-impl-Schedule-new-steps-preserved {𝓁} : needs.schedule-impl-Schedule-new-steps-preserved-goal {𝓁}
+schedule-impl-Schedule-new-steps-preserved known =
+    let marks = known.steps.marks in let was = known.steps.invariant in let before = was.0 in
+    let steps = known.args.steps in let id = known.len-id.result in let own = known.element-value.value in
+    let now = known.push-4.ensures.value in let more = known.push-2.ensures.value in
+    let counted : known.count-left.result ≡ count own.inputs =
+      known.count-left.ensures.value ∙ ap count known.deref-4.ensures.value in
+    let is_own : at steps id ≡ Some own = ap (λ it. at it id) (sym known.deref-3.ensures.value) ∙ known.element-value.is in
+    let many : length known.borrow-push-4.new ≡ length marks + 1 = ap length now ∙ grind only (lengths) in
+    (record {
+        all = λ id mark is. elim (at_pushed marks Waiting id (sym (ap (λ it. at it id) now) ∙ is)) [
+          | inl there ↦ before.all id mark there
+          | inr same ↦ sym same
+        ];
+        left = ap (sum to_come) now ∙ grind only (sum_pushed to_come marks Waiting, before.left, ap length now, lengths)
+      },
+      omega (many, at_bound steps id is_own, known.len-id.ensures.value),
+      ap length more ∙ grind only (lengths, was.2, many),
+      λ k step below is. elim (same_or_not k id) [
+        | inl same ↦
+          let one : own ≡ step = same_some (sym is_own ∙ sym (ap (at steps) same) ∙ is) in
+          (ap (λ it. at it k) more
+            ∙ at_end known.steps.remaining known.count-left.result k (same ∙ known.len-id.ensures.value ∙ sym was.2)
+            ∙ ap Some (counted ∙ ap (λ it. count it.inputs) one),
+            λ none. elim known.if-left-eq0.branch [
+              | inl way ↦
+                ap (in_turn k) way.turns-is
+                ∙ added_mine k id known.steps.turns way.borrow-push.new way.push.ensures.value same
+              | inr way ↦ absurd (way.if-left-eq0.is (counted ∙ ap (λ it. count it.inputs) one ∙ none))
+            ])
+        | inr other ↦
+          let inside : k < length marks = omega (below, many, other, known.len-id.ensures.value) in
+          let so = was.3 k step inside is in
+          (ap (λ it. at it k) more ∙ at_front known.steps.remaining known.count-left.result k (omega (inside, was.2)) ∙ so.0,
+            λ none. elim known.if-left-eq0.branch [
+              | inl way ↦
+                ap (in_turn k) way.turns-is
+                ∙ added_more k id known.steps.turns way.borrow-push.new way.push.ensures.value (so.1 none)
+              | inr way ↦ ap (in_turn k) way.turns-is ∙ so.1 none
+            ])
+      ])
+  where
+    at_end : (them : List ℕ) (one k : ℕ) → k ≡ length them → at (them ++ [ one ]) k ≡ Some one
+    at_end [] one zero is = refl
+    at_end [] one (suc k) is = absurd (omega is)
+    at_end (first ∷ rest) one zero is = absurd (omega is)
+    at_end (first ∷ rest) one (suc k) is = at_end rest one k (omega is)
+    at_front : (them : List ℕ) (one k : ℕ) → k < length them → at (them ++ [ one ]) k ≡ at them k
+    at_front [] one k is = absurd (omega is)
+    at_front (first ∷ rest) one zero is = refl
+    at_front (first ∷ rest) one (suc k) is = at_front rest one k (omega is)
+    added_mine : (k id : ℕ) (old new : List (Reverse ℕ)) → Perm new (record { field-0 = id } ∷ old) → k ≡ id → in_turn k new ≡ true
+    added_mine k id old new moves same = any_perm (is_turn k) new (record { field-0 = id } ∷ old) moves ∙ grind only (number_itself k id same)
+    added_more : (k id : ℕ) (old new : List (Reverse ℕ)) → Perm new (record { field-0 = id } ∷ old) → in_turn k old ≡ true → in_turn k new ≡ true
+    added_more k id old new moves is = any_perm (is_turn k) new (record { field-0 = id } ∷ old) moves ∙ grind only is
+
+blocked_isnt_new : Blocked ≡ Waiting → ⊥
+blocked_isnt_new is = grind_qf
+
+missing_isnt_new : Missing ≡ Waiting → ⊥
+missing_isnt_new is = grind_qf
+
+waiting_isnt_running : (mark : Mark) → mark ≡ Waiting → is_running mark ≡ false
+waiting_isnt_running mark is = grind_qf
+
+pub schedule-impl-Schedule-new-invariant_of-result {𝓁} : needs.schedule-impl-Schedule-new-invariant_of-result-goal {𝓁}
+schedule-impl-Schedule-new-invariant_of-result known =
+    let it = known.new-ledger.result in
+    let same : it.steps ≡ known.args.steps = known.new-ledger.ensures.plan.1 in let was = known.steps.invariant in let marks = was.0 in
+    let marked : length known.steps.marks ≡ length it.steps =
+      omega (was.1, ap length same, known.steps-test.is, known.len-2.ensures.value, known.len-3.ensures.value) in
+    let ordered : IsOrdered it.steps =
+      subst IsOrdered (known.deref.ensures.value ∙ sym same) (known.is_ordered.ensures.value known.if-not-is_ordered.is) in
+    let waiters = known.enlist-waiters.ensures in
+    record {
+      sound = record {
+        marked = marked;
+        kinds_too = omega (known.if-len-len.is, known.len.ensures.value, known.len-else-budget-eq0.ensures.value, marked, ap length same);
+        ordered = ordered;
+        counted = sym (load_none known.args.budget known.args.kinds known.steps.marks
+          (λ id mark is. waiting_isnt_running mark (marks.all id mark is)));
+        few = omega; some = omega (known.if-budget-eq0.is);
+        blocked = λ id is. absurd (blocked_isnt_new (marks.all id Blocked is));
+        missing = λ id is. absurd (missing_isnt_new (marks.all id Missing is))
+      };
+      queued = subst (IsQueued it known.steps.marks known.enlist-waiters.result known.steps.remaining known.steps.turns) (sym known.new-ready.ensures.value)
+        (first_queues it known.steps.marks known.enlist-waiters.result known.steps.remaining known.steps.turns marked
+          (waiters.length ∙ ap length (known.deref-2.ensures.value ∙ sym same)) ordered marks.all
+          (λ id step is. was.3 id step (omega (marked, at_bound it.steps id is)) (ap (λ it. at it id) (sym same) ∙ is))
+          (λ from id them is. waiters.tells from id them is ∙ ap (λ steps. reads_from steps from id) (known.deref-2.ensures.value ∙ sym same)))
+    }
+
+-- ---- What a step waits for
+
+pub schedule-need-returns-clause-whole {𝓁} : needs.schedule-need-returns-clause-whole-goal {𝓁}
+schedule-need-returns-clause-whole known whole =
+    let it = known.args.ledger.now in let id = known.args.id in let step = known.element-value.value in
+    let is_step : at it.steps id ≡ Some step =
+      ap (λ list. at list id) (sym known.deref-step.ensures.value) ∙ known.element-value.is in
+    let is_whole : known.inputs.is_whole ≡ true = grind auto in
+    let each = known.inputs.invariant.0 is_whole in
+    let inside : (k : ℕ) (input : Input) → at step.inputs k ≡ Some input → k < known.inputs.i =
+      λ k input is. let below = at_bound step.inputs k is in omega in
+    let files = read_there it.states step.inputs (λ k input is. (each k input (inside k input is) is).0) in
+    record {
+      all = λ from reads.
+        let same : reads.0 ≡ step = same_some (sym reads.2 ∙ is_step) in
+        let there = reads.3 in
+        let is : at step.inputs there.0 ≡ Some reads.1 = sym (ap (λ it. at it.inputs there.0) same) ∙ there.1 in
+        (each there.0 reads.1 (inside there.0 reads.1 is) is).1 from reads.4;
+      request = request it.toolchain step files.0;
+      asks = ap (λ found. ask it.toolchain found (λ step. read_all it.states step.inputs)) is_step
+        ∙ ap (λ found. elim found [ None ↦ None | Some files ↦ Some (request it.toolchain step files) ]) files.1
+    }
+
+pub schedule-need-returns-in-Never-clause-never {𝓁} :
+    needs.schedule-need-returns-in-Never-clause-never-goal {𝓁}
+schedule-need-returns-in-Never-clause-never known _ ordered marked below =
+    let it = known.args.ledger.now in let id = known.args.id in let step = known.element-value.value in
+    let input = known.element-value-2.value in
+    let is_step : at it.steps id ≡ Some step =
+      ap (λ list. at list id) (sym known.deref-step.ensures.value) ∙ known.element-value.is in
+    let there : Has step.inputs input = (known.inputs.i, ap (λ list. at list known.inputs.i) (sym known.deref.ensures.value) ∙ known.element-value-2.is) in
+    let lost = subst (HasInput it.states known.args.marks.now input) known.in-Never.is known.has.ensures.value in
+    let before = ordered id step is_step input lost.0 there lost.1 in
+    record {
+      step = step; input = input; from = lost.0; is_step = is_step; is_input = there; is_from = lost.1; lost = lost.2 (omega (before, below))
+    }

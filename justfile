@@ -94,7 +94,7 @@ upload *programs: toolchain
 fetch *programs:
     rattle/snek.sh fetch {{ programs }}
 
-# Write the TypeScript that `mir2js` makes of a program's MIR to .tmp/typescript/PROGRAM.
+# Write the TypeScript that `mir2js` makes of a program's MIR to .tmp/typescript/PROGRAM, with the js_std that it imports beside it.
 js program *options:
     rattle/snek.sh js {{ program }} {{ options }}
 

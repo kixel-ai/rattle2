@@ -94,6 +94,11 @@ impl Lines {
         self.declared.insert(name.to_string(), (ty, zero));
     }
 
+    /// Whether TypeScript takes a variable for a `number`.
+    pub fn is_number(&self, name: &str) -> bool {
+        self.declared.get(name).is_some_and(|it| it.0 == "number")
+    }
+
     pub fn temporary(&mut self) -> String {
         self.temporaries += 1;
         format!("_t{}", self.temporaries)

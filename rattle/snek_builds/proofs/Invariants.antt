@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌≤◌
+from Rattle.snek_builds.crate.given use words-decimal-given, words-short-given
+
+abbrev pub words-decimal {𝓁} : words-decimal-given {𝓁, _}
+words-decimal = record {
+  digits = λ now. now.at ≤ 20;
+  digits-measure = λ now. now.at;
+}
+
+abbrev pub words-short {𝓁} : words-short-given {𝓁, _}
+words-short = record {
+  letters = λ now. now.at ≤ length now.function.now;
+  letters-measure = λ now. now.at;
+}

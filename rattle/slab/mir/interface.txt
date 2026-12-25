@@ -2,32 +2,44 @@ public_type slab::arena::GroupId {
     doc One group, until it is evicted. No later group has the same one.
     derive "Clone"
     derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
     field "slot" "u32" private
     field "serial" "u64" private
     send
     sync
     implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_type slab::cache::TrackId {
     doc A track, until it is closed. No later track has the same one.
     derive "Clone"
     derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
     field "slot" "u32" private
     field "serial" "u64" private
     send
     sync
     implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_type slab::cache::Frame {
     doc The chunks of one frame, by their numbers in the group.
     derive "Clone"
     derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
     field "first" "u32" private
     field "end" "u32" private
     field "finished" "bool" private
     send
     sync
     implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_fn "slab::cache::impl-Frame::first" {
     doc The number of its first chunk.

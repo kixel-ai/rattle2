@@ -1,0 +1,352 @@
+//! Tracks of datagrams over a transport that loses, repeats and swaps them, as a script says. Rattle's interpreter and the
+//! translation run it, as those of `cases.rt`.
+
+use crate::edge::{DatagramReader, DatagramTrack, Endpoint, Event, Found, Identity, Rights, Sending, Stream, Written};
+use session_checks::pair::Pair;
+use session_checks::script::{Script, fold, limits};
+use session_datagrams::body::{self, BODY_MAX};
+use std::collections::BTreeMap;
+
+/// One subscription of the second end, whose ID is its place in the list.
+#[derive(Clone, Copy)]
+struct Take {
+    stream: Stream,
+    reader: DatagramReader,
+    /// Its reader heard that the track is over.
+    is_over: bool,
+}
+
+/// What the script has done.
+#[derive(Drop)]
+struct Scene {
+    pair: Pair<Endpoint, Event>,
+    source: DatagramTrack,
+    /// It takes no datagram any more, and it is offered.
+    has_ended: bool,
+    is_offered: bool,
+    /// The second end may have nothing now.
+    is_barred: bool,
+    /// The largest datagram that the transport takes.
+    most: usize,
+    /// The length of each datagram's payload. Its time is its place here.
+    sent: Vec<usize>,
+    takes: Vec<Take>,
+    /// What is on its way.
+    wire: Vec<Vec<u8>>,
+    /// How often each came to a subscription that hasn't read it.
+    owed: BTreeMap<(u64, u64), usize>,
+    now: u64,
+}
+
+/// Any script gives this or more if nothing is wrong.
+pub const WRONG: u64 = 100;
+
+/// The byte at a place of a datagram.
+fn wanted(time: u64, at: usize) -> u8 {
+    (time.wrapping_mul(31).wrapping_add((at as u64).wrapping_mul(7)) % 251) as u8
+}
+
+impl Scene {
+    fn publish(&mut self) -> bool {
+        let source = self.source;
+        let (Some(end), Some(identity)) = (self.pair.end(0), Identity::named("i")) else { return false };
+        self.is_offered = end.publish_datagrams("a/b", &identity, "v", 1, Some(1000), source);
+        self.is_offered
+    }
+
+    /// Writes one, whose payload has so many bytes.
+    fn write(&mut self, len: usize) -> bool {
+        let source = self.source;
+        let time = self.sent.len() as u64;
+        let mut payload = Vec::new();
+        'fill: for at in 0..len {
+            payload.push(wanted(time, at));
+        }
+        let Some(end) = self.pair.end(0) else { return false };
+        let is_right = match end.write_datagram(source, time, payload.as_slice()) {
+            // One that is too long for a peer is only for readers of this side.
+            Written::Held | Written::Unread => !self.has_ended,
+            Written::Refused => self.has_ended,
+            Written::NoRoom => false,
+        };
+        self.sent.push(len);
+        is_right
+    }
+
+    fn subscribe(&mut self, priority: i8) -> bool {
+        let Some(end) = self.pair.end(1) else { return false };
+        let Some(sink) = end.open_datagrams() else { return false };
+        let Some(reader) = end.read_datagrams(sink) else { return false };
+        match end.subscribe_datagrams("a/b", None, "v", priority, sink) {
+            Some(stream) => self.takes.push(Take { stream, reader, is_over: false }),
+            None => {
+                end.abort_datagrams(sink);
+                end.close_datagram_reader(reader);
+            }
+        }
+        true
+    }
+
+    /// Takes one datagram, and then the second end has no rights any more. False if it leaves still.
+    fn bar(&mut self) -> bool {
+        let Some(end) = self.pair.ends.get_mut(0) else { return false };
+        let _ = end.next_datagram();
+        end.permit(Rights::none(), None);
+        self.is_barred = true;
+        end.datagram().is_empty()
+    }
+
+    /// Takes up to so many datagrams from the first end, and loses every so manieth. False if one leaves that may not.
+    fn send(&mut self, count: usize, lost: usize) -> bool {
+        let mut taken: usize = 0;
+        'datagrams: for _ in 0..1000 {
+            if taken >= count {
+                break;
+            }
+            let Some(end) = self.pair.ends.get_mut(0) else { return false };
+            match end.next_datagram() {
+                Sending::Idle => break,
+                Sending::Busy => continue,
+                Sending::Ready { priority: _ } => {}
+            }
+            taken = taken.saturating_add(1);
+            let bytes = end.datagram();
+            if bytes.is_empty() {
+                continue;
+            }
+            if self.is_barred || bytes.len() > self.most || bytes.len() > BODY_MAX {
+                return false;
+            }
+            self.pair.hash = fold(self.pair.hash, bytes.len() as u64);
+            if taken % lost.max(1) != 0 {
+                self.wire.push(bytes.to_vec());
+            }
+        }
+        true
+    }
+
+    /// One of those on their way arrives, and may come again.
+    fn deliver(&mut self, which: usize, is_repeated: bool) -> bool {
+        let which = which % self.wire.len().max(1);
+        let Some(bytes) = self.wire.get(which) else { return true };
+        let Some(it) = body::read(bytes.as_slice()) else { return false };
+        let Some(end) = self.pair.ends.get_mut(1) else { return false };
+        let Some(take) = usize::try_from(it.subscribe).ok().and_then(|at| self.takes.get(at).copied()) else { return false };
+        // Before that it has to be dropped.
+        if end.datagrams_info(take.stream).is_some() {
+            let count = self.owed.get(&(it.subscribe, it.timestamp)).copied().unwrap_or(0);
+            self.owed.insert((it.subscribe, it.timestamp), count.saturating_add(1));
+        }
+        end.recv_datagram(bytes.as_slice());
+        if !is_repeated {
+            self.wire.swap_remove(which);
+        }
+        true
+    }
+
+    /// Reads what each subscription got. False if one of them wasn't sent so, or comes more often than it arrived.
+    fn read(&mut self) -> bool {
+        'takes: for (id, it) in self.takes.iter_mut().enumerate() {
+            let Some(end) = self.pair.ends.get_mut(1) else { return false };
+            'datagrams: for _ in 0..1000 {
+                if it.is_over {
+                    break;
+                }
+                let (time, len) = match end.poll_datagram(it.reader, 7) {
+                    Found::Wait => break,
+                    Found::End | Found::Failed => {
+                        it.is_over = true;
+                        end.close_datagram_reader(it.reader);
+                        break;
+                    }
+                    Found::Datagram { time, len } => (time, len as usize),
+                };
+                let Some(bytes) = end.datagram_bytes(it.reader) else { return false };
+                let key = (id as u64, time);
+                let count = self.owed.get(&key).copied().unwrap_or(0);
+                let is_its = count > 0 && bytes.len() == len && usize::try_from(time).ok().and_then(|at| self.sent.get(at).copied()) == Some(len);
+                if !is_its {
+                    return false;
+                }
+                self.owed.insert(key, count.saturating_sub(1));
+                'bytes: for (at, byte) in bytes.iter().enumerate() {
+                    if *byte != wanted(time, at) {
+                        return false;
+                    }
+                }
+                self.pair.hash = fold(fold(self.pair.hash, id as u64), time);
+            }
+        }
+        true
+    }
+
+    /// All arrives, and is read.
+    fn rest(&mut self) -> bool {
+        'rounds: for _ in 0..3 {
+            self.pair.settle(24);
+            if !self.send(1000, 1000) {
+                return false;
+            }
+            'wire: for _ in 0..self.wire.len() {
+                if !self.deliver(0, false) {
+                    return false;
+                }
+            }
+            if !self.read() {
+                return false;
+            }
+        }
+        !self.pair.is_wrong && self.pair.closed.is_none()
+    }
+
+    /// Whether the last subscription read this datagram.
+    fn has_read(&self, time: usize) -> bool {
+        let id = self.takes.len().saturating_sub(1) as u64;
+        self.owed.get(&(id, time as u64)).copied() == Some(0)
+    }
+}
+
+/// The first end publishes a track of datagrams, whose rights come and go, and the other subscribes to it up to 6 times. In the end a new
+/// subscription gets a datagram if the track is still offered, and once the track ends, each subscription does too, and no stream
+/// is left. Less than `WRONG` says which `return` found
+/// something wrong.
+pub fn feed_cases(bytes: &[u8]) -> u64 {
+    let mut script = Script { rest: bytes };
+    let how = script.byte();
+    let limits = limits(how);
+    let most = match how / 16 % 4 { 0 => 40, 1 => 1199, 2 => 1200, _ => 65_535 };
+    let mut ends = Vec::new();
+    ends.push(Endpoint::with_limits(1 << 20, 32, 400, limits));
+    ends.push(Endpoint::with_limits(1 << 20, 48, 400, limits));
+    'ends: for end in ends.iter_mut() {
+        end.set_datagram_max(most);
+    }
+    let Some(first) = ends.get_mut(0) else { return 1 };
+    let Some(source) = first.open_datagrams() else { return 2 };
+    let mut scene = Scene {
+        pair: Pair::new(ends),
+        source,
+        has_ended: false,
+        is_offered: false,
+        is_barred: false,
+        most,
+        sent: Vec::new(),
+        takes: Vec::new(),
+        wire: Vec::new(),
+        owed: BTreeMap::new(),
+        now: 0,
+    };
+    if !scene.publish() || !scene.subscribe(0) {
+        return 3;
+    }
+    if how / 64 != 0 {
+        scene.pair.settle(24);
+    }
+    let mut left = bytes.len().min(400);
+    'steps: while left > 0 {
+        left -= 1;
+        let op = script.byte();
+        let more = script.byte();
+        let is_right = match op % 16 {
+            // Near the limit of the transport, or that of the draft.
+            0 => scene.write(most.min(BODY_MAX).saturating_sub(12).saturating_add(more % 16)),
+            1 | 2 | 3 => scene.write(more % 50),
+            4 => {
+                scene.pair.drive(0);
+                true
+            }
+            5 => {
+                scene.pair.drive(1);
+                true
+            }
+            6 | 7 => scene.send(1 + more % 8, 2 + more / 8 % 8),
+            8 | 9 => scene.deliver(more, op / 16 % 4 == 0),
+            10 | 11 => {
+                scene.pair.deliver_any(more, op / 16 * 4 + 1);
+                true
+            }
+            12 => scene.read(),
+            13 => {
+                if scene.takes.len() < 6 && more % 2 == 0 {
+                    scene.subscribe((more / 2 % 4) as i8)
+                } else if let (Some(it), Some(end)) = (scene.takes.get(more / 2 % scene.takes.len().max(1)).copied(), scene.pair.ends.get_mut(1)) {
+                    if more / 16 % 4 == 0 {
+                        end.unsubscribe(it.stream);
+                    } else {
+                        end.update_datagrams(it.stream, (more / 16) as i8);
+                    }
+                    true
+                } else {
+                    true
+                }
+            }
+            14 => {
+                scene.now = scene.now.saturating_add((more % 16) as u64);
+                let now = scene.now;
+                scene.pair.advance(now);
+                true
+            }
+            _ if more % 32 == 4 => scene.bar(),
+            _ => {
+                let source = scene.source;
+                let Some(end) = scene.pair.ends.get_mut(0) else { return 4 };
+                match more % 32 {
+                    0 => {
+                        end.finish_datagrams(source);
+                        scene.has_ended = true;
+                        scene.is_offered = false;
+                    }
+                    1 => {
+                        end.abort_datagrams(source);
+                        scene.has_ended = true;
+                        scene.is_offered = false;
+                    }
+                    2 | 3 => {
+                        end.unpublish_datagrams(source);
+                        scene.is_offered = false;
+                    }
+                    it => {
+                        scene.is_barred = it % 4 == 0;
+                        end.permit(if scene.is_barred { Rights::none() } else { Rights::all() }, None);
+                    }
+                }
+                true
+            }
+        };
+        if !is_right || scene.pair.is_wrong {
+            return 5;
+        }
+    }
+    let Some(end) = scene.pair.end(0) else { return 6 };
+    end.permit(Rights::all(), None);
+    scene.is_barred = false;
+    if how % 4 != 0 {
+        // There may be no stream for another one.
+        'takes: for it in scene.takes.iter() {
+            let Some(end) = scene.pair.ends.get_mut(1) else { return 13 };
+            end.unsubscribe(it.stream);
+        }
+    }
+    if !scene.rest() {
+        return 7;
+    }
+    // Whoever asks now gets the next one, unless nobody may ask.
+    let time = scene.sent.len();
+    let before = scene.takes.len();
+    if !scene.subscribe(5) || !scene.rest() || !scene.write(9) || !scene.rest() {
+        return 8;
+    }
+    if scene.takes.len() == before || scene.has_read(time) != scene.is_offered {
+        return 9;
+    }
+    let source = scene.source;
+    let Some(end) = scene.pair.end(0) else { return 10 };
+    end.finish_datagrams(source);
+    if !scene.rest() || !scene.takes.iter().all(|it| it.is_over) || scene.pair.ended != scene.takes.len() {
+        return 11;
+    }
+    if !scene.pair.ends.iter().all(|end| end.is_quiet() && end.held() == 0) {
+        return 12;
+    }
+    scene.pair.hash.max(WRONG)
+}

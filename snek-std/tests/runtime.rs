@@ -8,11 +8,5 @@
 
 #[path = "runtime/exit.rs"]
 mod exit;
-#[expect(
-    clippy::undocumented_unsafe_blocks,
-    reason = "each test alone has the buffers that it makes, and frees each once"
-)]
-#[path = "runtime/owner.rs"]
-mod owner;
 #[path = "runtime/refs.rs"]
 mod refs;

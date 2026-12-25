@@ -12,256 +12,245 @@ import (
 	"unsafe"
 )
 
+// Why a call did nothing. Rust's borrow checker would refuse the same.
 var (
-	// ErrFreed says that a call was given an object that Free ended, or that an earlier call took. A copy of what its pointer
-	// points to, and a zero value, never were one.
-	ErrFreed = errors.New("PACKAGE: the object was freed, or taken by a call")
-	// ErrBorrowed says that another call, or a view, uses an object in a way that Rust doesn't allow beside this one. Nothing
-	// was done.
-	ErrBorrowed = errors.New("PACKAGE: the object is borrowed by another call or view")
-	// ErrText says that a string isn't UTF-8, as Rust's have to be. Nothing was done.
-	ErrText = errors.New("PACKAGE: a string isn't UTF-8")
+	// ErrFreed says that an owned value was freed, or moved into an earlier call. A copy of what its pointer points to, and a
+	// zero value, never were one.
+	ErrFreed = errors.New("PACKAGE: the value was freed, or moved into a call")
+	// ErrExclusive says that another call has the value alone right now.
+	ErrExclusive = errors.New("PACKAGE: another call has the value alone")
+	// ErrBorrowed says that something still borrows the value, which this call would change or move.
+	ErrBorrowed = errors.New("PACKAGE: the value is still borrowed")
+	// ErrOutlived says that what lent a borrow was changed, moved or freed since.
+	ErrOutlived = errors.New("PACKAGE: what lent this borrow has changed or is gone")
 )
 
-// Of a handle's state: how many calls share it, whether one has it alone, and whether it ended.
-const (
-	alone_ = 1 << 40
-	ended_ = 1 << 41
-)
-
-// handle_ is what comes first in all that holds something of Rust's. It has Rust's rules: any number of calls may share it, or
-// one has it alone. What would break them fails, and never waits. Whoever uses an ended one last frees it.
-type handle_ struct {
-	state atomic.Int64
-	// free is nil if there is nothing to free.
-	free func(*handle_)
-	// raw is Rust's value behind an object.
-	raw unsafe.Pointer
-	// at is where a call made it. Go moves nothing on its heap, and this doesn't keep it there.
-	at uintptr
+func failed_(status int32) error {
+	switch status {
+	case 0:
+		return nil
+	case 1:
+		return ErrFreed
+	case 2:
+		return ErrExclusive
+	case 3:
+		return ErrBorrowed
+	}
+	return ErrOutlived
 }
 
-// is_made_ says whether a call made h, and not a caller who wrote `*object`, or a zero value.
+// Option is Rust's: Value if Some.
+type Option[T any] struct {
+	Some  bool
+	Value T
+}
+
+func (it Option[T]) or_() (none T) {
+	if it.Some {
+		return it.Value
+	}
+	return none
+}
+
+// Result is Rust's: Value if Ok, or else Error.
+type Result[T, E any] struct {
+	Ok    bool
+	Value T
+	Error E
+}
+
+// U128 is a `u128`, as its two halves.
+type U128 struct{ Lo, Hi uint64 }
+
+// I128 is an `i128`, as the two halves of its bits.
+type I128 struct {
+	Lo uint64
+	Hi int64
+}
+
+// The bit of a handle's state that says that Free ended it. Those below count the calls that use it.
+const ended_ = 1 << 40
+
+// handle_ is what an owned value is a pointer to. Rust checks how calls share the value, and this only that none uses it once
+// Rust freed it: whoever uses an ended one last frees it.
+type handle_ struct {
+	state atomic.Int64
+	raw   uintptr
+	// at is where a call made it. Go moves nothing on its heap, and this doesn't keep it there.
+	at   uintptr
+	free func(uintptr)
+}
+
+// start_ has h own `raw`. If nobody else ends it, the garbage collector does, once nothing has h.
+func (h *handle_) start_(raw uintptr, free func(uintptr)) {
+	h.raw, h.free, h.at = raw, free, uintptr(unsafe.Pointer(h))
+	runtime.SetFinalizer(h, (*handle_).end_)
+}
+
 func (h *handle_) is_made_() bool {
 	return h.at == uintptr(unsafe.Pointer(h))
 }
 
-// start_ has h own what `free` ends. If nobody else ends it, the garbage collector does, once nothing has h.
-func (h *handle_) start_(free func(*handle_)) {
-	h.at = uintptr(unsafe.Pointer(h))
-	h.free = free
-	runtime.SetFinalizer(h, (*handle_).end_)
-}
-
-func (h *handle_) share_() error {
+// enter_ begins a use of h, which is nil for none.
+func (h *handle_) enter_() error {
+	if h == nil {
+		return nil
+	}
 	for {
 		it := h.state.Load()
-		switch {
-		case it&ended_ != 0 || !h.is_made_():
+		if it&ended_ != 0 || !h.is_made_() {
 			return ErrFreed
-		case it&alone_ != 0:
-			return ErrBorrowed
-		case h.state.CompareAndSwap(it, it+1):
+		}
+		if h.state.CompareAndSwap(it, it+1) {
 			return nil
 		}
 	}
 }
 
-func (h *handle_) take_() error {
-	for {
-		it := h.state.Load()
-		switch {
-		case it&ended_ != 0 || !h.is_made_():
-			return ErrFreed
-		case it != 0:
-			return ErrBorrowed
-		case h.state.CompareAndSwap(0, alone_):
-			return nil
-		}
-	}
-}
-
-// leave_ ends what share_ (1) or take_ (alone_) began. As it uses h after the call, no finalizer runs before.
-func (h *handle_) leave_(use int64) {
-	if h.state.Add(-use) == ended_ && h.free != nil {
-		h.free(h)
+// leave_ ends one. As it uses h after the call, no finalizer runs before.
+func (h *handle_) leave_() {
+	if h != nil && h.state.Add(-1) == ended_ {
+		h.free(h.raw)
 	}
 }
 
 func (h *handle_) end_() {
+	if h == nil || !h.is_made_() {
+		return
+	}
 	for {
 		it := h.state.Load()
-		if it&ended_ != 0 || !h.is_made_() {
+		if it&ended_ != 0 {
 			return
 		}
 		if h.state.CompareAndSwap(it, it|ended_) {
-			if h.free == nil {
-				return
-			}
 			runtime.SetFinalizer(h, nil)
 			if it == 0 {
-				h.free(h)
+				h.free(h.raw)
 			}
 			return
 		}
 	}
 }
 
-// Held is a value that is still in Rust's memory: bytes that an object lends, or what a call returned. Nothing was copied. Copy
-// makes a value of Go's own, and View looks at it where it is.
-//
-// While it holds a loan, no call can change the object that lent it: such a call fails with ErrBorrowed. Free ends the loan, or
-// frees the memory. The garbage collector does the same some time after nothing has it anymore.
-type Held[T any] struct {
-	h    handle_
-	lift func(h *handle_, copies bool) T
-}
-
-// Bytes are bytes in Rust's memory.
-type Bytes = Held[[]byte]
-
-// Text is a string in Rust's memory.
-type Text = Held[string]
-
-// Copy returns a copy, which is Go's own.
-func (self *Held[T]) Copy() (T, error) {
-	if err := self.h.share_(); err != nil {
-		return zero_[T](), err
+func (h *handle_) raw_() uintptr {
+	if h == nil {
+		return 0
 	}
-	defer self.h.leave_(1)
-	return self.lift(&self.h, true), nil
+	return h.raw
 }
 
-// View calls `view` with the value where it is. Its bytes and strings are Rust's memory, which `view` must not change, and must
-// not keep once it returned. Free doesn't take them away before. Only a struct or a list around them is made for Go.
-func (self *Held[T]) View(view func(T)) error {
-	if err := self.h.share_(); err != nil {
+// ref_ is a borrow of what only Rust reads. Its lender is what has to stay for Rust to check it, or nil if that is no handle.
+type ref_ struct {
+	_             [0]func()
+	at, len, node uintptr
+	epoch         uint64
+	lender        *handle_
+}
+
+func (r ref_) enter_() error {
+	if r.at == 0 {
+		return ErrFreed
+	}
+	return r.lender.enter_()
+}
+
+// The node of a borrow of memory that no value of Rust's lent.
+const own_ = 1
+
+// span_ is a borrow of items that Go can read in place. What `own` points at stays: it is Go's memory, or the library's own. `at`
+// is no pointer, as the memory of a value of Rust's may have become Go's meanwhile.
+type span_[T any] struct {
+	_         [0]func()
+	own       *T
+	at        uintptr
+	len, node uintptr
+	epoch     uint64
+	lender    *handle_
+}
+
+func (r span_[T]) enter_() error {
+	if r.at == 0 && r.own == nil {
+		return ErrFreed
+	}
+	return r.lender.enter_()
+}
+
+// Len is how many items it has, of text its bytes.
+func (r span_[T]) Len() int {
+	return int(r.len)
+}
+
+// in_place_ calls `use` with the items, and holds what lent them until that returned.
+func (r span_[T]) in_place_(is_mut bool, use func([]T)) error {
+	if err := r.enter_(); err != nil {
 		return err
 	}
-	defer self.h.leave_(1)
-	view(self.lift(&self.h, false))
+	defer r.lender.leave_()
+	at := r.own
+	if at == nil {
+		held, place, err := hold_(r.at, r.node, r.epoch, is_mut)
+		if err != nil {
+			return err
+		}
+		defer release_(r.node, r.epoch, is_mut, held)
+		at = (*T)(place)
+	}
+	use(unsafe.Slice(at, r.len))
 	return nil
 }
 
-// Free ends it now: a later call fails with ErrFreed. It may be called again, from any goroutine, and on nil.
-func (self *Held[T]) Free() {
-	if self != nil {
-		self.h.end_()
-	}
+// shared_ is a `&[T]`.
+type shared_[T any] struct{ span_[T] }
+
+// Read calls `read` with the items where they are. It must not change them, nor keep them once it returned. Copies and
+// allocates nothing.
+func (r shared_[T]) Read(read func([]T)) error {
+	return r.in_place_(false, read)
 }
 
-// BytesMut are bytes that an object lends to write to. Meanwhile no other call can use that object.
-type BytesMut struct {
-	Bytes
+// Copy makes a slice of Go's own, which allocates it and copies all items.
+func (r shared_[T]) Copy() (out []T, err error) {
+	err = r.in_place_(false, func(it []T) { out = append(make([]T, 0, len(it)), it...) })
+	return out, err
 }
 
-// View calls `view` with the bytes where they are, to read and write. It must not keep them. One view has them at a time.
-func (self *BytesMut) View(view func([]byte)) error {
-	if err := self.h.take_(); err != nil {
-		return err
-	}
-	defer self.h.leave_(alone_)
-	view(self.lift(&self.h, false))
-	return nil
+// text_ is a `&str`.
+type text_ struct{ span_[byte] }
+
+// Read calls `read` with the text where it is, which must not keep it once it returned. Copies and allocates nothing.
+func (r text_) Read(read func(string)) error {
+	return r.in_place_(false, func(it []byte) { read(unsafe.String(unsafe.SliceData(it), len(it))) })
 }
 
-// Free ends the loan now, as that of Bytes does.
-func (self *BytesMut) Free() {
-	if self != nil {
-		self.h.end_()
-	}
+// Copy makes a string of Go's own, which allocates it and copies all of the text.
+func (r text_) Copy() (out string, err error) {
+	err = r.in_place_(false, func(it []byte) { out = string(it) })
+	return out, err
 }
 
-// lent_ is a loan, which keeps its lender, and its use of that.
-type lent_ struct {
-	Bytes
-	lender *handle_
-	use    int64
-	at     []byte
+// changing_ is a `&mut [u8]`.
+type changing_ struct{ span_[byte] }
+
+// Write calls `write` with the bytes where they are, to read and change, which must not keep them once it returned. Nothing else
+// uses them meanwhile. Copies and allocates nothing.
+func (r changing_) Write(write func([]byte)) error {
+	return r.in_place_(true, write)
 }
 
-func lend_(lender *handle_, use int64, at []byte) *lent_ {
-	it := &lent_{lender: lender, use: use, at: at}
-	it.lift = lift_lent
-	it.h.start_(free_lent)
-	return it
-}
-
-func lift_lent(h *handle_, copies bool) []byte {
-	at := (*lent_)(unsafe.Pointer(h)).at
-	if copies {
-		return append([]byte{}, at...)
-	}
-	return at
-}
-
-func free_lent(h *handle_) {
-	it := (*lent_)(unsafe.Pointer(h))
-	it.lender.leave_(it.use)
-}
-
-// owned_ is what a call returned: V is C's type of it.
-type owned_[T, V any] struct {
-	Held[T]
-	c V
-}
-
-// own_ needs no finalizer for a value that has nothing to free, such as a message without text.
-func own_[T, V any](c V, owns bool, lift func(*handle_, bool) T, free func(*handle_)) *Held[T] {
-	it := &owned_[T, V]{c: c}
-	it.lift = lift
-	it.h.at = uintptr(unsafe.Pointer(it))
-	if owns {
-		it.h.start_(free)
-	}
-	return &it.Held
-}
-
-// Copied is a value of Go's own that Rust gets a copy of, which only Copy makes.
-type Copied[T any] struct {
-	it T
-}
-
-// Copy says that Rust gets a copy of `it`, as a function that takes a Copied keeps its own.
-func Copy[T any](it T) Copied[T] {
-	return Copied[T]{it}
-}
-
-// arena_ keeps the memory of Go that C reads through other memory where it is, until the call returned.
-type arena_ struct {
-	pins runtime.Pinner
-	err  error
-}
-
-// aligned_ has the alignment that C gives a T with 64-bit numbers. cgo loses it for a T with a union.
-type aligned_[T any] struct {
-	_ [0]uint64
-	c T
-}
-
-// empty_ is where what is empty points, as C takes a null pointer for none at all.
+// empty_ is where nothing at all points, as a null pointer is none.
 var empty_ uint64
 
-// text_ is where a string's bytes are, which C may read until the arena's call returned.
-func (a *arena_) text_(it string) unsafe.Pointer {
-	if !utf8.ValidString(it) {
-		a.err = ErrText
+func view_[T any](own []T) span_[T] {
+	if len(own) == 0 {
+		return span_[T]{own: (*T)(unsafe.Pointer(&empty_)), node: own_}
 	}
-	return a.pin_(unsafe.Pointer(unsafe.StringData(it)), len(it))
+	return span_[T]{own: unsafe.SliceData(own), len: uintptr(len(own)), node: own_}
 }
 
-func (a *arena_) pin_(at unsafe.Pointer, len int) unsafe.Pointer {
-	if len == 0 {
-		return unsafe.Pointer(&empty_)
+func view_text_(own string) (text_, bool) {
+	if !utf8.ValidString(own) {
+		return text_{}, false
 	}
-	a.pins.Pin(at)
-	return at
-}
-
-func ptr_[T any](it T) *T {
-	return &it
-}
-
-func zero_[T any]() (it T) {
-	return it
+	return text_{view_(unsafe.Slice(unsafe.StringData(own), len(own)))}, true
 }

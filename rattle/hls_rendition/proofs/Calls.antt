@@ -7,15 +7,14 @@ from Rattle.hls_rendition.crate.proofs.Groups use ends-within, rises-free, rises
 from Rattle.hls_rendition.crate.proofs.Slots use
     IsOf, StartsAnew, anew-starts, counted-paid, counts_on, runs-anew, runs-later, runs-row, runs-skip, row-count, skip-count, slot-within
 from Rattle.hls_rendition.specs use
-    Anew, Gathered, Gathers, IsLast, IsListing, IsLater, Each, Lists, Pushed, Rises, Runs, Shares, Takes, groups_of, Moves
+    Anew, Gathered, Gathers, IsLast, IsListing, IsLater, Each, Lists, Rises, Runs, Shares, Takes, groups_of, Moves
 from Rattle.hls_rendition.types use All, Nothing, Part, Whole, lister-Lister as Lister, share-Share as Share, share-Taken as Taken
-from Rattle.hls_window.specs use Adds, Follows, Lists as Listed, Pushes, drop, is_before, length, raised, slot_groups, upcoming
+from Rattle.hls_window.specs use Adds, Follows, Lists as Listed, drop, is_before, length, raised, slot_groups, upcoming
 from Rattle.hls_window.specs.Lemmas.Numbered use follows-none
 from Rattle.hls_window.types use Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Window as Window
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, false, inl, inr, min, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from native.Decide use dec_lt
-from native.List use drop-drop, length-append, length-drop
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -165,27 +164,6 @@ each-drop : {A : Type 0} {Is : A → Type 0} (count : ℕ) (rows : List A) → E
 each-drop zero rows all = all
 each-drop (suc count) [] _ = _
 each-drop (suc count) (_ ∷ rows) (_, rest) = each-drop count rows rest
-
-drop-more : (count : ℕ) (rows more : List Row) → count ≤ length rows → drop count (rows ++ more) ≡ drop count rows ++ more
-drop-more zero rows more _ = refl
-drop-more (suc count) [] more few = absurd (omega few)
-drop-more (suc count) (row ∷ rows) more few = drop-more count rows more (omega few)
-
-pub pushed-row : (old done : List Row) (now new : Window) (row : Row) → Pushed old done now
-    → (now.phase ≢ Live → new ≡ now) → (now.phase ≡ Live → Pushes now row new) → Pushed old (done ++ [ row ]) new
-pushed-row old done now new row (inl (failed, none)) stays _ =
-    let same = stays (λ live. absurd (cc (failed, live))) in
-    inl (ap (λ it. it.phase) same ∙ failed, ap (λ it. it.rows) same ∙ none)
-pushed-row old done now new row (inr (live, _, count, few, rows)) _ moves = elim (moves live) [
-  | inl gone ↦ inl gone
-  | inr (still, more, less, is, small, _) ↦ inr (still, small, count + more,
-      omega (few, less, ap length rows, length-drop count (old ++ done), length-append old done, length-append old (done ++ [ row ]),
-          length-append done [ row ]),
-      is ∙ ap (λ rows. drop more (rows ++ [ row ])) rows
-          ∙ ap (drop more) (sym (drop-more count (old ++ done) [ row ] few) ∙ ap (drop count) (append_assoc old done [ row ]))
-          ∙ drop-drop more count (old ++ (done ++ [ row ]))
-          ∙ ap (λ count. drop count (old ++ (done ++ [ row ]))) {x = count + more} {y = count + more} refl)
-]
 
 -- A row that a listing makes goes on from its count.
 pub later-row : (least : ℕ) (before : Before) (row : Row) → least ≤ before.discontinuity → row.is_broken ≡ before.is_broken

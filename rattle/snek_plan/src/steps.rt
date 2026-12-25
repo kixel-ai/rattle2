@@ -1,11 +1,11 @@
 //! The steps of a proof, as `snek`'s plan has them (`snek/src/plan.rs`): what each runs, reads and writes.
 
-use crate::crates::{ANTT, Crate, LEMMAS, Logic, PROOFS, Part, SPECS, is_in, is_one_of, is_there};
+use crate::crates::{ANTT, Crate, LEMMAS, Logic, PROOFS, Part, SPECS, is_in, is_one_of, is_there, stem};
 use crate::draft::{Draft, joined};
 use snek_ledger::command::{
     AN_ANTT, AN_BODIES, AN_CHECKED_LOGIC, AN_CODEGEN_INTERFACE, AN_CODEGEN_OUTPUT, AN_CONTRACTS, AN_CRATE_NAME, AN_EXPORT_OUTPUT,
-    AN_INTERFACE, AN_LIBRARY_CRATES, AN_LOGIC, AN_LOGIC_HASHES, AN_MIR, AN_O3, AN_OUTPUT, AN_SPEC, AN_THREADS, AN_UNTRACKED,
-    AN_WHOLE_PROGRAM, BODIES, CONTRACTS, INTERFACE, RATTLE, THEOREM, TYPING, VERDICT,
+    AN_INTERFACE, AN_LIBRARY_CRATES, AN_LOGIC, AN_LOGIC_HASHES, AN_MIR, AN_O3, AN_OUTPUT, AN_SPEC, AN_TESTS, AN_THREADS,
+    AN_UNTRACKED, AN_WHOLE_PROGRAM, BODIES, CONTRACTS, INTERFACE, RATTLE, THEOREM, TYPING, VERDICT,
 };
 use snek_ledger::ledger::Source;
 
@@ -13,6 +13,8 @@ use snek_ledger::ledger::Source;
 #[derive(Drop)]
 pub struct Planned {
     pub name: Vec<u8>,
+    /// What its files are called.
+    pub stem: Vec<u8>,
     pub interface: usize,
     pub bodies: usize,
     pub contracts: usize,
@@ -107,7 +109,7 @@ fn rest(path: &[u8], count: usize) -> &[u8]
 }
 
 /// An option and its value.
-fn option(draft: &mut Draft, option: &[u8], value: &[u8])
+pub fn option(draft: &mut Draft, option: &[u8], value: &[u8])
     ensures { draft.new ≡ specs.option option.now value.now draft.old }
 {
     draft.say(option);
@@ -115,7 +117,7 @@ fn option(draft: &mut Draft, option: &[u8], value: &[u8])
 }
 
 /// Starts a step of Rattle's for a crate, whose first output is this.
-fn start(step: &[u8], output: &[u8]) -> Draft
+pub fn start(step: &[u8], output: &[u8]) -> Draft
     ensures { result ≡ specs.start step.now output.now }
 {
     let mut draft = Draft::new();
@@ -127,7 +129,7 @@ fn start(step: &[u8], output: &[u8]) -> Draft
 }
 
 /// The same for one that uses AnTT.
-fn start_proof(step: &[u8], output: &[u8]) -> Draft
+pub fn start_proof(step: &[u8], output: &[u8]) -> Draft
     ensures { result ≡ specs.start_proof step.now output.now }
 {
     let mut draft = start(step, output);
@@ -135,14 +137,14 @@ fn start_proof(step: &[u8], output: &[u8]) -> Draft
     draft
 }
 
-fn in_library(name: &[u8], end: &[u8]) -> Vec<u8>
+pub fn in_library(name: &[u8], end: &[u8]) -> Vec<u8>
     ensures { result ≡ specs.in_library name.now end.now }
 {
     joined(&IN_LIBRARY, name, end, &[])
 }
 
 /// This file of each crate of the standard library, after this option.
-fn library(draft: &mut Draft, with: &[u8], end: &[u8])
+pub fn library(draft: &mut Draft, with: &[u8], end: &[u8])
     ensures { draft.new ≡ specs.library with.now end.now draft.old }
 {
     option(draft, with, &in_library(&CORE, end));
@@ -167,7 +169,7 @@ fn library_theorems(draft: &mut Draft)
 }
 
 /// The logic that a step may import.
-fn logic(draft: &mut Draft, checked: &[u8], hashes: &[u8], libraries: &[Vec<u8>])
+pub fn logic(draft: &mut Draft, checked: &[u8], hashes: &[u8], libraries: &[Vec<u8>])
     ensures { draft.new ≡ specs.logic checked.now hashes.now libraries.now draft.old }
 {
     option(draft, &AN_CHECKED_LOGIC, checked);
@@ -185,7 +187,7 @@ fn interfaces(draft: &mut Draft, it: &Crate, made: &[Planned], with: &[u8], end:
     option(draft, with, &in_library(&STD, end));
     for other in made {
         if is_one_of(&it.below, &other.name) {
-            let path = in_proofs(&other.name, end);
+            let path = in_proofs(&other.stem, end);
             option(draft, with, &path);
             draft.read(&path, Source::Step(other.interface));
         }
@@ -193,7 +195,7 @@ fn interfaces(draft: &mut Draft, it: &Crate, made: &[Planned], with: &[u8], end:
 }
 
 /// The interfaces, and the layouts that go with them.
-fn sources(draft: &mut Draft, it: &Crate, made: &[Planned])
+pub fn sources(draft: &mut Draft, it: &Crate, made: &[Planned])
     ensures { draft.new ≡ specs.sources it.now.below made.now draft.old }
 {
     interfaces(draft, it, made, &AN_INTERFACE, &RTI);
@@ -207,16 +209,16 @@ fn contracts_below(draft: &mut Draft, it: &Crate, made: &[Planned], beside: &[u8
     library(draft, &AN_CONTRACTS, &DOT_CONTRACTS);
     for other in made {
         if is_one_of(&it.below, &other.name) {
-            let path = in_proofs(&other.name, &DOT_CONTRACTS);
+            let path = in_proofs(&other.stem, &DOT_CONTRACTS);
             option(draft, &AN_CONTRACTS, &path);
             draft.read(&path, Source::Step(other.contracts));
-            draft.read(&in_proofs(&other.name, beside), Source::Step(other.contracts));
+            draft.read(&in_proofs(&other.stem, beside), Source::Step(other.contracts));
         }
     }
 }
 
 /// What the contracts and the theorem of a crate both take.
-fn common(draft: &mut Draft, it: &Crate, logics: &Logic, made: &[Planned])
+pub fn common(draft: &mut Draft, it: &Crate, logics: &Logic, made: &[Planned])
     ensures { draft.new ≡ specs.common it.now.below logics.now made.now draft.old }
 {
     logic(draft, &CRATES_LOGIC, &CRATES_HASHES, &logics.crates);
@@ -226,7 +228,7 @@ fn common(draft: &mut Draft, it: &Crate, logics: &Logic, made: &[Planned])
 }
 
 /// Reads this part of a crate's files.
-fn see(draft: &mut Draft, it: &Crate, as_program: bool, part: Part)
+pub fn see(draft: &mut Draft, it: &Crate, as_program: bool, part: Part)
     ensures { draft.new ≡ specs.see it.now as_program part it.now.files draft.old }
 {
     for file in &it.files {
@@ -237,7 +239,7 @@ fn see(draft: &mut Draft, it: &Crate, as_program: bool, part: Part)
 }
 
 /// Names the AnTT in this part.
-fn name(draft: &mut Draft, it: &Crate, as_program: bool, part: Part, with: &[u8])
+pub fn name(draft: &mut Draft, it: &Crate, as_program: bool, part: Part, with: &[u8])
     ensures { draft.new ≡ specs.name it.now as_program part with.now it.now.files draft.old }
 {
     for file in &it.files {
@@ -248,7 +250,7 @@ fn name(draft: &mut Draft, it: &Crate, as_program: bool, part: Part, with: &[u8]
 }
 
 /// Names what states the contracts.
-fn name_specs(draft: &mut Draft, it: &Crate, as_program: bool, with: &[u8])
+pub fn name_specs(draft: &mut Draft, it: &Crate, as_program: bool, with: &[u8])
     ensures { draft.new ≡ specs.name_specs it.now as_program with.now draft.old }
 {
     name(draft, it, as_program, Part::Specs, with);
@@ -256,7 +258,7 @@ fn name_specs(draft: &mut Draft, it: &Crate, as_program: bool, with: &[u8])
     name(draft, it, as_program, Part::Impls, with);
 }
 
-fn see_specs(draft: &mut Draft, it: &Crate, as_program: bool)
+pub fn see_specs(draft: &mut Draft, it: &Crate, as_program: bool)
     ensures { draft.new ≡ specs.see_specs it.now as_program draft.old }
 {
     see(draft, it, as_program, Part::Specs);
@@ -265,7 +267,7 @@ fn see_specs(draft: &mut Draft, it: &Crate, as_program: bool)
 }
 
 /// Names the crate's root, and reads its source.
-fn root(draft: &mut Draft, it: &Crate, as_program: bool)
+pub fn root(draft: &mut Draft, it: &Crate, as_program: bool)
     ensures { draft.new ≡ specs.root it.now as_program draft.old }
 {
     let path = if as_program { at(it, &MAIN_ROOT) } else { at(it, &LIB_ROOT) };
@@ -273,13 +275,30 @@ fn root(draft: &mut Draft, it: &Crate, as_program: bool)
     see(draft, it, as_program, Part::Src);
 }
 
+fn testing(draft: &mut Draft, it: &Crate)
+    ensures { draft.new ≡ specs.testing it.now draft.old }
+{
+    if it.is_tested {
+        draft.say(&AN_TESTS);
+    }
+}
+
+/// Which crate a step is about, and whether it keeps its tests.
+pub fn named(draft: &mut Draft, it: &Crate)
+    ensures { draft.new ≡ specs.named it.now draft.old }
+{
+    option(draft, &AN_CRATE_NAME, &it.name);
+    testing(draft, it);
+}
+
 /// Reads what other crates are checked against.
 pub fn interface(it: &Crate, as_program: bool, made: &[Planned]) -> Draft
     ensures { result ≡ specs.interface it.now as_program made.now }
 {
-    let layouts = in_proofs(&it.name, &RTC);
-    let mut draft = start(&INTERFACE, &in_proofs(&it.name, &RTI));
-    option(&mut draft, &AN_CRATE_NAME, &it.name);
+    let stem = stem(it);
+    let layouts = in_proofs(&stem, &RTC);
+    let mut draft = start(&INTERFACE, &in_proofs(&stem, &RTI));
+    named(&mut draft, it);
     option(&mut draft, &AN_CODEGEN_OUTPUT, &layouts);
     draft.write(&layouts);
     sources(&mut draft, it, made);
@@ -291,9 +310,10 @@ pub fn interface(it: &Crate, as_program: bool, made: &[Planned]) -> Draft
 pub fn bodies(it: &Crate, as_program: bool, made: &[Planned]) -> Draft
     ensures { result ≡ specs.bodies it.now as_program made.now }
 {
-    let exported = in_proofs(&it.name, &RTG);
-    let mut draft = start(&BODIES, &in_proofs(&it.name, &RTB));
-    option(&mut draft, &AN_CRATE_NAME, &it.name);
+    let stem = stem(it);
+    let exported = in_proofs(&stem, &RTG);
+    let mut draft = start(&BODIES, &in_proofs(&stem, &RTB));
+    named(&mut draft, it);
     option(&mut draft, &AN_EXPORT_OUTPUT, &exported);
     draft.write(&exported);
     sources(&mut draft, it, made);
@@ -305,12 +325,14 @@ pub fn bodies(it: &Crate, as_program: bool, made: &[Planned]) -> Draft
 pub fn contracts(it: &Crate, logics: &Logic, made: &[Planned]) -> Draft
     ensures { result ≡ specs.contracts it.now logics.now made.now }
 {
-    let mut draft = start_proof(&CONTRACTS, &in_proofs(&it.name, &DOT_CONTRACTS));
-    draft.write(&in_proofs(&it.name, &DOT_BELOW));
-    draft.write(&in_proofs(&it.name, &DOT_LAYOUTS));
-    draft.write(&in_proofs(&it.name, &DOT_RECORDS));
+    let stem = stem(it);
+    let mut draft = start_proof(&CONTRACTS, &in_proofs(&stem, &DOT_CONTRACTS));
+    draft.write(&in_proofs(&stem, &DOT_BELOW));
+    draft.write(&in_proofs(&stem, &DOT_LAYOUTS));
+    draft.write(&in_proofs(&stem, &DOT_RECORDS));
     option(&mut draft, &AN_CRATE_NAME, &it.name);
     option(&mut draft, &AN_LIBRARY_CRATES, &ALL_OF_LIBRARY);
+    testing(&mut draft, it);
     common(&mut draft, it, logics, made);
     name_specs(&mut draft, it, false, &AN_ANTT);
     root(&mut draft, it, false);
@@ -322,14 +344,15 @@ pub fn contracts(it: &Crate, logics: &Logic, made: &[Planned]) -> Draft
 pub fn theorem(it: &Crate, logics: &Logic, made: &[Planned], contracts: usize) -> Draft
     ensures { result ≡ specs.theorem it.now logics.now made.now contracts }
 {
-    let stated = in_proofs(&it.name, &DOT_CONTRACTS);
-    let mut draft = start_proof(&THEOREM, &in_proofs(&it.name, &DOT_THEOREM));
-    option(&mut draft, &AN_CRATE_NAME, &it.name);
+    let stem = stem(it);
+    let stated = in_proofs(&stem, &DOT_CONTRACTS);
+    let mut draft = start_proof(&THEOREM, &in_proofs(&stem, &DOT_THEOREM));
+    named(&mut draft, it);
     common(&mut draft, it, logics, made);
     option(&mut draft, &AN_CONTRACTS, &stated);
     draft.read(&stated, Source::Step(contracts));
-    draft.read(&in_proofs(&it.name, &DOT_BELOW), Source::Step(contracts));
-    draft.read(&in_proofs(&it.name, &DOT_RECORDS), Source::Step(contracts));
+    draft.read(&in_proofs(&stem, &DOT_BELOW), Source::Step(contracts));
+    draft.read(&in_proofs(&stem, &DOT_RECORDS), Source::Step(contracts));
     name(&mut draft, it, false, Part::Proofs, &AN_ANTT);
     root(&mut draft, it, false);
     see(&mut draft, it, false, Part::Proofs);
@@ -340,8 +363,9 @@ pub fn theorem(it: &Crate, logics: &Logic, made: &[Planned], contracts: usize) -
 pub fn theorem_of_program(it: &Crate, logics: &Logic, made: &[Planned]) -> Draft
     ensures { result ≡ specs.theorem_of_program it.now logics.now made.now }
 {
-    let mut draft = start_proof(&THEOREM, &in_proofs(&it.name, &DOT_THEOREM));
-    option(&mut draft, &AN_CRATE_NAME, &it.name);
+    let stem = stem(it);
+    let mut draft = start_proof(&THEOREM, &in_proofs(&stem, &DOT_THEOREM));
+    named(&mut draft, it);
     common(&mut draft, it, logics, made);
     name(&mut draft, it, true, Part::Proofs, &AN_ANTT);
     name_specs(&mut draft, it, true, &AN_SPEC);
@@ -357,9 +381,10 @@ pub fn theorem_of_program(it: &Crate, logics: &Logic, made: &[Planned]) -> Draft
 pub fn typing(it: &Crate, logics: &Logic, made: &[Planned], theorem: usize) -> Draft
     ensures { result ≡ specs.typing it.now logics.now made.now theorem }
 {
-    let proved = in_proofs(&it.name, &DOT_THEOREM);
-    let mut draft = start_proof(&TYPING, &in_proofs(&it.name, &DOT_TYPING));
-    option(&mut draft, &AN_CRATE_NAME, &it.name);
+    let stem = stem(it);
+    let proved = in_proofs(&stem, &DOT_THEOREM);
+    let mut draft = start_proof(&TYPING, &in_proofs(&stem, &DOT_TYPING));
+    named(&mut draft, it);
     logic(&mut draft, &CRATES_LOGIC, &CRATES_HASHES, &logics.crates);
     contracts_below(&mut draft, it, made, &DOT_LAYOUTS);
     draft.say(&proved);
@@ -367,15 +392,21 @@ pub fn typing(it: &Crate, logics: &Logic, made: &[Planned], theorem: usize) -> D
     draft
 }
 
+/// Starts the step that links a program, and writes this.
+pub fn opens_verdict(it: &Crate, logics: &Logic, output: &[u8]) -> Draft
+    ensures { result ≡ specs.starts_verdict it.now logics.now output.now }
+{
+    let mut draft = start_proof(&VERDICT, output);
+    option(&mut draft, &AN_CRATE_NAME, &it.name);
+    logic(&mut draft, &LINUX_LOGIC, &LINUX_HASHES, &logics.linux);
+    draft
+}
+
 /// Links the theorems of a program and of all that it uses, and writes what that covers.
 pub fn verdict(it: &Crate, logics: &Logic, made: &[Planned], own: (usize, usize), making: Making) -> Draft
     ensures { result ≡ specs.verdict it.now logics.now made.now own.0 own.1 making }
 {
-    let compiled = in_proofs(&it.name, &RTB);
-    let proved = in_proofs(&it.name, &DOT_THEOREM);
-    let mut draft = start_proof(&VERDICT, &made_by(&it.name, making));
-    option(&mut draft, &AN_CRATE_NAME, &it.name);
-    logic(&mut draft, &LINUX_LOGIC, &LINUX_HASHES, &logics.linux);
+    let mut draft = opens_verdict(it, logics, &made_by(&it.name, making));
     match making {
         Making::Mir => draft.say(&AN_MIR),
         Making::Executable => {}
@@ -384,15 +415,24 @@ pub fn verdict(it: &Crate, logics: &Logic, made: &[Planned], own: (usize, usize)
             draft.say(&AN_WHOLE_PROGRAM);
         }
     }
-    library(&mut draft, &AN_BODIES, &RTB);
-    all_bodies(&mut draft, it, made);
-    option(&mut draft, &AN_BODIES, &compiled);
+    links(&mut draft, it, made, own);
+    draft
+}
+
+/// Names and reads the MIR and the proofs of a program and of all that it uses.
+pub fn links(draft: &mut Draft, it: &Crate, made: &[Planned], own: (usize, usize))
+    ensures { draft.new ≡ specs.links it.now made.now own.0 own.1 draft.old }
+{
+    let compiled = in_proofs(&it.name, &RTB);
+    let proved = in_proofs(&it.name, &DOT_THEOREM);
+    library(draft, &AN_BODIES, &RTB);
+    all_bodies(draft, it, made);
+    option(draft, &AN_BODIES, &compiled);
     draft.read(&compiled, Source::Step(own.0));
-    library_theorems(&mut draft);
-    all_typings(&mut draft, it, made);
+    library_theorems(draft);
+    all_typings(draft, it, made);
     draft.say(&proved);
     draft.read(&proved, Source::Step(own.1));
-    draft
 }
 
 /// What a verdict writes.
@@ -410,7 +450,7 @@ fn all_bodies(draft: &mut Draft, it: &Crate, made: &[Planned])
 {
     for other in made {
         if is_one_of(&it.below, &other.name) {
-            let path = in_proofs(&other.name, &RTB);
+            let path = in_proofs(&other.stem, &RTB);
             option(draft, &AN_BODIES, &path);
             draft.read(&path, Source::Step(other.bodies));
         }
@@ -422,7 +462,7 @@ fn all_typings(draft: &mut Draft, it: &Crate, made: &[Planned])
 {
     for other in made {
         if is_one_of(&it.below, &other.name) {
-            let path = in_proofs(&other.name, &DOT_TYPING);
+            let path = in_proofs(&other.stem, &DOT_TYPING);
             draft.say(&path);
             draft.read(&path, Source::Step(other.typing));
         }

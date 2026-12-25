@@ -6,10 +6,12 @@
 mod cut;
 mod listed;
 mod lister;
+mod recording;
 mod share;
 pub mod track;
 pub mod tracks;
 
 pub use listed::{Listed, Playlist};
+pub use recording::{Lost, Next, Recording};
 pub use track::{Open, Size, Source};
 pub use tracks::{Epoch, Tracks};

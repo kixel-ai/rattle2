@@ -5,52 +5,93 @@ package replay
 import (
 	"bufio"
 	"encoding/hex"
+	"hash/maphash"
+	"math"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"testing"
 )
 
-func some[T any](it T) *T {
-	return &it
+type step struct {
+	at   string
+	call func()
 }
 
-func zero[T any](T) (it T) {
+// broken is why a step ended.
+type broken string
+
+func check(is bool, what string) {
+	if !is {
+		panic(broken("this isn't so: " + what))
+	}
+}
+
+func must[T any](it T, err error) T {
+	if err != nil {
+		panic(broken("a call failed: " + err.Error()))
+	}
 	return it
 }
 
-func same[T any](t *testing.T, at string, got, wanted T) {
-	t.Helper()
-	if !reflect.DeepEqual(got, wanted) {
-		t.Fatalf("%s: got %+v, and Rattle's interpreter gives %+v", at, got, wanted)
+func replay(t *testing.T, steps []step) {
+	at := ""
+	defer func() {
+		switch it := recover().(type) {
+		case nil:
+		case broken:
+			t.Fatalf("%s: %s", at, string(it))
+		default:
+			panic(it)
+		}
+	}()
+	for _, it := range steps {
+		at = it.at
+		it.call()
 	}
 }
 
-// held is what each package has for a value in Rust's memory.
-type held[T any] interface {
-	Copy() (T, error)
-	View(func(T)) error
-	Free()
+func hash[T comparable](it T) uint64 {
+	return maphash.Comparable(seed, it)
 }
 
-// holds compares it in place and as a copy, which has to outlive it, and frees it.
-func holds[T any](t *testing.T, at string, got held[T], wanted T) {
-	t.Helper()
-	viewed := false
-	err := got.View(func(it T) {
-		viewed = true
-		same(t, at, it, wanted)
-	})
-	same(t, at, err, nil)
-	same(t, at, viewed, true)
-	copied, err := got.Copy()
-	same(t, at, err, nil)
-	got.Free()
-	same(t, at, copied, wanted)
-	if _, err := got.Copy(); err == nil {
-		t.Fatalf("%s: it gave a copy after Free", at)
+var seed = maphash.MakeSeed()
+
+func float32_of(bits uint32) float32 { return math.Float32frombits(bits) }
+func float64_of(bits uint64) float64 { return math.Float64frombits(bits) }
+func bits_of_float32(it float32) uint32 { return math.Float32bits(it) }
+func bits_of_float64(it float64) uint64 { return math.Float64bits(it) }
+
+// is_bytes says whether a borrow leads to these bytes, where they are and as a copy.
+func is_bytes(got any, wanted string) bool {
+	seen, copied := "", wanted
+	var errs [2]error
+	switch it := got.(type) {
+	case interface {
+		Read(func([]byte)) error
+		Copy() ([]byte, error)
+	}:
+		errs[0] = it.Read(func(it []byte) { seen = "seen" + string(it) })
+		var own []byte
+		own, errs[1] = it.Copy()
+		copied = string(own)
+	case interface {
+		Read(func(string)) error
+		Copy() (string, error)
+	}:
+		// What it lends ends with the call.
+		errs[0] = it.Read(func(it string) { seen = "seen" + it })
+		copied, errs[1] = it.Copy()
+	case interface{ Write(func([]byte)) error }:
+		errs[0] = it.Write(func(it []byte) { seen = "seen" + string(it) })
 	}
+	return errs == [2]error{} && seen == "seen"+wanted && copied == wanted
+}
+
+// number is one of a list, where it lies.
+func number[T any](got interface{ Read(func([]T)) error }, n int) (out T) {
+	check(got.Read(func(all []T) { out = all[n] }) == nil, "a list can be read")
+	return out
 }
 
 func lines(t *testing.T, library, name string) *bufio.Scanner {

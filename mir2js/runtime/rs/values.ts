@@ -84,9 +84,6 @@ export function takeIf(isThere: boolean, it: Vec<string> | RattleString | undefi
 	return own === undefined ? [NOWHERE, 0, 0, 0] : take(own);
 }
 
-/** A value of JavaScript's own, as what a slot holds. Nothing here looks into it. */
-export const object = (it: unknown): Slot => it as Slot;
-
 // Conversions. A caller writes each of them, as each costs something, and no other function here converts a value.
 
 type Array_ =
@@ -135,16 +132,6 @@ export function viewTyped<A extends Array_>(kind: Kind<A>, vec: Place): A {
 }
 
 export const toTyped = <A extends Array_>(kind: Kind<A>, vec: Place): A => new kind(viewTyped(kind, vec));
-
-export function fromObjects(array: readonly unknown[]): Vec<"js_std::Object"> {
-	return vecOf(Array.from(array, object));
-}
-
-export function toObjects(vec: VecRef<"js_std::Object">): unknown[] {
-	const at = header(vec);
-	const start = num(at, vec.index + 1);
-	return (at[vec.index] as Slots).slice(start, start + num(at, vec.index + 3));
-}
 
 /** UTF-8 of a string. One with half of a surrogate pair is no text, so there is none. */
 export function fromString(text: string): RattleString {

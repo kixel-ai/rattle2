@@ -4,6 +4,7 @@
 
 use crate::form::Unit;
 use rattle_ir::types::Result;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -28,12 +29,26 @@ struct Node {
 
 #[derive(Clone, Debug)]
 enum Entry {
-    Same(Var),
+    /// Another one stands for it, or yet another for that.
+    Same(Cell<Var>),
     Root(Node),
 }
 
 #[derive(Default)]
-pub struct Vars(Vec<Entry>);
+pub struct Vars {
+    entries: Vec<Entry>,
+    /// A number for each unit, and for what a pointer to it leads to on from there.
+    units: HashMap<Unit, usize>,
+    shapes: HashMap<(usize, Vec<usize>), usize>,
+    /// The number of all that each variable that the program has one of leads to, once that is settled.
+    settled: HashMap<Var, usize>,
+}
+
+/// The number of a unit, and the pointers in there.
+type Shape = (usize, Vec<Var>);
+
+/// How many pointers one after another tell two types apart. No type nests as deeply as this.
+const DEPTH: usize = 2 * 128;
 
 impl Vars {
     pub fn fresh(&mut self) -> Var {
@@ -45,23 +60,27 @@ impl Vars {
     }
 
     fn add(&mut self, is_static: bool) -> Var {
-        self.0.push(Entry::Root(Node {
+        self.entries.push(Entry::Root(Node {
             target: None,
             is_counted: false,
             is_static,
         }));
-        Var(self.0.len() - 1)
+        Var(self.entries.len() - 1)
     }
 
     fn find(&self, mut var: Var) -> Var {
-        while let Entry::Same(next) = self.0[var.0] {
-            var = next;
+        while let Entry::Same(next) = &self.entries[var.0] {
+            // The next search skips every other step of this one, so none stays long.
+            if let Entry::Same(after) = &self.entries[next.get().0] {
+                next.set(after.get());
+            }
+            var = next.get();
         }
         var
     }
 
     fn node(&self, var: Var) -> &Node {
-        match &self.0[self.find(var).0] {
+        match &self.entries[self.find(var).0] {
             Entry::Root(node) => node,
             Entry::Same(_) => unreachable!("`find` gives a root"),
         }
@@ -72,12 +91,16 @@ impl Vars {
     }
 
     pub fn unify(&mut self, a: Var, b: Var) -> Result<()> {
-        let (a, b) = (self.find(a), self.find(b));
+        let (mut a, mut b) = (self.find(a), self.find(b));
         if a == b {
             return Ok(());
         }
+        // One that is settled goes on to stand for both.
+        if self.settled.contains_key(&b) {
+            (a, b) = (b, a);
+        }
         let (first, second) = (self.node(a).clone(), self.node(b).clone());
-        self.0[b.0] = Entry::Same(a);
+        self.entries[b.0] = Entry::Same(Cell::new(a));
         let is_counted = first.is_counted || second.is_counted;
         let (target, pairs) = match (first.target, second.target) {
             (Some(x), Some(y)) => {
@@ -100,7 +123,7 @@ impl Vars {
             }
             (x, y) => (x.or(y), Vec::new()),
         };
-        self.0[a.0] = Entry::Root(Node {
+        self.entries[a.0] = Entry::Root(Node {
             target,
             is_counted,
             is_static: first.is_static || second.is_static,
@@ -114,7 +137,7 @@ impl Vars {
     /// Says that a pointer leads to this.
     pub fn leads_to(&mut self, var: Var, target: Target) -> Result<()> {
         let other = self.fresh();
-        self.0[other.0] = Entry::Root(Node {
+        self.entries[other.0] = Entry::Root(Node {
             target: Some(target),
             is_counted: false,
             is_static: false,
@@ -125,7 +148,7 @@ impl Vars {
     /// Says that something counts memory in units of what this leads to.
     pub fn count(&mut self, var: Var) {
         let root = self.find(var);
-        if let Entry::Root(node) = &mut self.0[root.0] {
+        if let Entry::Root(node) = &mut self.entries[root.0] {
             node.is_counted = true;
         }
     }
@@ -141,6 +164,83 @@ impl Vars {
         }
         self.count(var);
         Ok(())
+    }
+
+    /// Numbers all that the program has one of, which may change no more from here on. Two that lead to the same types all the way
+    /// have the same number, also if one of them is a part of the other.
+    pub fn settle(&mut self) {
+        let mut roots: Vec<(Var, Option<Shape>)> = Vec::new();
+        let mut places = HashMap::new();
+        let all: Vec<Var> = (0..self.entries.len()).map(Var).collect();
+        let mut open: Vec<Var> = all
+            .into_iter()
+            .filter(|&it| self.find(it) == it && self.node(it).is_static)
+            .collect();
+        while let Some(var) = open.pop() {
+            let root = self.find(var);
+            if places.contains_key(&root) {
+                continue;
+            }
+            places.insert(root, roots.len());
+            let target = self.target(root).cloned();
+            roots.push((
+                root,
+                target.map(|it| {
+                    open.extend(&it.vars);
+                    let next = self.units.len() + 1;
+                    (*self.units.entry(it.unit).or_insert(next), it.vars)
+                }),
+            ));
+        }
+        let shapes = roots.iter().map(|(_, target)| match target {
+            None => (0, Vec::new()),
+            Some((unit, vars)) => {
+                let vars = vars.iter().map(|&it| places[&self.find(it)]);
+                (*unit, vars.collect::<Vec<usize>>())
+            }
+        });
+        let shapes: Vec<_> = shapes.collect();
+        // First which of them are the same, until a round tells no more of them apart.
+        let mut classes = vec![0; roots.len()];
+        let mut count = 1;
+        let firsts = loop {
+            let mut known = HashMap::new();
+            let mut firsts = Vec::new();
+            let next = shapes.iter().enumerate().map(|(at, (unit, vars))| {
+                let vars: Vec<usize> = vars.iter().map(|&it| classes[it]).collect();
+                *known.entry((classes[at], *unit, vars)).or_insert_with(|| {
+                    firsts.push(at);
+                    firsts.len() - 1
+                })
+            });
+            let next: Vec<usize> = next.collect();
+            classes = next;
+            if firsts.len() == count {
+                break firsts;
+            }
+            count = firsts.len();
+        };
+        // Then a number for each class that says what it leads to, whichever others there are.
+        let mut numbers = vec![0; firsts.len()];
+        for _ in 0..DEPTH {
+            let before = numbers.clone();
+            for (number, &first) in numbers.iter_mut().zip(&firsts) {
+                let (unit, vars) = &shapes[first];
+                let vars = vars.iter().map(|&it| before[classes[it]]).collect();
+                let next = self.shapes.len();
+                *number = *self.shapes.entry((*unit, vars)).or_insert(next);
+            }
+        }
+        let numbers = classes.iter().map(|&it| numbers[it]);
+        self.settled = roots.iter().map(|it| it.0).zip(numbers).collect();
+    }
+
+    /// Whether nothing has changed since then.
+    pub fn is_settled(&mut self) -> bool {
+        let before = std::mem::take(&mut self.settled);
+        self.settle();
+        let now = |it: Var| self.settled.get(&self.find(it));
+        before.iter().all(|(&var, number)| now(var) == Some(number))
     }
 
     /// The same variables for another call, which may lead to other types where these are still open.
@@ -164,7 +264,7 @@ impl Vars {
             vars: it.vars.iter().map(|&it| self.copied(it, known)).collect(),
             unit: it.unit,
         });
-        self.0[new.0] = Entry::Root(Node { target, ..node });
+        self.entries[new.0] = Entry::Root(Node { target, ..node });
         new
     }
 
@@ -181,6 +281,12 @@ impl Vars {
     fn write(&self, var: Var, seen: &mut HashMap<Var, usize>, text: &mut String) {
         let root = self.find(var);
         let next = seen.len();
+        if let Some(number) = self.settled.get(&root)
+            && self.target(root).is_some()
+        {
+            let _ = write!(text, "={number};");
+            return;
+        }
         if let Some(number) = seen.get(&root) {
             let _ = write!(text, "#{number};");
             return;
@@ -208,7 +314,6 @@ fn shown(unit: &Unit) -> String {
             Item::Leaf(Leaf::Small(int) | Leaf::Wide(int)) => int.rust().into(),
             Item::Leaf(Leaf::Float(format)) => format!("{format:?}").to_lowercase(),
             Item::Leaf(Leaf::Tag(_)) => "an enum's tag".into(),
-            Item::Leaf(Leaf::Object) => crate::form::OBJECT.into(),
             Item::Pointer => "pointer".into(),
             Item::Repeat(count, inner) => format!("[{}; {count}]", items(inner)),
         }

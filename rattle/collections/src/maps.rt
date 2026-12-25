@@ -1,0 +1,309 @@
+//! A map from each kind of key that MoQ's cores have: a number, a tuple and a text. A node of Rattle's has up to 63 keys, so a
+//! few hundred of them split one.
+
+use std::collections::BTreeMap;
+
+/// Goes on from a number that says what came before.
+pub fn mix(hash: u32, word: u32) -> u32 {
+    (hash ^ word).wrapping_mul(0x1000193)
+}
+
+/// The next of a row of random numbers, of which the upper bits are the better ones.
+fn next(state: u32) -> u32 {
+    state.wrapping_mul(1664525).wrapping_add(1013904223)
+}
+
+/// One of twice as many numbers as there are entries, so that about half of all lookups find one.
+fn pick(state: u32, count: u32) -> u32 {
+    (state >> 8) % count.saturating_mul(2).saturating_add(1)
+}
+
+/// All numbers here are short.
+pub fn short(it: u64) -> u32 {
+    u32::try_from(it).unwrap_or(u32::MAX)
+}
+
+/// A key that a random number stands for.
+trait Key: Ord + Drop {
+    fn of(it: u32) -> Self;
+    fn mixed(&self, hash: u32) -> u32;
+}
+
+impl Key for u64 {
+    fn of(it: u32) -> u64 {
+        it as u64
+    }
+
+    fn mixed(&self, hash: u32) -> u32 {
+        mix(hash, short(*self))
+    }
+}
+
+/// Its order isn't that of the numbers.
+impl Key for (i64, u64) {
+    fn of(it: u32) -> (i64, u64) {
+        ((it % 5) as i64 - 2, it as u64)
+    }
+
+    fn mixed(&self, hash: u32) -> u32 {
+        mix(hash, short(self.1))
+    }
+}
+
+/// As a broadcast's name starts with that of its room.
+impl Key for String {
+    fn of(it: u32) -> String {
+        let mut text = String::from("room/");
+        text.push_str(&(it % 7).to_string());
+        text.push('/');
+        text.push_str(&it.to_string());
+        text
+    }
+
+    fn mixed(&self, hash: u32) -> u32 {
+        let mut hash = hash;
+        for it in self.as_bytes() {
+            hash = mix(hash, *it as u32);
+        }
+        hash
+    }
+}
+
+/// Only the work on keys that the others do too, to take its time off theirs.
+fn keys<K: Key>(seed: u32, count: u32) -> u32 {
+    let (mut state, mut hash) = (seed, 0);
+    for _ in 0..count {
+        state = next(state);
+        hash = K::of(pick(state, count)).mixed(hash);
+    }
+    hash
+}
+
+fn fill<K: Key>(map: &mut BTreeMap<K, u32>, seed: u32, count: u32) -> u32 {
+    let (mut state, mut hash) = (seed, 0);
+    for _ in 0..count {
+        state = next(state);
+        if let Some(it) = map.insert(K::of(pick(state, count)), state) {
+            hash = mix(hash, it);
+        }
+    }
+    mix(hash, short(map.len() as u64))
+}
+
+fn find<K: Key>(map: &mut BTreeMap<K, u32>, seed: u32, count: u32) -> u32 {
+    let (mut state, mut hash) = (seed, 0);
+    for _ in 0..count {
+        state = next(state);
+        match map.get_mut(&K::of(pick(state, count))) {
+            Some(it) => {
+                hash = mix(hash, *it);
+                *it = state;
+            }
+            None => hash = mix(hash, 1),
+        }
+    }
+    hash
+}
+
+fn forth<K: Key>(map: &BTreeMap<K, u32>) -> u32 {
+    let mut hash = 0;
+    for (key, value) in map.iter() {
+        hash = mix(key.mixed(hash), *value);
+    }
+    hash
+}
+
+fn back<K: Key>(map: &BTreeMap<K, u32>) -> u32 {
+    let mut hash = 0;
+    for (key, value) in map.iter().rev() {
+        hash = mix(key.mixed(hash), *value);
+    }
+    hash
+}
+
+fn near<K: Key>(map: &BTreeMap<K, u32>, seed: u32, count: u32) -> u32 {
+    let (mut state, mut hash) = (seed, 0);
+    for _ in 0..count {
+        state = next(state);
+        if let Some((key, value)) = map.range(K::of(pick(state, count))..).next() {
+            hash = mix(key.mixed(hash), *value);
+        }
+        if let Some((key, value)) = map.range(..K::of(pick(state, count))).next_back() {
+            hash = mix(key.mixed(hash), *value);
+        }
+    }
+    hash
+}
+
+fn remove<K: Key>(map: &mut BTreeMap<K, u32>, seed: u32, count: u32) -> u32 {
+    let (mut state, mut hash) = (seed, 0);
+    for _ in 0..count {
+        state = next(state);
+        if let Some(it) = map.remove(&K::of(pick(state, count))) {
+            hash = mix(hash, it);
+        }
+    }
+    mix(hash, short(map.len() as u64))
+}
+
+fn drain<K: Key>(map: &mut BTreeMap<K, u32>, count: u32) -> u32 {
+    let mut hash = 0;
+    for _ in 0..count {
+        let Some((key, value)) = map.pop_first() else { return hash };
+        hash = mix(key.mixed(hash), value);
+    }
+    hash
+}
+
+#[derive(Drop)]
+pub struct Numbers {
+    map: BTreeMap<u64, u32>,
+}
+
+impl Numbers {
+    pub fn new() -> Numbers {
+        Numbers { map: BTreeMap::new() }
+    }
+
+    /// Makes this many random keys, and does nothing with a map.
+    pub fn keys(&self, seed: u32, count: u32) -> u32 {
+        keys::<u64>(seed, count)
+    }
+
+    /// Inserts this many random keys, and says which values they took the place of.
+    pub fn fill(&mut self, seed: u32, count: u32) -> u32 {
+        fill(&mut self.map, seed, count)
+    }
+
+    /// Looks up this many random keys, and changes the value of each.
+    pub fn find(&mut self, seed: u32, count: u32) -> u32 {
+        find(&mut self.map, seed, count)
+    }
+
+    /// All entries in order.
+    pub fn forth(&self) -> u32 {
+        forth(&self.map)
+    }
+
+    /// All entries from the last one on.
+    pub fn back(&self) -> u32 {
+        back(&self.map)
+    }
+
+    /// The entries after and before each of this many random keys.
+    pub fn near(&self, seed: u32, count: u32) -> u32 {
+        near(&self.map, seed, count)
+    }
+
+    /// Removes this many random keys, and says which values they had.
+    pub fn remove(&mut self, seed: u32, count: u32) -> u32 {
+        remove(&mut self.map, seed, count)
+    }
+
+    /// Takes the first entry until this many are gone.
+    pub fn drain(&mut self, count: u32) -> u32 {
+        drain(&mut self.map, count)
+    }
+}
+
+#[derive(Drop)]
+pub struct Pairs {
+    map: BTreeMap<(i64, u64), u32>,
+}
+
+impl Pairs {
+    pub fn new() -> Pairs {
+        Pairs { map: BTreeMap::new() }
+    }
+
+    /// Makes this many random keys, and does nothing with a map.
+    pub fn keys(&self, seed: u32, count: u32) -> u32 {
+        keys::<(i64, u64)>(seed, count)
+    }
+
+    /// Inserts this many random keys, and says which values they took the place of.
+    pub fn fill(&mut self, seed: u32, count: u32) -> u32 {
+        fill(&mut self.map, seed, count)
+    }
+
+    /// Looks up this many random keys, and changes the value of each.
+    pub fn find(&mut self, seed: u32, count: u32) -> u32 {
+        find(&mut self.map, seed, count)
+    }
+
+    /// All entries in order.
+    pub fn forth(&self) -> u32 {
+        forth(&self.map)
+    }
+
+    /// All entries from the last one on.
+    pub fn back(&self) -> u32 {
+        back(&self.map)
+    }
+
+    /// The entries after and before each of this many random keys.
+    pub fn near(&self, seed: u32, count: u32) -> u32 {
+        near(&self.map, seed, count)
+    }
+
+    /// Removes this many random keys, and says which values they had.
+    pub fn remove(&mut self, seed: u32, count: u32) -> u32 {
+        remove(&mut self.map, seed, count)
+    }
+
+    /// Takes the first entry until this many are gone.
+    pub fn drain(&mut self, count: u32) -> u32 {
+        drain(&mut self.map, count)
+    }
+}
+
+#[derive(Drop)]
+pub struct Names {
+    map: BTreeMap<String, u32>,
+}
+
+impl Names {
+    pub fn new() -> Names {
+        Names { map: BTreeMap::new() }
+    }
+
+    /// Makes this many random keys, and does nothing with a map.
+    pub fn keys(&self, seed: u32, count: u32) -> u32 {
+        keys::<String>(seed, count)
+    }
+
+    /// Inserts this many random keys, and says which values they took the place of.
+    pub fn fill(&mut self, seed: u32, count: u32) -> u32 {
+        fill(&mut self.map, seed, count)
+    }
+
+    /// Looks up this many random keys, and changes the value of each.
+    pub fn find(&mut self, seed: u32, count: u32) -> u32 {
+        find(&mut self.map, seed, count)
+    }
+
+    /// All entries in order.
+    pub fn forth(&self) -> u32 {
+        forth(&self.map)
+    }
+
+    /// All entries from the last one on.
+    pub fn back(&self) -> u32 {
+        back(&self.map)
+    }
+
+    /// The entries after and before each of this many random keys.
+    pub fn near(&self, seed: u32, count: u32) -> u32 {
+        near(&self.map, seed, count)
+    }
+
+    /// Removes this many random keys, and says which values they had.
+    pub fn remove(&mut self, seed: u32, count: u32) -> u32 {
+        remove(&mut self.map, seed, count)
+    }
+
+    /// Takes the first entry until this many are gone.
+    pub fn drain(&mut self, count: u32) -> u32 {
+        drain(&mut self.map, count)
+    }
+}

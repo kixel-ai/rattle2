@@ -3,15 +3,14 @@
 
 use crate::bounds::Known;
 use crate::describe::{differs, id_of};
+use crate::element::Elements;
 use crate::emit::Emitter;
-use crate::form::{Leaf, Part};
 use crate::vars::{Target, Var};
 use rattle_ir::plant;
 use rattle_ir::surface::{STRING, Surface};
 use rattle_ir::syntax::Int;
 use rattle_ir::types::{Id, Result, Type};
 use serde::Serialize;
-use std::collections::BTreeMap;
 use std::fmt::Write;
 
 /// The parts that a `Vec` or a `String` has: its block, the index there, its capacity and its length.
@@ -23,8 +22,6 @@ const OWNED: usize = 4;
 pub enum Piece {
     /// This part as it is.
     Part(usize),
-    /// A value of JavaScript's own, which is this part.
-    Object(usize),
     /// A `Vec` or a `String`, whose parts start at this one.
     Owned(Place),
     /// A reference to one, which is two parts.
@@ -63,43 +60,7 @@ impl Place {
     }
 }
 
-/// The elements whose `Vec`s JavaScript can use, since a package exports the functions for it.
-pub struct Elements {
-    /// Those that the library has.
-    pub library: Vec<Id>,
-    /// Those that this package has to have: each struct and enum of its crate that an export has a `Vec` of.
-    pub own: BTreeMap<String, (Id, Surface)>,
-    /// The crate that the package is for.
-    pub crate_name: String,
-}
-
 impl Elements {
-    /// Refuses a `Vec` that nobody has the functions of.
-    fn check(&mut self, emitter: &Emitter, id: Id, surface: &Surface) -> Result<()> {
-        if plant!(self.library.contains(&id), "js-any-vec" => true) {
-            return Ok(());
-        }
-        match emitter.types.get(id) {
-            Type::Named(path, arguments)
-                if arguments.is_empty() && matches!(surface, Surface::Named { .. }) =>
-            {
-                // Whether other packages may have them too is still to be decided.
-                let of = path.split("::").next().unwrap_or_default();
-                if plant!(of != self.crate_name, "js-any-crate" => false) {
-                    return Err(format!(
-                        "only the package of `{of}` can have the functions of a `Vec<{path}>`"
-                    ));
-                }
-                self.own.insert(path.clone(), (id, surface.clone()));
-                Ok(())
-            }
-            _ => Err(format!(
-                "no package has the functions of a `Vec<{}>`",
-                surface.rust()
-            )),
-        }
-    }
-
     /// What a caller has for a value of this type, whose pointers lead to these. It is there if the parts in `when` are the
     /// numbers of those variants, and its first part is `first`.
     pub fn pieces(
@@ -148,10 +109,7 @@ impl Elements {
                     };
                     lead(emitter, vars, element)?;
                 }
-                pieces.extend(form.parts.iter().enumerate().map(|(at, part)| match part {
-                    Part::Leaf(Leaf::Object) => Piece::Object(first + at),
-                    _ => Piece::Part(first + at),
-                }));
+                pieces.extend((0..form.parts.len()).map(|at| Piece::Part(first + at)));
                 return Ok(pieces);
             }
         };
@@ -191,8 +149,7 @@ impl Elements {
         let (class, element) = match (surface, emitter.types.get(id).clone()) {
             (Surface::Vec(element), Type::Named(_, arguments)) => {
                 let own = *arguments.first().ok_or_else(|| differs(surface))?;
-                self.check(emitter, own, element)?;
-                ("Vec", Some(emitter.types.name(own)))
+                ("Vec", Some(self.ty(emitter, element, own)?))
             }
             (Surface::String, Type::Named(path, _)) if path == STRING => ("RattleString", None),
             _ => return Err(differs(surface)),
@@ -235,8 +192,7 @@ fn lead(emitter: &mut Emitter, vars: &[Var], ty: Id) -> Result<()> {
     let Some(unit) = emitter.unit(ty)? else {
         return Ok(());
     };
-    let count = emitter.form(ty)?.pointers;
-    let vars = (0..count).map(|_| emitter.vars.fresh()).collect();
+    let vars = emitter.fresh_of(ty)?;
     emitter.vars.leads_to(*var, Target { unit, vars })
 }
 
@@ -285,10 +241,6 @@ impl Shell {
                     Piece::Part(part) => {
                         declared.push(format!("{name}: {}", types[*part]));
                         given.push(name);
-                    }
-                    Piece::Object(_) => {
-                        declared.push(format!("{name}: unknown"));
-                        given.push(format!("rs.object({name})"));
                     }
                     Piece::Owned(place) => {
                         declared.push(format!("{name}: {}", place.ty()));
@@ -342,7 +294,6 @@ impl Shell {
         for it in &self.gives {
             let (ty, value) = match it {
                 Piece::Part(at) => (types[*at].clone(), part(*at)),
-                Piece::Object(at) => ("unknown".into(), part(*at)),
                 Piece::Owned(place) | Piece::Lent(place) => {
                     let ty = place.ty();
                     let class = ty.trim_end_matches(" | undefined");
@@ -407,15 +358,5 @@ impl Shell {
         parts
             .map(|(&part, range)| Ok(emitter.declared(part, vars, range.is_plain())?.0))
             .collect()
-    }
-}
-
-/// The name of a type in the names of functions, as a line of `mir/calls.txt` has it and as JavaScript does.
-pub fn element_name(surface: &Surface) -> (String, String) {
-    match surface {
-        Surface::String => ("String".into(), "RattleString".into()),
-        // The source may say `Self`, or have a lifetime, which is no part of a name.
-        Surface::Named { name, .. } => (name.clone(), name.clone()),
-        it => (it.rust(), it.rust()),
     }
 }

@@ -1,0 +1,322 @@
+//! A whole connection, with what its endpoint and its application do.
+
+use crate::tls::{Toy, params};
+use crate::toys::{Draw, Mask, Opener, Seal, Steadies, Steady, Tickets, check, fail, tag};
+use kio::clock::Instant;
+use kuic_base::varint::VarInt;
+use kuic_conn::{Connection, Event, Start};
+use kuic_fields::{ConnectionId, Dir, PathId, ResetToken, Side, StreamId};
+use kuic_keys::Limits;
+use kuic_life::Lost;
+use kuic_packets_in::{Arrived, Mark};
+use kuic_packets_out::Transmit;
+use kuic_resend::IssuedCid;
+use kuic_settings::Config;
+use qmux_order::Wake;
+use qmux_streams::Written;
+use std::net::SocketAddr;
+
+pub type Conn = Connection<Steady, Mask, Seal, Opener, Toy, Draw, Tickets, Steadies>;
+
+/// What a client's Initials go to at first, and what a Retry makes of that.
+pub const ASKED: [u8; 8] = [1; 8];
+pub const RETRIED: [u8; 8] = [9; 8];
+/// The first ID of each end.
+pub const CLIENT: [u8; 8] = [7; 8];
+pub const SERVER: [u8; 8] = [8; 8];
+/// What a Retry gives.
+pub const TOKEN: [u8; 20] = [6; 20];
+
+/// The token that ends a connection whose peer has this ID.
+pub fn reset(id: [u8; 8]) -> [u8; 16] {
+    tag(0xfe, PathId(0), 0, &id)
+}
+
+/// Every byte of the application.
+const BYTE: u8 = 3;
+
+/// A stream that the application writes.
+#[derive(Copy, Clone)]
+pub struct Writing {
+    pub id: StreamId,
+    pub len: usize,
+    done: usize,
+    finished: bool,
+}
+
+/// One that it reads.
+#[derive(Copy, Clone)]
+pub struct Reading {
+    pub id: StreamId,
+    pub len: usize,
+    pub ended: bool,
+}
+
+pub struct Node {
+    pub conn: Conn,
+    pub side: Side,
+    /// Our IDs, each with its number, by which the endpoint finds the connection.
+    cids: Vec<(u64, ConnectionId)>,
+    issued: u64,
+    pub writes: Vec<Writing>,
+    pub reads: Vec<Reading>,
+    pub is_connected: bool,
+    pub is_draining: bool,
+    pub is_drained: bool,
+    pub tokens: usize,
+    /// What the peer ends the connection with, if it lost its state.
+    pub resets: Vec<ResetToken>,
+    /// Why it's over, and since when.
+    pub lost: Option<String>,
+    pub ended: Option<Instant>,
+    pub out: Vec<u8>,
+}
+
+/// What an end does besides the settings of its transport.
+#[derive(Copy, Clone)]
+pub struct Traits {
+    pub seed: u64,
+    pub limits: Limits,
+    /// A server lets the client move.
+    pub may_move: bool,
+}
+
+pub fn cid(bytes: [u8; 8]) -> ConnectionId {
+    ConnectionId::new(&bytes)
+}
+
+fn text(lost: &Lost) -> String {
+    match lost {
+        Lost::Closed { code, .. } => format!("closed with {}", code.into_inner()),
+        Lost::Fault(it) => format!("fault {:?}: {}", it.code, it.reason),
+        Lost::ApplicationClosed { code, reason } => format!("the peer closed with {}, {} bytes", code.into_inner(), reason.len()),
+        Lost::ConnectionClosed { code, .. } => format!("the peer's fault {:?}", code),
+        Lost::Reset => "reset".to_string(),
+        Lost::VersionMismatch => "no version".to_string(),
+        Lost::HandshakeTimeout => "no handshake".to_string(),
+        Lost::TimedOut => "timed out".to_string(),
+    }
+}
+
+impl Node {
+    pub fn client(now: Instant, config: Config, traits: Traits, remote: SocketAddr) -> Node {
+        let says = params(&config, cid(CLIENT), None);
+        let start = Start {
+            now,
+            side: Side::Client,
+            version: 1,
+            initial: cid(ASKED),
+            ours: cid(CLIENT),
+            issued: 1,
+            lifetime: None,
+            theirs: cid(ASKED),
+            remote,
+            local: None,
+            token: Vec::new(),
+            is_validated: false,
+            may_move: false,
+            grease: false,
+            tokens: 0,
+        };
+        Node::new(start, config, Toy::new(Side::Client, &says, traits.limits), traits)
+    }
+
+    /// A server that a client's first Initial came to. A client that was asked to try again went to another ID first.
+    pub fn server(now: Instant, config: Config, traits: Traits, remote: SocketAddr, is_retried: bool) -> Node {
+        let asked = (cid(ASKED), if is_retried { Some(cid(RETRIED)) } else { None });
+        let says = params(&config, cid(SERVER), Some(asked));
+        let start = Start {
+            now,
+            side: Side::Server,
+            version: 1,
+            initial: if is_retried { cid(RETRIED) } else { cid(ASKED) },
+            ours: cid(SERVER),
+            issued: 1,
+            lifetime: None,
+            theirs: cid(CLIENT),
+            remote,
+            local: None,
+            token: if is_retried { TOKEN.to_vec() } else { Vec::new() },
+            is_validated: is_retried,
+            may_move: traits.may_move,
+            grease: false,
+            tokens: 2,
+        };
+        Node::new(start, config, Toy::new(Side::Server, &says, traits.limits), traits)
+    }
+
+    fn new(start: Start, config: Config, session: Toy, traits: Traits) -> Node {
+        let (side, now, first, ours) = (start.side, start.now, start.initial, start.ours);
+        let mut conn = Connection::new(start, config, session, Draw(traits.seed), Tickets(9), Steadies);
+        conn.streams_mut().0.waits.wait_for(Wake::Connected);
+        let mut cids = [(0, ours)].to_vec();
+        if side == Side::Server {
+            // It keeps no number, as the peer never retires it.
+            cids.push((u64::MAX, first));
+        }
+        let mut it = Node {
+            conn,
+            side,
+            cids,
+            issued: 1,
+            writes: Vec::new(),
+            reads: Vec::new(),
+            is_connected: false,
+            is_draining: false,
+            is_drained: false,
+            tokens: 0,
+            resets: Vec::new(),
+            lost: None,
+            ended: None,
+            out: Vec::new(),
+        };
+        it.follow(now);
+        it
+    }
+
+    /// Whether a datagram goes to this connection.
+    pub fn takes(&self, bytes: &[u8]) -> bool {
+        let to = match bytes {
+            [first, _, _, _, _, len, rest @ ..] if first & 0x80 != 0 => rest.get(..*len as usize),
+            [_, rest @ ..] => rest.get(..8),
+            [] => None,
+        };
+        match to {
+            Some(to) => self.cids.iter().any(|it| it.1.as_slice() == to),
+            None => false,
+        }
+    }
+
+    pub fn hear(&mut self, now: Instant, bytes: &mut [u8], remote: SocketAddr, mark: Option<Mark>) {
+        self.conn.on_datagram(bytes, Arrived { remote, local: None, mark, at: now, stamp: None });
+        self.follow(now);
+    }
+
+    pub fn on_timeout(&mut self, now: Instant) {
+        self.conn.on_timeout(now);
+        self.follow(now);
+    }
+
+    pub fn next_timeout(&self) -> Option<Instant> {
+        self.conn.next_timeout()
+    }
+
+    /// Fills `out`.
+    pub fn transmit(&mut self, now: Instant) -> Option<Transmit> {
+        let it = self.conn.transmit(now, 10, &mut self.out);
+        self.follow(now);
+        it
+    }
+
+    pub fn close(&mut self, now: Instant) {
+        self.conn.close(now, VarInt::from_u32(7), b"bye".to_vec());
+        self.follow(now);
+    }
+
+    /// Does what the connection asks of its endpoint, and checks that its end is one.
+    fn follow(&mut self, now: Instant) {
+        'events: while let Some(event) = self.conn.next_event() {
+            match event {
+                Event::Route(kuic_route::Event::NeedIds { path, count }) => {
+                    let mut ids = Vec::new();
+                    for _ in 0..count {
+                        let mut bytes = [if self.side == Side::Client { 0x70 } else { 0x80 }; 8];
+                        bytes[7] = self.issued as u8;
+                        ids.push(IssuedCid { path, sequence: self.issued, id: cid(bytes), reset_token: ResetToken(reset(bytes)) });
+                        self.cids.push((self.issued, cid(bytes)));
+                        self.issued += 1;
+                    }
+                    self.conn.on_new_ids(count, &ids, now);
+                }
+                Event::Route(kuic_route::Event::Retired { sequence, .. }) => self.cids.retain(|it| it.0 != sequence),
+                Event::Route(kuic_route::Event::ResetToken { token, .. }) => self.resets.push(token),
+                Event::Token(_) => self.tokens += 1,
+                Event::Report(_) => {}
+                Event::Draining => {
+                    check(!self.is_draining, "it drains twice");
+                    self.is_draining = true;
+                }
+                Event::Drained => {
+                    check(!self.is_drained, "it's over twice");
+                    self.is_drained = true;
+                }
+            }
+        }
+        'wakes: while let Some(wake) = self.conn.streams_mut().0.waits.next_wake() {
+            if wake == Wake::Connected {
+                self.is_connected = true;
+            }
+        }
+        let lost = match self.conn.lost() {
+            Some(it) => Some(text(it)),
+            None => None,
+        };
+        check(self.lost.is_none() || self.lost == lost, "a connection that ended goes on, or ends for another reason");
+        let state = self.conn.core().life().state();
+        check(state.is_closed() == lost.is_some() && self.is_drained == state.is_drained(), "nobody heard of its end");
+        if self.ended.is_none() && lost.is_some() {
+            self.ended = Some(now);
+        }
+        self.lost = lost;
+    }
+
+    // ---- The application
+
+    /// Opens a stream for so many bytes.
+    pub fn open(&mut self, len: usize) {
+        let (streams, pending) = self.conn.streams_mut();
+        if let Ok(Some(id)) = streams.open(Dir::Uni, None, 0, pending) {
+            self.writes.push(Writing { id, len, done: 0, finished: false });
+        }
+    }
+
+    /// Writes and reads what there is.
+    pub fn work(&mut self) {
+        let (streams, pending) = self.conn.streams_mut();
+        if streams.is_lost() {
+            return;
+        }
+        for it in self.writes.iter_mut() {
+            while it.done < it.len {
+                let mut bytes = Vec::new();
+                bytes.resize((it.len - it.done).min(4000), BYTE);
+                match streams.write(it.id, &bytes, pending) {
+                    Ok(Written::Bytes(count)) => it.done += count,
+                    Ok(Written::Blocked) => break,
+                    Err(_) => fail("a stream takes no bytes"),
+                }
+            }
+            if it.done == it.len && !it.finished {
+                it.finished = true;
+                check(streams.finish(it.id, pending).is_ok(), "a stream doesn't end");
+            }
+        }
+        while let Ok(Some(id)) = streams.accept(Dir::Uni) {
+            self.reads.push(Reading { id, len: 0, ended: false });
+        }
+        for it in self.reads.iter_mut() {
+            while !it.ended {
+                match streams.lease(it.id, 1, pending) {
+                    Ok(Some(lease)) => {
+                        check(streams.leased(it.id).iter().all(|&byte| byte == BYTE), "a wrong byte");
+                        streams.give_back(it.id, lease.len, None, pending);
+                        it.len += lease.len;
+                        it.ended = lease.fin;
+                    }
+                    Ok(None) => break,
+                    Err(_) => fail("a stream can't be read"),
+                }
+            }
+        }
+    }
+
+    /// Whether this end read all that the other wrote.
+    pub fn has_all(&self, other: &Node) -> bool {
+        other.writes.iter().all(|wrote| self.reads.iter().any(|it| it.id == wrote.id && it.ended && it.len == wrote.len))
+    }
+
+    pub fn retire(self) {
+        let Node { conn, .. } = self;
+        conn.retire();
+    }
+}

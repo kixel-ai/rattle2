@@ -1,0 +1,360 @@
+//! Two connections, from the first datagram until both are over, through a network that loses, repeats, reorders and damages datagrams, while
+//! a stranger sends its own.
+
+use crate::end::{START, address};
+use crate::node::{ASKED, CLIENT, Node, RETRIED, SERVER, TOKEN, Traits, cid};
+use crate::scenes::Log;
+use crate::tls;
+use crate::toys::{Draw, check, fail, millis};
+use kio::clock::Instant;
+use kuic_fields::Side;
+use kuic_keys::Limits;
+use kuic_packets_in::Mark;
+use kuic_settings::{Config, Rate};
+use std::net::SocketAddr;
+use std::num::{NonZeroU32, NonZeroU64};
+use std::time::Duration;
+
+/// Where the ends are, and the stranger.
+pub const SERVER_AT: u8 = 1;
+pub const CLIENT_AT: u8 = 2;
+pub const STRANGER_AT: u8 = 3;
+
+/// The most turns of a run, by far.
+const TURNS: usize = 60_000;
+
+/// What is on its way.
+#[derive(Drop)]
+struct Flight {
+    at: Instant,
+    from: SocketAddr,
+    to: SocketAddr,
+    mark: Option<Mark>,
+    bytes: Vec<u8>,
+}
+
+/// How bad the network is, as one in so many datagrams, or none with 0.
+#[derive(Copy, Clone)]
+struct Weather {
+    lose: u64,
+    repeat: u64,
+    damage: u64,
+    /// How many a stranger sends for each datagram of ours.
+    strange: u64,
+    /// The most milliseconds that one takes.
+    delay: u64,
+}
+
+fn happens(draw: &mut Draw, one_in: u64) -> bool {
+    one_in != 0 && draw.one_in(one_in)
+}
+
+/// Changes some bytes, or how many there are.
+fn damage(bytes: &mut Vec<u8>, draw: &mut Draw) {
+    match draw.below(4) {
+        0 => bytes.truncate(draw.below(bytes.len() as u64) as usize),
+        1 => {
+            for _ in 0..draw.below(60) {
+                bytes.push(draw.below(256) as u8);
+            }
+        }
+        _ => {
+            for _ in 0..1 + draw.below(3) {
+                let at = draw.below(bytes.len() as u64) as usize;
+                bytes[at] ^= 1 << draw.below(8);
+            }
+        }
+    }
+}
+
+/// Packets that nobody can open, some of them to the connection's IDs.
+fn noise(draw: &mut Draw) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for _ in 0..1 + draw.below(3) {
+        let first = [0x40, 0xc0, 0xd0, 0xe0, 0xf0, 0x80, draw.below(256) as u8][draw.below(7) as usize];
+        bytes.push(first | draw.below(4) as u8);
+        if first & 0x80 != 0 {
+            bytes.extend_from_slice(&[0, 0, 0, 1, 8]);
+            bytes.extend_from_slice(&[7; 8]);
+            bytes.push(8);
+            bytes.extend_from_slice(&[8; 8]);
+            if first & 0x30 == 0 {
+                bytes.push(0);
+            }
+            bytes.push(20 + draw.below(20) as u8);
+        } else {
+            bytes.extend_from_slice(&[7; 8]);
+        }
+        for _ in 0..20 + draw.below(20) {
+            bytes.push(draw.below(256) as u8);
+        }
+    }
+    bytes
+}
+
+/// How often each thing happened, so that a run that reaches nothing shows.
+#[derive(Drop)]
+struct Tally(Vec<(String, u64)>);
+
+impl Tally {
+    fn add(&mut self, name: &str, count: u64) {
+        match self.0.iter_mut().find(|it| it.0 == name) {
+            Some(it) => it.1 += count,
+            None => self.0.push((name.to_string(), count)),
+        }
+    }
+}
+
+/// A first Initial of our client, which a server takes. What else it says is checked once a connection reads it.
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum First {
+    New,
+    /// It has the token of our Retry.
+    Again,
+    Other,
+}
+
+pub fn first(bytes: &[u8]) -> First {
+    if bytes.len() < 1200 || bytes[0] & 0xf0 != 0xc0 || bytes[1..5] != [0, 0, 0, 1] || bytes[5] != 8 || bytes[14] != 8 || bytes[15..23] != CLIENT {
+        First::Other
+    } else if bytes[6..14] == RETRIED && bytes[23] == 20 && bytes[24..44] == TOKEN {
+        First::Again
+    } else if bytes[6..14] == ASKED && bytes[23] == 0 {
+        First::New
+    } else {
+        First::Other
+    }
+}
+
+/// What a stranger sends who saw the IDs of the connection: noise, and packets that no key protects.
+fn strange(draw: &mut Draw, to_client: bool) -> Vec<u8> {
+    let theirs = [ASKED, RETRIED, SERVER][draw.below(3) as usize];
+    let (dst, src) = if to_client { (cid(CLIENT), cid(theirs)) } else { (cid(theirs), cid(CLIENT)) };
+    match draw.below(8) {
+        // The last list isn't whole, and the first has our version.
+        0 => tls::versions(dst, src, &[0, 0, 0, 1, 0, 0, 0, 2]),
+        1 => tls::versions(src, dst, &[0, 0, 0, 2]),
+        2 => tls::versions(dst, src, &[0, 0, 0, 2, 0, 0]),
+        3 => tls::retry(cid([4; 8]), dst, cid([5; 8]), &[1; 30]),
+        _ => noise(draw),
+    }
+}
+
+fn config(draw: &mut Draw) -> Config {
+    let mut it = Config::default();
+    it.initial_mtu = [1200, 1200, 1350, 1452][draw.below(4) as usize];
+    it.pad_to_mtu = draw.one_in(8);
+    it.segmentation_offload = !draw.one_in(6);
+    it.receive_timestamps = [None, NonZeroU32::new(10)][draw.below(2) as usize];
+    if draw.one_in(4) {
+        it.limits.send_rate = Some(Rate::BytesPerSecond(NonZeroU64::new(200_000).unwrap()));
+    }
+    if draw.one_in(4) {
+        it.limits.receive_rate = Some(Rate::BytesPerSecond(NonZeroU64::new(200_000).unwrap()));
+    }
+    it.idle_timeout = [Some(millis(30_000)), Some(millis(10_000)), None][draw.below(3) as usize];
+    it.handshake_timeout = millis(20_000);
+    it
+}
+
+/// Runs one, and says how it went.
+fn talk(weather: Weather, streams: usize, seed: u64, tally: &mut Tally) {
+    let mut draw = Draw(seed);
+    let draw = &mut draw;
+    let mut now = Instant::from_nanos(START);
+    let limits = Limits { seals: 1 << 20, failures: 100_000 };
+    let settings = (config(draw), config(draw));
+    let traits = Traits { seed: draw.next(), limits, may_move: draw.one_in(2) };
+    let mut client = Node::client(now, settings.0, traits, address(SERVER_AT));
+    let mut server: Option<Node> = None;
+    let asks_again = draw.one_in(3);
+    let mut flights: Vec<Flight> = Vec::new();
+    let mut is_done = false;
+    let mut turns = 0;
+    'turns: for _ in 0..TURNS {
+        turns += 1;
+        // The applications, and who may send does.
+        let is_complete = match &server {
+            Some(it) => {
+                client.is_connected && it.is_connected && client.writes.len() == streams && it.writes.len() == streams && client.has_all(it) && it.has_all(&client)
+            }
+            None => false,
+        };
+        let mut sent = Vec::new();
+        for at_client in [true, false] {
+            let node = if at_client {
+                &mut client
+            } else {
+                match &mut server {
+                    Some(it) => it,
+                    None => continue,
+                }
+            };
+            if node.lost.is_none() && node.is_connected {
+                if node.writes.len() < streams && draw.one_in(3) {
+                    node.open(draw.below(9000) as usize);
+                }
+                node.work();
+                match draw.below(60) {
+                    0 => tally.add("key phases", node.conn.update_keys() as u64),
+                    1 => node.conn.ping(),
+                    2 => tally.add("datagrams queued", node.conn.send_datagram([8; 700].to_vec(), None, 0).is_some() as u64),
+                    3 => node.conn.on_local_address_changed(),
+                    _ => {}
+                }
+            }
+            // One of them closes it, and sometimes before all is done.
+            if node.lost.is_none() && (is_complete && draw.one_in(20) || draw.one_in(3000)) {
+                node.close(now);
+            }
+            'sends: while let Some(it) = node.transmit(now) {
+                check(it.size == node.out.len(), "a wrong length");
+                for bytes in node.out.chunks(it.segment) {
+                    sent.push((at_client, it.remote, bytes.to_vec()));
+                }
+            }
+        }
+        for (at_client, to, bytes) in sent {
+            let from = address(if at_client { CLIENT_AT } else { SERVER_AT });
+            let mut again = true;
+            'copies: while again {
+                again = happens(draw, weather.repeat);
+                if happens(draw, weather.lose) {
+                    continue;
+                }
+                let mut bytes = bytes.clone();
+                if happens(draw, weather.damage) {
+                    damage(&mut bytes, draw);
+                }
+                let mark = [None, Some(Mark::Ect0), Some(Mark::Ce)][draw.below(3) as usize];
+                flights.push(Flight { at: now.saturating_add(millis(1 + draw.below(weather.delay))), from, to, mark, bytes });
+            }
+            for _ in 0..weather.strange {
+                let to_client = draw.one_in(2);
+                let (from, to) = if to_client { (SERVER_AT, CLIENT_AT) } else { (CLIENT_AT, SERVER_AT) };
+                let from = if draw.one_in(3) { STRANGER_AT } else { from };
+                let at = now.saturating_add(millis(1 + draw.below(weather.delay)));
+                flights.push(Flight { at, from: address(from), to: address(to), mark: None, bytes: strange(draw, to_client) });
+            }
+        }
+        let is_over = match &server {
+            Some(it) => it.is_drained,
+            // The client gave up before the server heard of it.
+            None => flights.is_empty(),
+        };
+        if client.is_drained && is_over {
+            is_done = true;
+            break;
+        }
+
+        // The next thing that happens.
+        let mut next: Option<(usize, Instant)> = None;
+        for (index, it) in flights.iter().enumerate() {
+            if next.is_none_or(|(_, at)| it.at < at) {
+                next = Some((index, it.at));
+            }
+        }
+        let theirs = match &server {
+            Some(it) => it.next_timeout(),
+            None => None,
+        };
+        let timeout = [client.next_timeout(), theirs].into_iter().flatten().min_by_key(|it| it.to_nanos());
+        match (next, timeout) {
+            (Some((index, at)), timeout) if timeout.is_none_or(|it| at <= it) => {
+                now = now.max(at);
+                let mut it = flights.swap_remove(index);
+                if it.to == address(CLIENT_AT) {
+                    if client.takes(&it.bytes) {
+                        client.hear(now, &mut it.bytes, it.from, it.mark);
+                    }
+                    continue;
+                }
+                if let Some(node) = &mut server {
+                    if node.takes(&it.bytes) {
+                        node.hear(now, &mut it.bytes, it.from, it.mark);
+                    }
+                    continue;
+                }
+                let first = first(&it.bytes);
+                if first == First::New && asks_again {
+                    let retry = tls::retry(cid(ASKED), cid(CLIENT), cid(RETRIED), &TOKEN);
+                    tally.add("retries", 1);
+                    flights.push(Flight { at: now.saturating_add(millis(1)), from: it.to, to: it.from, mark: None, bytes: retry });
+                } else if first != First::Other {
+                    let mut node = Node::server(now, settings.1.clone(), traits, it.from, first == First::Again);
+                    node.hear(now, &mut it.bytes, it.from, it.mark);
+                    if node.conn.stats().frames_received.crypto == 0 {
+                        // No key opened it, so it was damaged.
+                        node.retire();
+                    } else if let Some(it) = server.replace(node) {
+                        it.retire();
+                    }
+                }
+            }
+            (_, Some(at)) => {
+                now = now.max(at);
+                client.on_timeout(now);
+                if let Some(it) = &mut server {
+                    it.on_timeout(now);
+                }
+            }
+            // An application is still to do something.
+            _ if client.lost.is_none() => {}
+            _ => fail("nothing happens any more"),
+        }
+    }
+    check(is_done, "the connection never ends");
+    tally.add("turns", turns);
+    count(client, tally);
+    if let Some(it) = server {
+        count(it, tally);
+    }
+}
+
+fn count(node: Node, tally: &mut Tally) {
+    let stats = *node.conn.stats();
+    tally.add("datagrams", stats.received.datagrams);
+    let frames = &stats.frames_received;
+    tally.add("frames", frames.acks + frames.crypto + frames.stream + frames.datagram + frames.ping + frames.max_data + frames.max_stream_data);
+    tally.add("new IDs", frames.new_connection_id);
+    tally.add("retired IDs", frames.retire_connection_id);
+    tally.add("streams", node.reads.iter().filter(|it| it.ended).count() as u64);
+    tally.add("tokens", node.tokens as u64);
+    tally.add("connected", node.is_connected as u64);
+    tally.add("confirmed", node.conn.session().confirmed as u64);
+    tally.add("told its address", node.conn.observed().is_some() as u64);
+    match &node.lost {
+        Some(lost) => {
+            // Who closes in the handshake doesn't say more than that (RFC 9000, section 10.2.3).
+            if lost.contains("fault") && lost != "the peer's fault APPLICATION_ERROR" {
+                eprintln!("{lost}");
+                fail("a stranger, or the network, broke the connection");
+            }
+            tally.add(lost, 1);
+        }
+        None => fail("it's over for no reason"),
+    }
+    node.retire();
+}
+
+pub fn run(seed: u64, connections: u64, log: &mut Log) {
+    let mut draw = Draw(seed);
+    let mut tally = Tally(Vec::new());
+    for index in 0..connections {
+        let weather = match index % 4 {
+            0 => Weather { lose: 0, repeat: 0, damage: 0, strange: 0, delay: 1 },
+            1 => Weather { lose: 0, repeat: 5, damage: 0, strange: 1, delay: 60 },
+            2 => Weather { lose: 2 + draw.below(3), repeat: 5, damage: 5, strange: 1, delay: 200 },
+            _ => Weather { lose: 3 + draw.below(8), repeat: 2 + draw.below(8), damage: 2 + draw.below(20), strange: draw.below(3), delay: 1 + draw.below(80) },
+        };
+        let (streams, seed) = (draw.below(6) as usize, draw.next());
+        talk(weather, streams, seed, &mut tally);
+    }
+    for (name, count) in &tally.0 {
+        log.0.push_str("conns/");
+        log.0.push_str(name);
+        log.0.push_str(": ");
+        log.0.push_str(&count.to_string());
+        log.0.push('\n');
+    }
+}

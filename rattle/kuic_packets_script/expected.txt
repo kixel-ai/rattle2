@@ -177,6 +177,48 @@ data/to a server/the next key phase: D5[p.] ACK
 data/to a server/reserved bits that the network turned: forged
 data/to a server/reserved bits of the peer: FAULT PROTOCOL_VIOLATION: reserved bits set
 data/1,010 forged ones, refused after the limit: 10
+lives/first answer/versions for another ID: handshake, sends 0
+lives/first answer/versions from another ID: handshake, sends 0
+lives/first answer/versions with ours: handshake, sends 0
+lives/first answer/no versions: handshake, sends 0
+lives/first answer/versions that end too early: handshake, sends 0
+lives/first answer/a Retry that doesn't answer us: handshake, sends 0
+lives/first answer/a Retry for another ID: handshake, sends 0
+lives/first answer/a Retry to the same ID: handshake, sends 0
+lives/first answer/a Retry without a token: handshake, sends 0
+lives/first answer/a Retry from another address: handshake, sends 0
+lives/first answer/a Retry: handshake, sends 1
+lives/first answer/another Retry: handshake, sends 0
+lives/first answer/the first Retry again: handshake, sends 0
+lives/first answer/versions after a Retry: handshake, sends 0
+lives/first answer/versions without ours: draining, no version, sends 0
+lives/first answer/the server's: handshake, sends 1
+lives/first answer/a Retry after it: handshake, sends 0
+lives/first answer/versions after it: handshake, sends 0
+lives/first answer/a Retry to the server: handshake, sends 0
+lives/first answer/versions to the server: handshake, sends 0
+lives/silence/in the handshake: over, no handshake after 20000 ms, and 12 datagrams
+lives/silence/but for a stranger: over, no handshake after 20000 ms, and 0 datagrams
+lives/silence/after a Retry at 50 ms: over, no handshake after 20050 ms, and 12 datagrams
+lives/silence/connected at: 101
+lives/silence/a client: over, timed out after 12768 ms, and 88 datagrams
+lives/silence/a server with a stranger: over, timed out after 12780 ms, and 0 datagrams
+lives/closed/by the server: closed, closed with 7, sends 1
+lives/closed/a stranger's packet: closed, closed with 7, sends 0
+lives/closed/a Retry: closed, closed with 7, sends 0
+lives/closed/answers to 20 packets: [1, 2, 4, 8, 16]
+lives/closed/the client hears of it: draining, the peer closed with 7, 3 bytes, sends 1
+lives/closed/and again: draining, the peer closed with 7, 3 bytes, sends 0
+lives/closed/the client: over, the peer closed with 7, 3 bytes after 101 ms, and 0 datagrams
+lives/closed/the server: over, closed with 7 after 101 ms, and 0 datagrams
+lives/both close/the client: draining, closed with 7, sends 0
+lives/both close/the server: draining, closed with 7, sends 0
+lives/reset/tokens: 1
+lives/reset/by a token of now: draining, reset, sends 0
+lives/reset/by another token: open, sends 0
+lives/one datagram/packets: 2
+lives/one datagram/a packet to another ID first: handshake, sends 0
+lives/one datagram/a packet to another ID behind: handshake, sends 1
 chance/calls: 800
 chance/datagrams: 413
 chance/packets: 415
@@ -188,16 +230,19 @@ chance/with padded ACKs beyond the window: 7
 chance/MTU probes: 7
 chance/closed: 60
 chance/faults: 0
-pair/datagrams: 1461
-pair/packets read: 666
-pair/frames: 879
-pair/kept without keys: 58
-pair/kept until the handshake ended: 32
-pair/forged: 136
-pair/repeated: 160
-pair/from elsewhere: 171
-pair/unreadable: 96
-pair/unwanted: 25
-pair/key phases: 16
-pair/handshakes: 40
-pair/streams: 70
+conns/datagrams queued: 67
+conns/key phases: 13
+conns/turns: 3497
+conns/datagrams: 2086
+conns/frames: 1300
+conns/new IDs: 173
+conns/retired IDs: 53
+conns/streams: 69
+conns/tokens: 35
+conns/connected: 40
+conns/confirmed: 26
+conns/told its address: 10
+conns/the peer closed with 7, 3 bytes: 9
+conns/closed with 7: 28
+conns/the peer's fault APPLICATION_ERROR: 3
+conns/retries: 10

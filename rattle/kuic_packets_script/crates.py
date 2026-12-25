@@ -7,7 +7,7 @@ import tomllib
 from pathlib import Path
 
 RATTLE = Path(__file__).resolve().parent.parent
-USES = ["kuic_packets_in", "kuic_packets_out", "kuic_cids", "qmux_streams"]
+USES = ["kuic_conn", "qmux_streams"]
 
 
 def add(name, crates):

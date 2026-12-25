@@ -1,6 +1,7 @@
 //! An endpoint that follows a track for its readers, against a publisher as the draft has it: random readers come, change and
 //! leave while groups come, get lost and never were.
 
+mod direct;
 mod publisher;
 mod world;
 

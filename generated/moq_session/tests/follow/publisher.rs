@@ -128,8 +128,8 @@ pub struct Publisher {
     /// Streams to the subscriber: its own by their names, and then those of groups.
     pub answers: BTreeMap<u64, Lane>,
     pub sent: Vec<Lane>,
-    /// How many groups were lost, and whether any was on a subscription that heard no more changes.
-    pub ids: BTreeSet<u64>,
+    /// The Subscribe IDs so far.
+    ids: BTreeSet<u64>,
     /// Where it said that the track starts. A group from before that comes too late for whoever heard so.
     pub oldest: u64,
 }
@@ -232,12 +232,6 @@ impl Publisher {
                 said.0.clear();
             }
         }
-    }
-
-    /// The subscriber reads no more of this stream.
-    pub fn stop(&mut self, lane: &mut Lane) {
-        lane.is_over = true;
-        lane.bytes.clear();
     }
 
     /// The streams that said something which wasn't read yet.
@@ -506,11 +500,6 @@ impl Publisher {
             4,
             &[&varint(id), &varint(from.map_or(0, |it| it + 1)), &largest],
         );
-    }
-
-    /// Whether the losses of a subscription can be named.
-    pub fn is_started(&self, at: usize) -> bool {
-        self.subs[at].is_started
     }
 
     /// Names groups that don't come: 2 for DROP, 3 for SKIP, and 5 for OLD.

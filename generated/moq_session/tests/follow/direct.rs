@@ -1,0 +1,653 @@
+//! What the random runs found once, and each thing that a publisher may say, one at a time.
+
+use super::publisher::{Anchor, Group};
+use super::world::{Follower, From, Input, Want, World};
+use super::{DROP, LARGE, OLD, SKIP};
+use moq_session::Limits;
+
+const LIMITS: Limits = Limits {
+    streams: 256,
+    groups: 32,
+};
+
+const NEWEST: Want = Want {
+    from: From::Live(Some(0), None),
+    ..Want::ALL
+};
+
+/// All, but as a live range.
+const LIVE: Want = Want {
+    from: From::Live(None, None),
+    ..Want::ALL
+};
+
+/// What a range starts and ends with.
+type Asked = (Anchor, Anchor);
+
+fn from(at: u64) -> Anchor {
+    Anchor::Position(at, 0)
+}
+
+struct Talk {
+    world: World,
+    follower: Follower,
+}
+
+impl Talk {
+    fn new() -> Talk {
+        Talk::with(LARGE, LIMITS)
+    }
+
+    fn with(capacity: u64, limits: Limits) -> Talk {
+        let mut follower = Follower::new(capacity, limits);
+        let mut world = World::default();
+        world.drive(&mut follower);
+        Talk { world, follower }
+    }
+
+    /// The publisher has these groups, which are whole and end before the next one starts.
+    fn has(&mut self, keys: &[u64]) {
+        for (at, key) in keys.iter().enumerate() {
+            let end = keys.get(at + 1).copied().unwrap_or(key + 1);
+            let group = Group {
+                size: 1,
+                is_whole: true,
+                end,
+            };
+            self.world.publisher.groups.insert(*key, group);
+        }
+    }
+
+    fn tell(&mut self, input: Input) {
+        self.world.tell(&mut self.follower, input);
+    }
+
+    fn come(&mut self, start: u64, want: Want) -> usize {
+        self.tell(Input::Come(Some(start), Some(want)));
+        self.settle();
+        self.follower.readers.len() - 1
+    }
+
+    /// What this changes for the peer is only on its way.
+    fn come_unheard(&mut self, start: u64, want: Want) -> usize {
+        self.tell(Input::Come(Some(start), Some(want)));
+        self.follower.readers.len() - 1
+    }
+
+    fn change(&mut self, reader: usize, want: Option<Want>) {
+        self.tell(Input::Change(reader, want));
+        self.settle();
+    }
+
+    fn leave(&mut self, reader: usize) {
+        self.tell(Input::Leave(reader));
+        self.settle();
+    }
+
+    /// All that was said on both sides arrives.
+    fn settle(&mut self) {
+        loop {
+            let mut is_moving = false;
+            for stream in self.world.publisher.unread() {
+                self.world.publisher.read(stream).expect("it is right");
+                is_moving = true;
+            }
+            for at in self.world.full() {
+                is_moving |= self.world.deliver(&mut self.follower, at, usize::MAX);
+            }
+            if !is_moving {
+                return;
+            }
+        }
+    }
+
+    /// What a subscription asks for now, in the order in which they came.
+    fn asks(&self, sub: usize) -> Vec<Asked> {
+        let ranges = self.world.publisher.subs[sub].ranges.iter();
+        ranges.map(|it| (it.range.start, it.range.end)).collect()
+    }
+
+    fn subs(&self) -> usize {
+        self.world.publisher.subs.len()
+    }
+
+    /// The publisher says where a range starts.
+    fn start(&mut self, sub: usize, range: usize, from: u64) {
+        self.world.publisher.start(sub, range, Some(from));
+        self.settle();
+    }
+
+    fn send(&mut self, sub: usize, keys: &[u64]) {
+        for key in keys {
+            self.world.publisher.send(sub, *key);
+        }
+        self.settle();
+    }
+
+    fn lose(&mut self, sub: usize, kind: u8, from: u64, to: u64, max: u64) {
+        self.world.publisher.lose(sub, kind, from, to, max);
+        self.settle();
+    }
+
+    /// The groups that a reader got so far.
+    fn read(&mut self, reader: usize) -> Vec<u64> {
+        self.tell(Input::Read(reader));
+        self.settle();
+        self.follower.readers[reader].whole.clone()
+    }
+
+    fn is_over(&self, reader: usize) -> bool {
+        self.follower.readers[reader].is_over
+    }
+}
+
+// ---- What the random runs found
+
+/// Seed 2314: a reader that got a later group first doesn't say where another one starts that wants the same.
+#[test]
+fn a_second_reader_starts_at_the_oldest_group() {
+    let mut talk = Talk::new();
+    talk.has(&[0, 4, 6]);
+    let later = Want {
+        from: From::Time(4),
+        is_ascending: true,
+        ..Want::ALL
+    };
+    let first = talk.come(4, later);
+    talk.start(0, 0, 4);
+    talk.come(1, LIVE);
+    // It takes the place of the others, but the peer hears that only after it sent this.
+    let wider = talk.come_unheard(0, Want::ALL);
+    talk.send(0, &[4]);
+    talk.leave(first);
+    let second = talk.come(0, LIVE);
+    talk.leave(wider);
+    talk.answer();
+    talk.serve();
+    assert_eq!(talk.read(second), [0, 4, 6], "{:?}", talk.asks(0));
+    assert_eq!(talk.subs(), 1);
+}
+
+/// Seeds 10811 and 24948: a wider range leaves before all came by it, and a later group did.
+#[test]
+fn a_reader_gets_what_a_wider_range_still_owed() {
+    for end in [None, Some(11)] {
+        let mut talk = Talk::new();
+        talk.has(&[0, 4, 8]);
+        let first = talk.come(0, Want { end, ..LIVE });
+        talk.answer();
+        // It takes the place of the other, but the peer hears that only after it sent this.
+        let wider = talk.come_unheard(0, Want::ALL);
+        talk.send(0, &[8]);
+        talk.come(0, NEWEST);
+        talk.leave(wider);
+        talk.answer();
+        talk.serve();
+        assert_eq!(talk.read(first), [0, 4, 8], "{end:?} {:?}", talk.asks(0));
+    }
+}
+
+/// Seed 152149: a group that is too old for one reader is asked for again for another, whose own range has nothing left.
+#[test]
+fn a_group_that_is_too_old_for_others_is_asked_for_again() {
+    let mut talk = Talk::new();
+    talk.has(&[0, 1, 2]);
+    let hasty = Want {
+        from: From::Live(None, Some(500)),
+        ..Want::ALL
+    };
+    let until = |end| Want {
+        end: Some(end),
+        ..Want::ALL
+    };
+    talk.come(0, hasty);
+    let patient = talk.come(0, until(0));
+    talk.answer();
+    talk.send(0, &[0, 2]);
+    // It wants more, but an update is under way, so ours isn't said yet as the peer says this.
+    talk.world.is_stuck = true;
+    let other = Want {
+        from: From::Time(50),
+        ..Want::ALL
+    };
+    talk.come(50, other);
+    talk.change(patient, Some(until(1)));
+    talk.lose(0, OLD, 1, 2, 500);
+    talk.world.is_stuck = false;
+    talk.world.write(&mut talk.follower);
+    talk.world.drive(&mut talk.follower);
+    talk.settle();
+    assert_eq!(talk.subs(), 2, "it asks once more");
+    assert_eq!(talk.asks(1), [(from(1), from(2))]);
+    talk.start(1, 0, 1);
+    talk.send(1, &[1]);
+    assert_eq!(talk.read(patient), [0, 1]);
+}
+
+/// Seed 182501: while nobody knows where one reader starts, another one doesn't say it.
+#[test]
+fn a_live_range_isnt_placed_for_who_knows_nothing() {
+    let mut talk = Talk::new();
+    talk.has(&[30]);
+    let first = talk.come(33, NEWEST);
+    talk.start(0, 0, 30);
+    let second = talk.come(0, NEWEST);
+    talk.tell(Input::Unfollow);
+    talk.tell(Input::Follow(None));
+    talk.settle();
+    let ranges = talk.asks(1);
+    assert_eq!(ranges[0], (Anchor::Live(Some(0), None), Anchor::None));
+    talk.start(1, 0, 30);
+    talk.send(1, &[30]);
+    assert_eq!(talk.read(second), [30]);
+    assert_eq!(talk.read(first), []);
+}
+
+/// Seed 121214: none waits for the starts within a group that was dropped here before its end came.
+#[test]
+fn nobody_waits_within_a_group_that_was_dropped() {
+    let mut talk = Talk::with(1 << 11, LIMITS);
+    talk.has(&[0, 3]);
+    let reader = talk.come(0, Want::ALL);
+    talk.start(0, 0, 0);
+    talk.world.publisher.groups.get_mut(&0).unwrap().size = 700;
+    talk.send(0, &[0, 3]);
+    talk.read(reader);
+    talk.settle();
+    // It may ask once more, and gets no more then.
+    for sub in 1..talk.subs() {
+        talk.start(sub, 0, 0);
+        talk.lose(sub, DROP, 0, 1, 0);
+    }
+    assert_eq!(talk.read(reader).last(), Some(&3));
+}
+
+// ---- What a publisher says
+
+/// Three groups, of which the one in the middle didn't come, and a reader for which that matters.
+fn missing() -> (Talk, usize) {
+    let mut talk = Talk::new();
+    talk.has(&[0, 1, 2]);
+    let reader = talk.come(0, Want::ALL);
+    talk.start(0, 0, 0);
+    talk.send(0, &[0, 2]);
+    assert_eq!(talk.read(reader), [0], "the next one is late");
+    (talk, reader)
+}
+
+#[test]
+fn a_dropped_group_is_asked_for_once_more() {
+    let (mut talk, reader) = missing();
+    talk.lose(0, DROP, 1, 2, 0);
+    assert_eq!(talk.asks(1), [(from(1), from(2))]);
+    assert!(talk.world.publisher.subs[1].is_final, "it asks for no more");
+    talk.start(1, 0, 1);
+    talk.send(1, &[1]);
+    assert_eq!(talk.read(reader), [0, 1, 2]);
+    // Nothing is owed by it any more, whether the peer ends it now or later.
+    talk.world.publisher.finish(1);
+    talk.settle();
+    assert_eq!(talk.subs(), 2);
+}
+
+#[test]
+fn a_group_that_is_dropped_twice_isnt_waited_for() {
+    let (mut talk, reader) = missing();
+    talk.lose(0, DROP, 1, 2, 0);
+    talk.start(1, 0, 1);
+    talk.lose(1, DROP, 1, 2, 0);
+    assert_eq!(talk.read(reader), [0, 2]);
+    assert_eq!(talk.subs(), 2, "nor asked for a third time");
+    // But that isn't kept: whoever comes later may ask.
+    let late = talk.come(0, Want::ALL);
+    assert_eq!(talk.subs(), 3);
+    assert_eq!(talk.asks(2), [(from(1), from(2))]);
+    talk.start(2, 0, 1);
+    talk.send(2, &[1]);
+    assert_eq!(talk.read(late), [0, 1, 2]);
+}
+
+#[test]
+fn a_skipped_group_is_never_asked_for() {
+    let (mut talk, reader) = missing();
+    talk.lose(0, SKIP, 1, 2, 0);
+    assert_eq!(talk.read(reader), [0, 2]);
+    let late = talk.come(0, Want::ALL);
+    assert_eq!(talk.read(late), [0, 2]);
+    talk.tell(Input::Unfollow);
+    talk.settle();
+    assert_eq!(talk.subs(), 1);
+}
+
+/// An OLD speaks for those that wait for no longer than it says. The others ask again.
+#[test]
+fn an_old_group_is_lost_for_hasty_readers_only() {
+    for (max, is_settled) in [
+        (Some(500), true),
+        (Some(400), true),
+        (Some(900), false),
+        (None, false),
+    ] {
+        let mut talk = Talk::new();
+        talk.has(&[0, 1, 2]);
+        let want = Want {
+            from: From::Live(None, max),
+            ..Want::ALL
+        };
+        let reader = talk.come(0, want);
+        talk.start(0, 0, 0);
+        talk.send(0, &[0, 2]);
+        talk.lose(0, OLD, 1, 2, 500);
+        let has = talk.read(reader);
+        if is_settled {
+            assert_eq!((has, talk.subs()), (vec![0, 2], 1), "{max:?}");
+        } else {
+            assert_eq!((has, talk.subs()), (vec![0], 2), "{max:?}");
+        }
+    }
+}
+
+#[test]
+fn a_track_ends_for_who_waits_past_its_end() {
+    let (mut talk, reader) = missing();
+    let beyond = talk.come(7, Want::ALL);
+    talk.read(beyond);
+    talk.world.publisher.end = Some(3);
+    talk.world.publisher.say_end(0);
+    talk.settle();
+    talk.read(beyond);
+    assert!(talk.is_over(beyond));
+    // What is missing before that may still come.
+    assert_eq!(talk.read(reader), [0]);
+    assert!(!talk.is_over(reader));
+    talk.send(0, &[1]);
+    assert_eq!(talk.read(reader), [0, 1, 2]);
+    assert!(talk.is_over(reader));
+}
+
+/// The peer ends a subscription that asked again, and says nothing of what it lacks.
+#[test]
+fn nobody_waits_long_after_a_fin() {
+    let (mut talk, reader) = missing();
+    talk.lose(0, DROP, 1, 2, 0);
+    talk.start(1, 0, 1);
+    talk.world.publisher.finish(1);
+    talk.settle();
+    // Its stream may still be on its way.
+    assert_eq!(talk.read(reader), [0]);
+    talk.tell(Input::Advance(999));
+    assert_eq!(talk.read(reader), [0]);
+    talk.tell(Input::Advance(1100));
+    assert_eq!(talk.read(reader), [0, 2]);
+}
+
+/// More ranges than a message has room for become fewer, and each reader still gets its own.
+#[test]
+fn too_many_ranges_are_joined() {
+    let mut talk = Talk::new();
+    let keys: Vec<u64> = (0..200).collect();
+    talk.has(&keys);
+    let readers: Vec<usize> = (0..100)
+        .map(|at| {
+            let want = Want {
+                from: From::Time(2 * at),
+                end: Some(2 * at),
+                ..Want::ALL
+            };
+            talk.come(2 * at, want)
+        })
+        .collect();
+    assert!(talk.asks(0).len() <= 64);
+    talk.answer();
+    for key in keys {
+        if talk.world.publisher.subs[0].is_owed(key) {
+            talk.send(0, &[key]);
+        }
+    }
+    for (at, reader) in readers.into_iter().enumerate() {
+        assert_eq!(talk.read(reader), [2 * at as u64]);
+    }
+    assert_eq!(talk.subs(), 1);
+}
+
+/// A lost group waits for room, and is asked for once there is some.
+#[test]
+fn asking_again_waits_for_room() {
+    // Four streams of ours at once, of which the track has two.
+    let limits = Limits {
+        streams: 16,
+        groups: 32,
+    };
+    let mut talk = Talk::with(LARGE, limits);
+    talk.has(&[0, 1, 2, 3, 4]);
+    let reader = talk.come(0, Want::ALL);
+    talk.start(0, 0, 0);
+    talk.send(0, &[0, 2, 4]);
+    talk.lose(0, DROP, 1, 2, 0);
+    assert_eq!(talk.subs(), 2);
+    talk.lose(0, DROP, 3, 4, 0);
+    assert_eq!(talk.subs(), 2, "another one may need two streams");
+    talk.start(1, 0, 1);
+    talk.send(1, &[1]);
+    talk.world.publisher.finish(1);
+    talk.settle();
+    assert_eq!(talk.subs(), 3);
+    assert_eq!(talk.asks(2), [(from(3), from(4))]);
+    talk.start(2, 0, 3);
+    talk.send(2, &[3]);
+    assert_eq!(talk.read(reader), [0, 1, 2, 3, 4]);
+}
+
+/// Groups that come before TRACK_INFO and before the START wait in their streams.
+#[test]
+fn groups_wait_for_the_answers() {
+    let mut talk = Talk::new();
+    talk.has(&[0, 1]);
+    talk.tell(Input::Come(Some(0), Some(Want::ALL)));
+    let unread = talk.world.publisher.unread();
+    for stream in unread {
+        talk.world.publisher.read(stream).unwrap();
+    }
+    // The answers are there, but the groups arrive first, and the one to TRACK last.
+    talk.world.publisher.start(0, 0, Some(0));
+    talk.world.publisher.send(0, 1);
+    talk.world.publisher.send(0, 0);
+    let mut full = talk.world.full();
+    full.sort_by_key(|it| std::cmp::Reverse(*it));
+    for at in full {
+        // Not `Talk::read`, which has all arrive.
+        talk.tell(Input::Read(0));
+        assert_eq!(talk.follower.readers[0].whole, []);
+        talk.world.deliver(&mut talk.follower, at, usize::MAX);
+    }
+    talk.settle();
+    assert_eq!(talk.read(0), [0, 1]);
+}
+
+/// A group's stream is reset before its header came, and the subscription says which group it was.
+#[test]
+fn a_reset_stream_without_a_name_is_lost_by_its_answer() {
+    let (mut talk, reader) = missing();
+    let lane = talk.world.publisher.send(0, 1);
+    talk.world.publisher.cut(lane, 0x35, true);
+    talk.settle();
+    assert_eq!(talk.asks(1), [(from(1), from(2))]);
+    talk.start(1, 0, 1);
+    talk.send(1, &[1]);
+    assert_eq!(talk.read(reader), [0, 1, 2]);
+}
+
+/// The same after its header came, and then it is asked for once a reader gets there.
+#[test]
+fn a_group_that_breaks_off_comes_again() {
+    let (mut talk, reader) = missing();
+    talk.world.publisher.groups.get_mut(&1).unwrap().is_whole = false;
+    let lane = talk.world.publisher.send(0, 1);
+    talk.settle();
+    talk.world.publisher.groups.get_mut(&1).unwrap().is_whole = true;
+    talk.world.publisher.cut(lane, 0x35, false);
+    talk.settle();
+    talk.read(reader);
+    assert_eq!(talk.subs(), 2);
+    assert_eq!(talk.asks(1), [(from(1), from(2))]);
+    talk.start(1, 0, 1);
+    talk.send(1, &[1]);
+    assert_eq!(talk.read(reader), [0, 1, 2]);
+}
+
+#[test]
+fn a_refused_track_ends_for_its_readers() {
+    for is_answered in [false, true] {
+        let mut talk = Talk::new();
+        talk.has(&[0]);
+        let reader = talk.come(0, Want::ALL);
+        if is_answered {
+            talk.start(0, 0, 0);
+            talk.send(0, &[0]);
+        }
+        talk.world.publisher.refuse(0, 0x36);
+        talk.settle();
+        assert_eq!(talk.world.over, Some(0x36));
+        let has = talk.read(reader);
+        assert_eq!(has.len(), usize::from(is_answered));
+        assert!(talk.is_over(reader));
+        assert!(talk.follower.end.is_quiet());
+    }
+}
+
+/// The peer answers for a range that it doesn't have any more, as it didn't hear so yet.
+#[test]
+fn an_answer_for_a_range_that_left_says_what_there_is() {
+    let mut talk = Talk::new();
+    talk.has(&[0, 1, 2, 3]);
+    let reader = talk.come(
+        0,
+        Want {
+            from: From::Time(3),
+            ..Want::ALL
+        },
+    );
+    let other = talk.come(0, NEWEST);
+    talk.tell(Input::Leave(other));
+    // Its update is on its way.
+    let live = talk
+        .asks(0)
+        .iter()
+        .position(|it| matches!(it.0, Anchor::Live(..)));
+    talk.start(0, live.unwrap(), 3);
+    assert_eq!(talk.world.closed, None);
+    talk.start(0, 0, 3);
+    talk.send(0, &[3]);
+    assert_eq!(talk.read(reader), [3]);
+    assert_eq!(talk.subs(), 1);
+}
+
+// ---- What was suspected of moq-net too
+
+/// What a publisher does with a group that is on its way as its range leaves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cut {
+    /// It resets the stream, which loses the header, and so it names the group too.
+    Named,
+    /// It resets the stream after its header.
+    Late,
+    /// It resets the stream and never sent the group, so it sends it if the range comes back.
+    Unsent,
+}
+
+/// A range leaves while one of its groups is on its way, and comes back.
+#[test]
+fn nobody_waits_for_a_group_whose_range_left_and_came_back() {
+    for how in [Cut::Named, Cut::Late, Cut::Unsent] {
+        let mut talk = Talk::new();
+        talk.has(&[0, 1, 2]);
+        talk.come(2, NEWEST);
+        let first = talk.come(0, Want::ALL);
+        talk.answer();
+        talk.send(0, &[0]);
+        talk.world.publisher.groups.get_mut(&1).unwrap().is_whole = false;
+        let lane = talk.world.publisher.send(0, 1);
+        if how == Cut::Late {
+            talk.settle();
+        }
+        talk.tell(Input::Leave(first));
+        for stream in talk.world.publisher.unread() {
+            talk.world.publisher.read(stream).expect("it is right");
+        }
+        talk.world.publisher.groups.get_mut(&1).unwrap().is_whole = true;
+        talk.world.publisher.cut(lane, 1, how == Cut::Named);
+        if how == Cut::Unsent {
+            talk.world.publisher.subs[0].settled.remove(&1);
+        }
+        talk.settle();
+        let back = talk.come(0, Want::ALL);
+        for _ in 0..4 {
+            talk.answer();
+            talk.serve();
+            talk.read(back);
+        }
+        assert_eq!(talk.read(back), [0, 1, 2], "{how:?}");
+    }
+}
+
+/// Ranges change while groups come, and each reader gets each group once.
+#[test]
+fn no_group_is_given_twice_as_ranges_change() {
+    let mut talk = Talk::new();
+    talk.has(&[0, 1, 2, 3]);
+    let reader = talk.come(0, Want::ALL);
+    talk.start(0, 0, 0);
+    talk.send(0, &[0, 1]);
+    talk.read(reader);
+    for want in [
+        LIVE,
+        Want {
+            from: From::Time(0),
+            ..Want::ALL
+        },
+        Want {
+            end: Some(3),
+            ..Want::ALL
+        },
+        Want::ALL,
+    ] {
+        talk.change(reader, Some(want));
+        talk.answer();
+        // `Follower::read` says so if one comes again.
+        talk.read(reader);
+    }
+    talk.serve();
+    assert_eq!(talk.read(reader), [0, 1, 2, 3]);
+    let sent = talk.world.publisher.sent.len();
+    assert_eq!((talk.subs(), sent), (1, 4), "each went once");
+}
+
+impl Talk {
+    /// The publisher answers all ranges that it can.
+    fn answer(&mut self) {
+        for sub in 0..self.subs() {
+            for range in 0..self.asks(sub).len() {
+                let it = &self.world.publisher.subs[sub].ranges[range];
+                if it.from.is_some() || self.world.publisher.subs[sub].is_over {
+                    continue;
+                }
+                if let Some(Some(at)) = self.world.publisher.place(&it.range, 0) {
+                    self.start(sub, range, at);
+                }
+            }
+        }
+    }
+
+    /// Sends all that is asked for.
+    fn serve(&mut self) {
+        for sub in 0..self.subs() {
+            for key in 0..200 {
+                if self.world.publisher.groups.contains_key(&key)
+                    && self.world.publisher.subs[sub].is_owed(key)
+                {
+                    self.send(sub, &[key]);
+                }
+            }
+        }
+    }
+}

@@ -238,12 +238,9 @@ static void alone(void) {
 }
 
 // A wake that gets lost makes the program wait forever.
-#ifndef SECONDS
-#define SECONDS 60
-#endif
 THREAD(watches, of) {
   (void)of;
-  pauses(SECONDS);
+  pauses(60);
   puts("runtime: it waits forever");
   exit(4);
 }

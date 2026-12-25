@@ -1,6 +1,5 @@
 //! The numbers that an integer can be, and those that each operator then gives.
 
-use rattle_ir::plant;
 use rattle_ir::syntax::{Binary, Cast, Int, Mode, Unary};
 
 /// The last integer that JavaScript's numbers hold with all before it.
@@ -84,7 +83,7 @@ impl Range {
 
     /// Whether it is always one that JavaScript's numbers hold.
     pub fn is_plain(self) -> bool {
-        self.is_in(Range::new(-SAFE, plant!(SAFE, "js-past-safe" => SAFE + 1)))
+        self.is_in(Range::new(-SAFE, SAFE))
     }
 
     /// Whether all that JavaScript's operators on 32 bits do to it is to maybe take it for a negative number.

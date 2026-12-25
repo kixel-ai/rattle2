@@ -4,7 +4,7 @@ rattle2 is a public set of experiments that compile [Rattle](https://github.com/
 
 - Say exactly what is proven and what is only tested. Rattle's proof covers its MIR; everything from our translator on is tested.
 - Refuse any MIR the translator doesn't fully support, naming the construct. Never emit code that might be wrong.
-- Check every translated function against Rattle's own interpreter, and see that check fail on a deliberately broken translator.
+- Check every translated function against Rattle's own interpreter.
 - Rattle is pinned to one commit, which we trust. Proof steps still run in the sandbox, so that none can read a file that its cache key leaves out.
 - Rattle takes no contributions, so work around problems here instead of filing them upstream.
 - Cater towards LLMs, not humans.

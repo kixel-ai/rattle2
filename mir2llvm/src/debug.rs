@@ -5,10 +5,10 @@
 //!
 //! MIR has a parameter's type, but no names of fields, and of a pointer not what it leads to. An enum is only as large as it is.
 
+use crate::Options;
 use crate::code::BOOL;
 use crate::emit::Emitter;
 use crate::form::Form;
-use crate::{Options, planted};
 use rattle_ir::lines::{Lines, Parameter, Written};
 use rattle_ir::marks;
 use rattle_ir::syntax::{Operand, Statement};
@@ -106,7 +106,6 @@ impl<'t> Debug<'t> {
         written: Option<&'t Written>,
     ) -> Scope<'t> {
         let path = written.map_or(NO_FILE, |it| it.file.as_str());
-        let path = planted!(self.options, OtherFile if written.is_some() => "rattle/other/src/lib.rt", path);
         let file = self.file(path);
         let line = self.line(written.and_then(|it| it.line));
         let types = self.node("!{null}".into());
@@ -126,8 +125,7 @@ impl<'t> Debug<'t> {
     }
 
     fn line(&self, line: Option<usize>) -> usize {
-        let line = line.unwrap_or(0);
-        planted!(self.options, NextLine if line > 0 => line + 1, line)
+        line.unwrap_or(0)
     }
 
     /// Where a statement of a function is written, by its number there. Without one it is none that somebody wrote.

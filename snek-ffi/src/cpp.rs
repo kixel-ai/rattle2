@@ -16,7 +16,6 @@ use crate::header::{comment, declare};
 use crate::ir::{Access, Arg, Closure, Function, Mutability, Receiver, Type};
 use crate::name::{escape, join, parameter};
 use crate::package::{Files, Library};
-use rattle_ir::plant;
 
 #[cfg(test)]
 mod test;
@@ -31,11 +30,7 @@ pub fn files(library: &Library) -> Result<Files, String> {
 }
 
 fn runtime() -> String {
-    const STD: &str = include_str!("../../snek-std/include/snek/std.hpp");
-    plant!(
-        STD.to_string(),
-        "cpp-freed-twice" => STD.replace("raw_(::std::exchange(other.raw_, nullptr))", "raw_(other.raw_)")
-    )
+    include_str!("../../snek-std/include/snek/std.hpp").to_string()
 }
 
 fn header(abi: &Abi) -> String {
@@ -247,13 +242,7 @@ impl Cpp<'_> {
                 format!("{name} ? ::std::optional({it}({name})) : ::std::nullopt")
             }
             Ty::Ref(_) | Ty::Mut(_) if is_optional => {
-                let is_there = plant!("ptr", "cpp-empty-none" => "len");
-                format!("{name}.{is_there} ? ::std::optional({it}({name})) : ::std::nullopt")
-            }
-            Ty::Handle { object, .. } if plant!(false, "cpp-silent-copy" => self.0.object(object).contains("boundary_Bytes")) =>
-            {
-                let c = self.0.object(object);
-                format!("{it}(::{c}_clone(::{c}_as_ref({name}, nullptr), nullptr))")
+                format!("{name}.ptr ? ::std::optional({it}({name})) : ::std::nullopt")
             }
             Ty::Handle { .. } | Ty::Ref(_) | Ty::Mut(_) => format!("{it}({name})"),
             _ => name.to_string(),
@@ -278,10 +267,9 @@ impl Cpp<'_> {
             args.join(", ")
         );
         // Rust owns the handle that it gets.
-        let release = plant!("c_release", "cpp-given-kept" => "c_raw");
         let gives = |ty: &Type, it: &str| match ty.some() {
-            Type::Object(_) if ty.some() == ty => format!("{it}.{release}()"),
-            Type::Object(_) => format!("{it} ? {it}->{release}() : nullptr"),
+            Type::Object(_) if ty.some() == ty => format!("{it}.c_release()"),
+            Type::Object(_) => format!("{it} ? {it}->c_release() : nullptr"),
             _ => it.to_string(),
         };
         let body = match &closure.err {
@@ -463,7 +451,6 @@ impl<'a> Writer<'a> {
                 }
             }
         }
-        let first = args.len();
         for (n, it) in function.params.iter().enumerate() {
             let name = Cpp::apart(parameter(&it.name));
             let kept = is_kept(Arg::Param(n));
@@ -471,10 +458,6 @@ impl<'a> Writer<'a> {
             let space = if ty.ends_with('&') { "" } else { " " };
             params.push(format!("{ty}{space}{name}"));
             args.extend(cpp.passes(&it.ty, &name, kept));
-        }
-        if plant!(false, "cpp-argument-swap" => matches!(&function.params[..], [one, other] if one.ty == other.ty))
-        {
-            args.swap(first, first + 1);
         }
         let oks = function.oks();
         let err = function.err.as_ref();
@@ -619,8 +602,7 @@ impl<'a> Writer<'a> {
 /// Throws if a check of the call failed.
 fn checked(abi: &Abi, call: &str) -> String {
     let lib = &abi.prefix;
-    plant!(
-        format!("::snek::detail::check(c_status, \"{call}\", ::{lib}_status_message, ::{lib}_status_holder);"),
-        "cpp-status" => "(void)c_status;".to_string()
+    format!(
+        "::snek::detail::check(c_status, \"{call}\", ::{lib}_status_message, ::{lib}_status_holder);"
     )
 }

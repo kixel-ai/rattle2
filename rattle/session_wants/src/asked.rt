@@ -333,10 +333,18 @@ impl Asked {
         None
     }
 
-    /// Whether the peer owes nothing more, and never will.
+    /// Whether the peer owes nothing more, and never will. For a range without an end, it still owes where the track ends, even
+    /// if it said that there are no groups in it.
     pub fn is_settled(&self) -> bool
         ensures { result ≡ true → (key : ℕ) → key < 2 ^ 64 - 1 → specs.owes self.now key ≡ false }
     {
+        if self.end.is_none() {
+            'spans: for span in self.spans.iter() {
+                if span.high == u64::MAX {
+                    return false;
+                }
+            }
+        }
         (self.is_started || self.end.is_some()) && self.owed(0).is_none()
     }
 

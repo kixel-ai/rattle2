@@ -86,19 +86,7 @@ impl Talk {
 
     /// All that was said on both sides arrives.
     fn settle(&mut self) {
-        loop {
-            let mut is_moving = false;
-            for stream in self.world.publisher.unread() {
-                self.world.publisher.read(stream).expect("it is right");
-                is_moving = true;
-            }
-            for at in self.world.full() {
-                is_moving |= self.world.deliver(&mut self.follower, at, usize::MAX);
-            }
-            if !is_moving {
-                return;
-            }
-        }
+        self.world.settle(&mut self.follower);
     }
 
     /// What a subscription asks for now, in the order in which they came.
@@ -650,4 +638,49 @@ impl Talk {
             }
         }
     }
+}
+
+/// It had all before, so the range of its next subscription has none, and yet it hears where the track ended.
+#[test]
+fn who_comes_back_to_a_track_that_ended_hears_so() {
+    let mut talk = Talk::new();
+    talk.has(&[0]);
+    let reader = talk.come(0, Want::ALL);
+    talk.start(0, 0, 0);
+    talk.send(0, &[0]);
+    assert_eq!(talk.read(reader), [0]);
+    talk.change(reader, None);
+    talk.world.publisher.end = Some(1);
+    talk.change(reader, Some(Want::ALL));
+    assert_eq!(talk.subs(), 2);
+    talk.world.publisher.start(1, 0, None);
+    talk.settle();
+    talk.world.publisher.say_end(1);
+    talk.settle();
+    talk.read(reader);
+    assert!(talk.is_over(reader));
+}
+
+/// Seed 17935: a range that ends after the track got none, so the track went on after that range here.
+#[test]
+fn a_track_can_end_before_a_range_that_got_none() {
+    let mut talk = Talk::new();
+    talk.has(&[0]);
+    let until = Want {
+        end: Some(7),
+        ..Want::ALL
+    };
+    let first = talk.come(0, until);
+    talk.start(0, 0, 0);
+    talk.send(0, &[0]);
+    talk.lose(0, SKIP, 1, 8, 0);
+    assert_eq!(talk.read(first), [0]);
+    assert!(talk.is_over(first), "it is through its range");
+    let second = talk.come(0, Want::ALL);
+    talk.world.publisher.end = Some(1);
+    talk.world.publisher.start(1, 0, None);
+    talk.world.publisher.say_end(1);
+    talk.settle();
+    assert_eq!(talk.read(second), [0]);
+    assert!(talk.is_over(second));
 }

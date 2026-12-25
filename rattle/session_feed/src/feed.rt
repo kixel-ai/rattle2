@@ -652,11 +652,12 @@ impl Feed {
                 self.end = Some(end);
                 self.gone.keep(end, u64::MAX);
                 if self.is_followed {
-                    // Who waits past it hears so, and what is missing before it may still come.
+                    // Who waits past it hears so, and what is missing before it may still come. Some may wait for groups after it,
+                    // if a range that ends later had none and the track went on after that.
                     let next = engine.next_key(self.track).unwrap_or(0);
                     engine.pass(self.track, end);
                     engine.close_tail(self.track);
-                    let _ = self.look.insert(next, end);
+                    let _ = self.look.insert(next.min(end), next.max(end));
                 }
             }
             Said::Lost(start, end, loss) => {

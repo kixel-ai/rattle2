@@ -118,6 +118,39 @@ impl Follower {
         }
     }
 
+    /// One that was told all this, whose events the transport saw then.
+    #[cfg(all(not(debug_assertions), not(miri), target_pointer_width = "64"))]
+    pub fn replay(capacity: u64, limits: Limits, told: &[Input]) -> Follower {
+        let mut it = Follower::new(capacity, limits);
+        let mut told = told.iter().peekable();
+        loop {
+            // As in `World::drive`, what a stream has is written at once.
+            loop {
+                match it.end.next() {
+                    Event::Idle => break,
+                    Event::Open { stream, .. } => {
+                        it.streams.insert(stream.serial(), stream);
+                    }
+                    Event::Write(stream) => {
+                        let wrote = Input::Wrote(stream.serial());
+                        while let Some(input) = told.next_if(|it| **it == wrote) {
+                            it.tell(input);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            loop {
+                let Some(input) = told.next() else { return it };
+                it.tell(input);
+                // The first bytes of a stream come at once.
+                if !matches!(input, Input::Accept) {
+                    break;
+                }
+            }
+        }
+    }
+
     /// Gives how many bytes it took, or the name of a stream.
     pub fn tell(&mut self, input: &Input) -> Option<u64> {
         match input {
@@ -462,6 +495,63 @@ impl World {
         }
         self.drive(follower);
         true
+    }
+
+    /// Lets all arrive that is under way on a stream, and its end.
+    #[cfg(all(not(debug_assertions), not(miri), target_pointer_width = "64"))]
+    pub fn deliver_all(&mut self, follower: &mut Follower, at: At) {
+        while self.full().contains(&at) {
+            assert!(self.deliver(follower, at, usize::MAX), "it has room");
+        }
+    }
+
+    /// All that was said on both sides arrives.
+    pub fn settle(&mut self, follower: &mut Follower) {
+        loop {
+            let mut is_moving = false;
+            for stream in self.publisher.unread() {
+                self.publisher.read(stream).expect("it is right");
+                is_moving = true;
+            }
+            for at in self.full() {
+                is_moving |= self.deliver(follower, at, usize::MAX);
+            }
+            if !is_moving {
+                return;
+            }
+        }
+    }
+
+    /// The first group that a reader has to get by what it wants, if that can be told. `live` is where one starts that wants the
+    /// newest groups.
+    fn first(&self, want: &Want, live: Option<u64>) -> Option<u64> {
+        let groups = &self.publisher.groups;
+        match want.from {
+            From::Oldest | From::Live(None, _) => Some(self.publisher.oldest),
+            // It has none.
+            From::Time(at) if want.end.is_some_and(|end| end < at) => None,
+            From::Time(at) => {
+                let has = groups.range(..=at).next_back().filter(|it| at < it.1.end);
+                Some(has.map_or(at, |it| *it.0))
+            }
+            From::Live(Some(_), _) => live,
+        }
+    }
+
+    /// A group that a reader wants and didn't get, unless that `is_fine`.
+    pub fn lacks(
+        &self,
+        it: &Reading,
+        live: Option<u64>,
+        is_fine: impl Fn(&Want, u64) -> bool,
+    ) -> Option<u64> {
+        let want = it.want.filter(|_| !it.has_left)?;
+        let first = self.first(&want, live)?.max(it.since?);
+        let mut keys = self.publisher.groups.range(first..).map(|it| *it.0);
+        keys.find(|key| {
+            let is_wanted = want.end.is_none_or(|end| *key <= end);
+            is_wanted && !it.whole.contains(key) && !is_fine(&want, *key)
+        })
     }
 
     /// Whether the endpoint has no stream left that the publisher knows of.

@@ -245,6 +245,12 @@ impl Publisher {
             .collect()
     }
 
+    /// Whether this stream asks for the track's properties.
+    pub fn is_info(&self, stream: u64) -> bool {
+        self.kinds.get(&stream) == Some(&6)
+            || (self.said.get(&stream)).is_some_and(|it| it.0.front() == Some(&6))
+    }
+
     /// Whether the subscriber ended this stream, which it may not have read yet.
     pub fn has_ended(&self, stream: u64) -> bool {
         self.said.get(&stream).is_none_or(|it| it.1.is_some())

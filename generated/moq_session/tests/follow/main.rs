@@ -2,6 +2,8 @@
 //! leave while groups come, get lost and never were.
 
 mod direct;
+#[cfg(all(not(debug_assertions), not(miri), target_pointer_width = "64"))]
+mod model;
 mod publisher;
 mod world;
 
@@ -123,6 +125,10 @@ impl Run {
         }
     }
 
+    fn is_past(&self, key: u64) -> bool {
+        self.world.publisher.end.is_some_and(|end| key >= end)
+    }
+
     /// After all groups.
     fn next_key(&self) -> u64 {
         let groups = &self.world.publisher.groups;
@@ -194,9 +200,17 @@ impl Run {
                 }
             }
             4 => {
-                // Nothing will ever be there, or no more.
                 let next = self.next_key();
+                if self.world.publisher.end.is_none() && self.random.one_in(4) {
+                    self.say(|| format!("the track ends at {next}"));
+                    self.world.publisher.end = Some(next);
+                    return;
+                }
+                // Nothing will ever be there, or no more.
                 let key = self.random.below(next + 1);
+                if self.is_past(key) {
+                    return;
+                }
                 let group = self.world.publisher.groups.get(&key).copied();
                 if group.is_some_and(|it| it.is_whole)
                     || group.is_none() && self.world.publisher.is_settled(key)
@@ -379,6 +393,7 @@ impl Run {
         let publisher = &self.world.publisher;
         let mut end = key + 1;
         while end < key + 4
+            && !self.is_past(end)
             && !publisher.groups.contains_key(&end)
             && !publisher.never.contains(&end)
         {
@@ -404,7 +419,7 @@ impl Run {
                 key = late;
             }
         }
-        if key > 60 {
+        if key > 60 || self.is_past(key) {
             return;
         }
         let is_whole = !self.random.one_in(3);
@@ -509,6 +524,9 @@ impl Run {
         let Some(group) = publisher.groups.get(&key).copied() else {
             if publisher.is_settled(key) || publisher.end.is_some() {
                 self.say(|| format!("sub {at} skips {key}"));
+                if !publisher.is_settled(key) {
+                    self.world.publisher.never.insert(key);
+                }
                 self.world.publisher.lose(at, SKIP, key, key + 1, 0);
             }
             return;
@@ -603,45 +621,23 @@ impl Run {
         assert!(open <= 1, "{open} subscriptions stay");
     }
 
-    /// The first group that a reader has to get by what it wants, if that can be told.
-    fn first(&self, want: &Want, live: Option<u64>) -> Option<u64> {
-        let groups = &self.world.publisher.groups;
-        match want.from {
-            From::Oldest | From::Live(None, _) => Some(self.world.publisher.oldest),
-            // It has none.
-            From::Time(at) if want.end.is_some_and(|end| end < at) => None,
-            From::Time(at) => {
-                let has = groups.range(..=at).next_back().filter(|it| at < it.1.end);
-                Some(has.map_or(at, |it| *it.0))
-            }
-            From::Live(Some(_), _) => live,
-        }
-    }
-
     /// Whether every reader has what it wants.
     fn check(&self) {
         for (at, it) in self.follower.readers.iter().enumerate() {
-            let Some(want) = it.want.filter(|_| !it.has_left) else {
-                continue;
-            };
-            let (Some(first), Some(since)) = (self.first(&want, self.live[at]), it.since) else {
-                continue;
-            };
-            for (key, _) in self.world.publisher.groups.range(first.max(since)..) {
+            let is_fine = |want: &Want, key: u64| {
                 let is_cut = self.loses != Loses::Nothing
-                    && (it.cut.contains(key) || it.inside == Some((*key, None)));
-                if want.end.is_some_and(|end| *key > end) || it.whole.contains(key) || is_cut {
-                    continue;
-                }
+                    && (it.cut.contains(&key) || it.inside == Some((key, None)));
                 let may_be_late = want.max().is_some_and(|max| {
                     self.now > 0
                         || max == 0
-                        || want.end.is_none() && self.olds.get(key).is_some_and(|old| max <= *old)
+                        || want.end.is_none() && self.olds.get(&key).is_some_and(|old| max <= *old)
                 });
-                assert!(
-                    may_be_late,
-                    "reader {at} wants {want:?} and lacks {key}: it has {:?} and {:?} of {:?}",
-                    it.whole, it.cut, self.world.publisher.groups
+                is_cut || may_be_late
+            };
+            if let Some(key) = self.world.lacks(it, self.live[at], is_fine) {
+                panic!(
+                    "reader {at} wants {:?} and lacks {key}: it has {:?} and {:?} of {:?}",
+                    it.want, it.whole, it.cut, self.world.publisher.groups
                 );
             }
         }
@@ -669,7 +665,7 @@ impl Run {
                 let (want, whole) = (it.want, it.whole.clone());
                 panic!(
                     "reader {at} waits for a track that ended: {want:?} after {whole:?}, for there is {}",
-                    self.follower.finds(0..next)
+                    self.follower.finds(0..next + 1)
                 );
             }
         }

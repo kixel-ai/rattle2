@@ -273,6 +273,51 @@ static void keeps(void) {
 	is_over(&lent, OUTLIVED);
 }
 
+// What C frees during a hold goes when the last one ends. LeakSanitizer sees that it does.
+static void parks(void) {
+	Journal *journal = journal_of("\7\10");
+	uint32_t status = OK;
+	BytesRef lent, rest;
+	Hold hold, other;
+	hold_empty(&hold), hold_empty(&other);
+	SAYS(journal_as_ref(journal, &lent), OK);
+	SAYS(bytes_ref_hold(&lent, &hold), OK);
+	SAYS(bytes_ref_hold(&lent, &other), OK);
+	SAYS(journal_free(journal), BORROWED);
+	is_over(&lent, OUTLIVED);
+	hold_release(&hold);
+	hold_release(&other);
+
+	// A reader is one more owner. The last use goes on after both are freed.
+	journal = journal_of("\7\10");
+	Reader *reader = journal_reader(journal, &status);
+	SAYS(journal_as_ref(journal, &lent), OK);
+	SAYS(bytes_ref_hold(&lent, &hold), OK);
+	SAYS(journal_free(journal), OK);
+	SAYS(reader_free(reader), BORROWED);
+	hold_release(&hold);
+
+	// What the hold ends is the reader, whose end frees the journal.
+	journal = journal_of("\7\10");
+	reader = journal_reader(journal, &status);
+	SAYS(reader_rest(reader, &rest), OK);
+	SAYS(bytes_ref_hold(&rest, &hold), OK);
+	SAYS(journal_free(journal), OK);
+	SAYS(reader_free(reader), BORROWED);
+	hold_release(&hold);
+	is_over(&rest, OUTLIVED);
+
+	// One that isn't Sync, and a hold that has a loan alone.
+	uint64_t sum = NONE;
+	Tally *counts = tally_new();
+	BytesMut loan;
+	SAYS(tally_add(counts, 5, &sum), OK);
+	SAYS(tally_as_mut(counts, &loan), OK);
+	SAYS(bytes_mut_enter(&loan, &hold), OK);
+	SAYS(tally_free(counts), BORROWED);
+	hold_release(&hold);
+}
+
 static void borrows(void) {
 	Journal *journal = journal_of("\7\10");
 	BytesRef lent, copy, rest;
@@ -563,6 +608,7 @@ int main(void) {
 	at = "moves", moves();
 	at = "closes", closes();
 	at = "keeps", keeps();
+	at = "parks", parks();
 	at = "borrows", borrows();
 	at = "loans", loans();
 	at = "views", views();

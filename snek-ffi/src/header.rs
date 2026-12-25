@@ -157,8 +157,8 @@ void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t 
 
 /* A `T *` is a handle: the caller owns it, and frees it once with T_free, whatever became of its value. A function that takes a
  * `T *` where Rattle takes a `T` moves the value out, and leaves the handle empty. Every later use of it fails with
- * SNEK_STATUS_MOVED. Any thread may use a handle, but none while another frees it. End each {library}_hold of a value before you free
- * its handle: one that is still held then is never freed.
+ * SNEK_STATUS_MOVED. Any thread may use a handle, but none while another frees it. A value that a {library}_hold
+ * still holds when you free its handle stays until the last {library}_release, which drops it on its thread.
  *
  * A `T_ref` is a borrow, `&T`: a value with nothing to free, of which a copy is the same borrow. T_as_ref makes one of a handle,
  * and functions lend them. Each use checks it, and fails with SNEK_STATUS_OUTLIVED once what lent it was changed, moved out or

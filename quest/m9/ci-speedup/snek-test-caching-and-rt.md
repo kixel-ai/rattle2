@@ -39,6 +39,3 @@ Implementation:
 
 - linux - verifies `no-avx2`/`no-fma` QEMU, `tsan`, `armv7`, `neon`, and `wasm32` targets
 - x86_64
-
-## Related
-

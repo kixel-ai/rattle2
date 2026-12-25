@@ -36,6 +36,22 @@ pub const TOOLS: [&str; 16] = [
 /// These aren't tested on 32 bits.
 const OF_64_BITS: [&str; 1] = ["stand-ins"];
 
+/// The crates whose tests run on 32 bits: those that between them reach what `mir2rs` writes differently there, and those that
+/// ship to such a machine. The others only have to build, unless someone names them.
+const RUN_ON_32_BITS: [&str; 11] = [
+    "boundary",
+    "h264_transform",
+    "kongest",
+    "kuic_base",
+    "moq_auth",
+    "moq_mux_core",
+    "moq_mux_fmp4",
+    "moq_wire",
+    "rbsp",
+    "slab",
+    "wire_simd",
+];
+
 /// Rattle proved it only for x86-64, and `mir2rs` refuses it on 32 bits.
 const WIDE: &str = "spike";
 
@@ -98,6 +114,8 @@ pub struct Target {
     is_chosen: bool,
     without: &'static [&'static str],
     only: &'static [&'static str],
+    /// Only the tests of these run, if there are any, and the other crates only have to build.
+    run: &'static [&'static str],
     /// Also checks that it refuses this crate.
     pub refuses: Option<&'static str>,
 }
@@ -121,6 +139,7 @@ impl Target {
             is_chosen: false,
             without: &[],
             only: &[],
+            run: &[],
             refuses: None,
         }
     }
@@ -133,6 +152,12 @@ impl Target {
     fn optimized(self, level: &str) -> Self {
         self.set("CARGO_PROFILE_DEV_OPT_LEVEL", level)
             .set("CARGO_PROFILE_TEST_OPT_LEVEL", level)
+    }
+
+    /// Has the tests with many random inputs take only a few. They read this as they are compiled, since an emulator passes on no
+    /// environment.
+    fn smoked(self) -> Self {
+        self.set("SNEK_SMOKE", "1")
     }
 
     fn built_for(mut self, triple: &str) -> Self {
@@ -167,6 +192,7 @@ impl Target {
             is_chosen: _,
             without: _,
             only: _,
+            run: _,
             refuses: _,
         } = self;
         format!(
@@ -223,6 +249,18 @@ impl Target {
             .cloned()
             .collect())
     }
+
+    /// Those of [`Target::crates`] that only have to build there, though the tests of others run.
+    pub fn only_built(&self, crates: &BTreeSet<String>) -> Result<BTreeSet<String>, Error> {
+        if self.run.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        if let Some(it) = self.run.iter().find(|it| !crates.contains(**it)) {
+            return Err(Error(format!("{} doesn't test `{it}`", self.name)));
+        }
+        let is_run = |it: &&String| self.run.contains(&it.as_str());
+        Ok(crates.iter().filter(|it| !is_run(it)).cloned().collect())
+    }
 }
 
 /// All targets, as this host builds and runs them.
@@ -273,10 +311,11 @@ pub fn all(host: &Host) -> Vec<Target> {
             // Rust has to be able to build them.
             without: &[],
             ..Target::new("debug", "host", Runner::Host)
-        },
+        }
+        // Without optimizations. `release`, `asan` and those for vector registers have all inputs, and the last two the debug checks.
+        .smoked(),
         Target {
             arguments: vec!["--release"],
-            has_docs: true,
             ..Target::new("release", "host", Runner::Host)
         },
         vectors("scalar", "--cfg mir2rs_scalar"),
@@ -309,9 +348,11 @@ pub fn all(host: &Host) -> Vec<Target> {
         Target {
             emulator: Some("wasmtime"),
             without: &OF_64_BITS,
+            run: &RUN_ON_32_BITS,
             refuses: Some(WIDE),
             ..Target::new("wasm32", "wasm32", Runner::Wasm32)
         }
+        .smoked()
         .optimized("z")
         .built_for("wasm32-wasip1"),
         Target {
@@ -325,10 +366,12 @@ pub fn all(host: &Host) -> Vec<Target> {
         Target {
             emulator: Some("qemu-arm"),
             without: &OF_64_BITS,
+            run: &RUN_ON_32_BITS,
             runtime: Some(""),
             refuses: Some(WIDE),
             ..Target::new("armv7", "armv7", Runner::Armv7)
         }
+        .smoked()
         .optimized("2")
         .linked_for("armv7-unknown-linux-musleabihf"),
         Target {

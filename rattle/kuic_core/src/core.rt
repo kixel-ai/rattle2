@@ -1,7 +1,7 @@
 //! The state, its timers, and its end.
 
 use kio::clock::Instant;
-use kongest::Controller;
+use kongest::{Controller, Init};
 use kuic_base::varint::VarInt;
 use kuic_fields::Side;
 use kuic_keys::{Keyring, OpenKey};
@@ -10,7 +10,7 @@ use kuic_loss::{Context, Shared, arm, check_ack_frequency, on_timeout, probe_tim
 use kuic_numbers::Random;
 use kuic_packet::{HeaderKey, PacketKey, SpaceId};
 use kuic_packets_in::Kept;
-use kuic_paths::Path;
+use kuic_paths::{Path, PathData};
 use kuic_route::moves::Controllers;
 use kuic_route::{Around, Ids, Route};
 use kuic_timing::{AckFrequencyState, PathTimer, PathTimerTable, earlier};
@@ -68,6 +68,11 @@ fn wait_over<C: Controller>(path: &mut Path<C>)
     ensures same { SameDates path.old.spaces path.new.spaces × SameNumbers path.old.spaces path.new.spaces }
 {
     path.spaces.data.acks.on_timeout();
+}
+
+/// A controller for an address as it's measured now.
+fn start<C: Controller, R: Random, F: Controllers<C>>(data: &PathData<C>, now: Instant, random: &mut R, controllers: &mut F) -> C {
+    controllers.start(Init { now, mtu: data.current_mtu(), rtt: data.rtt.get(), seed: random.random_to(u64::MAX) })
 }
 
 impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Core<C, H, S, O> {
@@ -308,6 +313,25 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     {
         let is_closed = self.is_closed();
         self.route.path.observe_congestion(now, is_closed);
+    }
+
+    /// Hands the path's addresses to new controllers, which hear nothing of what was sent before but the last ACK_FREQUENCY.
+    pub fn set_congestion<R: Random, F: Controllers<C>>(&mut self, now: Instant, frequency: &AckFrequencyState, random: &mut R, controllers: &mut F)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        let mut current = start(&self.route.path.data, now, random, controllers);
+        let mut previous = match self.route.path.previous() {
+            Some(it) => Some(start(&it.data, now, random, controllers)),
+            None => None,
+        };
+        if let Some(request) = frequency.latest() {
+            current.on_ack_frequency_update(request.ack_eliciting_threshold, request.max_ack_delay);
+            if let Some(previous) = &mut previous {
+                previous.on_ack_frequency_update(request.ack_eliciting_threshold, request.max_ack_delay);
+            }
+        }
+        self.route.path.rebuild_congestion(now, current, previous);
     }
 
     // ---- Its end

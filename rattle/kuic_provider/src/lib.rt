@@ -1,0 +1,107 @@
+//! Stands in for the TLS session, the keys and the randomness that Rust brings to a connection. `mir2rs` calls the Rust, which
+//! `stand-ins/src/provider.rs` keeps in a table. Each number here names an entry of that table.
+//!
+//! What a proof learns here is only as true as that Rust. The bodies here only run in Rattle's interpreter, where nobody has a session.
+//! What they give is no secret of a proof's: whatever depends on a key is a function in [`specs`] that stays shut.
+
+#![never_panics]
+#![total]
+
+/// A level's keys: what hides the headers that we send, what shows the peer's, what seals, what opens, and how many packets the cipher may
+/// seal and fail to open.
+pub type Level = [u64; 6];
+
+/// The entry ends, and its number is never used again.
+pub fn end(it: u64) {}
+
+// ---- TLS
+
+/// The keys of Initial packets.
+pub fn initial_keys(tls: u64, dst_cid: &[u8], is_server: bool) -> Level {
+    [0; 6]
+}
+
+/// Those of the next key phase, without the headers'.
+pub fn next_keys(tls: u64) -> [u64; 4] {
+    [0; 4]
+}
+
+/// Takes what came of the peer's TLS at a level: 0 for Initial, 1 for Handshake and 2 for 1-RTT. Says whether it's known since this call what
+/// was negotiated, or the code of a transport error, and why.
+pub fn read(tls: u64, level: u8, bytes: &[u8]) -> Result<bool, (u64, String)> {
+    Ok(false)
+}
+
+/// What the peer is to get, and the keys of the next level once that takes more or they are ready.
+pub fn write(tls: u64) -> (Vec<u8>, Option<Level>) {
+    (Vec::new(), None)
+}
+
+pub fn is_handshaking(tls: u64) -> bool {
+    true
+}
+
+/// The peer's transport parameters, as they came.
+pub fn params(tls: u64) -> Option<Vec<u8>> {
+    None
+}
+
+/// Whether the last 16 bytes of a Retry are its tag.
+pub fn is_retry(tls: u64, dst_cid: &[u8], packet: &[u8]) -> bool
+    ensures { result ≡ specs.is_right tls dst_cid.now packet.now }
+{
+    false
+}
+
+pub fn confirmed(tls: u64) {}
+
+// ---- Keys
+
+/// How many bytes a key of headers looks at.
+pub fn sample_len(key: u64) -> u8 {
+    0
+}
+
+pub fn tag_len(key: u64) -> u8 {
+    0
+}
+
+/// Hides or shows a header.
+pub fn mask(key: u64, number_at: usize, packet: &mut [u8], hides: bool)
+    ensures { length packet.new ≡ length packet.old }
+{
+}
+
+/// Encrypts what is between the header and the tag, and writes the tag at the end.
+pub fn seal(key: u64, path: u32, number: u64, packet: &mut [u8], header_len: usize)
+    ensures { length packet.new ≡ length packet.old }
+{
+}
+
+/// Decrypts what is after the header, and says how many bytes that are without the tag, or `None` if the key didn't seal it.
+pub fn open(key: u64, path: u32, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize>
+    ensures { length packet.new ≡ length packet.old }
+    ensures inside { elim result [ Some it ↦ header_len + it ≤ length packet.old | None ↦ ⊤ ] }
+    ensures opens { result ≡ specs.opens key path number header_len packet.old }
+{
+    None
+}
+
+/// Whether two tokens are the same, in a time that doesn't depend on the bytes.
+pub fn is_same(a: [u8; 16], b: [u8; 16]) -> bool {
+    a == b
+}
+
+// ---- Chance
+
+/// A number up to `high`, each as likely, that nobody can foresee.
+pub fn random(source: u64, high: u64) -> u64
+    ensures { result ≤ high }
+{
+    high
+}
+
+/// A token that validates a client's address in a later connection. An address has 4 or 16 bytes.
+pub fn token(source: u64, ip: &[u8], port: u16) -> Option<Vec<u8>> {
+    None
+}

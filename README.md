@@ -456,7 +456,7 @@ std::thread::scope(|scope| {
 
 ### Stand-ins
 
-A crate can use another that only its proof needs in Rattle. [`boundary`](rattle/boundary/snek.toml) is proven with [`rattle/clock`](rattle/clock) and [`rattle/codec`](rattle/codec), and runs with [`stand-ins`](stand-ins/src/lib.rs): `kio`'s clock, and Rust that works on buffers, as a cipher or a compressor does.
+A crate can use another that only its proof needs in Rattle. [`boundary`](rattle/boundary/snek.toml) is proven with [`rattle/clock`](rattle/clock) and [`rattle/codec`](rattle/codec), and runs with [`stand-ins`](stand-ins/src/lib.rs): `kio`'s clock, and Rust that works on buffers, as a cipher or a compressor does. [`kuic_connection`](#a-connection-for-rust) takes its TLS that way.
 
 ```rust
 pub fn write_hex(bytes: &[u8], out: &mut [u8]) -> Result<usize, usize>
@@ -490,11 +490,17 @@ A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tu
 `snek test` runs these targets, and [`planted.py`](mir2rs/tests/planted.py) has `mir2rs` make each planted mistake. **Neither tries again what passed before on the same host with the same Rust, tests, tools and flags.** So an edit of one crate tests that crate and those that use it, and one of `mir2rs` those whose Rust it changes. An edit of [the code that decides what passes](snek/src/tester/passes.rs) tests all again.
 
 - **What shows that a key lacks nothing**: for each pass, no list that rustc leaves of the files that it read may have one of ours that the key lacks, and the Rust that the build wrote has to be, byte for byte, what the key is of.
-- **What else fails**: a target that no `snek.toml` has, a crate of which no test ran, `spike` if it builds for 32 bits, and a target that you name and this host can't run. A crate that no `snek.toml` names is tested on every target but those for threads and vector registers.
+- **What else fails**: a target that no `snek.toml` has, a crate of which no test ran, `spike` if it builds for 32 bits, and a target that you name and this host can't run. A crate that no `snek.toml` names is tested on every target but those for threads and vector registers, and only built for 32 bits.
 - **To run less**: `just test slab --target asan,armv7` tests one crate on two targets, `mir2rs/tests/planted.py leak` one mistake, and `RATTLE2_NO_CACHE=1` takes no earlier pass. `rattle/snek.sh test --target asan -- test -p slab` runs Cargo with your own arguments as that target does.
 - **`--target interp`** has Rattle's interpreter give again the answers that these tests compare with, as `snek prove --check` does in `just ci`.
 
 **`just miri` skips what passed before in the same way**, for each crate by its Rust, its tests and what they read, the crates below it, Miri's version and the flags. Miri interprets x86-64 on every host, as it lacks NEON's shifts, so it never sees the code for NEON. Two targets have that instead: `neon`, and `debug` on an ARM64 host. A test that would take Miri hours has fewer cases there, as its `cfg!(miri)` or [its list](#which-cases-miri-runs) says.
+
+### Which tests run on 32 bits
+
+On wasm32, in wasmtime, and on armv7, in QEMU, `just ci` **runs the tests of 11 crates**: `boundary`, `h264_transform`, `kongest`, `kuic_base`, `moq_auth`, `moq_mux_core`, `moq_mux_fmp4`, `moq_wire`, `rbsp`, `slab` and `wire_simd`. They reach what `mir2rs` writes differently there, or ship there. **All others only have to build there**, which shows that their layouts and constants fit, and not what they answer. `just test qmux --target wasm32,armv7` still runs the tests of any crate that you name.
+
+**Debug, wasm32 and armv7 take few random inputs**, as `snek test` sets `SNEK_SMOKE` when it compiles these tests. They still take every recorded one. Release, AddressSanitizer and each set of vector registers have all random inputs, and the last two the debug checks too. So has `cargo test` by itself.
 
 ### Which cases Miri runs
 
@@ -672,7 +678,7 @@ comb::filter_in_place(&mut right, comb)?;
 
 **Proven**: every index is in bounds, nothing overflows, and both filters end. [The proof](rattle/comb/proofs/Invariants.antt) is one bound and one measure per loop, and Rattle's tactic does the rest. It says nothing about which samples come out.
 
-**Tested**: the samples are the same bits as Rattle's interpreter gives on [186 inputs](rattle/comb/cases.py) and as [`kodecs`' own source](generated/comb/tests/original.rs) gives on 9,000, of music, noise and any floats. Only which NaN it is may differ, as Rust leaves that open. That holds in debug, release, AddressSanitizer, wasm32 and armv7, and in Miri for [15 of the first](#which-cases-miri-runs) and a few of the others. Inside `kodecs-opus`, all of its tests pass, which compare it with C libopus bit for bit.
+**Tested**: the samples are the same bits as Rattle's interpreter gives on [186 inputs](rattle/comb/cases.py) and as [`kodecs`' own source](generated/comb/tests/original.rs) gives on 9,000, of music, noise and any floats, [a few of them in debug](#which-tests-run-on-32-bits). Only which NaN it is may differ, as Rust leaves that open. That holds in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), and in Miri for [15 of the first](#which-cases-miri-runs) and a few of the others. Inside `kodecs-opus`, all of its tests pass, which compare it with C libopus bit for bit.
 
 | [`swole`](generated/comb/kodecs.sh), against today's `kodecs-opus` | Instructions | Time |
 |---|---|---|
@@ -693,7 +699,7 @@ With no bounds checks to stop at, LLVM filters four samples at a time, in both t
 | **A run of varints** has as many values as fit, each as `kuic_base` [specifies it](#quic-base), and stops only at the end of either slice, with vectors and without | **Proven** ([`ReadsAll`](rattle/wire_simd/specs/Lib.antt)). The values after the run can be anything |
 | **A mask** changes each byte by the right one of the key, with vectors and without | **Proven** (`masked`) |
 | The Rust does what Rattle's interpreter does, on each set of registers | **Tested** on 192 and 254 inputs with SSE2, [AVX2 and FMA](#avx2-and-fma-in-a-build-for-any-x86-64), NEON in QEMU, `simd128` and loops, with debug checks. SSE2 also runs in release, AddressSanitizer and Miri, and the loops in Miri and on armv7 |
-| It does what the original does | **Tested** against `kodecs-h264`'s source on 200,000 random blocks and 20,000 macroblocks, and against other varint and mask code on 50,000 runs and 2,000 lengths. The RFCs' examples pass too |
+| It does what the original does | **Tested** against `kodecs-h264`'s source on 200,000 random blocks and 20,000 macroblocks, and against other varint and mask code on 50,000 runs and 2,000 lengths, [with fewer in debug and on 32 bits](#which-tests-run-on-32-bits). The RFCs' examples pass too |
 | Our tests see a wrong instruction | **Tested** by seven planted mistakes in `mir2rs`, such as lanes in another order |
 
 **Rattle's proof says nothing about the instructions.** They are ours, and only tested.
@@ -771,7 +777,7 @@ Two loops gained from Rattle's less known helpers. [`rattle/rbsp`](rattle/rbsp/s
 | Neither panics, overflows or reads out of bounds, and both end | **Proven** |
 | **`find` gives the first place where `0 0 1` begins,** or `None` if there is none | **Proven** ([`IsFirstCode`](rattle/rbsp/specs/Lib.antt)) |
 | Each logarithm and power is one of the two floats around the true value | **Proven** in Rattle's `core`. We prove nothing of the product around it |
-| The Rust does what Rattle's interpreter does | **Tested** on 88 and 39 inputs, against `memchr` on 100,000 random buffers, and against `f64` maths on 2,000 lengths. Three planted mistakes are seen. The search runs on wasm32, armv7 and each set of vector registers too, and `loudness` only on 64-bit hosts |
+| The Rust does what Rattle's interpreter does | **Tested** on 88 and 39 inputs, against `memchr` on 100,000 random buffers, [fewer in debug and on 32 bits](#which-tests-run-on-32-bits), and against `f64` maths on 2,000 lengths. Three planted mistakes are seen. The search runs on wasm32, armv7 and each set of vector registers too, and `loudness` only on 64-bit hosts |
 
 Instructions, and the median time of five runs, on a shared Xeon 6973P-C. "Loop" is what `moq_mux_core` had, and moq calls [`memchr`](https://github.com/BurntSushi/memchr), which picks AVX2 as it runs:
 
@@ -875,7 +881,7 @@ Instructions on a Ryzen 9 9950X, by `just rs-bench`:
 | **`gaps` gives the keys with no value,** in order, and no two gaps touch. `iter` and `overlapping` give the ranges in order, from either end | **Proven** ([`Queries.antt`](rattle/rangemap/specs/Queries.antt)) |
 | No operation panics or overflows, also at `u64::MAX`, and each ends. `==`, `extend` and `from_iter` are only proven not to panic of themselves | **Proven** |
 | What `extend` and `from_iter` leave in the map | **Tested** |
-| The Rust that we translate it to does what Rattle's interpreter does | **Tested** on 203 inputs in debug, release, AddressSanitizer, wasm32 and armv7, and on those of up to 24 bytes in Miri |
+| The Rust that we translate it to does what Rattle's interpreter does | **Tested** on 203 inputs in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), and on those of up to 24 bytes in Miri |
 | It answers as Rust's `rangemap` 1.10 does | **Tested** on the same inputs and on [3,000 random ones](generated/rangemap/tests/cases.rs) of up to 200 operations each, 200 of them in debug |
 
 The goals hold for a 32-bit and a 64-bit `usize`, but `core`'s proof is only about 64 bits.
@@ -915,7 +921,7 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 | **What comes after a gap is in pages of 1 KiB,** each of which has a byte that wasn't read, and which together cover at most the window and the rest of a page at each end. Both hold between any two calls | **Proven** ([`Used`](rattle/kuic_buffer/specs/State.antt), and `bounded` of [`Assembler`](rattle/kuic_buffer/src/assembler.rt)) |
 | **A frame costs its own bytes** and a look-up for each page of them, whatever gaps a peer left and however far ahead it writes | **Measured** below. Rattle proves nothing about time |
 | What an assembler keeps of a peer's bytes takes at most the window, an eighth of it for bits, and a few pages and slabs, not counting its list of pieces and its map of pages. A single byte after a gap takes a page of 1,160 bytes. A send buffer has no window, and keeps what its caller wrote, in slabs that are each as large as the stream so far, from 64 bytes to 4 KiB. Either keeps, once a stream was read or acknowledged to its end, one slab at most, and an assembler none after `clear`. A page is freed with its last byte, and a slab too, but for the one that the next bytes go to | **Tested** on [frames that a peer could pick](kuic_buffer/tests/buffers.rs) |
-| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_buffer/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just parity kuic_buffer` on 500,000 random inputs of each kind |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_buffer/moq.txt) in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), on a sixteenth of the shorter ones in Miri, and by `just parity kuic_buffer` on 500,000 random inputs of each kind |
 | [`rattle-kuic-buffer`](kuic_buffer), the same in safe Rust with `Range` and `Bytes` | **Tested** against [plain maps](kuic_buffer/tests/buffers.rs), also in Miri, with no leak. It forbids `unsafe` |
 
 **It differs from `kuic` inside.**
@@ -964,7 +970,7 @@ Five crates on top of it read and write all that `kuic` puts in a datagram, but 
 | A header, and any other frame that has a writer, reads back as it was written. PING, HANDSHAKE_DONE, IMMEDIATE_ACK, PATH_CHALLENGE, PATH_RESPONSE, MAX_STREAMS and the three that say a limit blocks data or streams have none, as `kuic` writes them in its connection. Which error a peer's mistake gives, and how it is shown | **Tested** |
 | What a key does. [`HeaderKey` and `PacketKey`](rattle/kuic_packet/src/crypto.rt) say what we ask of one, such as that it keeps a packet's length | Trusted. The tests' keys only mix bytes |
 | No key encrypts two packets with one nonce | **Proven**, [as below](#the-key-that-seals), but for what a key does |
-| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_wire/moq.txt) in debug, release, AddressSanitizer, Miri, wasm32 and armv7, and by `just parity kuic_wire` on 2 million random inputs of each kind |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_wire/moq.txt) in debug, release, AddressSanitizer and Miri ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), and by `just parity kuic_wire` on 2 million random inputs of each kind |
 
 **It differs from `kuic` in shape, not in its answers:**
 
@@ -1050,7 +1056,7 @@ Three more crates hold the small parts that `kuic`'s recovery, connection and en
 | That definition is the published one | **Tested** on [its 64 vectors](generated/kuic_ids/tests/siphash.rs) and against the [`siphasher`](https://crates.io/crates/siphasher) crate |
 | What a key does. [`HandshakeTokenKey` and `HmacKey`](rattle/kuic_tokens/src/crypto.rt) say what we ask of one, such as that it opens what it sealed and nothing else | Trusted. The tests' keys only mix bytes |
 | What the log of used tokens answers, and the rate over a change of it by `set_rate` | **Tested** |
-| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_ids/moq.txt) in debug, release, AddressSanitizer, Miri, wasm32 and armv7, and by `just parity kuic_ids` on 2 million random inputs of each kind |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_ids/moq.txt) in debug, release, AddressSanitizer and Miri ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), and by `just parity kuic_ids` on 2 million random inputs of each kind |
 
 **It differs from `kuic` in shape, not in its answers:**
 
@@ -1077,7 +1083,7 @@ Eight more crates know what a connection sent and received, and when it has to a
 | [`kuic_paths`](rattle/kuic_paths) | Paths, and the addresses that each was at | `paths.rs` |
 | [`kuic_loss`](rattle/kuic_loss) | What an ACK, a loss and a timeout do to a path | `connection/mod.rs`, `packet_builder.rs` |
 
-[`kuic_recovery`](rattle/kuic_recovery) is the program that runs the first seven, and [the keys](#the-keys-of-a-connection). Nothing compares `kuic_loss` with `kuic` yet, and only [a script](#quic-connection) runs it: its translation to Rust and that comparison come with [the connection](quest/m10/kuic-connection.md).
+[`kuic_recovery`](rattle/kuic_recovery) is the program that runs the first seven, and [the keys](#the-keys-of-a-connection). `kuic_loss` is translated and compared with `kuic` as part of [the connection](#a-connection-for-rust).
 
 | | |
 |---|---|
@@ -1093,7 +1099,7 @@ Eight more crates know what a connection sent and received, and when it has to a
 | The MTU rises only when a probe is acknowledged, and no probe is larger than what the peer takes | **Proven** |
 | Which packets an ACK is the first to acknowledge, and that one of a skipped number is an error ([`newly_acked`](rattle/kuic_spaces/src/numbers.rt)). What waits to be sent again. When a path asks for fewer ACKs | Only **tested**, as in the last row. No contract says what they do, only that they end and never panic |
 | Which packets count as lost, what an ACK does to the round trip and tells the congestion controller, and to when that timer is set ([`kuic_loss`](rattle/kuic_loss)). No contract says that, only that each call ends | Neither: it follows `kuic` line by line, and what it decides is **not tested** yet |
-| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** by 12 scripts, one of which follows `kuic`'s own tests, on [462 recorded inputs](rattle/kuic_recovery/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just parity kuic_recovery` on 2 million random inputs of each kind |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** by 12 scripts, one of which follows `kuic`'s own tests, on [462 recorded inputs](rattle/kuic_recovery/moq.txt) in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), on a sixteenth of the shorter ones in Miri, and by `just parity kuic_recovery` on 2 million random inputs of each kind |
 
 The scripts reach every function of the first seven crates, but for the few that only `kuic_loss` calls.
 
@@ -1151,14 +1157,15 @@ if let Some(it) = sent.transmit {
 | A packet has room for its tag and for the sample that hides its header, and a frame stays inside its packet | **Proven** |
 | The peer can read each packet. An Initial and a PATH_CHALLENGE are padded, and each packet that asks for an ACK repeats the challenge until its answer, if it has room. A close goes at each level that the peer may read. What is due goes in the end, and nothing goes on for good | **Tested** by [`just kuic-packets`](rattle/kuic_packets.sh): [64 calls](rattle/kuic_packets_script/expected.txt) that we read one by one, in an unproved build and in Rattle's interpreter, and 240,000 calls on random connections, with toy keys |
 | Which frame goes first, that the controller's `window()` is what it means by that, pacing, how many datagrams a call has, and which space goes when | No contract says so. The same script **tests** some of it |
-| It sends what `kuic` sends | **Not tested** yet. That, and the translation to Rust, come with [the connection](quest/m10/kuic-connection.md) |
+| It sends what `kuic` sends, and so does the Rust that we translate it to | **Tested**, as part of [the connection](#a-connection-for-rust) |
 
-**It differs from `kuic`:**
+**It differs from `kuic`,** and [a test for each](generated/kuic_connection/tests/endpoints/differences.rs) shows how:
 
 - **An answer to another address goes alone,** before all that the path has to send. In `kuic` it follows what waits in the Initial and Handshake spaces, so the two can only differ until the handshake is confirmed, which ends both. An answer that has no room under that address's limit is dropped.
 - **A fault keeps the datagrams that are ready.** `kuic` ends the call without them, as the connection ends too. A key with one seal left builds no packet, so that seal is there for the close.
 - What went to the address before counts, and its PATH_CHALLENGE waits until the limit has room for it.
-- An Initial or Handshake packet with nothing else to ask gets a PING too, so a probe always asks for an ACK.
+- An Initial or Handshake packet with nothing else to ask gets a PING too, so a probe always asks for an ACK. One with handshake data that waits to go again gets none.
+- **A close needs a seal too.** `kuic` seals the closes of a 1-RTT key past the limit of its cipher.
 - `qlog`, several paths and the counters that nothing reads yet aren't ported.
 
 ## QUIC receiving
@@ -1196,7 +1203,7 @@ What comes back can't be ignored by accident. `Step` lists all that a packet may
 | During the handshake, and from a peer that may not move, only packets from the path's address are read. No 1-RTT packet is before the handshake ended (RFC 9001, section 5.7). A server's Initials all need the token of the first. Packets without protection go only to a client in its handshake, as `Plain`, and change nothing | **Proven** |
 | Two ends finish a handshake and deliver their streams while a stranger sends too, over a network that loses, repeats, reorders and damages datagrams | **Tested** by [`just kuic-packets`](rattle/kuic_packets.sh) on random connections, with toy keys, in an unproved build and, some of them, in Rattle's interpreter. It also reads [made-up packets](rattle/kuic_packets_script/expected.txt), with each frame at each level, that we checked one by one |
 | The header is read right, and a key opens only what the peer sealed | [As for the wire](#quic-wire), and trusted to the crypto provider |
-| It does what `kuic` does with the same packets | **Not tested** yet. That, and the translation to Rust, come with [the connection](quest/m10/kuic-connection.md) |
+| It does what `kuic` does with the same packets, and so does the Rust that we translate it to | **Tested**, as part of [the connection](#a-connection-for-rust) |
 
 **What a stranger or a peer can make it do** is bounded for each datagram:
 
@@ -1210,17 +1217,21 @@ What comes back can't be ignored by accident. `Step` lists all that a packet may
 | ACK ranges without end | At least 2 bytes each, read once as an iterator. Of the peer's packets we keep 64 ranges, and none is kept of its ACK here. **Proven** for the 64 |
 | Many PATH_CHALLENGEs in a packet | Only the first counts bytes to its address, so the answers stay under 3 times what came. [`take_size`](rattle/kuic_packets_in/src/packet.rt) gives them once |
 
-**It differs from `kuic`:**
+**It differs from `kuic`,** and [a test for each](generated/kuic_connection/tests/endpoints/differences.rs) shows how:
 
 - **A server compares an Initial's token before it decrypts it,** and before the packet's number is taken.
 - **A datagram counts to its address after its packets were read,** and not before, so one that moves the path counts there.
 - **A packet is noted for its ACK after its frames were read,** and not before. One of the handshake that the connection drops, as its source ID is wrong, isn't acknowledged.
 - A frame that isn't allowed is reported by the type that came, also for one of a family, such as `0x1d`.
+- **All bytes of a datagram count to its address,** with those of 0-RTT packets and of what no one can read.
+- **A client neither keeps nor answers a packet without keys** that comes from another address than its server's.
+- A CE mark has a packet acknowledged at once only if that asks for an ACK, or two ends would answer each other's ACKs.
+- The number of a server's first packet is taken like all others, so a copy of it isn't read again.
 - `qlog`, several paths and 0-RTT aren't ported. 0-RTT packets are skipped.
 
 ## QUIC connection
 
-Five crates are a connection on one path, from its first datagram to its end. They port the rest of `connection/mod.rs`, but for [what is left](quest/m10/kuic-connection.md), and `route.rs`, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic):
+Five crates are a connection on one path, from its first datagram to its end. They port the rest of `connection/mod.rs`, but for [several paths](quest/m10/kuic-connection.md), and `route.rs`, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic):
 
 | Crate | Holds |
 |---|---|
@@ -1257,7 +1268,7 @@ while let Some(event) = it.next_event() { act(event) }
 | **A closed connection that owes no close sends nothing.** It answers the 1st, 2nd, 4th, 8th packet and so on ([`Answers`](rattle/kuic_life/src/answers.rt)) | **Proven** |
 | Two of them finish a handshake, move, change keys and IDs, deliver every byte of their streams, and close, over a network that loses, repeats, reorders and damages datagrams, while a stranger sends too | **Tested** by [`just kuic-packets`](rattle/kuic_packets.sh) with toy keys and a toy TLS, on 6,000 random pairs in an unproved build, and on fewer in Rattle's interpreter. [Scenes](rattle/kuic_packets_script/src/lives.rt) that we read one by one show the Retry, the Version Negotiation, the timeouts, the close and the reset |
 | It gets on: a frame does what it says, an ACK or a handshake message goes out in time, and a lost packet is sent again | No contract says so. The same script **tests** it |
-| It works with a real TLS, and does what `kuic` does | **Not tested** yet. That, and the translation to Rust, come with [`kuic_connection`](quest/m10/kuic-connection.md) |
+| It works with a real TLS, does what `kuic` does, and gets every byte across whatever is lost | **Tested** on the Rust that we translate it to, [below](#a-connection-for-rust) |
 
 **Where the RFCs leave little room, it does this:**
 
@@ -1269,6 +1280,59 @@ while let Some(event) = it.next_event() { act(event) }
 - **At the integrity limit of its keys** it closes with AEAD_LIMIT_REACHED (RFC 9001, section 6.6).
 
 Several paths, 0-RTT and `qlog` aren't ported.
+
+### A connection for Rust
+
+[`kuic_connection`](rattle/kuic_connection) is what Rust calls: [one `Connection`](rattle/kuic_connection/src/edge.rt) with a type for each parameter, on the types of [a file of its own](rattle/kuic_connection/src/types.rt). It takes the time in nanoseconds, does no IO, and never calls back:
+
+```rust
+let mut it = Connection::new(start, &config, session, random, tokens)?;
+it.receive(&mut bytes, arrived);
+while let Some(event) = it.next_event() { act(event) }      // Give it IDs, route to them, keep a token.
+while let Some(wake) = it.next_wake() { call_again(wake) }  // What "waits" gave nothing before.
+while let Some(sent) = it.transmit(now, 10, &mut out) {
+    socket.send(sent.remote, &out, sent.segment);
+}
+if it.next_timeout().is_some_and(|at| at <= now) { it.handle_timeout(now) }
+```
+
+- **Any TLS and cipher:** `session`, `random` and `tokens` are entries of [a table in Rust](stand-ins/src/provider.rs), whose traits have what RFC 9001 asks of TLS. Rattle knows them as numbers, through the [stand-in](#stand-ins) [`kuic_provider`](rattle/kuic_provider). What an entry does is trusted, and a number that names no key opens and seals nothing. The connection ends each entry once it needs it no more.
+- **[`kuic_crypto`](rattle/kuic_crypto)** has those as the types that the crates above are generic over, beside [toys](rattle/kuic_crypto/src/toy.rt) that hide nothing. Only `Connection::insecure` takes the toys.
+- **The controller** is one of BBR3, KBR and CUBIC, each [`kongest`'s](#inside-moq), or a fixed window for tests.
+- `time_threshold` and the number of paths can't be set, and an endpoint knows by itself when its TLS has the handshake's data.
+
+| | |
+|---|---|
+| **No panic, overflow or index out of bounds,** whatever Rust calls and a peer sends, and each call ends | **Proven,** as for [the connection](#quic-connection), up to `mir2rs` and the table |
+| The Rust answers as Rattle's interpreter and as `kuic` itself | **Tested** on [recorded scripts](rattle/kuic_connection/moq.txt) in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), and on some of them in Miri |
+| **It is in lockstep with `kuic`:** the same datagrams, timers, events, wakes, errors and counters, byte for byte | **Tested** by `just parity kuic_connection` on random scripts of two endpoints. Half of them go over the scripts' own network, and half over [`kuic`'s simulator](parity/kuic_connection/kuic/links.rs), with a queue, CE marks, losses, copies, jitter and MTUs. About 7 in 100 stop early, [as below](#how-the-two-are-compared) |
+| **The handshake ends and every byte arrives,** in both directions, and both close | **Tested** by [`klaw`](generated/kuic_connection/tests/endpoints/model.rs) on each of 405,058 schedules in which the network loses, repeats or delays up to 3 of the first 20 datagrams. It finds the planted mistake that what a timeout sends is lost |
+| It works with TLS 1.3 by `rustls`: a handshake, 300 kB each way over three key phases, a close, and a certificate that nobody trusts. No key is left in the table | **Tested** [once](generated/kuic_connection/tests/endpoints/tls.rs), on 64-bit hosts |
+
+**The model found [a deadlock of `kuic`](https://github.com/moq-dev/moq/issues/13902),** which the port had too, and which no lockstep can see. If a ServerHello was lost and Handshake packets, which the client can't read without it, fill the window, it was never sent again. In ours a probe of the handshake has room for it.
+
+It has no benchmark yet, so we don't know how fast it is beside `kuic`.
+
+**It differs from `kuic`** beside [what sending](#quic-sending) and [receiving](#quic-receiving) do, and by [a test for each](generated/kuic_connection/tests/endpoints/differences.rs):
+
+- **What is lost of a ServerHello goes with a probe of the handshake,** as above.
+- **A closed connection answers the 1st, 2nd, 4th, 8th packet and so on** that a key opened, and nothing that none did.
+- **It closes for three probe timeouts at most,** which the peer's idle timeout doesn't shorten.
+- **`handle_unreachable` ends a handshake at once.** `kuic` has a fault for it.
+- **A packet of a datagram is dropped if it's to another ID than the first one.**
+- **A stateless reset has it drain** (RFC 9000, section 10.3.1), and a close in a Handshake packet is answered even if our side of the handshake ended.
+- **A server ignores a Retry,** where `kuic` closed. One that a client drops doesn't put off the handshake's timeout, and one that it takes counts as no ACK of what went before.
+- **We start a key phase only as RFC 9001, section 6.1, allows,** also if the application asks.
+- **The timer of loss detection** runs for what a server sent in 1-RTT as soon as the handshake ends. A datagram from another address doesn't touch it, and what validates an address sets it at once.
+
+### How the two are compared
+
+[`parity/kuic_connection`](parity/kuic_connection) compiles [the scripts](rattle/kuic_connection/src/script.rt) as Rust for both. On `kuic`'s side the same [`edge`](parity/kuic_connection/kuic/edge.rs) stands before `kuic`'s own connection, with the same toys for keys and random numbers. Each answer goes in one sum, so a run agrees only if all of it does.
+
+- **[A patch](parity/kuic_connection/patch.sh) has `kuic` do most of the lists above our way,** each with its reason. So the comparison says nothing of those, and the tests of the lists do.
+- **Three that a patch would have to rebuild stop a run by name:** an unreachable peer in the handshake, and a key with one seal left or none. Up to there both have to agree. Any other difference fails.
+- `kuic`'s streams are of a later commit in one condition, and count [our slabs](parity/kuic_streams/kuic/slabs.rs), as [for the streams](#quic-streams).
+- `cargo run -- find COUNT` there lists what differs by where, `reach` how many runs come to each kind of answer, and `explain INPUT` makes one shorter and shows both sides.
 
 ## QMux
 
@@ -1299,8 +1363,8 @@ A call that has to wait gives `None` or `false`, and `next_wake` says later whom
 | **A STREAM frame has as many bytes as it says** on drafts 01 and 02, and parameters and pings are read as they were written | **Proven** |
 | **The first close wins.** After it a record, a timeout or another close changes nothing, `open`, `write` and `send_datagram` fail and change nothing, and `transmit` takes nothing more from a stream ([`Connection`](rattle/qmux_connection/src/connection.rt)) | **Proven** |
 | How many streams may be open, who goes first, whom a call wakes, when it pings or times out, which stream is evicted, which error a peer's mistake gives, that nothing follows the reason of a close, and that draft-00 has each frame in a message of its own | **Tested** |
-| The Rust that we translate it to answers as Rattle's interpreter and as `kuic` itself | **Tested** on [462 recorded scripts](rattle/qmux/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on some of them in Miri, and by `just parity qmux` on 1 million random scripts of each kind: two endpoints joined, and one that gets any bytes |
-| It passes [43 of moq's own tests](generated/qmux/tests/kuic.rs) of `mux`, golden bytes included | **Tested**, also on wasm32 and armv7, and in Miri |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic` itself | **Tested** on [462 recorded scripts](rattle/qmux/moq.txt) in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), on some of them in Miri, and by `just parity qmux` on 1 million random scripts of each kind: two endpoints joined, and one that gets any bytes |
+| It passes [43 of moq's own tests](generated/qmux/tests/kuic.rs) of `mux`, golden bytes included | **Tested**, also in Miri |
 | **Two endpoints go on together.** A writer without credit gets some, the reason of a close arrives, and both come to rest | **Tested** by [`klaw`](generated/qmux/tests/endpoints.rs), on every schedule of one stream of at most 3 bytes, a window of 1 or 2 and a transport with room for 1 or 2 records each way |
 
 No proof about one endpoint says that two go on, so `klaw` also has to find two bugs in what drives them: one doesn't send the credit that a reader gave back, and one ends the transport before the reason of a close is out. Its states are the same if their endpoints answer the same to a list of questions. A test checks that such states go on alike, for one step.
@@ -1324,7 +1388,7 @@ We haven't compared speeds, and [nothing gives it to TypeScript yet](quest/m14/m
 
 ## QUIC streams
 
-[`rattle/kuic_streams`](rattle/kuic_streams) is the streams and datagrams of a QUIC connection, over a network that loses, repeats and reorders packets. It is a port of `kuic`'s [`streams`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/kuic/src/connection/streams) and [`datagram`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/kuic/src/connection/datagram.rs). It does no IO, has one owner and takes the time as an argument. [The connection around it](quest/m10/kuic-connection.md) isn't ported yet.
+[`rattle/kuic_streams`](rattle/kuic_streams) is the streams and datagrams of a QUIC connection, over a network that loses, repeats and reorders packets. It is a port of `kuic`'s [`streams`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/kuic/src/connection/streams) and [`datagram`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/kuic/src/connection/datagram.rs). It does no IO, has one owner and takes the time as an argument. [The connection around it](#quic-connection) has crates of its own.
 
 | Crate | Holds |
 |---|---|
@@ -1345,7 +1409,7 @@ It shares the order, the line of writers and the credit with [QMux](#qmux), in `
 | **A STREAM frame fits** in the space that it gets, if that is 16 bytes and its type and ID ([`Outbox`](rattle/qmux_half/src/outbox.rt)) | **Proven** |
 | **The bytes that wait for an acknowledgement take at most the send window** and a slab on the heap. The window counts the slabs of all streams and about what their lists of ranges take, and nothing else | Only **tested**: the comparison has `kuic` count by [a model of our slabs](parity/kuic_streams/kuic/slabs.rs), and stops at any difference |
 | That a frame reaches its stream, and that a stream with bytes due gets its turn. Who goes first, whom a call wakes, how many streams may be open, which one is evicted, which error a peer's mistake gives, when a lost control frame is sent again, what a session's end keeps, and all about datagrams, packets that fit included | Only **tested**, as in the rows below |
-| The Rust that we translate it to answers as Rattle's interpreter and as `kuic` itself | **Tested** on [462 recorded scripts](rattle/kuic_streams/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on some of them in Miri, and by `just parity kuic_streams` on 1 million random scripts of each kind: two endpoints over a bad network, and one whose peer sends any frames and acknowledges any packets |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic` itself | **Tested** on [462 recorded scripts](rattle/kuic_streams/moq.txt) in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), on some of them in Miri, and by `just parity kuic_streams` on 1 million random scripts of each kind: two endpoints over a bad network, and one whose peer sends any frames and acknowledges any packets |
 | **Two endpoints go on together.** Every byte arrives, once and in order, each writer learns of it, and nobody sleeps for good | **Tested** on [random pairs](generated/kuic_streams/tests/endpoints.rs) that lose or repeat up to half of all packets, with windows from 40 bytes and limits on the rate. `kuic` passes the same test |
 
 **It differs from `kuic`:**
@@ -1493,7 +1557,7 @@ Nothing here is proven beyond the MIR. All of this is **tested**:
 
 | Claim | How |
 |---|---|
-| The translation does what Rattle's interpreter does | 203 inputs that run each exported function, in debug, release, AddressSanitizer, wasm32 and armv7, and those of up to 24 bytes in Miri. [Safe Rust that makes the same calls](generated/wait/tests/interpreter.rs) gets the same |
+| The translation does what Rattle's interpreter does | 203 inputs that run each exported function, in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), and those of up to 24 bytes in Miri. [Safe Rust that makes the same calls](generated/wait/tests/interpreter.rs) gets the same |
 | No schedule of [up to four tasks on two threads](wait/tests/tasks.rs) loses a wake or a number, and each comes to rest | [`klaw`](https://github.com/kixel-ai/klaw) visits every state, up to 6,686 of them, with the generated engine inside. Each call is one step. It finds all six planted bugs: four that lose a wake or a number, and two that never rest |
 | No reader misses a value that [has a lock of its own](wait/tests/payload.rs) | `klaw`, for two readers. It finds both planted bugs. The model has `Channel`'s steps, and not its code |
 | `Channel` and the engine work on real threads | [Tests](wait/tests/channel.rs) on x86-64 and ARM64, also in AddressSanitizer and Miri |
@@ -1536,7 +1600,7 @@ There, a rendition's last owner may let go of it under the feed's lock, and its 
 | **No deadlock and no panic**, if a caller holds none of these locks. Safe Rust can't get at one | **Proven**, by Rattle's default tactic. We only gave levels, four loop measures and a `total_if` for whatever locks |
 | [Two threads](rattle/hls/players/src/main.rt) that replace, list and drop renditions end, whatever the schedule | **Proven** |
 | What is listed, numbered or evicted | Nothing is proven. **Tested**: no segment is listed twice |
-| [The translation](rattle/hls/snek.toml) does what Rattle's interpreter does | **Tested** on 203 inputs, also [from safe Rust](generated/hls/tests/interpreter.rs), in debug, release, AddressSanitizer, wasm32 and armv7, and on those of up to 24 bytes in Miri |
+| [The translation](rattle/hls/snek.toml) does what Rattle's interpreter does | **Tested** on 203 inputs, also [from safe Rust](generated/hls/tests/interpreter.rs), in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), and on those of up to 24 bytes in Miri |
 | [Four threads](generated/hls/tests/threads.rs) work on the translation | **Tested**, also in ThreadSanitizer, AddressSanitizer and Miri. ThreadSanitizer sees a translator with weaker atomics |
 | The model locks as moq-hls does | Only by reading. It leaves out wakers, tasks, time, `Media`, and the locks of init builds and fetches |
 
@@ -1579,7 +1643,7 @@ So [`sleepers.rt`](rattle/doorbell/src/sleepers.rt) makes the wake a debt. The o
 |---|---|
 | **Whoever rings or closes the doorbell notifies all who were marked asleep**, and nobody unlocks it with a sleeper marked and something to hear | **Proven** of the MIR. Four broken versions are refused: one that doesn't notify, one that loses the mark, one that sleeps on news, and one that sleeps without a mark. That the notice goes to the `Condvar` they sleep on is only by reading: a `Doorbell` has one |
 | `raise`, `close` and `try_next` end, and nothing panics or deadlocks | **Proven**, if the caller holds no other lock with a level |
-| A notified thread runs | Rattle's contract for `Condvar` doesn't say it, so `next` isn't total. **Tested** on the translation by [threads that take turns](generated/doorbell/tests/threads.rs), natively and in ThreadSanitizer, AddressSanitizer, armv7 and Miri. A lost wake would hang them |
+| A notified thread runs | Rattle's contract for `Condvar` doesn't say it, so `next` isn't total. **Tested** on the translation by [threads that take turns](generated/doorbell/tests/threads.rs), natively and in ThreadSanitizer, AddressSanitizer and Miri. A lost wake would hang them |
 | The translation does what Rattle's interpreter does | **Tested** on 203 inputs. The tests see [four mistakes](mir2rs/tests/planted.txt) in the translator |
 | In `reply`, both who wait for an answer are woken, find that there is one, and end | **Proven**, as its `main` is total. Four broken versions are refused, one of which loses the promise |
 | It is the right answer | **Tested** only |
@@ -1644,7 +1708,7 @@ Each has the loop around it. How often the kernel is asked depends on timing, an
 | **Each sample is read once and in order.** Whatever a reader has given out is how the stream starts that its writer wrote | **Proven**, by the contracts of `push`, `read` and `covers`, from which [a round trip](rattle/lock_free/src/cases.rt) follows |
 | Every sample arrives | **Tested**, and not proven: a ring that stopped for good would keep the contracts. [`loom`](generated/lock_free/tests/swaps.rs) tries every order of a model with at most three interruptions, and sees all five planted bugs. The translation does [what a queue does](generated/lock_free/tests/ring.rs) |
 | [What a secret determines](rattle/lock_free/src/secret.rt), the two blocks that HMAC starts from, is what RFC 2104 says of the key beside it, whichever thread stored it. Asking never waits | **Proven** |
-| [The translation](rattle/lock_free/snek.toml) does what Rattle's interpreter does | **Tested** on 203 inputs, also [from safe Rust](generated/lock_free/tests/interpreter.rs), in debug, release, AddressSanitizer, wasm32 and armv7, and on those of up to 8 bytes in Miri |
+| [The translation](rattle/lock_free/snek.toml) does what Rattle's interpreter does | **Tested** on 203 inputs, also [from safe Rust](generated/lock_free/tests/interpreter.rs), in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), and on those of up to 8 bytes in Miri |
 | It allocates nothing in `push` and `read`, and [its threads](generated/lock_free/tests/threads.rs) have no data race | **Tested**, the threads also in ThreadSanitizer and Miri. ThreadSanitizer sees a translator with weaker atomics |
 
 `just rs-bench lock_free` counts them beside Rust's, and `swole` in [`parity/lock_free`](parity/lock_free/benches) times them all. Here on a Xeon 6973P-C and on Azure's Neoverse V3, where nothing counts instructions. A frame of 480 samples, in and out on one thread:
@@ -1712,7 +1776,7 @@ One use of a shared number, with the loop around it:
 | **No deadlock and no panic**, but for a panic in the caller's `wake`. No position wraps around | **Proven** |
 | A message counts as missed only if it was evicted, and a close evicts none | **Tested** against [a log that keeps everything](generated/fanout/tests/model.rs), on 400 random runs |
 | No wake is lost | **Tested.** [`loom`](generated/fanout/tests/wakes.rs) tries every order with up to three preemptions, and each old value that an atomic may still show. It has the log's steps, and not its code, and finds all five planted bugs |
-| [The translation](rattle/fanout/snek.toml) does what Rattle's interpreter does | **Tested** on 203 inputs, also [from safe Rust](generated/fanout/tests/interpreter.rs), in debug, release, AddressSanitizer, wasm32 and armv7, and on those of up to 24 bytes in Miri |
+| [The translation](rattle/fanout/snek.toml) does what Rattle's interpreter does | **Tested** on 203 inputs, also [from safe Rust](generated/fanout/tests/interpreter.rs), in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), and on those of up to 24 bytes in Miri |
 | [Threads](generated/fanout/tests/threads.rs) that read, join and leave while another publishes | **Tested**, also in ThreadSanitizer, AddressSanitizer and Miri. ThreadSanitizer sees a translator with weaker atomics |
 
 **No contract speaks of** skipping a slot that has yet to be filled, or of losing what is left at a close. That neither happens is **tested**, by [two threads](rattle/fanout/fanout_race/src/main.rt). That a reader looks again after a close is only tested by `loom`.
@@ -2579,7 +2643,7 @@ The proofs that the rules are equal assume, and don't show of the router, that:
 
 Agda has no unavailable claims, so nothing here speaks of those. Its down links and the step in which a publisher sets a claim's run have no counterpart in our rule.
 
-**The Rust is tested** on [600 recorded scripts](rattle/moq_route/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Rattle's interpreter runs a third of them, and Miri a few of each.
+**The Rust is tested** on [600 recorded scripts](rattle/moq_route/moq.txt), in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7). Rattle's interpreter runs a third of them, and Miri a few of each.
 
 **A GOAWAY speaks only of its session.** What the peer gives over that one ranks last from then on, and other sessions to the same peer rank as usual. A session that this side leaves ranks last at both ends. That the routes over a session with such a mark rank as draining, those it gives and those it is offered, is **proven**, as part of the router's steps above. That each of the two sets just that mark, and at once, is **tested** by those scripts. Older relays say `DRAIN` of a whole node. The router checks it and does nothing, and ours never sends one: [`Answer`](rattle/session_answer/src/answer.rt) has no code that writes it.
 
@@ -2621,7 +2685,7 @@ What differs from `moq-net`:
 - Ranges that go away and come back between two calls of `settle` are the same ones here. `moq-net` compares where they are in memory, so it retires what they left behind once more. The scripts give it the old ones.
 - Some of `moq-net`'s accessors aren't here, as nothing calls them yet.
 
-**The Rust is tested** on [486 recorded scripts](rattle/moq_model/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Rattle's interpreter runs half of them, and Miri the short ones.
+**The Rust is tested** on [486 recorded scripts](rattle/moq_model/moq.txt), in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7). Rattle's interpreter runs half of them, and Miri the short ones.
 
 ## DEFLATE
 
@@ -2640,7 +2704,7 @@ What differs from `moq-net`:
 | With all that comes on top, `rattle-model` allocates for a frame at most its length, three times what it gives, and 192 KiB | **Tested** with [an allocator that counts](model/tests/flate_memory.rs). On top are a copy of what was sent, a block's own tables, and what is copied from while a window or a segment grows |
 | That specification is DEFLATE as others have it | **Tested**: `zlib-rs` reads what we write, we read what it writes, and both refuse the same broken frames, [but for one kind](#where-it-differs-from-zlib-rs) |
 
-`just parity flate` compares it with `zlib-rs` on seven tracks that moq's own encoders make, 1,152 frames in all, and on random groups. The 40,000 that it takes by default had 966,000 frames, of which both refused 232,000, and ours another 43,000 that stop inside a block. **The Rust is tested** on [279 cases](rattle/flate/cases.py) that Rattle's interpreter runs too, and on some of those tracks and random groups, in debug, release, AddressSanitizer, wasm32 and armv7. Miri runs the short cases.
+`just parity flate` compares it with `zlib-rs` on seven tracks that moq's own encoders make, 1,152 frames in all, and on random groups. The 40,000 that it takes by default had 966,000 frames, of which both refused 232,000, and ours another 43,000 that stop inside a block. **The Rust is tested** on [279 cases](rattle/flate/cases.py) that Rattle's interpreter runs too, and on some of those tracks and random groups, in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7). Miri runs the short cases.
 
 ### Where it differs from zlib-rs
 
@@ -2776,7 +2840,7 @@ What differs from `moq-net`, which the scripts leave out:
 
 **What the scripts see.** We planted 18 mistakes in the engine by hand, such as three asks where two are allowed, a deadline one tick late, or a shorter budget that wakes nobody. The scripts saw 16, and the proof refused another. `<` for `<=` at the edge of the pacing window stays unseen. In `track_subscriber` we planted four: a group that two ranges get twice, a wait for a missing group, a range that starts one group late, and a group that isn't given if it failed and comes again. Of 20,000 inputs, `wanted` saw the first three in 7% to 44%, and the last in 6. The proof refused the first two. Since the engine sheds in the order above, we planted three more: no edge counts as unread, one that a reader has yet to take does, and a session's frames may not be as late as the next start. `heads` saw the first two and `late` the third, each in 20,000 inputs. Of the contracts above, each refused a planted mistake: unread edges after taken frames, one gap too many, and a skip or a late group that wakes others.
 
-**The Rust is tested** on [1,284 recorded scripts](rattle/moq_track/moq.txt) with the answers of `moq-net`, and on 447 inputs to each of ten functions that Rattle's interpreter runs, in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes about one in 24.
+**The Rust is tested** on [1,284 recorded scripts](rattle/moq_track/moq.txt) with the answers of `moq-net`, and on 447 inputs to each of ten functions that Rattle's interpreter runs, in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7). Miri takes about one in 24.
 
 **It takes fewer instructions than `moq-net`**, also for one reader. `just rs-bench moq_track` writes groups to a full cache of 64 KiB, and each reader reads every frame as it comes. Instructions for one group:
 
@@ -2907,7 +2971,7 @@ All this says nothing of longer tracks, of two tracks at once, or of a delivery 
 
 A subscriber that loses a group before it hears where that ends may never hear which keys come behind it. As in `moq-net`, it waits a second for them, and then takes them for lost up to the next group that has started or was named, or up to the track's end once the publisher said it. This holds for tracks with times alone, and is **tested** only. A subscription that asks for an end, and loses the last group before it, may stay open until the publisher says END or the application unsubscribes: nobody can tell that from a group that is still to start.
 
-**The Rust is tested** on [433 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen.
+**The Rust is tested** on [433 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer and Miri ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7). Four planted mistakes in the translator are seen.
 
 Tests found six mistakes that the proof allowed, while we wrote it. A GROUP in two pieces closed the session. After an update, a START left out groups that were still under way, groups were named twice, and a DROP of an old range closed the session. A stream that the peer had stopped was never reset. A STOP that came before its RESET hid the reason. A review found nine more, and [each has a test](generated/moq_session/tests/endpoints.rs) that fails without its fix:
 
@@ -3083,7 +3147,7 @@ A group can overtake the SUBSCRIBE_OK that names its track. Its stream then wait
 
 **It talks with `moq-net`.** `just parity moq_ietf_session` connects one of ours with one of `moq-net`'s, in memory, as publisher and as subscriber: whole tracks, a backlog of groups, a live edge, an update, an unsubscribe, a refusal, and a track that is given up.
 
-**The Rust is tested** on [296 conversations](rattle/moq_ietf_session/cases.py) that Rattle's interpreter runs too, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen, 19 in the code are refused by a contract, and 12 more, which the contracts don't rule out, fail [a test](generated/moq_ietf_session/tests/endpoints.rs).
+**The Rust is tested** on [296 conversations](rattle/moq_ietf_session/cases.py) that Rattle's interpreter runs too, in debug, release, AddressSanitizer and Miri ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7). Four planted mistakes in the translator are seen, 19 in the code are refused by a contract, and 12 more, which the contracts don't rule out, fail [a test](generated/moq_ietf_session/tests/endpoints.rs).
 
 The proof allowed three mistakes that we know of. The interpreter found the first and a review the others, which each have a test now:
 
@@ -3119,9 +3183,9 @@ These don't do the same work either, for the same reasons.
 | The list and the set are in order, nothing in the set ranks above the list, and each entry says where its item is | **Proven**, as [one invariant](rattle/moq_priority/specs/Queue.antt) |
 | [A handle in Rattle](rattle/moq_priority/src/queue.rt) has its entry until its `end` | **Proven**, by [claims](rattle/moq_priority/src/claims.rt) that exist only in the proof. For the handles of `rattle-priority`, which threads share, it is only **tested** |
 | The set is empty unless the list is full | **Tested** only |
-| `rattle-priority` wakes the right task once, with the lock open, and a change allocates nothing once its buffers have grown | **Tested** by [its tests](priority/tests), on x86-64 also with AddressSanitizer, and on wasm32 and armv7. A waker that panics leaves no stream behind. They saw all three mistakes that we planted in it |
+| `rattle-priority` wakes the right task once, with the lock open, and a change allocates nothing once its buffers have grown | **Tested** by [its tests](priority/tests), on x86-64 also with AddressSanitizer. A waker that panics leaves no stream behind. They saw all three mistakes that we planted in it |
 | It ranks and wakes as moq's own file | **Tested** by [`just parity moq_priority`](parity/priority/src/lib.rs), wrapper included, on 2,000 random scripts of 293,095 steps |
-| The Rust does the same as Rattle's interpreter | **Tested** on [recorded scripts](rattle/moq_priority/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7 |
+| The Rust does the same as Rattle's interpreter | **Tested** on [recorded scripts](rattle/moq_priority/mir/cases.txt) in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7) |
 
 **A change takes 13 to 43% fewer instructions than in moq's file, and one that wakes many takes 10 to 14% more,** wrapper included. `just rs-bench moq_priority` opens some streams, and then 1,000 more, each of which closes the oldest. In `churn` they wait once, and in `parked` each that is woken waits again:
 
@@ -3272,7 +3336,7 @@ What [`moq-relay`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137
 | **Only an answer to the newest token counts.** Each ask has a number, and an answer to an older one changes nothing, or the link would settle on a token that the peer refused | **Proven** |
 | **No connection, socket or dial is lost.** A contract says where each goes, and the crates don't know that one can be dropped, so the compiler refuses code that does | **Proven**. Rust still has to close what it is given |
 | **Two relays never leave a socket without an owner**, the old one goes only once the new one serves or nobody takes over, and the handoff ends if nobody is killed, stopped or slow | **Tested** by [`klaw`](generated/moq_relay/tests/handoff.rs), on every schedule of three sockets, up to three new relays in a row, up to two kills, a relay that is slow, and an old one that is left or stopped at any time. It has to find three bugs: both relays close the sockets, the new one confirms before it serves, and the old one exits while the new one is taking over |
-| The Rust answers as Rattle's interpreter and as `moq-relay` | **Tested** on [1,200 recorded scripts](rattle/moq_relay/moq.txt) and [2,982 inputs](rattle/moq_relay/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on some of them in Miri, and by `just parity moq_relay` on 1,000 random scripts of each of six kinds, with `moq-relay`'s own sessions, simulator and Unix sockets |
+| The Rust answers as Rattle's interpreter and as `moq-relay` | **Tested** on [1,200 recorded scripts](rattle/moq_relay/moq.txt) and [2,982 inputs](rattle/moq_relay/mir/cases.txt) in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), on some of them in Miri, and by `just parity moq_relay` on 1,000 random scripts of each of six kinds, with `moq-relay`'s own sessions, simulator and Unix sockets |
 
 **What no step can prevent:** if the old relay is killed before the new one has the sockets, the system closes them. The old relay also goes by what the new one said, even if that one has been killed since. `klaw` leaves both out.
 
@@ -3313,7 +3377,7 @@ What [`moq-net`](https://github.com/moq-dev/moq/blob/ed17f7d78b3229b9f5ecf359b1d
 | **It dials only an address that it was given**, or one that an allowed redirect named: no weaker scheme, and the limits on hosts, local addresses and pinned certificates. A redirect of the live session's peer that isn't allowed ends the policy | **Proven**, given what Rust says of each URL |
 | **A loop is reported only if an endpoint really came twice** ([`loops_are_real`](rattle/moq_redial/specs/Theorems.antt)) | **Proven** |
 | **It decides the same as moq's own policy, and knows the same after each call**: every time, delay, error and address | **Tested** by `just parity moq_reconnect`, which runs the port [beside moq's policy](parity/reconnect/moq-net/lockstep.rs) on 100,000 random scripts, in the 94 tests that `moq-net` has for this, and in `moq-tokio`'s search of moq's model with [`klaw`](https://github.com/kixel-ai/klaw), whose 3.5 million states cover each order of answers, GOAWAYs, closes and times of one address. A planted mistake that the proof lets pass, a young session that doesn't sit out a restart, fails two of each |
-| The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 recorded scripts](rattle/moq_reconnect/moq.txt) and [2,703 inputs](rattle/moq_reconnect/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
+| The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 recorded scripts](rattle/moq_reconnect/moq.txt) and [2,703 inputs](rattle/moq_reconnect/mir/cases.txt) in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), and on some of them in Miri |
 
 **This holds only if Rust does its part:** it calls `next` until that says `Wait`, and again by that time and after all that it tells. When a probe got through, it does so before it goes on with the handshake, so that the session it leaves has given up its credentials. It answers each dial, probe and question by its number, says each GOAWAY, close and change of idleness, closes what it is told to close, and calls `end` if it stops early.
 
@@ -3351,7 +3415,7 @@ What [`moq-net`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da73
 | **A copy that has ended isn't read again.** Each step of a track reads only copies that it had, or the one that has just answered | **Proven** for each step of a track, and not for a front over many |
 | **Each source, question and reader is settled once.** They are linear, so code that forgets one doesn't compile | **Proven** |
 | **It decides the same as moq's front, and knows the same after each step**, but for the lines [below](#where-a-front-differs) | **Tested** by `just parity moq_origin`, which runs the port [beside moq's](parity/origin/moq-net/lockstep.rs) on 200,000 random scripts, and in the 2,433 tests that `moq-net` has for its model. Of 21 mistakes that we planted by hand, the proof refuses 5 and the comparison sees 15. The last one, which keeps an older error of a track, changes nothing that we found |
-| The Rust answers as Rattle's interpreter and as moq | **Tested** on 1,500 of the [recorded scripts](rattle/moq_origin/moq.txt) and 2,702 of the [inputs](rattle/moq_origin/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
+| The Rust answers as Rattle's interpreter and as moq | **Tested** on 1,500 of the [recorded scripts](rattle/moq_origin/moq.txt) and 2,702 of the [inputs](rattle/moq_origin/mir/cases.txt) in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), and on some of them in Miri |
 
 **This holds only if its caller does its part:** it reads the table when told to, and says which route is the best and which are gone, for which there is [the origin](#origins). It says of each source when it closes, and answers each question. It does the commands in their order. It also says when a copy lags behind the one that `Watch` named, which moq judges in [`standby.rs`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/standby.rs).
 
@@ -3401,7 +3465,7 @@ What [`moq-net`'s origin](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96
 | **Whether an answer still counts.** One for a front's best route comes too late if the route or the front has another stream by now, or the path has another stream or a later run. If the route has left, it still counts as long as nothing better has come. One for another route of the front, or for a judge's rival, comes too late if the route has left or has another stream, or whoever asked wants another one. A later run doesn't matter to these | **Proven** to be [what the specification says](rattle/origin_fronts/specs/Fronts.antt), and **tested** to be what moq does |
 | **A listing's reader hears what the listing shows now.** It hears of a start only if it knew no stream by the name, of a restart only for another one, and of an end only of the one that it knew. Once nothing waits, it knows the stream that is shown | **Proven**, of the routes that the listing picked |
 | **It decides the same as moq's origin** | **Tested** by `just parity moq_origin`, on 200,000 random scripts, and beside moq's in the 2,433 tests that `moq-net` has for its model |
-| The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 more recorded scripts](rattle/moq_origin/moq.txt), and 1,802 inputs, in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
+| The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 more recorded scripts](rattle/moq_origin/moq.txt), and 1,802 inputs, in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7), and on some of them in Miri |
 
 **Only tested:** which routes a listing picks, and when it is in sync. Which other routes a front hears of, and in what order. `follow`. When a copy lags, which streams a judge watches, that it takes turns at all, and when it calls one silent. When a route goes stale, and which verdicts are dropped.
 
@@ -3519,7 +3583,7 @@ if let Some(frame) = writer.update(&value)? {
 | It does the same as `moq-json`: a snapshot, a patch or nothing, with the same value and as many bytes, and refusals for the same reason | **Tested** by [`just parity moq_json`](parity/json/src), on a million random scripts of values, edits, lost frames and broken texts, but for [the differences below](#what-differs-from-moq-json) |
 | Its patches merge as in the `json-patch` crate | **Tested** on the 400,000 patches in those |
 
-**The Rust is tested** on [759 recorded scripts](rattle/moq_json/moq.txt) with moq-json's answers, and on [1,181 inputs](rattle/moq_json/cases.py) that Rattle's interpreter runs, in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of them.
+**The Rust is tested** on [759 recorded scripts](rattle/moq_json/moq.txt) with moq-json's answers, and on [1,181 inputs](rattle/moq_json/cases.py) that Rattle's interpreter runs, in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7). Miri takes some of them.
 
 **What `moq-json` promises of a value**, and we do too:
 
@@ -4295,7 +4359,7 @@ And the CPU time of one when threads do nothing else to one handle, as the media
 | **The index has what the listings say.** What was dropped doesn't come back, and a failed read drops an object only if a whole listing lacks it | **Proven** |
 | **A hole reads as skipped only where the source said so,** as lost elsewhere, and as neither if an object beside it can't say | **Proven** |
 | Keys, tables, the index, holes and the model do the same as moq's own | **Tested** by [`just parity moq_archive_objects`](parity/archive), which has both crates: 500,000 random inputs of each kind, in a copy of moq-archive that has our tests in it |
-| The Rust does the same as Rattle's interpreter | **Tested**, both crates on [3,253 inputs](rattle/moq_archive_objects/mir/cases.txt), and against [2,900 answers of moq's](rattle/moq_archive_objects/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes [5 to 22 of the first](#which-cases-miri-runs), and every 24th of the others |
+| The Rust does the same as Rattle's interpreter | **Tested**, both crates on [3,253 inputs](rattle/moq_archive_objects/mir/cases.txt), and against [2,900 answers of moq's](rattle/moq_archive_objects/moq.txt), in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7). Miri takes [5 to 22 of the first](#which-cases-miri-runs), and every 24th of the others |
 
 **Nothing compares the loader or the cuts with moq,** which has no loader with a budget and no cuts by size yet. Rattle's interpreter and the Rust agree on them. What happens at a cap is our choice too:
 
@@ -4342,7 +4406,7 @@ Two parsers of [kodecs](https://github.com/moq-dev/kodecs) at [`17f1035`](https:
 | Both read the same as kodecs' own, errors included | **Tested** by [`just parity kodecs_h265 kodecs_rtmp_wire`](parity/kodecs/src): once 63 million RTMP inputs and a million H.265 streams, and 100,000 of each in every run, both mutated from kodecs' own fixtures and made up |
 | AMF0 that was decoded once reads again without an error, and the distances between pictures fit in 32 bits | **Tested.** If not, it is an error and no panic |
 
-**The Rust is tested** on 504 recorded inputs, with kodecs' H.265 fixtures and RTMP captures among them: it, Rattle's interpreter and kodecs' own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of the short ones.
+**The Rust is tested** on 504 recorded inputs, with kodecs' H.265 fixtures and RTMP captures among them: it, Rattle's interpreter and kodecs' own crates give the same answers in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7). Miri takes some of the short ones.
 
 A few things differ from kodecs:
 
@@ -4367,7 +4431,7 @@ What both decoders read first of a stranger's bits, from kodecs at [`17f1035`](h
 | Both answer as kodecs' own do, errors included | **Tested** by [`just parity kodecs_h264 opus_range`](parity/kodecs_syntax/src): once 430,000 H.264 streams, mutated from kodecs' fixtures or made up, and 18 million scripts of calls to the range decoder, and 100,000 of each in every run. `just kodecs-syntax-streams` compares all units of kodecs' 99 conformance streams from ITU-T H.264.1, with 16,645 slices |
 | kodecs-opus decodes the same with our range decoder in it | **Tested** by [`just opus-range`](generated/opus_range/kodecs.sh): all of its tests pass in debug, release and AddressSanitizer |
 
-**No contract says that a value is the one that was sent**, for H.264 or Opus. Only the comparisons do. **The Rust is tested** on 549 recorded inputs: it, Rattle's interpreter and kodecs agree in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of the short ones.
+**No contract says that a value is the one that was sent**, for H.264 or Opus. Only the comparisons do. **The Rust is tested** on 549 recorded inputs: it, Rattle's interpreter and kodecs agree in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7). Miri takes some of the short ones.
 
 By `swole`, in instructions:
 
@@ -4431,7 +4495,7 @@ A few things differ from moq-mux:
 | It ends, and never panics, overflows or reads out of bounds, whatever the bytes | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
 | Each field is within [what its bits and the standard allow](rattle/av1_sequence/specs/Lib.antt): there are 1 to 32 operating points, a delay fits the length that the decoder model gives it, and only profile 2 has 12 bits | **Proven** |
 | Each field is what moq-mux reads | **Tested** by [`just parity av1_sequence --count 4000000`](parity/av1/src): real headers and 4 million random ones. No contract says it |
-| The Rust does the same as Rattle's interpreter and moq-mux | **Tested** on [813 inputs](rattle/av1_sequence/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of the short ones |
+| The Rust does the same as Rattle's interpreter and moq-mux | **Tested** on [813 inputs](rattle/av1_sequence/moq.txt), in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7). Miri takes some of the short ones |
 
 It differs from moq-mux in this: it refuses a unit of over 256 MiB, names what is wrong with a header, and also says how many bits a frame's width and height have. [`frame`](rattle/av1_sequence/src/frame.rt) reads the size in a frame's own header, for the [fragment writer](#fragment-writer).
 
@@ -4528,7 +4592,7 @@ A few things differ from moq-mux:
 - The clock keeps at most 4,096 samples of each track. moq-mux has no such cap, and none of our scripts gets there.
 - Not ported: `resized`, `starved` and `poll_starved`, which [moq#13364](https://github.com/moq-dev/moq/pull/13364) added.
 
-**The Rust of both is tested** on what `just record` recorded, [2,497 inputs](rattle/moq_mux_fmp4/moq.txt) and [1,280](rattle/moq_jitter/moq.txt): it, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of them, and the interpreter leaves out 80 scripts that are minutes long.
+**The Rust of both is tested** on what `just record` recorded, [2,497 inputs](rattle/moq_mux_fmp4/moq.txt) and [1,280](rattle/moq_jitter/moq.txt): it, Rattle's interpreter and moq-mux give the same answers in debug, release and AddressSanitizer, and `moq_mux_fmp4` also on wasm32 and armv7, for which `moq_jitter` is [only built](#which-tests-run-on-32-bits). Miri takes some of them, and the interpreter leaves out 80 scripts that are minutes long.
 
 ## WebRTC gateway
 
@@ -4673,7 +4737,7 @@ let found = includes.look_up(name, token, key); // Wait, Refused, Ended, Unknown
 | It gives the same answers as moq-hls's server | **Tested** by the same command. Beside each of those broadcasts, moq-hls's own HTTP server gets random requests, with URLs from its playlists, some of them altered, and with queries and ranges. Of 47,299 answers, the port said each playlist, manifest, init segment, range and refusal, but for 941 of playlists that it had left, 219 where the track was replaced while the request waited, and 9 that only a timer ended. A segment's media isn't compared, only its groups |
 | Its includes do the same | **Tested** by the same command, in moq-hls's own tests and on 1,000 more random broadcasts, whose includes come, leave, are taken over, refused, not announced or not routed, while their catalogs change. Of 39 mistakes that we planted, 13 of them in the port where its proof doesn't look, 4,000 broadcasts show all but one. That one takes a broadcast that fails before `moq-net` said that it may come, which it always says first |
 
-**The Rust is tested** on [3,106 recorded scripts](rattle/hls_export/moq.txt), whose 2,809 different inputs Rattle's interpreter answers too: all give the same in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 40th of the short ones, one with parts and one with a recording. The interpreter also answers [a script](rattle/hls_export/src/listing.rt) of the includes, the offers and the names, which moq-hls has no such calls for. Of 239 mistakes in their translation, one for each boolean and constant, the answers or AddressSanitizer show all but 31, which only change when memory is freed. On those scripts it runs 0.50 times the instructions of moq-hls, by `just rs-bench hls_export`: from 0.16 times for those with parts to 0.96 for the grid alone. That is measured, scripts included, and not proven.
+**The Rust is tested** on [3,106 recorded scripts](rattle/hls_export/moq.txt), whose 2,809 different inputs Rattle's interpreter answers too: all give the same in debug, release and AddressSanitizer ([only built](#which-tests-run-on-32-bits) for wasm32 and armv7). Miri takes every 40th of the short ones, one with parts and one with a recording. The interpreter also answers [a script](rattle/hls_export/src/listing.rt) of the includes, the offers and the names, which moq-hls has no such calls for. Of 239 mistakes in their translation, one for each boolean and constant, the answers or AddressSanitizer show all but 31, which only change when memory is freed. On those scripts it runs 0.50 times the instructions of moq-hls, by `just rs-bench hls_export`: from 0.16 times for those with parts to 0.96 for the grid alone. That is measured, scripts included, and not proven.
 
 **What isn't here yet:** what moq-hls's driver decides: the order that its tasks run in, and when it is done. In the live broadcasts, the port left 151 of 4,110 playlists before their end: 42 because a replaced track of moq-hls set the part target, 31 because the publisher started another run after the catalog had failed, 33 because moq-hls may not read the track, 21 because it stopped before the track ended, 14 because of another rendition of the same name, and 10 because a test ended or emptied it by hand, nothing read it for a while, or the broadcast that its track is in closed first.
 

@@ -648,6 +648,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "kuic_connection"
+version = "0.0.0"
+dependencies = [
+ "klaw",
+ "mir2rs",
+ "rcgen",
+ "rind-rcgen",
+ "rind-rustls",
+ "rustls",
+ "stand-ins",
+]
+
+[[package]]
 name = "kuic_ids"
 version = "0.0.0"
 dependencies = [

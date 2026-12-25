@@ -1,0 +1,413 @@
+//! Between the types of [`crate::types`] and those that the connection works with.
+
+use crate::edge::VarInt;
+use crate::types::{self, Address, Congestion, Credit, Event, Fail, Frames, Invalid, Ip, Limits, Lost, Path, Report, Stats, Udp, Wake};
+use kio::clock::Instant;
+use kuic_base::varint;
+use kuic_conn::Connection;
+use kuic_crypto::{Algorithm, Chance, Control, Controls, Mask, Opener, Seal, Tickets, Tls};
+use kuic_fields::{ConnectionId, StreamId};
+use kuic_frame::{self as frame, TransportError};
+use kuic_settings::{ConfigError, LimitsError, Rate};
+use kuic_timing::stats::{FrameStats, UdpStats};
+use qmux_streams::ReadFail;
+use std::collections::BTreeSet;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
+use std::num::{NonZeroU32, NonZeroU64};
+use std::time::Duration;
+
+ghost { use Rattle.kuic_settings.specs as set_specs };
+
+pub(crate) type Conn = Connection<Control, Mask, Seal, Opener, Tls, Chance, Tickets, Controls>;
+
+pub(crate) fn nanos(duration: Duration) -> u64 {
+    u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
+}
+
+pub(crate) fn time(at: Option<Instant>) -> Option<u64> {
+    match at {
+        Some(at) => Some(at.to_nanos()),
+        None => None,
+    }
+}
+
+pub(crate) fn instant(at: Option<u64>) -> Option<Instant> {
+    match at {
+        Some(at) => Some(Instant::from_nanos(at)),
+        None => None,
+    }
+}
+
+fn duration(nanos: Option<u64>) -> Option<Duration> {
+    match nanos {
+        Some(nanos) => Some(Duration::from_nanos(nanos)),
+        None => None,
+    }
+}
+
+// ---- Addresses and IDs
+
+fn ip(from: Ip) -> IpAddr {
+    match from {
+        Ip::V4([a, b, c, d]) => IpAddr::V4(Ipv4Addr::new(a, b, c, d)),
+        Ip::V6(bytes) => IpAddr::V6(Ipv6Addr::from(bytes)),
+    }
+}
+
+pub(crate) fn local(from: Option<Ip>) -> Option<IpAddr> {
+    match from {
+        Some(it) => Some(ip(it)),
+        None => None,
+    }
+}
+
+fn own_ip(from: IpAddr) -> Ip {
+    match from {
+        IpAddr::V4(it) => Ip::V4(it.octets()),
+        IpAddr::V6(it) => Ip::V6(it.octets()),
+    }
+}
+
+pub(crate) fn own_local(from: Option<IpAddr>) -> Option<Ip> {
+    match from {
+        Some(it) => Some(own_ip(it)),
+        None => None,
+    }
+}
+
+pub(crate) fn remote(from: Address) -> SocketAddr {
+    match ip(from.ip) {
+        IpAddr::V6(ip) => SocketAddr::V6(SocketAddrV6::new(ip, from.port, 0, from.scope)),
+        ip => SocketAddr::new(ip, from.port),
+    }
+}
+
+pub(crate) fn address(from: SocketAddr) -> Address {
+    let scope = match from {
+        SocketAddr::V6(it) => it.scope_id(),
+        SocketAddr::V4(_) => 0,
+    };
+    Address { ip: own_ip(from.ip()), port: from.port(), scope }
+}
+
+pub(crate) fn observed(from: &frame::ObservedAddress) -> Address {
+    let ip = match from.ip {
+        frame::control::Address::V4(it) => Ip::V4(it.octets()),
+        frame::control::Address::V6(it) => Ip::V6(it.octets()),
+    };
+    Address { ip, port: from.port, scope: 0 }
+}
+
+pub(crate) fn cid(bytes: &[u8]) -> Result<ConnectionId, Invalid> {
+    if bytes.len() > 20 { Err(Invalid::ConnectionId) } else { Ok(ConnectionId::new(bytes)) }
+}
+
+pub(crate) fn some_cid(bytes: &Option<Vec<u8>>) -> Result<Option<ConnectionId>, Invalid> {
+    match bytes {
+        Some(bytes) => Ok(Some(cid(bytes)?)),
+        None => Ok(None),
+    }
+}
+
+// ---- Settings
+
+fn rate(bytes: Option<u64>) -> Option<Rate> {
+    Some(match NonZeroU64::new(bytes?) {
+        Some(bytes) => Rate::BytesPerSecond(bytes),
+        None => Rate::Unlimited,
+    })
+}
+
+fn some(number: Option<u64>, error: Invalid) -> Result<Option<NonZeroU64>, Invalid> {
+    let Some(number) = number else { return Ok(None) };
+    match NonZeroU64::new(number) {
+        Some(it) => Ok(Some(it)),
+        None => Err(error),
+    }
+}
+
+pub(crate) fn limits(from: &Limits) -> Result<kuic_settings::Limits, Invalid> {
+    Ok(kuic_settings::Limits {
+        max_streams: some(from.max_streams, Invalid::MaxStreams)?,
+        receive_window: some(from.receive_window, Invalid::ReceiveWindow)?,
+        stream_receive_window: some(from.stream_receive_window, Invalid::StreamReceiveWindow)?,
+        send_window: some(from.send_window, Invalid::SendWindow)?,
+        receive_rate: rate(from.receive_rate),
+        send_rate: rate(from.send_rate),
+        ping_interval: duration(from.ping_interval),
+    })
+}
+
+pub(crate) fn limits_error(error: LimitsError) -> Invalid {
+    match error {
+        LimitsError::MaxStreams => Invalid::MaxStreams,
+        LimitsError::ReceiveWindow => Invalid::ReceiveWindow,
+        LimitsError::StreamReceiveWindow => Invalid::StreamReceiveWindow,
+        LimitsError::PingInterval => Invalid::PingInterval,
+    }
+}
+
+pub(crate) fn controls(from: Congestion) -> Controls {
+    Controls(match from {
+        Congestion::Bbr3 => Algorithm::Bbr3,
+        Congestion::Kbr => Algorithm::Kbr,
+        Congestion::Cubic => Algorithm::Cubic,
+        Congestion::Fixed(window) => Algorithm::Fixed(window),
+    })
+}
+
+/// Settings that a peer takes.
+pub(crate) fn settings(from: &types::Config) -> Result<kuic_settings::Config, Invalid>
+    ensures { elim result [ Ok config ↦ set_specs.Valid config | Err _ ↦ ⊤ ] }
+{
+    let mut it = kuic_settings::Config::default();
+    it.limits = limits(&from.limits)?;
+    it.idle_timeout = duration(from.idle_timeout);
+    it.handshake_timeout = Duration::from_nanos(from.handshake_timeout);
+    it.send_fairness = from.send_fairness;
+    it.packet_threshold = from.packet_threshold;
+    it.initial_rtt = Duration::from_nanos(from.initial_rtt);
+    it.persistent_congestion_threshold = from.persistent_congestion_threshold;
+    it.initial_mtu = from.initial_mtu;
+    it.min_mtu = from.min_mtu;
+    it.pad_to_mtu = from.pad_to_mtu;
+    it.mtu_discovery = from.mtu_discovery;
+    it.max_ack_delay = Duration::from_nanos(from.max_ack_delay);
+    it.ack_frequency = match from.ack_frequency {
+        Some(asked) => Some(kuic_settings::transport::AckFrequency {
+            ack_eliciting_threshold: asked.threshold.inner(),
+            max_ack_delay: duration(asked.max_ack_delay),
+            reordering_threshold: asked.reordering.inner(),
+        }),
+        None => None,
+    };
+    it.receive_timestamps = NonZeroU32::new(from.receive_timestamps);
+    it.address_discovery = match from.address_discovery {
+        types::AddressDiscovery::Auto => kuic_settings::AddressDiscovery::Auto,
+        types::AddressDiscovery::Off => kuic_settings::AddressDiscovery::Off,
+        types::AddressDiscovery::Send => kuic_settings::AddressDiscovery::Send,
+        types::AddressDiscovery::Receive => kuic_settings::AddressDiscovery::Receive,
+        types::AddressDiscovery::Both => kuic_settings::AddressDiscovery::Both,
+    };
+    it.datagram.receive_buffer = from.datagram_receive_buffer;
+    it.datagram.send_buffer = from.datagram_send_buffer;
+    it.crypto_buffer_size = from.crypto_buffer;
+    it.allow_spin = from.allow_spin;
+    it.segmentation_offload = from.segmentation_offload;
+    it.reset_stream_at = from.reset_stream_at;
+    match it.validate() {
+        Ok(()) => Ok(it),
+        Err(ConfigError::Limits(error)) => Err(limits_error(error)),
+        Err(ConfigError::IdleTimeout) => Err(Invalid::IdleTimeout),
+        Err(ConfigError::MaxAckDelay) => Err(Invalid::MaxAckDelay),
+    }
+}
+
+/// What `kuic` starts with.
+pub(crate) fn standard() -> types::Config {
+    let it = kuic_settings::Config::default();
+    types::Config {
+        limits: Limits {
+            max_streams: None,
+            receive_window: None,
+            stream_receive_window: None,
+            send_window: None,
+            receive_rate: None,
+            send_rate: None,
+            ping_interval: None,
+        },
+        idle_timeout: match it.idle_timeout {
+            Some(it) => Some(nanos(it)),
+            None => None,
+        },
+        handshake_timeout: nanos(it.handshake_timeout),
+        send_fairness: it.send_fairness,
+        packet_threshold: it.packet_threshold,
+        initial_rtt: nanos(it.initial_rtt),
+        persistent_congestion_threshold: it.persistent_congestion_threshold,
+        initial_mtu: it.initial_mtu,
+        min_mtu: it.min_mtu,
+        pad_to_mtu: it.pad_to_mtu,
+        mtu_discovery: it.mtu_discovery,
+        max_ack_delay: nanos(it.max_ack_delay),
+        ack_frequency: None,
+        receive_timestamps: 0,
+        congestion: Congestion::Kbr,
+        address_discovery: types::AddressDiscovery::Auto,
+        datagram_receive_buffer: it.datagram.receive_buffer,
+        datagram_send_buffer: it.datagram.send_buffer,
+        crypto_buffer: it.crypto_buffer_size,
+        allow_spin: it.allow_spin,
+        segmentation_offload: it.segmentation_offload,
+        reset_stream_at: it.reset_stream_at,
+    }
+}
+
+// ---- What comes out
+
+pub(crate) fn event(from: kuic_conn::Event) -> Event {
+    match from {
+        kuic_conn::Event::Route(kuic_route::Event::NeedIds { count, .. }) => Event::NeedIds(count),
+        kuic_conn::Event::Route(kuic_route::Event::Retired { sequence, .. }) => Event::Retired(sequence),
+        kuic_conn::Event::Route(kuic_route::Event::ResetToken { remote, token, .. }) => Event::ResetToken(address(remote), token.0),
+        kuic_conn::Event::Token(bytes) => Event::Token(bytes),
+        kuic_conn::Event::Report(it) => Event::Report(report(it)),
+        kuic_conn::Event::Draining => Event::Draining,
+        kuic_conn::Event::Drained => Event::Drained,
+    }
+}
+
+pub(crate) fn report(it: kuic_send::Report) -> Report {
+    Report { id: it.id, offset: it.offset, unsent: it.unsent, unacked: it.unacked }
+}
+
+pub(crate) fn wake(from: qmux_order::Wake) -> Wake {
+    match from {
+        qmux_order::Wake::Read(id) => Wake::Read(id),
+        qmux_order::Wake::Write(id) => Wake::Write(id),
+        qmux_order::Wake::End(id) => Wake::End(id),
+        qmux_order::Wake::Acked(id) => Wake::Acked(id),
+        qmux_order::Wake::Accept(uni) => Wake::Accept(uni),
+        qmux_order::Wake::Open(uni) => Wake::Open(uni),
+        qmux_order::Wake::Datagram => Wake::Datagram,
+        qmux_order::Wake::Transmit => Wake::Transmit,
+        qmux_order::Wake::Ended => Wake::Ended,
+        qmux_order::Wake::Stale => Wake::Stale,
+        qmux_order::Wake::Connected => Wake::Connected,
+        qmux_order::Wake::Closed => Wake::Closed,
+    }
+}
+
+fn frame_type(from: Option<frame::kind::FrameType>) -> Option<VarInt> {
+    match from {
+        Some(ty) => Some(VarInt::from_inner(ty.0)),
+        None => None,
+    }
+}
+
+pub(crate) fn lost(from: &kuic_life::Lost) -> Lost {
+    match from {
+        kuic_life::Lost::Closed { code, reason } => Lost::Closed(VarInt::from_inner(*code), reason.clone()),
+        kuic_life::Lost::Fault(TransportError { code, frame, reason }) => {
+            Lost::Fault(VarInt::from_inner(varint::VarInt::from(*code)), frame_type(*frame), reason.clone())
+        }
+        kuic_life::Lost::ApplicationClosed { code, reason } => Lost::PeerClosed(VarInt::from_inner(*code), reason.clone()),
+        kuic_life::Lost::ConnectionClosed { code, frame, reason } => {
+            Lost::PeerFault(VarInt::from_inner(varint::VarInt::from(*code)), frame_type(*frame), reason.clone())
+        }
+        kuic_life::Lost::Reset => Lost::Reset,
+        kuic_life::Lost::VersionMismatch => Lost::VersionMismatch,
+        kuic_life::Lost::HandshakeTimeout => Lost::HandshakeTimeout,
+        kuic_life::Lost::TimedOut => Lost::TimedOut,
+        kuic_life::Lost::Unreachable => Lost::Unreachable,
+    }
+}
+
+pub(crate) fn send_fail(fail: qmux_half::Fail) -> Fail {
+    match fail {
+        qmux_half::Fail::Stopped(code) => Fail::Stopped(VarInt::from_inner(code)),
+        qmux_half::Fail::Closed => Fail::Closed,
+        qmux_half::Fail::ConnectionLost => Fail::ConnectionLost,
+    }
+}
+
+pub(crate) fn read_fail(fail: ReadFail) -> Fail {
+    match fail {
+        ReadFail::Reset(code) => Fail::Reset(VarInt::from_inner(code)),
+        ReadFail::Truncated(code) => Fail::Truncated(VarInt::from_inner(code)),
+        ReadFail::Evicted => Fail::Evicted,
+        ReadFail::TooLarge => Fail::TooLarge,
+        ReadFail::Closed => Fail::Closed,
+        ReadFail::ConnectionLost => Fail::ConnectionLost,
+    }
+}
+
+pub(crate) fn sent(result: Result<(), qmux_half::Fail>) -> Result<(), Fail> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(fail) => Err(send_fail(fail)),
+    }
+}
+
+pub(crate) fn opened(result: Result<Option<StreamId>, qmux_half::Fail>) -> Result<Option<VarInt>, Fail> {
+    match result {
+        Ok(Some(id)) => Ok(Some(VarInt::from_inner(id.0))),
+        Ok(None) => Ok(None),
+        Err(fail) => Err(send_fail(fail)),
+    }
+}
+
+pub(crate) fn numbers(keep: &[VarInt]) -> BTreeSet<u64> {
+    let mut found = BTreeSet::new();
+    for id in keep {
+        found.insert(id.get());
+    }
+    found
+}
+
+// ---- Counters
+
+fn udp(from: &UdpStats) -> Udp {
+    Udp { datagrams: from.datagrams, bytes: from.bytes, ios: from.ios }
+}
+
+macro_rules! frames {
+    ($it:ident: $($name:ident)*) => {
+        Frames { $($name: $it.$name,)* }
+    };
+}
+
+fn frames(it: &FrameStats) -> Frames {
+    frames! {
+        it: acks ack_frequency crypto connection_close data_blocked datagram handshake_done immediate_ack max_data max_stream_data max_streams_bidi
+        max_streams_uni new_connection_id new_token observed_address path_challenge path_response ping reset_stream retire_connection_id
+        stream_data_blocked streams_blocked_bidi streams_blocked_uni stop_sending stream
+    }
+}
+
+pub(crate) fn stats(conn: &Conn) -> Stats {
+    let stats = conn.stats();
+    let path = &conn.core().route().path;
+    let (data, counters) = (&path.data, &path.counters);
+    let metrics = kongest::Controller::metrics(&data.congestion);
+    let streams = conn.streams();
+    let (holds, stalls) = (streams.holds(), streams.stalls());
+    Stats {
+        udp_sent: udp(&stats.sent),
+        udp_received: udp(&stats.received),
+        frames_sent: frames(&stats.frames_sent),
+        frames_received: frames(&stats.frames_received),
+        path: Path {
+            remote: address(data.remote),
+            rtt: nanos(data.rtt.get()),
+            min_rtt: nanos(data.rtt.min()),
+            window: kongest::Controller::window(&data.congestion),
+            bandwidth: metrics.bandwidth_estimate,
+            mtu: data.current_mtu(),
+            congestion_events: counters.congestion_events,
+            spurious_congestion_events: counters.spurious_congestion_events,
+            lost_packets: counters.lost_packets,
+            lost_bytes: counters.lost_bytes,
+            sent_packets: counters.sent_packets,
+            sent_mtu_probes: counters.sent_plpmtud_probes,
+            lost_mtu_probes: counters.lost_plpmtud_probes,
+            sent_bandwidth_probes: counters.sent_bandwidth_probes,
+            sent_bandwidth_probe_bytes: counters.sent_bandwidth_probe_bytes,
+            black_holes: counters.black_holes_detected,
+            window_blocked: nanos(counters.cwnd_blocked),
+            pacing_blocked: nanos(counters.pacing_blocked),
+        },
+        credit: Credit {
+            receive_window: streams.receive_window(),
+            stream_receive_window: streams.stream_receive_window(),
+            available: streams.available(),
+            peak: streams.peak(),
+            held: streams.held(),
+            evicted: streams.evicted(),
+            held_by_readers: nanos(holds.readers()),
+            held_by_evicted: nanos(holds.evicted()),
+            stalls: stalls.count(),
+            stalled: nanos(stalls.total()),
+        },
+    }
+}

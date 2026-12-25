@@ -6,6 +6,9 @@ use moq_session::{
     RangeLimits, Rights, Stream,
 };
 
+/// Whether to take few inputs, as Miri does and a build without optimizations. `snek test` sets the variable.
+const IS_SMOKE: bool = cfg!(miri) || option_env!("SNEK_SMOKE").is_some();
+
 /// Why the endpoint closes the connection.
 const VIOLATION: u32 = 0x3;
 
@@ -406,8 +409,8 @@ fn a_peer_can_list_only_so_much() {
 /// An application that reads nothing holds back the peer, and then gets all.
 #[test]
 fn an_unread_listing_holds_back_the_peer() {
-    // More than an inbox holds. Miri has fewer names, which are longer.
-    let (count, len) = if cfg!(miri) { (200, 500) } else { (20_000, 0) };
+    // More than an inbox holds. A smoke test has fewer names, which are longer.
+    let (count, len) = if IS_SMOKE { (200, 500) } else { (20_000, 0) };
     let name = |it: usize| format!("track{it:0>len$}");
     // By default it takes 1,000 tracks, which need no second read.
     let origin = Origin {
@@ -565,7 +568,7 @@ fn we_tell_that_we_lost_count() {
 #[test]
 fn what_a_peer_never_read_is_forgotten() {
     let mut peer = Peer::new(SETUP);
-    let (few, many) = if cfg!(miri) { (50, 60) } else { (100, 10_000) };
+    let (few, many) = if IS_SMOKE { (50, 60) } else { (100, 10_000) };
     let name = |it: usize| format!("{it:0>200}");
     for it in 0..few {
         offer(&mut peer.end, &name(it));

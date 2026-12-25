@@ -76,7 +76,7 @@ mod _ {𝓁} where
   abbrev pub idle_definition : Definition {𝓁}
   idle_definition = record {
     owned = λ m _. is_going_on (number_of m) whole;
-    lent = λ _ _ _. ffalse;
+    lent = λ κ m _. fincluded κ (lasting (number_of m));
     pinned = none;
   }
 

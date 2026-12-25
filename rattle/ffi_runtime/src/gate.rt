@@ -4,10 +4,10 @@
 //!
 //! None of this knows the value's type, so all values share one kind of node.
 
-ghost { from Rattle.ffi_runtime.specs.Nodes use Fills, IsHold, IsGate, IsRest, Leads, Lends, Refuses, Starts, Takes, Whose, now, names, rest_names };
+ghost { from Rattle.ffi_runtime.specs.Nodes use Fills, IsGate, IsHold, IsLink, IsRest, Leads, Lends, Refuses, Starts, Takes, Whose, now, names, rest_names };
 
 use crate::life::{Idle, Life, Piece, Vacant};
-use history::Ledger;
+use history::{Ledger, Seen};
 use std::algebra::Half;
 use std::cell::Seen as Of;
 
@@ -137,6 +137,62 @@ impl Phase {
 }
 
 impl Gate {
+    /// A gate where nothing is yet, and the other half of what says what lends its value.
+    #[inline]
+    #[total]
+    pub fn new() -> (Gate, Half)
+        ensures { (now result.0 ≡ specs.gate.start) × IsLink (names result.0) result.1 0 }
+    {
+        let (own, mine) = Half::pair();
+        let (link, other) = Half::pair();
+        let of = Of::of(&link);
+        let phase = Phase::Moved { name: Vacant::new(), turn: Turn { mine, link } };
+        (Gate { epoch: 0, phase, own, link: of, log: Ledger::new() }, other)
+    }
+
+    /// All that happened to it so far. Whoever keeps this knows that it stays so.
+    #[inline]
+    #[total]
+    pub fn witness(&mut self) -> Seen
+        ensures same { self.new ≡ self.old }
+        ensures seen { result ≡ self.old.log }
+    {
+        self.log.witness()
+    }
+
+    /// The epoch at which a borrow is lent now.
+    #[inline]
+    #[total]
+    pub fn epoch(&self) -> u64
+        ensures { specs.nodes.Counts result (now self.now) }
+    {
+        self.epoch
+    }
+
+    /// While the value is lent, the other half of the link tells as what.
+    #[inline]
+    #[total]
+    pub fn agree(self, half: Half) -> (Gate, Half)
+        requires { half.name ≡ (names self).link }
+        ensures same { (names result.0 ≡ names self) × (result.0.log ≡ self.log) }
+        ensures half { IsLink (names self) result.1 (specs.nodes.count half) }
+        ensures tells { specs.nodes.Tells (now self) (specs.nodes.count half) }
+    {
+        let Gate { epoch, phase, own, link, log } = self;
+        let mut half = half;
+        let phase = match phase {
+            Phase::Lent { loan, uses, life, turn } => {
+                let Turn { mine, link: mut lends } = turn;
+                lends.update(&mut half);
+                Phase::Lent { loan, uses, life, turn: Turn { mine, link: lends } }
+            }
+            Phase::Moved { name, turn } => Phase::Moved { name, turn },
+            Phase::Alone { name } => Phase::Alone { name },
+            Phase::Taken { loan, name } => Phase::Taken { loan, name },
+        };
+        (Gate { epoch, phase, own, link, log }, half)
+    }
+
     /// A direct use begins that shares the value.
     #[inline]
     #[total]

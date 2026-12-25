@@ -1,0 +1,118 @@
+-- The law that an idle lifetime which somebody may read hasn't ended.
+from RattleGenerated.Prelude use ThisTarget
+mod Lasting {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, suc, ◌≤◌
+from Rattle.core.specs.Cells.Counting {𝓁} use halved_times
+from RattleContracts.Threads.Keys {𝓁} use key
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    and_scalar, asking_only, calls_down, finding, naming_latest_pointer, only_starred, passing_in, starred_part, with_plain
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use
+    Means, as_tuple, look_at, owned_in, owned_out, tuple_in, tuple_parts, with_a_parameter, without_parameters
+from Rattle.core.specs.Lemmas.Written use asked_possible, with_clause
+use Rattle.ffi_runtime.contracts {𝓁} as contracts
+use Rattle.ffi_runtime.crate.goals {𝓁} as goals
+use Rattle.ffi_runtime.crate.src
+from Rattle.ffi_runtime.specs.Life use
+    ended_definition, idle_definition, is_going_on, lasting
+use Rattle.ffi_runtime.types {𝓁} as types
+from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
+from RattleAssertions.Quantifiers use exists
+from RattleAssertions.Shares use whole
+from RattleContracts.Steps use implementing
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.DataType {𝓁} use fields_use, fixed_in, parameter_in, structure_in
+from RattleDescriptions.Derived {𝓁} use arguments_of
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Pointer, Value, aggregate, ptr, to_values
+from RattleOwnership.Alive {𝓁} use alive
+from RattleOwnership.Formula {𝓁} use Definition, fdead, fown, fpoints, fvariable
+from RattleOwnership.Formula.Forms {𝓁} use flent_place
+from RattleOwnership.Meaning {𝓁} use defining, mean, own, shared
+from RattleOwnership.Model use Model, left_of, number_of, right_of
+from RattleOwnership.Name {𝓁} use Name, concrete_of, elastic, item
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Stored.Setting {𝓁} use Defines, included
+from RattleOwnership.Stored.World {𝓁} use world, ◌⇛◌
+from RattleOwnership.References use pointer_model, variant
+from RattleOwnership.Values use first_value, other_values, pointer_of
+from RattleSep.Obtaining use learn
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Steps {𝓁} use assigning, returning, rewriting, typing
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use under, alone, along, assoc, assoc', comm, first, itself, mono, same, second, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, for_each_beside
+from RattleSpecs.Proofs.SepScript {𝓁} use basic, begin, by, entailed, finish, have, update, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use goal_contract, known_by
+from RattleOwnership.Lifetime use Lifetime
+from RattleOwnership.Proofs.Lifetime use ⊑_trans
+from RattleSep.Places.Laws {𝓁} use points_join, points_split
+from RattleSep.Script {𝓁} use refute
+from RattleTypes.Lifetime use meet_left, meet_right, ⊑_refl
+from RattleTypes.Builtin.Owned {𝓁} use data_in
+from RattleTypes.Builtin.Shared {𝓁} use borrow_peek, both_included, freeze_bytes, lent_place, place_lent, readable, ref_in, ref_out
+from RattleTypes.Rules.Borrows {𝓁} use
+    borrow_open, fractured_included, fractured_twice, lend, lend_one, outlives, take_back
+from RattleTypes.Rules.Inclusion {𝓁} use included_trans, included_twice
+from RattleTypes.Rules.Ownership {𝓁} use Shares, share, shared_included, shared_twice
+from RattleTyping.Givens {𝓁} use use_among
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use ap, refl, subst, sym, ◌≡◌
+from RattleTypes.Alive {𝓁} use alive_or_dead
+from RattleTypes.Rules.Inclusion {𝓁} use extend
+from RattleTypes.Stored.World {𝓁} use on_borrows
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  -- Whoever may read an idle lifetime knows that it lasts as long.
+  idle_shares : (m : Model) (l : Pointer) (ϝ κ : Lifetime) (b : Name) (β : Lifetime)
+      → Means types.life-Idle-head.id b idle_definition
+      → Shares (item (concrete_of types.life-Idle-name) types.life-Idle-head.id b) idle_definition ϝ κ β m l
+          (included κ (lasting (number_of m)))
+  idle_shares m l ϝ κ b β below =
+      let Self = concrete_of types.life-Idle-name in
+      let T = item Self types.life-Idle-head.id b in
+      let atom = number_of m in
+      record {
+        begins = λ r G σ lasts _. by do
+          begin [ "borrow", "alive" ]
+          update [ "borrow", "alive" ] [ "all" ] (freeze_bytes G σ T r m l lasts)
+          v ← obtain "all" itself
+          _ ← obtain "all" itself
+          have [ "all" ] [ "_", "borrow", "alive" ] itself
+          update [ "borrow", "alive" ] [ "opened", "atom" ] (borrow_open G σ (fown T m v) lasts)
+          have [ "atom" ] [ "atom", "none" ] (owned_out below Self m v ⨾ alone)
+          update [ "opened", "atom", "none" ] [ "atom", "_", "alive" ] (
+              lend_one G emp σ (fown T m v) (is_going_on atom whole) (⊑_refl {α = β}) (first _ ⨾ owned_in below Self m v))
+          update [ "atom" ] [ "included" ] (outlives G β atom λ _. whole)
+          finish [ "included", "alive" ] itself;
+        begins_pinned = tt;
+        twice = included_twice _ _;
+        shortens = included_trans _ _ _;
+      }
+
+  pub life-impl-Idle-outlasts-by_hand : goals.life-impl-Idle-outlasts
+  life-impl-Idle-outlasts-by_hand G B x uses _ _ =
+      let K = known_by G B.callees goals.life-impl-Idle-outlasts-uses uses in
+      let has = use_among G B.callees goals.life-impl-Idle-outlasts-uses uses in
+      implementing src.life-impl-Idle-outlasts [] (goal_contract contracts.life-impl-Idle-outlasts-contract none B x) K refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          let κ = a.ghost.0 0
+          let idle = without_parameters types.life-Idle-head (λ _. idle_definition) (has contracts.life-Idle-ownership refl)
+          let ended = without_parameters types.life-Ended-head (λ _. ended_definition) (has contracts.life-Ended-ownership refl)
+          let i = left_of a.models
+          let q = first_value a.values
+          facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+          have [ "pre" ] [ "idle", "dead" ] (
+              first _
+              ⨾ mono (ref_out κ types.life-Idle-name i q)
+                  (first _ ⨾ owned_out ended _ _ _ ⨾ along (λ atom. mean (fdead (lasting atom))) facts.1.0))
+          let live = ⊑_trans lasts (meet_left κ _)
+          update [ "idle", "alive" ] [ "included", "alive" ] (
+              look_at idle (concrete_of types.life-Idle-name) τ i (pointer_of q) (included κ (lasting (number_of i))) live
+                (idle_shares i (pointer_of q) τ.lifetime κ))
+          update [ "included", "alive" ] [ "alive" ] (on_borrows emp (extend (lasting (number_of i)) τ live))
+          σ ← obtain "alive" itself
+          refute [ "dead", "alive" ] (mono itself (first _) ⨾ alive_or_dead σ.0 σ.1)

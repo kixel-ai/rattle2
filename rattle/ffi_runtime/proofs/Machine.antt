@@ -26,6 +26,10 @@ pub replay_next : (items : List Model) (event : Event) → replay (items ++ [ en
 unfolding replay
 replay_next items event = foldl-append advance start items [ encode event ] ∙ ap (next (replay items)) (read_back event)
 
+pub replay_none : replay [] ≡ start
+unfolding replay
+replay_none = refl
+
 pub refused : {now : State} {event : Event} {why : Refusal} → refuses now event ≡ some why → next now event ≡ now
 refused {now} {event} is = ap (λ it. unless it now (after now event)) is
 

@@ -1,0 +1,77 @@
+//! Nodes: each one lends one value at a time, to any number of threads. A node is never freed, so whoever keeps a borrow of
+//! a value that is gone may still ask the node, which says that the borrow ended.
+
+ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, Names, names, names_in };
+
+use crate::gate::Gate;
+use crate::life::Piece;
+use history::Seen;
+use std::cell::HasKey;
+use std::marker::Model;
+use std::slot::Slot;
+use std::sync::KeyedMutex;
+
+/// It is empty only while the thread that has the lock takes a step.
+#[derive(Drop)]
+struct Locked {
+    gate: Slot<Gate>,
+    ghost full: { (it : _) × (gate ≡ Some it) },
+}
+
+impl HasKey for Locked {
+    ghost Key = { Names };
+    ghost key = { λ it. names_in it.gate };
+}
+
+/// A contract sees the names that whatever goes with it has.
+#[derive(Drop)]
+pub struct Node {
+    locked: KeyedMutex<Locked>,
+}
+
+impl Model for Node {
+    ghost Value = { Names };
+    ghost Node = { λ locked. names_in locked.first.gate };
+}
+
+impl Node {
+    /// Takes one step, or more that others see as one.
+    #[inline]
+    #[partial]
+    fn step<R, F: FnOnce(Gate) -> (Gate, R)>(&self, step: F) -> R
+        requires allowed { (gate : _) → names gate ≡ self.now → F-FnOnce.pre step gate }
+        requires keeps_names {
+            (gate : _) (out : _) → names gate ≡ self.now → F-FnOnce.post step gate out → names out.0 ≡ names gate
+        }
+        ensures ran { (gate : _) × (new : _) × (names gate ≡ self.now) × F-FnOnce.post step gate (new, result) }
+    {
+        self.locked.with(move |locked|
+            requires { (gate : _) → locked.old.gate ≡ Some gate → F-FnOnce.pre step gate }
+            ensures {
+                (gate : _) × (new : _) × (locked.old.gate ≡ Some gate) × (locked.new.gate ≡ Some new)
+                × F-FnOnce.post step gate (new, result)
+            }
+        {
+            let (gate, out) = step(locked.gate.take());
+            locked.gate.put(gate);
+            out
+        })
+    }
+
+    /// A use ends that shared the value or a loan of it.
+    #[inline]
+    #[partial]
+    pub fn leave(&self, piece: Piece) -> Seen
+        requires { piece.name ≡ self.now.life }
+        ensures { Happened self.now specs.gate.leaves result }
+    {
+        self.step(move |gate|
+            requires { piece.name ≡ (names gate).life }
+            ensures { (names result.0 ≡ names gate) × Happened (names gate) specs.gate.leaves result.1 }
+        {
+            let mut gate = gate.leave(piece);
+            let seen = gate.witness();
+            (gate, seen)
+        })
+    }
+}

@@ -3,5 +3,6 @@
 #![never_panics]
 
 pub mod gate;
-pub mod life;
 pub mod kept;
+pub mod life;
+pub mod node;

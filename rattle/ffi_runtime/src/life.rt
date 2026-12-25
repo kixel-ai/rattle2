@@ -102,6 +102,15 @@ impl Idle {
         let Idle(_) = self;
         Ended(PhantomData)
     }
+
+    /// While somebody has this, its lifetime hasn't ended.
+    #[inline]
+    #[total]
+    pub fn outlasts(&self, ended: Ended)
+        requires { ended ≡ self.now }
+        ensures { ⊥ }
+    {
+    }
 }
 
 impl Life {

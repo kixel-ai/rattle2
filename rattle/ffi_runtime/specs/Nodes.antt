@@ -1,6 +1,6 @@
 -- How what a node keeps under its lock stands for a state of the machine, and what each step promises.
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
-from Rattle.core.specs.Threads.Algebra.Halves use count
+pub from Rattle.core.specs.Threads.Algebra.Halves use count
 from Rattle.core.specs.Threads.Algebra.Parts use Owned
 from Rattle.ffi_runtime.specs.Gate use
     Event, Phase, Refusal, State, alone, bit, encode, fills, holds, is_borrowed, is_exclusive, is_loan, is_moved, is_outlived,
@@ -109,6 +109,13 @@ rest_names rest = record { log = rest.log.name; life = rest.name; turn = rest.ow
 abbrev pub now : Gate → State
 now gate = replay gate.log.items
 
+abbrev pub IsLink : Names → Owned → (lends : ℕ) → Type 0
+IsLink of half lends = (half.name ≡ of.link) × (count half ≡ lends)
+
+-- Whoever has the link's other half can tell what the value is lent as, unless someone has it alone.
+abbrev pub Tells : State → (lends : ℕ) → Type 0
+Tells now lends = (loan : _) (uses : _) → now.phase ≡ lent loan uses → lends ≡ link_code now.atom loan
+
 -- This happened to it, and nothing else.
 abbrev pub Leads : Gate → Event → Gate → Type 0
 Leads old event new = (names new ≡ names old) × (new.log.items ≡ old.log.items ++ [ encode event ])
@@ -171,3 +178,13 @@ abbrev pub Lends : Rest → Turn → (fresh uses : ℕ) → Type 0
 Lends rest turn fresh uses =
     IsTurn turn rest.own.name rest.link.1.name (link_code fresh false)
       × ((replay rest.log.items).phase ≡ lent false uses) × ((replay rest.log.items).atom ≡ fresh)
+
+-- ---- What any thread sees
+
+abbrev pub names_in : Option Gate → Names
+names_in none = record { log = 0; life = 0; turn = 0; link = 0 }
+names_in (some gate) = names gate
+
+-- At some time while the call ran, this happened to the node, after all that had by then.
+abbrev pub Happened : Names → Event → Log → Type 0
+Happened of event seen = (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode event ] })

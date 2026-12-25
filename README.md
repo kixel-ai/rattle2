@@ -2761,7 +2761,7 @@ What differs from `moq-net`, which the scripts leave out:
 - **Who is told when.** The most patient reader says how long all of them wait for a missing group. If that one's budget shrinks, `moq-net` wakes the others when the old time is up, and ours at once.
 - **Too many gaps.** A publisher that leaves more than 4,096 gaps between its groups, and doesn't say that nothing comes there, ends each of its subscriptions in `moq-net`, with an error after which it may subscribe again. Ours goes on: the engine closes the gap that is there for the longest, and `track_subscriber` its lowest, so a group that comes there later isn't given, and nobody is told. [`moq_record`](rattle/moq_record) and [a session](#sessions) do as `moq-net`.
 - **Skips.** `moq-net` drops the unfinished groups in a range that a publisher skips, and refuses those that come later. Ours leaves them alone, and the publisher aborts them.
-- **Routes.** `moq-net` has a copy of a track for each route, and ours has one for all. So ours keeps what an old route gave, and asks the new one only for the rest. Both ask a route at most twice for the rest of a group, but `moq-net` counts a frame that a new route goes on with apart. If a route refuses the rest, `moq-net` waits for the next one, and ours leaves that to its caller.
+- **Routes.** `moq-net` has a copy of a track for each route, and ours has one for all. So ours keeps what an old route gave, and asks the new one only for the rest. Both ask a route at most twice for the rest of a group, but `moq-net` counts a frame that a new route goes on with apart. If a route refuses the rest, `moq-net` waits for the next one, and ours leaves that to its caller, as [`track_resume`](#resuming-a-track) does.
 - **Asking again.** Ours remembers, and bills, which groups can be asked for again, and in `moq-net` that is any key. An answer stays in ours while its reader is in it, and in `moq-net` until the reader took it.
 - **Once a track ended,** ours forgets its gaps, makes room for what its readers have on record, and can still be asked for groups that it lost. `moq-net` bills those gaps until the track is gone, and makes no room. The scripts have no broadcast, so in them `moq-net`'s can't be asked any more, and [our own script](rattle/moq_track/src/cases.rt) tests that alone.
 - **Short of memory.** If all tracks together have too much, `moq-net` drops what readers took of live groups before it drops cold ones, and asks for the middle again if somebody wants it. Ours drops cold groups first, and a reader that fell off the front goes on where the group still has frames, and is told which frame that is.
@@ -3354,7 +3354,7 @@ What [`moq-net`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da73
 
 **This holds only if its caller does its part:** it reads the table when told to, and says which route is the best and which are gone, for which there is [the origin](#origins). It says of each source when it closes, and answers each question. It does the commands in their order. It also says when a copy lags behind the one that `Watch` named, which moq judges in [`standby.rs`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/standby.rs).
 
-**The proof doesn't say** which commands a step gives, or that a track should move. It has no groups either. That a reader gets each group once is for [what comes next](quest/m11/moq-origin-resume.md).
+**The proof doesn't say** which commands a step gives, or that a track should move. It has no groups either. Which source brings which group, and that a reader gets each one once, is for [the resume](#resuming-a-track).
 
 **What a peer can make it cost.** Peers name tracks and announce routes, so [`Config`](rattle/moq_front/src/config.rt) bounds both:
 
@@ -3383,7 +3383,8 @@ What [`moq-net`'s origin](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96
 | Crate | Decides | Ports |
 |---|---|---|
 | [`origin_route`](rattle/origin_route) | Whom a route may serve, who may see it, how routes rank for a path, and which is the best | `origin.rs` |
-| [`origin_table`](rattle/origin_table) | Which routes there are, and which streams a judge found silent | `origin.rs` |
+| [`origin_index`](rattle/origin_index) | The routes of each prefix by their rank, their stream, how late their run is, and the relays that they lead through | `origin.rs` |
+| [`origin_table`](rattle/origin_table) | Which routes there are, which one a path gets, and which streams a judge found silent | `origin.rs` |
 | [`origin_fronts`](rattle/origin_fronts) | Which front a request gets, what each front reads of the table, and whether an answer still counts | `origin.rs` |
 | [`origin_list`](rattle/origin_list) | What a listing shows, and what its reader has yet to hear | `announced.rs`, `follow.rs` and `origin.rs` |
 | [`origin_judge`](rattle/origin_judge) | That the copy which is read lags, or that its stream is silent while another one goes on | `standby.rs`, `rival.rs` and `origin.rs` |
@@ -3394,15 +3395,16 @@ What [`moq-net`'s origin](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96
 |---|---|
 | **No panic or overflow, and every step ends** (`#![total]`) | **Proven** |
 | **The best route.** It stands, covers the path, may serve it, is one that the reader sees, and isn't among those that failed. No later run of its publisher and no closer way to its claim replaces it, and [none such comes before it](rattle/origin_route/specs/Rank.antt). There is none only if no route is left, or if the first one serves nobody there and hides the others. A judge's verdict puts another one in its place, but never leaves a path without | **Proven**, but for the verdict's choice of another, which is just what [the specification](rattle/origin_route/specs/Pick.antt) says |
+| **The index changes no answer.** It has just the routes of the table. The walk through it gives what a look at every route that covers the path would | **Proven** |
 | **A change stays at its prefix.** An announcement, an update, a withdrawal and a retraction file just the route that they should. The other routes there change at most in whether they may serve, and since when. Every front at or below the prefix is told, and any other would get the route that it had | **Proven** |
 | **A request gets a front of the route that would serve it**, or hears why not: no route, a handler that stands back for what is published here, or no room | **Proven** |
 | **A front hears just which of the routes that it left out are gone**, and the best of the others. `moq_front` relies on that | **Proven** |
 | **Whether an answer still counts.** One for a front's best route comes too late if the route or the front has another stream by now, or the path has another stream or a later run. If the route has left, it still counts as long as nothing better has come. One for another route of the front, or for a judge's rival, comes too late if the route has left or has another stream, or whoever asked wants another one. A later run doesn't matter to these | **Proven** to be [what the specification says](rattle/origin_fronts/specs/Fronts.antt), and **tested** to be what moq does |
-| **A listing's reader hears what the listing shows now.** It hears of a start only if it knew no stream by the name, of a restart only for another one, and of an end only of the one that it knew. Once nothing waits, it knows the stream that is shown | **Proven**, of the routes that the listing picked |
+| **A listing's reader hears what the listing shows now.** It hears of a start only if it knew no stream by the name, of a restart only for another one, and of an end only of the one that it knew. Once nothing waits, it knows the stream that is shown. At each prefix, that is of the best route which the listing's scope and its reader admit | **Proven** |
 | **It decides the same as moq's origin** | **Tested** by `just parity moq_origin`, on 200,000 random scripts, and beside moq's in the 2,433 tests that `moq-net` has for its model |
 | The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 more recorded scripts](rattle/moq_origin/moq.txt), and 1,802 inputs, in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
 
-**Only tested:** which routes a listing picks, and when it is in sync. Which other routes a front hears of, and in what order. `follow`. When a copy lags, which streams a judge watches, that it takes turns at all, and when it calls one silent. When a route goes stale, and which verdicts are dropped.
+**Only tested:** when a listing is in sync. Which other routes a front hears of, and in what order. `follow`. When a copy lags, which streams a judge watches, that it takes turns at all, and when it calls one silent. When a route goes stale, and which verdicts are dropped.
 
 **We planted mistakes**, to see what each check is worth:
 
@@ -3412,20 +3414,31 @@ What [`moq-net`'s origin](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96
 | The code and its specification alike | 24 | Lemmas about the specification refuse 2, one of which let an earlier run of a publisher serve. The proof of an update refuses a third only because it names a step that is gone. The recorded answers see 15, and the tests of late answers there the other 6, which nothing saw before |
 | The Rust that `mir2rs` makes | 43 | The recorded answers see 39, more random scripts one, moq's own tests one, and the tests of late answers one. A judge that keeps probes which have left only costs memory, which its proof bounds |
 
-**What a peer can make it cost.** A pick ranks every route that covers the path, for about 460 instructions each, and peers choose how many there are. moq does so too for claims above the path, for about 890 each, but not for those at it. Instructions by Valgrind, with this many claims at one prefix:
+**What a peer can make it cost.** Peers choose how many routes a path has. [The index](rattle/origin_index/src/index.rt) keeps those of each prefix in their order, as moq's table does, so a pick takes the first one that may serve. It looks at the others of its stream only if one of them is of a later run, or if that first route isn't the closest way to its claim. Instructions by Valgrind, for ours as Rattle compiles it, with this many claims at one prefix:
 
 | | 1 | 100 | 1,000 |
 |---|---|---|---|
-| The best route for a path below them | 2,509 | 51,252 | 463,144 |
+| The best route for their own path | 1,706 | 1,922 | 2,391 |
+| The same if all have one stream | 1,702 | 1,839 | 1,881 |
+| moq's | 2,576 | 2,728 | 2,798 |
+| A request for their own path | 3,821 | 4,076 | 4,568 |
+| The same if all have one stream | 3,821 | 3,997 | 4,086 |
+| A request for a path that they don't cover | 1,475 | 1,475 | 1,475 |
+| Opening a listing | 7,396 | 9,303 | 17,795 |
+| One more announcement, with no listing or front | 7,145 | 8,267 | 9,170 |
+| The best route for a path below them, if all tie | 2,023 | 51,750 | 472,910 |
 | moq's | 3,940 | 92,210 | 894,579 |
 | moq's, if a listing has just that path as its root | 4,396 | 7,089 | 32,421 |
-| The best route for their own path | 2,139 | 48,923 | 442,833 |
-| moq's | 2,576 | 2,728 | 2,798 |
-| A request | 6,256 | 55,999 | 461,443 |
-| Opening a listing | 10,319 | 71,543 | 571,943 |
-| One more announcement, with no listing or front | 4,680 | 4,761 | 4,776 |
+| A request for a path below them, if all tie | 5,975 | 58,451 | 488,179 |
 
-An announcement or a withdrawal costs that little only while no relay has taken the prefix back. Then it goes over the hops of every route there, as an update does. A request picks once, twice if it names another stream than the best route's, and three times if a handler serves that. A change picks once for each listing that it reaches, and up to three times for each front. So [an index](quest/m11/moq-origin-resume.md) comes first, before anything uses this.
+So these still cost more with more routes, and each session has to limit its peer's:
+
+- A path below claims that tie. A hash of the path says which of them is the first, so no one order holds for all paths. Those that rank lower cost nothing.
+- Routes that rank first and that the reader doesn't see, and those of a stream with a later run.
+- A request that finds nothing looks at every route which covers the path, to say why. moq does so too.
+- An announcement or a withdrawal at a prefix that a relay has taken back goes over the hops of every route there.
+
+A request picks once, twice if it names another stream than the best route's, and three times if a handler serves that. A change picks once for each listing that it reaches, and up to three times for each front.
 
 | List | Bound |
 |---|---|
@@ -3438,6 +3451,44 @@ An announcement or a withdrawal costs that little only while no relay has taken 
 | The routes and their hops, the verdicts, the listings and the judges | The caller's. One limit for all would let a peer keep the others out, so each session has to limit its peer |
 
 **Left out:** the rule by which a claim of moq-lite-07 replaces a route of moq-lite-06 while relays migrate, that version's holds and quarantine, mounts, interests, replay, and feeds of frame headers.
+
+## Resuming a track
+
+[`track_resume`](rattle/track_resume) says how a track's readers go on when its route changes, or when a session is lost and comes back. It ports [`model/resume`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/resume.rs) of `moq-net`. moq doesn't use it yet.
+
+It holds no frames and knows no time. [`Resume`](rattle/track_resume/src/resume.rt) takes what happened, and gives [commands](rattle/track_resume/src/command.rt): ask this source for these groups, stop asking it, give these up, or drop a group that nobody brings any more. A [front](#fronts)'s `Splice` and `Reroute` are its `splice`, its `Park` is `park`, and its `Release` is `release`. The groups are in [`track_engine`](#tracks), which has one track for all sources, and `track_subscriber` reads them. [`resumes.rt`](rattle/moq_origin/src/resumes.rt) puts all three together.
+
+A new route takes over at the newest group that has begun, the **boundary**. It is asked for all that readers still want. The routes before it are only asked for what is below that, until those groups are whole.
+
+| | |
+|---|---|
+| **No panic or overflow, and every step ends** (`#![total]`) | **Proven** |
+| **No group twice.** A feed may begin a group only if nobody did and it is neither whole nor given up, and may go on with one only if somebody began it. By either it is the group's writer | **Proven** ([`begin`](rattle/track_resume/src/resume.rt)). That a reader isn't given one twice is proven of [its subscription](#tracks) too, also if a group was given up, and then comes from the next route |
+| **Nothing from the boundary on comes from a route that was replaced**, however many there were | **Proven** (`Well.under`, and `allowed` of `begin`) |
+| **A switch leaves no gap open.** Each group that readers want and that isn't settled is owed by the new route, which was asked for it now or before. After every step, some source owes each such group, unless there is no route and the front has yet to name the next one | **Proven** (`asked` of `splice`, and `Well.asked`) |
+| **What is given up is reported**, in the same step, but for groups that the caller itself says are whole or won't come | **Proven** (`told`), for each step |
+| **No waiting reader is forgotten.** Each group that has begun is a linear [`Owed`](rattle/track_resume/src/command.rt), which only its last frame or a `Drop` settles. While it is there, a source writes it, or its rest is wanted and owed as above | **Proven** (`Well.awaited`, and by its type) |
+| **It decides as moq**, but for [what differs](#where-the-resume-differs) | **Tested** by `just parity moq_origin`, on 200,000 random scripts of three sources and eight groups: which frames a reader has after each step, what is lost, what the route is asked for, and when the track is over |
+| The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 of the recorded scripts](rattle/moq_origin/moq.txt) and 1,801 inputs, in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
+
+moq checks the same with [`resume_model`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/resume_model.rs), on random switches of its own code. The proof holds for any number of routes and groups.
+
+**Only tested:** that a route is asked twice for the rest of a group and no more, that a route which was replaced stays the writer until the new one has more, and when the track is over.
+
+**This holds only if its caller does its part:** it obeys the commands in their order, writes only what `begin` allows, says when a feed ended a group, a stream or itself, and gives each `Owed` back or drops its group. It decides by the clock what comes too late, as with `skip`.
+
+**What a peer can make it cost.** Each step first trims to 4,096 runs what is settled, what only the routes so far didn't have, and what the route doesn't have. That these stay so few isn't proven. Too many settled runs give up the lowest gap and report it, where moq ends the reader. A step looks at all runs, at each feed, and at each group that has begun and isn't whole. The caller has to limit those groups, as by the engine's budget.
+
+### Where the resume differs
+
+Scripts leave these out, and [tests of their own](generated/moq_origin/tests/resumes.rs) have them:
+
+- **One source writes a group.** In moq, a reader goes on from whichever copy has more of it. Ours takes only the frames of one source, until the route has more.
+- **A route that lacks a group ends nothing.** If a reader is in a group from a route that was replaced, moq cuts it off once the new one says that it doesn't have that group. Ours goes on while the old one brings it.
+- **Whose fault a cut is.** Both ask a route twice for the rest of a group. moq also counts what a route before it cut, and a session that was lost, and then gives the group up. Ours counts only what this route cut, and else waits for another source that owes it, or for the next route.
+- **A loss is reported at once.** If it is below the boundary, moq says so only by an error at the track's end. If a group that was given up still comes from a later route, moq gives it to the same reader, and ours only to those that ask for it then.
+- **The end.** Ours is over once every group is whole or given up. moq also waits for the route to close its stream, and gives up what a replaced copy may still have once the reader's budget of time is spent. In ours, the caller says that by `skip`.
+- **What a replaced route is asked for.** Ours may ask for a bit more: all below the boundary that it was asked for before.
 
 ## MSF catalogs
 

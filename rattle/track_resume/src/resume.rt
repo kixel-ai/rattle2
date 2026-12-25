@@ -142,7 +142,8 @@ impl Resume {
     /// Nobody reads the track now. The groups that nobody wants any more are dropped, and may begin again.
     pub fn park(&mut self, out: &mut Vec<Command>)
         requires { specs.Well self.old }
-        ensures { specs.Well self.new }
+        ensures well { specs.Well self.new }
+        ensures told { specs.Tells self.old self.new out.new }
     {
         'feeds: for feed in std::mem::replace(&mut self.feeds, Vec::new()) {
             out.push(Command::Stop { feed: feed.id });
@@ -164,7 +165,11 @@ impl Resume {
     /// The track has no group from `end` on.
     pub fn finish(&mut self, end: u64, out: &mut Vec<Command>)
         requires { specs.Well self.old }
-        ensures { specs.Well self.new }
+        ensures well { specs.Well self.new }
+        ensures told {
+            (key : ℕ) → key < end → specs.covers self.old.settled key ≡ false → specs.covers self.new.settled key ≡ true
+            → specs.is_told key out.new ≡ true
+        }
     {
         self.settled.insert(&(end..u64::MAX));
         self.is_ended = true;
@@ -187,7 +192,8 @@ impl Resume {
     /// A reader wants these groups that came or were given up, and that the engine doesn't have any more.
     pub fn reopen(&mut self, groups: &Range<u64>, out: &mut Vec<Command>)
         requires { specs.Well self.old }
-        ensures { specs.Well self.new }
+        ensures well { specs.Well self.new }
+        ensures told { specs.Tells self.old self.new out.new }
     {
         self.settled.remove(groups);
         self.settle(out);
@@ -334,6 +340,10 @@ impl Resume {
         requires { specs.Well self.old }
         ensures well { specs.Well self.new }
         ensures writes { result ≡ true → specs.is_written feed key self.old.feeds ≡ true }
+        ensures told {
+            (other : ℕ) → other ≢ key → specs.covers self.old.settled other ≡ false → specs.covers self.new.settled other ≡ true
+            → specs.is_told other out.new ≡ true
+        }
         ensures done { result ≡ true → key < 2 ^ 64 - 1 → specs.covers self.new.settled key ≡ true }
     {
         let Some(index) = self.written(feed, key) else { return false };
@@ -369,7 +379,11 @@ impl Resume {
     /// These were never made, or nobody waits for them any more.
     pub fn skip(&mut self, groups: &Range<u64>, out: &mut Vec<Command>)
         requires { specs.Well self.old }
-        ensures { specs.Well self.new }
+        ensures well { specs.Well self.new }
+        ensures told {
+            (key : ℕ) → specs.among groups.now key ≡ false → specs.covers self.old.settled key ≡ false → specs.covers self.new.settled key ≡ true
+            → specs.is_told key out.new ≡ true
+        }
     {
         self.settled.insert(groups);
         self.settle(out);

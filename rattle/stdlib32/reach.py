@@ -39,7 +39,7 @@ def snek(*words):
 
 def entry(program, crates, wide):
     functions = {}
-    for body in re.split(r"(?m)^(?=fn )", snek("mir", program))[1:]:
+    for body in re.split(r"(?m)^(?=fn )", snek("inspect", "mir", program))[1:]:
         quoted, plain = re.match(r'fn (?:"([^"]+)"|([\w:]+))', body).groups()
         functions[quoted or plain] = body
     library = {it for it in functions if it.partition("::")[0] in crates}

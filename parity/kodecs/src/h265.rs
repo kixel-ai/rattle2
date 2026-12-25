@@ -16,6 +16,7 @@ use crate::Target;
 mod said;
 
 use said::MAX_BYTES;
+use said::long::{self, PREFIX};
 
 pub const TARGETS: &[Target] = &[
     Target {
@@ -23,6 +24,14 @@ pub const TARGETS: &[Target] = &[
         real: |bytes| Some(stream(bytes).into_bytes()),
         ours: |bytes| Some(said::stream(bytes).into_bytes()),
         input: mutated,
+        label: |_| LAST.take(),
+        recorded: 0,
+    },
+    Target {
+        name: "cut",
+        real: |bytes| Some(cut_real(bytes).into_bytes()),
+        ours: |bytes| Some(cut_ours(bytes).into_bytes()),
+        input: cut,
         label: |_| LAST.take(),
         recorded: 0,
     },
@@ -60,8 +69,6 @@ pub fn captures(root: &Path) -> Vec<(&'static str, Vec<u8>)> {
     let all = fixtures(root).into_iter().chain(edges());
     all.map(|it| ("stream", it)).collect()
 }
-
-// ---- What kodecs says
 
 // ---- What kodecs says
 
@@ -194,6 +201,43 @@ fn unit(nalu: Nalu, parser: &mut Parser, independent: &mut Option<SliceHeader>, 
     .expect("room");
 }
 
+/// Of one slice without a start code, as a stream can't have all that is wrong in a unit.
+fn cut_real(unit: &[u8]) -> String {
+    thread_local! {
+        static SETS: Parser = {
+            let mut parser = Parser::new(MAX_BYTES);
+            let sets = long::sets();
+            let mut cursor = Cursor::new(&sets[..]);
+            let mut next = || Nalu::next(&mut cursor, MAX_BYTES).expect("a unit");
+            parser.parse_sps(&next()).expect("an SPS");
+            parser.parse_pps(&next()).expect("a PPS");
+            parser
+        };
+    }
+    let mut out = String::new();
+    match Nalu::new(unit, MAX_BYTES) {
+        Ok(nalu) => SETS.with(|sets| self::unit(nalu, &mut sets.clone(), &mut None, &mut out)),
+        Err(it) => write!(out, "{:?}", error(it)).expect("room"),
+    }
+    said::sorted(&out)
+}
+
+fn cut_ours(unit: &[u8]) -> String {
+    use kodecs_h265::{Nalu, Parser, Units};
+    let sets = long::sets();
+    let mut parser = Parser::new(MAX_BYTES);
+    let mut units = Units::new(&sets);
+    let mut next = || units.next(MAX_BYTES).expect("a unit").expect("another");
+    parser.parse_sps(&next()).expect("an SPS");
+    parser.parse_pps(&next()).expect("a PPS");
+    let mut out = String::new();
+    match Nalu::new(unit, MAX_BYTES) {
+        Ok(nalu) => said::unit(&nalu, &mut parser, &mut None, &mut out),
+        Err(it) => write!(out, "{it:?}").expect("room"),
+    }
+    said::sorted(&out)
+}
+
 /// What a slice uses, so that each combination counts as a kind of answer.
 fn describe(header: &SliceHeader) -> String {
     let mut all = format!("slice: {:?}", header.type_);
@@ -231,6 +275,38 @@ fn describe(header: &SliceHeader) -> String {
 }
 
 // ---- Inputs
+
+/// A slice whose header ends near where our parser cuts what it unescapes, with bytes there that are part of escapes, or wrong.
+fn cut(rng: &mut StdRng) -> Vec<u8> {
+    let limit = PREFIX << rng.random_range(0..3);
+    let length = match rng.random_range(0..4) {
+        0 => rng.random_range(20..limit + 50),
+        _ => rng.random_range(limit - 6..limit + 6),
+    };
+    let mut bytes = long::header_of(length).0;
+    let mut run = |bytes: &mut Vec<u8>, count: usize| {
+        while bytes.len() < count {
+            match rng.random_range(0..40) {
+                0 => bytes.push(rng.random()),
+                1 => bytes.push(rng.random_range(0..5)),
+                _ => bytes.extend([0, 0, 3]),
+            }
+        }
+    };
+    let most = bytes.len().max(limit) + 700;
+    run(&mut bytes, most);
+    let mut unit = vec![19 << 1, 1];
+    unit.extend(bytes);
+    for _ in 0..rng.random_range(0..4) {
+        let at = 2 + limit - 5 + rng.random_range(0..10);
+        unit[at] = [0, 0, 0, 1, 2, 3, 3, 4, 0x80, 0xff][rng.random_range(0..10)];
+    }
+    let end = rng.random_range(limit - 5..=unit.len());
+    if rng.random() {
+        unit.truncate(end);
+    }
+    unit
+}
 
 fn mutated(rng: &mut StdRng) -> Vec<u8> {
     thread_local! {
@@ -493,6 +569,16 @@ fn edges() -> Vec<Vec<u8>> {
         bits.bits(32, u32::MAX);
         bits.bits(32, u32::MAX);
         all.push(bits.unit(34, None));
+    }
+    // Slices that need more than the first prefix, or whose data starts long after it.
+    let sets = long::sets();
+    let zeros = [0, 0, 3].repeat(PREFIX / 2);
+    for length in [PREFIX - 1, PREFIX, PREFIX + 1, 3 * PREFIX] {
+        for end in [&[1][..], &[2], &[4], &[3, 0x80]] {
+            let header = long::header_of(length).0;
+            let slice = [&[0, 0, 1, 19 << 1, 1], &header[..], &zeros, end].concat();
+            all.push([&sets[..], &slice].concat());
+        }
     }
     // An escape that ends a unit, with and without another after it.
     all.push(vec![0, 0, 1, 34 << 1, 1, 0xff, 0, 0, 3]);

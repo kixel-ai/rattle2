@@ -2356,7 +2356,7 @@ From C++:
 | Write one | 205 / 3,559 | 94 / 2,735 | 87 / 2,668 |
 | Read one, and write it again | 210 / 3,803 | 157 / 3,960 | 134 / 3,754 |
 
-Both languages copy the payload once for a push, a copied frame and a datagram read, twice for one written, and never for a borrow or a `GROUP`, as before and as rust2. These are medians of nine rounds of CPU time on a shared Core Ultra 7 270K, all with fat LTO, and each row frees what it made. The programs aren't in Git. Most of a handle's cost is its allocation and the atomic operations of its checks, which [the runtime in Rattle](quest/m13/ffi-runtime.md) is to replace.
+Both languages copy the payload once for a push, a copied frame and a datagram read, twice for one written, and never for a borrow or a `GROUP`, as before and as rust2. These are medians of nine rounds of CPU time on a shared Core Ultra 7 270K, all with fat LTO, and each row frees what it made. The programs aren't in Git. Most of a handle's cost is its allocation and the atomic operations of its checks, which [the runtime in Rattle](#who-may-use-a-handle) is to replace.
 
 ### A library of several crates
 
@@ -4357,11 +4357,12 @@ Two parsers of [kodecs](https://github.com/moq-dev/kodecs) at [`17f1035`](https:
 | Both read the same as kodecs' own, errors included | **Tested** by [`just parity kodecs_h265 kodecs_rtmp_wire`](parity/kodecs/src): once 63 million RTMP inputs and a million H.265 streams, and 100,000 of each in every run, both mutated from kodecs' own fixtures and made up |
 | AMF0 that was decoded once reads again without an error, and the distances between pictures fit in 32 bits | **Tested.** If not, it is an error and no panic |
 
-**The Rust is tested** on 488 recorded inputs, with kodecs' H.265 fixtures and RTMP captures among them: it, Rattle's interpreter and kodecs' own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of the short ones.
+**The Rust is tested** on 504 recorded inputs, with kodecs' H.265 fixtures and RTMP captures among them: it, Rattle's interpreter and kodecs' own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of the short ones.
 
 A few things differ from kodecs:
 
-- An H.264 or H.265 payload of over 256 MiB is refused, so that a bit's position fits in 32 bits.
+- An H.264 or H.265 payload of over 256 MiB is refused, so that a bit's position fits in 32 bits. Only an H.265 slice may be longer.
+- An H.265 slice has its first 256 bytes unescaped, and twice as many each time that its header goes on. So a header's length, and not its slice's, bounds what is allocated. Finding slice data after the header reads on in place, up to the first byte that isn't zero.
 - An SPS that comes again always has its PPSs read again, where kodecs compares it first. The result is the same.
 - RTMP's decoder waits for a whole chunk header, so an unfinished one counts towards the 64 MiB that can wait to be read.
 - A caller passes in the handshake's random numbers, and a message copies its data.
@@ -4689,7 +4690,7 @@ let found = includes.look_up(name, token, key); // Wait, Refused, Ended, Unknown
 
 **The Rust is tested** on [3,106 recorded scripts](rattle/hls_export/moq.txt), whose 2,809 different inputs Rattle's interpreter answers too: all give the same in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 40th of the short ones, one with parts and one with a recording. The interpreter also answers [a script](rattle/hls_export/src/listing.rt) of the includes, the offers and the names, which moq-hls has no such calls for. Of 239 mistakes in their translation, one for each boolean and constant, the answers or AddressSanitizer show all but 31, which only change when memory is freed. On those scripts it runs 0.50 times the instructions of moq-hls, by `just rs-bench hls_export`: from 0.16 times for those with parts to 0.96 for the grid alone. That is measured, scripts included, and not proven.
 
-**What isn't here yet:** [the rest of the export](quest/m11/moq-media-packaging/hls-export.md). That is what moq-hls's driver decides: the order that its tasks run in, and when it is done. In the live broadcasts, the port left 151 of 4,110 playlists before their end: 42 because a replaced track of moq-hls set the part target, 31 because the publisher started another run after the catalog had failed, 33 because moq-hls may not read the track, 21 because it stopped before the track ended, 14 because of another rendition of the same name, and 10 because a test ended or emptied it by hand, nothing read it for a while, or the broadcast that its track is in closed first.
+**What isn't here yet:** what moq-hls's driver decides: the order that its tasks run in, and when it is done. In the live broadcasts, the port left 151 of 4,110 playlists before their end: 42 because a replaced track of moq-hls set the part target, 31 because the publisher started another run after the catalog had failed, 33 because moq-hls may not read the track, 21 because it stopped before the track ended, 14 because of another rendition of the same name, and 10 because a test ended or emptied it by hand, nothing read it for a while, or the broadcast that its track is in closed first.
 
 **What a server asks for.** With these crates it can say what each request that moq-hls answers gets. This is still up to the caller:
 
@@ -5132,4 +5133,4 @@ just bootstrap                  # build the compiler from source instead, which 
 just on azure-x64 bootstrap     # run one on a copy on another host, where its results stay
 ```
 
-Rattle is [pinned](snek.toml) to one commit, and only ever runs in [a sandbox](rattle/sandbox.sh) that can't see your home directory. It stays in `~/.cache/rattle2`.
+Rattle is [pinned](snek.toml) to one commit, and only ever runs in a sandbox that can't see your home directory: [`snek`'s](snek/src/sandbox.rs) for each step of a proof, and [our scripts'](rattle/sandbox.sh) for the rest. It stays in `~/.cache/rattle2`.

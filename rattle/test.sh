@@ -118,6 +118,25 @@ echo '# A comment.' >>flake.nix
 sandboxes "of another flake" 3
 git checkout -q flake.nix
 
+# Those of `snek` and of our scripts that start together on a host without the loader's cache share one, which none replaces.
+mkdir "$work/new/snek"
+ln -s "$STDLIB" "$new/"
+roots=$work/new/rattle2/roots
+cold() { XDG_CACHE_HOME=$work/new "$@" >>"$work/log" 2>&1; }
+cold "$snek" status || fail "a status with a new cache"
+for _ in {1..10}; do
+	rm "$roots"/*.ld.so.cache
+	jobs=()
+	for _ in {1..4}; do
+		cold rattle/sandbox.sh --offline bash -c 'sleep 0.1 && ldconfig --version' &
+		jobs+=($!)
+		cold "$snek" status &
+		jobs+=($!)
+	done
+	for job in "${jobs[@]}"; do wait "$job" || fail "a sandbox that starts with others without the loader's cache"; done
+done
+[ -z "$(find "$roots" -name '*.ld.so.cache.??????')" ] || fail "a loader's cache was left half made"
+
 prove --executable || fail "a true contract across two crates"
 says 'rattle/test_program: proven'
 [ -s "$mir" ] || fail "no MIR"
@@ -130,6 +149,21 @@ inodes >"$work/inodes"
 prove --executable || fail "the same again"
 says '0 steps ran'
 inodes | diff "$work/inodes" - >"$work/log" || fail "the same again wrote files"
+
+# What only starts a sandbox is in no key, and what a step sees there is.
+echo '# An edit.' >>rattle/sandbox.sh
+prove || fail "with another sandbox.sh"
+says '0 steps ran'
+git checkout -q rattle/sandbox.sh
+rm -r "$work/new/snek"
+ln -s "$work/cache/snek" "$work/new/snek"
+cold_status() { XDG_CACHE_HOME=$work/new "$snek" status rattle/test_program --target mir >"$work/log" 2>&1 || true; }
+cold_status
+says 'rattle/test_program mir: proven'
+chmod u+w "$roots"/*.ld.so.cache
+echo >>"$(echo "$roots"/*.ld.so.cache)"
+cold_status
+says 'rattle/test_program mir: stale'
 
 # Another checkout has the same cache.
 cp -r . "$work/two"

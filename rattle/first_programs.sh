@@ -24,7 +24,7 @@ for name; do
 	cp "$source" "$work/crates/$name/src/main.rt"
 	rattle/snek.sh prove "$work/crates/$name"
 	# Only a pipe leaves the sandbox.
-	rattle/sandbox.sh --offline --proofs /proofs/mirtext program "/proofs/$name.mir" "$name::main" >"$work/$name.mir"
+	rattle/sandbox.sh --offline --proofs /proofs/mirtext program "/proofs/$name.mir" "$name::main" >"$work/$name.json"
 done
 
 cargo build -q -p snek
@@ -35,7 +35,7 @@ build() {
 	name=$1
 	folder=$work/programs/$name
 	mkdir -p "$folder"
-	if ! "$snek" rs emit --entries "$name::main" <"$work/$name.mir" >"$folder/mir.rs" 2>"$work/log"; then
+	if ! "$snek" rs emit --entries "$name::main" <"$work/$name.json" >"$folder/mir.rs" 2>"$work/log"; then
 		echo "$name: refused, $(cat "$work/log")" && exit 1
 	fi
 	cp "$work"/{rt,simd}.rs "$folder"
@@ -48,7 +48,7 @@ build() {
 	compile -Copt-level=1 --target wasm32-unknown-unknown -o "$work/$name.wasm"
 }
 export -f build
-find "$work" -name '*.mir' -printf '%f\n' | sed 's/\.mir$//' | sort | xargs -P 6 -I{} bash -c 'build {}'
+find "$work" -name '*.json' -printf '%f\n' | sed 's/\.json$//' | sort | xargs -P 6 -I{} bash -c 'build {}'
 
 # They come from Rattle's repository, so they run in the sandbox too.
 tar -C "$work/programs" -c . | rattle/sandbox.sh --offline /ours/first_programs/run.sh

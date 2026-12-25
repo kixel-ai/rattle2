@@ -1,5 +1,5 @@
 use super::*;
-use crate::store::Store;
+use crate::store::{Store, Trust};
 use snek::session::{Found, Outputs};
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
@@ -78,7 +78,7 @@ fn copies_go_before_entries_when_it_is_too_large() {
     assert_eq!((would.copies, would.freed, copies(&root)), (2, 3, 3));
     assert_eq!(tidy(&root, limits(3), 4), would);
     assert_eq!((copies(&root), count(&root)), (1, (1, 3)));
-    assert_eq!(open(&root, 5).look(key), Found::Whole(outputs));
+    assert_eq!(open(&root, 5).look(key, Trust::Bytes), Found::Whole(outputs));
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn a_copy_stays_while_a_run_uses_it() {
     let (key, outputs) = keep(&open(&root, 0), "a", &["a"]);
     let digest = outputs["/a"];
     let store = open(&root, 0);
-    assert_eq!(store.look(key), Found::Whole(outputs.clone()));
+    assert_eq!(store.look(key, Trust::Bytes), Found::Whole(outputs.clone()));
     let file = store.file(digest).unwrap();
     // Another makes something else with the same key, so that only this run's pins keep the copy.
     keep(&open(&root, 0), "a", &["b"]);
@@ -107,7 +107,7 @@ fn a_copy_goes_with_its_object() {
     let store = open(&root, 0);
     for name in ["a", "b"] {
         let (_, outputs) = keep(&store, name, &[name]);
-        store.look(Digest::of(name.as_bytes()));
+        store.look(Digest::of(name.as_bytes()), Trust::Bytes);
         drop(outputs);
     }
     drop(store);
@@ -148,7 +148,7 @@ fn what_no_checkout_uses_goes_and_can_be_built_again() {
     };
     // Another checkout uses one of them later, and one that was new then stays too.
     assert_eq!(
-        open(&root, 20).look(used),
+        open(&root, 20).look(used, Trust::Bytes),
         Found::Whole(used_outputs.clone())
     );
     keep(&open(&root, 15), "new", &["new"]);
@@ -159,11 +159,11 @@ fn what_no_checkout_uses_goes_and_can_be_built_again() {
 
     // It is a plain miss, not damage, and the step's new outputs are kept as the first were.
     let store = open(&root, 31);
-    assert_eq!(store.look(old), Found::Nothing);
-    assert_eq!(store.look(used), Found::Whole(used_outputs));
+    assert_eq!(store.look(old, Trust::Bytes), Found::Nothing);
+    assert_eq!(store.look(used, Trust::Bytes), Found::Whole(used_outputs));
     assert_eq!(keep(&store, "old", &["shared", "only old"]).1, old_outputs);
     drop(store);
-    assert_eq!(open(&root, 31).look(old), Found::Whole(old_outputs));
+    assert_eq!(open(&root, 31).look(old, Trust::Bytes), Found::Whole(old_outputs));
 }
 
 #[test]
@@ -173,7 +173,7 @@ fn what_was_used_longest_ago_goes_first_when_it_is_too_large() {
         keep(&open(&root, at as u64), name, &[name]);
     }
     let a = Digest::of(b"a");
-    assert!(matches!(open(&root, 5).look(a), Found::Whole(_)));
+    assert!(matches!(open(&root, 5).look(a, Trust::Bytes), Found::Whole(_)));
     let all = collect(root.path(), days(99), day(6), true).unwrap();
     assert_eq!((all.entries, all.freed), (0, 0));
     let limits = Limits {
@@ -191,7 +191,7 @@ fn a_live_run_keeps_what_it_looked_up_and_what_it_made() {
     let root = TempDir::new().unwrap();
     let (key, outputs) = keep(&open(&root, 0), "looked up", &["one", "two"]);
     let reader = open(&root, 1);
-    assert_eq!(reader.look(key), Found::Whole(outputs.clone()));
+    assert_eq!(reader.look(key, Trust::Bytes), Found::Whole(outputs.clone()));
     let writer = open(&root, 1);
     let (made, _) = keep(&writer, "made", &["three"]);
     // Another run makes something else with the same key, so no entry names what the reader found, and only its pins
@@ -207,7 +207,7 @@ fn a_live_run_keeps_what_it_looked_up_and_what_it_made() {
         assert_eq!(format!("/{text}"), path);
     }
     drop(reader);
-    assert!(matches!(writer.look(made), Found::Whole(_)));
+    assert!(matches!(writer.look(made, Trust::Bytes), Found::Whole(_)));
     assert_eq!(tidy(&root, NOTHING, 99).entries, 1);
     drop(writer);
     tidy(&root, NOTHING, 99);
@@ -240,7 +240,7 @@ fn nothing_is_pinned_while_a_collection_goes_on() {
     let store = open(&root, 0);
     let digest = store.add_bytes(b"a").unwrap();
     assert_eq!(outputs["/a"], digest);
-    let uses: [&(dyn Fn() + Sync); 2] = [&|| drop(store.look(key)), &|| {
+    let uses: [&(dyn Fn() + Sync); 2] = [&|| drop(store.look(key, Trust::Bytes)), &|| {
         store.keep(key, "a", &outputs).unwrap();
     }];
     for used in uses {
@@ -303,7 +303,7 @@ fn runs_and_collections_at_once_never_lose_what_is_used() {
                             // The lanes share steps, and all steps share an object.
                             let name = format!("{}", (lane + round + at) % 5);
                             let key = Digest::of(name.as_bytes());
-                            match store.look(key) {
+                            match store.look(key, Trust::Bytes) {
                                 Found::Whole(outputs) => {
                                     hits.store(true, Ordering::Relaxed);
                                     for (path, digest) in outputs {
@@ -317,7 +317,7 @@ fn runs_and_collections_at_once_never_lose_what_is_used() {
                                 Found::Nothing => {
                                     misses.store(true, Ordering::Relaxed);
                                     let (key, outputs) = keep(&store, &name, &["shared", &name]);
-                                    assert_eq!(store.look(key), Found::Whole(outputs));
+                                    assert_eq!(store.look(key, Trust::Bytes), Found::Whole(outputs));
                                 }
                                 found => panic!("{found:?}"),
                             }
@@ -342,7 +342,7 @@ fn a_killed_run_pins_nothing() {
     let key = Digest::of(b"a");
     if let Some(root) = std::env::var_os(ROLE) {
         let store = Store::open(Path::new(&root), day(0)).unwrap();
-        assert!(matches!(store.look(key), Found::Whole(_)));
+        assert!(matches!(store.look(key, Trust::Bytes), Found::Whole(_)));
         std::io::stderr().write_all(b"!").unwrap();
         // Until it is killed.
         std::io::stdin().read_to_end(&mut Vec::new()).unwrap();
@@ -384,7 +384,7 @@ fn what_an_interrupted_collection_left_goes_the_next_time() {
     drop(store);
     // It deletes entries first.
     fs::remove_file(root.path().join("steps").join(one.to_string())).unwrap();
-    assert_eq!(open(&root, 0).look(two), Found::Whole(outputs));
+    assert_eq!(open(&root, 0).look(two, Trust::Bytes), Found::Whole(outputs));
     let done = tidy(&root, days(99), 0);
     assert_eq!((done.entries, done.objects), (0, 1));
     assert!(object(&root, "shared").exists() && !object(&root, "one").exists());
@@ -399,7 +399,7 @@ fn a_collection_that_stops_leaves_no_entry_without_its_objects() {
     fs::remove_file(&stuck).unwrap();
     fs::create_dir(&stuck).unwrap();
     collect(root.path(), NOTHING, day(1), false).unwrap_err();
-    assert_eq!(open(&root, 1).look(key), Found::Nothing);
+    assert_eq!(open(&root, 1).look(key, Trust::Bytes), Found::Nothing);
 }
 
 #[test]
@@ -457,7 +457,7 @@ fn a_dry_run_says_the_same_and_deletes_nothing() {
     );
     let (key, outputs) = keep(&open(&root, 0), "a", &["a", "b"]);
     let would = collect(root.path(), NOTHING, day(1), true).unwrap();
-    assert_eq!(open(&root, 0).look(key), Found::Whole(outputs));
+    assert_eq!(open(&root, 0).look(key, Trust::Bytes), Found::Whole(outputs));
     assert_eq!((would.entries, would.objects, would.left), (1, 2, 0));
     assert_eq!(tidy(&root, NOTHING, 1), would);
 }
@@ -471,7 +471,7 @@ fn a_damaged_entry_holds_no_object() {
     fs::File::open(&path).unwrap().set_modified(day(0)).unwrap();
     let done = tidy(&root, days(1), 1);
     assert_eq!((done.entries, done.objects), (0, 1));
-    assert!(matches!(open(&root, 1).look(key), Found::Damaged(_)));
+    assert!(matches!(open(&root, 1).look(key, Trust::Bytes), Found::Damaged(_)));
     assert_eq!(tidy(&root, days(1), 2).entries, 1);
 }
 

@@ -6,7 +6,7 @@ fn open(root: &Path) -> Store {
     Store::open(root, SystemTime::now()).unwrap()
 }
 
-fn kept(root: &Path, texts: &[&str]) -> (Digest, Outputs) {
+pub fn kept(root: &Path, texts: &[&str]) -> (Digest, Outputs) {
     let store = open(root);
     let outputs = texts.iter().map(|it| {
         (
@@ -16,7 +16,7 @@ fn kept(root: &Path, texts: &[&str]) -> (Digest, Outputs) {
     });
     let outputs: Outputs = outputs.collect();
     let key = Digest::of(texts.concat().as_bytes());
-    assert_eq!(store.look(key), Found::Nothing);
+    assert_eq!(store.look(key, Trust::Bytes), Found::Nothing);
     store.keep(key, "a.step", &outputs).unwrap();
     (key, outputs)
 }
@@ -26,7 +26,7 @@ fn another_run_finds_the_same_bytes() {
     let root = TempDir::new().unwrap();
     let (key, outputs) = kept(root.path(), &["one", "", "two"]);
     let store = open(root.path());
-    assert_eq!(store.look(key), Found::Whole(outputs.clone()));
+    assert_eq!(store.look(key, Trust::Bytes), Found::Whole(outputs.clone()));
     for (path, digest) in outputs {
         assert_eq!(
             format!(
@@ -67,7 +67,7 @@ fn no_changed_byte_is_taken() {
                     .is_ok_and(|path| Digest::of(&fs::read(path).unwrap()) == it)
             });
             assert_eq!(
-                store.look(key) == Found::Whole(outputs.clone()),
+                store.look(key, Trust::Bytes) == Found::Whole(outputs.clone()),
                 is_same,
                 "byte {at} of {}",
                 path.display()
@@ -89,7 +89,93 @@ fn no_changed_byte_is_taken() {
 }
 
 fn is_whole(root: &Path, key: Digest, outputs: &Outputs) -> bool {
-    open(root).look(key) == Found::Whole(outputs.clone())
+    open(root).look(key, Trust::Bytes) == Found::Whole(outputs.clone())
+}
+
+fn is_seen(root: &Path, key: Digest, outputs: &Outputs) -> bool {
+    open(root).look(key, Trust::Stamps) == Found::Whole(outputs.clone())
+}
+
+/// Changes one byte in the file's place, as `rattle/test.sh` does, and leaves its size and `mtime`.
+fn flip(path: &Path, at: usize) {
+    use std::io::{Seek, SeekFrom};
+    let was = fs::metadata(path).unwrap().modified().unwrap();
+    set_mode(path, 0o600).unwrap();
+    let mut file = File::options().read(true).write(true).open(path).unwrap();
+    let mut byte = [0];
+    let seek = |file: &mut File| file.seek(SeekFrom::Start(at as u64)).unwrap();
+    seek(&mut file);
+    file.read_exact(&mut byte).unwrap();
+    seek(&mut file);
+    file.write_all(&[byte[0] ^ 0xff]).unwrap();
+    file.set_modified(was).unwrap();
+}
+
+#[test]
+fn a_look_by_stamps_sees_all_that_was_written_to() {
+    let root = TempDir::new().unwrap();
+    let texts = ["what a step wrote", "and more"];
+    let (key, outputs) = kept(root.path(), &texts);
+    assert!(is_seen(root.path(), key, &outputs));
+    let object = |it: &str| {
+        let digest = Digest::of(it.as_bytes());
+        root.path().join("objects").join(format!("{digest}.zst"))
+    };
+    let entry = root.path().join("steps").join(key.to_string());
+    for path in [&entry, &object(texts[0]), &object(texts[1])] {
+        let bytes = fs::read(path).unwrap();
+        flip(path, bytes.len() / 2);
+        assert!(!is_seen(root.path(), key, &outputs), "{}", path.display());
+        fs::write(path, &bytes[..bytes.len() - 1]).unwrap();
+        assert!(!is_seen(root.path(), key, &outputs), "{}", path.display());
+        fs::remove_file(path).unwrap();
+        assert!(!is_seen(root.path(), key, &outputs), "{}", path.display());
+        fs::write(path, &bytes).unwrap();
+        assert!(is_seen(root.path(), key, &outputs), "{}", path.display());
+    }
+}
+
+/// What the stamps can't see, and that nothing which builds on the bytes goes by them.
+#[test]
+fn a_run_reads_what_a_look_believes() {
+    let root = TempDir::new().unwrap();
+    let (key, outputs) = kept(root.path(), &["one"]);
+    let digest = Digest::of(b"one");
+    fs::write(open(root.path()).object(digest), "junk").unwrap();
+    let reads: [fn(&Store, Digest, Digest) -> bool; 2] = [
+        |store, _, digest| store.file(digest).is_ok(),
+        |store, key, _| matches!(store.look(key, Trust::Bytes), Found::Whole(_)),
+    ];
+    for read in reads {
+        let store = open(root.path());
+        // As if the disk had lost it, and no time had changed.
+        let stamp = Stamp::of(&fs::metadata(store.object(digest)).unwrap());
+        store.seen.note(digest, stamp, digest);
+        drop(store);
+        assert!(is_seen(root.path(), key, &outputs));
+        let store = open(root.path());
+        assert!(!read(&store, key, digest));
+        drop(store);
+        // From then on no look believes it either.
+        assert!(!is_seen(root.path(), key, &outputs));
+    }
+}
+
+#[test]
+fn an_object_that_a_look_read_is_read_once() {
+    let root = TempDir::new().unwrap();
+    let (key, outputs) = kept(root.path(), &["one"]);
+    let digest = Digest::of(b"one");
+    let is_noted = || {
+        let stamp = Stamp::of(&fs::metadata(open(root.path()).object(digest)).unwrap());
+        open(root.path()).seen.get(digest, stamp).is_some()
+    };
+    assert!(is_noted(), "the run that wrote it noted it");
+    // As on a host whose cache an older snek made.
+    fs::remove_file(root.path().join("seen")).unwrap();
+    assert!(!is_noted());
+    crate::seen::test::settle(&open(root.path()).object(digest));
+    assert!(is_seen(root.path(), key, &outputs) && is_noted());
 }
 
 /// Replaces a file, as nobody can write to a copy.
@@ -122,7 +208,7 @@ fn no_changed_byte_of_a_copy_is_taken() {
             // With its object, it is made again.
             put(&copy, damaged);
             let store = open(root.path());
-            assert_eq!(store.look(key), Found::Whole(outputs.clone()));
+            assert_eq!(store.look(key, Trust::Bytes), Found::Whole(outputs.clone()));
             let file = store.file(Digest::of(text.as_bytes())).unwrap();
             assert_eq!(fs::read_to_string(file).unwrap(), text);
             assert_eq!(fs::read_to_string(&copy).unwrap(), text);
@@ -130,7 +216,7 @@ fn no_changed_byte_of_a_copy_is_taken() {
             put(&copy, damaged);
             put(&object, b"junk");
             let store = open(root.path());
-            assert!(matches!(store.look(key), Found::Damaged(_)));
+            assert!(matches!(store.look(key, Trust::Bytes), Found::Damaged(_)));
             assert!(store.file(Digest::of(text.as_bytes())).is_err());
             put(&object, &packed);
         }
@@ -143,14 +229,14 @@ fn a_whole_copy_does_for_a_damaged_object() {
     let (key, outputs, object, copy) = unpacked(root.path(), "one");
     put(&object, b"junk");
     let store = open(root.path());
-    assert_eq!(store.look(key), Found::Whole(outputs.clone()));
+    assert_eq!(store.look(key, Trust::Bytes), Found::Whole(outputs.clone()));
     let file = store.file(Digest::of(b"one")).unwrap();
     assert_eq!(fs::read(file).unwrap(), b"one");
     fs::remove_file(copy).unwrap();
     // This run has what it checked. The next one has neither, and its step runs again.
-    assert_eq!(store.look(key), Found::Whole(outputs.clone()));
+    assert_eq!(store.look(key, Trust::Bytes), Found::Whole(outputs.clone()));
     let store = open(root.path());
-    assert!(matches!(store.look(key), Found::Damaged(_)));
+    assert!(matches!(store.look(key, Trust::Bytes), Found::Damaged(_)));
     store.add_bytes(b"one").unwrap();
     store.keep(key, "a.step", &outputs).unwrap();
     assert!(is_whole(root.path(), key, &outputs));
@@ -167,7 +253,7 @@ fn runs_link_to_one_copy() {
     let (first, second) = (open(root.path()), open(root.path()));
     let copy = first.copy(digest);
     // Only what needs the file unpacks it.
-    first.look(key);
+    first.look(key, Trust::Bytes);
     assert!(!copy.exists() && !first.has_grown());
     let path = first.file(digest).unwrap();
     assert!(first.has_grown());
@@ -264,7 +350,7 @@ fn an_entry_of_another_step_is_not_taken() {
     let (two, _) = kept(root.path(), &["two"]);
     let steps = root.path().join("steps");
     fs::copy(steps.join(one.to_string()), steps.join(two.to_string())).unwrap();
-    let Found::Damaged(why) = open(root.path()).look(two) else {
+    let Found::Damaged(why) = open(root.path()).look(two, Trust::Bytes) else {
         panic!()
     };
     assert_eq!(why, "its entry is another step's");
@@ -280,7 +366,7 @@ fn a_damaged_object_is_replaced() {
         .join(format!("{}.zst", Digest::of(b"one")));
     fs::write(&object, "junk").unwrap();
     let store = open(root.path());
-    assert!(matches!(store.look(key), Found::Damaged(_)));
+    assert!(matches!(store.look(key, Trust::Bytes), Found::Damaged(_)));
     store.add_bytes(b"one").unwrap();
     store.keep(key, "a.step", &outputs).unwrap();
     assert!(is_whole(root.path(), key, &outputs));
@@ -298,10 +384,10 @@ fn runs_at_once_do_not_disturb_each_other() {
                 start.wait();
                 for _ in 0..50 {
                     let store = open(root.path());
-                    assert!(matches!(store.look(key), Found::Nothing | Found::Whole(_)));
+                    assert!(matches!(store.look(key, Trust::Bytes), Found::Nothing | Found::Whole(_)));
                     store.add_bytes(b"a").unwrap();
                     store.keep(key, "a.step", &expected).unwrap();
-                    assert_eq!(store.look(key), Found::Whole(expected.clone()));
+                    assert_eq!(store.look(key, Trust::Bytes), Found::Whole(expected.clone()));
                 }
             });
         }

@@ -19,6 +19,8 @@ use std::time::Duration;
 pub const SERVER_AT: u8 = 1;
 pub const CLIENT_AT: u8 = 2;
 pub const STRANGER_AT: u8 = 3;
+/// Where a client is that moved.
+const MOVED_AT: [u8; 3] = [CLIENT_AT, 4, 5];
 
 /// The most turns of a run, by far.
 const TURNS: usize = 60_000;
@@ -169,6 +171,7 @@ fn talk(weather: Weather, streams: usize, seed: u64, tally: &mut Tally) {
     let mut server: Option<Node> = None;
     let asks_again = draw.one_in(3);
     let mut flights: Vec<Flight> = Vec::new();
+    let mut client_at = CLIENT_AT;
     let mut is_done = false;
     let mut turns = 0;
     'turns: for _ in 0..TURNS {
@@ -203,6 +206,13 @@ fn talk(weather: Weather, streams: usize, seed: u64, tally: &mut Tally) {
                     _ => {}
                 }
             }
+            // The client is elsewhere, and may not know, as when a NAT binds it again.
+            if at_client && traits.may_move && node.lost.is_none() && node.conn.core().is_confirmed() && draw.one_in(150) {
+                client_at = MOVED_AT[draw.below(3) as usize];
+                if draw.one_in(2) {
+                    node.conn.on_local_address_changed();
+                }
+            }
             // One of them closes it, and sometimes before all is done.
             if node.lost.is_none() && (is_complete && draw.one_in(20) || draw.one_in(3000)) {
                 node.close(now);
@@ -215,7 +225,12 @@ fn talk(weather: Weather, streams: usize, seed: u64, tally: &mut Tally) {
             }
         }
         for (at_client, to, bytes) in sent {
-            let from = address(if at_client { CLIENT_AT } else { SERVER_AT });
+            let from = address(if at_client { client_at } else { SERVER_AT });
+            // A stranger is faster than the network, and seems to be where the client moved (RFC 9000, section 9.3.3).
+            if at_client && traits.may_move && weather.strange != 0 && client.is_connected && draw.one_in(100) {
+                tally.add("sent on from elsewhere", 1);
+                flights.push(Flight { at: now, from: address(STRANGER_AT), to, mark: None, bytes: bytes.clone() });
+            }
             let mut again = true;
             'copies: while again {
                 again = happens(draw, weather.repeat);
@@ -231,7 +246,7 @@ fn talk(weather: Weather, streams: usize, seed: u64, tally: &mut Tally) {
             }
             for _ in 0..weather.strange {
                 let to_client = draw.one_in(2);
-                let (from, to) = if to_client { (SERVER_AT, CLIENT_AT) } else { (CLIENT_AT, SERVER_AT) };
+                let (from, to) = if to_client { (SERVER_AT, client_at) } else { (client_at, SERVER_AT) };
                 let from = if draw.one_in(3) { STRANGER_AT } else { from };
                 let at = now.saturating_add(millis(1 + draw.below(weather.delay)));
                 flights.push(Flight { at, from: address(from), to: address(to), mark: None, bytes: strange(draw, to_client) });
@@ -263,8 +278,9 @@ fn talk(weather: Weather, streams: usize, seed: u64, tally: &mut Tally) {
             (Some((index, at)), timeout) if timeout.is_none_or(|it| at <= it) => {
                 now = now.max(at);
                 let mut it = flights.swap_remove(index);
-                if it.to == address(CLIENT_AT) {
-                    if client.takes(&it.bytes) {
+                if it.to != address(SERVER_AT) {
+                    // Nobody is there any more, or the stranger, who takes it.
+                    if it.to == address(client_at) && client.takes(&it.bytes) {
                         client.hear(now, &mut it.bytes, it.from, it.mark);
                     }
                     continue;
@@ -323,6 +339,8 @@ fn count(node: Node, tally: &mut Tally) {
     tally.add("connected", node.is_connected as u64);
     tally.add("confirmed", node.conn.session().confirmed as u64);
     tally.add("told its address", node.conn.observed().is_some() as u64);
+    tally.add("moves", node.moves);
+    tally.add("goes back", node.returns);
     match &node.lost {
         Some(lost) => {
             // Who closes in the handshake doesn't say more than that (RFC 9000, section 10.2.3).

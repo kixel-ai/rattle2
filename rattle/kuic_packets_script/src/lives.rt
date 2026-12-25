@@ -9,6 +9,7 @@ use crate::toys::{check, millis};
 use kio::clock::Instant;
 use kuic_keys::Limits;
 use kuic_settings::Config;
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 const TRAITS: Traits = Traits { seed: 3, limits: Limits { seals: 1 << 20, failures: 100_000 }, may_move: false };
@@ -111,10 +112,10 @@ struct Both {
 
 impl Both {
     /// Two connected ends, with nothing on its way.
-    fn new() -> Both {
+    fn new(traits: Traits) -> Both {
         let now = start();
-        let mut client = Node::client(now, config(), TRAITS, address(SERVER_AT));
-        let mut server = Node::server(now, config(), TRAITS, address(CLIENT_AT), false);
+        let mut client = Node::client(now, config(), traits, address(SERVER_AT));
+        let mut server = Node::server(now, config(), traits, address(CLIENT_AT), false);
         for mut it in flight(&mut client, now) {
             server.hear(now, &mut it, address(CLIENT_AT), None);
         }
@@ -240,7 +241,7 @@ fn silent(log: &mut Log) {
     ends(log, "silence/after a Retry at 50 ms", &mut it);
     it.retire();
 
-    let Both { now, client, server } = Both::new();
+    let Both { now, client, server } = Both::new(TRAITS);
     let (mut client, mut server) = (client, server);
     line(log, "silence/connected at", &since(now).to_string());
     ends(log, "silence/a client", &mut client);
@@ -261,7 +262,7 @@ fn silent(log: &mut Log) {
 
 /// What a connection that ended still does.
 fn closed(log: &mut Log) {
-    let mut both = Both::new();
+    let mut both = Both::new(TRAITS);
     let now = both.now;
     both.server.close(now);
     let close = sends(&mut both.server, now);
@@ -286,7 +287,7 @@ fn closed(log: &mut Log) {
     both.retire();
 
     // Both close at once.
-    let mut both = Both::new();
+    let mut both = Both::new(TRAITS);
     let now = both.now;
     both.server.close(now);
     both.client.close(now);
@@ -296,7 +297,7 @@ fn closed(log: &mut Log) {
     both.retire();
 
     // The peer lost all that it knew.
-    let mut both = Both::new();
+    let mut both = Both::new(TRAITS);
     let now = both.now;
     let count = both.client.resets.len();
     line(log, "reset/tokens", &count.to_string());
@@ -311,7 +312,7 @@ fn closed(log: &mut Log) {
 
 /// Packets of one datagram.
 fn together(log: &mut Log) {
-    let mut both = Both::new();
+    let mut both = Both::new(TRAITS);
     let now = both.now;
     let mut packets = Vec::new();
     for _ in 0..2 {
@@ -342,9 +343,105 @@ fn together(log: &mut Log) {
     }
 }
 
+/// Where a client moved.
+const MOVED_AT: u8 = 4;
+
+fn last(address: SocketAddr) -> u8 {
+    match address.ip() {
+        IpAddr::V4(it) => it.octets()[3],
+        _ => 0,
+    }
+}
+
+/// Says where a server's path is, and what it sends to which address, and gives that back.
+fn place(log: &mut Log, scene: &str, node: &mut Node, now: Instant) -> Vec<(u8, Vec<u8>)> {
+    let mut all = Vec::new();
+    'sends: while let Some(it) = node.transmit(now) {
+        for bytes in node.out.chunks(it.segment) {
+            all.push((last(it.remote), bytes.to_vec()));
+        }
+    }
+    let data = &node.conn.core().route().path.data;
+    let mut text = format!("at {}{}, sends", last(data.remote), if data.validated { "" } else { " maybe" });
+    for (to, bytes) in &all {
+        text.push_str(&format!(" {} to {to}", bytes.len()));
+    }
+    line(log, scene, &text);
+    all
+}
+
+/// The client's next packet, and how the server takes it from this address.
+fn from(log: &mut Log, scene: &str, both: &mut Both, at: u8) -> Vec<(u8, Vec<u8>)> {
+    both.client.conn.ping();
+    for mut bytes in sends(&mut both.client, both.now) {
+        both.server.hear(both.now, &mut bytes, address(at), None);
+    }
+    place(log, scene, &mut both.server, both.now)
+}
+
+/// The client is at `at`, hears what came there, and answers.
+fn answers(log: &mut Log, scene: &str, both: &mut Both, at: u8, sent: Vec<(u8, Vec<u8>)>) -> Vec<(u8, Vec<u8>)> {
+    both.now = both.now.saturating_add(millis(1));
+    for (to, mut bytes) in sent {
+        if to == at {
+            both.client.hear(both.now, &mut bytes, address(SERVER_AT), None);
+        }
+    }
+    for mut bytes in sends(&mut both.client, both.now) {
+        both.server.hear(both.now, &mut bytes, address(at), None);
+    }
+    place(log, scene, &mut both.server, both.now)
+}
+
+/// Packets that come from another address (RFC 9000, section 9).
+fn moves(log: &mut Log) {
+    let mut both = Both::new(TRAITS);
+    from(log, "moves/where it may not", &mut both, MOVED_AT);
+    both.retire();
+
+    let traits = Traits { may_move: true, ..TRAITS };
+    let mut both = Both::new(traits);
+    let sent = from(log, "moves/the client does", &mut both, MOVED_AT);
+    // Too little came from there for a datagram of the full size, so that is asked now (section 8.2.1).
+    let sent = answers(log, "moves/it answers there", &mut both, MOVED_AT, sent);
+    answers(log, "moves/and in full size", &mut both, MOVED_AT, sent);
+
+    // A packet that was overtaken says nothing of where the client is now.
+    both.client.conn.ping();
+    let late = sends(&mut both.client, both.now);
+    from(log, "moves/a later packet", &mut both, MOVED_AT);
+    for mut bytes in late {
+        both.server.hear(both.now, &mut bytes, address(CLIENT_AT), None);
+    }
+    place(log, "moves/an earlier one from elsewhere", &mut both.server, both.now);
+
+    // A stranger sends one on, and the client hears where it was before (section 9.3.3).
+    let sent = from(log, "moves/a stranger sends one on", &mut both, STRANGER_AT);
+    answers(log, "moves/the client is still there", &mut both, MOVED_AT, sent);
+    both.retire();
+
+    // Nobody answers, neither there nor where it was.
+    let mut both = Both::new(traits);
+    let begin = both.now;
+    from(log, "moves/another stranger does", &mut both, STRANGER_AT);
+    let mut node = both.server;
+    'time: for _ in 0..200 {
+        let Some(at) = node.next_timeout() else { break };
+        node.on_timeout(at);
+        if node.returns != 0 {
+            place(log, &format!("moves/nobody answers for {} ms", since(at) - since(begin)), &mut node, at);
+            break;
+        }
+        sends(&mut node, at);
+    }
+    node.retire();
+    both.client.retire();
+}
+
 pub fn all(log: &mut Log) {
     plain(log);
     silent(log);
     closed(log);
     together(log);
+    moves(log);
 }

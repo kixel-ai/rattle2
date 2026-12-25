@@ -219,6 +219,16 @@ lives/reset/by another token: open, sends 0
 lives/one datagram/packets: 2
 lives/one datagram/a packet to another ID first: handshake, sends 0
 lives/one datagram/a packet to another ID behind: handshake, sends 1
+lives/moves/where it may not: at 2, sends
+lives/moves/the client does: at 4 maybe, sends 1200 to 2 99 to 4
+lives/moves/it answers there: at 4, sends 1200 to 4
+lives/moves/and in full size: at 4, sends 42 to 4
+lives/moves/a later packet: at 4, sends
+lives/moves/an earlier one from elsewhere: at 4, sends
+lives/moves/a stranger sends one on: at 3 maybe, sends 1200 to 4 90 to 3
+lives/moves/the client is still there: at 4, sends 37 to 4
+lives/moves/another stranger does: at 3 maybe, sends 1200 to 2 99 to 3
+lives/moves/nobody answers for 3072 ms: at 2, sends 30 to 2 37 to 2 30 to 2
 chance/calls: 800
 chance/datagrams: 413
 chance/packets: 415
@@ -230,19 +240,22 @@ chance/with padded ACKs beyond the window: 7
 chance/MTU probes: 7
 chance/closed: 60
 chance/faults: 0
-conns/datagrams queued: 67
+conns/datagrams queued: 66
 conns/key phases: 13
-conns/turns: 3497
-conns/datagrams: 2086
-conns/frames: 1300
-conns/new IDs: 173
-conns/retired IDs: 53
-conns/streams: 69
-conns/tokens: 35
+conns/turns: 3019
+conns/datagrams: 1832
+conns/frames: 1196
+conns/new IDs: 172
+conns/retired IDs: 42
+conns/streams: 57
+conns/tokens: 36
 conns/connected: 40
-conns/confirmed: 26
-conns/told its address: 10
-conns/the peer closed with 7, 3 bytes: 9
-conns/closed with 7: 28
+conns/confirmed: 27
+conns/told its address: 11
+conns/moves: 3
+conns/goes back: 0
+conns/the peer closed with 7, 3 bytes: 10
+conns/closed with 7: 27
 conns/the peer's fault APPLICATION_ERROR: 3
 conns/retries: 10
+conns/sent on from elsewhere: 1

@@ -64,6 +64,9 @@ pub struct Node {
     pub is_draining: bool,
     pub is_drained: bool,
     pub tokens: usize,
+    /// How often its path moved as the peer did, and went back as nobody answered there.
+    pub moves: u64,
+    pub returns: u64,
     /// What the peer ends the connection with, if it lost its state.
     pub resets: Vec<ResetToken>,
     /// Why it's over, and since when.
@@ -165,6 +168,8 @@ impl Node {
             is_draining: false,
             is_drained: false,
             tokens: 0,
+            moves: 0,
+            returns: 0,
             resets: Vec::new(),
             lost: None,
             ended: None,
@@ -188,12 +193,20 @@ impl Node {
     }
 
     pub fn hear(&mut self, now: Instant, bytes: &mut [u8], remote: SocketAddr, mark: Option<Mark>) {
+        let before = self.remote();
         self.conn.on_datagram(bytes, Arrived { remote, local: None, mark, at: now, stamp: None });
+        self.moves += (self.remote() != before) as u64;
         self.follow(now);
     }
 
+    fn remote(&self) -> SocketAddr {
+        self.conn.core().route().path.data.remote
+    }
+
     pub fn on_timeout(&mut self, now: Instant) {
+        let before = self.remote();
         self.conn.on_timeout(now);
+        self.returns += (self.remote() != before) as u64;
         self.follow(now);
     }
 

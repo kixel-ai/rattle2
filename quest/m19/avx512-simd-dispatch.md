@@ -4,7 +4,7 @@
 
 Vector-heavy Rattle crates opt into 3-tier x86-64 runtime dispatch (`SSE2` / `AVX2+FMA` / `x86-64-v4`) in both `mir2rs` and `mir2llvm`, compiling `Simd<T, N>` up to 64 bytes (`i16x32`, `u8x64`, `u32x16`, `f32x16`) into native 512-bit AVX-512 instructions without bloating non-vector crates (`moq_wire`, etc.) and falling back cleanly on CPUs without `x86-64-v4` or AVX2.
 
-Non-goals: hand-written `asm fn` leaves (owned by [asm2obj leaf bridge](/quest/m19/asm2obj-leaf-bridge.md)), widening existing crate algorithms to 64 bytes (owned by [avx512-simd-kernels](/quest/m19/avx512-simd-kernels.md)), VBMI/VBMI2 instructions outside `x86-64-v4`, or changing ARM64/WASM behavior.
+Non-goals: hand-written `asm fn` leaves (owned by asm2obj leaf bridge), widening existing crate algorithms to 64 bytes (owned by avx512-simd-kernels), VBMI/VBMI2 instructions outside `x86-64-v4`, or changing ARM64/WASM behavior.
 
 ## Plan
 
@@ -22,10 +22,6 @@ Implementation:
   - **Feature-predicate testing:** test the pure CPUID/XCR0 tier-selection function with injected synthetic bitmasks missing **one required bit at a time** (including XCR0 ZMM/opmask state bits and each of `avx512f`, `bw`, `vl`, `dq`, `cd`, `avx2`, `fma`), since `qemu-user` TCG lacks AVX-512 and cannot distinguish individual AVX-512 sub-features. Keep QEMU (`qemu64`, Haswell `no-fma`) for end-to-end "no AVX-512 at all / no AVX2 / no FMA" execution checks.
   - Disassembly checks in [`mir2rs/tests/sets.rs`](/mir2rs/tests/sets.rs) and `mir2llvm` tests confirming `%zmm` appears only in the `x86-64-v4` copy and that the AVX2 copy never calls into the AVX-512 copy.
   - Measure code-size and compile-time delta on opt-in crates (`h264_transform`, `wire_simd`).
-
-## Related
-
-- [Widen h264_transform and rbsp::find to 512-bit Simd kernels](/quest/m19/avx512-simd-kernels.md) - exercises 64-byte vectors on this 3-tier dispatch
 
 ## Hosts
 

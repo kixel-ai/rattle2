@@ -24,7 +24,7 @@ None of the seven uses these, so they stay refused by name. Counted on their MIR
 
 **Size and speed of the code**
 
-The compiler, collection, byte-scan, export-split, and unified-`Api` work is factored into the gated `/quest/m14/mir2js/` epic (running only if the maintainer keeps `mir2js` after `mir2wasmgc-spike`, on top of `rattle/miropt` and [`rattle-ir`](/quest/m13/rattle-ir-ranges-and-peers.md)):
+The compiler, collection, byte-scan, export-split, and unified-`Api` work is factored into the gated `/quest/m14/mir2js/` epic (running only if the maintainer keeps `mir2js` after `mir2wasmgc-spike`, on top of `rattle/miropt` and `rattle-ir`):
 
 - Active-variant enums, GC drop elimination, and JS-specific lowering in mir2js - cuts non-map bundle bloat (383–406 slot enums, 440/444 GC-dead custom drops, JS-specific scalarization).
 - Single-copy JS B-tree at the RawMap boundary - eliminates the 415 kB `BTreeMap` tax and 3–18× map slowdown.
@@ -58,7 +58,6 @@ The compiler, collection, byte-scan, export-split, and unified-`Api` work is fac
 ## Related
 
 - [Node and React Native](/quest/m13/ffi-node-and-react-native.md) - shares the `snek-ffi` `.d.ts` generator contract
-- [Shared range analysis and verified scalar-peer selection in rattle-ir](/quest/m13/rattle-ir-ranges-and-peers.md) - shared range and scalar-peer analysis
 
 ## Hosts
 

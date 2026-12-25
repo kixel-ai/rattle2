@@ -39,9 +39,7 @@ pub enum Children {
 /// What two signatures have the same of, whatever they call its lifetimes.
 pub fn key(surface: &Surface) -> String {
     match surface {
-        Surface::Named {
-            path: Some(path), ..
-        } => path.clone(),
+        Surface::Named { path, .. } => path.clone(),
         Surface::Reference { target, .. } => format!("&{}", key(target)),
         Surface::Slice { element, .. } => format!("[{}]", key(element)),
         Surface::Str { .. } => "str".into(),
@@ -88,7 +86,7 @@ pub fn children(
                 let one = |it: &rattle_ir::interface::Field| {
                     let is_number = it.name.bytes().all(|it| it.is_ascii_digit());
                     let name = (!is_number).then(|| it.name.clone());
-                    Ok((name, Surface::parse(&it.ty)?))
+                    Ok((name, Surface::read(&it.ty, None)?))
                 };
                 fields.iter().map(one).collect::<Result<Vec<_>>>()
             };

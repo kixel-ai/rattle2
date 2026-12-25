@@ -49,7 +49,8 @@ fn main() -> Result<(), String> {
     let folder = folder.ok_or("which crate's folder?")?;
     let mut own = kit::Crate::read(Path::new(&folder))?;
     if let Some(path) = mir {
-        own.mir = std::fs::read_to_string(&path).map_err(|it| format!("{path}: {it}"))?;
+        let text = std::fs::read_to_string(&path).map_err(|it| format!("{path}: {it}"))?;
+        own.package.program = rattle_ir::parse::parse(&text)?;
     }
     if let Some(out) = rust {
         return kit::replay::write_rust(&own, &out);

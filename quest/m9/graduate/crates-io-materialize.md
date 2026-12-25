@@ -24,10 +24,6 @@ Decided 2026-12-25: ✅ use a zero-`build-dep` std-only `build.rs` + prebuilt `s
 - **Verification:**
   - Run `snek rs verify-package` in CI tests against a throwaway consumer package wrapping `kodecs_h265` and `moq_auth`, recording the resulting `.crate` tarball size (well below `crates.io`'s 10 MiB limit) and confirming identical behavior in both dev (`build.rs` + `snek rs emit`) and packaged (`src/generated/`) modes.
 
-## Required
-
-- [Replace text program.mir and interface.txt with typed .rpkg.zst bundles](/quest/m9/graduate/rpkg-artifact-format.md) - establishes the single `mir/rpkg.sha256` / `.rpkg.zst` cache key and `build.rs` input
-
 ## Related
 
 - [Graduate kodecs-h265 and rbsp from rattle2 as native Rattle](https://github.com/moq-dev/kodecs/issues/539) - first `crates.io` consumer using `snek rs materialize`

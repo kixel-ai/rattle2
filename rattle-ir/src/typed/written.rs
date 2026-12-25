@@ -1,6 +1,6 @@
 //! The types that signatures name, among those of the MIR.
 
-use crate::interface::{self, Signature, Written};
+use crate::interface::{self, Access, Signature};
 use crate::surface::{STRING, Surface, VEC};
 use crate::syntax::{Int, Ty};
 use crate::types::{Id, Result, Type, Types};
@@ -38,9 +38,7 @@ pub fn id_of(types: &mut Types, surface: &Surface) -> Result<Id> {
         },
         Surface::Float(format) => Type::Float(*format),
         Surface::MaybeNan(format) => Type::MaybeNan(*format),
-        Surface::Named {
-            path: Some(path), ..
-        } => named(path, Vec::new()),
+        Surface::Named { path, .. } => named(path, Vec::new()),
         Surface::String => named(STRING, Vec::new()),
         Surface::Vec(element) => {
             let element = id_of(types, element)?;
@@ -80,17 +78,21 @@ fn tuple(types: &Types, count: usize) -> Option<String> {
 
 /// A type in a signature, as `read` gives it. That has no rule for a `&Vec` or a `&String`, since Rust has a slice for either, but
 /// JavaScript has the whole value.
-pub fn whole(written: &Written, read: impl Fn(&Written) -> Result<Surface>) -> Result<Surface> {
-    match written.text.strip_prefix('&') {
-        Some(it) if it.starts_with("Vec<") || it == "String" => Ok(Surface::Reference {
+pub fn whole(
+    ty: &interface::Type,
+    read: impl Fn(&interface::Type) -> Result<Surface>,
+) -> Result<Surface> {
+    match ty {
+        interface::Type::Reference {
+            access: Access::Shared,
+            target,
+            ..
+        } if [Some(VEC), Some(STRING)].contains(&target.path()) => Ok(Surface::Reference {
             lifetime: None,
             is_mut: false,
-            target: Box::new(read(&Written {
-                text: it.into(),
-                paths: written.paths.clone(),
-            })?),
+            target: Box::new(read(target)?),
         }),
-        _ => read(written),
+        _ => read(ty),
     }
 }
 
@@ -116,5 +118,5 @@ pub fn check(signature: &Signature, is_of_vec: bool) -> Result<()> {
             _ => return Err(format!("it has a `{clause}`, which nothing here checks")),
         }
     }
-    interface::refuse_alias(&signature.aliases)
+    Ok(())
 }

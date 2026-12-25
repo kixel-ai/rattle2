@@ -1,4 +1,4 @@
-//! Translates the MIR that `rattle/mirtext` prints to LLVM's IR, as text. The pinned `opt` and `llc` make an object of it, which
+//! Translates the MIR of a crate's package to LLVM's IR, as text. The pinned `opt` and `llc` make an object of it, which
 //! `src/runtime.c` completes. It ships nothing: `README.md` says what it was tried for, and what came of it.
 //!
 //! Only tests check this. Rattle's proof ends at the MIR. It refuses what it has no rule for, and names it.
@@ -36,7 +36,8 @@ mod vector;
 
 use rattle_ir::interface::Interface;
 use rattle_ir::lines::Lines;
-use rattle_ir::{parse, types::Types};
+use rattle_ir::syntax::Program;
+use rattle_ir::types::Types;
 use std::collections::BTreeSet;
 
 pub use binding::{AXIOMS, Binding};
@@ -114,7 +115,11 @@ pub fn symbol(path: &str) -> String {
 }
 
 /// Translates the exports, and all that they call, to one module.
-pub fn translate(mir: &str, request: &Request, options: &Options) -> Result<String, String> {
+pub fn translate(
+    program: &Program,
+    request: &Request,
+    options: &Options,
+) -> Result<String, String> {
     let mut symbols = BTreeSet::new();
     for path in request.exports {
         if !symbols.insert(symbol(path)) {
@@ -124,6 +129,5 @@ pub fn translate(mir: &str, request: &Request, options: &Options) -> Result<Stri
     if let Some(it) = request.binding {
         it.check(request.interface)?;
     }
-    let program = parse::parse(mir)?;
-    emit::emit(&mut Types::new(&program), request, options)
+    emit::emit(&mut Types::new(program), request, options)
 }

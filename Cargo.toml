@@ -15,6 +15,7 @@ members = [
   "parity",
   "priority",
   "rattle-ir",
+  "rattle-ir/fixtures",
   "record",
   "record/chosen",
   "record/marks",
@@ -52,6 +53,7 @@ kio = "0.7.3"
 mir2js = { path = "mir2js" }
 mir2llvm = { path = "mir2llvm" }
 mir2rs = { path = "mir2rs" }
+rattle-fixtures = { path = "rattle-ir/fixtures" }
 rattle-ir = { path = "rattle-ir" }
 record = { path = "record" }
 serde = { version = "1", features = ["derive"] }
@@ -68,6 +70,9 @@ toml = "1"
 opt-level = 3
 
 [profile.dev.package.zstd-sys]
+opt-level = 3
+
+[profile.dev.package.ruzstd]
 opt-level = 3
 
 # The build of each generated crate translates its MIR, for each target of `snek test`, and `snek test` does it for the keys of its
@@ -101,4 +106,7 @@ opt-level = 1
 opt-level = 3
 
 [profile.release.package.rattle-ir]
+opt-level = 3
+
+[profile.release.package.ruzstd]
 opt-level = 3

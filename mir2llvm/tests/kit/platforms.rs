@@ -9,7 +9,7 @@ use super::{Crate, caller, cases, foreign, lines};
 use mir2llvm::library::{self, Built, Library};
 use mir2llvm::system::{self, Part};
 use mir2llvm::{Facts, Options, Request, Target, WIDE, WINDOWS};
-use rattle_ir::{interface, proof};
+use rattle_ir::proof;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -259,7 +259,7 @@ impl Programs {
                 ..Request::default()
             };
             let options = self.options(level);
-            let text = mir2llvm::translate(&cases.mir(), &request, &options)?;
+            let text = super::translate(&cases.mir(), &request, &options)?;
             let module = tools::save(self.work.join("crossings.ll"), &text)?;
             let inputs = [
                 self.text("cases", &cases.c(), &[&format!("-O{level}"), "-Wno-unused"])?,
@@ -275,7 +275,7 @@ impl Programs {
     fn library(&mut self, root: &Path) -> Result<()> {
         let own = root.join("rattle/c_abi_models");
         let foreign = foreign(&own)?;
-        let interface = interface::parse("the interface", &proof::interface(&own)?)?;
+        let interface = proof::package(&own)?.interface;
         let calls = proof::read(&own.join("mir/calls.txt"))?;
         let (text, _) = caller::program(&interface, &foreign.binding, &calls)?;
         let callers = [
@@ -552,7 +552,7 @@ pub fn shipped(
     };
     let mut modules = vec![
         library::module(&own, &foreign.binding, options)?,
-        mir2llvm::translate(include_str!("../wide.mir"), &request, options)?,
+        super::translate(include_str!("../wide.mir"), &request, options)?,
     ];
     let mut exports: BTreeSet<String> = foreign.binding.exports.values().cloned().collect();
     exports.extend(wide.iter().map(|it| mir2llvm::symbol(it)));
@@ -563,7 +563,7 @@ pub fn shipped(
             ..Request::default()
         };
         let text = include_str!("../local.mir");
-        modules.push(mir2llvm::translate(text, &request, options)?);
+        modules.push(super::translate(text, &request, options)?);
         exports.insert("local_next".into());
     }
     let library = Library {

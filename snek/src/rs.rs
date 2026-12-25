@@ -75,12 +75,9 @@ pub fn run(task: Task) -> Result<()> {
                 emit(&repo, &manifest, &program, it.out, goal, exports)
             }
             None => {
-                let mut mir = String::new();
-                std::io::stdin().read_to_string(&mut mir)?;
-                print!(
-                    "{}",
-                    mir2rs::translate(&mir, &it.entries).map_err(|it| anyhow!(it))?
-                );
+                let mut json = Vec::new();
+                std::io::stdin().read_to_end(&mut json)?;
+                print!("{}", translate(&json, &it.entries)?);
                 Ok(())
             }
         },
@@ -112,9 +109,15 @@ pub fn run(task: Task) -> Result<()> {
     }
 }
 
+/// The Rust of these functions, whose MIR `mirtext program` printed.
+fn translate(json: &[u8], entries: &[String]) -> Result<String> {
+    let program = rattle_ir::pkg::program(json).map_err(|it| anyhow!(it))?;
+    mir2rs::translate(&program, entries).map_err(|it| anyhow!(it))
+}
+
 /// The files of a program of Rust around this function, which the driver of `snek bench` adds to a crate.
-pub fn program(mir: &str, entry: &str) -> Result<Vec<(&'static str, String)>> {
-    let translated = mir2rs::translate(mir, &[entry.to_owned()]).map_err(|it| anyhow!(it))?;
+pub fn program(json: &[u8], entry: &str) -> Result<Vec<(&'static str, String)>> {
+    let translated = translate(json, &[entry.to_owned()])?;
     let mut files = vec![
         ("main.rs", snek::bench::MAIN.to_owned()),
         ("mir.rs", translated),

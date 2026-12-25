@@ -10,6 +10,7 @@ serde = { workspace = true }
 toml = { workspace = true }
 
 [dev-dependencies]
+rattle-fixtures = { workspace = true }
 boundary = { path = "../generated/boundary" }
 comb = { path = "../generated/comb" }
 kuic_base = { path = "../generated/kuic_base" }

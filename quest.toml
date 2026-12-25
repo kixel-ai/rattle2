@@ -50,6 +50,16 @@ git -C "$copy" diff --exit-code || { echo "\`just fix\` makes these changes" >&2
 cmp rattle/{moq_wire,moq_model}/src/script.rt
 '''
 
+# That the root README.md has what the other pages say is proven, that they say it of every translated crate, and that no link is broken.
+# It reads the names of all files, so it has no `paths`. It takes a second, on any host, and needs no MIR.
+[tests.docs]
+tier = "gate"
+phase = "fast"
+run = """
+python3 docs/catalog.py --check
+python3 docs/catalog_test.py
+"""
+
 # That Git has the MIR of these sources, which `mir` compares without a proof, and that other hosts can get it to test the Rust.
 [tests.uploaded]
 tier = "gate"

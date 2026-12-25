@@ -13,7 +13,7 @@ This is an experimental benchmark binary; adopting it as a shipping backend outs
   - `#![never_panics]` across the relay event loop and protocol cores.
   - **OOM-abort freedom on Rattle allocations (`specs/Allows.antt`):** ban `heap_aborts` (`fallible_allocations` / `no_more`) in the Rattle worker/relay hot path so Rattle-side memory pressure sheds load cleanly. `VecDeque` and `HashMap` have no fallible form, so [their users](/rattle/GUIDE.md#memory) in the hot path have to change first, or stay out of the ban. Explicitly exclude foreign TLS flight allocations (`rattle/native_ffi/native_ffi.verdict.axioms` documents that foreign TLS writes can still abort on OOM).
   - **Confinement & Landlock:** narrow syscall allowlist on workers plus `std::os::linux` Landlock ([`rattle/lockdown`](/rattle/lockdown), as [`native_relay`](/rattle/native_relay/src/relay.rt) uses it) proven to engage before accepting peer packets; use `timerfd` and `std::signal::Signals` for timers and graceful drain.
-  - Seal with [`SealingKey`](/README.md#the-key-that-seals), whose nonces never repeat.
+  - Seal with [`SealingKey`](/rattle/kuic_seal/README.md#the-key-that-seals), whose nonces never repeat.
 - **Verify & measure:**
   - Interoperate end-to-end with a stock `moq` client publishing and subscribing over QUIC/WebTransport.
   - Measure instructions per frame and throughput on `moq`'s `chat` benchmark against `moq-relay` (~150k instructions/frame today) and against the same cores compiled via `mir2rs` + `rustc`, with native PGO/LTO findings from [the guide](/rattle/GUIDE.md#native-builds).

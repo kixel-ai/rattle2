@@ -6,7 +6,7 @@ An endpoint that takes datagrams from strangers sends each to the one connection
 
 ## Plan
 
-- It creates and drives [`kuic_connection`](/README.md#a-connection-for-rust), on one path. Several paths [come later](/quest/m10/kuic-connection.md).
+- It creates and drives [`kuic_connection`](/rattle/kuic_connection/README.md#a-connection-for-rust), on one path. Several paths [come later](/quest/m10/kuic-connection.md).
 - Port `endpoint`, `token_memory_cache` and what is left of `config`, and `demux` and `admission` of `kuic-sock`, which decide without a socket.
 - **Prove:**
   - A connection ID leads to at most one connection, and one that was retired to none.

@@ -16,6 +16,11 @@ ci *args:
 fix:
     quest fmt
 
+# Write what the root README.md has of the pages in docs/ and of the crates: the table of what is proven, and the index. It checks every link too.
+[group('core')]
+docs:
+    python3 docs/catalog.py
+
 # Download the pinned Rattle and its proven standard library to ~/.cache/rattle2, or reuse them. Only x86-64 Linux runs them.
 [group('core')]
 toolchain:

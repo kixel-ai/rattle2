@@ -2,7 +2,7 @@
 
 A trial of what stops [Rattle](https://github.com/anthropics/rattle) from taking `moq-auth`'s claims, grants, paths, wire decisions, rates and leases, what it would leave to prove, and which authorization theorems to aim for.
 
-**The port is done:** [`moq_auth`](moq_auth), with all seven theorems below and the contracts on leases and the wire proven. [The README](/README.md#authorization) says what is proven and what is only tested.
+**The port is done:** [`moq_auth`](moq_auth), with all seven theorems below and the contracts on leases and the wire proven. [The README](/rattle/moq_auth/README.md#authorization) says what is proven and what is only tested.
 
 The rest of this file is from the trial before it, which shipped no port and no proof. Every "proves" below is about a throwaway slice on stand-ins, which isn't in this repository.
 
@@ -214,4 +214,4 @@ We wrote these as contracts on the slice. **`auto` proved each with no help, on 
 
 All of it is one or two crates, far below what Rattle can prove at once: proving the slice took seconds. The counts are from the slice.
 
-Before step 4 ships, run moq's own `claims/algebra.rs` and `corpus.json` on the translation, as [`kongest`](/README.md#inside-moq) does.
+Before step 4 ships, run moq's own `claims/algebra.rs` and `corpus.json` on the translation, as [`kongest`](/rattle/kongest/README.md#inside-moq) does.

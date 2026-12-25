@@ -2,7 +2,7 @@
 // MOQ_JS is the `js` folder of moq. It takes the inputs in `rattle/moq_track/moq.txt`, and COUNT random ones of each kind. With a
 // script's name and bytes instead, it takes that one and shows all of both.
 //
-// `asked` and `datagrams` have to give the same. `late` doesn't always, and the README says where, so it only counts. The other
+// `asked` and `datagrams` have to give the same. `late` doesn't always, and rattle/moq_track/README.md says where, so it only counts. The other
 // scripts depend on what each of the two takes for a group in its cache, on when it asks for one, and on its routes.
 
 import { spawnSync } from "node:child_process";

@@ -51,7 +51,7 @@ Never get a pass by weakening a contract, strengthening a `requires`, or adding 
 
 ## A whole crate
 
-`rattle/sift/snek.toml` names the crates that it uses, as in `deps = ["wait"]`, and a crate's name is its folder's. `std` is always there. [`[rs]`](../../../README.md#a-crates-snektoml) makes Rust of it. A crate without this file needs those below it named first: `just check path/to/dep path/to/crate`.
+`rattle/sift/snek.toml` names the crates that it uses, as in `deps = ["wait"]`, and a crate's name is its folder's. `std` is always there. [`[rs]`](../../../docs/proving.md#a-crates-snektoml) makes Rust of it. A crate without this file needs those below it named first: `just check path/to/dep path/to/crate`.
 
 ```toml
 deps = []

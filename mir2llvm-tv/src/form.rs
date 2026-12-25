@@ -1,4 +1,4 @@
-//! How a call passes a value of each type, as `mir2llvm/README.md` and its `form.rs` say. It is written anew from
+//! How a call passes a value of each type, as `docs/mir2llvm.md` and its `form.rs` say. It is written anew from
 //! those rules, and a mistake in it can only fail a check: both sides of each call are held to the same registers.
 
 use crate::layout::Shape;

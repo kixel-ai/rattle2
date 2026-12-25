@@ -28,7 +28,7 @@ Decided 2026-12-25:
 ## Related
 
 - [Sub-second snek status, O(V+E) weighted Rust scheduler, and multi-crate check](/quest/m9/snek-scale-status.md) - fast metadata `status` and `O(V + E)` weighted Rust baseline
-- [Foreign calls](/README.md#foreign-calls) - how a verdict with foreign code is built and audited
+- [Foreign calls](/rattle/native_ffi/README.md#foreign-calls) - how a verdict with foreign code is built and audited
 - [Decide in Rattle what snek reads before a plan](https://github.com/kixel-ai/rattle2/pull/278) - superseded by the 6-crate kernel split
 
 ## Hosts

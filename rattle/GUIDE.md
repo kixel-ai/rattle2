@@ -14,7 +14,7 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 
 - **The first verdict is only memory safety.** Overflow, a bad index and `unwrap` on `None` panic, a cast truncates, and a loop may never end.
 - Use `.rt` and not `.rs`, which can hold no contract, and which `mirtext` doesn't read. Keep the crate's root to `mod` lines, since a root in the dialect counts as doing any IO.
-- The dialect costs nothing at run time: `ledger.rs` came out within 2% of native Rattle, in instructions of our Rust, and [moq's `priority.rs`](../README.md#priority-queue) took 8 to 22% fewer than moq's own. It first took 24 to 59% more, all in one loop, so count that before you blame the dialect. `.enumerate().skip(n)` steps through what it skips, and `extend` with an `Option` reserves even for a `None`.
+- The dialect costs nothing at run time: `ledger.rs` came out within 2% of native Rattle, in instructions of our Rust, and [moq's `priority.rs`](moq_priority/README.md#priority-queue) took 8 to 22% fewer than moq's own. It first took 24 to 59% more, all in one loop, so count that before you blame the dialect. `.enumerate().skip(n)` steps through what it skips, and `extend` with an `Option` reserves even for a `None`.
 - **What such a port still costs is its invariant.** Under `#![never_panics]`, `priority.rs` and its first stand-ins left about 45 goals in 20 functions, and closing them took 3,100 lines of specifications and proofs for 1,200 of source. Nearly all of that is what the list, the set and the slab keep true, which native Rattle would owe as well. The dialect itself only cost native `Ord`, `BTreeSet` and `KeyedMutex`, a search of our own, and `cmp` in place of `==`, which says nothing of its result there.
 - **Keep a `Waker` out,** as [below](#wakes-are-tickets). The port had stand-ins for `Waker` at first, and each function that used one had to be let panic.
 - **Prove it without its `main.rt` too,** if another crate may use it. The laws of its own `Ord` belong in `specs/Lemmas`, as `crate.impl_proofs` exists only in a program, and an `impl Drop` without a body needs `#[partial]` under `#![total(derives)]`.
@@ -25,13 +25,13 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 1. **Write the contract and the plainest version.** That is your oracle.
 2. **Run, test and time it unproved.** `just prove --unproved path/to/bin` writes `.tmp/proofs/NAME-unproved`, which runs by `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved`. Such a build checks no index and no overflow, so a wrong one is undefined behavior and not a panic. A run that doesn't crash shows nothing about them: assert each `requires` that you plan.
 3. **Write the fast version under the same contract,** and compare the two. Check first that your random input reaches the new code: plant a mistake there and see it caught.
-4. **Prove once the code's shape holds still,** since each edit renames goals. `just check CRATE --only FUNCTION` tries one function in seconds and proves nothing. `just prove CRATE` gives the verdict. A new crate needs a [`snek.toml`](../README.md#a-crates-snektoml) with the crates that it uses, and `[rs]` if Rust is made of it. Then `just mir CRATE` writes what git has of its MIR, and `just upload CRATE` uploads the rest. Verify behavioral parity against the original crate and Rattle's interpreter rather than writing proof-contract mutant runners.
+4. **Prove once the code's shape holds still,** since each edit renames goals. `just check CRATE --only FUNCTION` tries one function in seconds and proves nothing. `just prove CRATE` gives the verdict. A new crate needs a [`snek.toml`](../docs/proving.md#a-crates-snektoml) with the crates that it uses, and `[rs]` if Rust is made of it. Then `just mir CRATE` writes what git has of its MIR, and `just upload CRATE` uploads the rest. Verify behavioral parity against the original crate and Rattle's interpreter rather than writing proof-contract mutant runners.
 
 **Rattle's optimizer isn't what ships.** `mir2rs` hands MIR to `rustc`, so time the final claim on the generated Rust, as `just comb sim` does. What carries over, and what doesn't:
 
 | Carries over to our Rust | Doesn't |
 |---|---|
-| Data layout, fewer branches, fixed-width loads, `Simd`, no bounds checks | A `&mut` that is unique: MIR passes raw pointers, so LLVM can't assume that. Copy fields to locals, and look a thing up once: [that gave more](../README.md#what-each-lever-is-worth) than `noalias` could |
+| Data layout, fewer branches, fixed-width loads, `Simd`, no bounds checks | A `&mut` that is unique: MIR passes raw pointers, so LLVM can't assume that. Copy fields to locals, and look a thing up once: [that gave more](moq_track/README.md#what-each-lever-is-worth) than `noalias` could |
 | `#[inline]`, `#[inline(always)]`, `#[inline(never)]` and `#[cold]` | |
 
 `mir2rs` also refuses to spawn a thread (so `thread::join` and `Promise::spawn` too), a `std::thread_local!` whose value has a drop (in a crate that Rust calls), files, the network and other system calls. Keep those in Rust.
@@ -88,7 +88,7 @@ pub fn redeem_all(mut tickets: Vec<Ticket>) {
 
 ### Work that can be stopped
 
-[`cancellation`](cancellation/src) has one receiver as steps and as an `async fn`. [We keep the steps](../README.md#cancellation).
+[`cancellation`](cancellation/src) has one receiver as steps and as an `async fn`. [We keep the steps](cancellation/README.md#cancellation).
 
 - **Make the state linear, with one `end(self, ..)`** for success and for every way to stop. Then nobody can forget to clean up, not even by `mem::forget`. A `Drop` or a `canceled` clause misses that.
 - **State progress, or a stuck session passes.** `#[total]` says that a step ends, and not that it did something. Let "more" promise that it took all bytes, that there were some, and that it still lacks some:
@@ -162,7 +162,7 @@ bump = record { with_level-count-ghosts = record { level = some 0 } }
 - `Weak::upgrade` isn't total, so call it under no lock with a level. Under one, keep an `Arc` to a part that has no way back, and prune by `strong_count`.
 - **`Condvar::listen` lets a stuck program pass.** It is what a lock with a level allows: `listen()` under it, `unlock()`, and `wait()`. But no contract says that anyone notifies. So copy [`sleepers.rt`](doorbell/src/sleepers.rt), where only a mark gives a `Listener` and clearing the mark gives a linear `Duty` to wake, and state as an invariant that nobody is marked while there is news. It doesn't prove that the notice goes to the right `Condvar`, so keep one for each lock. A linear value doesn't fit in a type with `Drop`, so it lies in a `Slot` beside its flag.
 - **To see that a wait is proven, delete the wake.** If it still proves, the contract says nothing.
-- `Condvar::wait` is never total. `std::sync::promise` is: `with_brand` gives a `Brand`, and `Condvar::promise` a `Promise` that has to be kept, a `Waiter` to sleep on and a `Flag` for the lock. Copy `$R/tests/library/promised`, or [`reply`](reply/src/main.rt) for `Promise::spawn`. That starts a thread and leaks a `Condvar` each time, so use `thread::join` where the caller can wait. [What each costs](../README.md#what-is-worth-using).
+- `Condvar::wait` is never total. `std::sync::promise` is: `with_brand` gives a `Brand`, and `Condvar::promise` a `Promise` that has to be kept, a `Waiter` to sleep on and a `Flag` for the lock. Copy `$R/tests/library/promised`, or [`reply`](reply/src/main.rt) for `Promise::spawn`. That starts a thread and leaks a `Condvar` each time, so use `thread::join` where the caller can wait. [What each costs](doorbell/README.md#what-is-worth-using).
 - A helper may take a guard and unlock it, with `#[partial]` and `spec { λ run. releasing (..) (λ _ guard. guard.debt) run }`, but not in a crate with `#![never_panics]`. One that returns a guard needs a proof by hand.
 
 ### Collections and lawful traits
@@ -195,13 +195,13 @@ What each gave through `mir2rs`, in instructions on SSE2, beside the plainest Ra
 
 | Helper | Use it? |
 |---|---|
-| `Simd` with `first_set`, to find a pattern of a few bytes | **Yes.** A start code after 30,000 bytes takes 23,534 instructions and not 110,375 ([`rbsp`](rbsp/src/start_code.rt)). Compare a chunk at each offset, `&` the masks, and leave the last bytes to a loop. **It needs vector registers:** on wasm32 without `simd128` it takes [1.4 to 2.2 times the loop's cycles](../README.md#whole-streams) |
+| `Simd` with `first_set`, to find a pattern of a few bytes | **Yes.** A start code after 30,000 bytes takes 23,534 instructions and not 110,375 ([`rbsp`](rbsp/src/start_code.rt)). Compare a chunk at each offset, `&` the masks, and leave the last bytes to a loop. **It needs vector registers:** on wasm32 without `simd128` it takes [1.4 to 2.2 times the loop's cycles](rbsp/README.md#whole-streams) |
 | `words::find_byte`, `rfind_byte` | **Yes, for one search:** 478 and not 8,439 for 1,200 bytes. **Not in a loop that goes on after each hit,** since a peer can make every byte one: that takes 6 times the plain loop's instructions, and 17 times its time. `str::find(char)` has it already |
 | `extend_from_copies`, `extend_from_slice`, `slot::copy_from`, `clone` | **Yes,** and never a loop of `push`: 546 and not 12,396 for 1,200 bytes. These reach `clone_in_bulk` by themselves |
 | `slot::move_from` | **Yes,** to move a run of slots: 172 ns and not 585 for 1,200 words, [each with one more copy](https://github.com/kixel-ai/rattle2/blob/3906eab8eac1d37fc80457be82ec66df69ac56ea/rattle/kernels/src/slots.rt) |
 | `fill_in_bulk`, `with_slots` | **No need to call them:** `[T]::fill` has both, and takes 1,541 instructions where a loop takes 1,557, as LLVM makes the same of it |
 | `==` on slices | **Yes:** it reaches `eq_in_bulk` by itself, which takes 60% of a loop's instructions, and a sixth with AVX2 |
-| `*_faithful` on lanes | **Only with FMA:** ARM64, native Rattle, or x86-64 with `+fma` or, on a CPU that has it, with [`avx2 = true`](../README.md#avx2-and-fma-in-a-build-for-any-x86-64) in the crate's `snek.toml`. Else it is slower than one scalar call for each lane. It doesn't build for wasm32 or another 32-bit target ([the numbers](../README.md#a-start-code-and-the-low-level-helpers)) |
+| `*_faithful` on lanes | **Only with FMA:** ARM64, native Rattle, or x86-64 with `+fma` or, on a CPU that has it, with [`avx2 = true`](../docs/simd.md#avx2-and-fma-in-a-build-for-any-x86-64) in the crate's `snek.toml`. Else it is slower than one scalar call for each lane. It doesn't build for wasm32 or another 32-bit target ([the numbers](rbsp/README.md#a-start-code-and-the-low-level-helpers)) |
 | `*_nearest` | **Only where every machine has to give the same bits,** as in `kongest` |
 | `FloatCast` | **Yes, for Rust's `as` from a float.** It isn't faster |
 | `carrying_mul` and its kin | For clearer contracts. `u128` takes the same instructions |
@@ -231,7 +231,7 @@ A proof of "never panics" still allows an abort when an allocation fails, and sa
 
 ### Sharing without a lock
 
-Prefer one owner. Where a thread may never wait, or many read what one wrote, [`lock_free`](lock_free) has what worked, and the [README](../README.md#without-a-lock) what each costs.
+Prefer one owner. Where a thread may never wait, or many read what one wrote, [`lock_free`](lock_free) has what worked, and the [README](lock_free/README.md#without-a-lock) what each costs.
 
 - **Never leave a shared place empty.** Let both sides only swap, each a value of its own. Then the invariant of the `AtomicPtr` is that it owns a value, `keeping_only_latest` proves the swap by hand once, and all above it is safe code.
 - **Say what must not change by a ghost key.** What comes out of a swap is any value that was put in, so its contract can only say that the first field is the same. Put a `std::cell::Seen` there.
@@ -266,9 +266,9 @@ pub fn run(files: Files, mail: &Mail) -> &'static str
 
 ### Foreign calls
 
-**For a library that C calls,** declare each function in an `unsafe extern "Rattle"` block, give it a model in the program, and name C's in `[c]`: [the proof then needs no axiom](../README.md#a-library-that-c-calls). Types that such a function takes go beside its declaration, in a crate below the one that calls it, or nothing links. A program that Rattle's own compiler makes gets its C as follows.
+**For a library that C calls,** declare each function in an `unsafe extern "Rattle"` block, give it a model in the program, and name C's in `[c]`: [the proof then needs no axiom](c_abi/README.md#a-library-that-c-calls). Types that such a function takes go beside its declaration, in a crate below the one that calls it, or nothing links. A program that Rattle's own compiler makes gets its C as follows.
 
-What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. The `[foreign]` of [`native_ffi`'s `snek.toml`](native_ffi/snek.toml) names the code and the list of axioms, `just prove` does the rest, and the [README](../README.md#foreign-calls) has what calls cost. For a new program, start with an empty list: the error has what belongs there.
+What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. The `[foreign]` of [`native_ffi`'s `snek.toml`](native_ffi/snek.toml) names the code and the list of axioms, `just prove` does the rest, and the [README](native_ffi/README.md#foreign-calls) has what calls cost. For a new program, start with an empty list: the error has what belongs there.
 
 - **Ask for as few clauses as you can.** A `&mut [T]` keeps its length by its type, and a `u8` needs no bound. Leave out what the caller can check, and say nothing of the foreign side's own state.
 - **Test each axiom,** as [`native/tests/contracts`](../native/tests/contracts) does, and see a false one caught there. Rattle proves whatever it implies.

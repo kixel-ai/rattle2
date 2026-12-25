@@ -4,7 +4,7 @@
 
 Cut roughly half of `rattle2`'s test and fixture LoC (468.6k LoC across 1,379 files) and CI wall/CPU time (274.3 task-wall hours / 461.3 CPU-hours per 4 days across the fleet) while keeping or improving translator and proof soundness signal: Rattle MIR proofs, `just parity`, dual `*.rt` drivers, boundary/refusal tests (`refuse.rs`), ASan/TSan/Miri, and `klaw` multi-endpoint liveness.
 
-Non-goals: weakening Rattle's 64-bit MIR proofs, deleting `parity/` harnesses before crate graduation, or duplicating work already tracked in [`quest/m9/velocity/`](/quest/m9/velocity/README.md), [`delete-rust2`](/quest/m14/delete-rust2.md), or open PRs ([`#294`](https://github.com/kixel-ai/rattle2/pull/294), [`#296`](https://github.com/kixel-ai/rattle2/pull/296), [`#297`](https://github.com/kixel-ai/rattle2/pull/297)).
+Non-goals: weakening Rattle's 64-bit MIR proofs, deleting `parity/` harnesses before crate graduation, or duplicating work already tracked in [`delete-rust2`](/quest/m14/delete-rust2.md), or open PRs ([`#294`](https://github.com/kixel-ai/rattle2/pull/294), [`#296`](https://github.com/kixel-ai/rattle2/pull/296), [`#297`](https://github.com/kixel-ai/rattle2/pull/297)).
 
 ## Plan
 

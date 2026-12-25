@@ -1,5 +1,5 @@
 //! Translates the MIR of a crate's package to LLVM's IR, as text. The pinned `opt` and `llc` make an object of it, which
-//! `src/runtime.c` completes. It ships nothing: `README.md` says what it was tried for, and what came of it.
+//! `src/runtime.c` completes. It ships nothing: `docs/mir2llvm.md` says what it was tried for, and what came of it.
 //!
 //! Only tests check this. Rattle's proof ends at the MIR. It refuses what it has no rule for, and names it.
 //!

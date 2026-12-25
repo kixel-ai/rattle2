@@ -6,7 +6,7 @@ A QUIC connection that both ends allow several paths opens, uses and abandons th
 
 ## Plan
 
-[The connection on one path](/README.md#quic-connection) is done: proven, [translated to Rust](/README.md#a-connection-for-rust), and compared with `kuic`. The quest's advisor ruled `split` into three parts, of which this is the last: see the decisions in https://github.com/kixel-ai/rattle2/pull/135.
+[The connection on one path](/rattle/kuic_conn/README.md#quic-connection) is done: proven, [translated to Rust](/rattle/kuic_connection/README.md#a-connection-for-rust), and compared with `kuic`. The quest's advisor ruled `split` into three parts, of which this is the last: see the decisions in https://github.com/kixel-ai/rattle2/pull/135.
 
 - **Port** `multipath`, and what `connection` has for it, at the commit that `parity/kuic_connection` pins.
 - [`Route<C>`](/rattle/kuic_route/src/route.rt) is one path with its IDs, and [`PathMap`](/rattle/kuic_paths/src/map.rt) can hold several, the first one inline. So [`Core`](/rattle/kuic_core/src/core.rt) gets a map of routes, and its four invariants hold of each. No trait is needed, nor a generic associated type, which the prover can't take.

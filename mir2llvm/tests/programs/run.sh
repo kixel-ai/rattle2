@@ -4,6 +4,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
+# A script that check.rs wrote lacks it.
+chmod +x ./*
 while read -r name; do
 	code=0
 	# Only what the program itself can't stop takes this long.

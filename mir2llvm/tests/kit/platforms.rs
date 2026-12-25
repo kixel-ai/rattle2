@@ -514,7 +514,7 @@ impl Programs {
             } => {
                 // It gets a folder of its own, which is gone after that.
                 let there = format!(
-                    "it=$(mktemp -d {folder}/mir2llvm.XXXXXX) && trap 'cd / && rm -rf \"$it\"' EXIT && cd \"$it\" && tar xf - && chmod +x ./* && bash run.sh {prefix}"
+                    "it=$(mktemp -d {folder}/mir2llvm.XXXXXX) && trap 'cd / && rm -rf \"$it\"' EXIT && cd \"$it\" && tar xf - && bash run.sh {prefix}"
                 );
                 let mut command = Command::new("bash");
                 command.args([

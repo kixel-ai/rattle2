@@ -519,12 +519,13 @@ lite_cases 010700 31 oracle miri
 **`just record` picks the cases** by [`choose.py`](record/choose.py), for each function its own, from all inputs that a harness or a crate's `cases.py` has for any function. They reach each region and each side of each branch that all of those reach, in debug, once for each function that rustc makes of a generic one, in both a build with vector registers and one with `--cfg mir2rs_scalar`. It fails if they don't. It adds the shortest and the longest input, those marked `keep`, such as moq-net's fuzz regressions, and then some that run code another number of times, for up to 48 cases if the first need no more.
 
 - **That the picked cases reach as much is measured, and not proven.** Two inputs through the same code can still differ in what they show. So a mistake can be one that only an input which was left out would show. `just parity` still compares millions of random inputs, which nothing picks.
+- **What picking cost, measured once**: we planted 2,513 mistakes in the translated Rust of nine crates, such as `<=` for `<` or another constant. The 36,808 cases from before saw 955 of them, and the 1,268 picked ones 929, or 97%. Nearly all of the 26 others move a limit by one, which only an input right at the limit shows. Where this file counts the planted mistakes that recorded answers saw, that was with the cases from before.
 - **What nothing checks** is that the cases still reach all code after an edit that adds some. Run `just record` for the crate then.
 - **How it counts**: LLVM's counters, which it reads from the test program itself. For one input of each crate it compares them with `llvm-cov`, and fails if that counts anything otherwise.
 
 ### Which cases Miri runs
 
-Miri runs those with `miri` at the end of their line, and **all other targets run every case**. `just record` marks them: those that reach the most code for their cost, until a function has cost about 20 seconds. Most functions reach all that their cases do in less. Some reach only a part, and `just record` prints how much.
+Miri runs those with `miri` at the end of their line, and **all other targets run every case**. `just record` marks them: those that reach the most code for their cost, until a function has cost about 90 seconds. Most functions reach all that their cases do in less. Some reach only a part, and `just record` prints how much.
 
 - **"The same code" isn't all that Miri could see.** Two inputs through the same regions can differ to it in how a pointer is aligned, or in an offset at the end of a buffer. Code only for Miri, such as the condition variables in place of futexes, isn't counted either.
 - **Tests of threads and of random schedules** have no such marks.

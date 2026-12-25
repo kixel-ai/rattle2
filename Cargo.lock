@@ -865,6 +865,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mir2llvm-tv"
+version = "0.0.0"
+dependencies = [
+ "mir2llvm",
+ "rattle-ir",
+ "toml",
+]
+
+[[package]]
 name = "mir2rs"
 version = "0.0.0"
 dependencies = [

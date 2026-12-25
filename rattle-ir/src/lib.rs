@@ -10,6 +10,8 @@
 //! - [`join`] makes one program of two that share crates.
 //! - [`arms`] says which arms of a `with_witness` can be reached.
 //! - [`marks`] says which statement each mark of `rattle/lines` is of, and [`lines`] where that is written.
+//! - [`mono`] is the whole program with nothing generic left, and what each function in it may do. Backends read this alone.
+//! - [`export`] says what the public functions of that take and give, and [`binding`] which of them cross to C and from it.
 //! - [`surface`] says which types in a signature can cross to another language.
 
 #![cfg_attr(
@@ -18,11 +20,14 @@
 )]
 
 pub mod arms;
+pub mod binding;
+pub mod export;
 pub mod interface;
 mod join;
 pub mod layout;
 pub mod lines;
 pub mod marks;
+pub mod mono;
 pub mod parse;
 pub mod pkg;
 pub mod proof;

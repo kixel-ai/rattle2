@@ -6,6 +6,7 @@ What moq-hls's driver decides is ported and proven, as [its playlists, parts, bl
 
 ## Plan
 
+- **Decided:** `quest advise` ruled `split` in https://github.com/kixel-ai/rattle2/pull/275. What a server asks and the includes landed there. The driver, the open segment and what comes after the end stay here, as none was half done and the driver is a crate of its own.
 - Build on [`hls_export`](/rattle/hls_export/src/rendition.rt), whose `Rendition` is one playlist, `Offers` all of a broadcast and [`Includes`](/rattle/hls_include/src/lib.rt) those of others. Give the driver a crate of its own as `Includes` has: `hls_export` can export its functions by name without wrappers.
 - **The driver** polls tasks, so port only what it decides and leave the tasks in Rust. That is the order of its two lanes and when it is done. Take the `klaw` model of it (`driver/model.rs`) as statements to prove for any number of renditions and steps:
   - `LeadsFirst`: in each pass, every catalog watcher is polled before any media watcher.

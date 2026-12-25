@@ -4443,7 +4443,7 @@ let found = includes.look_up(name, token, key); // Wait, Refused, Ended, Unknown
 - storage: the media of the groups that `fetch` names, init segments, and cutting parts
 - tasks and timers: following catalogs and tracks, telling the port of each change, waking the requests that wait, and how long one waits at most
 - what `moq-net` knows: which broadcast a reference names, whether anything serves it, and whether this server may read it. The port is told so by `Binding` and `Event`
-- how long segments are. Until the catalog says so, each track in it is one of the `Offers`: enabled, open and live, with no segments
+- how long segments are. Until the catalog says so or ends, each track in it is one of the `Offers`: enabled, open and live, with no segments
 - what the catalog's reader checks. A label or a language that is only whitespace is none. hang refuses a catalog of over 1 MiB, or with over 256 renditions or 256 includes, and nothing follows the includes of an include. The port has no such limit of its own, so give it only catalogs that were read so
 - two maximums. The `hold_back` of a playlist is the longest `part_target_so_far` of its rendition and those listed, and without a bitrate in the catalog, `bandwidth` is at least the highest `bit_rate` of a segment that was served
 

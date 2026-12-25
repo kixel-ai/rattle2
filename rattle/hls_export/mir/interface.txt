@@ -392,8 +392,9 @@ public_type hls_export::offer::Binding {
 public_type hls_export::offer::Offer {
     doc A rendition as the catalog has it, and how far it is.
     doc
-    doc Until the catalog says how long segments are, it has no `Rendition`, but is one of the `Offers` already: enabled, `Open`, and `Live`
-    doc with nothing else. Without it, a multivariant playlist that waits for no include has all, and is empty.
+    doc Until the catalog says how long segments are, or ends, it has no `Rendition`, but is one of the `Offers` already: enabled, `Open`, and
+    doc `Live` with nothing else. Without it, a multivariant playlist that waits for no include has all, and is empty. If the catalog ends
+    doc without saying so, it is no offer anymore, as nothing would end that wait.
     derive "Debug"
     derive "Clone"
     derive "Copy"

@@ -445,7 +445,8 @@ impl Routes {
         Some(self.fronts.is_other_late(&self.table, front, route, &run))
     }
 
-    /// A front is served from a route that had this stream and run when it was asked, or from none.
+    /// A front is served from a route that had this stream and run when it was asked, or from none. After its first source, one with
+    /// standbys has to `read` again, since only then does it hear of its other routes.
     pub fn serves(&mut self, front: u64, asked: Option<(&str, bool, u64)>) -> bool {
         let run = match asked {
             Some((text, is_minted, epoch)) => match identity(text, is_minted) {

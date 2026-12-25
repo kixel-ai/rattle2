@@ -919,7 +919,8 @@ public_fn "moq_origin::routes::impl-Routes::is_other_late" {
     result "Option<bool>"
 }
 public_fn "moq_origin::routes::impl-Routes::serves" {
-    doc A front is served from a route that had this stream and run when it was asked, or from none.
+    doc A front is served from a route that had this stream and run when it was asked, or from none. After its first source, one with
+    doc standbys has to `read` again, since only then does it hear of its other routes.
     on "Routes" "moq_origin::routes::Routes"
     total
     receiver "&mut self" "moq_origin::routes::Routes"

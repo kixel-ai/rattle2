@@ -3144,7 +3144,7 @@ What [`moq-net`'s origin](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96
 | Opening a listing | 10,319 | 71,543 | 571,943 |
 | One more announcement, with no listing or front | 4,680 | 4,761 | 4,776 |
 
-A request picks once, twice if it names another stream than the best route's, and three times if a handler serves that. A change picks once for each listing that it reaches, and up to three times for each front. So [an index](quest/m11/moq-origin-resume.md) comes first, before anything uses this.
+An announcement or a withdrawal costs that little only while no relay has taken the prefix back. Then it goes over the hops of every route there, as an update does. A request picks once, twice if it names another stream than the best route's, and three times if a handler serves that. A change picks once for each listing that it reaches, and up to three times for each front. So [an index](quest/m11/moq-origin-resume.md) comes first, before anything uses this.
 
 | List | Bound |
 |---|---|
@@ -3152,7 +3152,7 @@ A request picks once, twice if it names another stream than the best route's, an
 | What waits for a listing's reader | One change for each name that it knows or is shown, **proven** |
 | What a lag has yet to see | 256 runs of frames, **proven** |
 | What a judge keeps | Its probes, and the routes at its path, **proven** |
-| The other routes that a front has heard of | As many as covered its path when it last read, **proven** |
+| The other routes that a front has heard of | As many as covered its path when that list last changed, **proven** |
 | The relays that took a prefix back | As many as the routes there have hops, so none where no route is left, **proven** |
 | The routes and their hops, the verdicts, the listings and the judges | The caller's. One limit for all would let a peer keep the others out, so each session has to limit its peer |
 

@@ -34,9 +34,7 @@ fn a_file_is_of_the_innermost_crate() {
 
 #[test]
 fn the_files_of_an_image_are_at_or_below_its_paths() {
-    let listed: BTreeSet<_> = ["a", "a.c", "b/c", "b/d/e", "bc"]
-        .map(str::to_owned)
-        .into();
+    let listed: BTreeSet<_> = ["a", "a.c", "b/c", "b/d/e", "bc"].map(str::to_owned).into();
     let (files, missing) = of_image(&listed, &["a", "b", "c", "b/d", "b/d/e/f"]);
     assert_eq!(files, ["a", "b/c", "b/d/e"]);
     assert_eq!(missing, ["c", "b/d/e/f"]);
@@ -64,15 +62,15 @@ fn a_program_that_calls_foreign_code_has_to_name_it() {
 fn a_program_comes_from_what_can_change_it() {
     let manifest = manifest(&[("a", ""), ("b", "deps = [\"a\"]")]);
     let of_programs = BTreeMap::from([("a".to_owned(), BTreeSet::from(["src/m.rt".to_owned()]))]);
-    let program = |has_cases| Program {
-        folder: "b",
-        chain: &["a".to_owned(), "b".to_owned()],
-        has_cases,
-        of_programs: &of_programs,
-    };
+    let chain = ["a".to_owned(), "b".to_owned()];
     let counts = |path: &str, has_cases| {
-        let listed = Listed::new(&manifest, path.to_owned());
-        program(has_cases).comes_from(&listed)
+        let program = Program {
+            folder: "b",
+            chain: &chain,
+            has_cases,
+            of_programs: &of_programs,
+        };
+        program.comes_from(&Listed::new(&manifest, path.to_owned()))
     };
     for path in [
         "rattle/print.sh",

@@ -1,7 +1,9 @@
 use super::*;
 
 fn of(files: &[(&str, &str)]) -> Vec<String> {
-    let files = files.iter().map(|it| (it.0.to_owned(), it.1.as_bytes().to_vec()));
+    let files = files
+        .iter()
+        .map(|it| (it.0.to_owned(), it.1.as_bytes().to_vec()));
     of_program(&files.collect()).into_iter().collect()
 }
 

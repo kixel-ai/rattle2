@@ -842,6 +842,53 @@ fn a_gap_is_named_after_the_group_before_it() {
     }
 }
 
+/// A track may have more gaps from before a subscription than one step looks at. Those that come after its start are named all the
+/// same.
+#[test]
+fn old_gaps_hide_no_new_one() {
+    for info in [Info::new(), timed(None)] {
+        for is_live in [true, false] {
+            let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+            let is_timed = info.timescale.is_some();
+            let track = peer.track("v", info, 0..0);
+            let put = |peer: &mut Peer, key: u64| {
+                let group = peer.end.append(track, key).unwrap();
+                if is_timed {
+                    assert_eq!(peer.end.write_at(group, key, &[7], 0), Some(1));
+                    assert!(peer.end.finish_at(group, key + 1));
+                } else {
+                    assert_eq!(peer.end.write(group, &[7], 0), Some(1));
+                    assert!(peer.end.finish(group));
+                }
+            };
+            for key in 0..200 {
+                put(&mut peer, 3 * key);
+            }
+            let range = if is_live {
+                live(None)
+            } else {
+                Asked::groups(597, 700)
+            };
+            let at = peer.ask("v", &[range]);
+            peer.fin(at);
+            let mut named = Vec::new();
+            for key in 200..240 {
+                put(&mut peer, 3 * key);
+                peer.drive();
+                let end = if is_live { u64::MAX } else { 700 };
+                let from = 3 * key - 2;
+                if from < end {
+                    named.push(Answer::Lost(Why::Skip, from, (3 * key).min(end)));
+                }
+                let lost: Vec<Answer> = peer.answers(at).split_off(1);
+                assert_eq!(lost, named, "{is_timed} {is_live}");
+            }
+            let over = (!is_live).then_some(Over::Fin);
+            assert_eq!(peer.over_of(at), over, "{is_timed}");
+        }
+    }
+}
+
 /// `append` says that no group is between the newest one and the new one, which isn't a loss.
 #[test]
 fn an_appended_group_declares_the_gap() {

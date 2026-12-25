@@ -2965,8 +2965,9 @@ With many ranges, the model, the talks with `moq-net` and tests of the draft's r
 - A closed session still had something due.
 - A second SUBSCRIBE with an ID that is in use was served. That is a violation.
 
-A review found two more:
+Reviews found three more:
 
+- **Where 64 gaps or more were before a subscription, it didn't hear of new ones.** One step of the search looked at so many, and then took it for done.
 - A group that got too old just as the peer's stream had no room left was never named.
 - A live join that goes further back than the first group started with a group that never was, and no test had looked at that. Now the model and the random talks with `moq-net` do.
 
@@ -2980,7 +2981,7 @@ Ranges on a track with times brought seven more. The [random scripts](rattle/moq
 - A gap that the publisher declared was named as dropped, not as skipped.
 - **All gaps were named at once, before the groups between them went out.** Our subscriber tells 64 runs of keys apart, so it gave up a group that was still to come. A test of slow groups found that one.
 
-So the proof kept out panics, endless loops and buffers without a bound, and none of these 54, which are about what a session should say and when.
+So the proof kept out panics, endless loops and buffers without a bound, and none of these 55, which are about what a session should say and when.
 
 Announcements had twelve mistakes that the proof allowed as well. Talks with `moq-net`, the scripts and the model found five:
 

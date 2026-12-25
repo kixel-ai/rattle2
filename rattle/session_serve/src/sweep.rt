@@ -51,83 +51,54 @@ impl Publication {
         let Some((from, last)) = self.holes else { return Ok(true) };
         let mut at = from;
         let mut steps = STEPS;
-        'holes: while steps > 0 && self.has_room() {
+        'holes: while at <= last {
+            if steps == 0 || !self.has_room() {
+                self.holes = Some((at, last));
+                return Ok(false);
+            }
             steps -= 1;
-            let Some((first, to, cause)) = self.next_hole(engine, at, last) else {
-                self.holes = None;
-                return Ok(true);
-            };
+            // Most gaps of a long track may be before all ranges.
+            let Some((start, stop)) = self.ranges.covered(at, last) else { break };
+            let Some(hole) = engine.hole(self.track, start) else { break };
+            let (first, to) = (hole.from.max(start), hole.end.saturating_sub(1).min(stop));
+            if first > to {
+                at = first;
+                continue;
+            }
+            let mut done = to;
             if let Some((first, to)) = self.account.missing(first, to) {
                 if self.kind.is_timed {
                     if let Some(end) = self.spoken_for(engine, first) {
-                        if end > last {
-                            self.holes = None;
-                            return Ok(true);
-                        }
                         at = end;
                         continue;
                     }
                 }
+                // One that is still here goes out, or is lost later.
+                let here = engine.group_in(self.track, first, last, demand::Order::Ascending);
                 // A subscriber can't tell more than a few runs of keys apart, so the gaps come no sooner than the groups before them.
                 if self.is_waiting_before(engine, first) {
                     self.has_waiting = true;
-                    let Some(next) = engine.group_in(self.track, first, last, demand::Order::Ascending) else {
-                        self.holes = None;
-                        return Ok(true);
+                    done = here.unwrap_or(last).max(first);
+                } else {
+                    let cause = if hole.is_skip { Cause::Skip } else { Cause::Drop };
+                    done = match here {
+                        Some(key) if key == first => first,
+                        Some(key) if key <= to => {
+                            self.name(first, key - 1, cause)?;
+                            key
+                        }
+                        _ => {
+                            self.name(first, to, cause)?;
+                            to
+                        }
                     };
-                    at = next.max(first);
-                    if at >= last {
-                        self.holes = None;
-                        return Ok(true);
-                    }
-                    at += 1;
-                    continue;
                 }
-                // One that is still here goes out, or is lost later.
-                let here = engine.group_in(self.track, first, to, demand::Order::Ascending);
-                at = match here {
-                    Some(key) if key == first => first,
-                    Some(key) => {
-                        self.name(first, key - 1, cause)?;
-                        key
-                    }
-                    None => {
-                        self.name(first, to, cause)?;
-                        to
-                    }
-                };
-            } else {
-                at = to;
             }
-            if at >= last {
-                self.holes = None;
-                return Ok(true);
-            }
-            at += 1;
+            let Some(next) = done.checked_add(1) else { break };
+            at = next;
         }
-        self.holes = Some((at, last));
-        Ok(false)
-    }
-
-    /// The first of these keys that a range has and that have no group any more, and why.
-    fn next_hole(&self, engine: &Engine, at: u64, last: u64) -> Option<(u64, u64, Cause)>
-        ensures { elim result [ Some it ↦ (at ≤ it.0) × (it.0 ≤ it.1) × (it.1 ≤ last) | None ↦ ⊤ ] }
-    {
-        let mut at = at;
-        let mut steps = STEPS;
-        'holes: while at <= last && steps > 0 {
-            steps -= 1;
-            let hole = engine.hole(self.track, at)?;
-            let (first, to) = (hole.from.max(at), hole.end.saturating_sub(1).min(last));
-            if first > to {
-                return None;
-            }
-            if let Some((first, to)) = self.ranges.covered(first, to) {
-                return Some((first, to, if hole.is_skip { Cause::Skip } else { Cause::Drop }));
-            }
-            at = to.checked_add(1)?;
-        }
-        None
+        self.holes = None;
+        Ok(true)
     }
 
     /// Finds what got too late since the last time, for each range, and when more does. A group that nothing was said of is

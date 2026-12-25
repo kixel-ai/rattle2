@@ -14,7 +14,7 @@ Decided 2026-12-25: ✅ keep `mir2rs` untouched while `m9/graduate` stabilizes `
   - Keep `MonoProgram` width-independent (`Usize`, `Isize`, `RawPtr`, `NonNull` preserved) and query `LoweredUnit::layouts` for both `Width::Bits32` and `Width::Bits64` to emit target-generic `const` layout blocks.
   - Delete `mir2rs/src/emit.rs`'s `loop {}` emitter restart on newly discovered vtables (vtable fixpoint and `DispatchPlan` are already closed in `MonoProgram`), `Purpose`/`Method`/`Dispatch`/`Names<K>` duplicates, and `has_vectors` tracking (read `EffectFlags::USES_SIMD` from `EffectTable` instead).
   - Replace the `\u{1}` token-rewriting item deduplication in [`mir2rs/src/fold.rs`](/mir2rs/src/fold.rs) with `rattle-ir`'s IR-level structural deduplication on `MonoType`/`MonoFunc` (retaining only Rust-specific statement line mapping and AVX2 clone dispatch).
-  - Drive [`mir2rs/src/boundary.rs`](/mir2rs/src/boundary.rs), [`mir2rs/src/library.rs`](/mir2rs/src/library.rs), and [`mir2rs/src/surface.rs`](/mir2rs/src/surface.rs) directly from `LoweredUnit::schema` (`ExportSchema`) and `rattle-ir`'s opt-in safe-boundary refusal checks, deleting [`mir2rs/src/api.rs`](/mir2rs/src/api.rs) and redundant `is_same`/`Kind` re-derivation.
+  - Drive [`mir2rs/src/boundary.rs`](/mir2rs/src/boundary.rs), [`mir2rs/src/library.rs`](/mir2rs/src/library.rs), and [`mir2rs/src/surface.rs`](/mir2rs/src/surface.rs) directly from `LoweredUnit::exports` (`ExportSchema`) and `rattle-ir`'s opt-in safe-boundary refusal checks, deleting [`mir2rs/src/api.rs`](/mir2rs/src/api.rs) and redundant `is_same`/`Kind` re-derivation.
 - **Sever [`snek-ffi`](/snek-ffi) from `mir2rs`:**
   - Switch [`snek-ffi/src/collect.rs`](/snek-ffi/src/collect.rs) onto `rattle_ir::ExportSchema` (guaranteed identical to what `mir2rs` emits because both read the same `ExportSchema`).
   - If [ffi-glue-c.md](/quest/m13/ffi-glue-c.md) and [ffi-glue-direct.md](/quest/m13/ffi-glue-direct.md) have not yet retired `snek-ffi/src/package.rs::cargo()` (`mir2rs::Library::read`), move that 40-line Rust-package wrapper into its sole caller [`snek/src/ffi.rs`](/snek/src/ffi.rs) (which already depends on `mir2rs`), then remove `mir2rs` from `snek-ffi/Cargo.toml` and confirm `cargo tree -p snek-ffi` has zero dependency on `mir2rs`.
@@ -26,7 +26,6 @@ Decided 2026-12-25: ✅ keep `mir2rs` untouched while `m9/graduate` stabilizes `
 ## Required
 
 - [Retire kodecs_h265 and rbsp shadow ports after kodecs graduation](/quest/m9/graduate/retire-kodecs-h265.md) - waits until Slice #1 `m9/graduate` settles `crates.io` materialization before refactoring `mir2rs`
-- [Lift ExportSchema and EffectTable into rattle-ir for mir2llvm, mir2js, and snek-ffi](/quest/m13/rattle-ir-export-schema.md) - provides the shared frozen `LoweredUnit`, `EffectTable`, and `ExportSchema`
 
 ## Hosts
 

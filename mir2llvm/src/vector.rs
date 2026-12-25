@@ -23,7 +23,7 @@ fn reduction(op: Binary, is_signed: bool) -> Option<&'static str> {
     })
 }
 
-impl Body<'_, '_, '_> {
+impl Body<'_, '_> {
     /// A vector and what it is, which has to be one.
     fn whole(&mut self, operand: &Operand) -> Result<(String, Scalar, Id)> {
         let (value, ty) = self.scalar_operand(operand)?;
@@ -47,7 +47,7 @@ impl Body<'_, '_, '_> {
                 self.each_lane(rvalue, lane, count)?
             }
             (Vector::AllOnesIf(rvalue), Type::Simd(_, count)) => {
-                let bool = self.emitter.types.intern(Type::Bool);
+                let bool = self.emitter.types.known.bool;
                 let test = self.each_lane(rvalue, bool, count)?;
                 let mask = self.scalar(own)?;
                 if !matches!(mask.kind, Kind::Int { .. }) {
@@ -59,7 +59,7 @@ impl Body<'_, '_, '_> {
             }
             (Vector::FromArray(operand), Type::Simd(lane, count)) => {
                 let (value, ty) = self.operand(operand)?;
-                let array = self.emitter.types.intern(Type::Array(lane, count));
+                let array = self.emitter.types.find(&Type::Array(lane, count))?;
                 self.same(ty, array)?;
                 match value {
                     Value::Leaves(lanes) => {

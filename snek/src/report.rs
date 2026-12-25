@@ -3,10 +3,35 @@
 use crate::repo::Repo;
 use serde::Serialize;
 use snek::explain::{Record, Why};
-use snek::goals::{Problem, Report};
+use snek::goals::{Goal, Problem, Report};
 use snek::ledger::{Standing, Target};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+
+#[cfg(test)]
+mod test;
+
+/// How many goals have their facts beside them, and at how many characters each of those facts is cut, if at all.
+#[derive(Debug, Clone, Copy)]
+struct Room {
+    goals: usize,
+    width: Option<usize>,
+}
+
+/// For a trial of a whole crate, where most who read it pick one function next.
+const BROAD: Room = Room {
+    goals: 3,
+    width: Some(240),
+};
+
+/// With `--only`, for someone who answers these goals now.
+const NARROW: Room = Room {
+    goals: 12,
+    width: None,
+};
+
+/// Facts that every function has, and that no goal alone needs to be read with.
+const EVERYWHERE: [&str; 3] = ["this-call", "target", "target-width"];
 
 /// Where a crate is, and what is known of it.
 #[derive(Debug, Serialize)]
@@ -44,6 +69,9 @@ pub struct Note {
 #[derive(Debug, Serialize)]
 pub struct Outcome {
     pub ok: bool,
+    /// Whether it is a trial of just some functions.
+    #[serde(skip)]
+    pub is_narrow: bool,
     pub ran: Vec<String>,
     pub reused: usize,
     pub crates: Vec<Line>,
@@ -132,13 +160,90 @@ fn describe(standing: &Standing, folders: &BTreeMap<String, String>) -> String {
     }
 }
 
-fn problem(text: &mut String, it: &Problem) {
+/// Cuts a fact or a claim, and says so.
+fn cut(text: &str, width: Option<usize>) -> String {
+    match width.and_then(|it| text.char_indices().nth(it)) {
+        Some((at, _)) => format!("{} …", text.split_at(at).0),
+        None => text.to_owned(),
+    }
+}
+
+/// What is known at this goal, but for what the one above it already shows.
+fn facts(text: &mut String, before: Option<&Goal>, goal: &Goal, room: Room) {
+    let before = before.map_or(&[][..], |it| &it.hypotheses);
+    let lost: Vec<_> = before
+        .iter()
+        .filter(|old| !goal.hypotheses.iter().any(|it| it.name == old.name))
+        .map(|it| it.name.as_str())
+        .collect();
+    if !lost.is_empty() {
+        let _ = writeln!(text, "    -- no longer known: {}", lost.join(", "));
+    }
+    for fact in &goal.hypotheses {
+        let is_plain = room.width.is_some() && EVERYWHERE.contains(&fact.name.as_str());
+        if !is_plain && !before.contains(fact) {
+            let claim = cut(&fact.claim, room.width).replace('\n', "\n    ");
+            let _ = writeln!(text, "    known.{} : {claim}", fact.name);
+        }
+    }
+}
+
+fn starts_answer(line: &str) -> bool {
+    line.ends_with("like this:")
+}
+
+/// How Rattle says to answer the goals. It shows that for one of them, so the others that have their facts here follow.
+fn answers(text: &mut String, it: &Problem, shown: &[Goal]) {
+    let advice = it.details.iter().skip_while(|it| !starts_answer(it));
+    let advice: Vec<_> = advice.map(|it| it.trim_end()).collect();
+    for line in &advice {
+        let _ = writeln!(text, "  {line}");
+    }
+    let Some(function) = &it.function else { return };
+    let name = |goal: &Goal| format!("{function}-{}", goal.goal);
+    let is_of = |line: &str, goal: &Goal| {
+        let name = name(goal);
+        line.split_whitespace()
+            .any(|it| it.strip_suffix("-goal") == Some(&name))
+    };
+    let model = shown
+        .iter()
+        .find(|goal| advice.iter().any(|line| is_of(line, goal)));
+    let Some(model) = model else { return };
+    // A fact of nobody's own proof has another form, which Rattle shows for it.
+    let others = shown
+        .iter()
+        .filter(|it| it.goal != model.goal && !it.hypotheses.is_empty());
+    for goal in others {
+        let lines = advice.iter().filter(|line| is_of(line, model));
+        for line in lines {
+            let _ = writeln!(text, "  {}", line.replace(&name(model), &name(goal)));
+        }
+    }
+}
+
+/// Prints an error, and what each of its goals may use while there is room for more goals.
+fn problem(text: &mut String, it: &Problem, room: &mut Room) {
     let place = it
         .place
         .as_ref()
         .map(|it| format!("{}:{}:{}: ", it.file, it.line, it.column));
     let _ = writeln!(text, "error: {}{}", place.unwrap_or_default(), it.message);
-    for goal in &it.goals {
+    let (shown, rest) = it.goals.split_at(room.goals.min(it.goals.len()));
+    room.goals = room.goals.saturating_sub(shown.len());
+    // What an invariant is about, and the contracts of closures.
+    if room.width.is_none() && !shown.is_empty() {
+        for line in it.details.iter().take_while(|it| !starts_answer(it)) {
+            let _ = writeln!(text, "  {}", line.trim_end());
+        }
+    }
+    let mut before = None;
+    for (index, goal) in it.goals.iter().enumerate() {
+        // Rattle prints no facts for one by hand, which doesn't mean that they are lost.
+        if index < shown.len() && !goal.hypotheses.is_empty() {
+            facts(text, before, goal, *room);
+            before = Some(goal);
+        }
         let line = goal
             .line
             .map(|it| format!(", line {it}"))
@@ -148,7 +253,16 @@ fn problem(text: &mut String, it: &Problem) {
             let _ = writeln!(text, "    -- {hint}");
         }
     }
-    // How to answer a goal is the same for each, and the log has it.
+    if !shown.is_empty() {
+        answers(text, it, shown);
+    }
+    if !rest.is_empty() {
+        let _ = writeln!(
+            text,
+            "  the log has what {} of these goals may use",
+            rest.len()
+        );
+    }
     if it.goals.is_empty() {
         for line in &it.details {
             let _ = writeln!(text, "  {}", line.trim_end());
@@ -160,8 +274,9 @@ impl Outcome {
     /// The short answer.
     pub fn text(&self, folders: &BTreeMap<String, String>) -> String {
         let mut text = String::new();
-        // Two steps may refuse the same line.
+        // Two steps may refuse the same line. Two crates may lack the same prefix, and then have other names.
         let mut said = BTreeSet::new();
+        let mut room = if self.is_narrow { NARROW } else { BROAD };
         for failure in &self.failures {
             if let Some(why) = &failure.broken {
                 let _ = writeln!(
@@ -171,8 +286,8 @@ impl Outcome {
                 );
             }
             for it in &failure.report.problems {
-                if said.insert(&it.text) {
-                    problem(&mut text, it);
+                if said.insert((&it.text, &it.details)) {
+                    problem(&mut text, it, &mut room);
                 }
             }
             if failure.report.omitted > 0 {

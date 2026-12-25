@@ -29,6 +29,13 @@ const MAX_NESTING: usize = 2 * MAX_DEPTH;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Id(usize);
 
+impl Id {
+    /// They count from 0, in the order in which something first asked for each.
+    pub fn index(self) -> usize {
+        self.0
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
     Unit,
@@ -48,6 +55,37 @@ pub enum Type {
     Named(String, Vec<Id>),
     Const(u64),
     Witness(String, Vec<Id>),
+}
+
+impl Program {
+    /// The function at a path, with that.
+    pub(crate) fn function(&self, path: &str) -> Result<(&str, &Function)> {
+        let own = self.functions.get_key_value(path);
+        let own = own.map(|(path, it)| (path.as_str(), it));
+        own.ok_or_else(|| match path.starts_with('#') {
+            // No crate has it, so it has only a number.
+            true => "no translation for a call of foreign code".into(),
+            false => format!("the function {path} isn't in the input"),
+        })
+    }
+}
+
+impl Ty {
+    /// The type, or the number of the term that says which it is.
+    pub(crate) fn known(self) -> std::result::Result<Type, usize> {
+        Ok(match self {
+            Ty::Unit => Type::Unit,
+            Ty::Bool => Type::Bool,
+            Ty::Usize => Type::Usize,
+            Ty::Isize => Type::Isize,
+            Ty::RawPointer => Type::RawPointer,
+            Ty::NonNull => Type::NonNull,
+            Ty::Int(int) => Type::Int(int),
+            Ty::Float(format) => Type::Float(format),
+            Ty::MaybeNan(format) => Type::MaybeNan(format),
+            Ty::Term(index) => return Err(index),
+        })
+    }
 }
 
 /// Whether all the function does is to call this method of a static with its own arguments, and give its result.
@@ -108,6 +146,68 @@ pub fn pick(environment: &Environment, indices: &[usize]) -> Result<Vec<Id>> {
     indices.iter().map(|&it| lookup(environment, it)).collect()
 }
 
+/// Adds the name of a type, whose parts are among these.
+pub(crate) fn write_name(types: &[Type], ty: &Type, text: &mut String) {
+    if text.len() > MAX_NAME {
+        if !text.ends_with("..") {
+            *text += "..";
+        }
+        return;
+    }
+    let part = |it: &Id| &types[it.0];
+    match ty {
+        Type::Unit => *text += "()",
+        Type::Bool => *text += "bool",
+        Type::Usize => *text += "usize",
+        Type::Isize => *text += "isize",
+        Type::RawPointer => *text += "raw_pointer",
+        Type::NonNull => *text += "non_null",
+        Type::Int(int) => *text += int.rust(),
+        Type::Float(Format::F32) => *text += "f32",
+        Type::Float(Format::F64) => *text += "f64",
+        Type::MaybeNan(Format::F32) => *text += "maybe_nan_f32",
+        Type::MaybeNan(Format::F64) => *text += "maybe_nan_f64",
+        Type::Array(element, len) => {
+            *text += "[";
+            write_name(types, part(element), text);
+            *text += &format!("; {len}]");
+        }
+        Type::Simd(lane, count) => {
+            *text += "simd [";
+            write_name(types, part(lane), text);
+            *text += &format!("; {count}]");
+        }
+        Type::MaybeUninit(inner) => {
+            *text += "maybe_uninit ";
+            write_name(types, part(inner), text);
+        }
+        Type::Named(name, arguments) => {
+            *text += name;
+            write_names(types, arguments, text);
+        }
+        Type::Const(number) => *text += &number.to_string(),
+        Type::Witness(name, arguments) => {
+            *text += "impl ";
+            *text += name;
+            write_names(types, arguments, text);
+        }
+    }
+}
+
+pub(crate) fn write_names(types: &[Type], arguments: &[Id], text: &mut String) {
+    for (index, &it) in arguments.iter().enumerate() {
+        *text += if index == 0 { "<" } else { ", " };
+        write_name(types, &types[it.0], text);
+        // All of the others would end here too.
+        if text.len() > MAX_NAME {
+            break;
+        }
+    }
+    if !arguments.is_empty() {
+        *text += ">";
+    }
+}
+
 impl<'p> Types<'p> {
     pub fn new(program: &'p Program) -> Self {
         Types {
@@ -147,6 +247,16 @@ impl<'p> Types<'p> {
         id
     }
 
+    /// The one with this number, if there are so many.
+    pub(crate) fn nth(&self, index: usize) -> Option<Id> {
+        (index < self.types.len()).then_some(Id(index))
+    }
+
+    /// All types by their numbers, and the number of each.
+    pub(crate) fn into_parts(self) -> (Vec<Type>, HashMap<Type, Id>) {
+        (self.types, self.ids)
+    }
+
     pub fn nests_too_deeply(&self, id: Id) -> bool {
         self.nesting[id.0] > MAX_NESTING
     }
@@ -158,74 +268,14 @@ impl<'p> Types<'p> {
     /// As MIR would write it, for people. Two types can share one, since it ends early if it gets too long.
     pub fn name(&self, id: Id) -> String {
         let mut text = String::new();
-        self.write_name(id, &mut text);
+        write_name(&self.types, self.get(id), &mut text);
         text
     }
 
     pub fn names(&self, arguments: &[Id]) -> String {
         let mut text = String::new();
-        self.write_names(arguments, &mut text);
+        write_names(&self.types, arguments, &mut text);
         text
-    }
-
-    fn write_name(&self, id: Id, text: &mut String) {
-        if text.len() > MAX_NAME {
-            if !text.ends_with("..") {
-                *text += "..";
-            }
-            return;
-        }
-        match self.get(id) {
-            Type::Unit => *text += "()",
-            Type::Bool => *text += "bool",
-            Type::Usize => *text += "usize",
-            Type::Isize => *text += "isize",
-            Type::RawPointer => *text += "raw_pointer",
-            Type::NonNull => *text += "non_null",
-            Type::Int(int) => *text += int.rust(),
-            Type::Float(Format::F32) => *text += "f32",
-            Type::Float(Format::F64) => *text += "f64",
-            Type::MaybeNan(Format::F32) => *text += "maybe_nan_f32",
-            Type::MaybeNan(Format::F64) => *text += "maybe_nan_f64",
-            Type::Array(element, len) => {
-                *text += "[";
-                self.write_name(*element, text);
-                *text += &format!("; {len}]");
-            }
-            Type::Simd(lane, count) => {
-                *text += "simd [";
-                self.write_name(*lane, text);
-                *text += &format!("; {count}]");
-            }
-            Type::MaybeUninit(inner) => {
-                *text += "maybe_uninit ";
-                self.write_name(*inner, text);
-            }
-            Type::Named(name, arguments) => {
-                *text += name;
-                self.write_names(arguments, text);
-            }
-            Type::Const(number) => *text += &number.to_string(),
-            Type::Witness(name, arguments) => {
-                *text += "impl ";
-                *text += name;
-                self.write_names(arguments, text);
-            }
-        }
-    }
-
-    fn write_names(&self, arguments: &[Id], text: &mut String) {
-        for (index, &it) in arguments.iter().enumerate() {
-            *text += if index == 0 { "<" } else { ", " };
-            self.write_name(it, text);
-            // All of the others would end here too.
-            if text.len() > MAX_NAME {
-                break;
-            }
-        }
-        if !arguments.is_empty() {
-            *text += ">";
-        }
     }
 
     /// The same for each two that Rattle takes for one, as it does `usize` and `u64`.
@@ -271,19 +321,10 @@ impl<'p> Types<'p> {
     }
 
     pub fn resolve(&mut self, ty: Ty, environment: &Environment) -> Result<Id> {
-        let ty = match ty {
-            Ty::Unit => Type::Unit,
-            Ty::Bool => Type::Bool,
-            Ty::Usize => Type::Usize,
-            Ty::Isize => Type::Isize,
-            Ty::RawPointer => Type::RawPointer,
-            Ty::NonNull => Type::NonNull,
-            Ty::Int(int) => Type::Int(int),
-            Ty::Float(format) => Type::Float(format),
-            Ty::MaybeNan(format) => Type::MaybeNan(format),
-            Ty::Term(index) => return lookup(environment, index),
-        };
-        Ok(self.intern(ty))
+        match ty.known() {
+            Ok(it) => Ok(self.intern(it)),
+            Err(term) => lookup(environment, term),
+        }
     }
 
     /// An item's parameters, and then its terms.
@@ -306,6 +347,17 @@ impl<'p> Types<'p> {
             let value = self.term(term, environment, depth);
             environment.push(value);
         }
+    }
+
+    /// The types of a function's parameters, and of its result.
+    pub fn signature(&mut self, path: &str, arguments: &[Id]) -> Result<(Vec<Id>, Id)> {
+        let (_, function) = self.program.function(path)?;
+        let environment = self.instantiate(&function.generics, arguments, 0)?;
+        let mut parameters = Vec::new();
+        for &it in &function.locals[..function.parameters] {
+            parameters.push(self.resolve(it, &environment)?);
+        }
+        Ok((parameters, self.resolve(function.result, &environment)?))
     }
 
     pub fn number(&self, id: Id) -> Result<u64> {

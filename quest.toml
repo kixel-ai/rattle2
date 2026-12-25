@@ -69,7 +69,6 @@ paths = [
   "flake.*",
   "generated/*/Cargo.toml",
   # What compares an `imports.axioms`.
-  "mir2llvm/src/binding.rs",
   "mir2llvm/src/library.rs",
   # The foreign code of `rattle/native_ffi`.
   "native/**",

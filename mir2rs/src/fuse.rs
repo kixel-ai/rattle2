@@ -101,7 +101,8 @@ impl Steps {
 
     /// What this step and those before it are together.
     pub fn fused(&self, types: &mut Types, step: &Step) -> Option<Fused> {
-        let [byte, short, word] = [Int::U8, Int::I16, Int::U16].map(|it| types.intern(Type::Int(it)));
+        let [byte, short, word] =
+            [Int::U8, Int::I16, Int::U16].map(|it| types.intern(Type::Int(it)));
         let step = self.resolved(step.clone());
         let (Action::Cast(kind, from, to), &[of]) = (step.action, &step.arguments[..]) else {
             return None;

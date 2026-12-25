@@ -146,8 +146,8 @@ fn a_clamp_to_bytes_and_a_mean_of_bytes_are_an_instruction_each() {
         )
     } else {
         (
-            ["sqxtun.8b", "urhadd.16b"].as_slice(),
-            ["smax.8h", "smin.8h"].as_slice(),
+            ["sqshrun", "urhadd"].as_slice(),
+            ["smax", "smin"].as_slice(),
         )
     };
     for it in expected {

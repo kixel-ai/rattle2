@@ -178,6 +178,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             self.on_handshake_keys(now);
         }
         let (highest, before) = (self.core.highest(), self.crypto_read(space));
+        let mut close = None;
         'frames: loop {
             let done = match packet.next(&mut self.stats.frames_received) {
                 None => break,
@@ -185,8 +186,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
                 Some(Ok(HandshakeFrame::Ack(ack))) => self.on_ack(now, arrived.at, space, &ack),
                 Some(Ok(HandshakeFrame::Crypto(it))) => self.read_crypto(space, &it),
                 Some(Ok(HandshakeFrame::Close(it))) => {
-                    packet.give_up();
-                    return Err(Lost::of(&Close::Connection(it)));
+                    // The rest of the packet still counts.
+                    close = Some(Lost::of(&Close::Connection(it)));
+                    Ok(())
                 }
                 Some(Err(error)) => Err(error),
             };
@@ -194,6 +196,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
                 packet.give_up();
                 return Err(Lost::Fault(error));
             }
+        }
+        if let Some(lost) = close {
+            let _ = self.core.finish_handshake(packet);
+            return Err(lost);
         }
         self.after_handshake_packet(now, packet, before)?;
         if let Err(error) = self.progress(now, space, highest) {

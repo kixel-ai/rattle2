@@ -16,7 +16,7 @@ use rustc_hash::FxHashMap;
 
 use super::{
     Conn, ConnectionArgs, Error, SideArgs, datagram,
-    route::One,
+    route::{One, Route},
     streams::{recv, send},
 };
 use crate::{
@@ -599,12 +599,15 @@ impl Connection {
                 self.conn.handle_timeout(now);
             } else if from == self.conn.remote_address() || self.conn.side.remote_may_migrate() {
                 self.conn.stats.udp_rx.on_sent(1, bytes.len());
+                self.discarded(now, from, arrived.local.map(ip), bytes.len());
             }
             return;
         };
         if std::mem::take(&mut self.is_new) {
             return self.first(now, from, ecn, first_decode, remaining, bytes.len());
         }
+        let rest = remaining.as_ref().map_or(0, |rest| rest.len());
+        self.conn.rng.skipped = bytes.len() - first_decode.len() - rest;
         let event = ConnectionEventInner::Datagram(DatagramConnectionEvent {
             now,
             arrival: arrived.stamp.map(instant),
@@ -616,6 +619,25 @@ impl Connection {
         });
         let promoted = self.conn.handle_event(ConnectionEvent(event));
         assert!(promoted.is_none(), "nobody asked for multipath");
+    }
+
+    /// Bytes that no packet could be read from count towards what may be sent to their address too.
+    fn discarded(
+        &mut self,
+        now: kio::clock::Instant,
+        from: SocketAddr,
+        local: Option<IpAddr>,
+        size: usize,
+    ) {
+        let ours = <One as Route>::local(&self.conn, <One as Route>::ZERO);
+        let path = &mut self.conn.paths[<One as Route>::ZERO];
+        let is_ours = from == path.data.remote && super::same_local(local, ours);
+        if path.data.validated || !is_ours {
+            return;
+        }
+        let was_blocked = path.data.anti_amplification_blocked(1);
+        path.data.total_recvd += size as u64;
+        self.conn.end_datagram(now, <One as Route>::ZERO, was_blocked);
     }
 
     /// As `Endpoint::handle_first_packet`.

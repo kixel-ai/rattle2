@@ -234,6 +234,8 @@ pub(crate) struct Rng {
     late: u64,
     /// Our first number in the key phase of now, or one below it that no packet has.
     pub(in crate::connection) phase_start: u64,
+    /// How many bytes of the datagram that comes next belong to packets that were skipped.
+    pub(in crate::connection) skipped: usize,
 }
 
 impl Rng {
@@ -244,6 +246,7 @@ impl Rng {
             tickets: u8::MAX,
             late: 0,
             phase_start: 0,
+            skipped: 0,
         }
     }
 

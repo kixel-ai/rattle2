@@ -79,7 +79,8 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace connection/mod.rs $'\t\tif !self.state.is_established() {\n\t\t\tdebug!("ignoring forced' $'\t\tif self.state.is_handshake() {\n\t\t\tdebug!("ignoring forced'
 	replace connection/mod.rs $'\t\ttrace!("executing key update");\n' $'\t\ttrace!("executing key update");\n\t\tself.rng.phase_start = self.paths[R::ZERO].spaces.data.next_packet_number;\n'
 	# The port closes in time to seal that with the same key.
-	replace connection/packet_builder.rs $'\t\t// Only a space with keys sends, which no discard has freed\n' $'\t\tif !conn.state.is_closed() && super::edge::is_last_seal(conn, space_id) {\n\t\t\tsuper::edge::differs("a key has no seal left but that of a close");\n\t\t}\n\n\t\t// Only a space with keys sends, which no discard has freed\n'
+	replace connection/packet_builder.rs $'\t\tlet version = conn.version.wire();\n' $'\t\tlet version = conn.version.wire();\n\t\tlet was_closed = conn.state.is_closed();\n'
+	replace connection/packet_builder.rs $'\t\t// Only a space with keys sends, which no discard has freed\n' $'\t\tif !was_closed && super::edge::is_last_seal(conn, space_id) {\n\t\t\tsuper::edge::differs("a key has no seal left but that of a close");\n\t\t}\n\n\t\t// Only a space with keys sends, which no discard has freed\n'
 	# The streams are of a later moq, by which a stream that starts with less than its window gets the rest only once its reader took some.
 	replace connection/streams/recv.rs '(diff >= threshold || short)' '(diff >= threshold && (self.window.is_some() || taken >= self.sent_max_stream_data / 8) || short)'
 	# A datagram from another address doesn't change when a packet to this one counts as lost.
@@ -88,6 +89,40 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace connection/mod.rs $'\t\tlet any = !recovered.is_empty();\n\t\tspaces::queue_crypto(&mut space.pending.crypto, recovered);\n\t\tany\n' $'\t\tspaces::queue_crypto(&mut space.pending.crypto, recovered);\n\t\t!space.pending.crypto.is_empty()\n'
 	# A packet from another address than the server's isn't kept for later keys, and nobody answers it.
 	replace connection/mod.rs $'\t\t\t// The ServerHello may be lost instead of delayed, even when the buffer is full.\n' $'\t\t\tif remote != self.paths[path].data.remote {\n\t\t\t\treturn Step::Next;\n\t\t\t}\n\t\t\t// The ServerHello may be lost instead of delayed, even when the buffer is full.\n'
+	# The bytes of a 0-RTT packet that is skipped came too.
+	replace connection/mod.rs $'\t\tself.stats.udp_rx.bytes += (first_decode.len()' $'\t\tlet skipped = std::mem::take(&mut self.rng.skipped);\n\t\tself.stats.udp_rx.bytes += (skipped + first_decode.len()'
+	replace connection/mod.rs $'\t\tlet data_len = first_decode.len();\n' $'\t\tlet data_len = skipped + first_decode.len() + remaining.as_ref().map_or(0, |rest| rest.len());\n'
+	# A datagram counts for the address that the path is at once all its packets were read, and not only the first.
+	replace connection/mod.rs $'\t\tlet rest = match step {
+			Step::Promote => Some(remaining),
+			Step::Next => {
+				remaining.and_then(|data| self.handle_coalesced(now, path, remote, local_ip, ecn, data, credited))
+			}
+		};
+' ''
+	replace connection/mod.rs $'ecn, first_decode);\n' $'ecn, first_decode);
+		let rest = match step {
+			Step::Promote => Some(remaining),
+			Step::Next => remaining.and_then(|data| self.handle_coalesced(now, path, remote, local_ip, ecn, data, false)),
+		};
+'
+	# An established connection answers a close in a packet of the handshake too.
+	replace connection/mod.rs $'\t\t\t\t\tself.lose(reason.into());\n\t\t\t\t\tself.state.start_draining(false);\n' $'\t\t\t\t\tself.lose(reason.into());\n\t\t\t\t\tself.state.start_draining(self.state.is_established());\n'
+	# Packets behind the first one count only if they name the same ID, as RFC 9000, section 12.2, asks.
+	replace connection/mod.rs $'\t\tlet skipped = std::mem::take(&mut self.rng.skipped);\n' $'\t\tlet skipped = std::mem::take(&mut self.rng.skipped);\n\t\tlet first_id = first_decode.dst_cid();\n'
+	replace connection/mod.rs 'ecn, data, false)' 'ecn, data, false, first_id)'
+	replace connection/mod.rs $'\t\tlet len = packet.header_data.len()' $'\t\tlet first_id = packet.header.dst_cid;\n\t\tlet len = packet.header_data.len()'
+	replace connection/mod.rs 'R::local(self, path), ecn, data, true)' 'R::local(self, path), ecn, data, true, first_id)'
+	replace connection/mod.rs $'\t\tcredited: bool,\n\t) -> Option<Option<BytesMut>> {\n' $'\t\tcredited: bool,\n\t\tfirst_id: ConnectionId,\n\t) -> Option<Option<BytesMut>> {\n'
+	replace connection/mod.rs $'\t\t\t\t\tremaining = rest;\n' $'\t\t\t\t\tremaining = rest;\n\t\t\t\t\tif partial_decode.dst_cid() != first_id {\n\t\t\t\t\t\tcontinue;\n\t\t\t\t\t}\n'
+	replace connection/mod.rs 'let promoted = self.handle_coalesced(now, R::ZERO, remote, local_ip, ecn, data, true);' 'unreachable!("nobody asked for multipath, not even with {} bytes", data.len());'
+	replace connection/mod.rs $'\t\t\tdebug_assert!(promoted.is_none(), "the handshake completes once");\n' ''
+	# Anyone can send a Retry, so a server that gets one goes on, and one that a client discards doesn't put off the end of the handshake.
+	replace connection/mod.rs 'return Err(TransportError::PROTOCOL_VIOLATION("client sent Retry").into());' 'return Ok(());'
+	replace connection/mod.rs 'if packet.is_some() || self.is_handshaking() {' 'if packet.is_some() {'
+	replace connection/mod.rs $'\t\t\t\tself.retry_src_cid = Some(rem_cid);\n' $'\t\t\t\tself.retry_src_cid = Some(rem_cid);\n\t\t\t\tself.reset_idle_timeout(now, SpaceId::Initial);\n'
+	# A server that may send again as the datagram validated the address keeps the timer that its packets set.
+	replace connection/mod.rs 'was_anti_amplification_blocked && credited)' 'was_anti_amplification_blocked && credited && (!self.paths[path].data.validated || self.paths[path].timers.get(PathTimer::LossDetection).is_none()))'
 	# A datagram is one read, however many packets it has.
 	replace connection/mod.rs $'\t\tself.stats.udp_rx.ios += 1;\n' ''
 	replace connection/mod.rs $'\t\tself.stats.udp_rx.datagrams += 1;\n' $'\t\tself.stats.udp_rx.datagrams += 1;\n\t\tself.stats.udp_rx.ios += 1;\n'

@@ -78,6 +78,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         let fast = self.probe_timeout(SpaceId::Initial, frequency);
         let ping = self.life.ask_interval(slow);
         let established = self.life.state().is_established();
+        let is_draining = self.life.state().is_draining();
         let envelope = Envelope {
             dst_cid: self.route.ids.active(),
             src_cid: header.src_cid,
@@ -88,9 +89,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
             local: self.route.local,
         };
         let (lost, liveness) = self.life.lend();
+        // A peer that closed, before or after us, needs no reason.
         let reason: Option<Close<'_>> = match lost {
-            Some(it) => it.close(),
-            None => None,
+            Some(it) if !is_draining => it.close(),
+            _ => None,
         };
         let ask = Ask { context, envelope, datagrams, established, reason: reason.as_ref(), is_full, ping };
         let sources = Sources { config, packets, streams, frequency, limits, probe, arrivals, ids: self.route.ids.ours(), tokens, stats: frames };

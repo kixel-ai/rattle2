@@ -105,9 +105,18 @@ fn far(last: Option<Newest>, key: u64, here: Option<&Cached>) -> Newest
     far
 }
 
+/// Whether `settle` has something to do for a track: it has more than its session may, was written enough to pay for it, or may
+/// have groups that nobody uses.
+#[inline]
+#[total]
+fn has_to_settle(it: &Track, ledger: &Ledger, config: &Config, now: u64) -> bool {
+    (it.limit != u64::MAX && ledger.sum(it.tab) > it.limit) || it.written >= SETTLE_BYTES || (now >= it.next_expiry && config.expiry != u64::MAX)
+}
+
 /// What became of a chunk.
 enum Wrote {
-    Took(u32),
+    /// So many bytes, and whether `settle` finds something to do.
+    Took(u32, bool),
     /// There is no room.
     Full,
     /// The group takes no more.
@@ -627,36 +636,20 @@ impl Engine {
     /// Writes some of a frame, of which `left` bytes follow later. `None` if the group is gone or finished, or if that isn't
     /// what the frame's first bytes said.
     #[total]
-    pub fn write(&mut self, id: Id, bytes: &[u8], left: u64) -> Option<Taken> {
-        self.write_frame(id, Frame { bytes, left, time: None })
-    }
-
-    /// The same with the frame's time, in the units of its track. `None` too if that is before the last one's, or if it isn't
-    /// between the groups below and above, or at the start of the one above after `receive`. All of these are the publisher's mistakes.
-    #[total]
-    pub fn write_frame(&mut self, id: Id, frame: Frame<'_>) -> Option<Taken> {
-        let cached = self.groups.get(id)?;
+    pub fn write(&mut self, id: Id, bytes: &[u8], more: u64) -> Option<Taken> {
         // How long the frame is has to fit in a number too.
-        frame.left.checked_add(frame.bytes.len() as u64)?;
-        if !cached.group.takes(&frame) {
-            return None;
-        }
-        let Frame { bytes, left: more, time } = frame;
-        if let Some(time) = time {
-            let starts = cached.group.started().is_none();
-            if (starts || !cached.is_edge) && !self.fits(id, time, starts) {
-                return None;
-            }
-        }
+        more.checked_add(bytes.len() as u64)?;
         let mut rest = bytes;
         let mut is_whole = false;
+        let mut is_settled = true;
         let mut squeezes = SQUEEZES;
         // Each chunk that goes in may need as many again.
         let mut left = bytes.len().saturating_add(1).saturating_mul(SQUEEZES as usize + 1);
         'chunks: while left > 0 {
             left -= 1;
-            match self.write_chunk(id, Frame { bytes: rest, left: more, time }) {
-                Wrote::Took(count) => {
+            match self.write_chunk(id, rest, more) {
+                Wrote::Took(count, settles) => {
+                    is_settled = is_settled && !settles;
                     squeezes = SQUEEZES;
                     rest = rest.split_at(rest.len().min(count as usize)).1;
                     if rest.is_empty() {
@@ -665,6 +658,7 @@ impl Engine {
                     }
                 }
                 Wrote::Full => {
+                    is_settled = false;
                     if squeezes == 0 {
                         break;
                     }
@@ -675,12 +669,43 @@ impl Engine {
                 Wrote::Gone => return None,
             }
         }
-        self.settle(id);
+        if !is_settled {
+            self.settle(id);
+        }
         if is_whole {
             return Some(Taken::All);
         }
         self.stall(id, rest);
         Some(Taken::Part(bytes.len() - rest.len()))
+    }
+
+    /// The same with the frame's time, in the units of its track. `None` too if that is before the last one's, or if it isn't
+    /// between the groups below and above, or at the start of the one above after `receive`. All of these are the publisher's mistakes.
+    #[total]
+    pub fn write_frame(&mut self, id: Id, frame: Frame<'_>) -> Option<Taken> {
+        let Frame { bytes, left, time } = frame;
+        if let Some(time) = time {
+            // What `write` refuses says nothing of where the group starts.
+            left.checked_add(bytes.len() as u64)?;
+            let cached = self.groups.get(id)?;
+            if !cached.group.is_open() {
+                return None;
+            }
+            let starts = cached.group.started().is_none();
+            if (starts || !cached.is_edge) && !self.fits(id, time, starts) {
+                return None;
+            }
+            if !self.groups.get_mut(id)?.group.date(Some(time)) {
+                return None;
+            }
+        }
+        let taken = self.write(id, bytes, left);
+        if time.is_some() {
+            if let Some(cached) = self.groups.get_mut(id) {
+                cached.group.date(None);
+            }
+        }
+        taken
     }
 
     /// The most that the next chunk of these bytes can cost.
@@ -692,18 +717,20 @@ impl Engine {
 
     #[inline]
     #[total]
-    fn write_chunk(&mut self, id: Id, frame: Frame<'_>) -> Wrote {
-        let has_room = self.ledger.room() >= self.need(frame.bytes);
+    fn write_chunk(&mut self, id: Id, bytes: &[u8], left: u64) -> Wrote {
+        let has_room = self.ledger.room() >= self.need(bytes);
         let Some(cached) = self.groups.get_mut(id) else { return Wrote::Gone };
-        if !cached.group.is_open() {
+        // Only the first of its chunks can be wrong, before anything changed.
+        if !cached.group.is_open() || !cached.group.takes(bytes, left) {
             return Wrote::Gone;
         }
         if !has_room {
             return Wrote::Full;
         }
         let before = cached.group.cost();
-        let starts = frame.time.is_some() && cached.group.started().is_none() && !cached.asked;
-        let Some((count, unbilled)) = cached.group.write(&mut self.store, frame, &mut self.woken) else {
+        let time = cached.group.dated();
+        let starts = time.is_some() && cached.group.started().is_none() && !cached.asked;
+        let Some((count, unbilled)) = cached.group.write(&mut self.store, bytes, left, &mut self.woken) else {
             return Wrote::Full;
         };
         let cost = unbilled.cost();
@@ -716,8 +743,10 @@ impl Engine {
         }
         let (track, key) = (cached.track, cached.key);
         let is_edge = cached.is_edge;
+        let mut settles = false;
         if let Some(it) = self.tracks.get_mut(track) {
             it.written = it.written.saturating_add(cost.saturating_sub(before));
+            settles = has_to_settle(it, &self.ledger, &self.config, self.now);
             if is_edge && !it.queued && it.limit != u64::MAX {
                 self.queue(track);
             }
@@ -725,10 +754,10 @@ impl Engine {
         if cost > self.config.tail {
             self.trim_front(id);
         }
-        if let Some(time) = frame.time {
+        if let Some(time) = time {
             self.show(track, key, time, starts);
         }
-        Wrote::Took(count)
+        Wrote::Took(count, settles)
     }
 
     /// Drops what a group that grows has too much, but not its newest frame.

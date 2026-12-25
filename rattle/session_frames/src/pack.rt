@@ -1,0 +1,62 @@
+//! A compressed frame as the engine keeps it: its inflated size, and then its slice.
+
+use crate::VERSION;
+use flate_deflate::Encoder;
+use moq_coding::StreamError;
+use moq_coding::coding::varint;
+use moq_data::flate::bound;
+
+/// The largest that a frame may be once it is inflated. moq-net has the same limit, `MAX_CACHE_BYTES`.
+pub const FRAME_MAX: u64 = 32 << 20;
+
+/// The most bytes that a size takes.
+pub const SIZE_MAX: usize = varint::MAX_LEN;
+
+/// Whether a slice of `len` bytes may be of a frame of `size` bytes. No honest slice is longer than `bound` says, so one costs
+/// no more than its frame.
+pub fn check(size: u64, len: u64) -> Result<(), StreamError>
+    ensures { result ≡ Ok tt → (size ≤ types.pack-FRAME_MAX) × (len ≤ specs.bound size) }
+{
+    if size <= FRAME_MAX && len <= bound(size) { Ok(()) } else { Err(StreamError::FrameTooLarge) }
+}
+
+/// The size that these bytes start with, and how many of them it takes. `None` if it isn't whole.
+#[inline]
+pub fn size(bytes: &[u8]) -> Option<(u64, usize)>
+    ensures { (size count : _) → result ≡ Some (size, count) → count ≤ length bytes.now }
+{
+    let (size, rest) = varint::read(bytes, VERSION.form())?;
+    Some((size, bytes.len().saturating_sub(rest.len())))
+}
+
+/// The bytes of a size.
+pub fn sized(size: u64) -> Vec<u8>
+    ensures { length result ≤ types.pack-SIZE_MAX }
+{
+    let mut out = Vec::new();
+    // Each number has its bytes in this version's form.
+    let _ = varint::write(size, VERSION.form(), &mut out);
+    out
+}
+
+/// Compresses the next frame of the encoder's group. `None` if it is larger than a frame may be, and then the encoder goes on
+/// as if it hadn't been.
+///
+/// It costs a copy of the slice, to put the size before it.
+pub fn pack(encoder: &mut Encoder, frame: &[u8]) -> Option<Vec<u8>>
+    ensures {
+        elim result [
+            Some _ ↦ length frame.now ≤ types.pack-FRAME_MAX
+            | None ↦ (types.pack-FRAME_MAX < length frame.now) × (encoder.new ≡ encoder.old)
+        ]
+    }
+{
+    let size = frame.len() as u64;
+    if size > FRAME_MAX {
+        return None;
+    }
+    let slice = encoder.frame(frame);
+    let mut out = sized(size);
+    out.extend_from_slice(slice.as_slice());
+    Some(out)
+}

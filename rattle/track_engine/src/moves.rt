@@ -84,4 +84,12 @@ impl Engine {
     pub fn came(&self, id: Id) -> Option<Came> {
         Some(self.groups.get(id)?.group.came())
     }
+
+    /// The key of a group that is open and has nothing yet, so its first frame is still to come.
+    #[total]
+    pub fn starts_at(&self, id: Id) -> Option<u64> {
+        let cached = self.groups.get(id)?;
+        let came = cached.group.came();
+        if cached.group.is_open() && came.frames == 0 && came.bytes == 0 { Some(cached.key) } else { None }
+    }
 }

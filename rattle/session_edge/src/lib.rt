@@ -85,7 +85,7 @@ pub enum Step {
     Finished(u64),
     /// The group ends, but its publisher may have had more of it.
     Cut(u64),
-    /// The group's front, the group, or some groups are gone.
+    /// The group's front, the group, or some groups are gone. On a track with times this also comes where no group ever was.
     Lost,
     End,
 }

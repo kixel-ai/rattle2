@@ -233,23 +233,23 @@ group-impl-Group-write-invariant_of-self known =
     let held = known.ranges-returned-self.self-invariant in
     let group = known.borrow-wake-2.new in
     rw known.push_back.ensures.value (record {
-      counted = omega (held.counted, length-append group.chunks [ record { place = _; len = _; left = known.left.result; timed = _; time = _ } ]);
-      framed = framed_push group.owed group.chunks (record { place = _; len = _; left = known.left.result; timed = _; time = _ })
+      counted = omega (held.counted, length-append group.chunks [ record { place = _; len = _; left = known.left.result; time = _ } ]);
+      framed = framed_push group.owed group.chunks (record { place = _; len = _; left = known.left.result; time = _ })
         held.framed (grind only (known.takes.ensures.value, known.if-not-takes.is, known.checked_add-whole.ensures.value,
           known.in_ok-whole.is, known.len.ensures.value, known.len-count.ensures.value,
           ap (λ (it : group-Group). it.owed) known.wake.ensures.same, known.place-piece.ensures.value, known.in_ok-piece.is,
           known.left.is));
       indexed =
-        (grind only (whole_push group.chunks (record { place = _; len = _; left = known.left.result; timed = _; time = _ }),
+        (grind only (whole_push group.chunks (record { place = _; len = _; left = known.left.result; time = _ }),
           known.if-left-eq0-2.branch, held.indexed.0),
         grind only (known.if-left-eq0-2.branch, held.indexed.1));
       weighed = omega (held.weighed, known.len-count.ensures.value,
-        size_push group.chunks (record { place = _; len = _; left = known.left.result; timed = _; time = _ }));
+        size_push group.chunks (record { place = _; len = _; left = known.left.result; time = _ }));
       parked = subst (AllFor (group.end + 1)) (sym known.wake.ensures.none) tt;
       settled = λ _. known.wake.ensures.none;
       read = omega held.read;
       left = omega (held.left, size_left_push (group.taken - group.base) group.chunks
-        (record { place = _; len = _; left = known.left.result; timed = _; time = _ }) (omega (held.read, held.counted)));
+        (record { place = _; len = _; left = known.left.result; time = _ }) (omega (held.read, held.counted)));
       paced = can_move_more group.base group.taken group.end group.grows group.writer held.paced;
     })
 

@@ -11,7 +11,7 @@ use moq_net::broadcast::{Consumer, Kind, Listed as Info, Tracks, TracksEvent, Tr
 use moq_net::origin::{Producer, RouteOptions};
 use moq_net::track::{Range, Subscription};
 use moq_net::{Error, StreamError, Timescale, datagram, session, track};
-use moq_session::{Endpoint, Identity, Listed, Origin, Rights, Start, Stream};
+use moq_session::{DatagramTrack, Endpoint, Identity, Listed, Origin, Rights, Start, Stream};
 use std::time::Duration;
 
 /// What either side reads: `+name` with what the track says of itself, `-name`, `~name` if it finished, `synced`,
@@ -72,6 +72,20 @@ fn theirs(news: Result<Option<TracksEvent>, Error>) -> String {
     }
 }
 
+/// Offers a new track of datagrams of ours.
+pub fn feed(
+    endpoint: &mut Endpoint,
+    path: &str,
+    identity: &Identity,
+    name: &str,
+    priority: i8,
+    timescale: Option<u64>,
+) -> DatagramTrack {
+    let track = endpoint.open_datagrams().unwrap();
+    assert!(endpoint.publish_datagrams(path, identity, name, priority, timescale, track));
+    track
+}
+
 /// The next that we hear of a listing.
 async fn hear(driver: &mut Driver, stream: Stream) -> String {
     let news = until(driver, |it| {
@@ -92,7 +106,7 @@ async fn heard(driver: &mut Driver, tracks: &mut Tracks) -> String {
 
 const PLAIN: &str = "0 None None false None";
 
-fn serves(origin: &Producer, forwards: bool) -> Theirs<'_> {
+pub fn serves(origin: &Producer, forwards: bool) -> Theirs<'_> {
     Theirs {
         publish: Some(origin),
         subscribe: Some(origin),
@@ -101,7 +115,7 @@ fn serves(origin: &Producer, forwards: bool) -> Theirs<'_> {
 }
 
 /// Their copy of our broadcast.
-async fn found(driver: &mut Driver, origin: &Producer, path: &str) -> Consumer {
+pub async fn found(driver: &mut Driver, origin: &Producer, path: &str) -> Consumer {
     let mut follow = origin.consume().follow(path, None).unwrap();
     let found = during(driver, follow.available()).await;
     found.unwrap().unwrap()
@@ -178,7 +192,7 @@ fn they_hear_what_we_have() {
                 ..moq_session::Info::new()
             };
             assert!(endpoint.publish("a/b", &named("one"), "v", info, video));
-            assert!(endpoint.publish_datagrams("a/b", &named("one"), "v", -2, Some(1000)));
+            let feed = feed(&mut endpoint, "a/b", &named("one"), "v", -2, Some(1000));
             assert!(endpoint.announce("a/b", &named("one"), 1));
             let theirs = serves(&origin, forwards);
             let (_session, mut driver) = link(theirs, is_client, room, endpoint).await;
@@ -223,12 +237,7 @@ fn they_hear_what_we_have() {
             assert_eq!(heard(&mut driver, &mut tracks).await, format!("~{long}"));
             driver.endpoint.close_track(video);
             assert_eq!(heard(&mut driver, &mut tracks).await, "-v");
-            let is_finished = true;
-            assert!(
-                driver
-                    .endpoint
-                    .unpublish_datagrams("a/b", &named("one"), "v", is_finished)
-            );
+            driver.endpoint.finish_datagrams(feed);
             assert_eq!(heard(&mut driver, &mut tracks).await, "~d:v");
             assert!(driver.endpoint.unannounce("a/b", &named("one")));
             assert_eq!(heard(&mut driver, &mut tracks).await, "end");
@@ -273,11 +282,7 @@ fn their_relay_carries_our_tracks_to_us() {
             let (_second, mut reader) = link(theirs(), false, room, endpoint(8, forwards)).await;
             assert!(reader.endpoint.want("a"));
             assert!(publisher.endpoint.announce("a/b", &named("one"), 1));
-            assert!(
-                publisher
-                    .endpoint
-                    .publish_datagrams("a/b", &named("one"), "v", 0, None)
-            );
+            let first = feed(&mut publisher.endpoint, "a/b", &named("one"), "v", 0, None);
             both(&mut publisher, &mut reader, |it| {
                 it.endpoint.announced().is_some()
             })
@@ -297,23 +302,11 @@ fn their_relay_carries_our_tracks_to_us() {
                 assert_eq!((publisher.closed, reader.closed), (None, None));
             };
             becomes(&mut publisher, &["+d:v 0 None", "synced"]).await;
-            assert!(
-                publisher
-                    .endpoint
-                    .publish_datagrams("a/b", &named("one"), "w", 1, None)
-            );
+            let other = feed(&mut publisher.endpoint, "a/b", &named("one"), "w", 1, None);
             becomes(&mut publisher, &["+d:w 1 None"]).await;
-            assert!(
-                publisher
-                    .endpoint
-                    .unpublish_datagrams("a/b", &named("one"), "v", true)
-            );
+            publisher.endpoint.finish_datagrams(first);
             becomes(&mut publisher, &["~d:v"]).await;
-            assert!(
-                publisher
-                    .endpoint
-                    .unpublish_datagrams("a/b", &named("one"), "w", false)
-            );
+            publisher.endpoint.unpublish_datagrams(other);
             becomes(&mut publisher, &["-d:w"]).await;
         });
     }
@@ -392,7 +385,14 @@ fn a_listing_has_a_limit_on_both_sides() {
             let mut endpoint = endpoint(7, false);
             assert!(endpoint.announce("a/b", &named("one"), 1));
             for it in 0..tracks {
-                assert!(endpoint.publish_datagrams("a/b", &named("one"), &it.to_string(), 0, None));
+                feed(
+                    &mut endpoint,
+                    "a/b",
+                    &named("one"),
+                    &it.to_string(),
+                    0,
+                    None,
+                );
             }
             let mut limits = session::Limits::default();
             limits.tracks = MOST;
@@ -437,11 +437,7 @@ fn both_refuse_what_they_have_not() {
             heard(&mut driver, &mut tracks).await,
             format!("refused {wanted}")
         );
-        assert!(
-            driver
-                .endpoint
-                .publish_datagrams("x", &named("one"), "v", 0, None)
-        );
+        feed(&mut driver.endpoint, "x", &named("one"), "v", 0, None);
         driver.endpoint.permit(Rights::none(), None);
         let mut tracks = session.consume_broadcast("x").unwrap().tracks().unwrap();
         let wanted = Error::Stream(StreamError::Unauthorized);
@@ -484,7 +480,7 @@ fn a_minted_identity_goes_both_ways() {
             let beyond = producer(forwards);
             let mut ours = endpoint(8, forwards);
             assert!(ours.announce("a/b", &identity, 1));
-            assert!(ours.publish_datagrams("a/b", &identity, "v", 0, None));
+            feed(&mut ours, "a/b", &identity, "v", 0, None);
             let (_session, mut driver) =
                 link(serves(&beyond, forwards), is_client, room, ours).await;
             let mut routes = beyond.consume().routes();
@@ -562,7 +558,10 @@ fn both_find_the_newest_announced() {
         for (act, number, wanted) in FOUND {
             let (name, end) = (NAMES[number], &mut driver.endpoint);
             assert!(match act {
-                Act::Fill => end.publish_datagrams("a/b", &named(name), name, 0, None),
+                Act::Fill => {
+                    feed(end, "a/b", &named(name), name, 0, None);
+                    true
+                }
                 Act::Announce => end.announce("a/b", &named(name), 1),
                 Act::Withdraw => end.unannounce("a/b", &named(name)),
             });
@@ -713,7 +712,7 @@ fn they_get_the_broadcast_that_they_name() {
                 "{refused}"
             );
 
-            // As with theirs, but for the code.
+            // As with theirs.
             assert!(driver.endpoint.unannounce("a/b", &named("one")));
             write_ours(&mut driver.endpoint, tracks[1], 11);
             let next = during(&mut driver, read_theirs(&mut readers[1])).await;
@@ -725,7 +724,7 @@ fn they_get_the_broadcast_that_they_name() {
                 .err()
                 .unwrap();
             assert!(
-                matches!(failed, Error::Stream(StreamError::Evicted)),
+                matches!(failed, Error::Stream(StreamError::Unroutable)),
                 "{failed}"
             );
             let next = during(&mut driver, read_theirs(&mut readers[2])).await;

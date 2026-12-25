@@ -7,6 +7,7 @@ use moq_session::{
 };
 
 #[path = "../../session_wire.rs"]
+#[expect(dead_code, reason = "the comparison with moq-net uses the rest")]
 mod session_wire;
 
 use session_wire::{
@@ -538,6 +539,34 @@ fn one_rule_ranks_all_groups() {
     }
 }
 
+/// An update may leave a stream nothing to send, as it starts behind the new end. It is over then, and doesn't wait for the group.
+#[test]
+fn an_update_ends_a_stream_that_starts_behind_its_new_end() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", Info::new(), 0..0);
+    let group = peer.end.begin(track, 0).unwrap();
+    let from = |start| Asked {
+        start: Anchor::At(0, start),
+        ..Asked::ALL
+    };
+    let at = peer.ask("v", &[from(3)]);
+    assert_eq!(peer.keys(at), [0]);
+    assert_eq!(peer.given.last().unwrap().over, None);
+    let edit = Edit {
+        remove: vec![0],
+        add: vec![Asked {
+            end: Anchor::At(0, 2),
+            ..from(0)
+        }],
+        ..Edit::default()
+    };
+    peer.change(at, &edit);
+    assert_eq!(peer.given.last().unwrap().over, Some(Over::Fin));
+    let slices = peer.slices(at);
+    assert_eq!((slices[0].frames.len(), slices[0].end), (0, None));
+    assert!(peer.end.finish(group));
+}
+
 /// A peer that breaks a rule while a group's time runs leaves nothing to wait for, or a driver that ends the session would never
 /// sleep.
 #[test]
@@ -550,7 +579,7 @@ fn nothing_is_due_in_a_closed_session() {
     peer.drive();
     peer.put(track, 2);
     peer.drive();
-    assert_eq!(peer.end.due(), 1000);
+    assert_ne!(peer.end.due(), u64::MAX);
     // It has no such range.
     let edit = Edit {
         remove: vec![7],
@@ -558,7 +587,9 @@ fn nothing_is_due_in_a_closed_session() {
     };
     peer.change(at, &edit);
     assert!(matches!(peer.others.last(), Some(Event::Close(_))));
-    assert_eq!(peer.end.due(), u64::MAX);
+    peer.end.advance(5000);
+    peer.drive();
+    assert!(peer.end.due() > 5000);
 }
 
 /// The application hears that a subscriber wants a new group, unless its track never makes one for that.

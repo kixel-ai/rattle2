@@ -192,8 +192,7 @@ impl Peer {
                 said.check(slice.subscription == 3, || "another's group".to_string());
                 let key = slice.key;
                 if said.streams.contains_key(&key) {
-                    said.repeats
-                        .get_or_insert(format!("{key} has two streams"));
+                    said.repeats.get_or_insert(format!("{key} has two streams"));
                 } else {
                     said.streams.insert(key, (slice, it.over));
                 }
@@ -250,46 +249,52 @@ impl Said {
         matches!(self.streams.get(&key), Some((_, Some(Over::Reset(_)))))
     }
 
-    /// The first group of a range that isn't lost.
-    fn first(&self, id: u64, ends: &[u64]) -> Option<u64> {
+    /// The first group of a range that isn't lost, of those that were `made`. Of the others, one may owe what the other said already.
+    fn first(&self, id: u64, ends: &[u64], made: &BTreeSet<u64>) -> Option<u64> {
         let end = ends[id as usize].min(self.end.unwrap_or(u64::MAX));
-        let mut first = self.starts.get(&id)?.0?;
-        while self.lost.contains_key(&first) || self.is_cut(first) {
-            first += 1;
-        }
-        Some(first).filter(|it| *it < end)
+        let mut all = made.range(self.starts.get(&id)?.0?..);
+        let first = all.find(|it| !self.lost.contains_key(it) && !self.is_cut(**it))?;
+        Some(*first).filter(|it| *it < end)
     }
 
     /// Takes our word for what the two judge differently: with `joins`, whether a group that was too old where a `Joined` range
     /// starts is lost for good, and what comes of the `late` groups, which weren't there after an update, when there was a newer one.
-    /// With `retunes`, one of several ranges got another max age, and whether that makes a group too old that is under way.
+    /// With `changes`, there were updates of several ranges, and whether that makes a group too old that is under way.
     fn agree(
         &mut self,
         ours: &Said,
         ends: &[u64],
-        (joins, retunes): (bool, bool),
+        (joins, changes): (bool, bool),
         late: &BTreeSet<u64>,
     ) {
-        for (key, (slice, over)) in &self.streams {
+        for (key, (_, over)) in &self.streams {
             // At the end they name some groups that they sent, too.
-            if slice.end.is_some() && *over == Some(Over::Fin) {
+            if *over == Some(Over::Fin) {
                 self.lost.remove(key);
             }
         }
         for (key, its) in &ours.streams {
-            // They may end one that no range has any more where one that has no group ends.
-            let is_cut = |it: &(Slice, Option<Over>)| {
-                it.0.end.is_none() && it.1 == Some(Over::Fin)
-            };
-            if !ours.has(*key, ends) && self.streams.get(key).is_some_and(is_cut) {
+            let is_cut = |it: &(Slice, Option<Over>)| it.0.end.is_none() && it.1 == Some(Over::Fin);
+            // Of several ranges, they may end one where a range ends that has no group, or go on behind the end of the only one that
+            // has it.
+            let is_other = self.streams.get(key).is_some_and(|their| {
+                ends.len() > 1
+                    && (is_cut(their) && its.0.frames.starts_with(&their.0.frames)
+                        || is_cut(its) && their.0.frames.starts_with(&its.0.frames))
+            });
+            if is_other {
                 self.streams.insert(*key, its.clone());
             }
         }
-        for (key, its) in ours.streams.iter().filter(|_| retunes) {
+        for (key, its) in ours.streams.iter().filter(|_| changes) {
+            if matches!(self.lost.get(key), Some(Why::Old(_))) {
+                self.lost.remove(key);
+                self.streams.insert(*key, its.clone());
+            }
             let is_old = |it: Option<&(Slice, Option<Over>)>| {
                 it.is_some_and(|(_, over)| *over == Some(Over::Reset(OLD)))
             };
-            if is_old(Some(its)) != is_old(self.streams.get(key)) {
+            if is_old(Some(its)) || is_old(self.streams.get(key)) {
                 self.streams.insert(*key, its.clone());
                 if let Some(why) = ours.lost.get(key) {
                     self.lost.insert(*key, *why);
@@ -298,19 +303,27 @@ impl Said {
         }
         for (key, why) in &ours.lost {
             let is_old = joins && matches!(why, Why::Old(_)) && !ours.streams.contains_key(key);
-            if is_old && self.streams.remove(key).is_some() {
+            if is_old {
+                self.streams.remove(key);
                 self.lost.insert(*key, *why);
             }
         }
         for key in late {
+            // After a mere retune they say nothing of one, unless an update or the end has them look again.
+            if ours.streams.contains_key(key) && self.lost.get(key) == Some(&Why::Drop) {
+                self.lost.remove(key);
+            }
             if !self.streams.contains_key(key) && !self.lost.contains_key(key) {
                 self.streams
                     .extend(ours.streams.get(key).map(|it| (*key, it.clone())));
                 self.lost.extend(ours.lost.get(key).map(|it| (*key, *it)));
             }
         }
-        if !late.is_empty() && self.over == Some(Over::Fin) && self.end.is_none() {
-            // They don't wait for those, and we do.
+        let has_ended = self.end.is_some() && ours.end.is_some();
+        let is_cut = |it: &Said| matches!(it.over, Some(Over::Reset(_)));
+        if (joins || !late.is_empty()) && !has_ended && !is_cut(self) && !is_cut(ours) {
+            // They don't wait for those, and we do. But they wait on once one asks again for a group that they sent, and once one that
+            // joins has no group.
             (self.end, self.over) = (ours.end, ours.over);
         }
     }
@@ -328,7 +341,7 @@ impl Said {
                 .all(|((_, their), our)| their == our || may && their.0.first == 0 && is_part(our))
     }
 
-    /// Whether ours says the same as theirs, given which groups were ever `made`. Until the last step one of them may still owe the other's words: where a range starts whose first
+    /// Whether ours says the same as theirs, given which groups were `made` and not aborted. Until the last step one of them may still owe the other's words: where a range starts whose first
     /// group isn't there, and what is lost.
     fn is_like(
         &self,
@@ -340,12 +353,12 @@ impl Said {
     ) -> bool {
         let starts = (0..ends.len() as u64).all(|id| {
             let both = (self.starts.get(&id), other.starts.get(&id));
-            let (first, their) = (self.first(id, ends), other.first(id, ends));
+            let (first, their) = (self.first(id, ends, made), other.first(id, ends, made));
             match both {
                 (Some((start, edge)), Some((other_start, other))) => {
-                    // The first of them had no group there yet.
-                    let is_early =
-                        first.is_none_or(|it| edge.group().min(other.group()) < Some(it));
+                    // The first of them had no group there yet, or they said it only with the track's next change.
+                    let is_early = first.is_none_or(|it| edge.group() < Some(it))
+                        || other.group() <= edge.group();
                     let is_same = first == their || !is_last && start == other_start;
                     is_same && (edge == other || is_early)
                 }
@@ -356,8 +369,10 @@ impl Said {
         let lost = keys.all(|key| match (self.lost.get(key), other.lost.get(key)) {
             // A reset may take the group's name with it, so one may say it again.
             _ if self.is_cut(*key) => true,
-            // What the application gave up at the end may have been too old by then.
-            (Some(Why::Drop), Some(Why::Old(_))) if !made.contains(key) => true,
+            // One that never came may have been too old before its publisher gave it up, or after that.
+            (Some(Why::Old(_)), Some(_)) | (Some(_), Some(Why::Old(_))) if !made.contains(key) => {
+                true
+            }
             (Some(why), Some(other)) => why == other,
             (Some(_), None) => !is_last || !other.has(*key, ends),
             _ => !is_last || !self.has(*key, ends),
@@ -398,6 +413,17 @@ fn payload(key: u64) -> Vec<u8> {
 
 fn frame(key: u64) -> Frame {
     Frame::new(Timestamp::unscaled(key), payload(key))
+}
+
+/// moq-net says nothing more of a group that is open for so many milliseconds.
+const MINUTE: u64 = 60_000;
+
+fn waits(steps: &[Step]) -> u64 {
+    let time = |it: &Step| match it {
+        Step::Wait(time) => *time,
+        _ => 0,
+    };
+    steps.iter().map(time).sum()
 }
 
 impl Side {
@@ -744,35 +770,40 @@ impl Case {
         if !self.ranges.iter().all(|it| ask(&mut live, it, 0)) {
             return false;
         }
-        let is_fair = self.before.iter().chain(&self.after).all(|step| match step {
-            Step::Put(key) | Step::Begin(key) => {
-                if made.is_empty() {
-                    known.extend(0..*key);
+        let is_fair = self
+            .before
+            .iter()
+            .chain(&self.after)
+            .all(|step| match step {
+                Step::Put(key) | Step::Begin(key) => {
+                    if made.is_empty() {
+                        known.extend(0..*key);
+                    }
+                    if matches!(step, Step::Begin(_)) {
+                        open.insert(*key);
+                    }
+                    made.insert(*key);
+                    known.insert(*key)
                 }
-                if matches!(step, Step::Begin(_)) {
-                    open.insert(*key);
+                Step::Gap(from, end) => (*from..*end).all(|key| known.insert(key)),
+                Step::Frame(key) => open.contains(key),
+                Step::Finish(key) => open.remove(key),
+                // If the newest group is lost, we join at the one before it, and moq-net after it.
+                Step::Abort(key) => open.remove(key) && made.last() > Some(key),
+                Step::Update(edit) => {
+                    let newest = known.last().copied().unwrap_or(0);
+                    let is_removed = edit.remove.iter().all(|id| live.remove(id).is_some());
+                    let is_retuned = edit.retune.iter().all(|(id, _, _, age)| {
+                        live.get(id)
+                            .is_some_and(|is_live| *is_live || age.is_none())
+                    });
+                    let is_added = edit.add.iter().all(|it| ask(&mut live, it, newest));
+                    is_added && is_removed && is_retuned && !live.is_empty()
                 }
-                made.insert(*key);
-                known.insert(*key)
-            }
-            Step::Gap(from, end) => (*from..*end).all(|key| known.insert(key)),
-            Step::Frame(key) => open.contains(key),
-            Step::Finish(key) => open.remove(key),
-            // If the newest group is lost, we join at the one before it, and moq-net after it.
-            Step::Abort(key) => open.remove(key) && made.last() > Some(key),
-            Step::Update(edit) => {
-                let newest = known.last().copied().unwrap_or(0);
-                let is_removed = edit.remove.iter().all(|id| live.remove(id).is_some());
-                let is_retuned = edit.retune.iter().all(|(id, _, _, age)| {
-                    live.get(id)
-                        .is_some_and(|is_live| *is_live || age.is_none())
-                });
-                let is_added = edit.add.iter().all(|it| ask(&mut live, it, newest));
-                is_added && is_removed && is_retuned && !live.is_empty()
-            }
-            Step::Wait(_) | Step::End | Step::Fin => true,
-        });
-        is_fair && open.is_empty()
+                Step::Wait(_) | Step::End | Step::Fin => true,
+            });
+        let time = waits(&self.before) + waits(&self.after);
+        is_fair && open.is_empty() && time < MINUTE
     }
 
     /// The first step after which the two publishers said something else, and what.
@@ -818,9 +849,7 @@ impl Case {
                 late.extend((0..next).filter(|it| !known.contains(it)));
             }
         }
-        let mut retunes = before.iter().chain(after);
-        let retunes = asked().count() > 1
-            && retunes.any(|it| matches!(it, Step::Update(edit) if !edit.retune.is_empty()));
+        let changes = asked().count() > 1 && has_update;
         let count = after.len();
         let has = |what: fn(&Step) -> bool| after.iter().any(what);
         // While a group is open, we wait with what may be in it.
@@ -850,13 +879,19 @@ impl Case {
             }
         }
         for (it, ours) in theirs.iter_mut().zip(&ours) {
-            it.agree(ours, &ends, (joins, retunes), &late);
+            it.agree(ours, &ends, (joins, changes), &late);
         }
         let made = before.iter().chain(after).filter_map(|it| match it {
             Step::Put(key) | Step::Begin(key) => Some(*key),
             _ => None,
         });
-        let made: BTreeSet<u64> = made.collect();
+        let mut made: BTreeSet<u64> = made.collect();
+        for it in before.iter().chain(after) {
+            if let Step::Abort(key) = it {
+                // It may be gone before a range starts there.
+                made.remove(key);
+            }
+        }
         let may = asked().count() > 1;
         let (at, (theirs, ours)) =
             theirs
@@ -1260,7 +1295,12 @@ impl Dice {
                         });
                     }
                 }
-                6 => steps.push(Step::Wait(self.pick(&[500, 2000, 12_000]))),
+                6 => {
+                    let time = self.pick(&[500, 2000, 12_000]);
+                    if waits(&steps) + time < MINUTE {
+                        steps.push(Step::Wait(time));
+                    }
+                }
                 7 => {
                     let end = key + 1 + self.below(3);
                     if (key..end).all(|it| !known.contains(&it)) {

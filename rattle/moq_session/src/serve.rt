@@ -43,6 +43,9 @@ impl Session {
             Ok(it) => it,
             Err(error) => return wrong(error),
         };
+        if self.is_used(msg.id) {
+            return Err(SessionError::ProtocolViolation);
+        }
         let track = if msg.meta {
             Err(StreamError::NotSupported)
         } else if self.is_leaving {

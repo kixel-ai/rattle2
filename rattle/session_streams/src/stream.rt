@@ -186,6 +186,7 @@ impl<R: Role, N> Stream<R, N> {
     }
 
     /// Whether nothing is left to do or to say.
+    #[inline(always)]
     pub(crate) fn is_over(&self) -> bool {
         let is_told = match self.role.pipe() {
             Some(it) => it.is_told(),
@@ -195,19 +196,23 @@ impl<R: Role, N> Stream<R, N> {
     }
 
     /// What the driver has to hear of it, each once.
+    #[inline(always)]
     pub(crate) fn tell(&mut self) -> Option<Told<N>> {
-        if let Some(opened) = self.open.take() {
-            return Some(Told::Open(opened));
-        }
-        if self.is_moved {
-            self.is_moved = false;
-            return Some(Told::Prefer { priority: self.urgency.0, order: self.urgency.1 });
-        }
-        if let Some(news) = self.news.take() {
-            return Some(Told::News(news));
-        }
-        if let Some(code) = self.stop.take() {
-            return Some(Told::Stop(code));
+        // Mostly there is none, and `take` writes even then.
+        if self.open.is_some() || self.is_moved || self.news.is_some() || self.stop.is_some() {
+            if let Some(opened) = self.open.take() {
+                return Some(Told::Open(opened));
+            }
+            if self.is_moved {
+                self.is_moved = false;
+                return Some(Told::Prefer { priority: self.urgency.0, order: self.urgency.1 });
+            }
+            if let Some(news) = self.news.take() {
+                return Some(Told::News(news));
+            }
+            if let Some(code) = self.stop.take() {
+                return Some(Told::Stop(code));
+            }
         }
         if let Some(pipe) = self.role.pipe_mut() {
             match pipe.tell() {

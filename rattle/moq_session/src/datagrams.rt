@@ -1,0 +1,408 @@
+//! Tracks of datagrams: which ones the peer gets, and where those go that it sends.
+//!
+//! [`Session::feed`] is the only step that opens, reads or ends a track, so the others don't need the tracks.
+
+use crate::session::{CONTROLS, Session};
+use crate::stream::{Held, News, Notice, Role, Stream, is_permitted};
+use lite_parts::read;
+use lite_parts::talk::Once;
+use moq_coding::{Identity, Path, SessionError, StreamError};
+use moq_lite::route::NodeName;
+use moq_lite::{Datagram, Datagrams as Asked, DatagramsInfo, DatagramsUpdate, Kind, Listed};
+use session_control::access::Permit;
+use session_datagrams::Sending;
+use session_datagrams::body::{self, Body};
+use session_datagrams::serve::{Served, Serving};
+use session_datagrams::take::{Taking, Wants};
+use session_parts::pipe::Pipe;
+use session_tracks::subscribe::Outcome;
+use session_tracks::wire::VERSION;
+use track_datagrams::tracks::Datagrams;
+use track_engine::engine::Engine;
+use track_ledger::table::Id;
+
+/// The number of a Datagrams Stream.
+pub(crate) const DATAGRAMS: u64 = 9;
+
+/// The datagram that the driver takes now: on which stream its subscription is, and the ID of that.
+#[derive(Clone, Copy)]
+pub struct Leaving {
+    stream: Id,
+    subscribe: u64,
+}
+
+/// What all subscriptions to tracks of datagrams share.
+#[derive(Drop)]
+pub struct Feeds {
+    /// The largest datagram that the transport takes. None if that is 0.
+    most: usize,
+    /// Some stream has to go on with its track.
+    pub(crate) is_due: bool,
+    /// Some subscription may have a datagram, and the driver wasn't told.
+    is_ready: bool,
+    turn: u64,
+    body: Body,
+    leaving: Option<Leaving>,
+    ghost told: { (it : _) → leaving ≡ Some it → specs.Tells body.bytes it.subscribe },
+}
+
+impl Feeds {
+    pub fn new() -> Feeds {
+        Feeds { most: 0, is_due: false, is_ready: false, turn: 1, body: Body::new(), leaving: None }
+    }
+}
+
+impl Session {
+    // ---- What goes to the peer
+
+    /// The largest datagram that the transport takes now, or 0 if it has none.
+    pub fn set_datagram_max(&mut self, most: usize) {
+        self.feeds.most = most;
+    }
+
+    /// Whether a live subscription of the peer's has this ID already.
+    pub(crate) fn is_used(&self, subscribe: u64) -> bool {
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let is_its = match self.streams.get(id) {
+                Some(stream) => match &stream.role {
+                    Role::Publication(it, _) => it.id == subscribe,
+                    Role::DatagramsOut(it, _) => it.id() == subscribe,
+                    _ => false,
+                },
+                None => false,
+            };
+            if is_its {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The offered track of datagrams that a request names, if the peer may have it.
+    fn find_datagrams(
+        &self, path: &Path, identity: Option<&Identity>, node: Option<NodeName>, name: &str,
+    ) -> Result<(Id, DatagramsInfo, u64, Permit), StreamError> {
+        let (shelf, permit) = self.shelf(path, identity, node)?;
+        match shelf.find(Kind::Datagrams, name) {
+            Some(it) => match (it.track, it.info) {
+                (Some(track), Listed::Datagrams(info)) => Ok((track, info, shelf.number(), permit)),
+                _ => Err(StreamError::NotFound),
+            },
+            None => Err(StreamError::NotFound),
+        }
+    }
+
+    /// Reads a DATAGRAMS.
+    pub(crate) fn hear_datagrams(&mut self, id: Id) -> Result<bool, SessionError> {
+        let Some(stream) = self.streams.get(id) else { return Ok(false) };
+        let read: Option<(Asked<'_>, usize)> = read::next(&stream.inbox, VERSION)?;
+        let Some((msg, count)) = read else { return Ok(false) };
+        if self.is_used(msg.id) {
+            return Err(SessionError::ProtocolViolation);
+        }
+        let found = if self.is_leaving {
+            Err(StreamError::GoingAway)
+        } else if self.feeds.most == 0 {
+            // It could never get one.
+            Err(StreamError::NotSupported)
+        } else {
+            self.find_datagrams(&msg.broadcast, msg.identity.as_ref(), msg.node, msg.track)
+        };
+        let (subscribe, priority, broadcast) = (msg.id, msg.priority, msg.broadcast.clone());
+        let Some(stream) = self.streams.get_mut(id) else { return Ok(false) };
+        stream.inbox.skip(count);
+        let (track, info, shelf, permit) = match found {
+            Ok(it) => it,
+            Err(error) => {
+                self.cut(id, error);
+                return Ok(false);
+            }
+        };
+        match stream.role.take() {
+            Role::DatagramsAsked(once) => {
+                let serving = Serving::new(once, subscribe, track, info, priority);
+                stream.role.put(Role::DatagramsOut(serving, Held { broadcast, shelf, refreshes: false, permit: Some(permit) }));
+            }
+            role => stream.role.put(role),
+        }
+        self.streams.touch(id);
+        Ok(true)
+    }
+
+    /// Reads another priority of the peer's.
+    pub(crate) fn hear_datagrams_update(&mut self, id: Id) -> Result<bool, SessionError> {
+        let Some(stream) = self.streams.get_mut(id) else { return Ok(false) };
+        let read: Option<(DatagramsUpdate, usize)> = read::next(&stream.inbox, VERSION)?;
+        let Some((msg, count)) = read else { return Ok(false) };
+        stream.inbox.skip(count);
+        if let Role::DatagramsOut(it, _) = &mut stream.role {
+            it.set_priority(msg.priority);
+            self.streams.touch(id);
+        }
+        Ok(true)
+    }
+
+    /// Has `feed` go on with a stream.
+    pub(crate) fn wake_datagrams(&mut self, id: Id) {
+        if let Some(stream) = self.streams.get_mut(id) {
+            if let Role::DatagramsOut(it, _) = &mut stream.role {
+                it.wake();
+            }
+        }
+        self.feeds.is_due = true;
+    }
+
+    /// Goes on with the tracks: starts and ends readers, and ends the tracks of subscriptions that are over. It comes before
+    /// `next`, so a track has ended once the application hears why. False if there was nothing to do.
+    #[inline]
+    pub fn feed(&mut self, all: &mut Datagrams) -> bool {
+        if !self.feeds.is_due {
+            return false;
+        }
+        self.feeds.is_due = false;
+        self.feed_all(all);
+        true
+    }
+
+    #[inline(never)]
+    fn feed_all(&mut self, all: &mut Datagrams) {
+        let is_closing = self.is_closed || self.closing.is_some();
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let Some(stream) = self.streams.get_mut(id) else { continue };
+            match &mut stream.role {
+                Role::DatagramsOut(it, _) if is_closing => it.close(all),
+                Role::DatagramsIn(it) if is_closing => it.close(all),
+                Role::DatagramsOut(it, _) if it.is_due() => {
+                    if !it.pump(all) {
+                        self.cut(id, StreamError::NotFound);
+                    } else if it.is_ready() {
+                        self.feeds.is_ready = true;
+                    } else {
+                        // It has something to say, or is over.
+                        self.streams.mark(id);
+                    }
+                }
+                Role::DatagramsIn(it) => {
+                    if stream.news.is_some() {
+                        // The application hears that first.
+                        self.streams.touch(id);
+                    } else if let Some(outcome) = it.pump(all) {
+                        stream.news = Some(News::Done(outcome));
+                        self.streams.mark(id);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Whether the driver should ask for datagrams, which it hears once.
+    #[inline]
+    pub fn has_datagrams(&mut self) -> bool {
+        if !self.feeds.is_ready {
+            return false;
+        }
+        self.feeds.is_ready = false;
+        true
+    }
+
+    /// The subscription whose turn it is: of those with the highest priority, the one that waits for longest. The publisher's
+    /// priority only counts between equal ones of the subscriber's.
+    fn urgent(&self) -> Option<Id> {
+        let mut first: Option<(Id, (i8, i8), u64)> = None;
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let Some(stream) = self.streams.get(id) else { continue };
+            let Role::DatagramsOut(it, _) = &stream.role else { continue };
+            if !it.is_ready() {
+                continue;
+            }
+            let (priority, turn) = (it.priority(), it.turn());
+            let is_first = match first {
+                Some((_, other, since)) => {
+                    priority.0 > other.0
+                        || priority.0 == other.0 && (priority.1 > other.1 || priority.1 == other.1 && turn < since)
+                }
+                None => true,
+            };
+            if is_first {
+                first = Some((id, priority, turn));
+            }
+        }
+        match first {
+            Some((id, _, _)) => Some(id),
+            None => None,
+        }
+    }
+
+    /// Takes the next datagram for the driver, which `datagram` then gives. One that is too large is dropped.
+    pub fn next_datagram(&mut self, all: &mut Datagrams) -> Sending {
+        self.feeds.leaving = None;
+        if self.is_closed || self.closing.is_some() {
+            return Sending::Idle;
+        }
+        let Some(id) = self.urgent() else { return Sending::Idle };
+        let waker = self.streams.waker(id);
+        let Some(stream) = self.streams.get_mut(id) else { return Sending::Idle };
+        let Role::DatagramsOut(it, _) = &mut stream.role else { return Sending::Idle };
+        let turn = self.feeds.turn;
+        match it.next(all, waker, turn, &mut self.feeds.body, self.feeds.most) {
+            Served::Datagram => {
+                self.feeds.turn = turn.saturating_add(1);
+                self.feeds.leaving = Some(Leaving { stream: id, subscribe: it.id() });
+                return Sending::Ready { priority: it.priority().0 };
+            }
+            Served::Dropped | Served::Wait => {}
+            Served::End => self.streams.touch(id),
+            Served::Failed => self.cut(id, StreamError::Internal),
+        }
+        Sending::Busy
+    }
+
+    /// The bytes of the datagram that `next_datagram` took. None if something ended its subscription or its rights since then.
+    pub fn datagram(&self) -> &[u8]
+        ensures leaves { 0 < length result.now → specs.Leaves self.now result.now }
+        ensures short { length result.now ≤ 1200 }
+    {
+        let Some(leaving) = self.feeds.leaving else { return &[] };
+        if self.is_closed || self.closing.is_some() {
+            return &[];
+        }
+        let Some(stream) = self.streams.get(leaving.stream) else { return &[] };
+        let Role::DatagramsOut(it, held) = &stream.role else { return &[] };
+        if !it.is_live() || it.id() != leaving.subscribe || !is_permitted(held.permit, &self.access) {
+            return &[];
+        }
+        self.feeds.body.bytes()
+    }
+
+    // ---- What comes from it
+
+    /// Subscribes to a track of datagrams, which go to `track`. `None` if there are too many streams, the names can't be sent, or
+    /// the transport has no datagrams.
+    pub fn open_datagrams(
+        &mut self, engine: &mut Engine, broadcast: Path, identity: Option<Identity>, name: &str, priority: i8, track: Id,
+    ) -> Option<Id> {
+        if self.is_closed || self.feeds.most == 0 {
+            return None;
+        }
+        let id = self.subscribe;
+        let next = id.checked_add(1)?;
+        let mut wants = Wants::new(Pipe::new());
+        if !wants.ask(DATAGRAMS, &Asked { id, broadcast, identity, node: None, track: name, priority }, VERSION) {
+            wants.into_pipe().abandon(0);
+            return None;
+        }
+        let stream = self.add(engine, Stream::ours(Role::DatagramsIn(Taking::new(wants, id, track)), CONTROLS))?;
+        self.subscribe = next;
+        self.subscriptions.insert(id, stream);
+        Some(stream)
+    }
+
+    /// Asks for another priority. False if the subscription is over, or has no room to say so.
+    pub fn update_datagrams(&mut self, id: Id, priority: i8) -> bool {
+        let is_said = match self.taking(id) {
+            Some(it) => it.update(priority),
+            None => false,
+        };
+        self.streams.touch(id);
+        is_said
+    }
+
+    fn taking(&mut self, id: Id) -> Option<&mut Taking>
+        ensures keeps { specs.Keeps self.old self.new }
+    {
+        match &mut self.streams.get_mut(id)?.role {
+            Role::DatagramsIn(it) => Some(it),
+            _ => None,
+        }
+    }
+
+    /// What the peer said of a track, once it did.
+    pub fn datagrams_info(&self, id: Id) -> Option<DatagramsInfo> {
+        match &self.streams.get(id)?.role {
+            Role::DatagramsIn(it) => it.info(),
+            _ => None,
+        }
+    }
+
+    /// Reads a DATAGRAMS_INFO. Nothing may follow it.
+    pub(crate) fn hear_datagrams_info(&mut self, id: Id) -> Result<bool, SessionError> {
+        let Some(stream) = self.streams.get_mut(id) else { return Ok(false) };
+        let read: Option<(DatagramsInfo, usize)> = read::next(&stream.inbox, VERSION)?;
+        let Some((msg, count)) = read else { return Ok(false) };
+        stream.inbox.skip(count);
+        if let Role::DatagramsIn(it) = &mut stream.role {
+            if !it.hear(msg) {
+                return Err(SessionError::ProtocolViolation);
+            }
+            stream.news = Some(News::Heard(Notice::DatagramsInfo));
+        }
+        Ok(true)
+    }
+
+    /// Where a datagram goes that the transport gave, and on which stream its subscription is. `None` for one to drop: it is
+    /// too large or no datagram of a track, or nobody waits for it.
+    fn aim<'a>(&self, bytes: &'a [u8]) -> Option<(Id, Id, Datagram<'a>)>
+        ensures {
+            (id : _) (track : _) (it : _) → result ≡ Some (id, track, it)
+            → (length bytes.now ≤ 1200) × specs.Accepts (specs.value_at self.now.streams.table.places id)
+        }
+    {
+        let it = body::read(bytes)?;
+        let id = *self.subscriptions.get(&it.subscribe)?;
+        let track = match &self.streams.get(id)?.role {
+            Role::DatagramsIn(taking) => taking.track(it.timestamp)?,
+            _ => return None,
+        };
+        Some((id, track, it))
+    }
+
+    /// The transport gave a datagram.
+    pub fn recv_datagram(&self, all: &mut Datagrams, bytes: &[u8]) {
+        if self.is_closed {
+            return;
+        }
+        if let Some((_, track, it)) = self.aim(bytes) {
+            all.write(track, it.timestamp, it.payload);
+        }
+    }
+
+    // ---- The end
+
+    /// The peer ended its half of a stream.
+    pub(crate) fn end_datagrams(&mut self, engine: &mut Engine, id: Id, is_whole: bool) {
+        let Some(stream) = self.streams.get_mut(id) else { return };
+        match &mut stream.role {
+            Role::DatagramsOut(it, _) => {
+                if !is_whole || !it.leave() {
+                    self.cut(id, StreamError::Cancel);
+                }
+            }
+            Role::DatagramsIn(it) => {
+                let outcome = if is_whole && it.info().is_some() {
+                    Outcome::Complete
+                } else {
+                    Outcome::Refused(StreamError::MalformedTrack.to_code())
+                };
+                self.conclude(engine, id, outcome);
+            }
+            _ => {}
+        }
+    }
+
+    /// Ends one of our subscriptions, and gives its Subscribe ID if it wasn't over. `feed` tells its track and the application.
+    pub(crate) fn conclude_datagrams(&mut self, id: Id, outcome: Outcome) -> Option<u64>
+        ensures keeps { specs.Keeps self.old self.new }
+    {
+        let name = self.taking(id)?.conclude(outcome)?;
+        if outcome != Outcome::Complete {
+            self.cut(id, StreamError::Cancel);
+        }
+        self.streams.touch(id);
+        self.feeds.is_due = true;
+        Some(name)
+    }
+}

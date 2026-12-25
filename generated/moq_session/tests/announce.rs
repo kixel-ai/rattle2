@@ -794,6 +794,7 @@ fn a_minted_identity_stays_so() {
         assert_eq!(identity.as_str(), "one");
         [&[3][..], b"one", &[u8::from(identity.is_minted())]].concat()
     };
+    let mut feeds = Vec::new();
     for (identity, name) in identities.iter().zip(["v", "w"]) {
         // A copy is the same.
         let identity = &identity.copy();
@@ -807,10 +808,12 @@ fn a_minted_identity_stays_so() {
         assert!(peer.end.announce("b", identity, 1));
         let said = peer.read();
         assert!(said.windows(5).any(|it| it == wanted), "{said:?}");
+        let feed = peer.end.open_datagrams().unwrap();
         assert!(
             peer.end
-                .publish_datagrams("b", identity, name, 0, Some(1000))
+                .publish_datagrams("b", identity, name, 0, Some(1000), feed)
         );
+        feeds.push(feed);
         assert!(peer.end.set_complete("b", identity, false));
     }
     // The peer asks for each of ours.
@@ -824,13 +827,8 @@ fn a_minted_identity_stays_so() {
         assert_eq!((said[0], &said[2..5]), (0, &[1, 1, name.as_bytes()[0]][..]));
     }
     // Neither takes away what the other has.
-    assert!(
-        !peer
-            .end
-            .unpublish_datagrams("b", &identities[0], "w", false)
-    );
-    for (identity, name) in identities.iter().zip(["v", "w"]) {
-        assert!(peer.end.unpublish_datagrams("b", identity, name, false));
+    for (identity, feed) in identities.iter().zip(feeds) {
+        peer.end.unpublish_datagrams(feed);
         assert!(peer.end.unannounce("b", identity));
         assert!(!peer.end.set_complete("b", identity, true), "it is over");
     }

@@ -1,0 +1,72 @@
+//! A datagram as the transport has it.
+
+use moq_coding::coding::{Decoder, Encoder, Form};
+use moq_coding::{Timescale, Timestamp};
+use moq_lite::Datagram;
+use session_tracks::wire::VERSION;
+
+/// The most bytes of one, with its head. Neither side takes a larger one, whatever the transport has room for.
+pub const BODY_MAX: usize = 1200;
+
+/// Whether a datagram may have this time. That of a track with units is below 2^61, as in `moq-net`, and any other is only a name.
+pub fn is_time(time: u64, timescale: Option<Timescale>) -> bool {
+    match timescale {
+        Some(it) => Timestamp::new(time, it).is_ok(),
+        None => true,
+    }
+}
+
+/// The last one that was written, whose room the next one gets.
+#[derive(Drop)]
+pub struct Body {
+    bytes: Vec<u8>,
+    ghost fits: { length bytes ≤ types.body-BODY_MAX },
+}
+
+impl Body {
+    pub fn new() -> Body {
+        Body { bytes: Vec::new() }
+    }
+
+    pub fn bytes(&self) -> &[u8]
+        ensures { (result.now ≡ self.now.bytes) × (length result.now ≤ types.body-BODY_MAX) }
+    {
+        self.bytes.as_slice()
+    }
+
+    /// Writes a datagram of a subscription, which copies its payload. False if it has more than `most` bytes or [`BODY_MAX`],
+    /// and then there is none.
+    pub fn write(&mut self, subscribe: u64, timestamp: u64, payload: &[u8], most: usize) -> bool
+        ensures fits { result ≡ true → length self.new.bytes ≤ most }
+        ensures says { result ≡ true → specs.Says self.new.bytes subscribe timestamp payload.now }
+        ensures tells { result ≡ true → specs.Tells self.new.bytes subscribe }
+    {
+        let most = most.min(BODY_MAX);
+        let mut bytes = std::mem::take(&mut self.bytes);
+        bytes.clear();
+        if payload.len() > most {
+            self.bytes = bytes;
+            return false;
+        }
+        let mut w = Encoder::new(bytes, Form::LeadingOnes);
+        let is_written = Datagram { subscribe, sequence: None, timestamp, payload }.encode(&mut w, VERSION).is_ok();
+        let mut bytes = w.finish();
+        let is_kept = is_written && bytes.len() <= most;
+        if !is_kept {
+            bytes.clear();
+        }
+        self.bytes = bytes;
+        is_kept
+    }
+}
+
+/// Reads one. `None` for one that is too large, of an unknown type or cut short, which its receiver drops without a word.
+pub fn read(bytes: &[u8]) -> Option<Datagram<'_>>
+    ensures { result ≢ None → length bytes.now ≤ types.body-BODY_MAX }
+{
+    if bytes.len() > BODY_MAX {
+        return None;
+    }
+    let mut r = Decoder::new(bytes, Form::LeadingOnes);
+    Datagram::decode(&mut r, VERSION).ok()
+}

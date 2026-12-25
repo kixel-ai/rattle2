@@ -8,7 +8,7 @@
 // Each function takes the type's sign, and its width where both widths share the function. A type's own takes the path of
 // plain numbers itself where it is hot, small enough for an engine to inline.
 
-import { fail } from "./debug.ts";
+import { DEBUG, fail } from "./debug.ts";
 import { countOnes, reverseBits, swapBytes } from "./small.ts";
 
 /** A 64-bit integer past 2^53 - 1 in magnitude. `lo` is a uint32, and `hi` an int32 if the type is signed, else a uint32. */
@@ -29,6 +29,15 @@ function approx(v: Limbs): number {
 // and one load is several times faster than a shift and an add per limb, and a store of a
 // bigint wraps it into 64 bits as `BigInt.asUintN` does.
 const bridge = /* @__PURE__ */ new DataView(/* @__PURE__ */ new ArrayBuffer(16));
+
+/** A `bigint` as an integer of this type. One that the type doesn't have throws. */
+export function fromBigInt(value: bigint, bits: number, signed: boolean): Wide {
+	return fitsBig(value, bits, signed) ? one(box(value, bits, signed)) : fail(`${value} isn't an integer of ${bits} bits`);
+}
+
+export function toBigInt(value: Wide): bigint {
+	return typeof value === "number" ? BigInt(value) : exact(value);
+}
 
 /** A wide integer's exact value. */
 function exact(v: Limbs): bigint {
@@ -539,6 +548,17 @@ export function min(a: Wide, b: Wide): Wide {
 
 export function max(a: Wide, b: Wide): Wide {
 	return lt(b, a) ? a : b;
+}
+
+/** One that mir2js found to always be plain, which a debug build checks. */
+export function plain(a: Wide): number {
+	if (DEBUG && !(typeof a === "number" && safe(a))) fail("an integer past 2^53 where none is");
+	return a as number;
+}
+
+/** The length of a block, or of a part of one. No block has more than 2^48 slots, and no limbs are less than a number. */
+export function length(a: Wide): number {
+	return (a as number) <= 281474976710656 ? (a as number) : fail("a length past 2^48");
 }
 
 /** One that Rattle proved to fit in 32 bits, which has no limbs. */

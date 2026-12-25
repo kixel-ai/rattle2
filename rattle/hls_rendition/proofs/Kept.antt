@@ -1,0 +1,70 @@
+-- What a recording may read of one track, from one call to the next.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.hls_rendition.specs use Each, IsFrom, IsOneOf, IsStill, Pushed, Reads, all_of, drop, length
+from Rattle.hls_window.specs use GoesOn, Pushes, Sits
+from Rattle.hls_window.specs.Lemmas.Kept use each-back, each-one, goes-on-same, goes-on-then, one-back, one-front
+from Rattle.hls_window.types use Live, listing-Row as Row, window-Window as Window
+from RattleGenerated.Prelude use List, [], inl, inr, min, refl, ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from native.List use drop-drop, length-append, length-drop
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub reads-same : (start : ℕ) (it : Window) → Reads start it it
+reads-same start it = (goes-on-same it, λ _ one. inl one)
+
+pub reads-still : (start : ℕ) {old new : Window} → IsStill old new → Reads start old new
+reads-still start {old} {new} same = subst (Reads start old) (sym same) (reads-same start old)
+
+pub reads-then : (start : ℕ) (one two three : Window) → Reads start one two → Reads start two three → Reads start one three
+reads-then start one two three (goes, more) (goes', more') = (goes-on-then {one = one} {two = two} {three = three} goes goes', λ row is. elim (more' row is) [
+  | inl was ↦ more row was
+  | inr late ↦ inr late
+])
+
+none-of : (retained rows : List Row) → retained ≡ [] → rows ≡ [] → (row : Row) → IsOneOf row (retained ++ rows) → ⊥
+none-of [] [] _ _ row never = never
+none-of (_ ∷ _) rows none _ row _ = cc (none)
+none-of [] (_ ∷ _) _ none row _ = cc (none)
+
+-- The timeline started anew.
+pub reads-anew : (start : ℕ) (old new : Window) → Sits new.retained new.rows new.lost_before new.media.count → new.rows ≡ []
+    → new.resets ≡ min (old.resets + 1) 18446744073709551615 → old.resets ≤ new.resets → Reads start old new
+reads-anew start old new (_, _, empty, _) none raised more = (
+    (more, λ same fits. absurd (omega (same, fits, raised))),
+    λ row one. absurd (none-of new.retained new.rows (empty none).0 none row one)
+  )
+
+pub reads-pushed : (start : ℕ) (old new : Window) (rows : List Row) → Pushed old rows new → Each (IsFrom start) rows → Reads start old new
+reads-pushed start old new rows (_, _, _, _, _, goes, more) from = (goes, λ row is. elim (more row is) [
+  | inl was ↦ inl was
+  | inr one ↦ inr (each-one rows row from one).0
+])
+
+-- ---- The rows of one call
+
+drop-more : (count : ℕ) (rows more : List Row) → count ≤ length rows → drop count (rows ++ more) ≡ drop count rows ++ more
+drop-more zero rows more _ = refl
+drop-more (suc count) [] more few = absurd (omega few)
+drop-more (suc count) (row ∷ rows) more few = drop-more count rows more (omega few)
+
+pub pushed-none : (old : Window) → old.phase ≡ Live → length old.rows ≤ 256 → Pushed old [] old
+pushed-none old live few = (live, few, 0, omega, sym (append-nil old.rows), goes-on-same old, λ _ one. inl one)
+
+pub pushed-row : (old now new : Window) (done : List Row) (row : Row) → Pushed old done now → Pushes now row new
+    → Pushed old (done ++ [ row ]) new
+pushed-row old now new done row (_, _, count, few, rows, goes, more) (live, count', less, is, small, goes', more') = (
+    live,
+    small,
+    count + count',
+    omega (few, less, ap length rows, length-drop count (old.rows ++ done), length-append old.rows done,
+        length-append old.rows (done ++ [ row ]), length-append done [ row ]),
+    is ∙ ap (λ rows. drop count' (rows ++ [ row ])) rows
+        ∙ ap (drop count') (sym (drop-more count (old.rows ++ done) [ row ] few) ∙ ap (drop count) (append_assoc old.rows done [ row ]))
+        ∙ drop-drop count' count (old.rows ++ (done ++ [ row ]))
+        ∙ ap (λ count. drop count (old.rows ++ (done ++ [ row ]))) {x = count + count'} {y = count + count'} refl,
+    goes-on-then {one = old} {two = now} {three = new} goes goes',
+    λ it is. elim (more' it is) [
+      | inl was ↦ elim (more it was) [ inl was ↦ inl was | inr one ↦ inr (one-front done [ row ] it one) ]
+      | inr same ↦ inr (one-back done [ row ] it (inl same))
+    ]
+  )

@@ -7,6 +7,9 @@ use kixel_net::{Identity as Name, Prefix, Prefixes};
 use moq_coding::SessionError;
 use moq_lite::ProbeLevel;
 use session_control::access::Rights as Held;
+pub use session_datagrams::{DatagramReader, DatagramTrack, Sending};
+use track_datagrams::held::Limits as Kept;
+use track_datagrams::tracks::{Datagrams, Got, Sent};
 pub use session_edge::{Group, Limits, Reader, Step, Stream, Track};
 use session_streams::streams::STREAMS_MAX;
 use session_tracks::group_out::GROUPS_MAX;
@@ -17,7 +20,7 @@ use kixel_node::node::Filing;
 use kixel_route::{Attr, Broadcast, Change, Claim, NodeName};
 use moq_coding::{NodeId, Order, Path};
 use moq_coding::Timescale;
-use moq_lite::{Anchor, Compression, DatagramsInfo, Kind as Sort, Listed as Offered, Position, Range, Refresh, TrackInfo};
+use moq_lite::{Anchor, Compression, DatagramsInfo as Said, Kind as Sort, Listed as Offered, Position, Range, Refresh, TrackInfo};
 use track_engine::config::Config as Slabs;
 use track_engine::engine::{Engine, Event as Told, Taken};
 pub use session_asks::Announced;
@@ -200,6 +203,10 @@ pub enum Event {
     Target(Stream),
     /// It said more of the tracks of a broadcast; see `listed`.
     Listed(Stream),
+    /// It said what a track of datagrams is, which come from now on; see `datagrams_info`.
+    DatagramsInfo(Stream),
+    /// There may be datagrams to send. Call `next_datagram` until it is idle, and then go on with `next`, as streams may have ended.
+    Datagrams,
     /// Close the connection with this code. All of its subscriptions are over.
     Close(u32),
     /// Something was done. Ask again.
@@ -360,9 +367,53 @@ pub enum Listed {
     Refused(u32),
 }
 
+/// What became of a datagram that was written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    /// Its track keeps it for those that read it now.
+    Held,
+    /// Nobody reads the track, so it is gone.
+    Unread,
+    /// The endpoint has no room for it.
+    NoRoom,
+    /// The track ended, or no datagram has so many bytes.
+    Refused,
+}
+
+/// What a reader of datagrams finds next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Found {
+    /// Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
+    Wait,
+    /// One with this time, which `datagram_bytes` gives until the next call.
+    Datagram { time: u64, len: u32 },
+    /// The track ended, and that was all of it.
+    End,
+    /// The track is gone, or the reader is.
+    Failed,
+}
+
+/// What a publisher says of a track of datagrams.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct DatagramsInfo {
+    /// Which of its tracks goes first, if their subscribers don't say. Higher goes first.
+    pub priority: i8,
+    /// Units per second of their times, if they have any.
+    pub timescale: Option<u64>,
+}
+
+/// What a track of datagrams keeps for a reader that is behind, as in `moq-net`: so many bytes with 64 more for each, and each
+/// for 20 ms.
+const KEPT: Kept = Kept { bytes: 212_992, cost: 64, age: 20 };
+
+/// All tracks of datagrams together keep so many bytes at most, in slabs that are only there once they are needed.
+const DATAGRAM_SLAB: u32 = 65_536;
+const DATAGRAM_SLABS: u32 = 256;
+
 struct Both {
     session: Session,
     engine: Engine,
+    datagrams: Datagrams,
     node: Node,
     most: Most,
 }
@@ -383,10 +434,11 @@ impl Drop for Endpoint {
     fn drop(&mut self) {
         if self.is_open {
             self.is_open = false;
-            let Both { session, engine, node: _, most: _ } = self.slot.take();
+            let Both { session, engine, datagrams, node: _, most: _ } = self.slot.take();
             let mut engine = engine;
             session.close(&mut engine);
             engine.close();
+            datagrams.close();
         }
     }
 }
@@ -443,7 +495,8 @@ impl Endpoint {
             link: Link { forwards: origin.forwards, cost, limits: Caps { claims: origin.claims, bytes: origin.bytes } },
         };
         let session = Session::new(&mut engine, &node, Instant::ZERO, 1, options);
-        let [slot] = slot::from_array([Both { session, engine, node, most: Most { tracks: origin.tracks, bytes: origin.names } }]);
+        let datagrams = Datagrams::new(KEPT, DATAGRAM_SLAB, DATAGRAM_SLABS);
+        let [slot] = slot::from_array([Both { session, engine, datagrams, node, most: Most { tracks: origin.tracks, bytes: origin.names } }]);
         Endpoint { slot, is_open: true, woken: Vec::new(), last: None }
     }
 
@@ -505,10 +558,12 @@ impl Endpoint {
         it.session.wrote(&mut it.engine, stream.id(), count);
     }
 
-    /// The time, in milliseconds since some start. It never goes back.
+    /// The time, in milliseconds since some start. It never goes back. Whatever is written counts from the last one, so say it
+    /// before that: a datagram is only worth 20 ms.
     pub fn advance(&mut self, now: u64) {
         let Some(it) = self.it_mut() else { return };
         it.engine.advance(now / 100);
+        it.datagrams.advance(now);
         let now = at(now);
         it.session.advance(&mut it.engine, now);
         it.node.clock(now);
@@ -556,9 +611,23 @@ impl Endpoint {
         if it.session.route(&mut it.node) {
             return Event::Busy;
         }
+        if it.session.feed(&mut it.datagrams) {
+            return Event::Busy;
+        }
         match it.session.next(&mut it.engine) {
             Next::Busy => Event::Busy,
-            Next::Idle => Event::Idle,
+            // Datagrams come after all that the streams have to say.
+            Next::Idle => match it.datagrams.pop_woken() {
+                Some(waker) => {
+                    if waker < 0x1_0000_0000 {
+                        self.woken.push(waker);
+                    } else {
+                        it.session.woken(waker);
+                    }
+                    Event::Busy
+                }
+                None => if it.session.has_datagrams() { Event::Datagrams } else { Event::Idle },
+            },
             Next::Do(action) => match action {
                 Action::Open { stream, is_bidi, priority, order } => Event::Open { stream: Stream::new(stream), is_bidi, priority, order },
                 Action::Prefer { stream, priority, order } => Event::Priority { stream: Stream::new(stream), priority, order },
@@ -579,6 +648,7 @@ impl Endpoint {
                     Notice::Estimate => Event::Estimate(Stream::new(it)),
                     Notice::Target => Event::Target(Stream::new(it)),
                     Notice::Listed => Event::Listed(Stream::new(it)),
+                    Notice::DatagramsInfo => Event::DatagramsInfo(Stream::new(it)),
                 },
                 Action::Verdict(number) => match it.session.denied(number) {
                     Some(code) => Event::Denied(Token(number), code),
@@ -600,6 +670,36 @@ impl Endpoint {
         it.session.is_quiet()
     }
 
+    /// The largest datagram that the transport takes now, or 0 if it has none, as over QMux. It is 0 until this is called, and
+    /// then nobody can subscribe to a track of datagrams.
+    pub fn set_datagram_max(&mut self, bytes: usize) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.set_datagram_max(bytes);
+    }
+
+    /// The transport gave a datagram. One that nobody waits for is dropped without a word: it has more than 1,200 bytes, its type is
+    /// unknown, or its subscription is over or has no DATAGRAMS_INFO yet. So give those that are there after the bytes of the
+    /// streams, but before `fin`.
+    pub fn recv_datagram(&mut self, bytes: &[u8]) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.recv_datagram(&mut it.datagrams, bytes);
+    }
+
+    /// Takes the next datagram to send, the most urgent first, after [`Event::Datagrams`]. If the transport has no room for it
+    /// now, drop it.
+    #[inline]
+    pub fn next_datagram(&mut self) -> Sending {
+        let Some(it) = self.it_mut() else { return Sending::Idle };
+        it.session.next_datagram(&mut it.datagrams)
+    }
+
+    /// The bytes of the datagram that `next_datagram` took, until the next call of anything else. They are no copy.
+    #[inline]
+    pub fn datagram(&self) -> &[u8] {
+        let Some(it) = self.it() else { return &[] };
+        it.session.datagram()
+    }
+
     // ---- The tracks that it publishes and subscribes to
 
     /// Offers a track of a broadcast to the peer. False if the path isn't one, the broadcast has a track of that name or 256
@@ -613,9 +713,11 @@ impl Endpoint {
         self.offer(path, identity, name, Offered::Track(info), Some(track.id()))
     }
 
-    /// Lists a track of datagrams, with its priority and the units per second of their times if they have any. Nobody can get
-    /// its datagrams from this side yet. False as for `publish`.
-    pub fn publish_datagrams(&mut self, path: &str, identity: &Identity, name: &str, priority: i8, timescale: Option<u64>) -> bool {
+    /// Offers a track of datagrams of a broadcast to the peer, with its priority and the units per second of their times if they
+    /// have any. False as for `publish`. A track of groups may have the same name.
+    pub fn publish_datagrams(
+        &mut self, path: &str, identity: &Identity, name: &str, priority: i8, timescale: Option<u64>, track: DatagramTrack,
+    ) -> bool {
         let timescale = match timescale {
             Some(it) => match Timescale::new(it) {
                 Ok(it) => Some(it),
@@ -623,7 +725,7 @@ impl Endpoint {
             },
             None => None,
         };
-        self.offer(path, identity, name, Offered::Datagrams(DatagramsInfo { priority, timescale }), None)
+        self.offer(path, identity, name, Offered::Datagrams(Said { priority, timescale }), Some(track.id()))
     }
 
     fn offer(&mut self, path: &str, identity: &Identity, name: &str, info: Offered, track: Option<Id>) -> bool {
@@ -632,11 +734,10 @@ impl Endpoint {
         it.session.publish(&path, &identity.0, name, info, track)
     }
 
-    /// Lists it no more, as it finished or for another reason. False if it wasn't listed.
-    pub fn unpublish_datagrams(&mut self, path: &str, identity: &Identity, name: &str, is_finished: bool) -> bool {
-        let Ok(path) = Path::new(path) else { return false };
-        let Some(it) = self.it_mut() else { return false };
-        it.session.unpublish_datagrams(&path, &identity.0, name, is_finished)
+    /// Offers it no more. The peer's subscriptions go on until it ends.
+    pub fn unpublish_datagrams(&mut self, track: DatagramTrack) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.unpublish_datagrams(track.id(), false);
     }
 
     /// Says whether the tracks that are offered are all that a broadcast has, as they are until this says otherwise. One that
@@ -716,13 +817,37 @@ impl Endpoint {
         Some(Stream::new(it.session.open(&mut it.engine, path, pin(identity), name, range, track.id())?))
     }
 
+    /// Subscribes to a track of datagrams, which go to `track` from the peer's answer on. The track ends with the subscription,
+    /// whose end is told as for one of groups. Without an identity, the peer chooses one of that path. `None` if it can't be asked
+    /// for, or the transport has no datagrams.
+    pub fn subscribe_datagrams(
+        &mut self, path: &str, identity: Option<&Identity>, name: &str, priority: i8, track: DatagramTrack,
+    ) -> Option<Stream> {
+        let path = Path::new(path).ok()?;
+        let it = self.it_mut()?;
+        Some(Stream::new(it.session.open_datagrams(&mut it.engine, path, pin(identity), name, priority, track.id())?))
+    }
+
+    /// Changes the priority of a subscription to datagrams. False if it is over, or has no room to say so.
+    pub fn update_datagrams(&mut self, stream: Stream, priority: i8) -> bool {
+        let Some(it) = self.it_mut() else { return false };
+        it.session.update_datagrams(stream.id(), priority)
+    }
+
+    /// What the peer says of the track of a subscription to datagrams, once it answered and until the subscription's end was
+    /// told.
+    pub fn datagrams_info(&self, stream: Stream) -> Option<DatagramsInfo> {
+        let Said { priority, timescale } = self.it()?.session.datagrams_info(stream.id())?;
+        Some(DatagramsInfo { priority, timescale: units(timescale) })
+    }
+
     /// Changes a subscription's priority and end. False if it is over, or has no room to say so.
     pub fn update(&mut self, stream: Stream, priority: i8, end: Option<u64>) -> bool {
         let Some(it) = self.it_mut() else { return false };
         it.session.update(stream.id(), priority, end)
     }
 
-    /// Ends a subscription.
+    /// Ends a subscription, of either kind.
     pub fn unsubscribe(&mut self, stream: Stream) {
         let Some(it) = self.it_mut() else { return };
         it.session.unsubscribe(&mut it.engine, stream.id());
@@ -1019,6 +1144,68 @@ impl Endpoint {
     #[inline]
     pub fn chunk(&self, reader: Reader) -> Option<&[u8]> {
         self.it()?.engine.bytes(reader.id())
+    }
+
+    // ---- The tracks of datagrams
+
+    pub fn open_datagrams(&mut self) -> Option<DatagramTrack> {
+        Some(DatagramTrack::new(self.it_mut()?.datagrams.open_track()?))
+    }
+
+    /// Gives a datagram to those that read its track now, which copies it. `time` is in the units that the track was offered
+    /// with, and below 2^61 if there are any. A peer's subscription drops one that is too late for that, that is too large for the
+    /// transport, or that has more than 1,200 bytes with the up to 19 before its payload.
+    pub fn write_datagram(&mut self, track: DatagramTrack, time: u64, bytes: &[u8]) -> Written {
+        let Some(it) = self.it_mut() else { return Written::Refused };
+        match it.datagrams.write(track.id(), time, bytes) {
+            Sent::Held => Written::Held,
+            Sent::Unread => Written::Unread,
+            Sent::NoRoom => Written::NoRoom,
+            Sent::Refused => Written::Refused,
+        }
+    }
+
+    /// Nothing more comes in a track, which is offered no more. Those that read it get the rest, and it is gone after the last of
+    /// them.
+    pub fn finish_datagrams(&mut self, track: DatagramTrack) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.unpublish_datagrams(track.id(), true);
+        it.datagrams.finish(track.id());
+    }
+
+    /// Ends a track at once, for a failure, and offers it no more.
+    pub fn abort_datagrams(&mut self, track: DatagramTrack) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.unpublish_datagrams(track.id(), false);
+        it.datagrams.abort(track.id());
+    }
+
+    /// Reads what comes in a track from now on. `None` if it ended.
+    pub fn read_datagrams(&mut self, track: DatagramTrack) -> Option<DatagramReader> {
+        Some(DatagramReader::new(self.it_mut()?.datagrams.open_reader(track.id(), None)?))
+    }
+
+    /// Takes a reader's next datagram. After `Wait`, `waker` comes out of `pop_woken` when it has to be called again.
+    #[inline]
+    pub fn poll_datagram(&mut self, reader: DatagramReader, waker: u32) -> Found {
+        let Some(it) = self.it_mut() else { return Found::Failed };
+        match it.datagrams.poll(reader.id(), waker as u64) {
+            Got::Wait(_) => Found::Wait,
+            Got::Datagram { time, len } => Found::Datagram { time, len },
+            Got::End => Found::End,
+            Got::Failed => Found::Failed,
+        }
+    }
+
+    /// The payload of the datagram that `poll_datagram` gave last.
+    #[inline]
+    pub fn datagram_bytes(&self, reader: DatagramReader) -> Option<&[u8]> {
+        self.it()?.datagrams.bytes(reader.id())
+    }
+
+    pub fn close_datagram_reader(&mut self, reader: DatagramReader) {
+        let Some(it) = self.it_mut() else { return };
+        it.datagrams.close_reader(reader.id());
     }
 
     pub fn pop_woken(&mut self) -> Option<u32> {

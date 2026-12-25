@@ -21,7 +21,7 @@ ghost { use Rattle.session_control.specs as control };
 impl Session {
     // ---- What this side offers
 
-    /// Offers a track of a broadcast, which the engine has if it is one of groups. False if there is one of its kind and name,
+    /// Offers a track of a broadcast, which the engine of its kind has. False if there is one of its kind and name,
     /// there are too many, or its name or what it says of itself can't be sent.
     pub fn publish(&mut self, path: &Path, identity: &Identity, name: &str, info: Listed, track: Option<Id>) -> bool {
         let is_added = self.shelves.add(path, identity, name, info, track);
@@ -37,14 +37,11 @@ impl Session {
         }
     }
 
-    /// The same for a track of datagrams. False if there is none.
-    pub fn unpublish_datagrams(&mut self, path: &Path, identity: &Identity, name: &str, is_finished: bool) -> bool {
-        match self.shelves.remove_named(path, identity, Kind::Datagrams, name, is_finished) {
-            Some(gone) => {
-                self.lose(&gone);
-                true
-            }
-            None => false,
+    /// The same for a track of datagrams, which may have finished.
+    pub fn unpublish_datagrams(&mut self, track: Id, is_finished: bool) {
+        let gone = self.shelves.remove_datagrams(track, is_finished);
+        'gone: for it in gone.iter() {
+            self.lose(it);
         }
     }
 

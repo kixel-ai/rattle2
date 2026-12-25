@@ -1,7 +1,7 @@
 -- What a file says, in terms of its lines, with nothing of how it is read. `lemmas/Means.antt` has it that this is what is read.
 from Prim.Native.Nat use ℕ, ◌^◌, ◌<◌
 from Rattle.snek_file.types use
-    checks-Checked as Checked, entry-Entry as Entry, entry-Foreign as Foreign, entry-Rs as Rs, entry-Wanted as Wanted, root-Pin as Pin,
+    checks-Checked as Checked, entry-Entry as Entry, entry-Foreign as Foreign, entry-Js as Js, entry-Rs as Rs, entry-Wanted as Wanted, root-Pin as Pin,
     root-Root as Root
 from Rattle.snek_tables.specs.Keys use Bytes, Ref, is_hex
 from Rattle.snek_tables.specs.Lemmas.Paths use IsBetween
@@ -60,6 +60,32 @@ CIs lines (Some it) =
     Heads lines (named [ bytes "c", bytes "exports" ]) × KeysAt lines [ bytes "c", bytes "exports" ] it.exports
       × WantedAt lines [ bytes "c" ] it
 
+-- The list of this key in `[js.vec]` has it.
+abbrev pub InVec : List Line → Bytes → Ref → Type 0
+InVec lines key it =
+    (list : List Ref) × Sets lines (named [ bytes "js", bytes "vec" ]) (ref key) (Texts list) × Has it list
+
+-- One of the lists of functions in `[js.vec]` has it.
+abbrev pub JsOfVec : List Line → Ref → Type 0
+JsOfVec lines it =
+    InVec lines (bytes "any") it ⊎ InVec lines (bytes "copy") it ⊎ InVec lines (bytes "other") it
+
+abbrev pub JsIs : List Line → Option Js → Type 0
+JsIs lines None =
+    (¬ Heads lines (named [ bytes "js" ])) × (¬ Heads lines (named [ bytes "js", bytes "exports" ]))
+      × (¬ Heads lines (named [ bytes "js", bytes "vec" ]))
+JsIs lines (Some it) =
+    (Heads lines (named [ bytes "js" ]) ⊎ Heads lines (named [ bytes "js", bytes "exports" ]) ⊎ Heads lines (named [ bytes "js", bytes "vec" ]))
+      × KeysAt lines [ bytes "js", bytes "exports" ] it.exports × ((key : Ref) → Has key it.of_vec ↔ JsOfVec lines key)
+      × TextAt lines [ bytes "js" ] (bytes "calls") it.calls
+
+-- JavaScript has just what Rust has, or something of its own where nothing else is made of the crate.
+abbrev pub JsFits : Entry → Option Js → Type 0
+JsFits _ None = ⊤
+JsFits it (Some js) =
+    ((js.exports ≡ []) × (js.of_vec ≡ []) × (js.calls ≡ None) × (it.rs ≢ None))
+      ⊎ (((js.exports ≢ []) ⊎ (js.of_vec ≢ [])) × (it.rs ≡ None) × (it.c ≡ None) × (it.foreign ≡ None))
+
 -- A file with `[foreign]` can't come to anything that doesn't say so, nor to another list of axioms.
 abbrev pub ForeignIs : List Line → Option Foreign → Type 0
 ForeignIs lines None = ¬ Heads lines (named [ bytes "foreign" ])
@@ -102,10 +128,12 @@ IfBelow (Some path) = LeadsBelow path
 
 abbrev pub CrateIs : List Line → Checked → Type 0
 CrateIs lines it =
-    TextsAt lines [] (bytes "deps") it.entry.deps × RsIs lines it.entry.rs × CIs lines it.entry.c × ForeignIs lines it.entry.foreign
+    TextsAt lines [] (bytes "deps") it.entry.deps × RsIs lines it.entry.rs × CIs lines it.entry.c × JsIs lines it.entry.js
+      × ForeignIs lines it.entry.foreign
       × TextAt lines [ bytes "oracle" ] (bytes "answers") it.entry.answers × KeysAt lines [ bytes "rs", bytes "stand-ins" ] it.stand_ins
       × ((pin : Ref) → Has pin it.pins ↔ NamesPin lines pin)
       × Neither it.entry.rs it.entry.foreign × Neither it.entry.c it.entry.rs × Neither it.entry.c it.entry.foreign
+      × JsFits it.entry it.entry.js
       × AreBelow it.entry.foreign × IfBelow it.entry.answers × HasOneValue lines
 
 -- The 40 digits of a commit.

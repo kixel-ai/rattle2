@@ -1,0 +1,19 @@
+-- What an address counts.
+mod Credit {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_loss.specs.Timer {𝓁} use Arms
+from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from RattleGenerated.Prelude use Bool, Option, false, inl, inr, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+
+-- If the address wasn't at its limit, the timer is still right after more came.
+pub arms_more : (context : timer-Context) (deadline : Option clock-Instant) (validated : Bool) (old new sent : ℕ) (tracked : flight-Outstanding) → old ≤ new
+    → sent < 2 ^ 64 → (validated ≡ false → sent + 1 ≤ 3 * old) → Arms context deadline validated old sent tracked → Arms context deadline validated new sent tracked
+unfolding Arms
+arms_more context deadline validated old new sent tracked more small free armed = λ none. elim (armed none) [
+    inl closed ↦ inl closed
+    | inr (inl (is, spent)) ↦ inr (inl (is, omega (more, small, free is, spent)))
+    | inr (inr quiet) ↦ inr (inr quiet)
+  ]

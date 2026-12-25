@@ -8,20 +8,20 @@ from Rattle.hls_grid.specs.Lemmas.Numbers use Agrees
 from Rattle.hls_escape.types use text-Token as Token
 from Rattle.hls_grid.types use Media, grid-Grid as Grid, grid-Segment as Segment, grid-Slot as Slot
 use Rattle.hls_grid.types as grid
+use Rattle.hls_rendition.types as types
 from Rattle.hls_rendition.types use All, Nothing, Part, Through, Whole, lister-Lister as Lister, share-At as At,
     share-Share as Share, share-Taken as Taken, track-Claim as Claim, track-Open as Open, track-Source as Source, track-Track as Track,
-    listed-Listed as Listed, listed-Playlist as Playlist, tracks-Epoch as Epoch, tracks-Tracks as Tracks, tracks-Waiting as Waiting
+    listed-Listed as Listed, listed-Playlist as Playlist, recording-Lost as Lost, recording-Next as Next,
+    recording-Past as Past, recording-Recording as Recording, Done, Pending, Ready, tracks-Epoch as Epoch, tracks-Tracks as Tracks, tracks-Waiting as Waiting
 from Rattle.hls_window.specs use Consecutive, Follows, upcoming
 from RattleOwnership.References use RefValue
 pub from std.List use map
 from Rattle.hls_window.types use Ended, Failed, Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase, window-Window as Window
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, false, inl, inr, max, min, not, true, ⊤, ◌&&◌, ◌||◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 pub from Rattle.hls_grid.specs use Count, empty, held, state
-pub from Rattle.hls_window.specs use drop, get_elem?, is_gap, length, raised, slot_groups
-
-abbrev pub Each : {A : Type 0} (Is : A → Type 0) → List A → Type 0
-Each _ [] = ⊤
-Each Is (it ∷ rest) = Is it × Each Is rest
+pub from Rattle.hls_window.specs use
+    Climbs, Each, FindsFrom, GoesOn, IsOneOf, IsSurplus, Serves, all_of, drop, ends, get_elem?, is_gap, length, raised, slot_groups, starts_at
 
 -- ---- Groups
 
@@ -145,11 +145,23 @@ IsOpen it = IsLive it.window × (length it.window.rows ≤ 256)
 abbrev pub Anew : (old new : Listing) → Type 0
 Anew old new = (new.before ≡ record old.before { covered = None; is_broken = true }) × (new.is_started ≡ false)
 
--- `rows` were added to those of `old`, and the oldest dropped. It fails once it can't count more.
-abbrev pub Pushed : (old : List Row) (rows : List Row) (new : Window) → Type 0
-Pushed old rows new = ((new.phase ≡ Failed) × (new.rows ≡ []))
-    ⊎ ((new.phase ≡ Live) × (length new.rows ≤ 256)
-        × (count : ℕ) × (count ≤ length (old ++ rows)) × (new.rows ≡ drop count (old ++ rows)))
+-- `rows` were added to those of `old`, and the oldest left the playlist.
+abbrev pub Pushed : (old : Window) (rows : List Row) (new : Window) → Type 0
+Pushed old rows new = (new.phase ≡ Live) × (length new.rows ≤ 256) × (count : ℕ) × (count ≤ length (old.rows ++ rows))
+    × (new.rows ≡ drop count (old.rows ++ rows)) × GoesOn old new
+    × ((row : Row) → IsOneOf row (all_of new) → IsOneOf row (all_of old) ⊎ IsOneOf row rows)
+
+-- A segment from `start` on, with a number after it.
+abbrev pub IsFrom : (start : ℕ) → Row → Type 0
+IsFrom start row = (start ≤ row.segment) × (row.segment < 18446744073709551615)
+
+-- What a recording may read of a track goes on, and each row that is new there is from segment `start` on.
+abbrev pub Reads : (start : ℕ) (old new : Window) → Type 0
+Reads start old new = GoesOn old new × ((row : Row) → IsOneOf row (all_of new) → IsOneOf row (all_of old) ⊎ (start ≤ row.segment))
+
+-- A window with the same rows, whether or not more arrive.
+abbrev pub IsStill : (old new : Window) → Type 0
+IsStill old new = new ≡ record old { phase = new.phase }
 
 abbrev pub IsListing : Grid → (seen : Option ℕ) → Lister → (rows : List Row) → (rest : List Slot) → Type 0
 IsListing grid seen it rows rest = Runs grid seen it.from.1 it.share it.listing it.next it.window.phase rows rest
@@ -173,16 +185,17 @@ abbrev pub Stays : (old new : Lister) → Type 0
 Stays old new = (new.from ≡ old.from) × (limit new.share ≡ limit old.share)
     × (old.listing.before.discontinuity ≤ new.listing.before.discontinuity) × (new.from.1.start ≤ new.next)
     × Moves old.listing.before.discontinuity old.window.rows new.window.rows
+    × Reads old.from.1.start old.window new.window
 
 -- A new track: its rows go on from `before`.
 abbrev pub Begins : Before → Lister → Type 0
 Begins before it = (it.from.1 ≡ before) × (it.listing.before ≡ before) × (it.share ≡ All) × (it.next ≡ before.start) × (it.seen ≡ None)
-    × (it.window.rows ≡ []) × IsLive it.window
+    × (it.window.rows ≡ []) × IsLive it.window × (it.window.resets ≡ 0)
 
 -- The same rows, for the same groups.
 abbrev pub IsAlike : (old new : Lister) → Type 0
 IsAlike old new = (new.from ≡ old.from) × (new.share ≡ old.share) × (new.next ≡ old.next) × (new.seen ≡ old.seen)
-    × (new.is_pending ≡ old.is_pending) × (new.listing.before ≡ old.listing.before) × (new.window.rows ≡ old.window.rows)
+    × (new.is_pending ≡ old.is_pending) × (new.listing.before ≡ old.listing.before) × IsStill old.window new.window
     × (IsLive new.window → IsLive old.window)
 
 -- Another run of the publisher starts: one more discontinuity. Rows go unless the track is complete.
@@ -200,7 +213,7 @@ IsOpenGroup held (Some (group, _)) = (first : ℕ) × (get_elem? held 0 ≡ Some
 -- Another track replaces this one. The next one starts no earlier than this one did, if this has a row or waits for one.
 abbrev pub Retires : (old new : Lister) → Type 0
 Retires old new = (new ≡ record old { window = new.window; next = new.next; is_pending = new.is_pending; share = new.share })
-    × (new.window.rows ≡ old.window.rows) × (new.share ≢ All) × (IsLive new.window → IsLive old.window)
+    × IsStill old.window new.window × (new.share ≢ All) × (IsLive new.window → IsLive old.window)
     × (new.is_pending ≡ false → IsLive new.window → ⊥)
     × (IsLive new.window ⊎ ((new.is_pending ≡ true) ⊎ (new.window.rows ≢ [])) → new.from.1.start ≤ new.next)
 
@@ -219,15 +232,16 @@ Goes old new = (new.source ≡ old.source) × (new.turn ≡ old.turn) × (new.in
     × (limit new.lister.share ≡ limit old.lister.share) × (new.is_listing ≡ old.is_listing)
     × (old.lister.listing.before.discontinuity ≤ new.lister.listing.before.discontinuity)
     × Moves old.lister.listing.before.discontinuity old.lister.window.rows new.lister.window.rows
+    × Reads old.lister.from.1.start old.lister.window new.lister.window
 
 -- The same, with the same rows.
 abbrev pub Rests : (old new : Track) → Type 0
-Rests old new = Goes old new × (new.lister.window.rows ≡ old.lister.window.rows)
+Rests old new = Goes old new × IsStill old.lister.window new.lister.window
 
 -- Another one replaces it. That leaves its rows as they are.
 abbrev pub Stops : (old new : Track) → Type 0
 Stops old new = (new.source ≡ old.source) × (new.turn ≡ old.turn) × (new.init ≡ old.init) × (new.lister.from ≡ old.lister.from)
-    × (new.lister.share ≢ All) × (new.lister.listing ≡ old.lister.listing) × (new.lister.window.rows ≡ old.lister.window.rows)
+    × (new.lister.share ≢ All) × (new.lister.listing ≡ old.lister.listing) × IsStill old.lister.window new.lister.window
 
 -- The segment whose parts a playlist may list before it is complete, if any: the one that the grid collects groups for, with the
 -- first of these. It has all of its slot so far.
@@ -379,6 +393,82 @@ SameButInit [] [] = ⊤
 SameButInit (old ∷ olds) (new ∷ news) = (new ≡ record old { init = new.init }) × SameButInit olds news
 SameButInit _ _ = ⊥
 
+-- ---- What a recording may read of all tracks
+
+abbrev pub rows_of : List Track → List Row
+rows_of [] = []
+rows_of (track ∷ tracks) = all_of track.lister.window ++ rows_of tracks
+
+-- How many segments with media these tracks have, and how long that lasts.
+abbrev pub count_of : List Track → ℕ
+count_of [] = 0
+count_of (track ∷ tracks) = track.lister.window.media.count + count_of tracks
+
+abbrev pub time_of : List Track → ℕ
+time_of [] = 0
+time_of (track ∷ tracks) = track.lister.window.media.duration + time_of tracks
+
+-- Those of the track that is read, unless they are of a run before this one.
+abbrev pub now_of : Track → (is_stale : Bool) → List Row
+now_of now is_stale = cond is_stale [] (all_of now.lister.window)
+
+-- Every row that there still is, oldest first, also of what left the playlist.
+abbrev pub readable : Tracks → List Row
+readable it = rows_of it.past.tracks ++ (rows_of it.before ++ now_of it.now it.is_stale)
+
+-- A recording that still wants a segment before this one missed media.
+abbrev pub lost_of : Tracks → ℕ
+lost_of it = cond it.is_stale it.past.lost_before (max it.past.lost_before it.now.lister.window.lost_before)
+
+-- How often all rows were dropped. It hears that too. It doesn't get those of a run before this one, so it loses none of them.
+abbrev pub resets_of : Tracks → ℕ
+resets_of it = min (it.past.resets + cond it.is_stale 0 it.now.lister.window.resets) 18446744073709551615
+
+-- The number after the last row that there was, also if that is gone.
+abbrev pub front : Tracks → ℕ
+front it = ends it.past.end (rows_of it.before ++ now_of it.now it.is_stale)
+
+-- Every number is of one row and below the front, which another can still follow.
+abbrev pub Ascends : Tracks → Type 0
+Ascends it = Climbs 0 (readable it) × (ends 0 (readable it) ≤ front it) × (lost_of it ≤ front it) × (front it ≤ 18446744073709551615)
+
+-- What a call leaves to a recording: media stays until that hears that it is lost, and no row comes behind the last one that there
+-- was. All rows may be dropped, which it hears until that can't be counted anymore.
+abbrev pub Plays : (old new : Tracks) → Type 0
+Plays old new = (resets_of old ≤ resets_of new) × (resets_of new ≡ resets_of old → resets_of new < 18446744073709551615
+    → Serves (readable old) (readable new) (lost_of old) (lost_of new) (front old) (front new))
+
+-- Rows of a later track have later numbers, whether or not the playlist still has them.
+pub record InOrder (past : Past) (before : List Track) (now : Track) (is_stale : Bool) : Type 0 where
+  pub rise : Climbs past.end (rows_of before ++ now_of now is_stale)
+  pub joins : ends past.end (rows_of before) ≤ now.lister.from.1.start
+  pub lost : past.lost_before ≤ ends past.end (rows_of before)
+  pub stale : is_stale ≡ true → (past.tracks ≡ []) × (past.end ≡ 0) × (before ≡ [])
+  pub some : Each (λ one. one.lister.window.rows ≢ []) before
+
+-- Once all rows are dropped.
+abbrev pub dropped : Past → Past
+dropped it = record { tracks = []; end = 0; lost_before = 0; resets = raised it.resets }
+
+-- Once the track with this window isn't the one that is read.
+abbrev pub counting : (is_stale : Bool) → Window → Past → Past
+counting is_stale window it = record it {
+  lost_before = cond is_stale it.lost_before (max it.lost_before window.lost_before);
+  resets = cond is_stale it.resets (min (it.resets + window.resets) 18446744073709551615);
+}
+
+-- `track` comes after those that it has, unless there is no media in it.
+abbrev pub Retains : (old : Past) (track : Track) (new : Past) → Type 0
+Retains old track new = (new ≡ record old { tracks = new.tracks; end = ends old.end (all_of track.lister.window) })
+    × ((new.tracks ≡ old.tracks ++ [ track ])
+        ⊎ ((new.tracks ≡ old.tracks) × Each (λ row. is_gap row ≡ true) (all_of track.lister.window)))
+
+-- The oldest tracks are gone, and what they had is lost.
+abbrev pub Forgets : (old new : Past) → Type 0
+Forgets old new = (new ≡ record old { tracks = new.tracks; lost_before = new.lost_before }) × (gone : List Track)
+    × (old.tracks ≡ gone ++ new.tracks) × (old.lost_before ≤ new.lost_before) × (new.lost_before ≤ max old.lost_before old.end)
+    × ((row : Row) → IsOneOf row (rows_of gone) → is_gap row ≡ false → row.segment < new.lost_before)
+
 -- ---- What a playlist has
 
 abbrev pub Has : ℕ → List ℕ → Type 0
@@ -443,6 +533,15 @@ Finds tag segment rows (Some listed) = (index : ℕ) × (get_elem? rows index �
     × (listed.row.now.segment ≡ segment) × ((tag_of (shown_as listed)).text ≡ tag)
     × ((other : ℕ) (it : Entry) → get_elem? rows other ≡ Some it → it.row.segment ≡ segment → other ≡ index)
 
+abbrev pub UnservedAt : (tag : List ℕ) (millis : ℕ) → Entry → Type 0
+UnservedAt tag millis it = starts_at millis it.row ≡ true → (tag_of it).text ≢ tag
+
+-- A row that this URL of a DASH manifest names, or `None` if there is none.
+abbrev pub FindsAt : (tag : List ℕ) (millis : ℕ) → List Entry → Option Listed → Type 0
+FindsAt tag millis rows None = Each (UnservedAt tag millis) rows
+FindsAt tag millis rows (Some listed) = (index : ℕ) × (get_elem? rows index ≡ Some (shown_as listed))
+    × (starts_at millis listed.row.now ≡ true) × ((tag_of (shown_as listed)).text ≡ tag)
+
 abbrev pub WasNotOpen : (tag : List ℕ) (segment : ℕ) → Entry → Type 0
 WasNotOpen tag segment it = it.row.segment ≡ segment → it.row.cut ≢ None → it.track.source.tag.text ≢ tag
 
@@ -460,11 +559,17 @@ FindsOpen tag segment it (Some (source, groups)) = (one : Open) × HasOpen it.no
 
 -- ---- What a playlist is as a whole
 
--- Whether more rows arrive.
+abbrev pub is_live : Window → Bool
+is_live it = elim it.phase [ Live ↦ true | Ended ↦ false | Failed ↦ false ]
+
+-- Whether more rows arrive. If the catalog dropped a track that was never read, those of the one before it still do.
 abbrev pub phase_of : Tracks → Phase
 phase_of it = elim it.over [
   | Some over ↦ over
-  | None ↦ elim it.next [ Some _ ↦ cond it.is_dropped Ended Live | None ↦ it.now.lister.window.phase ]
+  | None ↦ elim it.next [
+    | Some _ ↦ cond (it.is_dropped && (it.is_stale || not (is_live it.now.lister.window))) Ended Live
+    | None ↦ it.now.lister.window.phase
+  ]
 ]
 
 -- The init segment of the newest track, once that is built.
@@ -474,3 +579,26 @@ init_of it = elim it.next [ Some next ↦ next.init | None ↦ it.now.init ]
 -- It changes whenever the playlist starts anew.
 abbrev pub epoch_of : Tracks → Epoch
 epoch_of it = record { changes = it.changes; resets = elim it.next [ Some _ ↦ 0 | None ↦ it.now.lister.window.resets ] }
+
+-- ---- What a recording finds
+
+abbrev pub row_of : Option Listed → Option (RefValue Row)
+row_of None = None
+row_of (Some it) = Some it.row
+
+-- Its place after the segment that it is at.
+abbrev pub passed : Recording → Recording
+passed it = record it { next = min (it.next + 1) 18446744073709551615 }
+
+-- Whether it missed nothing.
+abbrev pub HasAll : Tracks → Recording → Type 0
+HasAll it at = (at.resets ≡ resets_of it) × (lost_of it ≤ at.next)
+
+-- The first row from its place on, or that there is none. More may follow while the rendition is live.
+abbrev pub Hears : Tracks → (old new : Recording) → Result Next Lost → Type 0
+Hears it old new (Err _) = (new ≡ old) × ((old.resets ≢ resets_of it) ⊎ (old.next < lost_of it))
+Hears it old new (Ok (Ready one)) = HasAll it old × (new ≡ record old { next = one.row.now.segment })
+    × FindsFrom old.next (readable it) (Some one.row)
+Hears it old new (Ok Pending) = HasAll it old × (new ≡ old) × FindsFrom old.next (readable it) None × (phase_of it ≡ Live)
+Hears it old new (Ok Done) = HasAll it old × (new ≡ old) × FindsFrom old.next (readable it) None × (phase_of it ≡ Ended)
+Hears it old new (Ok types.Failed) = HasAll it old × (new ≡ old) × FindsFrom old.next (readable it) None × (phase_of it ≡ Failed)

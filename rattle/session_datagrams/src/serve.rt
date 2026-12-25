@@ -1,0 +1,191 @@
+//! The publisher's half: one subscription of the peer's to a track of datagrams.
+//!
+//! It says DATAGRAMS_INFO, gives what is written from then on, and ends with the track.
+
+use crate::body::{Body, is_time};
+use lite_parts::talk::Once;
+use moq_lite::DatagramsInfo;
+use session_parts::pipe::Pipe;
+use session_tracks::wire::VERSION;
+use track_datagrams::tracks::{Datagrams, Got};
+use track_ledger::table::Id;
+
+/// What came of looking for its next datagram.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Served {
+    /// There is one in the body.
+    Datagram,
+    /// The next one was too large, or its time was, so it is gone. There may be more.
+    Dropped,
+    /// None, until something changes.
+    Wait,
+    /// The track is over, and the peer got the rest. The stream ends.
+    End,
+    /// The track is gone.
+    Failed,
+}
+
+pub struct Serving {
+    info: Once,
+    /// The subscriber's name for it.
+    id: u64,
+    track: Id,
+    /// What the track says of itself.
+    says: DatagramsInfo,
+    priority: i8,
+    /// The priority that the track heard last.
+    heard: i8,
+    reader: Option<Id>,
+    /// `pump` may have something to do.
+    is_due: bool,
+    /// There may be a datagram.
+    is_ready: bool,
+    /// When it had its last turn.
+    turn: u64,
+}
+
+impl Serving {
+    /// Serves a DATAGRAMS, once `pump` was called.
+    pub fn new(info: Once, id: u64, track: Id, says: DatagramsInfo, priority: i8) -> Serving
+        ensures { result.id ≡ id }
+    {
+        Serving { info, id, track, says, priority, heard: priority, reader: None, is_due: true, is_ready: false, turn: 0 }
+    }
+
+    pub fn id(&self) -> u64
+        ensures { result ≡ self.now.id }
+    {
+        self.id
+    }
+
+    pub fn pipe(&self) -> &Pipe {
+        self.info.pipe()
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        self.info.pipe_mut()
+    }
+
+    pub fn into_pipe(self) -> Pipe {
+        let Serving { info, id: _, track: _, says: _, priority: _, heard: _, reader: _, is_due: _, is_ready: _, turn: _ } = self;
+        info.into_pipe()
+    }
+
+    /// Whether the track has no reader of it any more, so the stream may go.
+    pub fn is_over(&self) -> bool {
+        self.reader.is_none()
+    }
+
+    /// The subscriber's priority, and then the publisher's.
+    pub fn priority(&self) -> (i8, i8) {
+        (self.priority, self.says.priority)
+    }
+
+    pub fn turn(&self) -> u64 {
+        self.turn
+    }
+
+    /// The subscriber has another one.
+    pub fn set_priority(&mut self, priority: i8) {
+        self.priority = priority;
+    }
+
+    /// Whether the subscriber may get a datagram now: it had DATAGRAMS_INFO, and the stream hasn't ended.
+    pub fn is_live(&self) -> bool
+        ensures { result ≡ true → specs.Live self.now.info }
+    {
+        self.info.is_said() && self.info.pipe().is_open() && self.info.pipe().len() == 0
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.is_ready
+    }
+
+    /// The subscriber wants no more. False if it hasn't had its answer yet, and then only a reset can say that.
+    pub fn leave(&mut self) -> bool {
+        self.is_ready = false;
+        if !self.info.is_said() {
+            return false;
+        }
+        self.info.finish();
+        true
+    }
+
+    /// Something changed that `pump` has to look at.
+    pub fn wake(&mut self) {
+        self.is_due = true;
+    }
+
+    pub fn is_due(&self) -> bool {
+        self.is_due
+    }
+
+    /// Goes on with it: reads the track from now on and says so, or reads it no more. False if there is no such track, or
+    /// nothing can be said.
+    pub fn pump(&mut self, all: &mut Datagrams) -> bool {
+        self.is_due = false;
+        self.is_ready = false;
+        if !self.info.pipe().is_open() {
+            self.close(all);
+            return true;
+        }
+        let Some(reader) = self.reader else {
+            // What is written from now on may still come before the answer, and then the subscriber drops it.
+            self.reader = all.open_reader(self.track, Some(self.priority));
+            self.heard = self.priority;
+            return self.reader.is_some() && !self.info.is_said() && self.info.say(None, &self.says, VERSION);
+        };
+        if self.heard != self.priority {
+            self.heard = self.priority;
+            all.set_priority(reader, self.priority);
+        }
+        self.is_ready = self.is_live();
+        true
+    }
+
+    /// Reads the track no more.
+    pub fn close(&mut self, all: &mut Datagrams) {
+        self.is_ready = false;
+        if let Some(reader) = self.reader.take() {
+            all.close_reader(reader);
+        }
+    }
+
+    /// Takes its next datagram, of at most so many bytes. After `Wait`, `waker` comes out of the tracks.
+    pub fn next(&mut self, all: &mut Datagrams, waker: u64, turn: u64, body: &mut Body, most: usize) -> Served
+        ensures live { result ≡ types.Datagram → specs.Live self.new.info }
+        ensures same { self.new.id ≡ self.old.id }
+        ensures says { result ≡ types.Datagram → specs.Tells body.new.bytes self.old.id × (length body.new.bytes ≤ most) }
+    {
+        // Before the subscriber knows what a track is, it gets nothing of it. `pump` goes on once it does.
+        if !self.is_live() {
+            self.is_ready = false;
+            return Served::Wait;
+        }
+        let Some(reader) = self.reader else {
+            self.is_ready = false;
+            return Served::Failed;
+        };
+        match all.poll(reader, waker) {
+            Got::Wait(_) => {
+                self.is_ready = false;
+                Served::Wait
+            }
+            Got::Datagram { time, len: _ } => {
+                self.turn = turn;
+                // The track may have let go of it for its limit.
+                let Some(payload) = all.bytes(reader) else { return Served::Dropped };
+                if is_time(time, self.says.timescale) && body.write(self.id, time, payload, most) { Served::Datagram } else { Served::Dropped }
+            }
+            Got::End => {
+                self.is_ready = false;
+                self.info.finish();
+                Served::End
+            }
+            Got::Failed => {
+                self.is_ready = false;
+                Served::Failed
+            }
+        }
+    }
+}

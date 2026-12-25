@@ -1,6 +1,7 @@
 //! What a plan is made for: crates, and the logic that their proofs may import.
 
 use snek_key::request::Digest;
+use snek_ledger::ledger::copy;
 
 /// A file of a crate, by its path in the crate's folder.
 #[derive(Drop)]
@@ -21,6 +22,8 @@ pub struct Crate {
     pub below: Vec<Vec<u8>>,
     /// Whether it may declare functions of C or Rust, whose contracts nothing proves.
     pub is_foreign: bool,
+    /// Whether it keeps its tests, which only a program that runs them needs. Nothing calls that `Proven`.
+    pub is_tested: bool,
 }
 
 /// The names of the logic's libraries, each after those that it imports.
@@ -50,6 +53,20 @@ pub const PROOFS: [u8; 7] = *b"proofs/";
 pub const IMPLS: [u8; 13] = *b"proofs/Impls/";
 pub const IMPLS_ROOT: [u8; 17] = *b"proofs/Impls.antt";
 pub const ANTT: [u8; 5] = *b".antt";
+
+/// What the name of a crate that keeps its tests ends in.
+pub const DASH_TESTS: [u8; 6] = *b"-tests";
+
+/// What a crate's files are called in the sandbox, so that none is taken for that of the same crate without its tests.
+pub fn stem(it: &Crate) -> Vec<u8>
+    ensures { result ≡ specs.stem it.now }
+{
+    let mut stem = copy(&it.name);
+    if it.is_tested {
+        stem.extend_from_copies(&DASH_TESTS);
+    }
+    stem
+}
 
 /// Whether this path is in this part.
 pub fn is_in(part: Part, path: &[u8]) -> bool

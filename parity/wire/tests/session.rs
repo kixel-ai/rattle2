@@ -4,6 +4,8 @@
 mod announce;
 #[path = "session/control.rs"]
 mod control;
+#[path = "session/datagrams.rs"]
+mod datagrams;
 #[path = "../src/driver.rs"]
 mod driver;
 #[path = "session/ranges.rs"]
@@ -24,6 +26,33 @@ mod port {
     /// `is_client` says that ours dials.
     pub fn endpoint(_is_client: bool) -> Endpoint {
         Endpoint::new(1 << 22, 4096, 1024)
+    }
+}
+
+impl driver::Feeds for port::Endpoint {
+    const TAKES: bool = true;
+
+    fn set_datagram_max(&mut self, most: usize) {
+        self.set_datagram_max(most);
+    }
+
+    fn recv_datagram(&mut self, bytes: &[u8]) {
+        self.recv_datagram(bytes);
+    }
+
+    fn send_datagrams(&mut self, event: &port::Event, mut send: impl FnMut(bytes::Bytes)) -> bool {
+        if !matches!(event, port::Event::Datagrams) {
+            return false;
+        }
+        loop {
+            match self.next_datagram() {
+                moq_session::Sending::Ready { .. } => {
+                    send(bytes::Bytes::copy_from_slice(self.datagram()));
+                }
+                moq_session::Sending::Busy => {}
+                moq_session::Sending::Idle => return true,
+            }
+        }
     }
 }
 
@@ -257,13 +286,14 @@ fn they_join_our_live_edge_and_ask_for_less() {
     });
 }
 
-/// A time is in the newest group that doesn't start after it, or before the oldest.
+/// A time is in the group that has it, or before the next one. A group without times ends right after its start.
 #[test]
 fn they_start_at_a_time() {
     for (time, groups) in [
         (5, vec![10, 20, 30]),
         (20, vec![20, 30]),
-        (29, vec![20, 30]),
+        (21, vec![30]),
+        (29, vec![30]),
     ] {
         run(async {
             let (session, mut driver) = connect(None, false, 1 << 20).await;

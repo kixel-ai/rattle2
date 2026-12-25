@@ -1,8 +1,9 @@
 //! The extension module: how CPython finds it, and what it makes as it loads.
 
-use crate::{Class, Made, Obj, Owned, Raised, ffi, raise, view};
+use crate::{Class, Made, Obj, Owned, Raised, ffi, pack, raise, str, view};
 use std::cell::UnsafeCell;
 use std::ffi::{CStr, c_int, c_void};
+use std::ptr::null_mut;
 
 pub(crate) static BORROW_ERROR: Class = Class::new();
 
@@ -28,6 +29,8 @@ impl<T, const N: usize> Table<T, N> {
 pub enum Method {
     /// With `self` alone, or nothing.
     Alone(ffi::PyCFunction),
+    /// A static one, with its one argument.
+    One(ffi::PyCFunction),
     /// With an array of arguments, and the names of the last ones.
     Fast(ffi::PyCFunctionFastWithKeywords),
 }
@@ -45,6 +48,7 @@ impl Method {
                 ffi::PyMethodDefPointer { PyCFunction: it },
                 ffi::METH_NOARGS,
             ),
+            Self::One(it) => (ffi::PyMethodDefPointer { PyCFunction: it }, ffi::METH_O),
             Self::Fast(it) => (
                 ffi::PyMethodDefPointer {
                     PyCFunctionFastWithKeywords: it,
@@ -65,61 +69,113 @@ impl Method {
     }
 }
 
-/// Have the classes and members that `__init__.py` passes be those that the calls make values of, in the order that both were
-/// written in. `contract` is what the two have to agree on.
-pub unsafe fn contract(
-    contract: u64,
-    classes: &[Class],
-    given: *const Obj,
-    count: ffi::Py_ssize_t,
+/// Add an exception to the module, below `base`. `name` has its package.
+pub unsafe fn exception(
+    module: Obj,
+    class: &Class,
+    name: &'static CStr,
+    docs: &'static CStr,
+    base: Obj,
 ) -> Made<()> {
-    let count = count.cast_unsigned();
-    // SAFETY: the caller's contract: CPython passes `count` arguments.
+    // SAFETY: the caller's contract. A class that an import before made stays.
     unsafe {
-        let is_ours = count == classes.len() + 1
-            && crate::integer::<u64>(*given, "the contract")? == contract;
-        if !is_ours {
-            let message = "this extension and its __init__.py are of different versions";
-            return Err(raise(ffi::PyExc_ImportError, message));
+        if class.object().is_null() {
+            let (name, docs) = (name.as_ptr(), docs.as_ptr());
+            let made = ffi::PyErr_NewExceptionWithDoc(name, docs, base, null_mut());
+            class.set(Owned::new(made)?);
         }
-        for (n, class) in classes.iter().enumerate() {
-            class.set(Owned::to(*given.add(n + 1)));
-        }
-        Ok(())
+        add(module, name, class)
     }
 }
 
-/// Give a class of `__init__.py` the methods in a table that ends with a null name.
-pub unsafe fn methods(class: &Class, mut table: *mut ffi::PyMethodDef) -> Made<()> {
-    // SAFETY: the caller's contract. The table is `'static`, and what CPython makes of an entry keeps its address.
+/// The class of each error that Rust returns, and the one above them all.
+pub(crate) static RUST_ERROR: Class = Class::new();
+
+/// The class of the errors that Rust gives, for one whose type has no name.
+pub fn rust_error() -> &'static Class {
+    &RUST_ERROR
+}
+
+/// Add an `enum.IntEnum` to the module with these members, in the order that Rust has them, and with the functions of a table that ends
+/// with zeros. `name` has its package.
+pub unsafe fn enumeration<const N: usize>(
+    module: Obj,
+    (class, members): (&Class, &[Class; N]),
+    name: &'static CStr,
+    docs: &'static CStr,
+    variants: [(&CStr, i64); N],
+    mut functions: *mut ffi::PyMethodDef,
+) -> Made<()> {
+    // SAFETY: the caller's contract. An attribute is a new reference.
     unsafe {
-        while !(*table).ml_name.is_null() {
-            // A function isn't bound to an instance, as a method descriptor is.
-            let method = match (*table).ml_flags & ffi::METH_STATIC {
-                0 => ffi::PyDescr_NewMethod(class.get(), table),
-                _ => ffi::PyCFunction_NewEx(table, std::ptr::null_mut(), std::ptr::null_mut()),
-            };
-            let method = Owned::new(method)?;
-            if ffi::PyObject_SetAttrString(class.object(), (*table).ml_name, method.get()) != 0 {
+        if class.object().is_null() {
+            let items = variants.iter().map(|(name, number)| {
+                let name = Owned::new(ffi::PyUnicode_FromString(name.as_ptr()))?;
+                pack([Ok(name), Owned::new(ffi::PyLong_FromLongLong(*number))])
+            });
+            let (package, own) = split(name);
+            let of = Owned::new(ffi::PyImport_ImportModule(c"enum".as_ptr()))?;
+            let of = Owned::new(ffi::PyObject_GetAttrString(of.get(), c"IntEnum".as_ptr()))?;
+            let named = Owned::new(ffi::PyDict_New())?;
+            let made = [(c"module", str(package)?), (c"qualname", str(own)?)];
+            for (name, value) in &made {
+                if ffi::PyDict_SetItemString(named.get(), name.as_ptr(), value.get()) != 0 {
+                    return Err(Raised);
+                }
+            }
+            let arguments = pack([str(own), pack(items)])?;
+            let made = ffi::PyObject_Call(of.get(), arguments.get(), named.get());
+            let made = Owned::new(made)?;
+            let docs = Owned::new(ffi::PyUnicode_FromString(docs.as_ptr()))?;
+            if ffi::PyObject_SetAttrString(made.get(), c"__doc__".as_ptr(), docs.get()) != 0 {
                 return Err(Raised);
             }
-            table = table.add(1);
+            while !(*functions).ml_name.is_null() {
+                let it = match (*functions).ml_flags & ffi::METH_STATIC {
+                    0 => ffi::PyDescr_NewMethod(made.get().cast(), functions),
+                    _ => ffi::PyCFunction_NewEx(functions, null_mut(), null_mut()),
+                };
+                let it = Owned::new(it)?;
+                if ffi::PyObject_SetAttrString(made.get(), (*functions).ml_name, it.get()) != 0 {
+                    return Err(Raised);
+                }
+                functions = functions.add(1);
+            }
+            for (member, (name, _)) in members.iter().zip(&variants) {
+                let it = ffi::PyObject_GetAttrString(made.get(), name.as_ptr());
+                member.set(Owned::new(it)?);
+            }
+            class.set(made);
         }
-        Ok(())
+        add(module, name, class)
     }
 }
 
-/// Add a class to the module.
-pub unsafe fn define(module: Obj, name: &CStr, class: &Class) -> Made<()> {
-    // SAFETY: the caller's contract. This one takes no reference.
-    match unsafe { ffi::PyModule_AddObjectRef(module, name.as_ptr(), class.object()) } {
-        0 => Ok(()),
-        _ => Err(Raised),
+/// The package and the own name in one such as `slab.Cache`.
+fn split(name: &'static CStr) -> (&'static str, &'static str) {
+    let name = name.to_str().unwrap_or_default();
+    name.rsplit_once('.').unwrap_or(("", name))
+}
+
+/// Add a class to the module by its own name.
+pub(crate) unsafe fn add(module: Obj, name: &'static CStr, class: &Class) -> Made<()> {
+    let start = split(name).0.len() + 1;
+    // SAFETY: the caller's contract. The end of a C string is one, and this takes no reference.
+    unsafe {
+        match ffi::PyModule_AddObjectRef(module, name.as_ptr().add(start), class.object()) {
+            0 => Ok(()),
+            _ => Err(Raised),
+        }
     }
 }
 
-/// `Py_mod_exec`: make what every extension has, and then with `make` its own classes. `name` is that of its `BorrowError`.
-pub unsafe fn executed(module: Obj, name: &'static CStr, make: impl FnOnce() -> Made<()>) -> c_int {
+/// `Py_mod_exec`: make what every extension has, and then with `make` its own classes. The names are those of its `BorrowError` and
+/// its `RustError`.
+pub unsafe fn executed(
+    module: Obj,
+    names: [&'static CStr; 2],
+    make: impl FnOnce() -> Made<()>,
+) -> c_int {
     let all = || {
         // SAFETY: the caller's contract. The classes are of the whole process, so two interpreters can't have them.
         unsafe {
@@ -128,17 +184,17 @@ pub unsafe fn executed(module: Obj, name: &'static CStr, make: impl FnOnce() -> 
                 return Err(raise(ffi::PyExc_ImportError, message));
             }
             view::define()?;
-            if BORROW_ERROR.object().is_null() {
-                let documentation = c"A call broke a rule of Rust's borrows, and did nothing: it wrote to a value that a \
-                    memoryview still reads or that another thread uses, or used one that a call took or that was closed.";
-                BORROW_ERROR.set(Owned::new(ffi::PyErr_NewExceptionWithDoc(
-                    name.as_ptr(),
-                    documentation.as_ptr(),
-                    ffi::PyExc_RuntimeError,
-                    std::ptr::null_mut(),
-                ))?);
-            }
-            define(module, c"BorrowError", &BORROW_ERROR)?;
+            let docs = c"Rust's borrow checker would refuse this call, which did nothing: the value moved into another or was \
+                freed, something still borrows it, or what lent a borrow has changed since.";
+            exception(
+                module,
+                &BORROW_ERROR,
+                names[0],
+                docs,
+                ffi::PyExc_RuntimeError,
+            )?;
+            let docs = c"A call returned an `Err`, whose value is `error`. A type of error with a name has a class below this.";
+            exception(module, &RUST_ERROR, names[1], docs, ffi::PyExc_Exception)?;
             make()
         }
     };
@@ -168,7 +224,7 @@ impl Definition {
             m_doc: documentation.as_ptr(),
             m_size: 0,
             m_methods: functions,
-            m_slots: std::ptr::null_mut(),
+            m_slots: null_mut(),
             m_traverse: None,
             m_clear: None,
             m_free: None,
@@ -180,7 +236,7 @@ impl Definition {
             },
             ffi::PyModuleDef_Slot {
                 slot: 0,
-                value: std::ptr::null_mut(),
+                value: null_mut(),
             },
         ];
         Self(Table::new([definition]), Table::new(slots))

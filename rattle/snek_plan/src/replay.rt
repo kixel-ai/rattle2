@@ -20,7 +20,13 @@ fn crates(reader: &mut Reader<'_>) -> Option<Vec<Crate>> {
     let count = reader.number()?;
     let mut crates = Vec::new();
     'crates: for _ in 0..count {
-        crates.push(Crate { name: reader.text()?, files: files(reader)?, below: reader.texts()?, is_foreign: reader.flag()? });
+        crates.push(Crate {
+            name: reader.text()?,
+            files: files(reader)?,
+            below: reader.texts()?,
+            is_foreign: reader.flag()?,
+            is_tested: false,
+        });
     }
     Some(crates)
 }

@@ -179,7 +179,7 @@ shown-later is_inherited old track (row ∷ rows) (is, rest) = (is, shown-later 
 moved-now : (is_inherited : Bool) (old now : Track) → Goes old now → (cut : ℕ) × (more : List Fixed)
     × (map fixed (rows_shown is_inherited now now.lister.window.rows) ≡ drop cut (map fixed (rows_shown is_inherited old old.lister.window.rows) ++ more))
     × AreLater old more
-moved-now is_inherited old now (source, turn, init, _, _, _, _, (cut, more, rows, later)) =
+moved-now is_inherited old now (source, turn, init, _, _, _, _, (cut, more, rows, later), _) =
     let was = old.lister.window.rows in
     let shown = rows_shown is_inherited in
     (cut, map fixed (shown old more),
@@ -282,7 +282,7 @@ restart-leaves old now next is_stale _ _ (inl why) =
     leave-all (map uninit (entries old)) (ap (map uninit) (restart-drops old now next is_stale (inl why)))
 restart-leaves old now next is_stale _ _ (inr (none, _, _, inl empty)) =
     leave-all (map uninit (entries old)) (ap (map uninit) (restart-drops old now next is_stale (inr (none, empty))))
-restart-leaves old now next is_stale (source, turn, init, _, _, _, _, _) fresh (inr (none, was, same, inr rows)) =
+restart-leaves old now next is_stale (source, turn, init, _, _, _, _, _, _) fresh (inr (none, was, same, inr rows)) =
     let front = record old { before = [] } in
     let without = record front { now = record old.now { init = None } } in
     leave-then (leave-uninit (entries old) (entries front) (leave-front old old.before [] (sym (append-nil old.before))))

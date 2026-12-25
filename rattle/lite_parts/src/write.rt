@@ -4,7 +4,7 @@ use moq_lite::{Message, Version, message as wire};
 use session_parts::pipe::Pen;
 
 /// Writes a message, after its number if it has one.
-pub(crate) fn message<'a, M: Message<'a>>(pen: &mut Pen, kind: Option<u64>, msg: &M, version: Version) -> bool
+pub fn message<'a, M: Message<'a>>(pen: &mut Pen, kind: Option<u64>, msg: &M, version: Version) -> bool
     requires { pen.old.pipe.ends ≡ false }
     ensures { pen.new.pipe.ends ≡ false }
 {

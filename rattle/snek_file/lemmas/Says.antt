@@ -1,26 +1,27 @@
 -- A crate's file and the root's say what is read of them.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from Rattle.snek_file.specs.Checks use
-    IsCrate, are_below, checked, is_name_if, is_path_at, is_path_if, is_path_ref, package_of, names_if, oracle_if, others, one_pin, package_and_paths, pins, pins_as, pins_in, roles
+    IsCrate, are_below, checked, fits_js, is_name_if, is_path_at, is_path_if, is_path_ref, package_of, names_if, oracle_if, others, one_pin, package_and_paths, pins, pins_as, pins_in, roles
 from Rattle.snek_file.specs.Entry use
-    and_then, c_in, c_of, entry, find, foreign_in, foreign_of, has, has_bench, is_bench, is_there, lacks, listed, names, need, rows_of, rs_in, rs_of, said, said_in, size, text,
+    and_then, c_in, c_of, entry, find, foreign_in, foreign_of, has, has_bench, is_bench, is_there, js_exports, js_of, js_of_vec, lacks, listed, names, need, rows_of, rs_in, rs_of, said, said_in, size, text,
     texts, texts_of, unless, value, wanted
 from Rattle.snek_file.specs.Lemmas.Finds use Each, HeadsAll, HeadsRest, InAll, InRows, NotBench, OfFile, Ours, holds, one_table, ours
 from Rattle.snek_file.specs.Lemmas.Means use
     AtSection, HeadHere, Known, Once, SizeHere, TextHere, TextsHere, ValueHere, at_section, head_is, heads_are, listed_is, names_here, rest_is_all, said_is, sets_are, size_here,
     text_here, texts_here, value_here
-from Rattle.snek_file.specs.Lemmas.NamedPins use pins_are
+from Rattle.snek_file.specs.Lemmas.NamedPins use in_both, pins_are
 from Rattle.snek_file.specs.Lemmas.Once use one_value
-from Rattle.snek_file.specs.Meaning use AreBelow, CIs, CrateIs, ForeignIs, Has, IfBelow, KeysAt, LeadsBelow, NamesPin, Neither, RsIs, WantedAt, named
-from Rattle.snek_file.types use checks-Checked as Checked, entry-Entry as Entry, entry-Foreign as AForeign, entry-Rs as ARs, entry-Wanted as Wanted
-from Rattle.snek_tables.specs.Keys use Bytes, Ref, all as all_of, fits, is, kind_of, table_of
+from Rattle.snek_file.specs.Meaning use
+    AreBelow, CIs, CrateIs, ForeignIs, Has, IfBelow, InVec, JsOfVec, JsFits, JsIs, KeysAt, LeadsBelow, NamesPin, Neither, RsIs, WantedAt, named
+from Rattle.snek_file.types use checks-Checked as Checked, entry-Entry as Entry, entry-Foreign as AForeign, entry-Js as AJs, entry-Rs as ARs, entry-Wanted as Wanted
+from Rattle.snek_tables.specs.Keys use Bytes, Ref, all as all_of, fits, is, is_none, kind_of, table_of
 from Rattle.snek_tables.specs.Lemmas.Paths use is_plain
 from Rattle.snek_tables.specs.Lemmas.Places use Fits, Good, Headed, Whole, all_known, both, is_an_item, nothing_is_lost
 from Rattle.snek_tables.specs.Places use Heads, Sets, names_of, ref, written
 from Rattle.snek_tables.specs.Sections use AllApart, Apart, IsRead, keys, tables
 from Rattle.snek_tables.specs.Words use is_path
 from Rattle.snek_tables.types use
-    ASize, AText, All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, ForeignRs, NoName, NoPath, Imports, Js, Oracle, Pins, Prover, Rs, SomeTexts, StandIns, Stdlib, Top, Upstream, Upstreams,
+    ASize, AText, All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, ForeignRs, NoName, OtherThanC, NoPath, Imports, Js, JsExports, JsVec, Oracle, Pins, Prover, Rs, SomeTexts, StandIns, Stdlib, Top, Upstream, Upstreams,
     Wrappers, keys-Of as Of, keys-Table as Table, sections-Fault as Fault, sections-Row as Row, sections-Section as Section, sections-Wrong as Wrong
 from Rattle.snek_toml.specs.Grammar use Says
 from Rattle.snek_toml.types use Lists, Number, Text, Texts, Truth, lines-Line as Line, lines-Value as Value
@@ -29,7 +30,7 @@ from RattleOwnership.References use RefValue
 from native.List use get_elem?
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from package.text.TextBytes use bytes
 
@@ -63,6 +64,15 @@ headed_exports = (refl, tt)
 headed_imports : Headed Crate Imports
 unfolding is
 headed_imports = (refl, tt)
+headed_js : Headed Crate Js
+unfolding is
+headed_js = (refl, tt)
+headed_js_exports : Headed Crate JsExports
+unfolding is
+headed_js_exports = (refl, tt)
+headed_js_vec : Headed Crate JsVec
+unfolding is
+headed_js_vec = (refl, tt)
 headed_foreign : Headed Crate Foreign
 unfolding is
 headed_foreign = (refl, tt)
@@ -254,6 +264,108 @@ c_says lines all it known is =
           (head, names_here Crate lines Exports section at,
             c_wanted lines (find all C) (names section.now.rows) (at_section Crate lines all C known (tt, inr headed_c)))
 
+-- ---- [js]
+
+js_calls : kind_of Crate Js (bytes "calls") ≡ Some AText
+unfolding is
+js_calls = refl
+js_any : kind_of Crate JsVec (bytes "any") ≡ Some SomeTexts
+unfolding is
+js_any = refl
+js_copy : kind_of Crate JsVec (bytes "copy") ≡ Some SomeTexts
+unfolding is
+js_copy = refl
+js_other : kind_of Crate JsVec (bytes "other") ≡ Some SomeTexts
+unfolding is
+js_other = refl
+
+in_vec : (lines : List Line) (all : List Section) (key : Bytes) (it : Ref) → Known Crate lines all → kind_of Crate JsVec key ≡ Some SomeTexts
+    → Has it (listed all JsVec key) ↔ InVec lines key it
+in_vec lines all key it known kind_is = by (listed_is Crate lines all JsVec key known (tt, inr headed_js_vec) kind_is)
+  where
+    by : TextsHere lines (names_of JsVec) key (listed all JsVec key) → Has it (listed all JsVec key) ↔ InVec lines key it
+    by (inl set) = (λ has. (listed all JsVec key, set, has), λ (list, other_set, has).
+        let same : Texts list ≡ Texts (listed all JsVec key) =
+          one_value Crate lines all known (names_of JsVec) (ref key) (Texts list) (Texts (listed all JsVec key)) (λ is. absurd (grind_qf only is))
+            other_set set in
+        subst (Has it) (grind_qf only same) has)
+    by (inr (is_empty, none)) = (λ has. absurd (subst (Has it) is_empty has), λ (list, set, _). absurd (none (Texts list) set))
+
+js_names : (lines : List Line) (all : List Section) (key : Ref) → Known Crate lines all
+    → Has key (names (rows_of (find all JsExports))) ↔ ((value : Value) × Sets lines (named [ bytes "js", bytes "exports" ]) key value)
+js_names lines all key known = by (find all JsExports) (at_section Crate lines all JsExports known (tt, inr headed_js_exports))
+  where
+    by : (found : Option (RefValue Section)) → AtSection Crate lines JsExports found
+        → Has key (names (rows_of found)) ↔ ((value : Value) × Sets lines (named [ bytes "js", bytes "exports" ]) key value)
+    by None none = (λ never. absurd never, λ (value, set). absurd (none key value set))
+    by (Some section) at = names_here Crate lines JsExports section at key
+
+js_vec_is : (lines : List Line) (all : List Section) (key : Ref) → Known Crate lines all → Has key (js_of_vec all) ↔ JsOfVec lines key
+js_vec_is lines all key known =
+    let any = listed all JsVec (bytes "any") in
+    let copy = listed all JsVec (bytes "copy") in
+    let other = listed all JsVec (bytes "other") in
+    let (split_other, join_other) = in_both key (any ++ copy) other in
+    let (split_copy, join_copy) = in_both key any copy in
+    let (to_any, from_any) = in_vec lines all (bytes "any") key known js_any in
+    let (to_copy, from_copy) = in_vec lines all (bytes "copy") key known js_copy in
+    let (to_other, from_other) = in_vec lines all (bytes "other") key known js_other in
+    (λ has. elim (split_other has) [
+        | inl more ↦ elim (split_copy more) [ inl it ↦ inl (to_any it) | inr it ↦ inr (inl (to_copy it)) ]
+        | inr it ↦ inr (inr (to_other it))
+      ], λ called. elim called [
+        | inl it ↦ join_other (inl (join_copy (inl (from_any it))))
+        | inr (inl it) ↦ join_other (inl (join_copy (inr (from_copy it))))
+        | inr (inr it) ↦ join_other (inr (from_other it))
+      ])
+
+js_says : (lines : List Line) (all : List Section) → Known Crate lines all → JsIs lines (js_of all)
+js_says lines all known =
+    by (has all Js) (has all JsExports) (has all JsVec) refl refl refl
+  where
+    there : (which : Table) (name : Ref) (names : List Ref) → Once Crate which → names_of which ≡ name ∷ names → has all which ≡ true → Heads lines (name ∷ names)
+    there which name names once names_are is =
+        go (find all which) (head_is Crate lines all which name names known once names_are) is
+      where
+        go : (it : Option (RefValue Section)) → HeadHere lines (name ∷ names) it → is_there it ≡ true → Heads lines (name ∷ names)
+        go None _ never = absurd (grind_qf only never)
+        go (Some _) head _ = head
+    it : AJs
+    it = record { exports = js_exports all; of_vec = js_of_vec all; calls = said all Js (bytes "calls") }
+    says : Heads lines (named [ bytes "js" ]) ⊎ Heads lines (named [ bytes "js", bytes "exports" ]) ⊎ Heads lines (named [ bytes "js", bytes "vec" ])
+        → JsIs lines (Some it)
+    says head = (head, λ key. js_names lines all key known, λ key. js_vec_is lines all key known,
+        said_is Crate lines all Js (bytes "calls") known (tt, inr headed_js) js_calls)
+    by : (js exports vec : Bool) → has all Js ≡ js → has all JsExports ≡ exports → has all JsVec ≡ vec
+        → JsIs lines (cond (js || (exports || vec)) (Some it) None)
+    by true _ _ is _ _ = says (inl (there Js _ _ (tt, inr headed_js) refl is))
+    by false true _ _ is _ = says (inr (inl (there JsExports _ _ (tt, inr headed_js_exports) refl is)))
+    by false false true _ _ is = says (inr (inr (there JsVec _ _ (tt, inr headed_js_vec) refl is)))
+    by false false false no_js no_exports no_vec =
+        (no_head lines all Js _ _ known (tt, inr headed_js) refl no_js, no_head lines all JsExports _ _ known (tt, inr headed_js_exports) refl no_exports,
+          no_head lines all JsVec _ _ known (tt, inr headed_js_vec) refl no_vec)
+
+js_fits : (it : Entry) (js : Option AJs) → fits_js it js ≡ true → JsFits it js
+js_fits it None _ = tt
+js_fits it (Some js) fine = by js.exports js.of_vec js.calls it.rs it.c it.foreign fine
+  where
+    by : (exports of_vec : List Ref) (calls : Option Ref) (rs : Option ARs) (c : Option Wanted) (foreign : Option AForeign)
+        → cond (is_none exports && is_none of_vec) (is_there rs && not (is_there calls))
+            (not (is_there rs) && (not (is_there c) && not (is_there foreign))) ≡ true
+        → ((exports ≡ []) × (of_vec ≡ []) × (calls ≡ None) × (rs ≢ None))
+          ⊎ (((exports ≢ []) ⊎ (of_vec ≢ [])) × (rs ≡ None) × (c ≡ None) × (foreign ≡ None))
+    by [] [] None (Some _) _ _ _ = inl (refl, refl, refl, λ never. grind_qf only never)
+    by [] [] (Some _) (Some _) _ _ never = absurd (grind_qf only never)
+    by [] [] _ None _ _ never = absurd (grind_qf only never)
+    by [] (_ ∷ _) _ None None None _ = inr (inr (λ never. grind_qf only never), refl, refl, refl)
+    by [] (_ ∷ _) _ (Some _) _ _ never = absurd (grind_qf only never)
+    by [] (_ ∷ _) _ None (Some _) _ never = absurd (grind_qf only never)
+    by [] (_ ∷ _) _ None None (Some _) never = absurd (grind_qf only never)
+    by (_ ∷ _) _ _ None None None _ = inr (inl (λ never. grind_qf only never), refl, refl, refl)
+    by (_ ∷ _) _ _ (Some _) _ _ never = absurd (grind_qf only never)
+    by (_ ∷ _) _ _ None (Some _) _ never = absurd (grind_qf only never)
+    by (_ ∷ _) _ _ None None (Some _) never = absurd (grind_qf only never)
+
 -- ---- The file of a crate
 
 top_deps : kind_of Crate Top (bytes "deps") ≡ Some SomeTexts
@@ -276,10 +388,11 @@ pub allowed : (holds : Bool) (line : ℕ) (wrong : Wrong) (one : Unit {0}) → u
 allowed true _ _ _ _ = refl
 allowed false _ _ _ never = absurd (grind_qf only never)
 
-apart_roles : (it : Entry) (one : Unit {0}) → roles it ≡ Ok one → Neither it.rs it.foreign × Neither it.c it.rs × Neither it.c it.foreign
+apart_roles : (it : Entry) (one : Unit {0}) → roles it ≡ Ok one → (Neither it.rs it.foreign × Neither it.c it.rs × Neither it.c it.foreign) × JsFits it it.js
 apart_roles it one is =
-    let (_, first, second) = then (unless (not (is_there it.rs) || not (is_there it.foreign)) 0 ForeignRs) _ one is in
-    by it.rs it.foreign it.c (allowed _ _ _ _ first) (allowed _ _ _ _ second)
+    let (_, first, is) = then (unless (not (is_there it.rs) || not (is_there it.foreign)) 0 ForeignRs) _ one is in
+    let (_, second, third) = then (unless (not (is_there it.c) || (not (is_there it.rs) && not (is_there it.foreign))) 0 OtherThanC) _ one is in
+    (by it.rs it.foreign it.c (allowed _ _ _ _ first) (allowed _ _ _ _ second), js_fits it it.js (allowed _ _ _ _ third))
   where
     by : (rs : Option ARs) (foreign : Option AForeign) (c : Option Wanted) → not (is_there rs) || not (is_there foreign) ≡ true
         → not (is_there c) || (not (is_there rs) && not (is_there foreign)) ≡ true → Neither rs foreign × Neither c rs × Neither c foreign
@@ -292,15 +405,16 @@ apart_roles it one is =
     by (Some _) (Some _) _ never _ = absurd (grind_qf only never)
 
 entry_says : (lines : List Line) (all : List Section) (it : Entry) → Known Crate lines all → entry all ≡ Ok it
-    → TextsHere lines [] (bytes "deps") it.deps × RsIs lines it.rs × CIs lines it.c × ForeignIs lines it.foreign
+    → TextsHere lines [] (bytes "deps") it.deps × RsIs lines it.rs × CIs lines it.c × JsIs lines it.js × ForeignIs lines it.foreign
       × TextHere lines (named [ bytes "oracle" ]) (bytes "answers") it.answers
 entry_says lines all it known is =
     let (rs, rs_is, is) = then (rs_of all) _ it is in
     let (c, c_is, is) = then (c_of all) _ it is in
     let (foreign, foreign_is, is) = then (foreign_of all) _ it is in
-    subst (λ it. TextsHere lines [] (bytes "deps") it.deps × RsIs lines it.rs × CIs lines it.c × ForeignIs lines it.foreign
+    subst (λ it. TextsHere lines [] (bytes "deps") it.deps × RsIs lines it.rs × CIs lines it.c × JsIs lines it.js × ForeignIs lines it.foreign
         × TextHere lines (named [ bytes "oracle" ]) (bytes "answers") it.answers) (ok_is _ it is)
       (listed_is Crate lines all Top (bytes "deps") known (tt, inl refl) top_deps, rs_says lines all rs known rs_is, c_says lines all c known c_is,
+        js_says lines all known,
         foreign_says lines (find all Foreign) foreign (at_section Crate lines all Foreign known (tt, inr headed_foreign))
           (head_is Crate lines all Foreign _ _ known (tt, inr headed_foreign) refl) foreign_is,
         said_is Crate lines all Oracle (bytes "answers") known (tt, inr headed_oracle) oracle_answers)
@@ -354,8 +468,8 @@ crate_says file it (all, read, is) =
     let (_, _, is) = then (unless (all_of is_path_ref (listed all C (bytes "sources"))) 0 NoPath) _ it is in
     let (_, oracle_is, is) = then (oracle_if (find all Oracle)) _ it is in
     let (_, _, is) = then (others all) _ it is in
-    let (rs_alone, c_alone, c_apart) = apart_roles own _ roles_are in
-    let (deps, rs, c, foreign, answers) = entry_says lines all own known own_is in
+    let ((rs_alone, c_alone, c_apart), js_fits_it) = apart_roles own _ roles_are in
+    let (deps, rs, c, js, foreign, answers) = entry_says lines all own known own_is in
     (lines, says, subst (CrateIs lines) (ok_is _ it is)
-      (deps, rs, c, foreign, answers, stand_ins_are lines all known, λ pin. pins_are lines all pin known, rs_alone, c_alone, c_apart,
+      (deps, rs, c, js, foreign, answers, stand_ins_are lines all known, λ pin. pins_are lines all pin known, rs_alone, c_alone, c_apart, js_fits_it,
         foreign_below own _ paths_are, answers_below all own _ own_is oracle_is, one_value Crate lines all known))

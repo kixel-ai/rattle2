@@ -1,0 +1,113 @@
+-- What the keys and the numbers say of a packet, put together.
+mod Open {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_keys.specs use Advanced, Counts, Follows, IsOpened, Keys, Numbers, Of, OnData, OpensWith, Opens, Stays, Tells, bit, one_more, tries
+from Rattle.kuic_keys.types use open-Opened as Opened, open-Refused as Refused
+from Rattle.kuic_packet.specs use Shows, number_of, phase_of, space_of
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_in.specs.Numbers use Accepts, At, highest
+from Rattle.kuic_packets_in.specs.Shown use Refuses, Shown, Turns
+from Rattle.kuic_packets_in.specs.Open {𝓁} use Accepted, Comes, Discards, Judged, MayCome, Read, State, Takes
+from Rattle.kuic_packets_in.types use datagram-Arrived, datagram-Sealed, open-Reading, open-Step as Step, open-Why as Why, packet-About
+from Rattle.kuic_spaces.types use numbers-NumberSpace as NumberSpace, spaces-Spaces as Spaces
+from Rattle.kuic_timing.specs use at, timer
+from Rattle.kuic_timing.types use timer-Timer
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Some, false, inl, inr, length, refl, true, ◌+◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleOwnership.References use MutValue
+from native.List use set
+from std.Path use ap, subst, sym, ◌∙◌
+
+some_len : (it : Option ℕ) → it ≢ None → (len : ℕ) × (it ≡ Some len)
+some_len (Some len) _ = (len, refl)
+some_len None never = absurd (never refl)
+
+mod _ {O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (path : ℕ) where
+  turned : (a b : _) (it : Shown) (opened : Opened) → OnData (λ a b. Follows opens a b path it.header_len it.bytes (Ok opened)) a b
+      → OnData (λ a b. Stays a b ⊎ (Advanced a b × ((number len : ℕ) × (opens a.next path number it.header_len it.bytes ≡ Some len)))) a b
+  turned (Some a) (Some b) it opened (inl (_, stays)) = inl stays
+  turned (Some a) (Some b) it opened (inr (_, advanced, by)) = inr (advanced, (opened.number, opened.payload_len, by))
+  turned None None it opened _ = tt
+  turned (Some _) None it opened never = elim never [ ]
+  turned None (Some _) it opened never = elim never [ ]
+
+  turns_of : (old new : Keys O) (it : Shown) (opened : Opened) → OpensWith opens old new path it.header_len it.bytes (Ok opened) → Counts old new (Ok opened)
+      → Turns opens path old new it
+  turns_of old new it opened (same, phases) ((_, failures), most) = (same, failures, most, elim phases [
+      inl is ↦ inl is
+      | inr moves ↦ inr (turned old.one_rtt new.one_rtt it opened moves)
+    ])
+
+  same_phase : (old new : Keys O) (it : Shown) (opened : Opened) → OpensWith opens old new path it.header_len it.bytes (Ok opened) → opened.is_update ≡ false
+      → bit new ≡ bit old
+  same_phase old new it opened phases stays = grind_qf only (phases.1, stays)
+
+mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (reading : open-Reading) (arrived : datagram-Arrived) where
+  pub read_of : (old : State C O) (it : Shown) (high : Option ℕ) (opened : Opened) → high ≡ highest old.path.spaces (space_of it.header)
+      → Tells opens old.keys it.header reading.context.path.field-0 high it.header_len it.bytes (Ok opened)
+      → Read opens reading arrived old it opened.number opened.payload_len
+  read_of old it high opened is (number, names, (same, opened_by), _) =
+      let names_ : Numbers it.header (highest old.path.spaces (space_of it.header)) number = subst (λ high. Numbers it.header high number) is names in
+      subst (λ number. Read opens reading arrived old it number opened.payload_len) (sym same) (names_, opened_by)
+
+  -- What the timer was set to, or that there was no need to.
+  abbrev pub Sets : (old new : State C O) → Opened → Type 0
+  Sets old new opened =
+      ((at new.timers.table.deadlines (timer timer-Timer.KeyDiscard) ≢ None)
+        × (new.timers.table.deadlines ≡ set old.timers.table.deadlines (timer timer-Timer.KeyDiscard) (at new.timers.table.deadlines (timer timer-Timer.KeyDiscard))))
+      ⊎ ((opened.is_update ≡ false) × (new.timers ≡ old.timers))
+
+  pub takes_of : (old new : State C O) (it : Shown) (opened : Opened)
+      → OpensWith opens old.keys new.keys reading.context.path.field-0 it.header_len it.bytes (Ok opened) → Counts old.keys new.keys (Ok opened)
+      → Sets old new opened → new.path ≡ record old.path { spaces = new.path.spaces } → Takes opens reading arrived old new it
+  takes_of old new it opened by counts sets rest = (turns_of opens reading.context.path.field-0 old.keys new.keys it opened by counts, elim sets [
+      inl later ↦ inr later
+      | inr (stays, same) ↦ inl (same, same_phase opens reading.context.path.field-0 old.keys new.keys it opened by stays)
+    ], rest)
+
+  -- An accepted packet, by what is known of it.
+  pub accepted_of : (old new : State C O) (it : Shown) (opened : Opened) (about : packet-About) → about.header ≡ it.header → about.number ≡ opened.number
+      → about.size ≡ it.header_len + opened.payload_len → about.arrived ≡ arrived → Takes opens reading arrived old new it
+      → Read opens reading arrived old it opened.number opened.payload_len
+      → At old.path.spaces new.path.spaces (space_of it.header) (Accepts opened.number) → Accepted opens reading arrived old new it about
+  accepted_of old new it opened about header number size came takes read there =
+      (takes, header, came, omega (size), (opened.payload_len, size, subst (λ number. Read opens reading arrived old it number opened.payload_len) (sym number) read),
+       subst (λ number. At old.path.spaces new.path.spaces (space_of it.header) (Accepts number)) (sym number) there)
+
+  by_peer : (old : State C O) (it : Shown) (high : Option ℕ) (number : ℕ) → high ≡ highest old.path.spaces (space_of it.header) → Numbers it.header high number
+      → IsOpened (tries opens reading.context.path.field-0 number it.header_len it.bytes) (Of old.keys (space_of it.header) (phase_of it.header))
+      → (number len : ℕ) × Read opens reading arrived old it number len
+  by_peer old it high number is names (key, of, opened) =
+      let (len, by) = some_len (tries opens reading.context.path.field-0 number it.header_len it.bytes key) opened in
+      (number, len, (subst (λ high. Numbers it.header high number) is names, (key, of, by)))
+
+  -- One that the keys refuse, or a call that needed none of them.
+  pub judged_refused : (old new : State C O) (it : Shown) (high : Option ℕ) (refused : Refused) (step : Step) → high ≡ highest old.path.spaces (space_of it.header)
+      → number_of it.header ≢ None → new.path ≡ old.path → new.timers ≡ old.timers → new.kept ≡ old.kept
+      → OpensWith opens old.keys new.keys reading.context.path.field-0 it.header_len it.bytes (Err refused) → Counts old.keys new.keys (Err refused)
+      → Tells opens old.keys it.header reading.context.path.field-0 high it.header_len it.bytes (Err refused) → Refuses refused step
+      → Judged opens reading arrived old new it step
+  judged_refused old new it high Refused.Forged step is protected path timers kept phases counts tells becomes =
+      let forged : new ≡ record old { keys = record old.keys { failures = one_more old.keys.failures } } = grind_qf only (path, timers, kept, phases, counts) in
+      let names : Numbers it.header (highest old.path.spaces (space_of it.header)) tells.0 = subst (λ high. Numbers it.header high tells.0) is tells.1 in
+      subst (Judged opens reading arrived old new it) (sym becomes) (forged, grind_qf only (counts), (tells.0, names, tells.2))
+  judged_refused old new it high Refused.NoKeys step is protected path timers kept phases counts tells becomes =
+      let same : new ≡ old = grind_qf only (path, timers, kept, phases, counts) in
+      subst (Judged opens reading arrived old new it) (sym becomes) (same, inr tells.3)
+  judged_refused old new it high Refused.Unprotected step is protected path timers kept phases counts tells becomes = absurd (protected tells.3)
+  judged_refused old new it high Refused.Exhausted step is protected path timers kept phases counts tells becomes =
+      subst (Judged opens reading arrived old new it) (sym becomes.1)
+        (inl (grind_qf only (path, timers, kept, phases, counts), inl (grind_qf only (counts))))
+  judged_refused old new it high Refused.ReservedBits step is protected path timers kept phases counts tells becomes =
+      subst (Judged opens reading arrived old new it) (sym becomes.1)
+        (inl (grind_qf only (path, timers, kept, phases, counts), inr (by_peer old it high tells.0 is tells.1 tells.2)))
+  judged_refused old new it high Refused.KeyUpdate step is protected path timers kept phases counts tells becomes =
+      subst (Judged opens reading arrived old new it) (sym becomes.1)
+        (inl (grind_qf only (path, timers, kept, phases, counts), inr (by_peer old it high tells.0 is tells.1 tells.2)))
+
+  -- A packet whose header is shown comes as its keys judge it.
+  pub comes_judged : (old new : State C O) (sealed : datagram-Sealed) (it : Shown) (step : Step) → MayCome opens reading arrived old
+      → reading.draining ≡ false → Shows sealed.partial.header it.header
+      → length it.bytes ≡ length sealed.bytes.old → it.header_len ≤ length it.bytes → Judged opens reading arrived old new it step
+      → Comes opens reading arrived old new sealed step
+  comes_judged old new sealed it step may drains shows whole within judged = inr (may, drains, it, shows, whole, within, judged)

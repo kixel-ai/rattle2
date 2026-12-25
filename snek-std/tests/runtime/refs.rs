@@ -72,7 +72,7 @@ impl Handle {
         // SAFETY: as above.
         let source = unsafe { Src::borrow(self.0, WHAT) }?;
         let ptr: *const C = f(&source);
-        Ok(Ref::new(ptr.cast(), 0, source.lends()))
+        Ok(Ref::new(ptr, source.lends()))
     }
 
     /// The glue of `fn f<'a>(&'a mut self) -> (&'a mut C, &'a mut C)`, as `split_at_mut`, whose borrows only C writes through.
@@ -85,7 +85,7 @@ impl Handle {
         };
         let lends = [source.lends_mut(), source.lends_mut()];
         assert_eq!(lends[0], lends[1], "one call lends both from one loan");
-        Ok([(a, lends[0]), (b, lends[1])].map(|(ptr, lend)| Ref::new(ptr.cast(), 0, lend)))
+        Ok([(a, lends[0]), (b, lends[1])].map(|(ptr, lend)| Ref::new(ptr, lend)))
     }
 
     /// The glue of `fn f<'a>(&'a mut self) -> &'a C`: the `&mut` loan lasts as long as the shared result.
@@ -93,7 +93,7 @@ impl Handle {
         // SAFETY: as above.
         let mut source = unsafe { Src::borrow_mut(self.0, WHAT) }?;
         let ptr: *const C = f(&mut source);
-        Ok(Ref::new(ptr.cast(), 0, source.lends_mut()))
+        Ok(Ref::new(ptr, source.lends_mut()))
     }
 }
 
@@ -108,21 +108,11 @@ fn lend<T: Sync, C>(r: Ref, f: impl FnOnce(&T) -> &C) -> Result<Ref, Status> {
     // SAFETY: as in `with`.
     let used = unsafe { Object::<T>::used(r, WHAT) }?;
     let ptr: *const C = f(&used);
-    Ok(Ref::new(ptr.cast(), 0, used.lends()))
+    Ok(Ref::new(ptr, used.lends()))
 }
 
 fn id(r: Ref) -> Result<u32, Status> {
     with(r, |e: &Entry| e.id)
-}
-
-/// What `<T>_as_ref` makes of a handle, or `<T>_as_mut` if `epoch_and_kind` is `OWNED_MUT`.
-fn owned(handle: *const c_void, epoch_and_kind: u64) -> Ref {
-    Ref {
-        ptr: handle,
-        len: 0,
-        node: std::ptr::null(),
-        epoch_and_kind,
-    }
 }
 
 /// `let r = &src.entries[0]; src.len(); r.id; src.push(..); r.id // refused`
@@ -150,13 +140,13 @@ fn close_ends_ref() {
 fn move_ends_ref() {
     let src = source();
     let r = src.lend(|s| &s.entries[0]).unwrap();
-    let mut takes = rt::Takes::default();
+    let mut takes = rt::Takes::<1>::default();
     // SAFETY: a live handle, which `takes` gives back.
     unsafe { Src::reserve(src.0, &mut takes, WHAT) }.unwrap();
     assert_eq!(id(r), Err(Status::Exclusive));
     drop(takes);
     assert_eq!(id(r), Ok(0));
-    let mut takes = rt::Takes::default();
+    let mut takes = rt::Takes::<1>::default();
     // SAFETY: as above, but that the call commits.
     unsafe { Src::reserve(src.0, &mut takes, WHAT) }.unwrap();
     takes.commit();
@@ -178,23 +168,19 @@ fn ref_from_ref_flattens() {
     assert_eq!(id(first), Err(Status::Outlived));
 }
 
-/// `let r = &src; let e = &r.entries[0]; r.len(); e.id`, where `r` is what `<T>_as_ref` or `<T>_as_mut` made: only the latter is
-/// a `&mut T`.
+/// `let r = &src; let e = &r.entries[0]; r.len(); e.id`, where `r` is what `<T>_as_ref` made: it is checked as the handle is.
 #[test]
-fn owned_shared_is_not_mut() {
+fn a_ref_of_a_handle() {
     let src = source();
-    let (shared, exclusive) = (owned(src.0, 0), owned(src.0, rt::OWNED_MUT));
-    // SAFETY: each is an owned handle's borrow, which stays live for the test.
-    let used_mut = |r: Ref| unsafe { Src::used_mut(r, WHAT) }.map(|_| ());
-    assert_eq!(used_mut(shared), Err(Status::Lent));
-    assert_eq!(used_mut(exclusive), Ok(()));
-    // A borrow Rust lent is a `&T` too.
-    let r = src.lend(|s| s).unwrap();
-    assert_eq!(used_mut(r), Err(Status::Lent));
-    for r in [shared, exclusive, r] {
+    for r in [Ref::owned(src.0), src.lend(|s| s).unwrap()] {
         let entry = lend(r, |s: &Source| &s.entries[1]).unwrap();
         assert_eq!(id(entry), Ok(1));
     }
+    let r = Ref::owned(src.0);
+    src.with_mut(|s| s.entries.clear()).unwrap();
+    assert_eq!(with(r, |s: &Source| s.entries.len()), Ok(0));
+    src.close().unwrap();
+    assert_eq!(with(r, |s: &Source| s.entries.len()), Err(Status::Moved));
 }
 
 /// `let (a, b) = src.entries.split_at_mut(1); a[0].id; b[0].id; src.len(); a[0].id // refused`: two borrows of one loan stand
@@ -261,38 +247,85 @@ fn direct_use_waits_out_a_loan_in_use() {
 #[test]
 fn static_lends_forever() {
     static ID: u32 = 7;
-    let r = Ref::new((&raw const ID).cast(), 0, Lend::STATIC);
+    let r = Ref::new(&raw const ID, Lend::STATIC);
     assert!(!r.is_owned());
     let again = lend(r, |id: &u32| id).unwrap();
     assert_eq!(again, r);
     assert_eq!(with(again, |id: &u32| *id), Ok(7));
 }
 
-/// `None` of an `Option<&T>` is null, which a binding checks, and no borrow Rust lent is.
+/// `None` of an `Option<&T>` is null, which a binding checks, and no borrow Rust lent is, not even an empty one, which has a
+/// real address.
 #[test]
 fn none_is_null() {
-    assert!(Ref::none().ptr.is_null());
+    assert!(Ref::NONE.is_none());
+    let empty = Ref::slice::<u64>(&[], Lend::STATIC);
+    assert!(!empty.is_none() && empty.ptr.addr() > 4096);
+    assert_eq!(empty.ptr.addr() % align_of::<u64>(), 0);
 }
 
 /// A `&[u8]` and a `&str` borrow their lender's bytes, and a part of one borrows the same lender.
 #[test]
 fn bytes_and_text() {
     let src = source();
-    let name = src.with(|s| (s.entries[3].name.as_ptr(), 2)).unwrap();
     // SAFETY: a live handle.
-    let lender = unsafe { Src::borrow(src.0, WHAT) }.unwrap().lends();
-    let bytes = rt::BytesRef {
-        raw: Ref::new(name.0.cast(), name.1, lender),
-    };
+    let lent = unsafe { Src::lend(src.0, WHAT, |s| s.entries[3].name.as_bytes()) }.unwrap();
     // SAFETY: the borrow is of the entry's name, which is UTF-8.
-    let used = unsafe { Lent::text(rt::StrRef { bytes }, WHAT) }.unwrap();
+    let used = unsafe { Lent::text(lent, WHAT) }.unwrap();
     assert_eq!(&*used, "e3");
-    assert_eq!(used.lends(), lender);
+    let part = Ref::text(&raw const used[1..], used.lends());
     drop(used);
+    assert_eq!((part.node, part.len), (lent.node, 1));
     src.close().unwrap();
     // SAFETY: as above, though its lender is gone.
-    let used = unsafe { Lent::bytes(bytes, WHAT) };
+    let used = unsafe { Lent::<[u8]>::slice(part, WHAT) };
     assert_eq!(used.err(), Some(Status::Outlived));
+}
+
+/// Text of the caller's own is checked once, as it is borrowed.
+#[test]
+fn a_view() {
+    // SAFETY: each has as many bytes as it says.
+    let view = |text: &'static [u8]| unsafe { Ref::view(text.as_ptr(), text.len()) };
+    let lent = view("né".as_bytes()).unwrap();
+    // SAFETY: `Ref::view` made it.
+    assert_eq!(&*unsafe { Lent::text(lent, WHAT) }.unwrap(), "né");
+    assert_eq!(view(b"\xff"), None);
+    // SAFETY: it has no bytes.
+    assert!(unsafe { Ref::view(std::ptr::null(), 0) }.is_some_and(|it| !it.is_none()));
+}
+
+/// `let b = &mut bytes[..]; f(b, b) // refused`: a use through a `&mut` loan has it alone, though it ends no loan.
+#[test]
+fn a_loan_is_used_alone() {
+    type Bytes = Object<Vec<u8>>;
+    let handle = Bytes::new(vec![1, 2, 3]);
+    // SAFETY: a live handle.
+    let mut whole = unsafe { Bytes::borrow_mut(handle, WHAT) }.unwrap();
+    let items: *mut [u8] = &raw mut whole[..];
+    let loan = Ref::slice_mut(items, whole.lends_mut());
+    drop(whole);
+    // SAFETY: the borrow is of the handle's bytes.
+    let all = |r| unsafe { rt::LentMut::<u8>::slice(r, WHAT) };
+    let mut one = all(loan).unwrap();
+    one[0] = 9;
+    assert_eq!(all(loan).err(), Some(Status::Borrowed));
+    // SAFETY: as above.
+    let shared = unsafe { Lent::<[u8]>::slice(loan, WHAT) };
+    assert_eq!(shared.err(), Some(Status::Borrowed));
+    let part = Ref::slice_mut(&raw mut one[1..], one.lends());
+    drop(one);
+    all(part).unwrap()[0] = 8;
+    // SAFETY: as above.
+    assert_eq!(*unsafe { Bytes::borrow(handle, WHAT) }.unwrap(), [9, 8, 3]);
+    assert_eq!(all(part).err(), Some(Status::Outlived));
+}
+
+/// Two values that are equal have one hash, which others don't guess.
+#[test]
+fn a_hash() {
+    assert_eq!(rt::hash("one"), rt::hash(&"one".to_string()));
+    assert_ne!(rt::hash("one"), rt::hash("other"));
 }
 
 /// A value that is `Send` but not `Sync`, `Cell<u32>`, is used by one call at a time: a second `&self` call on the same thread or
@@ -300,6 +333,8 @@ fn bytes_and_text() {
 #[test]
 fn not_sync_is_used_alone() {
     type Counter = Object<Cell<u32>>;
+    /// What stands for a part of the counter.
+    static PART: u32 = 0;
     let counter = Handle(Counter::new(Cell::new(0)));
     let add = move || {
         let Handle(handle) = { counter };
@@ -311,7 +346,7 @@ fn not_sync_is_used_alone() {
     assert_eq!(add(), Ok(1));
     assert_eq!(std::thread::spawn(add).join().unwrap(), Ok(2));
     // SAFETY: as above.
-    let alone = unsafe { Counter::used_alone(owned(counter.0, 0), WHAT) }.unwrap();
+    let alone = unsafe { Counter::used_alone(Ref::owned(counter.0), WHAT) }.unwrap();
     // A part of it that is `Sync` may be lent, which its next shared use keeps.
     let lend = alone.lends();
     assert_eq!(add(), Err(Status::Borrowed));
@@ -321,16 +356,12 @@ fn not_sync_is_used_alone() {
     );
     drop(alone);
     assert_eq!(add(), Ok(3));
-    let part = Ref::new(counter.0, 0, lend);
-    // SAFETY: the runtime made the borrow, whose referent nothing reads.
-    let held = unsafe { part.hold() }.map(|_| ());
-    assert_eq!(held, Ok(()));
+    let part = Ref::new(&raw const PART, lend);
+    assert_eq!(with(part, |_: &u32| ()), Ok(()));
     // SAFETY: a live handle.
     let changed = unsafe { Counter::borrow_mut(counter.0, WHAT) };
     *changed.unwrap().get_mut() = 0;
-    // SAFETY: as above.
-    let held = unsafe { part.hold() }.map(|_| ());
-    assert_eq!(held, Err(Status::Outlived));
+    assert_eq!(with(part, |_: &u32| ()), Err(Status::Outlived));
 }
 
 /// `let n = cell.get_mut(); cell.get(); *n // refused`, of a value that is not `Sync`.
@@ -341,7 +372,7 @@ fn not_sync_use_ends_a_loan() {
     // SAFETY: a live handle.
     let mut whole = unsafe { Counter::borrow_mut(counter, WHAT) }.unwrap();
     let ptr: *const u32 = whole.get_mut();
-    let n = Ref::new(ptr.cast(), 0, whole.lends_mut());
+    let n = Ref::new(ptr, whole.lends_mut());
     drop(whole);
     assert_eq!(with(n, |n: &u32| *n), Ok(1));
     // SAFETY: as above.
@@ -349,23 +380,24 @@ fn not_sync_use_ends_a_loan() {
     assert_eq!(with(n, |n: &u32| *n), Err(Status::Outlived));
 }
 
-/// Two shared borrows of one handle copy it out beside each other, though its type is not `Sync`, as `f(a, a)` does.
+/// `f(a, a) // refused`, which then takes neither, and `f(a, b); a // refused`.
 #[test]
-fn copies_share() {
-    /// A `Copy` type that is not `Sync`.
-    #[derive(Clone, Copy)]
-    struct Address(*const u8);
-    // SAFETY: nothing reads what it points to.
-    unsafe impl Send for Address {}
-    let address = Object::new(Address(std::ptr::dangling()));
-    let mut takes = rt::Takes::default();
-    for _ in 0..2 {
-        // SAFETY: a live handle.
-        unsafe { Object::<Address>::hold(address, &mut takes, WHAT) }.unwrap();
+fn a_call_takes_all_or_nothing() {
+    let (one, other) = (source(), source());
+    let mut takes = rt::Takes::<2>::default();
+    // SAFETY: live handles, which `takes` gives back.
+    let mut take = |it: Handle| unsafe { Src::reserve(it.0, &mut takes, WHAT) };
+    assert_eq!((take(one), take(one)), (Ok(()), Err(Status::Borrowed)));
+    drop(takes);
+    let mut takes = rt::Takes::<2>::default();
+    for it in [one, other] {
+        // SAFETY: as above, but that the call commits.
+        unsafe { Src::reserve(it.0, &mut takes, WHAT) }.unwrap();
     }
-    // SAFETY: held by `takes`.
-    let copied: Address = unsafe { Object::held(address) };
-    assert_eq!(copied.0, std::ptr::dangling());
+    takes.commit();
+    // SAFETY: the call reserved both, and moves each out once.
+    drop(unsafe { [Src::taken(one.0), Src::taken(other.0)] });
+    assert_eq!(one.with(|_| ()), Err(Status::Moved));
 }
 
 /// Random programs of direct uses, loans, and uses of every borrow made so far, against what Rust's borrow checker says of

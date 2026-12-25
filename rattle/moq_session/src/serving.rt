@@ -128,15 +128,17 @@ fn age(number: usize) -> Option<Duration> {
     }
 }
 
-/// A range around the newest group, or one that ends within a group that is `under_way`.
-fn range(script: &mut Script<'_>, next: u64, under_way: Option<u64>) -> Range {
+/// A range around the newest group, or one that ends within a group that is `under_way`, which it does if `is_inside`.
+fn range(script: &mut Script<'_>, next: u64, under_way: Option<u64>, is_inside: bool) -> Range {
     let (how, place, long) = (script.byte(), script.byte(), script.byte());
     let near = next.saturating_add(place as u64 % 16).saturating_sub(10);
     if let Some(key) = under_way {
-        if place % 4 == 3 {
-            let start = Position { group: key.saturating_sub(place as u64 / 64), frame: 0 };
-            let end = Position { group: key, frame: 1 + long as u64 % 5 };
-            return Range { start: Some(Anchor::Absolute(start)), end: Some(Anchor::Absolute(end)), ..Range::OPEN }.with_policy(policy(how / 32));
+        if is_inside || place % 4 == 3 {
+            // Mostly it starts there too, so that another one may end before what a stream begins with.
+            let back = (place as u64 / 64).saturating_sub(2);
+            let start = Position { group: key.saturating_sub(back), frame: if back == 0 { place as u64 / 4 % 4 } else { 0 } };
+            let end = if long % 4 == 0 { None } else { Some(Anchor::Absolute(Position { group: key, frame: 1 + long as u64 / 4 % 5 })) };
+            return Range { start: Some(Anchor::Absolute(start)), end, ..Range::OPEN }.with_policy(policy(how / 32));
         }
     }
     let at = Position { group: near, frame: if place / 16 % 4 == 0 { place as u64 / 64 } else { 0 } };
@@ -256,10 +258,12 @@ impl Scene {
     fn update(&mut self, script: &mut Script<'_>) -> Result<(), u64> {
         let how = script.byte();
         let under_way = self.under_way();
+        // It wants something else from now on.
+        let is_new = how / 32 == 7;
         let mut add = Vec::new();
         'add: for _ in 0..how % 4 {
             if self.audit.asked().saturating_add(add.len()) < 24 {
-                add.push(range(script, self.audit.next(), under_way));
+                add.push(range(script, self.audit.next(), under_way, is_new));
             }
         }
         let mut remove = Vec::new();
@@ -269,6 +273,9 @@ impl Scene {
             if self.audit.is_live(id) && !remove.contains(&(id as u64)) && self.audit.live().saturating_add(add.len()) > remove.len().saturating_add(1) {
                 remove.push(id as u64);
             }
+        }
+        if is_new && !add.is_empty() {
+            remove = (0..self.audit.asked()).filter(|id| self.audit.is_live(*id)).map(|id| id as u64).collect();
         }
         let mut retune = Vec::new();
         let id = script.byte() % count;
@@ -475,6 +482,13 @@ impl Scene {
         }
         Err(109)
     }
+
+    /// Everything is written, and nothing waits that doesn't have to.
+    fn calm(&mut self, limits: Limits) -> Result<(), u64> {
+        self.settle()?;
+        let has_room = self.lanes.len() < 1 + limits.groups as usize / 2 && limits.streams > 100;
+        if has_room && !self.has_ended && self.outcome.is_none() { self.audit.check_waits() } else { Ok(()) }
+    }
 }
 
 /// A subscription's first bytes.
@@ -549,7 +563,7 @@ pub(crate) fn serve(bytes: &[u8]) -> Result<u64, u64> {
     }
     let mut ranges = Vec::new();
     'ranges: for _ in 0..1 + before / 32 {
-        ranges.push(range(&mut script, scene.audit.next(), scene.under_way()));
+        ranges.push(range(&mut script, scene.audit.next(), scene.under_way(), false));
     }
     'asked: for it in ranges.iter() {
         scene.audit.ask(*it);
@@ -587,16 +601,16 @@ pub(crate) fn serve(bytes: &[u8]) -> Result<u64, u64> {
                 // An update that is read later finds other groups.
                 scene.drive()?;
                 scene.update(&mut script)?;
+                if more < 60 {
+                    scene.calm(limits)?;
+                }
             }
             10 | 11 => scene.pour(more % 8, 1 + op / 16 * 10),
             12 => scene.stop(more % 8, more / 8 % 2 == 0),
             13 => scene.pour_talk(more),
             14 => {
                 if more < 60 {
-                    scene.settle()?;
-                    if !scene.has_ended && scene.lanes.len() < 1 + limits.groups as usize / 2 && limits.streams > 100 && scene.outcome.is_none() {
-                        scene.audit.check_waits()?;
-                    }
+                    scene.calm(limits)?;
                 }
             }
             _ => {

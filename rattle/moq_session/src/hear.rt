@@ -1,6 +1,7 @@
 //! What comes into a session: streams of the peer's, their bytes and ends, wakes, and what was written.
 
 use session_tracks::group_in::{Broken, GroupIn, head, number};
+use crate::datagrams::DATAGRAMS;
 use crate::session::Session;
 use crate::stream::{News, Notice, Role, theirs};
 use session_control::answer::Answer;
@@ -112,6 +113,7 @@ impl Session {
                 5 => Role::GoawayIn(Silent::new(pipe), false),
                 7 => Role::Answer(Answer::new(pipe)),
                 TRACKS => Role::Listed(pipe),
+                DATAGRAMS => Role::DatagramsAsked(Once::new(pipe)),
                 _ => {
                     is_known = false;
                     Role::Over(Some(pipe))
@@ -169,7 +171,11 @@ impl Session {
             self.cut(id, StreamError::Cancel);
             return &[];
         };
-        let Some(it) = self.subscription(at) else { return &[] };
+        let Some(it) = self.subscription(at) else {
+            // It has datagrams, and no groups.
+            self.cut(id, StreamError::Cancel);
+            return &[];
+        };
         if !it.has(group.key) {
             self.cut(id, StreamError::MalformedTrack);
             self.conclude(engine, at, Outcome::Refused(StreamError::MalformedTrack.to_code()));
@@ -329,6 +335,9 @@ impl Session {
             // Nobody answers a GOAWAY, or our Announce Stream.
             Role::GoawayOut(_) | Role::RoutesOut(_) => Err(SessionError::ProtocolViolation),
             Role::Report(_) | Role::Ask(_) => heard(self.hear_probe(id)),
+            Role::DatagramsAsked(_) => heard(self.hear_datagrams(id)),
+            Role::DatagramsOut(_, _) => heard(self.hear_datagrams_update(id)),
+            Role::DatagramsIn(_) => heard(self.hear_datagrams_info(id)),
         }
     }
 
@@ -540,8 +549,9 @@ impl Session {
             Role::GoawayOut(_) => {}
             // Once all of it is read, that is how the broadcast ended.
             Role::Hearing(it) => it.finish(),
+            Role::DatagramsOut(_, _) | Role::DatagramsIn(_) => self.end_datagrams(engine, id, is_whole),
             // It asked for nothing, or wants to hear no more.
-            Role::Fresh(_) | Role::InfoOut(_) | Role::Asked(_) | Role::Group | Role::Listed(_) | Role::Listing(_, _) => self.cut(id, StreamError::Cancel),
+            Role::Fresh(_) | Role::InfoOut(_) | Role::Asked(_) | Role::Group | Role::Listed(_) | Role::Listing(_, _) | Role::DatagramsAsked(_) => self.cut(id, StreamError::Cancel),
             Role::SetupOut(_) | Role::GroupOut(_, _) | Role::RoutesOut(_) => {}
         }
         self.streams.touch(id);
@@ -604,7 +614,7 @@ impl Session {
                 self.lose_group(engine, at, key);
             }
             Role::Publication(_, _) => self.withdraw(engine, id, StreamError::Cancel),
-            Role::Subscription(_) => self.conclude(engine, id, Outcome::Refused(code)),
+            Role::Subscription(_) | Role::DatagramsIn(_) => self.conclude(engine, id, Outcome::Refused(code)),
             Role::InfoIn(_, at) => {
                 let at = *at;
                 let has_info = match self.subscription(at) {
@@ -627,7 +637,7 @@ impl Session {
             Role::GoawayIn(_, _) | Role::GoawayOut(_) => self.cut(id, StreamError::Cancel),
             Role::Hearing(_) => self.refuse_listing(id, code),
             Role::Fresh(_) | Role::Over(_) | Role::InfoOut(_) | Role::Asked(_) | Role::Group => self.cut(id, StreamError::Cancel),
-            Role::Listed(_) | Role::Listing(_, _) => self.cut(id, StreamError::Cancel),
+            Role::Listed(_) | Role::Listing(_, _) | Role::DatagramsAsked(_) | Role::DatagramsOut(_, _) => self.cut(id, StreamError::Cancel),
             Role::SetupOut(_) | Role::GroupOut(_, _) | Role::RoutesOut(_) => {}
         }
         self.streams.touch(id);
@@ -645,13 +655,13 @@ impl Session {
             // It has to read what we announce for as long as we do.
             Role::RoutesOut(_) => self.fail(SessionError::ProtocolViolation),
             // A subscription hears why when the peer's half ends, and gets what it sends until then.
-            Role::Subscription(_) => {}
+            Role::Subscription(_) | Role::DatagramsIn(_) => {}
             // They have nothing but what the pipe has.
             Role::Fresh(_) | Role::Over(_) | Role::SetupOut(_) | Role::InfoOut(_) | Role::InfoIn(_, _) | Role::Asked(_) => {}
             // It hears no more of its token, or of probes. The rest ends with the peer's half.
             Role::Answer(_) | Role::Token(_, _) | Role::Report(_) | Role::Ask(_) => {}
             Role::GoawayIn(_, _) | Role::GoawayOut(_) => {}
-            Role::Listed(_) | Role::Listing(_, _) => self.cut(id, StreamError::Cancel),
+            Role::Listed(_) | Role::Listing(_, _) | Role::DatagramsAsked(_) | Role::DatagramsOut(_, _) => self.cut(id, StreamError::Cancel),
             // It hears how the peer's half ends.
             Role::Hearing(_) => {}
             // They have no half of ours.
@@ -700,6 +710,11 @@ impl Session {
                     stream.is_waiting = false;
                     stream.rereads = !stream.is_deaf;
                 }
+                if matches!(stream.role, Role::DatagramsOut(_, _)) {
+                    // One `feed` goes on with all that a datagram woke.
+                    self.wake_datagrams(id);
+                    return;
+                }
             }
             self.streams.touch(id);
         }
@@ -737,8 +752,9 @@ impl Session {
             Role::RoutesOut(_) => self.work_routes(),
             Role::Listing(_, _) => self.work_listing(id),
             Role::Hearing(_) => self.hear_listing(id),
+            Role::DatagramsOut(_, _) | Role::DatagramsIn(_) => self.wake_datagrams(id),
             // They only answer what comes.
-            Role::Token(_, _) | Role::GoawayIn(_, _) | Role::GoawayOut(_) | Role::Listed(_) => {}
+            Role::Token(_, _) | Role::GoawayIn(_, _) | Role::GoawayOut(_) | Role::Listed(_) | Role::DatagramsAsked(_) => {}
             Role::Fresh(_) | Role::Over(_) | Role::SetupOut(_) | Role::SetupIn(_) | Role::InfoOut(_) => {}
             Role::InfoIn(_, _) | Role::Asked(_) | Role::Subscription(_) | Role::Group | Role::RoutesIn => {}
         }

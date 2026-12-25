@@ -29,4 +29,6 @@ mod port {
     }
 }
 
+impl driver::Feeds for port::Endpoint {}
+
 include!("../src/delivery.rs");

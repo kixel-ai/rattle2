@@ -483,7 +483,17 @@ fn server_config() -> server::Config {
         .clone()
 }
 
-type Reports = Arc<Mutex<BTreeMap<u64, Report>>>;
+/// By how many ACKs came, then by stream: the port tells after each ACK how the streams stand.
+type Reports = Arc<Mutex<BTreeMap<(u64, u64), Report>>>;
+
+thread_local! {
+    static ACKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Another ACK is about to be read.
+pub fn next_ack() {
+    ACKS.set(ACKS.get() + 1);
+}
 
 pub struct Connection {
     conn: Conn<One>,
@@ -1073,11 +1083,11 @@ impl Connection {
                     unsent,
                     unacked,
                 };
-                reports.lock().unwrap().insert(id, report);
+                reports.lock().unwrap().insert((ACKS.get(), id), report);
             }),
         );
         // It tells how things stand at once.
-        self.reports.lock().unwrap().remove(&id)
+        self.reports.lock().unwrap().remove(&(ACKS.get(), id))
     }
 
     pub fn release(&mut self, id: VarInt) {

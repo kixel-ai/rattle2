@@ -5,13 +5,14 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 moq=.tmp/kuic_connection/moq
-# Without what Rust doesn't know, and with a note of each answer for `explain`.
+# Without what Rust doesn't know, with a note of each answer for `explain`, and with `kuic`'s simulated network if someone wants that.
 scripts=.tmp/kuic_connection/scripts
 mkdir -p "$scripts"
 for script in kuic_connection/src/{hash,net,script,types} kuic_crypto/src/toy; do
 	name=${script##*/}
 	sed '
 		/^#\[derive(Drop)\]$/d
+		s/^        for _ in 0..4 {$/        if let Some((marked, arrivals)) = crate::links::carry(from_client, self.now, bytes.len()) {\n            let mark = ecn.then_some(if marked { Mark::Ce } else { Mark::Ect0 });\n            for at in arrivals {\n                self.leave(at, Flight { to_server: from_client, from, to, mark, bytes: bytes.to_vec() });\n            }\n            return;\n        }\n&/
 		s/pub fn word(&mut self, word: u64) {/&\n        crate::edge::log(word);/
 		s/pub fn mark(&mut self, name: &str) {/pub fn mark(\&mut self, name: \&'"'"'static str) {\n        crate::edge::mark(name);/
 	' "rattle/$script.rt" >"$scripts/new"
@@ -78,6 +79,8 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace connection/mod.rs $'\t\tself.update_keys(None, false);\n\t\ttrue\n' $'\t\tif self.spaces[SpaceId::Handshake].crypto.is_some()\n\t\t\t|| self.paths[R::ZERO].spaces.data.largest_acked_packet.is_none_or(|acked| acked < self.rng.phase_start)\n\t\t{\n\t\t\treturn false;\n\t\t}\n\t\tself.update_keys(None, false);\n\t\ttrue\n'
 	replace connection/mod.rs $'\t\tif !self.state.is_established() {\n\t\t\tdebug!("ignoring forced' $'\t\tif self.state.is_handshake() {\n\t\t\tdebug!("ignoring forced'
 	replace connection/mod.rs $'\t\ttrace!("executing key update");\n' $'\t\ttrace!("executing key update");\n\t\tself.rng.phase_start = self.paths[R::ZERO].spaces.data.next_packet_number;\n'
+	# The port tells after each ACK how the streams stand.
+	replace connection/mod.rs $'\t\t\t\t\tself.on_ack_received(time, R::ZERO, SpaceId::Data, ack)?;\n' $'\t\t\t\t\tsuper::edge::next_ack();\n\t\t\t\t\tself.on_ack_received(time, R::ZERO, SpaceId::Data, ack)?;\n'
 	# The port closes in time to seal that with the same key.
 	replace connection/packet_builder.rs $'\t\tlet version = conn.version.wire();\n' $'\t\tlet version = conn.version.wire();\n\t\tlet was_closed = conn.state.is_closed();\n'
 	replace connection/packet_builder.rs $'\t\t// Only a space with keys sends, which no discard has freed\n' $'\t\tif !was_closed && super::edge::is_last_seal(conn, space_id) {\n\t\t\tsuper::edge::differs("a key has no seal left but that of a close");\n\t\t} else if super::edge::is_used_up(conn, space_id) {\n\t\t\tsuper::edge::differs("a key has no seal left");\n\t\t}\n\n\t\t// Only a space with keys sends, which no discard has freed\n'
@@ -121,8 +124,12 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace connection/mod.rs 'return Err(TransportError::PROTOCOL_VIOLATION("client sent Retry").into());' 'return Ok(());'
 	replace connection/mod.rs 'if packet.is_some() || self.is_handshaking() {' 'if packet.is_some() {'
 	replace connection/mod.rs $'\t\t\t\tself.retry_src_cid = Some(rem_cid);\n' $'\t\t\t\tself.retry_src_cid = Some(rem_cid);\n\t\t\t\tself.reset_idle_timeout(now, SpaceId::Initial);\n'
-	# A server that may send again as the datagram validated the address keeps the timer that its packets set.
-	replace connection/mod.rs 'was_anti_amplification_blocked && credited)' 'was_anti_amplification_blocked && credited && (!self.paths[path].data.validated || self.paths[path].timers.get(PathTimer::LossDetection).is_none()))'
+	# What counts is whether the address that the path is at now was at its limit, as the datagram may have moved it. One that the datagram
+	# validated keeps the timer that its packets set.
+	replace connection/mod.rs $'\t\tif credited {\n\t\t\tlet data = &mut' $'\t\tlet is_blocked = data.anti_amplification_blocked(1);\n\t\tif credited {\n\t\t\tlet data = &mut'
+	replace connection/mod.rs 'was_anti_amplification_blocked && credited)' 'credited && (is_blocked || (was_anti_amplification_blocked && self.paths[path].timers.get(PathTimer::LossDetection).is_none())))'
+	# The answer that validates the address sets the timer.
+	replace connection/mod.rs $'\t\t\t\tself.finish_validation(now, path);\n\t\t\t}\n\t\t} else if' $'\t\t\t\tself.finish_validation(now, path);\n\t\t\t}\n\t\t\tself.set_loss_detection_timer(now, path);\n\t\t} else if'
 	# A stateless reset has the connection drain, as RFC 9000, section 10.3.1, says, and not end at once.
 	replace connection/mod.rs $'\t\t\t\tError::Reset\n\t\t\t\t| Error::TransportError(TransportError {' $'\t\t\t\tError::TransportError(TransportError {'
 	replace connection/mod.rs 'Error::VersionMismatch => self.state.start_draining(false)' 'Error::VersionMismatch | Error::Reset => self.state.start_draining(false)'
@@ -139,6 +146,9 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	cat >>"$kuic/lib.rs" <<-'RUST'
 
 		pub use connection::edge;
+		#[path = "../../../../../../parity/kuic_connection/kuic/links.rs"]
+		#[allow(missing_docs, clippy::all)]
+		pub mod links;
 		#[path = "../../../../scripts/hash.rs"]
 		#[allow(missing_docs, clippy::all)]
 		mod hash;

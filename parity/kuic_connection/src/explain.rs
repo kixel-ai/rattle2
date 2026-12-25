@@ -1,6 +1,6 @@
 //! Finds the shortest input on which the two differ, and what they first answer differently.
 
-use crate::{edge, script};
+use crate::{Input, edge, script};
 
 /// What both answered, and where `kuic` came to what the port does in another way.
 pub(crate) struct Both {
@@ -9,11 +9,11 @@ pub(crate) struct Both {
 }
 
 impl Both {
-    pub(crate) fn run(bytes: &[u8]) -> Both {
+    pub(crate) fn run(input: &Input) -> Both {
         kuic::edge::LOG.replace(Some(Default::default()));
-        kuic::script::pair_cases(bytes);
+        input.run(kuic::script::pair_cases);
         edge::LOG.replace(Some(Default::default()));
-        script::pair_cases(bytes);
+        input.run(script::pair_cases);
         Both {
             kuic: kuic::edge::LOG.take().unwrap(),
             port: edge::LOG.take().unwrap(),
@@ -65,8 +65,8 @@ impl Both {
 }
 
 /// Where they differ without a cause.
-fn differ(bytes: &[u8]) -> Option<String> {
-    let both = Both::run(bytes);
+fn differ(input: &Input) -> Option<String> {
+    let both = Both::run(input);
     (both.differ() && both.cause().is_none()).then(|| both.place())
 }
 
@@ -97,13 +97,15 @@ fn show(
     }
 }
 
-pub(crate) fn explain(hex: &str) {
-    let mut bytes: Vec<u8> = (0..hex.len() / 2)
-        .map(|it| u8::from_str_radix(&hex[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-        .collect();
-    let place = differ(&bytes).expect("they agree, or until a cause");
+pub(crate) fn explain(input: &str) {
+    let Input { links, mut bytes } = Input::parse(input);
+    let with = |bytes: &[u8]| Input {
+        links,
+        bytes: bytes.to_vec(),
+    };
+    let place = differ(&with(&bytes)).expect("they agree, or until a cause");
     // Another difference isn't what was asked.
-    let differ = |bytes: &[u8]| differ(bytes).as_ref() == Some(&place);
+    let differ = |bytes: &[u8]| differ(&with(bytes)).as_ref() == Some(&place);
     loop {
         let before = bytes.clone();
         // Without some of the steps, and then with lower numbers.
@@ -137,8 +139,8 @@ pub(crate) fn explain(hex: &str) {
     for step in bytes[8.min(bytes.len())..].chunks(3) {
         println!("step {step:?}");
     }
-    println!("{}", crate::hex(&bytes));
-    let both = Both::run(&bytes);
+    println!("{}", with(&bytes));
+    let both = Both::run(&with(&bytes));
     let same = both.same();
     show("kuic", count("BEFORE", 12), &both.kuic.marks, &both.kuic.words, same);
     show("port", 1, &both.port.marks, &both.port.words, same);

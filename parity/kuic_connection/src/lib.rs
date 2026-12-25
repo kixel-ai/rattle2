@@ -3,6 +3,8 @@
 //! Both sides run the same script, with the same calls, datagrams and times, and every answer has to be the same: what they send and to
 //! whom, when they want to be called again, what they tell, and their counters. Where the port differs on purpose, `kuic` notes the cause
 //! by name, and a run may differ from there on, but nowhere else.
+//!
+//! The scripts have a network of their own, which the interpreter runs too. Half of the runs here go over `kuic::sim::Link` instead.
 
 mod edge;
 mod explain;
@@ -21,21 +23,64 @@ mod words;
 mod types {
     pub(crate) use port::*;
 }
+use kuic::links;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashSet, btree_map::Entry};
 
 use rand::{Rng, RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 use words::Work;
 
-fn input(random: &mut Pcg64Mcg, most: usize) -> Vec<u8> {
+fn bytes(random: &mut Pcg64Mcg, most: usize) -> Vec<u8> {
     let mut bytes = vec![0; random.random_range(0..most)];
     random.fill_bytes(&mut bytes);
     bytes
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|it| format!("{it:02x}")).collect()
+/// What a script runs with.
+struct Input {
+    /// The seed of `kuic`'s simulated links, or none for the network of the scripts.
+    links: Option<u64>,
+    bytes: Vec<u8>,
+}
+
+impl Input {
+    fn draw(random: &mut Pcg64Mcg, most: usize) -> Input {
+        let links = random.random_bool(0.5).then(|| random.random());
+        Input {
+            links,
+            bytes: bytes(random, most),
+        }
+    }
+
+    /// As it's printed.
+    fn parse(text: &str) -> Input {
+        let (links, hex) = match text.split_once(':') {
+            Some((seed, hex)) => (Some(seed.parse().expect("a seed")), hex),
+            None => (None, text),
+        };
+        let byte = |at| u8::from_str_radix(&hex[2 * at..2 * at + 2], 16).expect("hexadecimal");
+        Input {
+            links,
+            bytes: (0..hex.len() / 2).map(byte).collect(),
+        }
+    }
+
+    fn run(&self, script: impl Fn(&[u8]) -> u64) -> u64 {
+        links::set(self.links);
+        let answer = script(&self.bytes);
+        links::set(None);
+        answer
+    }
+}
+
+impl std::fmt::Display for Input {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(seed) = self.links {
+            write!(f, "{seed}:")?;
+        }
+        self.bytes.iter().try_for_each(|it| write!(f, "{it:02x}"))
+    }
 }
 
 /// How a run went.
@@ -47,12 +92,17 @@ enum Verdict {
     Differs,
 }
 
-fn judge(bytes: &[u8]) -> Verdict {
-    let answer = kuic::script::pair_cases(bytes);
-    if answer == port::pair_cases(bytes) {
+fn judge(input: &Input) -> Verdict {
+    let answer = input.run(kuic::script::pair_cases);
+    let ours = match input.links {
+        Some(_) => input.run(script::pair_cases),
+        // The scripts as the port has them too.
+        None => port::pair_cases(&input.bytes),
+    };
+    if answer == ours {
         return Verdict::Same(answer);
     }
-    let run = explain::Both::run(bytes);
+    let run = explain::Both::run(input);
     match run.cause() {
         Some(cause) => Verdict::Stops(cause),
         None => Verdict::Differs,
@@ -63,13 +113,14 @@ fn judge(bytes: &[u8]) -> Verdict {
 fn record() {
     let mut random = Pcg64Mcg::seed_from_u64(9);
     let mut inputs: Vec<Vec<u8>> = vec![vec![]];
-    inputs.extend((0..150).map(|_| input(&mut random, 120)));
-    inputs.extend((0..10).map(|_| input(&mut random, 600)));
+    inputs.extend((0..150).map(|_| bytes(&mut random, 120)));
+    inputs.extend((0..10).map(|_| bytes(&mut random, 600)));
     for bytes in inputs {
-        match judge(&bytes) {
-            Verdict::Same(answer) => println!("{} {answer}", hex(&bytes)),
+        let input = Input { links: None, bytes };
+        match judge(&input) {
+            Verdict::Same(answer) => println!("{input} {answer}"),
             Verdict::Stops(_) => {}
-            Verdict::Differs => panic!("kuic and the port differ for {}", hex(&bytes)),
+            Verdict::Differs => panic!("kuic and the port differ for {input}"),
         }
     }
 }
@@ -84,14 +135,14 @@ fn fuzz(count: u64) {
                     let mut answers = HashSet::new();
                     let mut stops = BTreeMap::<_, u64>::new();
                     for _ in 0..count / threads {
-                        let bytes = input(&mut random, 300);
-                        match judge(&bytes) {
+                        let input = Input::draw(&mut random, 300);
+                        match judge(&input) {
                             Verdict::Same(answer) => {
                                 answers.insert(answer);
                             }
                             Verdict::Stops(cause) => *stops.entry(cause).or_default() += 1,
                             Verdict::Differs => {
-                                panic!("kuic and the port differ for {}", hex(&bytes))
+                                panic!("kuic and the port differ for {input}")
                             }
                         }
                     }
@@ -124,7 +175,7 @@ fn reach(count: u64) {
     let mut random = Pcg64Mcg::seed_from_u64(0);
     let mut runs = BTreeMap::<String, u64>::new();
     for _ in 0..count {
-        let kinds = explain::Both::run(&input(&mut random, 300)).kinds();
+        let kinds = explain::Both::run(&Input::draw(&mut random, 300)).kinds();
         for kind in kinds {
             *runs.entry(kind).or_default() += 1;
         }
@@ -136,7 +187,7 @@ fn reach(count: u64) {
 
 /// Prints the shortest of these inputs for each place where the two first differ, to look for the causes.
 fn find(count: u64) {
-    let found = std::sync::Mutex::new(BTreeMap::<String, (u64, Vec<u8>)>::new());
+    let found = std::sync::Mutex::new(BTreeMap::<String, (u64, Input)>::new());
     let same = std::sync::atomic::AtomicU64::new(0);
     // Other inputs than last time.
     let seed: u64 = std::env::var("SEED").map_or(0, |it| it.parse().expect("a number"));
@@ -146,22 +197,29 @@ fn find(count: u64) {
             scope.spawn(move || {
                 let mut random = Pcg64Mcg::seed_from_u64(1000 + 8 * seed + part);
                 for _ in 0..count / 8 {
-                    let bytes = input(&mut random, 150);
-                    let run = std::panic::catch_unwind(|| judge(&bytes));
+                    let input = Input::draw(&mut random, 150);
+                    let run = std::panic::catch_unwind(|| judge(&input));
                     let place = match run {
                         Ok(Verdict::Same(_)) => {
                             same.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             continue;
                         }
                         Ok(Verdict::Stops(cause)) => format!("stops: {cause}"),
-                        Ok(Verdict::Differs) => explain::Both::run(&bytes).place(),
+                        Ok(Verdict::Differs) => explain::Both::run(&input).place(),
                         Err(_) => "panics".into(),
                     };
                     let mut found = found.lock().unwrap();
-                    let (times, shortest) = found.entry(place).or_insert((0, bytes.clone()));
-                    *times += 1;
-                    if bytes.len() < shortest.len() {
-                        *shortest = bytes;
+                    match found.entry(place) {
+                        Entry::Vacant(place) => {
+                            place.insert((1, input));
+                        }
+                        Entry::Occupied(mut place) => {
+                            let (times, shortest) = place.get_mut();
+                            *times += 1;
+                            if input.bytes.len() < shortest.bytes.len() {
+                                *shortest = input;
+                            }
+                        }
                     }
                 }
             });
@@ -170,8 +228,8 @@ fn find(count: u64) {
     let mut found: Vec<_> = found.into_inner().unwrap().into_iter().collect();
     found.sort_by_key(|(_, (times, _))| std::cmp::Reverse(*times));
     println!("{} the same", same.into_inner());
-    for (place, (times, bytes)) in found {
-        println!("{times} {place}: {}", hex(&bytes));
+    for (place, (times, input)) in found {
+        println!("{times} {place}: {input}");
     }
 }
 

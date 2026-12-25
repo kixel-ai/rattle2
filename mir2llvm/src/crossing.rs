@@ -322,7 +322,7 @@ impl<'t> Emitter<'t, '_> {
                     path, arguments, ..
                 } => match (path.as_str(), &arguments[..]) {
                     (NON_NULL, _) => return Ok(()),
-                    (SLICE | MUT_SLICE, [it]) => it,
+                    (SLICE | MUT_SLICE | MAYBE_UNINIT, [it]) => it,
                     (OPTION, [it]) => {
                         let is_address = matches!(it, Of::Reference { .. })
                             || [Some(NON_NULL), Some(SLICE), Some(MUT_SLICE)].contains(&it.path());
@@ -338,6 +338,8 @@ impl<'t> Emitter<'t, '_> {
         }
         match ty {
             Of::Float(_) | Of::MaybeNan(_) => return Ok(()),
+            // All that MIR has of a private field.
+            Of::Other(_) => return Err("nothing says where a private field leads".into()),
             Of::Scalar(name) if !["char", "u128", "i128"].contains(&name.as_str()) => {
                 return Ok(());
             }
@@ -656,6 +658,7 @@ const OPTION: &str = "core::option::Option";
 const RESULT: &str = "core::result::Result";
 const BOX: &str = "alloc::boxed::Box";
 const PHANTOM: &str = "core::marker::PhantomData";
+const MAYBE_UNINIT: &str = "core::mem::maybe_uninit::MaybeUninit";
 const NON_NULL: &str = "core::ptr::NonNull";
 
 /// Whether C has the same registers for a value as our own calls.

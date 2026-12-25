@@ -55,6 +55,7 @@ pub const SUBJECTS: [Subject; 7] = [
         ],
         refused: &[
             "boundary::count_if",
+            "boundary::aliases::asked",
             "boundary::values::chosen",
             "boundary::values::piped",
             "boundary::values::sent",

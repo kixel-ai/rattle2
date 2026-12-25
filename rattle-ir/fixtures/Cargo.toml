@@ -10,7 +10,10 @@ doctest = false
 
 [dependencies]
 rattle-ir = { workspace = true }
-syn = { version = "3", default-features = false, features = ["full", "parsing"] }
+syn = { version = "3", default-features = false, features = [
+  "full",
+  "parsing",
+] }
 
 [lints]
 workspace = true

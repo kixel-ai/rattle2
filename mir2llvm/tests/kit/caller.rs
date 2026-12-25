@@ -39,6 +39,8 @@ impl<'t> Caller<'t> {
                 is_mutable: true, ..
             } => return number("void *"),
             Type::Pointer { .. } => return number("const void *"),
+            // All that MIR has of a private one.
+            Type::Other(it) if it == "a raw pointer" => return number("const void *"),
             Type::Named {
                 arguments, path, ..
             } => match (path.as_str(), &arguments[..]) {

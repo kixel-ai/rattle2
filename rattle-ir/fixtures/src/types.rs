@@ -58,6 +58,10 @@ impl<'p> Reader<'p> {
     }
 
     pub fn read(&mut self, text: &str, paths: &[&str]) -> Result<Type> {
+        // All that `mirtext` has of a private field.
+        if ["a raw pointer", "an address"].contains(&text) {
+            return Ok(Type::Other(text.to_owned()));
+        }
         let ty: syn::Type = syn::parse_str(text).map_err(|it| format!("`{text}`: {it}"))?;
         let mut left = paths.iter().filter(|it| ![VEC, STRING].contains(it));
         let ty = self.ty(&ty, &mut left)?;
@@ -266,11 +270,12 @@ impl<'p> Reader<'p> {
             "Box" => "alloc::boxed::Box",
             "NonNull" => "core::ptr::NonNull",
             "PhantomData" => "core::marker::PhantomData",
-            "MaybeNan" | "MaybeUninit" => {
+            // The public one, which the compiler's own is only within.
+            "MaybeUninit" => "core::mem::maybe_uninit::MaybeUninit",
+            "MaybeNan" => {
                 let (_, types) = self.arguments(last, paths)?;
-                return match (text.as_str(), <[Type; 1]>::try_from(types)) {
-                    ("MaybeNan", Ok([Type::Float(it)])) => Ok(Type::MaybeNan(it)),
-                    ("MaybeUninit", Ok([it])) => Ok(Type::MaybeUninit(Box::new(it))),
+                return match <[Type; 1]>::try_from(types) {
+                    Ok([Type::Float(it)]) => Ok(Type::MaybeNan(it)),
                     _ => Err(format!("`{text}` has other arguments")),
                 };
             }

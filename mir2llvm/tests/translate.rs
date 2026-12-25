@@ -339,6 +339,10 @@ fn a_reference_leads_to_what_c_has() {
         ("&u8", None),
         ("*const T", None),
         (
+            "an address",
+            Some("nothing says where a private field leads"),
+        ),
+        (
             "&T",
             Some("`&T` in C: nothing says that C has the layout of `T`"),
         ),

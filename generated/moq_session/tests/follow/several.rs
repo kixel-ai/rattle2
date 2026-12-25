@@ -332,6 +332,30 @@ fn a_track_is_over_with_its_last_subscription() {
     assert!(talk.is_over(reader));
 }
 
+/// The peer ends the track for a follower, and then goes on with it for a subscription by hand. That is over for the readers
+/// only once both are.
+#[test]
+fn a_track_that_ends_for_a_follower_goes_on_by_hand() {
+    let mut talk = Talk::new();
+    talk.has(&[0, 1]);
+    let reader = talk.come(0, Want::ALL);
+    talk.start(0, 0, 0);
+    let one = talk.started(0);
+    talk.send(0, &[0, 1]);
+    talk.world.publisher.end = Some(2);
+    talk.world.publisher.say_end(0);
+    talk.settle();
+    assert_eq!(talk.read(reader), [0, 1]);
+    assert!(!talk.is_over(reader));
+    talk.has(&[0, 1, 2]);
+    talk.send(one.sub, &[0, 1, 2]);
+    assert_eq!(talk.read(reader), [0, 1, 2]);
+    assert!(!talk.is_over(reader));
+    talk.unsubscribe(one);
+    assert_eq!(talk.read(reader), [0, 1, 2]);
+    assert!(talk.is_over(reader));
+}
+
 /// The last groups of one are on their way as it ends, and the next one takes its place, before or after that. No reader misses any,
 /// or hears of an end.
 #[test]

@@ -10,7 +10,7 @@ const CASES: &str = include_str!("../../../rattle/kodecs_h265/mir/cases.txt");
 /// The shortest stream of only good units, with each set and a slice.
 fn first() -> Box<[u8]> {
     let mut inputs = record::every(CASES, "stream").map(|it| it.input);
-    let is_whole = |bytes: &Box<[u8]>| {
+    let is_whole = |bytes: &[u8]| {
         let mut parser = Parser::new(1 << 20);
         let mut units = Units::new(bytes);
         let mut slices = 0;
@@ -32,7 +32,7 @@ fn first() -> Box<[u8]> {
         }
         slices > 0 && parser.vps(0).is_some()
     };
-    inputs.find(is_whole).expect("a stream with a slice")
+    inputs.find(|it| is_whole(it)).expect("a stream with a slice")
 }
 
 /// All that kodecs says of a stream, of which `stream_cases` answers another hash.

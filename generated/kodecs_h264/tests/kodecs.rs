@@ -9,9 +9,9 @@ const CASES: &str = include_str!("../../../rattle/kodecs_h264/mir/cases.txt");
 /// The shortest stream that has a slice after its sets.
 fn first() -> Box<[u8]> {
     let mut inputs = record::every(CASES, "stream").map(|it| it.input);
-    let has_slice = |bytes: &Box<[u8]>| {
+    let has_slice = |bytes: &[u8]| {
         let mut parser = Parser::new(said::MAX_BYTES);
-        let mut stream = &bytes[..];
+        let mut stream = bytes;
         while let (Ok(Some(unit)), rest) = parser.next(stream) {
             if matches!(unit, Unit::Slice { .. }) {
                 return true;
@@ -20,7 +20,7 @@ fn first() -> Box<[u8]> {
         }
         false
     };
-    inputs.find(has_slice).expect("a stream with a slice")
+    inputs.find(|it| has_slice(it)).expect("a stream with a slice")
 }
 
 /// All that kodecs says of a stream, of which `stream_cases` answers another hash.

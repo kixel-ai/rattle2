@@ -148,6 +148,15 @@ fn a_method() {
     }
 }
 
+/// The program makes no table of this trait, and the caller may have one. Then what comes next runs too.
+#[test]
+fn a_call_after_a_table_that_the_program_lacks() {
+    let opened = "with_witness _1 : c::Named as t2 { }";
+    let waits = "fn c::waits(_0: u32) -> u32 { let _1: non_null let _2: u32 _2 = intrinsic wake(_1) return _0 }";
+    let own = effects(&format!("{opened} _2 = call c::waits(_0)"), waits);
+    assert_eq!(own, ALL);
+}
+
 /// A table's method can call the function that opens the table, so both are in one cycle.
 #[test]
 fn a_cycle_through_a_table() {

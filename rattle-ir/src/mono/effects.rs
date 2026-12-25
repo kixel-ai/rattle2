@@ -321,6 +321,8 @@ impl Seeds<'_, '_> {
                 // For a table of the caller's.
                 self.statements(&opened.body, None);
                 match scope.map(|it| it.arms(opened)) {
+                    // Only a table of the caller's gets past it, so the program has nothing of what comes next.
+                    Some(Ok([])) => self.own.flags = EffectFlags::ALL,
                     Some(Ok(arms)) => {
                         for it in arms {
                             self.statements(&opened.body, Some(&it.scope));

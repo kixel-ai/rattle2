@@ -29,6 +29,5 @@ Decided 2026-12-24: ✅ build full `kuic_connection` + `kuic_endpoint` multi-end
 ## Required
 
 - [Opt-in structural Clone, Eq, and Hash snapshots in mir2rs](/quest/m12/protocol-liveness/mir2rs-snapshots.md) - enables direct snapshotting of `kuic_connection` and `kuic_endpoint` state
-- [Reusable dual-engine sim/ harness (klaw + seeded adversarial sim)](/quest/m12/protocol-liveness/sim-harness.md) - supplies packet fabric, relative clock, OOM injector, and dual engines
 - [Port and prove kuic's connection](/quest/m10/kuic-connection.md) - provides the translated `kuic_connection` crate
 - [Port and prove kuic's endpoint](/quest/m10/kuic-endpoint.md) - provides the translated `kuic_endpoint` crate

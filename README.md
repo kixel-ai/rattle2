@@ -1324,6 +1324,25 @@ No proof about one endpoint says that two go on, so `klaw` also has to find two 
 
 We haven't compared speeds, and [nothing gives it to TypeScript yet](quest/m14/mir2js-collections-and-moq.md).
 
+## Simulation
+
+[`sim`](sim/src/lib.rs) runs several sans-IO endpoints together, as Rattle's proofs are each about one. A protocol has one adapter, a [`Node`](sim/src/node.rs), and two engines take the same steps of the same [`World`](sim/src/world.rs) and check the same rules. All of it **tests**, and proves nothing beyond its bounds.
+
+| | |
+|---|---|
+| Every schedule of a few steps, and that all come to rest in each | [`klaw`](https://github.com/kixel-ai/klaw), on 64-bit targets. An endpoint that can't be cloned is [made again](sim/src/replayed.rs) from what it was told, and [`check_keys`](sim/src/model.rs) tests that states which count as the same go on alike |
+| Random schedules of many steps, and that all come to rest after them within a number of steps | [`Seeded`](sim/src/seeded.rs), on every target. It makes the trace of a failure short, and `replay` runs that as a test |
+
+| What fails | How |
+|---|---|
+| [`PacketFabric`](sim/src/fabric.rs) | Packets are lost, come twice or overtake others, links are cut and heal, and an MTU black hole takes all large packets. A budget says how often. A reliable link loses only what is on its way when it breaks, and tells both ends |
+| [`Lane`](sim/src/lane.rs) | One direction of a byte stream, which holds few bytes. [The models of both sessions](generated/session_model.rs) use it |
+| [`RelativeClock`](sim/src/clock.rs) | Time jumps to the next deadline, and clocks differ by a bounded skew. Where nodes count from the slowest clock, a timer that starts again and again comes back to the same states, so a search ends |
+| [`FaultAlloc`](sim/src/alloc.rs) | A node has no memory for a while. [`slab`](generated/slab/tests/oom.rs) says so, keeps what its readers have, leaks nothing and goes on after |
+| [`CrashRestart`](sim/src/process.rs) | A process is asked to go, is killed, and gets a successor |
+
+A timer fires only once nothing is on its way and nobody has something to do, unless `Faults::early` lets it. [A small protocol](sim/tests/courier.rs) has four planted bugs, each of which one engine or both find, and a ring of eight nodes comes to rest after 20,000 steps with every fault of the network.
+
 ## QUIC streams
 
 [`rattle/kuic_streams`](rattle/kuic_streams) is the streams and datagrams of a QUIC connection, over a network that loses, repeats and reorders packets. It is a port of `kuic`'s [`streams`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/kuic/src/connection/streams) and [`datagram`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/kuic/src/connection/datagram.rs). It does no IO, has one owner and takes the time as an argument. [The connection around it](quest/m10/kuic-connection.md) isn't ported yet.
@@ -1348,7 +1367,9 @@ It shares the order, the line of writers and the credit with [QMux](#qmux), in `
 | **The bytes that wait for an acknowledgement take at most the send window** and a slab on the heap. The window counts the slabs of all streams and about what their lists of ranges take, and nothing else | Only **tested**: the comparison has `kuic` count by [a model of our slabs](parity/kuic_streams/kuic/slabs.rs), and stops at any difference |
 | That a frame reaches its stream, and that a stream with bytes due gets its turn. Who goes first, whom a call wakes, how many streams may be open, which one is evicted, which error a peer's mistake gives, when a lost control frame is sent again, what a session's end keeps, and all about datagrams, packets that fit included | Only **tested**, as in the rows below |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic` itself | **Tested** on [462 recorded scripts](rattle/kuic_streams/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on some of them in Miri, and by `just parity kuic_streams` on 1 million random scripts of each kind: two endpoints over a bad network, and one whose peer sends any frames and acknowledges any packets |
-| **Two endpoints go on together.** Every byte arrives, once and in order, each writer learns of it, and nobody sleeps for good | **Tested** on [random pairs](generated/kuic_streams/tests/endpoints.rs) that lose or repeat up to half of all packets, with windows from 40 bytes and limits on the rate. `kuic` passes the same test |
+| **Two endpoints go on together.** Every byte arrives, once and in order, each writer learns of it, a writer without credit gets some, and nobody sleeps for good | **Tested** by [both engines of `sim`](generated/kuic_streams/tests/endpoints.rs). `klaw` tries every schedule of one stream of at most 2 bytes, with a window of 1 and at most one lost packet, one that comes twice or one that only seems lost. Random pairs lose or repeat up to half of all packets, ACKs too, with windows from 40 bytes, limits on the rate and up to 600 streams at once. `kuic` passed an earlier form of the random test |
+
+**`klaw` runs the translated endpoints themselves,** in five scenes of 776 to 39,910 states. Two states are the same if their endpoints answer the same to a list of questions, and a test checks that such states go on alike, for one step. Both engines find two planted bugs in what drives the endpoints: one doesn't send the credit that a reader gave back, and one never notices a loss. No run is a proof, and none says anything of more bytes, streams or faults than it had.
 
 **It differs from `kuic`:**
 

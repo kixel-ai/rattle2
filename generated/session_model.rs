@@ -33,44 +33,8 @@ pub enum Ended {
 /// One direction of a stream, by who sends and its name there.
 pub type Name = (usize, u64);
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Lane {
-    /// What the receiver calls it, once it knows of it.
-    pub receiver: Option<u64>,
-    /// Its place among those that the sender opened.
-    pub order: usize,
-    pub is_bidi: bool,
-    pub bytes: Vec<u8>,
-    /// The sender has more.
-    pub is_full: bool,
-    /// The receiver takes nothing now.
-    pub is_held: bool,
-    pub fin: bool,
-    pub reset: Option<u32>,
-    pub stop: Option<u32>,
-    /// Its opener wants no answer, and the peer hasn't heard of the stream.
-    pub answer: Option<u32>,
-    /// The receiver knows its end, or wants no more.
-    pub is_over: bool,
-}
-
-impl Lane {
-    pub fn new(receiver: Option<u64>, is_bidi: bool, order: usize) -> Lane {
-        Lane {
-            receiver,
-            order,
-            is_bidi,
-            bytes: Vec::new(),
-            is_full: false,
-            is_held: false,
-            fin: false,
-            reset: None,
-            stop: None,
-            answer: None,
-            is_over: false,
-        }
-    }
-}
+/// One direction of a stream. Its receiver calls it by a number too.
+pub type Lane = sim::Lane<u64>;
 
 impl End {
     /// Accepts a stream, if it has room for one.
@@ -183,11 +147,7 @@ impl World {
                     self.lane((side, stream.serial())).answer = Some(code);
                     return None;
                 };
-                if !lane.is_over {
-                    lane.is_over = true;
-                    lane.stop = Some(code);
-                    lane.bytes.clear();
-                }
+                lane.refuse(code);
             }
             Event::Read(stream) => {
                 self.incoming(side, stream.serial())
@@ -244,15 +204,14 @@ impl World {
                 self.broken = Some("a group went to a peer without rights");
             }
             let lane = self.lane(name);
-            let count = bytes.len().min(room - lane.bytes.len());
-            lane.is_full = count < bytes.len();
+            let count = lane.offer(&bytes, room);
             if lane.is_full && count == 0 {
                 return;
             }
             if count > 0 && self.loses(name) && !self.has_lost {
                 self.has_lost = true;
-            } else {
-                self.lane(name).bytes.extend(&bytes[..count]);
+                let lane = self.lane(name);
+                lane.bytes.truncate(lane.bytes.len() - count);
             }
             let input = Input::Wrote(name.1, count);
             end.tell(&mut 0, &input);
@@ -312,7 +271,7 @@ impl World {
         }
         // The end comes with the last bytes.
         let lane = self.lane(name);
-        if lane.fin && !lane.is_over && !lane.is_full && lane.bytes.is_empty() {
+        if lane.ends_now() {
             lane.is_over = true;
             self.tell(to, &mut end, Input::Fin(receiver));
         }
@@ -396,16 +355,10 @@ impl World {
         let groups = scene.before + scene.later;
         let lane = |name| self.lanes.get(name);
         match act {
-            Act::Deliver(name) => lane(name).is_some_and(|it| {
-                let has_more = !it.bytes.is_empty() || it.fin && !it.is_full;
-                has_more && !it.is_over && !it.is_held
-            }),
-            Act::Cut(name) => lane(name).is_some_and(|it| it.reset.is_some() && !it.is_over),
+            Act::Deliver(name) => lane(name).is_some_and(Lane::can_deliver),
+            Act::Cut(name) => lane(name).is_some_and(Lane::can_cut),
             Act::Stop(name) => lane(name).is_some_and(|it| it.stop.is_some()),
-            Act::Write(name) => lane(name).is_some_and(|it| {
-                let has_room = it.bytes.len() < scene.room;
-                it.is_full && has_room && !it.is_over && it.reset.is_none()
-            }),
+            Act::Write(name) => lane(name).is_some_and(|it| it.can_write(scene.room)),
             Act::Group => self.groups < groups && !self.is_ended,
             Act::End => self.groups == groups && !self.is_ended,
             Act::Leave => scene.leaves && !self.has_left && self.outcome.is_none(),

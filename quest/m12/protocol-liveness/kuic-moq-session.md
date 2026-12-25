@@ -25,7 +25,6 @@ Decided 2026-12-24: ✅ verify cross-layer `kuic_streams` + `moq_session` compos
 ## Required
 
 - [Opt-in structural Clone, Eq, and Hash snapshots in mir2rs](/quest/m12/protocol-liveness/mir2rs-snapshots.md) - enables direct snapshotting of stacked `kuic_streams` + `moq_session` state
-- [Reusable dual-engine sim/ harness (klaw + seeded adversarial sim)](/quest/m12/protocol-liveness/sim-harness.md) - supplies packet fabric, relative clock, OOM injector, and dual engines
 
 ## Related
 

@@ -17,6 +17,7 @@ members = [
   "record",
   "record/chosen",
   "record/marks",
+  "sim",
   "slab",
   "snek",
   "snek-ffi",
@@ -55,6 +56,7 @@ rattle-ir = { path = "rattle-ir" }
 record = { path = "record" }
 serde = { version = "1", features = ["derive"] }
 sha2 = { version = "0.11", default-features = false }
+sim = { path = "sim" }
 siphasher = "1"
 snek-ffi = { path = "snek-ffi" }
 spike = { path = "generated/spike" }

@@ -22,5 +22,4 @@ Decided 2026-12-24: ✅ add opt-in structural `Clone + Eq + Hash` snapshot emiss
 
 ## Related
 
-- [Reusable dual-engine sim/ harness (klaw + seeded adversarial sim)](/quest/m12/protocol-liveness/sim-harness.md) - pairs snapshotted cores with shared fault injectors and invariants
 - [Package snek as a standalone multi-repo toolchain](/quest/m9/graduate/snek-standalone.md) - carries opt-in snapshot emission to graduated crates in `moq` and `kodecs`

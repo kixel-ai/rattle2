@@ -28,4 +28,3 @@ Decided 2026-12-24: ✅ verify full end-to-end relay handoff (`moq_handoff` + `m
 ## Required
 
 - [Opt-in structural Clone, Eq, and Hash snapshots in mir2rs](/quest/m12/protocol-liveness/mir2rs-snapshots.md) - enables direct snapshotting of composed relay/session/route/dialer state
-- [Reusable dual-engine sim/ harness (klaw + seeded adversarial sim)](/quest/m12/protocol-liveness/sim-harness.md) - supplies crash/restart, fabric, relative clock skew, and dual engines

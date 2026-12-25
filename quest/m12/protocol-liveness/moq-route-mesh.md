@@ -29,4 +29,3 @@ Decided 2026-12-24: ✅ build multi-router `moq_route` liveness on `mir2rs` stru
 ## Required
 
 - [Opt-in structural Clone, Eq, and Hash snapshots in mir2rs](/quest/m12/protocol-liveness/mir2rs-snapshots.md) - allows `moq_route::Node` directly in `klaw` state without replay
-- [Reusable dual-engine sim/ harness (klaw + seeded adversarial sim)](/quest/m12/protocol-liveness/sim-harness.md) - supplies shared fabric, clock, OOM injector, and dual engines

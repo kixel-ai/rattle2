@@ -32,7 +32,6 @@ Decided 2026-12-25: ✅ gate directly on `quest/m10/kuic-connection.md` so the s
 ## Required
 
 - [Port and prove kuic's connection](/quest/m10/kuic-connection.md) - provides the translated `kuic_connection` crate for the transport layer
-- [Reusable dual-engine sim/ harness (klaw + seeded adversarial sim)](/quest/m12/protocol-liveness/sim-harness.md) - supplies `PacketFabric`, `RelativeClock`, `FaultAlloc`, and trace shrinking
 
 ## Related
 

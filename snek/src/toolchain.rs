@@ -21,7 +21,7 @@ pub const ROOT: &str = "SNEK_RATTLE_ROOT";
 /// The flake that has that /usr, and what evaluating it reads.
 const FLAKE: [&str; 2] = ["flake.lock", "flake.nix"];
 
-/// The source of the pinned commit, by the user of nobody's Git settings but its own.
+/// The repository with Rattle's source.
 const SOURCE: &str = "https://github.com/anthropics/rattle";
 
 /// Whether the pinned Rattle is here.

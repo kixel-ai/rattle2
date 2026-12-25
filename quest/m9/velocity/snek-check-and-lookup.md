@@ -21,7 +21,6 @@ Non-goals: multi-crate `snek check` dependency resolution (owned by [`snek-scale
 ## Related
 
 - [Sub-second snek status, O(V+E) weighted Rust scheduler, and multi-crate check](/quest/m9/snek-scale-status.md) - owns the multi-crate `snek check` dependency fix ([#273](https://github.com/kixel-ai/rattle2/issues/273))
-- [Package snek as a standalone multi-repo toolchain](/quest/m9/graduate/snek-standalone.md) - downstream repos inherit the improved `snek check` and `snek lookup`
 
 ## Hosts
 

@@ -9,7 +9,7 @@ Non-goals: floating branch/tag refs, semver resolution, or a Rattle package regi
 ## Plan
 
 - **Manifest schema (Rust [`snek`](/snek/src/manifest.rs)):**
-  - Add optional `[external.<name>]` entries to root `snek.toml` with required keys `git` (HTTPS URL), `rev` (exact 40-char hex commit SHA), and `path` (relative crate path in that repo, e.g. `rattle/rbsp`), resolving both local `deps` within that pinned repo checkout and transitive pinned `[external.*]` chains declared by that repo's root `snek.toml` (with cycle detection; `record` is provided directly by `snek` in [standalone `snek`](/quest/m9/graduate/snek-standalone.md) rather than via external Git cycles).
+  - Add optional `[external.<name>]` entries to root `snek.toml` with required keys `git` (HTTPS URL), `rev` (exact 40-char hex commit SHA), and `path` (relative crate path in that repo, e.g. `rattle/rbsp`), resolving both local `deps` within that pinned repo checkout and transitive pinned `[external.*]` chains declared by that repo's root `snek.toml` (with cycle detection; `record` is provided directly by `snek` in standalone `snek` rather than via external Git cycles).
   - TOML parsing and external-dep resolution stay in the untrusted Rust shell; the verified 6-crate kernel hashes the mounted external crate files on disk directly.
   - Refuse floating refs (branches, tags, short SHAs), path traversal (`..`), missing external crates, or local-vs-external name collisions loudly.
 - **Fetching, caching, and provenance:**

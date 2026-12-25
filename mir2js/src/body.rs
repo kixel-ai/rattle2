@@ -5,21 +5,18 @@
 
 use crate::bounds::Known;
 use crate::emit::Emitter;
-use crate::facts::{Facts, Sum};
-use crate::flow::Flow;
 use crate::form::{Form, Leaf, Part, Unit};
 use crate::lines::{Line, Lines, atom};
 use crate::ops::{self, Literal, Number};
 use crate::range::Range;
-use crate::vars::{Target, Var};
 use rattle_ir::plant;
 use rattle_ir::syntax::*;
+use rattle_ir::typed::facts::{ADDRESS, Facts, Sum};
+use rattle_ir::typed::flow::Flow;
+use rattle_ir::typed::vars::{Target, Var};
 use rattle_ir::types::{Environment, Id, Result, Type, lookup};
 use std::collections::HashMap;
 use std::rc::Rc;
-
-/// What stands for an address until nothing reads it. A block has none, so a program that needs the number is refused.
-pub const ADDRESS: &str = "rs.ADDRESS";
 
 /// What a block's slots are to TypeScript.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -429,7 +426,7 @@ impl Body<'_, '_, '_> {
                 let ty = self.resolve(*ty)?;
                 let form = self.form(ty)?;
                 let own = self.emitter.fresh_of(ty)?;
-                if self.flow.is_plain(*local, &form) {
+                if self.flow.is_plain(*local) && form.is_scalars() {
                     let (mut names, mut wide) = (Vec::new(), Vec::new());
                     for (number, &part) in form.parts.iter().enumerate() {
                         let name = format!("_{local}$s{number}");

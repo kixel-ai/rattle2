@@ -1,9 +1,9 @@
 //! What is known of variables until something sets them again. Rattle's library does some arithmetic on addresses, and takes
 //! the sizes of memory in bytes. Here a pointer is a block and an index, so this has to know which sums those numbers are.
 
-use crate::vars::Var;
-use rattle_ir::syntax::{Binary, Mode};
-use rattle_ir::types::Id;
+use super::vars::Var;
+use crate::syntax::{Binary, Mode};
+use crate::types::Id;
 use std::collections::HashMap;
 
 /// Some variables times a number each, and a number more.
@@ -18,6 +18,9 @@ pub struct Sum {
     /// The type whose size is in it. A number of bytes that comes of that is one of such values.
     pub of: Option<Id>,
 }
+
+/// What stands for an address until nothing reads it. A block has none, so a program that needs the number is refused.
+pub const ADDRESS: &str = "rs.ADDRESS";
 
 /// A sum of more than this many variables is just a variable of its own.
 const MAX_TERMS: usize = 4;
@@ -173,7 +176,7 @@ impl Facts {
                 && from
                     .chars()
                     .all(|it| it.is_ascii_alphanumeric() || matches!(it, '_' | '$' | '.'));
-            if is_plain && from != crate::body::ADDRESS && !names.contains(&from) {
+            if is_plain && from != ADDRESS && !names.contains(&from) {
                 self.copies.insert(name.clone(), from);
             }
         }

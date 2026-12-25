@@ -8,6 +8,7 @@ members = [
   "mir2js",
   "mir2llvm",
   "mir2rs",
+  "mir2wasmgc",
   "model",
   "mux",
   "native",

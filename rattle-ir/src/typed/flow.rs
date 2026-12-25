@@ -3,9 +3,8 @@
 //! MIR uses one local for many things that have nothing to do with each other, such as pointers to other types. Here, each
 //! set of assignments that some read sees together becomes a variable of its own.
 
-use crate::form::{Form, Part};
-use rattle_ir::syntax::*;
-use rattle_ir::types::Result;
+use crate::syntax::*;
+use crate::types::Result;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -49,9 +48,9 @@ impl Flow {
         self.set_once.contains(&variable)
     }
 
-    /// Whether the storage with this local's address is variables. An array is always memory.
-    pub fn is_plain(&self, local: usize, form: &Form) -> bool {
-        self.plain.contains(&local) && !form.parts.iter().any(|it| matches!(it, Part::Array(..)))
+    /// Whether only loads and stores of its own fields use the storage with this local's address, so that it can be variables.
+    pub fn is_plain(&self, local: usize) -> bool {
+        self.plain.contains(&local)
     }
 }
 

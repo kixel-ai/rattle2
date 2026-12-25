@@ -297,7 +297,9 @@ impl Repo {
         let mut brought: BTreeMap<_, _> = brought.collect();
         let record = self.path("record");
         if let Some(own) = self.brought(&record) {
-            files.retain(|it| !is_below(it, &record));
+            // It may still have other crates below it.
+            let parts = PARTS.map(|it| format!("{record}/{it}"));
+            files.retain(|it| !parts.iter().any(|part| is_below(it, part)));
             for (path, bytes) in own {
                 brought.insert(format!("{record}/{path}"), bytes);
             }

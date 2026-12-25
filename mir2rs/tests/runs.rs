@@ -568,6 +568,19 @@ fn a_clamp_and_its_cast_are_one_step() {
                 "if flag { a.clamp(0, 255) as u8 } else { a.min(255) as u8 }",
                 false,
             ),
+            // What one branch ends with isn't so in the other.
+            (
+                "_6 = _3 cond _2 { _10 = call s::e(_3) _6 = vector each_lane max.strict i16 _3, 0:i16 } else {
+                 _8 = vector each_lane min.strict i16 _6, 255:i16 _10 = call s::e(_8) }",
+                "if flag { a as u8 } else { a.min(255) as u8 }",
+                false,
+            ),
+            (
+                "_6 = _3 cond _2 { _10 = call s::e(_3) _6 = _4 } else { _5 = vector each_lane max.strict i16 _6, 0:i16
+                 _8 = vector each_lane min.strict i16 _5, 255:i16 _10 = call s::e(_8) }",
+                "if flag { a as u8 } else { a.clamp(0, 255) as u8 }",
+                true,
+            ),
             (
                 "_6 = vector each_lane max.strict i16 _3, 0:i16 _8 = vector each_lane min.strict i16 _6, 255:i16
                  block { loop { _10 = call s::e(_8) cond _2 { exit 1 } _8 = _4 _2 = 1:bool } }",

@@ -198,6 +198,8 @@ impl Body<'_, '_, '_> {
 
     fn inner(&mut self, statements: &[Statement]) -> Result<()> {
         self.depth += 1;
+        // Another branch may have come before this one in the text, but not as it runs.
+        self.steps.clear();
         self.statements(statements)?;
         self.depth -= 1;
         Ok(())

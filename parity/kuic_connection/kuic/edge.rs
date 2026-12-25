@@ -470,7 +470,10 @@ struct Store {
 
 impl TokenStore for Store {
     fn insert(&self, _: &str, token: Bytes) {
-        self.got.lock().unwrap().push_back((ACKS.get(), token.to_vec()));
+        self.got
+            .lock()
+            .unwrap()
+            .push_back((ACKS.get(), token.to_vec()));
     }
 
     fn take(&self, _: &str) -> Option<Bytes> {

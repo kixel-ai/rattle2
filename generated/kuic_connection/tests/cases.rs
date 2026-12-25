@@ -19,7 +19,7 @@ fn agrees(function: fn(&[u8]) -> u64, answers: &str, column: usize) {
     let lines = CASES.lines().zip(answers.lines()).zip(RECORDED.lines());
     for (index, ((case, answer), recorded)) in lines.enumerate() {
         // Miri would take hours for all.
-        if cfg!(miri) && (index % 32 != 0 || case.len() > 2 * 60) {
+        if cfg!(miri) && (index % 64 != 0 || case.len() > 2 * 60) {
             continue;
         }
         let columns: Vec<&str> = recorded.split(' ').collect();

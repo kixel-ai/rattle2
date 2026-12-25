@@ -3,7 +3,7 @@
 
 # Replaces the first such text in a file, which has to have it.
 replace() {
-	if ! perl -0ne 'BEGIN { $from = shift } exit !/\Q$from\E/' -- "$2" "$kuic/$1"; then
+	if ! perl -0ne 'BEGIN { $from = shift } exit !/\Q$from\E/' -- "$2" "${kuic:?}/$1"; then
 		echo "$1 has no \`$2\`" >&2
 		exit 1
 	fi

@@ -160,10 +160,9 @@ pub fn open(mut bytes: &[u8], from_client: bool, first: &[u8]) -> Vec<Packet> {
             level: DATA,
             ..Packet::default()
         };
-        let len;
-        if flags & 0x80 == 0 {
+        let len = if flags & 0x80 == 0 {
             it.to = take_bytes(&mut rest, 8).to_vec();
-            len = rest.len();
+            rest.len()
         } else {
             it.level = match flags >> 4 & 3 {
                 0 => INITIAL,
@@ -176,8 +175,8 @@ pub fn open(mut bytes: &[u8], from_client: bool, first: &[u8]) -> Vec<Packet> {
             if it.level == INITIAL {
                 it.token = take_prefixed(&mut rest);
             }
-            len = take(&mut rest) as usize;
-        }
+            take(&mut rest) as usize
+        };
         let number_at = bytes.len() - rest.len();
         let (packet, later) = bytes.split_at(number_at + len);
         bytes = later;
@@ -185,9 +184,9 @@ pub fn open(mut bytes: &[u8], from_client: bool, first: &[u8]) -> Vec<Packet> {
         let mask = mask(number_at, &packet);
         packet[0] ^= mask & if it.level == DATA { 0x1f } else { 0x0f };
         let payload_at = number_at + usize::from(packet[0] & 3) + 1;
-        for at in number_at..payload_at {
-            packet[at] ^= mask.rotate_left((at - number_at) as u32 + 1);
-            it.number = it.number << 8 | u64::from(packet[at]);
+        for (at, byte) in packet[number_at..payload_at].iter_mut().enumerate() {
+            *byte ^= mask.rotate_left(at as u32 + 1);
+            it.number = it.number << 8 | u64::from(*byte);
         }
         let (packet, tag) = packet.split_at(packet.len() - TAG);
         // The bit only says whether it's odd.

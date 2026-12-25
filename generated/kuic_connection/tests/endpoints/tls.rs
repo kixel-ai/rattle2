@@ -202,8 +202,8 @@ fn ends(trusts: bool) -> [End; 2] {
 fn talk(ends: &mut [End; 2], now: &mut u64, until: u64) {
     let mut flights: Vec<(u64, usize, Datagram)> = Vec::new();
     loop {
-        for side in 0..2 {
-            let all = ends[side].send(*now);
+        for (side, end) in ends.iter_mut().enumerate() {
+            let all = end.send(*now);
             flights.extend(all.into_iter().map(|it| (*now + LATENCY, 1 - side, it)));
         }
         let timeouts = ends.iter().filter_map(|it| it.conn.next_timeout());

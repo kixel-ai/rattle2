@@ -1,0 +1,42 @@
+-- Words in a source of Rattle's, and the names in a path.
+from Prim.Native.Nat use ℕ
+from Rattle.snek_ledger.specs.Commands use Text
+from Rattle.snek_standing.specs.Names use starts
+from Rattle.snek_standing.types use words-SLASH as SLASH
+from native.Bool use eqb, leb
+from native.List use drop, length
+from std.Bool use Bool, cond, false, not, ◌&&◌, ◌||◌
+from std.List use [], ◌∷◌
+
+-- An ASCII letter or digit, or `_`.
+abbrev pub is_letter : ℕ → Bool
+is_letter byte = (leb 97 byte && leb byte 122) || (leb 65 byte && leb byte 90) || (leb 48 byte && leb byte 57) || eqb byte 95
+
+abbrev pub goes_on : Text → Bool
+goes_on [] = false
+goes_on (first ∷ _) = is_letter first
+
+abbrev pub has_word : Text → Text → Bool
+has_word text word = starts text word && not (goes_on (drop (length word) text))
+
+-- The text from its first word on.
+abbrev pub from_word : Text → Text
+from_word [] = []
+from_word (first ∷ rest) = cond (is_letter first) (first ∷ rest) (from_word rest)
+
+abbrev pub is_space : ℕ → Bool
+is_space byte = eqb byte 32 || eqb byte 9 || eqb byte 10 || eqb byte 13 || eqb byte 12
+
+-- The text from its first byte that is no space.
+abbrev pub trimmed : Text → Text
+trimmed [] = []
+trimmed (first ∷ rest) = cond (is_space first) (trimmed rest) (first ∷ rest)
+
+abbrev pub has_slash : Text → Bool
+has_slash [] = false
+has_slash (first ∷ rest) = eqb first SLASH || has_slash rest
+
+-- What comes after the last `/`.
+abbrev pub name_of : Text → Text
+name_of [] = []
+name_of (first ∷ rest) = cond (has_slash rest) (name_of rest) (cond (eqb first SLASH) rest (first ∷ rest))

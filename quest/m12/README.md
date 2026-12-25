@@ -2,7 +2,7 @@
 
 ## Goal
 
-Fewer things to trust between a contract and what runs: move `snek`'s trimmed 6-crate certificate-checking kernel (`snek_key`, `snek_ledger`, `snek_plan`, `snek_schedule`, `snek_builds`, `snek_standing`, plus proven `declares_foreign` and `modules::of_program`) to a native Rattle runner (`snek-runner`) behind the untrusted Rust planner, and retire the unshipped `wasm2lean` leaf proofs (#255) in favor of automated translation validation on the shipping `mir2llvm` backend. (`mir2wasm` soundness is done for functions without floats; see [README.md](/README.md#what-the-modules-compute).)
+Fewer things to trust between a contract and what runs: move `snek`'s trimmed 6-crate certificate-checking kernel (`snek_key`, `snek_ledger`, `snek_plan`, `snek_schedule`, `snek_builds`, `snek_standing`, plus proven `declares_foreign` and `modules::of_program`) to a native Rattle runner (`snek-runner`) behind the untrusted Rust planner, and add automated translation validation of the shipping `mir2llvm` backend, which replaces the deleted `wasm2lean` leaf proofs. (`mir2wasm` soundness is done for functions without floats; see [README.md](/README.md#what-the-modules-compute).)
 
 ## Plan
 

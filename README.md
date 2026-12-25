@@ -92,11 +92,9 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`snek_ledger`](#the-ledger-in-rattle) calls a crate `proven` only if a process finished on exactly the inputs of each step that this needs, and none was a trial. Or two texts that it names have the same SHA-256 | **Proven** by Rattle, about its MIR, for any history of runs, [as below](#the-ledger-in-rattle) |
 | [`snek_plan`](#the-plan-in-rattle) calls it `proven` only if the plan is also a whole proof of the crates that it is given. So such a process read each of their files under `src/`, `specs/`, `lemmas/` and `proofs/` with the hash that the file has there, but for those of a library that only its own program has. Or two texts that it names have the same SHA-256 | **Proven** by Rattle, about its MIR, for any plan, [as below](#the-plan-in-rattle) |
 | [`snek_schedule`](#the-schedule-in-rattle) starts each step of a plan at most once, and only after all steps below it passed or were found in the cache. It always ends, and then has said of each step above a failed one that it is blocked, and never started it | **Proven** by Rattle, about its MIR, for any plan that it takes and any answers, [as below](#the-schedule-in-rattle) |
-| [`snek_goals`](#the-goals-in-rattle) reads what Rattle prints of a crate that it refuses. Each line is there once and in order, and says what it is read as. A goal is read, or its line is shown as one that can't be | **Proven** by Rattle, about its MIR, for any text, [as below](#the-goals-in-rattle) |
-| [`snek_manifest`](#the-manifest-in-rattle) reads the root's `snek.toml` and each crate's. No line of one is lost, an unknown key and one that is there twice are refused, and what is read is what the lines set. The chain of each crate has all that it uses, each after what it uses itself | **Proven** by Rattle, about its MIR, for any bytes, [as below](#the-manifest-in-rattle) |
-| [`snek_maker`](#what-makes-the-plan-in-rattle) makes the plan, for every mode. It takes one step for two only if both run, read, write and see the same, a step reads only what one before it writes, and each crate that is to be proven gets a claim | **Proven** by Rattle, about its MIR, for any crates, [as below](#what-makes-the-plan-in-rattle) |
 | [`snek_standing`](#the-standing-in-rattle) calls a crate `conditional` only if the plan is also a whole proof of the crates that it is given, with the foreign code that was asked for, and names what that takes as given. No record of an earlier run makes a crate `proven` or `conditional` | **Proven** by Rattle, about its MIR, for any plan and any record, [as below](#the-standing-in-rattle) |
-| The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, `snek_standing`, `snek_schedule`, `snek_goals`, `snek_manifest` for the TOML that it takes, and `snek_maker`, whose plans have the same steps and keys | **Tested**, [as below](#the-schedule-in-rattle) |
+| Whether a crate declares foreign code, and which files only its program has, it reads from their bytes. It misses no `extern` that isn't clearly Rattle's own, and marks no file that is outside of `src/` or that the library names | **Proven** by Rattle, about its MIR, for any bytes, [as below](#the-standing-in-rattle) |
+| The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, `snek_standing` and `snek_schedule` | **Tested**, [as below](#the-schedule-in-rattle) |
 | [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics. Before a worker hears of a peer it [gives its rights up](#locked-down), and then makes only [the system calls that it lists](rattle/native_relay/specs/Lib.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [as below](#native-relay) |
 | Linux then refuses such a thread files, TCP connections and ports, but not UDP | **Tested** on Linux 6.18, [as below](#locked-down) |
 | It forwards the bytes that it was sent, to those who asked for them | **Tested** over loopback, [as below](#native-relay) |
@@ -126,7 +124,6 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | It gives each reference back once, asks for the GIL and handles each failure | Checked by the types of Rattle's compiler, and **tested** in a real CPython, [as below](#cpythons-rules-as-types) |
 | [`ffi_runtime`](#who-may-use-a-handle), rules for values that C has a handle of, gives each value one exclusive user or any number that share it, and refuses a borrow whose value changed, moved or was freed. No binding uses it yet | **Proven** by Rattle, about its MIR, for any number of threads, [as below](#who-may-use-a-handle), but not that the address of a `&mut` leads to its value |
 | A C program gets the right answers of it, and each value is dropped once | **Tested**, [as below](#who-may-use-a-handle) |
-| The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`rbsp`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
@@ -137,7 +134,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
 | Those axioms hold | **Tested**, [as below](#foreign-calls) |
 
-**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 31 functions of `core`, and that Rattle has no 32-bit host.
+**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, `mir2llvm`, `mir2js`, the safe functions, the stand-ins, `rustc` and LLVM, is only tested. [A quest](quest/m12/mir2llvm-tv.md) plans to have an SMT solver check what `mir2llvm` writes against the MIR. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 31 functions of `core`, and that Rattle has no 32-bit host.
 
 `tally` and [`boundary`](rattle/boundary) only exist to test the translator. The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.
 
@@ -4225,76 +4222,6 @@ And the CPU time of one when threads do nothing else to one handle, as the media
 - **Apple's systems before macOS 14.4 and iOS 17.4**, which need another wait on an address.
 - **Less C.** Its runtime is 238 lines that only tests cover, and the numbers of 128 bits are 104 more. The goal is Rattle there too.
 
-## A proof of compiled bytes
-
-[`wasm2lean`](wasm2lean) has proofs in Lean 4 about the `.wasm` that `mir2rs`, `rustc` and LLVM made of four small functions without loops. **Nothing ships these modules.** Rattle's proofs end at its MIR, and these start at the bytes. They share no step, so neither makes the other stronger.
-
-`just wasm2lean` compiles each module, whose hash is [pinned](wasm2lean/leaves.sh), has [`wasm2lean`](https://github.com/ANRGUSC/wasm2lean) lift it to equations that Lean's kernel checks against the bytes, and checks the proofs, all in one run. `just ci` does none of that.
-
-**What is proven**, for every input, also an empty one and one that ends early:
-
-| Leaf | The code | What its exports do, by a definition that knows nothing of the code |
-|---|---|---|
-| [`varint`](wasm2lean/varint/Statement.lean) | [`rattle/varint`](rattle/varint), over `moq_coding` | `value` gives the number, or 0 if there is none, and `rest` how many bytes are left and one more. [Both forms](wasm2lean/Varints.lean) are [RFC 9000's](https://www.rfc-editor.org/rfc/rfc9000#section-16) and [moq-transport's](https://www.ietf.org/archive/id/draft-ietf-moq-transport-19.html#section-1.4.1) |
-| [`packet`](wasm2lean/packet/Statement.lean) | `read_layout` of [`kuic_packet`](rattle/kuic_packet/src/decode.rt) | `header` gives the kind, version, Length and where the connection IDs and the token are, for a short header and each long one, by [RFC 8999 and RFC 9000](wasm2lean/packet/Spec.lean), or nothing if the header ends early or is [refused](#what-packet-refuses) |
-| [`auth`](wasm2lean/auth/Statement.lean) | `Role::of`, `lease::due` and `paths::ends_segment` of [`moq_auth`](rattle/moq_auth) | `asked` gives the grant of the role that asks, `ends` whether a segment ends where a prefix did, and `due` what a lease has to do, by [their rules](wasm2lean/auth/Spec.lean) |
-| [`lite`](wasm2lean/lite/Statement.lean) | `Group` and `Datagram` of [`moq_lite`](rattle/moq_lite) | `group` and `datagram` give the fields before the frames and the payload, in each version from 1 to 7, by [its drafts](wasm2lean/lite/Spec.lean), or nothing if they end early |
-
-- None of them traps, and all end. They are all the functions that the modules export.
-- They call nothing outside, put the stack pointer back, and change only the numbers that they return in memory and a few bytes below the stack pointer: 16, 128, none and 48.
-
-<a id="what-packet-refuses"></a>`packet` refuses more than the RFCs do, as `kuic` does, and its definition says so:
-
-- A connection ID of more than 20 bytes in any version. That is version 1's limit, and other versions may have longer ones.
-- A fixed bit of 0 in any version, unless the caller allows it. A client should ignore that bit in a Version Negotiation.
-
-**What stays out**, so only Rattle's proof speaks of it, on MIR:
-
-- `packet`: the loop over the 0-RTT packets of a datagram, copying connection IDs, and whether an Initial or a Handshake has as many bytes as its Length says. A short header's own ID isn't in the claim, as only the receiver knows its length.
-- `auth`: the walk along a path and a prefix, which is a loop. `ends` takes what that found: the byte behind the prefix, and whether the prefix escapes it.
-- `lite`: a datagram's payload is only said to be all the rest.
-
-**What a caller promises**, as each `Allowed` says. `auth` needs nothing, as it only takes numbers.
-
-- The input is in memory, and ends before address 2^32. Code compiled for a slice that ends exactly there would trap, but Rust has no such slice. For `packet` and `lite` it also isn't at address 0.
-- What is returned in memory has room there: 88 bytes for `packet`, and 32 or 40 for `lite`. It may be where the input is.
-- The bytes below the stack pointer are there, in memory, and hold neither. A new instance has that room, for anything above its stack.
-
-**What it trusts**: Lean's kernel, `wasm2lean`'s decoder and semantics of WebAssembly, and that our definitions say what the standards and rules do. The axioms are Lean's own `propext`, `Classical.choice` and `Quot.sound`, with no proof by evaluation. For these functions it no longer matters whether `mirtext`, `mir2rs`, `rustc` and LLVM are right. An engine still has to run the bytes as WebAssembly says.
-
-**What is only tested**: the definitions give Rattle's answers on all 531, 462, 2,137 and 2,486 cases, and on examples of the standards. The leaves call the functions that ship, but a crate that has them inlined elsewhere gets other bytes, of which nothing here speaks.
-
-**It sees what Rattle can't.** `just wasm2lean-bugs` makes `mir2rs` get one comparison wrong. Rattle proves the same MIR as before, but each proof fails, and Lean accepts a proof that the claim is wrong:
-
-| Leaf | `mir2rs` writes | What the broken module does |
-|---|---|---|
-| [`varint`](wasm2lean/varint/Planted.lean) | `<=` for `<` | Reads 64 from `00 40`, where `40` is half of a QUIC varint |
-| [`packet`](wasm2lean/packet/Planted.lean) | `<=` for `<` | Refuses every packet of one byte, also a short header |
-| [`auth`](wasm2lean/auth/Planted.lean) | `>=` for `>`, as it has no `<` | Lets a lease go on in the instant that its grant ends |
-| [`lite`](wasm2lean/lite/Planted.lean) | `<=` for `<` | Takes `40 25`, which is one number, for a group's two |
-
-**What it costs**, on `azure-arm`, with all four at once:
-
-| | `varint` | `packet` | `auth` | `lite` |
-|---|---|---|---|---|
-| The module, in bytes | 16,213 | 16,755 | 177 | 16,914 |
-| The functions that the proof is about | 1,574 | 2,023 | 85 | 2,275 |
-| Our Lean: definition, statement, proof, in lines | 26, 37, 239 | 104, 57, 762 | 45, 48, 81 | 70, 56, 535 |
-| Lines of [`Leaf.lean`](wasm2lean/Leaf.lean) that it uses, of 523 without its tactics | 122 | 315 | 26 | 261 |
-| Lean that `wasm2lean` wrote | 321 KB | 409 KB | 18 KB | 383 KB |
-| Checking the equations | 8 s | 8 s | 1 s | 8 s |
-| Checking our proof | 22 s | 29 s | 1 s | 50 s |
-
-None costs far more than the varint did: at most 3.2 times the lines, and 2.3 times the time. Most of `lite`'s time is its varint reader, which LLVM gave a path for each length of both forms.
-
-**What an update of `rustc` breaks**: each hash, and so each proof until someone looks. A proof names the functions by number and the parts that `wasm2lean` made of them, and some steps are about tricks of LLVM, such as how `packet` keeps a length that may not fit in 32 bits. Those need changing if the code does. The definitions and `Leaf.lean` don't, and of a statement only the room that it asks for on the stack may. `auth` names one part of each function, so it is the most likely to survive.
-
-**Is it worth doing for more?** Yes for small functions without loops that read a peer's bytes or guard access, where a wrong compiler would matter. The bytes there have a definition that a standard or a rule gives, and Lean follows each path by itself. Not for the codecs or anything that allocates or loops: each loop needs an invariant again, which Rattle already has at the MIR, and each new compiler may break the proof. There, tests of the translation stay the better deal.
-
-- The varint reader takes a varint of 7 bytes, whose first byte is `fc` or `fd`. moq-transport has that form since draft 18, and draft 17 doesn't.
-- Lean's kernel may never return from a step that is true by definition, if it is about a variable of 32 bits. So the proofs have `simp` write out each step, with `-implicitDefEqProofs`.
-- `omega` doesn't get through words that are shifted and masked more than once, so [`Word`](wasm2lean/Leaf.lean) follows the 8 bytes of a word apart.
-
 ## Archive core
 
 [`moq_archive`](rattle/moq_archive) is what [`moq-archive`](https://github.com/moq-dev/moq/tree/08e77e1a5f8dee13f6a28269257566b5fcecfb88/rs/moq-archive) decides without touching a store. Each part has one owner, and nothing in it reads, writes or waits, so a caller in Rust does that. It and [`moq_archive_objects`](#what-a-recorder-and-a-reader-decide) are one crate in Rust, [`moq_archive`](generated/moq_archive), so that they share their types.
@@ -4797,11 +4724,13 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is, with [a check of its plans](#the-plan-in-rattle), [what it says of a crate](#the-standing-in-rattle), [its schedule](#the-schedule-in-rattle), [what reads each `snek.toml`](#the-manifest-in-rattle) and [what makes the plan](#what-makes-the-plan-in-rattle): its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [160 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is, with [a check of its plans](#the-plan-in-rattle), [what it says of a crate](#the-standing-in-rattle) and [its schedule](#the-schedule-in-rattle): its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [160 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
 
 ### The ledger in Rattle
 
-[`snek_ledger`](rattle/snek_ledger) is the part of `snek` that says `proven`, in Rattle, and [`snek_key`](rattle/snek_key) makes the keys under which results are kept. **The Rust `snek` still decides everything.** The native one [takes over](quest/m12/snek-native-rattle.md) once the rest is ported.
+[`snek_ledger`](rattle/snek_ledger) is the part of `snek` that says `proven`, in Rattle, and [`snek_key`](rattle/snek_key) makes the keys under which results are kept. **The Rust `snek` still decides everything.** The native one [takes over](quest/m12/snek-native-rattle.md) what a verdict rests on.
+
+**Six crates are all of that kernel:** `snek_key`, `snek_ledger`, [`snek_plan`](#the-plan-in-rattle), [`snek_schedule`](#the-schedule-in-rattle), [`snek_builds`](rattle/snek_builds), which has the commands of the steps that prove nothing, and [`snek_standing`](#the-standing-in-rattle), which uses the other five. What reads each `snek.toml`, makes the plan and shows open goals stays in Rust, and needn't be trusted for `proven` or `conditional`: a wrong plan shows nothing. So a new key in `snek.toml` changes no proof.
 
 **What is proven** is [`a_verdict_finished`](rattle/snek_ledger/lemmas/Verdicts.antt). If the ledger answers `proven`, then for each step that the crate needs, some process finished with status 0 that had this step's compiler, standard library, sandbox, command and files. Its command was one of Rattle's that prove, without `--trial`. What it read was ours, or written by another such process, [and so on](rattle/snek_ledger/specs/Runs.antt) down to our own files. If a run had other inputs, then its text and the step's have the same SHA-256, and the theorem names both.
 
@@ -4816,13 +4745,13 @@ These are single runs. The MIR had the same bytes each time.
 
 ### The plan in Rattle
 
-[`snek_plan`](rattle/snek_plan) checks a plan, and makes none. Given the crates of a claim, it builds [the steps of their proof](rattle/snek_plan/src/steps.rt) again, and says `proven` only if the ledger does and the plan has just those: the same commands, inputs, producers and outputs, with no checkout of Rattle's to see and no path twice. A library's claim also takes no crate with foreign functions, whose contracts nothing proves. A program's can, since its verdict refuses every axiom that it isn't told to take. Whoever made the plan needn't be trusted, so a mistake in [what makes plans in Rattle](#what-makes-the-plan-in-rattle) can't make it say `proven`. **The Rust still decides, and doesn't check this.**
+[`snek_plan`](rattle/snek_plan) checks a plan, and makes none. Given the crates of a claim, it builds [the steps of their proof](rattle/snek_plan/src/steps.rt) again, and says `proven` only if the ledger does and the plan has just those: the same commands, inputs, producers and outputs, with no checkout of Rattle's to see and no path twice. A library's claim also takes no crate with foreign functions, whose contracts nothing proves. A program's can, since its verdict refuses every axiom that it isn't told to take. Whoever made the plan needn't be trusted, so a mistake in what makes plans can't make it say `proven`. **The Rust still decides, and doesn't check this.**
 
 **What is proven** is [`nothing_is_stale`](rattle/snek_plan/lemmas/Current.antt). If it says `proven`, then for each file under `src/`, `specs/`, `lemmas/` and `proofs/` of the crates, but for those that only a library's own program has, some process finished with status 0 that had that file with this hash, but for the ledger's one exception, two texts with the same SHA-256. Its command was that of the theorem or of the contracts, so an edited file, one that is missing from a step, or a trial never counts. A second theorem there, `nothing_else_is_read`, says that these steps read no other file of ours. Both rest on [what the steps of a proof are](rattle/snek_plan/specs/Plans.antt), which is a definition to read, and no theorem about Rattle.
 
 | It trusts | For |
 |---|---|
-| Whoever reads the crates | Their files and hashes, what each uses, which files only its program has, and whether it declares a foreign function |
+| Whoever reads the crates | Their files and hashes, what each uses, which files only its program has, and whether it declares a foreign function. [`snek_standing`](#the-standing-in-rattle) finds the last two in the files |
 | Whoever names the logic | The names of the libraries that a proof may import, in their order |
 | All that the ledger trusts, but for the plan | The same |
 
@@ -4844,6 +4773,16 @@ Each has the ledger's one exception, two texts with the same SHA-256.
 
 **Names of axioms** come from that list, once its hash is the one that the verdict wrote. [`every_axiom`](rattle/snek_standing/lemmas/Axioms.antt) says that the name on each line of the form that Rattle prints is among them. That Rattle prints this form is what we read in its lists, and nothing proves it.
 
+**What a crate is** comes from the bytes of its files, and never from who planned it:
+
+| Theorem | It says |
+|---|---|
+| [`none_declared`](rattle/snek_standing/lemmas/Foreign.antt) | A source declares no foreign code exactly if each `extern` in it, also one in a comment, only starts a longer word, or has `"Rattle"` after it with nothing but ASCII spaces between |
+| [`root_kept`, `named_kept`](rattle/snek_standing/lemmas/Named.antt) | In a crate that is a library too, neither the library's root nor a source that a file of the library names, by `mod` or by the file's name, is ever marked as only the program's |
+| `outside_kept` | Nor is a file outside of `src/` |
+
+A source is named if [the text says so outside of comments](rattle/snek_standing/lemmas/Named.antt), which is a definition to read, and no theorem about how Rattle finds modules. Too few marks are safe, as a file without one has to be in the proof.
+
 **A record of an earlier run** is only words:
 
 | Theorem | It says |
@@ -4854,11 +4793,11 @@ Each has the ledger's one exception, two texts with the same SHA-256.
 
 | It trusts | For |
 |---|---|
-| Whoever asks | The crates, their role and their foreign code, which it takes from what was asked for and never from the plan |
+| Whoever asks | The crates, their role and their foreign code, which it takes from what was asked for and never from the plan. That it hands over each file with its text, and passes on what `snek_standing` says of them |
 | Whoever hashes the list of axioms | That the hash is that of this text |
 | All that the plan's check trusts | The same |
 
-**What is only tested** is that it says `conditional`, `stale` and each reason when it should. [A test](parity/tests/standing/main.rs) gives the same to both: every crate here in every mode that proves, random crates with foreign code whose plans, roles, claims and files are spoiled, several runs after another with damaged records, and damaged lists of axioms. It found that the Rust ended a line of such a list at `\r\n` too, which it no longer does. We planted 20 mistakes: 11 in the Rattle, 5 in it and its specification alike, and 4 in the Rust. The proof refused 12 of them, and the comparison saw the other 8. How a record is written to a file, and what `snek` prints of one, is still only in Rust.
+**What is only tested** is that it says `conditional`, `stale` and each reason when it should. [A test](parity/tests/standing/main.rs) gives the same to both: every crate here in every mode that proves, random crates with foreign code whose plans, roles, claims and files are spoiled, several runs after another with damaged records, and damaged lists of axioms. It also compares what both say of the sources of every crate here, of 10,000 made-up crates, and of `extern` before each byte. [Another](parity/tests/standing/liars.rs) has a planner that lies: it omits a file, says that only the program has it, swaps a hash, hides an `extern` from a library's claim, or puts a trial in place of a proof. Every step then passes, and the Rattle refuses each such plan. The first found that the Rust ended a line of such a list at `\r\n` too, which it no longer does. We planted 20 mistakes: 11 in the Rattle, 5 in it and its specification alike, and 4 in the Rust. The proof refused 12 of them, and the comparison saw the other 8. How a record is written to a file, and what `snek` prints of one, is still only in Rust.
 
 ### The schedule in Rattle
 
@@ -4883,105 +4822,6 @@ It says `Passed` only of a step that was told as passed, and `Reused` only of on
 | Whoever ranks the kinds of steps | Only the order in which they start |
 
 **What is only tested** is which step goes first, that as many run at once as can, what may be reused, that a step which lacks an output isn't done, and that the ledger hears of one that is missing. [A test](parity/tests/schedule/main.rs) drives the Rust with random answers, tells the Rattle the same, and compares every order, how far each answer brings a step, and what the ledger has. It also gives the Rattle answers that nobody waits for.
-
-### The goals in Rattle
-
-[`snek_goals`](rattle/snek_goals) reads what Rattle and AnTT print of a crate that they refuse: errors, goals, what those may use, and what can't be read. `parse` gives each line with its kind, borrows from the text and copies none of it. **The Rust [`goals`](snek/src/goals.rs) still decides.**
-
-**What is proven** is about any bytes at all, so also about garbled ones. `parse` gives exactly [what its specification reads](rattle/snek_goals/specs/Reading.antt), always ends and never panics, though a process may run out of memory. These theorems say what that comes to, beside [what Rattle prints](rattle/snek_goals/specs/Printed.antt), written down without a word of how it is read:
-
-| Theorem | It says |
-|---|---|
-| [`every_line`, `no_ends`](rattle/snek_goals/lemmas/Shown.antt) | The lines, with the ends of lines between them, are the text. None has such an end in it, so each line of the text is there once, in order |
-| [`says_so`](rattle/snek_goals/lemmas/Shown.antt) | What a line is read as is what is on it: the name, line and claim of a goal, the name and type of a fact, an error's message, a place, a count |
-| [`goal_seen`](rattle/snek_goals/lemmas/Shown.antt) | Wherever a line is a goal as Rattle prints them, the report has that goal, or shows the line as `Unknown`. It is never passed over |
-| [`error_seen`, `has_them`](rattle/snek_goals/lemmas/Shown.antt) | Each line that starts an error is one. If its message says that goals are open, then a goal is below it, or the error is marked as lacking them |
-| [`closed`](rattle/snek_goals/lemmas/Shown.antt) | If no line of a report says anything, the text has only empty lines, and lines that count 0 errors |
-| [`uses_means`, `uses_all`, `among_listed`](rattle/snek_goals/lemmas/Uses.antt) | A goal may use a fact exactly if it isn't by hand, is below the fact, and no line between starts an error or has the fact's name among those that are gone |
-| [`reports`](rattle/snek_goals/lemmas/Reads.antt) | An error as Rattle prints it, with its place, facts, goals and hints, is reported as just those, and nothing of it is `Unknown`. So it isn't right to call everything `Unknown` |
-| [`few_lines`](rattle/snek_goals/lemmas/Shown.antt) | There is at most one line more than the text has bytes |
-
-| It trusts | For |
-|---|---|
-| Our reading of Rattle's printer, at the commit that we pin | That its goals and errors have these forms. One in a new form is below an error that is marked, or is itself `Unknown`, unless it is below an error whose message doesn't say that goals are open |
-| Whoever calls it | That nothing `Unknown` or marked is taken for closed |
-
-**What is only tested** is that the Rust reads the same, that an empty line ends an error, how `given` lines, a closure's contract, a place that can't be read and the advice below the goals are taken, and the costs. [A test](parity/tests/goals/main.rs) puts a report together from the lines and compares all of it with the Rust's, for [what Rattle printed of ten crates](snek/tests/refused), whole and garbled, and for random texts.
-
-**What it costs,** as Rust at `-O3`: 17 instructions for each byte of what Rattle printed, where the Rust `goals` takes 23. At worst **the time grows with the square of the length**, since each fact looks for the line that ends it. A megabyte of 83,334 facts in one error took 3.4 s of CPU time. No crate of ours comes near that, and nothing proves a bound on time. A line takes 80 bytes, and the `Vec` of them may have room for twice as many, so the memory grows with the length of the text.
-
-### The manifest in Rattle
-
-Four crates read the root's `snek.toml` and each crate's, and say what the plan needs of them. **The Rust [`manifest`](snek/src/manifest.rs) still decides.**
-
-| Crate | It gives |
-|---|---|
-| [`snek_toml`](rattle/snek_toml) | The lines of a text that say something: a header, or a key with its value |
-| [`snek_tables`](rattle/snek_tables) | Those lines by the table that they are in, each of which has to be a table of ours, with keys that it has and values that those take |
-| [`snek_file`](rattle/snek_file) | What one file says, once all that it has to have is there |
-| [`snek_manifest`](rattle/snek_manifest) | All files together, with the chain of crates that each is proved with, or what is wrong |
-
-**What is proven** is about any bytes at all. Each always ends and never panics, though a process may run out of memory, or of stack, as each crate in a chain takes one more call. Each function gives what its specification computes, and these theorems say what that comes to, in words that say nothing of how a file is read:
-
-| Theorem | It says |
-|---|---|
-| [`reads_what_it_says`, `says_one_thing`](rattle/snek_toml/lemmas/Meaning.antt) | The lines that are read of a text are those that [the grammar](rattle/snek_toml/specs/Grammar.antt) has for it, which are never two different lists. A text that isn't in the grammar is refused, and none that is, if it is UTF-8 |
-| [`nothing_is_lost`, `all_known`](rattle/snek_tables/lemmas/Places.antt) | The tables, written down again, are exactly those lines in their order. Each key is one that its table has, with a value of its kind |
-| [`crate_says`](rattle/snek_file/lemmas/Says.antt), [`root_says`](rattle/snek_file/lemmas/SaysRoot.antt) | Each thing that is read of a file is [what a line sets](rattle/snek_file/specs/Meaning.antt), below which header, and what is said to be missing isn't set anywhere. So a file with `[foreign]` can't come to one without it, or to another list of axioms. One whose `[js]` has exports of its own has no `[rs]`, `[c]` or `[foreign]`. No key has two values, no path of `[foreign]` or of `answers` leads out of its folder, and each pin is a commit |
-| [`whole_goes_together`](rattle/snek_manifest/lemmas/Together.antt) | If all is well, then each name can be one and is there once, each pin and each crate that a file names is there, and each chain has [what its crate uses, all of it, each once and after what it uses itself](rattle/snek_manifest/specs/Chains.antt). Each stand-in is for a crate in that chain |
-| [`wrong_is_there`](rattle/snek_manifest/lemmas/Together.antt) | If something is refused, then just that is wrong. A cycle is one |
-| [`sources_fit`, `two_commits`, `other_sources`](rattle/snek_manifest/lemmas/Sources.antt) | If all is well, then no file is ported from two commits or has two hashes, and all crates that name one harness name the same sources of it. If one of these is refused, then two crates do say such things |
-| [`ported_are`](rattle/snek_file/lemmas/Ported.antt) | The files that a crate ports are exactly those that its lines name, each with its commit and hash |
-
-| It trusts | For |
-|---|---|
-| [The lists of tables, keys and kinds](rattle/snek_tables/specs/Keys.antt), and [of names that the library has](rattle/snek_tables/specs/Words.antt) | That they are the right ones. A test tries each with every kind of value beside the Rust |
-| Whoever calls it | That it gets every `snek.toml` there is, whole, each with its folder |
-
-**What is only tested** is that Rust takes and refuses the same, that a fault has the right line, the rules of `[oracle]`, of the benchmarks and of an upstream's `url`, where the paths of these and of `[c]` lead, and the costs. [A test](parity/tests/manifest/main.rs) compares both on every `snek.toml` here, as they are and damaged, on random sets with one thing wrong, and on every table with every key, kind of value and short path. It found that the Rust read a benchmark's pair of three names as one of the first two, which it now refuses. No file had one.
-
-Which harness a crate builds is told by the tables of its file, and no theorem says that of its lines. For [what goes together](parity/tests/manifest/sources.rs) we planted 11 mistakes: 5 in the Rattle, 4 in it and its specification alike, and 2 in the Rust. The proof refused 7 of them, and the comparison saw the other 4.
-
-**It reads less TOML than Rust does,** and refuses the rest with its line and a reason. Nothing of it is skipped:
-
-| Refused | Write instead |
-|---|---|
-| `'a'`, `"""a"""`, and any `\` in a text | `"a"`, which can have all but `"`, `\` and control characters |
-| `{ a = "b" }` | A table of its own, as in `[rs.stand-ins]` |
-| `a.b = "c"`, but not `[a.b]` | `[a]` with `b = "c"` |
-| `+1`, `0x10`, `1_000`, `1.5`, dates | `1000`, below 2^63 |
-| Lines that end with `\r\n`, and a byte order mark | `\n` alone |
-| `js = [["a"]]` and `benches = []`, which `serde` takes for tables | `[js]`, and no `[[rs.benches]]` |
-
-**What it costs,** as Rust at `-O3`: 73 instructions for each byte of our 187 crates' files and the root's, where the Rust takes 116. That is 1 ms for all of them. The time is linear in the text, but for a logarithm in the keys of one table and in its tables, for the root's upstreams, each of which looks for the other's table, and for the chains. There each name is looked for among all crates, and a crate with `n` in its chain, which use `m` others in all, takes `n * m` steps. So 1,000 crates that each use the next take 0.6 s. That is by the shape of the code and by measuring, and nothing proves a bound on time.
-
-### What makes the plan in Rattle
-
-From the manifest, the hashes of the crates' files and a mode, [`snek_maker`](rattle/snek_maker) makes the steps, each after those that it reads from, and says what they show. [`front::asked`](rattle/snek_maker/src/front.rt) first says which folders to read. It takes every mode of the Rust [`plan`](snek/src/plan.rs): proofs, tests, trials, foreign code, and what is only compiled or printed. [`snek_builds`](rattle/snek_builds) has the commands of the steps that prove nothing, and [`snek_plan`](rattle/snek_plan) those of a proof. **The Rust still decides.**
-
-**What is proven** is about any crates and any mode, one after the other in one plan. It always ends and never panics, though a process may run out of memory. [These contracts](rattle/snek_maker/specs/Puts.antt) say more:
-
-| Contract | It says |
-|---|---|
-| `made` | The number that a step gets is that of one with this command, these inputs and outputs, and the same view of Rattle's checkout. So one that was there is never taken for another |
-| `linked` | A step reads of another only what that writes, and that comes before it. If something else is asked for, there is no plan |
-| `steps`, `aims` | What is added later changes no step and no claim |
-| `claimed`, `about` | A mode that proves claims something of each crate that it was given, and every mode does of the last |
-
-**What a wrong plan could still do,** and who sees it:
-
-| Mistake | Seen by |
-|---|---|
-| A step lacks an input, so an entry could be stale under a key that never changes | For `proven`, [`snek_plan`](#the-plan-in-rattle), and for `conditional`, `snek_standing`. For the rest, the comparison alone, though such a step mostly fails, since its sandbox has only what its key names |
-| Two steps are taken for one | `made`, and in a `proven` crate `snek_plan` too |
-| A command is wrong | For `proven`, `snek_plan`, and for `conditional`, `snek_standing`. For the rest, the comparison alone |
-| A program passes for a library | `snek_plan`, if whoever asks takes the role from the mode, and not from the plan |
-| A crate is left out | `claimed`, as long as whoever asks looks for a claim of each |
-| A `conditional` crate is planned wrong | [`snek_standing`](#the-standing-in-rattle), if whoever asks takes the role from what was asked for |
-
-**What is only tested** is that the steps, commands, keys, claims and exports are those of the Rust, and that both refuse the same crates. [A test](parity/tests/maker/main.rs) has both plan every crate here in every mode, and all in one plan. It changes each input that a key depends on, one at a time, and sees that both change the same keys, and that no two steps share one. It also takes random and damaged sets of crates. We planted 26 mistakes: 18 in the Rattle, two in it and its specification alike, and 6 in the Rust. The proof refused 6 of them, and the comparison saw the other 20.
-
-**What it costs,** as Rust at `-O3`: 1.07 billion instructions, or 68 ms of CPU time, for one plan of 197 crates, with its 1,291 steps and their keys. The Rust takes 0.72 billion, or 58 ms, without the keys. Each step is looked for among all before it, so the time grows with the square of their number.
 
 ### How fast a crate is
 

@@ -1,0 +1,135 @@
+-- Which files of a crate only its program has, when it is a library too.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from Rattle.snek_ledger.specs.Commands use Text, is_same
+from Rattle.snek_plan.types use crates-SRC as SRC, steps-LIB_ROOT as LIB, steps-MAIN_ROOT as MAIN
+from Rattle.snek_standing.specs.Names use starts
+from Rattle.snek_standing.specs.Words use from_word, goes_on, has_word, is_letter, name_of
+from Rattle.snek_standing.types use
+    Done, Left, Open, Other, modules-MOD as MOD, modules-Mark as Mark, modules-RT as RT, modules-Read as Read, names-NEWLINE as NEWLINE,
+    words-SLASH as SLASH
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use drop, get_elem?, length, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌↔◌
+from std.Path use ◌≡◌
+
+-- ---- What a source names
+
+abbrev pub opens : ℕ → Text → Bool
+opens _ [] = false
+opens first (next ∷ _) = eqb first SLASH && eqb next SLASH
+
+-- Whether this byte is in a comment, where what is before it on its line is or isn't.
+abbrev pub hides : Bool → ℕ → Text → Bool
+hides is_comment first rest = cond (eqb first NEWLINE) false (is_comment || opens first rest)
+
+abbrev pub code_from : Bool → Text → Text
+code_from _ [] = []
+code_from is_comment (first ∷ rest) = cond (hides is_comment first rest) [] [ first ] ++ code_from (hides is_comment first rest) rest
+
+-- A text without its comments, each from `//` to the end of its line.
+abbrev pub code : Text → Text
+code text = code_from false text
+
+-- The name without the `.rt` that it ends in.
+abbrev pub stem : Text → Text
+stem file = take (length file - length RT) file
+
+abbrev pub folder_of : Text → Text
+folder_of path = take (length path - (length (name_of path) + 1)) path
+
+-- What `mod` calls the source at this path.
+abbrev pub module_of : Text → Text
+module_of path = cond (is_same (stem (name_of path)) MOD) (name_of (folder_of path)) (stem (name_of path))
+
+-- Whether the text starts with `mod` and then this name.
+abbrev pub declares : Text → Text → Bool
+declares text name =
+    has_word text MOD && (goes_on (from_word (drop (length MOD) text)) && has_word (from_word (drop (length MOD) text)) name)
+
+-- The same, or whether it starts with the name of the file. The first tells whether a word goes on here.
+abbrev pub mentions_here : Bool → Text → Text → Bool
+mentions_here is_inside text path = starts text (name_of path) || (not is_inside && declares text (module_of path))
+
+abbrev pub mentions_from : Bool → Text → Text → Bool
+mentions_from _ [] _ = false
+mentions_from is_inside (first ∷ rest) path = mentions_here is_inside (first ∷ rest) path || mentions_from (is_letter first) rest path
+
+-- Whether this code names the file at this path, somewhere.
+abbrev pub mentions : Text → Text → Bool
+mentions code path = mentions_from false code path
+
+-- ---- What the library reaches
+
+abbrev pub ends : Text → Text → Bool
+ends text word = is_same word (drop (length text - length word) text)
+
+abbrev pub is_rt : Text → Bool
+is_rt path = starts path SRC && ends path RT
+
+abbrev pub is_source : Read → Bool
+is_source it = is_rt it.path.now
+
+abbrev pub find_from : ℕ → List Read → Text → Option ℕ
+find_from _ [] _ = None
+find_from at (first ∷ rest) path = cond (is_same first.path.now path) (Some at) (find_from (at + 1) rest path)
+
+abbrev pub find : List Read → Text → Option ℕ
+find files path = find_from 0 files path
+
+abbrev pub Names : List Read → ℕ → ℕ → Type 0
+Names files from at =
+    (one other : Read) × (get_elem? files from ≡ Some one) × (get_elem? files at ≡ Some other) × (is_source other ≡ true)
+      × (mentions (code one.text.now) other.path.now ≡ true)
+
+-- The library has a file if that is its root, or a source that one of its files names.
+pub data Reached (files : List Read) : ℕ → Type 0 where
+  root : (at : ℕ) → find files LIB ≡ Some at → Reached files at
+  named : (from at : ℕ) → Reached files from → Names files from at → Reached files at
+
+abbrev pub HasBoth : List Read → Type 0
+HasBoth files = (library program : ℕ) × (find files LIB ≡ Some library) × (find files MAIN ≡ Some program)
+
+abbrev pub IsOnlyOfProgram : List Read → ℕ → Type 0
+IsOnlyOfProgram files at = HasBoth files × (it : Read) × (get_elem? files at ≡ Some it) × (is_source it ≡ true) × ¬ Reached files at
+
+abbrev pub AreOfProgram : List Read → List Bool → Type 0
+AreOfProgram files marks = (length marks ≡ length files) × ((at : ℕ) → get_elem? marks at ≡ Some true ↔ IsOnlyOfProgram files at)
+
+abbrev pub nones : List Read → List Bool
+nones [] = []
+nones (_ ∷ rest) = false ∷ nones rest
+
+-- ---- The marks of the search
+
+abbrev pub first_mark : ℕ → ℕ → Read → Mark
+first_mark library at it = cond (eqb at library) Open (cond (is_source it) Left Other)
+
+abbrev pub IsStart : List Read → ℕ → List Mark → Type 0
+IsStart files library marks =
+    (length marks ≡ length files) × ((at : ℕ) (it : Read) → get_elem? files at ≡ Some it → get_elem? marks at ≡ Some (first_mark library at it))
+
+abbrev pub followed : Text → Read → Mark → Mark
+followed code it Left = cond (mentions code it.path.now) Open Left
+followed _ _ Open = Open
+followed _ _ Done = Done
+followed _ _ Other = Other
+
+abbrev pub AreFollowed : List Read → Text → List Mark → List Mark → Type 0
+AreFollowed files code before after =
+    (length after ≡ length before)
+      × ((at : ℕ) (it : Read) (mark : Mark) → get_elem? files at ≡ Some it → get_elem? before at ≡ Some mark
+          → get_elem? after at ≡ Some (followed code it mark))
+
+abbrev pub is_left : Mark → Bool
+is_left Left = true
+is_left Open = false
+is_left Done = false
+is_left Other = false
+
+abbrev pub lefts : List Mark → List Bool
+lefts [] = []
+lefts (first ∷ rest) = is_left first ∷ lefts rest

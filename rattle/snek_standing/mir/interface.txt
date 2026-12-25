@@ -26,6 +26,52 @@ public_fn snek_standing::assumes::assumes {
     result "bool"
     clause "ensures"
 }
+public_fn snek_standing::foreign::declares_foreign {
+    doc Whether a source has that keyword where it isn't clearly for Rattle's own. It may be in a comment, and then the crate only seems to
+    doc rest on more than it does.
+    total
+    parameter text "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_type snek_standing::modules::Read {
+    doc A file of a crate as it was read, by its path in the crate's folder.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "path" "&'a [u8]" public
+    field "text" "&'a [u8]" public
+    doc What is in it. Only that of a file in `src/` tells anything.
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_standing::modules::Mark {
+    doc How far the search for what the library names has come with a file.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Left" unit
+    doc Nothing has named it yet.
+    variant "Open" unit
+    doc It is the library's, but it may name others that aren't marked so yet.
+    variant "Done" unit
+    doc It is the library's, and so is all that it names.
+    variant "Other" unit
+    doc It is no source.
+    send
+    sync
+    implements "Clone"
+}
+public_fn snek_standing::modules::of_program {
+    doc For each of these files whether only the program has it: whether nothing in the library names it, if the crate is both.
+    doc
+    doc It takes too few, as it goes by names alone. If it ever took one too many, the library wouldn't compile without it.
+    total
+    parameter files "&[Read<'_>]" "snek_standing::modules::Read"
+    result "Vec<bool>" "alloc::vec::Vec"
+    clause "ensures"
+}
 public_fn snek_standing::names::named {
     doc The names of all axioms that this proof takes, if this is the list that its verdict wrote.
     total
@@ -212,7 +258,9 @@ public_fn snek_standing::replay::replay {
     doc - 7 with what a claim is about, its role, the claim and maybe a record, for what is known of it now,
     doc - 8 with the same but for a record, for what this run shows of it,
     doc - 9 with maybe a hash, and a text, for the names of axioms in it,
-    doc - or 10 with a claim, whether the run reused nothing, what came of it, what it was about and maybe a record, for the next record.
+    doc - 10 with a claim, whether the run reused nothing, what came of it, what it was about and maybe a record, for the next record,
+    doc - or 11 with the files of a crate, each a path and a text whose length has 4 bytes, for whether each declares foreign code and
+    doc   whether only the crate's program has it.
     total
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
@@ -274,6 +322,52 @@ public_fn snek_standing::standing::settle {
     parameter role "&Role<'_>" "snek_standing::assumes::Role"
     result "Standing" "snek_standing::standing::Standing"
     clause "ensures"
+    clause "ensures"
+}
+public_fn snek_standing::words::is_letter {
+    doc Whether a name can have this byte. Any other ends one.
+    total
+    parameter byte "u8"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_standing::words::goes_on {
+    doc Whether a name that ends here would go on.
+    total
+    parameter text "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_standing::words::has_word {
+    doc Whether this is the word that the text starts with.
+    total
+    parameter text "&[u8]"
+    parameter word "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_standing::words::from_word {
+    doc The text from its first word on.
+    total
+    lifetime "'a"
+    parameter text "&'a [u8]"
+    result "&'a [u8]"
+    clause "ensures"
+}
+public_fn snek_standing::words::trimmed {
+    doc The text without the spaces that it starts with.
+    total
+    lifetime "'a"
+    parameter text "&'a [u8]"
+    result "&'a [u8]"
+    clause "ensures"
+}
+public_fn snek_standing::words::name_of {
+    doc The last part of a path.
+    total
+    lifetime "'a"
+    parameter path "&'a [u8]"
+    result "&'a [u8]"
     clause "ensures"
 }
 crate sha256

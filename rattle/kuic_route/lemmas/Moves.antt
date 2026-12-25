@@ -1,0 +1,19 @@
+-- What is known of the packets that a path keeps.
+mod Moves {𝓁} where
+
+from Rattle.kuic_loss.specs.Flight use Dated
+from Rattle.kuic_loss.specs.Lemmas.Timer {𝓁} use dated_leaves
+from Rattle.kuic_loss.specs.Timer {𝓁} use AllDated
+from Rattle.kuic_paths.specs.Moves {𝓁} use Left, Stays
+from Rattle.kuic_sent.specs {𝓁} use loads, sent
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from Rattle.kuic_spaces.specs.Spaces use SameDates, last_asked
+from Rattle.kuic_spaces.types use spaces-Spaces
+from std.Path use subst, sym
+
+-- What is known of the packets that stay is known still.
+pub stays_dated : (old new : flight-Outstanding) (before after : spaces-Spaces) → AllDated old before → Stays old new before after → AllDated new after
+unfolding AllDated Left SameDates Stays
+stays_dated old new before after dated (left, dates, _) = λ space.
+    subst (λ last. Dated last (loads (sent new space))) (sym (dates space))
+      (dated_leaves (last_asked before space) (loads (sent old space)) (loads (sent new space)) (left space) (dated space))

@@ -10,6 +10,9 @@ use front_track::track::{Life, Reading, Track};
 use kio::clock::Instant;
 use moq_front::config::Config;
 use moq_front::front::Front;
+use origin_fronts::drive;
+use origin_fronts::fronts::{Fronts, Run};
+use origin_table::table::Table;
 
 /// What Rust does next. Each is a [`Command`], whose handles have ended here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -347,6 +350,43 @@ impl Machine {
         if self.is_open {
             let mut out = Vec::new();
             self.slot.get_mut().retired(&mut out);
+            self.tell(out);
+        }
+    }
+
+    /// Reads the table for the front, as `Reselect` says.
+    pub(crate) fn select(&mut self, fronts: &mut Fronts, table: &Table, id: u64) {
+        if self.is_open {
+            let mut out = Vec::new();
+            drive::select(fronts, table, id, self.slot.get_mut(), false, &mut out);
+            self.tell(out);
+        }
+    }
+
+    /// The route has a source for the front. Gives its number.
+    pub(crate) fn answered(&mut self, fronts: &mut Fronts, table: &Table, id: u64, route: u64, asked: Run) -> Option<u64> {
+        if !self.is_open {
+            return None;
+        }
+        let mut out = Vec::new();
+        let source = drive::answered(fronts, table, id, self.slot.get_mut(), route, asked, &mut out);
+        self.tell(out);
+        source
+    }
+
+    /// The route has none.
+    pub(crate) fn denied(&mut self, fronts: &mut Fronts, table: &Table, id: u64, route: u64, why: Why, is_released: bool) {
+        if self.is_open {
+            let mut out = Vec::new();
+            drive::refused(fronts, table, id, self.slot.get_mut(), route, why, is_released, &mut out);
+            self.tell(out);
+        }
+    }
+
+    pub(crate) fn lost(&mut self, fronts: &mut Fronts, id: u64, source: u64) {
+        if self.is_open {
+            let mut out = Vec::new();
+            drive::source_closed(fronts, id, self.slot.get_mut(), source, &mut out);
             self.tell(out);
         }
     }

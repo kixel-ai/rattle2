@@ -9,7 +9,7 @@ from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_paths.types {𝓁} use path-Path
 from Rattle.kuic_sent.specs {𝓁} use Drains, Joins, Value, asks_to, loads, sent, sum
 from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
-from Rattle.kuic_spaces.specs use SameDates, last_asked
+from Rattle.kuic_spaces.specs use SameDates, SameNumbers, last_asked
 from Rattle.kuic_spaces.types use spaces-Spaces
 from Rattle.kuic_timing.specs use at, path_timer
 from Rattle.kuic_timing.types use timer-PathTimer
@@ -55,9 +55,10 @@ mod _ {C : Type 0} where
       Arms context (at path.timers.table.deadlines (path_timer timer-PathTimer.LossDetection)) path.«data».validated path.«data».total_recvd path.«data».total_sent
         path.tracked
 
-  -- Packets of the path may have left flight, and none came. It's known as before when the last ones were sent.
+  -- Packets of the path may have left flight, and none came. It's known as before when the last ones were sent, and
+  -- which numbers were taken.
   abbrev pub Drained : (old new : path-Path C) → Type 0
-  Drained old new = Drains old.tracked new.tracked × SameDates old.spaces new.spaces
+  Drained old new = Drains old.tracked new.tracked × SameDates old.spaces new.spaces × SameNumbers old.spaces new.spaces
 
   -- The packet joins those in flight, or nothing changed.
   abbrev pub Sends : (old new : path-Path C) → SpaceId → (number : ℕ) → Value → Bool → Type 0

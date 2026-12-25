@@ -1,0 +1,30 @@
+-- What a client makes of the packets that no key protects.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.kuic_handshake.types use plain-Asked as Asked, plain-Retry as Retry
+from Rattle.kuic_packet.types use encode-Header as Header
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], drop, eqb, false, length, take, true, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌∷◌
+
+-- Four bytes for each version.
+abbrev pub lists : List ℕ → (version : ℕ) → Bool
+lists (a ∷ b ∷ c ∷ d ∷ rest) version = eqb (of_big_endian (a ∷ b ∷ c ∷ d ∷ [])) version || lists rest version
+lists _ version = false
+
+-- The server got our first Initial, knows none of our versions, and we heard nothing else of it (RFC 9000, sections 6.2 and 17.2.1).
+abbrev pub Refuses : Asked → Header → (versions : List ℕ) → Type 0
+Refuses asked (Header.VersionNegotiate _ dst src) versions =
+    (asked.is_answered ≡ false) × (dst ≡ asked.src_cid) × (src ≡ asked.dst_cid)
+    × (versions ≢ []) × (length versions % 4 ≡ 0) × (lists versions asked.version ≡ false)
+Refuses asked _ versions = ⊥
+
+-- A Retry that a client has to take: the first answer, to our first Initial, with a token, another ID, and the right tag (RFC 9000,
+-- section 17.2.5). The next Initial has to have room for the token's length.
+abbrev pub Retries : Asked → Header → (packet : List ℕ) (header_len : ℕ) → (is_right : List ℕ → List ℕ → Bool) → Type 0
+Retries asked (Header.Retry dst src _) packet header_len is_right =
+    (asked.is_answered ≡ false) × (dst ≡ asked.src_cid) × (src ≢ asked.dst_cid) × (header_len + 16 < length packet) × (length packet < 2 ^ 62) × (is_right asked.dst_cid packet ≡ true)
+Retries asked _ packet header_len is_right = ⊥
+
+-- What it says.
+abbrev pub Says : Header → (packet : List ℕ) (header_len : ℕ) → Retry → Type 0
+Says (Header.Retry _ src _) packet header_len it = (it.src_cid ≡ src) × (it.token ≡ drop header_len (take (length packet - 16) packet))
+Says _ packet header_len it = ⊥

@@ -57,7 +57,7 @@ impl Spaces {
         }
         ensures numbers {
             elim result [
-              | Some it ↦ it.new.sent.next ≡ it.old.sent.next → specs.SameNumbers self.old self.new
+              | Some it ↦ it.new.sent.next ≡ it.old.sent.next → it.new.dedup ≡ it.old.dedup → specs.SameNumbers self.old self.new
               | None ↦ specs.SameNumbers self.old self.new
             ]
         }

@@ -20,9 +20,9 @@ from Rattle.kuic_sent.specs {𝓁} use Drains, SameFlight, Under, Value
 from Rattle.kuic_sent.specs.Lemmas.Drains {𝓁} use drains_refl, drains_then, same_drains, same_flight_current
 from Rattle.kuic_sent.specs.Lemmas.Leaving use leaves_refl
 from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
-from Rattle.kuic_spaces.specs use SameDates, SameNumbers, next_of
+from Rattle.kuic_spaces.specs use SameDates, SameNumbers, came, next_of
 from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_refl, same_dates_then
-from Rattle.kuic_spaces.specs.Lemmas.Numbers use same_numbers_at, same_numbers_refl, same_numbers_then
+from Rattle.kuic_spaces.specs.Lemmas.Numbers use same_numbers_at, same_numbers_came, same_numbers_refl, same_numbers_then
 from Rattle.kuic_spaces.types use spaces-Spaces
 from Rattle.kuic_timing.specs use at, path_timer
 from Rattle.kuic_timing.types use timer-PathTimer
@@ -119,14 +119,15 @@ mod _ {C O : Type 0} where
   unfolding Moves Steps
   steps_refl context it =
       ((λ good. good, λ space. spans_leaves space (floor it space) (floor it space) it.path.tracked it.path.tracked omega (leaves_refl _),
-        λ space other apart. omega), (refl, refl, refl, refl, refl, refl))
+        λ space other apart. omega, λ space. refl), (refl, refl, refl, refl, refl, refl))
 
   pub steps_then : (context : timer-Context) (one two three : State C O) → Steps context one two → Steps context two three → Steps context one three
   unfolding Moves Steps
-  steps_then context one two three ((good, spans, others), address) ((good_, spans_, others_), address_) =
+  steps_then context one two three ((good, spans, others, heard), address) ((good_, spans_, others_, heard_), address_) =
       ((λ it. good_ (good it),
        λ space. spans_then space (floor one space) (floor two space) (floor three space) one.path.tracked two.path.tracked three.path.tracked (spans space) (spans_ space),
-       λ space other apart. omega (others space other apart, others_ space other apart)),
+       λ space other apart. omega (others space other apart, others_ space other apart),
+       λ space. heard_ space ∙ heard space),
        (address_.0 ∙ address.0, address_.1 ∙ address.1, address_.2 ∙ address.2, address_.3 ∙ address.3, address_.4 ∙ address.4, address_.5 ∙ address.5))
 
   pub steps_good : (context : timer-Context) (old new : State C O) → Steps context old new → Good context old → Good context new
@@ -168,7 +169,7 @@ mod _ {C O : Type 0} where
       ((λ (dated, set, ready, taken, under).
         (timed dated, armed dated set, λ space. omega (ready space, none space context.path.field-0, floors old new keys keys_ held space numbers), still old new held numbers taken,
          λ space. spans_under space (floor (state old keys held) space) (floor (state new keys_ held) space) old.tracked new.tracked (spans space) (under space)),
-       spans, λ space other _. none space other),
+       spans, λ space other _. none space other, λ space. same_numbers_came old.spaces new.spaces space numbers),
        address)
 
   pub idles_steps : (context : timer-Context) (old new : path-Path C) (keys : Keys O) (held : Option (SpaceId × ℕ))
@@ -218,11 +219,11 @@ mod _ {C O : Type 0} where
   took_floor : (old new : path-Path C) (keys keys_ : Keys O) (space at : SpaceId) (number : Option ℕ) → Took old.spaces new.spaces space number
       → next_of old.spaces at ≤ floor (state new keys_ (taken space number)) at
   unfolding Took
-  took_floor old new keys keys_ space at None (dates, less, others, _) = elim (same at space) [
+  took_floor old new keys keys_ space at None (dates, less, others, _, _) = elim (same at space) [
       inl here ↦ subst (λ it. next_of old.spaces it ≤ next_of new.spaces it) (sym here) less
       | inr other ↦ omega (others at other)
     ]
-  took_floor old new keys keys_ space at (Some number) (dates, less, others, (above, below)) = elim (same at space) [
+  took_floor old new keys keys_ space at (Some number) (dates, less, others, _, (above, below)) = elim (same at space) [
       inl here ↦ subst (λ it. next_of old.spaces it ≤ floor (state new keys_ (Some (space, number))) it) (sym here) (omega (above, floor_here new keys_ space number))
       | inr other ↦ omega (others at other, floor_other new keys_ space at number other)
     ]
@@ -231,11 +232,15 @@ mod _ {C O : Type 0} where
       → elim (taken space number) [ Some held ↦ held.1 < next_of new held.0 | None ↦ ⊤ ]
   unfolding Took
   took_below old new space None is = tt
-  took_below old new space (Some number) (dates, less, others, (above, below)) = below
+  took_below old new space (Some number) (dates, less, others, _, (above, below)) = below
 
   took_dates : (old new : spaces-Spaces) (space : SpaceId) (number : Option ℕ) → Took old new space number → SameDates old new
   unfolding Took
   took_dates old new space number is = is.0
+
+  took_came : (old new : spaces-Spaces) (space : SpaceId) (number : Option ℕ) → Took old new space number → (at : SpaceId) → came new at ≡ came old at
+  unfolding Took
+  took_came old new space number is = is.3
 
   -- A space takes a number, and a key is ready to seal it.
   pub begins : (context : timer-Context) (old new : path-Path C) (keys keys_ : Keys O) (space : SpaceId) (number : Option ℕ)
@@ -253,7 +258,7 @@ mod _ {C O : Type 0} where
          λ at. omega (ready at, none at context.path.field-0, took_floor old new keys keys_ space at number took),
          took_below old.spaces new.spaces space number took,
          λ at. spans_under at (next_of old.spaces at) (floor (state new keys_ (taken space number)) at) old.tracked new.tracked (spans at) (under at)),
-       spans, λ at other _. none at other),
+       spans, λ at other _. none at other, took_came old.spaces new.spaces space number took),
        grind (data_))
 
   -- There is no number.
@@ -308,7 +313,8 @@ mod _ {C O : Type 0} where
        λ at path apart. elim (same at space) [
          inl here ↦ subst (λ it. next (sent keys_ it) path ≤ next (sent keys it) path) (sym here) (grind (seals path, apart))
          | inr other ↦ grind (levels at other)
-       ]),
+       ],
+       λ at. same_numbers_came old.spaces new.spaces at numbers),
        address)
 
   -- It joins those in flight.
@@ -360,7 +366,7 @@ mod _ {C O : Type 0} where
       → new.«data».total_recvd ≡ old.«data».total_recvd → old.«data».total_sent ≤ new.«data».total_sent
       → Moves context first (state new keys None)
   unfolding Moves Steps Good
-  moves context first old new keys ((good, spans, others), address) tracked spaces timers validated received sent =
+  moves context first old new keys ((good, spans, others, heard), address) tracked spaces timers validated received sent =
       (λ it.
         let (dated, set, ready, _, under) = good it in
         (grind (dated, tracked, spaces),
@@ -369,12 +375,13 @@ mod _ {C O : Type 0} where
          tt,
          λ space. grind (under space, tracked, spaces)),
        λ space. grind (spans space, tracked, spaces),
-       others)
+       others, λ space. ap (λ all. came all space) spaces ∙ heard space)
 
   -- Steps before the end.
   pub moves_first : (context : timer-Context) (one two three : State C O) → Steps context one two → Moves context two three → Moves context one three
   unfolding Moves Steps
-  moves_first context one two three ((good, spans, others), address) (good_, spans_, others_) =
+  moves_first context one two three ((good, spans, others, heard), address) (good_, spans_, others_, heard_) =
       (λ it. good_ (good it),
        λ space. spans_then space (floor one space) (floor two space) (floor three space) one.path.tracked two.path.tracked three.path.tracked (spans space) (spans_ space),
-       λ space other apart. omega (others space other apart, others_ space other apart))
+       λ space other apart. omega (others space other apart, others_ space other apart),
+       λ space. heard_ space ∙ heard space)

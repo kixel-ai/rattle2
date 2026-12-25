@@ -1,0 +1,291 @@
+//! What the endpoint and the application ask for.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_base::varint::VarInt;
+use kuic_core::{Header, Lent};
+use kuic_fields::Dir;
+use kuic_frame::TransportError;
+use kuic_frames_out::Tokens;
+use kuic_handshake::Session;
+use kuic_keys::OpenKey;
+use kuic_life::{Due, Lost};
+use kuic_numbers::Random;
+use kuic_packet::{HeaderKey, PacketKey};
+use kuic_packets_out::Transmit;
+use kuic_resend::IssuedCid;
+use kuic_route::Around;
+use kuic_route::moves::Controllers;
+use kuic_settings::{Bucket, Limits, LimitsError, Rate};
+use kuic_stream_state::StreamsState;
+use kuic_timing::{Timer, earlier};
+use qmux_order::Wake;
+
+use crate::conn::{Connection, Event};
+
+ghost { use Rattle.kuic_core.specs as core_specs };
+ghost { from Rattle.kuic_life.specs use Later };
+ghost { from Rattle.kuic_life.types use lost-Lost as Lost };
+ghost { from Rattle.kuic_probe.specs use resumes };
+ghost { from Rattle.kuic_timing.specs use IsFirst, earlier, owes_close, rank };
+
+fn is_due(at: Option<Instant>, now: Instant) -> bool {
+    match at {
+        Some(at) => at.to_nanos() <= now.to_nanos(),
+        None => false,
+    }
+}
+
+impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: Session<H, S, O> + Drop, R: Random + Drop, T: Tokens + Drop, F: Controllers<C> + Drop>
+    Connection<C, H, S, O, N, R, T, F>
+{
+    // ---- Time
+
+    /// When to call [`Self::on_timeout`] next.
+    ///
+    /// It's the first deadline of its life, its path, its keys and IDs, and, while it's open, of the credit that it gives and of its probe.
+    pub fn next_timeout(&self) -> Option<Instant>
+        ensures {
+            (path own credit : _) × IsFirst self.now.core.route.path.timers.table.deadlines path × IsFirst self.now.timers.table.deadlines own
+              × (let life = self.now.core.life in
+                let always = earlier (earlier (earlier (earlier life.idle life.close) life.stale) path) own in
+                result ≡ cond (leb 2 (rank life.state.phase)) always (earlier always (earlier credit (resumes self.now.probe.phase))))
+        }
+    {
+        let next = earlier(self.core.next_timeout(), self.timers.next_timeout());
+        if self.core.is_closed() {
+            return next;
+        }
+        let credit = earlier(self.parts.streams.receive_rate_deadline(), self.parts.streams.grant_deadline());
+        earlier(next, earlier(credit, self.probe.poll_timeout()))
+    }
+
+    /// Does all that is due by `now`.
+    pub fn on_timeout(&mut self, now: Instant)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures waits { specs.Waits self.old.core.life self.new.core.life }
+        ensures done { Later self.new.core.life.idle now × Later self.new.core.life.close now × Later self.new.core.life.stale now }
+    {
+        if !self.core.is_closed() && is_due(self.parts.streams.receive_rate_deadline(), now) {
+            self.parts.streams.grant_receive_rate(now, &mut self.parts.packets.data.pending);
+        }
+        self.probe.handle_timeout(now);
+        // A connection that is over needs nothing else.
+        'life: while let Some(due) = self.core.on_life_timeout(now, &self.parts.frequency) {
+            match due {
+                Due::Ended => self.silence(now),
+                Due::Drained => {}
+                Due::Stale => self.parts.streams.waits.wake_for(Wake::Stale),
+            }
+        }
+        self.tell_end();
+        let (max_udp_payload, limits) = (self.names.max_udp_payload(), self.names.limits());
+        let mut around = Around { random: &mut self.random, controllers: &mut self.controllers, max_udp_payload, limits };
+        let fired = self.core.on_timeout(now, &mut self.parts.shared(), &mut around);
+        if fired.shrank || fired.validated {
+            self.drop_oversized();
+        }
+        if fired.validated {
+            self.report_address();
+        }
+        if self.takes(Timer::KeyDiscard, now) {
+            self.core.forget_prev();
+        }
+        if self.takes(Timer::PushNewCid, now) {
+            self.core.ids_mut().on_ids_expired(now, &mut self.timers);
+        }
+        // Whoever these held back asks again.
+        self.takes(Timer::Pacing, now);
+        self.takes(Timer::KeepAliveProbe, now);
+        self.core.route().ids.forget_retired(&mut self.parts.packets.data.pending);
+        self.parts.streams.settle_grants(now);
+        self.observe(now);
+    }
+
+    fn takes(&mut self, timer: Timer, now: Instant) -> bool
+        ensures core { self.new.core ≡ self.old.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        if !self.timers.is_expired(timer, now) {
+            return false;
+        }
+        self.timers.stop(timer);
+        true
+    }
+
+    // ---- Sending
+
+    /// Fills `out` with datagrams for one address, at most `datagrams` of them. Ask again until there are none.
+    pub fn transmit(&mut self, now: Instant, datagrams: usize, out: &mut Vec<u8>) -> Option<Transmit>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures silent { 2 ≤ rank self.old.core.life.state.phase → owes_close self.old.core.life.state.phase ≡ false → (result ≡ None) × (out.new ≡ []) × (self.new ≡ self.old) }
+    {
+        out.clear();
+        let state = self.core.life().state();
+        if state.is_closed() && !state.owes_close() {
+            return None;
+        }
+        let was_closed = state.is_closed();
+        let (transmit, fault) = self.send(now, datagrams, out);
+        if !fault || was_closed || transmit.is_some() {
+            return transmit;
+        }
+        // The connection just closed, which the peer should hear.
+        if !self.core.life().state().owes_close() {
+            return None;
+        }
+        self.send(now, datagrams, out).0
+    }
+
+    /// Sends once, and says whether that couldn't go on.
+    fn send(&mut self, now: Instant, datagrams: usize, out: &mut Vec<u8>) -> (Option<Transmit>, bool)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+    {
+        let is_full = self.parts.streams.prepare_transmit(now);
+        let (grease, limits) = match &self.names.peer {
+            Some(peer) => (peer.grease, peer.frequency),
+            None => (false, None),
+        };
+        let header = Header { src_cid: self.names.ours, token: &self.names.token, version: self.names.version, grease, spins: self.names.spins };
+        let lent = Lent {
+            shared: self.parts.shared(),
+            limits,
+            probe: &mut self.probe,
+            arrivals: self.arrivals.as_mut(),
+            tokens: &mut self.tokens,
+            frames: &mut self.stats.frames_sent,
+            session: &mut self.session,
+            random: &mut self.random,
+            timers: &mut self.timers,
+            rate: self.rate.as_mut(),
+            udp: &mut self.stats.sent,
+        };
+        let outcome = self.core.transmit(now, &header, datagrams, is_full, lent, out);
+        self.observe(now);
+        let Some(fault) = outcome.fault else { return (outcome.transmit, false) };
+        let (code, reason) = fault.reason();
+        self.end(now, Lost::Fault(TransportError::new(code, reason)));
+        if fault.is_fatal() {
+            // No key may seal a close either.
+            self.core.give_up_close();
+        }
+        (outcome.transmit, true)
+    }
+
+    // ---- The endpoint
+
+    /// Our IDs that [`NeedIds`](kuic_route::Event::NeedIds) asked for, of which there were `asked`.
+    pub fn on_new_ids(&mut self, asked: u32, ids: &[IssuedCid], now: Instant)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+    {
+        if !self.core.is_closed() {
+            self.core.ids_mut().on_new_ids(asked, ids, now, &mut self.parts.packets.data.pending, &mut self.timers);
+        }
+    }
+
+    /// Our own address changed, so the peer has to hear from the new one, by an ID that it didn't see before if there is one.
+    pub fn on_local_address_changed(&mut self)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+    {
+        if self.core.is_closed() {
+            return;
+        }
+        self.core.ids_mut().switch_id_if_room(&mut self.parts.packets.data.pending, 1);
+        self.ping();
+    }
+
+    /// No packet reaches the peer's address. That only ends a handshake, and at once, as the path may come back.
+    pub fn on_unreachable(&mut self, now: Instant)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures ends { rank self.old.core.life.state.phase ≡ 0 → (rank self.new.core.life.state.phase ≡ 4) × (self.new.core.life.lost ≡ Some Lost.Unreachable) }
+        ensures stays { 1 ≤ rank self.old.core.life.state.phase → self.new ≡ self.old }
+    {
+        if self.core.life().state().is_handshake() {
+            self.end(now, Lost::Unreachable);
+        }
+    }
+
+    // ---- The application
+
+    /// Closes the connection. What wasn't sent yet never is.
+    pub fn close(&mut self, now: Instant, code: VarInt, reason: Vec<u8>)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures closes { 2 ≤ rank self.new.core.life.state.phase }
+        ensures first { rank self.old.core.life.state.phase < 2 → self.new.core.life.lost ≡ Some (Lost.Closed code reason) }
+    {
+        // A server that never answered won't answer the close either, so nobody has to wait for it.
+        let is_unanswered = match self.core.life().handshake() {
+            Some(it) => !it.rem_cid_set,
+            None => false,
+        };
+        self.end(now, Lost::Closed { code, reason });
+        if is_unanswered && !self.told.0 {
+            self.told.0 = true;
+            self.events.push_back(Event::Draining);
+        }
+    }
+
+    /// Has something sent that the peer acknowledges.
+    pub fn ping(&mut self)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+    {
+        self.core.ping();
+        self.parts.streams.waits.wake_for(Wake::Transmit);
+    }
+
+    /// Changes the keys of 1-RTT, if the peer has seen those of now.
+    pub fn update_keys(&mut self) -> bool
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+    {
+        self.core.update_keys(&mut self.session)
+    }
+
+    /// Queues a datagram, for which others that wait may go. Says whether it's still there after that, or None if it's too long for the path,
+    /// the peer or the whole buffer, or if one side takes none.
+    pub fn send_datagram(&mut self, bytes: Vec<u8>, group: Option<u64>, priority: i64) -> Option<bool>
+        ensures core { self.new.core ≡ self.old.core }
+    {
+        let budget = self.parts.config.datagram.send_buffer;
+        if bytes.len() > self.max_datagram()? || StreamsState::datagram_frame(&bytes) > budget || self.parts.streams.is_lost() {
+            return None;
+        }
+        Some(self.parts.streams.queue_datagram(bytes, group, priority, budget))
+    }
+
+    /// Changes limits. None is what it was.
+    pub fn set_limits(&mut self, limits: Limits) -> Result<(), LimitsError>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+    {
+        limits.validate()?;
+        let (streams, pending) = (&mut self.parts.streams, &mut self.parts.packets.data.pending);
+        // The rate first, so that a window which opens with it is earned.
+        if let Some(rate) = limits.receive_rate {
+            streams.set_receive_rate(rate, pending);
+        }
+        if let Some(window) = limits.receive_window {
+            streams.set_receive_window(VarInt::from_u64(window.get()).unwrap_or(VarInt::MAX), pending);
+        }
+        if let Some(window) = limits.stream_receive_window {
+            streams.set_stream_receive_window(window.get());
+        }
+        if let Some(window) = limits.send_window {
+            streams.set_send_window(window.get());
+        }
+        if let Some(most) = limits.max_streams {
+            streams.set_max_concurrent(Dir::Bi, most.get(), pending);
+            streams.set_max_concurrent(Dir::Uni, most.get(), pending);
+        }
+        match (limits.send_rate, &mut self.rate) {
+            (None, _) => {}
+            (Some(Rate::Unlimited), rate) => *rate = None,
+            (Some(Rate::BytesPerSecond(it)), Some(bucket)) => bucket.set_rate(it),
+            (Some(Rate::BytesPerSecond(it)), rate) => *rate = Some(Bucket::new(it)),
+        }
+        if let Some(interval) = limits.ping_interval {
+            self.core.set_ping_interval(interval, &self.parts.frequency);
+        }
+        self.parts.streams.waits.wake_for(Wake::Transmit);
+        Ok(())
+    }
+}

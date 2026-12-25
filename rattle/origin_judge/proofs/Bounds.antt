@@ -1,0 +1,64 @@
+-- The goals of the judge's bounds: a map has no more entries than what was put there.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Bounds ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+use Rattle.origin_judge.crate.needs as needs
+from Rattle.origin_judge.specs.Lemmas use few-streams
+from Rattle.origin_table.specs.Lemmas.Counts use gained, not-gained
+from RattleGenerated.Prelude use None, inl, inr
+
+pub rival-streams-routes-init {𝓁} : needs.rival-streams-routes-init-goal {𝓁}
+rival-streams-routes-init known =
+    grind (few-streams known.args.table.now known.args.path.now.text known.args.horizons.now known.args.serving.now)
+
+pub rival-impl-Judge-keep-probes-preserved {𝓁} : needs.rival-impl-Judge-keep-probes-preserved-goal {𝓁}
+rival-impl-Judge-keep-probes-preserved known = elim known.after-match-get.branch [
+    | inl way ↦ grind (gained _ _ _ way.insert.ensures.value.1)
+    | inr way ↦ grind
+  ]
+
+pub rival-impl-Judge-has_swept-asked-preserved {𝓁} : needs.rival-impl-Judge-has_swept-asked-preserved-goal {𝓁}
+rival-impl-Judge-has_swept-asked-preserved known = grind (gained _ _ _ known.insert.ensures.value.1)
+
+pub sweep-impl-Sweep-is_done-probes-preserved {𝓁} : needs.sweep-impl-Sweep-is_done-probes-preserved-goal {𝓁}
+sweep-impl-Sweep-is_done-probes-preserved known = elim known.if-contains.branch [
+    | inl way ↦ grind (gained _ _ _ way.insert.ensures.value.1)
+    | inr way ↦ grind
+  ]
+
+pub sweep-impl-Tour-step-routes-preserved {𝓁} : needs.sweep-impl-Tour-step-routes-preserved-goal {𝓁}
+sweep-impl-Tour-step-routes-preserved known = elim known.if-is_left.branch [
+    | inl way ↦ grind (gained _ _ _ way.insert.ensures.value.1)
+    | inr way ↦ grind
+  ]
+
+pub sweep-impl-Tour-step-returns {𝓁} : needs.sweep-impl-Tour-step-returns-goal {𝓁}
+sweep-impl-Tour-step-returns known = elim known.after-match-watched.branch [
+    | inl way ↦ elim way.after-if-not-owes.branch [
+        | inl gone ↦ grind (not-gained (nat_cmp way.in-Some-watched.field-0.route) None gone.remove.ensures.removes.1)
+        | inr there ↦ grind
+      ]
+    | inr way ↦ grind
+  ]
+
+pub rival-streams-routes-preserved {𝓁} : needs.rival-streams-routes-preserved-goal {𝓁}
+rival-streams-routes-preserved known = elim known.if-is_better.branch [
+    | inl way ↦ grind (gained _ _ _ way.insert.ensures.value.1)
+    | inr way ↦ grind
+  ]
+
+pub rival-streams-best-preserved {𝓁} : needs.rival-streams-best-preserved-goal {𝓁}
+rival-streams-best-preserved known = grind (gained _ _ _ known.insert-2.ensures.value.1)
+
+pub rival-impl-Judge-weigh-probes-preserved {𝓁} : needs.rival-impl-Judge-weigh-probes-preserved-goal {𝓁}
+rival-impl-Judge-weigh-probes-preserved known =
+    let reached = gained _ _ _ known.insert-2.ensures.value.1 in
+    elim known.after-if-eq.branch [
+      | inl way ↦ elim way.after-match-from.branch [
+          | inl from ↦ grind (reached, gained _ _ _ from.insert.ensures.value.1)
+          | inr none ↦ grind reached
+        ]
+      | inr way ↦ grind reached
+    ]

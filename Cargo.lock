@@ -928,6 +928,7 @@ dependencies = [
 name = "moq_origin"
 version = "0.0.0"
 dependencies = [
+ "chosen",
  "mir2rs",
 ]
 

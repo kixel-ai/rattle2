@@ -36,12 +36,12 @@ pub timeout-end_handshake-arm-requires {𝓁} : ⦃the-collections-btree_map-BTr
 timeout-end_handshake-arm-requires generics known =
     let old = known.args.path.old in
     let new = known.borrow-end_handshake.new in
-    dated_only_data old.tracked new.tracked old.spaces new.spaces known.requires known.end_handshake.ensures.value known.end_handshake.ensures.timely
+    dated_only_data old.tracked new.tracked old.spaces new.spaces known.requires known.end_handshake.ensures.value known.end_handshake.ensures.timely.0
 
 pub timeout-end_handshake-returns-clause-timed {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄
     → needs.timeout-end_handshake-returns-clause-timed-goal {𝓁}
 timeout-end_handshake-returns-clause-timed generics known =
     let old = known.args.path.old in
     let new = known.borrow-end_handshake.new in
-    let dated = dated_only_data old.tracked new.tracked old.spaces new.spaces known.requires known.end_handshake.ensures.value known.end_handshake.ensures.timely in
+    let dated = dated_only_data old.tracked new.tracked old.spaces new.spaces known.requires known.end_handshake.ensures.value known.end_handshake.ensures.timely.0 in
     grind only (dated, known.arm.ensures.rest)

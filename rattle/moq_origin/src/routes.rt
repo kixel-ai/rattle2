@@ -1,0 +1,517 @@
+//! The table of routes, the listings of it and the fronts, for Rust, which names each path and stream by its text.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use front_track::command::Candidate;
+use kixel_net::identity::wire::decoded;
+use kixel_net::{Identity, NodeId, Path};
+use kixel_route::NodeName;
+use origin_fronts::fronts::{Ask, Bounds, Fronts, Requester, Run, Seat};
+use origin_judge::rival::Judge;
+use origin_list::buffer::{Event, Gone, Phase, Shown};
+use origin_list::list::Lists;
+use origin_list::scope::Scope;
+use origin_route::route::{Grant, Horizon, Link, Nodes, Route, Says, Server};
+use origin_table::table::{New, Table, End};
+
+/// What an announcement says, as [`Says`]. Its node is a relay and whether that is the relay's marked name.
+#[derive(Debug, Clone, Drop)]
+pub struct Told {
+    pub identity: String,
+    /// A session made up the identity.
+    pub is_minted: bool,
+    pub epoch: u64,
+    pub hops: Vec<u64>,
+    pub cost: u64,
+    pub auth: Option<u64>,
+    pub via: u64,
+    pub peer: Option<u64>,
+    pub node: Option<(u64, bool)>,
+    pub is_primary: bool,
+    pub lowest: Option<i8>,
+    pub above: usize,
+    pub showing: u64,
+    pub is_draining: bool,
+    pub is_available: bool,
+    pub is_marked: bool,
+}
+
+/// What the session may serve, as [`Grant`].
+#[derive(Debug, Clone, Drop)]
+pub struct Limits {
+    pub closed: Vec<String>,
+    pub veiled: Vec<String>,
+    pub exact: Option<Vec<String>>,
+    pub is_alone: bool,
+}
+
+/// Where a route comes from, and who answers for it.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Origin {
+    pub below: usize,
+    pub server: Server,
+    pub link: Link,
+    pub priority: i8,
+    pub is_local: bool,
+    pub is_shown: bool,
+}
+
+/// Which routes a reader sees, as [`Horizon`].
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Sight {
+    pub exclude: Option<u64>,
+    pub is_local: bool,
+    pub is_upstream: bool,
+    pub max_hops: Option<usize>,
+    pub is_own: bool,
+    pub node: Option<(u64, bool)>,
+}
+
+/// What changes in a route but by what its session says.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct State {
+    pub id: u64,
+    pub since: u64,
+    pub is_shown: bool,
+    pub is_stale: bool,
+    pub is_retired: bool,
+}
+
+/// What a listing shows, as [`Scope`].
+#[derive(Debug, Clone, Drop)]
+pub struct Reach {
+    pub root: String,
+    pub allowed: Vec<String>,
+    pub sight: Sight,
+    pub veils: Option<Vec<String>>,
+    pub is_covering: bool,
+    pub holes: Vec<String>,
+    pub exact: Option<Vec<String>>,
+    pub is_ranked: bool,
+    pub is_lookup: bool,
+}
+
+/// What a listing says next, as [`Event`].
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Change {
+    pub kind: Phase,
+    pub name: String,
+    pub identity: String,
+    pub is_minted: bool,
+    pub epoch: u64,
+    pub hops: Vec<u64>,
+    pub cost: u64,
+    pub auth: Option<u64>,
+    pub peer: Option<u64>,
+    pub node: Option<(u64, bool)>,
+    pub above: usize,
+    pub is_available: bool,
+    pub is_draining: bool,
+    pub priority: Option<i8>,
+    pub is_lost: bool,
+}
+
+fn change(event: Event) -> Change {
+    let Event { kind, name, shown, is_lost } = event;
+    let Shown { identity, epoch, hops, cost, auth, peer, node, above, is_available, is_draining, priority } = shown;
+    let node = match node {
+        Some(node) => Some((node.relay.get(), node.marked)),
+        None => None,
+    };
+    Change {
+        kind,
+        name: name.as_str().to_string(),
+        identity: identity.as_str().to_string(),
+        is_minted: identity.is_minted(),
+        epoch,
+        hops,
+        cost,
+        auth,
+        peer,
+        node,
+        above,
+        is_available,
+        is_draining,
+        priority,
+        is_lost,
+    }
+}
+
+/// What the table has for a front.
+#[derive(Clone, Drop)]
+pub struct Found {
+    /// The routes among the excluded ones that don't cover the path any more.
+    pub gone: Vec<u64>,
+    pub best: Option<Candidate>,
+    /// Another stream has the path now.
+    pub is_superseded: bool,
+    /// The other routes of its stream, if they have changed.
+    pub others: Option<Vec<Candidate>>,
+}
+
+/// How a front asks a route, as [`Ask`].
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Way {
+    /// The route has left, or doesn't stand any more. Nobody has refused.
+    Gone,
+    /// It stands, and nobody answers for it.
+    Refused,
+    /// It is a broadcast that is published here.
+    Broadcast,
+    /// Its session or handler has to answer.
+    Server,
+}
+
+fn path_set(texts: &Option<Vec<String>>) -> Option<Option<BTreeSet<Path>>> {
+    let Some(texts) = texts else { return Some(None); };
+    let mut set = BTreeSet::new();
+    'texts: for path in paths(texts)? {
+        set.insert(path);
+    }
+    Some(Some(set))
+}
+
+fn scope(view: Reach) -> Option<Scope> {
+    let veils = match &view.veils {
+        Some(veils) => Some(paths(veils)?),
+        None => None,
+    };
+    Some(Scope {
+        root: Path::new(&view.root).ok()?,
+        allowed: paths(&view.allowed)?,
+        horizon: horizon(view.sight)?,
+        veils,
+        is_covering: view.is_covering,
+        holes: paths(&view.holes)?,
+        exact: path_set(&view.exact)?,
+        is_ranked: view.is_ranked,
+        is_lookup: view.is_lookup,
+    })
+}
+
+fn paths(texts: &[String]) -> Option<Vec<Path>> {
+    let mut paths = Vec::new();
+    'texts: for text in texts {
+        paths.push(Path::new(text).ok()?);
+    }
+    Some(paths)
+}
+
+fn node(of: Option<(u64, bool)>) -> Option<Option<NodeName>> {
+    match of {
+        Some((relay, marked)) => Some(Some(NodeName { relay: NodeId::new(relay)?, marked })),
+        None => Some(None),
+    }
+}
+
+pub(crate) fn identity(text: &str, is_minted: bool) -> Option<Identity> {
+    decoded(text, is_minted).ok()
+}
+
+pub(crate) fn says(told: Told) -> Option<Says> {
+    Some(Says {
+        identity: identity(&told.identity, told.is_minted)?,
+        epoch: told.epoch,
+        hops: told.hops,
+        cost: told.cost,
+        auth: told.auth,
+        via: told.via,
+        peer: told.peer,
+        node: node(told.node)?,
+        is_primary: told.is_primary,
+        lowest: told.lowest,
+        above: told.above,
+        showing: told.showing,
+        is_draining: told.is_draining,
+        is_available: told.is_available,
+        is_marked: told.is_marked,
+    })
+}
+
+pub(crate) fn grant(limits: Limits) -> Option<Grant> {
+    let exact = path_set(&limits.exact)?;
+    Some(Grant { closed: paths(&limits.closed)?, veiled: paths(&limits.veiled)?, exact, is_alone: limits.is_alone })
+}
+
+pub(crate) fn horizon(view: Sight) -> Option<Horizon> {
+    let nodes = match node(view.node)? {
+        Some(node) => Nodes::One(node),
+        None => if view.is_own { Nodes::Own } else { Nodes::Any },
+    };
+    Some(Horizon { exclude: view.exclude, is_local: view.is_local, is_upstream: view.is_upstream, max_hops: view.max_hops, nodes })
+}
+
+fn set(ids: &[u64]) -> BTreeSet<u64> {
+    let mut set = BTreeSet::new();
+    'ids: for id in ids {
+        set.insert(*id);
+    }
+    set
+}
+
+fn number(route: Option<&Route>) -> Option<u64> {
+    Some(route?.id)
+}
+
+/// The table, its listings and its fronts. A text that is no path or no identity gives nothing.
+#[derive(Drop)]
+pub struct Routes {
+    pub(crate) table: Table,
+    lists: Lists,
+    fronts: Fronts,
+    pub(crate) judges: BTreeMap<u64, Judge>,
+    pub(crate) next_judge: u64,
+    ghost pruned: { specs.IsPruned table },
+}
+
+impl Routes {
+    pub fn new(bounds: Bounds) -> Routes {
+        Routes {
+            table: Table::new(),
+            lists: Lists::new(),
+            fronts: Fronts::new(bounds),
+            judges: BTreeMap::new(),
+            next_judge: 0,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.table.len()
+    }
+
+    pub fn announce(&mut self, prefix: &str, told: Told, limits: Limits, origin: Origin) -> Option<u64> {
+        let Origin { below, server, link, priority, is_local, is_shown } = origin;
+        let new = New {
+            prefix: Path::new(prefix).ok()?,
+            below,
+            says: says(told)?,
+            grant: Arc::new(grant(limits)?),
+            server,
+            link,
+            priority,
+            is_local,
+            is_shown,
+        };
+        let prefix = new.prefix.clone();
+        self.reannounced(&prefix, &new.says.hops);
+        let id = self.table.announce(new);
+        self.changed(&prefix, Gone::Ended);
+        Some(id)
+    }
+
+    fn reannounced(&mut self, prefix: &Path, hops: &[u64]) {
+        if self.table.reannounced(prefix, hops) {
+            self.changed(prefix, Gone::Ended);
+        }
+    }
+
+    fn changed(&mut self, prefix: &Path, gone: Gone) {
+        let _ = self.lists.changed(&self.table, prefix, gone);
+    }
+
+    fn prefix(&self, id: u64) -> Option<Path> {
+        Some(self.table.find(id)?.prefix.clone())
+    }
+
+    pub fn update(&mut self, id: u64, told: Told) -> bool {
+        let (Some(says), Some(prefix)) = (says(told), self.prefix(id)) else { return false; };
+        self.reannounced(&prefix, &says.hops);
+        let is_there = self.table.update(id, says).is_some();
+        self.changed(&prefix, Gone::Ended);
+        is_there
+    }
+
+    pub fn withdraw(&mut self, id: u64) -> bool {
+        let Some(prefix) = self.prefix(id) else { return false; };
+        let is_there = match self.table.withdraw(id) {
+            Some((_, was_there)) => was_there,
+            None => false,
+        };
+        self.changed(&prefix, Gone::Ended);
+        is_there
+    }
+
+    pub fn retract(&mut self, id: u64, end: End) -> bool {
+        let Some(prefix) = self.prefix(id) else { return false; };
+        let is_there = self.table.retract(id, end).is_some();
+        let gone = match end {
+            End::Lost | End::Retired { has_ended: false } => Gone::Offline,
+            End::Ended | End::Withdrawn | End::Retired { has_ended: true } => Gone::Ended,
+        };
+        self.changed(&prefix, gone);
+        is_there
+    }
+
+    pub fn demote(&mut self, path: &str, silent: (&str, bool), live: (&str, bool)) -> Option<bool> {
+        let path = Path::new(path).ok()?;
+        let is_there = self.table.demote(&path, identity(silent.0, silent.1)?, identity(live.0, live.1)?);
+        self.changed(&path, Gone::Ended);
+        Some(is_there)
+    }
+
+    // ---- Listings
+
+    pub fn open_list(&mut self, view: Reach) -> Option<u64> {
+        Some(self.lists.open(&self.table, scope(view)?))
+    }
+
+    pub fn close_list(&mut self, id: u64) {
+        self.lists.close(id);
+    }
+
+    pub fn next(&mut self, id: u64) -> Option<Change> {
+        Some(change(self.lists.next(id)?))
+    }
+
+    /// The change by this name, before its turn.
+    pub fn take(&mut self, id: u64, name: &str) -> Option<Change> {
+        Some(change(self.lists.take(id, &Path::new(name).ok()?)?))
+    }
+
+    /// How many changes the reader of a listing has yet to read.
+    pub fn pending(&self, id: u64) -> usize {
+        self.lists.waiting(id)
+    }
+
+    /// Whether all sessions have sent what they had when they came, and whether the reader has read it too.
+    pub fn is_synced(&self, id: u64) -> Option<(bool, bool)> {
+        let buffer = self.lists.buffer(id)?;
+        Some((buffer.is_told(), buffer.is_synced()))
+    }
+
+    /// A session has yet to send what it has at or below this prefix.
+    pub fn await_session(&mut self, prefix: &str, link: Link) -> Option<u64> {
+        Some(self.lists.await_session(Path::new(prefix).ok()?, link))
+    }
+
+    pub fn landed(&mut self, id: u64) {
+        self.lists.landed(id);
+    }
+
+    /// The origin is gone.
+    pub fn end(&mut self) {
+        self.lists.end();
+    }
+
+    // ---- Fronts
+
+    /// Somebody asks for a path. `named` is the stream that they want, if they name one, and `is_peer` says that a session asks for
+    /// its peer.
+    pub fn request(&mut self, path: &str, view: Sight, link: Link, named: Option<(&str, bool)>, is_peer: bool) -> Option<Seat> {
+        let identity = match named {
+            Some((text, is_minted)) => Some(identity(text, is_minted)?),
+            None => None,
+        };
+        let by = Requester { horizon: horizon(view)?, link, identity, is_peer };
+        Some(self.fronts.request(&self.table, &Path::new(path).ok()?, &by))
+    }
+
+    /// The fronts that have to read the table again, since a route at this prefix has changed.
+    pub fn concerned(&self, prefix: &str) -> Option<Vec<u64>> {
+        Some(self.fronts.changed(&Path::new(prefix).ok()?))
+    }
+
+    /// What the table has for a front whose sources have closed on these routes.
+    pub fn read(&mut self, front: u64, excluded: &[u64]) -> Option<Found> {
+        let origin_fronts::fronts::Found { gone, best, is_superseded, others } = self.fronts.read(&self.table, front, &set(excluded))?;
+        Some(Found { gone, best, is_superseded, others })
+    }
+
+    /// What a front has to do to ask this route.
+    pub fn ask(&self, front: u64, route: u64) -> Option<Way> {
+        Some(match self.fronts.ask(&self.table, front, route)? {
+            Ask::Gone => Way::Gone,
+            Ask::Refused => Way::Refused,
+            Ask::Broadcast(_) => Way::Broadcast,
+            Ask::Server(_) => Way::Server,
+        })
+    }
+
+    /// Whether this route's refusal is the answer for the front.
+    pub fn is_best(&self, front: u64, route: u64, excluded: &[u64]) -> bool {
+        self.fronts.is_best(&self.table, front, route, &set(excluded))
+    }
+
+    /// Whether the answer of a route comes too late, which was asked when it had this stream and run.
+    pub fn is_late(&self, front: u64, route: u64, asked: (&str, bool), epoch: u64, excluded: &[u64]) -> Option<bool> {
+        let run = Run { identity: identity(asked.0, asked.1)?, epoch };
+        Some(self.fronts.is_late(&self.table, front, route, &run, &set(excluded)))
+    }
+
+    /// The same for one of the other routes.
+    pub fn is_other_late(&self, front: u64, route: u64, asked: (&str, bool)) -> Option<bool> {
+        let run = Run { identity: identity(asked.0, asked.1)?, epoch: 0 };
+        Some(self.fronts.is_other_late(&self.table, front, route, &run))
+    }
+
+    /// A front is served from a route that had this stream and run when it was asked, or from none. After its first source, one with
+    /// standbys has to `read` again, since only then does it hear of its other routes.
+    pub fn serves(&mut self, front: u64, asked: Option<(&str, bool, u64)>) -> bool {
+        let run = match asked {
+            Some((text, is_minted, epoch)) => match identity(text, is_minted) {
+                Some(identity) => Some(Run { identity, epoch }),
+                None => return false,
+            },
+            None => None,
+        };
+        self.fronts.serves(front, run);
+        true
+    }
+
+    pub fn front_ended(&mut self, front: u64) {
+        self.fronts.ended(front);
+    }
+
+    /// How many fronts there are.
+    pub fn front_count(&self) -> usize {
+        self.fronts.len()
+    }
+
+    // ---- Asking the table
+
+    /// The routes that are filed at this prefix.
+    pub fn at(&self, prefix: &str) -> Option<Vec<State>> {
+        let mut found = Vec::new();
+        'routes: for route in self.table.at(&Path::new(prefix).ok()?) {
+            let Route { id, since, is_shown, is_stale, is_retired, .. } = *route;
+            found.push(State { id, since, is_shown, is_stale, is_retired });
+        }
+        Some(found)
+    }
+
+    pub fn covers(&self, path: &str, id: u64) -> Option<bool> {
+        Some(self.table.covers(&Path::new(path).ok()?, id))
+    }
+
+    pub fn hides_from(&self, path: &str, peer: u64) -> Option<bool> {
+        Some(self.table.hides_from(&Path::new(path).ok()?, peer))
+    }
+
+    pub fn is_absent(&self, path: &str, view: Sight, of: Option<(&str, bool)>) -> Option<bool> {
+        let of = match of {
+            Some((text, is_minted)) => Some(identity(text, is_minted)?),
+            None => None,
+        };
+        Some(self.table.is_absent(&Path::new(path).ok()?, &horizon(view)?, of.as_ref()))
+    }
+
+    /// The route that a request for this path goes to.
+    pub fn best(&self, path: &str, view: Sight, excluded: &[u64]) -> Option<Option<u64>> {
+        Some(number(self.table.best(&Path::new(path).ok()?, &horizon(view)?, &set(excluded))))
+    }
+
+    /// The same for one that names a stream.
+    pub fn best_of(&self, path: &str, view: Sight, excluded: &[u64], of: (&str, bool)) -> Option<Option<u64>> {
+        Some(number(self.table.best_of(&Path::new(path).ok()?, &horizon(view)?, &set(excluded), &identity(of.0, of.1)?)))
+    }
+
+    /// All that could serve it by that stream's routes, the best first.
+    pub fn others(&self, path: &str, view: Sight, excluded: &[u64], of: (&str, bool)) -> Option<Vec<u64>> {
+        let mut found = Vec::new();
+        'routes: for route in self.table.others(&Path::new(path).ok()?, &horizon(view)?, &set(excluded), &identity(of.0, of.1)?, None) {
+            found.push(route.id);
+        }
+        Some(found)
+    }
+}

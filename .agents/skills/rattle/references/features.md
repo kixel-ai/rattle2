@@ -66,5 +66,5 @@ Features in the pinned Rattle checkout (`~/.cache/rattle2/<commit>/src/rattle`) 
 
 ## Exports
 
-- A function that takes `&[u128]` can't be exported for armv7, where Rust aligns its elements less than Rattle does. Other targets take it.
-- A program can export a library's functions by name (`origin_judge::lag::budget` in [`moq_origin`](/rattle/moq_origin/snek.toml)), without wrappers.
+- `&[u128]`: `[rs]` can't export a function that takes it for armv7, where Rust aligns its elements less than Rattle does, and `[c]` refuses it on every target.
+- A program's `[rs]` can export a library's functions by name (`origin_judge::lag::budget` in [`moq_origin`](/rattle/moq_origin/snek.toml)), without wrappers.

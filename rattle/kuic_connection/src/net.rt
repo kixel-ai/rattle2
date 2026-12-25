@@ -3,7 +3,7 @@
 use crate::edge::{Connection, VarInt, defaults, parameters, retry_tag};
 use crate::hash::{Hash, limits, pick, varint};
 use crate::toy::Draw;
-use crate::types::{Address, Arrived, Config, Congestion, Event, Id, Ip, Mark, Says, Start, Toys, Wake};
+use crate::types::{Address, Arrived, Config, Congestion, Event, Id, Ip, Mark, Open, Says, Start, Toys, Wake};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MILLI: u64 = 1_000_000;
@@ -23,13 +23,30 @@ const TOKEN: [u8; 20] = [6; 20];
 /// The most datagrams, events or wakes that one call leads to, by far.
 const MANY: u32 = 100_000;
 
-/// Where the server is, and the client at first.
+/// Where the server is.
 const SERVER_AT: u8 = 1;
-const CLIENT_AT: u8 = 2;
+/// Where nobody is.
+const NOWHERE: u8 = 99;
+
+/// The client has so many links to the server, each with sockets at eight places. It starts on the first.
+pub const LINKS: usize = 4;
+
+/// Where the client is on a link, after so many moves.
+pub fn client_place(link: u8, moves: u8) -> u8 {
+    link % 4 * 8 + 2 + moves % 3
+}
 
 pub fn place(at: u8, v6: bool) -> Address {
     let ip = if v6 { Ip::V6([0xfd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, at]) } else { Ip::V4([10, 0, 0, at]) };
     Address { ip, port: 4000 + at as u16, scope: 0 }
+}
+
+/// Which place that is.
+fn place_of(at: Address) -> u8 {
+    match at.ip {
+        Ip::V4([_, _, _, at]) => at,
+        Ip::V6([_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, at]) => at,
+    }
 }
 
 /// The token that ends a connection whose peer has this ID.
@@ -95,9 +112,10 @@ pub struct Reading {
 pub struct End {
     pub conn: Connection,
     is_server: bool,
-    /// Our IDs, each with its number, by which the endpoint finds the connection.
-    ids: BTreeMap<u64, Vec<u8>>,
-    issued: u64,
+    /// Our IDs, each with its path and its number, by which the endpoint finds the connection.
+    ids: BTreeMap<(u32, u64), Vec<u8>>,
+    /// The next number of each path.
+    issued: BTreeMap<u32, u64>,
     pub writes: Vec<Writing>,
     pub reads: Vec<Reading>,
     /// Whether it reads what comes.
@@ -175,16 +193,18 @@ impl End {
             Err(_) => return None,
         };
         let mut ids = BTreeMap::new();
-        ids.insert(0, ours.to_vec());
+        ids.insert((0, 0), ours.to_vec());
         if is_server {
             // It keeps no number, as the peer never retires it.
-            ids.insert(u64::MAX, first.to_vec());
+            ids.insert((0, u64::MAX), first.to_vec());
         }
+        let mut issued = BTreeMap::new();
+        issued.insert(0, 1);
         let mut it = End {
             conn,
             is_server,
             ids,
-            issued: 1,
+            issued,
             writes: Vec::new(),
             reads: Vec::new(),
             is_reading: true,
@@ -201,22 +221,56 @@ impl End {
         Some(it)
     }
 
-    /// Whether a datagram goes to this connection.
-    pub fn takes(&self, bytes: &[u8]) -> bool {
+    /// The path of this connection that a datagram goes to, if it's one of this connection.
+    pub fn takes(&self, bytes: &[u8]) -> Option<u32> {
         let to = match bytes {
             [first, _, _, _, _, len, rest @ ..] if *first & 0x80 != 0 => rest.get(..*len as usize),
             [_, rest @ ..] => rest.get(..8),
             [] => None,
         };
-        match to {
-            Some(to) => self.ids.values().any(|it| it.as_slice() == to),
-            None => false,
+        let to = to?;
+        for (key, id) in &self.ids {
+            if id.as_slice() == to {
+                return Some(key.0);
+            }
         }
+        None
     }
 
-    pub fn receive(&mut self, now: u64, from: Address, mark: Option<Mark>, bytes: &mut [u8], hash: &mut Hash) {
-        self.conn.receive(bytes, Arrived { remote: from, local: None, mark, at: now, stamp: None });
+    pub fn receive(&mut self, now: u64, path: u32, from: Address, mark: Option<Mark>, bytes: &mut [u8], hash: &mut Hash) {
+        self.conn.receive(bytes, Arrived { path, remote: from, local: None, mark, at: now, stamp: None });
         self.follow(now, hash);
+    }
+
+    /// IDs of ours for a path.
+    fn issue(&mut self, path: u32, count: u32) -> Vec<Id> {
+        let mut number = match self.issued.get(&path) {
+            Some(it) => *it,
+            None => 0,
+        };
+        let side = if self.is_server { 0x80 } else { 0x70 };
+        let mut ids = Vec::new();
+        for _ in 0..count {
+            let mut id = [side; 6].to_vec();
+            id.push(side ^ (path % 32) as u8);
+            id.push((number % 256) as u8);
+            self.ids.insert((path, number), id.clone());
+            ids.push(Id { number, reset_token: reset_token(&id), id });
+            number = number.wrapping_add(1);
+        }
+        self.issued.insert(path, number);
+        ids
+    }
+
+    /// Routes nothing more to a path.
+    fn drop_path(&mut self, path: u32) {
+        let mut ids = BTreeMap::new();
+        for (key, id) in &self.ids {
+            if key.0 != path {
+                ids.insert(*key, id.clone());
+            }
+        }
+        self.ids = ids;
     }
 
     pub fn handle_timeout(&mut self, now: u64, hash: &mut Hash) {
@@ -230,25 +284,23 @@ impl End {
             let Some(event) = self.conn.next_event() else { break };
             hash.event(&event);
             match event {
-                Event::NeedIds(count) => {
-                    let mut ids = Vec::new();
-                    for _ in 0..count {
-                        let mut id = [if self.is_server { 0x80 } else { 0x70 }; 7].to_vec();
-                        id.push((self.issued % 256) as u8);
-                        self.ids.insert(self.issued, id.clone());
-                        ids.push(Id { number: self.issued, reset_token: reset_token(&id), id });
-                        self.issued = self.issued.wrapping_add(1);
-                    }
-                    let is_added = self.conn.add_ids(count, ids, now).is_ok();
+                Event::NeedIds(path, count) => {
+                    let ids = self.issue(path, count);
+                    let is_added = self.conn.add_ids(path, count, ids, now).is_ok();
                     hash.flag(is_added);
                 }
-                Event::Retired(number) => {
-                    self.ids.remove(&number);
+                Event::Retired(path, number) => {
+                    self.ids.remove(&(path, number));
                 }
+                Event::PathGone(path) => self.drop_path(path),
                 Event::Draining => self.is_draining = true,
                 Event::Drained => self.is_drained = true,
                 _ => {}
             }
+        }
+        for _ in 0..MANY {
+            let Some(change) = self.conn.next_change() else { break };
+            hash.change(change);
         }
         self.wakes(hash);
         self.work(hash);
@@ -489,6 +541,39 @@ impl End {
         self.follow(now, hash);
     }
 
+    /// Opens a path by a link of the client's. Some go where nobody answers.
+    pub fn open_path(&mut self, now: u64, link: u8, b: u8, v6: bool, hash: &mut Hash) {
+        hash.mark("open path");
+        let to = if b % 16 == 15 { NOWHERE } else { SERVER_AT };
+        let open = Open { socket: Some(link as u32), remote: place(to, v6), is_backup: b % 4 == 2 };
+        match self.conn.open_path(now, open) {
+            Ok(path) => hash.word(path as u64),
+            Err(fail) => hash.path_fail(fail),
+        }
+        self.follow(now, hash);
+    }
+
+    pub fn abandon_path(&mut self, now: u64, path: u32, hash: &mut Hash) {
+        hash.mark("abandon path");
+        hash.of_path(self.conn.abandon_path(now, path));
+        self.follow(now, hash);
+    }
+
+    pub fn set_backup(&mut self, now: u64, path: u32, is_backup: bool, hash: &mut Hash) {
+        hash.mark("set backup");
+        hash.of_path(self.conn.set_backup(now, path, is_backup));
+        self.follow(now, hash);
+    }
+
+    /// One of the paths that there are, or one that isn't.
+    pub fn some_path(&self, which: u8) -> u32 {
+        let paths = self.conn.paths();
+        match paths.get(which as usize % paths.len().saturating_add(1)) {
+            Some(path) => *path,
+            None => which as u32,
+        }
+    }
+
     pub fn close(&mut self, now: u64, code: u8, hash: &mut Hash) {
         // `kuic` only takes a reason in UTF-8.
         self.conn.close(now, varint(code as u64), [b'a' + code % 26; 8].to_vec());
@@ -505,6 +590,20 @@ impl End {
         match self.conn.observed() {
             Some(at) => hash.address(at),
             None => hash.word(0),
+        }
+        for path in self.conn.paths() {
+            hash.mark("one path");
+            hash.word(path as u64);
+            if let Some(state) = self.conn.path_state(path) {
+                hash.state(state);
+            }
+            if let Some(stats) = self.conn.path_stats(path) {
+                hash.path(&stats);
+            }
+        }
+        if let Some((sent, received)) = self.conn.path_frames() {
+            hash.path_frames(&sent);
+            hash.path_frames(&received);
         }
     }
 }
@@ -529,6 +628,7 @@ pub fn congestion(byte: u8) -> Congestion {
 #[derive(Drop)]
 struct Flight {
     to_server: bool,
+    link: u8,
     from: u8,
     to: u8,
     mark: Option<Mark>,
@@ -542,7 +642,7 @@ pub struct Weather {
     pub repeat: u64,
     pub damage: u64,
     pub mark: u64,
-    /// The least and the most that one takes longer.
+    /// The least that one takes, and the most that it takes longer.
     pub delay: u64,
     pub jitter: u64,
 }
@@ -572,10 +672,11 @@ pub struct Pair {
     pub server: Option<End>,
     setup: Setup,
     asks_again: bool,
-    /// Where the client is.
-    pub client_at: u8,
-    v6: bool,
-    pub weather: Weather,
+    /// Where the client is on each link.
+    pub places: [u8; LINKS],
+    pub v6: bool,
+    /// Each link has its own.
+    pub weathers: [Weather; LINKS],
     draw: Draw,
     /// By when they arrive, and then by when they left.
     flights: BTreeMap<(u64, u64), Flight>,
@@ -615,16 +716,16 @@ fn damage(bytes: &mut Vec<u8>, draw: &mut Draw) {
 
 impl Pair {
     /// None if the client's settings are refused.
-    pub fn new(client: Setup, server: Setup, weather: Weather, seed: u64, asks_again: bool) -> Option<Pair> {
+    pub fn new(client: Setup, server: Setup, weathers: [Weather; LINKS], seed: u64, asks_again: bool) -> Option<Pair> {
         Some(Pair {
             now: START,
             client: End::new(START, &client, false, place(SERVER_AT, client.v6), false)?,
             server: None,
             setup: server,
             asks_again,
-            client_at: CLIENT_AT,
+            places: [client_place(0, 0), client_place(1, 0), client_place(2, 0), client_place(3, 0)],
             v6: client.v6,
-            weather,
+            weathers,
             draw: Draw(seed),
             flights: BTreeMap::new(),
             sent: 0,
@@ -651,8 +752,13 @@ impl Pair {
             let Some(it) = end.conn.transmit(self.now, 10, &mut end.out) else { break };
             hash.transmit(&it, &end.out);
             let out = end.out.clone();
+            let to = place_of(it.remote);
+            let link = if from_client { (it.socket.unwrap_or(0) % 4) as u8 } else { to / 8 };
+            if from_client && to != SERVER_AT {
+                continue;
+            }
             for bytes in out.chunks(it.segment.max(1)) {
-                self.send(from_client, bytes, it.ecn);
+                self.send(from_client, link, bytes, it.ecn);
             }
         }
         hash.mark("sent all");
@@ -667,30 +773,35 @@ impl Pair {
         end.follow(self.now, hash);
     }
 
-    fn send(&mut self, from_client: bool, bytes: &[u8], ecn: bool) {
+    fn send(&mut self, from_client: bool, link: u8, bytes: &[u8], ecn: bool) {
         let cuts = if from_client { &mut self.cuts.0 } else { &mut self.cuts.1 };
         if *cuts > 0 {
             *cuts -= 1;
             return;
         }
-        let (from, to) = if from_client { (self.client_at, SERVER_AT) } else { (SERVER_AT, self.client_at) };
+        let client_at = self.places[link as usize % LINKS];
+        let weather = self.weathers[link as usize % LINKS];
+        if weather.lose == 1 {
+            return;
+        }
+        let (from, to) = if from_client { (client_at, SERVER_AT) } else { (SERVER_AT, client_at) };
         for _ in 0..4 {
-            let again = happens(&mut self.draw, self.weather.repeat);
-            if !happens(&mut self.draw, self.weather.lose) {
+            let again = happens(&mut self.draw, weather.repeat);
+            if !happens(&mut self.draw, weather.lose) {
                 let mut bytes = bytes.to_vec();
-                if happens(&mut self.draw, self.weather.damage) {
+                if happens(&mut self.draw, weather.damage) {
                     damage(&mut bytes, &mut self.draw);
                 }
                 let mark = if !ecn {
                     None
-                } else if happens(&mut self.draw, self.weather.mark) {
+                } else if happens(&mut self.draw, weather.mark) {
                     Some(Mark::Ce)
                 } else {
                     Some(Mark::Ect0)
                 };
-                let late = self.draw.below(self.weather.jitter);
-                let at = self.now.saturating_add(self.weather.delay).saturating_add(late);
-                self.leave(at, Flight { to_server: from_client, from, to, mark, bytes });
+                let late = self.draw.below(weather.jitter);
+                let at = self.now.saturating_add(weather.delay).saturating_add(late);
+                self.leave(at, Flight { to_server: from_client, link, from, to, mark, bytes });
             }
             if !again {
                 return;
@@ -699,13 +810,14 @@ impl Pair {
     }
 
     /// The server's host forgot the connection, and says so to the client, by the token of one of its IDs. `noise` is what goes ahead of that.
+    /// It comes by the first link.
     pub fn forget(&mut self, which: u8, noise: u8) {
         let Some(server) = &self.server else { return };
         let ids: Vec<&Vec<u8>> = server.ids.values().collect();
         let Some(id) = ids.get(which as usize % ids.len().max(1)) else { return };
         let mut bytes = [0x40 | noise % 64; 22].to_vec();
         bytes.extend_from_slice(&reset_token(id));
-        self.send(false, &bytes, false);
+        self.send(false, 0, &bytes, false);
     }
 
     pub fn settle(&mut self, hash: &mut Hash) {
@@ -714,32 +826,32 @@ impl Pair {
     }
 
     fn arrive(&mut self, flight: Flight, hash: &mut Hash) {
-        let Flight { to_server, from, to, mark, bytes } = flight;
+        let Flight { to_server, link, from, to, mark, bytes } = flight;
         let mut bytes = bytes;
         let from = place(from, self.v6);
         hash.mark("arrives");
         hash.word(bytes.len() as u64);
         if !to_server {
             // Nobody is there any more.
-            if to == self.client_at && self.client.takes(&bytes) {
-                self.client.receive(self.now, from, mark, &mut bytes, hash);
+            if to == self.places[link as usize % LINKS] && let Some(path) = self.client.takes(&bytes) {
+                self.client.receive(self.now, path, from, mark, &mut bytes, hash);
             }
             return;
         }
         if let Some(server) = &mut self.server {
-            if server.takes(&bytes) {
-                server.receive(self.now, from, mark, &mut bytes, hash);
+            if let Some(path) = server.takes(&bytes) {
+                server.receive(self.now, path, from, mark, &mut bytes, hash);
             }
             return;
         }
         let first = first(&bytes);
         if first == First::New && self.asks_again {
-            let at = self.now.saturating_add(self.weather.delay);
-            self.leave(at, Flight { to_server: false, from: SERVER_AT, to: self.client_at, mark: None, bytes: retry() });
+            let at = self.now.saturating_add(self.weathers[0].delay);
+            self.leave(at, Flight { to_server: false, link: 0, from: SERVER_AT, to: self.places[0], mark: None, bytes: retry() });
         } else if first != First::Other {
             let Some(mut server) = End::new(self.now, &self.setup, true, from, first == First::Again) else { return };
             // If no key opened it, it was damaged.
-            server.conn.receive(&mut bytes, Arrived { remote: from, local: None, mark, at: self.now, stamp: None });
+            server.conn.receive(&mut bytes, Arrived { path: 0, remote: from, local: None, mark, at: self.now, stamp: None });
             let is_real = match server.conn.stats() {
                 Some(stats) => stats.frames_received.crypto != 0,
                 None => false,
@@ -830,8 +942,9 @@ fn is_due(at: Option<u64>, now: u64) -> bool {
 }
 
 /// What a setup's bytes pick for an end.
-pub fn setup(a: u8, b: u8, c: u8, d: u8, seed: u64) -> Setup {
+pub fn setup(a: u8, b: u8, c: u8, d: u8, seed: u64, max_paths: Option<u8>) -> Setup {
     let mut config = crate::hash::config(defaults(), a, b, c);
+    config.max_paths = max_paths;
     config.congestion = congestion(d);
     Setup {
         config,

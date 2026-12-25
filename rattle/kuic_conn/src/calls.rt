@@ -25,6 +25,7 @@ use qmux_order::Wake;
 use crate::conn::{Connection, Event, env};
 
 ghost { use Rattle.kuic_core.specs as core_specs };
+ghost { from native.List use get_elem? };
 ghost { from Rattle.kuic_life.specs use Later };
 ghost { from Rattle.kuic_life.types use lost-Lost as Lost };
 ghost { from Rattle.kuic_probe.specs use resumes };
@@ -62,6 +63,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
                 let always = earlier (earlier (earlier (earlier (earlier life.idle life.close) life.stale) path) rest) own in
                 result ≡ cond (leb 2 (rank life.state.phase)) always (earlier always (earlier credit (resumes self.now.probe.phase))))
         }
+        ensures others { (i : ℕ) (it : _) → get_elem? self.now.core.others i ≡ Some it → (first : _) × IsFirst it.path.timers.table.deadlines first × core_specs.Until result first }
     {
         let next = earlier(self.core.next_timeout(), self.timers.next_timeout());
         if self.core.is_closed() {

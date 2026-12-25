@@ -183,6 +183,14 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             return Err(TransportError::new(Code::crypto(MISSING_EXTENSION), "transport parameters missing"));
         };
         self.names.ids.check(&params, self.core.side())?;
+        // Several paths need IDs to tell them apart (RFC 10069, section 2.1).
+        let is_unnamed = match params.initial_source_connection_id() {
+            Some(it) => it.as_slice().is_empty(),
+            None => true,
+        };
+        if self.parts.config.max_paths.is_some() && params.initial_max_path_id().is_some() && is_unnamed {
+            return Err(TransportError::new(Code::PROTOCOL_VIOLATION, "initial_max_path_id with an empty connection ID"));
+        }
         self.set_params(&params);
         // The peer may use more of our IDs by now.
         if let Some(peer) = &self.names.peer {

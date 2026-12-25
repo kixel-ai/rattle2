@@ -84,25 +84,25 @@ counted {is} {old} {new} {key} {was} {share} held (found, puts) lost got sized s
 
 pub include-impl-Publisher-offer-overflow_sub-asked {𝓁} : include-impl-Publisher-offer-overflow_sub-asked-goal {𝓁}
 include-impl-Publisher-offer-overflow_sub-asked known =
-    (counted known.ranges.self-invariant.counted.0 known.put-was.ensures.value known.one.ensures.value refl known.len-count.ensures.value known.len-count.ensures.fits).0
+    (counted known.ranges.self-invariant.counted.0 known.put-was.ensures.value known.one.ensures.value refl known.len.ensures.value known.len.ensures.fits).0
 
 pub include-impl-Publisher-offer-overflow_add-asked {𝓁} : include-impl-Publisher-offer-overflow_add-asked-goal {𝓁}
 include-impl-Publisher-offer-overflow_add-asked known =
-    (counted known.ranges.self-invariant.counted.0 known.put-was.ensures.value known.one.ensures.value known.one-2.ensures.value known.len-count.ensures.value known.len-count.ensures.fits).1
+    (counted known.ranges.self-invariant.counted.0 known.put-was.ensures.value known.one.ensures.value known.one-2.ensures.value known.len.ensures.value known.len.ensures.fits).1
 
 pub include-impl-Publisher-offer-overflow_sub-listable {𝓁} : include-impl-Publisher-offer-overflow_sub-listable-goal {𝓁}
 include-impl-Publisher-offer-overflow_sub-listable known =
-    (counted known.ranges.self-invariant.counted.1 known.put-was.ensures.value known.one-3.ensures.value refl known.len-count.ensures.value known.len-count.ensures.fits).0
+    (counted known.ranges.self-invariant.counted.1 known.put-was.ensures.value known.one-3.ensures.value refl known.len.ensures.value known.len.ensures.fits).0
 
 pub include-impl-Publisher-offer-overflow_add-listable {𝓁} : include-impl-Publisher-offer-overflow_add-listable-goal {𝓁}
 include-impl-Publisher-offer-overflow_add-listable known =
-    (counted known.ranges.self-invariant.counted.1 known.put-was.ensures.value known.one-3.ensures.value known.one-4.ensures.value known.len-count.ensures.value known.len-count.ensures.fits).1
+    (counted known.ranges.self-invariant.counted.1 known.put-was.ensures.value known.one-3.ensures.value known.one-4.ensures.value known.len.ensures.value known.len.ensures.fits).1
 
 pub include-impl-Publisher-offer-invariant_of-self {𝓁} : include-impl-Publisher-offer-invariant_of-self-goal {𝓁}
 include-impl-Publisher-offer-invariant_of-self known = record {
   counted =
       let (asked, listable) = known.ranges.self-invariant.counted in
-      let size = known.len-count.ensures in
+      let size = known.len.ensures in
       (
         (counted asked known.put-was.ensures.value known.one.ensures.value known.one-2.ensures.value size.value size.fits).2,
         (counted listable known.put-was.ensures.value known.one-3.ensures.value known.one-4.ensures.value size.value size.fits).2

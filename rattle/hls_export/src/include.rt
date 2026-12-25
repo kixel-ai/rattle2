@@ -132,7 +132,8 @@ impl Publisher {
         ensures { (self.new.token ≡ self.old.token) × (self.new.reading ≡ self.old.reading) }
         ensures puts { (other : _) → specs.share_of self.new other ≡ cond (specs.is_same other key) share (specs.share_of self.old other) }
     {
-        let count = self.renditions.len();
+        // As few as a map can have, so counts of them fit.
+        let _ = self.renditions.len();
         let was = put(&mut self.renditions, key, share);
         self.asked = self.asked - one(was, Share::Asked) + one(share, Share::Asked);
         self.listable = self.listable - one(was, Share::In) + one(share, Share::In);
@@ -311,6 +312,7 @@ impl Includes {
         let mut old = replace(&mut self.all, BTreeMap::new());
         self.counts = Included::new();
         let mut listed = listing.0;
+        // As above.
         let _ = listed.len();
         'listed: while let Some((name, reference)) = listed.pop_first() {
             let include = match old.remove(name.as_slice()) {

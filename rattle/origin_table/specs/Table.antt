@@ -1,13 +1,17 @@
 -- Which routes the table has where.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
-from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, is_eq, nat_cmp
+from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, bool_cmp, is_eq, nat_cmp
 from Rattle.kixel_net.specs.Path use heads, text_cmp
 from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
-from Rattle.origin_route.specs.Pick use against, any, best, heard, is_open, is_same_identity, of, only
+from Rattle.origin_index.specs use is_linked, is_placed, is_stream, own_place, ranks_at
+pub from Rattle.origin_index.specs use is_through, path_cmp
+from Rattle.origin_index.types use index-Index as Index, index-Ranks as Ranks
+from Rattle.origin_route.specs.Pick use against, any, best, heard, identity_cmp, is_current, is_open, is_running, is_same_identity, of, only
+from Rattle.origin_route.specs.Rank use is_less, place_cmp, rank_cmp
 from Rattle.origin_route.specs.Route use any_is, depth, looks_up, stands, tier
 from Rattle.origin_route.types use
-    Any, One, Own, Serving, pick-Verdict as Verdict, route-Horizon as Horizon, route-Nodes as Whose, route-Route as Route, route-Says as Says
+    Any, One, Own, Serving, pick-Runs as Runs, pick-Verdict as Verdict, rank-Place as Place, route-Horizon as Horizon, route-Nodes as Whose, route-Route as Route, route-Says as Says
 from Rattle.origin_table.types use table-Filed as Filed, table-New as New, table-Table as Table, verdicts-Verdicts as Verdicts
 from Rattle.std.specs.Collections.BTree use Ascends, BTreeMap, Each, lookup
 from RattleGenerated.Prelude use None, Option, Some, min
@@ -56,6 +60,10 @@ covering nodes text = gather nodes (heads text)
 abbrev pub open_at : Nodes → (text : List ℕ) → Horizon → BTreeMap ℕ (Unit {0}) → List (RefValue Route)
 open_at nodes text reader excluded = only (is_open text reader excluded) (covering nodes text)
 
+-- Those at these prefixes that a reader sees.
+abbrev pub seen_at : Nodes → List (List ℕ) → (sees : Route → Bool) → List (RefValue Route)
+seen_at nodes heads sees = only sees (gather nodes heads)
+
 abbrev pub does_stand : Option Filed → Bool
 does_stand None = false
 does_stand (Some filed) = stands filed.route
@@ -68,17 +76,11 @@ stands_in nodes (head ∷ rest) id = does_stand (lookup (nat_cmp id) (or_empty (
 abbrev pub covers : Nodes → (text : List ℕ) → (id : ℕ) → Bool
 covers nodes text id = stands_in nodes (heads text) id
 
-abbrev pub is_through : (peer : ℕ) → Route → Bool
-is_through peer it = eqb it.says.via peer || any_is peer it.says.hops
-
 -- Whether a route there leads through this relay.
 abbrev pub is_hidden_from : Nodes → (text : List ℕ) → (peer : ℕ) → Bool
 is_hidden_from nodes text peer = any (is_through peer) (covering nodes text)
 
 -- ---- A change at one prefix
-
-abbrev pub path_cmp : Path → Path → Ordering
-path_cmp one other = and_then (text_cmp one.text other.text) Equal
 
 -- What a map has at any other path is what it had.
 abbrev pub OnlyAt : {V : Type 0} → (text : List ℕ) (old new : BTreeMap Path V) → Type 0
@@ -196,6 +198,10 @@ or_nothing (Some found) = found
 abbrev pub verdicts_at : Verdicts → (text : List ℕ) → List Verdict
 verdicts_at it text = or_nothing (lookup (looks_up text) it.by_path)
 
+-- What that asks of a route of the identity.
+abbrev pub leads_as : (depth : ℕ) (is_available : Bool) → Route → Bool
+leads_as depth is_available it = stands it && (eqb (tier it) depth && (not is_available || it.says.is_available))
+
 abbrev pub leads : (depth : ℕ) → Identity → (is_available : Bool) → Route → Bool
 leads depth identity is_available it =
     (is_same_identity it.says.identity identity && stands it) && (eqb (tier it) depth && (not is_available || it.says.is_available))
@@ -239,3 +245,43 @@ best_at table text reader excluded = heard text (open_at table.nodes text reader
 
 abbrev pub best_of_at : Table → (text : List ℕ) → Horizon → BTreeMap ℕ (Unit {0}) → Identity → Option (RefValue Route)
 best_of_at table text reader excluded identity = best text (of (open_at table.nodes text reader excluded) identity)
+
+-- ---- What the index says of the routes
+
+-- Whether the route of this id stands here for the prefix.
+abbrev pub is_placed_by : (at : Place) → Option Filed → Bool
+is_placed_by at None = false
+is_placed_by at (Some filed) = is_eq (place_cmp at (own_place filed.route))
+
+abbrev pub is_named_by : Identity → Option Filed → Bool
+is_named_by identity None = false
+is_named_by identity (Some filed) = is_eq (identity_cmp identity filed.route.says.identity)
+
+abbrev pub is_linked_by : (relay : ℕ) → Option Filed → Bool
+is_linked_by relay None = false
+is_linked_by relay (Some filed) = is_through relay filed.route
+
+abbrev pub AreRanked : Node → Ranks → Type 0
+AreRanked node ranks =
+    ((at : Place) → is_placed ranks at ≡ is_placed_by at (lookup (nat_cmp at.id.field-0) node))
+    × ((identity : Identity) (id : ℕ) → is_stream ranks identity id ≡ is_named_by identity (lookup (nat_cmp id) node))
+    × ((relay id : ℕ) → is_linked ranks relay id ≡ is_linked_by relay (lookup (nat_cmp id) node))
+
+abbrev pub IsIndexed : Nodes → Index → Type 0
+IsIndexed nodes index = (path : Path) → AreRanked (or_empty (lookup (path_cmp path) nodes)) (ranks_at index path.text)
+
+-- ---- The walk
+
+-- What sorts places before their ties do.
+abbrev pub class_cmp : Place → Place → Ordering
+class_cmp one other =
+    and_then (nat_cmp other.tier.field-0 one.tier.field-0)
+      (and_then (bool_cmp one.is_mute other.is_mute) (and_then (rank_cmp one.rank other.rank) Equal))
+
+abbrev pub is_past : (best at : Place) → Bool
+is_past best at = is_less (class_cmp best at)
+
+-- What is known of a stream says which of its routes are current.
+abbrev pub AreKnown : List (RefValue Route) → BTreeMap Identity Runs → Type 0
+AreKnown all known = (identity : Identity) (runs : Runs) → lookup (identity_cmp identity) known ≡ Some runs
+    → (it : Route) → is_same_identity it.says.identity identity ≡ true → is_running runs it ≡ is_current all it

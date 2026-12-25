@@ -1,11 +1,10 @@
 -- A table whose routes are filed as they should be stays so.
 
 from Prim.Native.Nat use ℕ
-from Rattle.core.specs.Lemmas.Traits.Cmp use all_tied, equals_itself, text_total, then_total, total_on
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsTotalOrder, Less, Ordering, and_then, is_eq, nat_cmp
 from Rattle.kixel_net.specs.Path use text_cmp, then_equal
 from Rattle.kixel_net.types use path-Path as Path
-from Rattle.origin_route.specs.Route use looks_up
+pub from Rattle.origin_index.specs.Lemmas use by-text, path-total
 from Rattle.origin_table.specs.Table use IsFiled, IsNode, IsRight, Node, Nodes, OnlyAt, path_cmp
 from Rattle.origin_table.types use table-Filed as Filed
 from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, Each, Lends, altered, keyed, lookup, put
@@ -71,9 +70,6 @@ mod _ {K V : Type 0} (query : K → Ordering) where
 
 -- ---- Paths and ids
 
-pub path-total : IsTotalOrder path_cmp
-path-total = then_total (total_on (λ (it : Path). it.text) text_total) all_tied
-
 pub same-text : (x y : List ℕ) → text_cmp x y ≡ Equal → x ≡ y
 same-text [] [] _ = refl
 same-text [] (_ ∷ _) is = absurd (grind only is)
@@ -85,10 +81,6 @@ same-path one other is = same-text one.text other.text (then_equal (text_cmp one
 
 pub same-id : (one other : ℕ) → nat_cmp one other ≡ Equal → one ≡ other
 same-id one other is = grind only is
-
--- A look-up by text is one by path.
-pub by-text : {V : Type 0} (key : Path) (list : List (Path × V)) → lookup (looks_up key.text) list ≡ lookup (path_cmp key) list
-by-text key list = ap (λ (query : Path → Ordering). lookup query list) (λ i it. then_equal (text_cmp key.text it.text) i)
 
 -- ---- Nodes
 

@@ -1,0 +1,164 @@
+-- What stands in a route's way is of its own stream.
+
+from Rattle.core.specs.Lemmas.Traits.Cmp use equals_itself, then_eq, ties
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, and_then, bool_cmp, is_eq, nat_cmp
+from Rattle.kixel_net.specs.Path use text_cmp
+from Rattle.kixel_net.types use identity-Identity as Identity
+from Rattle.origin_route.specs.Lemmas.Best use current-is, identity-total
+from Rattle.origin_route.specs.Lemmas.Sets use same-any
+from Rattle.origin_route.specs.Pick use
+    any, claim, identity_cmp, is_closer, is_current, is_later, is_of, is_outdone, is_replaced, is_heard, is_same_identity, heard, instead, least, named_cmp, of, only, onward, or_else, shown, wanted
+from Rattle.origin_route.specs.Rank use is_claim, is_less, place, place_cmp
+from Rattle.origin_route.types use pick-Verdict as Verdict, pick-Want as Want, route-Route as Route
+from RattleGenerated.Prelude use None, Option, Some, length, ℕ
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Identities
+
+pub identity-is : (one other : Identity) → is_same_identity one other ≡ is_eq (identity_cmp one other)
+identity-is one other =
+    then_eq (text_cmp one.text other.text) (and_then (bool_cmp one.minted other.minted) Equal) refl
+      (by (bool_cmp one.minted other.minted))
+  where
+    by : (it : Ordering) → is_eq it ≡ is_eq (and_then it Equal)
+    by Less = refl
+    by Equal = refl
+    by Greater = refl
+
+pub identity-turned : (one other : Identity) → is_same_identity one other ≡ is_eq (identity_cmp other one)
+identity-turned one other = identity-is one other ∙ (ties identity-total).symm one other
+
+named-tie : (one other : ℕ × Identity) → is_eq (named_cmp one other) ≡ true → identity_cmp one.1 other.1 ≡ Equal
+named-tie one other is = by (nat_cmp one.0 other.0) (identity_cmp one.1 other.1) is
+  where
+    by : (number name : Ordering) → is_eq (and_then number (and_then name Equal)) ≡ true → name ≡ Equal
+    by Equal Equal _ = refl
+    by Equal Less is = absurd (grind only is)
+    by Equal Greater is = absurd (grind only is)
+    by Less _ is = absurd (grind only is)
+    by Greater _ is = absurd (grind only is)
+
+-- ---- Any of a stream
+
+pub any-only : (is by : Route → Bool) (all : List (RefValue Route)) → any by (only is all) ≡ any (λ it. is it && by it) all
+any-only is by [] = refl
+any-only is by (first ∷ rest) = step (is first.now) (any-only is by rest)
+  where
+    step : (on : Bool) → any by (only is rest) ≡ any (λ it. is it && by it) rest
+        → any by (cond on (first ∷ only is rest) (only is rest)) ≡ ((on && by first.now) || any (λ it. is it && by it) rest)
+    step true after = ap (λ on. by first.now || on) after
+    step false after = after
+
+any-within : (is by : Route → Bool) (all : List (RefValue Route)) → ((it : Route) → by it ≡ true → is it ≡ true) → any by (only is all) ≡ any by all
+any-within is by all within = any-only is by all ∙ same-any (λ it. is it && by it) by (λ it. step (is it) (by it) (within it)) all
+  where
+    step : (x y : Bool) → (y ≡ true → x ≡ true) → (x && y) ≡ y
+    step true _ _ = refl
+    step false true within = within refl
+    step false false _ = refl
+
+mod _ (all : List (RefValue Route)) (identity : Identity) where
+  -- What ties with a route of the stream is of the stream too.
+  tied-of : (it other : Route) (one two : ℕ) → is_of identity it ≡ true → is_eq (named_cmp (one, it.says.identity) (two, other.says.identity)) ≡ true
+      → is_of identity other ≡ true
+  tied-of it other one two ours is =
+      identity-is other.says.identity identity
+        ∙ ap is_eq (sym (identity-total.congr it.says.identity other.says.identity identity (named-tie (one, it.says.identity) (two, other.says.identity) is)))
+        ∙ sym (identity-is it.says.identity identity) ∙ ours
+
+  first-of : (x y : Bool) → (x && y) ≡ true → x ≡ true
+  first-of true _ _ = refl
+  first-of false _ is = is
+
+  last-of : (x y : Bool) → (x && y) ≡ true → y ≡ true
+  last-of true _ is = is
+  last-of false _ is = absurd (grind only is)
+
+  replaced-of : (it : Route) → is_of identity it ≡ true → is_replaced (of all identity) it ≡ is_replaced all it
+  replaced-of it ours = any-within (is_of identity) (is_later it) all (λ other is.
+      tied-of it other (claim it).0 (claim other).0 ours (first-of (is_eq (named_cmp (claim it) (claim other))) _ is))
+
+  closer-of : (it other : Route) → is_of identity it ≡ true → is_closer (of all identity) it other ≡ is_closer all it other
+  closer-of it other ours = by (is_eq (named_cmp (shown it) (shown other))) refl
+    where
+      by : (on : Bool) → is_eq (named_cmp (shown it) (shown other)) ≡ on
+          → ((other.says.is_primary && (is_claim other && not (is_replaced (of all identity) other))) && on)
+            ≡ ((other.says.is_primary && (is_claim other && not (is_replaced all other))) && on)
+      by true is = ap (λ old. (other.says.is_primary && (is_claim other && not old)) && true)
+          (replaced-of other (tied-of it other (shown it).0 (shown other).0 ours is))
+      by false _ = none _ _
+        where
+          none : (x y : Bool) → (x && false) ≡ (y && false)
+          none true true = refl
+          none true false = refl
+          none false true = refl
+          none false false = refl
+
+  outdone-of : (it : Route) → is_of identity it ≡ true → is_outdone (of all identity) it ≡ is_outdone all it
+  outdone-of it ours = ap (λ on. not it.says.is_primary && (is_claim it && on))
+      (any-within (is_of identity) (is_closer (of all identity) it) all
+          (λ other is. tied-of it other (shown it).0 (shown other).0 ours (last-of _ (is_eq (named_cmp (shown it) (shown other))) is))
+        ∙ same-any (is_closer (of all identity) it) (is_closer all it) (λ other. closer-of it other ours) all)
+
+  -- Whether a route is current can be told from its stream alone.
+  pub current-of : (it : Route) → is_of identity it ≡ true → is_current (of all identity) it ≡ is_current all it
+  current-of it ours =
+      current-is (of all identity) it
+        ∙ ap (λ on. not on && not (is_outdone (of all identity) it)) (replaced-of it ours)
+        ∙ ap (λ on. not (is_replaced all it) && not on) (outdone-of it ours)
+        ∙ sym (current-is all it)
+
+pub is-itself : (it : Route) → is_of it.says.identity it ≡ true
+is-itself it = identity-is it.says.identity it.says.identity ∙ ap is_eq (equals_itself identity-total it.says.identity)
+
+-- ---- The first of a list, part by part
+
+pub least-append : (text : List ℕ) (best : Option (RefValue Route)) (one other : List (RefValue Route))
+    → least text best (one ++ other) ≡ least text (least text best one) other
+least-append text best [] other = refl
+least-append text None (first ∷ rest) other = least-append text (Some first) rest other
+least-append text (Some best) (first ∷ rest) other =
+    least-append text (Some (cond (is_less (place_cmp (place text first.now) (place text best.now))) first best)) rest other
+
+-- ---- Those of a list
+
+mod _ (is : Route → Bool) where
+  pub only-append : (one other : List (RefValue Route)) → only is (one ++ other) ≡ only is one ++ only is other
+  only-append [] other = refl
+  only-append (first ∷ rest) other = by (is first.now) (only-append rest other)
+    where
+      by : (on : Bool) → only is (rest ++ other) ≡ only is rest ++ only is other
+          → cond on (first ∷ only is (rest ++ other)) (only is (rest ++ other)) ≡ cond on (first ∷ only is rest) (only is rest) ++ only is other
+      by true after = ap (λ list. first ∷ list) after
+      by false after = after
+
+  pub only-both : (also : Route → Bool) (all : List (RefValue Route)) → only is (only also all) ≡ only (λ it. also it && is it) all
+  only-both also [] = refl
+  only-both also (first ∷ rest) = by (also first.now) (only-both also rest)
+    where
+      by : (on : Bool) → only is (only also rest) ≡ only (λ it. also it && is it) rest
+          → only is (cond on (first ∷ only also rest) (only also rest))
+            ≡ cond (on && is first.now) (first ∷ only (λ it. also it && is it) rest) (only (λ it. also it && is it) rest)
+      by true after = ap (λ list. cond (is first.now) (first ∷ list) list) after
+      by false after = after
+
+pub only-same : (one other : Route → Bool) → ((it : Route) → one it ≡ other it) → (all : List (RefValue Route)) → only one all ≡ only other all
+only-same one other each [] = refl
+only-same one other each (first ∷ rest) =
+    ap (λ on. cond on (first ∷ only one rest) (only one rest)) (each first.now)
+      ∙ ap (λ list. cond (other first.now) (first ∷ list) list) (only-same one other each rest)
+
+-- What a reader gets when neither the winner nor the stream that goes on instead will do.
+pub heard-other : (text : List ℕ) (all : List (RefValue Route)) (verdicts : List Verdict) (want : Want) (winner : RefValue Route)
+    → wanted text all want ≡ Some winner → is_same_identity (onward (length verdicts) verdicts winner.now.says.identity) winner.now.says.identity ≡ false
+    → wanted text (of all (onward (length verdicts) verdicts winner.now.says.identity)) want ≡ None
+    → heard text all verdicts want ≡ or_else (wanted text (only (is_heard verdicts) all) want) (Some winner)
+heard-other text all verdicts want winner is apart none =
+    let rest = or_else (wanted text (only (is_heard verdicts) all) want) (Some winner) in
+    let next = onward (length verdicts) verdicts winner.now.says.identity in
+    ap (λ (it : Option (RefValue Route)). elim it [ None ↦ None | Some winner ↦ instead text all verdicts want winner ]) is
+      ∙ ap (λ on. cond on (Some winner) (or_else (wanted text (of all next) want) rest)) apart
+      ∙ ap (λ (it : Option (RefValue Route)). or_else it rest) none

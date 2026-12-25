@@ -1,0 +1,241 @@
+-- The ids that the index has for a stream are those of its routes, in the same order.
+
+from Prim.Native.Nat use suc, ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, by_ordering, equals_itself, flipped, nat_total, then_eq
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, and_then, bool_cmp, is_eq, nat_cmp, text_eq
+from Rattle.kixel_net.specs.Path use text_cmp
+from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
+from Rattle.origin_index.specs use Ids, is_stream, or_nobody, ranks_at
+from Rattle.origin_index.types use index-Index as Index
+from Rattle.origin_route.specs.Lemmas.Best use identity-total
+from Rattle.origin_route.specs.Lemmas.Sets use same-any
+pub from Rattle.origin_route.specs.Lemmas.Streams use any-only, identity-is, identity-turned, only-append, only-both, only-same
+from Rattle.origin_route.specs.Pick use any, identity_cmp, is_of, is_same_identity, of, only
+from Rattle.origin_route.specs.Route use looks_up
+from Rattle.origin_route.types use route-Route as Route
+from Rattle.origin_table.specs.Lemmas.Counts use each-found
+from Rattle.origin_table.specs.Lemmas.Filed use by-text, node-is, same-id
+from Rattle.origin_table.specs.Table use IsFiled, IsIndexed, Node, Nodes, at, gather, is_linked_by, is_named_by, is_through, or_empty, path_cmp, route_of, routes, seen_at
+from Rattle.origin_table.specs.Walk use taken, taken_one
+from Rattle.origin_table.types use table-Filed as Filed
+from Rattle.std.specs.Collections.BTree use Ascends, Each, has, is_some, keys, lookup, pick
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Entries past a key
+
+mod _ {V : Type 0} where
+  abbrev pub Past : (key : ℕ) → List (ℕ × V) → Type 0
+  Past key list = Each (λ (it : ℕ × V). nat_cmp key it.0 ≡ Less) list
+
+  past-none : (key : ℕ) (list : List (ℕ × V)) → Past key list → lookup (nat_cmp key) list ≡ None
+  past-none key [] _ = refl
+  past-none key (first ∷ rest) (less, _) = ap (λ on. pick on None (Some first.1) (lookup (nat_cmp key) rest)) less
+
+  past-less : (key low : ℕ) (list : List (ℕ × V)) → nat_cmp low key ≡ Less → Past key list → Past low list
+  past-less key low [] _ _ = tt
+  past-less key low (first ∷ rest) less (one, more) = (nat_total.trans low key first.0 less one, past-less key low rest less more)
+
+  past-until : (key id : ℕ) (list : List (ℕ × V)) → (nat_cmp id key ≡ Greater → ⊥) → Past key list → lookup (nat_cmp id) list ≡ None
+  past-until key id list most past = by_ordering (nat_cmp id key)
+      (λ less. past-none id list (past-less key id list less past))
+      (λ same. ap (λ id. lookup (nat_cmp id) list) (same-id id key same) ∙ past-none key list past)
+      (λ more. absurd (most more))
+
+-- ---- One stream of a node
+
+has-head : (first : ℕ × Unit {0}) (rest : Ids) (id : ℕ) (on : Ordering) → nat_cmp id first.0 ≡ on
+    → has (nat_cmp id) (first ∷ rest) ≡ is_some (pick on None (Some first.1) (lookup (nat_cmp id) rest))
+has-head first rest id on is = ap (λ on. is_some (pick on None (Some first.1) (lookup (nat_cmp id) rest))) is
+
+mod _ (identity : Identity) where
+  abbrev Agree : Ids → Node → Type 0
+  Agree ids node = (id : ℕ) → has (nat_cmp id) ids ≡ is_named_by identity (lookup (nat_cmp id) node)
+
+  taken-past : (key : ℕ) (filed : Filed) (node : Node) (ids : Ids) → Past key ids → taken ((key, filed) ∷ node) (keys ids) ≡ taken node (keys ids)
+  taken-past key filed node [] _ = refl
+  taken-past key filed node (first ∷ rest) (less, more) =
+      ap (λ on. elim (pick on None (Some filed) (lookup (nat_cmp first.0) node)) [ None ↦ taken ((key, filed) ∷ node) (keys rest) | Some it ↦ record { now = it.route } ∷ taken ((key, filed) ∷ node) (keys rest) ]) (flipped nat_total {x = key} {y = first.0} less)
+        ∙ ap (taken_one node first.0) (taken-past key filed node rest more)
+
+  -- What holds past the first key holds of all, as neither has any below that.
+  agree-past : (key : ℕ) (ids : Ids) (node : Node) → Past key ids → Past key node
+      → ((id : ℕ) → nat_cmp id key ≡ Greater → has (nat_cmp id) ids ≡ is_named_by identity (lookup (nat_cmp id) node)) → Agree ids node
+  agree-past key ids node one other after id = by_ordering (nat_cmp id key)
+      (λ less. none (λ more. grind only (less, more)))
+      (λ same. none (λ more. grind only (same, more)))
+      (after id)
+    where
+      none : (nat_cmp id key ≡ Greater → ⊥) → has (nat_cmp id) ids ≡ is_named_by identity (lookup (nat_cmp id) node)
+      none most = ap is_some (past-until key id ids most one) ∙ sym (ap (is_named_by identity) (past-until key id node most other))
+
+  named-head : (key : ℕ) (filed : Filed) (node : Node) (id : ℕ) (on : Ordering) → nat_cmp id key ≡ on
+      → is_named_by identity (lookup (nat_cmp id) ((key, filed) ∷ node)) ≡ is_named_by identity (pick on None (Some filed) (lookup (nat_cmp id) node))
+  named-head key filed node id on is = ap (λ on. is_named_by identity (pick on None (Some filed) (lookup (nat_cmp id) node))) is
+
+  pub taken-is : (node : Node) (ids : Ids) → Ascends nat_cmp node → Ascends nat_cmp ids → Agree ids node
+      → taken node (keys ids) ≡ of (routes node) identity
+  taken-is [] [] _ _ _ = refl
+  taken-is [] (first ∷ rest) _ _ agree =
+      absurd (grind only (agree first.0, has-head first rest first.0 Equal (equals_itself nat_total first.0)))
+  taken-is ((key, filed) ∷ node) ids (above, sorted) ascends agree =
+      by_bool (is_eq (identity_cmp identity filed.route.says.identity)) (λ is. named (taken-is node) is ids ascends agree) (λ not. other (taken-is node) not)
+    where
+      ours : is_same_identity filed.route.says.identity identity ≡ is_eq (identity_cmp identity filed.route.says.identity)
+      ours = identity-turned filed.route.says.identity identity
+      kept : (on : Bool) → is_eq (identity_cmp identity filed.route.says.identity) ≡ on
+          → of (routes ((key, filed) ∷ node)) identity ≡ cond on (record { now = filed.route } ∷ of (routes node) identity) (of (routes node) identity)
+      kept on is = ap (λ on. cond on (record { now = filed.route } ∷ of (routes node) identity) (of (routes node) identity)) (ours ∙ is)
+      at-key : is_named_by identity (lookup (nat_cmp key) ((key, filed) ∷ node)) ≡ is_eq (identity_cmp identity filed.route.says.identity)
+      at-key = named-head key filed node key Equal (equals_itself nat_total key)
+      -- An id that comes before the first isn't there.
+      early : (first : ℕ × Unit {0}) (rest : Ids) → Agree (first ∷ rest) ((key, filed) ∷ node) → nat_cmp key first.0 ≡ Greater → ⊥
+      early first rest agree more =
+          absurd (grind only (agree first.0, has-head first rest first.0 Equal (equals_itself nat_total first.0),
+            named-head key filed node first.0 Less (flipped nat_total {x = key} {y = first.0} more)))
+      After : Type 0
+      After = (ids : Ids) → Ascends nat_cmp node → Ascends nat_cmp ids → Agree ids node → taken node (keys ids) ≡ of (routes node) identity
+      named : After → is_eq (identity_cmp identity filed.route.says.identity) ≡ true → (ids : Ids) → Ascends nat_cmp ids → Agree ids ((key, filed) ∷ node)
+          → taken ((key, filed) ∷ node) (keys ids) ≡ of (routes ((key, filed) ∷ node)) identity
+      named _ is [] _ agree = absurd (grind only (agree key, at-key, is))
+      named after is (first ∷ rest) (past, ascends) agree = by_ordering (nat_cmp key first.0)
+          (λ less. absurd (grind only (agree key, at-key, is, has-head first rest key Less less)))
+          (λ same.
+            let one : key ≡ first.0 = same-id key first.0 same in
+            let past : Past key rest = subst (λ key. Past key rest) (sym one) past in
+            ap (λ on. elim (pick on None (Some filed) (lookup (nat_cmp first.0) node)) [ None ↦ taken ((key, filed) ∷ node) (keys rest) | Some it ↦ record { now = it.route } ∷ taken ((key, filed) ∷ node) (keys rest) ])
+                (flipped nat_total {x = key} {y = first.0} same)
+              ∙ ap (λ list. record { now = filed.route } ∷ list)
+                  (taken-past key filed node rest past
+                    ∙ after rest sorted ascends (agree-past key rest node past above (λ id more.
+                        sym (has-head first rest id Greater (subst (λ key. nat_cmp id key ≡ Greater) one more))
+                          ∙ agree id ∙ named-head key filed node id Greater more)))
+              ∙ sym (kept true is))
+          (λ more. absurd (early first rest agree more))
+      other : After → is_eq (identity_cmp identity filed.route.says.identity) ≡ false
+          → taken ((key, filed) ∷ node) (keys ids) ≡ of (routes ((key, filed) ∷ node)) identity
+      other after not =
+          let past = all ids ascends agree in
+          taken-past key filed node ids past
+            ∙ after ids sorted ascends (agree-past key ids node past above (λ id more. agree id ∙ named-head key filed node id Greater more))
+            ∙ sym (kept false not)
+        where
+          all : (ids : Ids) → Ascends nat_cmp ids → Agree ids ((key, filed) ∷ node) → Past key ids
+          all [] _ _ = tt
+          all (first ∷ rest) (past, _) agree = by_ordering (nat_cmp key first.0)
+              (λ less. (less, past-less first.0 key rest less past))
+              (λ same. absurd (grind only (agree key, at-key, not, has-head first rest key Equal same)))
+              (λ more. absurd (early first rest agree more))
+
+-- ---- One stream at a prefix
+
+pub sorted-there : (nodes : Nodes) (text : List ℕ) (found : Option Node) → IsFiled nodes → lookup (path_cmp (record { text = text })) nodes ≡ found
+    → Ascends nat_cmp (or_empty found)
+sorted-there nodes text None _ _ = tt
+sorted-there nodes text (Some node) filed is = (node-is nodes (record { text = text }) node filed is).0
+
+mod _ (nodes : Nodes) (index : Index) (filed : IsFiled nodes) (indexed : IsIndexed nodes index) (text : List ℕ) (identity : Identity) where
+  pub named-is : (ids : Option Ids) → lookup (identity_cmp identity) (ranks_at index text).streams.ids ≡ ids → Ascends nat_cmp (or_nobody ids)
+      → taken (or_empty (lookup (looks_up text) nodes)) (keys (or_nobody ids)) ≡ of (at nodes text) identity
+  named-is ids is ascends =
+      ap (λ (it : Option Node). taken (or_empty it) (keys (or_nobody ids))) (by-text path nodes)
+        ∙ taken-is identity (or_empty (lookup (path_cmp path) nodes)) (or_nobody ids) (sorted-there nodes text (lookup (path_cmp path) nodes) filed refl) ascends
+            (λ id. ap (λ (it : Option Ids). has (nat_cmp id) (or_nobody it)) (sym is) ∙ (indexed path).1 identity id)
+        ∙ sym (ap (λ (it : Option Node). of (routes (or_empty it)) identity) (by-text path nodes))
+    where
+      path : Path
+      path = record { text = text }
+
+-- ---- One stream at many
+
+pub only-turned : (one other : Route → Bool) (all : List (RefValue Route)) → only one (only other all) ≡ only other (only one all)
+only-turned one other all =
+    only-both one other all ∙ only-same (λ it. other it && one it) (λ it. one it && other it) (λ it. turned (other it) (one it)) all ∙ sym (only-both other one all)
+  where
+    turned : (x y : Bool) → (x && y) ≡ (y && x)
+    turned true true = refl
+    turned true false = refl
+    turned false true = refl
+    turned false false = refl
+
+-- One more prefix has its own of the stream, and then come those of the rest.
+pub seen-step : (nodes : Nodes) (head : List ℕ) (rest : List (List ℕ)) (sees : Route → Bool) (identity : Identity)
+    → only sees (of (at nodes head) identity) ++ of (seen_at nodes rest sees) identity ≡ of (seen_at nodes (head ∷ rest) sees) identity
+seen-step nodes head rest sees identity =
+    ap (λ list. list ++ of (seen_at nodes rest sees) identity) (only-turned sees (is_of identity) (at nodes head))
+      ∙ sym (only-append (is_of identity) (only sees (at nodes head)) (seen_at nodes rest sees))
+      ∙ sym (ap (only (is_of identity)) (only-append sees (at nodes head) (gather nodes rest)))
+
+-- ---- Whether any is
+
+pub same-any-is : (one other : Route → Bool) → ((it : Route) → one it ≡ other it) → (all : List (RefValue Route)) → any one all ≡ any other all
+same-any-is = same-any
+
+pub any-append : (is : Route → Bool) (one other : List (RefValue Route)) → any is (one ++ other) ≡ (any is one || any is other)
+any-append is [] other = refl
+any-append is (first ∷ rest) other = ap (λ on. is first.now || on) (any-append is rest other) ∙ assoc (is first.now) (any is rest) (any is other)
+  where
+    assoc : (x y z : Bool) → (x || (y || z)) ≡ ((x || y) || z)
+    assoc true _ _ = refl
+    assoc false _ _ = refl
+
+abbrev is_found : (is : Route → Bool) → Option Filed → Bool
+is_found is None = false
+is_found is (Some it) = is it.route
+
+any-found : (is : Route → Bool) (node : Node) (id : ℕ) → (route_of (lookup (nat_cmp id) node) ≡ None → ⊥)
+    → is_found is (lookup (nat_cmp id) node) ≡ true → any is (routes node) ≡ true
+any-found is [] id not _ = absurd (not refl)
+any-found is (first ∷ rest) id not on = by (nat_cmp id first.0) (any-found is rest id) not on
+  where
+    by : (it : Ordering)
+        → ((route_of (lookup (nat_cmp id) rest) ≡ None → ⊥)
+          → is_found is (lookup (nat_cmp id) rest) ≡ true → any is (routes rest) ≡ true)
+        → (route_of (pick it None (Some first.1) (lookup (nat_cmp id) rest)) ≡ None → ⊥)
+        → is_found is (pick it None (Some first.1) (lookup (nat_cmp id) rest)) ≡ true
+        → (is first.1.route || any is (routes rest)) ≡ true
+    by Less _ not _ = absurd (not refl)
+    by Equal _ _ on = ap (λ it. it || any is (routes rest)) on
+    by Greater after not on = ap (λ it. is first.1.route || it) (after not on) ∙ last (is first.1.route)
+      where
+        last : (it : Bool) → (it || true) ≡ true
+        last true = refl
+        last false = refl
+
+none-any : (is : Route → Bool) (node : Node) → Each (λ (it : ℕ × Filed). is it.1.route ≡ false) node → any is (routes node) ≡ false
+none-any is [] _ = refl
+none-any is (first ∷ rest) (one, more) = ap (λ on. on || any is (routes rest)) one ∙ none-any is rest more
+
+-- The index has ids for a relay only if a route leads through it.
+pub linked-is : (nodes : Nodes) (index : Index) (text : List ℕ) (peer : ℕ) (ids : Option Ids) → IsFiled nodes → IsIndexed nodes index
+    → lookup (nat_cmp peer) (ranks_at index text).links.ids ≡ ids → any (is_through peer) (at nodes text) ≡ not (eqb (length (or_nobody ids)) 0)
+linked-is nodes index text peer ids filed indexed is =
+    ap (λ (it : Option Node). any (is_through peer) (routes (or_empty it))) (by-text path nodes) ∙ by (or_nobody ids) agrees
+  where
+    path : Path
+    path = record { text = text }
+    node : Node
+    node = or_empty (lookup (path_cmp path) nodes)
+    agrees : (id : ℕ) → has (nat_cmp id) (or_nobody ids) ≡ is_linked_by peer (lookup (nat_cmp id) node)
+    agrees id = ap (λ (it : Option Ids). has (nat_cmp id) (or_nobody it)) (sym is) ∙ (indexed path).2 peer id
+    by : (ids : Ids) → ((id : ℕ) → has (nat_cmp id) ids ≡ is_linked_by peer (lookup (nat_cmp id) node))
+        → any (is_through peer) (routes node) ≡ not (eqb (length ids) 0)
+    by [] agrees = none-any (is_through peer) node
+        (each-found nat_total (λ _ (it : Filed). is_through peer it.route ≡ false) node (sorted-there nodes text (lookup (path_cmp path) nodes) filed refl)
+          (λ id it found. ap (is_linked_by peer) (sym found) ∙ sym (agrees id)))
+    by (first ∷ rest) agrees = any-found (is_through peer) node first.0 (λ none. never none) there ∙ some (length rest)
+      where
+        some : (count : ℕ) → true ≡ not (eqb (suc count) 0)
+        some count = grind only
+        same : (it : Option Filed) → is_found (is_through peer) it ≡ is_linked_by peer it
+        same None = refl
+        same (Some _) = refl
+        there : is_found (is_through peer) (lookup (nat_cmp first.0) node) ≡ true
+        there = same (lookup (nat_cmp first.0) node) ∙ sym (agrees first.0) ∙ has-head first rest first.0 Equal (equals_itself nat_total first.0)
+        never : route_of (lookup (nat_cmp first.0) node) ≡ None → ⊥
+        never none = absurd (grind only (there, none))

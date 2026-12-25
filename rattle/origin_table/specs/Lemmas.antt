@@ -5,3 +5,7 @@ pub mod Picks
 pub mod Counts
 pub mod Sets
 pub mod Few
+pub mod Ranked
+pub mod Named
+pub mod Known
+pub mod Walk

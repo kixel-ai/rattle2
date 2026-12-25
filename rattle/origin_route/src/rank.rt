@@ -123,6 +123,14 @@ pub fn place(path: &Path, route: &Route) -> Place
     }
 }
 
+/// The same for a route whose place for its own prefix is known, which costs less.
+pub fn place_from(own: &Place, path: &Path, route: &Route) -> Place
+    requires { own.now ≡ specs.place route.now.prefix.text route.now }
+    ensures { result ≡ specs.place path.now.text route.now }
+{
+    Place { is_mute: !route.serves(path), tie: tie(path, route), ..*own }
+}
+
 /// Whether the first is before the second.
 pub fn is_before(one: &Place, other: &Place) -> bool
     ensures { result ≡ specs.is_less (specs.place_cmp one.now other.now) }

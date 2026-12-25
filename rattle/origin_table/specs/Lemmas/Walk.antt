@@ -1,0 +1,458 @@
+-- A walk in the order of the places may stop early, and still finds the first route.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use
+    all_tied, at_most_itself, at_most_trans, at_most_unless_less, backward, bool_total, by_bool, by_ordering, equals_itself, flipped, less_then_at_most,
+    nat_total, then_total, tied, total_on
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, IsTotalOrder, Less, Ordering, and_then, bool_cmp, int_cmp, is_eq, nat_cmp
+from Rattle.kixel_net.specs.Lemmas.Paths use text_itself
+from Rattle.kixel_net.types use path-Path as Path
+from Rattle.origin_index.specs use own_place, ranks_at
+from Rattle.origin_index.types use index-Index as Index, index-Ranks as Ranks
+from Rattle.origin_route.specs.Lemmas.Best use place-total, rank-total
+from Rattle.origin_route.specs.Lemmas.Sets use Has, has-only, only-has
+from Rattle.origin_route.specs.Pick use least, only
+from Rattle.origin_route.specs.Rank use is_less, place, place_cmp, rank, rank_cmp
+from Rattle.origin_route.specs.Route use is_text, looks_up, serves, tier
+from Rattle.origin_route.types use Broadcast, Handler, Nobody, Session, rank-Place as Place, rank-Rank as Rank, route-Route as Route, route-Server as Server
+from Rattle.origin_table.specs.Lemmas.Filed use by-text, node-is, same-id
+from Rattle.origin_table.specs.Table use AreRanked, IsFiled, IsIndexed, IsNode, IsRight, Node, Nodes, class_cmp, is_past, is_placed_by, or_empty, routes
+from Rattle.origin_table.specs.Walk use ArePlaces, IsAhead, IsBeaten, IsBefore, IsFrom, IsWalked
+from Rattle.origin_table.types use table-Filed as Filed
+from Rattle.std.specs.Collections.BTree use Ascends, BTreeMap, Each, has, is_some, keys, lookup, pick
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIntegers.Integer use ℤ
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Orderings
+
+pub less-is : (it : Ordering) → is_less it ≡ true → it ≡ Less
+less-is Less _ = refl
+less-is Equal is = absurd (grind only is)
+less-is Greater is = absurd (grind only is)
+
+pub no-less : (it : Ordering) → is_less it ≡ false → it ≡ Less → ⊥
+no-less it is less = absurd (grind only (is, less))
+
+both-tied : (one other : Ordering) → and_then one other ≡ Equal → (one ≡ Equal) × (other ≡ Equal)
+both-tied Equal other is = (refl, is)
+both-tied Less _ is = absurd (grind only is)
+both-tied Greater _ is = absurd (grind only is)
+
+same-bool : (one other : Bool) → bool_cmp one other ≡ Equal → one ≡ other
+same-bool one other is = grind only is
+
+same-int : (one other : ℤ) → int_cmp one other ≡ Equal → one ≡ other
+same-int one other is = grind is
+
+same-rank : (one other : Rank) → rank_cmp one other ≡ Equal → one ≡ other
+same-rank one other is =
+    let (a, is) = both-tied _ _ is in
+    let (b, is) = both-tied _ _ is in
+    let (c, is) = both-tied _ _ is in
+    let (d, is) = both-tied _ _ is in
+    let (e, is) = both-tied _ _ is in
+    let (f, is) = both-tied _ _ is in
+    let (g, is) = both-tied _ _ is in
+    let (h, _) = both-tied _ _ is in
+    let unavailable = same-bool _ _ a in
+    let draining = same-bool _ _ b in
+    let detour = same-bool _ _ c in
+    let priority = same-int _ _ d in
+    let anonymous = same-bool _ _ e in
+    let cost = same-id _ _ f in
+    let remote = same-bool _ _ g in
+    let hops = same-id _ _ h in
+    λ i. record {
+      is_unavailable = unavailable i; is_draining = draining i; is_detour = detour i; priority = record { field-0 = sym priority i };
+      is_anonymous = anonymous i; cost = cost i; is_remote = remote i; hops = hops i
+    }
+
+-- Places that tie are the same.
+pub same-place : (one other : Place) → place_cmp one other ≡ Equal → one ≡ other
+same-place one other is =
+    let (a, is) = both-tied _ _ is in
+    let (b, is) = both-tied _ _ is in
+    let (c, is) = both-tied _ _ is in
+    let (d, is) = both-tied _ _ is in
+    let (e, _) = both-tied _ _ is in
+    let (first, d) = both-tied _ _ d in
+    let (last, _) = both-tied _ _ d in
+    let tier = same-id _ _ a in
+    let mute = same-bool _ _ b in
+    let ranks = same-rank one.rank other.rank c in
+    let front = same-id _ _ first in
+    let back = same-id _ _ last in
+    let id = same-id _ _ e in
+    λ i. record {
+      tier = record { field-0 = sym tier i }; is_mute = mute i; rank = ranks i; tie = (front i, back i); id = record { field-0 = sym id i }
+    }
+
+-- ---- Before the ties
+
+class-total : IsTotalOrder class_cmp
+class-total =
+    then_total (total_on (λ (it : Place). it.tier.field-0) (backward nat_total))
+      (then_total (total_on (λ (it : Place). it.is_mute) bool_total) (then_total (total_on (λ (it : Place). it.rank) rank-total) all_tied))
+
+cut-greater : (a b c d : Ordering) → and_then a (and_then b (and_then c Equal)) ≡ Greater → and_then a (and_then b (and_then c d)) ≡ Greater
+cut-greater Less _ _ _ is = is
+cut-greater Greater _ _ _ is = is
+cut-greater Equal Less _ _ is = is
+cut-greater Equal Greater _ _ is = is
+cut-greater Equal Equal Less _ is = is
+cut-greater Equal Equal Greater _ is = is
+cut-greater Equal Equal Equal _ is = absurd (grind only is)
+
+cut-less : (a b c d : Ordering) → and_then a (and_then b (and_then c Equal)) ≡ Less → and_then a (and_then b (and_then c d)) ≡ Less
+cut-less Less _ _ _ is = is
+cut-less Greater _ _ _ is = is
+cut-less Equal Less _ _ is = is
+cut-less Equal Greater _ _ is = is
+cut-less Equal Equal Less _ is = is
+cut-less Equal Equal Greater _ is = is
+cut-less Equal Equal Equal _ is = absurd (grind only is)
+
+class-less : (one other : Place) → class_cmp one other ≡ Less → place_cmp one other ≡ Less
+class-less one other =
+    cut-less (nat_cmp other.tier.field-0 one.tier.field-0) (bool_cmp one.is_mute other.is_mute) (rank_cmp one.rank other.rank)
+      (and_then (and_then (nat_cmp one.tie.0 other.tie.0) (and_then (nat_cmp one.tie.1 other.tie.1) Equal)) (and_then (nat_cmp other.id.field-0 one.id.field-0) Equal))
+
+class-most : (one other : Place) → IsAtMost place_cmp one other → IsAtMost class_cmp one other
+class-most one other most is = most
+    (cut-greater (nat_cmp other.tier.field-0 one.tier.field-0) (bool_cmp one.is_mute other.is_mute) (rank_cmp one.rank other.rank)
+      (and_then (and_then (nat_cmp one.tie.0 other.tie.0) (and_then (nat_cmp one.tie.1 other.tie.1) Equal)) (and_then (nat_cmp other.id.field-0 one.id.field-0) Equal)) is)
+
+-- A route that serves some path serves its own prefix.
+serves-own : (it : Route) (text : List ℕ) → serves it text ≡ true → serves it it.prefix.text ≡ true
+serves-own it text = by it.server
+  where
+    by : (server : Server) → elim server [ Nobody ↦ false | Broadcast ↦ is_text text it.prefix.text | Session ↦ true | Handler ↦ true ] ≡ true
+        → elim server [ Nobody ↦ false | Broadcast ↦ is_text it.prefix.text it.prefix.text | Session ↦ true | Handler ↦ true ] ≡ true
+    by Nobody is = is
+    by Broadcast _ = ap is_eq (equals_itself Rattle.core.specs.Lemmas.Traits.Cmp.text_total it.prefix.text)
+    by Session is = is
+    by Handler is = is
+
+-- For no path is a route before the place that it is filed by, but for ties.
+class-own : (it : Route) (text : List ℕ) → IsAtMost class_cmp (own_place it) (place text it)
+class-own it text =
+    by (nat_cmp (tier it) (tier it)) (equals_itself nat_total (tier it)) (serves it it.prefix.text) (serves it text) (serves-own it text)
+      (rank_cmp (rank it) (rank it)) (equals_itself rank-total (rank it))
+  where
+    by : (tiers : Ordering) → tiers ≡ Equal → (own there : Bool) → (there ≡ true → own ≡ true) → (ranks : Ordering) → ranks ≡ Equal
+        → and_then tiers (and_then (bool_cmp (not own) (not there)) (and_then ranks Equal)) ≡ Greater → ⊥
+    by tiers one own there also ranks two is =
+        mutes own there also (subst (λ (ranks : Ordering). and_then (bool_cmp (not own) (not there)) (and_then ranks Equal) ≡ Greater) two
+          (subst (λ (tiers : Ordering). and_then tiers (and_then (bool_cmp (not own) (not there)) (and_then ranks Equal)) ≡ Greater) one is))
+      where
+        mutes : (own there : Bool) → (there ≡ true → own ≡ true) → and_then (bool_cmp (not own) (not there)) (and_then Equal Equal) ≡ Greater → ⊥
+        mutes true true _ is = absurd (grind only is)
+        mutes true false _ is = absurd (grind only is)
+        mutes false false _ is = absurd (grind only is)
+        mutes false true own _ = absurd (grind only (own refl))
+
+-- So once the walk is past the best one, no later route is before that.
+pub past-all : (text : List ℕ) (best at : Place) (it : Route) → is_past best at ≡ true → IsAtMost place_cmp at (own_place it)
+    → IsAtMost place_cmp best (place text it)
+past-all text best at it past later greater =
+    absurd (grind only (greater, class-less best (place text it)
+      (less_then_at_most class-total best (own_place it) (place text it)
+        (less_then_at_most class-total best at (own_place it) (less-is (class_cmp best at) past) (class-most at (own_place it) later))
+        (class-own it text))))
+
+-- ---- The routes of a node
+
+mod _ (prefix : Path) where
+  -- Each is found by its id.
+  pub found-by : (node : Node) (it : RefValue Route) → IsNode prefix node → Has it (routes node)
+      → (filed : Filed) × (lookup (nat_cmp it.now.id) node ≡ Some filed) × (filed.route ≡ it.now) × (it.now.prefix.text ≡ prefix.text)
+  found-by [] it _ never = absurd never
+  found-by (first ∷ rest) it ((_, _), ((id, at), _)) (inl same) =
+      (first.1,
+        ap (λ on. pick on None (Some first.1) (lookup (nat_cmp it.now.id) rest))
+          (ap (λ id. nat_cmp id first.0) (ap (λ (it : RefValue Route). it.now.id) same ∙ id) ∙ equals_itself nat_total first.0),
+        sym (ap (λ (it : RefValue Route). it.now) same), ap (λ (it : RefValue Route). it.now.prefix.text) same ∙ at)
+  found-by (first ∷ rest) it ((above, sorted), (_, right)) (inr there) =
+      let (filed, is, route, at) = found-by rest it (sorted, right) there in
+      (filed,
+        ap (λ on. pick on None (Some first.1) (lookup (nat_cmp it.now.id) rest))
+          (later rest first.0 it.now.id filed above is) ∙ is, route, at)
+    where
+      later : (list : Node) (low id : ℕ) (filed : Filed) → Each (λ (it : ℕ × Filed). nat_cmp low it.0 ≡ Less) list
+          → lookup (nat_cmp id) list ≡ Some filed → nat_cmp id low ≡ Greater
+      later [] low id filed _ is = absurd (grind only is)
+      later (one ∷ list) low id filed (less, more) is = by_ordering (nat_cmp id one.0)
+          (λ under. absurd (grind only (is, under)))
+          (λ same. grind only (same, less))
+          (λ over. grind only (over, less))
+
+  -- And it has the one that is found.
+  pub found-has : (node : Node) (id : ℕ) (filed : Filed) → IsNode prefix node → lookup (nat_cmp id) node ≡ Some filed
+      → Has (record { now = filed.route }) (routes node) × (filed.route.id ≡ id) × (filed.route.prefix.text ≡ prefix.text)
+  found-has [] id filed _ is = absurd (grind only is)
+  found-has (first ∷ rest) id filed ((_, sorted), ((own, at), right)) is = by (nat_cmp id first.0) refl is (found-has rest id filed (sorted, right))
+    where
+      some-is : (one other : Filed) → Some one ≡ Some other → one ≡ other
+      some-is one other is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+      by : (on : Ordering) → nat_cmp id first.0 ≡ on → pick on None (Some first.1) (lookup (nat_cmp id) rest) ≡ Some filed
+          → (lookup (nat_cmp id) rest ≡ Some filed → Has (record { now = filed.route }) (routes rest) × (filed.route.id ≡ id) × (filed.route.prefix.text ≡ prefix.text))
+          → Has (record { now = filed.route }) (routes (first ∷ rest)) × (filed.route.id ≡ id) × (filed.route.prefix.text ≡ prefix.text)
+      by Less _ is _ = absurd (grind only is)
+      by Equal same is _ =
+          let one = some-is first.1 filed is in
+          (inl (sym (ap (λ (it : Filed). record { now = it.route }) one)), sym (ap (λ (it : Filed). it.route.id) one) ∙ own ∙ sym (same-id id first.0 same),
+            sym (ap (λ (it : Filed). it.route.prefix.text) one) ∙ at)
+      by Greater _ is after = let (has, own, at) = after is in (inr has, own, at)
+
+  -- Two of the same id are one.
+  pub same-route : (node : Node) (one other : RefValue Route) → IsNode prefix node → Has one (routes node) → Has other (routes node)
+      → one.now.id ≡ other.now.id → one ≡ other
+  same-route node one other is here there same =
+      let (first, found, route, _) = found-by node one is here in
+      let (last, finds, way, _) = found-by node other is there in
+      let both : first ≡ last = some-is first last (sym found ∙ ap (λ id. lookup (nat_cmp id) node) same ∙ finds) in
+      ap (λ (it : Route). record { now = it }) (sym route ∙ ap (λ (it : Filed). it.route) both ∙ way)
+    where
+      some-is : (one other : Filed) → Some one ≡ Some other → one ≡ other
+      some-is one other is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+  -- The first place that is left is that of the route which has its id.
+  pub place-of : (node : Node) (at : Place) (left : List Place) (filed : Filed) → ArePlaces node (at ∷ left)
+      → lookup (nat_cmp at.id.field-0) node ≡ Some filed → at ≡ own_place filed.route
+  place-of node at left filed (placed, _, _) is =
+      same-place at (own_place filed.route) (tied (place_cmp at (own_place filed.route)) (ap (is_placed_by at) (sym is) ∙ placed))
+
+  pub later-than : (at : Place) (left : List Place) (it : Place) → Each (λ (it : Place). place_cmp at it ≡ Less) left → Has it (at ∷ left) → IsAtMost place_cmp at it
+  later-than at left it _ (inl same) greater = subst (IsAtMost place_cmp at) (sym same) (at_most_itself place-total at) greater
+  later-than at left it above (inr there) greater = absurd (grind only (among left above there, greater))
+    where
+      among : (left : List Place) → Each (λ (it : Place). place_cmp at it ≡ Less) left → Has it left → place_cmp at it ≡ Less
+      among [] _ never = absurd never
+      among (first ∷ rest) (less, _) (inl same) = subst (λ (it : Place). place_cmp at it ≡ Less) (sym same) less
+      among (first ∷ rest) (_, more) (inr there) = among rest more there
+
+  -- ---- One more step
+
+  pub walk-step : (text : List ℕ) (node : Node) (may : Route → Bool) (at : Place) (left : List Place) (best next : Option (RefValue Route)) (filed : Filed)
+      → IsNode prefix node → lookup (nat_cmp at.id.field-0) node ≡ Some filed
+      → (may filed.route ≡ true → IsBeaten text next (record { now = filed.route }))
+      → ((it : RefValue Route) → IsBeaten text best it → IsBeaten text next it)
+      → IsWalked text node may (at ∷ left) best → IsWalked text node may left next
+  walk-step text node may at left best next filed is found own still walked it has on =
+      elim (walked it has on) [
+        | inl (inl same) ↦
+            let (has', id, _) = found-has node at.id.field-0 filed is found in
+            let one = same-route node (record { now = filed.route }) it is has' has (id ∙ sym (ap (λ (it : Place). it.id.field-0) same)) in
+            inr (subst (IsBeaten text next) one (own (ap (λ (it : RefValue Route). may it.now) one ∙ on)))
+        | inl (inr there) ↦ inl there
+        | inr beaten ↦ inr (still it beaten)
+      ]
+
+  -- ---- The end
+
+  pub walk-done : (text : List ℕ) (node : Node) (may : Route → Bool) (left : List Place) (best : Option (RefValue Route))
+      → ((it : RefValue Route) → Has it (routes node) → Has (own_place it.now) left → IsBeaten text best it) → IsWalked text node may left best
+      → (it : RefValue Route) → Has it (routes node) → may it.now ≡ true → IsBeaten text best it
+  walk-done text node may left best late walked it has on = elim (walked it has on) [ inl there ↦ late it has there | inr beaten ↦ beaten ]
+
+-- ---- The first is one alone
+
+mod _ (text : List ℕ) where
+  abbrev IsDecided : List (RefValue Route) → (start best : Option (RefValue Route)) → Type 0
+  IsDecided all start best = IsFrom text all start best × ((it : RefValue Route) → Has it all → IsBeaten text best it)
+
+  before-most : (one other third : RefValue Route) → IsBefore text one other → IsAtMost place_cmp (place text other.now) (place text third.now)
+      → IsAtMost place_cmp (place text one.now) (place text third.now)
+  before-most one other third less most greater =
+      absurd (grind only (less_then_at_most place-total (place text one.now) (place text other.now) (place text third.now) less most, greater))
+
+  beaten-by : (best : Option (RefValue Route)) (one other : RefValue Route) → IsBeaten text best one
+      → IsAtMost place_cmp (place text one.now) (place text other.now) → IsBeaten text best other
+  beaten-by None _ _ never _ = never
+  beaten-by (Some it) one other most next = at_most_trans place-total (place text it.now) (place text one.now) (place text other.now) most next
+
+  from-some : (start : RefValue Route) (list : List (RefValue Route))
+      → IsDecided list (Some start) (least text (Some start) list) × IsBeaten text (least text (Some start) list) start
+  from-some start [] = ((inl refl, λ _ never. absurd never), at_most_itself place-total (place text start.now))
+  from-some start (first ∷ rest) =
+      by (is_less (place_cmp (place text first.now) (place text start.now))) refl (from-some first rest) (from-some start rest)
+    where
+      Result : RefValue Route → Type 0
+      Result next = IsDecided (first ∷ rest) (Some start) (least text (Some next) rest) × IsBeaten text (least text (Some next) rest) start
+      After : RefValue Route → Type 0
+      After next = IsDecided rest (Some next) (least text (Some next) rest) × IsBeaten text (least text (Some next) rest) next
+      by : (on : Bool) → is_less (place_cmp (place text first.now) (place text start.now)) ≡ on → After first → After start → Result (cond on first start)
+      by true is ((from, each), own) _ =
+          let less = less-is (place_cmp (place text first.now) (place text start.now)) is in
+          ((elim from [
+              | inl same ↦ inr (first, same, inl refl, less)
+              | inr (it, same, has, ahead) ↦ inr (it, same, inr has, place-total.trans (place text it.now) (place text first.now) (place text start.now) ahead less)
+            ],
+            λ it has. elim has [ inl same ↦ subst (IsBeaten text (least text (Some first) rest)) (sym same) own | inr there ↦ each it there ]),
+            beaten-by (least text (Some first) rest) first start own (λ greater. absurd (grind only (less, greater))))
+      by false not _ ((from, each), own) =
+          let most = at_most_unless_less place-total (place text start.now) (place text first.now)
+                (no-less (place_cmp (place text first.now) (place text start.now)) not) in
+          ((elim from [
+              | inl same ↦ inl same
+              | inr (it, same, has, ahead) ↦ inr (it, same, inr has, ahead)
+            ],
+            λ it has. elim has [
+              | inl same ↦ beaten-by (least text (Some start) rest) start it own (subst (λ (it : RefValue Route). IsAtMost place_cmp (place text start.now) (place text it.now)) (sym same) most)
+              | inr there ↦ each it there
+            ]), own)
+
+  least-decides : (start : Option (RefValue Route)) (list : List (RefValue Route)) → IsDecided list start (least text start list)
+  least-decides None [] = (inl refl, λ _ never. absurd never)
+  least-decides (Some start) list = (from-some start list).0
+  least-decides None (first ∷ rest) =
+      let ((from, each), own) = from-some first rest in
+      (elim from [
+          | inl same ↦ inr (first, same, inl refl, tt)
+          | inr (it, same, has, _) ↦ inr (it, same, inr has, tt)
+        ],
+        λ it has. elim has [ inl same ↦ subst (IsBeaten text (least text (Some first) rest)) (sym same) own | inr there ↦ each it there ])
+
+  beaten-start : (start : Option (RefValue Route)) (it : RefValue Route) → IsAhead text start it → IsBeaten text start it → ⊥
+  beaten-start None _ _ never = never
+  beaten-start (Some start) it ahead most = most (flipped place-total {x = place text it.now} {y = place text start.now} ahead)
+
+  -- Two answers are the same.
+  pub decides : (list : List (RefValue Route)) (start one other : Option (RefValue Route))
+      → ((one other : RefValue Route) → Has one list → Has other list → one.now.id ≡ other.now.id → one ≡ other)
+      → IsDecided list start one → IsDecided list start other → one ≡ other
+  decides list start one other alone (from, each) (comes, all) = elim from [
+      | inl here ↦ elim comes [
+          | inl there ↦ here ∙ sym there
+          | inr (it, _, has, ahead) ↦ absurd (beaten-start start it ahead (subst (λ (best : Option (RefValue Route)). IsBeaten text best it) here (each it has)))
+        ]
+      | inr (it, same, has, ahead) ↦ elim comes [
+          | inl there ↦ absurd (beaten-start start it ahead (subst (λ (best : Option (RefValue Route)). IsBeaten text best it) there (all it has)))
+          | inr (last, is, there, _) ↦
+              let less = subst (λ (best : Option (RefValue Route)). IsBeaten text best last) same (each last there) in
+              let more = subst (λ (best : Option (RefValue Route)). IsBeaten text best it) is (all it has) in
+              let place = same-place (place text it.now) (place text last.now) (by_ordering (place_cmp (place text it.now) (place text last.now))
+                    (λ on. absurd (more (flipped place-total {x = place text it.now} {y = place text last.now} on))) (λ on. on) (λ on. absurd (less on))) in
+              same ∙ ap (λ (it : RefValue Route). Some it) (alone it last has there (ap (λ (it : Place). it.id.field-0) place)) ∙ sym is
+        ]
+    ]
+
+  pub least-is-that : (list : List (RefValue Route)) (start best : Option (RefValue Route))
+      → ((one other : RefValue Route) → Has one list → Has other list → one.now.id ≡ other.now.id → one ≡ other)
+      → IsFrom text list start best → ((it : RefValue Route) → Has it list → IsBeaten text best it) → best ≡ least text start list
+  least-is-that list start best alone from each = decides list start best (least text start list) alone (from, each) (least-decides start list)
+
+  -- A better one takes the place of the best so far.
+  pub from-better : (list : List (RefValue Route)) (start best : Option (RefValue Route)) (it : RefValue Route) → IsFrom text list start best → Has it list
+      → IsAhead text best it → IsFrom text list start (Some it)
+  from-better list start best it from has ahead = inr (it, refl, has, elim from [
+      | inl same ↦ subst (λ (start : Option (RefValue Route)). IsAhead text start it) same ahead
+      | inr (last, same, _, before) ↦ next start last before (subst (λ (best : Option (RefValue Route)). IsAhead text best it) same ahead)
+    ])
+    where
+      next : (start : Option (RefValue Route)) (last : RefValue Route) → IsAhead text start last → IsBefore text it last → IsAhead text start it
+      next None _ _ _ = tt
+      next (Some start) last before less = place-total.trans (place text it.now) (place text last.now) (place text start.now) less before
+
+  -- And beats all that this one did.
+  pub beats-too : (best : Option (RefValue Route)) (it other : RefValue Route) → IsAhead text best it → IsBeaten text best other → IsBeaten text (Some it) other
+  beats-too None _ _ _ never = absurd never
+  beats-too (Some best) it other less most = before-most it best other less most
+
+-- ---- The places that the index has
+
+pub are-places : (node : Node) (places : BTreeMap Place (Unit {0})) → Ascends place_cmp places
+    → ((at : Place) → has (place_cmp at) places ≡ is_placed_by at (lookup (nat_cmp at.id.field-0) node)) → ArePlaces node (keys places)
+are-places node places sorted all = each places sorted (λ (at : Place) (is : has (place_cmp at) places ≡ true). sym (all at) ∙ is)
+  where
+    keys-each : (at : Place) (list : BTreeMap Place (Unit {0})) → Each (λ (it : Place × Unit {0}). place_cmp at it.0 ≡ Less) list
+        → Each (λ (it : Place). place_cmp at it ≡ Less) (keys list)
+    keys-each at [] _ = tt
+    keys-each at (first ∷ rest) (less, more) = (less, keys-each at rest more)
+    past-first : (first : Place × Unit {0}) (list : BTreeMap Place (Unit {0})) (at : Place) → Each (λ (it : Place × Unit {0}). place_cmp first.0 it.0 ≡ Less) list
+        → has (place_cmp at) list ≡ true → place_cmp at first.0 ≡ Greater
+    past-first first [] at _ is = absurd (grind only is)
+    past-first first (one ∷ rest) at (less, more) is = by_ordering (place_cmp at one.0)
+        (λ under. absurd (grind only (is, under)))
+        (λ same. place-total.congr at one.0 first.0 same ∙ flipped place-total {x = first.0} {y = one.0} less)
+        (λ over. flipped place-total {x = first.0} {y = at} (place-total.trans first.0 one.0 at less (flipped place-total {x = at} {y = one.0} over)))
+    each : (list : BTreeMap Place (Unit {0})) → Ascends place_cmp list
+        → ((at : Place) → has (place_cmp at) list ≡ true → is_placed_by at (lookup (nat_cmp at.id.field-0) node) ≡ true) → ArePlaces node (keys list)
+    each [] _ _ = tt
+    each (first ∷ rest) (above, sorted) all =
+        (all first.0 (ap (λ on. is_some (pick on None (Some first.1) (lookup (place_cmp first.0) rest))) (equals_itself place-total first.0)),
+          keys-each first.0 rest above,
+          each rest sorted (λ at is. all at
+            (ap (λ on. is_some (pick on None (Some first.1) (lookup (place_cmp at) rest))) (past-first first rest at above is) ∙ is)))
+
+-- Each route of the node has its place there.
+pub all-walked : (prefix : Path) (text : List ℕ) (node : Node) (may : Route → Bool) (places : BTreeMap Place (Unit {0})) (best : Option (RefValue Route))
+    → IsNode prefix node → ((at : Place) → has (place_cmp at) places ≡ is_placed_by at (lookup (nat_cmp at.id.field-0) node))
+    → IsWalked text node may (keys places) best
+all-walked prefix text node may places best is all it there _ =
+    let (filed, found, route, _) = found-by prefix node it is there in
+    inl (among places (all (own_place it.now) ∙ ap (is_placed_by (own_place it.now)) found
+      ∙ ap (λ (route : Route). is_eq (place_cmp (own_place it.now) (own_place route))) route ∙ ap is_eq (equals_itself place-total (own_place it.now))))
+  where
+    among : (list : BTreeMap Place (Unit {0})) → has (place_cmp (own_place it.now)) list ≡ true → Has (own_place it.now) (keys list)
+    among [] is = absurd (grind only is)
+    among (first ∷ rest) is = by_ordering (place_cmp (own_place it.now) first.0)
+        (λ under. absurd (grind only (is, under)))
+        (λ same. inl (same-place (own_place it.now) first.0 same))
+        (λ over. inr (among rest (sym (ap (λ on. is_some (pick on None (Some first.1) (lookup (place_cmp (own_place it.now)) rest))) over) ∙ is)))
+
+-- What the index says of the places at a prefix.
+pub placed-there : (nodes : Nodes) (index : Index) (head : List ℕ) (node : Node) (ranks : Ranks) → IsIndexed nodes index
+    → lookup (looks_up head) nodes ≡ Some node → ranks_at index head ≡ ranks
+    → (at : Place) → has (place_cmp at) ranks.places ≡ is_placed_by at (lookup (nat_cmp at.id.field-0) node)
+placed-there nodes index head node ranks indexed is own at =
+    ap (λ (ranks : Ranks). has (place_cmp at) ranks.places) (sym own)
+      ∙ (indexed (record { text = head })).0 at
+      ∙ ap (λ (it : Option Node). is_placed_by at (lookup (nat_cmp at.id.field-0) (or_empty it))) (sym (by-text (record { text = head }) nodes) ∙ is)
+
+pub node-there : (nodes : Nodes) (head : List ℕ) (node : Node) → IsFiled nodes → lookup (looks_up head) nodes ≡ Some node
+    → IsNode (record { text = head }) node
+node-there nodes head node filed is = node-is nodes (record { text = head }) node filed (sym (by-text (record { text = head }) nodes) ∙ is)
+
+both-of : (x y : Bool) → x ≡ true → y ≡ true → (x && y) ≡ true
+both-of x y one other = ap (λ on. on && y) one ∙ other
+
+each-of : (x y : Bool) → (x && y) ≡ true → (x ≡ true) × (y ≡ true)
+each-of true y is = (refl, is)
+each-of false y is = absurd (grind only is)
+
+mod _ (prefix : Path) (text : List ℕ) (node : Node) (sees current : Route → Bool) (is : IsNode prefix node) where
+  abbrev pub May : Route → Bool
+  May it = sees it && current it
+
+  abbrev pub Those : List (RefValue Route)
+  Those = only current (only sees (routes node))
+
+  -- What the walk found is the first, if nothing that is left can be before it.
+  pub better-is : (start best : Option (RefValue Route)) → IsFrom text Those start best
+      → ((it : RefValue Route) → Has it (routes node) → May it.now ≡ true → IsBeaten text best it) → best ≡ least text start Those
+  better-is start best from each = least-is-that text Those start best
+      (λ one other has there same. same-route prefix node one other is (inner one has).0 (inner other there).0 same) from
+      (λ it has. let (there, on) = inner it has in each it there on)
+    where
+      inner : (it : RefValue Route) → Has it Those → Has it (routes node) × (May it.now ≡ true)
+      inner it has =
+          let (seen, now) = only-has current (only sees (routes node)) it has in
+          let (there, on) = only-has sees (routes node) it seen in
+          (there, both-of (sees it.now) (current it.now) on now)
+
+  pub those-has : (it : RefValue Route) → Has it (routes node) → sees it.now ≡ true → current it.now ≡ true → Has it Those
+  those-has it has on now = has-only current (only sees (routes node)) it (has-only sees (routes node) it has on) now
+
+  -- With no place left, or none that is before the best.
+  pub better-at-end : (start best : Option (RefValue Route)) (left : List Place) → IsFrom text Those start best → IsWalked text node May left best
+      → ((it : RefValue Route) → Has it (routes node) → it.now.prefix.text ≡ prefix.text → Has (own_place it.now) left → IsBeaten text best it)
+      → best ≡ least text start Those
+  better-at-end start best left from walked late = better-is start best from
+      (walk-done prefix text node May left best
+        (λ it has there. let (_, _, _, at) = found-by prefix node it is has in late it has at there) walked)

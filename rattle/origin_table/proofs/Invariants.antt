@@ -5,16 +5,23 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Traits.Iterator.Counted use IsExact
 from Rattle.kixel_net.specs.Path use heads, texts
-from Rattle.origin_route.specs.Pick use any, is_open, only
+from Rattle.origin_route.specs.Pick use IsPlaced, any, held, is_current, is_open, least, of, only
 from Rattle.origin_route.specs.Route use depth
 from Rattle.origin_table.crate.given use
     table-impl-Table-at-given, table-impl-Table-covering-given, table-impl-Table-covers-given,
-    table-impl-Table-hides_from-given, table-impl-Table-prune-given, table-impl-Table-in_force-given, table-impl-Table-is_exact-given, table-impl-Table-open-given,
-    table-impl-Table-restale-given, table-impl-Table-retire-given
+    table-impl-Table-prune-given, table-impl-Table-in_force-given, 
+    table-impl-Table-restale-given, table-impl-Table-retire-given, walk-impl-Table-better-given, walk-impl-Table-hides_from-given,
+    walk-impl-Table-is_exact-given, walk-impl-Table-named-given, walk-impl-Table-stream-given, walk-impl-Table-wanted-given
 from Rattle.origin_table.specs.Table use
-    IsKept, OnlyFlags, at, counting, covering, gather, hops_in, if_leads, is_through, last_after, leads, routes, stands_in, verdicts_at
+    AreKnown, IsKept, OnlyFlags, at, counting, covering, gather, hops_in, if_leads, is_exact, is_hidden_from, is_through, last_after, leads, leads_as, routes,
+    seen_at, stands_in, verdicts_at
+from Rattle.origin_table.specs.Walk use ArePlaces, IsFrom, IsWalked, taken
+from Rattle.std.contracts use
+    collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden,
+    shared-ArcStr-read-Hidden
 from Rattle.std.specs.Collections.BTree use seen
 from RattleGenerated.Prelude use None, length, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
+from std.Bool use ◌&&◌
 
 abbrev pub table-impl-Table-at {𝓁} : table-impl-Table-at-given {𝓁, _}
 table-impl-Table-at = record {
@@ -30,23 +37,9 @@ table-impl-Table-covering = record {
       ≡ covering now.args.self.now.nodes now.args.path.now.text);
 }
 
-abbrev pub table-impl-Table-open {𝓁} : table-impl-Table-open-given {𝓁, _}
-table-impl-Table-open = record {
-  routes = λ now.
-    now.found ++ only (is_open now.args.path.now.text now.args.horizon.now now.args.excluded.now) now.routes-iterator
-      ≡ only (is_open now.args.path.now.text now.args.horizon.now now.args.excluded.now) (covering now.args.self.now.nodes now.args.path.now.text);
-}
-
 abbrev pub table-impl-Table-covers {𝓁} : table-impl-Table-covers-given {𝓁, _}
 table-impl-Table-covers = record {
   above = λ now. stands_in now.args.self.now.nodes (texts now.above-iterator) now.args.id ≡ stands_in now.args.self.now.nodes (heads now.args.path.now.text) now.args.id;
-}
-
-abbrev pub table-impl-Table-is_exact {𝓁} : table-impl-Table-is_exact-given {𝓁, _}
-table-impl-Table-is_exact = record {
-  routes = λ now.
-    any (leads now.depth now.identity.now now.args.is_available) now.routes-iterator
-      ≡ any (leads now.depth now.identity.now now.args.is_available) (at now.args.self.now.nodes now.path.now.text);
 }
 
 abbrev pub table-impl-Table-in_force {𝓁} : table-impl-Table-in_force-given {𝓁, _}
@@ -72,13 +65,62 @@ table-impl-Table-restale = record { routes = λ _. Unit {0}; changed = λ now.
     (now.self.old.prefixes ≡ now.args.self.old.prefixes) × IsKept now.args.prefix.now.text now.args.self.old now.self.old
       × OnlyFlags now.args.prefix.now.text now.args.self.old.nodes now.self.old.nodes × (now.self.old.withdrawn ≡ now.args.self.old.withdrawn) }
 
-abbrev pub table-impl-Table-hides_from {𝓁} : table-impl-Table-hides_from-given {𝓁, _}
-table-impl-Table-hides_from = record {
-  routes = λ now. any (is_through now.args.peer) now.routes-iterator ≡ any (is_through now.args.peer) (covering now.args.self.now.nodes now.args.path.now.text);
-}
-
 abbrev pub table-impl-Table-prune {𝓁} : table-impl-Table-prune-given {𝓁, _}
 table-impl-Table-prune = record {
   routes = λ now. length now.left + hops_in now.routes-iterator ≤ hops_in (at now.args.self.old.nodes now.args.prefix.now.text);
   hops = λ now. length now.left + (length now.hops-iterator + hops_in now.routes-iterator) ≤ hops_in (at now.args.self.old.nodes now.args.prefix.now.text);
+}
+
+-- ---- The walk
+
+abbrev pub walk-impl-Table-named {𝓁} : walk-impl-Table-named-given {𝓁, _}
+walk-impl-Table-named = record {
+  ids = λ now.
+    IsExact now.ids-iterator
+    × (now.found ++ taken now.node.now now.ids-iterator.left ≡ of (at now.args.self.now.nodes now.args.head.now) now.args.identity.now);
+}
+
+abbrev pub walk-impl-Table-stream {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → (generics : _) → walk-impl-Table-stream-given {𝓁, _} generics
+walk-impl-Table-stream generics = record {
+  heads = λ now.
+    now.found ++ of (seen_at now.args.self.now.nodes (texts now.heads-iterator) (generics.S-Sees.admits now.args.reader.now)) now.args.identity.now
+      ≡ of (seen_at now.args.self.now.nodes (texts now.args.heads.now) (generics.S-Sees.admits now.args.reader.now)) now.args.identity.now;
+  routes = λ now.
+    now.found ++ (only (generics.S-Sees.admits now.args.reader.now) now.routes-iterator
+          ++ of (seen_at now.args.self.now.nodes (texts now.heads-iterator) (generics.S-Sees.admits now.args.reader.now)) now.args.identity.now)
+      ≡ of (seen_at now.args.self.now.nodes (texts now.args.heads.now) (generics.S-Sees.admits now.args.reader.now)) now.args.identity.now;
+}
+
+abbrev pub walk-impl-Table-is_exact {𝓁} : walk-impl-Table-is_exact-given {𝓁, _}
+walk-impl-Table-is_exact = record {
+  routes = λ now.
+    any (leads_as (depth now.args.path.now.text) now.args.is_available) now.routes-iterator
+      ≡ is_exact now.args.self.now.nodes now.args.path.now.text now.args.identity.now now.args.is_available;
+}
+
+abbrev pub walk-impl-Table-hides_from {𝓁} : walk-impl-Table-hides_from-given {𝓁, _}
+walk-impl-Table-hides_from = record {
+  heads-2 = λ now.
+    any (is_through now.args.peer) (gather now.args.self.now.nodes (texts now.heads-iterator))
+      ≡ is_hidden_from now.args.self.now.nodes now.args.path.now.text now.args.peer;
+}
+
+abbrev pub walk-impl-Table-better {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → (generics : _) → walk-impl-Table-better-given {𝓁, _} generics
+walk-impl-Table-better generics = record {
+  places = λ now.
+    let sees = generics.S-Sees.admits now.args.reader.now in
+    let all = seen_at now.args.self.now.nodes (texts now.args.heads.now) sees in
+    IsExact now.places-iterator × AreKnown all now.known.old × IsPlaced now.args.path.now.text now.best × ArePlaces now.node.now now.places-iterator.left
+      × IsFrom now.args.path.now.text (only (is_current all) (only sees (routes now.node.now))) (held now.args.best) (held now.best)
+      × IsWalked now.args.path.now.text now.node.now (λ it. sees it && is_current all it) now.places-iterator.left (held now.best);
+}
+
+abbrev pub walk-impl-Table-wanted {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → (generics : _) → walk-impl-Table-wanted-given {𝓁, _} generics
+walk-impl-Table-wanted generics = record {
+  heads = λ now.
+    let sees = generics.S-Sees.admits now.args.reader.now in
+    let all = seen_at now.args.self.now.nodes (texts now.args.heads.now) sees in
+    AreKnown all now.known × IsPlaced now.args.path.now.text now.best
+      × (least now.args.path.now.text (held now.best) (only (is_current all) (seen_at now.args.self.now.nodes (texts now.heads-iterator) sees))
+        ≡ least now.args.path.now.text None (only (is_current all) all));
 }

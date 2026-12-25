@@ -1,0 +1,84 @@
+-- Which ids are under each key, after one more or one less.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Posting ⦃this_target : ThisTarget⦄ where
+
+use Rattle.origin_index.crate.needs as needs
+from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total
+from Rattle.core.specs.Traits.Cmp use Ordering, is_eq, nat_cmp
+from Rattle.origin_index.specs use Ids, IsPosted, IsUnposted, is_posted, or_nobody
+from Rattle.origin_index.specs.Lemmas use absent, changed, lent, no-less, nobody, posts, set-gets, set-loses
+from Rattle.std.contracts use
+    collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden
+from Rattle.std.specs.Collections.BTree use BTreeMap, Lends, has, lookup
+from RattleGenerated.Prelude use None, Option, Some, inl, inr, length, ℕ
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, []
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub posting-impl-Posting-K-add-returns {𝓁} :
+    ⦃m : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃k : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄
+    → ⦃s : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → needs.posting-impl-Posting-K-add-returns-goal {𝓁}
+posting-impl-Posting-K-add-returns g known =
+    let order = g.K-Ord.total in
+    let old = known.args.self.old.ids in
+    let mid = known.borrow-get_mut.new in
+    let key = known.args.key in
+    let id = known.args.id in
+    subst (IsPosted g.K-Ord.cmp key id old) (sym (ap (λ it. it.ids) known.end-self)) (elim known.match-get_mut.branch [
+      | inl way ↦ subst (IsPosted g.K-Ord.cmp key id old) (sym way.self-ids-is)
+          (let lends = subst (Lends g.K-Ord.cmp old mid (g.K-Ord.cmp key)) way.in-Some.is known.get_mut.ensures.value in
+           let ids = way.in-Some.field-0 in
+           posts order (λ on it. on || it) (λ _. refl) key id old mid (Some ids.new) ids.old (ap or_nobody lends.0) (lent order key old mid ids lends)
+             (set-gets nat_total id ids.old ids.new way.insert.ensures.value.1))
+      | inr way ↦ subst (IsPosted g.K-Ord.cmp key id old) (sym way.self-ids-is)
+          (let same = subst (Lends g.K-Ord.cmp old mid (g.K-Ord.cmp key)) way.in-None.is known.get_mut.ensures.value in
+           let ids = way.borrow-insert-in-None.new in
+           posts order (λ on it. on || it) (λ _. refl) key id old way.borrow-insert-in-None-2.new (Some ids) way.new-ids.result
+             (ap or_nobody same.0 ∙ sym way.new-ids.ensures.value)
+             (subst (λ (from : BTreeMap g.K.Value Ids). (other : g.K.Value) → lookup (g.K-Ord.cmp other) way.borrow-insert-in-None-2.new
+                  ≡ cond (is_eq (g.K-Ord.cmp other key)) (Some ids) (lookup (g.K-Ord.cmp other) from)) same.1
+               (changed order key (Some (key, ids)) (Some ids) mid way.borrow-insert-in-None-2.new (λ _. refl) way.insert-in-None-2.ensures.value.1))
+             (set-gets nat_total id way.new-ids.result ids way.insert-in-None.ensures.value.1))
+    ])
+
+pub posting-impl-Posting-K-remove-returns-else-get_mut {𝓁} :
+    ⦃m : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃k : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄
+    → ⦃s : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → needs.posting-impl-Posting-K-remove-returns-else-get_mut-goal {𝓁}
+posting-impl-Posting-K-remove-returns-else-get_mut g known =
+    let order = g.K-Ord.total in
+    let old = known.args.self.old.ids in
+    let key = known.args.key.now in
+    let same = subst (Lends g.K-Ord.cmp old known.borrow-get_mut.new (g.K-Ord.cmp key)) known.in-None.is known.get_mut-ids.ensures.value in
+    subst (IsUnposted g.K-Ord.cmp key known.args.id old) (sym (ap (λ it. it.ids) known.end-self ∙ same.1))
+      (posts order (λ on it. not on && it) (λ _. refl) key known.args.id old old None [] (ap or_nobody same.0)
+        (absent order key old same.0) (λ it. no-less (is_eq (nat_cmp it known.args.id))))
+
+pub posting-impl-Posting-K-remove-returns {𝓁} :
+    ⦃m : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃k : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄
+    → ⦃s : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → needs.posting-impl-Posting-K-remove-returns-goal {𝓁}
+posting-impl-Posting-K-remove-returns g known =
+    let order = g.K-Ord.total in
+    let old = known.args.self.old.ids in
+    let mid = known.borrow-get_mut.new in
+    let key = known.args.key.now in
+    let id = known.args.id in
+    let ids = known.in-Some.field-0 in
+    let lends = subst (Lends g.K-Ord.cmp old mid (g.K-Ord.cmp key)) known.in-Some.is known.get_mut-ids.ensures.value in
+    let loses = subst (λ (now : Ids). (it : ℕ) → has (nat_cmp it) now ≡ (not (is_eq (nat_cmp it id)) && has (nat_cmp it) ids.old)) (sym known.end-ids)
+          (set-loses nat_total id ids.old known.borrow-remove.new known.remove.ensures.removes.1) in
+    let one = lent order key old mid ids lends in
+    subst (IsUnposted g.K-Ord.cmp key id old) (sym (ap (λ it. it.ids) known.end-self)) (elim known.if-is_empty.branch [
+      | inl way ↦ subst (IsUnposted g.K-Ord.cmp key id old) (sym way.self-ids-is)
+          (let empty = nobody ids.new (ap length known.end-ids ∙ grind only (known.is_empty.ensures.value, way.if-is_empty.is)) in
+           posts order (λ on it. not on && it) (λ _. refl) key id old way.borrow-remove-then-is_empty.new None ids.old (ap or_nobody lends.0)
+             (λ other. changed order key None None mid way.borrow-remove-then-is_empty.new (λ _. refl) way.remove-then-is_empty.ensures.removes.1 other
+               ∙ ap (cond (is_eq (g.K-Ord.cmp other key)) None) (one other) ∙ twice (is_eq (g.K-Ord.cmp other key)) None (Some ids.new) (lookup (g.K-Ord.cmp other) old))
+             (subst (λ (now : Ids). (it : ℕ) → has (nat_cmp it) now ≡ (not (is_eq (nat_cmp it id)) && has (nat_cmp it) ids.old)) empty loses))
+      | inr way ↦ subst (IsUnposted g.K-Ord.cmp key id old) (sym way.self-ids-is)
+          (posts order (λ on it. not on && it) (λ _. refl) key id old mid (Some ids.new) ids.old (ap or_nobody lends.0) one loses)
+    ])
+  where
+    twice : {A : Type 0} (on : Bool) (last first was : A) → cond on last (cond on first was) ≡ cond on last was
+    twice true _ _ _ = refl
+    twice false _ _ _ = refl

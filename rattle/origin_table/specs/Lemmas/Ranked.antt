@@ -1,0 +1,228 @@
+-- The index says what the nodes have, after each change of one of them.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, and_then, bool_cmp, is_eq, nat_cmp
+from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
+from Rattle.origin_index.specs use IsAdded, IsElsewhere, IsRemoved, is_linked, is_placed, is_stream, no_ranks, or_no_ranks, own_place, ranks_at
+from Rattle.origin_index.types use index-Index as Index, index-Ranks as Ranks
+from Rattle.origin_route.specs.Rank use place_cmp, rank_cmp
+from Rattle.origin_route.types use rank-Place as Place, route-Route as Route
+from Rattle.origin_table.specs.Lemmas.Filed use by-text, same-id, same-path
+from Rattle.origin_table.specs.Table use AreRanked, IsIndexed, Node, Nodes, is_linked_by, is_named_by, is_placed_by, or_empty, path_cmp, OnlyAt
+from Rattle.origin_table.types use table-Filed as Filed
+from Rattle.std.specs.Collections.BTree use lookup
+from RattleGenerated.Prelude use None, Option, Some
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, []
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Found : Type 0
+Found = ℕ → Option Filed
+
+-- The same for whatever finds the routes of a prefix by id.
+abbrev AreBy : Found → Ranks → Type 0
+AreBy found ranks =
+    ((at : Place) → is_placed ranks at ≡ is_placed_by at (found at.id.field-0))
+    × ((identity : Identity) (id : ℕ) → is_stream ranks identity id ≡ is_named_by identity (found id))
+    × ((relay id : ℕ) → is_linked ranks relay id ≡ is_linked_by relay (found id))
+
+abbrev pub without : Found → (id : ℕ) → Found
+without found id other = cond (is_eq (nat_cmp other id)) None (found other)
+
+abbrev pub with : Found → Filed → Found
+with found filed other = cond (is_eq (nat_cmp other filed.route.id)) (Some filed) (found other)
+
+-- ---- One fact that the index has of a route
+
+mod _ (says : Option Filed → Bool) (never : says None ≡ false) (filed : Filed) where
+  goes : (it same old new : Bool) (here : Option Filed) → (same ≡ true → says (Some filed) ≡ it) → (same ≡ false → it ≡ false)
+      → (same ≡ true → here ≡ Some filed) → old ≡ says here → new ≡ (not it && old) → new ≡ says (cond same None here)
+  goes true true old new here _ _ _ _ is = is ∙ sym never
+  goes false true old new here on _ there was is = is ∙ was ∙ ap says (there refl) ∙ on refl ∙ sym never
+  goes true false old new here _ off _ _ _ = absurd (grind only (off refl))
+  goes false false old new here _ _ _ was is = is ∙ was
+
+  comes : (it same old new : Bool) (here : Option Filed) → (same ≡ true → says (Some filed) ≡ it) → (same ≡ false → it ≡ false)
+      → (same ≡ true → here ≡ None) → old ≡ says here → new ≡ (it || old) → new ≡ says (cond same (Some filed) here)
+  comes true true old new here on _ _ _ is = is ∙ sym (on refl)
+  comes false true old new here on _ there was is = is ∙ was ∙ ap says (there refl) ∙ never ∙ sym (on refl)
+  comes true false old new here _ off _ _ _ = absurd (grind only (off refl))
+  comes false false old new here _ _ _ was is = is ∙ was
+
+both : (one same : Bool) → same ≡ true → one ≡ (one && same)
+both true same is = sym is
+both false _ _ = refl
+
+neither : (one same : Bool) → same ≡ false → (one && same) ≡ false
+neither true same is = is
+neither false _ _ = refl
+
+last-tied : (one two three four : Ordering) (five : Ordering) → is_eq five ≡ false
+    → is_eq (and_then one (and_then two (and_then three (and_then four (and_then five Equal))))) ≡ false
+last-tied Less _ _ _ _ _ = refl
+last-tied Greater _ _ _ _ _ = refl
+last-tied Equal Less _ _ _ _ = refl
+last-tied Equal Greater _ _ _ _ = refl
+last-tied Equal Equal Less _ _ _ = refl
+last-tied Equal Equal Greater _ _ _ = refl
+last-tied Equal Equal Equal Less _ _ = refl
+last-tied Equal Equal Equal Greater _ _ = refl
+last-tied Equal Equal Equal Equal Less _ = refl
+last-tied Equal Equal Equal Equal Greater _ = refl
+last-tied Equal Equal Equal Equal Equal is = is
+
+turned : (one other : ℕ) → is_eq (nat_cmp one other) ≡ false → is_eq (nat_cmp other one) ≡ false
+turned one other is = grind only is
+
+-- Routes of other ids stand elsewhere.
+pub apart-place : (one other : Place) → is_eq (nat_cmp one.id.field-0 other.id.field-0) ≡ false → is_eq (place_cmp one other) ≡ false
+apart-place one other is = 
+    last-tied (nat_cmp other.tier.field-0 one.tier.field-0) (bool_cmp one.is_mute other.is_mute) (rank_cmp one.rank other.rank)
+      (and_then (nat_cmp one.tie.0 other.tie.0) (and_then (nat_cmp one.tie.1 other.tie.1) Equal)) (nat_cmp other.id.field-0 one.id.field-0)
+      (turned one.id.field-0 other.id.field-0 is)
+
+mod _ (found : Found) (filed : Filed) (old new : Ranks) (was : AreBy found old) where
+  here : (value : Option Filed) (id : ℕ) → found filed.route.id ≡ value → is_eq (nat_cmp id filed.route.id) ≡ true → found id ≡ value
+  here value id is same = ap found (same-id id filed.route.id (Rattle.core.specs.Lemmas.Traits.Cmp.tied (nat_cmp id filed.route.id) same)) ∙ is
+
+  removes : found filed.route.id ≡ Some filed → IsRemoved filed.route old new → AreBy (without found filed.route.id) new
+  removes is (places, streams, links) = (
+      (λ at. goes (is_placed_by at) refl filed (is_eq (place_cmp at (own_place filed.route))) (is_eq (nat_cmp at.id.field-0 filed.route.id))
+        (is_placed old at) (is_placed new at) (found at.id.field-0) (λ _. refl) (apart-place at (own_place filed.route))
+        (here (Some filed) at.id.field-0 is) (was.0 at) (places at)),
+      (λ identity id. goes (is_named_by identity) refl filed _ (is_eq (nat_cmp id filed.route.id))
+        (is_stream old identity id) (is_stream new identity id) (found id) (both _ _) (neither _ _)
+        (here (Some filed) id is) (was.1 identity id) (streams identity id)),
+      (λ relay id. goes (is_linked_by relay) refl filed _ (is_eq (nat_cmp id filed.route.id))
+        (is_linked old relay id) (is_linked new relay id) (found id) (both _ _) (neither _ _)
+        (here (Some filed) id is) (was.2 relay id) (links relay id)))
+
+  adds : found filed.route.id ≡ None → IsAdded filed.route old new → AreBy (with found filed) new
+  adds is (places, streams, links) = (
+      (λ at. comes (is_placed_by at) refl filed (is_eq (place_cmp at (own_place filed.route))) (is_eq (nat_cmp at.id.field-0 filed.route.id))
+        (is_placed old at) (is_placed new at) (found at.id.field-0) (λ _. refl) (apart-place at (own_place filed.route))
+        (here None at.id.field-0 is) (was.0 at) (places at)),
+      (λ identity id. comes (is_named_by identity) refl filed _ (is_eq (nat_cmp id filed.route.id))
+        (is_stream old identity id) (is_stream new identity id) (found id) (both _ _) (neither _ _)
+        (here None id is) (was.1 identity id) (streams identity id)),
+      (λ relay id. comes (is_linked_by relay) refl filed _ (is_eq (nat_cmp id filed.route.id))
+        (is_linked old relay id) (is_linked new relay id) (found id) (both _ _) (neither _ _)
+        (here None id is) (was.2 relay id) (links relay id)))
+
+same-found : (one other : Found) (ranks : Ranks) → ((id : ℕ) → other id ≡ one id) → AreBy one ranks → AreBy other ranks
+same-found one other ranks same (places, streams, links) = (
+    (λ at. places at ∙ sym (ap (is_placed_by at) (same at.id.field-0))),
+    (λ identity id. streams identity id ∙ sym (ap (is_named_by identity) (same id))),
+    (λ relay id. links relay id ∙ sym (ap (is_linked_by relay) (same id))))
+
+-- ---- One node
+
+abbrev pub finds : Node → Found
+finds node id = lookup (nat_cmp id) node
+
+-- A route is filed, over the one of its id if there is one.
+pub ranked-over : (was now : Node) (old mid new : Ranks) (gone filed : Filed) → AreRanked was old
+    → lookup (nat_cmp filed.route.id) was ≡ Some gone → gone.route.id ≡ filed.route.id
+    → ((id : ℕ) → lookup (nat_cmp id) now ≡ with (finds was) filed id)
+    → IsRemoved gone.route old mid → IsAdded filed.route mid new → AreRanked now new
+ranked-over was now old mid new gone filed ranked is same sets lost got =
+    let out = removes (finds was) gone old mid ranked (ap (finds was) same ∙ is) lost in
+    let less = without (finds was) gone.route.id in
+    let in_ = adds less filed mid new out
+      (ap (λ on. cond on None (finds was filed.route.id)) (ap (λ id. is_eq (nat_cmp filed.route.id id)) same ∙ itself filed.route.id)) got in
+    same-found (with less filed) (finds now) new
+      (λ id. sets id ∙ over (is_eq (nat_cmp id filed.route.id)) (is_eq (nat_cmp id gone.route.id)) (finds was id) (ap (λ it. is_eq (nat_cmp id it)) same)) in_
+  where
+    itself : (id : ℕ) → is_eq (nat_cmp id id) ≡ true
+    itself id = grind only
+    over : (on other : Bool) (found : Option Filed) → other ≡ on → cond on (Some filed) found ≡ cond on (Some filed) (cond other None found)
+    over true _ _ _ = refl
+    over false other found is = sym (ap (λ on. cond on None found) is)
+
+pub ranked-new : (was now : Node) (old new : Ranks) (filed : Filed) → AreRanked was old → lookup (nat_cmp filed.route.id) was ≡ None
+    → ((id : ℕ) → lookup (nat_cmp id) now ≡ with (finds was) filed id) → IsAdded filed.route old new → AreRanked now new
+ranked-new was now old new filed ranked is sets got = same-found (with (finds was) filed) (finds now) new sets (adds (finds was) filed old new ranked is got)
+
+pub ranked-less : (was now : Node) (old new : Ranks) (gone : Filed) → AreRanked was old → lookup (nat_cmp gone.route.id) was ≡ Some gone
+    → ((id : ℕ) → lookup (nat_cmp id) now ≡ without (finds was) gone.route.id id) → IsRemoved gone.route old new → AreRanked now new
+ranked-less was now old new gone ranked is sets lost = same-found (without (finds was) gone.route.id) (finds now) new sets (removes (finds was) gone old new ranked is lost)
+
+pub ranked-none : AreRanked [] no_ranks
+ranked-none = ((λ _. refl), (λ _ _. refl), (λ _ _. refl))
+
+-- ---- All of them
+
+pub ranks-there : (index : Index) (path : Path) → ranks_at index path.text ≡ or_no_ranks (lookup (path_cmp path) index.ranks)
+ranks-there index path = ap or_no_ranks (by-text path index.ranks)
+
+-- One prefix has these now, and the index says so.
+pub indexed-at : (old new : Nodes) (was now : Index) (prefix : Path) (node : Node) → IsIndexed old was
+    → or_empty (lookup (path_cmp prefix) new) ≡ node
+    → ((other : Path) → is_eq (path_cmp other prefix) ≡ false → lookup (path_cmp other) new ≡ lookup (path_cmp other) old)
+    → IsElsewhere prefix.text was now → AreRanked node (ranks_at now prefix.text) → IsIndexed new now
+indexed-at old new was now prefix node indexed there apart elsewhere ranked path =
+    by_bool (is_eq (path_cmp path prefix))
+      (λ on. let same = same-path path prefix (Rattle.core.specs.Lemmas.Traits.Cmp.tied (path_cmp path prefix) on) in
+        subst (λ (text : List ℕ). AreRanked (or_empty (lookup (path_cmp (record { text = text })) new)) (ranks_at now text)) (sym same)
+          (subst (λ (it : Node). AreRanked it (ranks_at now prefix.text)) (sym there) ranked))
+      (λ off. subst (λ (it : Node). AreRanked it (ranks_at now path.text)) (sym (ap or_empty (apart path off)))
+        (subst (AreRanked (or_empty (lookup (path_cmp path) old)))
+          (ranks-there was path ∙ ap or_no_ranks (sym (elsewhere path off)) ∙ sym (ranks-there now path)) (indexed path)))
+
+-- ---- What the table does
+
+abbrev pub Added : Route → (old new : Index) → Type 0
+Added route old new = IsAdded route (ranks_at old route.prefix.text) (ranks_at new route.prefix.text) × IsElsewhere route.prefix.text old new
+
+abbrev pub Removed : Route → (old new : Index) → Type 0
+Removed route old new = IsRemoved route (ranks_at old route.prefix.text) (ranks_at new route.prefix.text) × IsElsewhere route.prefix.text old new
+
+added-to : (route : Route) (text : List ℕ) (old new : Index) → route.prefix.text ≡ text → Added route old new
+    → IsAdded route (ranks_at old text) (ranks_at new text) × IsElsewhere text old new
+added-to route text old new same is = subst (λ (text : List ℕ). IsAdded route (ranks_at old text) (ranks_at new text) × IsElsewhere text old new) same is
+
+removed-from : (route : Route) (text : List ℕ) (old new : Index) → route.prefix.text ≡ text → Removed route old new
+    → IsRemoved route (ranks_at old text) (ranks_at new text) × IsElsewhere text old new
+removed-from route text old new same is = subst (λ (text : List ℕ). IsRemoved route (ranks_at old text) (ranks_at new text) × IsElsewhere text old new) same is
+
+ranked-there : (nodes : Nodes) (index : Index) (prefix : Path) (found : Option Node) → IsIndexed nodes index
+    → lookup (path_cmp prefix) nodes ≡ found → AreRanked (or_empty found) (ranks_at index prefix.text)
+ranked-there nodes index prefix found indexed is =
+    subst (λ (it : Option Node). AreRanked (or_empty it) (ranks_at index prefix.text)) is (indexed prefix)
+
+mod _ (old new : Nodes) (index : Index) (prefix : Path) (was node : Node) (indexed : IsIndexed old index)
+    (now-there : or_empty (lookup (path_cmp prefix) new) ≡ node) (only : OnlyAt prefix.text old new) where
+  pub indexed-over : (mid now : Index) (gone filed : Filed) → lookup (path_cmp prefix) old ≡ Some was
+      → lookup (nat_cmp filed.route.id) was ≡ Some gone → gone.route.id ≡ filed.route.id → gone.route.prefix.text ≡ prefix.text
+      → filed.route.prefix.text ≡ prefix.text → ((id : ℕ) → lookup (nat_cmp id) node ≡ with (finds was) filed id)
+      → Removed gone.route index mid → Added filed.route mid now → IsIndexed new now
+  indexed-over mid now gone filed there is same at_gone at_filed sets lost got =
+      let (less, still) = removed-from gone.route prefix.text index mid at_gone lost in
+      let (more, stays) = added-to filed.route prefix.text mid now at_filed got in
+      indexed-at old new index now prefix node indexed now-there only (λ other apart. stays other apart ∙ still other apart)
+        (ranked-over was node (ranks_at index prefix.text) (ranks_at mid prefix.text) (ranks_at now prefix.text) gone filed
+          (ranked-there old index prefix (Some was) indexed there) is same sets less more)
+
+  pub indexed-new : (now : Index) (filed : Filed) → or_empty (lookup (path_cmp prefix) old) ≡ was
+      → lookup (nat_cmp filed.route.id) was ≡ None → filed.route.prefix.text ≡ prefix.text
+      → ((id : ℕ) → lookup (nat_cmp id) node ≡ with (finds was) filed id) → Added filed.route index now → IsIndexed new now
+  indexed-new now filed there is at_filed sets got =
+      let (more, stays) = added-to filed.route prefix.text index now at_filed got in
+      indexed-at old new index now prefix node indexed now-there only stays
+        (ranked-new was node (ranks_at index prefix.text) (ranks_at now prefix.text) filed
+          (subst (λ (it : Node). AreRanked it (ranks_at index prefix.text)) there (indexed prefix)) is sets more)
+
+  pub indexed-less : (now : Index) (gone : Filed) → lookup (path_cmp prefix) old ≡ Some was
+      → lookup (nat_cmp gone.route.id) was ≡ Some gone → gone.route.prefix.text ≡ prefix.text
+      → ((id : ℕ) → lookup (nat_cmp id) node ≡ without (finds was) gone.route.id id) → Removed gone.route index now → IsIndexed new now
+  indexed-less now gone there is at_gone sets lost =
+      let (less, still) = removed-from gone.route prefix.text index now at_gone lost in
+      indexed-at old new index now prefix node indexed now-there only still
+        (ranked-less was node (ranks_at index prefix.text) (ranks_at now prefix.text) gone
+          (ranked-there old index prefix (Some was) indexed there) is sets less)
+
+pub indexed-forgot : (old new : Nodes) (index now : Index) (prefix : Path) → IsIndexed old index → lookup (path_cmp prefix) new ≡ None
+    → OnlyAt prefix.text old new → ranks_at now prefix.text ≡ no_ranks → IsElsewhere prefix.text index now → IsIndexed new now
+indexed-forgot old new index now prefix indexed gone only empty still =
+    indexed-at old new index now prefix [] indexed (ap or_empty gone) only still (subst (AreRanked []) (sym empty) ranked-none)

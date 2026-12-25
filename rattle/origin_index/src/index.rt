@@ -1,0 +1,108 @@
+//! The routes of each prefix by how they rank there, by the stream that they serve and by the relays that they lead through.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use kixel_net::{Identity, Path};
+use origin_route::rank::{Place, place};
+use origin_route::route::Route;
+
+use crate::posting::Posting;
+
+/// The routes of one prefix.
+#[derive(Drop)]
+pub struct Ranks {
+    /// Where each stands for the prefix itself, the best first.
+    pub places: BTreeSet<Place>,
+    pub streams: Posting<Identity>,
+    /// By each relay that a route crossed or that announced it.
+    pub links: Posting<u64>,
+}
+
+#[derive(Drop)]
+pub struct Index {
+    ranks: BTreeMap<Path, Ranks>,
+}
+
+impl Ranks {
+    fn new() -> Ranks
+        ensures { result ≡ specs.no_ranks }
+    {
+        Ranks { places: BTreeSet::new(), streams: Posting::new(), links: Posting::new() }
+    }
+
+    fn add(&mut self, route: &Route)
+        ensures { specs.IsAdded route.now self.old self.new }
+    {
+        self.places.insert(place(&route.prefix, route));
+        self.streams.add(route.says.identity.clone(), route.id);
+        self.links.add(route.says.via, route.id);
+        'hops: for hop in &route.says.hops {
+            self.links.add(*hop, route.id);
+        }
+    }
+
+    fn remove(&mut self, route: &Route)
+        ensures { specs.IsRemoved route.now self.old self.new }
+    {
+        self.places.remove(&place(&route.prefix, route));
+        self.streams.remove(&route.says.identity, route.id);
+        self.links.remove(&route.says.via, route.id);
+        'hops: for hop in &route.says.hops {
+            self.links.remove(hop, route.id);
+        }
+    }
+}
+
+impl Index {
+    pub fn new() -> Index
+        ensures { result.ranks ≡ [] }
+    {
+        Index { ranks: BTreeMap::new() }
+    }
+
+    /// The routes at this prefix.
+    pub fn at(&self, prefix: &str) -> Option<&Ranks>
+        ensures { specs.seen result ≡ specs.lookup (specs.looks_up prefix.now) self.now.ranks }
+    {
+        self.ranks.get(prefix)
+    }
+
+    /// Files a route at its prefix.
+    pub fn add(&mut self, route: &Route)
+        ensures {
+            specs.IsAdded route.now (specs.ranks_at self.old route.now.prefix.text) (specs.ranks_at self.new route.now.prefix.text)
+            × specs.IsElsewhere route.now.prefix.text self.old self.new
+        }
+    {
+        match self.ranks.get_mut(&route.prefix) {
+            Some(ranks) => ranks.add(route),
+            None => {
+                let mut ranks = Ranks::new();
+                ranks.add(route);
+                self.ranks.insert(route.prefix.clone(), ranks);
+            }
+        }
+    }
+
+    /// Takes out one that is as it was when it was filed.
+    pub fn remove(&mut self, route: &Route)
+        ensures {
+            specs.IsRemoved route.now (specs.ranks_at self.old route.now.prefix.text) (specs.ranks_at self.new route.now.prefix.text)
+            × specs.IsElsewhere route.now.prefix.text self.old self.new
+        }
+    {
+        if let Some(ranks) = self.ranks.get_mut(&route.prefix) {
+            ranks.remove(route);
+        }
+    }
+
+    /// The prefix has no routes any more.
+    pub fn forget(&mut self, prefix: &Path)
+        ensures {
+            (specs.ranks_at self.new prefix.now.text ≡ specs.no_ranks)
+            × specs.IsElsewhere prefix.now.text self.old self.new
+        }
+    {
+        self.ranks.remove(prefix);
+    }
+}

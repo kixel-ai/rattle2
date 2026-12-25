@@ -1,0 +1,98 @@
+-- What a change of a map or a set leaves in it.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use all_tied, by_bool, equals_itself, nat_total, text_total, then_total, tied, total_on
+from Rattle.core.specs.Traits.Cmp use Equal, IsTotalOrder, Ordering, and_then, is_eq, nat_cmp
+from Rattle.kixel_net.specs.Path use text_cmp, then_equal
+from Rattle.kixel_net.types use path-Path as Path
+from Rattle.origin_index.specs use Ids, IsAdded, IsElsewhere, IsPosted, IsRemoved, IsUnposted, is_posted, is_that, or_nobody, path_cmp
+from Rattle.origin_route.specs.Lemmas.Sets use same-lookup
+from Rattle.origin_route.specs.Route use looks_up
+from Rattle.std.specs.Collections.BTree use Alters, Ascends, BTreeMap, Lends, has, is_some, keyed, lookup
+from Rattle.std.specs.Lemmas.Ordered use lookup-altered
+from RattleGenerated.Prelude use None, Option, Some, length
+from RattleOwnership.References use MutValue
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub path-total : IsTotalOrder path_cmp
+path-total = then_total (total_on (λ (it : Path). it.text) text_total) all_tied
+
+-- A look-up by text is one by path.
+pub by-text : {V : Type 0} (key : Path) (list : List (Path × V)) → lookup (looks_up key.text) list ≡ lookup (path_cmp key) list
+by-text key list = ap (λ (query : Path → Ordering). lookup query list) (λ i it. then_equal (text_cmp key.text it.text) i)
+
+-- ---- Maps
+
+mod _ {K V : Type 0} {cmp : K → K → Ordering} (order : IsTotalOrder cmp) where
+  -- What each key has after a change at one of them.
+  pub changed : (key : K) (added : Option (K × V)) (value : Option V) (old new : BTreeMap K V)
+      → (lookup (cmp key) old ≡ None → added ≡ keyed key value) → Alters cmp old new (cmp key) added value
+      → (other : K) → lookup (cmp other) new ≡ cond (is_eq (cmp other key)) value (lookup (cmp other) old)
+  changed key added value old new fills alters other =
+      ap (lookup (cmp other)) alters.1 ∙ lookup-altered order key added value other old alters.0.0.ascends fills
+
+  pub lent : (key : K) (old new : BTreeMap K V) (it : MutValue V) → Lends cmp old new (cmp key) (Some it)
+      → (other : K) → lookup (cmp other) new ≡ cond (is_eq (cmp other key)) (Some it.new) (lookup (cmp other) old)
+  lent key old new it (is, alters) = changed key None (Some it.new) old new (λ none. absurd (grind only (is, none))) alters
+
+  pub at-itself : (key : K) (value found : Option V) → cond (is_eq (cmp key key)) value found ≡ value
+  at-itself key value found = ap (λ it. cond (is_eq it) value found) (equals_itself order key)
+
+  -- To take what isn't there changes nothing.
+  pub absent : (key : K) (list : BTreeMap K V) → lookup (cmp key) list ≡ None
+      → (other : K) → lookup (cmp other) list ≡ cond (is_eq (cmp other key)) None (lookup (cmp other) list)
+  absent key list none other = by_bool (is_eq (cmp other key))
+      (λ same. same-lookup order other key list (tied (cmp other key) same) ∙ none ∙ sym (ap (λ on. cond on None (lookup (cmp other) list)) same))
+      (λ apart. sym (ap (λ on. cond on None (lookup (cmp other) list)) apart))
+
+pub no-less : (on : Bool) → false ≡ (not on && false)
+no-less true = refl
+no-less false = refl
+
+mod _ {K : Type 0} {cmp : K → K → Ordering} (order : IsTotalOrder cmp) where
+  some-if : (on : Bool) (found : Option (Unit {0})) → is_some (cond on (Some tt) found) ≡ (on || is_some found)
+  some-if true _ = refl
+  some-if false _ = refl
+
+  none-if : (on : Bool) (found : Option (Unit {0})) → is_some (cond on None found) ≡ (not on && is_some found)
+  none-if true _ = refl
+  none-if false _ = refl
+
+  pub set-gets : (key : K) (old new : BTreeMap K (Unit {0})) → Alters cmp old new (cmp key) (Some (key, tt)) (Some tt)
+      → (other : K) → has (cmp other) new ≡ (is_eq (cmp other key) || has (cmp other) old)
+  set-gets key old new alters other =
+      ap is_some (changed order key (Some (key, tt)) (Some tt) old new (λ _. refl) alters other) ∙ some-if (is_eq (cmp other key)) (lookup (cmp other) old)
+
+  pub set-loses : (key : K) (old new : BTreeMap K (Unit {0})) → Alters cmp old new (cmp key) None None
+      → (other : K) → has (cmp other) new ≡ (not (is_eq (cmp other key)) && has (cmp other) old)
+  set-loses key old new alters other =
+      ap is_some (changed order key None None old new (λ _. refl) alters other) ∙ none-if (is_eq (cmp other key)) (lookup (cmp other) old)
+
+  -- ---- Ids by key
+
+  through : (on : Bool) (now : Option Ids) (found : Option Ids) → or_nobody (cond on now found) ≡ cond on (or_nobody now) (or_nobody found)
+  through true _ _ = refl
+  through false _ _ = refl
+
+  mod _ (change : Bool → Bool → Bool) (still : (it : Bool) → change false it ≡ it) where
+    pub posts : (key : K) (id : ℕ) (old new : BTreeMap K Ids) (now : Option Ids) (was : Ids)
+        → or_nobody (lookup (cmp key) old) ≡ was
+        → ((other : K) → lookup (cmp other) new ≡ cond (is_eq (cmp other key)) now (lookup (cmp other) old))
+        → ((it : ℕ) → has (nat_cmp it) (or_nobody now) ≡ change (is_eq (nat_cmp it id)) (has (nat_cmp it) was))
+        → (other : K) (it : ℕ) → is_posted cmp new other it ≡ change (is_that cmp key id other it) (is_posted cmp old other it)
+    posts key id old new now was is maps sets other it =
+        ap (λ found. has (nat_cmp it) (or_nobody found)) (maps other) ∙ by (is_eq (cmp other key)) refl
+      where
+        by : (on : Bool) → is_eq (cmp other key) ≡ on
+            → has (nat_cmp it) (or_nobody (cond on now (lookup (cmp other) old))) ≡ change (on && is_eq (nat_cmp it id)) (is_posted cmp old other it)
+        by true same =
+            sets it ∙ ap (λ (ids : Ids). change (is_eq (nat_cmp it id)) (has (nat_cmp it) ids))
+              (sym (ap or_nobody (same-lookup order other key old (tied (cmp other key) same)) ∙ is))
+        by false _ = sym (still (is_posted cmp old other it))
+
+-- No id is in an empty set, however it is kept.
+pub nobody : (ids : Ids) → length ids ≡ 0 → ids ≡ []
+nobody [] _ = refl
+nobody (_ ∷ _) is = absurd (grind only is)

@@ -1,0 +1,144 @@
+-- What the index has for a prefix after a change there.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Index ⦃this_target : ThisTarget⦄ where
+
+use Rattle.origin_index.crate.needs as needs
+from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total
+from Rattle.core.specs.Traits.Clone use Exact, IsEquality, Relation
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.kixel_net.contracts use identity-Identity-impl-Clone-members, path-Path-impl-Clone-members
+from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
+from Rattle.origin_index.specs use
+    IsAdded, IsElsewhere, IsPosted, IsRemoved, IsUnposted, is_linked, is_placed, is_posted, is_stream, is_that, is_through, no_ranks, or_no_ranks, own_place,
+    path_cmp, ranks_at
+from Rattle.origin_index.specs.Lemmas use absent, at-itself, by-text, changed, lent, no-less, path-total, set-gets, set-loses
+from Rattle.origin_index.types use index-Index as Index, index-Ranks as Ranks
+from Rattle.origin_route.specs.Lemmas.Best use place-total
+from Rattle.origin_route.specs.Pick use identity_cmp
+from Rattle.origin_route.specs.Rank use place_cmp
+from Rattle.origin_route.specs.Route use any_is
+from Rattle.origin_route.types use rank-Place as Place, route-Route as Route
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, Lends, has, is_some, lookup
+from RattleGenerated.Prelude use None, Option, Some, eqb, inl, inr, length, ℕ
+from RattleOwnership.References use MutValue
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, []
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+law : {A : Type 0} (R : Relation A) (exact : Exact R) → is_some exact ≡ true → IsEquality R
+law R None is = absurd (grind only is)
+law R (Some it) _ = it
+
+cloned-identity {𝓁} : (it clone : Identity) → (identity-Identity-impl-Clone-members {𝓁}).is_clone it clone → clone ≡ it
+cloned-identity it clone is = law (identity-Identity-impl-Clone-members {𝓁}).is_clone (identity-Identity-impl-Clone-members {𝓁}).exact refl it clone is
+
+cloned-path {𝓁} : (it clone : Path) → (path-Path-impl-Clone-members {𝓁}).is_clone it clone → clone ≡ it
+cloned-path it clone is = law (path-Path-impl-Clone-members {𝓁}).is_clone (path-Path-impl-Clone-members {𝓁}).exact refl it clone is
+
+-- ---- One prefix
+
+pub index-impl-Ranks-add-returns {𝓁} : needs.index-impl-Ranks-add-returns-goal {𝓁}
+index-impl-Ranks-add-returns known =
+    let route = known.args.route.now in
+    subst (IsAdded route known.args.self.old) (sym known.end-self) (
+      subst (λ (at : Place). (other : Place) → has (place_cmp other) known.borrow-insert.new ≡ (is_eq (place_cmp other at) || has (place_cmp other) known.args.self.old.places))
+        known.place.ensures.value
+        (set-gets place-total known.place.result known.args.self.old.places known.borrow-insert.new known.insert.ensures.value.1),
+      subst (λ (key : Identity). IsPosted identity_cmp key route.id known.args.self.old.streams.ids known.borrow-add.new.ids)
+        (cloned-identity {𝓁} route.says.identity known.clone.result known.clone.ensures.value) known.add.ensures.value,
+      λ relay id. let empty : known.hops.hops-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None.is) in
+        grind_qf only (known.hops.invariant relay id, empty))
+
+pub index-impl-Ranks-remove-returns {𝓁} : needs.index-impl-Ranks-remove-returns-goal {𝓁}
+index-impl-Ranks-remove-returns known =
+    let route = known.args.route.now in
+    subst (IsRemoved route known.args.self.old) (sym known.end-self) (
+      subst (λ (at : Place). (other : Place) → has (place_cmp other) known.borrow-remove.new ≡ (not (is_eq (place_cmp other at)) && has (place_cmp other) known.args.self.old.places))
+        known.place.ensures.value
+        (set-loses place-total known.place.result known.args.self.old.places known.borrow-remove.new known.remove.ensures.removes.1),
+      known.remove-2.ensures.value,
+      λ relay id. let empty : known.hops.hops-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None.is) in
+        grind_qf only (known.hops.invariant relay id, empty))
+
+-- ---- All of them
+
+here : (index : Index) (path : Path) → ranks_at index path.text ≡ or_no_ranks (lookup (path_cmp path) index.ranks)
+here index path = ap or_no_ranks (by-text path index.ranks)
+
+abbrev Maps : (path : Path) → Option Ranks → (old new : BTreeMap Path Ranks) → Type 0
+Maps path now old new = (other : Path) → lookup (path_cmp other) new ≡ cond (is_eq (path_cmp other path)) now (lookup (path_cmp other) old)
+
+now-has : (path : Path) (now : Option Ranks) (old new : Index) → Maps path now old.ranks new.ranks → ranks_at new path.text ≡ or_no_ranks now
+now-has path now old new maps = here new path ∙ ap or_no_ranks (maps path ∙ at-itself path-total path now (lookup (path_cmp path) old.ranks))
+
+elsewhere : (path : Path) (now : Option Ranks) (old new : Index) → Maps path now old.ranks new.ranks → IsElsewhere path.text old new
+elsewhere path now old new maps other apart = maps other ∙ ap (λ on. cond on now (lookup (path_cmp other) old.ranks)) apart
+
+none-removed : (route : Route) → IsRemoved route no_ranks no_ranks
+none-removed route = (
+    λ at. no-less (is_eq (place_cmp at (own_place route))),
+    λ identity id. no-less (is_that identity_cmp route.says.identity route.id identity id),
+    λ relay id. no-less (is_through relay route && is_eq (nat_cmp id route.id)))
+
+pub index-impl-Index-add-returns {𝓁} : needs.index-impl-Index-add-returns-goal {𝓁}
+index-impl-Index-add-returns known =
+    let route = known.args.route.now in
+    let old = known.args.self.old in
+    let mid = known.borrow-get_mut.new in
+    let from : ranks_at old route.prefix.text ≡ or_no_ranks (lookup (path_cmp route.prefix) old.ranks) = here old route.prefix in
+    subst (λ (new : Index). IsAdded route (ranks_at old route.prefix.text) (ranks_at new route.prefix.text) × IsElsewhere route.prefix.text old new)
+      (sym known.end-self) (elim known.match-get_mut.branch [
+        | inl way ↦
+            let lends = subst (Lends path_cmp old.ranks mid (path_cmp route.prefix)) way.in-Some.is known.get_mut.ensures.value in
+            let ranks = way.in-Some.field-0 in
+            let new : Index = record { ranks = known.match-get_mut.self-ranks } in
+            let maps = subst (Maps route.prefix (Some ranks.new) old.ranks) (sym way.self-ranks-is) (lent path-total route.prefix old.ranks mid ranks lends) in
+            (subst (λ (was : Ranks). IsAdded route was (ranks_at new route.prefix.text)) (sym (from ∙ ap or_no_ranks lends.0))
+                (subst (IsAdded route ranks.old) (sym (now-has route.prefix (Some ranks.new) old new maps)) way.add.ensures.value),
+              elsewhere route.prefix (Some ranks.new) old new maps)
+        | inr way ↦
+            let same = subst (Lends path_cmp old.ranks mid (path_cmp route.prefix)) way.in-None.is known.get_mut.ensures.value in
+            let ranks = way.borrow-add-in-None.new in
+            let new : Index = record { ranks = known.match-get_mut.self-ranks } in
+            let maps = subst (Maps route.prefix (Some ranks) old.ranks) (sym way.self-ranks-is)
+                  (subst (λ (from : BTreeMap Path Ranks). Maps route.prefix (Some ranks) from way.borrow-insert.new) same.1
+                    (subst (λ (key : Path). Maps key (Some ranks) mid way.borrow-insert.new) (cloned-path {𝓁} route.prefix way.clone.result way.clone.ensures.value)
+                      (changed path-total way.clone.result (Some (way.clone.result, ranks)) (Some ranks) mid way.borrow-insert.new (λ _. refl) way.insert.ensures.value.1))) in
+            (subst (λ (was : Ranks). IsAdded route was (ranks_at new route.prefix.text)) (way.new-ranks.ensures.value ∙ sym (from ∙ ap or_no_ranks same.0))
+                (subst (IsAdded route way.new-ranks.result) (sym (now-has route.prefix (Some ranks) old new maps)) way.add-in-None.ensures.value),
+              elsewhere route.prefix (Some ranks) old new maps)
+      ])
+
+pub index-impl-Index-remove-returns {𝓁} : needs.index-impl-Index-remove-returns-goal {𝓁}
+index-impl-Index-remove-returns known =
+    let route = known.args.route.now in
+    let old = known.args.self.old in
+    let mid = known.borrow-get_mut.new in
+    let new : Index = record { ranks = mid } in
+    let from : ranks_at old route.prefix.text ≡ or_no_ranks (lookup (path_cmp route.prefix) old.ranks) = here old route.prefix in
+    subst (λ (new : Index). IsRemoved route (ranks_at old route.prefix.text) (ranks_at new route.prefix.text) × IsElsewhere route.prefix.text old new)
+      (sym known.end-self) (elim known.after-match-get_mut.branch [
+        | inl way ↦
+            let lends = subst (Lends path_cmp old.ranks mid (path_cmp route.prefix)) way.in-Some.is known.get_mut.ensures.value in
+            let ranks = way.in-Some.field-0 in
+            let maps = lent path-total route.prefix old.ranks mid ranks lends in
+            (subst (λ (was : Ranks). IsRemoved route was (ranks_at new route.prefix.text)) (sym (from ∙ ap or_no_ranks lends.0))
+                (subst (IsRemoved route ranks.old) (sym (now-has route.prefix (Some ranks.new) old new maps)) way.remove.ensures.value),
+              elsewhere route.prefix (Some ranks.new) old new maps)
+        | inr way ↦
+            let same = subst (Lends path_cmp old.ranks mid (path_cmp route.prefix)) way.in-None.is known.get_mut.ensures.value in
+            let maps = subst (Maps route.prefix None old.ranks) (sym same.1) (absent path-total route.prefix old.ranks same.0) in
+            (subst (λ (was : Ranks). IsRemoved route was (ranks_at new route.prefix.text)) (sym (from ∙ ap or_no_ranks same.0))
+                (subst (IsRemoved route no_ranks) (sym (now-has route.prefix None old new maps)) (none-removed route)),
+              elsewhere route.prefix None old new maps)
+      ])
+
+pub index-impl-Index-forget-returns {𝓁} : needs.index-impl-Index-forget-returns-goal {𝓁}
+index-impl-Index-forget-returns known =
+    let path = known.args.prefix.now in
+    let old = known.args.self.old in
+    let new : Index = record { ranks = known.borrow-remove.new } in
+    let maps = changed path-total path None None old.ranks known.borrow-remove.new (λ _. refl) known.remove.ensures.removes.1 in
+    subst (λ (new : Index). (ranks_at new path.text ≡ no_ranks) × IsElsewhere path.text old new) (sym known.end-self)
+      (now-has path None old new maps, elsewhere path None old new maps)

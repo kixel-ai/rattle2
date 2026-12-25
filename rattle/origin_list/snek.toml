@@ -4,6 +4,7 @@ deps = [
   "kixel_net",
   "kixel_route",
   "origin_route",
+  "origin_index",
   "origin_table",
 ]
 

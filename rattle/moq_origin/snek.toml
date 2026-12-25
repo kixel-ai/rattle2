@@ -6,6 +6,7 @@ deps = [
   "front_track",
   "moq_front",
   "origin_route",
+  "origin_index",
   "origin_table",
   "origin_list",
   "origin_fronts",

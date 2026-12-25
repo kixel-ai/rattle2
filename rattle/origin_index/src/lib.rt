@@ -1,0 +1,9 @@
+//! An index of the routes of moq-net's origin, so that finding one costs nothing for the others that are filed beside it.
+//!
+//! `origin_table` keeps the routes, and changes this with them. It proves there that both say the same.
+
+#![total]
+#![never_panics]
+
+pub mod index;
+pub mod posting;

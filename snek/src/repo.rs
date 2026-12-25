@@ -434,10 +434,45 @@ impl Sources<'_> {
     /// The hashes of all that the MIR and the answers of this folder's program come from, for its `sources.sha256`. Last come
     /// the files of other repositories, if `manifest` has them.
     pub fn of(&mut self, manifest: &Manifest, folder: &str) -> Result<String> {
-        let chain = manifest.declared(folder).context("it has no snek.toml")?;
+        let declared = manifest.declared(folder).context("it has no snek.toml")?;
+        // A crate of another repository can use one that is ours or that `snek` brings.
+        let all = manifest.chain(folder).unwrap_or_default();
+        let chain: Vec<_> = (all.iter())
+            .filter(|it| declared.contains(it) || manifest.outside(it).is_none())
+            .cloned()
+            .collect();
+        let mut text = format!("{}  snek.toml\n", settings(manifest, &declared, folder));
+        for line in self.lines(manifest, &chain, folder)? {
+            text.push_str(&line);
+        }
+        // Git's names for them start with a commit and a colon, as no path in rattle/ does.
+        let outside = all.iter().filter_map(|it| manifest.outside(it));
+        let outside: BTreeMap<_, _> = outside.flat_map(|it| &it.files).collect();
+        for (file, digest) in outside {
+            text.push_str(&format!("{digest}  {file}\n"));
+        }
+        Ok(text)
+    }
+
+    /// The lines of a `sources.sha256` for this crate below a program, if it is one that `snek` can bring.
+    pub fn below(&mut self, manifest: &Manifest, folder: &str) -> Result<Vec<String>> {
+        let mut lines = self.lines(manifest, &[folder.to_owned()], "")?;
+        let own = format!("  {}/", self.repo.path(folder));
+        lines.retain(|it| it.contains(&own));
+        Ok(lines)
+    }
+
+    /// The lines for the files of these crates, of which the program is in `folder`, and for what prints it.
+    fn lines(
+        &mut self,
+        manifest: &Manifest,
+        chain: &[String],
+        folder: &str,
+    ) -> Result<Vec<String>> {
         // A crate inside of another one's folder is no part of it.
         let owner = |file: &str| {
-            let owners = manifest.crates().filter(|it| is_below(file, it));
+            let owners = manifest.crates().chain(bundle::CRATES);
+            let owners = owners.filter(|it| is_below(file, it));
             owners.max_by_key(|it| it.len())
         };
         for it in chain.iter().filter(|it| manifest.outside(it).is_none()) {
@@ -492,7 +527,7 @@ impl Sources<'_> {
         let own = self.files.iter().filter(|it| is_source(it));
         let brought = self.brought.keys().filter(|it| is_brought(it));
         let files: BTreeSet<_> = own.chain(brought).cloned().collect();
-        let mut text = format!("{}  snek.toml\n", settings(manifest, &chain, folder));
+        let mut lines = Vec::new();
         for file in files {
             let digest = match self.hashes.get(&file) {
                 Some(it) => *it,
@@ -502,16 +537,9 @@ impl Sources<'_> {
                     digest
                 }
             };
-            text.push_str(&format!("{digest}  {file}\n"));
+            lines.push(format!("{digest}  {file}\n"));
         }
-        // Git's names for them start with a commit and a colon, as no path in rattle/ does.
-        let all = manifest.chain(folder).unwrap_or_default();
-        let outside = all.iter().filter_map(|it| manifest.outside(it));
-        let outside: BTreeMap<_, _> = outside.flat_map(|it| &it.files).collect();
-        for (file, digest) in outside {
-            text.push_str(&format!("{digest}  {file}\n"));
-        }
-        Ok(text)
+        Ok(lines)
     }
 
     fn of_program(&self, folder: &str) -> Result<BTreeSet<String>> {

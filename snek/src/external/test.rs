@@ -336,6 +336,57 @@ fn crates_of_one_name_and_cycles_are_refused() {
 }
 
 /// Hosts that prove nothing look only at the commits, and get no repository.
+/// So that no repository has to copy `record`, or to pin ours for it.
+#[test]
+fn a_crate_elsewhere_can_use_what_snek_brings() {
+    let world = World::new();
+    let files = [
+        ("snek.toml", ""),
+        ("rattle/rbsp/snek.toml", "deps = [\"record\"]"),
+        ("rattle/rbsp/src/lib.rt", "// rbsp"),
+    ];
+    let codecs = world.commit("codecs", &files);
+    let repo = world.ours(&external("rbsp", CODECS, &codecs));
+    let sources = |manifest: &Manifest| repo.sources().unwrap().of(manifest, "p").unwrap();
+    let stale =
+        |manifest: &Manifest| is_stale(&repo, manifest, &mut repo.sources().unwrap(), "p").unwrap();
+    let file = repo.folder("p/mir").join(SOURCES_FILE);
+    let check = |line: &str| {
+        let (whole, _) = world.resolve(&repo).unwrap();
+        assert_eq!(whole.chain("p").unwrap(), ["record", "external/rbsp", "p"]);
+        let text = sources(&whole);
+        assert!(text.contains(line), "{text}");
+        write(&file, text.as_bytes()).unwrap();
+        // Also on a host that gets nothing of that repository.
+        assert!(!stale(&whole) && !stale(&repo.manifest().unwrap()));
+        // Of another `record`, or of a part of it.
+        let at = text.find("  rattle/record/").unwrap();
+        let other = format!("{}0{}", &text[..at - 1], &text[at..]);
+        let other = if other == text {
+            format!("{}1{}", &text[..at - 1], &text[at..])
+        } else {
+            other
+        };
+        let start = text[..at].rfind('\n').unwrap() + 1;
+        let end = at + text[at..].find('\n').unwrap() + 1;
+        let part = format!("{}{}", &text[..start], &text[end..]);
+        for old in [other, part] {
+            write(&file, old.as_bytes()).unwrap();
+            assert!(stale(&whole) && stale(&repo.manifest().unwrap()));
+        }
+    };
+    check("  rattle/record/src/calls.rt\n");
+
+    // Ours goes first, for both.
+    write(&repo.folder("record/snek.toml"), b"").unwrap();
+    write(&repo.folder("record/src/lib.rt"), b"// ours").unwrap();
+    write(&repo.folder("record/src/more.rt"), b"").unwrap();
+    check(&format!(
+        "{}  rattle/record/src/lib.rt\n",
+        Digest::of(b"// ours")
+    ));
+}
+
 #[test]
 fn mir_of_other_commits_is_stale_without_a_fetch() {
     let world = World::new();

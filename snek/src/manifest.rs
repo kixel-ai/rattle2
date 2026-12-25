@@ -124,7 +124,7 @@ impl External {
 pub struct Outside {
     /// Where it is from.
     pub from: External,
-    /// The names of the crates that it uses, which are all of other repositories too.
+    /// The names of the crates that it uses: of other repositories too, or ones that `snek` can bring, which it shares with ours.
     pub deps: Vec<String>,
     /// The hash of each file that decides its proof, by Git's name for that, such as `COMMIT:rattle/a/src/lib.rt`.
     pub files: BTreeMap<String, Digest>,
@@ -851,6 +851,7 @@ impl Manifest {
 
     /// Takes these crates of other repositories, by name, in place of those before.
     fn add(&mut self, outside: BTreeMap<String, Outside>) -> Result<(), Error> {
+        let names: BTreeSet<_> = outside.keys().cloned().collect();
         for (name, it) in outside {
             it.from.check(&name)?;
             if let Some(ours) = self.crates().find(|it| name_of(it) == name) {
@@ -861,7 +862,12 @@ impl Manifest {
                 return Err(Error::Clash(name, places));
             }
             let entry = Entry {
-                deps: it.deps.iter().map(|it| outside_folder(it)).collect(),
+                deps: (it.deps.iter())
+                    .map(|it| match names.contains(it) {
+                        true => outside_folder(it),
+                        false => it.clone(),
+                    })
+                    .collect(),
                 ..Entry::default()
             };
             let folder = outside_folder(&name);
@@ -872,8 +878,19 @@ impl Manifest {
     }
 
     /// Takes what the commits have of the crates of other repositories, by name: those of the root's `[external]`, and all that
-    /// they use.
-    pub fn resolve(mut self, outside: BTreeMap<String, Outside>) -> Result<Self, Error> {
+    /// they use. `brought` has those that `snek` brings for them, by their folders.
+    pub fn resolve(
+        mut self,
+        outside: BTreeMap<String, Outside>,
+        brought: Vec<(String, Entry)>,
+    ) -> Result<Self, Error> {
+        for (folder, entry) in brought {
+            if let Some(ours) = self.crates().find(|it| name_of(it) == name_of(&folder)) {
+                let places = [ours.to_owned(), folder.clone()];
+                return Err(Error::Same(name_of(&folder).to_owned(), places));
+            }
+            self.crates.insert(folder, entry);
+        }
         self.add(outside)?;
         self.is_resolved = true;
         self.check_uses()?;
@@ -1140,6 +1157,11 @@ impl Manifest {
             }
         }
         Ok(files)
+    }
+
+    /// What each crate's `snek.toml` says, by its folder.
+    pub fn entries(&self) -> impl Iterator<Item = (&String, &Entry)> {
+        self.crates.iter()
     }
 
     /// Whether only `snek` has the crate in this folder.

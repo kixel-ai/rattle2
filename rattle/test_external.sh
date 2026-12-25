@@ -64,7 +64,8 @@ pub fn beside(x: u32) -> u64
     test_low::low(x)
 }
 RATTLE
-crate "$codecs/rattle/test_double" 'deps = ["test_beside"]' lib.rt <<'RATTLE'
+# It also uses a crate that its repository lacks, as `snek` brings it.
+crate "$codecs/rattle/test_double" 'deps = ["record", "test_beside"]' lib.rt <<'RATTLE'
 #[total]
 pub fn double(x: u32) -> u64
     ensures { result ≡ 2 * x }
@@ -106,7 +107,7 @@ run() { "$snek" "$@" >"$work/log" 2>&1; }
 run prove --write || fail "a program that uses crates of two other repositories"
 says 'rattle/test_shipped: proven'
 for crate in test_double test_beside test_low; do says "external/$crate: proven"; done
-for name in "$good:rattle/test_double/src/lib.rt" "$good:rattle/test_beside/proofs/Lib.antt" "$good:snek.toml" "$base:rattle/test_low/snek.toml"; do
+for name in "$good:rattle/test_double/src/lib.rt" "$good:rattle/test_beside/proofs/Lib.antt" "$good:snek.toml" "$base:rattle/test_low/snek.toml" rattle/record/src/lib.rt; do
 	grep -qF "  $name" "$beside/sources.sha256" || fail "sources.sha256 lacks $name"
 done
 run prove --check || fail "--check of what --write wrote"

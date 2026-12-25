@@ -461,7 +461,7 @@ fn a_crate_of_another_repository_is_none_of_ours() {
     };
     let resolve = |all: Vec<_>| {
         let manifest = Manifest::new(root(), ours()).unwrap();
-        manifest.resolve(all.into_iter().collect())
+        manifest.resolve(all.into_iter().collect(), Vec::new())
     };
     let whole = resolve([outside("rbsp", &["bits"]), outside("bits", &[])].into()).unwrap();
     assert_eq!(

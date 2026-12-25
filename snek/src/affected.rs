@@ -1,5 +1,6 @@
 //! Which programs a changed crate leaves with the MIR of older sources, for `snek prove --write --affected`.
 
+use crate::bundle;
 use crate::external;
 use crate::mir;
 use crate::repo::{self, Repo, Sources};
@@ -26,7 +27,7 @@ pub fn is_stale(
     }
     // A host that proves nothing never gets the other repositories. Their commits decide what is in them, so it is enough that
     // the MIR is of those commits.
-    let (outside, here): (Vec<_>, Vec<_>) = was
+    let (outside, mut here): (Vec<_>, Vec<_>) = was
         .split_inclusive('\n')
         .partition(|it| external::is_outside(it));
     let chain = manifest.declared(folder).context("it is a crate")?;
@@ -39,6 +40,15 @@ pub fn is_stale(
         Some(_) => wanted.all(has),
         None => outside.is_empty(),
     };
+    // Nor does it know which of the crates that `snek` can bring they use, so it takes one that is there whole and as it is now.
+    for it in bundle::CRATES {
+        if !outside.is_empty() && !chain.iter().any(|own| own == it) {
+            let lines = sources.below(manifest, it)?;
+            if lines.iter().all(|line| here.contains(&line.as_str())) {
+                here.retain(|line| !lines.iter().any(|it| it == line));
+            }
+        }
+    }
     Ok(here.concat() != now || !is_whole)
 }
 

@@ -5,6 +5,7 @@
 //!
 //! Only what proves or prints a program needs them. What only builds from MIR that Git has the hash of never gets them.
 
+use crate::bundle;
 use crate::repo::{PARTS, crate_of, is_of_cargo, output};
 use crate::store::{Store, set_mode};
 use crate::upstream::{Blobs, git, listed};
@@ -266,15 +267,40 @@ pub fn resolve(
         all.crates.insert(outside_folder(&name), (place, from));
         found.insert(name, it);
     }
-    Ok((manifest.resolve(found)?, all))
+    let brought = brought(&manifest, &found)?;
+    Ok((manifest.resolve(found, brought)?, all))
 }
 
-/// What the commit has of a crate, and where the crates are that it uses.
+/// The crates that some of these use, and that neither their repositories nor ours have, but `snek`.
+fn brought(
+    manifest: &Manifest,
+    found: &BTreeMap<String, Outside>,
+) -> Result<Vec<(String, manifest::Entry)>> {
+    let mut entries: Vec<_> = manifest
+        .entries()
+        .map(|(folder, it)| (folder.clone(), it.clone()))
+        .collect();
+    let before = entries.len();
+    for (name, it) in found {
+        let deps = it.deps.iter().filter(|it| !found.contains_key(*it));
+        let entry = manifest::Entry {
+            deps: deps.cloned().collect(),
+            ..manifest::Entry::default()
+        };
+        entries.push((outside_folder(name), entry));
+    }
+    bundle::complete(manifest.root(), &mut entries)?;
+    let new = entries.into_iter().skip(before);
+    Ok(new.filter(|it| it.1.is_brought).collect())
+}
+
+/// What the commit has of a crate, and where the crates are that it uses, but for those that only `snek` has.
 fn outside(tree: &Tree, from: &External) -> Result<(Outside, Vec<(String, External)>)> {
     let own = format!("{}/snek.toml", from.path);
     let (entry, root): (Entry, Root) = (tree.toml(&own)?, tree.toml("snek.toml")?);
-    let mut deps = Vec::new();
+    let (mut deps, mut names) = (Vec::new(), Vec::new());
     for dep in &entry.deps {
+        names.push(name_of(dep).to_owned());
         let path = format!("{}/{dep}", root.crates_dir);
         let beside = External {
             path,
@@ -292,6 +318,7 @@ fn outside(tree: &Tree, from: &External) -> Result<(Outside, Vec<(String, Extern
                 );
                 it.clone()
             }
+            None if !is_beside && bundle::CRATES.contains(&dep.as_str()) => continue,
             None => {
                 ensure!(
                     is_beside,
@@ -315,7 +342,7 @@ fn outside(tree: &Tree, from: &External) -> Result<(Outside, Vec<(String, Extern
     }
     let it = Outside {
         from: from.clone(),
-        deps: deps.iter().map(|it| it.0.clone()).collect(),
+        deps: names,
         files,
     };
     Ok((it, deps))

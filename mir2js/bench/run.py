@@ -26,6 +26,11 @@ def run(*command, **options):
     return subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True, **options).stdout
 
 
+def write(crate):
+    """Its package beside those of the others. Each comes with the same shared one."""
+    run(str(REPO / "rattle/snek.sh"), "js", crate, "--out", str(OUT))
+
+
 def bundle(source, name):
     path = OUT / f"{name}.js"
     run("bun", "build", "--minify", "--format=esm", "--target=browser", f"--outfile={path}", str(source))
@@ -56,9 +61,9 @@ def size(path):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    # All go side by side, as a program that uses several has them. Each writes the same shared package.
+    # All go side by side, as a program that uses several has them.
     for crate in CRATES:
-        run(str(REPO / "rattle/snek.sh"), "js", crate, "--out", str(OUT))
+        write(crate)
     (OUT / "all.ts").write_text("".join(f'export * as {it} from "./{it}/index.ts";\n' for it in CRATES))
     ours = {it: bundle(OUT / it / "index.ts", it) for it in CRATES}
     moq = bundle(HERE / "moq.ts", "moq")

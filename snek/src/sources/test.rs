@@ -59,3 +59,49 @@ fn a_program_that_calls_foreign_code_has_to_name_it() {
     assert!(!lacks_image(&[program, library], false));
     assert!(!lacks_image(&[], false));
 }
+
+#[test]
+fn a_program_comes_from_what_can_change_it() {
+    let manifest = manifest(&[("a", ""), ("b", "deps = [\"a\"]")]);
+    let of_programs = BTreeMap::from([("a".to_owned(), BTreeSet::from(["src/m.rt".to_owned()]))]);
+    let program = |has_cases| Program {
+        folder: "b",
+        chain: &["a".to_owned(), "b".to_owned()],
+        has_cases,
+        of_programs: &of_programs,
+    };
+    let counts = |path: &str, has_cases| {
+        let listed = Listed::new(&manifest, path.to_owned());
+        program(has_cases).comes_from(&listed)
+    };
+    for path in [
+        "rattle/print.sh",
+        "rattle/mirtext/src/main.rt",
+        "rattle/a/src/lib.rt",
+        "rattle/a/proofs/Lib.antt",
+        "rattle/b/src/m.rt",
+        "rattle/b/cases.py",
+        "rattle/b/LICENSES",
+        "rattle/b/native/a.h",
+    ] {
+        assert!(counts(path, true), "{path}");
+    }
+    for path in [
+        "print.sh",
+        "rattle/print.sh2",
+        "rattle/a/src/m.rt",
+        "rattle/a/cases.py",
+        "rattle/b/api.json",
+        "rattle/b/bugs.py",
+        "rattle/b/snek.toml",
+        "rattle/b/LICENSE",
+        "rattle/b/imports.axioms",
+        "rattle/b/mir/interface.txt",
+        "rattle/b/src/README.md",
+        "rattle/b/native/a.c",
+        "rattle/c/src/lib.rt",
+    ] {
+        assert!(!counts(path, true), "{path}");
+    }
+    assert!(counts("rattle/cases.py", false) && !counts("rattle/cases.py", true));
+}

@@ -1,6 +1,7 @@
-//! Prints the MIR that `rattle verdict --mir` wrote, and cuts out the parts that Rattle's interpreter runs.
+//! Writes the MIR of `rattle verdict --mir` and a crate's public items as one package of JSON, and cuts out the parts that
+//! Rattle's interpreter runs.
 //!
-//! The text is for people and for `mir2rs`, which refuses what it has no rule for.
+//! No proof covers this. `rattle-ir/src/pkg.rs` reads a package for all translators, which refuse what they have no rule for.
 
 #![dialect(Rust)]
 #![targets("x86_64-linux")]
@@ -8,12 +9,15 @@
 mod checked;
 mod docs;
 mod interface;
+mod json;
 mod names;
 mod print;
-mod written;
+mod private;
+mod tree;
 
 use base::{IdVec, ItemId};
 use codegen::Unit;
+use crate::json::object;
 use limits::CompilationConfig;
 use mir_library::Bodies;
 use object::Rope;
@@ -24,9 +28,13 @@ use std::process::ExitCode;
 /// As in `compiler/cli/src/mir_file.rt`: the limits and `main`, then the crates and an optimizer's hints.
 type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
 
-/// `program` also prints what the functions call, and `slice` writes a function with that to OUTPUT, for `rattle/interpret`.
-const USAGE: &str = "usage: mirtext list FILE | (print | program) FILE FUNCTION... | slice FILE FUNCTION OUTPUT \
-    | interface CRATE ROOT EXPANSION INTERFACE [CRATE ROOT INTERFACE]... [-- FUNCTION...]";
+/// The one that `rattle-ir/src/pkg.rs` reads. Any change of what a package has needs another.
+const SCHEMA_VERSION: u32 = 1;
+
+/// `package` writes the functions and all that they call, with the public items of CRATE and what those need of the others.
+/// `program` leaves out the public items. `slice` writes a function and what it calls to OUTPUT, for `rattle/interpret`.
+const USAGE: &str = "usage: mirtext list FILE | program FILE FUNCTION... | slice FILE FUNCTION OUTPUT \
+    | package FILE CRATE ROOT EXPANSION INTERFACE [CRATE ROOT INTERFACE]... -- FUNCTION...";
 
 #[unconfined]
 fn main() -> ExitCode {
@@ -48,14 +56,6 @@ fn execute(words: &[String]) -> Result<String, String> {
     if words.len() < 2 {
         return Err(String::from(USAGE));
     }
-    if words[0] == "interface" {
-        let end = words.iter().position(|it| it == "--").unwrap_or(words.len());
-        let functions = words.get(end + 1..).unwrap_or(&[]);
-        return match end {
-            5.. if end % 3 == 2 => interface::print(&words[1], &words[2], &words[3], &words[4], &words[5..end], functions),
-            _ => Err(String::from(USAGE)),
-        };
-    }
     let path = &words[1];
     let bytes = fs::read(path).map_err(|error| format!("can't read {path}: {error}"))?;
     let Ok(file) = encoding::from_bytes::<MirFile>(&bytes) else {
@@ -69,9 +69,22 @@ fn execute(words: &[String]) -> Result<String, String> {
     };
 
     match (words[0].as_str(), words.len()) {
-        ("list", 2) => Ok(print::list(units)),
-        ("print", 3..) => print::items(units, &hints, &words[2..], false),
-        ("program", 3..) => print::items(units, &hints, &words[2..], true),
+        ("list", 2) => Ok(print::names(units)),
+        ("program", 3..) => write(vec![(String::from("program"), print::items(units, &hints, &words[2..])?)]),
+        ("package", _) => {
+            let end = words.iter().position(|it| it == "--").unwrap_or(0);
+            if end < 6 || end % 3 != 0 || end + 1 == words.len() {
+                return Err(String::from(USAGE));
+            }
+            let mut functions = words[end + 1..].to_vec();
+            let interface = interface::read(units, &words[2], &words[3], &words[4], &words[5], &words[6..end], &functions)?;
+            functions.extend(interface.destructors);
+            write(vec![
+                (String::from("interface"), interface.json),
+                (String::from("program"), print::items(units, &hints, &functions)?),
+                (String::from("targets"), interface.targets),
+            ])
+        }
         ("slice", 4) => {
             let slice = print::slice(units, &words[2])?;
             let to = &words[3];
@@ -80,4 +93,9 @@ fn execute(words: &[String]) -> Result<String, String> {
         }
         _ => Err(String::from(USAGE)),
     }
+}
+
+fn write(mut parts: Vec<(String, String)>) -> Result<String, String> {
+    parts.push((String::from("schema_version"), format!("{SCHEMA_VERSION}")));
+    Ok(format!("{}\n", object(&parts)?))
 }

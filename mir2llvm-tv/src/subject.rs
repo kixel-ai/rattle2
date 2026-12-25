@@ -3,12 +3,14 @@
 use crate::llvm;
 use crate::module::{Module, Report};
 use mir2llvm::{Facts, Options, Request, Target};
-use rattle_ir::interface::{self, Interface};
+use rattle_ir::interface::Interface;
+use rattle_ir::pkg::Package;
+use rattle_ir::syntax::Program;
 use rattle_ir::types::Types;
 use std::path::Path;
 
 pub struct Subject {
-    mir: String,
+    program: Program,
     interface: Option<Interface>,
     stand_ins: Vec<String>,
     exports: Vec<String>,
@@ -28,15 +30,16 @@ impl Subject {
             .filter_map(|it| Some(it.as_str()?.to_string()))
             .collect();
         let stand_ins = rs.get("stand-ins").and_then(|it| it.as_table());
-        let first = exports.first().and_then(|it| it.split("::").next());
-        let name = first.ok_or("the crate exports nothing")?;
-        let interface = interface::parse(name, &rattle_ir::proof::interface(folder)?)?;
+        if exports.is_empty() {
+            return Err("the crate exports nothing".into());
+        }
+        let Package { program, interface } = rattle_ir::proof::package(folder)?;
         for it in untranslated {
             let index = exports.iter().position(|own| own == it);
             exports.remove(index.ok_or_else(|| format!("{it} isn't an export"))?);
         }
         let own = Subject {
-            mir: rattle_ir::proof::mir(folder)?,
+            program,
             interface: Some(interface),
             stand_ins: stand_ins
                 .into_iter()
@@ -57,8 +60,9 @@ impl Subject {
 
     /// Takes the MIR of a file.
     pub fn of_file(path: &Path, exports: Vec<String>) -> Result<Subject, String> {
+        let mir = std::fs::read_to_string(path).map_err(|it| format!("{path:?}: {it}"))?;
         Ok(Subject {
-            mir: std::fs::read_to_string(path).map_err(|it| format!("{path:?}: {it}"))?,
+            program: rattle_ir::parse::parse(&mir)?,
             interface: None,
             stand_ins: Vec::new(),
             exports,
@@ -78,7 +82,7 @@ impl Subject {
             facts: Facts::ALL,
             ..Options::default()
         };
-        mir2llvm::translate(&self.mir, &request, &options)
+        mir2llvm::translate(&self.program, &request, &options)
     }
 
     /// Translates it, and goes through all of both.
@@ -88,14 +92,13 @@ impl Subject {
             let wrong: Vec<&String> = self.exports.iter().filter(is_wrong).collect();
             format!("{why}\nthese exports have no translation: {wrong:?}")
         })?;
-        walk(&self.mir, &module, &self.exports)
+        walk(&self.program, &module, &self.exports)
     }
 }
 
 /// Goes through all of a module and the MIR that it should be. What it reports is only true once [`settle`](crate::verdict::settle)
 /// has every goal proved.
-pub fn walk(mir: &str, module: &str, exports: &[String]) -> Result<Vec<Report>, String> {
+pub fn walk(program: &Program, module: &str, exports: &[String]) -> Result<Vec<Report>, String> {
     let module = llvm::parse(module)?;
-    let program = rattle_ir::parse::parse(mir)?;
-    Ok(Module::new(Types::new(&program), &module).check(exports))
+    Ok(Module::new(Types::new(program), &module).check(exports))
 }

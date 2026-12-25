@@ -5,6 +5,7 @@ pub fn refused_by(language: &str) -> &'static [&'static str] {
     match language {
         // Each takes a callback.
         "go" => &[
+            "boundary::asked",
             "boundary::count_if",
             "boundary::chosen",
             "boundary::piped",
@@ -12,6 +13,7 @@ pub fn refused_by(language: &str) -> &'static [&'static str] {
         ],
         // Two change a plain value in place, and one has a `Result` in an `Option`.
         "python" => &[
+            "boundary::asked",
             "boundary::count_if",
             "boundary::chosen",
             "boundary::piped",

@@ -15,6 +15,7 @@ exports = ["wide::floats", "wide::signed", "wide::unsigned"]
 
 ["rattle/boundary"]
 untranslated = [
+  "boundary::aliases::asked",
   "boundary::count_if",
   "boundary::remaining",
   "boundary::remaining_cases",

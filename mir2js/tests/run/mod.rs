@@ -57,8 +57,7 @@ pub fn library_without_exports() -> Source {
     let all = library();
     Source {
         name: all.name.clone(),
-        mir: all.mir.clone(),
-        interface: all.interface.clone(),
+        package: all.package.clone(),
         exports: Exports::default(),
     }
 }
@@ -150,6 +149,17 @@ pub fn cases(name: &str, own: &Source) -> Vec<String> {
             "spike::sum" => cases.push("sum=sum_of".to_string()),
             // The interpreter's own way to `comb`, which isn't exported.
             "comb::cases::comb_cases" => {}
+            // These are refused, so a script calls what they call.
+            "moq_msf::tracks_cases" | "moq_msf::values_cases" => {
+                cases.push(format!("{last}=msf.mjs"));
+            }
+            // These aren't, but don't call every export themselves.
+            "moq_msf::inits_cases" => {
+                cases.extend([format!("{last}={last}"), format!("{last}=msf.mjs")]);
+            }
+            "moq_json::frames_cases" => {
+                cases.extend([format!("{last}={last}"), format!("{last}=json.mjs")]);
+            }
             _ if own.exports.plain.contains(&path) => cases.push(format!("{last}={last}")),
             _ => assert!(
                 own.exports.refused.contains(&path),

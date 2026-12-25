@@ -13,8 +13,8 @@ use alloc::{format, vec};
 #[cfg(test)]
 mod test;
 
-/// These have tests that no generated crate is in, which `quest.toml` runs by themselves. `record`, its `marks` and `ffi-replay` have none.
-pub const TOOLS: [&str; 17] = [
+/// These have tests that no generated crate is in, which `quest.toml` runs by themselves. `record`, its `marks`, `ffi-replay` and `rattle-fixtures` have none.
+pub const TOOLS: [&str; 18] = [
     "ffi-replay",
     "marks",
     "migrate",
@@ -24,6 +24,7 @@ pub const TOOLS: [&str; 17] = [
     "mir2rs",
     "mir2wasmgc",
     "parity",
+    "rattle-fixtures",
     "rattle-ir",
     "rattle-native",
     "record",

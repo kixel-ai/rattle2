@@ -1,0 +1,99 @@
+//! How many handles lead to a block. A node counts them under its lock, so a handle needs no counter of its own.
+
+ghost { from Rattle.ffi_runtime.specs.Owners use Begins, IsNobody, name_of };
+
+use crate::life::{Idle, Life, Piece, Vacant};
+
+pub enum By {
+    Nobody(Vacant),
+    /// Each owner has a piece of the block's lifetime.
+    Several { count: u64, life: Life },
+}
+
+/// Once the count is the highest one it stays so, and then the block is never freed. No use is refused for it.
+pub struct Owners {
+    by: By,
+    ghost fits: { specs.owners.IsCount by },
+}
+
+/// Whether a block may have the node.
+pub enum Begun {
+    /// Another one has it.
+    Full(Owners, Idle),
+    Goes(Owners, Piece),
+}
+
+impl Owners {
+    #[inline]
+    #[total]
+    pub fn new() -> Owners
+        ensures { IsNobody result }
+    {
+        Owners { by: By::Nobody(Vacant::new()) }
+    }
+
+    /// The first owner of a block, whose lifetime this is.
+    #[inline]
+    #[total]
+    pub fn begin(self, idle: Idle) -> Begun
+        ensures { Begins self idle result }
+    {
+        let Owners { by } = self;
+        match by {
+            By::Nobody(name) => {
+                let (life, piece) = Life::new(name, idle).split();
+                Begun::Goes(Owners { by: By::Several { count: 1, life } }, piece)
+            }
+            By::Several { count, life } => Begun::Full(Owners { by: By::Several { count, life } }, idle),
+        }
+    }
+
+    /// One more, for whoever has one.
+    #[inline]
+    #[total]
+    pub fn more(self, piece: &Piece) -> (Owners, Piece)
+        requires { piece.now.name ≡ name_of self }
+        ensures same { name_of result.0 ≡ name_of self }
+        ensures piece { result.1 ≡ piece.now }
+    {
+        let Owners { by } = self;
+        match by {
+            By::Nobody(name) => {
+                name.beside(piece);
+                unreachable!()
+            }
+            By::Several { count, life } => {
+                let (life, piece) = life.agrees(piece).split();
+                (Owners { by: By::Several { count: count.saturating_add(1), life } }, piece)
+            }
+        }
+    }
+
+    /// One less. The last one gets the block's lifetime back.
+    #[inline]
+    #[total]
+    pub fn less(self, piece: Piece) -> (Owners, Option<Idle>)
+        requires { piece.name ≡ name_of self }
+        ensures same { name_of result.0 ≡ name_of self }
+        ensures last { (idle : _) → result.1 ≡ Some idle → (idle ≡ piece.atom) × IsNobody result.0 }
+    {
+        let Owners { by } = self;
+        match by {
+            By::Nobody(name) => {
+                name.without(piece);
+                unreachable!()
+            }
+            By::Several { count, life } => {
+                let life = life.join(piece);
+                if count == u64::MAX {
+                    return (Owners { by: By::Several { count, life } }, None);
+                }
+                if count == 1 {
+                    let (name, idle) = life.rest();
+                    return (Owners { by: By::Nobody(name) }, Some(idle));
+                }
+                (Owners { by: By::Several { count: count - 1, life } }, None)
+            }
+        }
+    }
+}

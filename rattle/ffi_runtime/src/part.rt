@@ -9,7 +9,7 @@ use std::marker::{Owns, PhantomData};
 
 /// Anyone may have a copy, for any time, but it takes a `Piece` of its lifetime to read it. The `&` in it lasts no longer than
 /// that lifetime, whatever its type says.
-pub struct Part<U: 'static>(&'static [U], PhantomData<*mut U>);
+pub struct Part<U: 'static>(pub(crate) &'static [U], pub(crate) PhantomData<*mut U>);
 
 unsafe impl<U: 'static> Owns for Part<U> {
     ghost Value = { specs.kept.Term (List U) };

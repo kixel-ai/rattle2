@@ -94,7 +94,7 @@ fn write(folder: &Path, name: &str, text: &str) {
 fn hashes(program: char, sources: char) -> String {
     let hash = |it: char| it.to_string().repeat(64);
     format!(
-        "{}  program.mir\n{}  calls.txt\n{}  sources.sha256\n",
+        "{}  rpkg.json\n{}  calls.txt\n{}  sources.sha256\n",
         hash(program),
         hash('c'),
         hash(sources)
@@ -106,7 +106,7 @@ fn the_store_gives_back_what_was_written_and_only_for_that_proof() {
     let folder = tempfile::tempdir().expect("a folder");
     let folder = folder.path();
     std::fs::create_dir(folder.join("mir")).expect("the folder is ours");
-    write(folder, "mir/program.sha256", &hashes('a', 'b'));
+    write(folder, "mir/rpkg.sha256", &hashes('a', 'b'));
     let refused = |help: &str| {
         let error = Lines::read_from(folder, folder).expect_err(help);
         assert!(error.contains(help), "{error}");
@@ -128,10 +128,10 @@ fn the_store_gives_back_what_was_written_and_only_for_that_proof() {
 
     // A comment changes no MIR, and moves the lines below it.
     for (program, sources) in [('a', 'd'), ('d', 'b')] {
-        write(folder, "mir/program.sha256", &hashes(program, sources));
+        write(folder, "mir/rpkg.sha256", &hashes(program, sources));
         refused("just lines");
     }
-    write(folder, "mir/program.sha256", &hashes('a', 'b'));
+    write(folder, "mir/rpkg.sha256", &hashes('a', 'b'));
     let file = hash_file(folder, &hash).expect("it has both hashes");
     for cut in [&file[..file.len() - 1], &hash, ""] {
         write(folder, LINES, cut);

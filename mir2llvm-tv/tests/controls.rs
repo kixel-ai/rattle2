@@ -2,11 +2,17 @@
 //! `mir2llvm` writes for it, with one thing wrong in that text. The solvers have to give numbers for which it goes wrong.
 
 use mir2llvm::{Facts, Options, Request, Target};
-use mir2llvm_tv::subject::walk;
+use mir2llvm_tv::module::Report;
+use mir2llvm_tv::subject;
 use mir2llvm_tv::verdict::{Kind, Verdict, settle};
+use rattle_ir::parse::parse;
+
+fn walk(mir: &str, module: &str) -> Result<Vec<Report>, String> {
+    subject::walk(&parse(mir)?, module, &["t::f".to_string()])
+}
 
 fn verdicts(mir: &str, module: &str) -> Vec<Verdict> {
-    let reports = walk(mir, module, &["t::f".to_string()]).expect("both have rules");
+    let reports = walk(mir, module).expect("both have rules");
     let (mut all, _) = settle(&[reports], 20).expect("the solvers answer");
     all.remove(0)
 }
@@ -21,7 +27,8 @@ fn translate(mir: &str) -> String {
         facts: Facts::ALL,
         ..Options::default()
     };
-    mir2llvm::translate(mir, &request, &options).expect("it has a translation")
+    mir2llvm::translate(&parse(mir).expect("it is MIR"), &request, &options)
+        .expect("it has a translation")
 }
 
 /// Checks that the module is fine, and that it isn't once this text is another. `goal` is what no longer holds.
@@ -271,13 +278,13 @@ fn what_has_no_rule() {
         "fn t::f(_0: u32, _1: u32) -> u32 { let _2: u32 _2 = add.wrapping u32 _0, _1 return _2 }";
     let module = translate(mir);
     let odd = module.replace("add i32", "frobnicate i32");
-    let why = walk(mir, &odd, &["t::f".to_string()]).expect_err("nobody knows it");
+    let why = walk(mir, &odd).expect_err("nobody knows it");
     assert!(why.contains("`frobnicate`"), "{why}");
     let odd = module.replace(
         "  %v1 = call fastcc",
         "  %v0 = alloca i32, align 4\n  %v1 = tail call fastcc",
     );
-    let why = walk(mir, &odd, &["t::f".to_string()]).expect_err("the callee may touch it");
+    let why = walk(mir, &odd).expect_err("the callee may touch it");
     assert!(why.contains("`tail`"), "{why}");
     // Two pointers may be apart in each round, and not in two of them.
     let odd = translate(LOOP).replace("@f0.f(ptr %a0) #0 {", "@f0.f(ptr noalias %a0) #0 {");

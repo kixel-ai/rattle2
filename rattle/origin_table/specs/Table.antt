@@ -1,6 +1,6 @@
 -- Which routes the table has where.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
 from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, is_eq, nat_cmp
 from Rattle.kixel_net.specs.Path use heads, text_cmp
 from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
@@ -168,6 +168,24 @@ Retracts id old new None = filed_as old id ≡ None
 Retracts id old new (Some gone) =
     (route_of (filed_as old id) ≡ Some gone) × (lookup (nat_cmp id) new.prefixes ≡ None) × (filed_at new.nodes gone.prefix.text id ≡ None)
       × ((other : ℕ) → is_eq (nat_cmp other id) ≡ false → IsFlagged (filed_at old.nodes gone.prefix.text other) (filed_at new.nodes gone.prefix.text other))
+
+-- ---- What relays took back
+
+abbrev pub hops_in : List (RefValue Route) → ℕ
+hops_in [] = 0
+hops_in (first ∷ rest) = length first.now.says.hops + hops_in rest
+
+-- The relays that took a prefix back.
+abbrev pub kept_at : Table → (text : List ℕ) → Option (BTreeMap ℕ (Unit {0}))
+kept_at table text = lookup (looks_up text) table.withdrawn
+
+-- If it keeps any there, they are no more than the hops of the routes there. So it keeps none for a prefix without routes.
+abbrev pub IsFew : (here : List (RefValue Route)) → Option (BTreeMap ℕ (Unit {0})) → Type 0
+IsFew _ None = Unit {0}
+IsFew here (Some peers) = (1 ≤ length peers) × (length peers ≤ hops_in here)
+
+abbrev pub IsPruned : Table → Type 0
+IsPruned table = (path : Path) → IsFew (at table.nodes path.text) (kept_at table path.text)
 
 -- ---- What judges found
 

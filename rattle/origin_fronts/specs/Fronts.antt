@@ -13,7 +13,7 @@ from Rattle.origin_route.specs.Pick use is_same_identity
 from Rattle.origin_route.specs.Rank use is_claim
 from Rattle.origin_route.specs.Route use stands, tier
 from Rattle.origin_route.types use Any, Broadcast, Handler, Local, Nobody as NoServer, Peer, Session, Upstream, route-Horizon as Horizon, route-Link as Link, route-Route as Route
-from Rattle.origin_table.specs.Table use best_at, best_of_at, covers, filed_as, is_hidden_from, path_cmp, route_of
+from Rattle.origin_table.specs.Table use best_at, best_of_at, covering, covers, filed_as, is_hidden_from, path_cmp, route_of
 from Rattle.origin_table.types use table-Table as Table
 from Rattle.std.specs.Collections.BTree use Ascends, BTreeMap, Each, has, keys, lookup
 from RattleGenerated.Prelude use None, Option, Some, length
@@ -277,6 +277,13 @@ run_after entry best = elim entry.resolved [ Some _ ↦ entry.run | None ↦ eli
 abbrev pub IsRead : Table → Set → (old new : Entry) → Type 0
 IsRead table excluded old new =
     (new.key ≡ old.key) × (new.resolved ≡ old.resolved) × (new.run ≡ run_after old (pick_for table old excluded))
+
+-- It has heard of no other routes than before, or of no more than cover its path.
+abbrev pub HearsNone : (old new : Entry) → Type 0
+HearsNone old new = new.others ≡ old.others
+
+abbrev pub HearsFew : Table → (old new : Entry) → Type 0
+HearsFew table old new = HearsNone old new ⊎ (length new.others ≤ length (covering table.nodes old.key.path.text))
 
 -- The stream that it serves once it was served from a route that had this run, or from none.
 abbrev pub resolved_by : Option Run → Option Identity → Option Identity

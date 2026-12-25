@@ -7,9 +7,9 @@ from Rattle.core.specs.Traits.Iterator.Counted use IsExact
 from Rattle.kixel_route.specs.Prefix use nows, scan_below
 from Rattle.origin_fronts.crate.given use fronts-impl-Fronts-changed-given, fronts-look-given
 from Rattle.origin_fronts.specs.Fronts use all_ids, gone_of, or_empty, under_ids
-from Rattle.origin_table.specs.Table use path_cmp
+from Rattle.origin_table.specs.Table use covering, path_cmp
 from Rattle.std.specs.Collections.BTree use keys, lookup
-from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
 
 abbrev pub fronts-look {𝓁} : fronts-look-given {𝓁, _}
 fronts-look = record {
@@ -17,7 +17,7 @@ fronts-look = record {
     IsExact now.excluded-iterator
     × (now.gone ++ gone_of now.args.table.now now.args.entry.old.key.path.text now.excluded-iterator.left
       ≡ gone_of now.args.table.now now.args.entry.old.key.path.text (keys now.args.excluded.now));
-  others-then-not-is_minted = λ _. Unit {0};
+  others-then-not-is_minted = λ now. length now.found + length now.others-iterator ≤ length (covering now.args.table.now.nodes now.args.entry.old.key.path.text);
 }
 
 abbrev pub fronts-impl-Fronts-changed {𝓁} : fronts-impl-Fronts-changed-given {𝓁, _}

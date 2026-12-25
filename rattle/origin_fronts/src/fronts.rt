@@ -195,6 +195,7 @@ fn look(table: &Table, entry: &mut Entry, has_standby: bool, excluded: &BTreeSet
     ensures hears { specs.Hears table.now excluded.now entry.old (Some result) }
     ensures keeps { entry.new.key ≡ entry.old.key }
     ensures runs { specs.IsRead table.now excluded.now entry.old entry.new }
+    ensures few { specs.HearsFew table.now entry.old entry.new }
 {
     let path = &entry.key.path;
     let mut gone = Vec::new();
@@ -252,6 +253,7 @@ fn look(table: &Table, entry: &mut Entry, has_standby: bool, excluded: &BTreeSet
 fn turn(entry: &mut Entry, asked: Option<Run>)
     ensures { entry.new.key ≡ entry.old.key }
     ensures runs { specs.IsTurned asked entry.old entry.new }
+    ensures others { entry.new.others ≡ entry.old.others }
 {
     let Some(Run { identity, epoch }) = asked else {
         if entry.resolved.is_some() {
@@ -279,6 +281,10 @@ impl Fronts {
         self.entries.len()
     }
 
+    pub fn has_standby(&self) -> bool {
+        self.bounds.has_standby
+    }
+
     /// What a front is for.
     pub fn key(&self, id: u64) -> Option<&Key> {
         Some(&self.entries.get(&id)?.key)
@@ -298,6 +304,11 @@ impl Fronts {
             Some(identity) => Some(identity),
             None => None,
         }
+    }
+
+    /// The other routes of its stream that it heard of last.
+    pub fn others(&self, id: u64) -> Option<&[Candidate]> {
+        Some(&self.entries.get(&id)?.others)
     }
 
     /// Somebody asks for a path. They get the front that serves just what they want, or a new one if a route does.
@@ -373,6 +384,7 @@ impl Fronts {
     /// What the table has for a front whose sources have closed on these routes.
     pub fn read(&mut self, table: &Table, id: u64, excluded: &BTreeSet<u64>) -> Option<Found>
         ensures { specs.Reads table.now id excluded.now self.old self.new result }
+        ensures few { specs.Becomes id self.old.entries self.new.entries (specs.HearsFew table.now) }
         ensures alone { specs.OnlyFront id self.old.entries self.new.entries }
     {
         let entry = self.entries.get_mut(&id)?;
@@ -456,6 +468,7 @@ impl Fronts {
     /// nobody joins it between two.
     pub fn serves(&mut self, id: u64, asked: Option<Run>)
         ensures { specs.Turns id asked self.old.entries self.new.entries }
+        ensures others { specs.Becomes id self.old.entries self.new.entries specs.HearsNone }
         ensures alone { specs.OnlyFront id self.old.entries self.new.entries }
     {
         if let Some(entry) = self.entries.get_mut(&id) {

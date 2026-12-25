@@ -588,13 +588,19 @@ impl Runner {
                 state,
             } = &self.fronts[index];
             let run = |it: &Incarnation| format!("{} epoch {} ", it.0.as_str(), it.1);
-            let now = match &*request.read() {
-                _ if broadcast.is_closed() => "over ".to_string(),
+            let is_over = broadcast.is_closed();
+            let mut now = match &*request.read() {
+                _ if is_over => "over ".to_string(),
                 PendingFront::Selected(it) => format!("waits {}", run(it)),
                 PendingFront::Serving(it) => format!("serves {}", run(it)),
                 PendingFront::Detached(it) => format!("idles {} ", it.0.as_str()),
                 PendingFront::Failed { .. } => "failed ".to_string(),
             };
+            if !is_over {
+                for route in fronts_twin::heard(request) {
+                    now += &format!("other {route} ");
+                }
+            }
             if now != *state {
                 self.put("front", index as u64);
                 self.text += &now;
@@ -791,6 +797,7 @@ pub fn real(script: &[u8], is_beside: bool) -> String {
     IS_ON.set(is_beside);
     crate::model::front_parity::set_beside(is_beside);
     IS_MIGRATING.set(false);
+    fronts_twin::HEARD.set(Some(Vec::new()));
     let tokens = crate::auth::Handle::new();
     let tokens: Vec<_> = (0..6u8)
         .map(|it| tokens.add(vec![it]).expect("a token"))
@@ -804,6 +811,7 @@ pub fn real(script: &[u8], is_beside: bool) -> String {
         runner.step(&mut bytes);
         runner.text.push('\n');
     }
+    fronts_twin::HEARD.set(None);
     runner.text
 }
 

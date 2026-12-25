@@ -12,9 +12,9 @@ How a reader goes on when its route changes or a session reconnects is one prove
 
    | Claims | 1 | 100 | 1,000 |
    |---|---|---|---|
-   | At the path, ours | 2,112 | 48,971 | 442,808 |
+   | At the path, ours | 2,139 | 48,923 | 442,833 |
    | moq's | 2,576 | 2,728 | 2,798 |
-   | Above the path, ours | 2,481 | 51,301 | 463,119 |
+   | Above the path, ours | 2,509 | 51,252 | 463,144 |
    | moq's | 3,940 | 92,210 | 894,579 |
    | moq's, if a listing has the path as its root | 4,396 | 7,089 | 32,421 |
 

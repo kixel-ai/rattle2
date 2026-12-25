@@ -9,19 +9,24 @@ from Rattle.origin_table.crate.needs use
     table-impl-Table-take_at-invariant_of-self-in_err-filed-goal, table-impl-Table-take_at-returns-goal,
     table-impl-Table-take_at-returns-in_err-filed-goal, verdicts-impl-Verdicts-put-returns-goal
 from Rattle.origin_table.specs.Lemmas.Filed use
-    altered-none, altered-same, each-lookup, node-gets, node-is, node-loses, nodes-get, nodes-lent, nodes-lose, only-altered, only-lent, only-none, only-then, same-id
+    altered-none, altered-same, each-lookup, node-gets, node-is, node-loses, nodes-get, nodes-lent, nodes-lose, by-text, only-altered, only-lent, only-none, only-then, same-id
 from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.origin_table.specs.Lemmas.Counts use gained
+from Rattle.origin_table.specs.Lemmas.Few use Both, both-same, both-then, few-still, only-fewer, only-lends
 from Rattle.origin_table.specs.Lemmas.Sets use
     NodeSets, filed-there, flags-none, flags-same, flags-sets, flags-then, gone-then, node-sets, none-there, path-lent, path-now, sets-by, sets-emptied, sets-same, sets-then
-from Rattle.origin_table.specs.Table use IsFiled, IsKept, IsNode, IsRight, Node, Nodes, OnlyAt, IsFlagged, OnlyFlags, Sets, Takes, filed_again, filed_as, filed_at, filed_hidden, or_empty, path_cmp, route_of
+from Rattle.origin_table.specs.Table use IsFew, IsPruned, at, hops_in, kept_at, covering, open_at, IsFiled, IsKept, IsNode, IsRight, Node, Nodes, OnlyAt, IsFlagged, OnlyFlags, Sets, Takes, filed_again, filed_as, filed_at, filed_hidden, or_empty, path_cmp, route_of
 from Rattle.std.specs.Collections.BTree use Alters, Lends, altered, is_some, lookup
 from Rattle.core.specs.Traits.Clone use Exact, IsEquality, Relation
 from Rattle.kixel_net.types use path-Path as Path
 from Rattle.origin_route.contracts use route-Route-impl-Clone-members
+from Rattle.origin_route.specs.Pick use is_of, is_open
+from Rattle.origin_route.specs.Route use looks_up
 from Rattle.origin_route.types use route-Route as Route
 from Rattle.origin_table.types use table-Filed as Filed, table-Table as Table
 from std.Bool use Bool, false, not, true
-from RattleGenerated.Prelude use List, None, Option, Some, [], length, ℕ, inl, inr, refl, ◌≡◌
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, ℕ, inl, inr, refl, ◌+◌, ◌≡◌, ◌≤◌
+from RattleOwnership.References use RefValue
 from std.Path use ap, subst, sym, ◌∙◌
 
 pub verdicts-impl-Verdicts-put-returns {𝓁} : verdicts-impl-Verdicts-put-returns-goal {𝓁}
@@ -245,27 +250,28 @@ table-impl-Table-withdraw-returns-clause-hides known =
             ]) known.in_ok-prefix.is known.take-prefix.ensures.value in
     let (_, at, there, takes) = subst (Takes known.args.id known.args.self.old known.borrow-take.new) known.in_ok-prefix.is known.take-prefix.ensures.takes in
     let clone = cloned-route {𝓁} it.1.route known.clone.result known.clone.ensures.value in
-    let sets : Sets it.0.text known.args.id (Some (filed_hidden it.1)) known.borrow-take.new.nodes known.args.self.new.nodes =
-          subst (λ (route : Route). Sets it.0.text known.args.id (Some (record it.1 { route = record route { is_shown = false } })) known.borrow-take.new.nodes known.args.self.new.nodes)
+    let sets : Sets it.0.text known.args.id (Some (filed_hidden it.1)) known.borrow-take.new.nodes known.borrow-settle.new.nodes =
+          subst (λ (route : Route). Sets it.0.text known.args.id (Some (record it.1 { route = record route { is_shown = false } })) known.borrow-take.new.nodes known.borrow-settle.new.nodes)
             clone
-            (subst (λ (id : ℕ). Sets it.0.text id (Some (record it.1 { route = record known.clone.result { is_shown = false } })) known.borrow-take.new.nodes known.args.self.new.nodes)
+            (subst (λ (id : ℕ). Sets it.0.text id (Some (record it.1 { route = record known.clone.result { is_shown = false } })) known.borrow-take.new.nodes known.borrow-settle.new.nodes)
               (ap (λ (it : Route). it.id) clone ∙ id) known.settle.ensures.files.0) in
     (it.1, filed-by known.args.self.old known.args.id it.0 it.1 at there, refl,
-      sets-then it.0.text known.args.id None (Some (filed_hidden it.1)) known.args.self.old.nodes known.borrow-take.new.nodes known.args.self.new.nodes takes sets)
+      subst (Sets it.0.text known.args.id _ known.args.self.old.nodes) (sym known.prune.ensures.value.0)
+        (sets-then it.0.text known.args.id None (Some (filed_hidden it.1)) known.args.self.old.nodes known.borrow-take.new.nodes known.borrow-settle.new.nodes takes sets))
 
 -- ---- Flags alone
 
 abbrev Flags : (text : List ℕ) (old new : Table) → Type 0
-Flags text old new = (new.prefixes ≡ old.prefixes) × IsKept text old new × OnlyFlags text old.nodes new.nodes
+Flags text old new = (new.prefixes ≡ old.prefixes) × IsKept text old new × OnlyFlags text old.nodes new.nodes × (new.withdrawn ≡ old.withdrawn)
 
 flags-stay : (text : List ℕ) (it : Table) → Flags text it it
-flags-stay text it = (refl, (λ _ _. refl, λ _ _. refl), λ id. flags-same (filed_at it.nodes text id))
+flags-stay text it = (refl, (λ _ _. refl, λ _ _. refl), λ id. flags-same (filed_at it.nodes text id), refl)
 
 flags-step : (text : List ℕ) (old mid new : Table) → Flags text old mid → Flags text mid new → Flags text old new
-flags-step text old mid new (one, first, flags) (two, second, more) = (
+flags-step text old mid new (one, first, flags, keeps) (two, second, more, kept) = (
     two ∙ one,
     (only-then text old.nodes mid.nodes new.nodes first.0 second.0, only-then text old.verdicts.by_path mid.verdicts.by_path new.verdicts.by_path first.1 second.1),
-    flags-then text old.nodes mid.nodes new.nodes flags more)
+    flags-then text old.nodes mid.nodes new.nodes flags more, kept ∙ keeps)
 
 abbrev Moves : (text : List ℕ) (old new : Table) → Type 0
 Moves text old new = (new.prefixes ≡ old.prefixes) × OnlyFlags text old.nodes new.nodes
@@ -301,7 +307,8 @@ table-impl-Table-retire-copies-preserved known =
             (only-then text was.nodes mid.nodes way.borrow-settle.new.nodes kept.0 way.settle.ensures.value.0,
               only-then text was.verdicts.by_path mid.verdicts.by_path way.borrow-settle.new.verdicts.by_path kept.1 way.settle.ensures.value.1),
             flags-sets text it.route.id it it.route.since it.route.is_stale true was.nodes mid.nodes way.borrow-settle.new.nodes
-              (ap (filed_at was.nodes text) id ∙ sym found ∙ way.in-Some-take_at.is) (subst (λ (key : ℕ). Sets text key None was.nodes mid.nodes) (sym id) takes) puts)
+              (ap (filed_at was.nodes text) id ∙ sym found ∙ way.in-Some-take_at.is) (subst (λ (key : ℕ). Sets text key None was.nodes mid.nodes) (sym id) takes) puts,
+            way.settle.ensures.leaves ∙ known.take_at.ensures.leaves)
       | inr way ↦
           let same : mid ≡ was = subst (λ (found : Option Filed). elim found [
                     | Some it ↦ (it.route.id ≡ known.in-Some-next.field-0) × (it.route.prefix.text ≡ text) × IsKept text was mid
@@ -334,7 +341,8 @@ table-impl-Table-restale-changed-preserved known =
             (only-then text was.nodes mid.nodes way.borrow-settle.new.nodes kept.0 way.settle.ensures.value.0,
               only-then text was.verdicts.by_path mid.verdicts.by_path way.borrow-settle.new.verdicts.by_path kept.1 way.settle.ensures.value.1),
             flags-sets text it.route.id it way.if-stands.route-since (not it.route.is_stale) it.route.is_retired was.nodes mid.nodes way.borrow-settle.new.nodes
-              (ap (filed_at was.nodes text) id ∙ sym found ∙ way.in-Some-take_at.is) (subst (λ (key : ℕ). Sets text key None was.nodes mid.nodes) (sym id) takes) puts)
+              (ap (filed_at was.nodes text) id ∙ sym found ∙ way.in-Some-take_at.is) (subst (λ (key : ℕ). Sets text key None was.nodes mid.nodes) (sym id) takes) puts,
+            way.settle.ensures.leaves ∙ known.take_at.ensures.leaves)
       | inr way ↦
           let same : mid ≡ was = subst (λ (found : Option Filed). elim found [
                     | Some it ↦ (it.route.id ≡ known.in-Some-next.field-0) × (it.route.prefix.text ≡ text) × IsKept text was mid
@@ -349,7 +357,16 @@ table-impl-Table-reannounced-returns-then-is_empty-clause-flags known =
 
 pub table-impl-Table-reannounced-returns-clause-flags {𝓁} : needs.table-impl-Table-reannounced-returns-clause-flags-goal {𝓁}
 table-impl-Table-reannounced-returns-clause-flags known =
-    flags-none known.args.prefix.now.text known.args.self.old.nodes known.args.self.new.nodes (ap (λ it. it.nodes) known.end-self)
+    let text = known.args.prefix.now.text in
+    let Only = OnlyFlags text known.args.self.old.nodes in
+    let stays : Only known.args.self.old.nodes = λ id. flags-same (filed_at known.args.self.old.nodes text id) in
+    subst Only (sym (ap (λ it. it.nodes) known.end-self ∙ known.prune.ensures.value.0)) (elim known.after-if-was_withdrawn.branch [
+      | inl way ↦ subst (λ (it : Table). Only it.nodes) (sym way.self-is) way.restale.ensures.flags
+      | inr way ↦ subst (λ (it : Table). Only it.nodes) (sym way.self-is) (elim way.not-then-was_withdrawn.branch [
+          | inl not ↦ subst (λ (it : Table). Only it.nodes) (sym not.self-is) stays
+          | inr then ↦ subst (λ (it : Table). Only it.nodes) (sym then.self-is) then.restale.ensures.flags
+        ])
+    ])
 
 -- ---- A route that goes
 
@@ -389,3 +406,165 @@ table-impl-Table-retract-returns-clause-goes known =
       subst (λ (at : List ℕ). filed_at known.args.self.new.nodes at id ≡ None) (sym prefix) gone,
       subst (λ (at : List ℕ). (other : ℕ) → is_eq (nat_cmp other id) ≡ false → IsFlagged (filed_at known.args.self.old.nodes at other) (filed_at known.args.self.new.nodes at other))
         (sym prefix) others)
+
+-- ---- What relays took back
+
+pub table-impl-Table-prune-hops-preserved {𝓁} : needs.table-impl-Table-prune-hops-preserved-goal {𝓁}
+table-impl-Table-prune-hops-preserved known = elim known.if-contains.branch [
+    | inl way ↦ grind (gained known.in-Some-next-2.field-0.now (known.in-Some-next-2.field-0.now, tt) tt way.insert.ensures.value.1)
+    | inr way ↦ grind
+  ]
+
+pub table-impl-Table-prune-returns-clause-prunes {𝓁} : needs.table-impl-Table-prune-returns-clause-prunes-goal {𝓁}
+table-impl-Table-prune-returns-clause-prunes known =
+    let path = known.args.prefix.now in
+    let here = at known.args.self.old.nodes path.text in
+    let left = known.routes.left in
+    let few : length left ≤ hops_in here = omega known.routes.invariant in
+    subst (λ (it : Table). IsFew (at it.nodes path.text) (kept_at it path.text)) (sym known.end-self) (elim known.if-is_empty.branch [
+      | inl way ↦ subst (IsFew here) (sym (by-text path known.if-is_empty.self-withdrawn ∙ ap (lookup (path_cmp path)) way.self-withdrawn-is
+            ∙ path-now known.args.self.old.withdrawn way.borrow-remove.new path None None (λ _. refl) way.remove.ensures.removes.1)) tt
+      | inr way ↦
+          let some : 1 ≤ length left = grind only (known.is_empty.ensures.value, way.if-is_empty.is) in
+          let key = way.clone.result in
+          let there : kept_at (record known.args.self.old { withdrawn = known.if-is_empty.self-withdrawn }) key.text ≡ Some left =
+                by-text key known.if-is_empty.self-withdrawn ∙ ap (lookup (path_cmp key)) way.self-withdrawn-is
+                  ∙ path-now known.args.self.old.withdrawn way.borrow-insert-else-is_empty.new key (Some (key, left)) (Some left) (λ _. refl) way.insert-else-is_empty.ensures.value.1 in
+          subst (IsFew here) (sym (ap (λ (text : List ℕ). lookup (looks_up text) known.if-is_empty.self-withdrawn) (grind only (way.clone.ensures.value)) ∙ there)) (some, few)
+    ])
+
+pub table-impl-Table-prune-returns-clause-others {𝓁} : needs.table-impl-Table-prune-returns-clause-others-goal {𝓁}
+table-impl-Table-prune-returns-clause-others known =
+    let path = known.args.prefix.now in
+    let old = known.args.self.old.withdrawn in
+    subst (OnlyAt path.text old) (sym (ap (λ (it : Table). it.withdrawn) known.end-self)) (elim known.if-is_empty.branch [
+      | inl way ↦ subst (OnlyAt path.text old) (sym way.self-withdrawn-is)
+          (only-altered old way.borrow-remove.new path None None (λ _. refl) way.remove.ensures.removes.1)
+      | inr way ↦ subst (OnlyAt path.text old) (sym way.self-withdrawn-is)
+          (subst (λ (text : List ℕ). OnlyAt text old way.borrow-insert-else-is_empty.new) (grind only (way.clone.ensures.value))
+            (only-altered old way.borrow-insert-else-is_empty.new way.clone.result (Some (way.clone.result, known.routes.left)) (Some known.routes.left)
+              (λ _. refl) way.insert-else-is_empty.ensures.value.1))
+    ])
+
+pub table-impl-Table-announce-returns-clause-prunes {𝓁} : needs.table-impl-Table-announce-returns-clause-prunes-goal {𝓁}
+table-impl-Table-announce-returns-clause-prunes known =
+    let text = known.args.new.prefix.text in
+    let filed : OnlyAt text known.borrow-tick.new.nodes known.borrow-file.new.nodes =
+          subst (λ (text : List ℕ). OnlyAt text known.borrow-tick.new.nodes known.borrow-file.new.nodes) (grind only (known.clone-3.ensures.value)) known.file.ensures.value.0 in
+    few-still text known.args.self.old known.args.self.new
+      (both-then text known.args.self.old known.borrow-tick.new known.args.self.new
+        (both-same text known.args.self.old known.borrow-tick.new known.tick-id.ensures.value.0 known.tick-id.ensures.leaves)
+        (both-then text known.borrow-tick.new known.borrow-file.new known.args.self.new
+          (filed, only-none text known.borrow-tick.new.withdrawn known.borrow-file.new.withdrawn known.file.ensures.leaves)
+          (only-none text known.borrow-file.new.nodes known.args.self.new.nodes known.prune.ensures.value.0, known.prune.ensures.others)))
+      known.prune.ensures.prunes
+
+taken : (old new : Table) (id : ℕ) (it : Path × Filed) → (found : Option (Path × Filed)) → found ≡ Some it
+    → (elim found [ Some it ↦ (it.1.route.id ≡ id) × (it.1.route.prefix.text ≡ it.0.text) × IsKept it.0.text old new | None ↦ new ≡ old ])
+    → new.withdrawn ≡ old.withdrawn → Both it.0.text old new
+taken old new id it found is kept leaves =
+    let (_, _, at) = subst (λ (found : Option (Path × Filed)). elim found [
+              | Some it ↦ (it.1.route.id ≡ id) × (it.1.route.prefix.text ≡ it.0.text) × IsKept it.0.text old new
+              | None ↦ new ≡ old
+            ]) is kept in
+    (at.0, only-none it.0.text old.withdrawn new.withdrawn leaves)
+
+pub table-impl-Table-update-returns-clause-prunes {𝓁} : needs.table-impl-Table-update-returns-clause-prunes-goal {𝓁}
+table-impl-Table-update-returns-clause-prunes known =
+    let it = known.in_ok-prefix.field-0 in
+    let text = it.0.text in
+    let old = known.args.self.old in
+    let new = known.args.self.new in
+    let (one, two, three) : Table × Table × Table = (known.borrow-take.new, known.borrow-tick.new, known.borrow-settle.new) in
+    few-still text old new
+      (both-then text old one new (taken old one known.args.id it known.take-prefix.result known.in_ok-prefix.is known.take-prefix.ensures.value known.take-prefix.ensures.leaves)
+        (both-then text one two new (both-same text one two known.tick-now.ensures.value.0 known.tick-now.ensures.leaves)
+          (both-then text two three new (known.settle.ensures.value.0, only-none text two.withdrawn three.withdrawn known.settle.ensures.leaves)
+            (only-none text three.nodes new.nodes known.prune.ensures.value.0, known.prune.ensures.others))))
+      known.prune.ensures.prunes
+
+pub table-impl-Table-withdraw-returns-clause-prunes {𝓁} : needs.table-impl-Table-withdraw-returns-clause-prunes-goal {𝓁}
+table-impl-Table-withdraw-returns-clause-prunes known =
+    let it = known.in_ok-prefix.field-0 in
+    let text = it.0.text in
+    let old = known.args.self.old in
+    let new = known.args.self.new in
+    let (one, two) : Table × Table = (known.borrow-take.new, known.borrow-settle.new) in
+    few-still text old new
+      (both-then text old one new (taken old one known.args.id it known.take-prefix.result known.in_ok-prefix.is known.take-prefix.ensures.value known.take-prefix.ensures.leaves)
+        (both-then text one two new (known.settle.ensures.value.0, only-none text one.withdrawn two.withdrawn known.settle.ensures.leaves)
+          (only-none text two.nodes new.nodes known.prune.ensures.value.0, known.prune.ensures.others)))
+      known.prune.ensures.prunes
+
+pub table-impl-Table-reannounced-returns-clause-prunes {𝓁} : needs.table-impl-Table-reannounced-returns-clause-prunes-goal {𝓁}
+table-impl-Table-reannounced-returns-clause-prunes known =
+    let text = known.args.prefix.now.text in
+    let old = known.args.self.old in
+    let new = known.args.self.new in
+    let lent : Table = record old { withdrawn = known.borrow-get_mut.new } in
+    let mid = known.after-if-was_withdrawn.self in
+    let first : Both text old lent =
+          (only-none text old.nodes old.nodes refl, only-lends old.withdrawn known.borrow-get_mut.new known.args.prefix.now known.get_mut.result known.get_mut.ensures.value) in
+    let second : Both text lent mid = elim known.after-if-was_withdrawn.branch [
+          | inl way ↦ subst (Both text lent) (sym way.self-is) (way.restale.ensures.value.0, only-none text lent.withdrawn way.borrow-restale.new.withdrawn way.restale.ensures.leaves)
+          | inr way ↦ subst (Both text lent) (sym way.self-is) (elim way.not-then-was_withdrawn.branch [
+              | inl not ↦ subst (Both text lent) (sym not.self-is) (both-same text lent lent refl refl)
+              | inr then ↦ subst (Both text lent) (sym then.self-is) (then.restale.ensures.value.0, only-none text lent.withdrawn then.borrow-restale.new.withdrawn then.restale.ensures.leaves)
+            ])
+        ] in
+    subst (λ (it : Table). IsPruned old → IsPruned it) (sym known.end-self)
+      (few-still text old known.borrow-prune.new
+        (both-then text old lent known.borrow-prune.new first
+          (both-then text lent mid known.borrow-prune.new second
+            (only-none text mid.nodes known.borrow-prune.new.nodes known.prune.ensures.value.0, known.prune.ensures.others)))
+        known.prune.ensures.prunes)
+
+pub table-impl-Table-retract-returns-clause-prunes {𝓁} : needs.table-impl-Table-retract-returns-clause-prunes-goal {𝓁}
+table-impl-Table-retract-returns-clause-prunes known =
+    let it = known.in_ok-prefix.field-0 in
+    let text = it.0.text in
+    let old = known.args.self.old in
+    let new = known.args.self.new in
+    let (one, two, three, four) : Table × Table × Table × Table = (known.borrow-take.new, known.borrow-undemote.new, known.after-match-end.self, known.if-matches.self) in
+    let retired : Both text two three = elim known.after-match-end.branch [
+          | inl way ↦ subst (Both text two) (sym way.self-is) (way.retire.ensures.value.0, only-none text two.withdrawn way.borrow-retire.new.withdrawn way.retire.ensures.leaves)
+          | inr way ↦ subst (Both text two) (sym way.self-is) (both-same text two two refl refl)
+        ] in
+    let stays : Both text three three = both-same text three three refl refl in
+    let kept : Both text three four = elim known.if-matches.branch [
+          | inl way ↦ subst (Both text three) (sym way.self-is) (elim way.after-match-sender.branch [
+              | inl sent ↦ subst (Both text three) (sym sent.self-is) (elim sent.after-if-peer-ne0.branch [
+                  | inl last ↦
+                      let lent = only-lends three.withdrawn last.borrow-get_mut.new it.0 last.get_mut.result last.get_mut.ensures.value in
+                      let added : OnlyAt text three.withdrawn last.match-get_mut.self-withdrawn = elim last.match-get_mut.branch [
+                            | inl there ↦ subst (OnlyAt text three.withdrawn) (sym there.self-withdrawn-is) lent
+                            | inr none ↦ subst (OnlyAt text three.withdrawn) (sym none.self-withdrawn-is)
+                                (only-then text three.withdrawn last.borrow-get_mut.new none.borrow-insert-in-None-2.new lent
+                                  (subst (λ (text : List ℕ). OnlyAt text last.borrow-get_mut.new none.borrow-insert-in-None-2.new) (grind only (none.clone.ensures.value))
+                                    (only-altered last.borrow-get_mut.new none.borrow-insert-in-None-2.new none.clone.result (Some (none.clone.result, none.borrow-insert-in-None.new))
+                                      (Some none.borrow-insert-in-None.new) (λ _. refl) none.insert-in-None-2.ensures.value.1)))
+                          ] in
+                      subst (Both text three) (sym last.self-is) (last.restale.ensures.value.0,
+                        only-then text three.withdrawn last.match-get_mut.self-withdrawn last.borrow-restale.new.withdrawn added
+                          (only-none text last.match-get_mut.self-withdrawn last.borrow-restale.new.withdrawn last.restale.ensures.leaves))
+                  | inr not ↦ subst (Both text three) (sym not.self-is) stays
+                ])
+              | inr none ↦ subst (Both text three) (sym none.self-is) stays
+            ])
+          | inr way ↦ subst (Both text three) (sym way.self-is) stays
+        ] in
+    few-still text old new
+        (both-then text old one new (taken old one known.args.id it known.take-prefix.result known.in_ok-prefix.is known.take-prefix.ensures.value known.take-prefix.ensures.leaves)
+          (both-then text one two new (both-same text one two known.undemote.ensures.files.0 known.undemote.ensures.leaves)
+            (both-then text two three new retired
+              (both-then text three four new kept
+                (only-none text four.nodes new.nodes known.prune.ensures.value.0, known.prune.ensures.others)))))
+        known.prune.ensures.prunes
+
+-- ---- The other routes
+
+pub table-impl-Table-others-returns {𝓁} : needs.table-impl-Table-others-returns-goal {𝓁}
+table-impl-Table-others-returns known =
+    let all = covering known.args.self.now.nodes known.args.path.now.text in
+    let served : List (RefValue Route) = open_at known.args.self.now.nodes known.args.path.now.text known.args.horizon.now known.args.excluded.now in
+    grind (only-fewer (is_open known.args.path.now.text known.args.horizon.now known.args.excluded.now) all, only-fewer (is_of known.args.identity.now) served)

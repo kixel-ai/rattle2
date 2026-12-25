@@ -3116,7 +3116,7 @@ What [`moq-net`'s origin](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96
 | **A change stays at its prefix.** An announcement, an update, a withdrawal and a retraction file just the route that they should. The other routes there change at most in whether they may serve, and since when. Every front at or below the prefix is told, and any other would get the route that it had | **Proven** |
 | **A request gets a front of the route that would serve it**, or hears why not: no route, a handler that stands back for what is published here, or no room | **Proven** |
 | **A front hears just which of the routes that it left out are gone**, and the best of the others. `moq_front` relies on that | **Proven** |
-| **An answer counts** only if the route and the front, or the judge's rival, still have the stream that was asked for, and no later run has the path | **Proven** to be [what the specification says](rattle/origin_fronts/specs/Fronts.antt), and **tested** to be what moq does |
+| **Whether an answer still counts.** One for a front's best route comes too late if the route or the front has another stream by now, or the path has another stream or a later run. If the route has left, it still counts as long as nothing better has come. One for another route of the front, or for a judge's rival, comes too late if the route has left or has another stream, or whoever asked wants another one. A later run doesn't matter to these | **Proven** to be [what the specification says](rattle/origin_fronts/specs/Fronts.antt), and **tested** to be what moq does |
 | **A listing's reader hears what the listing shows now.** It hears of a start only if it knew no stream by the name, of a restart only for another one, and of an end only of the one that it knew. Once nothing waits, it knows the stream that is shown | **Proven**, of the routes that the listing picked |
 | **It decides the same as moq's origin** | **Tested** by `just parity moq_origin`, on 200,000 random scripts, and beside moq's in the 2,433 tests that `moq-net` has for its model |
 | The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 more recorded scripts](rattle/moq_origin/moq.txt), and 1,802 inputs, in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
@@ -3127,22 +3127,22 @@ What [`moq-net`'s origin](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96
 
 | In | Mistakes | Seen by |
 |---|---|---|
-| The code alone | 38 | The proof refuses 34. The recorded answers see the other 4, which are about what is only tested: a listing that picks nothing or is in sync at once, and a judge with no turns or no streams |
-| The code and its specification alike | 24 | Lemmas about the specification refuse 2, one of which let an earlier run of a publisher serve. The proof of an update refuses a third only because it names a step that is gone. The recorded answers see 15, and [tests of late answers](generated/moq_origin/tests/late.rs) the other 6, which nothing saw before |
+| The code alone | 48 | The proof refuses 39. The recorded answers see 8 of the others, which are about what is only tested: a listing that picks nothing or is in sync at once, a judge with no turns, no streams or a late deadline, a front that hears of no other route or doesn't ask for them once it has a source, and a relay forgotten too early. [A test](generated/moq_origin/tests/late.rs) sees the last, a listing that shows routes after the origin's end |
+| The code and its specification alike | 24 | Lemmas about the specification refuse 2, one of which let an earlier run of a publisher serve. The proof of an update refuses a third only because it names a step that is gone. The recorded answers see 15, and the tests of late answers there the other 6, which nothing saw before |
 | The Rust that `mir2rs` makes | 43 | The recorded answers see 39, more random scripts one, moq's own tests one, and the tests of late answers one. A judge that keeps probes which have left only costs memory, which its proof bounds |
 
 **What a peer can make it cost.** A pick ranks every route that covers the path, for about 460 instructions each, and peers choose how many there are. moq does so too for claims above the path, for about 890 each, but not for those at it. Instructions by Valgrind, with this many claims at one prefix:
 
 | | 1 | 100 | 1,000 |
 |---|---|---|---|
-| The best route for a path below them | 2,481 | 51,301 | 463,119 |
+| The best route for a path below them | 2,509 | 51,252 | 463,144 |
 | moq's | 3,940 | 92,210 | 894,579 |
 | moq's, if a listing has just that path as its root | 4,396 | 7,089 | 32,421 |
-| The best route for their own path | 2,112 | 48,971 | 442,808 |
+| The best route for their own path | 2,139 | 48,923 | 442,833 |
 | moq's | 2,576 | 2,728 | 2,798 |
-| A request | 6,560 | 56,309 | 461,261 |
-| Opening a listing | 10,088 | 70,953 | 571,809 |
-| One more announcement, with no listing or front | 4,639 | 4,716 | 4,762 |
+| A request | 6,256 | 55,999 | 461,443 |
+| Opening a listing | 10,319 | 71,543 | 571,943 |
+| One more announcement, with no listing or front | 4,680 | 4,761 | 4,776 |
 
 A request picks once, twice if it names another stream than the best route's, and three times if a handler serves that. A change picks once for each listing that it reaches, and up to three times for each front. So [an index](quest/m11/moq-origin-resume.md) comes first, before anything uses this.
 
@@ -3152,7 +3152,9 @@ A request picks once, twice if it names another stream than the best route's, an
 | What waits for a listing's reader | One change for each name that it knows or is shown, **proven** |
 | What a lag has yet to see | 256 runs of frames, **proven** |
 | What a judge keeps | Its probes, and the routes at its path, **proven** |
-| The routes, the relays that took a prefix back, the verdicts, the listings and the judges | The caller's. One limit for all would let a peer keep the others out, so each session has to limit its peer |
+| The other routes that a front has heard of | As many as covered its path when it last read, **proven** |
+| The relays that took a prefix back | As many as the routes there have hops, so none where no route is left, **proven** |
+| The routes and their hops, the verdicts, the listings and the judges | The caller's. One limit for all would let a peer keep the others out, so each session has to limit its peer |
 
 **Left out:** the rule by which a claim of moq-lite-07 replaces a route of moq-lite-06 while relays migrate, that version's holds and quarantine, mounts, interests, replay, and feeds of frame headers.
 

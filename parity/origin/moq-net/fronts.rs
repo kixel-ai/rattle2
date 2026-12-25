@@ -1,10 +1,25 @@
 //! What our port decides about fronts, beside moq-net's own: which one serves a request, what each reads of the table, and which answers
 //! count. `patch.sh` adds this to moq-net's module `origin`, calls it from `lookup_inner`, and renames what this file has by the old name.
 
+use std::cell::RefCell;
+
 use ::port::{Miss, Seat, Way};
 
 use super::table_twin::{link, named, open, sight};
 use super::*;
+
+thread_local! {
+    /// The other routes that each front of a script has heard of last.
+    pub(super) static HEARD: RefCell<Option<Vec<(kio::Consumer<PendingFront>, Vec<u64>)>>> = const { RefCell::new(None) };
+}
+
+/// The other routes that this front of a script has heard of last.
+pub(super) fn heard(request: &kio::Consumer<PendingFront>) -> Vec<u64> {
+    HEARD.with_borrow(|all| {
+        let it = all.iter().flatten().find(|(it, _)| it.is_clone(request));
+        it.map_or_else(Vec::new, |(_, routes)| routes.clone())
+    })
+}
 
 fn number(
     fronts: &[(u64, kio::Weak<PendingFront>)],
@@ -108,6 +123,21 @@ impl FrontServe {
                 .expect("it has a front")
                 .front_ended(id);
         }
+    }
+
+    /// The front hears of its other routes.
+    pub(super) fn heard_there(&self) {
+        HEARD.with_borrow_mut(|all| {
+            let Some(all) = all else {
+                return;
+            };
+            let request = self.request.consume();
+            all.retain(|(it, _)| !it.is_clone(&request));
+            all.push((
+                request,
+                self.alternates.0.iter().map(|it| it.route).collect(),
+            ));
+        });
     }
 
     pub(super) fn ended_there(&self) {

@@ -54,6 +54,8 @@ struct Bench {
     /// The sweep that goes on, and how many there were.
     sweep: Option<u64>,
     sweeps: u64,
+    /// When it has to look again.
+    until: Option<u64>,
     /// How it was last shown.
     seen: String,
 }
@@ -143,6 +145,7 @@ impl Judges {
                     broadcast: None,
                     sweep: None,
                     sweeps: 0,
+                    until: None,
                     seen: String::new(),
                 });
             }
@@ -439,7 +442,9 @@ impl Judges {
                 bench.judge.select(table, now);
             }
             bench.hear(table, desk);
-            match bench.look(table, now) {
+            let finding = bench.look(table, now);
+            bench.until = if let Finding::Until(at) = finding { Some(at) } else { None };
+            match finding {
                 Finding::Silent(live) => {
                     bench.is_moved = true;
                     return Some((bench.path.clone(), bench.identity.clone(), live));
@@ -476,6 +481,9 @@ impl Judges {
         }
         if let Some(sweep) = bench.sweep {
             put(&mut state, "sweep", sweep);
+        }
+        if let Some(at) = bench.until {
+            put_time(&mut state, "until", at);
         }
         if state != bench.seen {
             put_word(out, "judge");

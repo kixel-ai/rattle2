@@ -717,11 +717,12 @@ public_type moq_origin::routes::Way {
 public_type moq_origin::routes::Routes {
     doc The table, its listings and its fronts. A text that is no path or no identity gives nothing.
     derive "Drop"
-    field "table" "Table" private
+    field "table" "Table" private invariant
     field "lists" "Lists" private
     field "fronts" "Fronts" private
     field "judges" "BTreeMap<u64, Judge>" private
     field "next_judge" "u64" private
+    ghost "pruned"
     send
     sync
     drop "moq_origin::routes::Routes::impl-Drop::drop"

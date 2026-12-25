@@ -68,6 +68,7 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace $origin $'\t\t\tif let Some(held) = held {\n' $'\t\t\tif let Some(held) = held {\n\t\t\t\tstate.routes.shared(&ours, &front.request);\n'
 	replace $origin $'\t\tstate.fronts.insert(\n\t\t\tkey,' $'\t\tstate.routes.minted(&ours, &request);\n\t\tstate.fronts.insert(\n\t\t\tkey,'
 	replace $origin $'\t\t\t\tif serving != previous {\n' $'\t\t\t\tif serving != previous {\n\t\t\t\t\tself.serves_there(serving);\n'
+	replace $origin $'self.alternates.0 = routes.clone();\n' $'self.alternates.0 = routes.clone();\n\t\t\t\t\tself.heard_there();\n'
 	replace $origin $'\t\t\t\t\t\tAction::End { err } => {\n' $'\t\t\t\t\t\tAction::End { err } => {\n\t\t\t\t\t\t\tself.ended_there();\n'
 	# The table hears of each change.
 	replace $origin $'shared.reannounced(prefix, &route.hops);\n\t\t\tlet id' $'shared.routes.twin.pause();\n\t\t\tshared.reannounced(prefix, &route.hops);\n\t\t\tlet id'

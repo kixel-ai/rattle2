@@ -1,9 +1,9 @@
 //! Whether an answer still counts for the front or the judge that asked, as moq's `ask`, `standing`, `stale` and `alternate_stale` have it.
-//! In a script, a route that changes voids what it was asked, so few of these cases come up there.
+//! In a script, a route that changes voids what it was asked, so few of these cases come up there. Nor does the end of the origin.
 
 use moq_origin::{
-    Asked, Bounds, End, Limits, Link, Origin, Routes, Sample, Seat, Server, Sight, Told, Verdict,
-    Way,
+    Asked, Bounds, End, Limits, Link, Origin, Reach, Routes, Sample, Seat, Server, Sight, Told,
+    Verdict, Way,
 };
 
 const SIGHT: Sight = Sight {
@@ -249,4 +249,40 @@ fn an_answer_is_late_when_the_judge_watches_another_stream() {
         routes.is_judge_late(judge, rival, ("rival", false)),
         Some(true)
     );
+}
+
+// ---- A listing
+
+/// Everything at any depth.
+fn all() -> Reach {
+    Reach {
+        root: String::new(),
+        allowed: vec![String::new()],
+        sight: SIGHT,
+        veils: None,
+        is_covering: false,
+        holes: Vec::new(),
+        exact: None,
+        is_ranked: false,
+        is_lookup: false,
+    }
+}
+
+#[test]
+fn a_listing_of_an_origin_that_has_ended_is_empty_and_in_sync() {
+    let mut routes = table();
+    announce(&mut routes, told("one", 0), Server::Session);
+    let before = routes.open_list(all()).expect("a scope");
+    assert_eq!(routes.pending(before), 1);
+    routes.end();
+    let after = routes.open_list(all()).expect("a scope");
+    assert_eq!(routes.pending(after), 0);
+    assert_eq!(routes.is_synced(after), Some((true, true)));
+    assert!(routes.next(after).is_none());
+    // What the other one has yet to read stays.
+    assert_eq!(
+        routes.next(before).map(|it| it.name),
+        Some("live".to_string())
+    );
+    routes.close_list(after);
 }

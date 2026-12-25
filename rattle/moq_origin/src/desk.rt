@@ -475,6 +475,11 @@ impl Desk {
                     }
                     (None, None) => put_word(&mut state, "lost"),
                 }
+                if let Some(others) = self.fronts.others(front) {
+                    'others: for other in others {
+                        put(&mut state, "other", other.route);
+                    }
+                }
                 false
             }
             None => {

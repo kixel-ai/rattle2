@@ -262,6 +262,7 @@ pub struct Routes {
     fronts: Fronts,
     pub(crate) judges: BTreeMap<u64, Judge>,
     pub(crate) next_judge: u64,
+    ghost pruned: { specs.IsPruned table },
 }
 
 impl Routes {

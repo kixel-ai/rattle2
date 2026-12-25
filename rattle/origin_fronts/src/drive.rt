@@ -23,7 +23,8 @@ pub fn select(fronts: &mut Fronts, table: &Table, id: u64, front: &mut Front, is
 }
 
 /// A route that had this run when it was asked has a source for the front, if that isn't too late. Gives the source's number, or
-/// `None` if the caller lets go of it.
+/// `None` if the caller lets go of it. A front with standbys reads the table again after its first source, since only that one says
+/// whose other routes they watch.
 pub fn answered(
     fronts: &mut Fronts,
     table: &Table,
@@ -41,7 +42,11 @@ pub fn answered(
         return None;
     }
     let source = front.attached(route, out)?;
+    let is_first = fronts.resolved(id).is_none();
     fronts.serves(id, Some(asked));
+    if is_first && fronts.has_standby() {
+        out.push(Command::Reselect);
+    }
     Some(source)
 }
 

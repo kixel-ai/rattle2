@@ -128,7 +128,9 @@ pub fn of<'a>(all: &[&'a Route], identity: &Identity) -> Vec<&'a Route>
 }
 
 /// Those that could take the place of the best one if they were alone, the first one first. These are all of one identity.
-pub fn others<'a>(path: &Path, all: &[&'a Route], best: Option<u64>) -> Vec<&'a Route> {
+pub fn others<'a>(path: &Path, all: &[&'a Route], best: Option<u64>) -> Vec<&'a Route>
+    ensures { length result ≤ length all.now }
+{
     let mut top = 0;
     'top: for route in all {
         let tier = route.tier();

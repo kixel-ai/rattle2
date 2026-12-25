@@ -138,10 +138,16 @@ impl Lists {
         self.lists.len()
     }
 
-    /// Starts one, with all that is there now.
+    /// Starts one, with all that is there now, or with nothing if all have ended.
     pub fn open(&mut self, table: &Table, scope: Scope) -> u64 {
         let id = self.next;
         self.next = id.saturating_add(1);
+        if self.is_closed {
+            let mut buffer = Buffer::new(0);
+            buffer.close();
+            self.lists.insert(id, List { scope, shown: BTreeMap::new(), buffer });
+            return id;
+        }
         let heads = scope.heads();
         let mut names = BTreeSet::new();
         'heads: for head in &heads {
@@ -164,9 +170,6 @@ impl Lists {
         }
         if waiting == 0 {
             list.buffer.owe();
-        }
-        if self.is_closed {
-            list.buffer.close();
         }
         self.lists.insert(id, list);
         'hang: for head in heads {

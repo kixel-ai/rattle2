@@ -508,6 +508,9 @@ impl Runner {
         if judge.task.sweep.0.is_some() {
             state += &format!("sweep {} ", judge.task.sweep.1);
         }
+        if let Some(at) = judge.task.quiet.deadline() {
+            state += &format!("until {} ", millis(at));
+        }
         if state != judge.seen {
             self.text += "judge ";
             self.text += &state;

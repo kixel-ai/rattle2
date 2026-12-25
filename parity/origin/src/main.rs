@@ -2,6 +2,7 @@
 //! moq's own tests, or records what moq's do. `parity/words.rs` has what it is told. `moq-net/real.rs` and `origin.rs` make up scripts and
 //! do their steps with moq's own code, and the other files there run the port beside that.
 
+use std::any::Any;
 use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
 
@@ -64,23 +65,27 @@ type Real = fn(&[u8], bool) -> String;
 /// How to make up a script from random numbers below a given one.
 type Script = fn(&mut dyn FnMut(u64) -> u64) -> Vec<u8>;
 
-/// What moq answers, or where the two differ.
+/// What a panic says, if that is text.
+fn said(panic: &(dyn Any + Send)) -> String {
+    let text = panic.downcast_ref::<String>().map(String::as_str);
+    let text = text.or_else(|| panic.downcast_ref::<&str>().copied());
+    text.unwrap_or("a panic").to_string()
+}
+
+/// What moq answers, or where the two differ. Any panic of the port beside moq counts as one, whatever it says.
 fn agreed(script: &[u8], real: Real) -> Result<String, String> {
     let beside = std::panic::catch_unwind(|| real(script, true));
     let (answer, why) = match beside {
-        Ok(answer) => (answer, String::new()),
+        Ok(answer) => (answer, None),
         // By itself, moq still answers.
-        Err(it) => (
-            real(script, false),
-            it.downcast::<String>()
-                .map_or_else(|_| String::new(), |it| *it),
-        ),
+        Err(it) => (real(script, false), Some(said(&*it))),
     };
     let ours = port::answer(script);
     let ours = std::str::from_utf8(ours.bytes()).expect("text");
-    if answer == ours && why.is_empty() {
+    if answer == ours && why.is_none() {
         return Ok(answer);
     }
+    let why = why.unwrap_or_default();
     let lines = answer.lines().zip(ours.lines());
     let same = lines.take_while(|(one, two)| one == two).count();
     let step = |text: &str| text.lines().nth(same).unwrap_or("nothing").to_string();
@@ -99,9 +104,10 @@ fn shrunk(mut script: Vec<u8>, real: Real) -> Vec<u8> {
         while at + size <= script.len() {
             let mut less = script.clone();
             less.drain(at..at + size);
-            match agreed(&less, real) {
-                Ok(_) => at += size,
-                Err(_) => script = less,
+            // What is left may be no script at all, which moq by itself panics on.
+            match std::panic::catch_unwind(|| agreed(&less, real)) {
+                Ok(Err(_)) => script = less,
+                Ok(Ok(_)) | Err(_) => at += size,
             }
         }
         size /= 2;

@@ -74,7 +74,8 @@ impl Inflater {
 }
 
 impl Endpoint {
-    /// What the peer says of the track of a subscription, once it did. No group comes before that.
+    /// What the peer says of the track of a subscription, once it did. No group comes before that. Its max age
+    /// already holds for the subscription's track.
     pub fn info(&self, stream: Stream) -> Option<Info> {
         Some(Info::told(self.it()?.session.told(stream.id())?))
     }

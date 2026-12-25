@@ -9,7 +9,7 @@ use crate::stream::{Held, News, Notice, Role, Stream, theirs};
 use session_control::answer::Answer;
 use session_control::probe::Report;
 use session_tracks::subscribe::Outcome;
-use session_tracks::wire::VERSION;
+use session_tracks::wire::{VERSION, patience};
 use moq_coding::coding::{DecodeError, Decoder};
 use moq_coding::{SessionError, StreamError};
 use moq_lite::message::decode;
@@ -512,7 +512,13 @@ impl Session {
         if it.told.is_some() {
             return Err(SessionError::ProtocolViolation);
         }
+        let track = it.track;
+        let age = patience(msg.max_age, msg.timescale);
         it.told = Some(msg);
+        // What the publisher gives up isn't kept here either.
+        if age.wall != u64::MAX || age.media != u64::MAX {
+            engine.set_age(track, age);
+        }
         self.release(at);
         Ok(Heard::More)
     }

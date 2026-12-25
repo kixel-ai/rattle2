@@ -2758,7 +2758,7 @@ Each has [a test](generated/moq_session/tests/announce.rs) that fails without it
 Lists of tracks had six. The random scripts found one: a second request for the same list replaces the first, but the first may arrive later, and then it replaced the newer one. Now the order counts in which the peer opened them. A review found three more, of which the last cost time only:
 
 - A track that had finished before it was offered was told of as removed.
-- `publish` told peers a maximum age that this side doesn't keep to. It refuses one now.
+- `publish` told peers a maximum age that this side didn't keep to. Now it does.
 - To hear of one track copied all that waited behind it.
 
 A later round found two more:
@@ -2783,7 +2783,7 @@ These don't do the same work. `moq-net` also has statistics, and works across th
 
 **A subscriber without room** leaves a group's bytes to its stream, whose flow control then holds the publisher back. Only a group that gets nowhere for a second is lost, as `EVICTED`.
 
-**A track says what its frames have.** `publish` takes it in an `Info`: a timescale, whether frames are compressed, a max age, a priority, and how often to ask again. A group of a track with times has the time of its first frame as its key, which `append` picks like `moq-net`'s `append_group`. Where the copies and conversions are:
+**A track says what its frames have.** `publish` takes it in an `Info`: a timescale, whether frames are compressed, a max age, a priority, and how often to ask again. A group of a track with times has the time of its first frame as its key, which `append` picks like `moq-net`'s `append_group`. The max age holds for the publisher's track and, once TRACK_INFO came, for the subscriber's. Where the copies and conversions are:
 
 - `deflate` makes a compressed frame, and `inflate` one that isn't, into buffers of their own. The engine has only what is on the wire, so a relay passes frames on without either.
 - `subscribe_headers` asks for the times and sizes of frames without their payloads. It has a `Headers` and a `HeadersReader` of its own, so nobody can take these for the frames, and nothing can offer them to others.

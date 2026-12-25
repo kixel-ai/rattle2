@@ -263,7 +263,8 @@ fn until(millis: Option<u64>) -> Option<Instant> {
 pub struct Info {
     /// Which of a publisher's tracks goes first, if their subscribers don't say. Higher goes first.
     pub priority: i8,
-    /// How long the publisher keeps a group at most once there is a newer one. Whoever offers the track keeps to it.
+    /// How long the publisher keeps a group at most once there is a newer one. Both the track that is offered and the one of a
+    /// subscriber keep to it.
     pub max_age: Option<u64>,
     /// Units per second of its frames' times, if they have any. A group's key is its first frame's time then.
     pub timescale: Option<u64>,

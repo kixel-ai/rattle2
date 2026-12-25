@@ -316,7 +316,8 @@ public_type moq_session::edge::Info {
     field "priority" "i8" public
     doc Which of a publisher's tracks goes first, if their subscribers don't say. Higher goes first.
     field "max_age" "Option<u64>" public
-    doc How long the publisher keeps a group at most once there is a newer one. Whoever offers the track keeps to it.
+    doc How long the publisher keeps a group at most once there is a newer one. Both the track that is offered and the one of a
+    doc subscriber keep to it.
     field "timescale" "Option<u64>" public
     doc Units per second of its frames' times, if they have any. A group's key is its first frame's time then.
     field "is_compressed" "bool" public
@@ -1100,7 +1101,8 @@ public_fn "moq_session::frames::impl-Inflater::held" {
     result "usize"
 }
 public_fn "moq_session::frames::impl-Endpoint::info" {
-    doc What the peer says of the track of a subscription, once it did. No group comes before that.
+    doc What the peer says of the track of a subscription, once it did. No group comes before that. Its max age
+    doc already holds for the subscription's track.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&self" "moq_session::edge::Endpoint"

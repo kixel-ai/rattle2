@@ -274,6 +274,34 @@ fn timed(is_compressed: bool, max_age: Option<u64>) -> Info {
     }
 }
 
+/// The publisher's max age holds for the subscriber's track too: by its media if it has times, and by the clock.
+#[test]
+fn a_subscriber_keeps_no_group_for_longer_than_its_publisher() {
+    let has_first = |info: &[u8], wait: u64| {
+        let mut peer = peer(info);
+        for key in [0, 7, 14] {
+            let stream = send_group(&mut peer, key, &[2, 9, 0, 7], false);
+            peer.end.fin(stream);
+            peer.drive();
+        }
+        peer.end.advance(wait);
+        let all = read(&mut peer.end, peer.reader);
+        assert!(all.contains(&Read::Group(14)), "{all:?}");
+        all.contains(&Read::Group(0))
+    };
+    // No max age, one of 500 ms, and one of 8 s, for a track with a unit for each second. The first group ended 7 s before the last.
+    for (age, wait, wanted) in [
+        (&[0][..], 0, true),
+        (&[0], 9000, true),
+        (&[0x81, 0xf5], 0, false),
+        (&[0x9f, 0x41], 0, true),
+        (&[0x9f, 0x41], 9000, false),
+    ] {
+        let info = [&[5 + age.len() as u8, 128], age, &[1, 0, 0, 0]].concat();
+        assert_eq!(has_first(&info, wait), wanted, "{age:?} after {wait} ms");
+    }
+}
+
 /// A publisher with a track of this kind, and what the other end asked for.
 fn offered(info: Info, start: Start) -> (Pair, Track, Track, Stream) {
     // An encoder alone takes 210 KiB.

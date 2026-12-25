@@ -278,6 +278,20 @@ if "$snek" upload >"$work/log" 2>&1; then fail "an upload of other sources"; fi
 if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed other sources"; fi
 says 'DIFFERS rattle/test_shipped/mir/sources.sha256'
 diff -r "$beside" "$work/beside" >&2 || fail "--check wrote something"
+# With --affected, the crate below brings the program, once, and --upload uploads its MIR.
+if "$snek" prove --affected test_double >"$work/log" 2>&1; then fail "--affected without --write"; fi
+sed -i 's/x as u64 \* 2/2 * x as u64/' "$double"
+"$snek" prove --write --affected --upload test_double >"$work/log" 2>&1 || fail "--affected of a crate below"
+says 'are proved too: shipped'
+says 'wrote rattle/test_shipped/mir/sources.sha256'
+says 'uploaded the MIR of shipped'
+elsewhere fetch || fail "a fetch of what --affected wrote and uploaded"
+"$snek" prove --write --affected rattle/test_double >"$work/log" 2>&1 || fail "--affected with nothing stale"
+says '0 steps ran'
+silent 'are proved too'
+sed -i 's/2 \* x as u64/x as u64 * 2/' "$double"
+rm -r "$beside" && cp -r "$work/beside" "$beside"
+cp "$work/lines" "$lines"
 sed -i 1d "$double"
 "$snek" prove --check >"$work/log" 2>&1 || fail "--check of the old sources again"
 

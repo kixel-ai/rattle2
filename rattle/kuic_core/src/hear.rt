@@ -160,7 +160,13 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         let mut is_live = false;
         if let Some(heard_us) = heard.heard_us {
             let pto = self.probe_timeout(SpaceId::Data, shared.frequency);
-            let remaining = self.route.path.tracked().current().ack_eliciting() > 0;
+            // The end of the handshake may still be under way, which says nothing of 1-RTT.
+            let tracked = self.route.path.tracked();
+            let in_flight = match tracked.packets(SpaceId::Data) {
+                Some(it) => it.has_in_flight(),
+                None => false,
+            };
+            let remaining = in_flight && tracked.current().ack_eliciting() > 0;
             is_live = self.life.on_ack(now, heard_us, remaining, pto);
             self.arm_keep_alive(shared.frequency);
         }

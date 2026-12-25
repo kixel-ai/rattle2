@@ -8,7 +8,7 @@ use crate::code::{Code, Scalar, literal};
 use crate::debug::{Debug, Scope, quoted};
 use crate::form::Form;
 use crate::value::{self, Value};
-use crate::{Options, Request, planted, symbol};
+use crate::{Binding, Options, Request, symbol};
 use rattle_ir::arms::Instance;
 use rattle_ir::surface::Surface;
 use rattle_ir::syntax::{Constant, Function, Inline, Term};
@@ -152,6 +152,19 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
         }
         if request.binding.is_some_and(|all| all.opaque.contains(it)) {
             return Err(format!("{it} is opaque, so it can't be a handle of ours"));
+        }
+    }
+    for it in request.binding.iter().flat_map(|it| &it.pointers) {
+        if !emitter.types.program.definitions.contains_key(it) {
+            return Err(format!(
+                "{it} can't be a pointer: this program has no such type"
+            ));
+        }
+        let has_other = |all: &Binding| all.opaque.contains(it) || all.handles.contains(it);
+        if request.binding.is_some_and(has_other) {
+            return Err(format!(
+                "{it} is a pointer, so it can't be opaque or a handle too"
+            ));
         }
     }
     let mut exports = String::new();
@@ -381,11 +394,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             .parameters
             .iter()
             .enumerate()
-            .map(|(index, it)| {
-                let attribute = planted!(self.options, NoAlias if self.is_exclusive(path, index)
-                    => "noalias ", "");
-                format!("{it} {attribute}%a{index}")
-            })
+            .map(|(index, it)| format!("{it} %a{index}"))
             .collect();
         // LLVM may ignore a hint, as Rattle may.
         let hint = function.hint;
@@ -445,35 +454,6 @@ impl<'t, 'p> Emitter<'t, 'p> {
         debug.define(scope, &text)
     }
 
-    /// Whether a register parameter is a `&mut` of a public function. MIR doesn't say it, and `interface.txt` does. Nothing
-    /// but a test and a measurement asks this: README.md says why `noalias` isn't a fact here.
-    #[cfg(feature = "planted")]
-    fn is_exclusive(&self, path: &str, index: usize) -> bool {
-        let Some(interface) = self.request.interface else {
-            // A test's own function.
-            return path.ends_with("::exclusive");
-        };
-        let Some(function) = interface.functions.get(path) else {
-            return false;
-        };
-        let is_mut = |it: &str| it.starts_with("&mut ") && !it.contains("dyn ");
-        // Only where each parameter before it takes one register or two, as references do.
-        let mut at = 0;
-        let receiver = function.receiver.iter();
-        for it in receiver.chain(function.parameters.iter().map(|it| &it.ty)) {
-            if at == index {
-                return is_mut(&it.text);
-            }
-            at += match it.text.as_str() {
-                text if text.starts_with("&mut [") || text.starts_with("&[") => 2,
-                text if text.starts_with('&') => 1,
-                "u8" | "u16" | "u32" | "u64" | "usize" | "bool" => 1,
-                _ => return false,
-            };
-        }
-        false
-    }
-
     fn allocator_text(&mut self, operation: &str, parameters: &[Id], result: Id) -> Result<String> {
         let mut words = Vec::new();
         for &parameter in parameters {
@@ -503,12 +483,10 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 "call ptr @mir2llvm_reallocate(ptr %a1, i64 %a2, i64 %a3, i64 %a4)",
             ),
             "deallocate" if has(&["raw_pointer", "usize", "usize"]) => {
-                let call = planted!(self.options, Leak => "",
-                    "  call void @mir2llvm_deallocate(ptr %a1, i64 %a2, i64 %a3)\n");
-                return Ok(format!(
+                return Ok(
                     "  %is_empty = icmp eq i64 %a2, 0\n  br i1 %is_empty, label %end, label %some\n\
-                     some:\n{call}  br label %end\nend:\n  ret void\n"
-                ));
+                     some:\n  call void @mir2llvm_deallocate(ptr %a1, i64 %a2, i64 %a3)\n  br label %end\nend:\n  ret void\n"
+                    .into());
             }
             _ => return Err(format!("no translation for the allocator's `{operation}`")),
         };
@@ -1052,10 +1030,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
                     return Err(format!("{path} has no variant {variant}"));
                 }
                 let layout = self.layout(ty)?;
-                let mut offsets = layout.offsets[variant].clone();
-                for it in offsets.iter_mut().skip(1) {
-                    *it += planted!(self.options, FieldOffset => 1, 0);
-                }
+                let offsets = layout.offsets[variant].clone();
                 Ok(Parts::Each(variants.swap_remove(variant), offsets))
             }
             _ => Err(format!("{} has no variant {variant}", self.types.name(ty))),

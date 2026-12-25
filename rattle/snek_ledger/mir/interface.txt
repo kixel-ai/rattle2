@@ -92,8 +92,11 @@ public_type snek_ledger::ledger::State {
 public_type snek_ledger::ledger::Ledger {
     derive "Drop"
     field "toolchain" "Toolchain" public
-    field "steps" "Vec<Step>" public
+    field "steps" "Vec<Step>" public invariant
     field "states" "Vec<State>" public
+    field "are_proofs" "Vec<bool>" private invariant
+    doc Of each step, whether its command is that of a proof without axioms. Many claims rest on one step, so each is read once.
+    ghost "read"
     send
     sync
     drop "snek_ledger::ledger::Ledger::impl-Drop::drop"
@@ -108,6 +111,16 @@ public_fn "snek_ledger::ledger::impl-Ledger::new" {
     clause "ensures"
     clause "ensures"
 }
+public_fn "snek_ledger::ledger::impl-Ledger::is_proof" {
+    doc Whether this step's command is that of a proof. If it `assumes`, the proof may take axioms.
+    on "Ledger" "snek_ledger::ledger::Ledger"
+    total
+    receiver "&self" "snek_ledger::ledger::Ledger"
+    parameter id "usize"
+    parameter assumes "bool"
+    result "bool"
+    clause "ensures"
+}
 public_fn "snek_ledger::ledger::impl-Ledger::asked" {
     doc All that a step will read, once every step that it waits for is done.
     on "Ledger" "snek_ledger::ledger::Ledger"
@@ -115,6 +128,15 @@ public_fn "snek_ledger::ledger::impl-Ledger::asked" {
     receiver "&self" "snek_ledger::ledger::Ledger"
     parameter id "usize"
     result "Option<Request>" "snek_key::request::Request"
+    clause "ensures"
+}
+public_fn "snek_ledger::ledger::impl-Ledger::has_asked" {
+    doc Whether `asked` has an answer, with no copy of it.
+    on "Ledger" "snek_ledger::ledger::Ledger"
+    total
+    receiver "&self" "snek_ledger::ledger::Ledger"
+    parameter id "usize"
+    result "bool"
     clause "ensures"
 }
 public_fn "snek_ledger::ledger::impl-Ledger::keys" {
@@ -197,6 +219,13 @@ public_fn snek_ledger::ledger::copy {
     result "Vec<u8>" "alloc::vec::Vec"
     clause "ensures"
 }
+public_fn snek_ledger::ledger::copies {
+    doc A copy of these words.
+    total
+    parameter words "&[Vec<u8>]" "alloc::vec::Vec"
+    result "Vec<Vec<u8>>" "alloc::vec::Vec" "alloc::vec::Vec"
+    clause "ensures"
+}
 public_type snek_ledger::replay::Reader {
     doc What is left to read. A number has 2 bytes, the lower one first, and a text or a list has how long it is before it.
     lifetime "'a"
@@ -255,6 +284,13 @@ public_fn "snek_ledger::replay::impl-Reader::ledger" {
     total
     receiver "&mut self" "snek_ledger::replay::Reader"
     result "Option<Ledger>" "snek_ledger::ledger::Ledger"
+}
+public_fn "snek_ledger::replay::impl-Reader::plan" {
+    doc What every step uses, and the steps.
+    on "Reader<'_>" "snek_ledger::replay::Reader"
+    total
+    receiver "&mut self" "snek_ledger::replay::Reader"
+    result "Option<(Toolchain, Vec<Step>)>" "snek_ledger::ledger::Toolchain" "alloc::vec::Vec" "snek_ledger::ledger::Step"
 }
 public_fn "snek_ledger::replay::impl-Reader::aim" {
     on "Reader<'_>" "snek_ledger::replay::Reader"

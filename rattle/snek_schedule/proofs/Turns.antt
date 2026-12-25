@@ -1,183 +1,525 @@
--- The goals of what one step's turn does.
+-- The goals of what one step's turn does, and of its start.
 from RattleGenerated.Prelude use ThisTarget
 mod Turns ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, drop_next, has_some, same_or_not
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, same_or_not
+from Rattle.core.types use cmp-Reverse as Reverse
 use Rattle.snek_schedule.crate.needs as needs
-from Rattle.snek_ledger.specs.Lemmas.Trees use at_pushed, same_some
-from Rattle.snek_ledger.specs.Steps use Has, ask, at, put, read, read_all, request
-from Rattle.snek_ledger.types use ledger-Input as Input, ledger-State as State
-from Rattle.snek_key.types use request-Entry as Entry
-from Rattle.snek_schedule.specs.Lemmas.Scans use cause_stays
-from Rattle.snek_schedule.specs.Lemmas.Stories use at_least, sum_pushed, sum_set
+from Rattle.snek_ledger.specs.Lemmas.Trees use same_some
+from Rattle.snek_ledger.specs.Steps use at
+from Rattle.snek_ledger.types use ledger-Ledger as Ledger
+from Rattle.snek_schedule.specs.Lemmas.Queues use
+    added_either, added_itself, added_others, any_perm, less_by_none, load_none, load_set, moves_on, number_itself, owed_set, requeued,
+    same_number, still_in_turn, weighs_little
+from Rattle.snek_schedule.specs.Lemmas.Scans use all_over, looks, runs, stays_sound
+from Rattle.snek_schedule.specs.Lemmas.Stories use gave_up, same_keeps
 from Rattle.snek_schedule.specs.Marks use
-    HasCause, HasInput, IsOrdered, IsSound, goes, how_many_run, is_gone, is_over, is_running, is_there, now_running, one_if, sum, to_come
-from Rattle.snek_schedule.types use Blocked, Missing, Running, Waiting, schedule-Mark as Mark
+    AreTold, HasCause, IsIdle, IsOrdered, IsOver, IsQueued, IsReady, IsSound, IsTaken, Marked, Told, Waits, gives_up, goes, in_turn, is_among,
+    is_choice, is_open, is_over, is_running, is_turn, less_by, load, owed, to_turn, told, weighs
+from Rattle.snek_schedule.specs.Story use Held, Keeps, event, looked, started
+from Rattle.snek_schedule.types use
+    Blocked, Later, Looking, Missing, Never, OnlyLook, Reused, Running, Waiting, Whole, schedule-Kind as Kind, schedule-Mark as Mark,
+    schedule-Schedule as Schedule
+from Rattle.std.specs.Collections.BinaryHeap use Takes
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, false, inl, inr, length, true, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
-from native.List use get_elem?-eq-none, lengths, set
-from Prim.Native.Nat use suc, zero
+    Bool, List, None, Option, Some, [], cond, false, inl, inr, length, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use Perm-length-eq, lengths, set
+from std.List use Perm
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
-pub schedule-is_after-returns {𝓁} : needs.schedule-is_after-returns-goal {𝓁}
-schedule-is_after-returns known _ input from there is =
-    let below = at_bound known.args.inputs.now there.0 there.1 in
-    known.inputs.invariant.0 there.0 from input omega there.1 is
+-- ---- What is so of marks
 
-pub schedule-is_ordered-returns {𝓁} : needs.schedule-is_ordered-returns-goal {𝓁}
-schedule-is_ordered-returns known _ id step is =
-    let below = at_bound known.args.steps.now id is in
-    known.steps.invariant.0 id step omega is
+open_isnt_over : (mark : Mark) → is_open mark ≡ true → (is_over mark ≡ false) × (is_running mark ≡ false)
+open_isnt_over mark opens = (grind_qf, grind_qf)
 
-pub schedule-impl-Schedule-turn-returns-then-id-len {𝓁} : needs.schedule-impl-Schedule-turn-returns-then-id-len-goal {𝓁}
-schedule-impl-Schedule-turn-returns-then-id-len known =
-    inl (known.end-self, λ mark is.
-      let below = at_bound known.args.self.old.marks known.args.id is in absurd omega)
+given_up : (to : Mark) → gives_up to ≡ true → (is_over to ≡ true) × (is_running to ≡ false) × (is_open to ≡ false)
+given_up to gives = (grind_qf, grind_qf, grind_qf)
 
-one_runs : (mark : Mark) → is_running mark ≡ true → one_if (is_running mark) ≡ 1
-one_runs mark is = grind_qf
+same_told : (id : ℕ) (it : Ledger) → Told id it it
+same_told id it = record { steps = refl; others = λ _ _. refl; toolchain = refl }
+
+not_open : (mark : Mark) → is_open mark ≡ true → is_open mark ≡ false → ⊥
+not_open mark one other = grind_qf
+
+-- How much runs stays the same for a step that neither ran nor runs.
+same_load : (budget : ℕ) (kinds : List Kind) (marks : List Mark) (id : ℕ) (from to : Mark) → length kinds ≡ length marks
+    → at marks id ≡ Some from → is_running from ≡ false → is_running to ≡ false → load budget kinds marks ≡ load budget kinds (set marks id to)
+same_load budget kinds marks id from to long there rests stops =
+    let kind = has_some kinds id (omega (at_bound marks id there, long)) in
+    grind only (load_set budget kinds marks id kind.0 from to kind.1 there, rests, stops)
+
+-- ---- A step that keeps its mark
+
+-- The lowest in turn was taken, and waits for another or needs no turn.
+passes : (it : Schedule) (one : Reverse ℕ) (now : List (Reverse ℕ)) → IsQueued it.ledger it.marks it.waiters it.remaining it.turns it.ready
+    → Perm (one ∷ now) it.turns → (Marked it.marks one.field-0 is_open true → Waits it.ledger.steps it.marks one.field-0)
+    → IsQueued it.ledger it.marks it.waiters it.remaining now it.ready
+passes it one now queued moves waits =
+    requeued it.ledger it.marks it.waiters it.remaining it.turns now it.ready it.ready one.field-0 queued
+      (still_in_turn it.turns now one moves) (λ _ _ is. is) (λ _ is. inl is) (λ opens. inr (inr (waits opens)))
+
+pub schedule-impl-Schedule-turn-invariant_of-self-then-id-len {𝓁} : needs.schedule-impl-Schedule-turn-invariant_of-self-then-id-len-goal {𝓁}
+schedule-impl-Schedule-turn-invariant_of-self-then-id-len known =
+    let old = known.args.self.old in let one = known.in-Some.field-0 in let now = known.borrow-pop.new in
+    let moves : Perm (one ∷ now) old.turns = subst (λ it. Takes old.turns it now) known.in-Some.is known.pop-id.ensures.contents in
+    record {
+      sound = known.ranges.self-invariant.sound;
+      queued = passes old one now known.ranges.self-invariant.queued moves (λ opens.
+        absurd (omega (at_bound old.marks one.field-0 opens.1, known.if-id-len.is, known.len.ensures.value)))
+    }
+
+pub schedule-impl-Schedule-turn-returns-then-id-len-clause-less {𝓁} : needs.schedule-impl-Schedule-turn-returns-then-id-len-clause-less-goal {𝓁}
+schedule-impl-Schedule-turn-returns-then-id-len-clause-less known _ =
+    let old = known.args.self.old in let one = known.in-Some.field-0 in let now = known.borrow-pop.new in
+    let moves : Perm (one ∷ now) old.turns = subst (λ it. Takes old.turns it now) known.in-Some.is known.pop-id.ensures.contents in
+    omega (Perm-length-eq moves, ap to_turn known.end-self)
+
+pub schedule-impl-Schedule-turn-invariant_of-self-then-not-is_open {𝓁} :
+    needs.schedule-impl-Schedule-turn-invariant_of-self-then-not-is_open-goal {𝓁}
+schedule-impl-Schedule-turn-invariant_of-self-then-not-is_open known =
+    let old = known.args.self.old in let one = known.in-Some.field-0 in let now = known.borrow-pop.new in
+    let moves : Perm (one ∷ now) old.turns = subst (λ it. Takes old.turns it now) known.in-Some.is known.pop-id.ensures.contents in
+    let there : at old.marks one.field-0 ≡ Some known.element-value.value =
+      ap (λ it. at it one.field-0) (sym known.deref-mark.ensures.value) ∙ known.element-value.is in
+    record {
+      sound = known.ranges.self-invariant.sound;
+      queued = passes old one now known.ranges.self-invariant.queued moves (λ opens.
+        absurd (not_open known.element-value.value (ap is_open (same_some (sym there ∙ opens.1)) ∙ opens.2)
+          (sym known.is_open.ensures.value ∙ known.if-not-is_open.is)))
+    }
+
+pub schedule-impl-Schedule-turn-returns-then-not-is_open-clause-less {𝓁} :
+    needs.schedule-impl-Schedule-turn-returns-then-not-is_open-clause-less-goal {𝓁}
+schedule-impl-Schedule-turn-returns-then-not-is_open-clause-less known _ =
+    let old = known.args.self.old in let one = known.in-Some.field-0 in let now = known.borrow-pop.new in
+    let moves : Perm (one ∷ now) old.turns = subst (λ it. Takes old.turns it now) known.in-Some.is known.pop-id.ensures.contents in
+    omega (Perm-length-eq moves, ap to_turn known.end-self)
+
+pub schedule-impl-Schedule-turn-invariant_of-self-in-Later {𝓁} : needs.schedule-impl-Schedule-turn-invariant_of-self-in-Later-goal {𝓁}
+schedule-impl-Schedule-turn-invariant_of-self-in-Later known =
+    let old = known.args.self.old in let one = known.in-Some.field-0 in let now = known.borrow-pop.new in
+    let moves : Perm (one ∷ now) old.turns = subst (λ it. Takes old.turns it now) known.in-Some.is known.pop-id.ensures.contents in
+    record {
+      sound = known.ranges.self-invariant.sound;
+      queued = passes old one now known.ranges.self-invariant.queued moves
+        (λ _. subst (λ marks. Waits old.ledger.steps marks one.field-0) known.deref.ensures.value (known.need.ensures.later known.in-Later.is))
+    }
+
+pub schedule-impl-Schedule-turn-returns-in-Later-clause-less {𝓁} : needs.schedule-impl-Schedule-turn-returns-in-Later-clause-less-goal {𝓁}
+schedule-impl-Schedule-turn-returns-in-Later-clause-less known _ =
+    let old = known.args.self.old in let one = known.in-Some.field-0 in let now = known.borrow-pop.new in
+    let moves : Perm (one ∷ now) old.turns = subst (λ it. Takes old.turns it now) known.in-Some.is known.pop-id.ensures.contents in
+    omega (Perm-length-eq moves, ap to_turn known.end-self)
+
+pub schedule-impl-Schedule-turn-invariant_of-self-then-not-is_only_look {𝓁} :
+    needs.schedule-impl-Schedule-turn-invariant_of-self-then-not-is_only_look-goal {𝓁}
+schedule-impl-Schedule-turn-invariant_of-self-then-not-is_only_look known =
+    let old = known.args.self.old in let one = known.in-Some.field-0 in let id = one.field-0 in let now = known.borrow-pop.new in
+    let moves : Perm (one ∷ now) old.turns = subst (λ it. Takes old.turns it now) known.in-Some.is known.pop-id.ensures.contents in
+    let ready : IsReady old.ledger old.marks id =
+      subst (λ marks. IsReady old.ledger marks id) known.deref.ensures.value (known.need.ensures.whole known.in-Whole.is) in
+    let choice : Reverse (ℕ × ℕ) = record { field-0 = (known.element-value-2.value.rank, id) } in
+    let same : (k : ℕ) → is_among k known.borrow-push.new ≡ is_among k (choice ∷ old.ready) =
+      λ k. any_perm (is_choice k) known.borrow-push.new (choice ∷ old.ready) known.push.ensures.value in
+    record {
+      sound = known.ranges.self-invariant.sound;
+      queued = requeued old.ledger old.marks old.waiters old.remaining old.turns now old.ready known.borrow-push.new id
+        known.ranges.self-invariant.queued (still_in_turn old.turns now one moves)
+        (λ k _ is. same k ∙ grind only is)
+        (λ k is. elim (either k (sym (same k) ∙ is)) [ inl own ↦ inr (own, ready) | inr before ↦ inl before ])
+        (λ _. inr (inl (same id ∙ grind only (number_itself id id refl))))
+    }
+  where
+    either : (k : ℕ) → is_among k (record { field-0 = (known.element-value-2.value.rank, known.in-Some.field-0.field-0) } ∷ known.args.self.old.ready) ≡ true
+        → (k ≡ known.in-Some.field-0.field-0) ⊎ (is_among k known.args.self.old.ready ≡ true)
+    either k is = grind only (is, same_number known.in-Some.field-0.field-0 k)
+
+pub schedule-impl-Schedule-turn-returns-then-not-is_only_look-clause-less {𝓁} :
+    needs.schedule-impl-Schedule-turn-returns-then-not-is_only_look-clause-less-goal {𝓁}
+schedule-impl-Schedule-turn-returns-then-not-is_only_look-clause-less known _ =
+    let old = known.args.self.old in let one = known.in-Some.field-0 in let now = known.borrow-pop.new in
+    let moves : Perm (one ∷ now) old.turns = subst (λ it. Takes old.turns it now) known.in-Some.is known.pop-id.ensures.contents in
+    omega (Perm-length-eq moves, ap to_turn known.end-self)
+
+-- ---- A step that is looked up
+
+-- The queues once a step goes on its way.
+goes_off : (it : Schedule) (id : ℕ) (from to : Mark) (turns : List (Reverse ℕ)) (ready : List (Reverse (ℕ × ℕ)))
+    → IsSound it.ledger it.marks it.kinds it.policy it.budget it.running
+    → IsQueued it.ledger it.marks it.waiters it.remaining it.turns it.ready → at it.marks id ≡ Some from → is_open from ≡ true
+    → is_over to ≡ false → is_open to ≡ false → ((k : ℕ) → k ≢ id → in_turn k it.turns ≡ true → in_turn k turns ≡ true)
+    → ((k : ℕ) → k ≢ id → Marked it.marks k is_open true → is_among k it.ready ≡ true → is_among k ready ≡ true)
+    → ((k : ℕ) → is_among k ready ≡ true → is_among k it.ready ≡ true)
+    → IsQueued it.ledger (set it.marks id to) it.waiters it.remaining turns ready
+goes_off it id from to turns ready sound queued there opens stays shut turn among fewer =
+    let them = has_some it.waiters id (omega (at_bound it.marks id there, queued.waits)) in
+    moves_on it.ledger it.ledger it.marks it.waiters it.remaining it.remaining it.turns turns it.ready ready id them.0 from to queued
+      sound.marked sound.ordered (same_told id it.ledger) them.1 there (open_isnt_over from opens).0
+      (λ k. less_by_none (at it.remaining k) ∙ ap (λ ends. less_by (cond ends (told k them.0) 0) (at it.remaining k)) (sym stays))
+      (λ _ ends. absurd (grind_qf only (ends, stays))) turn among fewer (λ is. absurd (not_open to is shut))
+
+looking_isnt : (Looking ≡ Blocked → ⊥) × (Looking ≡ Missing → ⊥)
+looking_isnt = (λ is. grind_qf, λ is. grind_qf)
+
+pub schedule-impl-Schedule-turn-invariant_of-self-then-may_look {𝓁} :
+    needs.schedule-impl-Schedule-turn-invariant_of-self-then-may_look-goal {𝓁}
+schedule-impl-Schedule-turn-invariant_of-self-then-may_look known =
+    let old = known.args.self.old in let one = known.in-Some.field-0 in let id = one.field-0 in let now = known.borrow-pop.new in
+    let sound = known.ranges.self-invariant.sound in let queued = known.ranges.self-invariant.queued in
+    let moves : Perm (one ∷ now) old.turns = subst (λ it. Takes old.turns it now) known.in-Some.is known.pop-id.ensures.contents in
+    let from = known.element-value.value in
+    let there : at old.marks id ≡ Some from = ap (λ it. at it id) (sym known.deref-mark.ensures.value) ∙ known.element-value.is in
+    let opens : is_open from ≡ true = sym known.is_open.ensures.value ∙ known.if-not-is_open.is in
+    let marks : known.borrow-deref_mut.new ≡ set old.marks id Looking =
+      sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it id Looking) known.deref_mut.ensures.before in
+    record {
+      sound = subst (λ marks. IsSound old.ledger marks old.kinds old.policy old.budget old.running) (sym marks)
+        (stays_sound old.ledger old.ledger old.marks old.kinds old.policy old.budget old.running old.running id from Looking sound
+          (same_told id old.ledger) there (open_isnt_over from opens).0
+          (sound.counted ∙ same_load old.budget old.kinds old.marks id from Looking sound.kinds_too there (open_isnt_over from opens).1 refl)
+          sound.few (λ is. absurd (looking_isnt.0 is)) (λ is. absurd (looking_isnt.1 is)));
+      queued = subst (λ marks. IsQueued old.ledger marks old.waiters old.remaining now old.ready) (sym marks)
+        (goes_off old id from Looking now old.ready sound queued there opens refl refl (still_in_turn old.turns now one moves)
+          (λ _ _ _ is. is) (λ _ is. is))
+    }
+
+pub schedule-impl-Schedule-turn-returns-then-may_look-clause-story {𝓁} :
+    needs.schedule-impl-Schedule-turn-returns-then-may_look-clause-story-goal {𝓁}
+schedule-impl-Schedule-turn-returns-then-may_look-clause-story known h held =
+    let old = known.args.self.old in let id = known.in-Some.field-0.field-0 in
+    let there : at old.marks id ≡ Some known.element-value.value =
+      ap (λ it. at it id) (sym known.deref-mark.ensures.value) ∙ known.element-value.is in
+    let marks : known.borrow-deref_mut.new ≡ set old.marks id Looking =
+      sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it id Looking) known.deref_mut.ensures.before in
+    same_keeps (event id looked ∷ h) (ap (λ it. it.ledger.steps) known.end-self) (ap (λ it. it.marks) known.end-self ∙ marks)
+      (looks h old.ledger old.marks id held (there ∙ ap Some (known.may_look.ensures.value known.if-may_look.is))
+        (subst (λ marks. IsReady old.ledger marks id) known.deref.ensures.value (known.need.ensures.whole known.in-Whole.is)))
+
+-- ---- A step that is settled
+
+pub schedule-impl-Schedule-turn-invariant_of-self-2 {𝓁} : needs.schedule-impl-Schedule-turn-invariant_of-self-2-goal {𝓁}
+schedule-impl-Schedule-turn-invariant_of-self-2 known =
+    let old = known.args.self.old in let one = known.in-Some.field-0 in let id = one.field-0 in let now = known.borrow-pop.new in
+    let sound = known.ranges.self-invariant.sound in let queued = known.ranges.self-invariant.queued in
+    let moves : Perm (one ∷ now) old.turns = subst (λ it. Takes old.turns it now) known.in-Some.is known.pop-id.ensures.contents in
+    let from = known.element-value.value in let to = known.match-need.to in let book = known.match-need.self-ledger in
+    let there : at old.marks id ≡ Some from = ap (λ it. at it id) (sym known.deref-mark.ensures.value) ∙ known.element-value.is in
+    let opens : is_open from ≡ true = sym known.is_open.ensures.value ∙ known.if-not-is_open.is in
+    let marks : known.borrow-deref_mut-2.new ≡ set old.marks id to =
+      sym known.deref_mut-2.ensures.after ∙ known.end-value ∙ ap (λ it. set it id to) known.deref_mut-2.ensures.before in
+    let view : known.deref.result.now ≡ old.marks = known.deref.ensures.value in
+    let news : Told id old.ledger book × (gives_up to ≡ true) × (to ≡ Blocked → HasCause old.ledger old.marks id) × (to ≡ Missing → old.policy ≡ OnlyLook) =
+      elim known.match-need.branch [
+      | inl way ↦
+        (subst (Told id old.ledger) (sym way.self-ledger-is) (same_told id old.ledger), ap gives_up way.to-is,
+          λ _. subst (λ marks. HasCause old.ledger marks id) view
+            (known.need.ensures.never way.in-Never.is sound.ordered (ap length view ∙ sound.marked)
+              (omega (ap length view, at_bound old.marks id there))),
+          λ is. absurd (grind_qf only (sym way.to-is ∙ is)))
+      | inr way ↦
+        (subst (Told id old.ledger) (sym way.self-ledger-is)
+            (record { steps = way.missed.ensures.plan.1; others = way.missed.ensures.others; toolchain = way.missed.ensures.plan.0 }),
+          ap gives_up way.to-is, λ is. absurd (grind_qf only (sym way.to-is ∙ is)),
+          λ _. way.is_only_look.ensures.value way.if-not-is_only_look.is)
+      ] in
+    let ends = given_up to news.1 in
+    let them = known.deref-3.result.now in let told_now = known.tell.ensures.value in
+    let is_them : at old.waiters id ≡ Some them =
+      ap (λ it. at it id) (sym known.deref-2.ensures.value) ∙ known.element-value-4.is ∙ ap Some (sym known.deref-3.ensures.value) in
+    record {
+      sound = subst (λ marks. IsSound book marks old.kinds old.policy old.budget old.running) (sym marks)
+        (stays_sound old.ledger book old.marks old.kinds old.policy old.budget old.running old.running id from to sound news.0 there
+          (open_isnt_over from opens).0
+          (sound.counted ∙ same_load old.budget old.kinds old.marks id from to sound.kinds_too there (open_isnt_over from opens).1 ends.1)
+          sound.few news.2 news.3);
+      queued = subst (λ marks. IsQueued book marks old.waiters known.borrow-tell.new known.borrow-tell-2.new old.ready) (sym marks)
+        (moves_on old.ledger book old.marks old.waiters old.remaining known.borrow-tell.new old.turns known.borrow-tell-2.new old.ready old.ready
+          id them from to queued sound.marked sound.ordered news.0 is_them there (open_isnt_over from opens).0
+          (λ k. told_now.counts k ∙ ap (λ ends. less_by (cond ends (told k them) 0) (at old.remaining k)) (sym ends.0))
+          (λ k _. told_now.woken k)
+          (λ k other is. told_now.kept k (still_in_turn old.turns now one moves k other is))
+          (λ _ _ _ is. is) (λ _ is. is) (λ is. absurd (not_open to is ends.2)))
+    }
+
+pub schedule-impl-Schedule-turn-returns-clause-story {𝓁} : needs.schedule-impl-Schedule-turn-returns-clause-story-goal {𝓁}
+schedule-impl-Schedule-turn-returns-clause-story known h held =
+    let old = known.args.self.old in let id = known.in-Some.field-0.field-0 in
+    let from = known.element-value.value in let to = known.match-need.to in
+    let there : at old.marks id ≡ Some from = ap (λ it. at it id) (sym known.deref-mark.ensures.value) ∙ known.element-value.is in
+    let opens : is_open from ≡ true = sym known.is_open.ensures.value ∙ known.if-not-is_open.is in
+    let marks : known.borrow-deref_mut-2.new ≡ set old.marks id to =
+      sym known.deref_mut-2.ensures.after ∙ known.end-value ∙ ap (λ it. set it id to) known.deref_mut-2.ensures.before in
+    elim known.match-need.branch [
+    | inl way ↦
+      same_keeps h (ap (λ it. it.ledger.steps) known.end-self ∙ ap (λ it. it.steps) way.self-ledger-is)
+        (ap (λ it. it.marks) known.end-self ∙ marks)
+        (gave_up h old.ledger.steps old.marks id from to held there opens (ap gives_up way.to-is)
+          (λ is. absurd (grind_qf only (sym way.to-is ∙ is))))
+    | inr way ↦
+      same_keeps h (ap (λ it. it.ledger.steps) known.end-self ∙ ap (λ it. it.steps) way.self-ledger-is ∙ way.missed.ensures.plan.1)
+        (ap (λ it. it.marks) known.end-self ∙ marks)
+        (gave_up h old.ledger.steps old.marks id from to held there opens (ap gives_up way.to-is)
+          (λ _. (subst (λ marks. IsReady old.ledger marks id) known.deref.ensures.value (known.need.ensures.whole way.in-Whole.is)).all))
+    ]
+
+pub schedule-impl-Schedule-turn-returns-clause-less {𝓁} : needs.schedule-impl-Schedule-turn-returns-clause-less-goal {𝓁}
+schedule-impl-Schedule-turn-returns-clause-less known _ =
+    let old = known.args.self.old in let one = known.in-Some.field-0 in let id = one.field-0 in let now = known.borrow-pop.new in
+    let moves : Perm (one ∷ now) old.turns = subst (λ it. Takes old.turns it now) known.in-Some.is known.pop-id.ensures.contents in
+    let from = known.element-value.value in let to = known.match-need.to in
+    let there : at old.marks id ≡ Some from = ap (λ it. at it id) (sym known.deref-mark.ensures.value) ∙ known.element-value.is in
+    let opens : is_open from ≡ true = sym known.is_open.ensures.value ∙ known.if-not-is_open.is in
+    let marks : known.borrow-deref_mut-2.new ≡ set old.marks id to =
+      sym known.deref_mut-2.ensures.after ∙ known.end-value ∙ ap (λ it. set it id to) known.deref_mut-2.ensures.before in
+    let gives : gives_up to ≡ true =
+      elim known.match-need.branch [ inl way ↦ ap gives_up way.to-is | inr way ↦ ap gives_up way.to-is ] in
+    let is_them : at old.waiters id ≡ Some known.deref-3.result.now =
+      ap (λ it. at it id) (sym known.deref-2.ensures.value) ∙ known.element-value-4.is ∙ ap Some (sym known.deref-3.ensures.value) in
+    omega (Perm-length-eq moves, known.tell.ensures.value.few, ap to_turn known.end-self, ap (owed old.waiters) marks,
+      owed_set old.waiters old.marks id known.deref-3.result.now from to is_them there (open_isnt_over from opens).0 (given_up to gives).0)
+
+-- ---- A start
+
+-- What was taken, of the schedule's own marks.
+pub schedule-impl-Schedule-start-returns-in_err-rank-clause-over {𝓁} :
+    needs.schedule-impl-Schedule-start-returns-in_err-rank-clause-over-goal {𝓁}
+schedule-impl-Schedule-start-returns-in_err-rank-clause-over known _ none =
+    let old = known.args.self.old in
+    let sound = known.ranges.self-invariant.sound in let queued = known.ranges.self-invariant.queued in
+    let taken : IsTaken old.marks old.ready known.take-rank.result known.borrow-take.new =
+      subst (λ marks. IsTaken marks old.ready known.take-rank.result known.borrow-take.new) known.deref.ensures.value known.take-rank.ensures.value in
+    subst (λ it. IsOver it.marks) (sym known.end-self)
+      (all_over old.ledger.steps old.marks sound.ordered (λ id opens. elim (queued.due id opens) [
+        | inl is ↦ absurd (grind_qf only (sym (ap (in_turn id) known.requires) ∙ is))
+        | inr (inl is) ↦ elim (taken.others id opens is) [
+          | inl still ↦ absurd (grind_qf only (sym (ap (is_among id) (taken.none known.in_err-rank.is)) ∙ still))
+          | inr it ↦ absurd (grind_qf only (sym known.in_err-rank.is ∙ it.1))
+        ]
+        | inr (inr waits) ↦ waits
+      ]) (subst (λ it. IsIdle it.marks) known.end-self none))
+
+pub schedule-impl-Schedule-start-in_bounds-value {𝓁} : needs.schedule-impl-Schedule-start-in_bounds-value-goal {𝓁}
+schedule-impl-Schedule-start-in_bounds-value known =
+    let own = (known.take-rank.ensures.value.was known.in_ok-rank.field-0 known.in_ok-rank.is).1 in
+    omega (at_bound known.deref.result.now known.in_ok-rank.field-0.1 own.1, ap length known.deref.ensures.value,
+      known.ranges.self-invariant.sound.kinds_too, ap length known.deref-2.ensures.value)
+
+pub schedule-impl-Schedule-start-in_bounds-value-2 {𝓁} : needs.schedule-impl-Schedule-start-in_bounds-value-2-goal {𝓁}
+schedule-impl-Schedule-start-in_bounds-value-2 known =
+    let own = (known.take-rank.ensures.value.was known.in_ok-rank.field-0 known.in_ok-rank.is).1 in
+    omega (at_bound known.deref.result.now known.in_ok-rank.field-0.1 own.1, ap length known.deref.ensures.value,
+      ap length known.deref_mut.ensures.before)
+
+pub schedule-impl-Schedule-start-invariant_of-self-then-weight-budget {𝓁} :
+    needs.schedule-impl-Schedule-start-invariant_of-self-then-weight-budget-goal {𝓁}
+schedule-impl-Schedule-start-invariant_of-self-then-weight-budget known =
+    let old = known.args.self.old in let choice = known.in_ok-rank.field-0 in let id = choice.1 in
+    let taken : IsTaken old.marks old.ready known.take-rank.result known.borrow-take.new =
+      subst (λ marks. IsTaken marks old.ready known.take-rank.result known.borrow-take.new) known.deref.ensures.value known.take-rank.ensures.value in
+    let own = taken.was choice known.in_ok-rank.is in
+    let same : (k : ℕ) → is_among k known.borrow-push.new ≡ is_among k (record { field-0 = choice } ∷ known.borrow-take.new) =
+      λ k. any_perm (is_choice k) known.borrow-push.new (record { field-0 = choice } ∷ known.borrow-take.new) known.push.ensures.value in
+    record {
+      sound = known.ranges.self-invariant.sound;
+      queued = put_back old choice known.borrow-take.new known.borrow-push.new known.ranges.self-invariant.queued own.0 taken.fewer
+        (λ k opens is. elim (taken.others k opens is) [
+          | inl still ↦ inl still
+          | inr it ↦ inr (it.0.1, ap (λ it. it.1) (same_some (sym it.1 ∙ known.in_ok-rank.is)), it.2)
+        ]) same
+    }
+  where
+    put_back : (it : Schedule) (choice : ℕ × ℕ) (less now : List (Reverse (ℕ × ℕ)))
+        → IsQueued it.ledger it.marks it.waiters it.remaining it.turns it.ready → is_among choice.1 it.ready ≡ true
+        → ((k : ℕ) → is_among k less ≡ true → is_among k it.ready ≡ true)
+        → ((k : ℕ) → Marked it.marks k is_open true → is_among k it.ready ≡ true → (is_among k less ≡ true) ⊎ ((one : ℕ) × (one ≡ choice.1) × (one ≡ k)))
+        → ((k : ℕ) → is_among k now ≡ is_among k (record { field-0 = choice } ∷ less))
+        → IsQueued it.ledger it.marks it.waiters it.remaining it.turns now
+    put_back it choice less now queued own fewer others same = record {
+      waits = queued.waits; known = queued.known; tells = queued.tells;
+      due = λ k opens. elim (queued.due k opens) [
+        | inl is ↦ inl is
+        | inr (inl is) ↦ inr (inl (same k ∙ (elim (others k opens is) [
+          | inl still ↦ grind only still
+          | inr it ↦ grind only (number_itself k choice.1 (sym it.2 ∙ it.1))
+        ])))
+        | inr (inr waits) ↦ inr (inr waits)
+      ];
+      fit = λ k is. queued.fit k (either k (sym (same k) ∙ is))
+    }
+      where
+        either : (k : ℕ) → is_among k (record { field-0 = choice } ∷ less) ≡ true → is_among k it.ready ≡ true
+        either k is = elim (same_or_not k choice.1) [
+          | inl mine ↦ ap (λ k. is_among k it.ready) mine ∙ own
+          | inr other ↦ fewer k (grind only (is, same_number choice.1 k, other))
+        ]
+
+pub schedule-impl-Schedule-start-returns-then-weight-budget-clause-over {𝓁} :
+    needs.schedule-impl-Schedule-start-returns-then-weight-budget-clause-over-goal {𝓁}
+schedule-impl-Schedule-start-returns-then-weight-budget-clause-over known _ none =
+    let old = known.args.self.old in let sound = known.ranges.self-invariant.sound in
+    let idle = subst (λ it. IsIdle it.marks) known.end-self none in
+    absurd (omega (known.if-weight-budget.is, known.weigh-weight.ensures.value,
+      weighs_little old.budget known.element-value.value.weight sound.some, sound.counted,
+      load_none old.budget old.kinds old.marks (λ id mark is. (idle id mark is).1)))
+
+running_isnt : (Running ≡ Blocked → ⊥) × (Running ≡ Missing → ⊥)
+running_isnt = (λ is. grind_qf, λ is. grind_qf)
+
+pub schedule-impl-Schedule-start-invariant_of-self-2 {𝓁} : needs.schedule-impl-Schedule-start-invariant_of-self-2-goal {𝓁}
+schedule-impl-Schedule-start-invariant_of-self-2 known =
+    let old = known.args.self.old in let choice = known.in_ok-rank.field-0 in let id = choice.1 in
+    let sound = known.ranges.self-invariant.sound in let queued = known.ranges.self-invariant.queued in
+    let taken : IsTaken old.marks old.ready known.take-rank.result known.borrow-take.new =
+      subst (λ marks. IsTaken marks old.ready known.take-rank.result known.borrow-take.new) known.deref.ensures.value known.take-rank.ensures.value in
+    let own = (taken.was choice known.in_ok-rank.is).1 in let from = own.0 in
+    let marks : known.borrow-deref_mut.new ≡ set old.marks id Running =
+      sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it id Running) known.deref_mut.ensures.before in
+    let kind : at old.kinds id ≡ Some known.element-value.value =
+      ap (λ it. at it id) (sym known.deref-2.ensures.value) ∙ known.element-value.is in
+    let now : old.running + known.weigh-weight.result ≡ load old.budget old.kinds (set old.marks id Running) =
+      adds (is_running from) (load old.budget old.kinds (set old.marks id Running)) (load old.budget old.kinds old.marks) old.running
+        known.weigh-weight.result (weighs old.budget known.element-value.value.weight) (open_isnt_over from own.2).1 known.weigh-weight.ensures.value
+        sound.counted (load_set old.budget old.kinds old.marks id known.element-value.value from Running kind own.1) in
+    record {
+      sound = subst (λ marks. IsSound old.ledger marks old.kinds old.policy old.budget (old.running + known.weigh-weight.result)) (sym marks)
+        (stays_sound old.ledger old.ledger old.marks old.kinds old.policy old.budget old.running (old.running + known.weigh-weight.result) id from Running
+          sound (same_told id old.ledger) own.1 (open_isnt_over from own.2).0 now (omega (known.if-weight-budget.is, sound.few))
+          (λ is. absurd (running_isnt.0 is)) (λ is. absurd (running_isnt.1 is)));
+      queued = subst (λ marks. IsQueued old.ledger marks old.waiters old.remaining old.turns known.borrow-take.new) (sym marks)
+        (goes_off old id from Running old.turns known.borrow-take.new sound queued own.1 own.2 refl refl (λ _ _ is. is)
+          (λ k other opens is. elim (taken.others k opens is) [
+            | inl still ↦ still
+            | inr it ↦ absurd (other (sym it.2 ∙ ap (λ it. it.1) (same_some (sym it.1 ∙ known.in_ok-rank.is))))
+          ]) taken.fewer)
+    }
+  where
+    adds : (ran : Bool) (new old running weight weighed : ℕ) → ran ≡ false → weight ≡ weighed → running ≡ old
+        → new + cond ran weighed 0 ≡ old + weighed → running + weight ≡ new
+    adds true new old running weight weighed rests is was sum = absurd (grind_qf only rests)
+    adds false new old running weight weighed rests is was sum = omega (is, was, sum)
+
+pub schedule-impl-Schedule-start-returns-clause-story {𝓁} : needs.schedule-impl-Schedule-start-returns-clause-story-goal {𝓁}
+schedule-impl-Schedule-start-returns-clause-story known h held =
+    let old = known.args.self.old in let id = known.in_ok-rank.field-0.1 in
+    let own = known.take-rank.ensures.value.was known.in_ok-rank.field-0 known.in_ok-rank.is in
+    let marks : known.borrow-deref_mut.new ≡ set old.marks id Running =
+      sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it id Running) known.deref_mut.ensures.before in
+    same_keeps (event id started ∷ h) (ap (λ it. it.ledger.steps) known.end-self) (ap (λ it. it.marks) known.end-self ∙ marks)
+      (runs h old.ledger old.marks id held (subst (λ marks. Marked marks id is_open true) known.deref.ensures.value own.1)
+        (known.ranges.self-invariant.queued.fit id own.0))
+
+-- ---- A step that moves on from where it was on its way
+
+over_isnt_open : (mark : Mark) → is_over mark ≡ true → is_open mark ≡ true → ⊥
+over_isnt_open mark ends opens = grind_qf
+
+in_flight : (from to : Mark) → goes from to ≡ true → is_open from ≡ false
+    → (is_over from ≡ false) × (is_running to ≡ false) × (to ≡ Blocked → ⊥) × (to ≡ Missing → ⊥)
+in_flight from to goes shut = (grind_qf, grind_qf, λ is. grind_qf, λ is. grind_qf)
+
+pub schedule-impl-Schedule-put-in_bounds-value {𝓁} : needs.schedule-impl-Schedule-put-in_bounds-value-goal {𝓁}
+schedule-impl-Schedule-put-in_bounds-value known =
+    omega (at_bound known.args.self.old.marks known.args.id known.requires.1, ap length known.deref.ensures.value)
+
+pub schedule-impl-Schedule-put-in_bounds-value-2 {𝓁} : needs.schedule-impl-Schedule-put-in_bounds-value-2-goal {𝓁}
+schedule-impl-Schedule-put-in_bounds-value-2 known =
+    omega (at_bound known.args.self.old.marks known.args.id known.requires.1, ap length known.deref-then-is_running.ensures.value,
+      known.ranges.self-invariant.sound.kinds_too)
+
+pub schedule-impl-Schedule-put-in_bounds-value-3 {𝓁} : needs.schedule-impl-Schedule-put-in_bounds-value-3-goal {𝓁}
+schedule-impl-Schedule-put-in_bounds-value-3 known =
+    omega (at_bound known.args.self.old.marks known.args.id known.requires.1, ap length known.deref_mut.ensures.before)
+
+pub schedule-impl-Schedule-put-in_bounds-value-4 {𝓁} : needs.schedule-impl-Schedule-put-in_bounds-value-4-goal {𝓁}
+schedule-impl-Schedule-put-in_bounds-value-4 known =
+    omega (at_bound known.args.self.old.marks known.args.id known.requires.1, ap length known.deref-then-is_over.ensures.value,
+      known.ranges.self-invariant.queued.waits)
+
+-- What runs without a step that no longer does.
+rest_runs : (ran : Bool) (new old running weighed : ℕ) → running ≡ old → new + cond ran weighed 0 ≡ old + 0
+    → (running - cond ran weighed 0 ≡ new) × (cond ran weighed 0 ≤ running)
+rest_runs true new old running weighed was sum = (omega (was, sum), omega (was, sum))
+rest_runs false new old running weighed was sum = (omega (was, sum), omega (was, sum))
+
+rests : (it : Schedule) (id : ℕ) (from to : Mark) (kind : Kind) → IsSound it.ledger it.marks it.kinds it.policy it.budget it.running
+    → at it.kinds id ≡ Some kind → at it.marks id ≡ Some from → is_running to ≡ false
+    → (it.running - cond (is_running from) (weighs it.budget kind.weight) 0 ≡ load it.budget it.kinds (set it.marks id to))
+        × (cond (is_running from) (weighs it.budget kind.weight) 0 ≤ it.running)
+rests it id from to kind sound is there stops =
+    rest_runs (is_running from) (load it.budget it.kinds (set it.marks id to)) (load it.budget it.kinds it.marks) it.running
+      (weighs it.budget kind.weight) sound.counted
+      (load_set it.budget it.kinds it.marks id kind from to is there
+        ∙ ap (λ runs. load it.budget it.kinds it.marks + cond runs (weighs it.budget kind.weight) 0) stops)
 
 pub schedule-impl-Schedule-put-overflow_sub-running {𝓁} : needs.schedule-impl-Schedule-put-overflow_sub-running-goal {𝓁}
 schedule-impl-Schedule-put-overflow_sub-running known =
-    let old = known.args.self.old in
-    let mark = known.element-value.value in
-    let there : at old.marks known.args.id ≡ Some mark =
-      ap (λ it. at it known.args.id) (sym known.deref.ensures.value) ∙ known.element-value.is in
-    let runs = sym known.is_running-else-is_running.ensures.value ∙ known.if-is_running-else-is_running.is in
-    omega (known.ranges.self-invariant.sound.counted, at_least (λ it. one_if (is_running it)) old.marks known.args.id mark there, one_runs mark runs)
-
--- How many run once a step has another mark.
-counts : (marks : List Mark) (id : ℕ) (from to : Mark) (running : ℕ) → at marks id ≡ Some from → goes from to ≡ true
-    → running ≡ how_many_run marks → now_running (is_running to) (Some from) running ≡ how_many_run (set marks id to)
-counts marks id from to running there goes is =
-    let moved = sum_set (λ it. one_if (is_running it)) marks id from to there in
-    let one = at_least (λ it. one_if (is_running it)) marks id from there in
-    grind only (moved, one, goes, is)
-
-fewer : (one jobs running : ℕ) (from : Option Mark) (runs : Bool) → (runs ≡ true → running < jobs) → running ≤ jobs
-    → one ≡ now_running runs from running → one ≤ jobs
-fewer one jobs running from true few less is = omega (few refl, is)
-fewer one jobs running (Some Running) false few less is = omega (less, is)
-fewer one jobs running from false few less is = grind
-
-goes_on_its_way : (from to : Mark) → goes from to ≡ true → is_over from ≡ false
-goes_on_its_way from to goes = grind_qf
-
-marked_now : (marks : List Mark) (id k : ℕ) (from to one : Mark) → at marks id ≡ Some from → at (set marks id to) k ≡ Some one
-    → ((k ≡ id) × (to ≡ one)) ⊎ ((k ≡ id → ⊥) × (at marks k ≡ Some one))
-marked_now marks id k from to one there is = elim (same_or_not k id) [
-  | inl same ↦
-    inl (same, same_some (sym (at_set_same marks id to (at_bound marks id there)) ∙ sym (ap (at (set marks id to)) same) ∙ is))
-  | inr other ↦ inr (other, sym (at_set_other marks id k to other) ∙ is)
-]
+    let old = known.args.self.old in let id = known.args.id in let from = known.element-value.value in let kind = known.element-value-2.value in
+    let there : at old.marks id ≡ Some from = ap (λ it. at it id) (sym known.deref.ensures.value) ∙ known.element-value.is in
+    let is_kind : at old.kinds id ≡ Some kind = ap (λ it. at it id) (sym known.deref-then-is_running.ensures.value) ∙ known.element-value-2.is in
+    let runs : is_running from ≡ true = sym known.is_running.ensures.value ∙ known.if-is_running.is in
+    omega ((rests old id from Reused kind known.ranges.self-invariant.sound is_kind there refl).1, known.weigh.ensures.value,
+      ap (λ runs. cond runs (weighs old.budget kind.weight) 0) runs)
 
 pub schedule-impl-Schedule-put-invariant_of-self {𝓁} : needs.schedule-impl-Schedule-put-invariant_of-self-goal {𝓁}
 schedule-impl-Schedule-put-invariant_of-self known =
-    let old = known.args.self.old in let id = known.args.id in let to = known.args.to in
-    let sound = known.ranges.self-invariant.sound in
-    let from = has_some old.marks id known.requires.is_there in
+    let old = known.args.self.old in let id = known.args.id in let to = known.args.to in let from = known.requires.0 in
+    let sound = known.ranges.self-invariant.sound in let queued = known.ranges.self-invariant.queued in
+    let there = known.requires.1 in let flight = in_flight from to known.requires.2 known.requires.3 in
+    let kind = has_some old.kinds id (omega (at_bound old.marks id there, sound.kinds_too)) in
     let marks : known.borrow-deref_mut.new ≡ set old.marks id to =
       sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it id to) known.deref_mut.ensures.before in
-    let running : known.if-is_running.self-running ≡ now_running (is_running to) (at old.marks id) old.running = grind auto in
+    let own : known.element-value.value ≡ from =
+      same_some (sym known.element-value.is ∙ ap (λ it. at it id) known.deref.ensures.value ∙ there) in
+    let rest = rests old id from to kind.0 sound kind.1 there flight.1 in
+    let now : known.if-is_running.self-running ≡ old.running - cond (is_running from) (weighs old.budget kind.0.weight) 0 =
+      elim known.if-is_running.branch [
+      | inl way ↦
+        let same : way.element-value-2.value ≡ kind.0 =
+          same_some (sym way.element-value-2.is ∙ ap (λ it. at it id) way.deref-then-is_running.ensures.value ∙ kind.1) in
+        let runs : is_running from ≡ true = ap is_running (sym own) ∙ sym known.is_running.ensures.value ∙ way.if-is_running.is in
+        way.self-running-is ∙ ap (λ n. old.running - n)
+          (way.weigh.ensures.value ∙ ap (λ it. weighs old.budget it.weight) same
+            ∙ ap (λ runs. cond runs (weighs old.budget kind.0.weight) 0) (sym runs))
+      | inr way ↦
+        let stops : is_running from ≡ false = ap is_running (sym own) ∙ sym known.is_running.ensures.value ∙ way.if-is_running.is in
+        way.self-running-is ∙ omega (ap (λ runs. cond runs (weighs old.budget kind.0.weight) 0) stops)
+      ] in
+    let them = has_some old.waiters id (omega (at_bound old.marks id there, queued.waits)) in
     record {
-      sound = record {
-        marked = ap length marks ∙ grind only (lengths, sound.marked);
-        ordered = sound.ordered;
-        counted = running ∙ ap (λ it. now_running (is_running to) it old.running) from.1
-          ∙ counts old.marks id from.0 to old.running from.1 (known.requires.goes from.0 from.1) sound.counted
-          ∙ sym (ap how_many_run marks);
-        few = fewer known.if-is_running.self-running old.jobs old.running (at old.marks id) (is_running to) known.requires.few sound.few running;
-        some = sound.some;
-        blocked = subst (λ marks. (k : ℕ) → at marks k ≡ Some Blocked → HasCause old.ledger marks k) (sym marks) (λ k is.
-          cause_stays old.ledger old.ledger old.marks id k from.0 to from.1 (goes_on_its_way from.0 to (known.requires.goes from.0 from.1))
-            refl (λ _ _. refl)
-            (elim (marked_now old.marks id k from.0 to Blocked from.1 is) [
-              | inl own ↦ subst (HasCause old.ledger old.marks) (sym own.0) (known.requires.blocked own.1)
-              | inr before ↦ sound.blocked k before.1
-            ]));
-        missing = λ k is. elim (marked_now old.marks id k from.0 to Missing from.1 (sym (ap (λ it. at it k) marks) ∙ is)) [
-          | inl own ↦ known.requires.missing own.1
-          | inr before ↦ sound.missing k before.1
-        ]
-      }
-    }
-
--- ---- What a step waits for
-
-read_there : (states : List State) (inputs : List Input)
-    → ((k : ℕ) (input : Input) → at inputs k ≡ Some input → (digest : List ℕ) × (read states input ≡ Some digest))
-    → (files : List Entry) × (read_all states inputs ≡ Some files)
-read_there states [] all = ([], refl)
-read_there states (first ∷ rest) all =
-    let own = all 0 first refl in
-    let others = read_there states rest (λ k. all (suc k)) in
-    (record { path = first.path; digest = own.0 } ∷ others.0,
-      ap (λ it. put first.path it (read_all states rest)) own.1 ∙ ap (put first.path (Some own.0)) others.1)
-
-pub schedule-impl-Schedule-need-returns-clause-whole {𝓁} : needs.schedule-impl-Schedule-need-returns-clause-whole-goal {𝓁}
-schedule-impl-Schedule-need-returns-clause-whole known whole =
-    let it = known.args.self.now in let id = known.args.id in let step = known.element-value.value in
-    let is_step : at it.ledger.steps id ≡ Some step =
-      ap (λ list. at list id) (sym known.deref-step.ensures.value) ∙ known.element-value.is in
-    let is_whole : known.inputs.is_whole ≡ true = grind auto in
-    let each = known.inputs.invariant.0 is_whole in
-    let inside : (k : ℕ) (input : Input) → at step.inputs k ≡ Some input → k < known.inputs.i =
-      λ k input is. let below = at_bound step.inputs k is in omega in
-    let files = read_there it.ledger.states step.inputs (λ k input is. (each k input (inside k input is) is).0) in
-    record {
-      all = λ from reads.
-        let same : reads.0 ≡ step = same_some (sym reads.2 ∙ is_step) in
-        let there = reads.3 in
-        let is : at step.inputs there.0 ≡ Some reads.1 = sym (ap (λ it. at it.inputs there.0) same) ∙ there.1 in
-        (each there.0 reads.1 (inside there.0 reads.1 is) is).1 from reads.4;
-      request = request it.ledger.toolchain step files.0;
-      asks = ap (λ found. ask it.ledger.toolchain found (λ step. read_all it.ledger.states step.inputs)) is_step
-        ∙ ap (λ found. elim found [ None ↦ None | Some files ↦ Some (request it.ledger.toolchain step files) ]) files.1
-    }
-
--- ---- A new schedule
-
-pub schedule-impl-Schedule-new-steps-preserved {𝓁} : needs.schedule-impl-Schedule-new-steps-preserved-goal {𝓁}
-schedule-impl-Schedule-new-steps-preserved known =
-    let marks = known.steps.marks in let before = known.steps.invariant.0 in
-    let now = known.push.ensures.value in
-    (record {
-        all = λ id mark is. elim (at_pushed marks Waiting id (sym (ap (λ it. at it id) now) ∙ is)) [
-          | inl there ↦ before.all id mark there
-          | inr same ↦ sym same
-        ];
-        left = ap (sum to_come) now ∙ grind only (sum_pushed to_come marks Waiting, before.left, ap length now, lengths);
-        none = ap how_many_run now ∙ grind only (sum_pushed (λ it. one_if (is_running it)) marks Waiting, before.none)
-      }, grind auto)
-
-blocked_isnt_new : Blocked ≡ Waiting → ⊥
-blocked_isnt_new is = grind_qf
-
-missing_isnt_new : Missing ≡ Waiting → ⊥
-missing_isnt_new is = grind_qf
-
-pub schedule-impl-Schedule-new-invariant_of-result {𝓁} : needs.schedule-impl-Schedule-new-invariant_of-result-goal {𝓁}
-schedule-impl-Schedule-new-invariant_of-result known =
-    let steps = known.args.steps in let same = known.new.ensures.plan.1 in let marks = known.steps.invariant.0 in
-    record {
-      sound = record {
-        marked = grind auto; ordered = subst IsOrdered (known.deref.ensures.value ∙ sym same) (known.is_ordered.ensures.value known.if-not-is_ordered.is); counted = sym marks.none; few = omega; some = grind auto;
-        blocked = λ id is. absurd (blocked_isnt_new (marks.all id Blocked is));
-        missing = λ id is. absurd (missing_isnt_new (marks.all id Missing is))
-      }
-    }
-
-pub schedule-impl-Schedule-need-returns-in-Never-clause-never {𝓁} :
-    needs.schedule-impl-Schedule-need-returns-in-Never-clause-never-goal {𝓁}
-schedule-impl-Schedule-need-returns-in-Never-clause-never known _ below =
-    let it = known.args.self.now in let id = known.args.id in let step = known.element-value.value in
-    let input = known.element-value-2.value in let sound = known.ranges.self-invariant.sound in
-    let is_step : at it.ledger.steps id ≡ Some step =
-      ap (λ list. at list id) (sym known.deref-step.ensures.value) ∙ known.element-value.is in
-    let there : Has step.inputs input = (known.inputs.i, ap (λ list. at list known.inputs.i) (sym known.deref.ensures.value) ∙ known.element-value-2.is) in
-    let lost = subst (HasInput it.ledger.states it.marks input) known.in-Never.is known.has.ensures.value in
-    let before = sound.ordered id step is_step input lost.0 there lost.1 in
-    record {
-      step = step; input = input; from = lost.0; is_step = is_step; is_input = there; is_from = lost.1; lost = lost.2 (omega (before, below))
+      sound = subst (λ marks. IsSound old.ledger marks old.kinds old.policy old.budget known.if-is_running.self-running) (sym marks)
+        (stays_sound old.ledger old.ledger old.marks old.kinds old.policy old.budget old.running known.if-is_running.self-running id from to sound
+          (same_told id old.ledger) there flight.0 (now ∙ rest.0) (omega (now, sound.few))
+          (λ is. absurd (flight.2 is)) (λ is. absurd (flight.3 is)));
+      queued = subst (λ marks. IsQueued old.ledger marks old.waiters known.if-is_over.self-remaining known.if-is_over.self-turns old.ready) (sym marks)
+        (elim known.if-is_over.branch [
+        | inl way ↦
+          let ends : is_over to ≡ true = sym known.is_over.ensures.value ∙ way.if-is_over.is in
+          let told_now = way.tell.ensures.value in
+          let is_them : at old.waiters id ≡ Some way.deref-then-is_over-2.result.now =
+            ap (λ it. at it id) (sym way.deref-then-is_over.ensures.value) ∙ way.element-value-3.is
+            ∙ ap Some (sym way.deref-then-is_over-2.ensures.value) in
+          subst (λ turns. IsQueued old.ledger (set old.marks id to) old.waiters known.if-is_over.self-remaining turns old.ready) (sym way.self-turns-is)
+            (subst (λ remaining. IsQueued old.ledger (set old.marks id to) old.waiters remaining way.borrow-tell-then-is_over.new old.ready)
+              (sym way.self-remaining-is)
+              (moves_on old.ledger old.ledger old.marks old.waiters old.remaining way.borrow-tell.new old.turns way.borrow-tell-then-is_over.new
+                old.ready old.ready id way.deref-then-is_over-2.result.now from to queued sound.marked sound.ordered (same_told id old.ledger)
+                is_them there flight.0
+                (λ k. told_now.counts k
+                  ∙ ap (λ ends. less_by (cond ends (told k way.deref-then-is_over-2.result.now) 0) (at old.remaining k)) (sym ends))
+                (λ k _. told_now.woken k) (λ k _ is. told_now.kept k is) (λ _ _ _ is. is) (λ _ is. is)
+                (λ opens. absurd (over_isnt_open to ends opens))))
+        | inr way ↦
+          let waits : is_over to ≡ false = sym known.is_over.ensures.value ∙ way.if-is_over.is in
+          let same : (k : ℕ) → in_turn k way.borrow-push.new ≡ in_turn k (record { field-0 = id } ∷ old.turns) =
+            λ k. any_perm (is_turn k) way.borrow-push.new (record { field-0 = id } ∷ old.turns) way.push.ensures.value in
+          subst (λ turns. IsQueued old.ledger (set old.marks id to) old.waiters known.if-is_over.self-remaining turns old.ready) (sym way.self-turns-is)
+            (subst (λ remaining. IsQueued old.ledger (set old.marks id to) old.waiters remaining way.borrow-push.new old.ready)
+              (sym way.self-remaining-is)
+              (moves_on old.ledger old.ledger old.marks old.waiters old.remaining old.remaining old.turns way.borrow-push.new old.ready old.ready
+                id them.0 from to queued sound.marked sound.ordered (same_told id old.ledger) them.1 there flight.0
+                (λ k. less_by_none (at old.remaining k) ∙ ap (λ ends. less_by (cond ends (told k them.0) 0) (at old.remaining k)) (sym waits))
+                (λ _ ends. absurd (grind_qf only (ends, waits))) (λ k _ is. same k ∙ grind only is) (λ _ _ _ is. is) (λ _ is. is)
+                (λ _. same id ∙ grind only (number_itself id id refl))))
+        ])
     }

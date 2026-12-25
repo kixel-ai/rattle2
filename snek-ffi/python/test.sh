@@ -7,7 +7,7 @@
 # allows, the newest, and the newest without a GIL. Rust's side runs with AddressSanitizer, which also finds what leaks. The stubs
 # are checked against the classes and the calls.
 #
-# With arguments, it runs only those of them, and only on the newest CPython. planted.sh does, with BIND as build.sh has it.
+# With arguments, it runs only those of them, and only on the newest CPython.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."

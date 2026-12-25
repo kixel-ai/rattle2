@@ -26,7 +26,6 @@ Decided 2026-12-25: ✅ store one target-tagged fixture file per crate (`<fn> <h
 
 ## Related
 
-- [Streamline just mir, drop committed stdlib32 program list, and tighten CI](/quest/m9/velocity/mir-ci-and-stdlib32.md) - companion CI/fixture cleanup (this quest supersedes `#223` Miri index lists by shrinking the recorded files directly)
 - [Retire kodecs_h265 and rbsp shadow ports after kodecs graduation](/quest/m9/graduate/retire-kodecs-h265.md) - relies on `parity/kodecs` and unique `kodecs_h265`/`rbsp` regression vectors staying intact until graduation
 - [Materialize plain generated Rust into crates.io tarballs](/quest/m9/graduate/crates-io-materialize.md) - excludes test-only fixtures from published `.crate` tarballs
 

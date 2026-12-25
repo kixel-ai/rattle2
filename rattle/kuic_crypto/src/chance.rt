@@ -1,0 +1,54 @@
+//! Randomness, and the tokens for later connections.
+
+use kuic_frames_out::Tokens;
+use kuic_numbers::Random;
+use std::net::{IpAddr, SocketAddr};
+
+use crate::keys::Handle;
+use crate::toy::{self, Draw};
+
+/// Where random numbers come from. Some of them are secrets, such as what a PATH_CHALLENGE says.
+#[derive(Drop)]
+pub enum Chance {
+    /// Anyone can foresee it.
+    Toy(Draw),
+    Foreign(Handle),
+}
+
+impl Random for Chance {
+    fn random_to(&mut self, high: u64) -> u64 {
+        match self {
+            Chance::Toy(draw) => {
+                let it = draw.next();
+                match high.checked_add(1) {
+                    Some(end) => it % end,
+                    None => it,
+                }
+            }
+            Chance::Foreign(source) => kuic_provider::random(source.id(), high),
+        }
+    }
+}
+
+/// Makes tokens.
+#[derive(Drop)]
+pub enum Tickets {
+    /// So many more.
+    Toy(u8),
+    Foreign(Handle),
+}
+
+impl Tokens for Tickets {
+    fn issue(&mut self, remote: SocketAddr) -> Option<Vec<u8>> {
+        match self {
+            Tickets::Toy(left) => {
+                *left = left.checked_sub(1)?;
+                Some(toy::token(*left, remote.port()))
+            }
+            Tickets::Foreign(source) => match remote.ip() {
+                IpAddr::V4(ip) => kuic_provider::token(source.id(), &ip.octets(), remote.port()),
+                IpAddr::V6(ip) => kuic_provider::token(source.id(), &ip.octets(), remote.port()),
+            },
+        }
+    }
+}

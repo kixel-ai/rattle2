@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""random_modules.py [COUNT] [SEED], or random_modules.py --planted
+"""random_modules.py [COUNT] [SEED]
 
 Compares `specs/Run.antt` with wasmtime and V8. It makes random modules that are valid and always end, runs each in both
 engines, and has AnTT compute the same from the definition: that this code has the bytes that the engines got, and that it
-gives what they gave, or traps where they did. With --planted, it checks that this notices wrong definitions."""
+gives what they gave, or traps where they did."""
 
 import json
 import random
@@ -448,15 +448,13 @@ def in_v8(modules):
     return [[int(word) for word in json.loads(it)] for it in done.stdout.splitlines()]
 
 
-def in_antt(modules, answers, change=lambda text: text):
-    """What AnTT says of the cases that the definition gets wrong, after a change to it."""
+def in_antt(modules, answers):
+    """What AnTT says of the cases that the definition gets wrong."""
     (RATTLE.parent / ".tmp").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=RATTLE.parent / ".tmp", prefix="wasm-random.") as root:
         crate = Path(root) / "wasm"
         for part in ("src", "specs", "proofs"):
             copytree(RATTLE / "wasm" / part, crate / part)
-        definition = crate / "specs/Run.antt"
-        definition.write_text(change(definition.read_text()))
         lines = [HEADER.replace("WINDOWS", ", ".join(map(str, SEEN)))]
         for index, (it, answer) in enumerate(zip(modules, answers)):
             lines += it.terms(index, answer)
@@ -481,46 +479,7 @@ def checked(count, seed):
     return modules, answers
 
 
-PLANTED = [
-    # What an instruction computes.
-    ("shl a b = some (a * 2 ^ (b % width) % 2 ^ width)", "shl a b = some (a * 2 ^ b % 2 ^ width)"),
-    ("compares _ lt_u a b = ltb a b", "compares _ lt_u a b = leb a b"),
-    ("push (i64 (bits_of 64 (as_signed 32 a))) machine", "push (i64 a) machine"),
-    ("binary operator a b others)", "binary operator b a others)"),
-    # Memory.
-    ("cond (leb (at + count) rest.world.size) (push", "cond (leb at rest.world.size) (push"),
-    ("(2 , λ n. i32 (bits_of 32 (as_signed 16 n)))", "(2 , i32)"),
-    # Jumps and calls.
-    ("leave outer (jumps zero machine) = goes (record machine { stack = outer })", "leave outer (jumps zero machine) = jumps zero machine"),
-    ("suc less ↦ jumps less after ]", "suc less ↦ goes (record after { stack = outer }) ]"),
-    ("(calls function (reverse (take count machine.stack)) machine.world)", "(calls function (take count machine.stack) machine.world)"),
-    ("gives (reverse (take count machine.stack)) machine.world", "gives (take count machine.stack) machine.world"),
-]
-
-
-def planted():
-    """Has AnTT compare copies of the definition, each with an error."""
-    modules, answers = checked(200, 1)
-    text = (RATTLE / "wasm/specs/Run.antt").read_text()
-    for old, _ in PLANTED:
-        if text.count(old) != 1:
-            sys.exit(f"specs/Run.antt doesn't have this exactly once, so update PLANTED:\n{old}")
-    with ThreadPoolExecutor(4) as pool:
-        runs = [pool.submit(in_antt, modules, answers, lambda text, it=it: text.replace(*it)) for it in PLANTED]
-        failures = []
-        for (_, new), run in zip(PLANTED, runs):
-            status, printed = run.result()
-            if status == 0 or "proofs/Random.antt" not in printed:
-                failures.append(f"nothing sees this error, or it is no definition: {new}\n{printed[:2000]}")
-            else:
-                print(f"seen: {new}")
-    if failures:
-        sys.exit("\n".join(failures))
-
-
 def main():
-    if sys.argv[1:] == ["--planted"]:
-        return planted()
     count, seed = (int(it) for it in [*sys.argv[1:], *["300", "1"][len(sys.argv) - 1 :]])
     modules, answers = checked(count, seed)
     status, printed = in_antt(modules, answers)

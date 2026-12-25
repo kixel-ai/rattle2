@@ -90,11 +90,11 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
   pool_in name atom counter (true ∷ rest) i = pool_in name atom counter rest (suc i)
   pool_in name atom counter (false ∷ rest) i = mono itself (pool_in name atom counter rest (suc i))
 
-  life_in : (name atom counter out : ℕ)
+  pub life_in : (name atom counter out : ℕ)
       → mean (going_on name atom counter out) ⊢ defining (going_on name atom counter out)
   life_in name atom counter _ = for_each λ z. choosing _ z (pool_in name atom counter z.0 0)
 
-  two_names : (name other : ℕ) (share : Share) (x y : Model)
+  pub two_names : (name other : ℕ) (share : Share) (x y : Model)
       → mean (fvariable name whole x) ∗ mean (fvariable other share y) ⊢ truth (name ≡ other → ⊥)
   two_names name other share x y = elim (ℕ_discrete name other) [
     | yes e ↦
@@ -109,13 +109,19 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
       ⨾ for_each_beside _ _ λ i. comm _ _ ⨾ mono itself (first _ ⨾ second _) ⨾ two_names name other _ x _
 
   -- Any piece of a name says the same as its life does.
-  same_now : (name atom counter out of_piece in_piece : ℕ)
+  pub same_now : (name atom counter out of_piece in_piece : ℕ)
       → mean (going_on name atom counter out) ∗ mean (a_piece name of_piece in_piece)
         ⊢ truth (as_now of_piece in_piece ≡ as_now atom counter)
   same_now name atom counter out of_piece in_piece =
       mono (some_left (parts name atom counter) counter out) itself
       ⨾ for_each_beside _ _ λ r. comm _ _
       ⨾ for_each_beside _ _ λ i. mono (first _ ⨾ second _) (second _) ⨾ agree _ name _ r _ _
+
+  pub same_name : (name atom counter out : ℕ) (share : Share) (x : Model)
+      → mean (going_on name atom counter out) ∗ mean (fvariable name share x) ⊢ truth (x ≡ as_now atom counter)
+  same_name name atom counter out share x =
+      mono (some_left (parts name atom counter) counter out) itself
+      ⨾ for_each_beside _ _ λ r. comm _ _ ⨾ mono itself (second _) ⨾ agree _ name share r x _
 
   pub life-impl-Vacant-new-by_hand : goals.life-impl-Vacant-new
   life-impl-Vacant-new-by_hand G B x uses _ _ =

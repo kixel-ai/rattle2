@@ -1,0 +1,29 @@
+# Not a member of the root's workspace, whose profiles aren't for WebAssembly.
+[workspace]
+
+[package]
+name = "bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+moq_auth = ["dep:moq_auth"]
+moq_wire = ["dep:moq_wire"]
+
+[dependencies]
+moq_auth = { path = "../../generated/moq_auth", optional = true }
+moq_wire = { path = "../../generated/moq_wire", optional = true }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+strip = true
+
+[profile.small]
+inherits = "release"
+opt-level = "z"

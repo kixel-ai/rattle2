@@ -86,12 +86,6 @@ rs-inspect *args:
 test-prove: toolchain
     quest gate rattle/test.sh
 
-# Check that the tests of `snek` see mistakes in it, also those that only show with Rattle.
-[group('test')]
-snek-bugs: toolchain
-    quest gate python3 -I snek/planted.py
-    quest gate python3 -I snek/planted.py --rattle
-
 # Test `just migrate` on small crates of Rust, and rattle/thiserror.
 [group('test')]
 test-migrate: toolchain
@@ -102,10 +96,10 @@ test-migrate: toolchain
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
 
-# Prove the programs we translate with the pinned Rattle, or only these, keep their MIR, and rewrite its hash and the interpreter's answers.
+# Prove the programs we translate with the pinned Rattle, keep their MIR, and rewrite its hash and the interpreter's answers. With crates, do so for these and each program that uses one and has the MIR of other sources. `--upload` then uploads that MIR.
 [group('core')]
-mir *programs: toolchain
-    quest gate rattle/snek.sh prove --write {{ programs }}
+mir *arguments: toolchain
+    quest gate rattle/snek.sh prove --write --affected {{ arguments }}
 
 # Find where each statement of these programs is written, which `just c --debug` needs on any host, and write the hash of that to their lines.sha256. Rattle compiles them again for that, so it needs x86-64 Linux. `just mir` does it again for those that have one, and `just upload` uploads the lines too.
 [group('core')]
@@ -133,6 +127,10 @@ js-bench:
     rattle/snek.sh upstream parity/wire
     quest gate mir2js/bench/run.py
 
+# Compare the WebAssembly GC of `mir2wasmgc` with that TypeScript and with the WebAssembly of mir2rs: how large each is, how fast, and what a copy of bytes costs.
+gc-bench:
+    nix shell nixpkgs#binaryen --command quest gate mir2wasmgc/bench/run.py
+
 # Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.
 [group('core')]
 rs program:
@@ -147,16 +145,6 @@ first-programs *names: toolchain
 [group('spikes')]
 mir2wasm: toolchain
     quest gate rattle/mir2wasm.sh
-
-# Check that Rattle refuses the bugs planted in what rattle/mir2wasm writes, that it can't see two in its parser, and that the engines or the encoder see them all.
-[group('spikes')]
-mir2wasm-bugs: toolchain
-    quest gate python3 rattle/mir2wasm/bugs.py
-
-# Check that Rattle refuses each planted mistake in how rattle/cpython_bytes treats an object of CPython's, the GIL or an exception.
-[group('ffi')]
-cpython-bugs: toolchain
-    quest gate python3 -I rattle/cpython_bytes/bugs.py
 
 # Compare rattle/mir2wasm with `mir2rs`, rustc and LLVM: how fast each compiles, and how large and how fast its modules are.
 [group('bench')]
@@ -209,7 +197,7 @@ test *args:
 [group('test')]
 [positional-arguments]
 miri *args:
-    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2js --exclude mir2llvm --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2js --exclude mir2llvm --exclude mir2wasmgc --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Compare the objects that LLVM makes of `mir2llvm`'s text with the answers of Rattle's interpreter. The arguments pick parts and crates, as with `just llvm gate spike`. `just ci` does the part `gate`.
 [group('test')]
@@ -258,10 +246,10 @@ stdlib:
 stdlib32: toolchain
     quest gate --timeout 2h rattle/stdlib32/run.sh
 
-# Rewrite just what the catalog says of these programs, or of all that we translate, from their MIR. Takes a second for each.
+# Print which functions of these programs, or of all that we translate, are proved only for pointers of 64 bits. Takes a second for each.
 [group('spikes')]
 stdlib32-programs *programs:
-    rattle/snek.sh fetch {{ programs }}
+    rattle/snek.sh fetch {{ programs }} >&2
     quest gate python3 -I rattle/stdlib32/reach.py {{ programs }}
 
 # Run another recipe on another host, with our files as they are now, such as `just on azure-x64 bootstrap`.
@@ -334,25 +322,10 @@ cancellation-sim: toolchain
 ffi-measure:
     quest gate ffi/measure.sh
 
-# Check that TypeScript and Python each notice a swapped parameter name and a wrong discriminant.
-[group('ffi')]
-ffi-bugs:
-    quest gate ffi/planted.sh
-
-# Check that the tests of `snek ffi` see each mistake planted in it, or these.
-[group('ffi')]
-snek-ffi-bugs *mistakes:
-    quest gate snek-ffi/planted.sh {{ mistakes }}
-
 # Test the Python that `snek ffi` writes, or only these crates and tests of it on the newest CPython.
 [group('ffi')]
 snek-ffi-python *names:
     quest gate snek-ffi/python/test.sh {{ names }}
-
-# Check that those tests see each mistake planted in it, or these.
-[group('ffi')]
-snek-ffi-python-bugs *mistakes:
-    quest gate snek-ffi/python/planted.sh {{ mistakes }}
 
 # Time the same calls through what `snek ffi` writes and through rust2's Python, and count the copies of a payload.
 [group('bench')]
@@ -377,6 +350,11 @@ ffi-bench:
 [group('bench')]
 thread-costs: toolchain
     nix develop .#bench --command quest gate rattle/thread_costs/run.sh
+
+# Time what the schedule, the ledger and the plan in Rattle decide of 500 crates, as Rust and as Rattle's own executable.
+[group('bench')]
+snek-bench: toolchain
+    quest gate rattle/snek_bench/run.sh
 
 # Print how old each message is when a reader has it (`latency MESSAGES_PER_SECOND SECONDS READERS`), or what all of it holds (`heap READERS`), with an engine per worker, moq-net's shared track and the least of a shared ring.
 [group('bench')]

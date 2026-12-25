@@ -31,11 +31,11 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     Connection<C, H, S, O, N, R, T, F>
 {
     /// Queues what TLS says next, and installs the keys that it gives.
-    pub(crate) fn write_crypto(&mut self, now: Instant) -> Result<(), TransportError>
+    pub(crate) fn write_crypto(&mut self) -> Result<(), TransportError>
         ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
-        self.core.write_crypto(now, &mut self.session, &mut self.parts.packets, &self.parts.frequency)
+        self.core.write_crypto(&mut self.session, &mut self.parts.packets)
     }
 
     /// A CRYPTO frame came at a level.
@@ -44,9 +44,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
         let level = expected(!self.core.life().state().is_handshake(), self.core.highest());
-        if kuic_handshake::read(&mut self.parts.packets, &mut self.session, space, level, frame)? {
-            self.parts.streams.waits.wake_for(Wake::Connected);
-        }
+        // What the peer says of itself may be there now, which the session knows too.
+        kuic_handshake::read(&mut self.parts.packets, &mut self.session, space, level, frame)?;
         Ok(())
     }
 

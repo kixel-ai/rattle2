@@ -134,7 +134,7 @@ fn no_length_is_cut_short() {
     }
 }
 
-/// Where `Lender` puts bytes from 2 GiB on, and that one that fails lends nothing.
+/// Where `Lender` puts bytes from 2 GiB on, that one that fails lends nothing, and that it never lends what a host has reserved.
 #[test]
 fn what_a_host_lends() {
     for seen in run::everywhere("lender.mjs", "") {
@@ -143,6 +143,7 @@ fn what_a_host_lends() {
             "negative": 2147483664u32,
             "full": { "failed": ["RangeError", "RangeError"], "next": [65520, 65520], "pages": 1, "then": 65520 },
             "past": { "failed": ["RangeError", "RangeError"], "next": 4294967264u32, "pages": 1 },
+            "reserved": { "at": [1024, 1136], "late": "Error", "gone": 0, "length": 100, "read": [0, 1, 2, 3], "other": [1136, 3, 66672] },
         });
         assert_eq!(seen, wanted);
     }

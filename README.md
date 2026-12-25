@@ -3972,18 +3972,19 @@ These are whole packages, minified and gzipped, with the runtime and `js_std`. A
 
 [`mir2wasmgc`](mir2wasmgc/src/lib.rs) is a prototype that writes WebAssembly whose structs and arrays the engine's own garbage collector frees, from the same MIR and with the same [frontend](rattle-ir/src/typed) as `mir2js`. **Nothing ships it.** It was made to pick what the web gets of MoQ's cores.
 
-**Go, in place of `mir2js`:** MoQ's two cores take half of the bytes or less and a tenth of the time, also in Bun, whose JavaScriptCore is Safari's. What keeps `mir2js` ahead is a call that does next to nothing: reading one varint out of a `Uint8Array` costs 75 to 112 ns, and 41 to 51 in TypeScript, as the bytes are copied first.
+**Go, in place of `mir2js`:** MoQ's two cores take half of the bytes or less and a tenth of the time or less, also in Bun, whose JavaScriptCore is Safari's. [Through streams and WebCodecs](#through-streams-and-webcodecs) it is no slower than `mir2js` on any loop in Chromium beyond the spread between runs, and mostly faster, if each payload is put in the module's memory once. What keeps `mir2js` ahead is a call that does next to nothing: reading one varint out of a `Uint8Array` costs 75 to 112 ns, and 41 to 51 in TypeScript, as the bytes are copied first.
 
 | | How we know |
 |---|---|
 | The MIR does what its contracts say | **Proven** by Rattle |
-| The module does what the MIR says | **Tested**, in Node, Bun and headless Chromium: each export of `varint`, `comb`, `moq_auth`, `moq_wire`, and of `collections` but two, gives what Rattle's interpreter gave on every call and input that it recorded. It also gives what `mir2rs`'s Rust gives on random inputs, for [every operator with every type](mir2wasmgc/tests/programs.rs) and [programs about memory](mir2js/tests/run/memory.mir) |
+| The module does what the MIR says | **Tested**, in Node, Bun and headless Chromium: each export of `varint`, `comb`, `moq_auth`, `moq_wire`, of `collections` but two and of `moq_mux_core` but four, gives what Rattle's interpreter gave on every call and input that it recorded. It also gives what `mir2rs`'s Rust gives on random inputs, for [every operator with every type](mir2wasmgc/tests/programs.rs) and [programs about memory](mir2js/tests/run/memory.mir) |
 | So does a module that a host only gives arrays, and one without the destructors that only free memory | **Tested**, on the same |
 | `instead.mir` does what Rattle's own functions do, and `wasm-opt` changes nothing | **Tested**, the latter only [as it is timed](mir2wasmgc/bench/run.py), on the answers of what it times |
 | It refuses what it can't translate | **Tested**, [each construct by its name](mir2wasmgc/tests/refuse.rs) |
 | `mirtext` and the engine | Trusted |
 
-- **Two memories:** all that a program allocates is the garbage collector's, so there is no allocator to ship and nothing to free by hand. Only a slice of numbers that a host lends for a call is in a linear memory, where [`Lender`](mir2wasmgc/glue.mjs) copies it. A `pure` module takes an array of the garbage collector's there, and has no linear memory.
+- **`moq_mux_core` showed a mistake** that the other crates didn't: a struct whose one field is an enum without fields always got the first variant. It is fixed, and [a test](mir2js/tests/run/memory.mir) of both web backends has it. The four exports that are refused, `Edit::decode`, `Offset::shift`, `times` and `times_cases`, do arithmetic on `i128`.
+- **Two memories:** all that a program allocates is the garbage collector's, so there is no allocator to ship and nothing to free by hand. Only a slice of numbers that a host lends for a call is in a linear memory, where [`Lender`](mir2wasmgc/glue.mjs) copies it, or where a host has reserved room and wrote it in place. A `pure` module takes an array of the garbage collector's there, and has no linear memory.
 - **A slice is on one of the two.** A function that has one from the host and one of its own in the same place, as `moq_wire` does with `ietf`'s, gets a copy of the host's, and copies a `&mut` one back.
 - **Lengths:** Rattle proves an index less than a length of 64 bits, and WebAssembly's arrays count in 32. So a longer allocation than 2^31 - 1 fails, as Rattle lets one, and a longer slice from a host traps.
 - **A NaN loses the bits that say which it is,** once a program looks at them.
@@ -3993,18 +3994,18 @@ These are whole packages, minified and gzipped, with the runtime and `js_std`. A
 
 | | `mir2js` | `mir2rs`, `-Oz` / `-O3` | V0 | V1 | V0, `-Oz` / `-O3` | V1, `-Oz` / `-O3` | pure V1, `-O3` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `varint` | 5,208 | 13,500 / 13,362 | 1,900 | 1,900 | 1,225 / 1,166 | 1,225 / 1,166 | 1,246 |
-| `comb` | 2,641 | 13,818 / 13,455 | 1,577 | 1,577 | 1,406 / 1,409 | 1,406 / 1,409 | 1,468 |
-| `moq_auth` | 106,747 | 45,519 / 55,571 | 92,593 | 87,505 | 58,242 / 54,292 | 55,169 / 51,446 | 48,499 |
-| `moq_wire` | 539,909 | 156,795 / 222,569 | 419,916 | 399,040 | 267,506 / 260,404 | 257,101 / 250,817 | 240,757 |
-| `moq_wire`, all exports | 601,669 | | 443,261 | 421,668 | 292,354 / 285,111 | 281,336 / 274,607 | 263,189 |
+| `varint` | 5,208 | 13,691 / 13,553 | 2,091 | 2,091 | 1,416 / 1,357 | 1,416 / 1,357 | 1,437 |
+| `comb` | 2,641 | 14,009 / 13,646 | 1,768 | 1,768 | 1,597 / 1,600 | 1,597 / 1,600 | 1,659 |
+| `moq_auth` | 106,740 | 45,710 / 55,762 | 92,802 | 87,717 | 58,437 / 54,531 | 55,364 / 51,658 | 48,715 |
+| `moq_wire` | 539,912 | 156,986 / 222,760 | 420,103 | 399,243 | 267,695 / 260,601 | 257,296 / 251,013 | 240,959 |
+| `moq_wire`, all exports | 601,687 | | 443,478 | 421,908 | 292,542 / 285,324 | 281,528 / 274,813 | 263,411 |
 
 V0 is as translated. V1 leaves out each destructor that only frees memory, a rule that no proof covers. V2 is either after `wasm-opt`.
 
 | Node / Bun / Chromium | `mir2js` | `mir2rs`, `-O3` | V0 | V1, `-O3` | pure V1, `-O3` |
 |---|---:|---:|---:|---:|---:|
-| `moq_auth`, its cases, ms | 262 / 363 / 197 | 8.4 / 8.0 / 7.8 | 27 / 28 / 24 | 19 / 21 / 17 | 26 / 40 / 20 |
-| `moq_wire`, its cases, ms | 1,633 / 2,154 / 1,217 | 34 / 31 / 30 | 163 / 164 / 143 | 131 / 134 / 119 | 143 / 176 / 127 |
+| `moq_auth`, its cases, ms | 26 / 37 / 21 | 0.7 / 0.6 / 0.6 | 2.0 / 1.8 / 1.7 | 1.4 / 1.4 / 1.2 | 1.8 / 2.5 / 1.4 |
+| `moq_wire`, its cases, ms | 94 / 129 / 81 | 0.9 / 0.9 / 0.8 | 5.9 / 5.9 / 5.0 | 4.0 / 3.9 / 3.5 | 4.5 / 5.6 / 4.0 |
 | `comb`, 960 samples, µs | 9.1 / 10.7 / 9.0 | 2.2 / 2.6 / 2.2 | 2.1 / 2.9 / 2.1 | 2.1 / 2.7 / 2.1 | 2.2 / 2.9 / 2.1 |
 | `varint::value`, bytes in place, ns | 51 / 51 / 41 | 25 / 64 / 29 | 26 / 65 / 30 | 25 / 64 / 29 | 41 / 85 / 30 |
 | and from a `Uint8Array`, ns | 50 / 50 / 41 | 80 / 79 / 76 | 82 / 113 / 78 | 79 / 112 / 75 | 282 / 882 / 111 |
@@ -4022,8 +4023,71 @@ Bytes from a `Uint8Array` into a module, in ns:
 - **JavaScriptCore doesn't fall behind V8** where the garbage collector is used. An `array.copy` of 64 kB takes 0.71 µs there and 1.3 in V8, a read behind a `ref.cast` 1.5 and 1.3 times one without, and maps the same in both.
 - **What was planned and isn't built, so these numbers aren't of it:**
   - An enum was to be a WebAssembly struct with a subtype for each variant, and `Option<Box<T>>` a reference that may be null. Here each is a tag and slots that the variants share, in locals wherever MIR has the value in one, and in the slots of whatever struct holds it. That allocates nothing for an enum, but a large one, such as `moq_wire`'s messages, is many slots to copy. We didn't measure the other way.
-  - A payload was to stay a `Uint8Array` that the module only refers to, by an `externref`. MIR has no type for one, and these four crates take slices alone, so whatever a host lends is copied whole. A host that keeps a payload to itself lends just its header.
+  - A payload was to stay a `Uint8Array` that the module only refers to, by an `externref`. MIR has no type for one, and none of [the loops below](#through-streams-and-webcodecs) needs one, as no module there holds a payload between two calls. A host that keeps a payload in JavaScript lends just its header. That is no faster than having the payload in the module's memory, and slower to receive.
 - **`mir2rs` is still smaller for `moq_wire`, by 38%, and four times as fast.** Its shortcomings on the web are the allocator that each package brings, a `free` for each object, and `rustc` in between, which [this repository's plan](quest/m14/README.md) for the web rejected.
+
+### Through streams and WebCodecs
+
+A web page gets a payload from the browser and gives it back, which JavaScript does without a copy of its own. `just gc-bench web` times that, in [one handwritten loop](mir2wasmgc/bench/web.mjs) for each way to give `mir2wasmgc` a payload:
+
+- **Whole:** lend the module all bytes, which `Lender` copies.
+- **Header:** lend it only the header. The payload stays in JavaScript.
+- **In place:** a stream's chunk is copied once into room that the host [reserved](mir2wasmgc/glue.mjs) in the module's memory, and an `EncodedVideoChunk` is made right from there. To publish, `copyTo` writes there, and a `WritableStream` gets a view of it.
+
+**All of this is only tested and measured.** Rattle proves the MIR of the crates, and nothing of either translator, the glue, the engine or the web's APIs. What the loops call are [a few functions](mir2wasmgc/bench/frames.mir) of handwritten MIR around the crates' own, and nothing proves those. The benchmark stops if any variant gives other bytes than it should.
+
+Chromium, µs for a frame, as the median of three runs:
+
+| | No codec | `mir2js` | Whole | Header | In place | In place beside `mir2js`, and its range | p99, `mir2js` / in place | Heap for a frame, kB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Receive audio, 200 B | 0.90 | 0.88 | 0.94 | 1.02 | 0.92 | 1.04 (1.00 to 1.07) | 2.15 / 2.64 | 0.7 / 0.2 |
+| Receive a P-frame, 8 kB | 8.57 | 8.61 | 8.89 | 8.81 | 7.99 | 0.93 (0.90 to 0.94) | 52.8 / 43.5 | 0.5 / 0.4 |
+| Receive a P-frame, 64 kB | 71.7 | 70.7 | 73.0 | 72.0 | 51.7 | 0.73 (0.73 to 0.74) | 352 / 481 | 2.1 / 1.6 |
+| Receive a keyframe, 256 kB | 279 | 282 | 299 | 288 | 213 | 0.75 (0.73 to 0.76) | 2,484 / 2,083 | 6.3 / 5.7 |
+| Publish audio, 200 B | 2.30 | 3.14 | 3.46 | 2.56 | 2.46 | 0.78 (0.77 to 0.79) | 32.5 / 3.26 | 4.4 / 0.8 |
+| Publish a P-frame, 8 kB | 2.79 | 3.65 | 17.8 | 3.07 | 2.99 | 0.82 (0.82 to 0.84) | 14.5 / 27.1 | 1.9 / 0.8 |
+| Publish a P-frame, 64 kB | 6.33 | 7.33 | 115 | 6.67 | 6.67 | 0.91 (0.87 to 0.91) | 71.3 / 65.3 | 2.0 / 0.9 |
+| Publish a keyframe, 256 kB | 21.9 | 23.1 | 461 | 21.9 | 22.5 | 0.97 (0.97 to 0.98) | 101 / 256 | 2.2 / 1.1 |
+| Receive a datagram, 1.2 kB | 3.44 | 4.34 | 3.75 | 3.75 | 3.52 | 0.81 (0.80 to 0.83) | 40.9 / 8.44 | 3.3 / 0.7 |
+| Publish a datagram, 1.2 kB | 2.38 | 3.24 | 5.16 | 2.62 | 2.54 | 0.78 (0.74 to 0.78) | 4.26 / 56.6 | 2.7 / 0.9 |
+| Control, 16 B, alone | 3.40 | 10.4 | 4.47 |  | 4.41 | 0.42 (0.42 to 0.43) | 44.0 / 19.0 | 33.2 / 3.0 |
+| Control, 16 B, 8 in a chunk | 0.57 | 6.50 | 1.29 |  | 1.21 | 0.19 (0.19 to 0.19) | 12.8 / 8.03 | 13.9 / 2.3 |
+| Control, 64 B, alone | 3.36 | 7.50 | 3.98 |  | 3.93 | 0.53 (0.51 to 0.53) | 40.9 / 17.7 | 8.1 / 1.7 |
+| Control, 64 B, 8 in a chunk | 0.57 | 3.28 | 1.00 |  | 0.90 | 0.27 (0.26 to 0.27) | 17.6 / 10.6 | 4.5 / 1.0 |
+| Scan 8 kB |  | 95.0 | 22.5 |  | 22.5 | 0.24 (0.24 to 0.24) | 160 / 27.5 | 432 / 34.1 |
+| Scan 64 kB |  | 748 | 183 |  | 182 | 0.24 (0.24 to 0.24) | 830 / 227 | 3,445 / 271 |
+| Scan 256 kB |  | 3,037 | 732 |  | 728 | 0.24 (0.24 to 0.24) | 3,112 / 785 | 13,781 / 1,082 |
+
+Node and Bun have no WebCodecs, so a `slice` stands in for making a chunk, and a `set` for `copyTo`. `mir2js` / in place, µs, and one beside the other:
+
+| | Node | | Bun | |
+|---|---:|---:|---:|---:|
+| Receive audio, 200 B | 0.76 / 0.69 | 0.99 (0.90 to 1.02) | 0.17 / 0.23 | 1.35 (1.31 to 1.35) |
+| Receive a P-frame, 8 kB | 2.33 / 2.10 | 0.90 (0.90 to 0.94) | 1.48 / 1.44 | 0.99 (0.97 to 1.00) |
+| Receive a P-frame, 64 kB | 13.9 / 12.0 | 0.86 (0.85 to 0.86) | 9.38 / 7.35 | 0.78 (0.78 to 0.80) |
+| Receive a keyframe, 256 kB | 50.9 / 47.2 | 0.88 (0.88 to 0.94) | 40.5 / 31.8 | 0.78 (0.77 to 0.79) |
+| Publish audio, 200 B | 1.33 / 0.45 | 0.34 (0.33 to 0.34) | 1.59 / 0.44 | 0.28 (0.28 to 0.28) |
+| Publish a P-frame, 8 kB | 1.87 / 0.81 | 0.42 (0.42 to 0.44) | 1.89 / 0.74 | 0.39 (0.39 to 0.39) |
+| Publish a P-frame, 64 kB | 4.60 / 3.21 | 0.70 (0.70 to 0.70) | 4.45 / 3.01 | 0.68 (0.67 to 0.68) |
+| Publish a keyframe, 256 kB | 13.4 / 11.3 | 0.84 (0.82 to 0.85) | 14.2 / 11.1 | 0.79 (0.78 to 0.83) |
+| Receive a datagram, 1.2 kB | 1.97 / 1.69 | 0.92 (0.72 to 0.92) | 1.62 / 1.18 | 0.73 (0.71 to 0.74) |
+| Publish a datagram, 1.2 kB | 1.30 / 0.51 | 0.38 (0.38 to 0.40) | 1.49 / 0.53 | 0.38 (0.35 to 0.38) |
+| Control, 16 B, alone | 10.2 / 1.47 | 0.14 (0.14 to 0.15) | 13.9 / 1.64 | 0.12 (0.11 to 0.12) |
+| Control, 16 B, 8 in a chunk | 9.30 / 0.93 | 0.10 (0.10 to 0.10) | 11.7 / 1.05 | 0.09 (0.09 to 0.09) |
+| Control, 64 B, alone | 4.33 / 0.95 | 0.22 (0.21 to 0.22) | 5.26 / 1.21 | 0.23 (0.23 to 0.24) |
+| Control, 64 B, 8 in a chunk | 3.50 / 0.53 | 0.15 (0.15 to 0.16) | 4.19 / 0.62 | 0.15 (0.15 to 0.15) |
+| Scan 8 kB | 115 / 28.4 | 0.25 (0.25 to 0.25) | 74.6 / 30.5 | 0.41 (0.40 to 0.44) |
+| Scan 64 kB | 927 / 224 | 0.24 (0.24 to 0.24) | 575 / 238 | 0.41 (0.41 to 0.44) |
+| Scan 256 kB | 3,783 / 902 | 0.24 (0.24 to 0.24) | 2,369 / 974 | 0.40 (0.36 to 0.43) |
+
+- **In place wins.** In Chromium no loop is slower than `mir2js` beyond the spread between runs. Receiving audio is a tie, and the loop without a codec takes as long. Large payloads take a quarter less time, as the copy goes to memory that is there already and not to a new buffer.
+- **`mir2js` can draw level there:** with `transfer`, which hands the browser that new buffer, it takes 7.75, 51 and 205 µs to receive 8, 64 and 256 kB. Reading into one buffer again and again (BYOB) gains it 10 to 13%. WebAssembly's memory can do neither, and needs neither.
+- **The one clear loss is audio in Bun**, 0.06 µs more for each frame received. At 50 frames a second that is 3 µs of each second.
+- **Lending a payload whole is what to avoid.** To publish 256 kB it takes 20 times as long, as the module copies the payload byte by byte into an array of the garbage collector's: it has a slice of its own in the same place, [as above](#straight-to-webassembly-gc).
+- **The browser is most of a frame.** An `EncodedVideoChunk` copies its data, which takes 0.6 µs for 16 B, 4 for 8 kB, 22 for 64 kB and 83 for 256 kB, from either memory. A `set` into the module takes 12 ns, 0.1 µs, 0.7 and 3.1.
+- **Small messages are where `mir2js` is slow:** 2 to 5 times. Its `messages::read` gives 390 values for one message, in 17 to 33 µs, and `mir2wasmgc`'s 34, in 0.2 to 0.6. A call that gives three numbers is faster in `mir2js`, at 36 to 50 ns in place of 66 to 154.
+- **A scan needs every byte**, so no header helps. `moq_mux_core` finds Annex B units four times as fast in WebAssembly as in TypeScript, 2.5 times in Bun.
+- **What these numbers aren't of:** the streams are the browser's own but local, with chunks of 37 B to 64 kB, so no QUIC and no WebTransport is in them. The chunks are never decoded. Others used the server, and a p99 has their noise. V8 says its heap's size to 0.1 MB, so small figures are rough. The modules are V1 after `wasm-opt -O3`.
 
 ## Straight to LLVM
 

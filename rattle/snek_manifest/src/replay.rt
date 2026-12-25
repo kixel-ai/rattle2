@@ -90,6 +90,7 @@ fn fault(file: u64, it: Fault, out: &mut Vec<u8>) {
         Wrong::OtherThanC => 12,
         Wrong::NoHarness => 13,
         Wrong::NoSources => 14,
+        Wrong::BadJs => 15,
     };
     out.push(of);
 }
@@ -163,6 +164,14 @@ fn entry(it: &Entry<'_>, out: &mut Vec<u8>) {
         Some(c) => {
             out.push(1);
             wanted(c, out);
+        }
+        None => out.push(0),
+    }
+    match &it.js {
+        Some(js) => {
+            out.push(1);
+            texts(&js.exports, out);
+            maybe(js.calls, out);
         }
         None => out.push(0),
     }

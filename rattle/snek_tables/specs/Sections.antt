@@ -3,7 +3,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
 from Rattle.core.specs.Text.Utf8 use IsUtf8
 from Rattle.snek_tables.specs.Keys use Bytes, Ref, fits, kind_of, table_of
 from Rattle.snek_tables.types use
-    Bench, C, Exports, Files, FilesOf, Foreign, Imports, Js, NoKey, NoTable, NotThat, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top,
+    Bench, C, Exports, Files, FilesOf, Foreign, Imports, Js, JsExports, JsVec, NoKey, NoTable, NotThat, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top,
     Upstream, Upstreams, Wrappers, keys-Kind as Kind, keys-Of as Of, keys-Table as Table, sections-Fault as Fault,
     sections-Name as Name, sections-Row as Row, sections-Section as Section, sections-Wrong as Wrong
 from Rattle.snek_toml.specs.Grammar use Says
@@ -106,6 +106,8 @@ number Stdlib = only 13
 number Upstreams = only 14
 number (Upstream text) = Some (15, text)
 number (Pins text) = Some (16, text)
+number JsExports = only 17
+number JsVec = only 18
 
 abbrev pub if_one : Option (ℕ × Ref) → ℕ → List Name → List Name
 if_one None _ rest = rest

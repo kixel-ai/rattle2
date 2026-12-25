@@ -36,6 +36,15 @@ pub struct Foreign<'a> {
     pub stack: u64,
 }
 
+/// What JavaScript can call, if that isn't what Rust can.
+#[derive(Drop)]
+pub struct Js<'a> {
+    /// The names in `[js.exports]`, and then the functions of a `Vec` in `[js.vec]`. There are none beside `[rs]`.
+    pub exports: Vec<&'a [u8]>,
+    /// The function that calls each of them and prints a line for each call.
+    pub calls: Option<&'a [u8]>,
+}
+
 /// What the file of a crate says, as far as others need it.
 #[derive(Drop)]
 pub struct Entry<'a> {
@@ -44,6 +53,8 @@ pub struct Entry<'a> {
     pub rs: Option<Rs<'a>>,
     /// The same for C, if LLVM makes a library of it.
     pub c: Option<Wanted<'a>>,
+    /// If TypeScript is made of it, whether or not Rust is.
+    pub js: Option<Js<'a>>,
     pub foreign: Option<Foreign<'a>>,
     /// The file in its folder with what the original answers.
     pub answers: Option<&'a [u8]>,
@@ -144,7 +155,7 @@ pub fn entry<'a>(all: &[Section<'a>]) -> Result<Entry<'a>, Fault>
     let rs = rs_of(all)?;
     let c = c_of(all)?;
     let foreign = foreign_of(all)?;
-    Ok(Entry { deps: listed(all, Table::Top, b"deps"), rs, c, foreign, answers: said(all, Table::Oracle, b"answers") })
+    Ok(Entry { deps: listed(all, Table::Top, b"deps"), rs, c, js: js_of(all), foreign, answers: said(all, Table::Oracle, b"answers") })
 }
 
 /// The texts of a key that may not be there, of a table that may not be.
@@ -224,6 +235,22 @@ fn c_of<'a>(all: &[Section<'a>]) -> Result<Option<Wanted<'a>>, Fault>
         Some(it) => wanted(&it.rows, exports),
         None => wanted(&[], exports),
     }))
+}
+
+fn js_of<'a>(all: &[Section<'a>]) -> Option<Js<'a>>
+    ensures { result ≡ specs.js_of all.now }
+{
+    if !has(all, Table::Js) && !has(all, Table::JsExports) && !has(all, Table::JsVec) {
+        return None;
+    }
+    let mut exports = match find(all, Table::JsExports) {
+        Some(it) => keys(&it.rows),
+        None => Vec::new(),
+    };
+    exports.extend_from_copies(&listed(all, Table::JsVec, b"any"));
+    exports.extend_from_copies(&listed(all, Table::JsVec, b"copy"));
+    exports.extend_from_copies(&listed(all, Table::JsVec, b"other"));
+    Some(Js { exports, calls: said(all, Table::Js, b"calls") })
 }
 
 pub fn keys<'a>(rows: &[Row<'a>]) -> Vec<&'a [u8]>

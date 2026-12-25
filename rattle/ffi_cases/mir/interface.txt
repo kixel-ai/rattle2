@@ -203,7 +203,8 @@ public_fn ffi_cases::journal::as_ref {
     clause "requires"
 }
 public_fn ffi_cases::journal::as_mut {
-    doc C may write to these bytes until something else uses the journal. No proof says where they are.
+    doc C may write to these bytes until something else uses the journal. That is proven, but not that the address leads to them: a raw
+    doc one stands in for a loan with a type, which `ffi_runtime` lacks.
     unsafe
     parameter journal "&Journal" "ffi_cases::journal::Journal"
     parameter place "&mut *mut u8"

@@ -138,7 +138,8 @@ pub(crate) fn all(bytes: &Vec<u8>) -> &[u8]
     bytes
 }
 
-/// C may write to these bytes until something else uses the journal. No proof says where they are.
+/// C may write to these bytes until something else uses the journal. That is proven, but not that the address leads to them: a raw
+/// one stands in for a loan with a type, which `ffi_runtime` lacks.
 pub unsafe fn as_mut(journal: &Journal, place: &mut *mut u8, len: &mut usize, out: &mut MaybeUninit<BytesMut>) -> u32
     requires { ⊤ }
 {

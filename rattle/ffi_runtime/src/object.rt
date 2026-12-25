@@ -592,8 +592,8 @@ impl<T> Object<T> {
         Owned { node, turn, value }
     }
 
-    /// Such a use ends, and may have changed the value. As a loan it lends the value as a `&mut` until its next direct use: the
-    /// proof knows nothing of what C writes there, and no contract here says that the value stays as it is.
+    /// Such a use ends, and may have changed the value. As a loan it lends the value as a `&mut` until its next direct use: who
+    /// uses that and until when is proven. No contract says where the value is, what C writes there, or that it stays as it is.
     #[inline]
     #[partial]
     pub fn put_back(&self, owned: Owned<T>, loan: bool, since: Seen) -> Lend

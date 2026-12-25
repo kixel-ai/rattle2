@@ -10,7 +10,7 @@ use super::super::log::{count, same};
 use super::{Producer, Rendition};
 
 impl Producer {
-    fn port_catalog(&self) -> port::Phase {
+    pub(in super::super) fn port_catalog(&self) -> port::Phase {
         if self.failure().is_some() {
             port::Phase::Failed
         } else if self.state.is_closed() {

@@ -28,6 +28,25 @@ pub(in super::super) fn port_name(id: &Id) -> (Option<&[u8]>, &[u8], port::By) {
 }
 
 impl Rendition {
+    /// What the port says of this playlist, unless it no longer goes along.
+    pub(crate) fn ask_port<T>(&self, ask: impl FnOnce(&port::Rendition) -> T) -> Option<T> {
+        self.port_to_read().map(|chain| ask(&chain.port))
+    }
+
+    /// The init segment that a URL names, unless the port no longer goes along.
+    pub(crate) fn port_init(&self, hash: &[u8]) -> Option<Option<Bytes>> {
+        let source = self.ask_port(|it| it.init_source(hash))?;
+        let turn = |it: &Rendition| it.twin.place.get().map(|it| it.turn());
+        Some(source.map(|source| {
+            let lineage = self.lineage();
+            let mut all = lineage.iter().map(|it| &**it).chain([self]);
+            let owner = all.find(|it| turn(it) == Some(source));
+            let init = owner.and_then(|it| it.run().init);
+            let init = init.expect("the port has the init segments of these");
+            init.bytes.clone()
+        }))
+    }
+
     fn port_binding(&self) -> port::Binding {
         let noop = kio::Waiter::noop();
         let binding = self.poll_media(&noop);
@@ -157,29 +176,19 @@ impl Rendition {
         if lineage.iter().any(|it| is_denied(it)) {
             return count("an init segment", "of what may not be read");
         }
-        let Some(chain) = self.port_to_read() else {
+        let Some(port) = self.port_init(hash.as_bytes()) else {
             return;
         };
-        let source = chain.port.init_source(hash.as_bytes());
-        drop(chain);
-        let turn = |it: &Rendition| it.twin.place.get().map(|it| it.turn());
-        let port = source.map(|source| {
-            let mut all = lineage.iter().map(|it| &**it).chain([self]);
-            let owner = all.find(|it| turn(it) == Some(source));
-            let init = owner.and_then(|it| it.run().init);
-            init.expect("the port has the init segments of these")
-                .bytes
-                .clone()
-        });
         same(
             "an init segment",
             &real.as_ref().map(|it| &it.0),
             &port.as_ref(),
         );
-        let end = match source {
-            Some(source) if turn(self) != Some(source) => "of an older track",
-            Some(_) => "of the newest track",
+        let own = self.run().init;
+        let end = match port {
             None => "that it doesn't have",
+            Some(_) if own.is_some_and(|it| *it.hash == *hash) => "of the newest track",
+            Some(_) => "of an older track",
         };
         count("an init segment", end);
     }

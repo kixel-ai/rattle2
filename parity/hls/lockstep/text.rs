@@ -119,21 +119,15 @@ pub(crate) fn same_rules(tag: &str, real: bool) {
     count("our rules", if real { "yes" } else { "no" });
 }
 
-fn nanos(at: Wall) -> u64 {
+pub(super) fn nanos(at: Wall) -> u64 {
     let since = at
         .checked_duration_since(Wall::UNIX_EPOCH)
         .expect("after 1970");
     u64::try_from(since.as_nanos()).expect("a wall clock has 64 bits")
 }
 
-pub(crate) fn render_manifest(manifest: &Manifest, query: Option<&str>) -> String {
-    let real = mpd::render_manifest_alone(manifest, query);
-    let mut all = manifest.video.iter().chain(&manifest.audio);
-    if all.any(|it| it.timescale != 1000) {
-        note("mpd", 0, "a timescale that only a test has");
-        return real;
-    }
-    let representation = |it: &Representation| port::Representation {
+pub(super) fn port_representation(it: &Representation) -> port::Representation {
+    port::Representation {
         name: it.name.clone().into(),
         bandwidth: it.bandwidth,
         codec: it.codec.clone().into(),
@@ -150,15 +144,24 @@ pub(crate) fn render_manifest(manifest: &Manifest, query: Option<&str>) -> Strin
         init: token(&it.init),
         tag: token(&it.tag),
         generation: it.generation.as_deref().map(token),
-    };
+    }
+}
+
+pub(crate) fn render_manifest(manifest: &Manifest, query: Option<&str>) -> String {
+    let real = mpd::render_manifest_alone(manifest, query);
+    let mut all = manifest.video.iter().chain(&manifest.audio);
+    if all.any(|it| it.timescale != 1000) {
+        note("mpd", 0, "a timescale that only a test has");
+        return real;
+    }
     let port = port::Manifest {
         identity: manifest.identity.as_bytes().to_vec(),
         availability_start: manifest.availability_start.map(nanos),
         publish: nanos(manifest.publish),
         window: manifest.window.as_nanos(),
         is_finished: manifest.finished,
-        video: manifest.video.iter().map(representation).collect(),
-        audio: manifest.audio.iter().map(representation).collect(),
+        video: manifest.video.iter().map(port_representation).collect(),
+        audio: manifest.audio.iter().map(port_representation).collect(),
     };
     same_text(
         "mpd",

@@ -23,6 +23,10 @@ use super::{Config, Follow, Read, Rendition};
 /// The init segment of a rendition that has none yet, so that we see its rows too.
 const INIT: &str = "0123abcd";
 
+/// Then moq-hls gives the segments that there still are the name of that run. In the port they keep the one that they had, and either
+/// way no playlist has them.
+const LATE_RUN: &str = "another run started after the catalog failed";
+
 enum Call {
     Group(u64, Timestamp, Timestamp),
     Reach(Timestamp),
@@ -492,6 +496,9 @@ impl Rendition {
     pub(super) fn port_label(&self) {
         let generation = self.generation();
         if let Some(mut chain) = self.port_as_newest() {
+            if chain.is_over {
+                return chain.leave_behind(LATE_RUN);
+            }
             chain.port.label(generation.as_deref().map(token));
         }
     }
@@ -511,6 +518,9 @@ impl Rendition {
         self.port_reset();
         let generation = self.generation();
         if let Some(mut chain) = self.port_as_newest() {
+            if chain.is_over {
+                return chain.leave_behind(LATE_RUN);
+            }
             chain.retire();
             chain.restart(generation.as_deref().map(token));
         }
@@ -601,7 +611,7 @@ impl Rendition {
         }
     }
 
-    pub(super) fn port_clock(&self) -> Option<port::Clock> {
+    pub(crate) fn port_clock(&self) -> Option<port::Clock> {
         let wall = self.clock.as_ref()?.wall();
         let scale = wall.scale().expect("a clock has a scale").as_u64();
         Some(

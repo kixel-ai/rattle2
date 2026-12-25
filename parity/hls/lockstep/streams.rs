@@ -15,6 +15,7 @@ use rand::{RngExt, SeedableRng};
 use super::super::rendition::{Demand, Rendition};
 use super::super::{Broadcaster, Kind, LowLatency};
 use super::{Cursor, INTER, Viewer, legacy};
+use crate::server::Players;
 
 /// How a track sends its groups.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -564,7 +565,8 @@ fn stream(seed: u64) {
     let mut config = super::super::Config::default();
     config.window = Duration::from_secs([4, 16, 60][random.random_range(0..3)]);
     let source = moq_mux::Source::new(origin.consume(), broadcast.consume());
-    let (broadcaster, driver) = Broadcaster::new(source, config);
+    let (broadcaster, driver) = Broadcaster::new(source, config.clone());
+    let mut server = Players::new(origin.consume(), broadcaster.clone(), config);
     let renditions = stream
         .renditions
         .iter()
@@ -607,6 +609,7 @@ fn stream(seed: u64) {
         while let Some(next) = clock.next().filter(|&it| it < at) {
             clock.advance(next);
             viewer.step(false);
+            server.go_on();
         }
         clock.advance(at);
         if let Some((_, which, change)) = change {
@@ -626,6 +629,10 @@ fn stream(seed: u64) {
             }
         }
         viewer.step(random.random_bool(0.1));
+        server.go_on();
+        if random.random_bool(0.3) {
+            server.ask(random);
+        }
         for player in &mut players {
             if random.random_bool(0.3) {
                 player.load(&viewer, random);
@@ -642,6 +649,8 @@ fn stream(seed: u64) {
     broadcast.close();
     for _ in 0..64 {
         viewer.step(false);
+        server.go_on();
+        server.ask(random);
         for player in &mut players {
             player.load(&viewer, random);
         }

@@ -145,7 +145,7 @@ fn copy(text: &[u8]) -> Vec<u8>
 }
 
 /// A number as Rust reads it, which may have a `+` first.
-fn signed(text: &[u8]) -> Option<u64>
+pub(crate) fn signed(text: &[u8]) -> Option<u64>
     ensures { result ≡ specs.signed text.now }
 {
     match text.split_first() {

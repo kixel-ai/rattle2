@@ -151,7 +151,7 @@ escaped (high ∷ low ∷ rest) = elim (hex_value high) [
 escaped _ = None
 
 -- A text without its escapes, as a relation of the two.
-data pub Unescapes : (escaped text : List ℕ) → Type 0 where
+pub data Unescapes : (escaped text : List ℕ) → Type 0 where
   nothing : Unescapes [] []
   byte : {x : ℕ} {from to : List ℕ} → cond (eqb x 37) (escaped from) None ≡ None → Unescapes from to → Unescapes (x ∷ from) (x ∷ to)
   escape : {x : ℕ} {from rest to : List ℕ} → escaped from ≡ Some (x, rest) → Unescapes rest to → Unescapes (37 ∷ from) (x ∷ to)

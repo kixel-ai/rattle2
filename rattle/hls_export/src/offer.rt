@@ -1,0 +1,262 @@
+//! Which renditions the multivariant playlist and the manifest have, and what a request for one waits for.
+//!
+//! A player keeps the renditions of the first playlist that it gets. So that one waits for each that may still come, and for none that
+//! can't.
+
+use hls_mpd::Span;
+use hls_playlist::Kind;
+use hls_rendition::Standing;
+use hls_window::Phase;
+
+/// What the caller knows of the broadcast that a rendition's track is in.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Binding {
+    /// It is there, or that isn't known yet.
+    Open,
+    /// Nothing serves it for now.
+    Unannounced,
+    /// Nothing did before the catalog ended.
+    Unserved,
+    /// The server may not read it.
+    Denied,
+    /// Its publisher has no name that a URL could have, and each has to.
+    Unnamed,
+}
+
+/// Whether the catalog still changes.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Catalog {
+    Open,
+    Ended,
+    Failed,
+}
+
+/// A rendition as the catalog has it, and how far it is.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Offer {
+    pub kind: Kind,
+    /// Whether the publisher wants it listed. One that isn't still has a playlist.
+    pub is_enabled: bool,
+    pub binding: Binding,
+    /// What `Rendition::standing` says.
+    pub standing: Standing,
+}
+
+impl Offer {
+    /// Whether its playlist answers with an error.
+    pub fn is_refused(self) -> bool
+        ensures { result ≡ specs.is_refused self }
+    {
+        self.standing.phase == Phase::Failed || match self.binding {
+            Binding::Denied | Binding::Unnamed => true,
+            _ => false,
+        }
+    }
+
+    /// Whether what lists it waits for it: it isn't refused, and something serves its broadcast.
+    pub fn is_awaited(self) -> bool
+        ensures { result ≡ specs.is_awaited self }
+    {
+        !self.is_refused() && self.binding == Binding::Open
+    }
+
+    /// Whether nothing is added to it anymore.
+    fn is_over(self) -> bool
+        ensures { result ≡ specs.is_over self }
+    {
+        self.standing.phase != Phase::Live || self.binding == Binding::Unserved
+    }
+
+    /// Whether a request for its media playlist has an answer, if only that it is refused.
+    pub fn is_playable(self) -> bool
+        ensures { result ≡ specs.is_playable self }
+    {
+        self.is_represented() || self.standing.has_older
+    }
+
+    /// The same for its part of the manifest, which has no segment of a track that was replaced.
+    pub fn is_represented(self) -> bool
+        ensures { result ≡ specs.is_represented self }
+    {
+        self.is_refused() || self.is_over() || self.standing.has_rows
+    }
+
+    /// Whether the multivariant playlist has it, and the reports in other playlists. One that is refused is left out, so that players
+    /// start with another, unless the catalog failed and all are.
+    pub fn is_listed(self, catalog: Catalog) -> bool
+        ensures { result ≡ specs.is_listed catalog self }
+    {
+        self.is_enabled && self.is_playable() && (catalog == Catalog::Failed || !self.is_refused())
+            && (self.binding != Binding::Unserved || self.standing.has_older)
+    }
+}
+
+/// Whether some rendition has a media playlist, or none ever will. The manifest waits for this first.
+pub fn is_ready(offers: &[Offer], catalog: Catalog) -> bool
+    ensures { result ≡ true → (catalog ≢ types.Open) ⊎ specs.Some specs.is_playable offers.now }
+{
+    if catalog != Catalog::Open {
+        return true;
+    }
+    'offers: for offer in offers {
+        if offer.is_playable() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the multivariant playlist waits for none of these renditions: it has each that it would wait for. If there is none, it
+/// waits until it has any, or until the catalog ends.
+pub fn is_settled(offers: &[Offer], catalog: Catalog) -> bool
+    ensures { result ≡ true → specs.Settled catalog offers.now }
+{
+    let mut waits = catalog != Catalog::Open;
+    let mut has_any = false;
+    'offers: for offer in offers {
+        let is_listed = offer.is_listed(catalog);
+        if offer.is_enabled && offer.is_awaited() {
+            if !is_listed {
+                return false;
+            }
+            waits = true;
+        }
+        has_any = has_any || is_listed;
+    }
+    waits || has_any
+}
+
+/// Whether any of these may be listed, so that the multivariant playlist doesn't wait for a broadcast that nothing serves.
+pub fn is_listable(offers: &[Offer], catalog: Catalog) -> bool
+    ensures { result ≡ true → specs.Some (specs.is_listable catalog) offers.now }
+{
+    'offers: for offer in offers {
+        let is_served = match offer.binding {
+            Binding::Unannounced | Binding::Unserved => false,
+            _ => true,
+        };
+        if offer.is_enabled && is_served && (catalog == Catalog::Failed || !offer.is_refused()) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the manifest waits for no segment. All renditions start theirs together, so it waits for the first that it can, in the
+/// order that it has them.
+pub fn is_started(offers: &[Offer]) -> bool
+    ensures { result ≡ true → specs.Started offers.now }
+{
+    'offers: for offer in offers {
+        if offer.is_awaited() {
+            return offer.is_represented();
+        }
+    }
+    true
+}
+
+/// Whether the manifest waits for no video: it has one, or there is none to wait for. A player that finds none in its first manifest
+/// plays none.
+pub fn has_video(offers: &[Offer]) -> bool
+    ensures { result ≡ true → specs.HasVideo offers.now }
+{
+    let mut waits = false;
+    'offers: for offer in offers {
+        if offer.kind == Kind::Video && offer.is_enabled && offer.is_awaited() {
+            if offer.standing.has_init && offer.is_represented() {
+                return true;
+            }
+            waits = true;
+        }
+    }
+    !waits
+}
+
+/// What the manifest says of all its renditions together, as they are added.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Outline {
+    /// Whether any of them may still get more.
+    is_live: bool,
+    /// Whether any has a segment.
+    has_segments: bool,
+    /// The least that one with segments which may get more goes back.
+    depth: Option<u128>,
+    /// Whether any isn't refused, and whether any is.
+    has_any: bool,
+    has_failed: bool,
+}
+
+/// What a request for the manifest gets.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Presentation {
+    /// Nothing yet.
+    Nothing,
+    /// An error: the catalog's, or that of the first rendition which is refused.
+    Failed,
+    /// A manifest that says this, with each rendition that `add` took.
+    Of { window: u128, is_finished: bool },
+}
+
+impl Outline {
+    pub fn new() -> Outline
+        ensures { specs.Outlines [] result }
+    {
+        Outline { is_live: false, has_segments: false, depth: None, has_any: false, has_failed: false }
+    }
+
+    /// Adds a rendition with what its `timeline` and `depth` say, and tells whether the manifest has it. `is_building` says that its
+    /// init segment is being built, so that a later manifest has it.
+    pub fn add(&mut self, offer: Offer, is_building: bool, timeline: &[Span], depth: u128) -> bool
+        ensures { result ≡ specs.is_in_manifest offer }
+        ensures adds {
+            let one : specs.Entry = record { offer = offer; is_building = is_building; count = specs.length timeline.now; depth = depth } in
+            (all : _) → specs.Outlines all self.old → specs.Outlines (all ++ [ one ]) self.new
+        }
+    {
+        if !offer.is_enabled || offer.binding == Binding::Unnamed {
+            return false;
+        }
+        if is_building && !offer.standing.has_init {
+            self.is_live = true;
+        }
+        if offer.is_refused() {
+            self.has_failed = true;
+            return false;
+        }
+        self.has_any = true;
+        if !offer.standing.has_init {
+            return false;
+        }
+        if timeline.len() > 0 {
+            self.has_segments = true;
+        }
+        if !offer.is_over() {
+            self.is_live = true;
+            if timeline.len() > 0 {
+                self.depth = match self.depth {
+                    Some(least) => Some(least.min(depth)),
+                    None => Some(depth),
+                };
+            }
+        }
+        true
+    }
+
+    /// `depth` is how far back all playlists go, and `has_start` whether it is known when the time 0 was, which a manifest that goes on
+    /// has to say.
+    pub fn end(self, catalog: Catalog, depth: u128, has_start: bool) -> Presentation
+        ensures { (all : _) → specs.Outlines all self → specs.Presents catalog depth has_start all result }
+    {
+        if catalog == Catalog::Failed || self.has_failed && !self.has_any {
+            return Presentation::Failed;
+        }
+        if !self.has_segments || self.is_live && !has_start {
+            return Presentation::Nothing;
+        }
+        let window = match self.depth {
+            Some(least) => least,
+            None => depth,
+        };
+        Presentation::Of { window, is_finished: !self.is_live }
+    }
+}

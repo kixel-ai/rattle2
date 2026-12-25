@@ -1,6 +1,6 @@
 //! What Rust calls beside a `Rendition`, as `mir2rs` exports only functions of this crate.
 
-use hls_escape::Token;
+use hls_escape::{Token, decimal, quote, write};
 use hls_grid::Timestamp;
 use hls_mpd::{self as mpd, Manifest};
 use hls_parts::Request;
@@ -8,7 +8,9 @@ use hls_playlist::{Audio, Kind, Video, master};
 use hls_rendition::{Epoch, Recording, Size, Source};
 
 use crate::clock::Clock;
+use crate::query::cut;
 use crate::rendition::{Rendition, Served};
+use crate::route::signed;
 
 /// Part of a URL that needs no escaping. `None` for text with anything but ASCII letters, digits, `-` and `_`.
 pub fn token(text: &[u8]) -> Option<Token> {
@@ -133,4 +135,57 @@ pub fn manifest(manifest: Manifest, query: Option<&[u8]>) -> Vec<u8>
 /// Where the media playlist of a rendition is, from the multivariant one. A publisher's names are each one segment of the path.
 pub fn rendition_uri(identity: &[u8], kind: Kind, name: &[u8], query: Option<&[u8]>) -> Vec<u8> {
     master::rendition_uri(identity, kind, name, query)
+}
+
+/// The same for a rendition of a broadcast that this one includes. `parent` is this one's identity, and `id` the name of the other in its
+/// catalog.
+pub fn include_uri(parent: &[u8], id: &[u8], identity: &[u8], kind: Kind, name: &[u8], query: Option<&[u8]>) -> Vec<u8> {
+    master::include_uri(parent, id, identity, kind, name, query)
+}
+
+/// Adds the `EXT-X-RENDITION-REPORT` of another rendition to a media playlist, which tells a player that switches to it where it is. That
+/// one has its `uri` from the multivariant playlist, and `last_part`. The playlist is of an included broadcast if `is_included`, and must
+/// not have ended.
+pub fn report(is_included: bool, uri: &[u8], segment: u64, part: u64, playlist: &mut Vec<u8>)
+    ensures { (urls : _) → specs.Reads urls playlist.old → specs.Reads urls playlist.new }
+{
+    write(b"#EXT-X-RENDITION-REPORT:URI=\"../../../", playlist);
+    if is_included {
+        write(b"../../../", playlist);
+    }
+    quote(uri, playlist);
+    write(b"\",LAST-MSN=", playlist);
+    decimal(segment as u128, playlist);
+    write(b",LAST-PART=", playlist);
+    decimal(part as u128, playlist);
+    playlist.push(b'\n');
+}
+
+/// What `LowLatency` holds back: the longest `part_target_so_far` of the renditions that a player may switch between.
+pub fn hold_back(targets: &[u128]) -> u128
+    ensures { specs.IsLongest targets.now result }
+{
+    let mut longest = 0;
+    'targets: for &target in targets {
+        longest = longest.max(target);
+    }
+    longest
+}
+
+/// The bits per second of a segment that was served whole, with this many bytes. One that was cut short counts as long as the others
+/// are, so that it doesn't raise the `bandwidth` that the multivariant playlist has. Times are in nanoseconds.
+pub fn bit_rate(bytes: u64, duration: u128, length: u128) -> u64 {
+    let nanos = duration.max(length).max(1);
+    match u64::try_from(bytes as u128 * 8_000_000_000 / nanos) {
+        Ok(rate) => rate,
+        Err(_) => u64::MAX,
+    }
+}
+
+/// Whether the tag in a URL is of the rules that number segments here. Those of other rules have other numbers, so no request for one
+/// waits.
+pub fn has_our_rules(tag: &[u8]) -> bool {
+    let Some((b'r', rest)) = tag.split_first() else { return false };
+    let (rules, rest) = cut(rest, b'-');
+    rest.is_some() && signed(rules) == Some(hls_rendition::RULES as u64)
 }

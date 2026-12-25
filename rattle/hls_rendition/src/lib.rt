@@ -11,6 +11,7 @@ mod share;
 pub mod track;
 pub mod tracks;
 
+pub use cut::RULES;
 pub use listed::{Listed, Playlist};
 pub use recording::{Lost, Next, Recording};
 pub use track::{Open, Size, Source};

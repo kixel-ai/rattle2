@@ -7,6 +7,7 @@ pub mod cases;
 pub mod clock;
 pub mod counts;
 pub mod export;
+pub mod offer;
 pub mod query;
 pub mod range;
 pub mod rendition;
@@ -15,9 +16,10 @@ pub mod route;
 pub use clock::Clock;
 pub use counts::Counts;
 pub use export::{
-    Recorded, cut_groups, emit, groups, groups_at, manifest, multivariant, part_groups, recorded, rendition_uri, request, size, skip,
-    source, timestamp, token,
+    Recorded, bit_rate, cut_groups, emit, groups, groups_at, has_our_rules, hold_back, include_uri, manifest, multivariant, part_groups,
+    recorded, rendition_uri, report, request, size, skip, source, timestamp, token,
 };
+pub use offer::{Binding, Catalog, Offer, Outline, Presentation, has_video, is_listable, is_ready, is_settled, is_started};
 pub use query::{Reload, child_query, reload, takes_delta};
 pub use range::Range;
 pub use rendition::{Found, LowLatency, Rendition, Served};

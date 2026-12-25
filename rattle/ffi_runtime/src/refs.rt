@@ -10,6 +10,7 @@ use crate::part::Part;
 use history::Seen;
 
 /// Part of a value, and what lent it.
+#[derive(Drop)]
 pub struct Ref<U: 'static> {
     pub(crate) lend: Lend,
     pub(crate) part: Part<U>,

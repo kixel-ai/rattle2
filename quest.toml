@@ -191,8 +191,9 @@ after = ["mir"]
 run = "cargo test -p parity --test maker --test standing ours::both_"
 
 # That LLVM's objects of `mir2llvm` compute what Rattle's interpreter recorded, keep to their memory and every fact, that C
-# calls a library of `c_abi` as `clang` would and CPython one of `cpython_bytes`, that the runtime works here, that each target's library
-# is as its packagers want it, and that this sees 22 planted mistakes. Its replays call the others through the Rust API that `mir2rs` writes, so a change to that runs it too. A change to `mirtext` does when it changes the MIR, whose hash is in `mir/`.
+# calls a library of `c_abi` as `clang` would and CPython one of `cpython_bytes`, that C uses `ffi_runtime` as
+# `ffi_cases` lends it, that the runtime works here, that each target's library
+# is as its packagers want it, and that this sees 25 planted mistakes. Its replays call the others through the Rust API that `mir2rs` writes, so a change to that runs it too. A change to `mirtext` does when it changes the MIR, whose hash is in `mir/`.
 [tests.mir2llvm]
 tier = "gate"
 paths = [
@@ -222,6 +223,9 @@ paths = [
   "rattle/cpython_models/imports.axioms",
   "rattle/cpython_models/mir/**",
   "rattle/cpython_models/snek.toml",
+  "rattle/ffi_cases/mir/**",
+  "rattle/ffi_cases/snek.toml",
+  "rattle/ffi_cases/test.c",
   "rattle/h264_transform/mir/**",
   "rattle/h264_transform/snek.toml",
   "rattle/h264_transform/src/calls.rt",

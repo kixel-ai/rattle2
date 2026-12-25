@@ -1,0 +1,39 @@
+deps = ["ffi_runtime"]
+
+# A library for `test.c`, which `just c` makes. Nothing ships it.
+[c]
+# What C only has the address of, or room for.
+handles = [
+  "ffi_cases::bytes::BytesMut",
+  "ffi_cases::bytes::BytesRef",
+  "ffi_cases::bytes::Hold",
+  "ffi_cases::journal::Journal",
+  "ffi_cases::journal::Reader",
+  "ffi_cases::tally::Tally",
+]
+
+[c.exports]
+"ffi_cases::bytes::again" = "bytes_ref_copy"
+"ffi_cases::bytes::empty" = "hold_empty"
+"ffi_cases::bytes::enter" = "bytes_mut_enter"
+"ffi_cases::bytes::hold" = "bytes_ref_hold"
+"ffi_cases::bytes::release" = "hold_release"
+"ffi_cases::bytes::rest" = "bytes_ref_rest"
+"ffi_cases::bytes::rooms" = "rooms"
+"ffi_cases::bytes::sum" = "bytes_ref_sum"
+"ffi_cases::journal::append" = "journal_append"
+"ffi_cases::journal::as_mut" = "journal_as_mut"
+"ffi_cases::journal::as_ref" = "journal_as_ref"
+"ffi_cases::journal::close" = "journal_close"
+"ffi_cases::journal::free" = "journal_free"
+"ffi_cases::journal::finish" = "journal_finish"
+"ffi_cases::journal::new" = "journal_new"
+"ffi_cases::journal::push" = "journal_push"
+"ffi_cases::journal::reader" = "journal_reader"
+"ffi_cases::journal::reader_free" = "reader_free"
+"ffi_cases::journal::reader_next" = "reader_next"
+"ffi_cases::journal::reader_rest" = "reader_rest"
+"ffi_cases::journal::sum" = "journal_sum"
+"ffi_cases::tally::add" = "tally_add"
+"ffi_cases::tally::free" = "tally_free"
+"ffi_cases::tally::new" = "tally_new"

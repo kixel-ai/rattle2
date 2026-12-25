@@ -139,7 +139,9 @@ impl<'t> Emitter<'t, '_> {
         Ok(match self.types.get(ty).clone() {
             Type::NonNull => true,
             Type::Named(path, arguments) if path == BOX => {
-                let is_only = arguments.first().is_some_and(|&it| self.is_known_by_one(it));
+                let is_only = arguments
+                    .first()
+                    .is_some_and(|&it| self.is_known_by_one(it));
                 // An allocator may have bytes too.
                 is_only && self.layout(ty)?.size == 8
             }

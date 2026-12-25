@@ -1,0 +1,23 @@
+//! Functions over `ffi_runtime` for C to call, as a binding of a crate would have them. `test.c` does with them what C programs do
+//! with today's runtime. The program only calls each once, so that it is proven with them.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+pub mod bytes;
+pub mod journal;
+pub mod tally;
+
+use ffi_runtime::gate::Status;
+
+/// What a call answers, by the numbers that `snek-std` gives. Without an error it is 0.
+pub(crate) fn code(status: Status) -> u32 {
+    match status {
+        Status::Moved => 1,
+        Status::Exclusive => 2,
+        Status::Borrowed => 3,
+        Status::Outlived => 6,
+    }
+}
+
+fn main() {}

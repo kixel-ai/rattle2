@@ -3,7 +3,7 @@
 //! The value's place has a lock of its own, which only a thread takes that has the node's lock or the value alone.
 
 ghost { from Rattle.ffi_runtime.specs.Objects use Alone, Began, Closes, IsContent, IsObject, IsPlace, Keys, keys };
-ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, IsEmptied, IsLink, lent_for, link_code, names, now };
+ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, IsEmptied, IsLink, Took, lent_for, link_code, names, now };
 
 use crate::gate::{Fill, Gate, Rest, Start, Status, Take, Turn};
 use crate::kept::{Kept, Lent};
@@ -350,6 +350,13 @@ impl<T> Object<T> {
         }
     }
 
+    /// Never frees it, for whoever can't wait until a use ends that still reads the value.
+    #[inline]
+    #[total]
+    pub fn leak(self) {
+        full(self);
+    }
+
     /// Does this with the value's place.
     #[inline]
     #[partial]
@@ -500,7 +507,17 @@ impl<T> Object<T> {
         })
     }
 
-    /// A use begins that has the value alone, and may only read it so far.
+    /// A use begins that has the value alone, and hasn't touched it. A call that takes many values takes each so first, and gives
+    /// all back if one is refused.
+    #[inline]
+    #[partial]
+    pub fn take(&self, since: Seen) -> (Result<Reserved, Status>, Seen)
+        ensures { Took self.now.node.now since result.0 result.1 }
+    {
+        self.node.take(since)
+    }
+
+    /// The same, and it may read the value.
     #[inline]
     #[partial]
     pub fn alone(&self, since: Seen) -> (Result<Looks<T>, Status>, Seen)

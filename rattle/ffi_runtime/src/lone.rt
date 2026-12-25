@@ -4,6 +4,7 @@ use std::sync::Mutex;
 
 /// Nobody gets to the value but in `with`. An object of it is used through `Object::alone`, so the lock is always free: it is
 /// only what makes this `Sync`.
+#[derive(Drop)]
 pub struct Lone<T> {
     value: Mutex<T>,
 }

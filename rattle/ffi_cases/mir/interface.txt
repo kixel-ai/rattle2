@@ -1,0 +1,222 @@
+crate ffi_cases "x86_64-linux"
+public_type ffi_cases::bytes::BytesRef {
+    derive "Drop"
+    field "lent" "Ref<u8>" private
+    drop "ffi_cases::bytes::BytesRef::impl-Drop::drop"
+}
+public_type ffi_cases::bytes::BytesMut {
+    doc A loan. C has the bytes' address beside it, and may write there until something else uses what lent it.
+    derive "Drop"
+    field "lend" "Lend" private
+    send
+    sync
+    drop "ffi_cases::bytes::BytesMut::impl-Drop::drop"
+}
+public_type ffi_cases::bytes::Hold {
+    doc Room for one, which C has on its stack.
+    derive "Drop"
+    field "held" "Slot<Held>" private
+    drop "ffi_cases::bytes::Hold::impl-Drop::drop"
+}
+public_type ffi_cases::bytes::Rooms {
+    doc How many bytes C keeps free for each.
+    repr "C"
+    derive "Drop"
+    field "bytes_ref" "usize" private
+    field "bytes_mut" "usize" private
+    field "hold" "usize" private
+    send
+    sync
+    drop "ffi_cases::bytes::Rooms::impl-Drop::drop"
+}
+public_fn ffi_cases::bytes::rooms {
+    unsafe
+    parameter out "&mut Rooms" "ffi_cases::bytes::Rooms"
+    clause "requires"
+}
+public_fn ffi_cases::bytes::empty {
+    doc Fills the room for the first time.
+    unsafe
+    parameter out "&mut MaybeUninit<Hold>" "ffi_cases::bytes::Hold"
+    clause "requires"
+    clause "ensures"
+}
+public_fn ffi_cases::bytes::sum {
+    doc The sum of the bytes, which a use of the borrow reads.
+    unsafe
+    parameter lent "&mut BytesRef" "ffi_cases::bytes::BytesRef"
+    parameter out "&mut u64"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::bytes::again {
+    doc What C does with `=` in a binding, where the borrow is a plain struct.
+    unsafe
+    parameter lent "&mut BytesRef" "ffi_cases::bytes::BytesRef"
+    parameter out "&mut MaybeUninit<BytesRef>" "ffi_cases::bytes::BytesRef"
+    clause "requires"
+}
+public_fn ffi_cases::bytes::rest {
+    doc Borrows all but the first of these bytes. It lasts as long as they do.
+    unsafe
+    parameter lent "&mut BytesRef" "ffi_cases::bytes::BytesRef"
+    parameter out "&mut MaybeUninit<BytesRef>" "ffi_cases::bytes::BytesRef"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::bytes::hold {
+    doc Keeps what lent the bytes until `release`. This room has no other hold in it.
+    unsafe
+    parameter lent "&mut BytesRef" "ffi_cases::bytes::BytesRef"
+    parameter out "&mut Hold" "ffi_cases::bytes::Hold"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::bytes::enter {
+    doc The same for a loan, which C then has alone.
+    unsafe
+    parameter loan "&mut BytesMut" "ffi_cases::bytes::BytesMut"
+    parameter out "&mut Hold" "ffi_cases::bytes::Hold"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::bytes::release {
+    doc On any thread. There is a hold in the room, which C didn't release before.
+    unsafe
+    parameter hold "&mut Hold" "ffi_cases::bytes::Hold"
+    clause "requires"
+    clause "ensures"
+}
+public_type ffi_cases::journal::Journal {
+    field "handle" "Handle<Vec<u8>>" private
+    send
+    sync
+}
+public_type ffi_cases::journal::Reader {
+    field "object" "Object<Reading>" private
+    send
+    sync
+}
+public_fn ffi_cases::journal::new {
+    unsafe
+    result "Box<Journal>" "ffi_cases::journal::Journal"
+    clause "requires"
+}
+public_fn ffi_cases::journal::free {
+    doc Drops the bytes, or lets a reader do that which still has them. If C holds them itself, they are never freed.
+    unsafe
+    parameter journal "Box<Journal>" "ffi_cases::journal::Journal"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::journal::close {
+    unsafe
+    parameter journal "&Journal" "ffi_cases::journal::Journal"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::journal::push {
+    unsafe
+    parameter journal "&Journal" "ffi_cases::journal::Journal"
+    parameter byte "u8"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::journal::sum {
+    unsafe
+    parameter journal "&Journal" "ffi_cases::journal::Journal"
+    parameter out "&mut u64"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::journal::append {
+    doc Takes the bytes of the second one, or leaves both as they were.
+    unsafe
+    parameter journal "&Journal" "ffi_cases::journal::Journal"
+    parameter from "&Journal" "ffi_cases::journal::Journal"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::journal::finish {
+    doc Takes the bytes, and leaves an empty shell.
+    unsafe
+    parameter journal "&Journal" "ffi_cases::journal::Journal"
+    parameter out "&mut u64"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::journal::as_ref {
+    unsafe
+    parameter journal "&Journal" "ffi_cases::journal::Journal"
+    parameter out "&mut MaybeUninit<BytesRef>" "ffi_cases::bytes::BytesRef"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::journal::as_mut {
+    doc C may write to these bytes until something else uses the journal. No proof says where they are.
+    unsafe
+    parameter journal "&Journal" "ffi_cases::journal::Journal"
+    parameter place "&mut *mut u8"
+    parameter len "&mut usize"
+    parameter out "&mut MaybeUninit<BytesMut>" "ffi_cases::bytes::BytesMut"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::journal::reader {
+    doc It borrows the journal until it is freed, and keeps its bytes if C frees the journal first.
+    unsafe
+    parameter journal "&Journal" "ffi_cases::journal::Journal"
+    parameter status "&mut u32"
+    result "Option<Box<Reader>>" "ffi_cases::journal::Reader"
+    clause "requires"
+}
+public_fn ffi_cases::journal::reader_next {
+    doc The next byte, or -1 after the last one.
+    unsafe
+    parameter reader "&Reader" "ffi_cases::journal::Reader"
+    parameter out "&mut i32"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::journal::reader_rest {
+    doc Lends the bytes after those that it read, until it reads on or is freed.
+    unsafe
+    parameter reader "&Reader" "ffi_cases::journal::Reader"
+    parameter out "&mut MaybeUninit<BytesRef>" "ffi_cases::bytes::BytesRef"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::journal::reader_free {
+    doc Its borrow of the journal ends after its own value is gone.
+    unsafe
+    parameter reader "Box<Reader>" "ffi_cases::journal::Reader"
+    result "u32"
+    clause "requires"
+}
+public_type ffi_cases::tally::Tally {
+    field "object" "Object<Lone<Cell<u64>>>" private
+    send
+    sync
+}
+public_fn ffi_cases::tally::new {
+    unsafe
+    result "Box<Tally>" "ffi_cases::tally::Tally"
+    clause "requires"
+}
+public_fn ffi_cases::tally::add {
+    doc It only needs a `&` of the value, and still has it alone. So it lends nothing, and ends nothing.
+    unsafe
+    parameter tally "&Tally" "ffi_cases::tally::Tally"
+    parameter by "u64"
+    parameter out "&mut u64"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::tally::free {
+    unsafe
+    parameter tally "Box<Tally>" "ffi_cases::tally::Tally"
+    result "u32"
+    clause "requires"
+}
+crate history
+crate ffi_runtime

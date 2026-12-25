@@ -21,6 +21,7 @@ use qmux_streams::Limits;
 use crate::conn::Connection;
 
 ghost { use Rattle.kuic_core.specs as core_specs };
+ghost { from Rattle.kuic_life.types use lost-Lost as Lost };
 ghost { from Rattle.kuic_timing.specs use rank };
 
 /// The TLS alert of a message that lacks the transport parameters (RFC 9001, section 8.2).
@@ -66,7 +67,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         }
         ensures deaf { specs.is_answered self.old.core.life.state.phase self.old.names.ids.retry ≡ true → (result ≡ Ok tt) × (self.new ≡ self.old) }
         ensures phase { rank self.new.core.life.state.phase ≡ rank self.old.core.life.state.phase }
-        ensures ends {
+        ensures ends { elim result [ Err lost ↦ lost ≡ Lost.VersionMismatch | Ok _ ↦ ⊤ ] }
+        ensures refuses {
             result ≢ Ok tt
               → specs.Refuses (record {
                     dst_cid = self.old.names.ids.initial;

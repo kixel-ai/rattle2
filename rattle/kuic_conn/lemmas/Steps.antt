@@ -1,10 +1,10 @@
 -- One call after the other.
 from Prim.Native.Nat use ℕ
-from Rattle.kuic_conn.specs.Idle use Acts, Heard, Whole
+from Rattle.kuic_conn.specs.Steps use Acts, Heard, Tells, Whole
 from Rattle.kuic_core.specs.Calls use Lasts
-from Rattle.kuic_life.specs use Waits
+from Rattle.kuic_life.specs use Waits, is_theirs
 from Rattle.kuic_life.specs.Lemmas.Life use waits_refl, waits_then
-from Rattle.kuic_life.types use life-Life
+from Rattle.kuic_life.types use life-Life, lost-Lost as Lost
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_packets_in.specs.Once use Gives, Remembers, TakesNew, is_gone
 from Rattle.kuic_packets_in.types use open-Plain, open-Step as Step, packet-DataPacket, packet-HandshakePacket
@@ -139,3 +139,13 @@ mod _ (old new : life-Life) (before between after : spaces-Spaces) (retried retr
       by (Step.Handshake _) (takes, _) acts = on takes acts
       by (Step.Data _) (takes, _) acts = on takes acts
       by (Step.Fault _) gives acts = absurd (never acts.1)
+
+pub tells_theirs : (lost : Lost) → is_theirs lost ≡ true → Tells (Some lost)
+tells_theirs (Lost.ApplicationClosed _ _) is = is
+tells_theirs (Lost.ConnectionClosed _ _ _) is = is
+tells_theirs (Lost.Fault _) is = tt
+tells_theirs (Lost.Closed _ _) is = is
+tells_theirs Lost.Reset is = is
+tells_theirs Lost.VersionMismatch is = is
+tells_theirs Lost.HandshakeTimeout is = is
+tells_theirs Lost.TimedOut is = is

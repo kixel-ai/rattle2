@@ -116,6 +116,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             specs.Acts step self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces self.old.names.ids.retry
               self.new.names.ids.retry
         }
+        ensures ends { specs.Ends step result }
     {
         match step {
             Step::Dropped(_why) => None,
@@ -173,6 +174,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         requires { packet.contents.is_refused ≡ false }
         ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
     {
         let mut packet = packet;
         if self.core.is_closed() {
@@ -218,6 +220,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         requires { (packet.contents.frames.rest.now ≡ []) × (packet.contents.is_refused ≡ false) }
         ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
     {
         let space = packet.space();
         let read = self.core.finish_handshake(packet);
@@ -239,6 +242,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         requires { packet.contents.is_refused ≡ false }
         ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
     {
         let mut packet = packet;
         if self.core.is_closed() {
@@ -284,6 +288,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     fn late_handshake(&mut self, packet: HandshakePacket<'_>) -> Result<(), Lost>
         ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
     {
         let mut packet = packet;
         'frames: while let Some(Ok(frame)) = packet.next(&mut self.stats.frames_received) {
@@ -300,6 +305,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     fn late_data(&mut self, packet: DataPacket<'_>) -> Result<(), Lost>
         ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
     {
         let mut packet = packet;
         'frames: while let Some(Ok(frame)) = packet.next(&self.rules, &mut self.stats.frames_received) {

@@ -1,2 +1,2 @@
 -- What follows from the specs.
-pub mod Idle
+pub mod Steps

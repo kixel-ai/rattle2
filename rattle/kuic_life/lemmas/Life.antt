@@ -19,9 +19,10 @@ pub stays : (old new : life-Life) → rank old.state.phase ≤ rank new.state.ph
 unfolding Stays
 stays old new rises kept = (rises, kept)
 
-pub waits : (old new : life-Life) → new.idle ≡ old.idle ⊎ new.idle ≡ None → (new.may_restart ≡ true → old.may_restart ≡ true) → Waits old new
+pub waits : (old new : life-Life) → new.idle ≡ old.idle ⊎ new.idle ≡ None → (new.may_restart ≡ true → old.may_restart ≡ true)
+    → (2 ≤ rank old.state.phase → new.state ≡ old.state ⊎ 3 ≤ rank new.state.phase) → Waits old new
 unfolding Waits
-waits old new idle once = (idle, once)
+waits old new idle once quiet = (idle, once, quiet)
 
 pub stays_refl : (it : life-Life) → Stays it it
 unfolding Stays
@@ -33,7 +34,7 @@ stays_then one two three first second = grind (first, second, most three.state.p
 
 pub waits_refl : (it : life-Life) → Waits it it
 unfolding Waits
-waits_refl it = (inl refl, λ is. is)
+waits_refl it = (inl refl, λ is. is, λ _. inl refl)
 
 pub waits_then : (one two three : life-Life) → Waits one two → Waits two three → Waits one three
 unfolding Waits

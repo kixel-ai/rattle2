@@ -17,25 +17,16 @@ use kuic_resend::IssuedCid;
 use kuic_route::Around;
 use kuic_route::moves::Controllers;
 use kuic_settings::{Bucket, Limits, LimitsError, Rate};
-use kuic_timing::Timer;
+use kuic_timing::{Timer, earlier};
 use qmux_order::Wake;
 
 use crate::conn::{Connection, Event};
 
 ghost { use Rattle.kuic_core.specs as core_specs };
+ghost { from Rattle.kuic_life.specs use Later };
 ghost { from Rattle.kuic_life.types use lost-Lost as Lost };
-ghost { from Rattle.kuic_timing.specs use owes_close, rank };
-
-/// At most each deadline of a connection's life passes in one call.
-const LIFE_DEADLINES: usize = 3;
-
-fn earlier(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(if b.to_nanos() < a.to_nanos() { b } else { a }),
-        (Some(it), None) | (None, Some(it)) => Some(it),
-        (None, None) => None,
-    }
-}
+ghost { from Rattle.kuic_probe.specs use resumes };
+ghost { from Rattle.kuic_timing.specs use IsFirst, earlier, owes_close, rank };
 
 fn is_due(at: Option<Instant>, now: Instant) -> bool {
     match at {
@@ -50,7 +41,16 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     // ---- Time
 
     /// When to call [`Self::on_timeout`] next.
-    pub fn next_timeout(&self) -> Option<Instant> {
+    ///
+    /// It's the first deadline of its life, its path, its keys and IDs, and, while it's open, of the credit that it gives and of its probe.
+    pub fn next_timeout(&self) -> Option<Instant>
+        ensures {
+            (path own credit : _) × IsFirst self.now.core.route.path.timers.table.deadlines path × IsFirst self.now.timers.table.deadlines own
+              × (let life = self.now.core.life in
+                let always = earlier (earlier (earlier (earlier life.idle life.close) life.stale) path) own in
+                result ≡ cond (leb 2 (rank life.state.phase)) always (earlier always (earlier credit (resumes self.now.probe.phase))))
+        }
+    {
         let next = earlier(self.core.next_timeout(), self.timers.next_timeout());
         if self.core.is_closed() {
             return next;
@@ -64,18 +64,18 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         ensures lasts { core_specs.Lasts self.old.core.life self.new.core.life self.old.core.route.path.spaces self.new.core.route.path.spaces }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
         ensures waits { specs.Waits self.old.core.life self.new.core.life }
+        ensures done { Later self.new.core.life.idle now × Later self.new.core.life.close now × Later self.new.core.life.stale now }
     {
         if !self.core.is_closed() && is_due(self.parts.streams.receive_rate_deadline(), now) {
             self.parts.streams.grant_receive_rate(now, &mut self.parts.packets.data.pending);
         }
         self.probe.handle_timeout(now);
         // A connection that is over needs nothing else.
-        'life: for _ in 0..LIFE_DEADLINES {
-            match self.core.on_life_timeout(now, &self.parts.frequency) {
-                Some(Due::Ended) => self.silence(now),
-                Some(Due::Drained) => {}
-                Some(Due::Stale) => self.parts.streams.waits.wake_for(Wake::Stale),
-                None => break,
+        'life: while let Some(due) = self.core.on_life_timeout(now, &self.parts.frequency) {
+            match due {
+                Due::Ended => self.silence(now),
+                Due::Drained => {}
+                Due::Stale => self.parts.streams.waits.wake_for(Wake::Stale),
             }
         }
         self.tell_end();

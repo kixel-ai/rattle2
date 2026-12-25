@@ -1,6 +1,6 @@
 -- What the peer has to do to be heard.
-from Rattle.kuic_life.specs use Waits
-from Rattle.kuic_life.types use life-Life
+from Rattle.kuic_life.specs use Waits, is_theirs
+from Rattle.kuic_life.types use life-Life, lost-Lost as Lost
 from Rattle.kuic_packets_in.specs.Once use Remembers, TakesNew
 from Rattle.kuic_packets_in.types use open-Step as Step
 from Rattle.kuic_spaces.types use spaces-Spaces
@@ -34,3 +34,18 @@ unfoldable pub Acts : Step → (old new : life-Life) (before after : spaces-Spac
 Acts (Step.Handshake _) old new before after retried retried_ = retried_ ≡ retried
 Acts (Step.Data _) old new before after retried retried_ = retried_ ≡ retried
 Acts _ old new before after retried retried_ = Heard old new before after retried retried_ × (rank new.state.phase ≡ rank old.state.phase)
+
+-- A packet that a key opened ends the connection only by a fault, or since the peer says that it closes.
+abbrev pub Tells : Option Lost → Type 0
+Tells None = ⊤
+Tells (Some (Lost.Fault _)) = ⊤
+Tells (Some lost) = is_theirs lost ≡ true
+
+-- Why a step may end the connection. One that is dropped, or waits for a key, never does.
+abbrev pub Ends : Step → Option Lost → Type 0
+Ends (Step.Handshake _) lost = Tells lost
+Ends (Step.Data _) lost = Tells lost
+Ends (Step.Plain _) lost = lost ≢ None → lost ≡ Some Lost.VersionMismatch
+Ends (Step.Fault error) lost = lost ≡ Some (Lost.Fault error)
+Ends Step.Reset lost = lost ≡ Some Lost.Reset
+Ends _ lost = lost ≡ None

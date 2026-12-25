@@ -2,10 +2,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.kuic_conn.specs.Lemmas.Idle use acts_data, acts_early, acts_handshake, acts_heard, acts_plain, acts_still, gives_whole, heard_new, heard_refl, heard_retry, heard_then, heard_waits
+from Rattle.kuic_conn.specs.Lemmas.Steps use acts_data, acts_early, acts_handshake, acts_heard, acts_plain, acts_still, gives_whole, heard_new, heard_refl, heard_retry, heard_then, heard_waits, tells_theirs
 from Rattle.kuic_core.specs.Lemmas.Dated use empty
 from Rattle.kuic_core.specs.Lemmas.Lasts use lasts_refl, lasts_stays, lasts_then
 from Rattle.kuic_life.specs.Lemmas.Life use waits_refl, waits_then
 
 pub ruleset default_tactic =
-  (auto, acts_data, acts_early, acts_handshake, acts_heard, acts_plain, acts_still, empty, gives_whole, heard_new, heard_refl, heard_retry, heard_then, heard_waits, lasts_refl, lasts_stays, lasts_then, waits_refl, waits_then)
+  (auto, acts_data, acts_early, acts_handshake, acts_heard, acts_plain, acts_still, empty, gives_whole, heard_new, heard_refl, heard_retry, heard_then, heard_waits, lasts_refl, lasts_stays, lasts_then, tells_theirs, waits_refl, waits_then)

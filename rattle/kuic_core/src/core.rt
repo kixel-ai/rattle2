@@ -13,13 +13,13 @@ use kuic_packets_in::Kept;
 use kuic_paths::Path;
 use kuic_route::moves::Controllers;
 use kuic_route::{Around, Ids, Route};
-use kuic_timing::{AckFrequencyState, PathTimer, PathTimerTable};
+use kuic_timing::{earlier, AckFrequencyState, PathTimer, PathTimerTable};
 use std::time::Duration;
 
 ghost { use Rattle.kuic_keys.specs as key_specs };
-ghost { from Rattle.kuic_life.specs use Later, Waits, is_over };
+ghost { from Rattle.kuic_life.specs use Later, Waits, is_over, waiting };
 ghost { from Rattle.kuic_spaces.specs use SameDates, SameNumbers };
-ghost { from Rattle.kuic_timing.specs use owes_close, path_timer, rank };
+ghost { from Rattle.kuic_timing.specs use IsFirst, earlier, owes_close, path_timer, rank };
 ghost { from native.List use set };
 
 #[keyed_by(HeaderKey, PacketKey)]
@@ -48,14 +48,6 @@ pub struct Fired {
     pub black_hole: bool,
     /// The path's address is validated, and the peer may be told of it.
     pub validated: bool,
-}
-
-pub(crate) fn earlier(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(if b.to_nanos() < a.to_nanos() { b } else { a }),
-        (Some(it), None) | (None, Some(it)) => Some(it),
-        (None, None) => None,
-    }
 }
 
 /// Takes a timer that is due.
@@ -163,7 +155,12 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     // ---- Its timers
 
     /// When to call [`Self::on_timeout`] and [`Self::on_life_timeout`].
-    pub fn next_timeout(&self) -> Option<Instant> {
+    pub fn next_timeout(&self) -> Option<Instant>
+        ensures {
+            (first : _) × IsFirst self.now.route.path.timers.table.deadlines first
+              × (result ≡ earlier (earlier (earlier self.now.life.idle self.now.life.close) self.now.life.stale) first)
+        }
+    {
         earlier(self.life.next_timeout(), self.route.path.next_timeout())
     }
 
@@ -198,6 +195,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         ensures waits { Waits self.old.life self.new.life }
         ensures over { is_over result ≡ true → rank self.new.life.state.phase ≡ 4 }
         ensures rest { result ≡ None → Later self.new.life.idle now × Later self.new.life.close now × Later self.new.life.stale now }
+        ensures fewer { result ≢ None → waiting self.new.life < waiting self.old.life }
     {
         let pto = self.probe_timeout(self.highest, frequency);
         let due = self.life.on_timeout(now, pto)?;
@@ -318,7 +316,6 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// A packet of the peer's came to the closed connection.
     pub fn on_late_packet(&mut self)
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
-        ensures waits { Waits self.old.life self.new.life }
         ensures phase { rank self.new.life.state.phase ≡ rank self.old.life.state.phase }
     {
         self.life.on_late_packet();
@@ -327,7 +324,6 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// No key may seal a close.
     pub fn give_up_close(&mut self)
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
-        ensures waits { Waits self.old.life self.new.life }
         ensures sent { owes_close self.new.life.state.phase ≡ false }
     {
         self.life.on_close_sent();

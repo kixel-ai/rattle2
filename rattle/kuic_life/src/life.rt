@@ -4,6 +4,7 @@ use kio::clock::Instant;
 use kuic_fields::Side;
 use kuic_settings::Config;
 use kuic_settings::transport::ping_interval;
+use kuic_timing::earlier;
 use kuic_timing::keep_alive::{Jitter, Liveness};
 use kuic_timing::state::{Handshake, Phase, State};
 use std::time::Duration;
@@ -11,6 +12,7 @@ use std::time::Duration;
 use crate::answers::Answers;
 use crate::lost::Lost;
 
+ghost { use Rattle.kuic_timing.specs as timing_specs };
 ghost { from Rattle.kuic_timing.types use state-Phase as Stage };
 
 /// How long things may take. None is forever.
@@ -122,7 +124,9 @@ impl Life {
     }
 
     /// When to call [`Self::on_timeout`].
-    pub fn next_timeout(&self) -> Option<Instant> {
+    pub fn next_timeout(&self) -> Option<Instant>
+        ensures { result ≡ timing_specs.earlier (timing_specs.earlier self.now.idle self.now.close) self.now.stale }
+    {
         earlier(earlier(self.idle, self.close), self.stale)
     }
 
@@ -322,6 +326,7 @@ impl Life {
         ensures { specs.Stays self.old self.new }
         ensures waits { specs.Waits self.old self.new }
         ensures closes { (2 ≤ specs.rank self.new.state.phase) × (specs.is_silence lost ≡ true → specs.rank self.new.state.phase ≡ 4) }
+        ensures stops { (self.new.idle ≡ None) × (self.new.stale ≡ None) × (specs.is_silence lost ≡ true → self.new.close ≡ None) }
         ensures first { (result ≡ ltb (specs.rank self.old.state.phase) 2) × (result ≡ true → self.new.lost ≡ Some lost) }
     {
         let was_open = !self.state.is_closed();
@@ -352,10 +357,13 @@ impl Life {
     /// A packet of the peer's came to the closed connection. Some of them get our close again.
     pub fn on_late_packet(&mut self)
         ensures { specs.Stays self.old self.new }
-        ensures waits { specs.Waits self.old self.new }
         ensures phase { specs.rank self.new.state.phase ≡ specs.rank self.old.state.phase }
         ensures drains { 3 ≤ specs.rank self.old.state.phase → self.new ≡ self.old }
-        ensures owes { specs.owes_close self.old.state.phase ≡ true → specs.owes_close self.new.state.phase ≡ true }
+        ensures rate {
+            specs.rank self.old.state.phase ≡ 2
+              → (self.new.answers.heard ≡ min (self.old.answers.heard + 1) (2 ^ 64 - 1))
+                × (specs.owes_close self.new.state.phase ≡ (specs.owes_close self.old.state.phase || leb self.old.answers.next self.new.answers.heard))
+        }
     {
         if matches!(self.state.phase(), Phase::Closed { .. }) && self.answers.hear() {
             self.state.answer(true);
@@ -365,7 +373,6 @@ impl Life {
     /// The close went out, or there is no key that may seal it.
     pub fn on_close_sent(&mut self)
         ensures { specs.Stays self.old self.new }
-        ensures waits { specs.Waits self.old self.new }
         ensures sent { specs.owes_close self.new.state.phase ≡ false }
     {
         self.state.close_sent();
@@ -377,6 +384,7 @@ impl Life {
         ensures waits { specs.Waits self.old self.new }
         ensures over { specs.is_over result ≡ true → specs.rank self.new.state.phase ≡ 4 }
         ensures rest { result ≡ None → specs.Later self.new.idle now × specs.Later self.new.close now × specs.Later self.new.stale now }
+        ensures fewer { result ≢ None → specs.waiting self.new < specs.waiting self.old }
     {
         let is_due = |at: Option<Instant>| match at {
             Some(at) => at.to_nanos() <= now.to_nanos(),
@@ -405,13 +413,5 @@ impl Life {
         }
         self.liveness.on_timeout(now, interval);
         Some(Due::Stale)
-    }
-}
-
-fn earlier(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(if b.to_nanos() < a.to_nanos() { b } else { a }),
-        (Some(it), None) | (None, Some(it)) => Some(it),
-        (None, None) => None,
     }
 }

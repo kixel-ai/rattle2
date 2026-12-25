@@ -23,7 +23,9 @@ pub enum Lost {
 
 impl Lost {
     /// What the peer's close says.
-    pub fn of(close: &Close<'_>) -> Lost {
+    pub fn of(close: &Close<'_>) -> Lost
+        ensures { specs.is_theirs result ≡ true }
+    {
         match close {
             Close::Application(it) => Lost::ApplicationClosed { code: it.code, reason: it.reason.to_vec() },
             Close::Connection(it) => Lost::ConnectionClosed { code: it.code, frame: it.frame, reason: it.reason.to_vec() },

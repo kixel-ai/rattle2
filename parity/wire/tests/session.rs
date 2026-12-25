@@ -287,6 +287,49 @@ fn they_join_our_live_edge_and_ask_for_less() {
     });
 }
 
+/// Their subscriber has several ranges at once, which overlap, and other ones later.
+#[test]
+fn they_get_the_groups_of_each_range_once() {
+    for (is_client, room) in [(false, 1 << 20), (true, 60)] {
+        run(async {
+            let (session, mut driver) = connect(None, is_client, room).await;
+            let track = driver.endpoint.open_track().unwrap();
+            let info = Info::new();
+            assert!(
+                driver
+                    .endpoint
+                    .publish("a/b", &named("i"), "video", info, track)
+            );
+            for key in 0..10 {
+                write_ours(&mut driver.endpoint, track, key);
+            }
+            let part = |from, last: u64| Range::from(track::Start::Time(from)).with_end(last);
+            let live = Subscription::default().ranges[0].clone().with_priority(3);
+            let asked = [part(1, 2), part(2, 3), part(6, 7), live.clone()];
+            let remote = session.consume_broadcast("a/b").unwrap();
+            let subscribing = remote.track("video").unwrap();
+            let subscribing = subscribing.subscribe(Subscription::default().with_ranges(asked));
+            let mut theirs = during(&mut driver, subscribing).await.unwrap();
+            let mut groups = Vec::new();
+            for _ in 0..6 {
+                groups.extend(during(&mut driver, read_theirs(&mut theirs)).await);
+            }
+            groups.sort();
+            assert_eq!(groups, [1, 2, 3, 6, 7, 9]);
+            let other = [part(3, 4), live];
+            let other = Subscription::default().with_ranges(other);
+            theirs.update(other).unwrap();
+            assert_eq!(during(&mut driver, read_theirs(&mut theirs)).await, Some(4));
+            write_ours(&mut driver.endpoint, track, 10);
+            driver.endpoint.finish_track(track);
+            let last = during(&mut driver, read_theirs(&mut theirs)).await;
+            assert_eq!(last, Some(10));
+            assert_eq!(during(&mut driver, read_theirs(&mut theirs)).await, None);
+            assert_eq!(driver.closed, None);
+        });
+    }
+}
+
 /// A time is in the group that has it, or before the next one. A group without times ends right after its start.
 #[test]
 fn they_start_at_a_time() {

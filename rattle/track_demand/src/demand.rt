@@ -114,6 +114,12 @@ impl Demand {
         self.moved
     }
 
+    /// The next `take` has the sum in any case, as it is for another publisher.
+    #[total]
+    pub fn renew(&mut self) {
+        self.moved = true;
+    }
+
     /// What the publisher has to send, if that may be something else than the last time.
     #[total]
     pub fn take(&mut self) -> Option<Vec<Range>> {

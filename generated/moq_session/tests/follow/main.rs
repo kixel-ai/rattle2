@@ -47,8 +47,27 @@ enum Loses {
     Anything,
 }
 
+/// What ends the subscription that follows the readers before the track ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ends {
+    Nobody,
+    /// The application, which follows the track again.
+    Switch,
+    /// The publisher.
+    Refuse,
+}
+
+#[derive(Clone, Copy)]
+struct Scene {
+    loses: Loses,
+    ends: Ends,
+    /// How many bytes the subscriber keeps.
+    capacity: u64,
+}
+
 struct Run {
     random: Random,
+    ends: Ends,
     world: World,
     follower: Follower,
     loses: Loses,
@@ -61,13 +80,13 @@ struct Run {
 }
 
 impl Run {
-    fn new(seed: u64, loses: Loses, capacity: u64) -> Run {
+    fn new(seed: u64, Scene { loses, ends, capacity }: Scene) -> Run {
         let limits = Limits { streams: if seed.is_multiple_of(3) { 24 } else { 256 }, groups: 32 };
         let mut follower = Follower::new(capacity, limits);
         let mut world = World::default();
         world.drive(&mut follower);
         let says = std::env::var("SEED").is_ok();
-        Run { random: Random(seed), world, follower, loses, now: 0, live: Vec::new(), olds: BTreeMap::new(), says }
+        Run { random: Random(seed), ends, world, follower, loses, now: 0, live: Vec::new(), olds: BTreeMap::new(), says }
     }
 
     fn tell(&mut self, input: Input) {
@@ -117,8 +136,20 @@ impl Run {
     }
 
     fn step(&mut self) {
-        match self.random.below(50) {
+        match self.random.below(50 + u64::from(self.ends != Ends::Nobody)) {
             0..=2 => self.publish(),
+            50 if self.ends == Ends::Switch => self.switch(),
+            50 => {
+                let is_open = |at: &usize| {
+                    let sub = &self.world.publisher.subs[*at];
+                    !sub.is_over
+                };
+                let all: Vec<usize> = (0..self.world.publisher.subs.len()).filter(is_open).collect();
+                if let Some(at) = self.random.pick(&all) {
+                    self.say(|| format!("sub {at} breaks off"));
+                    self.world.publisher.refuse(at, 0x35);
+                }
+            }
             3 => {
                 let open: Vec<u64> = self.open_groups();
                 if let Some(key) = self.random.pick(&open) {
@@ -217,6 +248,14 @@ impl Run {
                 }
             }
         }
+    }
+
+    /// The application follows the track by another subscription.
+    fn switch(&mut self) {
+        self.tell(Input::Unfollow);
+        let live = self.follower.readers.iter().filter(|it| !it.has_left).filter_map(|it| it.next).min();
+        let resume = if self.random.one_in(2) { live } else { None };
+        self.tell(Input::Follow(resume));
     }
 
     fn deliver(&mut self, at: At, most: usize) -> bool {
@@ -429,7 +468,8 @@ impl Run {
                 break;
             }
         }
-        assert_eq!((self.world.closed, self.world.over), (None, None));
+        assert_eq!(self.world.closed, None);
+        assert!(self.world.over.is_none() || self.ends == Ends::Refuse, "it ended by itself: {:?}", self.world.over);
         let open = self.world.publisher.subs.iter().filter(|it| !it.is_over).count();
         assert!(open <= 1, "{open} subscriptions stay");
     }
@@ -467,6 +507,14 @@ impl Run {
         }
     }
 
+    /// The publisher refused the track or broke it off, so each reader hears that it ended.
+    fn over(&mut self) {
+        for (at, it) in self.follower.readers.iter().enumerate() {
+            assert!(it.has_left || it.is_over, "reader {at} waits for a track that is over: {:?} after {:?}", it.want, it.whole);
+        }
+        assert!(self.follower.end.is_quiet(), "a stream stays");
+    }
+
     fn end(&mut self) {
         self.world.publisher.end = Some(self.next_key());
         self.rest();
@@ -486,14 +534,20 @@ impl Run {
     }
 }
 
-fn run(seed: u64, loses: Loses, capacity: u64) {
-    let mut run = Run::new(seed, loses, capacity);
+fn run(seed: u64, scene: Scene) {
+    let mut run = Run::new(seed, scene);
     for _ in 0..3 {
         for _ in 0..run.random.below(150) {
             run.step();
+            if run.world.over.is_some() {
+                break;
+            }
         }
         run.rest();
-        if loses != Loses::Anything {
+        if run.world.over.is_some() {
+            return run.over();
+        }
+        if scene.loses != Loses::Anything {
             run.check();
         }
         // Before the first group nobody knows yet where a range of the newest ones starts.
@@ -504,38 +558,50 @@ fn run(seed: u64, loses: Loses, capacity: u64) {
 }
 
 /// So many random runs, each of which says its seed if it fails. `SEED` picks one, and has it say all that happens.
-fn runs(loses: Loses, capacity: u64) {
+fn runs(scene: Scene) {
     if let Ok(seed) = std::env::var("SEED") {
-        return run(seed.parse().unwrap(), loses, capacity);
+        return run(seed.parse().unwrap(), scene);
     }
     let count = std::env::var("RUNS").map_or(if cfg!(miri) { 3 } else { 2000 }, |it| it.parse().unwrap());
     for seed in 0..count {
-        let found = std::panic::catch_unwind(|| run(seed, loses, capacity));
+        let found = std::panic::catch_unwind(|| run(seed, scene));
         assert!(found.is_ok(), "SEED={seed}");
     }
 }
 
 /// More than all groups need.
 const LARGE: u64 = 1 << 20;
+/// Room for a few groups.
+const SMALL: u64 = 1 << 11;
 
 #[test]
 fn readers_get_what_they_want() {
-    runs(Loses::Nothing, LARGE);
+    runs(Scene { loses: Loses::Nothing, ends: Ends::Nobody, capacity: LARGE });
 }
 
 /// What a subscription doesn't bring, another does.
 #[test]
 fn readers_get_what_was_lost() {
-    runs(Loses::Once, LARGE);
+    runs(Scene { loses: Loses::Once, ends: Ends::Nobody, capacity: LARGE });
+}
+
+/// The same if the application follows the track by another subscription.
+#[test]
+fn readers_go_on_with_another_subscription() {
+    runs(Scene { loses: Loses::Once, ends: Ends::Switch, capacity: LARGE });
 }
 
 #[test]
 fn nobody_waits_for_what_is_lost_for_good() {
-    runs(Loses::Anything, LARGE);
+    runs(Scene { loses: Loses::Anything, ends: Ends::Nobody, capacity: LARGE });
 }
 
-/// The engine keeps less than all, so that it has to ask again.
+#[test]
+fn nobody_waits_for_a_peer_that_breaks_off() {
+    runs(Scene { loses: Loses::Anything, ends: Ends::Refuse, capacity: SMALL });
+}
+
 #[test]
 fn readers_get_on_with_little_room() {
-    runs(Loses::Anything, 1 << 11);
+    runs(Scene { loses: Loses::Anything, ends: Ends::Nobody, capacity: SMALL });
 }

@@ -3,7 +3,7 @@
 
 use crate::engine::{Engine, Event};
 use crate::parts::Reader;
-use track_demand::demand::Range;
+use track_demand::demand::{Order, Range};
 use track_ledger::table::Id;
 use track_parts::owed::Moment;
 
@@ -36,14 +36,14 @@ impl Engine {
         if before == range {
             return;
         }
-        let track = it.track;
-        it.since = match self.tracks.get(track) {
-            Some(track) => match track.line.next() {
-                0 => None,
-                next => Some((next - 1).max(it.next)),
-            },
+        let (track, next) = (it.track, it.next);
+        let since = match self.group_in(track, 0, u64::MAX, Order::Descending) {
+            Some(newest) => Some(newest.max(next)),
             None => None,
         };
+        if let Some(it) = self.readers.get_mut(reader) {
+            it.since = since;
+        }
         let Some(it) = self.tracks.get_mut(track) else { return };
         let had_moved = it.demand.has_moved();
         if let Some(range) = range {
@@ -60,7 +60,7 @@ impl Engine {
         }
         self.regrace(track);
         if let Some(range) = range {
-            has_news = answers && self.reopen(track, range) || has_news;
+            has_news = answers && self.reopen(track, range, since) || has_news;
         }
         if has_news {
             self.events.push_back(Event::Asked { track });

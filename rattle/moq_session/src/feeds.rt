@@ -356,7 +356,9 @@ impl Session {
     pub(crate) fn end_feed(&mut self, engine: &mut Engine, feed: &Feed, outcome: Outcome)
         ensures keeps { specs.Keeps self.old self.new }
     {
-        if !feed.is_followed {
+        if feed.is_followed {
+            feed.abandon(engine);
+        } else {
             engine.finish_track(feed.track);
         }
         let is_cut = outcome != Outcome::Complete;

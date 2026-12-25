@@ -386,7 +386,7 @@ impl Publisher {
         let message = [&varint(kind.into())[..], &varint(body.len() as u64), &body].concat();
         let stream = self.subs[at].stream;
         let lane = self.answers.get_mut(&stream).expect("it is open");
-        if !lane.is_over {
+        if !lane.is_over && lane.reset.is_none() {
             lane.bytes.extend(message);
         }
     }

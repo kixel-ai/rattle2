@@ -74,7 +74,7 @@ pub struct Reading {
     pub is_over: bool,
     pub has_left: bool,
     /// It goes on after this group, unless it lost some since.
-    next: Option<u64>,
+    pub next: Option<u64>,
     /// The group that it was in as it didn't want it.
     unwanted: Option<u64>,
     /// Since it wants what it does, it gets all from this group on. `None` as long as nobody can tell.

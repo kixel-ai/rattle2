@@ -545,6 +545,16 @@ impl Feed {
         }
     }
 
+    /// Whoever waits for a group that came once hears that this feed doesn't bring it.
+    pub fn abandon(&self, engine: &mut Engine) {
+        'fetches: for key in self.fetches.iter() {
+            engine.refuse(self.track, *key);
+        }
+        'fetching: for key in self.fetching.iter() {
+            engine.refuse(self.track, *key);
+        }
+    }
+
     /// Whoever waits for a group that came once hears it if that doesn't come again.
     fn refuse_fetches(&mut self, engine: &mut Engine) {
         let mut refused = Vec::new();

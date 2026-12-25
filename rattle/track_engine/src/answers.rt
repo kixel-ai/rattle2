@@ -20,14 +20,49 @@ pub struct Since {
 }
 
 impl Engine {
-    /// Whether the source of this track answers from now on, and for evicted groups too.
+    /// Whether the source of this track answers from now on, and for evicted groups too. `demand` tells it what readers want.
     #[total]
     pub fn set_answers(&mut self, track: Id, answers: bool) {
-        if let Some(it) = self.tracks.get_mut(track) {
-            it.answers = answers;
-            it.fills = answers;
-        }
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        let is_new = answers && !it.answers;
+        it.answers = answers;
+        it.fills = answers;
+        it.demand.renew();
         self.regrace(track);
+        if is_new {
+            // What was given up without such a source may come after all.
+            self.reopen_all(track);
+        }
+    }
+
+    /// Whatever isn't here of what readers ask for may still come.
+    #[total]
+    fn reopen_all(&mut self, track: Id) {
+        let mut wants: Vec<(Range, Option<u64>)> = Vec::new();
+        'readers: for slot in 0..self.readers.slots() {
+            let Some(reader) = self.readers.at(slot) else { continue };
+            let Some(it) = self.readers.get(reader) else { continue };
+            let Some(range) = it.asks else { continue };
+            if it.track != track {
+                continue;
+            }
+            let mut is_known = false;
+            'wants: for (other, since) in wants.iter_mut() {
+                if *other == range {
+                    *since = match (*since, it.since) {
+                        (Some(one), Some(other)) => Some(one.min(other)),
+                        (one, other) => one.or(other),
+                    };
+                    is_known = true;
+                }
+            }
+            if !is_known {
+                wants.push((range, it.since));
+            }
+        }
+        'wants: for (range, since) in wants {
+            self.reopen(track, range, since);
+        }
     }
 
     /// The first groups from this one on that the source has to say something about. The `stale` ones it has only for a reader
@@ -165,16 +200,14 @@ impl Engine {
         self.bill_gaps(track);
     }
 
-    /// Whatever isn't here of a range that a reader asks for may still come, or come again. Whether there is any such group.
+    /// Whatever isn't here of a range that a reader asks for may still come, or come again. If it is for the newest groups, that
+    /// is `since` this one. Whether there is any such group.
     #[total]
-    pub(crate) fn reopen(&mut self, id: Id, range: Range) -> bool {
+    pub(crate) fn reopen(&mut self, id: Id, range: Range, since: Option<u64>) -> bool {
         let (first, patience) = match range.start {
             Start::Oldest => (0, u64::MAX),
             Start::Time(time) => (self.group_in(id, 0, time, Order::Descending).unwrap_or(0), u64::MAX),
-            // From the newest that is here on, for one after it may be missing.
-            Start::Live { min: Some(0), max } => {
-                (self.group_in(id, 0, u64::MAX, Order::Descending).unwrap_or(u64::MAX), max.unwrap_or(u64::MAX))
-            }
+            Start::Live { min: Some(0), max } => (since.unwrap_or(u64::MAX), max.unwrap_or(u64::MAX)),
             // Only the source says where that is.
             Start::Live { min: _, max } => (0, max.unwrap_or(u64::MAX)),
         };

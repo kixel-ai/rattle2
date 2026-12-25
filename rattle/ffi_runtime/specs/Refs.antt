@@ -1,0 +1,36 @@
+-- What a use of a borrowed part promises.
+from Rattle.ffi_runtime.specs.Gate use encode, holds, refuses, replay
+from Rattle.ffi_runtime.specs.Kept use Term
+from Rattle.ffi_runtime.specs.Life use Piece
+from Rattle.ffi_runtime.specs.Nodes use Extends, Names, Refuses
+from Rattle.ffi_runtime.types use gate-Status as Status, refs-Ref, refs-Using
+from Rattle.history.specs use Log
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleOwnership.Model use Model
+from std.Bool use false
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+abbrev pub Part : Type 0 → Type 0
+Part U = Term (List U)
+
+mod _ (U : Type 0) where
+  abbrev pub Ref : Type 0
+  Ref = refs-Ref U Names Part
+
+  abbrev pub Using : Type 0
+  Using = refs-Using U Piece Names Part
+
+mod _ {U : Type 0} where
+  -- It reads what was lent, or it was refused for what the machine says and reads nothing.
+  abbrev pub UsesPart : Ref U → (since : Log) → Result (Using U) Status → Log → Type 0
+  UsesPart it since answer seen =
+      (past : List Model) × (seen ≡ record { name = it.lend.node.now.log; items = past ++ [ encode (holds it.lend.epoch false) ] })
+        × Extends it.lend.seen (record { name = it.lend.node.now.log; items = past })
+        × Extends since (record { name = it.lend.node.now.log; items = past }) × by past answer
+    where
+      by : List Model → Result (Using U) Status → Type 0
+      by past (Err status) = Refuses (refuses (replay past) (holds it.lend.epoch false)) (some status)
+      by past (Ok begun) =
+          (refuses (replay past) (holds it.lend.epoch false) ≡ none) × (begun.of.lend ≡ it.lend) × (begun.part ≡ it.part)

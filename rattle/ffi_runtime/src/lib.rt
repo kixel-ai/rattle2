@@ -3,8 +3,12 @@
 #![never_panics]
 
 pub mod gate;
+pub mod handle;
 pub mod kept;
+pub mod lend;
 pub mod life;
+pub mod lone;
 pub mod node;
 pub mod object;
 pub mod part;
+pub mod refs;

@@ -1,12 +1,16 @@
 -- What the machine does, step by step.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from RattleGenerated.Prelude use ◌≢◌
 from Rattle.ffi_runtime.specs.Gate use
-    Event, Refusal, State, advance, after, decode, empties, encode, fills, holds, leaves, next, refuses, releases, renews, replay, retires, returns,
-    shares, start, takes, unless
+    Event, Phase, Refusal, State, advance, after, after_filled, after_held, after_shared, alone, decode, empties, encode, fills, given_back, holds,
+    is_loan, leaves, lent, moved, next, one_less, one_more, refuses, releases, renews, replay, retires, returns, shares, start, taken, takes, unless
+from native.List use drop, length, take, take-append-drop
 from RattleOwnership.Model use Model
-from std.Bool use false, true
+from native.Nat use le_refl
+from std.Bool use Bool, false, true
 from std.List use List, [], foldl, foldl-append, ◌++◌, ◌∷◌
-from std.Option use none, some
-from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub read_back : (event : Event) → decode (encode event) ≡ event
 read_back (fills _) = refl
@@ -35,3 +39,88 @@ refused {now} {event} is = ap (λ it. unless it now (after now event)) is
 
 pub allowed : {now : State} {event : Event} → refuses now event ≡ none → next now event ≡ after now event
 allowed {now} {event} is = ap (λ it. unless it now (after now event)) is
+
+-- ---- An epoch names one lifetime
+
+-- What was true of an epoch at some time is true until the epoch ends.
+abbrev pub Outlasts : (before now : State) → Type 0
+Outlasts before now =
+    (before.epoch ≤ now.epoch)
+      × (before.epoch ≡ now.epoch → before.phase ≢ moved → (now.phase ≢ moved) × (now.atom ≡ before.atom))
+
+stays : (now : State) → Outlasts now now
+stays now = (le_refl now.epoch, λ _ is. (is, refl))
+
+moves_on : {now then : State} → then.epoch ≡ now.epoch + 1 → Outlasts now then
+moves_on later = grind (later)
+
+same_epoch : {epoch atom : ℕ} (phase then : Phase) → (phase ≢ moved → then ≢ moved)
+    → Outlasts (record { epoch = epoch; atom = atom; phase = phase }) (record { epoch = epoch; atom = atom; phase = then })
+same_epoch {epoch} _ _ goes = (le_refl epoch, λ _ is. (goes is, refl))
+
+one_more_is : (phase : Phase) → phase ≢ moved → one_more phase ≢ moved
+one_more_is moved is = is
+one_more_is (lent _ _) _ = grind
+one_more_is alone is = is
+one_more_is (taken _) is = is
+
+one_less_is : (phase : Phase) → phase ≢ moved → one_less phase ≢ moved
+one_less_is moved is = is
+one_less_is (lent _ _) _ = grind
+one_less_is alone is = is
+one_less_is (taken _) is = is
+
+given_back_is : (phase : Phase) → phase ≢ moved → given_back phase ≢ moved
+given_back_is moved is = is
+given_back_is (lent _ _) is = is
+given_back_is alone is = is
+given_back_is (taken _) _ = grind
+
+outlasts_filled : (now : State) (atom : ℕ) (phase : Phase) → now.phase ≡ phase → Outlasts now (after_filled now atom phase)
+outlasts_filled now atom moved is = (le_refl now.epoch, λ _ isn't. absurd (isn't is))
+outlasts_filled now _ (lent _ _) _ = stays now
+outlasts_filled now _ alone _ = stays now
+outlasts_filled now _ (taken _) _ = stays now
+
+outlasts_shared : (now : State) (atom : ℕ) (loan : Bool) → Outlasts now (after_shared now atom loan)
+outlasts_shared now _ false = same_epoch now.phase (one_more now.phase) (one_more_is now.phase)
+outlasts_shared now _ true = moves_on refl
+
+outlasts_held : (now : State) (exclusive : Bool)
+    → Outlasts now (record { epoch = now.epoch; atom = now.atom; phase = after_held now.phase exclusive })
+outlasts_held now false = same_epoch now.phase (one_more now.phase) (one_more_is now.phase)
+outlasts_held now true = same_epoch now.phase alone (λ _. grind)
+
+outlasts_after : (now : State) (event : Event) → Outlasts now (after now event)
+outlasts_after now (fills atom) = outlasts_filled now atom now.phase refl
+outlasts_after now (shares atom) = outlasts_shared now atom (is_loan now.phase)
+outlasts_after now leaves = same_epoch now.phase (one_less now.phase) (one_less_is now.phase)
+outlasts_after now takes = same_epoch now.phase (taken (is_loan now.phase)) (λ _. grind)
+outlasts_after now returns = same_epoch now.phase (given_back now.phase) (given_back_is now.phase)
+outlasts_after now (renews _ _) = moves_on refl
+outlasts_after now empties = moves_on refl
+outlasts_after now (holds _ exclusive) = outlasts_held now exclusive
+outlasts_after now releases = same_epoch now.phase (lent true 0) (λ _. grind)
+outlasts_after now retires = moves_on refl
+
+outlasts_unless : (why : Option Refusal) (now then : State) → Outlasts now then → Outlasts now (unless why now then)
+outlasts_unless none _ _ does = does
+outlasts_unless (some _) now _ _ = stays now
+
+outlasts_next : (now : State) (event : Event) → Outlasts now (next now event)
+outlasts_next now event = outlasts_unless (refuses now event) now (after now event) (outlasts_after now event)
+
+then_too : {before now after : State} → Outlasts before now → Outlasts now after → Outlasts before after
+then_too one other = grind (one, other)
+
+outlasts_all : (now : State) (items : List Model) → Outlasts now (foldl advance now items)
+outlasts_all now [] = stays now
+outlasts_all now (it ∷ items) = then_too (outlasts_next now (decode it)) (outlasts_all (advance now it) items)
+
+pub outlasts : {before now : List Model} → before ≡ take (length before) now → Outlasts (replay before) (replay now)
+unfolding replay
+outlasts {before} {now} starts =
+    let rest = drop (length before) now in
+    let is : now ≡ before ++ rest = sym (take-append-drop (length before) now) ∙ ap (λ it. it ++ rest) (sym starts) in
+    subst (Outlasts (foldl advance start before)) (sym (ap (foldl advance start) is ∙ foldl-append advance start before rest))
+      (outlasts_all (foldl advance start before) rest)

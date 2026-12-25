@@ -1,12 +1,16 @@
 pub mod Gate
+pub mod Handles
 pub mod Kept
 pub mod Life
 pub mod Nodes
 pub mod Objects
 pub mod Parts
+pub mod Refs
 pub use Rattle.ffi_runtime.specs.Gate as gate
+pub use Rattle.ffi_runtime.specs.Handles as handles
 pub use Rattle.ffi_runtime.specs.Kept as kept
 pub use Rattle.ffi_runtime.specs.Life as life
 pub use Rattle.ffi_runtime.specs.Nodes as nodes
 pub use Rattle.ffi_runtime.specs.Objects as objects
 pub use Rattle.ffi_runtime.specs.Parts as parts
+pub use Rattle.ffi_runtime.specs.Refs as refs

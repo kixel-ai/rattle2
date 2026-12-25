@@ -3,12 +3,14 @@ mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub mod Gates
 pub mod Kept
 pub mod Lasting
+pub mod Lends
 pub mod Life
+pub mod Lones
 pub mod Machine
 pub mod Parts
 pub from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use
     kept-Kept-agrees-by_hand, kept-Kept-threads-by_hand, kept-Lent-agrees-by_hand, kept-Lent-threads-by_hand,
-    kept-impl-Kept-T-new-by_hand, kept-impl-Copy-for-Lent-U-by_hand, kept-impl-Lent-U-get-by_hand, kept-impl-Kept-T-end-by_hand
+    kept-impl-Kept-T-new-by_hand, kept-impl-Copy-for-Lent-U-by_hand, kept-impl-Lent-U-get-by_hand, kept-impl-Lent-U-get_alone-by_hand, kept-impl-Kept-T-end-by_hand
 pub from Rattle.ffi_runtime.crate.proofs.Lasting {𝓁} use life-impl-Idle-outlasts-by_hand
 pub from Rattle.ffi_runtime.crate.proofs.Life {𝓁} use
     life-Ended-threads-by_hand, life-Idle-threads-by_hand, life-Life-threads-by_hand, life-Piece-threads-by_hand,

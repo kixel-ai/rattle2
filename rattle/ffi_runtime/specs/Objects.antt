@@ -7,7 +7,7 @@ from Rattle.ffi_runtime.specs.Gate use
     Event, empties, encode, fills, is_moved, lent, moved, refuses, replay, shares, takes
 from Rattle.ffi_runtime.specs.Nodes use Extends, Happened, IsTurn, Names, Refuses, count, link_code
 from Rattle.ffi_runtime.types use
-    Empty, gate-Rest, gate-Turn as Turn, object-Content, object-End, object-Inner, object-Object, object-Out, object-Owned, object-Place, object-Shared
+    Empty, gate-Rest, gate-Turn as Turn, object-Content, object-End, object-Inner, object-Looks, object-Object, object-Out, object-Owned, object-Place, object-Shared
 from Rattle.ffi_runtime.types use gate-Status, gate-Status as Status
 from Rattle.history.specs use Log
 from RattleGenerated.Prelude use Err, Ok, Result
@@ -36,6 +36,9 @@ mod _ (T : Type 0) where
 
   abbrev pub Shared : Type 0
   Shared = object-Shared T Term Piece Names
+
+  abbrev pub Looks : Type 0
+  Looks = object-Looks T Term ℕ Names
 
   abbrev pub Owned-Value : Type 0
   Owned-Value = object-Owned T Names
@@ -82,7 +85,7 @@ mod _ {T : Type 0} where
       by : List Model → ℕ → Result (Shared T) Status → Type 0
       by past fresh (Err status) = Refuses (refuses (replay past) (shares fresh)) (some status)
       by past fresh (Ok it) =
-          (refuses (replay past) (shares fresh) ≡ none) × (it.node.now ≡ of) × (it.lent.atom ≡ (replay seen.items).atom)
+          (refuses (replay past) (shares fresh) ≡ none) × (it.of.lend.node.now ≡ of) × (it.of.lend.seen ≡ seen)
 
   abbrev pub Settled : Names → Result (Inner T × Log) T → Type 0
   Settled _ (Err _) = Unit {0}
@@ -113,3 +116,22 @@ mod _ {T : Type 0} where
   Ends of (object-End.Gone (some _)) seen = TakesOut of seen
   Ends of (object-End.Gone none) seen = FindsGone of seen
   Ends of (object-End.Busy it status) seen = IsBusy of status seen × (it.node.now ≡ of)
+
+  -- A value came out, or none was there, or it was refused for what the machine says.
+  abbrev pub Closes : Names → (since : Log) → Result (Option T) Status → Log → Type 0
+  Closes of since (Ok (some _)) seen = Happened of empties seen
+  Closes of since (Ok none) seen =
+      (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
+        × Extends since (record { name = of.log; items = past }) × ((replay past).phase ≡ moved)
+  Closes of since (Err status) seen = IsBusy of status seen
+
+  -- A use has the value alone that may only read it so far, or it was refused for what the machine says.
+  abbrev pub Alone : Names → (since : Log) → Result (Looks T) Status → Log → Type 0
+  Alone of since answer seen =
+      (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
+        × Extends since (record { name = of.log; items = past }) × by past answer
+    where
+      by : List Model → Result (Looks T) Status → Type 0
+      by past (Err status) = Refuses (refuses (replay past) takes) (some status)
+      by past (Ok it) =
+          (refuses (replay past) takes ≡ none) × (it.taken.node.now ≡ of) × (it.taken.idle ≡ (replay past).atom)

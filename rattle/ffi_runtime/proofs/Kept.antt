@@ -22,10 +22,11 @@ from Rattle.core.specs.Lemmas.Written use asked_possible, with_clause
 from Rattle.core.specs.Unsafe.Memory use value_at
 use Rattle.ffi_runtime.contracts {𝓁} as contracts
 use Rattle.ffi_runtime.crate.goals {𝓁} as goals
+from Rattle.ffi_runtime.crate.proofs.Lasting {𝓁} use idle_shares
 use Rattle.ffi_runtime.crate.src
 from Rattle.ffi_runtime.specs.Kept use Place, holding, keeps, kept_definition, lends, lent_definition, read
 from Rattle.ffi_runtime.specs.Life use
-    as_now, atom_in, counter_in, ended_definition, is_going_on, lasting, name_in, now_in, piece_definition
+    as_now, atom_in, counter_in, ended_definition, idle_definition, is_going_on, lasting, name_in, now_in, piece_definition
 use Rattle.ffi_runtime.types {𝓁} as types
 from Rattle.std.specs.Lemmas.Threadless {𝓁} use in_std
 from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
@@ -393,6 +394,45 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           update [ "piece", "alive" ] [ "included", "alive" ] (
               look_at piece_is (concrete_of types.life-Piece-name) τ i (pointer_of q) (included κ (lasting (atom_in (now_in i)))) live
                 (piece_shares i (pointer_of q) τ.lifetime κ))
+          have [ "included" ] [ "included" ] (along (λ atom. included κ (lasting atom)) facts.1.0)
+          have [ "included", "lent" ] [ "lent" ] (shared_included _ _ _ _ _)
+          addressing_part refl refl z.0.1
+          returning refl
+          leaving [ "lent" ] refl (
+              choosing _ (right_of m) (ref_in κ U (right_of m) (ptr p) ⨾ with_clause λ _. refl))
+
+  pub kept-impl-Lent-U-get_alone-by_hand : goals.kept-impl-Lent-U-get_alone
+  kept-impl-Lent-U-get_alone-by_hand G B x uses met _ =
+      let all = goals.kept-impl-Lent-U-get_alone-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      implementing src.kept-impl-Lent-U-get_alone [ concrete_of x.U.name ]
+        (goal_contract contracts.kept-impl-Lent-U-get_alone-contract none B x) K refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          let m = left_of a.models
+          let κ = a.ghost.0 0
+          let U = x.U.name
+          let Self = concrete_of (types.kept-Lent-name U)
+          let idle_is = without_parameters types.life-Idle-head (λ _. idle_definition)
+              (has contracts.life-Idle-ownership refl)
+          let i = left_of (right_of a.models)
+          let q = first_value (other_values a.values)
+          facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+          have [ "pre" ] [ "lent", "idle" ] (
+              first _
+              ⨾ mono
+                  (owned_out (lent_means (has contracts.kept-Lent-ownership refl) (arguments_of (types.kept-Lent-name U)))
+                    Self m (first_value a.values))
+                  (first _ ⨾ ref_out κ (types.life-Idle-name) i q))
+          z ← obtain "lent" itself
+          let p = z.0.0
+          rewriting 0 refl (sym z.1)
+          assigning refl
+          let live = ⊑_trans lasts (meet_left κ _)
+          update [ "idle", "alive" ] [ "included", "alive" ] (
+              look_at idle_is (concrete_of types.life-Idle-name) τ i (pointer_of q) (included κ (lasting (number_of i))) live
+                (idle_shares i (pointer_of q) τ.lifetime κ))
           have [ "included" ] [ "included" ] (along (λ atom. included κ (lasting atom)) facts.1.0)
           have [ "included", "lent" ] [ "lent" ] (shared_included _ _ _ _ _)
           addressing_part refl refl z.0.1

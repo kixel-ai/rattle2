@@ -1,0 +1,18 @@
+-- What a handle promises.
+from Prim.Native.Nat use ℕ
+from Rattle.ffi_runtime.specs.Kept use Term
+from Rattle.ffi_runtime.specs.Life use Piece
+from Rattle.ffi_runtime.specs.Nodes use Names
+from Rattle.ffi_runtime.specs.Objects use Began
+from Rattle.ffi_runtime.types use gate-Status as Status, handle-Keep
+from Rattle.history.specs use Log
+from RattleGenerated.Prelude use Err, Ok, Result
+
+abbrev pub Keep : Type 0 → Type 0
+Keep T = handle-Keep T Term Term ℕ ℕ Piece Names
+
+mod _ {T : Type 0} where
+  -- It is a direct use that shares the value.
+  abbrev pub Keeps : Names → (since : Log) → Result (Keep T) Status → Log → Type 0
+  Keeps of since (Err status) seen = Began {T = T} of since (Err status) seen
+  Keeps of since (Ok it) seen = Began of since (Ok it.of) seen

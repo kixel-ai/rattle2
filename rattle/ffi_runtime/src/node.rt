@@ -223,17 +223,17 @@ impl Node {
         })
     }
 
-    /// A use begins through a borrow that was lent at this epoch. If it is the only one of a `&mut`, nobody else may use the
-    /// value until it ends.
+    /// A use begins through a borrow that was lent at this epoch, when the log was so. If it is the only one of a `&mut`,
+    /// nobody else may use the value until it ends.
     #[inline]
     #[partial]
-    pub fn hold(&self, epoch: u64, exclusive: bool, since: Seen) -> (Result<Held, Status>, Seen)
-        ensures { Held self.now since epoch exclusive result.0 result.1 }
+    pub fn hold(&self, epoch: u64, exclusive: bool, lent: Seen, since: Seen) -> (Result<Held, Status>, Seen)
+        ensures { Held self.now lent since epoch exclusive result.0 result.1 }
     {
         self.step(move |gate|
-            ensures { (names result.0 ≡ names gate) × Held (names gate) since epoch exclusive result.1.0 result.1.1 }
+            ensures { (names result.0 ≡ names gate) × Held (names gate) lent since epoch exclusive result.1.0 result.1.1 }
         {
-            match gate.follows(since).hold(epoch, exclusive) {
+            match gate.follows(lent).follows(since).hold(epoch, exclusive) {
                 Hold::Refused(gate, status) => {
                     let mut gate = gate;
                     let seen = gate.witness();

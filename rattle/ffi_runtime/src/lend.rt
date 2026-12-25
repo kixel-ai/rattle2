@@ -1,0 +1,68 @@
+//! What a borrow names of what lent it, and a use through one.
+
+ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, IsLend, Uses, lent_for };
+
+use crate::gate::Status;
+use crate::life::Piece;
+use crate::node::{Held, Node};
+use history::Seen;
+
+/// The node of its lender, and the epoch at which that lent. Once the epoch is over, no use begins through the borrow. An
+/// epoch goes with one lifetime of one value, however often the node lends another.
+#[derive(Drop)]
+pub struct Lend {
+    pub(crate) node: &'static Node,
+    pub(crate) epoch: u64,
+    pub(crate) seen: Seen,
+    ghost fits: { IsLend node.now epoch seen },
+}
+
+/// It keeps the value, and all that was lent for the same lifetime. It is linear, so whoever began it ends it.
+pub struct Use {
+    pub(crate) lend: Lend,
+    pub(crate) piece: Piece,
+    ghost fits: { piece ≡ record { name = lend.node.now.life; atom = lent_for lend.seen } },
+}
+
+impl Lend {
+    /// C copies a borrow as it likes.
+    #[inline]
+    #[total]
+    pub fn again(&mut self) -> Lend
+        ensures same { self.new ≡ self.old }
+        ensures copied { result ≡ self.old }
+    {
+        Lend { node: self.node, epoch: self.epoch, seen: self.seen.copy() }
+    }
+
+    /// A use begins, unless the borrow is over or something else has the value alone.
+    #[inline]
+    #[partial]
+    pub fn hold(self, since: Seen) -> (Result<Use, Status>, Seen)
+        ensures { Uses self since result.0 result.1 }
+    {
+        let mut lend = self;
+        let Lend { node, epoch, seen: lent } = lend.again();
+        let (held, seen) = node.hold(epoch, false, lent, since);
+        let held = match held {
+            Err(status) => return (Err(status), seen),
+            Ok(held) => held,
+        };
+        match held {
+            Held::Shares(piece) => (Ok(Use { lend, piece }), seen),
+            Held::Alone(_turn, _idle) => unreachable!(),
+        }
+    }
+}
+
+impl Use {
+    /// It ends, on any thread.
+    #[inline]
+    #[partial]
+    pub fn end(self) -> Seen
+        ensures { Happened self.lend.node.now specs.gate.leaves result }
+    {
+        let Use { lend, piece } = self;
+        lend.node.leave(piece)
+    }
+}

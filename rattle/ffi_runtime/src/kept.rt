@@ -79,4 +79,14 @@ impl<U> Lent<U> {
     {
         unsafe { &*self.0 }
     }
+
+    /// The same for whoever has the whole lifetime.
+    #[inline]
+    #[total]
+    pub fn get_alone<'a>(self, idle: &'a Idle) -> &'a U
+        requires { idle.now ≡ self.atom }
+        ensures { result.now ≡ self.value }
+    {
+        unsafe { &*self.0 }
+    }
 }

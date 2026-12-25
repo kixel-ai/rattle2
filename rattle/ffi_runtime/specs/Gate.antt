@@ -120,8 +120,13 @@ abbrev pub after_held : Phase → (exclusive : Bool) → Phase
 after_held phase false = one_more phase
 after_held _ true = alone
 
+-- A value only moves in where none is.
+abbrev pub after_filled : State → (atom : ℕ) → Phase → State
+after_filled now atom moved = record { epoch = now.epoch; atom = atom; phase = lent false 0 }
+after_filled now _ _ = now
+
 abbrev pub after : State → Event → State
-after now (fills atom) = record { epoch = now.epoch; atom = atom; phase = lent false 0 }
+after now (fills atom) = after_filled now atom now.phase
 after now (shares atom) = after_shared now atom (is_loan now.phase)
 after now leaves = record { epoch = now.epoch; atom = now.atom; phase = one_less now.phase }
 after now takes = record { epoch = now.epoch; atom = now.atom; phase = taken (is_loan now.phase) }

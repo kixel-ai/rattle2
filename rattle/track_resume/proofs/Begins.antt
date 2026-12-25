@@ -1,0 +1,173 @@
+-- That what always holds does after a group begins, or goes on from another feed.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Begins ⦃this_target : ThisTarget⦄ where
+
+from Rattle.track_resume.crate.needs use
+    resume-impl-Resume-begin-returns-clause-alone-goal, resume-impl-Resume-begin-returns-clause-well-goal,
+    resume-impl-Resume-begin-returns-else-find-clause-once-goal, resume-impl-Resume-begin-returns-else-find-clause-well-goal,
+    resume-impl-Resume-begin-returns-then-writer-source-clause-well-goal
+from Rattle.track_resume.crate.proofs.Lists use any-app, any-at, any-put, any-same, any-set, by_bool
+from Rattle.track_resume.specs use
+    AreUnder, IsUnder, SameRoute, Waits, Well, brings, is_brought, is_open, is_owed, is_writer, is_written, may_write, owes_of
+from Rattle.track_resume.types use feeds-Feed as Feed, resume-Open as Open, resume-Resume as State
+from RattleGenerated.Prelude use Option, Some, [], eqb, false, inl, inr, true, ℕ, ◌&&◌, ◌++◌, ◌≡◌, ◌≢◌, ◌∷◌, ◌⊎◌
+from native.List use get_elem?, set
+from std.List use List
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+written-owed : (id key : ℕ) (feeds : List Feed) → is_written id key feeds ≡ true → is_owed key feeds ≡ true
+written-owed _ _ [] is = absurd (grind_qf only is)
+written-owed id key (feed ∷ rest) is =
+    by_bool (may_write id key feed) (λ this. grind only this) (λ this. grind only (written-owed id key rest (grind only (is, this))))
+
+-- Only this group is different, and a feed that may write it does.
+moved : (key : ℕ) (old new : State) → Well old → SameRoute old new → new.settled ≡ old.settled → IsUnder new
+    → ((other : ℕ) → other ≢ key → is_owed other new.feeds ≡ is_owed other old.feeds)
+    → ((other : ℕ) → other ≢ key → is_open other new.«open» ≡ is_open other old.«open»)
+    → ((other : ℕ) → other ≢ key → is_brought other new.feeds new.«open» ≡ is_brought other old.feeds old.«open»)
+    → is_owed key new.feeds ≡ true → is_brought key new.feeds new.«open» ≡ true → Well new
+moved key old new well (wanted, route, _, last) settled under owed begun brought is brings = record {
+    under = under;
+    asked = λ other wants open'. by_bool (eqb other key)
+      (λ same. inr (grind only (same, is)))
+      (λ differs. elim (well.asked other (grind only (wants, wanted)) (grind only (open', settled))) [
+        | inl waits ↦ inl (route ∙ waits.0, last ∙ waits.1)
+        | inr was ↦ inr (grind only (owed other (λ same. grind only (same, differs)), was)) ]);
+    awaited = λ other begun'. by_bool (eqb other key)
+      (λ same. grind only (same, brings))
+      (λ differs.
+        let isn't : other ≢ key = λ same. grind only (same, differs) in
+        grind only (well.awaited other (grind only (begun other isn't, begun')), brought other isn't, wanted, settled))
+  }
+
+under-same : (old new : State) → new ≡ record old { feeds = new.feeds }
+    → ((route : Option ℕ) (from : ℕ) → AreUnder route from old.feeds → AreUnder route from new.feeds) → IsUnder old → IsUnder new
+under-same old new same under was = subst IsUnder (sym same) (under old.route old.from was)
+
+-- One feed may write this group no more, and that is all.
+abbrev Refused : (feed key : ℕ) → (old new : State) → Type 0
+Refused feed key old new = (new ≡ record old { feeds = new.feeds })
+    × ((route : Option ℕ) (from : ℕ) → AreUnder route from old.feeds → AreUnder route from new.feeds)
+    × ((id other : ℕ) → (eqb id feed && eqb other key) ≡ false → is_written id other new.feeds ≡ is_written id other old.feeds)
+    × ((other : ℕ) → other ≢ key → is_owed other new.feeds ≡ is_owed other old.feeds)
+
+pub resume-impl-Resume-begin-returns-else-find-clause-well {𝓁} : resume-impl-Resume-begin-returns-else-find-clause-well-goal {𝓁}
+resume-impl-Resume-begin-returns-else-find-clause-well known =
+    let old = known.args.self.old in
+    let new = known.args.self.new in
+    let key = known.args.key in
+    let id = known.args.feed in
+    let one : Open = record { feed = id; source = known.in-Some.field-0; asks = 0; owed = known.new.result } in
+    let opens : new.«open» ≡ old.«open» ++ [ one ] = ap (λ (it : State). it.«open») known.end-self ∙ known.push.ensures.value in
+    let feeds : new.feeds ≡ old.feeds = ap (λ (it : State). it.feeds) known.end-self in
+    let group : one.owed.group ≡ key = known.new.ensures.value in
+    let written : is_written id key old.feeds ≡ true = grind only (known.if-not-writes.is, known.writes.ensures.value) in
+    moved key old new known.requires
+      (ap (λ (it : State). it.wanted) known.end-self, ap (λ (it : State). it.route) known.end-self, ap (λ (it : State). it.from) known.end-self,
+        ap (λ (it : State). it.is_last) known.end-self)
+      (ap (λ (it : State). it.settled) known.end-self)
+      (subst IsUnder (sym known.end-self) known.requires.under)
+      (λ other _. ap (is_owed other) feeds)
+      (λ other isn't. grind (opens, any-app (λ (it : Open). eqb it.owed.group other) old.«open» [ one ], group, isn't))
+      (λ other isn't. ap (λ feeds. is_brought other feeds new.«open») feeds
+        ∙ grind (opens, any-app (brings other old.feeds) old.«open» [ one ], group, isn't))
+      (grind only (feeds, written-owed id key old.feeds written))
+      (ap (λ feeds. is_brought key feeds new.«open») feeds ∙ grind (opens, any-app (brings key old.feeds) old.«open» [ one ], group, written))
+
+pub resume-impl-Resume-begin-returns-else-find-clause-once {𝓁} : resume-impl-Resume-begin-returns-else-find-clause-once-goal {𝓁}
+resume-impl-Resume-begin-returns-else-find-clause-once known _ =
+    let key = known.args.key in
+    let old = known.args.self.old.«open» in
+    let one : Open = record { feed = known.args.feed; source = known.in-Some.field-0; asks = 0; owed = known.new.result } in
+    ( grind only (known.if-contains.is, known.contains.ensures.value)
+    , grind (known.find-index.ensures.value, known.in-None-find.is)
+    , grind (ap (λ (it : State). it.«open») known.end-self, known.push.ensures.value, known.new.ensures.value,
+        any-app (λ (it : Open). eqb it.owed.group key && eqb it.feed known.args.feed) old [ one ]) )
+
+pub resume-impl-Resume-begin-returns-then-writer-source-clause-well {𝓁} : resume-impl-Resume-begin-returns-then-writer-source-clause-well-goal {𝓁}
+resume-impl-Resume-begin-returns-then-writer-source-clause-well known =
+    let old = known.args.self.old in
+    let new = known.args.self.new in
+    let key = known.args.key in
+    let it = known.element-value.value in
+    let index = known.in-Some-find.field-0 in
+    let (same, under) = known.refuse.ensures.is in
+    let keeps = known.refuse.ensures.written in
+    let at : get_elem? old.«open» index ≡ Some it = grind (known.element-value.is, known.deref.ensures.value) in
+    let group : it.owed.group ≡ key = grind (known.find-index.ensures.value, known.in-Some-find.is, at) in
+    let written : is_written it.feed key new.feeds ≡ true =
+      grind only (keeps it.feed key grind, known.if-writes.is, known.writes-2.ensures.value) in
+    let opens : new.«open» ≡ old.«open» = ap (λ (it : State). it.«open») same in
+    moved key old new known.requires
+      (ap (λ (it : State). it.wanted) same, ap (λ (it : State). it.route) same, ap (λ (it : State). it.from) same, ap (λ (it : State). it.is_last) same)
+      (ap (λ (it : State). it.settled) same)
+      (under-same old new same under known.requires.under)
+      known.refuse.ensures.owed
+      (λ other _. ap (is_open other) opens)
+      (λ other isn't. ap (is_brought other new.feeds) opens
+        ∙ any-same (brings other new.feeds) (brings other old.feeds)
+          (λ one. ap (λ on. eqb one.owed.group other && on) (keeps one.feed other (grind isn't))) old.«open»)
+      (written-owed it.feed key new.feeds written)
+      (ap (is_brought key new.feeds) opens ∙ any-at (brings key new.feeds) old.«open» index it at (grind only (group, written)))
+
+pub resume-impl-Resume-begin-returns-clause-well {𝓁} : resume-impl-Resume-begin-returns-clause-well-goal {𝓁}
+resume-impl-Resume-begin-returns-clause-well known =
+    let old = known.args.self.old in
+    let mid = known.if-writes.self in
+    let new = known.args.self.new in
+    let key = known.args.key in
+    let id = known.args.feed in
+    let it = known.element-value-3.value in
+    let next = known.borrow-it.new in
+    let index = known.in-Some-find.field-0 in
+    let last = known.element-value.value.feed in
+    let (same, under, keeps, owed) : Refused last key old mid = elim known.if-writes.branch [
+        | inl way ↦ subst (Refused last key old) (sym way.self-is)
+            (way.refuse-then-writes.ensures.is.0, way.refuse-then-writes.ensures.is.1, way.refuse-then-writes.ensures.written, way.refuse-then-writes.ensures.owed)
+        | inr way ↦ subst (Refused last key old) (sym way.self-is) (refl, λ _ _ was. was, λ _ _ _. refl, λ _ _. refl) ] in
+    let opens : mid.«open» ≡ old.«open» = ap (λ (it : State). it.«open») same in
+    let feeds : new.feeds ≡ mid.feeds = ap (λ (it : State). it.feeds) known.end-self in
+    let at : get_elem? old.«open» index ≡ Some it = grind (known.element-value-3.is, known.deref_mut-it.ensures.before, opens) in
+    let put : new.«open» ≡ set old.«open» index next =
+      grind (known.end-value, known.deref_mut-it.ensures, opens, ap (λ (it : State). it.«open») known.end-self) in
+    let group : it.owed.group ≡ key = grind (known.find-index.ensures.value, known.in-Some-find.is, at) in
+    let now : (next.owed.group ≡ key) × (next.feed ≡ id) = (grind only (known.end-it, group), grind only known.end-it) in
+    let written : is_written id key mid.feeds ≡ true =
+      grind only (keeps id key (grind known.if-last-feed.is), known.if-not-writes.is, known.writes.ensures.value) in
+    moved key old new known.requires
+      ( ap (λ (it : State). it.wanted) known.end-self ∙ ap (λ (it : State). it.wanted) same
+      , ap (λ (it : State). it.route) known.end-self ∙ ap (λ (it : State). it.route) same
+      , ap (λ (it : State). it.from) known.end-self ∙ ap (λ (it : State). it.from) same
+      , ap (λ (it : State). it.is_last) known.end-self ∙ ap (λ (it : State). it.is_last) same )
+      (ap (λ (it : State). it.settled) known.end-self ∙ ap (λ (it : State). it.settled) same)
+      (subst IsUnder (sym known.end-self) (under-same old mid same under known.requires.under))
+      (λ other isn't. ap (is_owed other) feeds ∙ owed other isn't)
+      (λ other isn't. ap (is_open other) put
+        ∙ any-set (λ (it : Open). eqb it.owed.group other) old.«open» index it next at (grind (group, now, isn't)))
+      (λ other isn't. ap (λ feeds. is_brought other feeds new.«open») feeds ∙ ap (is_brought other mid.feeds) put
+        ∙ any-set (brings other mid.feeds) old.«open» index it next at (grind (group, now, isn't))
+        ∙ any-same (brings other mid.feeds) (brings other old.feeds)
+          (λ one. ap (λ on. eqb one.owed.group other && on) (keeps one.feed other (grind isn't))) old.«open»)
+      (written-owed id key new.feeds (grind only (feeds, written)))
+      (ap (λ feeds. is_brought key feeds new.«open») feeds ∙ ap (is_brought key mid.feeds) put
+        ∙ any-put (brings key mid.feeds) old.«open» index it next at (grind only (now, written)))
+
+pub resume-impl-Resume-begin-returns-clause-alone {𝓁} : resume-impl-Resume-begin-returns-clause-alone-goal {𝓁}
+resume-impl-Resume-begin-returns-clause-alone known _ =
+    let old = known.args.self.old in
+    let key = known.args.key in
+    let it = known.element-value-3.value in
+    let next = known.borrow-it.new in
+    let index = known.in-Some-find.field-0 in
+    let opens : known.if-writes.self.«open» ≡ old.«open» = elim known.if-writes.branch [
+        | inl way ↦ ap (λ (it : State). it.«open») (way.self-is ∙ way.refuse-then-writes.ensures.is.0)
+        | inr way ↦ ap (λ (it : State). it.«open») way.self-is ] in
+    let at : get_elem? old.«open» index ≡ Some it = grind (known.element-value-3.is, known.deref_mut-it.ensures.before, opens) in
+    let put : known.args.self.new.«open» ≡ set old.«open» index next =
+      grind (known.end-value, known.deref_mut-it.ensures, opens, ap (λ (it : State). it.«open») known.end-self) in
+    let group : it.owed.group ≡ key = grind (known.find-index.ensures.value, known.in-Some-find.is, at) in
+    ( grind only (known.if-contains.is, known.contains.ensures.value)
+    , any-at (λ (it : Open). eqb it.owed.group key) old.«open» index it at (grind only group)
+    , ap (is_writer known.args.feed key) put
+      ∙ any-put (λ (it : Open). eqb it.owed.group key && eqb it.feed known.args.feed) old.«open» index it next at (grind only (known.end-it, group)) )

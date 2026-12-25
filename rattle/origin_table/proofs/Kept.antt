@@ -10,13 +10,17 @@ from Rattle.origin_table.crate.needs use
     table-impl-Table-take_at-returns-in_err-filed-goal, verdicts-impl-Verdicts-put-returns-goal
 from Rattle.origin_table.specs.Lemmas.Filed use
     altered-none, altered-same, each-lookup, node-gets, node-is, node-loses, nodes-get, nodes-lent, nodes-lose, by-text, only-altered, only-lent, only-none, only-then, same-id
+from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total
 from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.origin_index.specs.Lemmas use changed
+from Rattle.origin_index.types use index-Index as Index
+from Rattle.origin_table.specs.Lemmas.Ranked use Added, Removed, indexed-forgot, indexed-less, indexed-new, indexed-over
 from Rattle.origin_table.specs.Lemmas.Counts use gained
 from Rattle.origin_table.specs.Lemmas.Few use Both, both-same, both-then, few-still, only-fewer, only-lends
 from Rattle.origin_table.specs.Lemmas.Sets use
     NodeSets, filed-there, flags-none, flags-same, flags-sets, flags-then, gone-then, node-sets, none-there, path-lent, path-now, sets-by, sets-emptied, sets-same, sets-then
-from Rattle.origin_table.specs.Table use IsFew, IsPruned, at, hops_in, kept_at, covering, open_at, IsFiled, IsKept, IsNode, IsRight, Node, Nodes, OnlyAt, IsFlagged, OnlyFlags, Sets, Takes, filed_again, filed_as, filed_at, filed_hidden, or_empty, path_cmp, route_of
-from Rattle.std.specs.Collections.BTree use Alters, Lends, altered, is_some, lookup
+from Rattle.origin_table.specs.Table use IsFew, IsPruned, at, hops_in, kept_at, covering, open_at, IsFiled, IsIndexed, IsKept, IsNode, IsRight, Node, Nodes, OnlyAt, IsFlagged, OnlyFlags, Sets, Takes, filed_again, filed_as, filed_at, filed_hidden, or_empty, path_cmp, route_of
+from Rattle.std.specs.Collections.BTree use Alters, Lends, altered, is_some, lookup, seen
 from Rattle.core.specs.Traits.Clone use Exact, IsEquality, Relation
 from Rattle.kixel_net.types use path-Path as Path
 from Rattle.origin_route.contracts use route-Route-impl-Clone-members
@@ -24,9 +28,9 @@ from Rattle.origin_route.specs.Pick use is_of, is_open
 from Rattle.origin_route.specs.Route use looks_up
 from Rattle.origin_route.types use route-Route as Route
 from Rattle.origin_table.types use table-Filed as Filed, table-Table as Table
-from std.Bool use Bool, false, not, true
+from std.Bool use Bool, cond, false, not, true
 from RattleGenerated.Prelude use List, None, Option, Some, [], length, ℕ, inl, inr, refl, ◌+◌, ◌≡◌, ◌≤◌
-from RattleOwnership.References use RefValue
+from RattleOwnership.References use MutValue, RefValue
 from std.Path use ap, subst, sym, ◌∙◌
 
 pub verdicts-impl-Verdicts-put-returns {𝓁} : verdicts-impl-Verdicts-put-returns-goal {𝓁}
@@ -53,12 +57,55 @@ table-impl-Table-file-invariant_of-self known = record {
              (node-is known.args.self.old.nodes known.args.prefix way.in-Some.field-0.old known.ranges.self-invariant.filed lent.0)
              known.requires way.insert.ensures.value.1))
     | inr way ↦ subst IsFiled (sym way.self-nodes-is)
-        (let same = subst (Lends path_cmp known.args.self.old.nodes known.borrow-get_mut.new (path_cmp known.args.prefix)) way.in-None.is known.get_mut.ensures.value in
+        (let same = subst (Lends path_cmp known.args.self.old.nodes known.borrow-get_mut.new (path_cmp known.args.prefix)) way.in-None-get_mut.is known.get_mut.ensures.value in
          nodes-get known.borrow-get_mut.new way.borrow-insert-in-None-2.new known.args.prefix way.borrow-insert-in-None.new
            (subst IsFiled (sym same.1) known.ranges.self-invariant.filed) way.insert-in-None-2.ensures.value.1
            (node-gets known.args.prefix way.new-node.result way.borrow-insert-in-None.new known.args.filed
              (subst (IsNode known.args.prefix) (sym way.new-node.ensures.value) (tt, tt)) known.requires way.insert-in-None.ensures.value.1))
   ];
+  indexed =
+      let old = known.args.self.old.nodes in
+      let index = known.args.self.old.index in
+      let prefix = known.args.prefix in
+      let filed = known.args.filed in
+      let is = known.ranges.self-invariant in
+      elim known.match-get_mut.branch [
+        | inl way ↦ subst (λ (new : Nodes). IsIndexed new known.match-get_mut.self-index) (sym way.self-nodes-is)
+            (subst (IsIndexed known.borrow-get_mut.new) (sym way.self-index-is)
+              (let lent = subst (Lends path_cmp old known.borrow-get_mut.new (path_cmp prefix)) way.in-Some.is known.get_mut.ensures.value in
+               let node = way.in-Some.field-0 in
+               let there = ap or_empty (path-lent old known.borrow-get_mut.new prefix node lent) in
+               let only = only-lent old known.borrow-get_mut.new prefix node lent in
+               let sets = changed nat_total filed.route.id (Some (filed.route.id, filed)) (Some filed) node.old node.new (λ _. refl) way.insert.ensures.value.1 in
+               elim way.after-match-get.branch [
+                 | inl found ↦
+                     let gone = found.in-Some-get.field-0.now in
+                     let has = sym way.get.ensures.value ∙ ap seen found.in-Some-get.is in
+                     let (key, same, right) = each-lookup (nat_cmp filed.route.id) (IsRight prefix) node.old gone (node-is old prefix node.old is.filed lent.0).1 has in
+                     indexed-over old known.borrow-get_mut.new index prefix node.old node.new is.indexed there only
+                       way.after-match-get.self-index way.borrow-add.new gone filed lent.0 has
+                       (right.0 ∙ sym (same-id filed.route.id key same)) right.1 known.requires sets
+                       (subst (Removed gone.route index) (sym found.self-index-is) found.remove.ensures.value) way.add.ensures.value
+                 | inr none ↦
+                     indexed-new old known.borrow-get_mut.new index prefix node.old node.new is.indexed there only way.borrow-add.new filed (ap or_empty lent.0)
+                       (sym way.get.ensures.value ∙ ap seen none.in-None.is) known.requires sets
+                       (subst (λ (from : Index). Added filed.route from way.borrow-add.new) none.self-index-is way.add.ensures.value)
+               ]))
+        | inr way ↦ subst (λ (new : Nodes). IsIndexed new known.match-get_mut.self-index) (sym way.self-nodes-is)
+            (subst (IsIndexed way.borrow-insert-in-None-2.new) (sym way.self-index-is)
+              (let same = subst (Lends path_cmp old known.borrow-get_mut.new (path_cmp prefix)) way.in-None-get_mut.is known.get_mut.ensures.value in
+               let mid = known.borrow-get_mut.new in
+               let node = way.borrow-insert-in-None.new in
+               indexed-new mid way.borrow-insert-in-None-2.new index prefix way.new-node.result node
+                 (subst (λ (from : Nodes). IsIndexed from index) (sym same.1) is.indexed)
+                 (ap or_empty (path-now mid way.borrow-insert-in-None-2.new prefix (Some (prefix, node)) (Some node) (λ _. refl) way.insert-in-None-2.ensures.value.1))
+                 (only-altered mid way.borrow-insert-in-None-2.new prefix (Some (prefix, node)) (Some node) (λ _. refl) way.insert-in-None-2.ensures.value.1)
+                 way.borrow-add-in-None.new filed
+                 (ap (λ (from : Nodes). or_empty (lookup (path_cmp prefix) from)) same.1 ∙ ap or_empty same.0 ∙ sym way.new-node.ensures.value)
+                 (ap (lookup (nat_cmp filed.route.id)) way.new-node.ensures.value) known.requires
+                 (changed nat_total filed.route.id (Some (filed.route.id, filed)) (Some filed) way.new-node.result node (λ _. refl) way.insert-in-None.ensures.value.1)
+                 way.add-in-None.ensures.value))
+      ];
 }
 
 pub table-impl-Table-file-returns {𝓁} : table-impl-Table-file-returns-goal {𝓁}
@@ -68,7 +115,7 @@ table-impl-Table-file-returns known = (
           (only-lent known.args.self.old.nodes known.borrow-get_mut.new known.args.prefix way.in-Some.field-0
             (subst (Lends path_cmp known.args.self.old.nodes known.borrow-get_mut.new (path_cmp known.args.prefix)) way.in-Some.is known.get_mut.ensures.value))
       | inr way ↦ subst (OnlyAt known.args.prefix.text known.args.self.old.nodes) (sym (ap (λ it. it.nodes) known.end-self ∙ way.self-nodes-is))
-          (let same = subst (Lends path_cmp known.args.self.old.nodes known.borrow-get_mut.new (path_cmp known.args.prefix)) way.in-None.is known.get_mut.ensures.value in
+          (let same = subst (Lends path_cmp known.args.self.old.nodes known.borrow-get_mut.new (path_cmp known.args.prefix)) way.in-None-get_mut.is known.get_mut.ensures.value in
            subst (λ (from : Nodes). OnlyAt known.args.prefix.text from way.borrow-insert-in-None-2.new) same.1
              (only-altered known.borrow-get_mut.new way.borrow-insert-in-None-2.new known.args.prefix
                (Some (known.args.prefix, way.borrow-insert-in-None.new)) (Some way.borrow-insert-in-None.new) (λ _. refl) way.insert-in-None-2.ensures.value.1))
@@ -76,6 +123,22 @@ table-impl-Table-file-returns known = (
     only-none known.args.prefix.text known.args.self.old.verdicts.by_path known.args.self.new.verdicts.by_path (ap (λ it. it.verdicts.by_path) known.end-self))
 
 -- ---- To take one out
+
+-- To take what isn't there leaves the nodes as they were.
+nothing-taken : (old new : Nodes) (prefix : Path) (id : ℕ) (node : MutValue Node) (left : Node)
+    → Lends path_cmp old new (path_cmp prefix) (Some node) → node.new ≡ left → Alters nat_cmp node.old left (nat_cmp id) None None
+    → lookup (nat_cmp id) node.old ≡ None → new ≡ old
+nothing-taken old new prefix id node left lent is alters none =
+    lent.1.1
+      ∙ ap (λ (it : Node). altered (path_cmp prefix) None (Some it) old) (is ∙ alters.1 ∙ altered-none (nat_cmp id) node.old none)
+      ∙ altered-same (path_cmp prefix) old node.old lent.0
+
+pub table-impl-Table-take_at-returns-in_err-filed {𝓁} : table-impl-Table-take_at-returns-in_err-filed-goal {𝓁}
+table-impl-Table-take_at-returns-in_err-filed known =
+    let lent = subst (Lends path_cmp known.args.self.old.nodes known.borrow-get_mut.new (path_cmp known.args.prefix.now)) known.in_ok-node.is known.get_mut-node.ensures.value in
+    let nodes = nothing-taken known.args.self.old.nodes known.borrow-get_mut.new known.args.prefix.now known.args.id known.in_ok-node.field-0 known.borrow-remove.new
+          lent known.end-node known.remove-filed.ensures.removes.1 (sym known.remove-filed.ensures.removes.0 ∙ known.in_err-filed.is) in
+    known.end-self ∙ grind only nodes
 
 pub table-impl-Table-take_at-invariant_of-self-in_err-filed {𝓁} : table-impl-Table-take_at-invariant_of-self-in_err-filed-goal {𝓁}
 table-impl-Table-take_at-invariant_of-self-in_err-filed known = record {
@@ -85,18 +148,13 @@ table-impl-Table-take_at-invariant_of-self-in_err-filed known = record {
         (node-loses known.args.prefix.now known.in_ok-node.field-0.old known.in_ok-node.field-0.new known.args.id
           (node-is known.args.self.old.nodes known.args.prefix.now known.in_ok-node.field-0.old known.ranges.self-invariant.filed lent.0)
           (subst (λ (new : Node). Alters nat_cmp known.in_ok-node.field-0.old new (nat_cmp known.args.id) None None) (sym known.end-node) known.remove-filed.ensures.removes.1));
+  indexed =
+      let lent = subst (Lends path_cmp known.args.self.old.nodes known.borrow-get_mut.new (path_cmp known.args.prefix.now)) known.in_ok-node.is known.get_mut-node.ensures.value in
+      subst (λ (nodes : Nodes). IsIndexed nodes known.args.self.old.index)
+        (sym (nothing-taken known.args.self.old.nodes known.borrow-get_mut.new known.args.prefix.now known.args.id known.in_ok-node.field-0 known.borrow-remove.new lent
+          known.end-node known.remove-filed.ensures.removes.1 (sym known.remove-filed.ensures.removes.0 ∙ known.in_err-filed.is)))
+        known.ranges.self-invariant.indexed;
 }
-
-pub table-impl-Table-take_at-returns-in_err-filed {𝓁} : table-impl-Table-take_at-returns-in_err-filed-goal {𝓁}
-table-impl-Table-take_at-returns-in_err-filed known =
-    let lent = subst (Lends path_cmp known.args.self.old.nodes known.borrow-get_mut.new (path_cmp known.args.prefix.now)) known.in_ok-node.is known.get_mut-node.ensures.value in
-    let node : known.in_ok-node.field-0.new ≡ known.in_ok-node.field-0.old =
-      known.end-node ∙ known.remove-filed.ensures.removes.1.1
-        ∙ altered-none (nat_cmp known.args.id) known.in_ok-node.field-0.old (sym known.remove-filed.ensures.removes.0 ∙ known.in_err-filed.is) in
-    let nodes : known.borrow-get_mut.new ≡ known.args.self.old.nodes =
-      lent.1.1 ∙ ap (λ (it : Node). altered (path_cmp known.args.prefix.now) None (Some it) known.args.self.old.nodes) node
-        ∙ altered-same (path_cmp known.args.prefix.now) known.args.self.old.nodes known.in_ok-node.field-0.old lent.0 in
-    known.end-self ∙ grind only nodes
 
 pub table-impl-Table-take_at-invariant_of-self-2 {𝓁} : table-impl-Table-take_at-invariant_of-self-2-goal {𝓁}
 table-impl-Table-take_at-invariant_of-self-2 known = record {
@@ -110,6 +168,37 @@ table-impl-Table-take_at-invariant_of-self-2 known = record {
         | inl way ↦ subst IsFiled (sym way.self-nodes-is)
             (nodes-lose known.borrow-get_mut.new way.borrow-remove-then-is_empty.new known.args.prefix.now was way.remove.ensures.removes.1)
         | inr way ↦ subst IsFiled (sym way.self-nodes-is) was
+      ];
+  indexed =
+      let old = known.args.self.old.nodes in
+      let index = known.args.self.old.index in
+      let prefix = known.args.prefix.now in
+      let mid = known.borrow-get_mut.new in
+      let node = known.in_ok-node.field-0 in
+      let gone = known.in_ok-filed.field-0 in
+      let is = known.ranges.self-invariant in
+      let lent = subst (Lends path_cmp old mid (path_cmp prefix)) known.in_ok-node.is known.get_mut-node.ensures.value in
+      let has = sym known.remove-filed.ensures.removes.0 ∙ known.in_ok-filed.is in
+      let (key, same, right) = each-lookup (nat_cmp known.args.id) (IsRight prefix) node.old gone (node-is old prefix node.old is.filed lent.0).1 has in
+      let id : known.args.id ≡ gone.route.id = same-id known.args.id key same ∙ sym right.0 in
+      let only = only-lent old mid prefix node lent in
+      elim known.if-is_empty.branch [
+        | inl way ↦ subst (λ (new : Nodes). IsIndexed new known.if-is_empty.self-index) (sym way.self-nodes-is)
+            (subst (IsIndexed way.borrow-remove-then-is_empty.new) (sym way.self-index-is)
+              (indexed-forgot old way.borrow-remove-then-is_empty.new index way.borrow-forget.new prefix is.indexed
+                (path-now mid way.borrow-remove-then-is_empty.new prefix None None (λ _. refl) way.remove.ensures.removes.1)
+                (only-then prefix.text old mid way.borrow-remove-then-is_empty.new only
+                  (only-altered mid way.borrow-remove-then-is_empty.new prefix None None (λ _. refl) way.remove.ensures.removes.1))
+                way.forget.ensures.value.0 way.forget.ensures.value.1))
+        | inr way ↦ subst (λ (new : Nodes). IsIndexed new known.if-is_empty.self-index) (sym way.self-nodes-is)
+            (subst (IsIndexed mid) (sym way.self-index-is)
+              (indexed-less old mid index prefix node.old node.new is.indexed (ap or_empty (path-lent old mid prefix node lent)) only
+                way.borrow-remove-else-is_empty.new gone lent.0 (subst (λ (id : ℕ). lookup (nat_cmp id) node.old ≡ Some gone) id has) right.1
+                (subst (λ (id : ℕ). (other : ℕ) → lookup (nat_cmp other) node.new ≡ cond (is_eq (nat_cmp other id)) None (lookup (nat_cmp other) node.old)) id
+                  (subst (λ (new : Node). (other : ℕ) → lookup (nat_cmp other) new ≡ cond (is_eq (nat_cmp other known.args.id)) None (lookup (nat_cmp other) node.old))
+                    (sym known.end-node)
+                    (changed nat_total known.args.id None None node.old known.borrow-remove.new (λ _. refl) known.remove-filed.ensures.removes.1)))
+                way.remove-else-is_empty.ensures.value))
       ];
 }
 
@@ -144,7 +233,7 @@ table-impl-Table-file-returns-clause-files known =
                (ap or_empty (path-lent old known.borrow-get_mut.new prefix way.in-Some.field-0 lent))
                (node-sets way.in-Some.field-0.old way.in-Some.field-0.new id (Some it) way.insert.ensures.value.1))
         | inr way ↦ subst (Sets prefix.text id (Some it) old) (sym way.self-nodes-is)
-            (let same = subst (Lends path_cmp old known.borrow-get_mut.new (path_cmp prefix)) way.in-None.is known.get_mut.ensures.value in
+            (let same = subst (Lends path_cmp old known.borrow-get_mut.new (path_cmp prefix)) way.in-None-get_mut.is known.get_mut.ensures.value in
              let mid = known.borrow-get_mut.new in
              sets-by old way.borrow-insert-in-None-2.new prefix id (Some it) [] way.borrow-insert-in-None.new (ap or_empty same.0)
                (ap or_empty (path-now mid way.borrow-insert-in-None-2.new prefix (Some (prefix, way.borrow-insert-in-None.new)) (Some way.borrow-insert-in-None.new) (λ _. refl)
@@ -563,8 +652,8 @@ table-impl-Table-retract-returns-clause-prunes known =
 
 -- ---- The other routes
 
-pub table-impl-Table-others-returns {𝓁} : needs.table-impl-Table-others-returns-goal {𝓁}
-table-impl-Table-others-returns known =
+pub walk-impl-Table-others-returns {𝓁} : needs.walk-impl-Table-others-returns-goal {𝓁}
+walk-impl-Table-others-returns known =
     let all = covering known.args.self.now.nodes known.args.path.now.text in
     let served : List (RefValue Route) = open_at known.args.self.now.nodes known.args.path.now.text known.args.horizon.now known.args.excluded.now in
     grind (only-fewer (is_open known.args.path.now.text known.args.horizon.now known.args.excluded.now) all, only-fewer (is_of known.args.identity.now) served)

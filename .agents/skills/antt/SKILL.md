@@ -183,7 +183,7 @@ Try `omega`, then `grind`, before a proof by hand. In an induction, split by cla
 
 ## Finding a lemma
 
-There is no `exact?`. Search the sources:
+There is no `exact?`. `just lookup length append` finds names with both words, and prints each with its import. For a pattern, search the sources:
 
 ```
 rg -L -n '^\s*((instance|unfoldable|abbrev|pub) )*\S*append\S*( \{[^}]*\})? :' $A/lib/src $A/lib/native/src

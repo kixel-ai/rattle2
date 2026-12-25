@@ -55,7 +55,16 @@ fn share(rendition: &Rendition, catalog: port::Phase) -> port::Share {
         Poll::Ready(has_media) => Some(has_media),
         Poll::Pending => None,
     };
-    rendition.port_offer(catalog).share(has_media)
+    let offer = rendition.port_offer(catalog);
+    let share = offer.share(has_media);
+    let what = match (share, has_media) {
+        (port::Share::In, _) => "it can be listed",
+        (port::Share::Asked, _) => "that isn't known",
+        (port::Share::Out, Some(false)) if offer.is_awaited() => "its broadcast can't be had",
+        (port::Share::Out, _) => "it can't be listed",
+    };
+    count("what a rendition is to those that include it", what);
+    share
 }
 
 impl Port {

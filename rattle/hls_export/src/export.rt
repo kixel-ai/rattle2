@@ -1,6 +1,6 @@
 //! What Rust calls beside a `Rendition`, as `mir2rs` exports only functions of this crate.
 
-use hls_escape::Token;
+use hls_escape::{Token, write};
 use hls_grid::Timestamp;
 use hls_mpd::{self as mpd, Manifest};
 use hls_parts::Request;
@@ -10,7 +10,7 @@ use hls_rendition::{Epoch, Recording, Size, Source};
 use crate::clock::Clock;
 use crate::query::cut;
 use crate::rendition::{Rendition, Served};
-use crate::route::signed;
+use crate::route::{copy, signed};
 
 /// Part of a URL that needs no escaping. `None` for text with anything but ASCII letters, digits, `-` and `_`.
 pub fn token(text: &[u8]) -> Option<Token> {
@@ -141,6 +141,23 @@ pub fn rendition_uri(identity: &[u8], kind: Kind, name: &[u8], query: Option<&[u
 /// catalog.
 pub fn include_uri(parent: &[u8], id: &[u8], identity: &[u8], kind: Kind, name: &[u8], query: Option<&[u8]>) -> Vec<u8> {
     master::include_uri(parent, id, identity, kind, name, query)
+}
+
+/// The `name` of an `Audio`: the catalog's label for it, if that isn't blank, or else its name there. One of an included broadcast has the
+/// name of the `include` before that, as each catalog has names of its own.
+pub fn audio_name(label: Option<&[u8]>, include: Option<&[u8]>, name: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.audio_name (specs.text_of label) (specs.text_of include) name.now }
+{
+    if let Some(label) = label {
+        return copy(label);
+    }
+    let mut out = Vec::new();
+    if let Some(id) = include {
+        write(id, &mut out);
+        out.push(b'/');
+    }
+    write(name, &mut out);
+    out
 }
 
 /// Adds the `EXT-X-RENDITION-REPORT` of another rendition to a media playlist, which tells a player that switches to it where it is. That

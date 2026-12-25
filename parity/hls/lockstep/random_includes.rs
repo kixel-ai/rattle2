@@ -2,6 +2,7 @@
 //! multivariant playlist and for renditions of includes. They have no media, but for one track of the first broadcast.
 
 use std::collections::BTreeMap;
+use std::task::Poll;
 use std::time::Duration;
 
 use hang::catalog::{AudioCodec, AudioConfig, Include, VideoCodec, VideoConfig};
@@ -30,6 +31,8 @@ const REFERENCES: [&str; 7] = [
 ];
 /// What a broadcast may be served at.
 const PATHS: [&str; 4] = ["room/one", "room/two", "room/far", "room/source"];
+/// What gets no answer at first when something asks for it, even if a broadcast is served there too.
+const CLAIMS: [&str; 3] = ["room/slow", "room/one", "room/source"];
 /// A catalog that has one name for both kinds is refused.
 const RENDITIONS: [(Kind, &str); 4] = [
     (Kind::Video, "v"),
@@ -49,7 +52,9 @@ struct Publisher {
 
 impl Publisher {
     fn new(origin: &origin::Producer, path: &str, identity: Identity) -> Self {
-        let options = origin::RouteOptions::hidden().with_identity(identity, 0);
+        let options = origin::RouteOptions::hidden()
+            .with_identity(identity, 0)
+            .with_cost(1_u64);
         let route = origin.route(path, options).expect("a path");
         let broadcast = route.broadcast();
         let info = hang::Catalog::default_track_info();
@@ -134,6 +139,13 @@ fn publisher<'a>(
     publisher
 }
 
+/// It comes before a broadcast at the same path, or after it.
+fn claim(origin: &origin::Producer, path: &str, random: &mut StdRng) -> origin::Claim {
+    let cost = [0_u64, 2][random.random_range(0..2)];
+    let options = origin::RouteOptions::default().with_cost(cost);
+    origin.claim(path, options).expect("a path")
+}
+
 fn include(value: &mut Catalog, random: &mut StdRng) {
     let name = NAMES[..].choose_weighted(random, |it| if it.contains('.') || it.is_empty() { 1 } else { 4 });
     let name = name.expect("some").to_string();
@@ -170,8 +182,10 @@ async fn includes(seed: u64) {
         Publisher::new(&origin, "room/live", identity)
     };
     let mut others: BTreeMap<&str, Publisher> = BTreeMap::new();
-    // What asks for this one gets no answer at first.
-    let slow = origin.claim("room/slow", Default::default()).expect("a path");
+    let mut claims: BTreeMap<&str, origin::Claim> = BTreeMap::new();
+    if random.random_bool(0.7) {
+        claims.insert(CLAIMS[0], claim(&origin, CLAIMS[0], random));
+    }
     let mut served = Vec::new();
 
     let references = match random.random_bool(0.3) {
@@ -211,7 +225,7 @@ async fn includes(seed: u64) {
     }
 
     for _ in 0..random.random_range(10..40) {
-        match random.random_range(0..32) {
+        match random.random_range(0..36) {
             0..8 => {
                 include(&mut root.value, random);
                 root.list();
@@ -250,11 +264,19 @@ async fn includes(seed: u64) {
                 }
             }
             28..31 => {
-                let requested = tokio::time::timeout(Duration::from_millis(1), slow.requested());
-                if let Ok(Some(request)) = requested.await {
+                let path = CLAIMS.choose(random).expect("some");
+                if claims.remove(path).is_none() {
+                    claims.insert(path, claim(&origin, path, random));
+                }
+            }
+            31..35 => {
+                let all: Vec<_> = claims.values().collect();
+                let claim = all.choose(random);
+                let request = claim.map(|it| it.poll_requested(&kio::Waiter::noop()));
+                if let Some(Poll::Ready(Some(request))) = request {
                     match random.random_range(0..4) {
                         0 => request.reject(moq_net::Error::Stream(StreamError::Unauthorized)),
-                        1 => request.reject(moq_net::Error::Stream(StreamError::Unroutable)),
+                        1 | 2 => request.reject(moq_net::Error::Stream(StreamError::Unroutable)),
                         _ => {
                             let broadcast = moq_net::broadcast::Info::new().produce();
                             request.serve(broadcast.clone());

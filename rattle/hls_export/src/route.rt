@@ -152,7 +152,7 @@ fn kind(part: &[u8]) -> Option<Kind>
     }
 }
 
-fn copy(text: &[u8]) -> Vec<u8>
+pub fn copy(text: &[u8]) -> Vec<u8>
     ensures { result ≡ text.now }
 {
     let mut out = Vec::new();

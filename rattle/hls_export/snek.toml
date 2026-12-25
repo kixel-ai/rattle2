@@ -19,6 +19,7 @@ exports = [
   "hls_export::counts::impl-Counts::new",
   "hls_export::counts::impl-Counts::reach",
   "hls_export::counts::impl-Counts::restart",
+  "hls_export::export::audio_name",
   "hls_export::export::bit_rate",
   "hls_export::export::cut_groups",
   "hls_export::export::emit",

@@ -40,7 +40,7 @@ from Rattle.hls_window.types use listing-Row as Row
 from RattleOwnership.References use RefValue
 pub from native.List use drop, length
 from native.List use take
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, min, true, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, min, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 
 -- ---- The playlist
 
@@ -170,3 +170,11 @@ AreSpans rows (span ∷ spans) =
 -- It is read from the first byte to the last, and ends outside of any tag, name or reference.
 abbrev pub IsManifest : List ℕ → Type 0
 IsManifest text = read (Some Text) text ≡ Some Text
+
+-- ---- The multivariant playlist
+
+-- The label, or else the name. An included broadcast's has that of the include before it, with a slash between.
+abbrev pub audio_name : (label include : Option (List ℕ)) (name : List ℕ) → List ℕ
+audio_name (Some label) _ _ = label
+audio_name None None name = name
+audio_name None (Some id) name = id ++ 47 ∷ name

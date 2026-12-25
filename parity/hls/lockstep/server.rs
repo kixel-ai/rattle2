@@ -28,8 +28,9 @@ struct Asked {
     range: Option<&'static str>,
     since: Instant,
     response: Later<Response>,
-    /// The rendition that it is of, which it keeps if the catalog drops it.
+    /// The rendition that it is of, which it keeps from when moq-hls found it, even if the catalog drops it.
     rendition: Option<Arc<Rendition>>,
+    is_found: bool,
     /// Whether the catalog gave that another track. moq-hls may still answer for the one that it found, while the port has one playlist
     /// for both.
     is_replaced: bool,
@@ -167,7 +168,9 @@ impl Players {
                 _ => format!("_HLS_msn={segment}&_HLS_part={part}&_HLS_skip=v2"),
             });
         } else if random.random_bool(0.1) {
-            query = Some("a=b&c".to_string());
+            // Only a media playlist takes the directives, and the URLs of a multivariant one's playlists don't have them.
+            let queries = ["a=b&c", "a=b&_HLS_skip=YES&_HLS_msn=1"];
+            query = queries.choose(random).map(|it| it.to_string());
         }
         let ranges = [
             "bytes=0-",
@@ -194,6 +197,7 @@ impl Players {
             since: kio::clock::now(),
             response,
             rendition: None,
+            is_found: false,
             is_replaced: false,
             epoch: None,
         });
@@ -226,12 +230,17 @@ impl Players {
         self.bodies.retain_mut(|it| poll(it).is_pending());
         for mut asked in std::mem::take(&mut self.asked) {
             let rendition = self.rendition(&asked.path);
-            if let (Some(old), Some(new)) = (&asked.rendition, &rendition) {
-                asked.is_replaced |= !Arc::ptr_eq(old, new);
-            }
-            asked.rendition = rendition.or(asked.rendition);
-            // moq-hls looks at the playlist once there is any.
             let ready = || self.broadcaster.poll_ready(&kio::Waiter::noop());
+            if asked.is_found {
+                if let (Some(old), Some(new)) = (&asked.rendition, &rendition) {
+                    asked.is_replaced |= !Arc::ptr_eq(old, new);
+                }
+            } else {
+                // moq-hls looks for the rendition of a segment until it is there, and for others once there is any playlist.
+                let is_segment = asked.path.contains("/seg/");
+                asked.is_found = is_segment && rendition.is_some() || ready().is_ready();
+                asked.rendition = rendition;
+            }
             if asked.epoch.is_none()
                 && let Some(it) = &asked.rendition
                 && ready().is_ready()

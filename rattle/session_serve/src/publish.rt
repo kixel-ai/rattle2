@@ -170,6 +170,11 @@ impl Publication {
         }
     }
 
+    /// Which frames of a group the ranges want now. `None` if none has it, and then it goes on as before.
+    pub fn slice(&self, key: u64) -> Option<Slice> {
+        self.ranges.slice(key)
+    }
+
     /// The stream of one of its groups ended. It `told` before which key no other group is, or that one is lost, and why.
     pub fn end_group(&mut self, engine: &Engine, key: u64, told: Option<u64>, lost: Option<Cause>)
         ensures { specs.Grows (specs.account_of self.old) (specs.account_of self.new) }
@@ -337,6 +342,10 @@ impl Publication {
                     span.answer(start);
                 }
             }
+            if !self.opened.is_empty() {
+                // It may have some of those that are under way.
+                self.is_retuned = true;
+            }
             if span.start() == From::Live(Duration::ZERO) {
                 // Whoever joins at the live edge may want to start with a new group.
                 self.want(next);
@@ -472,7 +481,8 @@ impl Publication {
         }
         self.seen.insert(key, key);
         self.opened.push(key);
-        Ok(Pumped::Open { reader, key, slice: self.ranges.slice(key), wanted })
+        let slice = self.slice(key).unwrap_or(Slice { first: 0, end: None });
+        Ok(Pumped::Open { reader, key, slice, wanted })
     }
 
     /// Looks for no more groups.

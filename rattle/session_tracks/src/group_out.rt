@@ -198,6 +198,11 @@ impl<F: Framing> GroupOut<F> {
         }
     }
 
+    /// The subscription wants it up to this frame now, if not to its end. What went out already stays so.
+    pub fn stop_before(&mut self, end: Option<u64>) {
+        self.slice.end = end;
+    }
+
     /// When a later group came, or `u64::MAX` if none did.
     pub fn passed(&self, engine: &Engine) -> u64 {
         match self.evicted {

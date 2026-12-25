@@ -35,6 +35,14 @@ struct Wish {
     is_covered: bool,
 }
 
+/// Before which frame a stream stops, or `u64::MAX`.
+#[derive(Clone, Copy)]
+struct Stop {
+    now: u64,
+    /// The least that it ever was.
+    least: u64,
+}
+
 /// All that a peer asked for, all that the publisher did, and all that the peer was told. Each number that a call fails with is
 /// a rule that was broken.
 #[derive(Clone, Drop)]
@@ -45,7 +53,7 @@ pub struct Audit {
     /// The groups that got a stream, and how urgent that was said to be.
     sent: BTreeMap<u64, Rank>,
     /// Those whose streams aren't over.
-    open: BTreeSet<u64>,
+    open: BTreeMap<u64, Stop>,
     /// Those that a GROUP_END covers.
     covered: BTreeSet<u64>,
     named: BTreeSet<u64>,
@@ -69,7 +77,7 @@ impl Audit {
             shown: BTreeMap::new(),
             skipped: BTreeSet::new(),
             sent: BTreeMap::new(),
-            open: BTreeSet::new(),
+            open: BTreeMap::new(),
             covered: BTreeSet::new(),
             named: BTreeSet::new(),
             owed: BTreeSet::new(),
@@ -118,6 +126,7 @@ impl Audit {
         if let Some(it) = self.asked.get_mut(id) {
             it.is_live = false;
         }
+        self.restop();
     }
 
     pub fn retune(&mut self, id: usize, policy: Policy, max: Option<Duration>) {
@@ -266,14 +275,13 @@ impl Audit {
         let low = match it.range.start {
             Some(Anchor::Absolute(at)) => at.group,
             Some(Anchor::Joined { at, max: _ }) => at.group,
-            // The group that has this time, if there is one.
+            // The group that has this time, if there is one. One that ended has no time after its key.
             Some(Anchor::Time(at)) => match self.shown.range(..=at).rev().find(|(_, it)| !it.is_lost) {
-                // The publisher may know only of an earlier one.
-                Some((key, _)) => if self.is_lossy { 0 } else { *key },
+                Some((key, it)) => if it.is_finished && *key < at { key.saturating_add(1) } else { *key },
                 None => at,
             },
             Some(Anchor::Live { min: Some(Duration::ZERO), max: _ }) => match self.shown.iter().rev().find(|(_, it)| !it.is_lost) {
-                Some((key, _)) => if self.is_lossy { 0 } else { *key },
+                Some((key, _)) => *key,
                 None => 0,
             },
             // How far back that is, others test.
@@ -282,7 +290,8 @@ impl Audit {
         };
         let to = match msg.start {
             Some(start) => {
-                if start < low || start >= end {
+                // A publisher that forgot a group may know only of an earlier one.
+                if start < low && !self.is_lossy || start >= end {
                     return Err(7);
                 }
                 // An empty track starts with whatever comes first.
@@ -308,6 +317,7 @@ impl Audit {
             it.answer = Some(msg.start);
         }
         self.has_started = true;
+        self.restop();
         Ok(())
     }
 
@@ -408,7 +418,8 @@ impl Audit {
             }
         }
         self.sent.insert(key, rank);
-        self.open.insert(key);
+        let stop = self.stop(key).unwrap_or(u64::MAX);
+        self.open.insert(key, Stop { now: stop, least: stop });
         Ok(())
     }
 
@@ -429,9 +440,26 @@ impl Audit {
         first.unwrap_or(0)
     }
 
+    /// Before which frame those that have a group stop. `None` if none has it.
+    fn stop(&self, key: u64) -> Option<u64> {
+        self.asked.iter().filter(|it| it.covers(key)).map(|it| it.stops(key)).max()
+    }
+
+    /// Some ranges may stop elsewhere now.
+    fn restop(&mut self) {
+        let keys: Vec<u64> = self.open.keys().copied().collect();
+        'open: for key in keys {
+            let Some(now) = self.stop(key) else { continue };
+            if let Some(it) = self.open.get_mut(&key) {
+                it.now = now;
+                it.least = it.least.min(now);
+            }
+        }
+    }
+
     /// Its stream is so urgent now.
     pub fn prefer(&mut self, key: u64, rank: Rank) -> Result<(), u64> {
-        if !self.open.contains(&key) {
+        if !self.open.contains_key(&key) {
             return Err(50);
         }
         // Only a change is told.
@@ -440,10 +468,11 @@ impl Audit {
 
     /// The stream of a group ended by itself after its frames from `first` to before `frames`, and says that the group did before `end`, if it does.
     pub fn close(&mut self, key: u64, first: u64, frames: u64, end: Option<u64>) -> Result<(), u64> {
-        if !self.open.remove(&key) {
-            return Err(60);
-        }
-        let Some(end) = end else { return Ok(()) };
+        let Some(stop) = self.open.remove(&key) else { return Err(60) };
+        let Some(end) = end else {
+            let is_empty = frames == 0 && matches!(self.shown.get(&key), Some(it) if it.is_finished && it.frames == 0);
+            return if is_empty || frames >= stop.least.max(first) { Ok(()) } else { Err(65) };
+        };
         if end <= key {
             return Err(61);
         }
@@ -463,7 +492,7 @@ impl Audit {
 
     /// The stream of a group was cut, and the peer has to be told of that otherwise if `is_owed`.
     pub fn cut(&mut self, key: u64, is_owed: bool) -> Result<(), u64> {
-        if !self.open.remove(&key) {
+        if self.open.remove(&key).is_none() {
             return Err(64);
         }
         if is_owed {
@@ -476,7 +505,7 @@ impl Audit {
 
     /// Whether each stream goes as urgently as its ranges want it now.
     pub fn check_ranks(&self) -> Result<(), u64> {
-        'open: for key in self.open.iter() {
+        'open: for (key, _) in self.open.iter() {
             let wish = self.wish(*key);
             if wish.is_vague {
                 continue;
@@ -513,6 +542,11 @@ impl Audit {
             // Where groups came out of order, one is named no later than all those before it.
             if self.asked.iter().filter(|it| it.covers(*key)).all(|it| (it.answer.flatten().unwrap_or(0)..*key).all(|key| it.is_late(self.passed(key), self.now))) {
                 return Err(82);
+            }
+        }
+        'open: for (key, stop) in self.open.iter() {
+            if matches!(self.shown.get(key), Some(it) if it.frames >= stop.now) {
+                return Err(85);
             }
         }
         'asked: for it in self.asked.iter() {

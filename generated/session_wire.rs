@@ -40,7 +40,7 @@ impl Asked {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Edit {
     pub remove: Vec<u64>,
     pub add: Vec<Asked>,
@@ -196,6 +196,15 @@ pub enum Edge {
     Unknown,
     Empty,
     Largest(u64, u64, bool),
+}
+
+impl Edge {
+    pub fn group(self) -> Option<u64> {
+        match self {
+            Edge::Largest(group, _, _) => Some(group),
+            Edge::Unknown | Edge::Empty => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

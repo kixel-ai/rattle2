@@ -69,6 +69,14 @@ impl Asked {
         }
     }
 
+    /// Before which frame of a group it stops, or `u64::MAX`.
+    pub fn stops(&self, key: u64) -> u64 {
+        match self.range.end {
+            Some(Anchor::Absolute(at)) if at.group == key && at.frame > 0 => at.frame,
+            _ => u64::MAX,
+        }
+    }
+
     pub fn max_age(&self) -> Option<Duration> {
         match self.range.start {
             Some(Anchor::Live { min: _, max }) => max,

@@ -228,8 +228,8 @@ impl Ranges {
     }
 
     /// Which frames of a group those want that have it: from the first that any wants to the last. The subscriber gets no
-    /// other stream for the rest.
-    pub fn slice(&self, key: u64) -> Slice {
+    /// other stream for the rest. `None` if no range has it.
+    pub fn slice(&self, key: u64) -> Option<Slice> {
         let mut all: Option<Slice> = None;
         'spans: for span in self.spans.as_slice() {
             if !span.covers(key) {
@@ -247,7 +247,7 @@ impl Ranges {
                 },
             });
         }
-        all.unwrap_or(Slice { first: 0, end: None })
+        all
     }
 
     /// The first of these keys that ranges have, up to where one of them ends.

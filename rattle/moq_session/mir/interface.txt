@@ -927,6 +927,7 @@ public_fn "moq_session::edge::impl-Endpoint::write" {
     result "Option<usize>"
 }
 public_fn "moq_session::edge::impl-Endpoint::finish" {
+    doc Ends a group. Its frames have no times, so it ends right after its key, and a range that starts later has none of it.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"

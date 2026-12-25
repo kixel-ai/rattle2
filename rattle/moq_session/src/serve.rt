@@ -182,13 +182,16 @@ impl Session {
             },
             None => return,
         };
-        let wanted = match self.publication(at) {
-            Some(it) => it.wanted(key, passed, engine.now()),
+        let (wanted, slice) = match self.publication(at) {
+            Some(it) => (it.wanted(key, passed, engine.now()), it.slice(key)),
             None => return,
         };
         let Some(stream) = self.streams.get_mut(id) else { return };
         if let Role::GroupOut(it, _) = &mut stream.role {
             it.retune(engine, wanted.max_age, wanted.holds);
+            if let Some(slice) = slice {
+                it.stop_before(slice.end);
+            }
         }
         stream.prefer(urgency(&wanted.policy, key));
         self.streams.touch(id);

@@ -152,6 +152,12 @@ impl Engine {
         }
     }
 
+    /// The key of a group that is here.
+    #[total]
+    pub fn key(&self, group: Id) -> Option<u64> {
+        Some(self.groups.get(group)?.key)
+    }
+
     /// The time that a live track is at: its newest frame's, or its newest group's if that is later. `None` if no group is here.
     #[total]
     pub fn edge(&self, track: Id) -> Option<u64> {

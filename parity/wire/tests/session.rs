@@ -6,6 +6,10 @@ mod announce;
 mod control;
 #[path = "../src/driver.rs"]
 mod driver;
+#[path = "session/ranges.rs"]
+mod ranges;
+#[path = "../../../generated/session_wire.rs"]
+mod session_wire;
 #[path = "session/tracks.rs"]
 mod tracks;
 

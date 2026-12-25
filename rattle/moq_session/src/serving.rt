@@ -218,10 +218,24 @@ impl Scene {
         self.audit.abort(it.key);
     }
 
-    fn advance(&mut self, ticks: u64) {
+    /// Lets time pass after all that was to be done. Nothing happens unless it was due.
+    fn advance(&mut self, ticks: u64) -> Result<(), u64> {
         self.now = self.now.saturating_add(ticks);
-        self.end.advance(self.now.saturating_mul(100));
+        let now = self.now.saturating_mul(100);
+        let is_due = self.end.due() <= now;
+        self.end.advance(now);
         self.audit.advance(self.now);
+        if is_due {
+            return Ok(());
+        }
+        'events: for _ in 0..1000 {
+            match self.end.next() {
+                Event::Idle => return Ok(()),
+                Event::Busy => {}
+                _ => break,
+            }
+        }
+        Err(105)
     }
 
     // ---- What the peer does
@@ -554,7 +568,10 @@ pub(crate) fn serve(bytes: &[u8]) -> Result<u64, u64> {
                     scene.audit.skip(from, to);
                 }
             }
-            7 => scene.advance(more as u64 % 12),
+            7 => {
+                scene.drive()?;
+                scene.advance(more as u64 % 12)?;
+            }
             8 | 9 => {
                 // An update that is read later finds other groups.
                 scene.drive()?;

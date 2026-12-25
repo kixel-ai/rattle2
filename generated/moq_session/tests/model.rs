@@ -26,6 +26,9 @@ use moq_session::{
 #[path = "../../session_model.rs"]
 mod session_model;
 
+#[path = "model/followed.rs"]
+mod followed;
+
 use session_model::{Ended, FEW, Lane, NOTHING_SAID, Name, PUBLISHER, SUBSCRIBER, frame, group};
 
 /// What both sides call their Announce Stream, after the one with their SETUP.
@@ -36,6 +39,9 @@ const FIRST_GROUP: u64 = 2;
 
 /// What the subscriber calls its Subscribe Stream.
 const SUBSCRIBE: u64 = 2;
+
+/// The same if it follows the track.
+const FOLLOW: u64 = 4;
 
 /// What a peer says that has no such broadcast.
 const UNROUTABLE: u32 = 0x36;
@@ -118,6 +124,10 @@ enum Say {
     /// It asks which tracks the broadcast has, and then no more.
     List,
     Unlist,
+    /// A reader of a followed track comes, or the one with this number wants something else, or leaves.
+    Come(followed::Wants),
+    Change(usize, Option<followed::Wants>),
+    Rid(usize),
 }
 
 /// The tracks of datagrams that the broadcast has, by their names.
@@ -187,10 +197,12 @@ struct Scene {
     has_track: bool,
     /// It is one of datagrams, and each of its groups is one of those. They get lost, come in any order, and one comes twice.
     is_fed: bool,
+    /// The subscriber follows the track for its readers instead, which say at any time what they want.
+    is_followed: bool,
     /// Which ends carry the announcements of others. Two that do trade routes.
     forwards: [bool; 2],
-    /// What each application says, in this order, and each of it at any time. If there is a track too, it is said at the
-    /// start, as there would be too many orders.
+    /// What each application says, in this order, and each of it at any time. If there is a track too that nobody
+    /// follows, it is said at the start, as there would be too many orders.
     says: [&'static [Say]; 2],
     /// The paths that each shows once all was said, with the epochs.
     shown: [&'static [(&'static str, u64)]; 2],
@@ -220,6 +232,7 @@ const SCENE: Scene = Scene {
     is_setup_late: false,
     has_track: true,
     is_fed: false,
+    is_followed: false,
     forwards: [false; 2],
     says: [&[]; 2],
     shown: [&[]; 2],
@@ -253,6 +266,7 @@ enum Input {
     Withdraw,
     Goaway(u64),
     Finish,
+    Unfollow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -337,6 +351,8 @@ struct End {
     bytes: Vec<u8>,
     groups: Vec<u64>,
     is_read: bool,
+    /// The readers of a followed track, but for those that left.
+    readers: Vec<Option<followed::Reading>>,
     /// What is announced here.
     shown: BTreeMap<String, u64>,
     listings: Vec<Listing>,
@@ -484,6 +500,8 @@ impl End {
                 group(&mut end, other, RIVAL, scene.size);
                 end.finish_track(other);
             }
+        } else if scene.is_followed {
+            assert!(end.follow("a", names.as_ref(), "v", track, None));
         } else if scene.carries == Carries::Headers {
             let headers = end.open_headers().expect("room");
             let reads = end.open_headers_reader(headers, Some(0)).expect("room");
@@ -517,6 +535,7 @@ impl End {
             bytes: Vec::new(),
             groups: Vec::new(),
             is_read: false,
+            readers: Vec::new(),
             shown: BTreeMap::new(),
             listings: Vec::new(),
             feeds,
@@ -544,6 +563,24 @@ impl End {
                 let it = self.listings.last_mut().expect("it asked");
                 it.how = How::Left;
                 self.end.unlist(it.stream);
+            }
+            Input::Say(Say::Come(wants)) => {
+                let it = followed::come(&mut self.end, self.track, *wants);
+                self.readers.push(Some(it));
+            }
+            Input::Say(Say::Change(at, wants)) => {
+                let it = self.readers[*at].as_mut().expect("it is here");
+                it.change(&mut self.end, *wants);
+            }
+            Input::Say(Say::Rid(at)) => {
+                let it = self.readers[*at].take().expect("it is here");
+                it.leave(&mut self.end);
+            }
+            Input::Unfollow => {
+                self.end.unfollow(self.track);
+                for it in self.readers.drain(..).flatten() {
+                    it.leave(&mut self.end);
+                }
             }
             Input::Say(it) => assert!(say(&mut self.end, &mut self.feeds, it), "{it:?}"),
             Input::Close => self.end.close_track(self.track),
@@ -688,6 +725,11 @@ impl End {
         }
         self.read_track();
         self.read_feed();
+        for it in self.readers.iter_mut().flatten() {
+            if let Err(error) = it.read(&mut self.end, self.size) {
+                self.broken = Some(error);
+            }
+        }
         if self.groups.contains(&RIVAL) {
             self.broken = Some(OTHER_GIVEN);
         }
@@ -798,7 +840,9 @@ fn say(end: &mut Endpoint, feeds: &mut Feeds, it: &Say) -> bool {
             true
         }
         Say::Complete(is_complete) => end.set_complete("a", &named("a"), is_complete),
-        Say::List | Say::Unlist => unreachable!("it is for its application"),
+        Say::List | Say::Unlist | Say::Come(_) | Say::Change(..) | Say::Rid(_) => {
+            unreachable!("it is for its application")
+        }
     }
 }
 
@@ -808,7 +852,11 @@ impl World {
         let is_ours = name.0 == PUBLISHER;
         let is_bidi = self.lanes[&name].is_bidi;
         match self.scene.bug {
-            Bug::LostAnswer => is_ours && self.lanes[&name].receiver == Some(SUBSCRIBE),
+            Bug::LostAnswer => {
+                let is_followed = self.scene.is_followed;
+                let stream = if is_followed { FOLLOW } else { SUBSCRIBE };
+                is_ours && self.lanes[&name].receiver == Some(stream)
+            }
             Bug::LostNews(before) if name == (PUBLISHER, ANNOUNCE) => {
                 self.news += 1;
                 self.news - 1 == before
@@ -869,7 +917,7 @@ impl World {
                 world.deliver((side, 0)).expect("it said SETUP");
             }
         }
-        if scene.has_track {
+        if scene.has_track && !scene.is_followed {
             for side in [PUBLISHER, SUBSCRIBER] {
                 for say in scene.says[side] {
                     world.act(side, Input::Say(*say));
@@ -878,9 +926,17 @@ impl World {
             world.said = scene.says.map(<[Say]>::len);
         }
         // An end that never says anything of announcements opens its Announce Stream all the same.
-        if scene.says == SCENE.says || !scene.heard.is_empty() {
+        if scene.says == SCENE.says || scene.is_followed || !scene.heard.is_empty() {
             for side in [PUBLISHER, SUBSCRIBER] {
                 world.deliver((side, ANNOUNCE)).expect("it opened it");
+            }
+        }
+        // Of the scenes in which more than one thing is said, none has the track's properties late.
+        if scene.is_followed && scene.says[SUBSCRIBER].len() > 1 {
+            let say = Act::Say(SUBSCRIBER);
+            world.step(say, &mut Vec::new()).expect("one is there");
+            for name in [(SUBSCRIBER, FOLLOW + 1), (PUBLISHER, FOLLOW)] {
+                world.deliver(name).expect("it asks for them");
             }
         }
         world
@@ -941,6 +997,7 @@ impl World {
                 Event::Granted(_) | Event::Denied(_, _) | Event::Goaway(_) | Event::Setup(_) => {}
                 // Which stream goes first is up to the scene, whatever an update makes of it.
                 Event::Priority { .. } => {}
+                Event::Over(..) => self.broken = Some("a followed track is over by itself"),
                 Event::Estimate(_) | Event::Target(_) => self.broken = Some("nobody probes"),
                 _ => unreachable!("`next` or `carry` handles it"),
             }
@@ -1069,6 +1126,7 @@ impl World {
     fn is_settled(&self) -> bool {
         match self.scene.life {
             Life::Drains(PUBLISHER) | Life::Closes(PUBLISHER) if self.closed.is_some() => true,
+            _ if self.scene.is_followed => self.is_followed(),
             _ => self.outcome.is_some() || !self.has_asked || !self.scene.has_track,
         }
     }
@@ -1078,7 +1136,10 @@ impl World {
     fn is_at_rest(&self) -> bool {
         let mut says = self.scene.says.iter().copied().flatten();
         let mut listings = self.end(SUBSCRIBER).listings.into_iter();
-        let has_control = says.any(|it| *it == Say::Ask)
+        // The endpoint may keep a subscription for the readers.
+        let has_followers = self.end(SUBSCRIBER).readers.iter().any(Option::is_some);
+        let has_control = has_followers
+            || says.any(|it| *it == Say::Ask)
             || listings.any(|it| matches!(it.how, How::Open | How::Synced));
         self.closed.is_some()
             || self.wire.is_empty()
@@ -1161,6 +1222,9 @@ impl Explore for World {
             if end.shown != self.wanted(side) {
                 return Err(OTHER_SHOWN);
             }
+        }
+        if self.scene.is_followed {
+            return self.rests_followed();
         }
         let heard = self.scene.heard;
         if !heard.is_empty() && !heard.iter().any(|it| self.has_heard(it)) {

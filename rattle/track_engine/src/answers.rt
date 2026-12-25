@@ -238,7 +238,8 @@ impl Engine {
         let (first, patience) = match range.start {
             Start::Oldest => (0, u64::MAX),
             Start::Time(time) => (self.group_in(id, 0, time, Order::Descending).unwrap_or(0), u64::MAX),
-            Start::Live { min: Some(0), max } => (since.unwrap_or(u64::MAX), max.unwrap_or(u64::MAX)),
+            // Unless none is here, it starts at the newest of them or later.
+            Start::Live { min: Some(0), max } => (since.unwrap_or(0), max.unwrap_or(u64::MAX)),
             // Only the source says where that is.
             Start::Live { min: _, max } => (0, max.unwrap_or(u64::MAX)),
         };

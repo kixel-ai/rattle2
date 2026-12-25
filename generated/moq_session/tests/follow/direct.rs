@@ -303,6 +303,29 @@ fn a_live_reader_starts_where_a_wider_range_does() {
     assert_eq!(talk.read(reader), [4, 5]);
 }
 
+/// What `klaw` found with both of our sides: the track ended, and nobody wanted its last group until a reader of the newest one came,
+/// while none was here. Only the peer knows which one that is, so none is given up before it says so.
+#[test]
+fn who_wants_the_newest_group_gets_one_that_nobody_wanted() {
+    let mut talk = Talk::new();
+    talk.has(&[0, 1]);
+    talk.world.publisher.end = Some(2);
+    let first = Want {
+        end: Some(0),
+        ..Want::ALL
+    };
+    let first = talk.come(0, first);
+    talk.start(0, 0, 0);
+    talk.world.publisher.say_end(0);
+    talk.settle();
+    let newest = talk.come(0, NEWEST);
+    talk.start(0, 1, 1);
+    talk.send(0, &[0, 1]);
+    assert_eq!(talk.read(first), [0]);
+    assert_eq!(talk.read(newest), [1]);
+    assert!(talk.is_over(newest));
+}
+
 /// Seed 431767 against our own publisher: groups are too late for one reader, and then for a hasty one whose range ends. The first one
 /// is no reason to ask for them again, or that would go on for ever.
 #[test]

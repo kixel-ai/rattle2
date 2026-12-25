@@ -8,8 +8,7 @@ from Rattle.track_engine.crate.given use
     policy-impl-Engine-bill_lost-given, policy-impl-Engine-forget_dead-given, policy-impl-Engine-lose-given,
     policy-impl-Engine-pay_cold-given, policy-impl-Engine-shed_gaps-given, policy-impl-Engine-shed_lost-given,
     policy-impl-Engine-shrink-given, read-impl-Engine-poll_track-given, sessions-impl-Engine-floor_moved-given,
-    sessions-impl-Engine-reclaim-given, sessions-impl-Engine-release_floor-given, sessions-impl-Engine-release_floors-given,
-    sessions-impl-Engine-shed_taken-given, track_ledger-table-Table-is_parametric-goal
+    sessions-impl-Engine-reclaim-given, sessions-impl-Engine-release_floor-given, track_ledger-table-Table-is_parametric-goal
 from native.List use length-map
 from RattleGenerated.Prelude use [], length, ◌-◌, ◌^◌, ◌≡◌, ◌≤◌
 
@@ -124,24 +123,12 @@ sessions-impl-Engine-floor_moved = record {
 
 abbrev pub sessions-impl-Engine-reclaim {𝓁} : sessions-impl-Engine-reclaim-given {𝓁, _}
 sessions-impl-Engine-reclaim = record {
-  edges = λ _. 0 ≤ 0;
-  edges-measure = λ now. now.left;
+  payers = λ _. 0 ≤ 0;
+  payers-measure = λ now. now.left;
 }
 
 abbrev pub sessions-impl-Engine-release_floor {𝓁} : sessions-impl-Engine-release_floor-given {𝓁, _}
 sessions-impl-Engine-release_floor = record {
   floor = λ _. 0 ≤ 0;
   floor-measure = λ now. length now.floor;
-}
-
-abbrev pub sessions-impl-Engine-release_floors {𝓁} : sessions-impl-Engine-release_floors-given {𝓁, _}
-sessions-impl-Engine-release_floors = record {
-  floors = λ _. 0 ≤ 0;
-  floors-measure = λ now. now.left;
-}
-
-abbrev pub sessions-impl-Engine-shed_taken {𝓁} : sessions-impl-Engine-shed_taken-given {𝓁, _}
-sessions-impl-Engine-shed_taken = record {
-  listed = λ _. 0 ≤ 0;
-  listed-measure = λ now. now.left;
 }

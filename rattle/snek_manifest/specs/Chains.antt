@@ -1,0 +1,34 @@
+-- What a chain is, and a cycle, with nothing of how they are found. `lemmas/Orders.antt` has it that this is what is given.
+from Prim.Native.Nat use ℕ
+from Rattle.snek_file.specs.Meaning use Has
+from Rattle.snek_manifest.specs.Crates use Uses, uses_of
+from RattleGenerated.Prelude use ⊤
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌↔◌
+from std.Path use ◌≡◌
+
+-- One crate is proved with another: itself, or one that is so for one that it uses.
+pub data Reaches (uses : Uses) : ℕ → ℕ → Type 0 where
+  itself : (at : ℕ) → Reaches uses at at
+  through : (at next last : ℕ) → Has next (uses_of uses at) → Reaches uses next last → Reaches uses at last
+
+-- Each comes after all that it uses, and only once.
+pub data Ordered (uses : Uses) : List ℕ → Type 0 where
+  none : Ordered uses []
+  then : (front : List ℕ) (at : ℕ) → Ordered uses front → ((next : ℕ) → Has next (uses_of uses at) → Has next front) → ¬ Has at front
+      → Ordered uses (front ++ [ at ])
+
+-- The chain of a crate has just what it is proved with, in an order in which that can be done, and ends with it.
+abbrev pub IsChain : Uses → ℕ → List ℕ → Type 0
+IsChain uses at chain =
+    Ordered uses chain × ((front : List ℕ) × (chain ≡ front ++ [ at ])) × ((other : ℕ) → Has other chain ↔ Reaches uses at other)
+
+-- Each of these uses the next, and the last uses that one.
+abbrev pub LeadsTo : Uses → List ℕ → ℕ → Type 0
+LeadsTo _ [] _ = ⊤
+LeadsTo uses (one ∷ []) at = Has at (uses_of uses one)
+LeadsTo uses (one ∷ next ∷ rest) at = Has next (uses_of uses one) × LeadsTo uses (next ∷ rest) at
+
+-- A way that comes back to one that it was at.
+abbrev pub IsCycle : Uses → List ℕ → Type 0
+IsCycle uses way = (front : List ℕ) × (at : ℕ) × (way ≡ front ++ [ at ]) × LeadsTo uses front at × Has at front

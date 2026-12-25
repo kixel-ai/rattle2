@@ -1,0 +1,306 @@
+public_type snek_toml::lines::Value {
+    doc What a key is set to.
+    lifetime "'a"
+    derive "Drop"
+    enum
+    variant "Text" tuple
+    field "0" "&'a [u8]" private
+    variant "Number" tuple
+    field "0" "u64" private
+    variant "Truth" tuple
+    field "0" "bool" private
+    variant "Texts" tuple
+    doc A list of texts, or an empty one.
+    field "0" "Vec<&'a [u8]>" private
+    variant "Lists" tuple
+    doc A list of lists of texts.
+    field "0" "Vec<Vec<&'a [u8]>>" private
+    send
+    sync
+    drop "snek_toml::lines::Value::impl-Drop::drop"
+}
+public_type snek_toml::lines::What {
+    doc What a line says.
+    lifetime "'a"
+    derive "Drop"
+    enum
+    variant "Table" tuple
+    doc `[NAME.NAME]`: the lines below it are about this table.
+    field "0" "Vec<&'a [u8]>" private
+    variant "Item" tuple
+    doc `[[NAME.NAME]]`: they are about one more in this list of tables.
+    field "0" "Vec<&'a [u8]>" private
+    variant "Set" tuple
+    doc `KEY = VALUE`
+    field "0" "&'a [u8]" private
+    field "1" "Value<'a>" private
+    send
+    sync
+    drop "snek_toml::lines::What::impl-Drop::drop"
+}
+public_type snek_toml::lines::Line {
+    lifetime "'a"
+    derive "Drop"
+    field "number" "u64" public
+    doc From 1 on. A list that goes over many lines has the number of the last.
+    field "what" "What<'a>" public
+    send
+    sync
+    drop "snek_toml::lines::Line::impl-Drop::drop"
+}
+public_type snek_toml::lines::Fault {
+    doc Why a text is refused, and in which line.
+    derive "Clone"
+    derive "Copy"
+    field "line" "u64" public
+    field "why" "Why" public
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_toml::lines::State {
+    doc What a token is part of.
+    lifetime "'a"
+    derive "Drop"
+    enum
+    variant "Start" unit
+    doc A line starts here.
+    variant "Opened" unit
+    doc After its `[`.
+    variant "AtName" tuple
+    doc Where a name of a table has to be, of a list of tables if it says so.
+    field "0" "Vec<&'a [u8]>" private
+    field "1" "bool" private
+    variant "AfterName" tuple
+    doc After one.
+    field "0" "Vec<&'a [u8]>" private
+    field "1" "bool" private
+    variant "Closing" tuple
+    doc After the first `]` of two.
+    field "0" "Vec<&'a [u8]>" private
+    variant "Ended" unit
+    doc After all that a line says.
+    variant "AtEquals" tuple
+    doc After a key.
+    field "0" "&'a [u8]" private
+    variant "AtValue" tuple
+    doc After its `=`.
+    field "0" "&'a [u8]" private
+    variant "AtItem" tuple
+    doc Where a text of its list can be.
+    field "0" "&'a [u8]" private
+    field "1" "Vec<&'a [u8]>" private
+    variant "AfterItem" tuple
+    doc After one.
+    field "0" "&'a [u8]" private
+    field "1" "Vec<&'a [u8]>" private
+    variant "AtList" tuple
+    doc Where a list in its list can be.
+    field "0" "&'a [u8]" private
+    field "1" "Vec<Vec<&'a [u8]>>" private
+    variant "AfterList" tuple
+    doc After one.
+    field "0" "&'a [u8]" private
+    field "1" "Vec<Vec<&'a [u8]>>" private
+    variant "AtInner" tuple
+    doc Where a text of such a list can be.
+    field "0" "&'a [u8]" private
+    field "1" "Vec<Vec<&'a [u8]>>" private
+    field "2" "Vec<&'a [u8]>" private
+    variant "AfterInner" tuple
+    doc After one.
+    field "0" "&'a [u8]" private
+    field "1" "Vec<Vec<&'a [u8]>>" private
+    field "2" "Vec<&'a [u8]>" private
+    send
+    sync
+    drop "snek_toml::lines::State::impl-Drop::drop"
+}
+public_fn snek_toml::lines::read {
+    doc The lines of a text that say something.
+    total
+    parameter text "&[u8]"
+    result "Result<Vec<Line<'_>>, Fault>" "alloc::vec::Vec" "snek_toml::lines::Line" "snek_toml::lines::Fault"
+    clause "ensures"
+}
+public_fn snek_toml::replay::replay {
+    doc Reads a text. Writes 1, and for each line its number and what it says, or 0, the line of what is refused, and why, as a number. A
+    doc text or a list has its length before it.
+    total
+    parameter text "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn snek_toml::replay::coded {
+    total
+    parameter why "Why" "snek_toml::tokens::Why"
+    result "(u8, u8)"
+}
+public_fn snek_toml::replay::texts {
+    total
+    parameter items "&[&[u8]]"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+}
+public_fn snek_toml::replay::write {
+    total
+    parameter text "&[u8]"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+}
+public_fn snek_toml::replay::number {
+    total
+    parameter it "u64"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+}
+public_fn snek_toml::replay::replayed {
+    doc A hash of what `replay` writes, for the interpreter, which only prints numbers.
+    total
+    parameter text "&[u8]"
+    result "u64"
+}
+public_fn snek_toml::replay::hashed {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_type snek_toml::tokens::Why {
+    doc Why a text is refused. The first ones are TOML that no `snek.toml` needs, and the others aren't TOML.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Literal" unit
+    doc A text in `'`.
+    variant "Multiline" unit
+    doc A text in `"""`.
+    variant "Escape" unit
+    doc A `\` in a text.
+    variant "Inline" unit
+    doc A table in `{` and `}`.
+    variant "Dotted" unit
+    doc A key with a dot in it.
+    variant "NoValue" unit
+    doc A value that is no text, whole number in plain digits, `true`, `false` or list.
+    variant "NoItem" unit
+    doc Something in a list that isn't a text, or a list of those, or a list with both.
+    variant "Control" unit
+    doc A control character, such as the one that ends a line on Windows.
+    variant "Stray" tuple
+    doc A byte that has no place outside of a text.
+    field "0" "u8" private
+    variant "Encoding" unit
+    doc The text isn't UTF-8.
+    variant "Unclosed" unit
+    doc A text or a list that doesn't end.
+    variant "NoStart" unit
+    doc Neither a key nor a table where a line starts.
+    variant "NoEquals" unit
+    doc No `=` after a key.
+    variant "NoName" unit
+    doc The names of a table that aren't names with dots between them, or that don't end.
+    variant "BadComma" unit
+    doc A comma where none can be, or none where one has to be.
+    variant "TooMuch" unit
+    doc More on a line than fits there.
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_toml::tokens::Token {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Word" tuple
+    doc Letters, digits, `_` and `-`.
+    field "0" "&'a [u8]" private
+    variant "Quoted" tuple
+    doc What is between two `"`.
+    field "0" "&'a [u8]" private
+    variant "Open" tuple
+    doc `[`, and whether it comes right after another.
+    field "0" "bool" private
+    variant "Close" tuple
+    doc `]`, and whether it comes right after another.
+    field "0" "bool" private
+    variant "Equals" unit
+    variant "Comma" unit
+    variant "Dot" unit
+    variant "End" unit
+    doc The end of a line.
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_toml::tokens::Last {
+    doc What the byte before was, where that matters.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Other" unit
+    variant "AfterOpen" unit
+    doc `[`
+    variant "AfterClose" unit
+    doc `]`
+    variant "AfterEmpty" unit
+    doc The end of `""`.
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_toml::tokens::Mode {
+    doc What the next byte is part of.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Between" tuple
+    field "0" "Last" private
+    variant "Comment" unit
+    variant "InWord" tuple
+    doc What there is of the word so far.
+    field "0" "&'a [u8]" private
+    variant "InText" tuple
+    doc What there is of the text so far.
+    field "0" "&'a [u8]" private
+    send
+    sync
+    implements "Clone"
+}
+public_fn snek_toml::tokens::is_word {
+    total
+    parameter byte "u8"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_toml::tokens::ended {
+    doc The word that this byte ends, and what the byte is part of then.
+    total
+    parameter mode "Mode<'_>" "snek_toml::tokens::Mode"
+    parameter byte "u8"
+    result "(Option<Token<'_>>, Mode<'_>)" "snek_toml::tokens::Token" "snek_toml::tokens::Mode"
+    clause "ensures"
+}
+public_fn snek_toml::tokens::lengthened {
+    doc What a byte is part of then, if that is all it does: it goes on with a word, a text or a comment, as most do.
+    total
+    lifetime "'a"
+    parameter mode "Mode<'a>" "snek_toml::tokens::Mode"
+    parameter text "&'a [u8]"
+    parameter at "usize"
+    parameter byte "u8"
+    result "Option<Mode<'a>>" "snek_toml::tokens::Mode"
+    clause "requires"
+    clause "requires"
+    clause "ensures"
+}
+public_fn snek_toml::tokens::scan {
+    doc The byte of the text there, and what it makes of the bytes before it.
+    total
+    lifetime "'a"
+    parameter mode "Mode<'a>" "snek_toml::tokens::Mode"
+    parameter text "&'a [u8]"
+    parameter at "usize"
+    parameter byte "u8"
+    result "Result<(Option<Token<'a>>, Mode<'a>), Why>" "snek_toml::tokens::Token" "snek_toml::tokens::Mode" "snek_toml::tokens::Why"
+    clause "requires"
+    clause "requires"
+    clause "ensures"
+}

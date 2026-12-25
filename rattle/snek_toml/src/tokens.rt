@@ -1,0 +1,212 @@
+//! What a byte does to the words, texts and marks of a line.
+
+/// Why a text is refused. The first ones are TOML that no `snek.toml` needs, and the others aren't TOML.
+#[derive(Clone, Copy)]
+pub enum Why {
+    /// A text in `'`.
+    Literal,
+    /// A text in `"""`.
+    Multiline,
+    /// A `\` in a text.
+    Escape,
+    /// A table in `{` and `}`.
+    Inline,
+    /// A key with a dot in it.
+    Dotted,
+    /// A value that is no text, whole number in plain digits, `true`, `false` or list.
+    NoValue,
+    /// Something in a list that isn't a text, or a list of those, or a list with both.
+    NoItem,
+    /// A control character, such as the one that ends a line on Windows.
+    Control,
+    /// A byte that has no place outside of a text.
+    Stray(u8),
+    /// The text isn't UTF-8.
+    Encoding,
+    /// A text or a list that doesn't end.
+    Unclosed,
+    /// Neither a key nor a table where a line starts.
+    NoStart,
+    /// No `=` after a key.
+    NoEquals,
+    /// The names of a table that aren't names with dots between them, or that don't end.
+    NoName,
+    /// A comma where none can be, or none where one has to be.
+    BadComma,
+    /// More on a line than fits there.
+    TooMuch,
+}
+
+#[derive(Clone, Copy)]
+pub enum Token<'a> {
+    /// Letters, digits, `_` and `-`.
+    Word(&'a [u8]),
+    /// What is between two `"`.
+    Quoted(&'a [u8]),
+    /// `[`, and whether it comes right after another.
+    Open(bool),
+    /// `]`, and whether it comes right after another.
+    Close(bool),
+    Equals,
+    Comma,
+    Dot,
+    /// The end of a line.
+    End,
+}
+
+/// What the byte before was, where that matters.
+#[derive(Clone, Copy)]
+pub enum Last {
+    Other,
+    /// `[`
+    AfterOpen,
+    /// `]`
+    AfterClose,
+    /// The end of `""`.
+    AfterEmpty,
+}
+
+/// What the next byte is part of.
+#[derive(Clone, Copy)]
+pub enum Mode<'a> {
+    Between(Last),
+    Comment,
+    /// What there is of the word so far.
+    InWord(&'a [u8]),
+    /// What there is of the text so far.
+    InText(&'a [u8]),
+}
+
+pub fn is_word(byte: u8) -> bool
+    ensures { result ≡ specs.is_word byte }
+{
+    byte >= b'a' && byte <= b'z' || byte >= b'A' && byte <= b'Z' || byte >= b'0' && byte <= b'9' || byte == b'_' || byte == b'-'
+}
+
+/// Whether a byte can be neither in a text nor in a comment.
+fn is_control(byte: u8) -> bool
+    ensures { result ≡ specs.is_control byte }
+{
+    byte < 32 && byte != b'\t' || byte == 127
+}
+
+/// The word that this byte ends, and what the byte is part of then.
+pub fn ended(mode: Mode<'_>, byte: u8) -> (Option<Token<'_>>, Mode<'_>)
+    ensures { result ≡ specs.ended mode byte }
+{
+    match mode {
+        Mode::InWord(word) => if is_word(byte) { (None, mode) } else { (Some(Token::Word(word)), Mode::Between(Last::Other)) },
+        _ => (None, mode),
+    }
+}
+
+/// What a byte is part of then, if that is all it does: it goes on with a word, a text or a comment, as most do.
+#[inline]
+pub fn lengthened<'a>(mode: Mode<'a>, text: &'a [u8], at: usize, byte: u8) -> Option<Mode<'a>>
+    requires is_there { specs.IsThere text.now at byte }
+    requires so_far { specs.SoFar mode text.now at }
+    ensures { (next : _) → result ≡ Some next → specs.Lengthens mode byte next }
+{
+    match mode {
+        Mode::Comment => if is_control(byte) { None } else { Some(mode) },
+        Mode::InWord(word) => if is_word(byte) { Some(Mode::InWord(longer(word, text, at, byte))) } else { None },
+        Mode::InText(quoted) => if byte == b'"' || byte == b'\\' || is_control(byte) { None } else { Some(Mode::InText(longer(quoted, text, at, byte))) },
+        Mode::Between(_) => None,
+    }
+}
+
+/// The byte of the text there, and what it makes of the bytes before it.
+pub fn scan<'a>(mode: Mode<'a>, text: &'a [u8], at: usize, byte: u8) -> Result<(Option<Token<'a>>, Mode<'a>), Why>
+    requires is_there { specs.IsThere text.now at byte }
+    requires so_far { specs.SoFar mode text.now at }
+    ensures { result ≡ specs.scan mode byte }
+{
+    match mode {
+        Mode::Between(last) => between(last, text, at, byte),
+        Mode::Comment => if byte == b'\n' {
+            Ok((Some(Token::End), Mode::Between(Last::Other)))
+        } else if is_control(byte) {
+            Err(Why::Control)
+        } else {
+            Ok((None, Mode::Comment))
+        },
+        Mode::InWord(word) => Ok((None, Mode::InWord(longer(word, text, at, byte)))),
+        Mode::InText(quoted) => if byte == b'"' {
+            Ok((Some(Token::Quoted(quoted)), Mode::Between(if quoted.is_empty() { Last::AfterEmpty } else { Last::Other })))
+        } else if byte == b'\\' {
+            Err(Why::Escape)
+        } else if byte == b'\n' {
+            Err(Why::Unclosed)
+        } else if is_control(byte) {
+            Err(Why::Control)
+        } else {
+            Ok((None, Mode::InText(longer(quoted, text, at, byte))))
+        },
+    }
+}
+
+/// The part of the text that ends before `at`, and this byte there.
+fn longer<'a>(part: &'a [u8], text: &'a [u8], at: usize, byte: u8) -> &'a [u8]
+    requires { specs.EndsAt part.now text.now at }
+    requires is_there { specs.IsThere text.now at byte }
+    ensures { result.now ≡ part.now ++ [ byte ] }
+{
+    &text[at - part.len()..at + 1]
+}
+
+/// A byte between words.
+fn between<'a>(last: Last, text: &'a [u8], at: usize, byte: u8) -> Result<(Option<Token<'a>>, Mode<'a>), Why>
+    requires is_there { specs.IsThere text.now at byte }
+    ensures { result ≡ specs.between last byte }
+{
+    let other = Mode::Between(Last::Other);
+    match byte {
+        b' ' | b'\t' => Ok((None, other)),
+        b'\n' => Ok((Some(Token::End), other)),
+        b'#' => Ok((None, Mode::Comment)),
+        b'=' => Ok((Some(Token::Equals), other)),
+        b',' => Ok((Some(Token::Comma), other)),
+        b'.' => Ok((Some(Token::Dot), other)),
+        b'[' => Ok((Some(Token::Open(is_open(last))), Mode::Between(Last::AfterOpen))),
+        b']' => Ok((Some(Token::Close(is_close(last))), Mode::Between(Last::AfterClose))),
+        b'"' => if is_empty(last) { Err(Why::Multiline) } else { Ok((None, Mode::InText(&[]))) },
+        b'\'' => Err(Why::Literal),
+        b'{' | b'}' => Err(Why::Inline),
+        // Only a number with a sign, a date or a time has one of these.
+        b'+' | b':' => Err(Why::NoValue),
+        _ => if is_word(byte) {
+            Ok((None, Mode::InWord(longer(&[], text, at, byte))))
+        } else if is_control(byte) {
+            Err(Why::Control)
+        } else {
+            Err(Why::Stray(byte))
+        },
+    }
+}
+
+fn is_open(last: Last) -> bool
+    ensures { result ≡ specs.is_open last }
+{
+    match last {
+        Last::AfterOpen => true,
+        _ => false,
+    }
+}
+
+fn is_close(last: Last) -> bool
+    ensures { result ≡ specs.is_close last }
+{
+    match last {
+        Last::AfterClose => true,
+        _ => false,
+    }
+}
+
+fn is_empty(last: Last) -> bool
+    ensures { result ≡ specs.is_empty last }
+{
+    match last {
+        Last::AfterEmpty => true,
+        _ => false,
+    }
+}

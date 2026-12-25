@@ -1,5 +1,5 @@
 //! What a subscription forgets that has more groups on record than it tells apart, or that has to free some of it. No script that
-//! `moq-net` runs too gets that far.
+//! `moq-net` runs too gets that far, and `moq-net` would end the subscription at 4,097 open gaps.
 
 use moq_track::{folded_groups, late_groups};
 
@@ -26,6 +26,7 @@ fn it_frees_what_it_is_asked_to_from_the_oldest_on() {
 #[test]
 #[cfg_attr(miri, ignore = "it takes thousands of groups")]
 fn it_tells_no_more_than_4096_runs_apart() {
+    // The engine closes the oldest gaps above 4,096, so the subscription takes them as had before it has to fold.
     folds(4096, 0, true, true);
     folds(4200, 0, false, true);
 }

@@ -1,0 +1,327 @@
+-- The sections of a file are just what its lines say, each below its header.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
+from Rattle.snek_tables.specs.Keys use
+    Bytes, Ref, below_that, fits, in_all, in_crate, in_that, is, is_crate, kind_of, of_all, of_crate, table_of
+from Rattle.snek_tables.specs.Places use Heads, Sets, SetsBelow, header, line, names_of, ref, rows_as, written
+from Rattle.snek_tables.specs.Sections use
+    fault, headed, if_kind, if_table, or_fault, row as a_row, section, sections, sections_from, top, with
+from Rattle.snek_tables.types use
+    All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, Imports, Js, NoKey, NoTable, NotThat, Oracle, Pins, Prover, Rs, StandIns, Stdlib,
+    Top, Upstream, Upstreams, Wrappers, keys-Kind as Kind, keys-Of as Of, keys-Table as Table, sections-Fault as Fault, sections-Row as Row,
+    sections-Section as Section
+from Rattle.snek_toml.types use Item, Set, Table as Header, lines-Line as Line, lines-Value as Value, lines-What as What
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from text.TextBytes use bytes
+
+-- ---- A table is named as its header is
+
+same : (it : Ref) (name : Bytes) → is it.now name ≡ true → it ≡ ref name
+unfolding is
+same it name holds = ap ref (same_if_list_eq eqb it.now name holds (λ x y e. grind))
+
+pub both : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both true true _ = (refl, refl)
+both true false never = absurd (grind only never)
+both false _ never = absurd (grind only never)
+
+-- One that is there if this holds, or else another.
+or_else : (P : Table → Type 0) (holds : Bool) (first it : Table) (rest : Option Table)
+    → (holds ≡ true → P first) → (rest ≡ Some it → P it) → cond holds (Some first) rest ≡ Some it → P it
+or_else P true first it rest one _ is = subst P (grind_qf only is) (one refl)
+or_else P false first it rest _ other is = other is
+
+not_none : (P : Table → Type 0) (it : Table) → None ≡ Some it → P it
+not_none _ _ is = absurd (grind_qf only is)
+
+abbrev pub is_an_item : Table → Bool
+is_an_item Bench = true
+is_an_item _ = false
+
+abbrev pub NotTop : Table → Type 0
+NotTop Top = ⊥
+NotTop _ = ⊤
+
+abbrev pub Named : List Ref → Bool → Table → Type 0
+Named names item it = (names_of it ≡ names) × (is_an_item it ≡ item) × NotTop it
+
+both_are : (first second : Ref) (name name' : Bytes) → is first.now name && is second.now name' ≡ true
+    → (first ≡ ref name) × (second ≡ ref name')
+both_are first second name name' holds =
+    let (one_holds, other_holds) = both (is first.now name) (is second.now name') holds in
+    (same first name one_holds, same second name' other_holds)
+
+one : (first : Ref) (name : Bytes) → is first.now name ≡ true → [ ref name ] ≡ [ first ]
+one first name holds = ap (λ it. [ it ]) (sym (same first name holds))
+
+two : (first second : Ref) (name name' : Bytes) → is first.now name && is second.now name' ≡ true → [ ref name, ref name' ] ≡ [ first, second ]
+two first second name name' holds =
+    let (first_is, second_is) = both_are first second name name' holds in
+    ap (λ it. [ it, ref name' ]) (sym first_is) ∙ ap (λ it. [ first, it ]) (sym second_is)
+
+pub is_named : (of : Of) (names : List Ref) (is_item : Bool) (it : Table) → table_of of names is_item ≡ Some it → Named names is_item it
+is_named of [] item it is = not_none (Named [] item) it is
+is_named All (first ∷ []) false it is =
+    let P = Named [ first ] false in
+    or_else P _ Prover it _ (λ holds. (one first (bytes "rattle") holds, refl, tt)) (λ is.
+      or_else P _ Upstreams it _ (λ holds. (one first (bytes "upstream") holds, refl, tt)) (not_none P it) is) is
+is_named Crate (first ∷ []) false it is =
+    let P = Named [ first ] false in
+    or_else P _ Rs it _ (λ holds. (one first (bytes "rs") holds, refl, tt)) (λ is.
+      or_else P _ C it _ (λ holds. (one first (bytes "c") holds, refl, tt)) (λ is.
+      or_else P _ Js it _ (λ holds. (one first (bytes "js") holds, refl, tt)) (λ is.
+      or_else P _ Foreign it _ (λ holds. (one first (bytes "foreign") holds, refl, tt)) (λ is.
+      or_else P _ Oracle it _ (λ holds. (one first (bytes "oracle") holds, refl, tt)) (not_none P it) is) is) is) is) is
+is_named of (first ∷ []) true it is = not_none (Named [ first ] true) it is
+is_named All (first ∷ second ∷ []) false it is =
+    let P = Named [ first, second ] false in
+    or_else P _ Stdlib it _ (λ holds. (two first second (bytes "rattle") (bytes "stdlib") holds, refl, tt)) (λ is.
+      or_else P _ (Upstream second) it _
+        (λ holds. (ap (λ it. [ it, second ]) (sym (same first (bytes "upstream") holds)), refl, tt)) (not_none P it) is) is
+is_named Crate (first ∷ second ∷ []) false it is =
+    let P = Named [ first, second ] false in
+    or_else P _ StandIns it _ (λ holds. (two first second (bytes "rs") (bytes "stand-ins") holds, refl, tt)) (λ is.
+      or_else P _ Wrappers it _ (λ holds. (two first second (bytes "rs") (bytes "wrappers") holds, refl, tt)) (λ is.
+      or_else P _ Exports it _ (λ holds. (two first second (bytes "c") (bytes "exports") holds, refl, tt)) (λ is.
+      or_else P _ Imports it _ (λ holds. (two first second (bytes "c") (bytes "imports") holds, refl, tt)) (λ is.
+      or_else P _ Files it _ (λ holds. (two first second (bytes "oracle") (bytes "files") holds, refl, tt)) (not_none P it) is) is) is) is) is
+is_named All (first ∷ second ∷ []) true it is = not_none (Named [ first, second ] true) it is
+is_named Crate (first ∷ second ∷ []) true it is =
+    let P = Named [ first, second ] true in
+    or_else P _ Bench it _ (λ holds.
+      let (one_is, other_is) = both_are first second (bytes "rs") (bytes "benches") holds in
+      (ap (λ it. [ it, ref (bytes "benches") ]) (sym one_is) ∙ ap (λ it. [ first, it ]) (sym other_is), refl, tt)) (not_none P it) is
+is_named All (first ∷ second ∷ third ∷ []) false it is =
+    let P = Named [ first, second, third ] false in
+    or_else P _ (Pins second) it _ (λ holds.
+      let (one_is, other_is) = both_are first third (bytes "upstream") (bytes "pins") holds in
+      (ap (λ it. [ it, second, ref (bytes "pins") ]) (sym one_is) ∙ ap (λ it. [ first, second, it ]) (sym other_is), refl, tt)) (not_none P it) is
+is_named Crate (first ∷ second ∷ third ∷ []) false it is =
+    let P = Named [ first, second, third ] false in
+    or_else P _ (FilesOf third) it _ (λ holds.
+      let (one_is, other_is) = both_are first second (bytes "oracle") (bytes "files") holds in
+      (ap (λ it. [ it, ref (bytes "files"), third ]) (sym one_is) ∙ ap (λ it. [ first, it, third ]) (sym other_is), refl, tt)) (not_none P it) is
+is_named of (first ∷ second ∷ third ∷ []) true it is = not_none (Named [ first, second, third ] true) it is
+is_named of (first ∷ second ∷ third ∷ fourth ∷ more) item it is = not_none (Named (first ∷ second ∷ third ∷ fourth ∷ more) item) it is
+
+-- ---- Nothing is lost
+
+-- The line that a header is.
+abbrev pub heads : ℕ → List Ref → Bool → Line
+heads number names true = line number (Item names)
+heads number names false = line number (Header names)
+
+pub header_is : (number : ℕ) (it : Table) → NotTop it → header (section number it []) ≡ [ heads number (names_of it) (is_an_item it) ]
+header_is number Top never = absurd never
+header_is number Rs _ = refl
+header_is number StandIns _ = refl
+header_is number Wrappers _ = refl
+header_is number Bench _ = refl
+header_is number C _ = refl
+header_is number Exports _ = refl
+header_is number Imports _ = refl
+header_is number Js _ = refl
+header_is number Foreign _ = refl
+header_is number Oracle _ = refl
+header_is number Files _ = refl
+header_is number (FilesOf _) _ = refl
+header_is number Prover _ = refl
+header_is number Stdlib _ = refl
+header_is number Upstreams _ = refl
+header_is number (Upstream _) _ = refl
+header_is number (Pins _) _ = refl
+
+written_front : (done : List Section) (it : Section) → written (done ++ [ it ]) ≡ written done ++ (header it ++ rows_as it.rows)
+written_front [] it = append-nil (header it ++ rows_as it.rows)
+written_front (first ∷ done) it =
+    ap (λ rest. (header first ++ rows_as first.rows) ++ rest) (written_front done it)
+      ∙ sym (append_assoc (header first ++ rows_as first.rows) (written done) (header it ++ rows_as it.rows))
+
+rows_more : (rows : List Row) (it : Row) → rows_as (rows ++ [ it ]) ≡ rows_as rows ++ [ line it.line (Set it.key it.value) ]
+rows_more [] it = refl
+rows_more (first ∷ rows) it = ap (λ rest. line first.line (Set first.key first.value) ∷ rest) (rows_more rows it)
+
+-- What a section starts as.
+starts : (of : Of) (number : ℕ) (names : List Ref) (is_item : Bool) (next : Section) → headed of number names is_item ≡ Ok next
+    → (it : Table) × (table_of of names is_item ≡ Some it) × (next ≡ section number it [])
+starts of number names is_item next found = go (table_of of names is_item) refl found
+  where
+    go : (it : Option Table) → table_of of names is_item ≡ it → if_table number it ≡ Ok next
+        → (it : Table) × (table_of of names is_item ≡ Some it) × (next ≡ section number it [])
+    go None _ is = absurd (grind_qf only is)
+    go (Some it) this is = (it, this, grind_qf only is)
+
+-- A section with one more row, which it has to know and to fit.
+goes_on : (of : Of) (now : Section) (row : Row) (next : Section) → with of now row ≡ Ok next
+    → (kind : Kind) × (kind_of of now.table row.key.now ≡ Some kind) × (fits kind row.value ≡ true)
+      × (next ≡ section now.line now.table (now.rows ++ [ row ]))
+goes_on of now row next found = go (kind_of of now.table row.key.now) refl found
+  where
+    go : (it : Option Kind) → kind_of of now.table row.key.now ≡ it → if_kind now row it ≡ Ok next
+        → (kind : Kind) × (kind_of of now.table row.key.now ≡ Some kind) × (fits kind row.value ≡ true)
+          × (next ≡ section now.line now.table (now.rows ++ [ row ]))
+    go None _ is = absurd (grind_qf only is)
+    go (Some kind) this is = decide (fits kind row.value) refl is
+      where
+        decide : (yes_ : Bool) → fits kind row.value ≡ yes_
+            → cond yes_ (Ok (section now.line now.table (now.rows ++ [ row ]))) (Err (fault row.line NotThat)) ≡ Ok next
+            → (kind : Kind) × (kind_of of now.table row.key.now ≡ Some kind) × (fits kind row.value ≡ true)
+              × (next ≡ section now.line now.table (now.rows ++ [ row ]))
+        decide true fine is = (kind, this, fine, grind_qf only is)
+        decide false _ is = absurd (grind_qf only is)
+
+found_next : (found : Result Section Fault) (go : Section → Result (List Section) Fault) (all : List Section) → or_fault found go ≡ Ok all
+    → (next : Section) × (found ≡ Ok next) × (go next ≡ Ok all)
+found_next (Err _) _ _ is = absurd (grind_qf only is)
+found_next (Ok next) _ _ is = (next, refl, is)
+
+abbrev pub shown : Section → List Line
+shown it = header it ++ rows_as it.rows
+
+kept_header : (of : Of) (done : List Section) (now : Section) (number : ℕ) (names : List Ref) (is_item : Bool) (rest : List Line)
+    (all : List Section) (next : Section)
+    → headed of number names is_item ≡ Ok next → written (done ++ [ now ]) ++ (shown next ++ rest) ≡ written all
+    → written done ++ (shown now ++ (heads number names is_item ∷ rest)) ≡ written all
+kept_header of done now number names is_item rest all next is after =
+    let (it, table_is, next_is) = starts of number names is_item next is in
+    let (names_are, item_is, not_top) = is_named of names is_item it table_is in
+    let shown_is : shown next ≡ [ heads number names is_item ] =
+      ap shown next_is ∙ append-nil (header (section number it [])) ∙ header_is number it not_top
+        ∙ ap (λ names. [ heads number names (is_an_item it) ]) names_are ∙ ap (λ item. [ heads number names item ]) item_is in
+    sym (append_assoc (written done) (shown now) (heads number names is_item ∷ rest))
+      ∙ ap (λ front. front ++ (heads number names is_item ∷ rest)) (sym (written_front done now))
+      ∙ ap (λ it. written (done ++ [ now ]) ++ (it ++ rest)) (sym shown_is) ∙ after
+
+kept_row : (of : Of) (done : List Section) (now next : Section) (row : Row) (rest : List Line) (all : List Section)
+    → with of now row ≡ Ok next → written done ++ (shown next ++ rest) ≡ written all
+    → written done ++ (shown now ++ (line row.line (Set row.key row.value) ∷ rest)) ≡ written all
+kept_row of done now next row rest all is after =
+    let (_, _, _, next_is) = goes_on of now row next is in
+    let this = line row.line (Set row.key row.value) in
+    let shown_is : shown next ≡ shown now ++ [ this ] =
+      ap shown next_is ∙ ap (λ rows. header now ++ rows) (rows_more now.rows row) ∙ sym (append_assoc (header now) (rows_as now.rows) [ this ]) in
+    ap (λ it. written done ++ it) (sym (append_assoc (shown now) [ this ] rest) ∙ ap (λ it. it ++ rest) (sym shown_is)) ∙ after
+
+kept_line : (of : Of) (done : List Section) (now : Section) (number : ℕ) (what : What) (rest : List Line) (all : List Section)
+    → ((done : List Section) (now : Section) → sections_from of done now rest ≡ Ok all → written done ++ (shown now ++ rest) ≡ written all)
+    → sections_from of done now (line number what ∷ rest) ≡ Ok all → written done ++ (shown now ++ (line number what ∷ rest)) ≡ written all
+unfolding sections_from
+kept_line of done now number (Header names) rest all after is =
+    let (next, found, then_is) = found_next (headed of number names false) (λ next. sections_from of (done ++ [ now ]) next rest) all is in
+    kept_header of done now number names false rest all next found (after (done ++ [ now ]) next then_is)
+kept_line of done now number (Item names) rest all after is =
+    let (next, found, then_is) = found_next (headed of number names true) (λ next. sections_from of (done ++ [ now ]) next rest) all is in
+    kept_header of done now number names true rest all next found (after (done ++ [ now ]) next then_is)
+kept_line of done now number (Set key value) rest all after is =
+    let row = a_row number key value in
+    let (next, found, then_is) = found_next (with of now row) (λ now. sections_from of done now rest) all is in
+    kept_row of done now next row rest all found (after done next then_is)
+
+kept : (of : Of) (done : List Section) (now : Section) (lines : List Line) (all : List Section)
+    → sections_from of done now lines ≡ Ok all → written done ++ (shown now ++ lines) ≡ written all
+unfolding sections_from
+kept of done now [] all is =
+    let all_is : done ++ [ now ] ≡ all = grind_qf only is in
+    ap (λ it. written done ++ it) (append-nil (shown now)) ∙ sym (written_front done now) ∙ ap written all_is
+kept of done now (it ∷ rest) all is =
+    kept_line of done now it.number it.what rest all (λ done now is. kept of done now rest all is) is
+
+-- The sections written out are the lines: each is there, in its place, and there is nothing else.
+pub nothing_is_lost : (of : Of) (lines : List Line) (all : List Section) → sections of lines ≡ Ok all → lines ≡ written all
+unfolding sections
+nothing_is_lost of lines all is = kept of [] top lines all is
+
+-- ---- Each table and key is one that there is, and takes what it has
+
+abbrev pub Fits : Of → Table → List Row → Type 0
+Fits _ _ [] = ⊤
+Fits of table (it ∷ rest) = ((kind : Kind) × (kind_of of table it.key.now ≡ Some kind) × (fits kind it.value ≡ true)) × Fits of table rest
+
+abbrev pub Headed : Of → Table → Type 0
+Headed of it = (table_of of (names_of it) (is_an_item it) ≡ Some it) × NotTop it
+
+abbrev pub Good : Of → List Section → Type 0
+Good _ [] = ⊤
+Good of (it ∷ rest) = (Headed of it.table × Fits of it.table it.rows) × Good of rest
+
+-- Only the first has no header.
+abbrev pub Whole : Of → List Section → Type 0
+Whole _ [] = ⊥
+Whole of (first ∷ rest) = (first.table ≡ Top) × Fits of Top first.rows × Good of rest
+
+fits_more : (of : Of) (table : Table) (rows : List Row) (row : Row) (kind : Kind) → Fits of table rows
+    → kind_of of table row.key.now ≡ Some kind → fits kind row.value ≡ true → Fits of table (rows ++ [ row ])
+fits_more _ _ [] _ kind _ is good = ((kind, is, good), tt)
+fits_more of table (_ ∷ rows) row kind (one, more) is good = (one, fits_more of table rows row kind more is good)
+
+good_more : (of : Of) (all : List Section) (it : Section) → Good of all → Headed of it.table → Fits of it.table it.rows → Good of (all ++ [ it ])
+good_more _ [] _ _ headed fit = ((headed, fit), tt)
+good_more of (_ ∷ all) it (one, more) headed fit = (one, good_more of all it more headed fit)
+
+-- What has been read so far, and what goes on.
+abbrev pub SoGood : Of → List Section → Section → Type 0
+SoGood of [] now = (now.table ≡ Top) × Fits of now.table now.rows
+SoGood of (first ∷ done) now = Whole of (first ∷ done) × Headed of now.table × Fits of now.table now.rows
+
+done_good : (of : Of) (done : List Section) (now : Section) → SoGood of done now → Whole of (done ++ [ now ])
+done_good of [] now (is, fit) = (is, subst (λ table. Fits of table now.rows) is fit, tt)
+done_good of (first ∷ done) now ((is, fit, good), headed, fit_now) = (is, fit, good_more of done now good headed fit_now)
+
+headed_good : (of : Of) (number : ℕ) (names : List Ref) (item : Bool) (next : Section) → headed of number names item ≡ Ok next
+    → Headed of next.table × Fits of next.table next.rows
+headed_good of number names item next is =
+    let (it, table_is, next_is) = starts of number names item next is in
+    let (names_are, item_is, not_top) = is_named of names item it table_is in
+    let found : table_of of (names_of it) (is_an_item it) ≡ Some it =
+      ap (λ names. table_of of names (is_an_item it)) names_are ∙ ap (table_of of names) item_is ∙ table_is in
+    subst (λ next. Headed of next.table × Fits of next.table next.rows) (sym next_is) ((found, not_top), tt)
+
+after_header : (of : Of) (done : List Section) (now next : Section) → SoGood of done now
+    → Headed of next.table × Fits of next.table next.rows → SoGood of (done ++ [ now ]) next
+after_header of [] now next so_far (headed, fit) = (done_good of [] now so_far, headed, fit)
+after_header of (first ∷ done) now next so_far (headed, fit) = (done_good of (first ∷ done) now so_far, headed, fit)
+
+after_row : (of : Of) (done : List Section) (now next : Section) (row : Row) → with of now row ≡ Ok next → SoGood of done now
+    → SoGood of done next
+after_row of done now next row is so_far =
+    let (kind, kind_is, fine, next_is) = goes_on of now row next is in
+    subst (SoGood of done) (sym next_is) (by done so_far kind kind_is fine)
+  where
+    by : (done : List Section) → SoGood of done now → (kind : Kind) → kind_of of now.table row.key.now ≡ Some kind → fits kind row.value ≡ true
+        → SoGood of done (section now.line now.table (now.rows ++ [ row ]))
+    by [] (is, fit) kind kind_is fine = (is, fits_more of now.table now.rows row kind fit kind_is fine)
+    by (_ ∷ _) (whole, headed, fit) kind kind_is fine = (whole, headed, fits_more of now.table now.rows row kind fit kind_is fine)
+
+good_line : (of : Of) (done : List Section) (now : Section) (number : ℕ) (what : What) (rest : List Line) (all : List Section)
+    → ((done : List Section) (now : Section) → sections_from of done now rest ≡ Ok all → SoGood of done now → Whole of all)
+    → sections_from of done now (line number what ∷ rest) ≡ Ok all → SoGood of done now → Whole of all
+unfolding sections_from
+good_line of done now number (Header names) rest all after is so_far =
+    let (next, found, then_is) = found_next (headed of number names false) (λ next. sections_from of (done ++ [ now ]) next rest) all is in
+    after (done ++ [ now ]) next then_is (after_header of done now next so_far (headed_good of number names false next found))
+good_line of done now number (Item names) rest all after is so_far =
+    let (next, found, then_is) = found_next (headed of number names true) (λ next. sections_from of (done ++ [ now ]) next rest) all is in
+    after (done ++ [ now ]) next then_is (after_header of done now next so_far (headed_good of number names true next found))
+good_line of done now number (Set key value) rest all after is so_far =
+    let row = a_row number key value in
+    let (next, found, then_is) = found_next (with of now row) (λ now. sections_from of done now rest) all is in
+    after done next then_is (after_row of done now next row found so_far)
+
+good : (of : Of) (done : List Section) (now : Section) (lines : List Line) (all : List Section)
+    → sections_from of done now lines ≡ Ok all → SoGood of done now → Whole of all
+unfolding sections_from
+good of done now [] all is so_far =
+    let all_is : done ++ [ now ] ≡ all = grind_qf only is in
+    subst (Whole of) all_is (done_good of done now so_far)
+good of done now (it ∷ rest) all is so_far =
+    good_line of done now it.number it.what rest all (λ done now is so_far. good of done now rest all is so_far) is so_far
+
+pub all_known : (of : Of) (lines : List Line) (all : List Section) → sections of lines ≡ Ok all → Whole of all
+unfolding sections
+all_known of lines all is = good of [] top lines all is (refl, tt)

@@ -47,6 +47,10 @@ impl Engine {
         }
         let mut has_news = it.demand.has_moved() && !had_moved;
         let answers = it.answers;
+        let is_left = it.demand.is_empty();
+        if is_left {
+            self.requeue(track);
+        }
         self.regrace(track);
         if let Some(range) = range {
             has_news = answers && self.reopen(track, range) || has_news;

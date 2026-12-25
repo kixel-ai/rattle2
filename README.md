@@ -1297,7 +1297,7 @@ while let Some(sent) = it.transmit(now, 10, &mut out) {
 if it.next_timeout().is_some_and(|at| at <= now) { it.handle_timeout(now) }
 ```
 
-- **Any TLS and cipher:** `session`, `random` and `tokens` are entries of [a table in Rust](stand-ins/src/provider.rs), whose traits have what RFC 9001 asks of TLS. Rattle knows them as numbers, through the [stand-in](#stand-ins) [`kuic_provider`](rattle/kuic_provider). What an entry does is trusted, and a number that names no key opens and seals nothing. The connection ends each entry once it needs it no more.
+- **Any TLS and cipher:** `session`, `random` and `tokens` are entries of [a table in Rust](stand-ins/src/provider.rs), whose traits have what RFC 9001 asks of TLS. Rattle knows them as numbers, through the [stand-in](#stand-ins) [`kuic_provider`](rattle/kuic_provider). What an entry does is trusted. If its code panics, the process ends, and so it does if an entry is asked after its end for what [a contract](rattle/kuic_provider/src/lib.rt) says never changes. The connection ends each entry once it needs it no more.
 - **[`kuic_crypto`](rattle/kuic_crypto)** has those as the types that the crates above are generic over, beside [toys](rattle/kuic_crypto/src/toy.rt) that hide nothing. Only `Connection::insecure` takes the toys.
 - **The controller** is one of BBR3, KBR and CUBIC, each [`kongest`'s](#inside-moq), or a fixed window for tests.
 - `time_threshold` and the number of paths can't be set, and an endpoint knows by itself when its TLS has the handshake's data.

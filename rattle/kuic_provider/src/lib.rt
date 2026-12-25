@@ -3,6 +3,11 @@
 //!
 //! What a proof learns here is only as true as that Rust. The bodies here only run in Rattle's interpreter, where nobody has a session.
 //! What they give is no secret of a proof's: whatever depends on a key is a function in [`specs`] that stays shut.
+//!
+//! Those functions don't change with time, while an entry does once it [`end`]s. So a clause that names one is only true as the Rust aborts when it
+//! is asked of a number that ended: no answer after `end` contradicts one from before. For the rest of what isn't there, it answers as if nobody
+//! had it. A connection and an endpoint never ask after [`end`], which only the destructor of what owns the number calls. Whoever gives an
+//! endpoint's numbers to its `issue` has to do so while the endpoint lives.
 
 #![never_panics]
 #![total]
@@ -11,7 +16,8 @@
 /// seal and fail to open.
 pub type Level = [u64; 6];
 
-/// The entry ends, and its number is never used again.
+/// The entry ends, and its number is never used again. The Rust aborts in [`is_retry`], [`open`], [`seal_token`], [`open_token`], [`sign`] and
+/// [`random`] if it is.
 pub fn end(it: u64) {}
 
 // ---- TLS
@@ -46,7 +52,8 @@ pub fn params(tls: u64) -> Option<Vec<u8>> {
     None
 }
 
-/// Whether the last 16 bytes of a Retry are its tag.
+/// Whether the last 16 bytes of a Retry are its tag. What a session does in between doesn't change that: the Rust fixes how it checks as the
+/// session is added.
 pub fn is_retry(tls: u64, dst_cid: &[u8], packet: &[u8]) -> bool
     ensures { result ≡ specs.is_right tls dst_cid.now packet.now }
 {

@@ -8,7 +8,7 @@ use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
 use rustls::quic::{self, KeyChange, Space, Suite, Version};
 use rustls::{ClientConfig, RootCertStore, ServerConfig, Side};
-use stand_ins::provider::{self, HeaderKey, Level, PacketKey, Packets, Session};
+use stand_ins::provider::{self, HeaderKey, Level, PacketKey, Packets, RetryCheck, Session};
 
 struct Header(Box<dyn quic::HeaderProtectionKey>);
 
@@ -124,10 +124,12 @@ impl Session for Tls {
         self.tls.quic_transport_parameters().map(<[u8]>::to_vec)
     }
 
-    fn is_retry(&self, dst_cid: &[u8], packet: &[u8]) -> bool {
-        packet
-            .split_last_chunk()
-            .is_some_and(|(packet, tag)| retry_tag(dst_cid, packet) == *tag)
+    fn retry_check(&self) -> RetryCheck {
+        |dst_cid, packet| {
+            packet
+                .split_last_chunk()
+                .is_some_and(|(packet, tag)| retry_tag(dst_cid, packet) == *tag)
+        }
     }
 }
 

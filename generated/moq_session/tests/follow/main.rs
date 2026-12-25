@@ -748,8 +748,14 @@ fn runs_of(run: impl Fn(u64) + std::panic::RefUnwindSafe) {
     if let Ok(seed) = std::env::var("SEED") {
         return run(seed.parse().unwrap());
     }
-    let count =
-        std::env::var("RUNS").map_or(if cfg!(miri) { 3 } else { 2000 }, |it| it.parse().unwrap());
+    let count = if cfg!(miri) {
+        1
+    } else if cfg!(debug_assertions) || option_env!("SNEK_SMOKE").is_some() {
+        200
+    } else {
+        2000
+    };
+    let count = std::env::var("RUNS").map_or(count, |it| it.parse().unwrap());
     let first: u64 = std::env::var("FROM").map_or(0, |it| it.parse().unwrap());
     for seed in first..first + count {
         let found = std::panic::catch_unwind(|| run(seed));

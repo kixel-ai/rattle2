@@ -326,44 +326,51 @@ fn who_wants_the_newest_group_gets_one_that_nobody_wanted() {
     assert!(talk.is_over(newest));
 }
 
-/// Seed 431767 against our own publisher: groups are too late for one reader, and then for a hasty one whose range ends. The first one
-/// is no reason to ask for them again, or that would go on for ever.
+/// Seed 431767 against our own publisher: the start of one live range is that of a hasty reader too, whose own range starts later. The
+/// groups before that were too late for the first one, and are for the hasty one. The first one is then no reason to ask for them again,
+/// or that would go on for ever.
 #[test]
 fn what_is_too_old_for_all_isnt_asked_for_again() {
     let mut talk = Talk::new();
     talk.has(&[0, 1, 2]);
     let live = |max, end| Want {
-        from: From::Live(None, Some(max)),
+        from: From::Live(Some(300), Some(max)),
         end,
         ..Want::ALL
     };
     let first = talk.come(0, live(500, None));
     let hasty = talk.come(0, live(0, Some(7)));
-    talk.answer();
+    talk.start(0, 0, 0);
+    talk.start(0, 1, 2);
     talk.lose(0, OLD, 0, 2, 500);
     talk.send(0, &[2]);
-    for sub in 1..talk.subs() {
-        talk.start(sub, 0, 0);
-        talk.lose(sub, OLD, 0, 2, 0);
-    }
-    assert!(talk.subs() <= 2, "{:?}", talk.asks(talk.subs() - 1));
+    let asks = [(Anchor::Joined(0, 0, Some(0)), from(2))];
+    assert_eq!((talk.subs(), talk.asks(1)), (2, asks.to_vec()));
+    talk.start(1, 0, 0);
+    talk.lose(1, OLD, 0, 2, 0);
+    assert_eq!(talk.subs(), 2);
     assert_eq!(talk.read(first), [2]);
     assert_eq!(talk.read(hasty), [2]);
 }
 
-/// Seed 782728: a reader starts within a group that is here. That one has the starts up to its end, so nobody waits for them.
+/// Seed 782728: a reader of the newest group starts within that one, which is here. It has the starts up to its end, so nobody waits for
+/// them.
 #[test]
 fn a_reader_can_start_within_a_group() {
     let mut talk = Talk::new();
     talk.world.publisher.is_timed = true;
     talk.has(&[0, 10, 20]);
-    talk.world.publisher.groups.get_mut(&10).unwrap().end = 20;
+    talk.world.publisher.groups.remove(&20);
     talk.come(0, Want::ALL);
     talk.answer();
     talk.serve();
-    let second = talk.come(15, Want::ALL);
+    let newest = talk.come(15, NEWEST);
     talk.answer();
-    assert_eq!(talk.read(second), [20]);
+    talk.world.publisher.end = Some(20);
+    talk.world.publisher.say_end(0);
+    talk.settle();
+    assert_eq!(talk.read(newest), []);
+    assert!(talk.is_over(newest));
     assert_eq!(talk.subs(), 1);
 }
 

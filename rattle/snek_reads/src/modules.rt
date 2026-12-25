@@ -14,6 +14,7 @@ use snek_plan::steps::{LIB_ROOT, MAIN_ROOT};
 #[derive(Clone, Copy)]
 pub struct Read<'a> {
     pub path: &'a [u8],
+    /// What is in it. Only that of a file in `src/` tells anything.
     pub text: &'a [u8],
     /// The hash of that text.
     pub digest: Digest,
@@ -106,7 +107,7 @@ fn start(files: &[Read<'_>], library: usize) -> Vec<Mark>
     'files: while i < files.len() {
         out.push(if i == library {
             Mark::Open
-        } else if files[i].path.ends_with(&RT) {
+        } else if is_rt(files[i].path) {
             Mark::Left
         } else {
             Mark::Other
@@ -114,6 +115,12 @@ fn start(files: &[Read<'_>], library: usize) -> Vec<Mark>
         i += 1;
     }
     out
+}
+
+fn is_rt(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_rt path.now }
+{
+    path.starts_with(&SRC) && path.ends_with(&RT)
 }
 
 /// The first that is open.

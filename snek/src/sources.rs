@@ -25,13 +25,14 @@ pub const PRINTING: [&str; 5] = [
 /// The folders of a crate that Rattle sees.
 pub const PARTS: [&str; 4] = ["src", "specs", "lemmas", "proofs"];
 
-/// Files of a crate that its proof, its inputs and its MIR don't come from.
-const OTHERS: [&str; 5] = [
+/// Files of a crate that its proof, its inputs and its MIR don't come from, and where its MIR is.
+const OTHERS: [&str; 6] = [
     "api.json",
     "bugs.py",
     "snek.toml",
     "LICENSE",
     mir2llvm::AXIOMS,
+    "mir",
 ];
 
 /// A file in rattle/, by its path in the checkout.
@@ -68,11 +69,11 @@ pub struct Program<'a> {
 impl Program<'_> {
     /// Whether the MIR or the answers can change with this file.
     pub fn comes_from(&self, file: &Listed) -> bool {
-        let inside = file.path.strip_prefix("rattle/").unwrap_or(&file.path);
-        if inside == "cases.py" {
+        let inside = file.path.strip_prefix("rattle/");
+        if inside == Some("cases.py") {
             return !self.has_cases;
         }
-        if is_in(inside, &PRINTING) {
+        if inside.is_some_and(|it| is_in(it, &PRINTING)) {
             return true;
         }
         let Some((own, part)) = file.of.as_ref().filter(|it| self.chain.contains(&it.0)) else {
@@ -83,10 +84,7 @@ impl Program<'_> {
             let of_program = self.of_programs.get(own);
             return is_in(part, &PARTS) && !of_program.is_some_and(|it| it.contains(part));
         }
-        let is_other = OTHERS.contains(&part.as_str())
-            || [".md", ".c"].iter().any(|it| part.ends_with(it))
-            || is_in(part, &["mir"]);
-        !is_other
+        !is_in(part, &OTHERS) && ![".md", ".c"].iter().any(|it| part.ends_with(it))
     }
 }
 

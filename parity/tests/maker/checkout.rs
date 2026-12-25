@@ -44,17 +44,23 @@ fn read(folder: &Path, part: &str, files: &mut BTreeMap<String, Vec<u8>>) {
     }
 }
 
-/// A crate as it is in this checkout.
-fn crate_in(folder: &str) -> Crate {
+/// All files of the crate in this folder that Rattle sees, with their texts.
+pub fn files(folder: &str) -> BTreeMap<String, Vec<u8>> {
     let at = root().join("rattle").join(folder);
     let mut files = BTreeMap::new();
     for part in ["src", "specs", "lemmas", "proofs"] {
         read(&at, part, &mut files);
     }
+    files
+}
+
+/// A crate as it is in this checkout.
+fn crate_in(folder: &str) -> Crate {
+    let files = files(folder);
     let sources: BTreeMap<_, _> = files
         .iter()
         .filter(|it| it.0.starts_with("src/"))
-        .map(|it| (it.0.clone(), String::from_utf8_lossy(it.1).into_owned()))
+        .map(|it| (it.0.clone(), it.1.clone()))
         .collect();
     Crate {
         folder: format!("rattle/{folder}"),
@@ -63,8 +69,7 @@ fn crate_in(folder: &str) -> Crate {
             .map(|it| (it.0.clone(), Digest::of(it.1)))
             .collect(),
         below: Vec::new(),
-        // What tells is in the shell. Both are told the same.
-        is_foreign: sources.values().any(|it| it.contains("extern \"C\"")),
+        is_foreign: sources.values().any(|it| modules::declares_foreign(it)),
         of_program: modules::of_program(&sources),
     }
 }

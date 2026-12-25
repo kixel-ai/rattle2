@@ -7,12 +7,13 @@ use snek_maker::crates::Given;
 use snek_manifest::crates::name_of;
 use snek_plan::steps::MAIN_ROOT;
 
-pub const EXTERN: [u8; 6] = *b"extern";
+/// Rust's keyword for a function of another language. It is spelled out, since this very file would seem to declare one with the word.
+pub const EXTERN: [u8; 6] = [b'e', b'x', b't', b'e', b'r', b'n'];
 /// What comes after it for a function of Rattle's own.
 pub const OURS: [u8; 8] = *b"\"Rattle\"";
 
-/// Whether a source has an `extern` that isn't clearly Rattle's own. It may be in a comment, and then the crate only seems to rest on
-/// more than it does.
+/// Whether a source has that keyword where it isn't clearly for Rattle's own. It may be in a comment, and then the crate only seems to
+/// rest on more than it does.
 pub fn declares_foreign(text: &[u8]) -> bool
     ensures { result ≡ specs.declares_foreign text.now }
 {
@@ -29,7 +30,7 @@ pub fn declares_foreign(text: &[u8]) -> bool
     false
 }
 
-/// Whether what comes after `extern` can make it that of another language.
+/// Whether what comes after the keyword can make it that of another language.
 fn is_foreign(after: &[u8]) -> bool
     ensures { result ≡ specs.is_foreign after.now }
 {

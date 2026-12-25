@@ -1,0 +1,492 @@
+public_fn snek_reads::foreign::declares_foreign {
+    doc Whether a source has that keyword where it isn't clearly for Rattle's own. It may be in a comment, and then the crate only seems to
+    doc rest on more than it does.
+    total
+    parameter text "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_type snek_reads::foreign::Note {
+    doc What a run says of a step.
+    derive "Drop"
+    field "step" "Vec<u8>" public
+    field "text" "Vec<u8>" public
+    send
+    sync
+    drop "snek_reads::foreign::Note::impl-Drop::drop"
+}
+public_fn snek_reads::foreign::left_out {
+    doc What to say of these crates instead of proving them, if the last is a program that calls foreign code and doesn't say which. Its
+    doc proof would lack what it assumes.
+    total
+    parameter crates "&[Given]" "snek_maker::crates::Given"
+    parameter has_image "bool"
+    result "Option<Note>" "snek_reads::foreign::Note"
+    clause "ensures"
+}
+public_fn snek_reads::foreign::of_image {
+    doc Those of the files that Git lists which foreign code comes from, by the paths that its crate names.
+    total
+    lifetime "'a"
+    parameter files "&[&'a [u8]]"
+    parameter paths "&[&[u8]]"
+    result "Vec<&'a [u8]>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn snek_reads::foreign::missing {
+    doc Those of these paths where no such file is, without which there is no proof.
+    total
+    lifetime "'a"
+    parameter files "&[&[u8]]"
+    parameter paths "&[&'a [u8]]"
+    result "Vec<&'a [u8]>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn snek_reads::listing::paths {
+    doc Each path that Git printed once, in the order of its bytes.
+    total
+    lifetime "'a"
+    parameter printed "&'a [u8]"
+    result "Vec<&'a [u8]>" "alloc::vec::Vec"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn snek_reads::listing::is_at {
+    doc Whether the path is this one or below it.
+    total
+    parameter path "&[u8]"
+    parameter place "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_reads::listing::is_in {
+    doc Whether the path is one of these or below one.
+    total
+    parameter path "&[u8]"
+    parameter places "&[&[u8]]"
+    result "bool"
+    clause "ensures"
+}
+public_type snek_reads::listing::Listed {
+    doc A file of the checkout.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "path" "&'a [u8]" public
+    field "of" "Option<Part<'a>>" public
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_reads::listing::Part {
+    doc Where a file is in a crate.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "at" "usize" public
+    doc The crate, by its place in the manifest.
+    field "path" "&'a [u8]" public
+    doc The file's path in the crate's folder.
+    field "is_of_program" "bool" public
+    doc Whether only the crate's program has it, if the crate is a library too.
+    send
+    sync
+    implements "Clone"
+}
+public_fn snek_reads::listing::listed {
+    doc These files, each with the crate that it is a part of. One inside of another one's folder is no part of that.
+    total
+    lifetime "'a"
+    parameter paths "&[&'a [u8]]"
+    parameter crates "&[Crate<'_>]" "snek_manifest::crates::Crate"
+    result "Vec<Listed<'a>>" "alloc::vec::Vec" "snek_reads::listing::Listed"
+    clause "ensures"
+}
+public_type snek_reads::modules::Read {
+    doc A file of a crate as it was read, by its path in the crate's folder.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "path" "&'a [u8]" public
+    field "text" "&'a [u8]" public
+    doc What is in it. Only that of a file in `src/` tells anything.
+    field "digest" "[u8; 32]" public
+    doc The hash of that text.
+    send
+    sync
+    implements "Clone"
+}
+public_fn snek_reads::modules::given {
+    doc The crate in this folder with these files, which are all that Rattle may see of it. What it can use is for the manifest to say.
+    total
+    parameter folder "&[u8]"
+    parameter files "&[Read<'_>]" "snek_reads::modules::Read"
+    result "Given" "snek_maker::crates::Given"
+    clause "ensures"
+}
+public_type snek_reads::modules::Mark {
+    doc How far the search for what the library names has come with a file.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Left" unit
+    doc Nothing has named it yet.
+    variant "Open" unit
+    doc It is the library's, but it may name others that aren't marked so yet.
+    variant "Done" unit
+    doc It is the library's, and so is all that it names.
+    variant "Other" unit
+    doc It is no source.
+    send
+    sync
+    implements "Clone"
+}
+public_fn snek_reads::modules::of_program {
+    doc For each of these files whether only the program has it: whether nothing in the library names it, if the crate is both.
+    doc
+    doc It takes too few, as it goes by names alone. If it ever took one too many, the library wouldn't compile without it.
+    total
+    parameter files "&[Read<'_>]" "snek_reads::modules::Read"
+    result "Vec<bool>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn snek_reads::replay::replay {
+    doc Does all that the bytes say, up to the first thing that they don't say whole. A long text has 4 bytes for its length and any other 2,
+    doc the lowest first. Each is
+    doc
+    doc - 0 with a crate's folder and its files, each with its path, its long text and its hash, for the crate,
+    doc - 1 with crates, each with its folder, the paths of its files and whether it calls foreign code, and whether the last names an
+    doc   image, for what is said of them instead of proving them,
+    doc - 2 with a long text that Git printed and the paths that a crate names, for the files of its image and the paths without any,
+    doc - 3 with the root's long file, each crate's folder and long file, a long text that Git printed, and for some crates a file that only
+    doc   its program has, for the `sources.sha256` of each crate, as if a file's text were its path,
+    doc - or 4 with a long text, for whether it declares foreign code.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn snek_reads::replay::replayed {
+    doc A hash of what `replay` writes, for the interpreter, which only prints numbers.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_type snek_reads::sources::Only {
+    doc A file that only the program of the crate at this place of the manifest has, by its path in the crate's folder.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "at" "usize" public
+    field "path" "&'a [u8]" public
+    send
+    sync
+    implements "Clone"
+}
+public_fn snek_reads::sources::marked {
+    doc The same files, where those are only of a program that are among these.
+    total
+    lifetime "'a"
+    parameter files "&[Listed<'a>]" "snek_reads::listing::Listed"
+    parameter only "&[Only<'_>]" "snek_reads::sources::Only"
+    result "Vec<Listed<'a>>" "alloc::vec::Vec" "snek_reads::listing::Listed"
+    clause "ensures"
+}
+public_fn snek_reads::sources::comes_from {
+    doc Those of these files that the MIR or the answers of the program at this place of the manifest can change with.
+    total
+    lifetime "'a"
+    parameter files "&[Listed<'a>]" "snek_reads::listing::Listed"
+    parameter chain "&[usize]"
+    parameter own "usize"
+    result "Vec<Listed<'a>>" "alloc::vec::Vec" "snek_reads::listing::Listed"
+    clause "ensures"
+}
+public_fn snek_reads::sources::settings {
+    doc What the manifests say that decides the MIR and the answers of the crate at this place, and nothing of the rest. This is what is
+    doc kept of it.
+    total
+    parameter manifest "&Manifest<'_>" "snek_manifest::crates::Manifest"
+    parameter own "usize"
+    parameter kept "&Option<Kept<'_>>" "snek_maker::front::Kept"
+    result "[u8; 32]"
+    clause "ensures"
+    clause "ensures"
+}
+public_type snek_reads::sources::Hashed {
+    doc A file with its hash, by its path in the checkout.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "path" "&'a [u8]" public
+    field "digest" "[u8; 32]" public
+    send
+    sync
+    implements "Clone"
+}
+public_fn snek_reads::sources::text {
+    doc The text with these files that a program comes from.
+    total
+    parameter settings "&[u8; 32]"
+    parameter files "&[Hashed<'_>]" "snek_reads::sources::Hashed"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn snek_reads::words::is_letter {
+    doc Whether a name can have this byte. Any other ends one.
+    total
+    parameter byte "u8"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_reads::words::goes_on {
+    doc Whether a name that ends here would go on.
+    total
+    parameter text "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_reads::words::has_word {
+    doc Whether this is the word that the text starts with.
+    total
+    parameter text "&[u8]"
+    parameter word "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_reads::words::from_word {
+    doc The text from its first word on.
+    total
+    lifetime "'a"
+    parameter text "&'a [u8]"
+    result "&'a [u8]"
+    clause "ensures"
+}
+public_fn snek_reads::words::trimmed {
+    doc The text without the spaces that it starts with.
+    total
+    lifetime "'a"
+    parameter text "&'a [u8]"
+    result "&'a [u8]"
+    clause "ensures"
+}
+crate sha256
+crate snek_key
+crate snek_ledger
+crate snek_plan
+public_type snek_plan::crates::File {
+    doc A file of a crate, by its path in the crate's folder.
+    derive "Drop"
+    field "path" "Vec<u8>" public
+    field "digest" "[u8; 32]" public
+    field "is_of_program" "bool" public
+    doc Whether only the crate's program has it, if the crate is a library too.
+    send
+    sync
+    drop "snek_plan::crates::File::impl-Drop::drop"
+}
+crate snek_builds
+crate snek_toml
+crate snek_tables
+crate snek_file
+public_type snek_file::checks::Checked {
+    doc What the file of a crate says, all of which fits together.
+    lifetime "'a"
+    derive "Drop"
+    field "entry" "Entry<'a>" public
+    field "stand_ins" "Vec<&'a [u8]>" public
+    doc The crates that it has a stand-in for, which it has to use.
+    field "pins" "Vec<&'a [u8]>" public
+    doc The pins that it names, which the root's file has to have.
+    field "builds" "Vec<Build<'a>>" public
+    doc What it says of folders in parity/, its `[oracle]` first.
+    field "ported" "Vec<File<'a>>" public
+    doc The files that it ports.
+    send
+    sync
+    drop "snek_file::checks::Checked::impl-Drop::drop"
+}
+public_type snek_file::entry::Wanted {
+    doc What is printed of a program, and run in the interpreter.
+    lifetime "'a"
+    derive "Drop"
+    field "exports" "Vec<&'a [u8]>" public
+    doc What other languages can call. For C they are in the order of the text, where Rust's reader sorts them.
+    field "interpreted" "Vec<&'a [u8]>" public
+    field "shown" "Vec<&'a [u8]>" public
+    field "calls" "Option<&'a [u8]>" public
+    doc The function that calls each export and prints a line for each call.
+    send
+    sync
+    drop "snek_file::entry::Wanted::impl-Drop::drop"
+}
+public_type snek_file::entry::Rs {
+    doc What Rust is made of its MIR.
+    lifetime "'a"
+    derive "Drop"
+    field "package" "Option<&'a [u8]>" public
+    doc The name of its package, if that isn't its folder's.
+    field "wanted" "Wanted<'a>" public
+    send
+    sync
+    drop "snek_file::entry::Rs::impl-Drop::drop"
+}
+public_type snek_file::entry::Foreign {
+    doc The foreign code that a program is joined to, and what its proof takes as given of that.
+    lifetime "'a"
+    derive "Drop"
+    field "image" "&'a [u8]" public
+    doc The script that links the image, by its path in the checkout.
+    field "sources" "Vec<&'a [u8]>" public
+    doc The files and folders that the image comes from, by theirs.
+    field "axioms" "&'a [u8]" public
+    doc The list of axioms that the verdict may take, by its path in the crate's folder.
+    field "stack" "u64" public
+    doc How many bytes of stack that code can count on, under 4 GiB.
+    send
+    sync
+    drop "snek_file::entry::Foreign::impl-Drop::drop"
+}
+public_type snek_file::entry::Js {
+    doc What JavaScript can call, if that isn't what Rust can.
+    lifetime "'a"
+    derive "Drop"
+    field "exports" "Vec<&'a [u8]>" public
+    doc The names in `[js.exports]`. There are none beside `[rs]`, and none of a `Vec` either.
+    field "of_vec" "Vec<&'a [u8]>" public
+    doc The functions of a `Vec` in `[js.vec]`: those for any element, then those for `Copy` ones, and then the others.
+    field "calls" "Option<&'a [u8]>" public
+    doc The function that calls each of them and prints a line for each call.
+    send
+    sync
+    drop "snek_file::entry::Js::impl-Drop::drop"
+}
+public_type snek_file::entry::Entry {
+    doc What the file of a crate says, as far as others need it.
+    lifetime "'a"
+    derive "Drop"
+    field "deps" "Vec<&'a [u8]>" public
+    doc The crates that it uses, by their folders in rattle/.
+    field "rs" "Option<Rs<'a>>" public
+    field "c" "Option<Wanted<'a>>" public
+    doc The same for C, if LLVM makes a library of it.
+    field "js" "Option<Js<'a>>" public
+    doc If TypeScript is made of it, whether or not Rust is.
+    field "foreign" "Option<Foreign<'a>>" public
+    field "answers" "Option<&'a [u8]>" public
+    doc The file in its folder with what the original answers.
+    send
+    sync
+    drop "snek_file::entry::Entry::impl-Drop::drop"
+}
+public_type snek_file::root::Root {
+    doc The pinned Rattle, and where its releases and the crates' are.
+    lifetime "'a"
+    derive "Drop"
+    field "repository" "&'a [u8]" public
+    doc The repository on GitHub whose releases have the standard library and the MIR.
+    field "commit" "&'a [u8]" public
+    doc The commit of Rattle's source.
+    field "compiler" "&'a [u8]" public
+    doc The hash of the compiler that this commit builds, in 64 digits.
+    field "release" "&'a [u8]" public
+    doc The release with the proven standard library.
+    field "sha256" "&'a [u8]" public
+    doc The hash of that.
+    field "pins" "Vec<Pin<'a>>" public
+    doc What crates are ported from.
+    send
+    sync
+    drop "snek_file::root::Root::impl-Drop::drop"
+}
+public_type snek_file::root::Pin {
+    doc A commit of an upstream.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "upstream" "&'a [u8]" public
+    field "name" "&'a [u8]" public
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_file::sources::Build {
+    doc What a crate says that a folder in parity/ has to have before it builds.
+    lifetime "'a"
+    derive "Drop"
+    field "harness" "&'a [u8]" public
+    doc That folder.
+    field "checkout" "Option<&'a [u8]>" public
+    doc The pin whose commit it has, all of it.
+    field "ported" "Vec<&'a [u8]>" public
+    doc If it has none, the pins whose files it has that our crates port.
+    send
+    sync
+    drop "snek_file::sources::Build::impl-Drop::drop"
+}
+public_type snek_file::sources::File {
+    doc A file that a crate ports.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "pin" "&'a [u8]" public
+    doc The commit that it was ported from.
+    field "path" "&'a [u8]" public
+    doc Where it was there.
+    field "hash" "&'a [u8]" public
+    doc The hash that Git had for it.
+    send
+    sync
+    implements "Clone"
+}
+crate snek_manifest
+public_type snek_manifest::crates::Crate {
+    doc A crate, by its folder in rattle/.
+    lifetime "'a"
+    derive "Drop"
+    field "folder" "&'a [u8]" public
+    field "file" "Checked<'a>" public
+    send
+    sync
+    drop "snek_manifest::crates::Crate::impl-Drop::drop"
+}
+public_type snek_manifest::crates::Manifest {
+    doc All that the files say.
+    lifetime "'a"
+    derive "Drop"
+    field "root" "Root<'a>" public
+    field "crates" "Vec<Crate<'a>>" public
+    field "chains" "Vec<Vec<usize>>" public
+    doc For each crate those that it is proved with, each after those that it uses, so it is the last.
+    send
+    sync
+    drop "snek_manifest::crates::Manifest::impl-Drop::drop"
+}
+crate snek_maker
+public_type snek_maker::crates::Given {
+    doc A crate as it was read.
+    derive "Drop"
+    field "folder" "Vec<u8>" public
+    doc Where it is, for people.
+    field "files" "Vec<File>" public
+    doc All that Rattle may see, in any order.
+    field "below" "Vec<Vec<u8>>" public
+    doc The names of the crates that it can use, and of all that those use.
+    field "is_foreign" "bool" public
+    doc Whether it may declare functions of C or Rust, whose contracts nothing proves.
+    send
+    sync
+    drop "snek_maker::crates::Given::impl-Drop::drop"
+}
+public_type snek_maker::front::Kept {
+    doc What to print of a program, and to run in the interpreter.
+    lifetime "'a"
+    derive "Drop"
+    field "shown" "Vec<&'a [u8]>" public
+    field "exports" "Vec<&'a [u8]>" public
+    doc The names in `[c.exports]` or `[js.exports]` are sorted, whatever the file's order is, as `snek` in Rust has them.
+    field "interpreted" "Vec<&'a [u8]>" public
+    field "calls" "Option<&'a [u8]>" public
+    send
+    sync
+    drop "snek_maker::front::Kept::impl-Drop::drop"
+}

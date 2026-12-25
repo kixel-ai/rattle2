@@ -70,8 +70,11 @@ names code path = names_from false code path
 abbrev pub ends : Bytes → Bytes → Bool
 ends text word = is_same word (drop (length text - length word) text)
 
+abbrev pub is_rt : Bytes → Bool
+is_rt path = starts path SRC && ends path RT
+
 abbrev pub is_source : Read → Bool
-is_source it = ends it.path.now RT
+is_source it = is_rt it.path.now
 
 abbrev pub find_from : ℕ → List Read → Bytes → Option ℕ
 find_from _ [] _ = None

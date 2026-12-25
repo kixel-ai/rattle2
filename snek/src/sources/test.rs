@@ -55,7 +55,7 @@ fn a_program_that_calls_foreign_code_has_to_name_it() {
     let crates = [library.clone(), program.clone()];
     assert!(lacks_image(&crates, false));
     assert!(!lacks_image(&crates, true));
-    assert!(!lacks_image(&[program.clone()], false));
+    assert!(!lacks_image(core::slice::from_ref(&program), false));
     assert!(!lacks_image(&[program, library], false));
     assert!(!lacks_image(&[], false));
 }

@@ -75,11 +75,10 @@ modules-start-files-preserved known =
         way.value-is ∙ sym (ap (λ it. cond it Open (cond source Left Other)) same)
       | inr way ↦
         let isnt : eqb i library ≡ false = grind only way.if-i-library.is in
-        let ends : is_source way.element-files.value ≡ way.ends_with.result = grind_qf only way.ends_with.ensures.value in
-        let named : source ≡ way.ends_with.result = ap is_source (same_some one.1 way.element-files.is) ∙ ends in
-        way.value-is ∙ (elim way.if-ends_with.branch [
-          | inl more ↦ more.value-is ∙ sym (ap (λ it. cond it Left Other) (named ∙ more.if-ends_with.is))
-          | inr more ↦ more.value-is ∙ sym (ap (λ it. cond it Left Other) (named ∙ more.if-ends_with.is))
+        let named : source ≡ way.is_rt.result = ap is_source (same_some one.1 way.element-files.is) ∙ sym way.is_rt.ensures.value in
+        way.value-is ∙ (elim way.if-is_rt.branch [
+          | inl more ↦ more.value-is ∙ sym (ap (λ it. cond it Left Other) (named ∙ more.if-is_rt.is))
+          | inr more ↦ more.value-is ∙ sym (ap (λ it. cond it Left Other) (named ∙ more.if-is_rt.is))
         ]) ∙ sym (ap (λ it. cond it Open (cond source Left Other)) isnt)
     ] in
     let pushed : known.files.out ++ [ known.if-i-library.value ] ≡ known.borrow-push.new = sym known.push.ensures.value in

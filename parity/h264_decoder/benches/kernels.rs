@@ -17,7 +17,12 @@ enum By {
     /// The same with those that every CPU of this kind has.
     Plain,
     Kodecs(Set),
+    /// The set that kodecs picks here.
+    Picked(Set),
 }
+
+/// As its decoder picks: the first of these that the CPU runs.
+const BY_CHOICE: [Set; 4] = [Set::Asm, Set::Intrinsics, Set::Baseline, Set::Portable];
 
 #[derive(Clone, Copy)]
 struct Case {
@@ -39,6 +44,7 @@ impl fmt::Display for Case {
             By::Kodecs(Set::Baseline) => "baseline",
             By::Kodecs(Set::Intrinsics) => "intrinsics",
             By::Kodecs(Set::Asm) => "asm",
+            By::Picked(_) => "picked",
         };
         write!(f, "{}/{}/{by}", self.name, self.width)
     }
@@ -46,12 +52,9 @@ impl fmt::Display for Case {
 
 fn cases() -> Vec<Case> {
     let mut sides = vec![By::Port, By::Plain];
-    let sets = [Set::Portable, Set::Baseline, Set::Intrinsics, Set::Asm];
-    sides.extend(
-        sets.into_iter()
-            .filter(|&it| Motion::new(it).is_some())
-            .map(By::Kodecs),
-    );
+    let has = |it: &Set| Motion::new(*it).is_some();
+    sides.extend(BY_CHOICE.into_iter().filter(has).map(By::Kodecs));
+    sides.extend(BY_CHOICE.into_iter().find(has).map(By::Picked));
     let luma = [
         ("copy", [0, 0], false),
         ("across", [2, 0], false),
@@ -110,7 +113,7 @@ fn work(case: Case) -> Work {
         case,
         motion: match case.by {
             By::Port | By::Plain => None,
-            By::Kodecs(set) => Motion::new(set),
+            By::Kodecs(set) | By::Picked(set) => Motion::new(set),
         },
         picture: Picture::new(SIZE, SIZE, &samples),
         samples,
@@ -167,8 +170,12 @@ fn motion(work: &mut Work) -> u64 {
                 match motion {
                     None => {
                         let [across, down] = fraction;
-                        assert!(h264_mc_spike::chroma(cb, src[0], block, across, down, write));
-                        assert!(h264_mc_spike::chroma(cr, src[1], block, across, down, write));
+                        assert!(h264_mc_spike::chroma(
+                            cb, src[0], block, across, down, write
+                        ));
+                        assert!(h264_mc_spike::chroma(
+                            cr, src[1], block, across, down, write
+                        ));
                     }
                     Some(motion) => motion.chroma(
                         [cb, cr],

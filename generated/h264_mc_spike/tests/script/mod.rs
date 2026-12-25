@@ -29,9 +29,12 @@ impl Case {
         let size = |it: usize| (if is_chroma { 2 } else { 4 }) << (it % 3);
         let (width, height) = (size(at(1)), size(at(2)));
         let fractions = if is_chroma { 8 } else { 4 };
-        let mut state = bytes.iter().skip(9).fold(0x9e37_79b9_7f4a_7c15, |it, byte| {
-            (it ^ u64::from(*byte)).wrapping_mul(0x5851_f42d_4c95_7f2d)
-        });
+        let mut state = bytes
+            .iter()
+            .skip(9)
+            .fold(0x9e37_79b9_7f4a_7c15, |it, byte| {
+                (it ^ u64::from(*byte)).wrapping_mul(0x5851_f42d_4c95_7f2d)
+            });
         let kind = at(8) % 3;
         let mut sample = || {
             state = state

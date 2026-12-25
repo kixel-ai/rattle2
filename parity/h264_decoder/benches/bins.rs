@@ -101,12 +101,19 @@ macro_rules! steps {
 fn bins(work: &mut Work) -> u64 {
     if work.case.is_port {
         let mut engine = Engine::start(&work.data, 0).expect("an engine");
-        steps!(work, engine, {
-            engine = match engine.terminate() {
-                Terminated::Next(next) => next,
-                Terminated::End(at) => Engine::start(&work.data, at.div_ceil(8) as usize).expect("an engine"),
-            }
-        }, Context::new)
+        steps!(
+            work,
+            engine,
+            {
+                engine = match engine.terminate() {
+                    Terminated::Next(next) => next,
+                    Terminated::End(at) => {
+                        Engine::start(&work.data, at.div_ceil(8) as usize).expect("an engine")
+                    }
+                }
+            },
+            Context::new
+        )
     } else {
         let mut engine = Bins::start(&work.data, 0).expect("an engine");
         steps!(work, engine, {

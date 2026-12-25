@@ -10,7 +10,9 @@ publish = false
 [dependencies]
 h264_cabac_spike = { path = "../../generated/h264_cabac_spike" }
 h264_mc_spike = { path = "../../generated/h264_mc_spike", features = ["sets"] }
-kodecs-h264 = { path = "../../.tmp/h264_decoder/kodecs/kodecs-h264", features = ["internals"] }
+kodecs-h264 = { path = "../../.tmp/h264_decoder/kodecs/kodecs-h264", features = [
+  "internals",
+] }
 rand = "0.10.1"
 
 [dev-dependencies]

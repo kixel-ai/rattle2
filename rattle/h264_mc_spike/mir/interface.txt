@@ -1,4 +1,3 @@
-crate h264_mc_spike "x86_64-linux"
 public_impl h264_mc_spike::rows "Rows<W>" for "Whole" where
 public_impl h264_mc_spike::rows "Rows<W>" for "Across" where
 public_impl h264_mc_spike::rows "Rows<W>" for "Down<W>" where

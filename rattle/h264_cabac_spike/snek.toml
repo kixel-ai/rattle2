@@ -24,6 +24,7 @@ interpreted = ["h264_cabac_spike::cases::engine_cases"]
 [[rs.benches]]
 package = "parity/h264_decoder"
 name = "bins"
+pairs = [["*/port]", "*/kodecs]"]]
 
 # What it is a port of, and what compares the two.
 [oracle]

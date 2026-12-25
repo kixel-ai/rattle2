@@ -24,7 +24,8 @@ calls = "h264_mc_spike::recorded"
 [[rs.benches]]
 package = "parity/h264_decoder"
 name = "kernels"
-pairs = [["*/port]", "*/baseline]"], ["*/port]", "*/intrinsics]"]]
+# On x86-64, those are SSE2 beside SSE2, and AVX2 beside AVX2.
+pairs = [["*/plain]", "*/baseline]"], ["*/port]", "*/picked]"]]
 
 # What it has the numbers of, and what compares the two.
 [oracle]

@@ -17,7 +17,7 @@ Inside width src at stride = at + 5 * stride + width + 5 ≤ length src
 -- Both slices have this many rows of a block, with this many more rows and columns of the source.
 abbrev pub Fits : (width more : ℕ) (dst src : List ℕ) (dst_stride src_stride to from rows : ℕ) → Type 0
 Fits width more dst src dst_stride src_stride to from rows =
-    (rows ≤ 16) × (width ≤ dst_stride) × (dst_stride < 2 ^ 32) × (src_stride < 2 ^ 32)
+    (rows ≤ 16) × (width ≤ dst_stride) × (dst_stride < 2 ^ 31) × (src_stride < 2 ^ 31)
     × (to + (rows - 1) * dst_stride + width ≤ length dst)
     × (from + (rows + more - 1) * src_stride + width + more ≤ length src)
 

@@ -203,3 +203,9 @@ doorbell-variant | variant-swap | doorbell | interpreter | debug | left == right
 doorbell-precondition | subtraction | doorbell | interpreter | debug | unsafe precondition
 doorbell-bounds | bounds | doorbell | interpreter | asan | -buffer-overflow
 doorbell-race | race | doorbell | threads | tsan | data race
+cabac-order | order | h264_cabac_spike | interpreter | debug | unsafe precondition
+cabac-bounds | bounds | h264_cabac_spike | interpreter | asan | -buffer-overflow
+cabac-less | less | h264_cabac_spike | interpreter | debug | unsafe precondition
+mc-bounds | bounds | h264_mc_spike | interpreter | debug | left == right
+mc-lane-fold | lane-fold | h264_mc_spike | interpreter | debug | left == right
+mc-order | order | h264_mc_spike | interpreter | debug | left == right

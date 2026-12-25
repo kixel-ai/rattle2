@@ -39,9 +39,11 @@ fn input(rng: &mut StdRng) -> Vec<u8> {
         &[0, 1, 2, 3, 4, 5, 6, 7],
         &[7],
     ][rng.random_range(0..5)];
-    let steps =
-        (0..count).map(|_| kinds[rng.random_range(0..kinds.len())] | rng.random_range(0..32u8) << 3);
-    let mut bytes: Vec<u8> = std::iter::once(count).chain(steps.collect::<Vec<_>>()).collect();
+    let steps = (0..count)
+        .map(|_| kinds[rng.random_range(0..kinds.len())] | rng.random_range(0..32u8) << 3);
+    let mut bytes: Vec<u8> = std::iter::once(count)
+        .chain(steps.collect::<Vec<_>>())
+        .collect();
     bytes.extend((0..16).map(|_| rng.random::<u8>()));
     let size = [0, 1, 7, 8, 9, 40, 200][rng.random_range(0..7)];
     // The most that bypass bins can be, or the least, or neither.

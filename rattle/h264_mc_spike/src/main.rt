@@ -2,7 +2,6 @@
 //! `Simd`, for blocks of all sizes and fractions. `scalar.rt` has both one sample at a time, straight from the standard's
 //! equations, and the contracts leave no room for the two to differ. It is a spike: kodecs-h264 has the decoder around it.
 
-#![targets("x86_64-linux")]
 #![never_panics]
 #![total]
 
@@ -40,7 +39,7 @@ pub enum Write {
 }
 
 /// Whether the block's samples are all there, with this many more columns and rows of the source. No picture has rows
-/// 2^32 apart.
+/// 2^31 apart.
 #[inline(always)]
 fn fits(dst: &[u8], src: &[u8], block: &Block, more: u64) -> bool
     requires { more ≤ 6 }
@@ -49,7 +48,7 @@ fn fits(dst: &[u8], src: &[u8], block: &Block, more: u64) -> bool
 {
     let (width, height) = (block.width as u64, block.height as u64);
     let (dst_stride, src_stride, at) = (block.dst_stride as u64, block.src_stride as u64, block.at as u64);
-    if height == 0 || height > 16 || dst_stride < width || dst_stride >> 32 != 0 || src_stride >> 32 != 0 {
+    if height == 0 || height > 16 || dst_stride < width || dst_stride >> 31 != 0 || src_stride >> 31 != 0 {
         return false;
     }
     (height - 1) * dst_stride + width <= dst.len() as u64

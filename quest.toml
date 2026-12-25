@@ -148,7 +148,44 @@ paths = [
   "snek/**",
 ]
 after = ["mir"]
-run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
+# `plans` has those that it skips.
+run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek -- --skip ours::both_"
+
+# That what makes the plan in Rattle plans each crate here as `snek` does, in every mode. It hashes their files, so it runs after an edit
+# of any.
+[tests.plans]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "generated/build.rs",
+  "generated/lib.rs",
+  "mir2rs/**",
+  "parity/*",
+  "parity/*/Cargo.toml",
+  "parity/src/**",
+  "parity/tests/**",
+  "rattle-ir/**",
+  "rattle/**/lemmas/**",
+  "rattle/**/proofs/**",
+  "rattle/**/snek.toml",
+  "rattle/**/specs/**",
+  "rattle/**/src/**",
+  "rattle/snek_goals/mir/**",
+  "rattle/snek_ledger/mir/**",
+  "rattle/snek_maker/mir/**",
+  "rattle/snek_manifest/mir/**",
+  "rattle/snek_plan/mir/**",
+  "rattle/snek_schedule/mir/**",
+  "rattle/snek_toml/mir/**",
+  "rust-toolchain.toml",
+  "snek-ffi/*/Cargo.toml",
+  "snek.toml",
+  "snek/**",
+]
+after = ["mir"]
+run = "cargo test -p parity --test maker ours::both_"
 
 # That LLVM's objects of `mir2llvm` compute what Rattle's interpreter recorded, keep to their memory and every fact, that C
 # calls a library of `c_abi` as `clang` would and CPython one of `cpython_bytes`, that the runtime works here, that each target's library

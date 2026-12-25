@@ -29,7 +29,7 @@ Decided 2026-12-25:
 
 - [Replace text program.mir and interface.txt with typed .rpkg.zst bundles](/quest/m9/graduate/rpkg-artifact-format.md) - feeds typed resolved `TyTree`s cleanly into `ExportSchema` (can land in either order; `rattle-ir` keeps a clean loader boundary)
 - [Migrate mir2rs onto rattle-ir's shared middle-end](/quest/m13/mir2rs-on-rattle-ir.md) - completes 4-backend convergence once `m9/graduate` finishes
-- [Unify all planted-bug harnesses onto one in-process FaultScope in rattle-ir](/quest/m13/unified-fault-scope.md) - shares `rattle-ir` infrastructure
+- [Unify compiler and FFI fault injection onto one FaultScope and runner](/quest/m13/unified-fault-scope.md) - shares `rattle-ir` infrastructure
 - [Write the C functions of snek ffi in Rattle](/quest/m13/ffi-glue-c.md) - consumes `ExportSchema` without `mir2rs`
 
 ## Hosts

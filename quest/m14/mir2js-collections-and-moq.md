@@ -45,6 +45,20 @@ None of the seven uses these, so they stay refused by name. Counted on their MIR
 - Say for each crate whether it could replace `moq`'s JavaScript, and if not, what stands in the way.
 - The README says what is proven, which is Rattle's MIR alone, and what is tested: `mir2js`, its runtime and V8.
 
+**Decisions**
+
+- Decided 2026-12-25: ✅ pause remaining `mir2js` wrapper work and JS-only optimizations (such as splitting `moq_wire::read` for `#173`) behind [the `mir2wasmgc` spike](/quest/m14/mir2wasmgc-spike.md) and a maintainer web-backend pick — intentionally holding [`retire-moq-auth.md`](/quest/m14/retire-moq-auth.md) and [`delete-rust2.md`](/quest/m14/delete-rust2.md) briefly so `moq_auth` does not graduate on `mir2js` right before a potential web-backend switch (rejected: graduating `moq_auth` JS on `mir2js` first; running the spike without pausing `mir2js`; halting PR #272).
+
+## Waiting
+
+- Maintainer: after [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md) reports gzipped size, V8/JSC speed, and `Uint8Array` copy cost for `varint`, `comb`, `moq_auth` and `moq_wire` beside `mir2js`, pick the web backend before finishing `moq` JS wrappers or splitting `moq_wire::read` for [#173](https://github.com/kixel-ai/rattle2/issues/173)
+  - Switch web packaging to `mir2wasmgc` (Recommended) - if the spike materially cuts `moq_wire`/`moq_auth` bundle size and matches or beats `mir2js` across Node, Bun and Chromium without prohibitive `Uint8Array` copy overhead
+  - Keep `mir2js` for the web - if WasmGC regresses on JSC/Safari speed or `Uint8Array` copy overhead, then finish wrappers, `moq/js` parity, and `#173` on TypeScript (aided by [verified MIR optimization](/quest/m14/miropt/README.md))
+
+## Required
+
+- [Spike mir2wasmgc](/quest/m14/mir2wasmgc-spike.md) - supplies the measured WasmGC size, speed, and copy-cost comparison for the web-backend pick
+
 ## Closes
 
 - [moq_wire: one read and write for all messages can't be tree-shaken](https://github.com/kixel-ai/rattle2/issues/173)
@@ -52,6 +66,7 @@ None of the seven uses these, so they stay refused by name. Counted on their MIR
 ## Related
 
 - [Node and React Native](/quest/m13/ffi-node-and-react-native.md) - writes the shared `.d.ts`
+- [Verified MIR optimizer](/quest/m14/miropt/README.md) - shared verified inlining/DCE/SROA replacing JS-only MIR optimizations
 
 ## Hosts
 

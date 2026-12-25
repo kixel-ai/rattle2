@@ -3,6 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.moq_session.crate.given use
     announcing-announce_cases-given, announcing-impl-Side-read-given,
+    framing-frame_cases-given,
     session-impl-Session-advance-given,
     control-impl-Session-tell_connection-given,
     control-impl-Session-expire-given,
@@ -18,7 +19,7 @@ from Rattle.moq_session.crate.given use
     life-impl-Ledger-clear-given,
     life-decide-given,
     life-life_cases-given,
-    hear-impl-Session-recv_message-given, hear-impl-Session-release-given, hear-impl-Session-retune-given, hear-impl-Session-withdraw-given,
+    hear-impl-Session-open_groups-given, hear-impl-Session-recv_message-given, hear-impl-Session-release-given, hear-impl-Session-retune-given, hear-impl-Session-withdraw-given,
     session-impl-Session-close-given, session-impl-Session-conclude_one-given,
     session-impl-Session-evicted-given, session-impl-Session-is_quiet-given,
     naming-number-given, naming-impl-Scene-agree-given, naming-impl-Scene-read-given, naming-impl-Scene-read_one-given,
@@ -33,6 +34,9 @@ from RattleGenerated.Prelude use Some, length, ◌-◌, ◌≡◌, ◌≤◌
 -- A bound on how many there are says nothing of what they are.
 pub track_ledger-table-Table-is_parametric {𝓁} : track_ledger-table-Table-is_parametric-goal {𝓁}
 track_ledger-table-Table-is_parametric = grind length-map
+
+abbrev pub hear-impl-Session-open_groups {𝓁} : hear-impl-Session-open_groups-given {𝓁, _}
+hear-impl-Session-open_groups = record { streams = λ _. 0 ≤ 0; }
 
 abbrev pub hear-impl-Session-release {𝓁} : hear-impl-Session-release-given {𝓁, _}
 hear-impl-Session-release = record { streams = λ now. Whole now.self.old; }
@@ -208,6 +212,13 @@ naming-list_cases = record {
   steps = λ _. 0 ≤ 0;
   steps-measure = λ now. now.left;
   fresh = λ _. 0 ≤ 0;
+}
+
+abbrev pub framing-frame_cases {𝓁} : framing-frame_cases-given {𝓁, _}
+framing-frame_cases = record {
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. now.left;
+  seconds = λ _. 0 ≤ 0;
 }
 
 abbrev pub feeding-impl-Scene-write {𝓁} : feeding-impl-Scene-write-given {𝓁, _}

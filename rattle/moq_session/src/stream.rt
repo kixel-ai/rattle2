@@ -2,6 +2,7 @@
 
 use session_tracks::group_in::GroupIn;
 use session_tracks::group_out::GroupOut;
+use session_tracks::lite::Lite;
 use session_tracks::publish::Publication;
 use session_tracks::subscribe::{Outcome, Subscription};
 use moq_coding::Path;
@@ -15,7 +16,7 @@ use session_parts::pipe::{Pipe, Silent};
 use session_datagrams::serve::Serving;
 use session_datagrams::take::Taking;
 use session_lists::{Hearing, Listing};
-use lite_parts::talk::{Answers, Frames, Once};
+use lite_parts::talk::{Answers, Once};
 use session_streams::stream::{self as streams, Role as _};
 use track_ledger::table::Id;
 
@@ -51,7 +52,7 @@ pub enum Role {
     Publication(Publication, Held),
     Subscription(Subscription),
     /// The peer may only have what it sends with this.
-    GroupOut(GroupOut<Frames>, Option<Permit>),
+    GroupOut(GroupOut<Lite>, Option<Permit>),
     /// The peer will say GROUP.
     Group,
     GroupIn(GroupIn),

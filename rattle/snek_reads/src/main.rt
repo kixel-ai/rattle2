@@ -1,0 +1,16 @@
+//! The same as a program, since Rattle gives only a program the MIR that `mir2rs` translates to `generated/snek_reads`. `lib.rt` is the
+//! same crate for others. Nothing ships it: [`replay`] is how it is compared with `snek`.
+
+#![total]
+
+pub mod foreign;
+pub mod listing;
+pub mod modules;
+pub mod replay;
+pub mod sources;
+pub mod words;
+
+/// Reaches all of it, since a verdict keeps only what `main` uses.
+fn main() -> u8 {
+    if replay::replay(&[]).is_empty() && replay::replayed(&[1, 2, 3]) != 0 { 0 } else { 1 }
+}

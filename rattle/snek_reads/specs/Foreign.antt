@@ -1,0 +1,60 @@
+-- What a crate says of code that isn't Rattle's.
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.snek_maker.types use crates-Given as Given
+from Rattle.snek_manifest.specs.Crates use name_of
+from Rattle.snek_plan.types use crates-File as File, steps-MAIN_ROOT as MAIN
+from Rattle.snek_ledger.specs.Commands use is_same
+from Rattle.snek_reads.specs.Listing use is_at, is_in
+from Rattle.snek_reads.specs.Words use goes_on, starts, trimmed
+from Rattle.snek_reads.types use foreign-EXTERN as EXTERN, foreign-LACKS_IMAGE as LACKS_IMAGE, foreign-Note as Note, foreign-OURS as OURS
+from Rattle.snek_tables.specs.Keys use Bytes
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from native.List use drop, get_elem?, length
+from std.Bool use Bool, cond, false, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- Whether what comes after `extern` can make it that of another language.
+abbrev pub is_foreign : Bytes → Bool
+is_foreign after = not (goes_on after) && not (starts (trimmed after) OURS)
+
+-- Whether the text starts with such an `extern`.
+abbrev pub is_here : Bytes → Bool
+is_here text = starts text EXTERN && is_foreign (drop (length EXTERN) text)
+
+abbrev pub declares_foreign : Bytes → Bool
+declares_foreign [] = false
+declares_foreign (first ∷ rest) = is_here (first ∷ rest) || declares_foreign rest
+
+abbrev pub has_file : List File → Bytes → Bool
+has_file [] _ = false
+has_file (first ∷ rest) path = is_same first.path path || has_file rest path
+
+abbrev pub calls_foreign : List Given → Bool
+calls_foreign [] = false
+calls_foreign (first ∷ rest) = first.is_foreign || calls_foreign rest
+
+abbrev pub note : Given → Note
+note it = record { step = name_of it.folder; text = LACKS_IMAGE }
+
+abbrev pub lacks_image : Given → List Given → Bool → Bool
+lacks_image last crates has_image = not has_image && has_file last.files MAIN && calls_foreign crates
+
+abbrev pub if_lacks : Option Given → List Given → Bool → Option Note
+if_lacks None _ _ = None
+if_lacks (Some last) crates has_image = cond (lacks_image last crates has_image) (Some (note last)) None
+
+abbrev pub left_out : List Given → Bool → Option Note
+left_out crates has_image = if_lacks (get_elem? crates (length crates - 1)) crates has_image
+
+abbrev pub of_image : List (RefValue Bytes) → List (RefValue Bytes) → List (RefValue Bytes)
+of_image [] _ = []
+of_image (first ∷ rest) paths = cond (is_in first.now paths) [ first ] [] ++ of_image rest paths
+
+abbrev pub has_any : List (RefValue Bytes) → Bytes → Bool
+has_any [] _ = false
+has_any (first ∷ rest) path = is_at first.now path || has_any rest path
+
+abbrev pub missing : List (RefValue Bytes) → List (RefValue Bytes) → List (RefValue Bytes)
+missing _ [] = []
+missing files (first ∷ rest) = cond (has_any files first.now) [] [ first ] ++ missing files rest

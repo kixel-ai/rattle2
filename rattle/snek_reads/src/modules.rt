@@ -1,0 +1,205 @@
+//! Which files of a crate only its program has, when it is a library too, and what a crate is.
+
+use crate::foreign::declares_foreign;
+use crate::words::{from_word, goes_on, has_word, is_letter};
+use snek_key::request::Digest;
+use snek_ledger::ledger::copy;
+use snek_maker::crates::Given;
+use snek_manifest::crates::name_of;
+use snek_plan::crates::{File, SRC};
+use snek_plan::steps::{LIB_ROOT, MAIN_ROOT};
+
+/// A file of a crate as it was read, by its path in the crate's folder.
+#[derive(Clone, Copy)]
+pub struct Read<'a> {
+    pub path: &'a [u8],
+    pub text: &'a [u8],
+    /// The hash of that text.
+    pub digest: Digest,
+}
+
+pub const MOD: [u8; 3] = *b"mod";
+/// What the name of a source ends in.
+pub const RT: [u8; 3] = *b".rt";
+pub const SLASH: u8 = b'/';
+pub const NEWLINE: u8 = b'\n';
+
+/// The crate in this folder with these files, which are all that Rattle may see of it. What it can use is for the manifest to say.
+pub fn given(folder: &[u8], files: &[Read<'_>]) -> Given
+{
+    let marks = of_program(files);
+    let mut out = Vec::new();
+    let mut is_foreign = false;
+    'files: for i in 0..files.len() {
+        let it = &files[i];
+        let is_of_program = i < marks.len() && marks[i];
+        out.push(File { path: copy(it.path), digest: it.digest, is_of_program });
+        if it.path.starts_with(&SRC) && declares_foreign(it.text) {
+            is_foreign = true;
+        }
+    }
+    Given { folder: copy(folder), files: out, below: Vec::new(), is_foreign }
+}
+
+/// How far the search for what the library names has come with a file.
+#[derive(Clone, Copy)]
+pub enum Mark {
+    /// Nothing has named it yet.
+    Left,
+    /// It is the library's, but it may name others that aren't marked so yet.
+    Open,
+    /// It is the library's, and so is all that it names.
+    Done,
+    /// It is no source.
+    Other,
+}
+
+/// For each of these files whether only the program has it: whether nothing in the library names it, if the crate is both.
+///
+/// It takes too few, as it goes by names alone. If it ever took one too many, the library wouldn't compile without it.
+pub fn of_program(files: &[Read<'_>]) -> Vec<bool>
+{
+    let library = match (find(files, &LIB_ROOT), find(files, &MAIN_ROOT)) {
+        (Some(it), Some(_)) => it,
+        _ => return no_marks(files.len()),
+    };
+    let mut marks = start(files, library);
+    'open: while let Some(at) = open(&marks) {
+        marks[at] = Mark::Done;
+        follow(files, &code(files[at].text), &mut marks);
+    }
+    lefts(&marks)
+}
+
+fn find(files: &[Read<'_>], path: &[u8]) -> Option<usize>
+{
+    let mut i = 0;
+    'files: while i < files.len() {
+        if files[i].path == path {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn no_marks(count: usize) -> Vec<bool>
+{
+    let mut out = Vec::new();
+    'files: for _ in 0..count {
+        out.push(false);
+    }
+    out
+}
+
+/// Only the root is open.
+fn start(files: &[Read<'_>], library: usize) -> Vec<Mark>
+{
+    let mut out = Vec::new();
+    'files: for i in 0..files.len() {
+        out.push(if i == library {
+            Mark::Open
+        } else if files[i].path.ends_with(&RT) {
+            Mark::Left
+        } else {
+            Mark::Other
+        });
+    }
+    out
+}
+
+/// The first that is open.
+fn open(marks: &[Mark]) -> Option<usize>
+{
+    let mut i = 0;
+    'marks: while i < marks.len() {
+        if let Mark::Open = marks[i] {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn lefts(marks: &[Mark]) -> Vec<bool>
+{
+    let mut out = Vec::new();
+    'marks: for &it in marks {
+        out.push(if let Mark::Left = it { true } else { false });
+    }
+    out
+}
+
+/// Opens those that this code names, if nothing did before.
+fn follow(files: &[Read<'_>], code: &[u8], marks: &mut [Mark])
+{
+    let mut i = 0;
+    'files: while i < files.len() && i < marks.len() {
+        if let Mark::Left = marks[i] {
+            if names(code, files[i].path) {
+                marks[i] = Mark::Open;
+            }
+        }
+        i += 1;
+    }
+}
+
+/// A text without its comments, which can name any file.
+fn code(text: &[u8]) -> Vec<u8>
+{
+    let mut out = Vec::new();
+    let mut is_comment = false;
+    let mut i = 0;
+    'bytes: while i < text.len() {
+        let it = text[i];
+        if it == NEWLINE {
+            is_comment = false;
+        } else if it == SLASH && i + 1 < text.len() && text[i + 1] == SLASH {
+            is_comment = true;
+        }
+        if !is_comment {
+            out.push(it);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Whether this code names the file at this path: as a module, or by the file's name as `#[path]` and `include!` do.
+fn names(code: &[u8], path: &[u8]) -> bool
+{
+    let file = name_of(path);
+    let module = module_of(path);
+    let mut is_inside = false;
+    let mut i = 0;
+    'bytes: while i < code.len() {
+        let rest = &code[i..];
+        if rest.starts_with(file) || !is_inside && declares(rest, module) {
+            return true;
+        }
+        is_inside = is_letter(code[i]);
+        i += 1;
+    }
+    false
+}
+
+/// Whether the text starts with `mod` and this name.
+fn declares(text: &[u8], module: &[u8]) -> bool
+{
+    if !has_word(text, &MOD) {
+        return false;
+    }
+    let after = from_word(&text[MOD.len()..]);
+    goes_on(after) && has_word(after, module)
+}
+
+/// What `mod` calls the source at this path: its name without `.rt`, or that of its folder if it is a `mod.rt`.
+fn module_of<'a>(path: &'a [u8]) -> &'a [u8]
+{
+    let file = name_of(path);
+    let module = if file.len() >= RT.len() { &file[..file.len() - RT.len()] } else { file };
+    if module != &MOD {
+        return module;
+    }
+    if path.len() > file.len() { name_of(&path[..path.len() - file.len() - 1]) } else { b"" }
+}

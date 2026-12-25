@@ -1,0 +1,202 @@
+//! Reads what a shell would have read, and writes what is made of it: how `snek` in Rust is compared with this.
+//!
+//! No contract says that the bytes are read right. Only that comparison does.
+
+use crate::foreign::{declares_foreign, left_out, missing, of_image};
+use crate::listing::{Listed, Part, listed, paths};
+use crate::modules::{Read, given};
+use crate::sources::{Hashed, comes_from, settings, text};
+use sha256::sha256;
+use snek_file::checks::crate_of;
+use snek_file::root::root_of;
+use snek_key::request::Digest;
+use snek_ledger::replay::{Reader, hashed};
+use snek_maker::crates::Given;
+use snek_maker::front::asked;
+use snek_manifest::crates::{Crate, Manifest, manifest};
+use snek_plan::crates::File;
+
+/// Does all that the bytes say, up to the first thing that they don't say whole. A long text has 4 bytes for its length and any other 2,
+/// the lowest first. Each is
+///
+/// - 0 with a crate's folder and its files, each with its path, its long text and its hash, for the crate,
+/// - 1 with crates, each with its folder, the paths of its files and whether it calls foreign code, and whether the last names an
+///   image, for what is said of them instead of proving them,
+/// - 2 with a long text that Git printed and the paths that a crate names, for the files of its image and the paths without any,
+/// - 3 with the root's long file, each crate's folder and long file, a long text that Git printed, and for some crates a file that only
+///   its program has, for the `sources.sha256` of each crate, as if a file's text were its path,
+/// - or 4 with a long text, for whether it declares foreign code.
+pub fn replay(bytes: &[u8]) -> Vec<u8> {
+    let mut reader = Reader { bytes, at: 0 };
+    let mut out = Vec::new();
+    // Each takes a byte at least.
+    'events: for _ in 0..bytes.len() {
+        if one(&mut reader, &mut out).is_none() {
+            return out;
+        }
+    }
+    out
+}
+
+/// A hash of what `replay` writes, for the interpreter, which only prints numbers.
+pub fn replayed(bytes: &[u8]) -> u64 {
+    hashed(&replay(bytes))
+}
+
+fn one(reader: &mut Reader<'_>, out: &mut Vec<u8>) -> Option<()> {
+    match reader.byte()? {
+        0 => {
+            let folder = reader.text()?;
+            let files = files(reader)?;
+            let mut read = Vec::new();
+            'files: for it in &files {
+                read.push(Read { path: &it.0, text: &it.1, digest: it.2 });
+            }
+            writes(&given(&folder, &read), out);
+        }
+        1 => {
+            let crates = crates(reader)?;
+            match left_out(&crates, reader.flag()?) {
+                Some(it) => {
+                    out.push(1);
+                    short(&it.step, out);
+                    short(&it.text, out);
+                }
+                None => out.push(0),
+            }
+        }
+        2 => {
+            let printed = long(reader)?;
+            let named = reader.texts()?;
+            let mut places: Vec<&[u8]> = Vec::new();
+            'places: for it in &named {
+                places.push(it);
+            }
+            let files = paths(&printed);
+            shorts(&of_image(&files, &places), out);
+            shorts(&missing(&files, &places), out);
+        }
+        3 => sources(reader, out)?,
+        _ => out.push(declares_foreign(&long(reader)?) as u8),
+    }
+    Some(())
+}
+
+fn long(reader: &mut Reader<'_>) -> Option<Vec<u8>> {
+    let low = reader.number()?;
+    let count = low + reader.number()? * 65536;
+    let end = reader.at.checked_add(count)?;
+    if end > reader.bytes.len() {
+        return None;
+    }
+    let mut out = Vec::new();
+    out.extend_from_copies(&reader.bytes[reader.at..end]);
+    reader.at = end;
+    Some(out)
+}
+
+fn files(reader: &mut Reader<'_>) -> Option<Vec<(Vec<u8>, Vec<u8>, Digest)>> {
+    let count = reader.number()?;
+    let mut out = Vec::new();
+    'files: for _ in 0..count {
+        out.push((reader.text()?, long(reader)?, reader.digest()?));
+    }
+    Some(out)
+}
+
+fn crates(reader: &mut Reader<'_>) -> Option<Vec<Given>> {
+    let count = reader.number()?;
+    let mut out = Vec::new();
+    'crates: for _ in 0..count {
+        let folder = reader.text()?;
+        let mut files = Vec::new();
+        'files: for path in reader.texts()? {
+            files.push(File { path, digest: [0; 32], is_of_program: false });
+        }
+        out.push(Given { folder, files, below: Vec::new(), is_foreign: reader.flag()? });
+    }
+    Some(out)
+}
+
+fn writes(it: &Given, out: &mut Vec<u8>) {
+    short(&it.folder, out);
+    out.push(it.is_foreign as u8);
+    number(it.files.len(), out);
+    'files: for file in &it.files {
+        short(&file.path, out);
+        out.extend_from_copies(&file.digest);
+        out.push(file.is_of_program as u8);
+    }
+    number(it.below.len(), out);
+}
+
+fn sources(reader: &mut Reader<'_>, out: &mut Vec<u8>) -> Option<()> {
+    let root = long(reader)?;
+    let count = reader.number()?;
+    let mut entries = Vec::new();
+    'entries: for _ in 0..count {
+        entries.push((reader.text()?, long(reader)?));
+    }
+    let printed = long(reader)?;
+    let mut of_programs = Vec::new();
+    'of_programs: for _ in 0..reader.number()? {
+        of_programs.push((reader.number()?, reader.text()?));
+    }
+    let Some(manifest) = read(&root, &entries) else {
+        out.push(0);
+        return Some(());
+    };
+    out.push(1);
+    let mut files = listed(&paths(&printed), &manifest.crates);
+    mark(&mut files, &of_programs);
+    'crates: for own in 0..manifest.chains.len() {
+        let Some(it) = asked(&manifest, own) else {
+            return None;
+        };
+        let mut found = Vec::new();
+        'files: for it in comes_from(&files, &manifest.chains[own], own) {
+            found.push(Hashed { path: it.path, digest: sha256(snek_ledger::ledger::copy(it.path)) });
+        }
+        out.extend_from_copies(&text(&settings(&manifest, own, &it.kept), &found));
+        out.push(0);
+    }
+    Some(())
+}
+
+fn read<'a>(root: &'a [u8], entries: &'a [(Vec<u8>, Vec<u8>)]) -> Option<Manifest<'a>> {
+    let mut crates = Vec::new();
+    'crates: for it in entries {
+        crates.push(Crate { folder: &it.0, file: crate_of(&it.1).ok()? });
+    }
+    manifest(root_of(root).ok()?, crates).ok()
+}
+
+/// Says of these files that only their crates' programs have them, as `given` finds.
+fn mark(files: &mut [Listed<'_>], of_programs: &[(usize, Vec<u8>)]) {
+    'files: for i in 0..files.len() {
+        if let Some(part) = files[i].of {
+            'marks: for it in of_programs {
+                if it.0 == part.at && it.1.as_slice() == part.path {
+                    files[i].of = Some(Part { is_of_program: true, ..part });
+                }
+            }
+        }
+    }
+}
+
+fn shorts(them: &[&[u8]], out: &mut Vec<u8>) {
+    number(them.len(), out);
+    'texts: for &it in them {
+        short(it, out);
+    }
+}
+
+fn short(it: &[u8], out: &mut Vec<u8>) {
+    number(it.len(), out);
+    out.extend_from_copies(it);
+}
+
+fn number(it: usize, out: &mut Vec<u8>) {
+    out.push((it % 256) as u8);
+    out.push((it / 256 % 256) as u8);
+}

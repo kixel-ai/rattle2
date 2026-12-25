@@ -1,0 +1,121 @@
+//! What a crate says of code that isn't Rattle's.
+
+use crate::listing::{is_at, is_in};
+use crate::words::{goes_on, trimmed};
+use snek_ledger::ledger::copy;
+use snek_maker::crates::Given;
+use snek_manifest::crates::name_of;
+use snek_plan::steps::MAIN_ROOT;
+
+pub const EXTERN: [u8; 6] = *b"extern";
+/// What comes after it for a function of Rattle's own.
+pub const OURS: [u8; 8] = *b"\"Rattle\"";
+
+/// Whether a source has an `extern` that isn't clearly Rattle's own. It may be in a comment, and then the crate only seems to rest on
+/// more than it does.
+pub fn declares_foreign(text: &[u8]) -> bool
+    ensures { result ≡ specs.declares_foreign text.now }
+{
+    let mut i = 0;
+    'bytes: while i < text.len() {
+        let rest = &text[i..];
+        if rest.starts_with(&EXTERN) {
+            if is_foreign(&rest[EXTERN.len()..]) {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether what comes after `extern` can make it that of another language.
+fn is_foreign(after: &[u8]) -> bool
+    ensures { result ≡ specs.is_foreign after.now }
+{
+    if goes_on(after) { false } else { !trimmed(after).starts_with(&OURS) }
+}
+
+/// What a run says of a step.
+#[derive(Drop)]
+pub struct Note {
+    pub step: Vec<u8>,
+    pub text: Vec<u8>,
+}
+
+pub const LACKS_IMAGE: [u8; 70] = *b"not proved: it calls foreign code, and its snek.toml has no [foreign]\n";
+
+/// What to say of these crates instead of proving them, if the last is a program that calls foreign code and doesn't say which. Its
+/// proof would lack what it assumes.
+pub fn left_out(crates: &[Given], has_image: bool) -> Option<Note>
+    ensures { result ≡ specs.left_out crates.now has_image }
+{
+    if crates.is_empty() {
+        return None;
+    }
+    let last = &crates[crates.len() - 1];
+    if !has_image && has_main(last) && calls_foreign(crates) {
+        Some(Note { step: copy(name_of(&last.folder)), text: copy(&LACKS_IMAGE) })
+    } else {
+        None
+    }
+}
+
+fn has_main(it: &Given) -> bool
+    ensures { result ≡ specs.has_file it.now.files specs.MAIN }
+{
+    'files: for file in &it.files {
+        if file.path.as_slice() == &MAIN_ROOT {
+            return true;
+        }
+    }
+    false
+}
+
+fn calls_foreign(crates: &[Given]) -> bool
+    ensures { result ≡ specs.calls_foreign crates.now }
+{
+    'crates: for it in crates {
+        if it.is_foreign {
+            return true;
+        }
+    }
+    false
+}
+
+/// Those of the files that Git lists which foreign code comes from, by the paths that its crate names.
+pub fn of_image<'a>(files: &[&'a [u8]], paths: &[&[u8]]) -> Vec<&'a [u8]>
+    ensures { result ≡ specs.of_image files.now paths.now }
+{
+    let mut out = Vec::new();
+    'files: for &file in files {
+        if is_in(file, paths) {
+            out.push(file);
+        }
+    }
+    out
+}
+
+/// Those of these paths where no such file is, without which there is no proof.
+pub fn missing<'a>(files: &[&[u8]], paths: &[&'a [u8]]) -> Vec<&'a [u8]>
+    ensures { result ≡ specs.missing files.now paths.now }
+{
+    let mut out = Vec::new();
+    'paths: for &path in paths {
+        if !has_any(files, path) {
+            out.push(path);
+        }
+    }
+    out
+}
+
+fn has_any(files: &[&[u8]], path: &[u8]) -> bool
+    ensures { result ≡ specs.has_any files.now path.now }
+{
+    'files: for &file in files {
+        if is_at(file, path) {
+            return true;
+        }
+    }
+    false
+}

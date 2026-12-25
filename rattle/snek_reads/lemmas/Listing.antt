@@ -1,0 +1,151 @@
+-- What the paths that Git prints become, and that each file has one crate.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use text_total, total_on
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_cmp
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, IsSorted, IsTotalOrder, Less, Ordering, list_cmp, nat_cmp
+from Rattle.snek_ledger.specs.Commands use is_same
+from Rattle.snek_manifest.types use crates-Crate as Crate
+from Rattle.snek_plan.specs.Lemmas.Texts use same_text
+from Rattle.snek_reads.specs.Lemmas.Words use same_itself
+from Rattle.snek_reads.specs.Listing use AreListed, Has, IsPartOf, IsRising, Ref, is_last, once, once_after, ref
+from Rattle.snek_reads.types use listing-Listed as Listed, listing-Part as Part, listing-SLASH as SLASH
+from Rattle.snek_tables.specs.Keys use Bytes
+from RattleGenerated.Prelude use None, Option, Some, ⊤
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true
+use std.List.Permᴰ as Permᴰ
+from std.List use List, Permᴰ, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The longest folder among the first so many that this path in rattle/ is in.
+abbrev pub IsBest : List Crate → ℕ → Bytes → Option Part → ℕ → Type 0
+IsBest crates count inside None _ =
+    (at : ℕ) (it : Crate) (rest : Bytes) → at < count → get_elem? crates at ≡ Some it → ¬ (inside ≡ it.folder.now ++ SLASH ∷ rest)
+IsBest crates count inside (Some part) longest =
+    (it : Crate) × (get_elem? crates part.at ≡ Some it) × (inside ≡ it.folder.now ++ SLASH ∷ part.path.now) × (part.is_of_program ≡ false)
+      × (longest ≡ length it.folder.now)
+      × ((at : ℕ) (other : Crate) (rest : Bytes) → at < count → get_elem? crates at ≡ Some other → inside ≡ other.folder.now ++ SLASH ∷ rest
+          → length other.folder.now ≤ length it.folder.now)
+
+-- ---- Paths, each once and in order
+
+abbrev pub by_bytes : Ref → Ref → Ordering
+by_bytes one other = list_cmp nat_cmp one.now other.now
+
+by_bytes_total : IsTotalOrder by_bytes
+by_bytes_total = total_on (λ (it : Ref). it.now) text_total
+
+pub moved : {one other : List Ref} (it : Ref) → Permᴰ one other → Has it one → Has it other
+moved _ Permᴰ.nil (_, never) = absurd (grind only never)
+moved _ (Permᴰ.cons is _) (zero, here) = (zero, ap Some (sym is) ∙ here)
+moved it (Permᴰ.cons _ moves) (suc i, there) = let (j, is) = moved it moves (i, there) in (suc j, is)
+moved _ (Permᴰ.swap one _) (zero, here) = (1, ap Some (sym one) ∙ here)
+moved _ (Permᴰ.swap _ two) (suc zero, here) = (0, ap Some (sym two) ∙ here)
+moved _ (Permᴰ.swap _ _) (suc (suc i), there) = (suc (suc i), there)
+moved it (Permᴰ.trans one two) has = moved it two (moved it one has)
+
+-- All that are left were there.
+pub once_were : (last : Option Ref) (all : List Ref) (it : Ref) → Has it (once_after last all) → Has it all
+once_were _ [] _ has = has
+once_were last (first ∷ rest) it has = by (is_last last first) (once_were last rest it) (once_were (Some first) rest it) has
+  where
+    by : (is : Bool) → (Has it (once_after last rest) → Has it rest) → (Has it (once_after (Some first) rest) → Has it rest)
+        → Has it (cond is (once_after last rest) (first ∷ once_after (Some first) rest)) → Has it (first ∷ rest)
+    by true same _ has = let (i, is) = same has in (suc i, is)
+    by false _ _ (zero, here) = (zero, here)
+    by false _ next (suc i, there) = let (j, is) = next (i, there) in (suc j, is)
+
+same_last : (last : Option Ref) (first : Ref) → is_last last first ≡ true → last ≡ Some first
+same_last None _ never = absurd (grind only never)
+same_last (Some last) first is = ap (λ it. Some (ref it)) (same_text last.now first.now is)
+
+-- And each is still there, or is the last before them.
+pub once_all : (last : Option Ref) (all : List Ref) (it : Ref) → Has it all → (last ≡ Some it) ⊎ Has it (once_after last all)
+once_all _ [] _ has = inr has
+once_all last (first ∷ rest) it has = by (is_last last first) refl (once_all last rest it) (once_all (Some first) rest it) has
+  where
+    Left : Bool → Type 0
+    Left is = (last ≡ Some it) ⊎ Has it (cond is (once_after last rest) (first ∷ once_after (Some first) rest))
+    by : (is : Bool) → is_last last first ≡ is → (Has it rest → (last ≡ Some it) ⊎ Has it (once_after last rest))
+        → (Has it rest → (Some first ≡ Some it) ⊎ Has it (once_after (Some first) rest)) → Has it (first ∷ rest) → Left (is_last last first)
+    by true is _ _ (zero, here) = inl (same_last last first is ∙ here)
+    by true is same _ (suc i, there) = subst Left (sym is) (same (i, there))
+    by false is _ _ (zero, here) = subst Left (sym is) (inr (zero, here))
+    by false is _ next (suc i, there) = subst Left (sym is) (elim (next (i, there)) [
+      | inl same ↦ inr (zero, same)
+      | inr (j, at) ↦ inr (suc j, at)
+    ])
+
+abbrev Above : Ref → List Ref → Type 0
+Above _ [] = ⊤
+Above one (first ∷ rest) = (by_bytes one first ≡ Less) × Above one rest
+
+abbrev Rises : List Ref → Type 0
+Rises [] = ⊤
+Rises (first ∷ rest) = Above first rest × Rises rest
+
+above_at : (one : Ref) (list : List Ref) (i : ℕ) (other : Ref) → Above one list → get_elem? list i ≡ Some other → by_bytes one other ≡ Less
+above_at _ [] _ _ _ never = absurd (grind only never)
+above_at one (_ ∷ _) zero _ (less, _) here = subst (λ it. by_bytes one it ≡ Less) (grind only here) less
+above_at one (_ ∷ rest) (suc i) other (_, more) there = above_at one rest i other more there
+
+above_all : (one other : Ref) (list : List Ref) → by_bytes one other ≡ Less → Above other list → Above one list
+above_all _ _ [] _ _ = tt
+above_all one other (first ∷ rest) less (next, more) = (by_bytes_total.trans one other first less next, above_all one other rest less more)
+
+are_rising : (list : List Ref) → Rises list → IsRising list
+are_rising [] _ _ _ _ _ _ never _ = absurd (grind only never)
+are_rising (_ ∷ _) _ _ zero _ _ less _ _ = absurd (omega only less)
+are_rising (first ∷ rest) (above, _) zero (suc j) one other _ here there =
+    subst (λ it. by_bytes it other ≡ Less) (grind only here) (above_at first rest j other above there)
+are_rising (_ ∷ rest) (_, more) (suc i) (suc j) one other less here there = are_rising rest more i j one other omega here there
+
+-- It is before one that isn't before it and isn't the same.
+strictly : (one other : Ref) → IsAtMost by_bytes one other → is_same one.now other.now ≡ false → by_bytes one other ≡ Less
+strictly one other below isnt = by (by_bytes one other) refl
+  where
+    by : (it : Ordering) → by_bytes one other ≡ it → by_bytes one other ≡ Less
+    by Less is = is
+    by Greater is = absurd (below is)
+    by Equal is =
+        let same : one.now ≡ other.now = same_if_list_cmp nat_cmp one.now other.now is (λ x y tie. grind) in
+        absurd (grind_qf only (isnt, ap (is_same one.now) (sym same) ∙ same_itself one.now))
+
+sorted_rest : (first : Ref) (rest : List Ref) → IsSorted by_bytes (first ∷ rest) → IsSorted by_bytes rest
+sorted_rest _ _ sorted i j x y less here there = sorted (suc i) (suc j) x y omega here there
+
+once_rises : (last : Ref) (all : List Ref) → IsSorted by_bytes (last ∷ all)
+    → Above last (once_after (Some last) all) × Rises (once_after (Some last) all)
+once_rises _ [] _ = (tt, tt)
+once_rises last (first ∷ rest) sorted =
+    by (is_same last.now first.now) refl (once_rises last rest skipped) (once_rises first rest (sorted_rest last (first ∷ rest) sorted))
+  where
+    skipped : IsSorted by_bytes (last ∷ rest)
+    skipped zero (suc j) x y less here there = sorted 0 (suc (suc j)) x y omega here there
+    skipped (suc i) (suc j) x y less here there = sorted (suc (suc i)) (suc (suc j)) x y omega here there
+    skipped _ zero _ _ less _ _ = absurd (omega only less)
+    AreAbove : Ref → List Ref → Type 0
+    AreAbove one list = Above one list × Rises list
+    by : (is : Bool) → is_same last.now first.now ≡ is → AreAbove last (once_after (Some last) rest)
+        → AreAbove first (once_after (Some first) rest)
+        → AreAbove last (cond (is_same last.now first.now) (once_after (Some last) rest) (first ∷ once_after (Some first) rest))
+    by true is same _ = subst (λ is. AreAbove last (cond is (once_after (Some last) rest) (first ∷ once_after (Some first) rest))) (sym is) same
+    by false is _ (above, more) =
+        let less = strictly last first (sorted 0 1 last first omega refl refl) is in
+        subst (λ is. AreAbove last (cond is (once_after (Some last) rest) (first ∷ once_after (Some first) rest))) (sym is)
+          ((less, above_all last first (once_after (Some first) rest) less above), (above, more))
+
+pub rising : (all : List Ref) → IsSorted by_bytes all → IsRising (once all)
+rising [] _ = are_rising [] tt
+rising (first ∷ rest) sorted = are_rising (once (first ∷ rest)) (once_rises first rest sorted)
+
+-- ---- One step of a loop
+
+pub add_listed : (paths : List Ref) (crates : List Crate) (out : List Listed) (path : Ref) (it : Listed)
+    → AreListed paths crates out → it.path ≡ path → IsPartOf crates path.now it.of → AreListed (paths ++ [ path ]) crates (out ++ [ it ])
+add_listed [] _ [] _ _ _ is of = (is, of, tt)
+add_listed (_ ∷ paths) crates (_ ∷ out) path it (first_is, first_of, rest) is of =
+    (first_is, first_of, add_listed paths crates out path it rest is of)
+add_listed [] _ (_ ∷ _) _ _ never _ _ = absurd never
+add_listed (_ ∷ _) _ [] _ _ never _ _ = absurd never

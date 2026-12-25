@@ -1,0 +1,88 @@
+-- The files that Git lists, and the crate that each is a part of.
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use Less, list_cmp, nat_cmp
+from Rattle.snek_ledger.specs.Commands use is_same
+from Rattle.snek_manifest.types use crates-Crate as Crate
+from Rattle.snek_reads.specs.Words use starts
+from Rattle.snek_reads.types use listing-END as END, listing-Listed as Listed, listing-Part as Part, listing-RATTLE as RATTLE, listing-SLASH as SLASH
+from Rattle.snek_tables.specs.Keys use Bytes
+from RattleGenerated.Prelude use None, Option, Some, ⊤
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use drop, get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub Ref : Type 0
+Ref = RefValue Bytes
+
+abbrev pub ref : Bytes → Ref
+ref text = record { now = text }
+
+-- ---- The paths that Git prints
+
+abbrev pub if_any : Bytes → List Ref
+if_any [] = []
+if_any (first ∷ rest) = [ ref (first ∷ rest) ]
+
+-- What is before each end, and after the last if anything is, where this much of the first is read.
+abbrev pub printed_after : Bytes → Bytes → List Ref
+printed_after part [] = if_any part
+printed_after part (first ∷ rest) = cond (eqb first END) (ref part ∷ printed_after [] rest) (printed_after (part ++ [ first ]) rest)
+
+abbrev pub printed_paths : Bytes → List Ref
+printed_paths printed = printed_after [] printed
+
+abbrev pub is_last : Option Ref → Ref → Bool
+is_last None _ = false
+is_last (Some last) it = is_same last.now it.now
+
+abbrev pub once_after : Option Ref → List Ref → List Ref
+once_after _ [] = []
+once_after last (first ∷ rest) = cond (is_last last first) (once_after last rest) (first ∷ once_after (Some first) rest)
+
+-- Of those that are the same and next to each other, only the first.
+abbrev pub once : List Ref → List Ref
+once all = once_after None all
+
+abbrev pub Has : Ref → List Ref → Type 0
+Has it list = (i : ℕ) × (get_elem? list i ≡ Some it)
+
+-- Each is before the next in the order of their bytes, so none is there twice.
+abbrev pub IsRising : List Ref → Type 0
+IsRising list =
+    (i j : ℕ) (one other : Ref) → i < j → get_elem? list i ≡ Some one → get_elem? list j ≡ Some other
+    → list_cmp nat_cmp one.now other.now ≡ Less
+
+-- ---- Where a path is
+
+abbrev pub is_end : Bytes → Bool
+is_end [] = true
+is_end (first ∷ _) = eqb first SLASH
+
+-- Whether a path is this one or below it.
+abbrev pub is_at : Bytes → Bytes → Bool
+is_at path place = starts path place && is_end (drop (length place) path)
+
+abbrev pub is_in : Bytes → List Ref → Bool
+is_in _ [] = false
+is_in path (first ∷ rest) = is_at path first.now || is_in path rest
+
+-- The file at this path has that one in the folder of this crate.
+abbrev pub IsInside : Crate → Bytes → Bytes → Type 0
+IsInside it path inside = path ≡ RATTLE ++ (it.folder.now ++ SLASH ∷ inside)
+
+-- It is in the folder of this crate, and in none with a longer one.
+abbrev pub IsPartOf : List Crate → Bytes → Option Part → Type 0
+IsPartOf crates path None = (at : ℕ) (it : Crate) (inside : Bytes) → get_elem? crates at ≡ Some it → ¬ IsInside it path inside
+IsPartOf crates path (Some part) =
+    (it : Crate) × (get_elem? crates part.at ≡ Some it) × IsInside it path part.path.now × (part.is_of_program ≡ false)
+      × ((at : ℕ) (other : Crate) (inside : Bytes) → get_elem? crates at ≡ Some other → IsInside other path inside
+          → length other.folder.now ≤ length it.folder.now)
+
+abbrev pub AreListed : List Ref → List Crate → List Listed → Type 0
+AreListed [] _ [] = ⊤
+AreListed (path ∷ paths) crates (it ∷ rest) = (it.path ≡ path) × IsPartOf crates path.now it.of × AreListed paths crates rest
+AreListed [] _ (_ ∷ _) = ⊥
+AreListed (_ ∷ _) _ [] = ⊥

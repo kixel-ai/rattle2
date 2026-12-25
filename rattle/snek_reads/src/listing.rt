@@ -1,0 +1,148 @@
+//! The files that Git lists, and the crate that each is a part of.
+
+use snek_manifest::crates::Crate;
+
+/// Between the paths that `git ls-files -z` prints, and after the last.
+pub const END: u8 = 0;
+pub const SLASH: u8 = b'/';
+/// Where all crates are.
+pub const RATTLE: [u8; 7] = *b"rattle/";
+
+/// Each path that Git printed once, in the order of its bytes.
+pub fn paths<'a>(printed: &'a [u8]) -> Vec<&'a [u8]>
+    ensures rises { specs.IsRising result }
+    ensures keeps { (path : _) → specs.Has path result ↔ specs.Has path (specs.printed_paths printed.now) }
+{
+    let mut all = parts(printed);
+    all.sort_unstable();
+    once(&all)
+}
+
+/// What is before each end, and after the last if anything is.
+fn parts<'a>(printed: &'a [u8]) -> Vec<&'a [u8]>
+    ensures { result ≡ specs.printed_paths printed.now }
+{
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut i = 0;
+    'bytes: while i < printed.len() {
+        if printed[i] == END {
+            out.push(&printed[start..i]);
+            start = i + 1;
+        }
+        i += 1;
+    }
+    if start < printed.len() {
+        out.push(&printed[start..]);
+    }
+    out
+}
+
+/// Those of a sorted list, each once.
+fn once<'a>(all: &[&'a [u8]]) -> Vec<&'a [u8]>
+    ensures { result ≡ specs.once all.now }
+{
+    let mut out: Vec<&'a [u8]> = Vec::new();
+    let mut last: Option<&'a [u8]> = None;
+    'paths: for &it in all {
+        let is_there = match last {
+            Some(last) => last == it,
+            None => false,
+        };
+        if !is_there {
+            out.push(it);
+            last = Some(it);
+        }
+    }
+    out
+}
+
+/// Whether the path is this one or below it.
+pub fn is_at(path: &[u8], place: &[u8]) -> bool
+    ensures { result ≡ specs.is_at path.now place.now }
+{
+    if path.starts_with(place) { is_end(&path[place.len()..]) } else { false }
+}
+
+fn is_end(rest: &[u8]) -> bool
+    ensures { result ≡ specs.is_end rest.now }
+{
+    if rest.is_empty() { true } else { rest[0] == SLASH }
+}
+
+/// Whether the path is one of these or below one.
+pub fn is_in(path: &[u8], places: &[&[u8]]) -> bool
+    ensures { result ≡ specs.is_in path.now places.now }
+{
+    'places: for &place in places {
+        if is_at(path, place) {
+            return true;
+        }
+    }
+    false
+}
+
+/// A file of the checkout.
+#[derive(Clone, Copy)]
+pub struct Listed<'a> {
+    pub path: &'a [u8],
+    pub of: Option<Part<'a>>,
+}
+
+/// Where a file is in a crate.
+#[derive(Clone, Copy)]
+pub struct Part<'a> {
+    /// The crate, by its place in the manifest.
+    pub at: usize,
+    /// The file's path in the crate's folder.
+    pub path: &'a [u8],
+    /// Whether only the crate's program has it, if the crate is a library too.
+    pub is_of_program: bool,
+}
+
+/// These files, each with the crate that it is a part of. One inside of another one's folder is no part of that.
+pub fn listed<'a>(paths: &[&'a [u8]], crates: &[Crate<'_>]) -> Vec<Listed<'a>>
+    ensures { specs.AreListed paths.now crates.now result }
+{
+    let mut out = Vec::new();
+    'paths: for &path in paths {
+        out.push(Listed { path, of: part(path, crates) });
+    }
+    out
+}
+
+/// The crate with the longest folder that this file is in.
+fn part<'a>(path: &'a [u8], crates: &[Crate<'_>]) -> Option<Part<'a>>
+    ensures { specs.IsPartOf crates.now path.now result }
+{
+    if !path.starts_with(&RATTLE) {
+        return None;
+    }
+    let inside = &path[RATTLE.len()..];
+    let mut found: Option<Part<'a>> = None;
+    let mut longest = 0;
+    let mut i = 0;
+    'crates: while i < crates.len() {
+        let folder = crates[i].folder;
+        if let Some(path) = below(inside, folder) {
+            if found.is_none() || folder.len() > longest {
+                found = Some(Part { at: i, path, is_of_program: false });
+                longest = folder.len();
+            }
+        }
+        i += 1;
+    }
+    found
+}
+
+/// The path in this folder, if it is in that.
+fn below<'a>(path: &'a [u8], folder: &[u8]) -> Option<&'a [u8]>
+    ensures inside { (rest : _) → result ≡ Some rest → path.now ≡ folder.now ++ specs.SLASH ∷ rest.now }
+    ensures outside { result ≡ None → (rest : _) → path.now ≢ folder.now ++ specs.SLASH ∷ rest }
+{
+    if !path.starts_with(folder) {
+        return None;
+    }
+    let rest = &path[folder.len()..];
+    if rest.is_empty() || rest[0] != SLASH { None } else { Some(&rest[1..]) }
+}

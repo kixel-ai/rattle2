@@ -1,0 +1,165 @@
+-- The goals of `src/listing.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Listing ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, has_some, take_next
+use Rattle.snek_reads.crate.needs as needs
+from Rattle.snek_reads.specs.Lemmas.Listing use IsBest, add_listed, by_bytes, moved, once_all, once_were, rising
+from Rattle.snek_reads.specs.Lemmas.Words use at_dropped, starts_is, starts_with_it
+from Rattle.snek_reads.specs.Listing use AreListed, Has, IsPartOf, IsRising, Ref, if_any, once, printed_after, printed_paths, ref
+from Rattle.snek_reads.specs.Words use starts
+from Rattle.snek_manifest.types use crates-Crate as Crate
+from Rattle.snek_reads.types use listing-Listed as Listed, listing-Part as Part, listing-RATTLE as RATTLE, listing-SLASH as SLASH
+from Rattle.snek_tables.specs.Keys use Bytes
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb
+from native.List use
+    drop, drop-append_of_le, drop_left, drop_of_length-le, get_elem?, length, length-drop, length-take_of_le, take, take_of_length-le
+from std.Bool use Bool, cond, false, true
+use std.List.Permᴰ as Permᴰ
+from std.List use List, Permᴰ, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The paths that Git prints
+
+at_end : (part : Bytes) (rest : Bytes) → printed_after part (0 ∷ rest) ≡ ref part ∷ printed_after [] rest
+at_end _ _ = refl
+
+later : (part : Bytes) (first : ℕ) (rest : Bytes) → ¬ (first ≡ 0) → printed_after part (first ∷ rest) ≡ printed_after (part ++ [ first ]) rest
+later part first rest isnt =
+    let is : eqb first 0 ≡ false = grind only isnt in
+    ap (λ it. cond it (ref part ∷ printed_after [] rest) (printed_after (part ++ [ first ]) rest)) is
+
+if_any_is : (part : Bytes) → 0 < length part → if_any part ≡ [ ref part ]
+if_any_is [] some = absurd (omega only some)
+if_any_is (_ ∷ _) _ = refl
+
+pub listing-parts-bytes-preserved {𝓁} : needs.listing-parts-bytes-preserved-goal {𝓁}
+listing-parts-bytes-preserved known =
+    let all = known.args.printed.now in let start = known.bytes.start in let i = known.bytes.i in let one = known.element-printed.value in
+    let part = drop start (take i all) in let rest = drop (i + 1) all in
+    let next : printed_paths all ≡ known.bytes.out ++ printed_after part (one ∷ rest) =
+      known.bytes.invariant.0 ∙ ap (λ it. known.bytes.out ++ printed_after part it) (drop_next all i known.element-printed.is) in
+    let long : length (take (i + 1) all) ≡ i + 1 = length-take_of_le (i + 1) all omega in
+    rw known.i.is (elim known.if-printed-eq0.branch [
+      | inl way ↦
+        let named : known.bytes.out ++ [ ref part ] ≡ known.if-printed-eq0.out =
+          ap (λ it. known.bytes.out ++ [ ref it ]) (sym way.index.ensures.value) ∙ sym (way.out-is ∙ way.push.ensures.value) in
+        let from : known.if-printed-eq0.start ≡ i + 1 = way.start-is ∙ way.start.is in
+        let none : [] ≡ drop known.if-printed-eq0.start (take (i + 1) all) =
+          sym (drop_of_length-le (take (i + 1) all) {i = known.if-printed-eq0.start} (omega (long, from))) in
+        (next ∙ ap (λ it. known.bytes.out ++ printed_after part (it ∷ rest)) way.if-printed-eq0.is
+          ∙ sym (append_assoc known.bytes.out [ ref part ] (printed_after [] rest))
+          ∙ ap (λ it. it ++ printed_after [] rest) named ∙ ap (λ it. known.if-printed-eq0.out ++ printed_after it rest) none,
+          omega (from), omega)
+      | inr way ↦
+        let more : part ++ [ one ] ≡ drop known.if-printed-eq0.start (take (i + 1) all) =
+          sym (drop-append_of_le start (take i all) [ one ] (omega (length-take_of_le i all omega)))
+            ∙ ap (drop start) (sym (take_next all i known.element-printed.is)) ∙ ap (λ it. drop it (take (i + 1) all)) (sym way.start-is) in
+        (next ∙ ap (λ it. known.bytes.out ++ it) (later part one rest way.if-printed-eq0.is)
+          ∙ ap (λ it. known.bytes.out ++ printed_after it rest) more
+          ∙ ap (λ it. it ++ printed_after (drop known.if-printed-eq0.start (take (i + 1) all)) rest) (sym way.out-is),
+          omega (way.start-is), omega)
+    ])
+
+pub listing-parts-returns {𝓁} : needs.listing-parts-returns-goal {𝓁}
+listing-parts-returns known =
+    let all = known.args.printed.now in let start = known.bytes.start in let i = known.bytes.i in
+    let left : printed_paths all ≡ known.bytes.out ++ if_any (drop start all) =
+      known.bytes.invariant.0
+        ∙ (λ at. known.bytes.out ++ printed_after (drop start (take_of_length-le all {i = i} omega at)) (drop_of_length-le all {i = i} omega at)) in
+    sym (left ∙ elim known.if-start-len.branch [
+      | inl way ↦
+        ap (λ it. known.bytes.out ++ it) (if_any_is (drop start all) (omega (length-drop start all)))
+          ∙ ap (λ it. known.bytes.out ++ [ ref it ]) (sym way.index-then-start-len.ensures.value)
+          ∙ sym (way.out-is ∙ way.push-then-start-len.ensures.value)
+      | inr way ↦
+        ap (λ it. known.bytes.out ++ if_any it) (drop_of_length-le all {i = start} omega) ∙ append-nil known.bytes.out ∙ sym way.out-is
+    ])
+
+pub listing-paths-returns-clause-rises {𝓁} : needs.listing-paths-returns-clause-rises-goal {𝓁}
+listing-paths-returns-clause-rises known =
+    let sorted : known.deref.result.now ≡ known.deref_mut.result.new = grind_qf only (known.deref.ensures.value, known.deref_mut.ensures.after) in
+    subst IsRising (sym (known.once.ensures.value ∙ ap once sorted))
+      (rising known.deref_mut.result.new known.sort_unstable.ensures.sorts)
+
+pub listing-paths-returns-clause-keeps {𝓁} : needs.listing-paths-returns-clause-keeps-goal {𝓁}
+listing-paths-returns-clause-keeps known path =
+    let sorted : known.deref.result.now ≡ known.deref_mut.result.new = grind_qf only (known.deref.ensures.value, known.deref_mut.ensures.after) in
+    let is : known.once.result ≡ once known.deref_mut.result.new = known.once.ensures.value ∙ ap once sorted in
+    let was : known.deref_mut.result.old ≡ printed_paths known.args.printed.now =
+      grind_qf only (known.deref_mut.ensures.before, known.parts-all.ensures.value) in
+    (λ has. subst (Has path) was (moved path (Permᴰ.symm known.sort_unstable.ensures.moves)
+        (once_were None known.deref_mut.result.new path (subst (Has path) is has))),
+      λ has. elim (once_all None known.deref_mut.result.new path (moved path known.sort_unstable.ensures.moves (subst (Has path) (sym was) has))) [
+        | inl never ↦ absurd (grind only never)
+        | inr there ↦ subst (Has path) (sym is) there
+      ])
+
+-- ---- The crate of a file
+
+pub listing-listed-paths-preserved {𝓁} : needs.listing-listed-paths-preserved-goal {𝓁}
+listing-listed-paths-preserved known =
+    let (done, are, listed) = known.paths.invariant in
+    let path = known.in-Some.field-0.now in let it : Listed = record { path = path; of = known.part.result } in
+    let next : known.paths.paths-iterator ≡ path ∷ known.borrow-next.new = grind_qf only (known.next.ensures.value, known.in-Some.is) in
+    (done ++ [ path ],
+      are ∙ ap (λ it. done ++ it) next ∙ sym (append_assoc done [ path ] known.borrow-next.new),
+      subst (AreListed (done ++ [ path ]) known.args.crates.now) (sym known.push.ensures.value)
+        (add_listed done known.args.crates.now known.paths.out path it listed refl known.part.ensures.value))
+
+cancel : (front one other : Bytes) → front ++ one ≡ front ++ other → one ≡ other
+cancel front one other is = sym (drop_left front one) ∙ ap (drop (length front)) is ∙ drop_left front other
+
+-- All crates were looked at.
+of_all : (crates : List Crate) (path inside : Bytes) (found : Option Part) (count longest : ℕ) → path ≡ RATTLE ++ inside → length crates ≤ count
+    → IsBest crates count inside found longest → IsPartOf crates path found
+of_all crates path inside None count _ is all best = λ at it rest here within.
+    best at it rest (omega (at_bound crates at here, all)) here (cancel RATTLE inside (it.folder.now ++ SLASH ∷ rest) (sym is ∙ within))
+of_all crates path inside (Some part) count _ is all (it, here, within, new, _, best) =
+    (it, here, is ∙ ap (λ it. RATTLE ++ it) within, new, λ at other rest there also.
+      best at other rest (omega (at_bound crates at there, all)) there (cancel RATTLE inside (other.folder.now ++ SLASH ∷ rest) (sym is ∙ also)))
+
+pub listing-part-returns {𝓁} : needs.listing-part-returns-goal {𝓁}
+listing-part-returns known =
+    let path = known.args.path.now in
+    let starts : starts path RATTLE ≡ true = grind_qf only (known.starts_with.ensures.value, known.if-not-starts_with.is) in
+    let inside : known.index-inside.result.now ≡ drop (length RATTLE) path =
+      known.index-inside.ensures.value ∙ ap (λ it. drop it path) known.len.ensures.value in
+    of_all known.args.crates.now path known.index-inside.result.now known.crates.found known.crates.i known.crates.longest
+      (starts_is path RATTLE starts ∙ ap (λ it. RATTLE ++ it) (sym inside)) omega known.crates.invariant.0
+
+pub listing-below-returns-then-not-starts_with-clause-outside {𝓁} : needs.listing-below-returns-then-not-starts_with-clause-outside-goal {𝓁}
+listing-below-returns-then-not-starts_with-clause-outside known _ rest is =
+    let starts : starts known.args.path.now known.args.folder.now ≡ true =
+      starts_with_it known.args.path.now known.args.folder.now (SLASH ∷ rest) is in
+    grind_qf only (starts, known.starts_with.ensures.value, known.if-not-starts_with.is)
+
+pub listing-below-returns-clause-inside {𝓁} : needs.listing-below-returns-clause-inside-goal {𝓁}
+listing-below-returns-clause-inside known rest is = elim known.after-if-is_empty.branch [
+  | inl way ↦ absurd (grind_qf only (way.value-is, is))
+  | inr way ↦
+    let path = known.args.path.now in let folder = known.args.folder.now in let more = known.index-rest.result.now in
+    let starts : starts path folder ≡ true = grind_qf only (known.starts_with.ensures.value, known.if-not-starts_with.is) in
+    let left : more ≡ drop (length folder) path = known.index-rest.ensures.value ∙ ap (λ it. drop it path) known.len.ensures.value in
+    let same : rest ≡ way.index.result = grind_qf only (way.value-is, is) in
+    let next : more ≡ SLASH ∷ rest.now =
+      drop_next more 0 way.element-rest.is ∙ (λ at. way.if-rest-ne47.is at ∷ (sym way.index.ensures.value ∙ ap (λ it. it.now) (sym same)) at) in
+    starts_is path folder starts ∙ ap (λ it. folder ++ it) (sym left ∙ next)
+]
+
+pub listing-below-returns-clause-outside {𝓁} : needs.listing-below-returns-clause-outside-goal {𝓁}
+listing-below-returns-clause-outside known none rest is = elim known.after-if-is_empty.branch [
+  | inr way ↦ grind_qf only (way.value-is, none)
+  | inl way ↦
+    let path = known.args.path.now in let folder = known.args.folder.now in let more = known.index-rest.result.now in
+    let left : more ≡ SLASH ∷ rest =
+      known.index-rest.ensures.value ∙ ap (λ it. drop it path) known.len.ensures.value ∙ ap (drop (length folder)) is
+        ∙ drop_left folder (SLASH ∷ rest) in
+    elim way.after-if-is_empty-2.branch [
+      | inl empty ↦ grind only (left, empty.if-is_empty.is, known.is_empty.ensures.value)
+      | inr other ↦ grind only (left, other.element-rest.is, other.if-rest-ne47.is)
+    ]
+]

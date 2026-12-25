@@ -1,0 +1,15 @@
+//! What a run reads before its plan, once the shell has read it: what the sources of a crate say of it, and which files of the
+//! checkout the MIR of a program and its foreign code come from.
+//!
+//! Nothing here reads a file. [`given`](modules::given) makes a crate of its files, as [`snek_maker`](../../snek_maker/src/crates.rt)
+//! takes them, and [`comes_from`](sources::comes_from) says which files to hash for [`text`](sources::text), a program's
+//! `sources.sha256`.
+
+#![never_panics]
+#![total]
+
+pub mod foreign;
+pub mod listing;
+pub mod modules;
+pub mod sources;
+pub mod words;

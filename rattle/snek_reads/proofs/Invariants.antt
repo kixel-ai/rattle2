@@ -1,0 +1,83 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.snek_plan.types use steps-MAIN_ROOT as MAIN
+from Rattle.snek_reads.crate.given use
+    foreign-calls_foreign-given, foreign-declares_foreign-given, foreign-has_any-given, foreign-has_main-given, foreign-missing-given,
+    foreign-of_image-given, listing-is_in-given, listing-listed-given, listing-once-given, listing-part-given, listing-parts-given, words-from_word-given, words-trimmed-given
+from Rattle.snek_reads.specs.Foreign use calls_foreign, declares_foreign, has_any, has_file, missing, of_image
+from Rattle.snek_reads.specs.Lemmas.Listing use IsBest
+from Rattle.snek_reads.specs.Listing use AreListed, Ref, is_in, once, once_after, printed_after, printed_paths
+from Rattle.snek_reads.specs.Words use from_word, trimmed
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌
+from std.Path use ◌≡◌
+
+-- ---- foreign.rt
+
+abbrev pub foreign-declares_foreign {𝓁} : foreign-declares_foreign-given {𝓁, _}
+foreign-declares_foreign = record {
+  bytes = λ now. (declares_foreign now.args.text.now ≡ declares_foreign (drop now.i now.args.text.now)) × (now.i ≤ length now.args.text.now);
+  bytes-measure = λ now. length now.args.text - now.i;
+}
+
+abbrev pub foreign-has_main {𝓁} : foreign-has_main-given {𝓁, _}
+foreign-has_main = record { files = λ now. has_file now.args.it.now.files MAIN ≡ has_file now.files-iterator MAIN }
+
+abbrev pub foreign-calls_foreign {𝓁} : foreign-calls_foreign-given {𝓁, _}
+foreign-calls_foreign = record { crates = λ now. calls_foreign now.args.crates.now ≡ calls_foreign now.crates-iterator }
+
+abbrev pub foreign-of_image {𝓁} : foreign-of_image-given {𝓁, _}
+foreign-of_image = record {
+  files = λ now. of_image now.args.files.now now.args.paths.now ≡ now.out ++ of_image now.files-iterator now.args.paths.now
+}
+
+abbrev pub foreign-missing {𝓁} : foreign-missing-given {𝓁, _}
+foreign-missing = record {
+  paths = λ now. missing now.args.files.now now.args.paths.now ≡ now.out ++ missing now.args.files.now now.paths-iterator
+}
+
+abbrev pub foreign-has_any {𝓁} : foreign-has_any-given {𝓁, _}
+foreign-has_any = record { files = λ now. has_any now.args.files.now now.args.path.now ≡ has_any now.files-iterator now.args.path.now }
+
+-- ---- listing.rt
+
+abbrev pub listing-is_in {𝓁} : listing-is_in-given {𝓁, _}
+listing-is_in = record { places = λ now. is_in now.args.path.now now.args.places.now ≡ is_in now.args.path.now now.places-iterator }
+
+abbrev pub listing-parts {𝓁} : listing-parts-given {𝓁, _}
+listing-parts = record {
+  bytes = λ now.
+    (printed_paths now.args.printed.now
+      ≡ now.out ++ printed_after (drop now.start (take now.i now.args.printed.now)) (drop now.i now.args.printed.now))
+    × (now.start ≤ now.i) × (now.i ≤ length now.args.printed.now);
+  bytes-measure = λ now. length now.args.printed - now.i;
+}
+
+abbrev pub listing-once {𝓁} : listing-once-given {𝓁, _}
+listing-once = record { paths = λ now. once now.args.all.now ≡ now.out ++ once_after now.last now.paths-iterator }
+
+abbrev pub listing-listed {𝓁} : listing-listed-given {𝓁, _}
+listing-listed = record {
+  paths = λ now. (done : List Ref) × (now.args.paths.now ≡ done ++ now.paths-iterator) × AreListed done now.args.crates.now now.out
+}
+
+abbrev pub listing-part {𝓁} : listing-part-given {𝓁, _}
+listing-part = record {
+  crates = λ now. IsBest now.args.crates.now now.i now.inside.now now.found now.longest × (now.i ≤ length now.args.crates.now);
+  crates-measure = λ now. length now.args.crates - now.i;
+}
+
+-- ---- words.rt
+
+abbrev pub words-from_word {𝓁} : words-from_word-given {𝓁, _}
+words-from_word = record {
+  letters = λ now. (from_word now.args.text.now ≡ from_word (drop now.i now.args.text.now)) × (now.i ≤ length now.args.text.now);
+  letters-measure = λ now. length now.args.text - now.i;
+}
+
+abbrev pub words-trimmed {𝓁} : words-trimmed-given {𝓁, _}
+words-trimmed = record {
+  spaces = λ now. (trimmed now.args.text.now ≡ trimmed (drop now.i now.args.text.now)) × (now.i ≤ length now.args.text.now);
+  spaces-measure = λ now. length now.args.text - now.i;
+}

@@ -1,0 +1,33 @@
+-- What the start of a text says of it.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
+from Rattle.snek_ledger.specs.Commands use is_same
+from Rattle.snek_plan.specs.Lemmas.Texts use same_text
+from Rattle.snek_reads.specs.Words use starts
+from Rattle.snek_tables.specs.Keys use Bytes
+from native.Bool use eqb
+from native.List use drop, drop_left, get_elem?, length, take, take-append-drop, take_left
+from native.Nat use zero-add
+from std.Bool use true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub same_itself : (text : Bytes) → is_same text text ≡ true
+same_itself text = list_eq_itself eqb text (λ _. grind)
+
+pub starts_is : (text word : Bytes) → starts text word ≡ true → text ≡ word ++ drop (length word) text
+starts_is text word is =
+    sym (take-append-drop (length word) text) ∙ ap (λ it. it ++ drop (length word) text) (sym (same_text word (take (length word) text) is))
+
+pub starts_itself : (word rest : Bytes) → starts (word ++ rest) word ≡ true
+starts_itself word rest = ap (is_same word) (take_left word rest) ∙ same_itself word
+
+-- One that has the word, whatever comes after it.
+pub starts_with_it : (text word rest : Bytes) → text ≡ word ++ rest → starts text word ≡ true
+starts_with_it text word rest is = ap (λ it. starts it word) is ∙ starts_itself word rest
+
+pub at_dropped : {A : Type 0} (list : List A) (count i : ℕ) → get_elem? (drop count list) i ≡ get_elem? list (count + i)
+at_dropped list zero i = ap (get_elem? list) (sym (zero-add i))
+at_dropped [] (suc count) i = grind
+at_dropped (_ ∷ rest) (suc count) i =
+    let next : suc count + i ≡ suc (count + i) = omega in at_dropped rest count i ∙ sym (ap (get_elem? (_ ∷ rest)) next)

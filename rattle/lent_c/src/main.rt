@@ -1,0 +1,17 @@
+// Written by `snek ffi`. Do not edit.
+//! The C functions of lent, which Rattle proves with them. `just c` makes the library.
+#![targets("x86_64-linux")]
+#![never_panics]
+
+pub mod functions;
+pub mod library;
+mod models;
+pub mod of_bytes;
+pub mod of_mark;
+pub mod of_page;
+pub mod of_scale;
+pub mod of_string;
+pub mod of_tally;
+pub mod of_vec_mark;
+
+fn main() {}

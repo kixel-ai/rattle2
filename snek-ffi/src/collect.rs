@@ -19,11 +19,43 @@ use std::collections::HashMap;
 type Result<T> = std::result::Result<T, String>;
 
 /// What safe Rust can call of a proven crate, or of a library of several.
-pub fn collect(source: &mir2rs::Library) -> Result<Api> {
+pub fn collect(source: &mir2rs::Library) -> Result<(Api, Sources)> {
     let made = source.api()?;
     let mut api = convert(&source.name, &made, &effects(source, &made))?;
     api.crates.clone_from(&source.crates);
-    Ok(api)
+    let sources = sources(&source.name, &made);
+    Ok((api, sources))
+}
+
+/// Where Rattle's source has each type and function of an [`Api`], by the path that the API has for it. Those that the crate has no
+/// name for aren't here, nor is what the glue adds.
+#[derive(Clone, Debug, Default)]
+pub struct Sources {
+    pub types: HashMap<Vec<String>, String>,
+    pub functions: HashMap<Vec<String>, String>,
+}
+
+fn sources(name: &str, made: &api::Api) -> Sources {
+    let place = |module: &Option<String>, parts: &[&str]| -> Vec<String> {
+        let start = [name].into_iter().chain(module.as_deref());
+        let all = start.chain(parts.iter().copied());
+        all.map(str::to_string).collect()
+    };
+    let types = made.types.iter();
+    let types: HashMap<_, _> = types
+        .map(|it| (place(&it.module, &[&it.name]), it.path.clone()))
+        .collect();
+    let functions = made.functions.iter().map(|it| {
+        let owner = it.owner.as_ref().map(path_of);
+        let owner = owner.and_then(|path| types.iter().find(|it| it.1 == path));
+        let path = match owner {
+            Some((own, _)) => own.iter().cloned().chain([it.name.clone()]).collect(),
+            None => place(&it.module, &[&it.name]),
+        };
+        (path, it.path.clone())
+    });
+    let functions = functions.collect();
+    Sources { types, functions }
 }
 
 /// What each function that Rattle proved to end may do, by its path. One that isn't here may do anything.
@@ -780,7 +812,8 @@ impl<'a> Collector<'a> {
 
     fn is_exact(&self, surface: &Surface) -> bool {
         match surface {
-            Surface::Unit | Surface::Float(_) | Surface::MaybeNan(_) | Surface::Scalar(_) => true,
+            Surface::Unit | Surface::Float(_) | Surface::MaybeNan(_) => true,
+            Surface::Scalar(name) => !name.ends_with("128"),
             Surface::Array { element, .. } => self.is_exact(element),
             Surface::Named { .. } => {
                 match self

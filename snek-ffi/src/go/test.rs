@@ -1,15 +1,14 @@
-//! What the package has that no call of the replays shows, over the library written by hand.
+//! What the package has that no call of the replays shows, over `rattle/lent`.
 
 use super::*;
 use crate::ir::Api;
 
-/// The Go of that library once `change` has changed its API.
+/// The Go of that crate once `change` has changed its API.
 fn text(change: impl FnOnce(&mut Api)) -> Result<String> {
-    let mut api: Api =
-        serde_json::from_str(include_str!("../../replay/lent.json")).expect("an API");
-    change(&mut api);
-    let name = "lent".into();
-    Ok(files(&crate::Library { name, api })?.swap_remove(0).1)
+    let folder = std::path::Path::new("../rattle/lent");
+    let mut library = crate::read(folder, crate::Caller::C).expect("a library");
+    change(&mut library.api);
+    Ok(files(&library)?.swap_remove(0).1)
 }
 
 fn method<'a>(api: &'a mut Api, name: &str) -> &'a mut Function {
@@ -65,10 +64,9 @@ fn a_borrow_of_what_go_has() {
 fn one_name_for_two() {
     let error = text(|api| {
         without_callbacks(api);
-        let methods = &mut api.objects[0].methods;
-        let mut again = methods[0].clone();
+        let mut again = method(api, "new").clone();
         *again.path.last_mut().expect("a name") = "New".into();
-        methods.push(again);
+        api.objects[0].methods.push(again);
     });
     let error = error.expect_err("two are one");
     assert_eq!(

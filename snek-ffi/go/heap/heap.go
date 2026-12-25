@@ -1,4 +1,4 @@
-// Package heap says what the C heap holds and gets, which has every value of Rust's.
+// Package heap says what the C heap holds and gets, which has every value of the library's.
 package heap
 
 /*

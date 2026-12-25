@@ -43,7 +43,6 @@ Implementation:
 
 - [Close mir2rs, rattle/mirtext, and rattle-ir soundness and parity gaps](/quest/m12/mir2rs-mirtext-and-rattle-ir-soundness.md) - fixes the three live `rattle-ir` bugs immediately without waiting on `m9/graduate`
 - [Replace string errors with structured compiler diagnostics and multi-error sinks](/quest/m13/compiler-structured-diagnostics.md) - complementary `m13` `rattle-ir` compiler-infrastructure upgrade
-- [Write the C functions of snek ffi in Rattle](/quest/m13/ffi-glue-c.md) - touches `rattle-ir/src/binding.rs`
 
 ## Hosts
 

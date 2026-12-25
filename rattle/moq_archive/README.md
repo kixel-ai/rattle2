@@ -3,7 +3,7 @@
 <!-- proven: moq_archive_objects -->
 | Claim | How we know |
 |---|---|
-| [moq's archive core](#archive-core) gives each stored key one meaning, holds no more than its caps, and writes and reads an archive in an order that shows no wrong end | **Proven** by Rattle, about its MIR and [a model of the store](#archive-core) |
+| [moq's archive core](#archive-core), `moq_archive` and `moq_archive_objects`, gives each stored key one meaning, holds no more than its caps, and writes and reads an archive in an order that shows no wrong end | **Proven** by Rattle, about its MIR and [a model of the store](#archive-core) |
 | That core does the same as moq's own | **Tested**, except for its loader and cuts, [which moq doesn't have yet](#archive-core) |
 <!-- /proven -->
 

@@ -3,7 +3,7 @@
 <!-- proven: c_abi_models -->
 | Claim | How we know |
 |---|---|
-| [`c_abi`](#a-library-that-c-calls), functions that C calls and that call others in C, never panics, overflows or goes out of bounds, and gives what its contracts say | **Proven** by Rattle, about its MIR, for any C that keeps [six contracts](../c_abi_models/imports.axioms), and if its callers keep each `requires` |
+| [`c_abi`](#a-library-that-c-calls), functions that C calls and that call others in C, never panics, overflows or goes out of bounds, and gives what its contracts say | **Proven** by Rattle, about its MIR in `c_abi_models`, for any C that keeps [six contracts](../c_abi_models/imports.axioms), and if its callers keep each `requires` |
 | `mir2llvm` makes a library of it that C calls as `clang` would, and that shows only the names on a list | **Tested**, [in detail](#a-library-that-c-calls), on [each platform](../../docs/mir2llvm.md#every-platform) but iPhones and ARM64 Windows |
 <!-- /proven -->
 

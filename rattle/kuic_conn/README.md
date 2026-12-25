@@ -1,6 +1,6 @@
 # QUIC connection
 
-<!-- proven: kuic_connection -->
+<!-- proven -->
 | Claim | How we know |
 |---|---|
 | [A QUIC connection](#quic-connection) on one path, from the handshake to its close, never panics whatever comes, stays closed once it is, sends no packet number twice and takes none twice | **Proven** by Rattle, about its MIR. Two of them finish a handshake and deliver their streams over a bad network in [a script](#quic-connection), but nothing compares them with `kuic` yet |

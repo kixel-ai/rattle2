@@ -3,7 +3,7 @@
 <!-- proven: spike boundary -->
 | Claim | How we know |
 |---|---|
-| [`sum`](../rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
+| [`sum`](../rattle/spike/src/main.rt) of `spike` returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
 | [`mirtext`](../rattle/mirtext) writes that MIR and what each public item asks of a caller to [one package](proving.md#the-package-of-a-crate), [`rattle-ir`](../rattle-ir) reads it, and [`mir2rs`](../mir2rs) translates it to Rust | **Tested.** [What we translate](testing.md#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](../rattle/spike/mir/cases.txt) |
 | The [safe functions](../mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](../generated/boundary/tests/safe.rs) [them](../generated/boundary/tests/owned.rs) [from](../generated/boundary/tests/crossing.rs) [Rust](../generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](../mir2rs/tests/refuse.rs) |
 | A [stand-in](../stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |

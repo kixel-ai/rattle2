@@ -3,7 +3,7 @@
 <!-- proven: opus_range -->
 | Claim | How we know |
 |---|---|
-| [kodecs' H.264 parser and its Opus range decoder](#h264-and-opus) never panic, overflow or read out of bounds, whatever the bytes, and always end | **Proven** by Rattle, about their MIR |
+| [kodecs' H.264 parser and its Opus range decoder](#h264-and-opus), `kodecs_h264` and `opus_range`, never panic, overflow or read out of bounds, whatever the bytes, and always end | **Proven** by Rattle, about their MIR |
 | They read the same as kodecs' own | **Tested**, [in detail](#h264-and-opus) |
 <!-- /proven -->
 

@@ -1,6 +1,6 @@
 # The schedule in Rattle
 
-<!-- proven: snek_ledger snek_plan snek_standing -->
+<!-- proven -->
 | Claim | How we know |
 |---|---|
 | [`snek_schedule`](#the-schedule-in-rattle) starts each step of a plan at most once, and only after all steps below it passed or were found in the cache. It always ends, and then has said of each step above a failed one that it is blocked, and never started it | **Proven** by Rattle, about its MIR, for any plan that it takes and any answers, [in detail](#the-schedule-in-rattle) |

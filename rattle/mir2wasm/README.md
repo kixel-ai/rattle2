@@ -1,6 +1,6 @@
 # Straight to WebAssembly
 
-<!-- proven: varint -->
+<!-- proven -->
 | Claim | How we know |
 |---|---|
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [in detail](#straight-to-webassembly) |

@@ -4,6 +4,7 @@
 | Claim | How we know |
 |---|---|
 | [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics. Before a worker hears of a peer it [gives its rights up](../lockdown/README.md#locked-down), and then makes only [the system calls that it lists](specs/Lib.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [in detail](#native-relay) |
+| `shard`, one of its workers without the sockets, makes no system call but for memory and locks | **Proven** by Rattle, about its MIR |
 | It forwards the bytes that it was sent, to those who asked for them | **Tested** over loopback, [in detail](#native-relay) |
 <!-- /proven -->
 

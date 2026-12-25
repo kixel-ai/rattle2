@@ -3,7 +3,7 @@
 <!-- proven: cpython_models -->
 | Claim | How we know |
 |---|---|
-| [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR, for a CPython that keeps [four contracts](../cpython_models/imports.axioms) |
+| [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR in `cpython_models`, for a CPython that keeps [four contracts](../cpython_models/imports.axioms) |
 | It gives each reference back once, asks for the GIL and handles each failure | Checked by the types of Rattle's compiler, and **tested** in a real CPython, [in detail](#cpythons-rules-as-types) |
 <!-- /proven -->
 

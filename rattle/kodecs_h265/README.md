@@ -3,7 +3,7 @@
 <!-- proven: kodecs_rtmp_wire -->
 | Claim | How we know |
 |---|---|
-| [kodecs' H.265 and RTMP parsers](#kodecs-parsers) never panic, overflow or read out of bounds, whatever the bytes, and always end | **Proven** by Rattle, about their MIR |
+| [kodecs' H.265 and RTMP parsers](#kodecs-parsers), `kodecs_h265` and `kodecs_rtmp_wire`, never panic, overflow or read out of bounds, whatever the bytes, and always end | **Proven** by Rattle, about their MIR |
 | They read the same as kodecs' own | **Tested**, [in detail](#kodecs-parsers) |
 <!-- /proven -->
 

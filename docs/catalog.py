@@ -1,6 +1,6 @@
 """Writes what the root README.md has of the other pages, and checks all of them. `just docs` runs it, and `just ci` with `--check`.
 
-It reads only what Git has, and runs neither Rattle nor `snek`, so every host says the same. A page is `docs/NAME.md` or
+It reads only files that Git tracks, and runs neither Rattle nor `snek`, so every host says the same: `git add` a new page first. A page is `docs/NAME.md` or
 `rattle/**/README.md`. Its rows of the table are its own, between two marks, below the table's header:
 
     <!-- proven: CRATE CRATE -->
@@ -9,8 +9,8 @@ It reads only what Git has, and runs neither Rattle nor `snek`, so every host sa
     | What holds | **Proven** by Rattle, about its MIR |
     <!-- /proven -->
 
-The first mark names the crates that the rows are about, beside that of the page's own folder. A verdict starts with one of
-VERDICTS. **This can't tell whether a claim is true.** It refuses:
+The first mark names the crates that the rows are about, beside that of the page's own folder. A row is about those of them that it
+names, as in `CRATE`, and about the folder's if it names none. A verdict starts with one of VERDICTS. **This can't tell whether a claim is true.** It refuses:
 
 - a translated crate, or one with axioms, that no `**Proven**` row is about
 - a `**Proven**` row about a crate that takes axioms and doesn't link them, or one that links those of another crate
@@ -79,7 +79,7 @@ def target(page, link):
 class Repo:
     def __init__(self, root):
         self.root = Path(root)
-        names = ["git", "-C", str(root), "ls-files", "-z", "-co", "--exclude-standard"]
+        names = ["git", "-C", str(root), "ls-files", "-z"]
         listed = subprocess.run(names, check=True, capture_output=True, text=True).stdout.split("\0")
         self.files = {it for it in listed if it and (self.root / it).is_file()}
         self.folders = {str(up) for it in self.files for up in Path(it).parents}
@@ -104,7 +104,7 @@ class Repo:
         return found
 
     def rows(self, page):
-        """The rows of a page and the crates that they are about."""
+        """The rows of a page, the crates that its mark names, and that of its folder, if any."""
         text, start, crates, rows = self.text(page), None, [], []
         own = {folder: name for name, folder in self.crates.items()}.get(dirname(page))
         for number, line in prose(text):
@@ -138,14 +138,14 @@ class Repo:
                 rows.append((where, line, cells[2].strip().startswith("**Proven")))
         if start is not None:
             self.errors.append(f"{page}:{start}: a table without its end")
-        return crates, rows
+        return crates, rows, own
 
     def table(self):
         """The rows of all pages, once each is checked against what the crates have."""
         out, proven = [], set()
         axioms = {crate: self.axioms(crate) for crate in self.crates}
         for page in self.pages:
-            crates, rows = self.rows(page)
+            crates, rows, own = self.rows(page)
             pinned = OTHERS.get(dirname(page))
             for where, line, is_proven in rows:
                 linked = {it[0] for link in links(line) if (it := target(page, link)) and it[0].endswith(".axioms")}
@@ -157,11 +157,11 @@ class Repo:
                 if is_proven and not crates and f"{dirname(page)}/{pinned}" not in self.files:
                     self.errors.append(f"{where}: is `**Proven**` of no crate, and what isn't one is only tested")
                 if is_proven:
-                    proven.update(crates)
+                    proven.update([it for it in crates if f"`{it}`" in line] or ([own] if own else []))
                 out.append(LINK.sub(lambda it: f"]({self.from_root(page, it[1])})", line))
         for crate, folder in self.crates.items():
             if (axioms[crate] or f"{folder}/mir/rpkg.sha256" in self.files) and crate not in proven:
-                self.errors.append(f"{folder}: no page has a `**Proven**` row about it between `<!-- proven: {crate} -->` marks")
+                self.errors.append(f"{folder}: no `**Proven**` row is about it. One has to name `{crate}`, below a `<!-- proven: {crate} -->`")
         return HEADER + out
 
     def from_root(self, page, link):
@@ -209,7 +209,7 @@ class Repo:
                         continue
                     path, anchor = found
                     if path not in self.files and path not in self.folders:
-                        self.errors.append(f"{page}:{number}: {link}: no such file")
+                        self.errors.append(f"{page}:{number}: {link}: Git has no such file")
                     elif anchor and path in pages:
                         if path not in anchors:
                             anchors[path] = slugs(pages[path])

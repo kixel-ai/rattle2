@@ -1,5 +1,12 @@
 # A connection for Rust
 
+<!-- proven -->
+| Claim | How we know |
+|---|---|
+| [`kuic_connection`](#a-connection-for-rust), a QUIC connection for Rust to call, never panics, overflows or indexes out of bounds, whatever Rust calls and a peer sends, and each call ends | **Proven** by Rattle, about its MIR, [in detail](#a-connection-for-rust) |
+| It does the same as moq's own `kuic`, byte for byte | **Tested**, [in detail](#a-connection-for-rust) |
+<!-- /proven -->
+
 [`kuic_connection`](.) is what Rust calls: [one `Connection`](src/edge.rt) with a type for each parameter, on the types of [a file of its own](src/types.rt). It takes the time in nanoseconds, does no IO, and never calls back:
 
 ```rust

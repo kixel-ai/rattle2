@@ -1,0 +1,179 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Scalar ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.h264_mc_spike.crate.needs use scalar-across-returns-goal,
+    scalar-center-overflow_add-result-3-goal, scalar-center-overflow_add-result-4-goal, scalar-center-overflow_sub-result-2-goal,
+    scalar-center-returns-goal, scalar-chroma-columns-preserved-goal, scalar-chroma-columns-init-goal, scalar-chroma-rows-preserved-goal,
+    scalar-down-returns-goal, scalar-eighth-returns-goal, scalar-luma-columns-init-goal, scalar-luma-columns-preserved-goal,
+    scalar-luma-rows-preserved-goal, scalar-taps-returns-clause-is-goal, scalar-whole-returns-goal
+from Rattle.h264_mc_spike.specs use IsSum, across, averages, center, down, eighth, filled, half, half_of_halves, mean, painted, quarter, taps, whole, written
+from Rattle.h264_mc_spike.crate.proofs.Painted use filled-next, painted-next
+from RattleIntegers.Integer use negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌≤ℤ◌
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, length, length-set, set
+from std.Logic use inl, inr
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub gets : (xs : List ℕ) (i : ℕ) {x : ℕ} → get_elem? xs i ≡ some x → x ≡ get_or xs i 0
+unfolding get_elem? get_or
+gets [] i is = absurd (grind only is)
+gets (x ∷ xs) zero is = grind only is
+gets (x ∷ xs) (suc i) is = gets xs i is
+
+pub scalar-taps-returns-clause-is {𝓁} : scalar-taps-returns-clause-is-goal {𝓁}
+scalar-taps-returns-clause-is known =
+    let src = known.args.src.now in
+    λ i. taps (pos (gets src _ known.element-src.is i)) (pos (gets src _ known.element-src-2.is i)) (pos (gets src _ known.element-src-3.is i))
+      (pos (gets src _ known.element-src-4.is i)) (pos (gets src _ known.element-src-5.is i)) (pos (gets src _ known.element-src-6.is i))
+
+pub scalar-eighth-returns {𝓁} : scalar-eighth-returns-goal {𝓁}
+scalar-eighth-returns known =
+    let src = known.args.src.now in
+    let x = known.args.x in
+    let y = known.args.y in
+    λ i. ((8 - x) * (8 - y) * gets src _ known.element-src.is i + x * (8 - y) * gets src _ known.element-src-2.is i
+      + (8 - x) * y * gets src _ known.element-src-3.is i + x * y * gets src _ known.element-src-4.is i + 32) / 64
+
+-- ---- The four kinds of sample
+
+pub scalar-whole-returns {𝓁} : scalar-whole-returns-goal {𝓁}
+unfolding whole
+scalar-whole-returns known = gets known.args.src.now _ known.element-src.is
+
+pub scalar-across-returns {𝓁} : scalar-across-returns-goal {𝓁}
+unfolding across
+scalar-across-returns known = known.clip.ensures.value ∙ ap half known.taps.ensures.is
+
+pub scalar-down-returns {𝓁} : scalar-down-returns-goal {𝓁}
+unfolding down
+scalar-down-returns known = known.clip.ensures.value ∙ ap half known.taps.ensures.is
+
+abbrev IsWide : ℤ → Type 0
+IsWide v = (negsuc 599999 ≤ℤ v) × (v ≤ℤ pos 600000)
+
+-- Six taps of sums are far from the ends of 32 bits, however many of them are added.
+wide : (a b c d e f : ℤ) → IsSum a → IsSum b → IsSum c → IsSum d → IsSum e → IsSum f
+    → IsWide (a -ℤ pos 5 *ℤ b +ℤ pos 20 *ℤ c +ℤ pos 20 *ℤ d -ℤ pos 5 *ℤ e) × IsWide (taps a b c d e f)
+wide a b c d e f a' b' c' d' e' f' =
+    let one : (negsuc 56099 ≤ℤ a -ℤ pos 5 *ℤ b) × (a -ℤ pos 5 *ℤ b ≤ℤ pos 23460) = grind only (a', b') in
+    let two : (negsuc 107099 ≤ℤ a -ℤ pos 5 *ℤ b +ℤ pos 20 *ℤ c) × (a -ℤ pos 5 *ℤ b +ℤ pos 20 *ℤ c ≤ℤ pos 237660) = grind only (one, c') in
+    let three : (negsuc 158099 ≤ℤ a -ℤ pos 5 *ℤ b +ℤ pos 20 *ℤ c +ℤ pos 20 *ℤ d) × (a -ℤ pos 5 *ℤ b +ℤ pos 20 *ℤ c +ℤ pos 20 *ℤ d ≤ℤ pos 451860)
+          = grind only (two, d') in
+    let last : (negsuc 211649 ≤ℤ a -ℤ pos 5 *ℤ b +ℤ pos 20 *ℤ c +ℤ pos 20 *ℤ d -ℤ pos 5 *ℤ e)
+            × (a -ℤ pos 5 *ℤ b +ℤ pos 20 *ℤ c +ℤ pos 20 *ℤ d -ℤ pos 5 *ℤ e ≤ℤ pos 464610) = grind only (three, e') in
+    ((grind only last, grind only last), (grind only (last, f'), grind only (last, f')))
+
+pub scalar-center-overflow_sub-result-2 {𝓁} : scalar-center-overflow_sub-result-2-goal {𝓁}
+scalar-center-overflow_sub-result-2 known =
+    let it = (wide _ _ _ _ _ (pos 0) known.taps.ensures.bounds known.taps-2.ensures.bounds known.taps-3.ensures.bounds known.taps-4.ensures.bounds
+      known.taps-5.ensures.bounds (grind, grind)).0 in grind only it
+
+pub scalar-center-overflow_add-result-3 {𝓁} : scalar-center-overflow_add-result-3-goal {𝓁}
+scalar-center-overflow_add-result-3 known =
+    let it = (wide _ _ _ _ _ _ known.taps.ensures.bounds known.taps-2.ensures.bounds known.taps-3.ensures.bounds known.taps-4.ensures.bounds
+      known.taps-5.ensures.bounds known.taps-6.ensures.bounds).1 in grind only it
+
+pub scalar-center-overflow_add-result-4 {𝓁} : scalar-center-overflow_add-result-4-goal {𝓁}
+scalar-center-overflow_add-result-4 known =
+    let it = (wide _ _ _ _ _ _ known.taps.ensures.bounds known.taps-2.ensures.bounds known.taps-3.ensures.bounds known.taps-4.ensures.bounds
+      known.taps-5.ensures.bounds known.taps-6.ensures.bounds).1 in grind only it
+
+pub scalar-center-returns {𝓁} : scalar-center-returns-goal {𝓁}
+unfolding center
+scalar-center-returns known = known.clip.ensures.value
+    ∙ λ i. half_of_halves (taps (known.taps.ensures.is i) (known.taps-2.ensures.is i) (known.taps-3.ensures.is i) (known.taps-4.ensures.is i)
+        (known.taps-5.ensures.is i) (known.taps-6.ensures.is i))
+
+-- ---- The loops
+
+pub scalar-luma-columns-init {𝓁} : scalar-luma-columns-init-goal {𝓁}
+scalar-luma-columns-init known =
+    let block = known.args.block in
+    let value = quarter known.args.across known.args.down known.args.src.now block.src_stride in
+    grind (painted-next (averages known.args.write) value block.width block.dst_stride block.src_stride known.rows.left known.rows.dst known.rows.to
+      known.rows.from known.rows-test.is)
+
+pub scalar-luma-columns-preserved {𝓁} : scalar-luma-columns-preserved-goal {𝓁}
+scalar-luma-columns-preserved known =
+    let block = known.args.block in
+    let value = quarter known.args.across known.args.down known.args.src.now block.src_stride in
+    let average = averages known.args.write in
+    let dst = known.columns.dst in
+    let to = known.rows.to + known.columns.x in
+    let from = known.rows.from + known.columns.x in
+    let sample : known.match-write.value ≡ written average (value from) (get_or dst to 0) =
+      elim known.match-write.branch [
+        | inl way ↦ way.value-is ∙ known.quarter-sample.ensures.value ∙ ap (λ w. written (averages w) (value from) (get_or dst to 0)) (sym way.in-Put.is)
+        | inr way ↦ way.value-is ∙ way.mean-dst.ensures.value ∙ ap₂ mean known.quarter-sample.ensures.value (gets dst to way.element-dst.is)
+            ∙ ap (λ w. written (averages w) (value from) (get_or dst to 0)) (sym way.in-Average.is)
+      ] in
+    let next = filled-next average value (block.width - known.columns.x) dst to from (omega known.columns-test.is) in
+    let step : filled average value (block.width - known.columns.x) dst to from
+          ≡ filled average value (block.width - known.x.result) (set dst to known.match-write.value) (known.rows.to + known.x.result) (known.rows.from + known.x.result)
+        = next ∙ (let n : block.width - known.columns.x - 1 ≡ block.width - known.x.result = omega known.x.is in
+            let t : to + 1 ≡ known.rows.to + known.x.result = omega known.x.is in
+            let f : from + 1 ≡ known.rows.from + known.x.result = omega known.x.is in
+            λ i. filled average value (n i) (set dst to (sym sample i)) (t i) (f i)) in
+    let (long, _, paints) = known.columns.invariant in
+    (length-set dst to known.match-write.value ∙ long, omega (known.x.is, known.columns-test.is),
+      ap (λ row. painted average value block.width block.dst_stride block.src_stride (known.rows.left - 1) row (known.rows.to + block.dst_stride)
+        (known.rows.from + block.src_stride)) (sym step) ∙ paints)
+
+pub scalar-luma-rows-preserved {𝓁} : scalar-luma-rows-preserved-goal {𝓁}
+scalar-luma-rows-preserved known =
+    let block = known.args.block in
+    let value = quarter known.args.across known.args.down known.args.src.now block.src_stride in
+    let average = averages known.args.write in
+    let x = known.columns.x in
+    let done : block.width - x ≡ 0 = omega known.columns-test.is in
+    let (_, _, paints) = known.columns.invariant in
+    let row = ap (λ n. filled average value n known.columns.dst (known.rows.to + x) (known.rows.from + x)) done in
+    let paints = (λ i. painted average value block.width block.dst_stride block.src_stride (known.left.is i) (sym row i) (known.to.is i) (known.from.is i)) ∙ paints in
+    grind (paints)
+
+pub scalar-chroma-columns-init {𝓁} : scalar-chroma-columns-init-goal {𝓁}
+scalar-chroma-columns-init known =
+    let block = known.args.block in
+    let value = eighth known.args.across known.args.down known.args.src.now block.src_stride in
+    grind (painted-next (averages known.args.write) value block.width block.dst_stride block.src_stride known.rows.left known.rows.dst known.rows.to
+      known.rows.from known.rows-test.is)
+
+pub scalar-chroma-columns-preserved {𝓁} : scalar-chroma-columns-preserved-goal {𝓁}
+scalar-chroma-columns-preserved known =
+    let block = known.args.block in
+    let value = eighth known.args.across known.args.down known.args.src.now block.src_stride in
+    let average = averages known.args.write in
+    let dst = known.columns.dst in
+    let to = known.rows.to + known.columns.x in
+    let from = known.rows.from + known.columns.x in
+    let sample : known.match-write.value ≡ written average (value from) (get_or dst to 0) =
+      elim known.match-write.branch [
+        | inl way ↦ way.value-is ∙ known.eighth-sample.ensures.value ∙ ap (λ w. written (averages w) (value from) (get_or dst to 0)) (sym way.in-Put.is)
+        | inr way ↦ way.value-is ∙ way.mean-dst.ensures.value ∙ ap₂ mean known.eighth-sample.ensures.value (gets dst to way.element-dst.is)
+            ∙ ap (λ w. written (averages w) (value from) (get_or dst to 0)) (sym way.in-Average.is)
+      ] in
+    let next = filled-next average value (block.width - known.columns.x) dst to from (omega known.columns-test.is) in
+    let step : filled average value (block.width - known.columns.x) dst to from
+          ≡ filled average value (block.width - known.x.result) (set dst to known.match-write.value) (known.rows.to + known.x.result) (known.rows.from + known.x.result)
+        = next ∙ (let n : block.width - known.columns.x - 1 ≡ block.width - known.x.result = omega known.x.is in
+            let t : to + 1 ≡ known.rows.to + known.x.result = omega known.x.is in
+            let f : from + 1 ≡ known.rows.from + known.x.result = omega known.x.is in
+            λ i. filled average value (n i) (set dst to (sym sample i)) (t i) (f i)) in
+    let (long, _, paints) = known.columns.invariant in
+    (length-set dst to known.match-write.value ∙ long, omega (known.x.is, known.columns-test.is),
+      ap (λ row. painted average value block.width block.dst_stride block.src_stride (known.rows.left - 1) row (known.rows.to + block.dst_stride)
+        (known.rows.from + block.src_stride)) (sym step) ∙ paints)
+
+pub scalar-chroma-rows-preserved {𝓁} : scalar-chroma-rows-preserved-goal {𝓁}
+scalar-chroma-rows-preserved known =
+    let block = known.args.block in
+    let value = eighth known.args.across known.args.down known.args.src.now block.src_stride in
+    let average = averages known.args.write in
+    let x = known.columns.x in
+    let done : block.width - x ≡ 0 = omega known.columns-test.is in
+    let (_, _, paints) = known.columns.invariant in
+    let row = ap (λ n. filled average value n known.columns.dst (known.rows.to + x) (known.rows.from + x)) done in
+    let paints = (λ i. painted average value block.width block.dst_stride block.src_stride (known.left.is i) (sym row i) (known.to.is i) (known.from.is i)) ∙ paints in
+    grind (paints)

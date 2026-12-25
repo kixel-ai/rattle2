@@ -1,0 +1,19 @@
+-- The four weights of chroma's samples add up to 64.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌/◌
+from native.Nat use mul-le-mul_left
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+pub at-most : (w a : ℕ) → a < 256 → w * a ≤ w * 255
+at-most w a p = mul-le-mul_left w (omega p)
+
+sums : (x u y v : ℕ) → x + u ≡ 8 → y + v ≡ 8 → u * v + x * v + u * y + x * y ≡ 64
+sums x u y v p q =
+    let whole : (x + u) * (y + v) ≡ 64 = ap (λ n. n * (y + v)) p ∙ ap (λ n. 8 * n) q in
+    omega whole
+
+pub weighted : (x y a b c d : ℕ) → x < 8 → y < 8 → a < 256 → b < 256 → c < 256 → d < 256
+    → (8 - x) * (8 - y) * a + x * (8 - y) * b + (8 - x) * y * c + x * y * d ≤ 16320
+weighted x y a b c d p q a8 b8 c8 d8 =
+    omega (sums x (8 - x) y (8 - y) (omega p) (omega q), at-most ((8 - x) * (8 - y)) a a8, at-most (x * (8 - y)) b b8,
+      at-most ((8 - x) * y) c c8, at-most (x * y) d d8)

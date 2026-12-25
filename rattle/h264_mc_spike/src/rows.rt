@@ -1,0 +1,289 @@
+//! The rows of samples that a filter gives, `W` at a time. A block is then the same loop for each filter.
+//!
+//! `from` is always where the footprint of a row starts: two rows above its first integer sample, and two to the left.
+
+ghost { from std.List use List };
+
+use core::slice::{chunk_at_mut, copy_chunk_at};
+use std::simd::{LaneCount, SupportedLaneCount, num::*, prelude::*};
+
+/// A filter that slides down a block.
+pub trait Rows<const W: usize>: Copy + Drop
+where
+    LaneCount<W>: SupportedLaneCount,
+{
+    /// The sample whose footprint starts there.
+    ghost value: { (src : List ℕ) → (stride at : ℕ) → ℕ };
+
+    /// It has what it needs of the rows above the one whose footprint starts there.
+    ghost IsReady: { Self → (src : List ℕ) → (stride from : ℕ) → Type 0 };
+
+    /// What it has of the rows before the block's first one.
+    fn start(src: &[u8], from: usize, stride: usize) -> Self
+        requires { specs.Inside W src.now from stride }
+        ensures { IsReady result src.now stride from };
+
+    /// The samples of one row, which leaves it ready for the row below.
+    fn next(&mut self, src: &[u8], from: usize, stride: usize) -> Simd<u8, W>
+        requires { specs.Inside W src.now from stride × IsReady self.old src.now stride from }
+        ensures is { result ≡ specs.lanes W (λ i. value src.now stride (from + i)) }
+        ensures small { (at : ℕ) → value src.now stride at < 256 }
+        ensures ready { IsReady self.new src.now stride (from + stride) };
+}
+
+/// The integer samples G.
+#[derive(Clone, Copy)]
+pub struct Whole;
+
+/// The half samples b, between two of a row.
+#[derive(Clone, Copy)]
+pub struct Across;
+
+/// The half samples h, between two of a column. It has the five rows above the next one.
+#[derive(Clone, Copy)]
+pub struct Down<const W: usize>
+where
+    LaneCount<W>: SupportedLaneCount,
+{
+    above: Above<W>,
+}
+
+/// The half samples j, in the middle of four. It has the sums across of the five rows above the next one.
+#[derive(Clone, Copy)]
+pub struct Center<const W: usize>
+where
+    LaneCount<W>: SupportedLaneCount,
+{
+    above: Above<W>,
+}
+
+#[derive(Clone, Copy)]
+struct Above<const W: usize>
+where
+    LaneCount<W>: SupportedLaneCount,
+{
+    a: Simd<i16, W>,
+    b: Simd<i16, W>,
+    c: Simd<i16, W>,
+    d: Simd<i16, W>,
+    e: Simd<i16, W>,
+}
+
+#[inline(always)]
+fn widened<const W: usize>(src: &[u8], at: usize) -> Simd<i16, W>
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { at + W ≤ length src.now }
+    ensures { result ≡ specs.lanes W (λ i. specs.sample src.now (at + i)) }
+{
+    Simd::from_array(copy_chunk_at::<u8, W>(src, at)).cast()
+}
+
+/// The sums of six taps, before they are rounded.
+#[inline(always)]
+fn taps<const W: usize>(
+    a: Simd<i16, W>,
+    b: Simd<i16, W>,
+    c: Simd<i16, W>,
+    d: Simd<i16, W>,
+    e: Simd<i16, W>,
+    f: Simd<i16, W>,
+) -> Simd<i16, W>
+where
+    LaneCount<W>: SupportedLaneCount,
+    ensures {
+        (p q r s t u : ℕ → ℤ) → specs.AreSix specs.IsByte W p q r s t u a b c d e f
+        → result ≡ specs.lanes W (λ i. specs.taps (p i) (q i) (r i) (s i) (t i) (u i))
+    }
+{
+    let inner = (c + d) * Simd::splat(4) - (b + e);
+    (a + f) + inner * Simd::splat(5)
+}
+
+/// Those of a row, whose first tap is at `at`.
+#[inline(always)]
+fn across<const W: usize>(src: &[u8], at: usize) -> Simd<i16, W>
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { at + W + 5 ≤ length src.now }
+    ensures { result ≡ specs.lanes W (λ i. specs.tapped src.now (at + i) 1) }
+{
+    taps(
+        widened(src, at),
+        widened(src, at + 1),
+        widened(src, at + 2),
+        widened(src, at + 3),
+        widened(src, at + 4),
+        widened(src, at + 5),
+    )
+}
+
+#[inline(always)]
+fn clipped<const W: usize>(v: Simd<i16, W>) -> Simd<u8, W>
+where
+    LaneCount<W>: SupportedLaneCount,
+    ensures { (p : ℕ → ℤ) → v ≡ specs.lanes W p → result ≡ specs.lanes W (λ i. specs.clip (p i)) }
+{
+    v.simd_max(Simd::splat(0)).simd_min(Simd::splat(255)).cast()
+}
+
+#[inline(always)]
+fn halves<const W: usize>(sums: Simd<i16, W>) -> Simd<u8, W>
+where
+    LaneCount<W>: SupportedLaneCount,
+    ensures {
+        (p : ℕ → ℤ) → ((i : ℕ) → specs.IsSum (p i)) → sums ≡ specs.lanes W p
+        → result ≡ specs.lanes W (λ i. specs.half (p i))
+    }
+{
+    clipped((sums + Simd::splat(16)) >> Simd::splat(5))
+}
+
+/// The second pass, over sums of the first, in 16 bits. It shifts as soon as each term allows, as to floor twice is to
+/// floor once. Only the saturating sum can leave 16 bits, and what comes of that is clipped either way.
+#[inline(always)]
+fn centers<const W: usize>(
+    a: Simd<i16, W>,
+    b: Simd<i16, W>,
+    c: Simd<i16, W>,
+    d: Simd<i16, W>,
+    e: Simd<i16, W>,
+    f: Simd<i16, W>,
+) -> Simd<u8, W>
+where
+    LaneCount<W>: SupportedLaneCount,
+    ensures {
+        (p q r s t u : ℕ → ℤ) → specs.AreSix specs.IsSum W p q r s t u a b c d e f
+        → result ≡ specs.lanes W (λ i. specs.half_of_halves (specs.taps (p i) (q i) (r i) (s i) (t i) (u i)))
+    }
+{
+    let (outer, middle, inner) = (a + f, b + e, c + d);
+    let two = Simd::splat(2);
+    let sum = (((outer - middle) >> two) - middle).saturating_add(inner);
+    clipped(((sum >> two) + inner + Simd::splat(32)) >> Simd::splat(6))
+}
+
+/// The means of two samples each, rounded up.
+#[inline(always)]
+pub fn means<const W: usize>(a: Simd<u8, W>, b: Simd<u8, W>) -> Simd<u8, W>
+where
+    LaneCount<W>: SupportedLaneCount,
+    ensures {
+        (p q : ℕ → ℕ) → ((i : ℕ) → (p i < 256) × (q i < 256)) → a ≡ specs.lanes W p → b ≡ specs.lanes W q
+        → result ≡ specs.lanes W (λ i. specs.mean (p i) (q i))
+    }
+{
+    let sums = a.cast::<u16>() + b.cast::<u16>() + Simd::splat(1);
+    (sums >> Simd::splat(1)).cast()
+}
+
+impl<const W: usize> Rows<W> for Whole
+where
+    LaneCount<W>: SupportedLaneCount,
+{
+    ghost value = { specs.whole };
+    ghost IsReady = { λ _ _ _ _. ⊤ };
+
+    #[inline(always)]
+    fn start(_src: &[u8], _from: usize, _stride: usize) -> Whole {
+        Whole
+    }
+
+    #[inline(always)]
+    fn next(&mut self, src: &[u8], from: usize, stride: usize) -> Simd<u8, W> {
+        Simd::from_array(copy_chunk_at::<u8, W>(src, from + 2 * stride + 2))
+    }
+}
+
+impl<const W: usize> Rows<W> for Across
+where
+    LaneCount<W>: SupportedLaneCount,
+{
+    ghost value = { specs.across };
+    ghost IsReady = { λ _ _ _ _. ⊤ };
+
+    #[inline(always)]
+    fn start(_src: &[u8], _from: usize, _stride: usize) -> Across {
+        Across
+    }
+
+    #[inline(always)]
+    fn next(&mut self, src: &[u8], from: usize, stride: usize) -> Simd<u8, W> {
+        halves(across(src, from + 2 * stride))
+    }
+}
+
+impl<const W: usize> Rows<W> for Down<W>
+where
+    LaneCount<W>: SupportedLaneCount,
+{
+    ghost value = { specs.down };
+    ghost IsReady = { λ self src stride from. specs.IsAbove W (λ k i. specs.sample src (from + 2 + k * stride + i)) self.above.a self.above.b self.above.c self.above.d self.above.e };
+
+    #[inline(always)]
+    fn start(src: &[u8], from: usize, stride: usize) -> Down<W> {
+        let at = from + 2;
+        Down {
+            above: Above {
+                a: widened(src, at),
+                b: widened(src, at + stride),
+                c: widened(src, at + 2 * stride),
+                d: widened(src, at + 3 * stride),
+                e: widened(src, at + 4 * stride),
+            },
+        }
+    }
+
+    #[inline(always)]
+    fn next(&mut self, src: &[u8], from: usize, stride: usize) -> Simd<u8, W> {
+        let Above { a, b, c, d, e } = self.above;
+        let f = widened(src, from + 2 + 5 * stride);
+        self.above = Above { a: b, b: c, c: d, d: e, e: f };
+        halves(taps(a, b, c, d, e, f))
+    }
+}
+
+impl<const W: usize> Rows<W> for Center<W>
+where
+    LaneCount<W>: SupportedLaneCount,
+{
+    ghost value = { specs.center };
+    ghost IsReady = { λ self src stride from. specs.IsAbove W (λ k i. specs.tapped src (from + k * stride + i) 1) self.above.a self.above.b self.above.c self.above.d self.above.e };
+
+    #[inline(always)]
+    fn start(src: &[u8], from: usize, stride: usize) -> Center<W> {
+        Center {
+            above: Above {
+                a: across(src, from),
+                b: across(src, from + stride),
+                c: across(src, from + 2 * stride),
+                d: across(src, from + 3 * stride),
+                e: across(src, from + 4 * stride),
+            },
+        }
+    }
+
+    #[inline(always)]
+    fn next(&mut self, src: &[u8], from: usize, stride: usize) -> Simd<u8, W> {
+        let Above { a, b, c, d, e } = self.above;
+        let f = across(src, from + 5 * stride);
+        self.above = Above { a: b, b: c, c: d, d: e, e: f };
+        centers(a, b, c, d, e, f)
+    }
+}
+
+/// Writes a row, or its means with what is there.
+#[inline(always)]
+pub fn write<const W: usize>(dst: &mut [u8], to: usize, samples: Simd<u8, W>, average: bool)
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { to + W ≤ length dst.old }
+    ensures length { length dst.new ≡ length dst.old }
+    ensures is {
+        (value : ℕ → ℕ) → (from : ℕ) → ((i : ℕ) → value i < 256) → samples ≡ specs.lanes W (λ i. value (from + i))
+        → dst.new ≡ specs.filled average value W dst.old to from
+    }
+{
+    let row: &mut [u8; W] = chunk_at_mut(dst, to);
+    *row = if average { means(samples, Simd::from_array(*row)) } else { samples }.to_array();
+}

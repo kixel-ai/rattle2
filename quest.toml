@@ -99,7 +99,6 @@ paths = [
   "**/*clippy.toml",
   "**/Cargo.toml",
   "Cargo.*",
-  "migrate/src/**",
   "mir2llvm/src/*.c",
   "mir2llvm/tests/*.mir",
   "mir2llvm/tests/programs/**",
@@ -131,7 +130,6 @@ paths = [
   "generated/*/Cargo.toml",
   "generated/build.rs",
   "generated/lib.rs",
-  "migrate/**",
   "mir2llvm/src/**",
   "mir2rs/**",
   "parity/*",
@@ -160,7 +158,16 @@ paths = [
 ]
 after = ["mir"]
 # `plans` has those of `parity`.
-run = "cargo test -p mir2rs -p migrate -p rattle-ir -p record -p snek"
+run = "cargo test -p mir2rs -p rattle-ir -p record -p snek"
+
+# What `just migrate` runs, which has a workspace of its own, so that nothing else builds its parser of Rust.
+[tests.migrate]
+tier = "gate"
+paths = ["migrate/**", "rust-toolchain.toml"]
+run = """
+cargo clippy --manifest-path migrate/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path migrate/Cargo.toml
+"""
 
 # That the kernel of `snek` in Rattle says the same as `snek`: of each crate here, of made-up ones, and of plans that lie. It hashes the
 # files of all crates, so it runs after an edit of any.

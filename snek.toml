@@ -61,5 +61,7 @@ comb = "6fd4959dda2f60ad68ff2d06033ee9b54bdd8178"
 h264 = "df83e17e3e0e6193c0e7d907cd8e5b763989aae9"
 # What the transforms are timed beside.
 h264-kernels = "0fce471e53f72eb0ce1f019874ea9d7c5425a2c9"
+# What the spikes of its decoder are compared with, and run inside.
+h264-decoder = "e42b779facce8d9442ea578d11028d198cffe6a3"
 parsers = "17f1035e79815a7bc54e1acd9493c00362af6ce7"
 syntax = "17f1035e79815a7bc54e1acd9493c00362af6ce7"

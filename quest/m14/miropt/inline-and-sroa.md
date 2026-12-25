@@ -8,9 +8,9 @@ Extend `rattle/miropt` with two high-impact verified passes — small/single-cal
 
 **Verified passes**
 
-- **Small / single-caller inlining:** inline leaf getters (`RefSlice::len`, `Vec::len`, `Option` helpers), `#[inline(always)]` small bodies (within a bounded statement budget so code size does not explode), and single-caller non-recursive functions. Wrap the inlined body in `Block`, rewrite `Return e` to `Assign dest e; Exit depth`, shift inner `Exit` depths, and rename locals disjointly. Prove refinement by structural induction on `Within`'s call step (`op (inr invocation)`).
-- **Non-escaping `WithStorage` SROA:** when a `with_storage _s: T { ... }` local is only accessed by `load`/`store`/`variant_at` with field projections on `_s` and never escapes via `address_of`, call argument, or pointer copy, replace the stack allocation with plain local(s). Prove via a `MemoryWithout block_id` simulation relation showing all other live blocks remain identical.
-- Run Pass 1–2 (copy/const/construct-extract folding and DCE) after inlining and SROA so inlined `Option`/`Result` construction + match and dead temporary copies collapse immediately.
+- **Pass 4 — Small / single-caller inlining:** inline leaf getters (`RefSlice::len`, `Vec::len`, `Option` helpers), `#[inline(always)]` small bodies (within a bounded statement budget so code size does not explode), and single-caller non-recursive functions. Wrap the inlined body in `Block`, rewrite `Return e` to `Assign dest e; Exit depth`, shift inner `Exit` depths, and rename locals disjointly. Prove refinement by structural induction on `Within`'s call step (`op (inr invocation)`).
+- **Pass 5 — Non-escaping `WithStorage` SROA:** when a `with_storage _s: T { ... }` local is only accessed by `load`/`store`/`variant_at` with field projections on `_s` and never escapes via `address_of`, call argument, or pointer copy, replace the stack allocation with plain local(s). Prove via a `MemoryWithout block_id` simulation relation showing all other live blocks remain identical.
+- Run Passes 1–2 (copy/const/construct-extract folding and DCE) after inlining and SROA so inlined `Option`/`Result` construction + match and dead temporary copies collapse immediately.
 
 **Checks and measurements**
 
@@ -25,7 +25,6 @@ Extend `rattle/miropt` with two high-impact verified passes — small/single-cal
 ## Related
 
 - [Spike mir2wasmgc](/quest/m14/mir2wasmgc-spike.md) - benefits from verified inlining and SROA
-- [Retire wasm2lean](/quest/m17/retire-wasm2lean.md) - runs `miropt` before `mir2wasm` on all four WebAssembly leaves
 
 ## Hosts
 

@@ -35,8 +35,12 @@ Not in scope: proving `mir2wasmgc` in AnTT, publishing npm packages, or editing 
 **Decisions**
 
 - Decided 2026-12-25: ✅ hybrid split-memory model — WasmGC heap for structs/enums/`Vec`/`String`/`BTreeMap` plus a linear `WebAssembly.Memory` I/O window for borrowed `&[u8]`/`&mut [f32]` and `externref` media payloads, benchmarking pure WasmGC beside it (rejected: pure WasmGC only with mandatory copies on all host slices; linear memory for owned `Vec<u8>` which reintroduces a linear allocator and manual `.free()`).
-- Decided 2026-12-25: ✅ run the `mir2wasmgc` spike in `m14` alongside PR #272 before locking `moq` JS wrappers or `#173` message splitting (rejected: deferring the spike to `m17`; halting PR #272).
+- Decided 2026-12-25: ✅ run the `mir2wasmgc` spike in `m14` once PR #272 lands `instead.mir` and `fold.rs`, and hold `mir2js` wrappers (`mir2js-collections-and-moq.md`, briefly holding `retire-moq-auth.md` and `delete-rust2.md`) until the spike reports (rejected: deferring the spike to `m17`; graduating `moq_auth` JS on `mir2js` right before a potential web-backend switch; halting PR #272).
 - Decided 2026-12-25: ✅ prototype `mir2wasmgc` in Rust first and keep AnTT verification out of scope until the empirical size/speed payoff is measured (rejected: proving `mir2wasmgc` in Rattle before benchmarking JSC/V8).
+
+## Waiting
+
+- kixel-ai/rattle2: [PR #272](https://github.com/kixel-ai/rattle2/pull/272) lands `mir2js/src/instead.mir` and `mir2js/src/fold.rs` on `main` so `mir2wasmgc` extracts and shares them rather than duplicating them. Check that PR #272 is merged on `kixel-ai/rattle2`.
 
 ## Related
 

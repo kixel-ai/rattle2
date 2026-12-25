@@ -22,7 +22,7 @@
 
 - Compose `rattle/miropt` directly before [`rattle/mir2wasm`](/rattle/mir2wasm) and prove the combined pipeline still satisfies `Means.IsRight` on `spike` and `varint`.
 - Plant unsound bugs in each pass (e.g., deleting a live store, folding `cond` to the wrong branch, merging two non-equivalent functions, folding a wrapping op wrongly) and verify Rattle refuses every proof.
-- Run differential parity on `spike`, `varint`, `comb`, `moq_auth`, and `moq_wire` (comparing unoptimized vs `miropt`-optimized MIR through `mir2wasm`, `mir2js`, and `mir2llvm`), and report function-count reduction, code-size delta, `mir2llvm` compile-time delta, and AnTT proof lines/CPU seconds in [`README.md`](/README.md).
+- Run differential parity comparing unoptimized vs `miropt`-optimized MIR: through `rattle/mir2wasm` on `spike`, `varint`, and `comb` (the non-allocating crates `mir2wasm` compiles), and through `mir2js` and `mir2llvm` on `spike`, `varint`, `comb`, `moq_auth`, and `moq_wire`. Report function-count reduction, code-size delta, `mir2llvm` compile-time delta, and AnTT proof lines/CPU seconds in [`README.md`](/README.md).
 
 **Decisions**
 
@@ -31,7 +31,6 @@
 ## Related
 
 - [Spike mir2wasmgc](/quest/m14/mir2wasmgc-spike.md) - consumes `miropt` output
-- [Close parse.rt trust gap](/quest/m17/mir2wasm-canonical-mir.md) - shares canonical binary MIR encoding with `miropt`
 
 ## Hosts
 

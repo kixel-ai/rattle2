@@ -50,13 +50,17 @@ Two points wait for the maintainer, and neither holds up a crate of today:
 
 **Decisions**
 
-- Decided 2026-12-25: ✅ run [the `mir2wasmgc` spike](/quest/m14/mir2wasmgc-spike.md) alongside PR #272 and pause JS-only optimizations (such as splitting `moq_wire::read` for `#173`) and `moq` wrapper work behind a maintainer web-backend pick once the spike reports numbers (rejected: deferring WasmGC to `m17`; halting PR #272's shared `instead.mir`/`fold.rs` work).
+- Decided 2026-12-25: ✅ pause remaining `mir2js` wrapper work and JS-only optimizations (such as splitting `moq_wire::read` for `#173`) behind [the `mir2wasmgc` spike](/quest/m14/mir2wasmgc-spike.md) and a maintainer web-backend pick — intentionally holding [`retire-moq-auth.md`](/quest/m14/retire-moq-auth.md) and [`delete-rust2.md`](/quest/m14/delete-rust2.md) briefly so `moq_auth` does not graduate on `mir2js` right before a potential web-backend switch (rejected: graduating `moq_auth` JS on `mir2js` first; running the spike without pausing `mir2js`; halting PR #272).
 
 ## Waiting
 
-- Maintainer: after [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md) reports size and speed for `varint`, `comb`, `moq_auth` and `moq_wire` beside `mir2js`, pick the web backend before finishing `moq` JS wrappers or splitting `moq_wire::read` for [#173](https://github.com/kixel-ai/rattle2/issues/173)
-  - Switch web packaging to `mir2wasmgc` (Recommended) - if the spike hits its size/speed targets across Node, Bun and Chromium, cutting `moq_wire`/`moq_route` from 602-782 kB gz and unlocking native `i64`/`f32`/`v128`
-  - Keep `mir2js` for the web - if WasmGC fails on JSC/Safari speed or `Uint8Array` copy overhead, then finish wrappers, `moq/js` parity, and `#173` on TypeScript (aided by [verified MIR optimization](/quest/m14/miropt/README.md))
+- Maintainer: after [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md) reports gzipped size, V8/JSC speed, and `Uint8Array` copy cost for `varint`, `comb`, `moq_auth` and `moq_wire` beside `mir2js`, pick the web backend before finishing `moq` JS wrappers or splitting `moq_wire::read` for [#173](https://github.com/kixel-ai/rattle2/issues/173)
+  - Switch web packaging to `mir2wasmgc` (Recommended) - if the spike materially cuts `moq_wire`/`moq_auth` bundle size and matches or beats `mir2js` across Node, Bun and Chromium without prohibitive `Uint8Array` copy overhead
+  - Keep `mir2js` for the web - if WasmGC regresses on JSC/Safari speed or `Uint8Array` copy overhead, then finish wrappers, `moq/js` parity, and `#173` on TypeScript (aided by [verified MIR optimization](/quest/m14/miropt/README.md))
+
+## Required
+
+- [Spike mir2wasmgc](/quest/m14/mir2wasmgc-spike.md) - supplies the measured WasmGC size, speed, and copy-cost comparison for the web-backend pick
 
 ## Closes
 

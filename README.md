@@ -3538,7 +3538,7 @@ moq checks the same with [`resume_model`](https://github.com/moq-dev/moq/blob/2c
 
 ### Where the resume differs
 
-Scripts leave these out, and [tests of their own](generated/moq_origin/tests/resumes.rs) have them:
+The scripts leave these out. [Tests of our own](generated/moq_origin/tests/resumes.rs) have the first three and the end, and nothing tests the other two:
 
 - **One source writes a group.** In moq, a reader goes on from whichever copy has more of it. Ours takes only the frames of one source, until the route has more.
 - **A route that lacks a group ends nothing.** If a reader is in a group from a route that was replaced, moq cuts it off once the new one says that it doesn't have that group. Ours goes on while the old one brings it.

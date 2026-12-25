@@ -1,6 +1,7 @@
 //! The cores that the interpreters of all crates share, so that many crates at once start no more of them than one does.
 
 use anyhow::{Context, Result, ensure};
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Write;
 use std::process::Command;
@@ -26,11 +27,12 @@ impl Cores {
         Ok(Cores(pipe))
     }
 
-    /// Bash for a script whose descriptor 5 is the pipe, as `rattle/interpret.sh` expects.
-    pub fn bash(&self) -> Result<Command> {
+    /// A command for this program whose descriptor 5 is the pipe, as `rattle/interpret.sh` expects.
+    pub fn lend(&self, program: impl AsRef<OsStr>) -> Result<Command> {
         let mut command = Command::new("bash");
         command
-            .args(["-c", "exec bash \"$@\" 5<&0 </dev/null", "bash"])
+            .args(["-c", "exec \"$@\" 5<&0 </dev/null", "bash"])
+            .arg(program)
             .stdin(self.0.try_clone()?);
         Ok(command)
     }

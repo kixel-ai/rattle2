@@ -1,0 +1,63 @@
+//! Words in a source of Rattle's, whose names and spaces are ASCII, and the names in a path.
+
+pub const SLASH: u8 = b'/';
+
+/// Whether a name can have this byte. Any other ends one.
+pub fn is_letter(byte: u8) -> bool
+    ensures { result ≡ specs.is_letter byte }
+{
+    byte >= b'a' && byte <= b'z' || byte >= b'A' && byte <= b'Z' || byte >= b'0' && byte <= b'9' || byte == b'_'
+}
+
+/// Whether a name that ends here would go on.
+pub fn goes_on(text: &[u8]) -> bool
+    ensures { result ≡ specs.goes_on text.now }
+{
+    if text.is_empty() { false } else { is_letter(text[0]) }
+}
+
+/// Whether this is the word that the text starts with.
+pub fn has_word(text: &[u8], word: &[u8]) -> bool
+    ensures { result ≡ specs.has_word text.now word.now }
+{
+    if text.starts_with(word) { !goes_on(&text[word.len()..]) } else { false }
+}
+
+/// The text from its first word on.
+pub fn from_word<'a>(text: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.from_word text.now }
+{
+    let mut i = 0;
+    'letters: while i < text.len() && !is_letter(text[i]) {
+        i += 1;
+    }
+    &text[i..]
+}
+
+fn is_space(byte: u8) -> bool
+    ensures { result ≡ specs.is_space byte }
+{
+    byte == b' ' || byte == b'\t' || byte == b'\n' || byte == b'\r' || byte == 12
+}
+
+/// The text without the spaces that it starts with.
+pub fn trimmed<'a>(text: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.trimmed text.now }
+{
+    let mut i = 0;
+    'spaces: while i < text.len() && is_space(text[i]) {
+        i += 1;
+    }
+    &text[i..]
+}
+
+/// The last part of a path.
+pub fn name_of<'a>(path: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.name_of path.now }
+{
+    let mut at = path.len();
+    'letters: while at > 0 && path[at - 1] != SLASH {
+        at -= 1;
+    }
+    &path[at..]
+}

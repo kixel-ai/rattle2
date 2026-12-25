@@ -19,5 +19,4 @@ Decided 2026-12-25: ✅ run targeted low-churn build-script cleanup without movi
 
 - [Split README.md into per-crate docs and generate the proven catalog](/quest/m9/velocity/split-readme-and-catalog.md) - owns splitting root `README.md` and generating the proven/tested ledger
 - [Streamline just mir, drop committed stdlib32 program list, tighten CI, and finish Miri case lists](/quest/m9/velocity/mir-ci-and-stdlib32.md) - owns dropping the committed per-program section of `stdlib32/catalog.txt` and tightening `quest.toml` globs
-- [Trim m12 native Rattle TCB to the 6 proven kernel crates](/quest/m12/snek-kernel-trim.md) - retires 4 `generated/snek_*` crates too
 - [Unify oracle upstream pins and collapse parity/* into parity/moq and parity/kodecs](/quest/m9/parity-single-pin.md) - cleans up the remaining standalone oracle `parity/*` workspaces

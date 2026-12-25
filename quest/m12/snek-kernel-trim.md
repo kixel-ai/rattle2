@@ -1,35 +1,35 @@
-# [M] Trim m12 native Rattle TCB to the 4 proven certificate-checker crates
+# [M] Trim m12 native Rattle TCB to the 6 proven kernel crates
 
 ## Goal
 
-Shrink `m12`'s verified native-Rattle proof kernel to **only** the 4 already-proven certificate-checker crates ([`snek_key`](/rattle/snek_key), [`snek_ledger`](/rattle/snek_ledger), [`snek_plan`](/rattle/snek_plan), and [`snek_standing`](/rattle/snek_standing), plus a small ~30-line proven `declares_foreign` ASCII scanner) and retire the 9 non-TCB manifest/TOML/planner/scheduler/goals/reads crates (`~22k` LoC, 5 `generated/snek_*` packages, and their `parity/tests/`), keeping the exact same end-to-end security theorem while eliminating manifest-proof churn on every `snek.toml` schema addition.
+Shrink `m12`'s verified native-Rattle proof kernel to **only** the 6 already-proven crates that `snek_standing` depends on ([`snek_key`](/rattle/snek_key), [`snek_ledger`](/rattle/snek_ledger), [`snek_plan`](/rattle/snek_plan), [`snek_schedule`](/rattle/snek_schedule), [`snek_builds`](/rattle/snek_builds), and [`snek_standing`](/rattle/snek_standing) = 9,577 LoC) plus the proven `declares_foreign` and `modules::of_program` checks (cherry-picked from commit `94d15b46`), and retire the 6 non-TCB manifest/TOML/planner/goals crates (`snek_toml`, `snek_tables`, `snek_file`, `snek_manifest`, `snek_maker`, `snek_goals` = 15,941 LoC, 4 `generated/snek_*` packages, and `parity/tests/{manifest,maker,goals}`), keeping every existing theorem of `snek_standing` while eliminating manifest-proof churn on every `snek.toml` schema addition.
 
-Non-goals: writing the native I/O shell or switching the default binary (handled in [Move snek's core to a native Rattle binary](/quest/m12/snek-native-rattle.md)), or weakening what `snek_standing` proves about `proven` / `conditional` verdicts.
+Non-goals: writing the native I/O shell or switching the default binary (handled in [Move snek's proof kernel to a native Rattle runner](/quest/m12/snek-native-rattle.md)), or weakening what `snek_standing` proves about `proven` or `conditional` verdicts.
 
 ## Plan
 
 Decided 2026-12-25:
-- ✅ Keep ONLY the 4 already-proven certificate-checker crates (`snek_key`, `snek_ledger`, `snek_plan`, `snek_standing` = 6.7k LoC) as the verified kernel and retire the 9 TOML/manifest/planner/scheduler/goals/reads crates (`snek_toml`, `snek_tables`, `snek_file`, `snek_manifest`, `snek_builds`, `snek_maker`, `snek_schedule`, `snek_goals`, plus closing [PR 278](https://github.com/kixel-ai/rattle2/pull/278)'s `snek_reads`) (rejected: rewriting a brand-new `verdict-check` crate from scratch; keeping all 13 `snek_*` crates and proving every future `snek.toml` field).
-- ✅ Keep the untrusted Rust `snek` CLI for TOML parsing, DAG planning, goal formatting, and external Git dep resolution, handing an untrusted plan to the verified 4-crate native Rattle `snek-runner` that hashes disk files directly, checks `declares_foreign`, runs `bwrap`, and settles verdicts through `snek_plan` + `snek_standing` (rejected: keeping `snek_reads`; trusting an untrusted Rust shell to execute `bwrap` and supply receipts).
+- ✅ Keep ONLY the proven certificate-checker kernel (`snek_key`, `snek_ledger`, `snek_plan`, `snek_schedule`, `snek_builds`, `snek_standing` — the exact transitive closure of `snek_standing`, plus proven `declares_foreign` and `modules::of_program`) and retire the non-TCB TOML/manifest/planner/goals/reads crates (`snek_toml`, `snek_tables`, `snek_file`, `snek_manifest`, `snek_maker`, `snek_goals`, plus closed [PR 278](https://github.com/kixel-ai/rattle2/pull/278)'s `snek_reads`) (rejected: rewriting a brand-new `verdict-check` crate from scratch; keeping all 13 `snek_*` crates and proving every future `snek.toml` field).
+- ✅ Keep the untrusted Rust `snek` CLI for TOML parsing, DAG planning, goal formatting, and external Git dep resolution, handing a candidate plan to the verified native Rattle `snek-runner` that hashes disk files, computes `is_foreign` and `is_of_program`, builds each `Subject` and `Role`, runs `bwrap`, and settles verdicts through `snek_plan` + `snek_standing` (rejected: trusting an untrusted Rust shell to execute `bwrap` and supply receipts).
 
-- **Retire the 8 landed non-TCB `rattle/snek_*` crates:**
-  - Delete `rattle/snek_toml`, `rattle/snek_tables`, `rattle/snek_file`, `rattle/snek_manifest`, `rattle/snek_builds`, `rattle/snek_maker`, `rattle/snek_schedule`, and `rattle/snek_goals`.
-  - Delete their `generated/snek_{toml,manifest,maker,schedule,goals}` Cargo packages, remove their `[profile.dev.package.snek_*]` entries from root [`Cargo.toml`](/Cargo.toml), remove their `parity/tests/{manifest,maker,schedule,goals}` suites from [`parity/Cargo.toml`](/parity/Cargo.toml) and `parity/tests/`, and remove their `rattle/snek_*/mir/**` entries from [`quest.toml`](/quest.toml) (also simplifying `[tests.plans]` to cover only `snek_plan` + `snek_standing` + `snek_ledger`).
-  - Update [`README.md`](/README.md) to document the smaller verified kernel (`snek_key`, `snek_ledger`, `snek_plan`, `snek_standing`) and remove the retired crates' rows.
-- **Add the minimal proven `declares_foreign` check to the 4-crate kernel:**
-  - Embed the ~30-line proven ASCII `extern` scanner (treating any `extern` not followed by `"Rattle"` or followed by a non-ASCII byte as foreign, matching Rust `snek`) inside `snek_standing` (or `snek_plan`) so an untrusted Rust planner can never trick the verified kernel into treating a foreign-calling crate as `proven` without axioms.
-  - Note: `snek_plan` and `snek_standing` already verify that every file under `src/`, `specs/`, `lemmas/`, and `proofs/` (hashed directly by the native runner) matches the sandboxed step receipts in `snek_ledger`, so neither TOML parsing nor DAG planning sits in the TCB.
+- **Retire the 6 landed non-TCB `rattle/snek_*` crates:**
+  - Delete `rattle/snek_toml`, `rattle/snek_tables`, `rattle/snek_file`, `rattle/snek_manifest`, `rattle/snek_maker`, and `rattle/snek_goals` (keeping `snek_builds` and `snek_schedule`, which `rattle/snek_standing/snek.toml` directly depends on for `conditional` foreign builds and `recorded_run`).
+  - Delete their 4 `generated/snek_{toml,manifest,maker,goals}` Cargo packages (keeping `generated/snek_{ledger,plan,schedule,standing}`), remove the deleted `[profile.dev.package.snek_*]` entries from root [`Cargo.toml`](/Cargo.toml), delete `parity/tests/{manifest,maker,goals}` from [`parity/Cargo.toml`](/parity/Cargo.toml) and `parity/tests/` (keeping `parity/tests/{ledger,plan,schedule,standing}`), and remove the deleted `rattle/snek_*/mir/**` paths from [`quest.toml`](/quest.toml) (updating `[tests.plans]` to run `parity --test standing --test plan --test schedule --test ledger`).
+  - Update [`README.md`](/README.md) to document the trimmed 6-crate verified kernel (`snek_key`, `snek_ledger`, `snek_plan`, `snek_schedule`, `snek_builds`, `snek_standing`) and remove the retired crates' rows.
+- **Keep proven `declares_foreign` and `modules::of_program` inside the kernel:**
+  - Cherry-pick the already-proven `Foreign.*` (`declares_foreign`, 122 lines of `.rt`) and `Modules.*` (`modules::of_program`, proving no file named by the library or outside `src/` is ever marked program-only) from commit `94d15b46` (`rattle/snek_reads/{src,specs,lemmas,proofs}/{Foreign,Modules}.*` on the closed `quest/m12/snek-native-rattle` branch) into `snek_standing` (or `snek_plan`) so an untrusted planner can neither disguise an `extern` declaration nor omit a library file by flagging `File.is_of_program = true`.
+  - Bring over the matching ASCII byte-rule fixes from `94d15b46` to [`snek/src/repo.rs`](/snek/src/repo.rs) and [`snek/src/modules.rs`](/snek/src/modules.rs) (treating any non-ASCII byte after `extern` as foreign rather than decoding Unicode letters) so Rust `snek` and the proven kernel agree on every byte.
 - **Proven vs tested & verification:**
-  - **Proven** by Rattle (64-bit MIR): all existing theorems of `snek_key`, `snek_ledger`, `snek_plan`, and `snek_standing`, plus the `declares_foreign` soundness theorem (a source without `extern` outside `"Rattle"` is classified non-foreign only when every `extern` token is `"Rattle"`).
-  - **Tested only:** differential parity in `parity/tests/{ledger,plan,standing}` plus adversarial tests where a deliberately lying untrusted planner omits a source file, swaps a digest, hides an `extern "C"` block, or substitutes a `trial` step — confirming `snek_plan` / `snek_standing` refuses every one.
+  - **Proven** by Rattle (64-bit MIR): all existing theorems of `snek_key`, `snek_ledger`, `snek_plan`, `snek_schedule`, `snek_builds`, and `snek_standing`, plus the `declares_foreign` and `modules::of_program` soundness theorems.
+  - **Tested only:** differential parity in `parity/tests/{ledger,plan,schedule,standing}` plus adversarial tests where a deliberately lying untrusted planner omits a source file, mislabels a library file as `is_of_program`, swaps a digest, hides an `extern "C"` block, or substitutes a `trial` step — confirming the kernel refuses every one.
 
 ## Related
 
-- [Move snek's core to a native Rattle binary](/quest/m12/snek-native-rattle.md) - builds the native `snek-runner` shell over this trimmed 4-crate kernel
+- [Move snek's proof kernel to a native Rattle runner](/quest/m12/snek-native-rattle.md) - builds the native `snek-runner` shell over this trimmed 6-crate kernel
 - [Support pinned external Git Rattle dependencies in snek.toml](/quest/m9/graduate/snek-external-deps.md) - unblocked from `snek_manifest` proof churn by this trim
-- [Decide in Rattle what snek reads before a plan](https://github.com/kixel-ai/rattle2/pull/278) - closed in favor of this 4-crate kernel split
+- [Decide in Rattle what snek reads before a plan](https://github.com/kixel-ai/rattle2/pull/278) - closed in favor of this 6-crate kernel split (retaining only its proven `Foreign.*` and `Modules.*` modules)
 
 ## Hosts
 
-- linux - proving the updated 4-crate kernel requires x86-64 Linux
+- linux - proving the updated 6-crate kernel requires x86-64 Linux
 - x86_64

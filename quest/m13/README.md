@@ -8,7 +8,7 @@ Non-goals: exporting a crate that is written in Rust, Dart/C# (deferred until re
 
 ## Plan
 
-- **Port, don't redesign.** rust2's generators and runtimes for these languages work and are tested. What feeds them changes to Rattle's `interface.txt`, in place of `rust2-extract`, 11,703 lines on nightly `rustc`, and what is under them to proven Rattle.
+- **Port, don't redesign.** rust2's generators and runtimes for these languages work and are tested. What feeds them changes to Rattle's interface (in the `.rpkg.zst` bundle), in place of `rust2-extract`, 11,703 lines on nightly `rustc`, and what is under them to proven Rattle.
 - **Shared middle-end, single `ExportSchema`, and unified `FaultScope`:** `rattle-ir` owns the frozen `LoweredUnit` (`MonoProgram`, `LayoutTable`, `EffectTable`, canonical `ExportSchema`) and thread-local `FaultScope`, severing `snek-ffi` from `mir2rs` and replacing the 11 fragmented planted-bug harnesses while keeping `mir2rs`, `mir2llvm`, `mir2js`, and `snek-ffi` as thin separate backend crates (`mir2rs` migrates after `m9/graduate` settles).
 - **The path** becomes `.rt` → MIR → LLVM, by [`mir2llvm`](/README.md#straight-to-llvm), with the runtime and the glue in Rattle and proven too. Rust is a poor intermediate for a language that is about correctness and quick builds: it adds rules that MIR doesn't have, and `rustc` to what is trusted. `mir2rs` stays for Rust callers. Rattle's proof ends at the MIR, and all after it is only tested.
 - **As few intermediates as each language allows:** Python, Kotlin, Node and React Native load native modules, so theirs call the crate directly. React Native's interface is C++, so a thin file of it stays there. C and C++ get a header over the library, with no C source in between. Swift and Go use that header, as cgo is Go's way into native code.
@@ -31,7 +31,7 @@ Paths are those of rust2's [`4c9ccf9e`](https://github.com/kixel-ai/rust2/tree/4
 | `ffi/node`, and React Native, deleted that day too | Ported by [Node and React Native](/quest/m13/ffi-node-and-react-native.md) |
 | `ffi/release`, `ffi/pack` | Ported by [the packager](/quest/m13/ffi-release.md) |
 | `bench/ffi`, `ffi/tests`, `ffi/fixtures` | Each language's quest takes the tests and measurements that apply to a Rattle crate |
-| `nightly/extract` | Dropped. `interface.txt` replaces it |
+| `nightly/extract` | Dropped. Rattle's interface (`.rpkg.zst`) replaces it |
 | `nightly/ts` | Its runtime moves to [`mir2js`](/quest/m14/README.md), and its compiler is dropped |
 | `ffi/wasm`, `ffi/js`, `web/` | Dropped for `mir2js`, which needs no WebAssembly |
 | `driver/pub`, `driver/lean` | Dropped, for Rattle and [`wasm2lean`](/wasm2lean). rust2 [deleted both](https://github.com/kixel-ai/rust2/pull/1596) already |

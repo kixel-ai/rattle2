@@ -26,5 +26,5 @@ Decided 2026-12-25: ✅ run targeted low-churn cleanup without moving `rattle/` 
 ## Related
 
 - [Lift ExportSchema and EffectTable into rattle-ir and sever snek-ffi from mir2rs](/quest/m13/rattle-ir-export-schema.md) - replaces `reach.py` regexes with `EffectFlags::NEEDS_64BIT`
-- [Trim m12 native Rattle TCB to the 4 proven certificate-checker crates](/quest/m12/snek-kernel-trim.md) - retires 5 `generated/snek_*` crates too
-- [Unify upstream pins and collapse parity/* into parity/moq and parity/kodecs](/quest/m9/parity-single-pin.md) - cleans up the remaining 29 standalone `parity/*` workspaces
+- [Trim m12 native Rattle TCB to the 6 proven kernel crates](/quest/m12/snek-kernel-trim.md) - retires 4 `generated/snek_*` crates too
+- [Unify oracle upstream pins and collapse parity/* into parity/moq and parity/kodecs](/quest/m9/parity-single-pin.md) - cleans up the remaining standalone oracle `parity/*` workspaces

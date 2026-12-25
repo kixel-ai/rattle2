@@ -4,7 +4,7 @@
 
 `rattle-ir` owns one frozen, dense-indexed `LoweredUnit` (`MonoProgram` + `LayoutTable` + `EffectTable` + canonical `ExportSchema`), severing `snek-ffi`'s dependency on `mir2rs`, eliminating `snek-ffi`'s double MIR parse and `mir2rs/src/api.rs`, replacing `snek-ffi/src/leaf.rs` and `rattle/stdlib32/reach.py` regexes with one bottom-up `EffectTable`, and unifying `snek-ffi::ir::Api`, `mir2llvm::Binding`, and `mir2js::describe::Description` onto one boundary schema.
 
-Non-goals: migrating `mir2rs`'s own internal Rust codegen onto `rattle_ir::mono` during `m9/graduate` (tracked separately in [Migrate mir2rs onto rattle-ir's shared middle-end](/quest/m13/mir2rs-on-rattle-ir.md)), merging separate backend Cargo crates into one crate, or duplicating MIR optimization passes (SROA/inlining/range narrowing) tracked in `rattle-ir-middle-end`.
+Non-goals: migrating `mir2rs`'s own internal Rust codegen onto `rattle_ir::mono` during `m9/graduate` (tracked separately in [Migrate mir2rs onto rattle-ir's shared middle-end](/quest/m13/mir2rs-on-rattle-ir.md)), merging separate backend Cargo crates into one crate, or adding MIR optimization passes (such as SROA, inlining, or range narrowing).
 
 ## Plan
 

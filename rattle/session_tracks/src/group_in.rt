@@ -183,12 +183,16 @@ impl GroupIn {
         }
     }
 
-    /// The rest of the group doesn't come. Nothing happens to one that is finished.
-    pub fn close(&mut self, engine: &mut Engine) {
+    /// The rest of the group doesn't come, and never will if that is `for_good`. Nothing happens to one that is finished.
+    pub fn close(&mut self, engine: &mut Engine, for_good: bool) {
         if !self.is_finished {
             self.is_finished = true;
             if let Some(group) = self.group {
-                engine.abort(group);
+                if for_good {
+                    engine.give_up(group);
+                } else {
+                    engine.abort(group);
+                }
             }
         }
     }

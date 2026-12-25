@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.track_engine.crate.given use
-    answers-impl-Engine-give_up_for-given, answers-impl-Engine-reopen-given, answers-impl-Engine-whole_until-given,
+    answers-impl-Engine-give_up_for-given, answers-impl-Engine-reopen-given, answers-impl-Engine-whole_from-given,
     engine-impl-Engine-end-given, engine-impl-Engine-write_frame-given, moves-impl-Engine-reroute-given,
     policy-impl-Engine-bill_gaps-given,
     policy-impl-Engine-bill_lost-given, policy-impl-Engine-forget_dead-given, policy-impl-Engine-lose-given,
@@ -26,12 +26,16 @@ abbrev pub answers-impl-Engine-reopen {𝓁} : answers-impl-Engine-reopen-given 
 answers-impl-Engine-reopen = record {
   keys = λ _. 0 ≤ 0;
   keys-measure = λ now. now.end - now.key;
+  holes = λ _. 0 ≤ 0;
+  holes-measure = λ now. length now.holes-iterator;
+  lost = λ _. 0 ≤ 0;
+  lost-measure = λ now. 2 ^ 64 - now.from;
 }
 
-abbrev pub answers-impl-Engine-whole_until {𝓁} : answers-impl-Engine-whole_until-given {𝓁, _}
-answers-impl-Engine-whole_until = record {
-  groups = λ _. 0 ≤ 0;
-  groups-measure = λ now. 2 ^ 64 - now.key;
+abbrev pub answers-impl-Engine-whole_from {𝓁} : answers-impl-Engine-whole_from-given {𝓁, _}
+answers-impl-Engine-whole_from = record {
+  groups = λ now. now.args.from ≤ now.from;
+  groups-measure = λ now. 2 ^ 64 - now.from;
 }
 
 abbrev pub engine-impl-Engine-end {𝓁} : engine-impl-Engine-end-given {𝓁, _}

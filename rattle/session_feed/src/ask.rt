@@ -1,0 +1,39 @@
+//! One subscription of a feed's.
+
+use kio::clock::Instant;
+use session_wants::asked::Asked;
+use track_ledger::table::Id;
+
+#[derive(Drop)]
+pub struct Ask {
+    /// Its Subscribe Stream.
+    pub stream: Id,
+    pub asked: Asked,
+    /// The peer ended it, and what isn't here by then doesn't come.
+    pub until: Option<Instant>,
+    /// Nothing more comes by it.
+    pub is_over: bool,
+}
+
+impl Ask {
+    pub fn new(stream: Id, asked: Asked) -> Ask
+        ensures { result.asked ≡ asked }
+    {
+        Ask { stream, asked, until: None, is_over: false }
+    }
+
+    /// Whether this group may still come by it, and up to before which one that is the same for all.
+    pub fn look(&self, key: u64) -> (bool, u64)
+        ensures further { key < 2 ^ 64 - 1 → key < result.1 }
+        ensures owes { (it : ℕ) → key ≤ it → it < result.1 → specs.owes self.now it ≡ result.0 }
+    {
+        if self.is_over { (false, u64::MAX) } else { self.asked.look(key) }
+    }
+
+    /// Whether nothing more may come by it.
+    pub fn is_done(&self) -> bool
+        ensures { result ≡ true → (key : ℕ) → key < 2 ^ 64 - 1 → specs.owes self.now key ≡ false }
+    {
+        self.is_over || self.asked.is_settled()
+    }
+}

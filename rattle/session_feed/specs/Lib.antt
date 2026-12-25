@@ -1,0 +1,25 @@
+-- What a peer still has to say something about.
+
+from Prim.Native.Nat use ℕ
+from Rattle.session_feed.types use ask-Ask
+from Rattle.session_wants.specs use asked_owes
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+
+pub from Rattle.session_parts.specs use has
+
+-- The group may still come by this subscription.
+abbrev pub owes : ask-Ask → ℕ → Bool
+owes it key = not it.is_over && asked_owes it.asked key
+
+abbrev pub by_any : List ask-Ask → ℕ → Bool
+by_any [] _ = false
+by_any (it ∷ rest) key = owes it key || by_any rest key
+
+abbrev pub by_one : Option ask-Ask → ℕ → Bool
+by_one (Some it) key = owes it key
+by_one None _ = false
+
+-- Or by some of a feed's.
+abbrev pub owed : Option ask-Ask → List ask-Ask → ℕ → Bool
+owed main fills key = by_one main key || by_any fills key

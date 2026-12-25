@@ -2,10 +2,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.session_wants.crate.given use
-    asked-impl-Asked-look-given, asked-impl-Asked-owed-given, fit-fit-given, fit-put-given
+    asked-impl-Asked-look-given, asked-impl-Asked-owed-given, asked-impl-Asked-wish-given, fit-fit-given, fit-put-given
 from Rattle.session_parts.specs use has
 from Rattle.session_wants.specs use ends_at, in_any, owes
-from RattleGenerated.Prelude use false, length, ℕ, ◌-◌, ◌||◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use None, false, length, ℕ, ◌-◌, ◌||◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌
 
 -- Up to `until`, all are in the ranges that were looked at or in none of them, and a later range decides for all alike.
 abbrev pub asked-impl-Asked-look {𝓁} : asked-impl-Asked-look-given {𝓁, _}
@@ -13,6 +13,14 @@ asked-impl-Asked-look = record {
   spans = λ now. (now.key < now.until) × (now.until ≤ now.to)
       × ((it : ℕ) → now.key ≤ it → it < now.until
         → in_any now.self.now.spans it ≡ (now.is_in || in_any now.spans-iterator it));
+}
+
+-- Nothing so far has any up to `until`, or there is a wish.
+abbrev pub asked-impl-Asked-wish {𝓁} : asked-impl-Asked-wish-given {𝓁, _}
+asked-impl-Asked-wish = record {
+  spans = λ now. (now.key < 2 ^ 64 - 1 → now.key < now.until)
+      × (now.wish ≡ None → (it : ℕ) → now.key ≤ it → it < now.until
+        → in_any now.self.now.spans it ≡ in_any now.spans-iterator it);
 }
 
 abbrev pub asked-impl-Asked-owed {𝓁} : asked-impl-Asked-owed-given {𝓁, _}

@@ -21,11 +21,14 @@ impl Engine {
         self.regrace(track);
     }
 
-    /// The first groups from this one on that the source has to say something about: from the first to before the second.
+    /// The first groups from this one on that the source has to say something about. The `stale` ones it has only for a reader
+    /// that waits for longer than so many ticks, or that doesn't want all that comes after them.
     #[total]
-    pub fn missing(&self, track: Id, from: u64) -> Option<(u64, u64)> {
+    pub fn missing(&self, track: Id, from: u64) -> Option<Hole>
+        ensures { elim result [ Some it ↦ from ≤ it.first | None ↦ ⊤ ] }
+    {
         let hole = self.tracks.get(track)?.line.late_from(from)?;
-        Some((hole.first.max(from), hole.last.saturating_add(1)))
+        Some(Hole { first: hole.first.max(from), ..hole })
     }
 
     /// Nothing before `end` comes to a track that had no group yet.
@@ -60,24 +63,51 @@ impl Engine {
         self.tracks.get(track)?.demand.widest()
     }
 
-    /// The first key after a time, and after the group that has it, that isn't whole here, if all groups between are. `None`
-    /// if it isn't known which group has that time.
+    /// The group that has this time, if all of that is here and none is missing that could have it instead.
     #[total]
-    pub fn whole_until(&self, track: Id, time: u64) -> Option<u64> {
-        let it = self.tracks.get(track)?;
-        let first = self.group_in(track, 0, time, Order::Descending)?;
-        let mut key = first;
-        'groups: while let Some(id) = it.line.get(key) {
-            let Some(cached) = self.groups.get(id) else { break };
-            if cached.group.is_open() || cached.is_cut {
-                break;
-            }
-            key = cached.group.closes().unwrap_or(0).max(key.saturating_add(1));
-            if key == u64::MAX {
-                break;
-            }
+    pub fn whole_at(&self, track: Id, time: u64) -> Option<u64> {
+        let key = self.group_in(track, 0, time, Order::Descending)?;
+        let end = self.whole_to(track, key)?;
+        if key == time || end > time {
+            return Some(key);
         }
-        if key > time || first == time { Some(key) } else { None }
+        let it = self.tracks.get(track)?;
+        match it.line.find(end) {
+            Spot::Gone(next) if next > time => {}
+            _ => return None,
+        }
+        match at_or_after(&it.lost, &end) {
+            Some((lost, _)) if *lost <= time => None,
+            _ => Some(key),
+        }
+    }
+
+    /// The first group from this key on that is whole here, and the first key after it.
+    #[total]
+    pub fn whole_from(&self, track: Id, from: u64) -> Option<(u64, u64)>
+        ensures { elim result [ Some it ↦ (from ≤ it.0) × (it.0 < it.1) | None ↦ ⊤ ] }
+    {
+        let mut from = from;
+        'groups: while from < u64::MAX {
+            let key = self.group_in(track, from, u64::MAX, Order::Ascending)?.max(from);
+            if let Some(end) = self.whole_to(track, key) {
+                if key < end {
+                    return Some((key, end));
+                }
+            }
+            from = key.saturating_add(1);
+        }
+        None
+    }
+
+    /// The first key after a group, if that is whole.
+    #[total]
+    fn whole_to(&self, track: Id, key: u64) -> Option<u64> {
+        let cached = self.groups.get(self.tracks.get(track)?.line.get(key)?)?;
+        if cached.group.is_open() || cached.is_cut || cached.group.base() > 0 {
+            return None;
+        }
+        Some(cached.group.closes().unwrap_or(0).max(key.saturating_add(1)))
     }
 
     /// The source has the missing groups from `from` to before `end` only for a reader that waits for more than `age`, or that
@@ -107,7 +137,7 @@ impl Engine {
         self.bill_gaps(track);
     }
 
-    /// Whatever isn't here of a range that a reader asks for may still come. Whether there is any such group.
+    /// Whatever isn't here of a range that a reader asks for may still come, or come again. Whether there is any such group.
     #[total]
     pub(crate) fn reopen(&mut self, id: Id, range: Range) -> bool {
         let (first, patience) = match range.start {
@@ -134,13 +164,7 @@ impl Engine {
                 },
                 Spot::Late { last, .. } => last.saturating_add(1),
                 Spot::Next => break,
-                // A reader asks for that one by itself.
-                Spot::Gone(_) if it.lost.contains_key(&key) => key + 1,
                 Spot::Gone(next) => {
-                    let next = match at_or_after(&it.lost, &key) {
-                        Some((lost, _)) => next.min(*lost),
-                        None => next,
-                    };
                     let next = next.min(end).max(key + 1);
                     if self.patience_for_none(id, key, end, budget).is_some() {
                         holes.push(Hole { first: key, last: next - 1, stale: None });
@@ -155,6 +179,19 @@ impl Engine {
         }
         if let Some(it) = self.tracks.get_mut(id) {
             it.line.reopen(&holes, self.now);
+            // The source is asked for those that were evicted along with the others, and not for each once a reader gets there.
+            'holes: for hole in holes.iter() {
+                let mut from = hole.first;
+                'lost: while from <= hole.last && from < u64::MAX {
+                    let Some((key, _)) = at_or_after(&it.lost, &from) else { break };
+                    let key = *key;
+                    if key > hole.last {
+                        break;
+                    }
+                    it.lost.remove(&key);
+                    from = key.max(from).saturating_add(1);
+                }
+            }
         }
         self.bill_gaps(id);
         true

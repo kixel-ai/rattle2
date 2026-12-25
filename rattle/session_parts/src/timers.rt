@@ -9,6 +9,8 @@ pub enum Alarm {
     Stream(Id),
     /// One of our tokens, by its number, which has no stream until then.
     Token(u64),
+    /// A track that comes from the peer, by its number.
+    Feed(u64),
 }
 
 /// When to look at something.

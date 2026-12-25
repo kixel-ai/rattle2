@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.session_feed.crate.given use
+    feed-impl-Feed-forgo-given, feed-impl-Feed-give_up-given, feed-impl-Feed-known-given, feed-impl-Feed-owed-given,
+    feed-impl-Feed-sift-given, judge-judge-given
+from Rattle.session_feed.specs use by_any, by_one
+from RattleGenerated.Prelude use ◌||◌, ◌≡◌
+
+-- Up to `until`, whoever was looked at owes all or none, and the rest decides for all alike.
+abbrev pub feed-impl-Feed-owed {𝓁} : feed-impl-Feed-owed-given {𝓁, _}
+feed-impl-Feed-owed = record {
+  fills = λ now. (now.key < 2 ^ 64 - 1 → now.key < now.until)
+      × ((it : ℕ) → now.key ≤ it → it < now.until
+        → (by_one now.self.now.main it || by_any now.self.now.fills it) ≡ (now.is_owed || by_any now.fills-iterator it));
+}
+
+-- Up to `until`, none that was looked at owes any.
+abbrev pub judge-judge {𝓁} : judge-judge-given {𝓁, _}
+judge-judge = record {
+  fills = λ now. (now.key < 2 ^ 64 - 1 → now.key < now.until)
+      × ((it : ℕ) → now.key ≤ it → it < now.until → by_any now.args.fills.now it ≡ by_any now.fills-iterator it);
+}
+
+abbrev pub feed-impl-Feed-sift {𝓁} : feed-impl-Feed-sift-given {𝓁, _}
+feed-impl-Feed-sift = record { holes = λ _. 0 ≤ 0; holes-measure = λ now. 2 ^ 64 - now.key; }
+
+abbrev pub feed-impl-Feed-give_up {𝓁} : feed-impl-Feed-give_up-given {𝓁, _}
+feed-impl-Feed-give_up = record { holes = λ _. 0 ≤ 0; holes-measure = λ now. 2 ^ 64 - now.key; }
+
+abbrev pub feed-impl-Feed-forgo {𝓁} : feed-impl-Feed-forgo-given {𝓁, _}
+feed-impl-Feed-forgo = record { pieces = λ _. 0 ≤ 0; pieces-measure = λ now. 2 ^ 64 - now.key; }
+
+abbrev pub feed-impl-Feed-known {𝓁} : feed-impl-Feed-known-given {𝓁, _}
+feed-impl-Feed-known = record {
+  gone = λ _. 0 ≤ 0;
+  whole = λ _. 0 ≤ 0;
+  whole-measure = λ now. 2 ^ 64 - now.from;
+}

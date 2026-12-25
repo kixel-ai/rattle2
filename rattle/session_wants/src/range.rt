@@ -14,8 +14,7 @@ pub fn lag(ticks: u64) -> Duration {
     Duration::from_millis(ticks.saturating_mul(TICK))
 }
 
-/// How long a reader waits at least if it waits for so many milliseconds, in the engine's ticks. It is one more, as
-/// `session_tracks::wire::ticks` has it.
+/// The budget of a reader that waits for so many ticks. It is one more, as `session_tracks::wire::ticks` has it.
 pub fn budget(max: Option<u64>) -> u64 {
     match max {
         None => u64::MAX,
@@ -140,4 +139,20 @@ pub fn trim(range: &Range, base: u64, cover: &Cover) -> Option<Range>
 /// The more urgent of both, so that nothing goes later than it was asked to.
 pub fn urgent(one: Policy, other: Policy) -> Policy {
     if one.covers(&other) { one } else { other }
+}
+
+/// The longer of two times, where none has no limit.
+pub fn longer(one: Option<Duration>, other: Option<Duration>) -> Option<Duration> {
+    match (one, other) {
+        (Some(one), Some(other)) => Some(if one < other { other } else { one }),
+        _ => None,
+    }
+}
+
+/// Whether a group that may be so late at most is `stale`, which counts the ticks that it is too late for.
+pub fn late(max: Option<Duration>, stale: Option<u64>) -> bool {
+    match (max, stale) {
+        (Some(max), Some(stale)) => max.is_zero() || settled(max) <= stale,
+        _ => false,
+    }
 }

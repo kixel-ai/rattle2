@@ -42,8 +42,9 @@ Trims range base cover (Some rest) =
 abbrev pub opens : asked-Span → ℕ
 opens span = elim span.from [ Some from ↦ from | None ↦ span.low ]
 
+-- Its readers want what comes by it, and what it was asked for without.
 abbrev pub in_span : asked-Span → ℕ → Bool
-in_span span key = leb (opens span) key && ltb key span.high
+in_span span key = (leb span.base key && ltb key span.low) || (leb (opens span) key && ltb key span.high)
 
 abbrev pub in_any : List asked-Span → ℕ → Bool
 in_any [] _ = false
@@ -56,3 +57,7 @@ ends_at None = 2 ^ 64 - 1
 -- Some range has it, it is before the end of the track, and nothing said yet what became of it.
 abbrev pub owes : asked-Asked → ℕ → Bool
 owes it key = ltb key (ends_at it.end) && not (has it.cover key) && in_any it.spans key
+
+-- The same, for crates that say it of more than one.
+abbrev pub asked_owes : asked-Asked → ℕ → Bool
+asked_owes = owes

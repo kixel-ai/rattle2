@@ -2,7 +2,7 @@ pub from Rattle.core.specs.Unsafe.Slot use IsFull
 from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
 from Rattle.kio.types use clock-Instant
 from Rattle.moq_session.types use GroupOut, Publication, Listing,
-    session-Session, session-Next, Do, Done, Close, Idle, stream-Role
+    session-Session, session-Next, Do, Done, Over, Close, Idle, stream-Role
 from Rattle.session_control.types use Until, access-Access, access-Permit, leave-Course, leave-Leave
 from Rattle.session_parts.types use timers-Timers
 from Rattle.std.specs.btree use entries
@@ -60,16 +60,18 @@ IsEarlier one other result =
 
 -- What most steps leave alone.
 abbrev pub Keeps : session-Session → session-Session → Type 0
-Keeps old new = (new.subscriptions ≡ old.subscriptions) × (new.leave ≡ old.leave) × (new.is_closed ≡ old.is_closed)
+Keeps old new = (new.feeds ≡ old.feeds) × (new.leave ≡ old.leave) × (new.is_closed ≡ old.is_closed)
     × (new.access ≡ old.access)
 
 abbrev pub count : session-Session → ℕ
-count it = length (entries it.subscriptions)
+count it = length (entries it.feeds)
 
--- A step of a session that is over. It ends a subscription, of which there is one less then, or the connection, and has
--- nothing to do only after that. So the connection ends after as many calls as there are subscriptions, and one.
+-- A step of a session that is over. It ends a track that comes from the peer, of which there is one less then, or the
+-- connection, and has nothing to do only after that. So the connection ends after as many calls as there are such tracks, and
+-- one.
 abbrev pub IsLast : session-Session → session-Session → session-Next → Type 0
 IsLast old new (Do (Done _ _)) = (count new < count old) × (new.leave ≡ old.leave) × (new.is_closed ≡ false)
+IsLast old new (Do (Over _ _)) = (count new < count old) × (new.leave ≡ old.leave) × (new.is_closed ≡ false)
 IsLast _ new (Do (Close _)) = new.is_closed ≡ true
 IsLast old _ Idle = old.is_closed ≡ true
 IsLast _ _ _ = ⊥

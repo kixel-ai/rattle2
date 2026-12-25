@@ -1,9 +1,8 @@
 //! Fewer ranges for more: moq-net's `lite/subscriber/fit.rs`.
 
 use crate::asked::Wanted;
-use crate::range::{bare, high, low, max_age, position, urgent};
+use crate::range::{bare, high, longer, low, max_age, position, urgent};
 use moq_lite::{Anchor, Policy, Range};
-use std::time::Duration;
 
 /// How many ranges a subscription has at most. An update that takes out all of them and adds as many still fits a pipe, with
 /// 49 bytes for each range at most and 9 for each Range ID.
@@ -36,16 +35,10 @@ fn first(range: &Range) -> u64 {
     }
 }
 
-/// The longer of two times, where none has no limit.
-fn longer(one: Option<Duration>, other: Option<Duration>) -> Option<Duration> {
-    match (one, other) {
-        (Some(one), Some(other)) => Some(if one < other { other } else { one }),
-        _ => None,
-    }
-}
-
 /// One range that has all that these two of one kind have, at the more urgent policy.
 fn join(one: &Wanted, other: &Wanted) -> Wanted {
+    let base = one.base.min(other.base);
+    let ends = one.high.max(other.high);
     let (one, other) = (&one.range, &other.range);
     let max = longer(max_age(one), max_age(other));
     let start = match (one.start, other.start) {
@@ -65,7 +58,7 @@ fn join(one: &Wanted, other: &Wanted) -> Wanted {
     let end = if high(one) < high(other) { other.end } else { one.end };
     let policy: Policy = urgent(one.policy(), other.policy());
     let range = Range { start, end, priority: policy.priority, order: policy.order };
-    Wanted { range, wish: bare(&range), low: low(&range) }
+    Wanted { range, wish: bare(&range), base: base.min(low(&range)), low: low(&range), high: ends.max(high(&range)) }
 }
 
 /// Joins ranges until there are `most` or fewer: first those with the narrowest gap between them, and then all of one kind.

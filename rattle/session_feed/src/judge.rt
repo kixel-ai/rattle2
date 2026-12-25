@@ -1,0 +1,53 @@
+//! What to do about a group that isn't here.
+
+use crate::ask::Ask;
+use session_parts::cover::Cover;
+use session_wants::asked::Wish;
+use session_wants::range::late;
+
+#[derive(Clone, Copy)]
+pub enum Fate {
+    /// The peer still has to say something about it.
+    Owed,
+    /// Nobody waits for it any more: there is none, or nobody here wants it.
+    Gone,
+    /// The peer won't send it by the subscription that its readers have. It has to be asked for again.
+    Lost(Wish),
+}
+
+/// What to do about a missing group, and up to before which one that is the same for all. Those that are `stale` came too late
+/// for all who wait for no longer than so many ticks, and want all that comes after them.
+///
+/// No group is given up that the peer still owes, by whichever subscription.
+pub fn judge(gone: &Cover, main: &Option<Ask>, fills: &[Ask], key: u64, stale: Option<u64>) -> (Fate, u64)
+    ensures further { key < 2 ^ 64 - 1 → key < result.1 }
+    ensures none {
+        (result.0 ≡ types.Owed → ⊥) → (it : ℕ) → key ≤ it → it < result.1
+            → (specs.has gone.now it ≡ true) ⊎ (specs.owed main.now fills.now it ≡ false)
+    }
+{
+    let mut until = match gone.missing(key, u64::MAX) {
+        None => return (Fate::Gone, u64::MAX),
+        Some((from, _)) if from > key => return (Fate::Gone, from),
+        Some((_, until)) => until,
+    };
+    'fills: for fill in fills {
+        let (is_owed, next) = fill.look(key);
+        if is_owed {
+            return (Fate::Owed, until.min(next));
+        }
+        until = until.min(next);
+    }
+    let Some(main) = main else { return (Fate::Gone, until) };
+    let (is_owed, next) = main.look(key);
+    until = until.min(next);
+    if is_owed {
+        return (Fate::Owed, until);
+    }
+    let (wish, next) = main.asked.wish(key);
+    until = until.min(next);
+    match wish {
+        Some(wish) if wish.is_bounded || !late(wish.max, stale) => (Fate::Lost(wish), until),
+        _ => (Fate::Gone, until),
+    }
+}

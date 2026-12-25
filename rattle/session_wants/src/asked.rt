@@ -4,12 +4,20 @@
 //! group, and proves it.
 
 use crate::fit::{RANGES_MAX, fit};
-use crate::range::{bare, high, low, retuned, trim};
+use crate::range::{bare, high, longer, low, max_age, retuned, trim, urgent};
 use moq_coding::coding::DecodeError;
-use moq_lite::{Anchor, Edge, Groups, LiveRanges, Range, RangeEdit, SubscribeResponse, SubscribeUpdate, Version};
+use moq_lite::{Anchor, Edge, Groups, LiveRanges, Policy, Range, RangeEdit, SubscribeResponse, SubscribeUpdate, Version};
 use session_parts::cover::Cover;
 use std::collections::BTreeMap;
 use std::time::Duration;
+
+/// What some of a track's readers want.
+#[derive(Clone, Copy)]
+pub struct Want {
+    pub range: Range,
+    /// The group that it starts with, if that is known.
+    pub base: Option<u64>,
+}
 
 /// A range as the peer gets it, and why.
 #[derive(Clone, Copy)]
@@ -17,15 +25,24 @@ pub struct Wanted {
     pub range: Range,
     /// What its readers want, which may be more. See [`bare`].
     pub wish: Range,
-    /// None of its groups is before this one.
+    /// The first group that they want, if the peer isn't asked for that.
+    pub base: u64,
+    /// None that comes for it is before this one.
     pub low: u64,
+    /// Its readers want none from this one on.
+    pub high: u64,
 }
 
 impl Wanted {
     pub fn new(range: Range) -> Wanted
         ensures { result.range ≡ range }
     {
-        Wanted { range, wish: bare(&range), low: low(&range) }
+        Wanted { range, wish: bare(&range), base: low(&range), low: low(&range), high: high(&range) }
+    }
+
+    /// The caller fills in the range.
+    fn of(span: &Span) -> Wanted {
+        Wanted { range: span.wish, wish: span.wish, base: span.base, low: span.low, high: span.high }
     }
 }
 
@@ -35,14 +52,18 @@ struct Span {
     /// Its Range ID.
     id: u64,
     wish: Range,
+    base: u64,
     low: u64,
     /// Where it starts, once the peer said so.
     from: Option<u64>,
-    /// It ends before this group.
     high: u64,
 }
 
 impl Span {
+    fn new(id: u64, it: &Wanted) -> Span {
+        Span { id, wish: it.wish, base: it.base, low: it.low, from: None, high: it.high }
+    }
+
     /// None before this comes by it, as far as is known.
     fn opens(&self) -> u64
         ensures { result ≡ specs.opens self.now }
@@ -52,6 +73,37 @@ impl Span {
             None => self.low,
         }
     }
+
+    /// Whether its readers want this group, and up to before which one that is the same for all.
+    fn look(&self, key: u64) -> (bool, u64)
+        ensures further { key < 2 ^ 64 - 1 → key < result.1 }
+        ensures alike { (it : ℕ) → key ≤ it → it < result.1 → specs.in_span self.now it ≡ result.0 }
+    {
+        let opens = self.opens();
+        let is_in = self.base <= key && key < self.low || opens <= key && key < self.high;
+        let until = next(self.base, key, u64::MAX);
+        let until = next(self.low, key, until);
+        let until = next(opens, key, until);
+        (is_in, next(self.high, key, until))
+    }
+}
+
+/// The bound, if it is after the key and earlier.
+fn next(bound: u64, key: u64, until: u64) -> u64
+    requires { key < 2 ^ 64 - 1 → key < until }
+    ensures { (key < 2 ^ 64 - 1 → key < result) × (result ≤ until) × ((bound ≤ key) ⊎ (result ≤ bound)) }
+{
+    if key < bound && bound < until { bound } else { until }
+}
+
+/// What the readers of a group want of it.
+#[derive(Clone, Copy)]
+pub struct Wish {
+    /// How late it may be. `None` if that doesn't matter.
+    pub max: Option<Duration>,
+    /// Some of them don't want all that comes after it, so it is never too late for them.
+    pub is_bounded: bool,
+    pub policy: Policy,
 }
 
 /// Why the peer doesn't send a group.
@@ -68,8 +120,13 @@ pub enum Loss {
 /// What an answer said.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Said {
-    /// None from the first group to before the second comes by some range that could have had it.
-    Start(u64, u64),
+    /// None from `low` to before `from` comes by some range that could have had it.
+    Start {
+        low: u64,
+        from: u64,
+        /// It was asked for from the oldest on.
+        is_oldest: bool,
+    },
     /// Nothing that matters any more.
     Nothing,
     /// The track ends before this group.
@@ -104,23 +161,35 @@ pub struct Asked {
     is_started: bool,
     /// The track ends before this group.
     end: Option<u64>,
-    /// After the last group that came.
-    top: u64,
 }
 
 impl Asked {
-    /// The caller says SUBSCRIBE with these.
-    pub fn new(version: Version, id: u64, wanted: &[Wanted]) -> Asked {
+    /// The caller says SUBSCRIBE with these. `cover` has what it needs no more.
+    pub fn new(version: Version, id: u64, wanted: &[Wanted], cover: Cover) -> Asked {
         let mut ranges = Vec::new();
         let mut spans = Vec::new();
         let mut next: u64 = 0;
         'wanted: for it in wanted {
             ranges.push(it.range);
-            spans.push(Span { id: next, wish: it.wish, low: it.low, from: None, high: high(&it.range) });
+            spans.push(Span::new(next, it));
             next = next.saturating_add(1);
         }
         let ranges = LiveRanges::new(version, ranges.as_slice());
-        Asked { id, ranges, spans, cover: Cover::new(), is_started: false, end: None, top: 0 }
+        Asked { id, ranges, spans, cover, is_started: false, end: None }
+    }
+
+    /// The same for all that is wanted and that `cover` doesn't have. `None` if that is nothing.
+    pub fn open(version: Version, id: u64, wants: &[Want], cover: Cover) -> Option<Asked> {
+        let mut placed = Vec::new();
+        'wants: for want in wants {
+            if let Some(it) = place(&want.range, want.base, &cover) {
+                placed.push(it);
+            }
+        }
+        if placed.len() > RANGES_MAX {
+            placed = fit(placed, RANGES_MAX);
+        }
+        if placed.is_empty() { None } else { Some(Asked::new(version, id, placed.as_slice(), cover)) }
     }
 
     /// What the peer has, by Range ID.
@@ -152,7 +221,7 @@ impl Asked {
     pub fn lowest(&self) -> u64 {
         let mut lowest = u64::MAX;
         'spans: for span in self.spans.iter() {
-            lowest = lowest.min(span.opens());
+            lowest = lowest.min(span.opens()).min(if span.base < span.low { span.base } else { u64::MAX });
         }
         lowest
     }
@@ -173,15 +242,39 @@ impl Asked {
         let mut until = to;
         let mut is_in = false;
         'spans: for span in self.spans.iter() {
-            let opens = span.opens();
-            if key < opens {
-                until = until.min(opens);
-            } else if key < span.high {
-                is_in = true;
-                until = until.min(span.high);
-            }
+            let (has, next) = span.look(key);
+            is_in = is_in || has;
+            until = until.min(next);
         }
         (is_in, until)
+    }
+
+    /// What is wanted of a group, whether it came or not, and up to before which one that is the same for all.
+    pub fn wish(&self, key: u64) -> (Option<Wish>, u64)
+        ensures further { key < 2 ^ 64 - 1 → key < result.1 }
+        ensures none { result.0 ≡ None → (it : ℕ) → key ≤ it → it < result.1 → specs.in_any self.now.spans it ≡ false }
+    {
+        let mut until = u64::MAX;
+        let mut wish: Option<Wish> = None;
+        'spans: for span in self.spans.iter() {
+            let (has, next) = span.look(key);
+            until = until.min(next);
+            if !has {
+                continue;
+            }
+            // It has the range too.
+            let range = *self.ranges.get(span.id).unwrap_or(&span.wish);
+            let (max, is_bounded, policy) = (max_age(&range), span.high != u64::MAX, range.policy());
+            wish = Some(match wish {
+                None => Wish { max, is_bounded, policy },
+                Some(it) => Wish {
+                    max: longer(it.max, max),
+                    is_bounded: it.is_bounded || is_bounded,
+                    policy: urgent(it.policy, policy),
+                },
+            });
+        }
+        (wish, until)
     }
 
     /// The first groups from this one on that the peer owes: from the first to before the second.
@@ -213,15 +306,6 @@ impl Asked {
         (self.is_started || self.end.is_some()) && self.owed(0).is_none()
     }
 
-    /// A stream says that it has this group. False if the track has none there.
-    pub fn name(&mut self, key: u64) -> bool {
-        if self.end.is_some_and(|end| key >= end) {
-            return false;
-        }
-        self.top = self.top.max(key.saturating_add(1));
-        true
-    }
-
     /// Accounts for groups: they came, or won't. If there are too many gaps, it gives up the lowest, and says which.
     pub fn account(&mut self, start: u64, end: u64) -> Option<(u64, u64)> {
         self.cover.insert(start, end)
@@ -234,7 +318,11 @@ impl Asked {
                 if !self.ranges.assigned(it.id) {
                     return Err(DecodeError::InvalidValue);
                 }
-                let follows = self.ranges.get(it.id).is_some_and(|range| range.follows_live());
+                // Where it ends for the peer, which may be before its readers do.
+                let (follows, ends) = match self.ranges.get(it.id) {
+                    Some(range) => (range.follows_live(), high(range)),
+                    None => (false, 0),
+                };
                 self.is_started = true;
                 'spans: for span in self.spans.iter_mut() {
                     if span.id != it.id {
@@ -243,9 +331,10 @@ impl Asked {
                     if span.from.is_some() || follows && it.largest == Edge::Unknown {
                         return Err(DecodeError::InvalidValue);
                     }
-                    let from = it.start.unwrap_or(span.high);
+                    let from = it.start.unwrap_or(ends);
                     span.from = Some(from);
-                    return Ok(Said::Start(span.low, from));
+                    let is_oldest = it.start.is_some() && matches!(span.wish.start, None | Some(Anchor::Live { min: None, .. }));
+                    return Ok(Said::Start { low: span.low, from, is_oldest });
                 }
                 // We took it back meanwhile.
                 Ok(Said::Nothing)
@@ -265,11 +354,6 @@ impl Asked {
         }
     }
 
-    /// Whether some group came that the track can't have, as it ends before.
-    pub fn is_malformed(&self) -> bool {
-        self.end.is_some_and(|end| end < self.top)
-    }
-
     fn lose(&self, groups: Groups, loss: Loss) -> Result<Said, DecodeError> {
         if !self.is_started {
             return Err(DecodeError::InvalidValue);
@@ -281,39 +365,15 @@ impl Asked {
 
     // ---- Changes
 
-    /// Where a range starts that the peer would have to resolve, if that is known already.
-    fn base(&self, range: &Range) -> Option<u64> {
-        match range.start {
-            Some(Anchor::Absolute(at)) => return Some(at.group),
-            Some(Anchor::Joined { at, max: _ }) => return Some(at.group),
-            // The group that has it came, and starts before.
-            Some(Anchor::Time(at)) if self.cover.contains(at) => return Some(at),
-            _ => {}
-        }
-        // The peer answered the same start before, and wouldn't go back.
+    /// Where a range started that the peer resolved before. It wouldn't go back.
+    fn began(&self, range: &Range) -> Option<u64> {
         let start = bare(range).start;
         'spans: for span in self.spans.iter() {
             if span.wish.start == start && span.from.is_some() {
-                return span.from;
+                return if span.base < span.low { Some(span.base) } else { span.from };
             }
         }
         None
-    }
-
-    /// How to ask for a range that the peer doesn't have, without what came or was given up at its start and its end. `None` if
-    /// that is all of it.
-    pub fn place(&self, range: &Range) -> Option<Wanted>
-        ensures {
-            elim result [
-                Some it ↦ (it.range ≡ range.now)
-                  ⊎ ((base : ℕ) × specs.Trims range.now base self.now.cover (Some it.range))
-                | None ↦ (base : ℕ) × specs.Trims range.now base self.now.cover None
-            ]
-        }
-    {
-        let Some(base) = self.base(range) else { return Some(Wanted::new(*range)) };
-        let rest = trim(range, base, &self.cover)?;
-        Some(Wanted { range: rest, wish: bare(range), low: low(&rest) })
     }
 
     /// Which of the ranges that the peer has is this one: `exactly`, or but for how urgent it is and how long it waits.
@@ -335,7 +395,7 @@ impl Asked {
     /// Asks for these from now on. The caller says so, or nothing changed.
     ///
     /// A range that the peer has already stays as it is. Others are placed after what came, as the peer sends no group again.
-    pub fn edit(&mut self, wants: &[Range]) -> Result<Edit, TooLarge> {
+    pub fn edit(&mut self, wants: &[Want]) -> Result<Edit, TooLarge> {
         let mut taken = Vec::new();
         'spans: for _ in self.spans.iter() {
             taken.push(false);
@@ -343,7 +403,7 @@ impl Asked {
         // Those that nothing changes come first, or two that differ in how urgent they are might trade places.
         let mut found = Vec::new();
         'same: for want in wants {
-            let at = self.find(want, true, &taken);
+            let at = self.find(&want.range, true, &taken);
             if let Some(at) = at {
                 if at < taken.len() {
                     taken[at] = true;
@@ -356,19 +416,21 @@ impl Asked {
             let want = &wants[index];
             let at = match found[index] {
                 Some(at) => Some(at),
-                None => self.find(want, false, &taken),
+                None => self.find(&want.range, false, &taken),
             };
             if let Some(at) = at {
                 if at < taken.len() && at < self.spans.len() {
                     taken[at] = true;
                     let span = self.spans[at];
                     if let Some(live) = self.ranges.get(span.id) {
-                        placed.push((Some(span.id), Wanted { range: retuned(live, want), wish: span.wish, low: span.low }));
+                        let range = retuned(live, &want.range);
+                        placed.push((Some(span.id), Wanted { range, ..Wanted::of(&span) }));
                         continue;
                     }
                 }
             }
-            if let Some(it) = self.place(want) {
+            let base = want.base.or(self.began(&want.range));
+            if let Some(it) = place(&want.range, base, &self.cover) {
                 placed.push((None, it));
             }
         }
@@ -449,7 +511,7 @@ impl Asked {
         }
         'added: for (id, key) in added.iter() {
             if let Some(it) = news.get(key) {
-                spans.push(Span { id: *id, wish: it.wish, low: it.low, from: None, high: high(&it.range) });
+                spans.push(Span::new(*id, it));
             }
         }
         let policy = ranges.top();
@@ -458,4 +520,23 @@ impl Asked {
         let msg = SubscribeUpdate { wanted_group: None, priority: policy.priority, max_delay: None, ranges: edit, order: policy.order };
         Ok(Edit::Change(msg))
     }
+}
+
+/// How to ask for a range that starts at `base`, or where its start is resolved, without what `cover` has at both ends. `None` if
+/// that is all of it.
+pub fn place(range: &Range, base: Option<u64>, cover: &Cover) -> Option<Wanted>
+    ensures {
+        elim result [
+            Some it ↦ (it.range ≡ range.now) ⊎ ((base : ℕ) × specs.Trims range.now base cover.now (Some it.range))
+            | None ↦ (base : ℕ) × specs.Trims range.now base cover.now None
+        ]
+    }
+{
+    let base = match (range.start, base) {
+        (Some(Anchor::Absolute(at)), _) | (Some(Anchor::Joined { at, max: _ }), _) => at.group,
+        (_, Some(base)) => base,
+        (_, None) => return Some(Wanted::new(*range)),
+    };
+    let rest = trim(range, base, cover)?;
+    Some(Wanted { range: rest, wish: bare(range), base, low: low(&rest), high: high(range) })
 }

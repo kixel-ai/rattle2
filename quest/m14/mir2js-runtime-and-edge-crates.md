@@ -4,7 +4,7 @@
 
 Eliminate the per-call `TextEncoder`/`TextDecoder` allocation leak in [`mir2js/runtime/rs/values.ts`](/mir2js/runtime/rs/values.ts) and enable `[js]` compilation and interpreter parity testing for [`rattle/moq_json`](/rattle/moq_json) and [`rattle/moq_msf`](/rattle/moq_msf), so browser and edge callers get leak-free UTF-8 crossings and proven JSON/MSF cores in TypeScript immediately without blocking on `mir2wasmgc-spike.md`.
 
-Non-goals: rewriting `mir2js`'s enum/map/API representation (tracked in `m14` behind `mir2wasmgc-spike.md`), or replacing the Cloudflare Workers `mir2rs`-WASM edge target ([`/quest/m16/workers-edge-wasm.md`](/quest/m16/workers-edge-wasm.md)).
+Non-goals: rewriting `mir2js`'s enum/map/API representation (tracked in `m14` behind `mir2wasmgc-spike.md`), or replacing the Cloudflare Workers `mir2rs`-WASM edge target (`/quest/m16/workers-edge-wasm.md`).
 
 ## Plan
 
@@ -21,5 +21,4 @@ Decided 2026-12-25 (following the `edge-v8-bench` `workerd` spike): ✅ keep `mi
 
 ## Related
 
-- [Cloudflare Workers edge control-plane WASM package](/quest/m16/workers-edge-wasm.md) - sibling hybrid V8 target for multi-crate `workerd` deployments
 - [Compile MoQ's proven cores to TypeScript](/quest/m14/mir2js-collections-and-moq.md) - downstream JS wrapper packaging once the `mir2wasmgc` pick settles

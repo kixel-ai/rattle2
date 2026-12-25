@@ -27,7 +27,6 @@ Decided 2026-12-25: ✅ narrow `rattle-ir`'s shared analysis quest to strictly w
 - [Lift ExportSchema and EffectTable into rattle-ir for mir2llvm, mir2js, and snek-ffi](/quest/m13/rattle-ir-export-schema.md) - provides the frozen `LoweredUnit` (`MonoProgram`, `EffectTable`, `ExportSchema`) that range analysis and scalar-peer selection attach to
 - [Replace text program.mir and interface.txt with typed .rpkg.zst bundles](/quest/m9/graduate/rpkg-artifact-format.md) - carries the verified `peers` table directly inside `.rpkg.zst`
 - [Call a proven loop in place of lanes where a target has no vector registers](https://github.com/kixel-ai/rattle2/issues/239) - shares this proven scalar-peer mechanism (stays open for `mir2rs` while `mir2rs` remains untouched during graduation)
-- [Per-crate CGU splitting, stable symbols, and ThinLTO caching in mir2llvm](/quest/m13/llvm-cgu-thinlto.md) - orthogonal build-time multiplier for `mir2llvm`
 - [WebAssembly (wasm32) codec backend in mir2llvm](/quest/m13/llvm-wasm32.md) - consumes shared range facts and verified scalar-peer selection
 - [Compile MoQ's proven cores to TypeScript](/quest/m14/mir2js-collections-and-moq.md) - consumes `rattle-ir`'s lifted range analysis
 - [Spike mir2wasmgc: Rattle MIR straight to WebAssembly GC](/quest/m14/mir2wasmgc-spike.md) - coordinates extracting `mir2js`'s `flow.rs`/`form.rs` into `rattle-ir` so whichever lands first owns the extraction

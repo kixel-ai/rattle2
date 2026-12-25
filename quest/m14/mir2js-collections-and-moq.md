@@ -59,7 +59,6 @@ The compiler, collection, byte-scan, export-split, and unified-`Api` work is fac
 
 - [Node and React Native](/quest/m13/ffi-node-and-react-native.md) - shares the `snek-ffi` `.d.ts` generator contract
 - [Shared range analysis and verified scalar-peer selection in rattle-ir](/quest/m13/rattle-ir-ranges-and-peers.md) - shared range and scalar-peer analysis
-- [Opt-in mir2llvm WASM sidecar packaging for DSP and codec crates](/quest/m14/mir2js-wasm-sidecar.md) - optional `/wasm` sidecar packaging for compute/DSP crates
 
 ## Hosts
 

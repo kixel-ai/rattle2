@@ -39,7 +39,6 @@ Decided 2026-12-25: ✅ implement native `Width::Bits32` in `mir2llvm` with bare
 
 - [Spike mir2wasmgc: Rattle MIR straight to WebAssembly GC](/quest/m14/mir2wasmgc-spike.md) - companion WasmGC web-backend spike (while `mir2llvm --target wasm32` delivers LLVM `-O3` SIMD linear-memory codecs)
 - [Call a proven loop in place of lanes where a target has no vector registers](https://github.com/kixel-ai/rattle2/issues/239) - solved for `mir2llvm --target wasm32` here; stays open for `mir2rs` while `mir2rs` remains untouched during `crates.io` graduation
-- [Per-crate CGU splitting, stable symbols, and ThinLTO caching in mir2llvm](/quest/m13/llvm-cgu-thinlto.md) - shares CGU/symbol infrastructure in `mir2llvm`
 - [Compile MoQ's proven cores to TypeScript](/quest/m14/mir2js-collections-and-moq.md) - `snek js` handles protocol/control code while `mir2llvm --target wasm32` handles SIMD/codec loops
 
 ## Hosts

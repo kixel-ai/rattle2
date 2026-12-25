@@ -28,7 +28,7 @@ Culprit of the #255 drift: commit `527b8781` introduced `rt::TwoBytes` in `mir2r
 
 ## Related
 
-- [SMT translation validation for mir2llvm MIR to LLVM IR](/quest/m12/mir2llvm-tv/mir-ir-bisim.md) - automated lowering validation replacing `wasm2lean`
+- [SMT translation validation for mir2llvm MIR to LLVM IR](/quest/m12/mir2llvm-tv.md) - automated lowering validation replacing `wasm2lean`
 - [Retire moq_auth shadow port after moq graduation](/quest/m14/retire-moq-auth.md) - no longer needs to repoint `wasm2lean/auth`
 
 ## Hosts

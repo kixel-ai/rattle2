@@ -11,6 +11,7 @@
 // - `js` is mir2js, on the bytes as they are.
 // - `whole` lends mir2wasmgc all bytes, `header` only those of a header, and `linear` has each payload in the module's memory.
 // - `+ transfer` gives an `EncodedVideoChunk` each buffer that the loop has made, and `+ byob` reads into one buffer again and again.
+// - `+ reuse` copies each chunk of a stream to one buffer of JavaScript's, in the very loop that `linear` has for the module's memory.
 
 const hasCodecs = typeof EncodedVideoChunk !== "undefined";
 /** Two varints of 9 bytes. */
@@ -258,15 +259,14 @@ async function receive({ stream, codec, take, isByob, isGiven }) {
 	}
 }
 
-/** Receives frames in linear memory, where each payload is in one piece. */
-async function receiveLinear({ stream, own, region, take }) {
+/** Receives frames in the bytes that `room` gives, where each payload is in one piece. They are JavaScript's or a module's. */
+async function receiveInPlace({ stream, codec, room, take }) {
 	const reader = stream.getReader();
-	const base = region.at;
 	let [start, end, time, size] = [0, 0, 0, -1];
 	for (;;) {
 		const { value, done } = await reader.read();
 		if (done) return;
-		const { bytes } = region;
+		const bytes = room();
 		if (end + value.length > bytes.length) {
 			bytes.copyWithin(0, start, end);
 			end -= start;
@@ -276,7 +276,7 @@ async function receiveLinear({ stream, own, region, take }) {
 		end += value.length;
 		for (;;) {
 			if (size < 0) {
-				say(own.frame(base + start, Math.min(HEAD, end - start)));
+				codec.frame(bytes, start, end);
 				if (found.offset === 0) break;
 				start += found.offset;
 				time += found.first;
@@ -377,15 +377,18 @@ function framed(size, count) {
 /** The bytes and times that a receiver should have kept. */
 const flat = (all) => joined(all.flatMap(([time, data]) => [new TextEncoder().encode(`${time} ${data.length} `), data]));
 
-const byLoop = { receive, receiveLinear, publish, publishWhole, datagrams, control };
+const byLoop = { receive, receiveInPlace, publish, publishWhole, datagrams, control };
 
 function receiving(size, count, { js: own, gc, lender, region }) {
 	const { frames, heads, chunks } = framed(size, count);
 	const isAudio = size === AUDIO;
+	const again = new Uint8Array(region.length);
 	const one = (codec, rest = {}) => (keep) => {
 		const stream = rest.isByob ? byteSource(chunks) : source(chunks);
 		return byLoop.receive({ stream, codec, take: taker(isAudio, keep), ...rest });
 	};
+	const inPlace = (codec, room = () => again) => (keep) =>
+		byLoop.receiveInPlace({ stream: source(chunks), codec, room, take: taker(isAudio, keep) });
 	const all = {
 		none: one(none(heads)),
 		js: one(js(own)),
@@ -393,7 +396,10 @@ function receiving(size, count, { js: own, gc, lender, region }) {
 		whole: one(whole(gc, lender)),
 		header: one(header(gc, lender)),
 		"header + byob": one(header(gc, lender), { isByob: true }),
-		linear: (keep) => receiveLinear({ stream: source(chunks), own: gc, region, take: taker(isAudio, keep) }),
+		"none + reuse": inPlace(none(heads)),
+		"js + reuse": inPlace(js(own)),
+		"header + reuse": inPlace(header(gc, lender)),
+		linear: inPlace({ frame: (_, at, end) => say(gc.frame(region.at + at, Math.min(HEAD, end - at))) }, () => region.bytes),
 	};
 	if (hasCodecs && size > 1_200) {
 		all["js + transfer"] = one(js(own), { isGiven: true });

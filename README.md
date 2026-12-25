@@ -3972,7 +3972,7 @@ These are whole packages, minified and gzipped, with the runtime and `js_std`. A
 
 [`mir2wasmgc`](mir2wasmgc/src/lib.rs) is a prototype that writes WebAssembly whose structs and arrays the engine's own garbage collector frees, from the same MIR and with the same [frontend](rattle-ir/src/typed) as `mir2js`. **Nothing ships it.** It was made to pick what the web gets of MoQ's cores.
 
-**Go, in place of `mir2js`:** MoQ's two cores take half of the bytes or less and a tenth of the time or less, also in Bun, whose JavaScriptCore is Safari's. [Through streams and WebCodecs](#through-streams-and-webcodecs) it is no slower than `mir2js` on any loop in Chromium beyond the spread between runs, and mostly faster, if each payload is put in the module's memory once. What keeps `mir2js` ahead is a call that does next to nothing: reading one varint out of a `Uint8Array` costs 75 to 112 ns, and 41 to 51 in TypeScript, as the bytes are copied first.
+**Go, in place of `mir2js`:** MoQ's two cores take half of the bytes or less and a tenth of the time or less, also in Bun, whose JavaScriptCore is Safari's. [Through streams and WebCodecs](#through-streams-and-webcodecs) in Chromium it receives frames as fast as `mir2js` to within 3%, and is faster on every other loop, if no payload is copied only to lend it. What keeps `mir2js` ahead is a call that does next to nothing: reading one varint out of a `Uint8Array` costs 75 to 112 ns, and 41 to 51 in TypeScript, as the bytes are copied first.
 
 | | How we know |
 |---|---|
@@ -4023,69 +4023,72 @@ Bytes from a `Uint8Array` into a module, in ns:
 - **JavaScriptCore doesn't fall behind V8** where the garbage collector is used. An `array.copy` of 64 kB takes 0.71 µs there and 1.3 in V8, a read behind a `ref.cast` 1.5 and 1.3 times one without, and maps the same in both.
 - **What was planned and isn't built, so these numbers aren't of it:**
   - An enum was to be a WebAssembly struct with a subtype for each variant, and `Option<Box<T>>` a reference that may be null. Here each is a tag and slots that the variants share, in locals wherever MIR has the value in one, and in the slots of whatever struct holds it. That allocates nothing for an enum, but a large one, such as `moq_wire`'s messages, is many slots to copy. We didn't measure the other way.
-  - A payload was to stay a `Uint8Array` that the module only refers to, by an `externref`. MIR has no type for one, and none of [the loops below](#through-streams-and-webcodecs) needs one, as no module there holds a payload between two calls. A host that keeps a payload in JavaScript lends just its header. That is no faster than having the payload in the module's memory, and slower to receive.
+  - A payload was to stay a `Uint8Array` that the module only refers to, by an `externref`. MIR has no type for one, and none of [the loops below](#through-streams-and-webcodecs) needs one, as no module there holds a payload between two calls. A host that keeps a payload in JavaScript lends just its header. That is [as fast on video](#through-streams-and-webcodecs) as having the payload in the module's memory, and a bit slower on audio.
 - **`mir2rs` is still smaller for `moq_wire`, by 38%, and four times as fast.** Its shortcomings on the web are the allocator that each package brings, a `free` for each object, and `rustc` in between, which [this repository's plan](quest/m14/README.md) for the web rejected.
 
 ### Through streams and WebCodecs
 
-A web page gets a payload from the browser and gives it back, which JavaScript does without a copy of its own. `just gc-bench web` times that, in [one handwritten loop](mir2wasmgc/bench/web.mjs) for each way to give `mir2wasmgc` a payload:
+A web page gets a payload from the browser and gives it back, which JavaScript does without a copy of its own. `just gc-bench web` times that, in [handwritten loops](mir2wasmgc/bench/web.mjs) that differ only in who has the bytes:
 
 - **Whole:** lend the module all bytes, which `Lender` copies.
 - **Header:** lend it only the header. The payload stays in JavaScript.
-- **In place:** a stream's chunk is copied once into room that the host [reserved](mir2wasmgc/glue.mjs) in the module's memory, and an `EncodedVideoChunk` is made right from there. To publish, `copyTo` writes there, and a `WritableStream` gets a view of it.
+- **In place:** the bytes are in room that the host [reserved](mir2wasmgc/glue.mjs) in the module's memory. To publish, `copyTo` writes there, and a `WritableStream` gets a view of it.
+
+To receive frames, each stream's chunk is copied once to a buffer that is used again, and an `EncodedVideoChunk` is made right from there. That buffer is JavaScript's for `mir2js` and header, and the module's for in place. Whole makes a new buffer for a payload that two chunks have parts of.
 
 **All of this is only tested and measured.** Rattle proves the MIR of the crates, and nothing of either translator, the glue, the engine or the web's APIs. What the loops call are [a few functions](mir2wasmgc/bench/frames.mir) of handwritten MIR around the crates' own, and nothing proves those. The benchmark stops if any variant gives other bytes than it should.
 
-Chromium, µs for a frame, as the median of three runs:
+Chromium, µs for a frame, as the median of three runs. The range is beside the quickest way that any loop had with `mir2js` in the same run:
 
 | | No codec | `mir2js` | Whole | Header | In place | In place beside `mir2js`, and its range | p99, `mir2js` / in place | Heap for a frame, kB |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Receive audio, 200 B | 0.90 | 0.88 | 0.94 | 1.02 | 0.92 | 1.04 (1.00 to 1.07) | 2.15 / 2.64 | 0.7 / 0.2 |
-| Receive a P-frame, 8 kB | 8.57 | 8.61 | 8.89 | 8.81 | 7.99 | 0.93 (0.90 to 0.94) | 52.8 / 43.5 | 0.5 / 0.4 |
-| Receive a P-frame, 64 kB | 71.7 | 70.7 | 73.0 | 72.0 | 51.7 | 0.73 (0.73 to 0.74) | 352 / 481 | 2.1 / 1.6 |
-| Receive a keyframe, 256 kB | 279 | 282 | 299 | 288 | 213 | 0.75 (0.73 to 0.76) | 2,484 / 2,083 | 6.3 / 5.7 |
-| Publish audio, 200 B | 2.30 | 3.14 | 3.46 | 2.56 | 2.46 | 0.78 (0.77 to 0.79) | 32.5 / 3.26 | 4.4 / 0.8 |
-| Publish a P-frame, 8 kB | 2.79 | 3.65 | 17.8 | 3.07 | 2.99 | 0.82 (0.82 to 0.84) | 14.5 / 27.1 | 1.9 / 0.8 |
-| Publish a P-frame, 64 kB | 6.33 | 7.33 | 115 | 6.67 | 6.67 | 0.91 (0.87 to 0.91) | 71.3 / 65.3 | 2.0 / 0.9 |
-| Publish a keyframe, 256 kB | 21.9 | 23.1 | 461 | 21.9 | 22.5 | 0.97 (0.97 to 0.98) | 101 / 256 | 2.2 / 1.1 |
-| Receive a datagram, 1.2 kB | 3.44 | 4.34 | 3.75 | 3.75 | 3.52 | 0.81 (0.80 to 0.83) | 40.9 / 8.44 | 3.3 / 0.7 |
-| Publish a datagram, 1.2 kB | 2.38 | 3.24 | 5.16 | 2.62 | 2.54 | 0.78 (0.74 to 0.78) | 4.26 / 56.6 | 2.7 / 0.9 |
-| Control, 16 B, alone | 3.40 | 10.4 | 4.47 |  | 4.41 | 0.42 (0.42 to 0.43) | 44.0 / 19.0 | 33.2 / 3.0 |
-| Control, 16 B, 8 in a chunk | 0.57 | 6.50 | 1.29 |  | 1.21 | 0.19 (0.19 to 0.19) | 12.8 / 8.03 | 13.9 / 2.3 |
-| Control, 64 B, alone | 3.36 | 7.50 | 3.98 |  | 3.93 | 0.53 (0.51 to 0.53) | 40.9 / 17.7 | 8.1 / 1.7 |
-| Control, 64 B, 8 in a chunk | 0.57 | 3.28 | 1.00 |  | 0.90 | 0.27 (0.26 to 0.27) | 17.6 / 10.6 | 4.5 / 1.0 |
-| Scan 8 kB |  | 95.0 | 22.5 |  | 22.5 | 0.24 (0.24 to 0.24) | 160 / 27.5 | 432 / 34.1 |
-| Scan 64 kB |  | 748 | 183 |  | 182 | 0.24 (0.24 to 0.24) | 830 / 227 | 3,445 / 271 |
-| Scan 256 kB |  | 3,037 | 732 |  | 728 | 0.24 (0.24 to 0.24) | 3,112 / 785 | 13,781 / 1,082 |
+| Receive audio, 200 B | 0.88 | 0.96 | 0.98 | 1.05 | 0.94 | 0.98 (0.98 to 1.00) | 10.9 / 3.32 | 0.3 / 0.2 |
+| Receive a P-frame, 8 kB | 8.07 | 8.11 | 9.30 | 8.40 | 8.11 | 1.03 (1.02 to 1.05) | 58.7 / 45.9 | 0.5 / 0.4 |
+| Receive a P-frame, 64 kB | 50.0 | 50.3 | 70.3 | 50.0 | 50.7 | 1.01 (1.01 to 1.01) | 908 / 751 | 1.7 / 1.5 |
+| Receive a keyframe, 256 kB | 203 | 201 | 286 | 203 | 206 | 1.02 (1.01 to 1.02) | 1,938 / 2,203 | 5.7 / 5.5 |
+| Publish audio, 200 B | 2.32 | 3.13 | 3.50 | 2.56 | 2.46 | 0.78 (0.78 to 0.79) | 35.1 / 4.71 | 4.5 / 0.8 |
+| Publish a P-frame, 8 kB | 2.75 | 3.57 | 17.8 | 3.03 | 2.91 | 0.81 (0.81 to 0.82) | 32.8 / 10.5 | 2.0 / 0.8 |
+| Publish a P-frame, 64 kB | 6.33 | 7.33 | 113 | 6.67 | 6.67 | 0.91 (0.87 to 0.91) | 63.3 / 29.0 | 2.1 / 0.9 |
+| Publish a keyframe, 256 kB | 23.1 | 24.4 | 461 | 23.1 | 23.1 | 0.97 (0.93 to 0.97) | 154 / 95.6 | 2.2 / 1.1 |
+| Receive a datagram, 1.2 kB | 3.40 | 4.26 | 3.67 | 3.67 | 3.40 | 0.80 (0.79 to 0.80) | 9.96 / 7.23 | 3.3 / 0.7 |
+| Publish a datagram, 1.2 kB | 2.38 | 3.24 | 5.16 | 2.66 | 2.58 | 0.78 (0.76 to 0.80) | 7.34 / 4.57 | 2.8 / 0.9 |
+| Control, 16 B, alone | 3.42 | 10.2 | 4.43 |  | 4.38 | 0.43 (0.42 to 0.43) | 37.6 / 18.6 | 33.1 / 3.0 |
+| Control, 16 B, 8 in a chunk | 0.57 | 6.41 | 1.29 |  | 1.21 | 0.19 (0.19 to 0.19) | 12.7 / 6.62 | 13.5 / 2.3 |
+| Control, 64 B, alone | 3.34 | 7.21 | 3.96 |  | 3.87 | 0.54 (0.53 to 0.55) | 39.3 / 33.7 | 8.2 / 1.7 |
+| Control, 64 B, 8 in a chunk | 0.57 | 3.24 | 0.98 |  | 0.88 | 0.27 (0.27 to 0.27) | 14.7 / 7.27 | 4.5 / 1.0 |
+| Scan 8 kB |  | 95.0 | 22.5 |  | 22.5 | 0.24 (0.24 to 0.24) | 162 / 27.5 | 433 / 34.1 |
+| Scan 64 kB |  | 745 | 183 |  | 183 | 0.24 (0.24 to 0.24) | 808 / 225 | 3,446 / 271 |
+| Scan 256 kB |  | 3,025 | 730 |  | 727 | 0.24 (0.24 to 0.24) | 3,067 / 780 | 13,781 / 1,082 |
 
 Node and Bun have no WebCodecs, so a `slice` stands in for making a chunk, and a `set` for `copyTo`. `mir2js` / in place, µs, and one beside the other:
 
 | | Node | | Bun | |
 |---|---:|---:|---:|---:|
-| Receive audio, 200 B | 0.76 / 0.69 | 0.99 (0.90 to 1.02) | 0.17 / 0.23 | 1.35 (1.31 to 1.35) |
-| Receive a P-frame, 8 kB | 2.33 / 2.10 | 0.90 (0.90 to 0.94) | 1.48 / 1.44 | 0.99 (0.97 to 1.00) |
-| Receive a P-frame, 64 kB | 13.9 / 12.0 | 0.86 (0.85 to 0.86) | 9.38 / 7.35 | 0.78 (0.78 to 0.80) |
-| Receive a keyframe, 256 kB | 50.9 / 47.2 | 0.88 (0.88 to 0.94) | 40.5 / 31.8 | 0.78 (0.77 to 0.79) |
-| Publish audio, 200 B | 1.33 / 0.45 | 0.34 (0.33 to 0.34) | 1.59 / 0.44 | 0.28 (0.28 to 0.28) |
-| Publish a P-frame, 8 kB | 1.87 / 0.81 | 0.42 (0.42 to 0.44) | 1.89 / 0.74 | 0.39 (0.39 to 0.39) |
-| Publish a P-frame, 64 kB | 4.60 / 3.21 | 0.70 (0.70 to 0.70) | 4.45 / 3.01 | 0.68 (0.67 to 0.68) |
-| Publish a keyframe, 256 kB | 13.4 / 11.3 | 0.84 (0.82 to 0.85) | 14.2 / 11.1 | 0.79 (0.78 to 0.83) |
-| Receive a datagram, 1.2 kB | 1.97 / 1.69 | 0.92 (0.72 to 0.92) | 1.62 / 1.18 | 0.73 (0.71 to 0.74) |
-| Publish a datagram, 1.2 kB | 1.30 / 0.51 | 0.38 (0.38 to 0.40) | 1.49 / 0.53 | 0.38 (0.35 to 0.38) |
-| Control, 16 B, alone | 10.2 / 1.47 | 0.14 (0.14 to 0.15) | 13.9 / 1.64 | 0.12 (0.11 to 0.12) |
-| Control, 16 B, 8 in a chunk | 9.30 / 0.93 | 0.10 (0.10 to 0.10) | 11.7 / 1.05 | 0.09 (0.09 to 0.09) |
-| Control, 64 B, alone | 4.33 / 0.95 | 0.22 (0.21 to 0.22) | 5.26 / 1.21 | 0.23 (0.23 to 0.24) |
-| Control, 64 B, 8 in a chunk | 3.50 / 0.53 | 0.15 (0.15 to 0.16) | 4.19 / 0.62 | 0.15 (0.15 to 0.15) |
-| Scan 8 kB | 115 / 28.4 | 0.25 (0.25 to 0.25) | 74.6 / 30.5 | 0.41 (0.40 to 0.44) |
-| Scan 64 kB | 927 / 224 | 0.24 (0.24 to 0.24) | 575 / 238 | 0.41 (0.41 to 0.44) |
-| Scan 256 kB | 3,783 / 902 | 0.24 (0.24 to 0.24) | 2,369 / 974 | 0.40 (0.36 to 0.43) |
+| Receive audio, 200 B | 0.67 / 0.68 | 1.02 (1.02 to 1.04) | 0.17 / 0.29 | 1.74 (1.72 to 1.75) |
+| Receive a P-frame, 8 kB | 2.15 / 2.19 | 1.03 (1.02 to 1.03) | 1.33 / 1.46 | 1.12 (1.10 to 1.12) |
+| Receive a P-frame, 64 kB | 10.7 / 10.9 | 1.04 (1.02 to 1.06) | 7.52 / 7.86 | 1.04 (1.03 to 1.08) |
+| Receive a keyframe, 256 kB | 40.5 / 41.7 | 1.03 (1.03 to 1.05) | 28.0 / 29.5 | 1.03 (1.02 to 1.05) |
+| Publish audio, 200 B | 1.34 / 0.45 | 0.33 (0.33 to 0.34) | 1.67 / 0.47 | 0.28 (0.28 to 0.29) |
+| Publish a P-frame, 8 kB | 1.94 / 0.82 | 0.42 (0.42 to 0.42) | 1.92 / 0.78 | 0.40 (0.39 to 0.41) |
+| Publish a P-frame, 64 kB | 4.41 / 3.04 | 0.69 (0.69 to 0.69) | 4.81 / 3.24 | 0.67 (0.67 to 0.68) |
+| Publish a keyframe, 256 kB | 12.3 / 10.4 | 0.88 (0.85 to 0.88) | 12.7 / 10.1 | 0.82 (0.80 to 0.84) |
+| Receive a datagram, 1.2 kB | 1.85 / 1.59 | 0.86 (0.71 to 0.90) | 1.55 / 1.13 | 0.73 (0.72 to 0.73) |
+| Publish a datagram, 1.2 kB | 1.31 / 0.51 | 0.39 (0.38 to 0.40) | 1.47 / 0.56 | 0.37 (0.37 to 0.38) |
+| Control, 16 B, alone | 10.1 / 1.47 | 0.14 (0.14 to 0.15) | 13.9 / 1.67 | 0.12 (0.12 to 0.12) |
+| Control, 16 B, 8 in a chunk | 9.21 / 0.94 | 0.10 (0.10 to 0.10) | 11.7 / 1.04 | 0.09 (0.09 to 0.09) |
+| Control, 64 B, alone | 4.41 / 0.94 | 0.21 (0.20 to 0.22) | 5.28 / 1.21 | 0.23 (0.23 to 0.24) |
+| Control, 64 B, 8 in a chunk | 3.52 / 0.52 | 0.15 (0.14 to 0.15) | 4.14 / 0.62 | 0.15 (0.15 to 0.15) |
+| Scan 8 kB | 114 / 28.1 | 0.25 (0.24 to 0.25) | 75.1 / 30.4 | 0.41 (0.39 to 0.43) |
+| Scan 64 kB | 907 / 222 | 0.24 (0.24 to 0.25) | 583 / 244 | 0.41 (0.40 to 0.44) |
+| Scan 256 kB | 3,699 / 889 | 0.24 (0.24 to 0.24) | 2,414 / 968 | 0.40 (0.38 to 0.43) |
 
-- **In place wins.** In Chromium no loop is slower than `mir2js` beyond the spread between runs. Receiving audio is a tie, and the loop without a codec takes as long. Large payloads take a quarter less time, as the copy goes to memory that is there already and not to a new buffer.
-- **`mir2js` can draw level there:** with `transfer`, which hands the browser that new buffer, it takes 7.75, 51 and 205 µs to receive 8, 64 and 256 kB. Reading into one buffer again and again (BYOB) gains it 10 to 13%. WebAssembly's memory can do neither, and needs neither.
-- **The one clear loss is audio in Bun**, 0.06 µs more for each frame received. At 50 frames a second that is 3 µs of each second.
+- **Receiving is a tie, and all else is faster.** In place takes 0.98 to 1.03 of `mir2js`'s time to receive frames, and 0.78 to 0.97 to publish them. The most it loses is 4 µs of the 201 for a keyframe of 256 kB.
+- **In place and header are about as fast.** On audio and datagrams in place is 4 to 10% quicker, as nothing is lent. On video neither is, so a binding may leave payloads in JavaScript if that is simpler.
+- **A new buffer for each payload is what costs,** with either translator and with no codec at all: receiving 64 or 256 kB then takes 37 to 39% longer. Handing that buffer to the browser with `transfer` wins it back, and WebAssembly's memory can't be handed over. Reading into one buffer (BYOB) wins back about half.
+- **Bun is where receiving small frames is slower**, by 0.12 µs for audio and 0.13 for 8 kB. At 50 frames of audio a second that is 6 µs of each second. Header is slower yet there.
 - **Lending a payload whole is what to avoid.** To publish 256 kB it takes 20 times as long, as the module copies the payload byte by byte into an array of the garbage collector's: it has a slice of its own in the same place, [as above](#straight-to-webassembly-gc).
-- **The browser is most of a frame.** An `EncodedVideoChunk` copies its data, which takes 0.6 µs for 16 B, 4 for 8 kB, 22 for 64 kB and 83 for 256 kB, from either memory. A `set` into the module takes 12 ns, 0.1 µs, 0.7 and 3.1.
-- **Small messages are where `mir2js` is slow:** 2 to 5 times. Its `messages::read` gives 390 values for one message, in 17 to 33 µs, and `mir2wasmgc`'s 34, in 0.2 to 0.6. A call that gives three numbers is faster in `mir2js`, at 36 to 50 ns in place of 66 to 154.
+- **The browser is most of a frame.** An `EncodedVideoChunk` copies its data, which takes 0.5 µs for 16 B, 4 for 8 kB, 20 for 64 kB and 80 for 256 kB, from either memory. A `set` into the module takes 12 ns, 0.1 µs, 0.7 and 3.0.
+- **Small messages are where `mir2js` is slow:** 2 to 5 times. Its `messages::read` gives 390 values for one message, in 17 to 33 µs, and `mir2wasmgc`'s 34, in 0.2 to 0.6. A call that gives three numbers is faster in `mir2js`, at 36 to 49 ns in place of 65 to 153.
 - **A scan needs every byte**, so no header helps. `moq_mux_core` finds Annex B units four times as fast in WebAssembly as in TypeScript, 2.5 times in Bun.
 - **What these numbers aren't of:** the streams are the browser's own but local, with chunks of 37 B to 64 kB, so no QUIC and no WebTransport is in them. The chunks are never decoded. Others used the server, and a p99 has their noise. V8 says its heap's size to 0.1 MB, so small figures are rough. The modules are V1 after `wasm-opt -O3`.
 

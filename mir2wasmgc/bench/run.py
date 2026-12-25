@@ -216,6 +216,10 @@ def web():
                     "time": middle([it[variant]["median"] for it in all_]),
                     "p99": middle([it[variant]["p99"] for it in all_]),
                     "beside js": middle([it[variant]["median"] / it["js"]["median"] for it in all_]),
+                    # Each run's quickest way to receive or publish with mir2js.
+                    "beside best js": middle(
+                        [it[variant]["median"] / min(own["median"] for way, own in it.items() if way.split()[0] == "js") for it in all_]
+                    ),
                 }
         found["copies"][engine] = {
             size: {it: middle([one["copies"][size][it] for one in runs]) for it in own} for size, own in runs[0]["copies"].items()
@@ -228,12 +232,14 @@ def web():
 
     print("load average", *loads)
     for engine, loops in found["loops"].items():
-        print(f"{engine}: µs for a frame, its 99th percentile, GB/s, and the time beside mir2js's in {WEB_RUNS} runs")
+        print(f"{engine}: µs for a frame, its 99th percentile, GB/s, and the time beside mir2js's plain loop and its quickest in {WEB_RUNS} runs")
         for name, own in loops.items():
             for variant, it in own.items():
                 time, beside = it["time"]["median"], it["beside js"]
                 line = f"  {name:16} {variant:17} {time / 1e3:9.2f} {it['p99']['median'] / 1e3:9.1f} {it['size'] / time if time else 0:7.2f}"
                 line += f"   {beside['median']:5.2f} ({beside['least']:.2f} to {beside['most']:.2f})"
+                best = it["beside best js"]
+                line += f"   {best['median']:5.2f} ({best['least']:.2f} to {best['most']:.2f})"
                 heap_ = found["heap"].get(engine, {}).get(name, {}).get(variant)
                 if heap_ is not None:
                     line += f"   heap {heap_['heap']:7.0f} B, buffers {heap_['buffers']:7.0f} B, collector {heap_['pause'] / 1e3:6.2f} µs"

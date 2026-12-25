@@ -913,7 +913,7 @@ impl Case {
             return None;
         }
         let [mut theirs, ours] = both(self);
-        // moq-net may name a group again or send it again once an update adds a range that has it. The draft has neither.
+        // The draft names or sends each group at most once, so ours has to.
         if let Some(it) = ours.iter().find_map(|it| it.repeats.as_ref()) {
             return Some(format!("ours: {it}"));
         }

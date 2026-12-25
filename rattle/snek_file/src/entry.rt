@@ -39,10 +39,10 @@ pub struct Foreign<'a> {
 /// What JavaScript can call, if that isn't what Rust can.
 #[derive(Drop)]
 pub struct Js<'a> {
-    /// The names in `[js.exports]`, and then the functions of a `Vec` in `[js.vec]`. There are none beside `[rs]`.
+    /// The names in `[js.exports]`. There are none beside `[rs]`, and none of a `Vec` either.
     pub exports: Vec<&'a [u8]>,
-    /// How many of those are names in `[js.exports]`, which have no order there. The others keep that of their lists.
-    pub named: usize,
+    /// The functions of a `Vec` in `[js.vec]`: those for any element, then those for `Copy` ones, and then the others.
+    pub of_vec: Vec<&'a [u8]>,
     /// The function that calls each of them and prints a line for each call.
     pub calls: Option<&'a [u8]>,
 }
@@ -245,15 +245,14 @@ fn js_of<'a>(all: &[Section<'a>]) -> Option<Js<'a>>
     if !has(all, Table::Js) && !has(all, Table::JsExports) && !has(all, Table::JsVec) {
         return None;
     }
-    let mut exports = match find(all, Table::JsExports) {
+    let exports = match find(all, Table::JsExports) {
         Some(it) => keys(&it.rows),
         None => Vec::new(),
     };
-    let named = exports.len();
-    exports.extend_from_copies(&listed(all, Table::JsVec, b"any"));
-    exports.extend_from_copies(&listed(all, Table::JsVec, b"copy"));
-    exports.extend_from_copies(&listed(all, Table::JsVec, b"other"));
-    Some(Js { exports, named, calls: said(all, Table::Js, b"calls") })
+    let mut of_vec = listed(all, Table::JsVec, b"any");
+    of_vec.extend_from_copies(&listed(all, Table::JsVec, b"copy"));
+    of_vec.extend_from_copies(&listed(all, Table::JsVec, b"other"));
+    Some(Js { exports, of_vec, calls: said(all, Table::Js, b"calls") })
 }
 
 pub fn keys<'a>(rows: &[Row<'a>]) -> Vec<&'a [u8]>

@@ -55,18 +55,9 @@ fn kept<'a>(of: &Listed<'a>, is_c: bool) -> Kept<'a> {
 
 /// What is printed for JavaScript alone.
 fn of_js<'a>(of: &Js<'a>) -> Kept<'a> {
-    let mut exports = Vec::new();
-    'names: for i in 0..of.exports.len() {
-        if i < of.named {
-            exports.push(of.exports[i]);
-        }
-    }
+    let mut exports = same(&of.exports);
     exports.sort_unstable();
-    'others: for i in 0..of.exports.len() {
-        if i >= of.named {
-            exports.push(of.exports[i]);
-        }
-    }
+    exports.extend_from_copies(&of.of_vec);
     Kept { shown: Vec::new(), exports, interpreted: Vec::new(), calls: of.calls }
 }
 

@@ -120,5 +120,5 @@ plan-impl-Plan-aim-returns-clause-newest known =
       ∙ ap (λ folder. Some (record { folder = folder; claim = known.args.claim; needs = known.args.needs })) known.copy.ensures.value
 
 pub plan-impl-Plan-aim-returns-clause-kept {𝓁} : needs.plan-impl-Plan-aim-returns-clause-kept-goal {𝓁}
-plan-impl-Plan-aim-returns-clause-kept known folder (id, aim, there, same) =
-    (id, aim, ap (λ plan. at plan.aims id) known.end-self ∙ at_grown known.push.ensures.value there, same)
+plan-impl-Plan-aim-returns-clause-kept known id aim there =
+    ap (λ plan. at plan.aims id) known.end-self ∙ at_grown known.push.ensures.value there

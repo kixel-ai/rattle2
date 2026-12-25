@@ -163,5 +163,8 @@ fn both_plan_and_refuse_the_same_crates() {
     }
     // All crates here are made up, so no edit of ours changes these.
     assert!(seen["refused"] > 300, "{seen:?}");
-    assert!(seen.len() >= 10 && seen.values().all(|it| *it > 10), "{seen:?}");
+    assert!(
+        seen.len() >= 10 && seen.values().all(|it| *it > 10),
+        "{seen:?}"
+    );
 }

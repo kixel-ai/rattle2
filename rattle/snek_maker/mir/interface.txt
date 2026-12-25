@@ -99,6 +99,7 @@ public_fn snek_maker::library::planned {
     parameter made "&[Planned]" "snek_plan::steps::Planned"
     result "Result<Planned, Refused>" "snek_plan::steps::Planned" "snek_maker::plan::Refused"
     clause "ensures"
+    clause "ensures"
 }
 public_fn snek_maker::library::library {
     doc Proves a library.
@@ -108,6 +109,7 @@ public_fn snek_maker::library::library {
     parameter logics "&Logic" "snek_plan::crates::Logic"
     parameter made "&[Planned]" "snek_plan::steps::Planned"
     result "Result<Planned, Refused>" "snek_plan::steps::Planned" "snek_maker::plan::Refused"
+    clause "ensures"
     clause "ensures"
 }
 public_type snek_maker::library::Steps {
@@ -130,6 +132,7 @@ public_fn snek_maker::library::of_program {
     parameter made "&[Planned]" "snek_plan::steps::Planned"
     result "Result<Steps, Refused>" "snek_maker::library::Steps" "snek_maker::plan::Refused"
     clause "ensures"
+    clause "ensures"
 }
 public_fn snek_maker::library::compiled {
     doc Compiles the MIR of all of these, whose last may be a program. The numbers of what proves them are as in [`planned`].
@@ -138,6 +141,7 @@ public_fn snek_maker::library::compiled {
     parameter crates "&[Crate]" "snek_plan::crates::Crate"
     parameter is_program "bool"
     result "Result<Vec<Planned>, Refused>" "alloc::vec::Vec" "snek_plan::steps::Planned" "snek_maker::plan::Refused"
+    clause "ensures"
     clause "ensures"
 }
 public_fn snek_maker::library::proof_of {
@@ -203,6 +207,7 @@ public_fn snek_maker::linked::joined {
     parameter to "&Joining" "snek_builds::foreign::Joining"
     result "Result<(usize, Place), Refused>" "snek_maker::plan::Place" "snek_maker::plan::Refused"
     clause "ensures"
+    clause "ensures"
 }
 public_fn snek_maker::linked::linked {
     doc Links a program's foreign code, adds the program to that, and compares the axioms that this took with those that someone committed.
@@ -212,6 +217,7 @@ public_fn snek_maker::linked::linked {
     parameter own "Steps" "snek_maker::library::Steps"
     parameter foreign "&Foreign" "snek_builds::foreign::Foreign"
     result "Result<(), Refused>" "snek_maker::plan::Refused"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -225,6 +231,7 @@ public_fn snek_maker::linked::foreign {
     result "Result<(), Refused>" "snek_maker::plan::Refused"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn snek_maker::linked::link {
     doc Adds what is compiled to its foreign code, with no proof.
@@ -235,6 +242,7 @@ public_fn snek_maker::linked::link {
     parameter is_program "bool"
     parameter image "[u8; 32]"
     result "Result<(), Refused>" "snek_maker::plan::Refused"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -307,6 +315,7 @@ public_fn "snek_maker::maker::impl-Plan::add" {
     clause "ensures"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn snek_maker::maker::tool {
     doc Compiles this, which no proof covers.
@@ -315,6 +324,7 @@ public_fn snek_maker::maker::tool {
     parameter tool "Tool" "snek_builds::programs::Tool"
     parameter tools "&Tools" "snek_builds::programs::Tools"
     result "Result<usize, Refused>" "snek_maker::plan::Refused"
+    clause "ensures"
     clause "ensures"
 }
 public_fn snek_maker::maker::unproved {
@@ -535,6 +545,7 @@ public_fn "snek_maker::plan::impl-Plan::aim" {
     parameter needs "Vec<usize>" "alloc::vec::Vec"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "snek_maker::plan::impl-Plan::export" {
     on "Plan" "snek_maker::plan::Plan"
@@ -555,6 +566,7 @@ public_fn snek_maker::printed::printed {
     parameter wanted "&Option<Wanted>" "snek_builds::programs::Wanted"
     parameter tools "&Tools" "snek_builds::programs::Tools"
     result "Result<(), Refused>" "snek_maker::plan::Refused"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -855,9 +867,9 @@ public_type snek_file::entry::Js {
     lifetime "'a"
     derive "Drop"
     field "exports" "Vec<&'a [u8]>" public
-    doc The names in `[js.exports]`, and then the functions of a `Vec` in `[js.vec]`. There are none beside `[rs]`.
-    field "named" "usize" public
-    doc How many of those are names in `[js.exports]`, which have no order there. The others keep that of their lists.
+    doc The names in `[js.exports]`. There are none beside `[rs]`, and none of a `Vec` either.
+    field "of_vec" "Vec<&'a [u8]>" public
+    doc The functions of a `Vec` in `[js.vec]`: those for any element, then those for `Copy` ones, and then the others.
     field "calls" "Option<&'a [u8]>" public
     doc The function that calls each of them and prints a line for each call.
     send

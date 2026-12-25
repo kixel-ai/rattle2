@@ -155,9 +155,9 @@ public_type snek_file::entry::Js {
     lifetime "'a"
     derive "Drop"
     field "exports" "Vec<&'a [u8]>" public
-    doc The names in `[js.exports]`, and then the functions of a `Vec` in `[js.vec]`. There are none beside `[rs]`.
-    field "named" "usize" public
-    doc How many of those are names in `[js.exports]`, which have no order there. The others keep that of their lists.
+    doc The names in `[js.exports]`. There are none beside `[rs]`, and none of a `Vec` either.
+    field "of_vec" "Vec<&'a [u8]>" public
+    doc The functions of a `Vec` in `[js.vec]`: those for any element, then those for `Copy` ones, and then the others.
     field "calls" "Option<&'a [u8]>" public
     doc The function that calls each of them and prints a line for each call.
     send

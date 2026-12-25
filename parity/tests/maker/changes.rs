@@ -178,8 +178,11 @@ fn changed(world: &World) -> Vec<(String, World)> {
     all
 }
 
+/// Takes a change with its name.
+type Add<'a> = dyn FnMut(String, &dyn Fn(&mut World)) + 'a;
+
 /// What a mode has of its own.
-fn of_mode(world: &World, add: &mut dyn FnMut(String, &dyn Fn(&mut World))) {
+fn of_mode(world: &World, add: &mut Add<'_>) {
     let new = "new".to_owned();
     let edited = file("edited");
     let mut to = |name: &str, mode: Mode| {

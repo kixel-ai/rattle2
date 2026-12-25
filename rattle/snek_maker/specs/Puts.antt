@@ -36,17 +36,14 @@ IsMade steps id draft has_checkout =
     (step : Step) × (at steps id ≡ Some step) × (step.command ≡ draft.command) × (step.outputs ≡ draft.outputs)
     × (step.has_checkout ≡ has_checkout) × SameInputs draft.inputs step.inputs
 
--- No step that was there is another one now.
-abbrev pub Kept : List Step → List Step → Type 0
-Kept old new = (id : ℕ) (step : Step) → at old id ≡ Some step → at new id ≡ Some step
+-- Each that was there is where it was, and the same: a step, or a claim with what it is about and rests on.
+abbrev pub Kept : {A : Type 0} → List A → List A → Type 0
+Kept {A} old new = (id : ℕ) (it : A) → at old id ≡ Some it → at new id ≡ Some it
 
 -- ---- What it claims
 
 abbrev pub HasAim : List Aim → Text → Type 0
 HasAim aims folder = (id : ℕ) × (aim : Aim) × (at aims id ≡ Some aim) × (aim.folder ≡ folder)
-
-abbrev pub KeepsAims : List Aim → List Aim → Type 0
-KeepsAims old new = (folder : Text) → HasAim old folder → HasAim new folder
 
 -- The claim that was asked for last is this one.
 abbrev pub IsNewest : Plan → Text → Claim → List ℕ → Type 0

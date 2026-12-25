@@ -4,16 +4,20 @@ mod Maker ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 use Rattle.snek_maker.crate.needs as needs
+from Rattle.snek_ledger.specs.Commands use Text
 from Rattle.snek_ledger.specs.Lemmas.Trees use same_some
 from Rattle.snek_ledger.specs.Steps use at
 from Rattle.snek_maker.specs.Lemmas.Lists use plain
-from Rattle.snek_maker.specs.Puts use HasAim, KeepsAims
+from Rattle.snek_maker.specs.Puts use HasAim, Kept
 from Rattle.snek_maker.types use crates-Given as Given, plan-Aim as Aim
 from RattleGenerated.Prelude use List, Some, inl, inr, length, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
-same_aims : {a b : List Aim} → a ≡ b → KeepsAims a b
-same_aims same folder there = subst (λ aims. HasAim aims folder) same there
+still_has : {a b : List Aim} {folder : Text} → Kept a b → HasAim a folder → HasAim b folder
+still_has kept (id, aim, there, about) = (id, aim, kept id aim there, about)
+
+same_kept : {A : Type 0} {a b : List A} → a ≡ b → Kept a b
+same_kept same id it there = ap (λ list. at list id) (sym same) ∙ there
 
 earlier : (id i : ℕ) → id < i + 1 → (id < i) ⊎ (id ≡ i)
 earlier id i below = omega
@@ -21,29 +25,37 @@ earlier id i below = omega
 pub maker-below-crates-preserved {𝓁} : needs.maker-below-crates-preserved-goal {𝓁}
 maker-below-crates-preserved known =
     let i = known.crates.i in
-    let kept = known.crates.invariant.0 in
+    let kept_steps = known.crates.invariant.0 in
+    let kept = known.crates.invariant.1 in
+    let claimed = known.crates.invariant.2 in
     let next = plain i _ (omega (known.crates-test.is, known.len.range)) in
     elim known.after-if-i-len-5.branch [
       | inl way ↦
-        let plan : known.after-if-i-len-5.plan.aims ≡ way.borrow-aim.new.aims = ap (λ plan. plan.aims) way.plan-is in
-        let still : KeepsAims known.crates.plan.aims known.after-if-i-len-5.plan.aims =
-          λ folder there. same_aims (sym plan) folder
-            (way.aim.ensures.kept folder (same_aims (sym way.library-own.ensures.value) folder there)) in
-        (λ folder there. still folder (kept folder there),
+        let aims = ap (λ plan. plan.aims) way.plan-is in
+        let steps = ap (λ plan. plan.steps) way.plan-is ∙ way.aim.ensures.steps in
+        let still : Kept known.crates.plan.aims known.after-if-i-len-5.plan.aims =
+          λ id aim there. same_kept (sym aims) id aim (way.aim.ensures.kept id aim (same_kept (sym way.library-own.ensures.aims) id aim there)) in
+        (λ id step there. same_kept (sym steps) id step (way.library-own.ensures.steps id step (kept_steps id step there)),
+          λ id aim there. still id aim (kept id aim there),
           λ id given below inside there. elim (earlier id i (subst (λ n. id < n) next below)) [
-            | inl before ↦ still given.folder (known.crates.invariant.1 id given before inside there)
+            | inl before ↦ still_has still (claimed id given before inside there)
             | inr here ↦
               let same : way.element-all.value ≡ given = same_some (sym way.element-all.is ∙ ap (at known.args.all.now) (sym here) ∙ there) in
-              same_aims (sym plan) given.folder
+              still_has (same_kept (sym aims))
                 (way.borrow-aim.new.newest, _, way.aim.ensures.newest, way.deref-then-i-len-2.ensures.value ∙ ap (λ it. it.folder) same)
           ])
       | inr way ↦
-        let plan : known.after-if-i-len-5.plan.aims ≡ known.crates.plan.aims = ap (λ plan. plan.aims) way.plan-is in
-        (λ folder there. same_aims (sym plan) folder (kept folder there),
+        let aims = same_kept (sym (ap (λ plan. plan.aims) way.plan-is)) in
+        let steps = same_kept (sym (ap (λ plan. plan.steps) way.plan-is)) in
+        (λ id step there. steps id step (kept_steps id step there),
+          λ id aim there. aims id aim (kept id aim there),
           λ id given below inside there. elim (earlier id i (subst (λ n. id < n) next below)) [
-            | inl before ↦ same_aims (sym plan) given.folder (known.crates.invariant.1 id given before inside there)
+            | inl before ↦ still_has aims (claimed id given before inside there)
             | inr here ↦
               let bound = at_bound known.args.all.now id there in
-              absurd (elim way.not-then-i-len.branch [ inl last ↦ omega (here, inside, last.if-i-len.is, known.len-2.ensures.value) | inr short ↦ omega (here, bound, short.if-i-len-then-i-len.is, short.len-then-i-len.ensures.value) ])
+              absurd (elim way.not-then-i-len.branch [
+                | inl last ↦ omega (here, inside, last.if-i-len.is, known.len-2.ensures.value)
+                | inr short ↦ omega (here, bound, short.if-i-len-then-i-len.is, short.len-then-i-len.ensures.value)
+              ])
           ])
     ]

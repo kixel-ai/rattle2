@@ -8,7 +8,8 @@ use snek_plan::steps::{Planned, bodies, contracts, interface, theorem, theorem_o
 /// The first steps of a library, which those after it need for a trial. Nothing made the others, so their numbers are that of the first
 /// one here, which doesn't write what they would: a step that reads that has no plan.
 pub fn planned(plan: &mut Plan, it: &Crate, logics: &Logic, made: &[Planned]) -> Result<Planned, Refused>
-    ensures { plan.new.aims ≡ plan.old.aims }
+    ensures steps { specs.Kept plan.old.steps plan.new.steps }
+    ensures aims { plan.new.aims ≡ plan.old.aims }
 {
     let stem = stem(it);
     let first = plan.push(Kind::Interface, &stem, interface(it, false, made))?;
@@ -18,7 +19,8 @@ pub fn planned(plan: &mut Plan, it: &Crate, logics: &Logic, made: &[Planned]) ->
 
 /// Proves a library.
 pub fn library(plan: &mut Plan, it: &Crate, logics: &Logic, made: &[Planned]) -> Result<Planned, Refused>
-    ensures { plan.new.aims ≡ plan.old.aims }
+    ensures steps { specs.Kept plan.old.steps plan.new.steps }
+    ensures aims { plan.new.aims ≡ plan.old.aims }
 {
     let stem = stem(it);
     let first = plan.push(Kind::Interface, &stem, interface(it, false, made))?;
@@ -39,7 +41,8 @@ pub struct Steps {
 
 /// Proves a program, but for the types that its verdict checks.
 pub fn of_program(plan: &mut Plan, it: &Crate, logics: &Logic, made: &[Planned]) -> Result<Steps, Refused>
-    ensures { plan.new.aims ≡ plan.old.aims }
+    ensures steps { specs.Kept plan.old.steps plan.new.steps }
+    ensures aims { plan.new.aims ≡ plan.old.aims }
 {
     let interface = plan.push(Kind::Interface, &it.name, interface(it, true, made))?;
     let bodies = plan.push(Kind::Bodies, &it.name, bodies(it, true, made))?;
@@ -49,7 +52,8 @@ pub fn of_program(plan: &mut Plan, it: &Crate, logics: &Logic, made: &[Planned])
 
 /// Compiles the MIR of all of these, whose last may be a program. The numbers of what proves them are as in [`planned`].
 pub fn compiled(plan: &mut Plan, crates: &[Crate], is_program: bool) -> Result<Vec<Planned>, Refused>
-    ensures { plan.new.aims ≡ plan.old.aims }
+    ensures steps { specs.Kept plan.old.steps plan.new.steps }
+    ensures aims { plan.new.aims ≡ plan.old.aims }
 {
     let mut made = Vec::new();
     'crates: for i in 0..crates.len() {

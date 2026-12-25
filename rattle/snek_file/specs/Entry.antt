@@ -10,7 +10,6 @@ from Rattle.snek_toml.types use Lists, Number, Text, Texts, Truth, lines-Value a
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleOwnership.References use RefValue
 from native.Bool use eqb
-from native.List use length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from package.text.TextBytes use bytes
@@ -149,16 +148,18 @@ c_in all (Some exports) = Ok (Some (wanted (rows_of (find all C)) (names exports
 abbrev pub c_of : List Section → Result (Option Wanted) Fault
 c_of all = c_in all (find all Exports)
 
--- `[js.exports]` by its names, and then those of the lists in `[js.vec]` that are of functions.
+-- The names in `[js.exports]`.
 abbrev pub js_exports : List Section → List Ref
-js_exports all =
-    ((names (rows_of (find all JsExports)) ++ listed all JsVec (bytes "any")) ++ listed all JsVec (bytes "copy"))
-      ++ listed all JsVec (bytes "other")
+js_exports all = names (rows_of (find all JsExports))
+
+-- The lists in `[js.vec]` that are of functions.
+abbrev pub js_of_vec : List Section → List Ref
+js_of_vec all = (listed all JsVec (bytes "any") ++ listed all JsVec (bytes "copy")) ++ listed all JsVec (bytes "other")
 
 abbrev pub js_of : List Section → Option Js
 js_of all =
     cond (has all TheJs || (has all JsExports || has all JsVec))
-      (Some (record { exports = js_exports all; named = length (names (rows_of (find all JsExports))); calls = said all TheJs (bytes "calls") })) None
+      (Some (record { exports = js_exports all; of_vec = js_of_vec all; calls = said all TheJs (bytes "calls") })) None
 
 -- `[foreign]`, whose keys all have to be there.
 abbrev pub foreign_in : Option (RefValue Section) → Result (Option Foreign) Fault

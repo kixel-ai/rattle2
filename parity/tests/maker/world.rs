@@ -416,7 +416,10 @@ impl World {
         let made = self.made();
         let answer = snek_maker::replay(&self.question());
         if answer != made.answer {
-            let at = answer.iter().zip(&made.answer).take_while(|it| it.0 == it.1);
+            let at = answer
+                .iter()
+                .zip(&made.answer)
+                .take_while(|it| it.0 == it.1);
             let at = at.count();
             let around = |it: &[u8]| {
                 let text = &it[at.saturating_sub(400).min(it.len())..(at + 400).min(it.len())];

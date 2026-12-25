@@ -267,7 +267,8 @@ impl Plan {
 
     pub fn aim(&mut self, folder: &[u8], claim: Claim, needs: Vec<usize>)
         ensures newest { specs.IsNewest self.new folder.now claim needs }
-        ensures kept { specs.KeepsAims self.old.aims self.new.aims }
+        ensures steps { self.new.steps ≡ self.old.steps }
+        ensures kept { specs.Kept self.old.aims self.new.aims }
     {
         let aim = Aim { folder: copy(folder), claim, needs };
         'aims: for i in 0..self.aims.len() {
@@ -281,7 +282,7 @@ impl Plan {
     }
 
     pub fn export(&mut self, name: Vec<u8>, step: usize, path: Vec<u8>)
-        ensures { self.new.aims ≡ self.old.aims }
+        ensures { (self.new.steps ≡ self.old.steps) × (self.new.aims ≡ self.old.aims) }
     {
         'exports: for it in &self.exports {
             if it.name == name && it.place.step == step && it.place.path == path {

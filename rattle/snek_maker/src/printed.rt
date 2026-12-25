@@ -12,7 +12,8 @@ use snek_plan::steps::{Making, made_by, verdict};
 /// Links a program's theorems for its MIR, and for an executable if anyone needs that, and prints what is wanted of them.
 pub fn printed(plan: &mut Plan, of: &Around<'_>, own: Steps, level: Option<Level>, wanted: &Option<Wanted>, tools: &Tools) -> Result<(), Refused>
     ensures about { result ≡ Ok tt → specs.IsAbout plan.new of.now.folder.now }
-    ensures kept { specs.KeepsAims plan.old.aims plan.new.aims }
+    ensures steps { specs.Kept plan.old.steps plan.new.steps }
+    ensures aims { specs.Kept plan.old.aims plan.new.aims }
 {
     let Some(it) = of.crates.last() else {
         return Err(Refused::Empty);
@@ -48,7 +49,8 @@ pub fn printed(plan: &mut Plan, of: &Around<'_>, own: Steps, level: Option<Level
 /// Prints that, and runs each function that is wanted in the interpreter, after what these steps prove.
 fn answered(plan: &mut Plan, of: &Around<'_>, interface: usize, made: (usize, usize), wanted: &Wanted, tools: &Tools, proof: Vec<usize>) -> Result<(), Refused>
     ensures about { result ≡ Ok tt → specs.IsAbout plan.new of.now.folder.now }
-    ensures kept { specs.KeepsAims plan.old.aims plan.new.aims }
+    ensures steps { specs.Kept plan.old.steps plan.new.steps }
+    ensures aims { specs.Kept plan.old.aims plan.new.aims }
 {
     let Some(it) = of.crates.last() else {
         return Err(Refused::Empty);

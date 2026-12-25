@@ -13,10 +13,6 @@ fn replayed() {
         let bytes: Vec<u8> = (0..case.len() / 2)
             .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
             .collect();
-        assert_eq!(
-            snek_maker::replayed(&bytes).to_string(),
-            answer,
-            "{case}"
-        );
+        assert_eq!(snek_maker::replayed(&bytes).to_string(), answer, "{case}");
     }
 }

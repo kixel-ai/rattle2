@@ -4415,7 +4415,7 @@ From the manifest, the hashes of the crates' files and a mode, [`snek_maker`](ra
 |---|---|
 | `made` | The number that a step gets is that of one with this command, these inputs and outputs, and the same view of Rattle's checkout. So one that was there is never taken for another |
 | `linked` | A step reads of another only what that writes, and that comes before it. If something else is asked for, there is no plan |
-| `kept` | What is added later changes no step and drops no claim |
+| `steps`, `aims` | What is added later changes no step and no claim |
 | `claimed`, `about` | A mode that proves claims something of each crate that it was given, and every mode does of the last |
 
 **What a wrong plan could still do,** and who sees it:
@@ -4429,7 +4429,7 @@ From the manifest, the hashes of the crates' files and a mode, [`snek_maker`](ra
 | A crate is left out | `claimed`, as long as whoever asks looks for a claim of each |
 | A `conditional` crate is planned wrong | The comparison alone |
 
-**What is only tested** is that the steps, commands, keys, claims and exports are those of the Rust, and that both refuse the same crates. [A test](parity/tests/maker/main.rs) has both plan every crate here in every mode, and all in one plan. It changes each input that a key depends on, one at a time, and sees that both change the same keys, and that no two steps share one. It also takes random and damaged sets of crates. We planted 24 mistakes: 16 in the Rattle, two in it and its specification alike, and 6 in the Rust. The proof refused 5 of them, and the comparison saw the other 19.
+**What is only tested** is that the steps, commands, keys, claims and exports are those of the Rust, and that both refuse the same crates. [A test](parity/tests/maker/main.rs) has both plan every crate here in every mode, and all in one plan. It changes each input that a key depends on, one at a time, and sees that both change the same keys, and that no two steps share one. It also takes random and damaged sets of crates. We planted 26 mistakes: 18 in the Rattle, two in it and its specification alike, and 6 in the Rust. The proof refused 6 of them, and the comparison saw the other 20.
 
 **What it costs,** as Rust at `-O3`: 1.07 billion instructions, or 68 ms of CPU time, for one plan of 197 crates, with its 1,291 steps and their keys. The Rust takes 0.72 billion, or 58 ms, without the keys. Each step is looked for among all before it, so the time grows with the square of their number.
 

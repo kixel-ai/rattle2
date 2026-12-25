@@ -9,7 +9,7 @@ from Rattle.snek_maker.crate.given use
     plan-arranged-given, printed-answered-given, printed-in_rattle-given, same-are_same_inputs-given, same-are_same_numbers-given,
     same-are_same_places-given
 from Rattle.snek_maker.specs.Lemmas.Lists use Splits
-from Rattle.snek_maker.specs.Puts use HasAim, KeepsAims, Writes
+from Rattle.snek_maker.specs.Puts use HasAim, Kept, Writes
 
 abbrev pub printed-in_rattle {𝓁} : printed-in_rattle-given {𝓁, _}
 printed-in_rattle = record {
@@ -37,28 +37,28 @@ abbrev pub plan-arranged {𝓁} : plan-arranged-given {𝓁, _}
 plan-arranged = record { inputs = λ now. Splits now.args.inputs now.out now.inputs-iterator }
 
 abbrev pub library-compiled {𝓁} : library-compiled-given {𝓁, _}
-library-compiled = record { crates = λ now. now.plan.old.aims ≡ now.args.plan.old.aims }
+library-compiled = record { crates = λ now. Kept now.args.plan.old.steps now.plan.old.steps × (now.plan.old.aims ≡ now.args.plan.old.aims) }
 
 abbrev pub linked-foreign {𝓁} : linked-foreign-given {𝓁, _}
-linked-foreign = record { written = λ now. now.plan.old.aims ≡ now.args.plan.old.aims }
+linked-foreign = record { written = λ now. Kept now.args.plan.old.steps now.plan.old.steps × (now.plan.old.aims ≡ now.args.plan.old.aims) }
 
 abbrev pub linked-written {𝓁} : linked-written-given {𝓁, _}
-linked-written = record { crates = λ now. now.plan.old.aims ≡ now.args.plan.old.aims }
+linked-written = record { crates = λ now. Kept now.args.plan.old.steps now.plan.old.steps × (now.plan.old.aims ≡ now.args.plan.old.aims) }
 
 abbrev pub printed-answered {𝓁} : printed-answered-given {𝓁, _}
 printed-answered = record {
   folders = λ _. ⊤;
-  interpreted = λ now. now.plan.old.aims ≡ now.args.plan.old.aims;
+  interpreted = λ now. Kept now.args.plan.old.steps now.plan.old.steps × (now.plan.old.aims ≡ now.args.plan.old.aims);
   ran = λ _. ⊤;
 }
 
 abbrev pub maker-below {𝓁} : maker-below-given {𝓁, _}
 maker-below = record {
   crates = λ now.
-    KeepsAims now.args.plan.old.aims now.plan.old.aims
+    Kept now.args.plan.old.steps now.plan.old.steps × Kept now.args.plan.old.aims now.plan.old.aims
     × ((id : ℕ) (given : _) → id < now.i → id + 1 < length now.crates.now → at now.all.now id ≡ Some given
       → HasAim now.plan.old.aims given.folder);
 }
 
 abbrev pub maker-tried {𝓁} : maker-tried-given {𝓁, _}
-maker-tried = record { crates = λ now. now.plan.old.aims ≡ now.args.plan.old.aims }
+maker-tried = record { crates = λ now. Kept now.args.plan.old.steps now.plan.old.steps × (now.plan.old.aims ≡ now.args.plan.old.aims) }

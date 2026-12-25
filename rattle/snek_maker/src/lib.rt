@@ -5,8 +5,8 @@
 //!
 //! Proven of any plan, whatever is added to it (`specs/Puts.antt`):
 //!
-//! - A step that is there is another's only if its command, its inputs, what it writes and what it may see are the same (`made`), and it
-//!   stays what it is (`kept`).
+//! - A step that is there is another's only if its command, its inputs, what it writes and what it may see are the same (`made`).
+//! - Whatever is added later, a step and a claim stay what they are (`steps`, `aims`).
 //! - A step reads of another only what that writes, and that comes before it (`linked`).
 //! - A mode that proves claims something of each crate that it was given (`claimed`), and any mode of the last (`about`).
 //!

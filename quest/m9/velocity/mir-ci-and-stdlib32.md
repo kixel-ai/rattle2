@@ -16,7 +16,7 @@ Decided 2026-12-25: ✅ delete the committed `# What our programs have` section 
 - **Atomic stale-dependent `just mir` (`snek/src/main.rs`, [`justfile`](/justfile)):**
   - Add `--affected` (or default when updating a changed crate's dependents) to `snek prove --write` / `just mir` so editing a lower crate refreshes all stale transitive translated programs' `mir/` hashes in one command instead of failing CI later, plus an opt-in `--upload` flag (keeping default `just mir` offline-safe and compatible with [`mir-https-r2.md`](/quest/m9/graduate/mir-https-r2.md)).
 - **Fail-fast CI ordering & narrower `quest.toml` paths ([`quest.toml`](/quest.toml)):**
-  - Ensure fast checks (`format`, `lint`, `quest-check`, and a fast `prove --check` / `upload --check` staleness pre-flight) run without waiting behind 300–700s `crates`/`planted` runs.
+  - Ensure fast checks (`format`, `lint`, `quest-check`, and a fast `prove --check` / `upload --check` staleness pre-flight) run without waiting behind slow `crates` runs.
   - Audit `quest.toml`'s 647 lines of hand-maintained `paths` globs so edits to an unrelated crate's `mir/` don't invalidate suites that only test named crates (such as `[tests.mir2js]`, which only runs a few named crates, while keeping `[tests.plans]` watching every crate in `rattle/` since `parity/tests/maker/checkout.rs` hashes all of them), and add a unit/script check that `snek/src/tester/passes.rs` and its key-computing modules are always included in pass cache keys.
 - **Finish Miri case index lists ([`record/chosen/`](/record/chosen)):**
   - Generate `just miri-cases` index lists for all remaining recorded tests listed in [`#223`](https://github.com/kixel-ai/rattle2/issues/223) so Miri jumps directly to chosen offsets instead of scanning 268 KB files per test.
@@ -28,6 +28,7 @@ Decided 2026-12-25: ✅ delete the committed `# What our programs have` section 
 ## Related
 
 - [Replace gh release MIR storage with unauthenticated HTTPS GET and R2 upload](/quest/m9/graduate/mir-https-r2.md) - `just mir --upload` delegates to `snek`'s upload backend
+- [Replace Cartesian recorded fixtures with single target-tagged minimal files](/quest/m9/test-purge/tagged-minimal-fixtures.md) - shrinks recorded fixtures directly so Miri no longer scans 268 KB files
 
 ## Hosts
 

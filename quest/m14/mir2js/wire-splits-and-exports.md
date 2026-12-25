@@ -23,7 +23,7 @@ Decided 2026-12-25:
 - **Proven vs tested & checks:**
   - **Proven** by Rattle: all new `moq_wire` per-message and zero-copy span functions (no panic, no OOB, termination, span bounds `payload_offset + payload_len <= bytes.len()`). **Tested only:** `mir2js` translation, manifest filtering, and bundler tree-shaking.
   - Verify umbrella `read`/`write` and every per-message export agree with Rattle's interpreter across Node, Bun, and headless Chromium, and verify `read_datagram_span` slices match `read_datagram`'s copied payload byte-for-byte.
-  - Plant a bug in manifest test-export filtering (shipping a test harness or dropping a required API export) and in span bounds (`payload_offset` off by 1) and verify tests catch both.
+  - Add unit tests verifying manifest test-export filtering (no test harnesses in shipped bundles and no dropped API exports) and exact span bounds (`payload_offset` boundary cases).
   - Measure and report in [`README.md`](/README.md): whole shipped package vs `messages::read` alone vs player-message subset (`Setup`, `Announce`, `Subscribe`, `SubscribeUpdate`, `SubscribeResponse`, `Group`, `Datagram`, `Goaway`) vs single-function (`read_group`) minified+gzipped sizes beside `moq/js`.
 
 ## Closes

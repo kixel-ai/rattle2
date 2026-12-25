@@ -28,7 +28,7 @@ Decided 2026-12-25:
   - **Proven** by Rattle: the crates' 64-bit MIR contracts. **Tested only:** 32-bit `wasm32` lowering, `WasmBuffer` linear-memory marshaling, `[Symbol.dispose]()` freeing, and pure-JS vs `/wasm` equivalence.
   - Verify `tsc --strict` confirms `wasm.ts` shares the crate's scalar/record/branded-integer/disposal types with `index.ts` while statically requiring explicit `WasmBuffer` handles (never silently accepting raw `Uint8Array` for linear-memory copies).
   - Run differential parity across Rattle's interpreter, sync pure-JS default (`comb`), and `/wasm` (dual `comb` + WASM-only `h264_transform`, plus `flate` if ported to `[js]` or packaged WASM-only) in Node, Bun, and headless Chromium, including repeated calls reusing one `WasmBuffer` across frames and across a `memory.grow` event.
-  - Plant bugs (wrong slice byte-length marshal, hidden implicit copy accepting raw `Uint8Array`, stale detached view after `memory.grow`, missing `[Symbol.dispose]()` linear-memory free, scalar/record type mismatch between `index.ts` and `wasm.ts`) and verify tests catch each one.
+  - Add unit and `tsc --strict` tests covering slice byte-length marshaling, rejecting raw `Uint8Array` where explicit copies are required, detached views after `memory.grow`, `[Symbol.dispose]()` linear-memory freeing, and scalar/record type agreement between `index.ts` and `wasm.ts`.
   - Measure and report in [`README.md`](/README.md): `mir2llvm` `.wasm` + `wasm.ts` gzipped size beside `mir2rs` WASM (14.6 kB gz for `comb`), and V8/Bun/Chromium latency (both one-shot with `copyIn`/`copyOut` and steady-state reused `WasmBuffer`) beside sync pure JS (4.7 µs vs ~0.86 µs on `comb`).
 
 ## Required

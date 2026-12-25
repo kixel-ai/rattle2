@@ -37,6 +37,7 @@ fn step(pair: &mut Pair, operation: u8, a: u8, b: u8, hash: &mut Hash) {
         }
         27 => pair.weather = weather(a, b),
         28 => pair.cuts = ((a % 8) as u32, (b % 8) as u32),
+        63 => pair.forget(a, b),
         _ => {
             let time = pick(&[1, 5, 20, 40, 100, 300, 1000, 4000], a).saturating_mul(MILLI * (1 + b as u64 % 8));
             pair.advance(pair.now.saturating_add(time), TURNS, hash);

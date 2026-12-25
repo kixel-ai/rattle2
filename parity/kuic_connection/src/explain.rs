@@ -38,6 +38,17 @@ impl Both {
         first.filter(|(at, _)| *at <= same).map(|&(_, cause)| cause)
     }
 
+    /// What kinds of answers the port gave, those of events and wakes and lost connections by what they are.
+    pub(crate) fn kinds(&self) -> std::collections::BTreeSet<String> {
+        let marks = self.port.marks.iter();
+        marks
+            .map(|&(at, name)| match name {
+                "event" | "wake" | "lost" => format!("{name} {}", self.port.words[at + 1]),
+                _ => name.into(),
+            })
+            .collect()
+    }
+
     /// What the first answers that differ are, and those before them.
     pub(crate) fn place(&self) -> String {
         let marks = &self.port.marks;
@@ -70,7 +81,7 @@ fn show(
     println!("{name}:");
     let all = std::env::var_os("ALL").is_some();
     let last = marks.partition_point(|&(at, _)| at <= same);
-    for index in last.saturating_sub(before)..marks.len().min(last + 4) {
+    for index in last.saturating_sub(before)..marks.len().min(last + count("AFTER", 4)) {
         let (from, mark) = marks[index];
         let to = marks.get(index + 1).map_or(words.len(), |next| next.0);
         let shown: Vec<String> = words[from..to]

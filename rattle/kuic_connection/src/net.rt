@@ -698,6 +698,16 @@ impl Pair {
         }
     }
 
+    /// The server's host forgot the connection, and says so to the client, by the token of one of its IDs. `noise` is what goes ahead of that.
+    pub fn forget(&mut self, which: u8, noise: u8) {
+        let Some(server) = &self.server else { return };
+        let ids: Vec<&Vec<u8>> = server.ids.values().collect();
+        let Some(id) = ids.get(which as usize % ids.len().max(1)) else { return };
+        let mut bytes = [0x40 | noise % 64; 22].to_vec();
+        bytes.extend_from_slice(&reset_token(id));
+        self.send(false, &bytes, false);
+    }
+
     pub fn settle(&mut self, hash: &mut Hash) {
         self.transmit(true, hash);
         self.transmit(false, hash);
@@ -826,7 +836,7 @@ pub fn setup(a: u8, b: u8, c: u8, d: u8, seed: u64) -> Setup {
     Setup {
         config,
         seed,
-        seals: if d / 8 % 8 == 7 { 40 } else { 1 << 30 },
+        seals: if d / 8 == 31 { 40 } else { 1 << 30 },
         may_move: d / 64 % 2 == 0,
         grease: false,
         v6: d / 128 == 1,

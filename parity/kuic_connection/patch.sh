@@ -123,6 +123,9 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace connection/mod.rs $'\t\t\t\tself.retry_src_cid = Some(rem_cid);\n' $'\t\t\t\tself.retry_src_cid = Some(rem_cid);\n\t\t\t\tself.reset_idle_timeout(now, SpaceId::Initial);\n'
 	# A server that may send again as the datagram validated the address keeps the timer that its packets set.
 	replace connection/mod.rs 'was_anti_amplification_blocked && credited)' 'was_anti_amplification_blocked && credited && (!self.paths[path].data.validated || self.paths[path].timers.get(PathTimer::LossDetection).is_none()))'
+	# A stateless reset has the connection drain, as RFC 9000, section 10.3.1, says, and not end at once.
+	replace connection/mod.rs $'\t\t\t\tError::Reset\n\t\t\t\t| Error::TransportError(TransportError {' $'\t\t\t\tError::TransportError(TransportError {'
+	replace connection/mod.rs 'Error::VersionMismatch => self.state.start_draining(false)' 'Error::VersionMismatch | Error::Reset => self.state.start_draining(false)'
 	# A datagram is one read, however many packets it has.
 	replace connection/mod.rs $'\t\tself.stats.udp_rx.ios += 1;\n' ''
 	replace connection/mod.rs $'\t\tself.stats.udp_rx.datagrams += 1;\n' $'\t\tself.stats.udp_rx.datagrams += 1;\n\t\tself.stats.udp_rx.ios += 1;\n'

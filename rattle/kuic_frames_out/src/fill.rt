@@ -173,13 +173,12 @@ pub fn fill<C: Controller, T: Tokens>(path: &mut Path<C>, sources: &mut Sources<
         write_data(path, sources, &plan, start, &mut carried, out);
     }
     carried.asks = out.len().saturating_sub(acks) > start;
-    if !carried.asks && out.len() < plan.end {
+    if carried.asks {
+        bundle_acks(path, sources, &plan, &mut carried, out);
+    } else if out.len() < plan.end {
         write_var(out, kind::PING);
         sources.stats.ping = sources.stats.ping.saturating_add(1);
         carried.asks = true;
-    }
-    if carried.asks {
-        bundle_acks(path, sources, &plan, &mut carried, out);
     }
     if let Some(request) = request {
         path.data.congestion.on_ack_frequency_update(request.ack_eliciting_threshold, request.max_ack_delay);

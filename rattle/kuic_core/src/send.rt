@@ -75,7 +75,6 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         let Lent { shared, limits, probe, arrivals, tokens, frames, session, random, timers, rate, udp } = lent;
         let Shared { config, packets, streams, frequency } = shared;
         let slow = self.probe_timeout(SpaceId::Data, frequency);
-        let fast = self.probe_timeout(SpaceId::Initial, frequency);
         let ping = self.life.ask_interval(slow);
         let established = self.life.state().is_established();
         let is_draining = self.life.state().is_draining();
@@ -99,7 +98,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         let mut sender = Sender { sources, session, random, timers, liveness, rate, udp };
         let outcome = transmit(&mut self.route.path, &mut self.ring, &ask, &mut sender, out);
         if let Some(space) = outcome.asked {
-            self.life.on_asked(now, if space == SpaceId::Data { slow } else { fast });
+            // What just went out may let the peer wait longer with its ACK.
+            let pto = self.probe_timeout(space, frequency);
+            self.life.on_asked(now, pto);
         }
         if outcome.closed {
             self.life.on_close_sent();

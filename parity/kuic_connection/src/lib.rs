@@ -119,15 +119,32 @@ fn fuzz(count: u64) {
     );
 }
 
+/// Prints how many of the first random inputs of `fuzz` come to each kind of answer, to see what they test.
+fn reach(count: u64) {
+    let mut random = Pcg64Mcg::seed_from_u64(0);
+    let mut runs = BTreeMap::<String, u64>::new();
+    for _ in 0..count {
+        let kinds = explain::Both::run(&input(&mut random, 300)).kinds();
+        for kind in kinds {
+            *runs.entry(kind).or_default() += 1;
+        }
+    }
+    for (kind, runs) in runs {
+        println!("{runs} of {count}: {kind}");
+    }
+}
+
 /// Prints the shortest of these inputs for each place where the two first differ, to look for the causes.
 fn find(count: u64) {
     let found = std::sync::Mutex::new(BTreeMap::<String, (u64, Vec<u8>)>::new());
     let same = std::sync::atomic::AtomicU64::new(0);
+    // Other inputs than last time.
+    let seed: u64 = std::env::var("SEED").map_or(0, |it| it.parse().expect("a number"));
     std::thread::scope(|scope| {
         for part in 0..8 {
             let (found, same) = (&found, &same);
             scope.spawn(move || {
-                let mut random = Pcg64Mcg::seed_from_u64(1000 + part);
+                let mut random = Pcg64Mcg::seed_from_u64(1000 + 8 * seed + part);
                 for _ in 0..count / 8 {
                     let bytes = input(&mut random, 150);
                     let run = std::panic::catch_unwind(|| judge(&bytes));
@@ -158,7 +175,8 @@ fn find(count: u64) {
     }
 }
 
-/// `find` with how many random inputs to try says where the two differ, and `explain` with an input says how. Otherwise it does what `snek parity` or `snek record` asks for.
+/// `find` with how many random inputs to try says where the two differ, `explain` with an input says how, and `reach` says what they come to.
+/// Otherwise it does what `snek parity` or `snek record` asks for.
 pub fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     if let [mode, input] = &arguments[..]
@@ -170,6 +188,11 @@ pub fn main() {
         && mode == "find"
     {
         return find(count.parse().expect("a count"));
+    }
+    if let [mode, count] = &arguments[..]
+        && mode == "reach"
+    {
+        return reach(count.parse().expect("a count"));
     }
     match words::asked().1 {
         Work::Compare(count) => fuzz(count),

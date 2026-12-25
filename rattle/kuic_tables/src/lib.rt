@@ -1,0 +1,10 @@
+//! The tables of an endpoint that strangers fill, each with a bound, and with keys that they can't make collide.
+//!
+//! - [`routes`]: which connection a name leads to, such as a connection ID or an address.
+//! - [`attempts`]: the datagrams of connections that nobody accepted yet.
+//! - [`tokens`]: what servers gave us for later connections.
+
+#![total]
+#![never_panics]
+
+pub mod routes;

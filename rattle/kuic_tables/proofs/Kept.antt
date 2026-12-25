@@ -1,0 +1,254 @@
+-- What keeps the routes valid.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Traits.Hash use same_nat
+from Rattle.kuic_tables.specs.Lists use id_symm, length_without, lists_append, lists_without, same_own, symm, without_none
+from Rattle.kuic_tables.specs.Routes use
+    Assigned, Unlisted, Valid, at, held, held_by, is, is_some, lists, other_than, owner, plus, same_bytes, same_id, unlisted, without
+from Rattle.kuic_tables.types use routes-Held as Held
+from Rattle.moq_dial.specs.Lemmas use equal, itself
+from Rattle.moq_dial.specs.Names use among
+from Rattle.std.specs.Collections.Hashed use AreDistinct
+from Rattle.moq_dial.types use names-Names as Names
+from native.List use length, length-append
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+held_unlisted : (name : List ℕ) (it : Option (List Held)) → held (unlisted name it) ≡ without name (held it)
+held_unlisted _ none = refl
+held_unlisted _ (some _) = refl
+
+some_unlisted : (name : List ℕ) (it : Option (List Held)) → is_some (unlisted name it) ≡ is_some it
+some_unlisted _ none = refl
+some_unlisted _ (some _) = refl
+
+unlisted_none : (name : List ℕ) (it : Option (List Held)) → lists (held it) name ≡ false → unlisted name it ≡ it
+unlisted_none _ none _ = refl
+unlisted_none name (some it) e = ap some (without_none name it e)
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false _ e = absurd (grind only e)
+
+is_not : (b : Bool) → not b ≡ true → b ≡ false
+is_not true e = absurd (grind only e)
+is_not false _ = refl
+
+listed_some : (it : Option (List Held)) (name : List ℕ) → lists (held it) name ≡ true → is_some it ≡ true
+listed_some none _ e = absurd (grind only e)
+listed_some (some _) _ _ = refl
+
+mod _ {next : ℕ} {owners : List (ℕ × List Held)} {names : Names ℕ} (it : Valid next owners names) where
+  -- A name that doesn't lead to an owner isn't on its list.
+  pub unnamed : (name : List ℕ) (id : ℕ) → is id (at names name) ≡ false → lists (held_by owners id) name ≡ false
+  unnamed name id e = by_bool (lists (held_by owners id) name)
+      (λ there. absurd (grind only (ap (is id) (it.leads name id there), same_own id, e)))
+      λ no. no
+
+  pub free_none : (name : List ℕ) → at names name ≡ none → Unlisted name owners owners
+  free_none name free id = sym (unlisted_none name (owner owners id) (unnamed name id (ap (is id) free)))
+
+  pub free_some : {new : List (ℕ × List Held)} (name : List ℕ) (id : ℕ) → at names name ≡ some id
+      → ((other : ℕ) → owner new other ≡ cond (same_id id other) (unlisted name (owner owners id)) (owner owners other))
+      → Unlisted name owners new
+  free_some name id leads each other = by_bool (same_id id other)
+      (λ e. each other ∙ ap (λ b. cond b (unlisted name (owner owners id)) (owner owners other)) e
+        ∙ ap (λ n. unlisted name (owner owners n)) (same_nat id other e))
+      λ e. each other ∙ ap (λ b. cond b (unlisted name (owner owners id)) (owner owners other)) e
+        ∙ sym (unlisted_none name (owner owners other) (unnamed name other (ap (is other) leads ∙ id_symm other id ∙ e)))
+
+  pub freed : {new : List (ℕ × List Held)} {left : Names ℕ} (name : List ℕ)
+      → Unlisted name owners new → Assigned name none names left → Valid next new left
+  freed {new} {left} name each gone = record {
+    known = λ id there. it.known id (sym (ap is_some (each id) ∙ some_unlisted name (owner owners id)) ∙ there);
+    few = λ id. subst (λ l. length l ≤ 32) (sym (now id)) (omega only (length_without name (held_by owners id), it.few id));
+    listed = λ other id leads. by_bool (same_bytes name other)
+      (λ e. absurd (grind only (sym (gone other) ∙ leads, e)))
+      λ e.
+        let was : at names other ≡ some id = grind only (sym (gone other) ∙ leads, e) in
+        ap (λ l. lists l other) (now id) ∙ lists_without name (held_by owners id) other ∙ grind only (it.listed other id was, e);
+    leads = λ other id there.
+      let (was, apart) = both (lists (held_by owners id) other) (not (same_bytes name other))
+        (sym (ap (λ l. lists l other) (now id) ∙ lists_without name (held_by owners id) other) ∙ there) in
+      gone other ∙ ap (λ b. cond b none (at names other)) (is_not (same_bytes name other) apart) ∙ it.leads other id was;
+  }
+    where
+      now : (id : ℕ) → held_by new id ≡ without name (held_by owners id)
+      now id = ap held (each id) ∙ held_unlisted name (owner owners id)
+
+  pub begun : {new : List (ℕ × List Held)} {after : ℕ} → next < after
+      → ((other : ℕ) → owner new other ≡ cond (same_id next other) (some []) (owner owners other))
+      → Valid after new names
+  begun {new} later each = record {
+    known = λ id there. by_bool (same_id next id)
+      (λ e. grind only (later, same_nat next id e))
+      λ e. omega only (later, it.known id (ap is_some (sym (left id e)) ∙ there));
+    few = λ id. by_bool (same_id next id)
+      (λ e. subst (λ s. length (held s) ≤ 32) (sym (fresh id e)) omega)
+      λ e. subst (λ s. length (held s) ≤ 32) (sym (left id e)) (it.few id);
+    listed = λ name id leads.
+      let was = it.listed name id leads in
+      ap (λ s. lists (held s) name) (left id (older id (listed_some (owner owners id) name was))) ∙ was;
+    leads = λ name id there. by_bool (same_id next id)
+      (λ e. absurd (grind only (sym (ap (λ s. lists (held s) name) (fresh id e)) ∙ there)))
+      λ e. it.leads name id (sym (ap (λ s. lists (held s) name) (left id e)) ∙ there);
+  }
+    where
+      left : (id : ℕ) → same_id next id ≡ false → owner new id ≡ owner owners id
+      left id e = each id ∙ ap (λ b. cond b (some []) (owner owners id)) e
+      fresh : (id : ℕ) → same_id next id ≡ true → owner new id ≡ some []
+      fresh id e = each id ∙ ap (λ b. cond b (some []) (owner owners id)) e
+      older : (id : ℕ) → is_some (owner owners id) ≡ true → same_id next id ≡ false
+      older id there = let less = it.known id there in grind
+
+  pub led : {new : List (ℕ × List Held)} {more : Names ℕ} (id : ℕ) (own : Held)
+      → at names own.name ≡ none → is_some (owner owners id) ≡ true → length (held_by owners id) < 32
+      → ((other : ℕ) → owner new other ≡ plus (same_id id other) own (owner owners other))
+      → Assigned own.name (some id) names more
+      → Valid next new more
+  led {new} {more} id own free there room each leads = record {
+    known = λ other some_new. it.known other (sym (ap is_some (each other) ∙ some_plus (same_id id other) (owner owners other)) ∙ some_new);
+    few = λ other. by_bool (same_id id other)
+      (λ e. subst (λ l. length l ≤ 32) (sym (held_mine other e))
+        (subst (λ n. length (held_by owners n ++ [ own ]) ≤ 32) (same_nat id other e)
+          (omega only (length-append (held_by owners id) [ own ], room))))
+      λ e. subst (λ l. length l ≤ 32) (sym (held_left other e)) (it.few other);
+    listed = λ name other finds. by_bool (same_bytes own.name name)
+      (λ e.
+        let is_id : id ≡ other = grind only (sym (leads name) ∙ finds, e) in
+        ap (λ l. lists l name) (held_mine other (ap (same_id id) (sym is_id) ∙ same_own id))
+          ∙ lists_append (held_by owners other) [ own ] name ∙ last (lists (held_by owners other) name) (same_bytes own.name name) e)
+      λ e.
+        let was : at names name ≡ some other = grind only (sym (leads name) ∙ finds, e) in
+        more_lists name other (it.listed name other was);
+    leads = λ name other here. by_bool (same_bytes own.name name)
+      (λ e. by_bool (same_id id other)
+        (λ mine. leads name ∙ ap (λ b. cond b (some id) (at names name)) e ∙ ap some (same_nat id other mine))
+        λ apart.
+          let was = it.leads name other (sym (ap (λ l. lists l name) (held_left other apart)) ∙ here) in
+          absurd (grind only (was, ap (at names) (sym (equal own.name name e)) ∙ free)))
+      λ e. leads name ∙ ap (λ b. cond b (some id) (at names name)) e
+        ∙ it.leads name other (by_bool (same_id id other)
+          (λ mine. drop_last (lists (held_by owners other) name) (same_bytes own.name name) e
+            (sym (ap (λ l. lists l name) (held_mine other mine) ∙ lists_append (held_by owners other) [ own ] name) ∙ here))
+          λ apart. sym (ap (λ l. lists l name) (held_left other apart)) ∙ here);
+  }
+    where
+      some_plus : (b : Bool) (list : Option (List Held)) → is_some (plus b own list) ≡ is_some list
+      some_plus _ none = refl
+      some_plus _ (some _) = refl
+      plus_held : (list : Option (List Held)) → is_some list ≡ true → held (plus true own list) ≡ held list ++ [ own ]
+      plus_held none e = absurd (grind only e)
+      plus_held (some _) _ = refl
+      plus_none : (list : Option (List Held)) → held (plus false own list) ≡ held list
+      plus_none none = refl
+      plus_none (some _) = refl
+      held_mine : (other : ℕ) → same_id id other ≡ true → held_by new other ≡ held_by owners other ++ [ own ]
+      held_mine other e = ap held (each other) ∙ ap (λ b. held (plus b own (owner owners other))) e
+        ∙ plus_held (owner owners other) (ap (λ n. is_some (owner owners n)) (sym (same_nat id other e)) ∙ there)
+      held_left : (other : ℕ) → same_id id other ≡ false → held_by new other ≡ held_by owners other
+      held_left other e = ap held (each other) ∙ ap (λ b. held (plus b own (owner owners other))) e ∙ plus_none (owner owners other)
+      last : (a b : Bool) → b ≡ true → (a || (b || false)) ≡ true
+      last true _ _ = refl
+      last false b e = grind only e
+      drop_last : (a b : Bool) → b ≡ false → (a || (b || false)) ≡ true → a ≡ true
+      drop_last true _ _ _ = refl
+      drop_last false b isnt e = absurd (grind only (isnt, e))
+      more_lists : (name : List ℕ) (other : ℕ) → lists (held_by owners other) name ≡ true → lists (held_by new other) name ≡ true
+      more_lists name other e = by_bool (same_id id other)
+        (λ mine. ap (λ l. lists l name) (held_mine other mine) ∙ lists_append (held_by owners other) [ own ] name ∙ ap (λ b. b || (same_bytes own.name name || false)) e)
+        λ apart. ap (λ l. lists l name) (held_left other apart) ∙ e
+
+  -- Whoever a name led to but this owner, it still leads to.
+  pub ended : {new : List (ℕ × List Held)} {left : Names ℕ} (id : ℕ)
+      → ((other : ℕ) → owner new other ≡ cond (same_id id other) none (owner owners other))
+      → ((name : List ℕ) → at left name ≡ cond (lists (held_by owners id) name) none (at names name))
+      → Valid next new left
+  ended {new} {left} id each each_name = record {
+    known = λ other there. it.known other (ap is_some (sym (rest other (stays other there))) ∙ there);
+    few = λ other. by_bool (same_id id other)
+      (λ e. subst (λ s. length (held s) ≤ 32) (sym (each other ∙ ap (λ b. cond b none (owner owners other)) e)) omega)
+      λ e. subst (λ s. length (held s) ≤ 32) (sym (rest other e)) (it.few other);
+    listed = λ name other finds. by_bool (lists (held_by owners id) name)
+      (λ e. absurd (grind only (sym (each_name name) ∙ finds, e)))
+      λ e.
+        let was : at names name ≡ some other = grind only (sym (each_name name) ∙ finds, e) in
+        let there = it.listed name other was in
+        ap (λ s. lists (held s) name) (rest other (by_bool (same_id id other)
+          (λ mine. absurd (grind only (e, ap (λ n. lists (held_by owners n) name) (same_nat id other mine) ∙ there)))
+          λ apart. apart)) ∙ there;
+    leads = λ name other here.
+      let apart = stays other (listed_some (owner new other) name here) in
+      let was = it.leads name other (sym (ap (λ s. lists (held s) name) (rest other apart)) ∙ here) in
+      let free = unnamed name id (ap (is id) was ∙ apart) in
+      each_name name ∙ ap (λ b. cond b none (at names name)) free ∙ was;
+  }
+    where
+      rest : (other : ℕ) → same_id id other ≡ false → owner new other ≡ owner owners other
+      rest other e = each other ∙ ap (λ b. cond b none (owner owners other)) e
+      stays : (other : ℕ) → is_some (owner new other) ≡ true → same_id id other ≡ false
+      stays other there = by_bool (same_id id other) (λ e. absurd (grind only (each other, e, there))) λ e. e
+
+  -- What an ended owner's list says of each name.
+  pub ended_names : (id : ℕ) (name : List ℕ)
+      → cond (lists (held_by owners id) name) none (at names name) ≡ other_than id (at names name)
+  ended_names id name = by_bool (is id (at names name))
+      (λ e. ap (λ b. cond b none (at names name)) (leads (at names name) refl e) ∙ ap (λ b. cond b none (at names name)) (sym e))
+      λ e. ap (λ b. cond b none (at names name)) (unnamed name id e) ∙ ap (λ b. cond b none (at names name)) (sym e)
+    where
+      leads : (found : Option ℕ) → at names name ≡ found → is id found ≡ true → lists (held_by owners id) name ≡ true
+      leads none _ e = absurd (grind only e)
+      leads (some other) finds e = ap (λ n. lists (held_by owners n) name) (same_nat id other e) ∙ it.listed name other finds
+
+-- ---- How many names there are
+
+pub names_of : List Held → List (List ℕ)
+names_of [] = []
+names_of (own ∷ more) = own.name ∷ names_of more
+
+pub all_names : List (ℕ × List Held) → List (List ℕ)
+all_names [] = []
+all_names (first ∷ rest) = names_of first.1 ++ all_names rest
+
+listed_among : (list : List Held) (name : List ℕ) → among (names_of list) name ≡ lists list name
+unfolding names_of
+listed_among [] _ = refl
+listed_among (first ∷ rest) name = grind only (listed_among rest name, symm name first.name)
+
+among_append : (front back : List (List ℕ)) (name : List ℕ) → among (front ++ back) name ≡ (among front name || among back name)
+among_append [] _ _ = refl
+among_append (first ∷ rest) back name = grind only (among_append rest back name)
+
+in_all : (owners : List (ℕ × List Held)) (id : ℕ) (name : List ℕ) → lists (held_by owners id) name ≡ true
+    → among (all_names owners) name ≡ true
+unfolding all_names
+in_all [] _ _ e = absurd (grind only e)
+in_all (first ∷ rest) id name e = among_append (names_of first.1) (all_names rest) name ∙ by_bool (same_id id first.0)
+    (λ here. grind only (here, e, listed_among first.1 name))
+    λ here. grind only (in_all rest id name (grind only (here, e)))
+
+names_length : (list : List Held) → length (names_of list) ≡ length list
+unfolding names_of
+names_length [] = refl
+names_length (first ∷ rest) = grind only (names_length rest)
+
+pub few_all : (owners : List (ℕ × List Held)) → AreDistinct same_id owners → ((id : ℕ) → length (held_by owners id) ≤ 32)
+    → length (all_names owners) ≤ 32 * length owners
+unfolding all_names
+few_all [] _ _ = omega
+few_all (first ∷ rest) (alone, distinct) few =
+    let here : length first.1 ≤ 32 = grind only (few first.0, same_own first.0) in
+    let later = few_all rest distinct λ id. by_bool (same_id id first.0)
+      (λ e. grind only (alone, ap (λ n. owner rest n) (same_nat id first.0 e)))
+      λ e. grind only (few id, e) in
+    omega only (here, later, length-append (names_of first.1) (all_names rest), names_length first.1)
+
+pub covered : {next : ℕ} {owners : List (ℕ × List Held)} {names : Names ℕ} → Valid next owners names
+    → (name : List ℕ) → is_some (at names name) ≡ true → among (all_names owners) name ≡ true
+covered {owners} {names} it name there = leads (at names name) refl there
+  where
+    leads : (found : Option ℕ) → at names name ≡ found → is_some found ≡ true → among (all_names owners) name ≡ true
+    leads none _ e = absurd (grind only e)
+    leads (some id) finds _ = in_all owners id name (it.listed name id finds)

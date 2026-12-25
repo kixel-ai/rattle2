@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+
+pub mod Kept
+pub mod Routing
+
+from Rattle.std.specs.Lemmas.Lookups use with_maps
+
+pub ruleset default_tactic = with_maps

@@ -24,7 +24,7 @@ Decided 2026-12-25: ✅ lower `Rounding::TiesEven` to `@llvm.roundeven.*` (with 
   - Fix [`mir2llvm/src/lib.rs`](/mir2llvm/src/lib.rs) to match Rattle's `Floats.antt`/`Value.antt` (a `Ty::Float` value may hold NaN bit patterns; only strict float operations prove non-NaN results).
   - Document explicitly in `mir2llvm-tv` (and [`README.md`](/README.md) if referenced there) that `mir2llvm-tv` models IEEE 754 float ops as uninterpreted functions in [`mir2llvm-tv/src/smt.rs`](/mir2llvm-tv/src/smt.rs) and validates exact integer/memory/control-flow semantics plus syntactic float-op correspondence on pre-`opt` IR.
 - **Harden allocator alignment & reallocation bounds in `mir2llvm/src/runtime.c`:**
-  - Strengthen `is_plain(size, align)` to `align <= MALLOC_ALIGN && (size & (align - 1)) == 0` so non-multiple `(size, align)` allocations allowed by Rattle `Memory.antt` (e.g. `(24, 16)`) cannot receive 8-byte-aligned blocks under allocators like `mimalloc` or `tcmalloc`.
+  - Strengthen `is_plain(size, align)` to `align <= MALLOC_ALIGN && size != 0 && (size & (align - 1)) == 0` (keeping `size != 0` so `mir2llvm_reallocate(..., 0, ...)` does not fall into `realloc(block, 0)`) so non-multiple `(size, align)` allocations allowed by Rattle `Memory.antt` (e.g. `(24, 16)`) cannot receive 8-byte-aligned blocks under allocators like `mimalloc` or `tcmalloc`.
   - Match `allocate`'s `size <= (size_t)INT64_MAX - (align - 1)` check in `mir2llvm_reallocate` instead of `new_size <= INT64_MAX`.
 - **Proven vs tested & verification:**
   - **Proven:** only input Rattle MIR (64-bit). **SMT-validated (pre-`opt`, uninterpreted floats):** `mir2llvm-tv` targets. **Tested only:** `mir2llvm`, `runtime.c`, `opt`/`llc`, and `mir2llvm-tv` itself.

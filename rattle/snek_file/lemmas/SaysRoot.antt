@@ -15,7 +15,7 @@ from Rattle.snek_tables.specs.Lemmas.Places use Headed
 from Rattle.snek_tables.specs.Places use Heads, Sets, names_of, ref
 from Rattle.snek_tables.specs.Words use is_word
 from Rattle.snek_tables.types use
-    ADigest, AText, All, Bench, C, Exports, Files, FilesOf, Foreign, Imports, Js, Lacks, NoCommit, NoWord, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top,
+    ADigest, AText, All, Bench, C, Exports, Files, FilesOf, Foreign, Imports, Js, JsExports, JsVec, Lacks, NoCommit, NoWord, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top,
     Upstream, Upstreams, Wrappers, keys-Table as Table, sections-Fault as Fault, sections-Row as Row, sections-Section as Section
 from Rattle.snek_toml.specs.Grammar use Says
 from Rattle.snek_toml.types use Lists, Number, Text, Texts, Truth, lines-Line as Line, lines-Value as Value
@@ -55,6 +55,8 @@ pins_are_as C so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_f
 pins_are_as Exports so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
 pins_are_as Imports so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
 pins_are_as Js so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as JsExports so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as JsVec so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
 pins_are_as Foreign so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
 pins_are_as Oracle so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
 pins_are_as Files so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
@@ -144,6 +146,8 @@ in_section it one own = (to it.table refl, from)
     to Exports _ never = absurd never
     to Imports _ never = absurd never
     to Js _ never = absurd never
+    to JsExports _ never = absurd never
+    to JsVec _ never = absurd never
     to Foreign _ never = absurd never
     to Oracle _ never = absurd never
     to Files _ never = absurd never

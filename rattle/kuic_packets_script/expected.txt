@@ -62,6 +62,121 @@ faults/none is left: 32 D2[x]
 faults/none is left:  NoSeal
 faults/a long token: 1200 I0[c.]
 faults/a token that leaves no room:  Cramped
+table/to a server/RESET_STREAM: H1[FAULT PROTOCOL_VIOLATION at 4: illegal frame type in handshake
+table/to a server/STOP_SENDING: I2[FAULT PROTOCOL_VIOLATION at 5: illegal frame type in handshake
+table/to a server/NEW_TOKEN: H3[FAULT PROTOCOL_VIOLATION at 7: illegal frame type in handshake
+table/to a server/STREAM: I4[FAULT PROTOCOL_VIOLATION at 10: illegal frame type in handshake
+table/to a server/MAX_DATA: H5[FAULT PROTOCOL_VIOLATION at 16: illegal frame type in handshake
+table/to a server/MAX_STREAM_DATA: I6[FAULT PROTOCOL_VIOLATION at 17: illegal frame type in handshake
+table/to a server/MAX_STREAMS: H7[FAULT PROTOCOL_VIOLATION at 18: illegal frame type in handshake
+table/to a server/DATA_BLOCKED: I8[FAULT PROTOCOL_VIOLATION at 20: illegal frame type in handshake
+table/to a server/STREAM_DATA_BLOCKED: H9[FAULT PROTOCOL_VIOLATION at 21: illegal frame type in handshake
+table/to a server/STREAMS_BLOCKED: I10[FAULT PROTOCOL_VIOLATION at 22: illegal frame type in handshake
+table/to a server/NEW_CONNECTION_ID: H11[FAULT PROTOCOL_VIOLATION at 24: illegal frame type in handshake
+table/to a server/RETIRE_CONNECTION_ID: I12[FAULT PROTOCOL_VIOLATION at 25: illegal frame type in handshake
+table/to a server/PATH_CHALLENGE: H13[FAULT PROTOCOL_VIOLATION at 26: illegal frame type in handshake
+table/to a server/PATH_RESPONSE: I14[FAULT PROTOCOL_VIOLATION at 27: illegal frame type in handshake
+table/to a server/CONNECTION_CLOSE of the application: H15[FAULT PROTOCOL_VIOLATION at 29: illegal frame type in handshake
+table/to a server/HANDSHAKE_DONE: I16[FAULT PROTOCOL_VIOLATION at 30: illegal frame type in handshake
+table/to a server/IMMEDIATE_ACK: H17[FAULT PROTOCOL_VIOLATION at 31: illegal frame type in handshake
+table/to a server/RESET_STREAM_AT: I18[FAULT PROTOCOL_VIOLATION at 36: illegal frame type in handshake
+table/to a server/DATAGRAM: H19[FAULT PROTOCOL_VIOLATION at 49: illegal frame type in handshake
+table/to a server/ACK_FREQUENCY: I20[FAULT PROTOCOL_VIOLATION at 175: illegal frame type in handshake
+table/to a server/a type that no frame has: H21[FAULT FRAME_ENCODING_ERROR at 63: invalid frame ID
+table/to a server/a frame that breaks off: I22[FAULT FRAME_ENCODING_ERROR at 16: unexpected end
+table/to a server/PING: H23[..] ACK
+table/to a server/CRYPTO: I24[c] ACK
+table/to a server/CONNECTION_CLOSE: H25[x] ACK
+table/to a server/RESET_STREAM: D26[m] ACK
+table/to a server/STOP_SENDING: D27[m] ACK
+table/to a server/NEW_TOKEN: D28[FAULT PROTOCOL_VIOLATION: client sent NEW_TOKEN
+table/to a server/STREAM: D29[s] ACK
+table/to a server/MAX_DATA: D30[m.] ACK
+table/to a server/MAX_STREAM_DATA: D31[m] ACK
+table/to a server/MAX_STREAMS: D32[m.] ACK
+table/to a server/DATA_BLOCKED: D33[m.] ACK
+table/to a server/STREAM_DATA_BLOCKED: D34[m] ACK
+table/to a server/STREAMS_BLOCKED: D35[m.] ACK
+table/to a server/NEW_CONNECTION_ID: D36[n] ACK probe
+table/to a server/RETIRE_CONNECTION_ID: D37[r.] ACK
+table/to a server/PATH_CHALLENGE: D38[q19] ACK probe
+table/to a server/PATH_RESPONSE: D39[v] ACK probe
+table/to a server/CONNECTION_CLOSE of the application: D40[x] ACK
+table/to a server/HANDSHAKE_DONE: D41[FAULT PROTOCOL_VIOLATION: client sent HANDSHAKE_DONE
+table/to a server/IMMEDIATE_ACK: D42[i.] ACK
+table/to a server/RESET_STREAM_AT: D43[m] ACK
+table/to a server/DATAGRAM: D44[g] ACK
+table/to a server/ACK_FREQUENCY: D45[f] ACK
+table/to a server/a type that no frame has: D46[FAULT FRAME_ENCODING_ERROR at 63: invalid frame ID
+table/to a server/a frame that breaks off: D47[FAULT FRAME_ENCODING_ERROR at 16: unexpected end
+table/to a server/PING: D48[p.] ACK
+table/to a server/CRYPTO: D49[c] ACK
+table/to a server/CONNECTION_CLOSE: D50[x] ACK
+table/to a server/no frame: FAULT PROTOCOL_VIOLATION: packet payload is empty
+table/to a client/NEW_TOKEN: D0[t] ACK later
+table/to a client/NEW_TOKEN without one: D1[FAULT FRAME_ENCODING_ERROR: empty token
+table/to a client/HANDSHAKE_DONE: D2[h.] ACK
+table/to a client/RESET_STREAM_AT that we don't know: D3[FAULT FRAME_ENCODING_ERROR at 36: unsupported RESET_STREAM_AT
+table/to a client/DATAGRAM that we don't take: D4[FAULT PROTOCOL_VIOLATION: unexpected DATAGRAM frame
+table/to a client/OBSERVED_ADDRESS that we didn't ask for: D5[FAULT PROTOCOL_VIOLATION: unsolicited OBSERVED_ADDRESS
+table/to a client/ACK_RECEIVE_TIMESTAMPS that we didn't ask for: D6[FAULT PROTOCOL_VIOLATION: unexpected receive timestamps
+table/to a client/DATAGRAM that is too large: D10[FAULT PROTOCOL_VIOLATION: oversized datagram
+table/to a client/OBSERVED_ADDRESS: D11[o] ACK probe
+early/to a client/no keys yet: kept
+early/to a client/no keys yet: kept
+early/to a client/no keys yet: kept
+early/to a client/no keys yet: kept
+early/to a client/no keys yet: not kept
+early/to a client/no keys yet: not kept
+early/all that was kept: H1[..] ACK H3[..] ACK early early D0[p.] ACK later D2[p.] ACK
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: early
+early/to a server/before the client's last message: one too many
+early/to a server/before the client's last message: one too many
+early/to a server/a repeated one: repeated
+early/after that message: D0[p.] ACK later D1[p.] ACK D2[p.] ACK D3[p.] ACK D4[p.] ACK D5[p.] ACK D6[p.] ACK D7[p.] ACK D8[p.] ACK D9[p.] ACK D10[p.] ACK D11[p.] ACK D12[p.] ACK D13[p.] ACK D14[p.] ACK D15[p.] ACK
+early/to a server/again a repeated one: repeated
+early/to a server/one that had no room: repeated
+strangers/to a server/an Initial with another token: another token
+strangers/to a server/from elsewhere in the handshake: elsewhere
+strangers/to a server/a changed one: forged
+strangers/to a server/the genuine one: I0[..] ACK
+strangers/to a server/the genuine one again: repeated
+strangers/to a server/a Retry: unwanted
+strangers/to a server/other versions: unwanted
+strangers/to a server/no header: no packet
+strangers/to a server/one of each level: I1[..] ACK H0[c] ACK early
+strangers/to a server/from elsewhere again: elsewhere
+strangers/to a client/a Retry: Retry 23
+strangers/to a client/other versions: versions 4
+strangers/to a client/a late Retry: unwanted
+strangers/to a client/a packet while draining: draining
+strangers/to a client/a stateless reset while draining: reset
+data/to a client/PADDING through a full router: D0[.] no ACK probe
+data/to a client/a PING through a full router: D1[p.] ACK
+data/to a server/a PING: D0[p.] ACK later
+data/to a server/PADDING: D1[.] ACK later probe
+data/to a server/a second PING: D3[p.] ACK
+data/to a server/one that was overtaken: D2[p.] ACK late
+data/to a server/three challenges from elsewhere: D4[q37q0q0] ACK probe
+data/to a server/the next key phase: D5[p.] ACK
+data/to a server/reserved bits that the network turned: forged
+data/to a server/reserved bits of the peer: FAULT PROTOCOL_VIOLATION: reserved bits set
+data/1,010 forged ones, refused after the limit: 10
 chance/calls: 800
 chance/datagrams: 413
 chance/packets: 415
@@ -73,3 +188,16 @@ chance/with padded ACKs beyond the window: 7
 chance/MTU probes: 7
 chance/closed: 60
 chance/faults: 0
+pair/datagrams: 1461
+pair/packets read: 666
+pair/frames: 879
+pair/kept without keys: 58
+pair/kept until the handshake ended: 32
+pair/forged: 136
+pair/repeated: 160
+pair/from elsewhere: 171
+pair/unreadable: 96
+pair/unwanted: 25
+pair/key phases: 16
+pair/handshakes: 40
+pair/streams: 70

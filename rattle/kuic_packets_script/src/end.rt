@@ -142,7 +142,7 @@ impl Got {
     }
 }
 
-fn letter(frame: &Frame<'_>) -> char {
+pub fn letter(frame: &Frame<'_>) -> char {
     match frame {
         Frame::Padding => '.',
         Frame::Ping => 'p',

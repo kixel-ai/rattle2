@@ -475,6 +475,9 @@ fn settings(manifest: &Manifest, chain: &[String], folder: &str) -> Digest {
     Digest::of_parts(parts.iter().map(|it| it.as_bytes()))
 }
 
+/// The tables of a `snek.toml` that say what of a program is translated.
+pub const TRANSLATED: &str = "[rs], [c] or [js]";
+
 /// What is printed of a program, and run in the interpreter.
 pub fn wanted(manifest: &Manifest, folder: &str) -> Result<Wanted> {
     if let Some(it) = manifest.c(folder) {
@@ -485,9 +488,15 @@ pub fn wanted(manifest: &Manifest, folder: &str) -> Result<Wanted> {
             calls: it.calls.clone(),
         });
     }
-    let rs = manifest
-        .rs(folder)
-        .with_context(|| format!("rattle/{folder} has neither [rs] nor [c]"))?;
+    let Some(rs) = manifest.rs(folder) else {
+        let js = manifest.js(folder);
+        let js = js.with_context(|| format!("rattle/{folder} has no {TRANSLATED}"))?;
+        return Ok(Wanted {
+            exports: js.functions(),
+            calls: js.calls.clone(),
+            ..Wanted::default()
+        });
+    };
     Ok(Wanted {
         shown: rs.shown.clone(),
         exports: rs.exports.clone(),

@@ -3,7 +3,7 @@
 from Prim.Native.Nat use ℕ
 from Rattle.snek_tables.specs.Keys use Bytes, Ref
 from Rattle.snek_tables.types use
-    Bench, C, Exports, Files, FilesOf, Foreign, Imports, Js, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top, Upstream, Upstreams, Wrappers,
+    Bench, C, Exports, Files, FilesOf, Foreign, Imports, Js, JsExports, JsVec, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top, Upstream, Upstreams, Wrappers,
     keys-Table as Table, sections-Row as Row, sections-Section as Section
 from Rattle.snek_toml.types use Item, Set, Table as Header, lines-Line as Line, lines-Value as Value, lines-What as What
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -47,6 +47,8 @@ names_of C = [ ref (bytes "c") ]
 names_of Exports = [ ref (bytes "c"), ref (bytes "exports") ]
 names_of Imports = [ ref (bytes "c"), ref (bytes "imports") ]
 names_of Js = [ ref (bytes "js") ]
+names_of JsExports = [ ref (bytes "js"), ref (bytes "exports") ]
+names_of JsVec = [ ref (bytes "js"), ref (bytes "vec") ]
 names_of Foreign = [ ref (bytes "foreign") ]
 names_of Oracle = [ ref (bytes "oracle") ]
 names_of Files = [ ref (bytes "oracle"), ref (bytes "files") ]

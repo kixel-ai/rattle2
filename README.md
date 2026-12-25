@@ -1155,6 +1155,63 @@ if let Some(it) = sent.transmit {
 - An Initial or Handshake packet with nothing else to ask gets a PING too, so a probe always asks for an ACK.
 - `qlog`, several paths and the counters that nothing reads yet aren't ported.
 
+## QUIC receiving
+
+[`kuic_packets_in`](rattle/kuic_packets_in) takes a datagram of one path apart: into packets, and each into frames. It ports `connection/mod.rs` from `handle_datagram` to where `process_payload` acts on a frame, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic). It is the first code to read what a stranger sends:
+
+```rust
+let (mut datagram, credit) = Datagram::new(&mut bytes);
+'packets: while let Some(sealed) = datagram.next(&ids, grease) {
+    let reader = Reader { session: &mut session, timers: &mut timers, kept: &mut kept };
+    if let Step::Data(mut packet) = open(&mut path, &mut ring, &reading, reader, arrived, sealed) {
+        while let Some(frame) = packet.next(&rules, &mut stats) {
+            match frame {
+                Ok(it) => act(it),
+                Err(error) => { packet.give_up(); close(error); break 'packets; }
+            }
+        }
+        let read = packet.finish(&mut path, context, max_ack_delay, None);
+    }
+}
+credit.count(&mut path, &arrived, local, context, &frequency);
+```
+
+What comes back can't be ignored by accident. `Step` lists all that a packet may be. A packet that opened and the `Credit` of a datagram are linear, so the program compiles only if each is read to its end or given up by name, and counted. Handshake packets give a `HandshakeFrame`, which has no variant for a frame that isn't allowed there.
+
+| | |
+|---|---|
+| **No panic, overflow or index out of bounds** (`#![never_panics]`) on any bytes at all, and each call ends (`#![total]`), for a 32-bit and a 64-bit `usize`, and any congestion controller and cipher that do so | **Proven** |
+| **What no key opens changes nothing but the count for the integrity limit** ([`Judged`](rattle/kuic_packets_in/specs/Open.antt)). What is dropped for its address, its token or its header changes nothing at all. A client's packet without keys changes only what is kept | **Proven** |
+| **No packet number is taken twice** ([`at_most_once`](rattle/kuic_packets_in/lemmas/Once.antt)), over any number of packets, whatever happens between them that forgets no number | **Proven** for `open`. That the rest of a connection forgets none is for [the next crate](quest/m10/kuic-connection.md) |
+| **What is kept is bounded:** 4 packets without keys and 16 of 1-RTT before the handshake ended, each of at most 65,535 bytes ([`Kept`](rattle/kuic_packets_in/src/kept.rt)). One that is kept comes back as it was, and in order | **Proven** |
+| **Only the frames of [RFC 9000's table 3](https://www.rfc-editor.org/rfc/rfc9000#section-12.4) are read at each level** ([`in_handshake`](rattle/kuic_packets_in/specs/Frames.antt), [`may_send`](rattle/kuic_packets_in/specs/Frames.antt)), and in 1-RTT only those that this peer may send by its side and by what we told it. Each that is allowed is read as it was written | **Proven** |
+| **A datagram counts once,** and to an address that isn't validated only if it came from there ([`Credit::count`](rattle/kuic_packets_in/src/datagram.rt)) | **Proven** |
+| **A packet is acknowledged only once all its frames were read,** and then it waits for its ACK. If it asks for one, that is due at once in the handshake or after a CE mark, and else a timer runs. If it doesn't, no ACK is due, so ACKs aren't answered with ACKs ([`Hears`](rattle/kuic_packets_in/specs/Numbers.antt)). It can only go unacknowledged if 64 ranges of later packets are | **Proven**, up to the queue of ACKs. That [`transmit`](#quic-sending) sends them in time is tested |
+| During the handshake, and from a peer that may not move, only packets from the path's address are read. No 1-RTT packet is before the handshake ended (RFC 9001, section 5.7). A server's Initials all need the token of the first. Packets without protection go only to a client in its handshake, as `Plain`, and change nothing | **Proven** |
+| Two ends finish a handshake and deliver their streams while a stranger sends too, over a network that loses, repeats, reorders and damages datagrams | **Tested** by [`just kuic-packets`](rattle/kuic_packets.sh) on random connections, with toy keys, in an unproved build and, some of them, in Rattle's interpreter. It also reads [made-up packets](rattle/kuic_packets_script/expected.txt), with each frame at each level, that we checked one by one |
+| The header is read right, and a key opens only what the peer sealed | [As for the wire](#quic-wire), and trusted to the crypto provider |
+| It does what `kuic` does with the same packets | **Not tested** yet. That, and the translation to Rust, come with [the connection](quest/m10/kuic-connection.md) |
+
+**What a stranger or a peer can make it do** is bounded for each datagram:
+
+| It sends | The bound |
+|---|---|
+| Many packets in one datagram | Each takes at least a byte, and `next` never sees one twice. **Proven** |
+| Garbage that has to be decrypted | One key for each packet, or two while the phase before may still come. It's as much work as the datagram has bytes, and each counts to the integrity limit, which ends the connection. The limit is **proven** |
+| Packets whose keys never come | 4 copies, only for a client in its handshake. **Proven** |
+| 1-RTT packets before the handshake ended | 16 copies, only of what the peer's key opened. **Proven** |
+| Many tiny frames | Each takes at least a byte, which is **proven**, and a run of PADDING is one |
+| ACK ranges without end | At least 2 bytes each, read once as an iterator. Of the peer's packets we keep 64 ranges, and none is kept of its ACK here. **Proven** for the 64 |
+| Many PATH_CHALLENGEs in a packet | Only the first counts bytes to its address, so the answers stay under 3 times what came. [`take_size`](rattle/kuic_packets_in/src/packet.rt) gives them once |
+
+**It differs from `kuic`:**
+
+- **A server compares an Initial's token before it decrypts it,** and before the packet's number is taken.
+- **A datagram counts to its address after its packets were read,** and not before, so one that moves the path counts there.
+- **A packet is noted for its ACK after its frames were read,** and not before. One of the handshake that the connection drops, as its source ID is wrong, isn't acknowledged.
+- A frame that isn't allowed is reported by the type that came, also for one of a family, such as `0x1d`.
+- `qlog`, several paths and 0-RTT aren't ported. 0-RTT packets are skipped.
+
 ## QMux
 
 [`rattle/qmux`](rattle/qmux) is `kuic`'s `connection::mux`: QUIC's streams and datagrams, with credit, priorities, keep-alives and a close, over a transport that keeps the order, such as TCP or a WebSocket. It is a port of moq's [`mux`](https://github.com/moq-dev/moq/tree/4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0/rs/kuic/src/connection/mux) and [`streams`](https://github.com/moq-dev/moq/tree/4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0/rs/kuic/src/connection/streams), on drafts 00, 01 and 02. It does no IO, has one owner and takes the time as an argument:
@@ -3352,65 +3409,110 @@ So the question of whether a compiler in Rattle can be proven right is answered:
 
 `just js varint` has [`mir2js`](mir2js/src/lib.rs) translate a crate's MIR to strict TypeScript, with no WebAssembly. It is a spike, on `spike`, `varint`, `comb` and most of `boundary` and `kuic_base`. **Nothing ships it.**
 
+It writes two packages side by side: the crate's, and `js_std`, which every crate's package imports. That one has the runtime and what [`rattle/js_std`](rattle/js_std/src/main.rt) exports of Rattle's `Vec` and `String`.
+
+```ts
+import { cut } from "./boundary/index.ts";
+import { type Vec, Vec_u8_from_js, Vec_u8_push, Vec_u8_to_js } from "./js_std/index.ts";
+
+const all: Vec<"u8"> = Vec_u8_from_js(Uint8Array.of(1, 2)); // a copy, which you ask for
+Vec_u8_push(all, 3);
+const [isCut, rest] = cut(all, 1); // boundary takes js_std's Vec as it is, and gives one
+if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)); // 1, [1], [2, 3]
+```
+
 | | How we know |
 |---|---|
-| The MIR does what its contracts say | **Proven** by Rattle |
-| The TypeScript does what the MIR says | **Tested**, in Node and in Bun, in a plain and in a debug build. For each export that isn't refused, it gives what Rattle's interpreter gave on [each call that it recorded](rattle/boundary/mir/calls.txt) and each input, and what `mir2rs`'s Rust gives on 2,000 random inputs for each function that takes bytes, on [every operator with every type](mir2js/tests/programs.rs), and on [programs about memory](mir2js/tests/run/memory.mir) |
+| The MIR does what its contracts say, `js_std`'s too | **Proven** by Rattle |
+| The TypeScript does what the MIR says | **Tested**, in Node, Bun and headless Chromium, and in the first two also in a debug build. For each export that isn't refused, it gives what Rattle's interpreter gave on [each call that it recorded](rattle/js_std/mir/calls.txt) and each input. In Node and Bun it also gives what `mir2rs`'s Rust gives on 2,000 random inputs for each function that takes bytes, on [every operator with every type](mir2js/tests/programs.rs), and on [programs about memory](mir2js/tests/run/memory.mir) and [about ranges](mir2js/tests/run/bounds.mir) |
+| A `Vec` and a `String` go between two packages of one bundle, and to JavaScript's own values and back | **Tested**, by [one program](mir2js/tests/packages.ts) in all three engines. No proof is about the conversions |
 | Integers past 2^53 | **Tested** against `BigInt`, on [every pair of numbers where a limb or a type ends](mir2js/tests/wide.mjs) |
-| Those tests would see a mistake in it | **Tested**, on [16 that we planted](mir2js/tests/planted.py), such as `<=` for `<`, a lost carry and an array that is shared where MIR copies it |
+| Those tests would see a mistake in it | **Tested**, on [37 that we planted](mir2js/tests/planted.py), such as `<=` for `<`, a sum taken for a plain number, a `Vec` that two owners have, and a link to another version of `js_std` |
 | It refuses what it can't translate | **Tested**, [each construct by its name](mir2js/tests/refuse.rs) |
 | `tsc --strict` accepts it, and only its [runtime](mir2js/runtime/rs.ts) has a cast | **Tested** |
 | `mirtext`, TypeScript, the bundler and the engine | Trusted |
 
 - **Memory:** a block is a JavaScript array with a number, a boolean or another block in each slot, and a pointer is a block and an index. MIR's pointers have no type, so `mir2js` finds what each leads to, and refuses one that leads to two types or steps by another type than its memory has. It trusts that a pointer to a field never goes on to the next field.
-- **Rattle's `Vec`, `String`, `Box` and `Rc` are translated too,** as `mir2rs` does it, so their proofs count here as well. Only the heap below them is ours, and so is one function that skips ahead in ASCII text, which answers that it skipped nothing. Each generated folder still has its own copy of `Vec` and `String`, until [the next quest](quest/m14/mir2js-collections-and-moq.md) has them shared.
-- **Integers** of 64 and 128 bits, `usize` too, are plain numbers up to 2^53 and an object of 32-bit limbs above. The runtime for that is rust2's.
-- **An export trusts its caller.** It takes a slice as its array, start and length, and gives the parts of a struct as a list. Nothing checks a number's range, or that a value isn't used after it moved. There is no `.d.ts` in a caller's terms yet, and [the quest for Node](quest/m13/ffi-node-and-react-native.md) writes it.
+- **Rattle's `Vec`, `String`, `Box` and `Rc` are translated too,** as `mir2rs` does it, so their proofs count here as well. Only the heap below them is ours, and so is one function that skips ahead in ASCII text, which answers that it skipped nothing.
+- **Integers** of 64 and 128 bits, `usize` too, are plain numbers up to 2^53 and an object of 32-bit limbs above. The runtime for that is rust2's. An operator on two of them has to look at both, unless [the MIR says](mir2js/src/bounds.rs) that they are always plain. Then it is JavaScript's own:
+  - Integers of up to 32 bits and constants, whatever they are cast to.
+  - The length of a slice or a `Vec`, since no JavaScript array has more. One of a type without size, such as `()`, can be longer. The output looks at each length that a caller gives or that it reads from memory, and throws past 2^48.
+  - An index that the program has used, since Rattle proved that it is in the block.
+  - A difference that Rattle proved not to wrap, and what a test leaves, such as `i` where `i < n` holds.
+  - The result of an operator on those, if their ranges leave it no room for 2^53, and what every caller gives a function.
+  - Anything else goes to the runtime. A debug build checks each range.
+- **An export trusts its caller.** It takes a slice as its array, start and length, and gives the parts of a struct as a list. Nothing checks a number's range. There is no `.d.ts` in a caller's terms yet, and [the quest for Node](quest/m13/ffi-node-and-react-native.md) writes it.
 - **An export converts nothing, and its types don't say where that matters:**
-  - Text is its UTF-8 bytes and not a JavaScript string. `TextEncoder` makes U+FFFD of a lone surrogate, so a wrapper has to look for one first.
-  - An integer of 2^53 or more has to be the object of limbs. A plain number that large is accepted too, and then compares as less than every such object.
+  - Text in a `&str` is its UTF-8 bytes, which `RattleString_as_str` gives.
+  - An integer of 2^53 or more has to be the object of limbs, which `u64_from_js` makes of a `bigint`. A plain number that large is accepted too, and then compares as less than every such object.
   - An array that Rattle takes or gives by value is shared and not copied, so whoever changes it later changes the other's too.
-  - Any typed array is accepted as memory, and one of a narrower type cuts what is stored there.
+  - Any typed array is accepted as a slice, and one of a narrower type cuts what is stored there.
 - **A panic** is one `throw`. Rattle doesn't unwind, so the module can't be used after it.
 - **It refuses** vectors, `dyn`, pointers to functions, locks and what else needs a second thread, thread locals, comparisons of memory, fills with anything but bytes, floats made of their bits, and addresses as numbers. So `kuic_base` has no `BTreeMap`. Each crate's `[js]` lists [the exports that this rules out](rattle/boundary/snek.toml) as `refused`, and [a test](mir2js/tests/crates.rs) checks why.
 
-`just js-bench` compares it with the WebAssembly of `mir2rs` at `opt-level = 3`, and with the varints that people wrote for [`moq/js`](https://github.com/moq-dev/moq/blob/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5/js/net/src/varint.ts). **The host wasn't quiet**, with a load of 25 to 37 on 32 threads, so these are the ranges of five short runs, each of which gives its fastest sample.
+### Rattle's values in JavaScript
+
+- **A `Vec<u8>` is a `Vec<"u8">`, and a `String` is a `RattleString`.** Each is a class of its own, which TypeScript tells from an array, a string and a `Vec` of anything else. A reference to one, which only functions give, is a `VecRef` or a `RattleStringRef`, or a `VecRefMut` or a `RattleStringRefMut` if Rattle's is a `&mut`. TypeScript refuses a change through one of the first two. In an `Option` or a `Result` it is `undefined` unless the variant's number, which comes before it, says that it is there.
+- **The functions are named after the type:** `Vec_u8_push`, `Vec_f32_len`, `RattleString_push_str`. `js_std` has those of a `Vec` for each number, for `String`, and for an `Object`, which is any value of JavaScript's own. Rattle can move and copy an `Object` but not look into it. If an export takes or gives a `Vec` of a struct or an enum of its own crate, its package has the functions for that, such as `Vec_Shelf_push`. For an element that is `Copy` there is `get`, which gives its fields, and for any other one `at`, which gives a reference.
+- **Nobody has those of any other `Vec`,** so `snek js` refuses the export: ``no package has the functions of a `Vec<(u16, bool)>` ``. It also refuses a `Vec` of another crate's struct: ``only the package of `track_demand` can have the functions of a `Vec<track_demand::Range>` ``. [Whether that stays so](quest/m14/mir2js-collections-and-moq.md) isn't decided.
+- **A call that takes a value by value empties it.** Any later use throws. **A stale reference isn't seen:** a `VecRef`, a slice or a view is only valid until the `Vec` changes, as in Rattle, but here nothing checks it.
+- **Each conversion is a call that you write:**
+
+| Call | What it costs |
+|---|---|
+| `Vec_u8_from_js(array)`, `Vec_u8_to_js(vec)` | A copy. Also for the other types that have a typed array, and for `Object` |
+| `Vec_u8_from_js_owned(array)` | Nothing. The array is the `Vec`'s from then on |
+| `Vec_u8_view_js(vec)` | Nothing. It is what the `Vec` has now, and writing there changes that |
+| `RattleString_from_js(text)`, `RattleString_to_js(string)` | An encoding or a decoding. The first throws for half of a surrogate pair |
+| `u64_from_js(bigint)`, `u64_to_js(integer)` | A `BigInt`. The first throws for one that isn't a `u64`. Also for `usize`, `i64`, `isize`, `u128` and `i128` |
+
+- A `Vec` of floats takes no NaN, since a float of Rattle's is never one. Nothing looks at what you write to a view.
+- **One version of `js_std` for all.** The names in its `link.ts` end in a hash of everything in there, and each package takes at least one, so a page that has packages of two versions doesn't load, instead of mixing them. Generate all packages with one commit.
+- A `Vec` of 64-bit integers has no call for a whole array, and none for its slice as a `BigUint64Array`, since its block is a plain array.
+
+### How fast and how large
+
+`just js-bench` compares it with the WebAssembly of `mir2rs` at `opt-level = 3`, and with the varints that people wrote for [`moq/js`](https://github.com/moq-dev/moq/blob/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5/js/net/src/varint.ts). These are the ranges of five short runs, each of which gives its fastest sample, with a load of 5 on 24 threads.
 
 | In V8 (Node) | `mir2js` | WebAssembly | `moq/js` |
 |---|---|---|---|
-| `varint` reads a number | 60 to 63 ns | 11 to 12 ns | 38 to 39 ns |
-| `varint` reads one and gives what is left | 61 to 69 ns | 13 to 19 ns | 37 to 51 ns |
-| `varint` says how long a number is | 45 to 50 ns | 10 to 11 ns | 7 to 8 ns |
-| `varint` writes a number, and hashes the bytes with 64-bit products | 368 to 406 ns | 13 to 14 ns | |
-| `comb` filters 960 samples | 16.2 to 18.2 µs | 0.79 to 0.86 µs | |
+| `varint` reads a number | 28 to 29 ns | 10 ns | 34 ns |
+| `varint` reads one and gives what is left | 26 to 29 ns | 11 to 12 ns | 32 to 35 ns |
+| `varint` says how long a number is | 22 to 23 ns | 9 ns | 6 ns |
+| `varint` writes a number, and hashes the bytes with 64-bit products | 278 to 286 ns | 11 to 12 ns | |
+| `comb` filters 960 samples | 4.7 µs | 0.86 µs | |
 
 | In Bun | `mir2js` | WebAssembly | `moq/js` |
 |---|---|---|---|
-| `varint` reads a number | 39 to 54 ns | 13 ns | 55 to 72 ns |
-| `varint` reads one and gives what is left | 42 to 50 ns | 14 ns | 55 to 60 ns |
-| `varint` says how long a number is | 41 to 43 ns | 12 to 13 ns | 6 to 7 ns |
-| `varint` writes a number, and hashes the bytes with 64-bit products | 409 to 428 ns | 14 ns | |
-| `comb` filters 960 samples | 7.9 to 8.1 µs | 0.88 to 0.91 µs | |
+| `varint` reads a number | 27 to 31 ns | 12 ns | 48 to 52 ns |
+| `varint` reads one and gives what is left | 28 to 32 ns | 12 to 13 ns | 48 to 52 ns |
+| `varint` says how long a number is | 23 to 25 ns | 10 to 11 ns | 5 to 6 ns |
+| `varint` writes a number, and hashes the bytes with 64-bit products | 306 to 321 ns | 12 ns | |
+| `comb` filters 960 samples | 5.9 to 6.6 µs | 0.89 to 0.90 µs | |
 
 | Bytes, minified and gzipped | `mir2js` | WebAssembly, `opt-level = "z"` | `moq/js` |
 |---|---|---|---|
-| `varint` | 5,209 | 14,255 | |
-| `varint` without the function that hashes | 3,483 | | 1,065 |
-| `comb` | 2,583 | 14,562 | |
-| `spike` | 1,493 | refused | |
-| what `boundary` exports | 27,747 | | |
-| what `kuic_base` exports | 15,016 | | |
+| `varint` | 5,208 | 14,255 | |
+| `varint` without the function that hashes | 3,408 | | 1,065 |
+| `comb` | 2,640 | 14,562 | |
+| `spike` | 1,340 | refused | |
+| what `boundary` exports | 30,328 | | |
+| what `kuic_base` exports | 15,995 | | |
+| those five on one page | 46,168 | | |
+| `js_std`: bytes and text, from JavaScript and back | 1,018 | | |
+| all of `js_std` | 13,076 | | |
 
 - Most of the WebAssembly is the part of Rust's `std` that reports a panic, and it still needs JavaScript to call it, which isn't counted. Nor is what a friendlier API would add to `mir2js`.
 - `moq/js` returns a `bigint` for a number that it reads, and only reads QUIC's form here, where ours looks at a byte for the form first.
-- **What costs is `usize`.** Each sum of an index is a call that looks whether both numbers are plain. V8 stops inlining those at a budget for each function, and with a larger one `comb` takes 8.6 µs instead of 20.
+- **What ranges won,** timed side by side with [the spike](https://github.com/kixel-ai/rattle2/pull/185): in V8, `comb` takes 4.7 µs instead of 16.5, reading a varint 26 ns instead of 54, and hashing 280 instead of 338. Bun gains 13 to 36%. Nothing got slower. What is left in `varint` is real 64-bit arithmetic.
+- **What sharing costs a page with one crate:** `boundary` grew by 2,718 bytes (10%) and `kuic_base` by 1,004 (7%). Of that, 2,003 and 834 bytes are the functions for a `Vec` of their structs, which a bundler drops if the page doesn't call them. The rest is what makes and opens the classes. `comb` grew by 49 bytes for its ranges, and `varint` and `spike` shrank. It costs no time.
+- **What it saves:** the five crates together take 6% less than before, as they have one `Vec`.
 
 **Is it worth going on?** Yes for protocol code, and no for loops over samples:
 
 - **Size** is why. `varint` takes 37% of what it does as WebAssembly and `comb` 18%, and both load like any other module.
-- **Speed** is enough for messages and headers. Reading a varint takes 1.6 times what handwritten JavaScript does in V8, and no longer than it in Bun. WebAssembly is five times faster still.
-- `comb` is 20 times slower than WebAssembly in V8, so a codec stays there.
-- First, `mir2js` should find out which `usize`s are plain numbers, such as lengths and indexes, and leave their checks out.
+- **Speed** is enough for messages and headers. Reading a varint is no slower than handwritten JavaScript, in V8 and in Bun. WebAssembly is three times faster still.
+- `comb` is 5 times slower than WebAssembly in V8, so a codec stays there.
 
 ## Straight to LLVM
 
@@ -4302,7 +4404,7 @@ Four crates read the root's `snek.toml` and each crate's, and say what the plan 
 |---|---|
 | [`reads_what_it_says`, `says_one_thing`](rattle/snek_toml/lemmas/Meaning.antt) | The lines that are read of a text are those that [the grammar](rattle/snek_toml/specs/Grammar.antt) has for it, which are never two different lists. A text that isn't in the grammar is refused, and none that is, if it is UTF-8 |
 | [`nothing_is_lost`, `all_known`](rattle/snek_tables/lemmas/Places.antt) | The tables, written down again, are exactly those lines in their order. Each key is one that its table has, with a value of its kind |
-| [`crate_says`](rattle/snek_file/lemmas/Says.antt), [`root_says`](rattle/snek_file/lemmas/SaysRoot.antt) | Each thing that is read of a file is [what a line sets](rattle/snek_file/specs/Meaning.antt), below which header, and what is said to be missing isn't set anywhere. So a file with `[foreign]` can't come to one without it, or to another list of axioms. No key has two values, no path of `[foreign]` or of `answers` leads out of its folder, and each pin is a commit |
+| [`crate_says`](rattle/snek_file/lemmas/Says.antt), [`root_says`](rattle/snek_file/lemmas/SaysRoot.antt) | Each thing that is read of a file is [what a line sets](rattle/snek_file/specs/Meaning.antt), below which header, and what is said to be missing isn't set anywhere. So a file with `[foreign]` can't come to one without it, or to another list of axioms. One whose `[js]` has exports of its own has no `[rs]`, `[c]` or `[foreign]`. No key has two values, no path of `[foreign]` or of `answers` leads out of its folder, and each pin is a commit |
 | [`whole_goes_together`](rattle/snek_manifest/lemmas/Together.antt) | If all is well, then each name can be one and is there once, each pin and each crate that a file names is there, and each chain has [what its crate uses, all of it, each once and after what it uses itself](rattle/snek_manifest/specs/Chains.antt). Each stand-in is for a crate in that chain |
 | [`wrong_is_there`](rattle/snek_manifest/lemmas/Together.antt) | If something is refused, then just that is wrong. A cycle is one |
 
@@ -4362,6 +4464,8 @@ If a count rises and `memset` or `memcpy` is why, look at `--wall` too.
 `snek` finds the crates by these files, so a new one edits no shared list. A port also pins its commit in the [root's](snek.toml), unless it is there already. The file has what the crate uses, and `[rs]` if Rust is made of its MIR: [what Rust can call, what Rattle's interpreter runs, and where that Rust is tested](rattle/worker/snek.toml), and whether it [picks AVX2 as it runs](#avx2-and-fma-in-a-build-for-any-x86-64). An unknown key is an error, and so are proofs without the file. Keep to [the TOML that the reader in Rattle takes](#the-manifest-in-rattle), or `just ci` fails. The root's pins Rattle, its standard library and each commit that we ported from. A crate sees only what it names and what those use in turn, so an edit to any other makes no proof of it stale. Of one that is a program too, it sees only the library: a file that `lib.rt` doesn't reach is that program's own. `snek` doesn't complain if a crate uses one that it only has through another.
 
 **`[c]` is for a program of which `just c` makes [a library that C calls](#a-library-that-c-calls)**, [such as `c_abi_models`](rattle/c_abi_models/snek.toml). It has the functions that C can call, what a crate below declares, each with its name in C, the C files that are part of the library, the names that [only its host has](#cpythons-rules-as-types), and the types that only C knows what is in. A program has only one of `[c]`, `[rs]` and `[foreign]`. Its MIR is kept, uploaded and fetched like that of `[rs]`.
+
+**`[js]` is for a crate of which `just js` makes [TypeScript](#straight-to-typescript)**. It exports what `[rs]` does but for what `refused` lists. Only [the shared `js_std`](rattle/js_std/snek.toml) has `[js]` without `[rs]`. Its `exports` have a function each, with its name in JavaScript, and `[js.vec]` has the generic functions of a `Vec` and the elements to translate them for.
 
 **`[foreign]` is for a program that calls [foreign code](#foreign-calls)**, [such as `native_ffi`](rattle/native_ffi/snek.toml). It names the script that links that code with what Rattle writes, all files that this comes from, the committed list of axioms, and the stack that the code gets. `just prove` then links the image, proves the program with it, and fails if the verdict took other axioms than the list has. Both are steps like any other, so they run only after an edit, and one of the code, the script, the list or a declaration makes the proof `stale`. That script runs outside of `snek`'s sandbox, so it could read a file that `[foreign]` doesn't name, and nobody would notice an edit of that one. For a program without a `snek.toml`, there are `--foreign`, `--image` and `--axiom`.
 
@@ -4455,7 +4559,7 @@ just hls-export-tests           # run moq-hls's own tests and random broadcasts 
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just rs spike                   # write the Rust that a crate's build makes to .tmp/generated/spike, to read it
-just js spike                   # write the TypeScript of a crate to .tmp/typescript/spike (--debug adds checks)
+just js spike                   # write the TypeScript of a crate to .tmp/typescript/spike, with js_std beside it (--debug adds checks)
 just js-bench                   # compare that with the WebAssembly of mir2rs and with moq's own JavaScript
 just mir2wasm                   # prove the compiler to WebAssembly, and rewrite and test its modules
 just mir2wasm-bugs              # check that Rattle refuses planted bugs, and that its tests see them

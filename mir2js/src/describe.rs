@@ -4,7 +4,8 @@
 //! value.
 
 use crate::emit::Emitter;
-use crate::form::{Form, Leaf, Part};
+use crate::form::{Form, Leaf, OBJECT, Part};
+use crate::shell::Piece;
 use rattle_ir::interface::{Field, Interface};
 use rattle_ir::surface::{STRING, Surface, VEC};
 use rattle_ir::syntax::{Format, Int};
@@ -31,7 +32,10 @@ pub struct Function {
     pub export: String,
     /// The numbers of its parameters' types.
     pub parameters: Vec<usize>,
+    /// What a caller has for the parts of each.
+    pub takes: Vec<Vec<Piece>>,
     pub result: usize,
+    pub gives: Vec<Piece>,
     /// Which parameters are a `&mut`.
     pub changes: Vec<usize>,
 }
@@ -58,6 +62,7 @@ pub struct Place {
 pub enum Holds {
     Boolean,
     Number,
+    Object,
     Block,
     /// A block with a copy of this many slots.
     Copy(u64),
@@ -78,6 +83,8 @@ pub enum Is {
     String,
     Slice(usize),
     Vec(usize),
+    /// A value of JavaScript's own.
+    Object,
     Array(usize, u64),
     Reference(usize),
     /// A tuple is a struct whose fields have no names.
@@ -104,7 +111,7 @@ pub struct Describer<'i> {
     pub drops: BTreeMap<String, Vec<usize>>,
 }
 
-fn differs(surface: &Surface) -> String {
+pub fn differs(surface: &Surface) -> String {
     format!(
         "`{}` in the source is another type in its MIR",
         surface.rust()
@@ -164,7 +171,7 @@ impl<'i> Describer<'i> {
                     Leaf::Small(int) | Leaf::Wide(int) => Is::Integer(int.bits(), int.is_signed()),
                     Leaf::Float(Format::F32) => Is::Single,
                     Leaf::Float(Format::F64) => Is::Double,
-                    Leaf::Tag(_) => return Err(differs(surface)),
+                    Leaf::Tag(_) | Leaf::Object => return Err(differs(surface)),
                 }
             }
             (Surface::Str { .. }, _) => Is::Text,
@@ -177,7 +184,7 @@ impl<'i> Describer<'i> {
                 Is::Array(self.number(emitter, element, own)?, *len)
             }
             (Surface::Reference { target, .. }, _) => {
-                let own = target_of(emitter, target)?;
+                let own = id_of(emitter, target)?;
                 Is::Reference(self.number(emitter, target, own)?)
             }
             (Surface::Tuple(surfaces), _) => {
@@ -201,6 +208,7 @@ impl<'i> Describer<'i> {
                     self.members(emitter, id, 1, vec![(None, (**err).clone())])?,
                 ),
             ]),
+            (Surface::Named { .. }, Type::Named(path, _)) if path == OBJECT => Is::Object,
             (Surface::Named { .. }, Type::Named(path, _)) => {
                 let shape = self.interface.types.get(path);
                 let Some(shape) = shape else {
@@ -271,25 +279,46 @@ impl<'i> Describer<'i> {
     }
 }
 
-/// The type that a reference leads to, which MIR doesn't say.
-fn target_of(emitter: &mut Emitter, target: &Surface) -> Result<Id> {
+/// The type that a signature names. MIR doesn't say which one a reference leads to.
+pub fn id_of(emitter: &mut Emitter, surface: &Surface) -> Result<Id> {
+    const NUMBERS: [Int; 10] = [
+        Int::U8,
+        Int::U16,
+        Int::U32,
+        Int::U64,
+        Int::U128,
+        Int::I8,
+        Int::I16,
+        Int::I32,
+        Int::I64,
+        Int::I128,
+    ];
     let named = |path: &str, arguments| Type::Named(path.into(), arguments);
-    let ty = match target {
+    let refused = || format!("no rule for a reference to `{}`", surface.rust());
+    let ty = match surface {
+        Surface::Scalar(name) => match name.as_str() {
+            "bool" => Type::Bool,
+            "usize" => Type::Usize,
+            "isize" => Type::Isize,
+            name => {
+                let own = NUMBERS.into_iter().find(|it| it.rust() == name);
+                Type::Int(own.ok_or_else(refused)?)
+            }
+        },
+        Surface::Float(format) => Type::Float(*format),
+        Surface::MaybeNan(format) => Type::MaybeNan(*format),
         Surface::Named {
             path: Some(path), ..
         } => named(path, Vec::new()),
         Surface::String => named(STRING, Vec::new()),
         Surface::Vec(element) => {
-            let element = match &**element {
-                Surface::Scalar(name) if name == "u8" => emitter.types.intern(Type::Int(Int::U8)),
-                it => target_of(emitter, it)?,
-            };
+            let element = id_of(emitter, element)?;
             let global = emitter.types.intern(named(GLOBAL, Vec::new()));
             let witness = Type::Witness(GLOBAL_ALLOCATOR.into(), Vec::new());
             let witness = emitter.types.intern(witness);
             named(VEC, vec![element, global, witness])
         }
-        _ => return Err(format!("no rule for a reference to `{}`", target.rust())),
+        _ => return Err(refused()),
     };
     Ok(emitter.types.intern(ty))
 }
@@ -299,6 +328,7 @@ fn places(emitter: &mut Emitter, form: &Form) -> Result<Vec<Place>> {
     for (part, &slot) in form.parts.iter().zip(&form.starts) {
         let holds = match *part {
             Part::Leaf(Leaf::Bool) => Holds::Boolean,
+            Part::Leaf(Leaf::Object) => Holds::Object,
             Part::Leaf(_) | Part::Index => Holds::Number,
             Part::Block(_) => Holds::Block,
             Part::Array(element, count, _) => Holds::Copy(emitter.form(element)?.slots * count),

@@ -1,0 +1,19 @@
+-- Which of the kept packets is read first.
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_in.specs.Kept use NoneReady, Unlocks, is_ready
+from Rattle.kuic_packets_in.types use kept-Locked
+from RattleGenerated.Prelude use List, None, Some, [], drop, false, take, true, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+
+pub unlocks : (highest : SpaceId) (old new : List kept-Locked) (it : kept-Locked) (at : ℕ) → get_elem? old at ≡ Some it → new ≡ take at old ++ drop (at + 1) old
+    → NoneReady highest (take at old) → is_ready highest it ≡ true → Unlocks highest old new (Some it)
+unlocks highest old new it at there rest before ready = (at, there, rest, before, ready)
+
+-- One more isn't ready.
+pub none_ready_more : (highest : SpaceId) (all : List kept-Locked) (it : kept-Locked) (at : ℕ) → get_elem? all at ≡ Some it → NoneReady highest (take at all)
+    → is_ready highest it ≡ false → NoneReady highest (take (at + 1) all)
+none_ready_more highest [] it at there before not_ready = grind (there)
+none_ready_more highest (first ∷ rest) it zero there before not_ready = grind (there, not_ready)
+none_ready_more highest (first ∷ rest) it (suc at) there before not_ready =
+    grind (before, none_ready_more highest rest it at there before.1 not_ready)

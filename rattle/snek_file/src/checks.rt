@@ -48,7 +48,22 @@ fn roles(it: &Entry<'_>) -> Result<(), Fault>
     ensures { result ≡ specs.roles it.now }
 {
     unless(it.rs.is_none() || it.foreign.is_none(), 0, Wrong::ForeignRs)?;
-    unless(it.c.is_none() || it.rs.is_none() && it.foreign.is_none(), 0, Wrong::OtherThanC)
+    unless(it.c.is_none() || it.rs.is_none() && it.foreign.is_none(), 0, Wrong::OtherThanC)?;
+    unless(fits_js(it), 0, Wrong::BadJs)
+}
+
+/// Whether JavaScript can call just what Rust can, or something of its own where nothing else is made of the crate.
+fn fits_js(it: &Entry<'_>) -> bool
+    ensures { result ≡ specs.fits_js it.now it.now.js }
+{
+    match &it.js {
+        Some(js) => if js.exports.is_empty() {
+            it.rs.is_some() && js.calls.is_none()
+        } else {
+            it.rs.is_none() && it.c.is_none() && it.foreign.is_none()
+        },
+        None => true,
+    }
 }
 
 /// Whether the package can have its name, and the foreign code's paths lead below.

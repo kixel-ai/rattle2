@@ -10,7 +10,9 @@ here=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cargo build -q -p snek
-snek=$(realpath "${CARGO_TARGET_DIR:-target}")/debug/snek
+# A build beside this one can replace that file, and `snek` takes no pass of another one.
+snek=$work/snek
+cp "${CARGO_TARGET_DIR:-target}/debug/snek" "$snek"
 
 fail() {
 	echo "FAIL: $*" >&2

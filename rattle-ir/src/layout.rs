@@ -102,7 +102,8 @@ impl Layout {
 }
 
 fn numbers(size: u64) -> u128 {
-    1 << (8 * size)
+    debug_assert!(size <= 8);
+    1u128 << (8 * size)
 }
 
 /// The last item with the highest score.
@@ -484,6 +485,11 @@ impl Types<'_> {
         let repr = &definition.repr;
         if !repr.align.is_power_of_two() {
             return Err(format!("the type {name} has the alignment {}", repr.align));
+        }
+        if let Some(tag) = repr.tag
+            && tag.bits() > 64
+        {
+            return Err(format!("the type {name} has a tag of 16 bytes"));
         }
         let mut cases = Vec::new();
         for (index, fields) in variants.iter().enumerate() {

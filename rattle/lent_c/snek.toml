@@ -2,7 +2,7 @@
 deps = ["ffi_free", "ffi_runtime", "history", "lent", "lent_raw"]
 
 [c]
-handles = ["ffi_runtime::call::Held", "ffi_runtime::node::Node"]
+handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
 opaque = [
   "lent_raw::calls::lent_Tally_add_then",
   "lent_raw::calls::lent_Tally_add_then_data",

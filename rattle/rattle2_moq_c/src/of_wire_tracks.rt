@@ -25,7 +25,7 @@ pub unsafe fn rattle2_moq_wire_Tracks_debug(c_self: &mut rattle2_moq_wire_Tracks
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -67,15 +67,13 @@ pub unsafe fn rattle2_moq_wire_Tracks_get_broadcast(c_self: &mut rattle2_moq_wir
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend_text(move |it| it.broadcast.as_str()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend_text(move |it| it.broadcast.as_str());
-    own.end();
     rattle2_moq_String_ref { lent: lent }
 }
 
@@ -84,23 +82,21 @@ pub unsafe fn rattle2_moq_wire_Tracks_get_identity(c_self: &mut rattle2_moq_wire
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match &it.identity { None => None, Some(it) => Some(it) } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_wire_Identity_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match &it.identity { None => None, Some(it) => Some(it) } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return rattle2_moq_wire_Identity_ref { lent: Near::none() }; }
     rattle2_moq_wire_Identity_ref { lent: lent.near() }
 }
@@ -110,7 +106,7 @@ pub unsafe fn rattle2_moq_wire_Tracks_get_node(c_self: &mut rattle2_moq_wire_Tra
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_option_wire_NodeName::None;
@@ -148,7 +144,7 @@ pub unsafe fn rattle2_moq_wire_Tracks_clone(c_self: &mut rattle2_moq_wire_Tracks
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -165,7 +161,7 @@ pub unsafe fn rattle2_moq_wire_Tracks_eq(c_self: &mut rattle2_moq_wire_Tracks_re
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -173,7 +169,7 @@ pub unsafe fn rattle2_moq_wire_Tracks_eq(c_self: &mut rattle2_moq_wire_Tracks_re
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -192,7 +188,7 @@ pub unsafe fn rattle2_moq_wire_Tracks_hash(c_self: &mut rattle2_moq_wire_Tracks_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

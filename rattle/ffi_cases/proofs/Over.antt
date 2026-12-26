@@ -107,7 +107,7 @@ claims-a_change_ends_borrows-returns known =
     let of = known.args.object.now.node.now in
     let first = known.share-shared.result.1 in
     let (event, ends, changed) = subst (HasChanged of known.end-seen.result) known.in-Some.is known.change-seen.ensures.value in
-    let began = subst (λ it. Began of known.args.since it first) known.in-Ok.is known.share-shared.ensures.value in
+    let began = subst (λ it. Began of known.args.since it first) known.in-Ok.is known.share-shared.ensures.began in
     let left = subst (λ (it : Shared (List ℕ)). Happened it.of.lend.node.now first leaves known.end-seen.result) known.lend-shared.ensures.same known.end-seen.ensures.value in
     let happened = lent_before {shared = known.in-Ok.field-0} {lent = known.lend-shared.result.1} {event = event} began known.lend-shared.ensures.lender left changed in
     let answer = refused {it = known.lend-shared.result.1} {event = event} known.hold-held.result.0 known.lend-shared.range-field-1-invariant.lends ends happened known.hold-held.ensures.value in
@@ -122,7 +122,7 @@ claims-a_free_ends_borrows-returns known =
     let first = known.share-shared.result.1 in
     let lent = known.lend-shared.result.1 in
     let (then, freed, last) = known.free-end.ensures.value in
-    let began = subst (λ it. Began it known.args.since known.share-shared.result.0 first) (sym (ap names_of known.object.ensures.value)) known.share-shared.ensures.value in
+    let began = subst (λ it. Began it known.args.since known.share-shared.result.0 first) (sym (ap names_of known.object.ensures.value)) known.share-shared.ensures.began in
     let began_ok = subst (λ it. Began of known.args.since it first) known.in-Ok.is began in
     let left = subst (λ (it : Shared (List ℕ)). Happened it.of.lend.node.now first leaves known.end-seen.result) known.lend-shared.ensures.same known.end-seen.ensures.value in
     let happened = lent_before {shared = known.in-Ok.field-0} {lent = lent} {event = retires} began_ok known.lend-shared.ensures.lender left freed in

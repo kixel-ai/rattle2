@@ -25,7 +25,7 @@ pub unsafe fn moq_wire_DraftMessage_which(c_self: &mut moq_wire_DraftMessage_ref
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_DraftMessage_Kind::Setup;
@@ -58,23 +58,21 @@ pub unsafe fn moq_wire_DraftMessage_get_setup(c_self: &mut moq_wire_DraftMessage
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Setup { 0: it, .. } => Some(it.as_slice()), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Vec_Property_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Setup { 0: it, .. } => Some(it.as_slice()), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_Vec_Property_ref { lent: Borrow::none() }; }
     moq_wire_Vec_Property_ref { lent: lent }
 }
@@ -121,23 +119,21 @@ pub unsafe fn moq_wire_DraftMessage_get_goaway(c_self: &mut moq_wire_DraftMessag
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Goaway { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_DraftGoaway_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Goaway { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_DraftGoaway_ref { lent: Near::none() }; }
     moq_wire_DraftGoaway_ref { lent: lent.near() }
 }
@@ -175,7 +171,7 @@ pub unsafe fn moq_wire_DraftMessage_get_request_ok(c_self: &mut moq_wire_DraftMe
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_RequestOk::None;
@@ -229,23 +225,21 @@ pub unsafe fn moq_wire_DraftMessage_get_request_error(c_self: &mut moq_wire_Draf
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::RequestError { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_RequestError_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::RequestError { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_RequestError_ref { lent: Near::none() }; }
     moq_wire_RequestError_ref { lent: lent.near() }
 }
@@ -292,23 +286,21 @@ pub unsafe fn moq_wire_DraftMessage_get_subscribe(c_self: &mut moq_wire_DraftMes
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Subscribe { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_DraftSubscribe_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Subscribe { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_DraftSubscribe_ref { lent: Near::none() }; }
     moq_wire_DraftSubscribe_ref { lent: lent.near() }
 }
@@ -355,23 +347,21 @@ pub unsafe fn moq_wire_DraftMessage_get_subscribe_ok(c_self: &mut moq_wire_Draft
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::SubscribeOk { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_DraftSubscribeOk_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::SubscribeOk { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_DraftSubscribeOk_ref { lent: Near::none() }; }
     moq_wire_DraftSubscribeOk_ref { lent: lent.near() }
 }
@@ -418,23 +408,21 @@ pub unsafe fn moq_wire_DraftMessage_get_subscribe_update(c_self: &mut moq_wire_D
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::SubscribeUpdate { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_DraftSubscribeUpdate_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::SubscribeUpdate { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_DraftSubscribeUpdate_ref { lent: Near::none() }; }
     moq_wire_DraftSubscribeUpdate_ref { lent: lent.near() }
 }
@@ -481,23 +469,21 @@ pub unsafe fn moq_wire_DraftMessage_get_publish(c_self: &mut moq_wire_DraftMessa
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Publish { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Publish_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Publish { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_Publish_ref { lent: Near::none() }; }
     moq_wire_Publish_ref { lent: lent.near() }
 }
@@ -535,7 +521,7 @@ pub unsafe fn moq_wire_DraftMessage_get_publish_ok(c_self: &mut moq_wire_DraftMe
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_PublishOk::None;
@@ -589,23 +575,21 @@ pub unsafe fn moq_wire_DraftMessage_get_publish_done(c_self: &mut moq_wire_Draft
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::PublishDone { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_PublishDone_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::PublishDone { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_PublishDone_ref { lent: Near::none() }; }
     moq_wire_PublishDone_ref { lent: lent.near() }
 }
@@ -652,23 +636,21 @@ pub unsafe fn moq_wire_DraftMessage_get_fetch(c_self: &mut moq_wire_DraftMessage
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Fetch { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_DraftFetch_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Fetch { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_DraftFetch_ref { lent: Near::none() }; }
     moq_wire_DraftFetch_ref { lent: lent.near() }
 }
@@ -715,23 +697,21 @@ pub unsafe fn moq_wire_DraftMessage_get_fetch_ok(c_self: &mut moq_wire_DraftMess
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::FetchOk { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_FetchOk_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::FetchOk { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_FetchOk_ref { lent: Near::none() }; }
     moq_wire_FetchOk_ref { lent: lent.near() }
 }
@@ -778,23 +758,21 @@ pub unsafe fn moq_wire_DraftMessage_get_track_status(c_self: &mut moq_wire_Draft
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::TrackStatus { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_TrackStatus_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::TrackStatus { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_TrackStatus_ref { lent: Near::none() }; }
     moq_wire_TrackStatus_ref { lent: lent.near() }
 }
@@ -841,23 +819,21 @@ pub unsafe fn moq_wire_DraftMessage_get_track_status_ok(c_self: &mut moq_wire_Dr
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::TrackStatusOk { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_TrackStatusOk_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::TrackStatusOk { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_TrackStatusOk_ref { lent: Near::none() }; }
     moq_wire_TrackStatusOk_ref { lent: lent.near() }
 }
@@ -904,23 +880,21 @@ pub unsafe fn moq_wire_DraftMessage_get_publish_namespace(c_self: &mut moq_wire_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::PublishNamespace { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_PublishNamespace_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::PublishNamespace { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_PublishNamespace_ref { lent: Near::none() }; }
     moq_wire_PublishNamespace_ref { lent: lent.near() }
 }
@@ -967,23 +941,21 @@ pub unsafe fn moq_wire_DraftMessage_get_publish_namespace_update(c_self: &mut mo
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::PublishNamespaceUpdate { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_PublishNamespaceUpdate_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::PublishNamespaceUpdate { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_PublishNamespaceUpdate_ref { lent: Near::none() }; }
     moq_wire_PublishNamespaceUpdate_ref { lent: lent.near() }
 }
@@ -1030,23 +1002,21 @@ pub unsafe fn moq_wire_DraftMessage_get_subscribe_namespace(c_self: &mut moq_wir
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::SubscribeNamespace { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_SubscribeNamespace_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::SubscribeNamespace { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_SubscribeNamespace_ref { lent: Near::none() }; }
     moq_wire_SubscribeNamespace_ref { lent: lent.near() }
 }
@@ -1093,23 +1063,21 @@ pub unsafe fn moq_wire_DraftMessage_get_namespace(c_self: &mut moq_wire_DraftMes
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Namespace { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Namespace_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Namespace { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_Namespace_ref { lent: Near::none() }; }
     moq_wire_Namespace_ref { lent: lent.near() }
 }
@@ -1156,23 +1124,21 @@ pub unsafe fn moq_wire_DraftMessage_get_namespace_done(c_self: &mut moq_wire_Dra
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend_text(move |it| match match it { moq_wire::drafts::DraftMessage::NamespaceDone { 0: it, .. } => Some(it.as_str()), _ => None } {
+        None => "",
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend_text(move |it| match match it { moq_wire::drafts::DraftMessage::NamespaceDone { 0: it, .. } => Some(it.as_str()), _ => None } {
-        None => "",
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_String_ref { lent: Text::none() }; }
     moq_wire_String_ref { lent: lent }
 }
@@ -1219,23 +1185,21 @@ pub unsafe fn moq_wire_DraftMessage_get_subscribe_tracks(c_self: &mut moq_wire_D
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::SubscribeTracks { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_SubscribeTracks_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::SubscribeTracks { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_SubscribeTracks_ref { lent: Near::none() }; }
     moq_wire_SubscribeTracks_ref { lent: lent.near() }
 }
@@ -1282,23 +1246,21 @@ pub unsafe fn moq_wire_DraftMessage_get_publish_skipped(c_self: &mut moq_wire_Dr
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::PublishSkipped { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_PublishSkipped_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::PublishSkipped { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_PublishSkipped_ref { lent: Near::none() }; }
     moq_wire_PublishSkipped_ref { lent: lent.near() }
 }
@@ -1336,7 +1298,7 @@ pub unsafe fn moq_wire_DraftMessage_get_group_header(c_self: &mut moq_wire_Draft
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_GroupHeader::None;
@@ -1381,7 +1343,7 @@ pub unsafe fn moq_wire_DraftMessage_get_fetch_header(c_self: &mut moq_wire_Draft
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_u64::None;
@@ -1435,23 +1397,21 @@ pub unsafe fn moq_wire_DraftMessage_get_fetch_object(c_self: &mut moq_wire_Draft
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::FetchObject { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_FetchObject_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::FetchObject { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_FetchObject_ref { lent: Near::none() }; }
     moq_wire_FetchObject_ref { lent: lent.near() }
 }
@@ -1498,23 +1458,21 @@ pub unsafe fn moq_wire_DraftMessage_get_datagram(c_self: &mut moq_wire_DraftMess
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Datagram { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_DraftDatagram_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Datagram { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_DraftDatagram_ref { lent: Near::none() }; }
     moq_wire_DraftDatagram_ref { lent: lent.near() }
 }
@@ -1545,7 +1503,7 @@ pub unsafe fn moq_wire_DraftMessage_clone(c_self: &mut moq_wire_DraftMessage_ref
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -1562,7 +1520,7 @@ pub unsafe fn moq_wire_DraftMessage_eq(c_self: &mut moq_wire_DraftMessage_ref, c
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -1570,7 +1528,7 @@ pub unsafe fn moq_wire_DraftMessage_eq(c_self: &mut moq_wire_DraftMessage_ref, c
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -1589,7 +1547,7 @@ pub unsafe fn moq_wire_DraftMessage_hash(c_self: &mut moq_wire_DraftMessage_ref,
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

@@ -9,10 +9,11 @@ from RattleOwnership.Formula use Definition, Formula, flender, fshared, ◌⋆�
 from RattleOwnership.Formula.Binders use fsome, ftruth
 from RattleOwnership.Formula.Forms use ffalse, flent_place
 from RattleOwnership.Model use Model, left_of, right_of
-from RattleOwnership.Name use Name
-from RattleOwnership.References use pointer_from, pointer_model
-from RattleOwnership.Values use HasType, non_null_type
+from RattleOwnership.Name use Name, concrete_of
+from RattleOwnership.References use HasBlock, pointer_from, pointer_model
+from RattleOwnership.Values use HasType, non_null_type, type_size
 from std.List use [], ◌∷◌
+from std.Logic use ◌⊎◌
 from std.Option use none
 from std.Path use ◌≡◌
 
@@ -51,6 +52,10 @@ mod _ ⦃D : Declarations⦄ where
   abbrev pub HoldsPlace : Concrete → Value → Type 0
   HoldsPlace self v = (z : Place) × (holding self z.0 ≡ v)
 
+  -- A pointer to any bytes is known by its model.
+  abbrev pub IsKnown : (value : Concrete) → Model → Pointer → Type 0
+  IsKnown c m p = (left_of (right_of m) ≡ pointer_model p) × (HasBlock p ⊎ (type_size c ≡ 0))
+
 mod _ {𝓁} ⦃D : Declarations⦄ where
   -- The way to get the value back once its life is over.
   abbrev pub keeps : Name {𝓁} → Model → Pointer → Formula {𝓁}
@@ -66,7 +71,9 @@ mod _ {𝓁} ⦃D : Declarations⦄ where
   }
 
   abbrev pub lends : Name {𝓁} → Model → Pointer → Formula {𝓁}
-  lends U m p = fshared U (lasting (name_in m)) (right_of m) p
+  lends U m p =
+      ftruth (IsKnown (concrete_of U) m p)
+      ⋆ fshared U (lasting (name_in m)) (right_of (right_of m)) p
 
   abbrev pub lent_definition : Concrete → Name {𝓁} → Definition {𝓁}
   lent_definition self U = record {

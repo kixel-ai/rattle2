@@ -282,6 +282,20 @@ impl Gate {
             }
         }
     }
+
+    /// The same for the use that stood for those of a lane, if it is over.
+    #[inline]
+    #[total]
+    pub(crate) fn rested(self, standing: Option<Piece>) -> Gate
+        requires { (piece : _) → standing ≡ Some piece → piece.name ≡ (names self).life }
+        ensures { names result ≡ names self }
+    {
+        match standing {
+            None => self,
+            Some(piece) => self.leave(piece),
+        }
+    }
+
     /// A direct use begins that has the value alone.
     #[inline]
     #[total]

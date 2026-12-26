@@ -77,7 +77,7 @@ life-Life-threads-by_hand _ K _ =
     (hlevel (by_shape, pool), λ _. hlevel (by_shape, pool), hlevel (by_shape, pool))
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
-  parts : (name atom counter : ℕ) → Fractional (in_part name atom counter)
+  pub parts : (name atom counter : ℕ) → Fractional (in_part name atom counter)
   parts name atom counter = record {
     split = λ r. mono (atom_split atom λ _. r) (halve _ name r _) ⨾ interchange _ _ _ _;
     join = λ r. interchange _ _ _ _ ⨾ mono (atom_join atom λ _. r) (rejoin _ name r _);
@@ -102,7 +102,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
     | no differs ↦ forget ⨾ give differs
   ]
 
-  name_is_taken : (name other atom counter : ℕ) (x : Model)
+  pub name_is_taken : (name other atom counter : ℕ) (x : Model)
       → mean (fvariable name whole x) ∗ mean (a_piece other atom counter) ⊢ truth (name ≡ other → ⊥)
   name_is_taken name other atom counter x =
       comm _ _

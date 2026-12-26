@@ -1402,6 +1402,32 @@ fn only_some_of_128_bits_calls_c() {
     }
 }
 
+/// `rint` rounds as the thread does. Where a processor lacks the instruction, a library brings what LLVM calls.
+#[test]
+fn a_half_goes_to_the_even_one() {
+    let made = |way: &str, target: Target| {
+        let mir = format!(
+            "fn t::f(_0: non_null) -> u32 {{ let _1: f64 _1 = load *(_0: f64)
+             _1 = to_whole.strict.{way} f64 _1 store *(_0: f64) = _1 return 0:u32 }}"
+        );
+        let request = Request {
+            exports: &["t::f".to_string()],
+            ..Request::default()
+        };
+        let options = Options {
+            target,
+            ..Options::default()
+        };
+        kit::module(&mir, &request, &options).expect("it has a translation")
+    };
+    for (target, needs_wide) in [(Target::WindowsX64, true), (Target::AndroidArm64, false)] {
+        let own = made("ties_even", target);
+        assert!(own.text.contains("@llvm.roundeven.f64("), "{}", own.text);
+        assert_eq!(own.needs_wide, needs_wide);
+        assert!(!made("ties_away", target).needs_wide);
+    }
+}
+
 /// A function of vectors, with what it says of those that go lane by lane.
 fn vectors(statement: &str, lines: Option<&Lines>, options: Options) -> (String, Vec<String>) {
     let mir = format!(

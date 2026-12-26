@@ -78,7 +78,7 @@ impl Reader<'_> {
     /// The hash of these bytes, which it just read.
     pub fn add(self, bytes: &[u8]) -> Result<Digest> {
         match self {
-            Reader::Run(store) => store.add_bytes(bytes),
+            Reader::Run(store) => Ok(store.add_lazy(bytes.to_vec())),
             Reader::Look(_) => Ok(Digest::of(bytes)),
         }
     }
@@ -86,7 +86,7 @@ impl Reader<'_> {
     /// The hash of what is in a file.
     fn file(self, path: &Path) -> Result<Digest> {
         match self {
-            Reader::Run(store) => store.add_bytes(&fs::read(path)?),
+            Reader::Run(store) => Ok(store.add_lazy(fs::read(path)?)),
             Reader::Look(seen) => looked(path, seen),
         }
     }
@@ -117,6 +117,32 @@ pub fn output(command: &mut Command) -> Result<String> {
         );
     }
     Ok(String::from_utf8(done.stdout)?)
+}
+
+fn toml_basic_string(value: &str) -> String {
+    let mut escaped = String::from('"');
+    for character in value.chars() {
+        match character {
+            '\u{08}' => escaped.push_str("\\b"),
+            '\t' => escaped.push_str("\\t"),
+            '\n' => escaped.push_str("\\n"),
+            '\u{0C}' => escaped.push_str("\\f"),
+            '\r' => escaped.push_str("\\r"),
+            '"' => escaped.push_str("\\\""),
+            '\\' => escaped.push_str("\\\\"),
+            character if character.is_control() => {
+                let code = u32::from(character);
+                if code <= 0xFFFF {
+                    escaped.push_str(&format!("\\u{code:04X}"));
+                } else {
+                    escaped.push_str(&format!("\\U{code:08X}"));
+                }
+            }
+            character => escaped.push(character),
+        }
+    }
+    escaped.push('"');
+    escaped
 }
 
 impl Repo {
@@ -322,7 +348,7 @@ impl Repo {
     }
 
     /// The files below this path that Git knows or would add. It still knows one that was just deleted, which isn't here.
-    fn listed(&self, path: &str) -> Result<BTreeSet<String>> {
+    pub fn listed(&self, path: &str) -> Result<BTreeSet<String>> {
         let listed = output(
             Command::new("git")
                 .args(["--literal-pathspecs", "ls-files", "-coz"])
@@ -373,6 +399,7 @@ impl Repo {
             repo: self,
             files,
             brought,
+            owned: None,
             hashes: BTreeMap::new(),
             of_programs: BTreeMap::new(),
         })
@@ -477,7 +504,21 @@ impl Tree {
             && let Some(skipped) =
                 read_toml::<toml::Table>(&repo.root.join("snek.toml"))?.get("skipped")
         {
-            let text = format!("skipped = {skipped}\n{}", fs::read_to_string(&file)?);
+            let skipped = skipped
+                .as_array()
+                .context("the root skipped setting isn't an array")?
+                .iter()
+                .map(|it| {
+                    it.as_str()
+                        .map(toml_basic_string)
+                        .context("the root skipped setting contains a non-string")
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let text = format!(
+                "skipped = [{}]\n{}",
+                skipped.join(", "),
+                fs::read_to_string(&file)?
+            );
             fs::write(&file, text)?;
         }
         Ok(Tree { commit, folder })
@@ -489,12 +530,14 @@ impl Tree {
     }
 }
 
-/// The files behind each program, each hashed once.
+/// The files behind each program of one manifest, each hashed once.
 pub struct Sources<'a> {
     repo: &'a Repo,
     files: BTreeSet<String>,
     /// The files that `snek` has itself, by the names that a `sources.sha256` has for them.
     brought: BTreeMap<String, &'static [u8]>,
+    /// Each file by its nearest enclosing crate. The bundled printing tools are shared by every program.
+    owned: Option<BTreeMap<Option<String>, Vec<String>>>,
     hashes: BTreeMap<String, Digest>,
     /// What only the program of a crate has, by the crate's folder.
     of_programs: BTreeMap<String, BTreeSet<String>>,
@@ -539,26 +582,38 @@ impl Sources<'_> {
         chain: &[String],
         folder: &str,
     ) -> Result<Vec<String>> {
-        // A crate inside of another one's folder is no part of it.
-        let owner = |file: &str| {
-            let owners = manifest.crates().chain(bundle::CRATES);
-            let owners = owners.filter(|it| is_below(file, it));
-            owners.max_by_key(|it| it.len())
-        };
         for it in chain.iter().filter(|it| manifest.outside(it).is_none()) {
             if !self.of_programs.contains_key(it) {
                 let found = self.of_program(it)?;
                 self.of_programs.insert(it.clone(), found);
             }
         }
-        let is_source = |file: &str| {
-            let inside = self.repo.inside(file).unwrap_or(file);
-            if is_printing(inside) {
-                return true;
+        let owned = self.owned.get_or_insert_with(|| {
+            let mut owned = BTreeMap::<_, Vec<_>>::new();
+            for file in self.files.iter().chain(self.brought.keys()) {
+                // Printing tools keep their bundled names even when crates_dir differs.
+                if file.strip_prefix("rattle/").is_some_and(is_printing) {
+                    owned.entry(None).or_default().push(file.clone());
+                    continue;
+                }
+                let Some(inside) = self.repo.inside(file) else {
+                    continue;
+                };
+                let folders = Path::new(inside).ancestors().skip(1);
+                let mut folders = folders.filter_map(Path::to_str);
+                if let Some(owner) =
+                    folders.find(|it| manifest.has(it) || bundle::CRATES.contains(it))
+                {
+                    owned
+                        .entry(Some(owner.to_owned()))
+                        .or_default()
+                        .push(file.clone());
+                }
             }
-            let Some(own) = owner(inside).filter(|it| chain.iter().any(|used| used == it)) else {
-                return false;
-            };
+            owned
+        });
+        let is_source = |own: &str, file: &str| {
+            let inside = self.repo.inside(file).unwrap_or(file);
             let part = inside
                 .strip_prefix(own)
                 .unwrap_or(inside)
@@ -586,17 +641,11 @@ impl Sources<'_> {
                 || [".md", ".c"].iter().any(|it| part.ends_with(it));
             !is_other && !is_below(part, "mir")
         };
-        // Its programs and scripts are sources of all, and its crates only of those that use them.
-        let is_brought = |file: &str| {
-            let name = file.strip_prefix("rattle/");
-            match name.is_some_and(is_printing) {
-                true => true,
-                false => is_source(file),
-            }
-        };
-        let own = self.files.iter().filter(|it| is_source(it));
-        let brought = self.brought.keys().filter(|it| is_brought(it));
-        let files: BTreeSet<_> = own.chain(brought).cloned().collect();
+        let mut files: BTreeSet<_> = owned.get(&None).into_iter().flatten().cloned().collect();
+        for own in chain {
+            let theirs = owned.get(&Some(own.clone())).into_iter().flatten();
+            files.extend(theirs.filter(|it| is_source(own, it)).cloned());
+        }
         let mut lines = Vec::new();
         for file in files {
             let digest = match self.hashes.get(&file) {
@@ -659,7 +708,11 @@ fn settings(manifest: &Manifest, chain: &[String], folder: &str) -> Digest {
     ];
     for it in chain {
         parts.push(it.clone());
-        parts.push(manifest.declared(it).unwrap_or_default().join(" "));
+        if it == folder {
+            parts.push(chain.join(" "));
+        } else {
+            parts.push(manifest.library_declared(it).unwrap_or_default().join(" "));
+        }
         parts.extend(manifest.outside(it).map(|it| it.from.place()));
     }
     if let Ok(it) = wanted(manifest, folder) {
@@ -695,7 +748,13 @@ fn find(
     let folder = &repo.folder(name);
     let file = folder.join("snek.toml");
     if file.is_file() {
-        found.push((name.to_owned(), read_toml(&file)?));
+        let entry: Entry = read_toml(&file)?;
+        ensure!(
+            entry.program_deps.is_empty() || folder.join("src/main.rt").is_file(),
+            "{} has program-deps but no src/main.rt",
+            repo.path(name)
+        );
+        found.push((name.to_owned(), entry));
     }
     // Without this, nobody would notice that a new crate is never proved.
     ensure!(
@@ -806,7 +865,11 @@ fn read_into(
 }
 
 /// Gives each file at or below this path, with where it is.
-fn walk(root: &Path, path: &str, each: &mut impl FnMut(&str, &Path) -> Result<()>) -> Result<()> {
+pub fn walk(
+    root: &Path,
+    path: &str,
+    each: &mut impl FnMut(&str, &Path) -> Result<()>,
+) -> Result<()> {
     let whole = root.join(path);
     let failed = || format!("can't read {}", whole.display());
     let kind = fs::symlink_metadata(&whole)

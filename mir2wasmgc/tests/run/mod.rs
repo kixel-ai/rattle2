@@ -52,10 +52,19 @@ pub fn source(name: &str) -> PathBuf {
     here().join("../rattle").join(name)
 }
 
+/// Only local runs can opt out of Bun and Chromium.
+pub fn engines() -> &'static [Engine] {
+    match std::env::var_os("MIR2WASMGC_FAST") {
+        None => &Engine::ALL,
+        Some(it) if it == "1" => &[Engine::Node],
+        Some(it) => panic!("MIR2WASMGC_FAST can only be `1`, not {it:?}"),
+    }
+}
+
 /// What a script's `main` gives for this in each engine, all at once.
 #[track_caller]
 pub fn everywhere(script: &str, given: &str) -> Vec<serde_json::Value> {
     let script = &here().join("tests").join(script);
     let run = |engine: Engine| move || engine.main(script, &[given.to_string()]);
-    at_once(Engine::ALL.map(run).into())
+    at_once(engines().iter().copied().map(run).collect())
 }

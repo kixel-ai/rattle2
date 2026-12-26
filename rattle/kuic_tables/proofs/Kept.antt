@@ -16,7 +16,7 @@ from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-held_unlisted : (name : List ℕ) (it : Option (List Held)) → held (unlisted name it) ≡ without name (held it)
+pub held_unlisted : (name : List ℕ) (it : Option (List Held)) → held (unlisted name it) ≡ without name (held it)
 held_unlisted _ none = refl
 held_unlisted _ (some _) = refl
 

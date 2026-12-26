@@ -5,6 +5,7 @@
 //!
 //! It knows the C ABI and the names in each language, and never reads the glue.
 //!
+//! `replay --swift FOLDER` writes a client of the generated Swift module `Bindings`.
 //! `replay go FOLDER OUT` writes the crate's Go package to the Go module in OUT, and a test that makes the same calls with it.
 
 #[path = "../../replay/by_language.rs"]
@@ -13,6 +14,7 @@ mod c;
 mod cpp;
 mod go;
 mod python;
+mod swift;
 mod walk;
 
 use serde_json::{Value, json};
@@ -142,7 +144,7 @@ fn write() -> Result<(), Error> {
     let mut words = std::env::args().skip(1);
     let mut words = words.by_ref().peekable();
     let is_outline = words.next_if(|it| it == "--outline").is_some();
-    let usage = "replay [--outline] c|cpp FOLDER, replay python|python-names FOLDER, or replay go FOLDER OUT";
+    let usage = "replay [--outline] c|cpp FOLDER, replay swift|python|python-names FOLDER, or replay go FOLDER OUT";
     let language = words.next().ok_or(usage)?;
     let folder = PathBuf::from(words.next().ok_or(usage)?);
     let is_boundary = folder.ends_with("boundary");
@@ -185,6 +187,7 @@ fn write() -> Result<(), Error> {
     let program = match language {
         "c" => c::program(&abi, &calls, &answered)?,
         "cpp" => cpp::program(&abi, &calls, &answered)?,
+        "swift" | "--swift" => swift::program(&abi, &calls, &answered, &cases)?,
         "go" => {
             let out = PathBuf::from(words.next().ok_or(usage)?);
             for (path, text) in snek_ffi::go::files_without(&library, refused)? {

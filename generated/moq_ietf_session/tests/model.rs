@@ -7,14 +7,10 @@
 //!
 //! Only in release builds, as it takes 7 times as long in debug.
 #![cfg(all(not(debug_assertions), not(miri), target_pointer_width = "64"))]
-#![expect(
-    clippy::result_large_err,
-    reason = "an error has the trace that a failure prints"
-)]
 
 use std::collections::BTreeMap;
 
-use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
+use klaw::{Disabled, Error, Fair, Fairness, Machine, Property, Stats, Trace};
 use moq_ietf_session as session;
 use moq_ietf_session::{Endpoint, Event, Limits, Reader, Start, Stream, Track};
 
@@ -285,13 +281,8 @@ impl World {
             self.broken = Some("something is due already");
         }
     }
-}
 
-impl Machine for World {
-    type Event = Act;
-    type Output = ();
-
-    fn step(&mut self, event: Act, _: &mut Vec<()>) -> Result<(), Disabled> {
+    fn apply(&mut self, event: Act) -> Result<(), Disabled> {
         if !self.can(&event) {
             return Err(Disabled);
         }
@@ -311,12 +302,6 @@ impl Machine for World {
         Ok(())
     }
 
-    fn invariant(&self) -> Result<(), &'static str> {
-        self.broken.map_or(Ok(()), Err)
-    }
-}
-
-impl World {
     /// Whether this may happen now, but for a stream that the receiver has no room for yet, and a timer that isn't set.
     fn can(&self, act: &Act) -> bool {
         self.broken.is_none()
@@ -345,11 +330,24 @@ impl World {
     }
 }
 
-impl Explore for World {
+impl Machine for World {
+    type Event = Act;
+
+    fn step(&self, event: Act, cx: &mut klaw::Step<'_, Self>) -> Result<(), Disabled> {
+        let mut next = self.clone();
+        next.apply(event)?;
+        cx.replace(next);
+        Ok(())
+    }
+
+    fn invariant(&self) -> Result<(), &'static str> {
+        self.broken.map_or(Ok(()), Err)
+    }
+
     fn events(&self, out: &mut Vec<Act>) {
         self.acts(out);
         out.extend([Act::Tick(PUBLISHER), Act::Tick(SUBSCRIBER)]);
-        // To refuse one has `klaw` compare whole states.
+        // Skip events known to be disabled before cloning the world.
         out.retain(|it| self.can(it));
     }
 
@@ -400,23 +398,21 @@ impl Explore for World {
 impl Fair for World {
     type Class = Act;
 
-    fn fairness(&self, event: &Act) -> Option<Act> {
-        match event {
-            Act::Leave | Act::Update => None,
-            _ => Some(*event),
+    fn fairness(&self, event: &Act, _: &Self, out: &mut Vec<Fairness<Act>>) {
+        if !matches!(event, Act::Leave | Act::Update) {
+            out.push(Fairness::Weak(*event));
         }
-    }
-
-    fn strong(_: &Act) -> bool {
-        false
     }
 }
 
-fn live(scene: Scene) -> Result<Stats, Error<World>> {
-    klaw::checker(World::new(scene)).live(&[Property::eventually(
-        "the subscription ends and both endpoints come to rest",
-        |it: &World| it.outcome.is_some() && it.is_at_rest(),
-    )])
+fn live(scene: Scene) -> Result<Stats, Error<Trace<World>>> {
+    klaw::checker(World::new(scene))
+        .fingerprint()
+        .live(&[Property::eventually(
+            "the subscription ends and both endpoints come to rest",
+            |it: &World| it.outcome.is_some() && it.is_at_rest(),
+        )])
+        .map(|report| report.stats)
 }
 
 /// Every order keeps the rules and comes to rest, and some end in each of these ways without a loss. `quiet` lets it end in
@@ -426,7 +422,8 @@ fn holds(scene: Scene, outcomes: &[Ended]) {
     println!("{scene:?}: {stats:?}");
     for outcome in outcomes {
         let end = klaw::checker(World::new(scene))
-            .find(|it, is_quiet| is_quiet && it.outcome == Some(*outcome) && !it.has_lost_group)
+            .fingerprint()
+            .find_quiet(|it| it.outcome == Some(*outcome) && !it.has_lost_group)
             .expect("no bound");
         assert!(end.is_some(), "{scene:?}: {outcome:?}");
     }
@@ -460,7 +457,7 @@ fn time_stops_nobody() {
 #[test]
 fn a_group_waits_for_its_name() {
     let early = klaw::checker(World::new(SCENE))
-        .find(|it, _| it.is_early())
+        .find(World::is_early)
         .expect("no bound");
     assert!(early.is_some(), "no group was early");
 }

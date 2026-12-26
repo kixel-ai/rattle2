@@ -10,7 +10,7 @@ use rustls::quic::Version;
 use rustls::{ClientConfig, ServerConfig, Side};
 use stand_ins::provider::{self, Keeper, Level};
 
-use crate::net::{CLIENT, Host, Net, Policy, SECOND, SERVER, WALL, client, keyed, server};
+use crate::net::{CLIENT, Host, Net, Policy, SECOND, SERVER, WALL, client, keyed, place, server};
 use crate::session::{configs, level, retry_tag, session, source, suite};
 
 /// The keys of an endpoint, from a secret of its own.
@@ -89,11 +89,12 @@ fn host(
 ) -> Host {
     let keeper = provider::add_keeper(Box::new(Keys::new(provider, &[is_server as u8; 32])));
     let random = source(provider);
-    let settings = if is_server {
+    let mut settings = if is_server {
         server(keyed())
     } else {
         client(keyed())
     };
+    settings.max_paths = Some(2);
     let Ok(endpoint) = Endpoint::new(&settings, keeper, random) else {
         panic!("valid settings");
     };
@@ -176,6 +177,17 @@ fn a_real_tls_works() {
 
     let last = dial(&mut net, tokens[1].clone());
     assert!(net.hosts[1].links.values().all(|it| it.is_validated));
+
+    // It goes on by another path, whose packets have a nonce of their own.
+    net.hosts[0].sockets = vec![place(10)];
+    crate::paths::open(&mut net, last, 0);
+    net.dead = vec![CLIENT];
+    let link = net.hosts[0].links.get_mut(&last).expect("a link");
+    link.say(vec![6; 100_000]);
+    net.run(5 * SECOND);
+    let mut links = net.hosts[1].links.values();
+    assert!(links.any(|it| it.heard() == [[6; 100_000]]));
+    net.dead.clear();
     let now = net.now;
     let link = net.hosts[0].links.get_mut(&last).expect("a link");
     link.conn.close(now, VarInt::from_u32(7), b"bye".to_vec());

@@ -106,7 +106,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 ";
 
 /// The start of the file with what a proof takes as given of C, as `mir2llvm` compares it.
-const AXIOMS: &str = "the proof holds only if C keeps these contracts and none of these functions unwinds, and nothing here is proven of C\n";
+const AXIOMS: &str = "the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C\n";
 
 const TACTIC: &str = "\
 -- Written by `snek ffi`.

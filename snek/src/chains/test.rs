@@ -1,8 +1,8 @@
 use super::*;
 use crate::store::Store;
 use snek::Digest;
-use snek::ledger::{Standing, settle};
-use snek::plan::{From, Kind, Logic, Mode, Plan, Tools};
+use snek::ledger::{Standing, settle as settle_result};
+use snek::plan::{Aim, From, Kind, Logic, Mode, Plan, Tools};
 use snek::session::{Ended, Order, Outputs, Policy, Session, Toolchain};
 use std::time::SystemTime;
 use tempfile::TempDir;
@@ -16,6 +16,10 @@ commit = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
 compiler = "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0"
 stdlib = { release = "stdlib", sha256 = "ed0eff63bc4401008137d0b09a4d79fef21ee8188d606429ac89f46112bdb6aa" }
 "#;
+
+fn settle(session: &Session<'_>, aim: &Aim) -> Standing {
+    settle_result(session, aim).expect("valid simulated ledger")
+}
 
 struct Checkout {
     _folder: TempDir,
@@ -282,4 +286,35 @@ fn crates_in_another_folder_bring_what_they_use_too() {
     assert!(record.files.contains_key("src/lib.rt"));
     let error = it.crates().chain("plain").unwrap_err().to_string();
     assert_eq!(error, "proofs/rt/plain has no snek.toml");
+}
+
+#[test]
+fn tests_use_only_the_library_chain_by_name_or_path() {
+    let mut it = checkout();
+    fs::write(it.repo.folder("left").join("src/main.rt"), "").unwrap();
+    fs::write(
+        it.repo.folder("left").join("snek.toml"),
+        "deps = ['base']\nprogram-deps = ['alone']",
+    )
+    .unwrap();
+    it.manifest = it.repo.manifest().unwrap();
+    let tests = it.chains(&["left"], Folders::Tests);
+    assert_eq!(
+        tests,
+        it.crates()
+            .chains(&["left".into()], Folders::Tests)
+            .unwrap()
+    );
+    assert_eq!(names(&tests), [["base", "left"]]);
+    assert_eq!(
+        names(&it.chains(&["left"], Folders::Each)),
+        [["base", "alone", "left"]]
+    );
+    assert_eq!(
+        names(&it.chains(&["top"], Folders::Each)),
+        [["base", "left", "right", "top"]]
+    );
+    let plan = it.plan(&tests, &Mode::Tests);
+    assert!(plan.steps().all(|(_, step)| step.crate_name != "alone"));
+    assert!(plan.steps().any(|(_, step)| step.kind == Kind::Test));
 }

@@ -13,8 +13,7 @@ mir2rs = { workspace = true }
 
 # Its threads are stacks that it switches between itself, which it can't do everywhere.
 [target.'cfg(all(any(target_os = "linux", target_os = "macos"), target_pointer_width = "64"))'.dev-dependencies]
-loom = "0.7"
-
+loom = { workspace = true }
 [dev-dependencies]
 record = { workspace = true }
 

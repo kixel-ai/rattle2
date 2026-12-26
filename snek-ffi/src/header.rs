@@ -345,13 +345,13 @@ void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t 
             Own::View => (
                 format!(
                     "A borrow of the caller's own, which nothing checks: it has to stay as it is for as long as anything borrows from it. Copies \
-                     and allocates nothing. {name}_clone makes a handle of its own."
+                     and allocates nothing. {name}_clone makes a handle of its own. A null ptr is an empty one if len is 0, and else a null one."
                 ),
-                Some(format!("{{ ptr ? ptr : (const {item} *)(const void *)\"\", len, NULL, 0 }}")),
+                Some(view(&format!("const {item}"), &item)),
             ),
             Own::ViewMut => (
                 format!("As {name}_view, for a function to change. Nothing else may use the bytes meanwhile."),
-                Some(format!("{{ ptr ? ptr : ({item} *)(void *)\"\", len, NULL, 0 }}")),
+                Some(view(&item, &item)),
             ),
             Own::ViewText => (
                 format!(
@@ -410,6 +410,14 @@ void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t 
             matches!(sig.ret, Ty::Handle { .. }) || sig.ret == Ty::Bool && function.err.is_some();
         self.line(prototype(&sig, is_kept.then_some(&*abi.prefix), abi) + "\n");
     }
+}
+
+/// The borrow of C's own `ptr` and `len`, to which `pointee` is what `ptr` points at. An empty one gets an address that isn't null and is
+/// aligned, as Rattle's slices need. Any other null stays null, so that a call that needs it aborts.
+fn view(pointee: &str, item: &str) -> String {
+    format!(
+        "{{ ptr ? ptr : (len == 0 ? ({pointee} *)(uintptr_t)SNEK_ALIGNOF({item}) : NULL), len, NULL, 0 }}"
+    )
 }
 
 /// The declaration of a function, whose result a caller must use if it gives the library's name.

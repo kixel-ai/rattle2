@@ -325,7 +325,7 @@ fn what_rustc_read_has_to_be_in_the_key() {
 #[test]
 fn the_text_of_what_decides_is_in_each_key() {
     let source = Repo::find().unwrap().root.join("snek/src");
-    let mut files = ["digest.rs", "testing.rs", "tester.rs"]
+    let mut files = ["digest.rs", "testing.rs", "tester.rs", "unix.rs"]
         .map(str::to_owned)
         .to_vec();
     for folder in ["testing", "tester"] {

@@ -19,7 +19,7 @@ cc = "1"
 [dev-dependencies]
 quinn-udp = "0.6"
 rattle-native = { path = ".." }
-swole = { workspace = true }
+swole = "=0.2.0"
 [[bench]]
 name = "native"
 harness = false

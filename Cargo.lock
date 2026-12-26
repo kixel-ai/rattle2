@@ -17,7 +17,6 @@ dependencies = [
  "aac_dsp_spike",
  "mir2rs",
  "record",
- "swole",
 ]
 
 [[package]]

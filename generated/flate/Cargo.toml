@@ -17,7 +17,7 @@ flate2 = { version = "1.1", default-features = false, features = [
   "zlib-rs",
   "runtime_detection",
 ] }
-rand = { workspace = true, default-features = false }
+rand = { workspace = true }
 rand_pcg = { workspace = true }
 record = { workspace = true }
 

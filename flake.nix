@@ -19,7 +19,7 @@
       inputs.rust-overlay.follows = "quest/rust-overlay";
       inputs.swole.follows = "swole";
     };
-    # The release of the `swole` that wait/Cargo.toml has, which has to match. Its Valgrind assertion follows quest/nixpkgs.
+    # The release of the `swole` that root Cargo.toml has, which has to match. Its Valgrind assertion follows quest/nixpkgs.
     swole = {
       url = "github:kixel-ai/swole/59ad9a247c05bc5c10a766123898c0309d977a58";
       inputs.quest.follows = "quest";

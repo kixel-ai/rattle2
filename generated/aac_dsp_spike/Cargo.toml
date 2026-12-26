@@ -19,7 +19,6 @@ mir2rs = { workspace = true }
 [dev-dependencies]
 aac_dsp_spike = { path = ".", features = ["sets"] }
 record = { workspace = true }
-swole = "=0.2.0"
 
 [lints]
 workspace = true

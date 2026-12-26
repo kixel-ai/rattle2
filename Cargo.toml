@@ -54,7 +54,7 @@ bytes = "1"
 getrandom = "0.4"
 klaw = "0.6"
 loom = "0.7"
-rand = "0.10.5"
+rand = { version = "0.10.5", default-features = false }
 rand_pcg = "0.10.3"
 kio = "0.7.3"
 mir2js = { path = "mir2js" }

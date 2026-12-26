@@ -82,7 +82,6 @@ pub fn answers(program: &str, lines: Vec<String>) -> Vec<String> {
     found
 }
 
-/// Bytes as these programs read them.
 /// Encode bytes as lowercase hexadecimal without pulling in a formatting crate.
 pub fn encode_hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";

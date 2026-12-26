@@ -2,6 +2,7 @@
 
 use crate::session::{Session, void};
 use crate::stream::{Role, Stream, theirs};
+use ietf_requests::is_peer;
 use ietf_tracks::group_in::{GroupIn, Kind, head};
 use ietf_tracks::publish::{Publication, Pumped};
 use ietf_tracks::subscribe::refused;
@@ -28,9 +29,6 @@ use track_ledger::table::Id;
 
 /// The name of one track was given to another. The draft's code for that.
 const DUPLICATE_TRACK_ALIAS: SessionError = SessionError::Unknown(0x5);
-
-/// The first number that no request can have.
-const REQUESTS_END: u64 = 1 << 62;
 
 /// What a message did.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -430,7 +428,11 @@ impl Session {
         let mut r = Decoder::new(msg.parameters, VERSION.form());
         let Ok(options) = Parameters::decode(&mut r, VERSION) else { return Err(SessionError::ProtocolViolation) };
         // Only a client says where it wants to go.
-        if self.is_client && (options.get_bytes(option::PATH).is_some() || options.get_bytes(option::AUTHORITY).is_some()) {
+        if !ietf_setup::setup::allows_route(
+            self.is_client,
+            options.get_bytes(option::PATH).is_some(),
+            options.get_bytes(option::AUTHORITY).is_some(),
+        ) {
             return Err(SessionError::ProtocolViolation);
         }
         stream.inbox.skip(count);
@@ -458,8 +460,7 @@ impl Session {
 
     /// Whether the peer may give a request this number.
     fn is_theirs(&self, request: u64) -> Result<(), SessionError> {
-        let is_right = request < REQUESTS_END && (request % 2 == 1) == self.is_client;
-        if is_right { Ok(()) } else { Err(code::INVALID_REQUEST_ID) }
+        if is_peer(request, self.is_client) { Ok(()) } else { Err(code::INVALID_REQUEST_ID) }
     }
 
     fn hear_request(&mut self, engine: &mut Engine, id: Id, kind: u64, start: usize) -> Result<Heard, SessionError> {
@@ -556,11 +557,17 @@ impl Session {
             // It crossed our PUBLISH_DONE, after which there is no answer.
             return Ok(Heard::More);
         }
-        if !it.update(engine, &msg) {
-            // The peer reads none of the answers.
+        if !self.updates.reserve() {
             self.withdraw(engine, id, StreamError::TooFarBehind);
             return Ok(Heard::Enough);
         }
+        if !it.update(engine, &msg) {
+            // The peer reads none of the answers.
+            self.updates.answer();
+            self.withdraw(engine, id, StreamError::TooFarBehind);
+            return Ok(Heard::Enough);
+        }
+        self.updates.answer();
         if it.is_paused() {
             self.cancel_groups(id, StreamError::Cancel);
         }
@@ -841,10 +848,14 @@ impl Session {
 
     /// Says what changed of one of our subscriptions, and ends it if it waited for long enough.
     fn work_subscription(&mut self, engine: &mut Engine, id: Id) {
-        let request = self.request;
+        let Some(next) = self.requests.peek() else {
+            self.fail(SessionError::TooManyRequests);
+            return;
+        };
+        let request = moq_ietf::RequestId(next);
         let Some(it) = self.subscription(id) else { return };
         let is_told = it.tell(request);
-        if is_told && self.request.increment().is_none() {
+        if is_told && !self.requests.advance() {
             // It has used up its numbers.
             self.fail(SessionError::TooManyRequests);
         }

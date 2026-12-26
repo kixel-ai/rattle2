@@ -7,16 +7,16 @@ ghost { use Rattle.session_parts.types as parts };
 ghost { use Rattle.session_streams.types as table };
 
 use crate::stream::{Role, Stream};
+use ietf_requests::{Ids, Updates};
 use ietf_tracks::alias::Aliases;
 use ietf_tracks::publish::Publication;
 use ietf_tracks::subscribe::{Start, Subscription, Wish};
 use ietf_tracks::talk::{Hello, Request, Ticket};
 use ietf_tracks::wire::VERSION;
 use kio::clock::Instant;
-use moq_coding::coding::Encoder;
 use moq_coding::ietf::{to_session_code, to_stream_code};
 use moq_coding::{Path, SessionError, StreamError};
-use moq_ietf::{GroupOrder, Parameters, RequestId, Subscribe, option, priority};
+use moq_ietf::{GroupOrder, RequestId, Subscribe, priority};
 use session_parts::half::How;
 use session_parts::inbox::IN_MAX;
 use session_parts::pipe::{OUT_MAX, Pipe};
@@ -31,10 +31,6 @@ use track_ledger::table::Id;
 
 /// How many tracks a session offers.
 pub const OFFERS_MAX: usize = 256;
-
-/// How many updates of a request the peer may send before it has the answers. Each is answered as it comes, so the only ones
-/// that wait are those that nobody reads.
-const UPDATES_MAX: u64 = 16;
 
 /// How long a group waits for its track's alias, and a subscription for the streams that PUBLISH_DONE counted. As in `moq-net`.
 const GRACE: Duration = Duration::from_secs(1);
@@ -88,7 +84,9 @@ pub struct Session {
     offers: Vec<Offer>,
     /// We opened the connection, so our requests have even numbers, and the peer's odd ones.
     pub(crate) is_client: bool,
-    pub(crate) request: RequestId,
+    pub(crate) requests: Ids,
+    /// Bounded request updates awaiting their answers.
+    pub(crate) updates: Updates,
     /// Our subscriptions by their requests' numbers.
     subscriptions: BTreeMap<u64, Id>,
     pub(crate) aliases: Aliases,
@@ -104,10 +102,7 @@ pub struct Session {
 
 /// What our SETUP says.
 fn options() -> Option<Vec<u8>> {
-    let mut it = Parameters::default();
-    it.set_varint(option::MAX_REQUEST_UPDATES, UPDATES_MAX);
-    let mut w = Encoder::new(Vec::new(), VERSION.form());
-    if it.encode(&mut w).is_ok() { Some(w.finish()) } else { None }
+    ietf_setup::setup::options()
 }
 
 impl Session {
@@ -122,7 +117,8 @@ impl Session {
             groups: groups.max(1),
             offers: Vec::new(),
             is_client,
-            request: RequestId(if is_client { 0 } else { 1 }),
+            requests: Ids::new(is_client),
+            updates: Updates::new(),
             subscriptions: BTreeMap::new(),
             aliases: Aliases::new(strays),
             alias: 0,
@@ -251,7 +247,7 @@ impl Session {
         if is_empty {
             return None;
         }
-        let id = self.request.increment()?;
+        let id = RequestId(self.requests.peek()?);
         let mut request = Request::new(Pipe::new());
         let msg = Subscribe {
             request_id: id,
@@ -275,6 +271,7 @@ impl Session {
             subscription.discard().abandon(0);
             return None;
         }
+        self.requests.advance();
         let stream = self.add(engine, Stream::ours(Role::Subscription(subscription), Opened { is_bidi: true, priority: CONTROL, order: 0 }))?;
         self.subscriptions.insert(id.0, stream);
         Some(stream)
@@ -357,7 +354,8 @@ impl Session {
             groups: _,
             offers: _,
             is_client: _,
-            request: _,
+            requests: _,
+            updates: _,
             subscriptions: _,
             aliases: _,
             alias: _,

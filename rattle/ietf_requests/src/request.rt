@@ -1,0 +1,90 @@
+//! The request namespace is split by parity and bounded below 2^62.
+
+/// The first request number outside the protocol's request namespace.
+pub const REQUESTS_END: u64 = 1 << 62;
+
+/// Maximum number of request updates advertised by this implementation.
+pub const UPDATES_MAX: u64 = 16;
+
+/// Whether `request` belongs to the peer of a session opened by `is_client`.
+pub fn is_peer(request: u64, is_client: bool) -> bool {
+    request < REQUESTS_END && ((request % 2 == 1) == is_client)
+}
+
+/// The next request number for one endpoint. IDs are consumed only by `advance`,
+/// so a failed encoding cannot silently break parity or monotonicity.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Ids {
+    next: u64,
+    is_client: bool,
+}
+
+impl Ids {
+    pub fn new(is_client: bool) -> Ids {
+        Ids { next: if is_client { 0 } else { 1 }, is_client }
+    }
+
+    /// Starts at the final legal ID. Used by bounded limit tests.
+    pub fn last(is_client: bool) -> Ids {
+        Ids { next: if is_client { REQUESTS_END - 2 } else { REQUESTS_END - 1 }, is_client }
+    }
+
+    /// The next ID, if the namespace still has room.
+    pub fn peek(&self) -> Option<u64> {
+        if self.next < REQUESTS_END { Some(self.next) } else { None }
+    }
+
+    /// Consumes the ID returned by `peek`. Returns false at the limit.
+    pub fn advance(&mut self) -> bool {
+        if self.next >= REQUESTS_END {
+            return false;
+        }
+        let next = self.next.saturating_add(2);
+        self.next = if next >= REQUESTS_END { REQUESTS_END } else { next };
+        true
+    }
+
+    /// The endpoint's parity, retained with the allocator for proof and callers.
+    pub fn is_client(&self) -> bool {
+        self.is_client
+    }
+
+    /// Whether a request can be issued by this endpoint.
+    pub fn owns(&self, request: u64) -> bool {
+        request < REQUESTS_END && ((request % 2 == 0) == self.is_client)
+    }
+}
+
+/// A bounded count of request updates awaiting their answer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Updates {
+    pending: u64,
+}
+
+impl Updates {
+    pub fn new() -> Updates {
+        Updates { pending: 0 }
+    }
+
+    pub fn reserve(&mut self) -> bool {
+        if self.pending >= UPDATES_MAX {
+            false
+        } else {
+            self.pending += 1;
+            true
+        }
+    }
+
+    pub fn answer(&mut self) -> bool {
+        if self.pending == 0 {
+            false
+        } else {
+            self.pending -= 1;
+            true
+        }
+    }
+
+    pub fn pending(&self) -> u64 {
+        self.pending
+    }
+}

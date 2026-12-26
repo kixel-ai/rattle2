@@ -1,0 +1,41 @@
+//! The bounded options and role checks in the IETF SETUP exchange.
+
+use moq_coding::coding::Encoder;
+use moq_coding::{Version, ietf};
+use moq_framing::handshake::Setup;
+use ietf_requests::UPDATES_MAX;
+use moq_ietf::{Parameters, option};
+
+/// The largest number of request updates advertised by this driver.
+pub const MAX_REQUEST_UPDATES: u64 = UPDATES_MAX;
+
+/// Builds the parameters carried by our SETUP. `None` means the bounded encoder
+/// could not represent the options, so the session must fail before opening IO.
+pub fn options() -> Option<Vec<u8>> {
+    let mut parameters = Parameters::default();
+    parameters.set_varint(option::MAX_REQUEST_UPDATES, MAX_REQUEST_UPDATES);
+    let mut writer = Encoder::new(Vec::new(), Version::Ietf(ietf::Version::Draft23).form());
+    if parameters.encode(&mut writer).is_ok() {
+        Some(writer.finish())
+    } else {
+        None
+    }
+}
+
+/// Encodes one complete SETUP message into a fresh bounded buffer.
+pub fn message() -> Option<Vec<u8>> {
+    let parameters = options()?;
+    let mut writer = Encoder::new(Vec::new(), Version::Ietf(ietf::Version::Draft23).form());
+    if (Setup { parameters: parameters.as_slice() }).encode(&mut writer, Version::Ietf(ietf::Version::Draft23)).is_ok() {
+        Some(writer.finish())
+    } else {
+        None
+    }
+}
+
+/// Whether a peer's setup may carry URL routing parameters for this role.
+/// Clients must not receive a server-style path or authority declaration.
+pub fn allows_route(is_client: bool, has_path: bool, has_authority: bool) -> bool {
+    !is_client || !(has_path || has_authority)
+}
+

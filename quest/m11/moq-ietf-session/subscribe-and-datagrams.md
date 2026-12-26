@@ -11,10 +11,6 @@ Extend [`rattle/moq_ietf_session`](/rattle/moq_ietf_session) and [`rattle/ietf_t
 - Verify with two-endpoint `klaw` schedules (reordered subgroups, stream/buffer exhaustion, datagram drops) and bidirectional interop against `moq-net`'s IETF driver (debug, release, ASan, Miri).
 - **Trust base:** Rattle proves 64-bit MIR only; `mir2rs` and interop tests are tested only. Run `just mir --upload` and `just ci`.
 
-## Required
-
-- [Port IETF moq-transport setup, requests, and updates](/quest/m11/moq-ietf-session/setup-and-requests.md) - provides request updates, aliases, and control-stream lifecycle
-
 ## Hosts
 
 - linux - proving the new Rattle crates and uploading MIR requires `x86_64` Linux

@@ -109,7 +109,13 @@ fn embedded_rattle_paths(root: &Path) -> BTreeSet<String> {
             .min_by_key(|it| it.0)
         {
             rest = &rest[start.0 + start.1.len()..];
-            let statement = rest.split_once(';').map_or(rest, |it| it.0);
+            let end = ["include_str!", "include_bytes!"]
+                .into_iter()
+                .filter_map(|macro_name| rest.find(macro_name))
+                .chain(rest.find(';'))
+                .min()
+                .unwrap_or(rest.len());
+            let statement = &rest[..end];
             if let Some(path) = statement.find("rattle/").map(|at| {
                 statement[at..]
                     .split('"')
@@ -118,7 +124,11 @@ fn embedded_rattle_paths(root: &Path) -> BTreeSet<String> {
             }) {
                 paths.insert(path.to_owned());
             }
-            rest = rest.split_once(';').map_or("", |it| it.1);
+            rest = if rest.as_bytes().get(end) == Some(&b';') {
+                &rest[end + 1..]
+            } else {
+                &rest[end..]
+            };
         }
     }
     paths

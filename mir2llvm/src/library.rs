@@ -5,7 +5,7 @@
 
 use crate::system::{Part, linker, stand_ins};
 use crate::tools::{self, run_within, save};
-use crate::{Binding, Module, Options, RUNTIME, Request, Target, WIDE, WINDOWS, translate};
+use crate::{Binding, Module, Options, RUNTIME, Request, Target, WINDOWS, translate};
 use rattle_ir::proof;
 use rattle_lower::lines::{LINES, Lines};
 use std::collections::BTreeSet;
@@ -88,8 +88,20 @@ impl Library<'_> {
         std::fs::create_dir_all(&work).map_err(|it| format!("{}: {it}", work.display()))?;
         let run = |command: &mut Command| run_within(command, self.limit);
 
+        let mut modules = self.modules.clone();
+        let exports = self.exports.clone();
+        if modules.iter().any(|it| it.needs_wide) {
+            let mut wide = crate::target::wide(options)?;
+            // Keep helper ABI wrappers local to this library. Platform tests call target::wide
+            // directly when C itself needs the symbols.
+            wide.text = wide
+                .text
+                .replace("define linkonce_odr hidden ", "define internal ")
+                .replace("define hidden ", "define internal ");
+            modules.push(wide);
+        }
         let mut parts = Vec::new();
-        for (index, own) in self.modules.iter().enumerate() {
+        for (index, own) in modules.iter().enumerate() {
             let module = save(work.join(format!("module{index}.ll")), &own.text)?;
             let passes = tools::pipeline(self.level, options);
             if passes.is_empty() {
@@ -100,10 +112,7 @@ impl Library<'_> {
             run(&mut tools::passes(&passes, &module, &output))?;
             parts.push(output);
         }
-        let mut sources = vec![save(work.join("runtime.c"), RUNTIME)?];
-        if self.modules.iter().any(|it| it.needs_wide) {
-            sources.push(save(work.join("wide.c"), WIDE)?);
-        }
+        let sources = [save(work.join("runtime.c"), RUNTIME)?];
         let headers = match options.has_debug {
             true => run(tools::plain_clang(target).arg("-print-resource-dir"))?,
             false => String::new(),
@@ -136,7 +145,7 @@ impl Library<'_> {
         let (whole, only) = (work.join("whole.bc"), work.join("only.bc"));
         // It refuses two public functions of one name.
         run(Command::new("llvm-link").args(&parts).arg("-o").arg(&whole))?;
-        let exports: Vec<&str> = self.exports.iter().map(String::as_str).collect();
+        let exports: Vec<&str> = exports.iter().map(String::as_str).collect();
         let mut opt = tools::passes("internalize,globaldce", &whole, &only);
         opt.arg(format!(
             "-internalize-public-api-list={}",

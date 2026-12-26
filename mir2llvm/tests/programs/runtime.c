@@ -95,8 +95,17 @@ static void comparison(void) {
 
 // ---- Numbers of 128 bits
 
-// This file has its own copy, as the names are only for LLVM.
-#include "../../src/wide.c"
+typedef unsigned __int128 wide;
+extern wide __udivti3(wide of, wide by);
+extern wide __umodti3(wide of, wide by);
+extern __int128 __divti3(__int128 of, __int128 by);
+extern __int128 __modti3(__int128 of, __int128 by);
+extern double __floatuntidf(wide value);
+extern float __floatuntisf(wide value);
+extern double __floattidf(__int128 value);
+extern float __floattisf(__int128 value);
+
+static wide size(__int128 value) { return value < 0 ? -(wide)value : (wide)value; }
 
 static uint64_t next(void) {
   static uint64_t state;
@@ -115,13 +124,12 @@ static wide some(void) {
 
 // The quotient and the rest are right if they make the number again, the rest is smaller than the divisor, and nothing wraps.
 static void division(void) {
-  for (int at = 0; at < 200000; at += 1) {
+  for (int at = 0; at < 20000000; at += 1) {
     wide of = some(), by = some(), product;
-    if (by == 0) continue;
+    while (by == 0) by = some();
     wide result = __udivti3(of, by), rest = __umodti3(of, by);
     CHECK(rest < by && !__builtin_mul_overflow(result, by, &product) && product + rest == of && product <= of);
     __int128 left = (__int128)of, right = (__int128)by;
-    if (right == -1) continue;
     // It rounds toward zero, so the rest has the sign of the number.
     __int128 signed_result = __divti3(left, right), signed_rest = __modti3(left, right);
     CHECK((wide)signed_result * by + (wide)signed_rest == of && size(signed_rest) < size(right));
@@ -144,7 +152,38 @@ static bool is_nearest(uint64_t digits, int more, wide it) {
   return own <= before && own <= after && (is_even || (own != before && own != after));
 }
 
+extern double roundeven(double);
+extern float roundevenf(float);
+
+// Python round, preserving the sign of zero. Function pointers keep clang from
+// replacing the calls with the target's rounding instructions.
+static void rounding(void) {
+  double (*volatile large)(double) = roundeven;
+  float (*volatile small)(float) = roundevenf;
+  static const struct { double input, expected; } cases[] = {
+    {0, 0}, {0.5, 0}, {1.5, 2}, {2.5, 2}, {3.5, 4},
+    {0x1.fffffep-2, 0}, {0x1.000002p-1, 1}, {0x1.fffffep22, 0x1p23},
+  };
+  for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+    for (int sign = -1; sign <= 1; sign += 2) {
+      double input = sign * cases[i].input, expected = sign * cases[i].expected;
+      double got = large(input);
+      float got32 = small((float)input), expected32 = (float)expected;
+      uint64_t a, b;
+      uint32_t c, d;
+      __builtin_memcpy(&a, &expected, sizeof a);
+      __builtin_memcpy(&b, &got, sizeof b);
+      __builtin_memcpy(&c, &expected32, sizeof c);
+      __builtin_memcpy(&d, &got32, sizeof d);
+      CHECK(a == b && c == d);
+    }
+  }
+  CHECK(large(0x1.fffffffffffffp-2) == 0 && large(0x1.0000000000001p-1) == 1);
+  CHECK(large(0x1.fffffffffffffp51) == 0x1p52);
+}
+
 static void floats(void) {
+  rounding();
   for (int at = 0; at < 200000; at += 1) {
     // With the lowest bit of a float's digits at least 2 above that of the number, and the highest too low to be infinite.
     wide it = some() >> 1 | (wide)1 << 60;
@@ -260,11 +299,11 @@ THREAD(watches, of) {
 }
 
 int main(void) {
+  division();
   thread watch;
   CHECK(starts(&watch, watches, NULL));
   memory();
   comparison();
-  division();
   floats();
   CHECK(deep(3) == 3);
   alone();

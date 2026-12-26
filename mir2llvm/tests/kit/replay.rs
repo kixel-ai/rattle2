@@ -16,7 +16,7 @@ pub struct Subject {
     pub refused: &'static [&'static str],
 }
 
-pub const SUBJECTS: [Subject; 7] = [
+pub const SUBJECTS: [Subject; 8] = [
     Subject {
         name: "spike",
         is_optimized: true,
@@ -71,6 +71,12 @@ pub const SUBJECTS: [Subject; 7] = [
         name: "moq_track",
         is_optimized: false,
         tests: &["calls", "interpreter"],
+        refused: &[],
+    },
+    Subject {
+        name: "mir2llvm_wide",
+        is_optimized: false,
+        tests: &["interpreter"],
         refused: &[],
     },
 ];

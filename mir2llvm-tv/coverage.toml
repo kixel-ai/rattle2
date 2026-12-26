@@ -13,6 +13,8 @@ exports = ["small::exclusive", "small::steps", "small::through"]
 ["mir2llvm/tests/wide.mir"]
 exports = ["wide::floats", "wide::rounds", "wide::signed", "wide::unsigned"]
 
+["rattle/mir2llvm_wide"]
+
 ["rattle/boundary"]
 untranslated = [
   "boundary::aliases::asked",

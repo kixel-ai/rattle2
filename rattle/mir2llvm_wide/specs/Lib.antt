@@ -1,0 +1,21 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, cond, ℕ, ℤ, leb, ltb, pos, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌^◌, true, false
+from RattleIntegers.Integer use ltb_ℤ, neg_ℤ
+pub from Rattle.core.specs.Numbers.Int use magnitude, quotient, remainder, wrapped
+from Rattle.mir2llvm_wide.types use Limbs
+from std.Path use refl
+
+abbrev pub wide : Limbs → ℕ
+wide value = value.hi * 2 ^ 64 + value.lo
+
+abbrev pub loop : (of by : ℕ) (input divisor quotient rest : Limbs) (at : ℕ) → Type 0
+loop of by input divisor quotient rest at =
+    (at ≤ 128)
+    × (wide input / 2 ^ at ≡ wide quotient * by + wide rest)
+    × (wide rest < by)
+
+abbrev pub signed_quotient : ℤ → ℤ → ℤ
+signed_quotient of by = wrapped 128 (quotient of by)
+
+abbrev pub signed_remainder : ℤ → ℤ → ℤ
+signed_remainder of by = cond (ltb_ℤ of (pos 0)) (neg_ℤ (pos (magnitude of % magnitude by))) (pos (magnitude of % magnitude by))

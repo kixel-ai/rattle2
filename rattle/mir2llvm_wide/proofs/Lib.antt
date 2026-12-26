@@ -1,0 +1,399 @@
+from Prim.Native.Nat use log2, suc
+from RattleLanguage.Target use Target
+from RattleGenerated.Prelude use ThisTarget
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
+from Rattle.core.specs.Numbers.Bits use LeadingZeros
+from Rattle.mir2llvm_wide.crate.contracts {𝓁} use bit-ensures-as-written
+from Rattle.mir2llvm_wide.crate.needs {𝓁} use split-cast-result-goal, split-cast-result-2-goal,
+    split-cast-result-3-goal, split-returns-goal, join-cast-result-goal, join-cast-result-2-goal,
+    join-overflow_add-result-goal, join-returns-goal, divrem-returns-then-by-eq0-goal,
+    divrem-split-input-requires-goal, divrem-split-divisor-requires-goal, divrem-loop-at-init-goal,
+    divrem-overflow_sub-at-goal, divrem-shift_left-rest-requires-goal,
+    divrem-less-requires-goal, divrem-subtract-rest-requires-goal, divrem-bit-next_bit-requires-goal,
+    divrem-shift_left-quotient-requires-goal, divrem-loop-at-preserved-goal, divrem-loop-at-smaller-goal, divrem-join-requires-goal,
+    divrem-join-2-requires-goal, divrem-returns-goal,
+    __udivti3-divrem-requires-goal, __umodti3-divrem-requires-goal,
+    __divti3-divrem-quotient-requires-goal, __modti3-divrem-rest-requires-goal, divrem-returns-then-less-goal,
+    divrem-nonzero_div-result-goal, divrem-cast-result-goal, divrem-nonzero_rem-result-goal,
+    divrem-cast-result-then-hi-eq0-goal, divrem-returns-then-hi-eq0-goal, divrem-less-2-requires-goal,
+    bit-overflow_sub-result-goal, bit-returns-goal,
+    shift_left-returns-goal, subtract-returns-goal, less-returns-goal,
+    start-returns-goal, start-cast-high-goal, start-overflow_sub-more-goal, start-overflow_shr-top-goal,
+    start-cast-top-goal, start-cast-top-2-goal, start-overflow_shl-top-goal,
+    power64-overflow_sub-shifted-goal, power32-overflow_sub-shifted-goal,
+    __floatuntidf-start-top-requires-goal, __floatuntidf-power64-requires-goal,
+    __floatuntisf-start-top-requires-goal, __floatuntisf-power32-requires-goal,
+    __floatuntisf-cast-result-goal,
+    __udivti3-returns-goal, __umodti3-returns-goal, magnitude-returns-goal, __divti3-returns-goal, __modti3-returns-goal,
+from RattleGenerated.Prelude use bit_and, bit_or, cond, eqb, false, ℕ, inl, inr, ◌-◌, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2llvm_wide.specs use loop, wide, magnitude, signed_quotient, signed_remainder
+from native.Bits use test_bit, bit_and-le_right, bit_and-two-pow, bit_or-div-two-pow, bit_or-mod-two-pow, bit_or-lt-two-pow, bit_or-eq-add, mul-two-pow-bit_or, bit_and-two-pow-sub-one, test_bit_def, two-pow-le-two-pow, two-pow-pos, lt-log2_self
+from native.Nat use add-mul-div_left, div-add-mod, div-div-eq-div-mul, div-lt_iff_lt-mul,
+    div-eq_of_lt, mod-eq_of_lt, mod-lt, mul-add-mod_self_right, mul-le-mul_right, mul-add-div_right,
+    mul-add, add-mul, mul_assoc, mul_comm, pow-add, pow-succ', lt-div-mul-add
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+
+from Rattle.mir2llvm_wide.crate.needs {𝓁} use roundeven-overflow_shr-odd-goal,
+    roundeven-cast-size-goal, roundeven-overflow_shr-size-goal, roundeven-overflow_shl-size-goal,
+    roundevenf-overflow_shr-odd-goal, roundevenf-overflow_shr-size-goal, roundevenf-overflow_shl-size-goal
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub roundeven-overflow_shr-odd : roundeven-overflow_shr-odd-goal
+roundeven-overflow_shr-odd known = grind_qf
+pub roundeven-cast-size : roundeven-cast-size-goal
+roundeven-cast-size known = grind_qf
+pub roundeven-overflow_shr-size : roundeven-overflow_shr-size-goal
+roundeven-overflow_shr-size known = grind_qf
+pub roundeven-overflow_shl-size : roundeven-overflow_shl-size-goal
+roundeven-overflow_shl-size known = grind_qf
+pub roundevenf-overflow_shr-odd : roundevenf-overflow_shr-odd-goal
+roundevenf-overflow_shr-odd known = grind_qf
+pub roundevenf-overflow_shr-size : roundevenf-overflow_shr-size-goal
+roundevenf-overflow_shr-size known = grind_qf
+pub roundevenf-overflow_shl-size : roundevenf-overflow_shl-size-goal
+roundevenf-overflow_shl-size known = grind_qf
+
+pub low_bit : (hi lo at : ℕ) → hi < 2 ^ 64 → lo < 2 ^ 64 → at < 64
+    → (hi * 2 ^ 64 + lo) / 2 ^ at % 2 ≡ lo / 2 ^ at % 2
+low_bit hi lo at hi_small lo_small at_small =
+    let exponent : 2 ^ 64 ≡ 2 ^ at * 2 ^ (64 - at) =
+        let same : 64 ≡ at + (64 - at) = omega in
+        ap (λ n. 2 ^ n) same ∙ pow-add 2 at (64 - at) in
+    let shifted : hi * 2 ^ 64 + lo ≡ hi * 2 ^ (64 - at) * 2 ^ at + lo =
+        grind (exponent, mul_assoc hi (2 ^ at) (2 ^ (64 - at)), mul_comm hi (2 ^ at)) in
+    let quotient : (hi * 2 ^ 64 + lo) / 2 ^ at % 2 ≡
+            (hi * 2 ^ (64 - at) + lo / 2 ^ at) % 2 =
+        ap (λ n. n % 2) (ap (λ n. n / 2 ^ at) shifted ∙
+            mul-add-div_right {m = 2 ^ at} (two-pow-pos at) (hi * 2 ^ (64 - at)) lo) in
+    let positive : 0 < 64 - at = omega in
+    let exponent' : 2 ^ (64 - at) ≡ 2 ^ (63 - at) * 2 =
+        ap (λ n. 2 ^ n) (omega) ∙ pow-succ' 2 (63 - at) ∙ mul_comm 2 (2 ^ (63 - at)) in
+    let even : (hi * 2 ^ (64 - at) + lo / 2 ^ at) % 2 ≡ lo / 2 ^ at % 2 =
+        ap (λ n. (hi * n + lo / 2 ^ at) % 2) exponent' ∙
+            ap (λ n. (n + lo / 2 ^ at) % 2)
+                (sym (mul_assoc hi (2 ^ (63 - at)) 2)) ∙
+            mul-add-mod_self_right (hi * 2 ^ (63 - at)) 2 (lo / 2 ^ at) in
+    quotient ∙ even
+
+pub high_bit : (hi lo at : ℕ) → hi < 2 ^ 64 → lo < 2 ^ 64 → 64 ≤ at → at < 128
+    → (hi * 2 ^ 64 + lo) / 2 ^ at % 2 ≡ hi / 2 ^ (at - 64) % 2
+high_bit hi lo at hi_small lo_small at_large at_small =
+    let exponent : 2 ^ at ≡ 2 ^ 64 * 2 ^ (at - 64) =
+        ap (λ n. 2 ^ n) (omega) ∙ pow-add 2 64 (at - 64) in
+    let wide_div : (hi * 2 ^ 64 + lo) / 2 ^ 64 ≡ hi =
+        (mul-add-div_right (two-pow-pos 64) hi lo) ∙ (omega (lo_small, div-eq_of_lt lo_small)) in
+    let divided : (hi * 2 ^ 64 + lo) / 2 ^ at ≡ hi / 2 ^ (at - 64) =
+        ap (λ n. (hi * 2 ^ 64 + lo) / n) exponent
+        ∙ sym (div-div-eq-div-mul (hi * 2 ^ 64 + lo) (2 ^ 64) (2 ^ (at - 64)))
+        ∙ ap (λ n. n / 2 ^ (at - 64)) wide_div in
+    ap (λ n. n % 2) divided
+
+pub split-cast-result : split-cast-result-goal
+split-cast-result known =
+    let all : 2 ^ 128 ≡ 2 ^ 64 * 2 ^ 64 = pow-add 2 64 64 in
+    (div-lt_iff_lt-mul (two-pow-pos 64)).1 (omega (known.ranges.value, all))
+
+pub split-cast-result-2 : split-cast-result-2-goal
+split-cast-result-2 known = omega
+
+pub split-cast-result-3 : split-cast-result-3-goal
+split-cast-result-3 known =
+    omega (bit_and-le_right known.args.value 18446744073709551615,
+        (two-pow-le-two-pow 64 128 (omega)))
+
+pub split-returns : split-returns-goal
+split-returns known =
+    let low : bit_and known.args.value (2 ^ 64 - 1) ≡ known.args.value % 2 ^ 64 =
+        bit_and-two-pow-sub-one 64 known.args.value in
+    let all : 2 ^ 128 ≡ 2 ^ 64 * 2 ^ 64 = pow-add 2 64 64 in
+    let hi : known.args.value / 2 ^ 64 < 2 ^ 64 =
+        (div-lt_iff_lt-mul (two-pow-pos 64)).1 (omega (known.ranges.value, all)) in
+    let lo : known.args.value % 2 ^ 64 < 2 ^ 64 = mod-lt known.args.value (two-pow-pos 64) in
+    let whole : 2 ^ 64 * (known.args.value / 2 ^ 64) + known.args.value % 2 ^ 64 ≡ known.args.value =
+        div-add-mod known.args.value (2 ^ 64) in
+    grind only (hi, lo, low, whole)
+
+pub join-returns : join-returns-goal
+join-returns known = grind_qf
+
+pub join-cast-result : join-cast-result-goal
+join-cast-result known =
+    omega (known.ranges.value-hi, two-pow-le-two-pow 64 128 (omega))
+
+pub join-cast-result-2 : join-cast-result-2-goal
+join-cast-result-2 known =
+    omega (known.ranges.value-lo, two-pow-le-two-pow 64 128 (omega))
+
+pub join-overflow_add-result : join-overflow_add-result-goal
+join-overflow_add-result known =
+    let all : 2 ^ 128 ≡ 2 ^ 64 * 2 ^ 64 = pow-add 2 64 64 in
+    let product_le : known.args.value.hi * 2 ^ 64 ≤ 2 ^ 64 * 2 ^ 64 =
+        mul-le-mul_right {m = known.args.value.hi} {n = 2 ^ 64} (2 ^ 64) (omega known.ranges.value-hi) in
+    let product : known.args.value.hi * 2 ^ 64 < 2 ^ 128 =
+        omega (product_le, all) in
+    let product_mod : known.args.value.hi * 2 ^ 64 % 2 ^ 128 ≡ known.args.value.hi * 2 ^ 64 =
+        mod-eq_of_lt product in
+    omega (product_mod, known.ranges.value-lo, product, all)
+
+pub divrem-returns-then-by-eq0 : divrem-returns-then-by-eq0-goal
+divrem-returns-then-by-eq0 known = grind_qf
+pub divrem-split-input-requires : divrem-split-input-requires-goal
+divrem-split-input-requires known = grind_qf
+pub divrem-split-divisor-requires : divrem-split-divisor-requires-goal
+divrem-split-divisor-requires known = grind_qf
+pub divrem-loop-at-init : divrem-loop-at-init-goal
+divrem-loop-at-init known = grind_qf
+pub divrem-overflow_sub-at : divrem-overflow_sub-at-goal
+divrem-overflow_sub-at known = grind_qf
+pub divrem-bit-next_bit-requires : divrem-bit-next_bit-requires-goal
+divrem-bit-next_bit-requires known = grind_qf
+pub divrem-shift_left-rest-requires : divrem-shift_left-rest-requires-goal
+divrem-shift_left-rest-requires known =
+    let invariant = known.loop-at.invariant in
+    let at_pos : 1 ≤ known.loop-at.at = omega known.loop-at-test in
+    let input : wide known.split-input.result < 2 ^ 128 =
+        omega (known.ranges.of, known.split-input.ensures.value.2) in
+    let pow : 2 ^ 128 ≤ 2 ^ 127 * 2 ^ known.loop-at.at =
+        let exponent : 2 ^ (127 + known.loop-at.at) ≡ 2 ^ 127 * 2 ^ known.loop-at.at =
+            pow-add 2 127 known.loop-at.at in
+        omega (two-pow-le-two-pow 128 (127 + known.loop-at.at) (omega at_pos), exponent) in
+    let quotient : wide known.split-input.result / 2 ^ known.loop-at.at < 2 ^ 127 =
+        (div-lt_iff_lt-mul (two-pow-pos known.loop-at.at)).1 (omega (input, pow)) in
+    let rest : wide known.loop-at.rest < 2 ^ 127 = omega (invariant.1, invariant.2, quotient) in
+    omega (rest, known.bit-next_bit.ensures.value)
+pub divrem-shift_left-quotient-requires : divrem-shift_left-quotient-requires-goal
+divrem-shift_left-quotient-requires known =
+    let invariant = known.loop-at.invariant in
+    let at_pos : 1 ≤ known.loop-at.at = omega known.loop-at-test in
+    let input : wide known.split-input.result < 2 ^ 128 =
+        omega (known.ranges.of, known.split-input.ensures.value.2) in
+    let pow : 2 ^ 128 ≤ 2 ^ 127 * 2 ^ known.loop-at.at =
+        let exponent : 2 ^ (127 + known.loop-at.at) ≡ 2 ^ 127 * 2 ^ known.loop-at.at =
+            pow-add 2 127 known.loop-at.at in
+        omega (two-pow-le-two-pow 128 (127 + known.loop-at.at) (omega at_pos), exponent) in
+    let by_pos : 1 ≤ known.args.by = omega invariant in
+    let input_div : wide known.split-input.result / 2 ^ known.loop-at.at < 2 ^ 127 =
+        (div-lt_iff_lt-mul (two-pow-pos known.loop-at.at)).1 (omega (input, pow)) in
+    let qle : wide known.loop-at.quotient ≤ wide known.loop-at.quotient * known.args.by =
+        grind (mul-le-mul_right {m = 1} {n = known.args.by} (wide known.loop-at.quotient) by_pos) in
+    let quotient : wide known.loop-at.quotient < 2 ^ 127 =
+        omega (invariant.1, invariant.2, by_pos, qle, input_div) in
+    grind (quotient, known.bit-next_bit.ensures.value)
+pub divrem-less-requires : divrem-less-requires-goal
+divrem-less-requires known = grind_qf
+pub divrem-subtract-rest-requires : divrem-subtract-rest-requires-goal
+divrem-subtract-rest-requires known = grind_qf
+pub divrem-loop-at-preserved : divrem-loop-at-preserved-goal
+divrem-loop-at-preserved known =
+    let invariant = known.loop-at.invariant in
+    let old_new : known.loop-at.at ≡ known.at.result + 1 = omega known.at.is in
+    let succ : suc known.at.result ≡ known.at.result + 1 = omega in
+    let pow_step : 2 ^ known.at.result * 2 ≡ 2 ^ known.loop-at.at =
+        sym (mul_comm 2 (2 ^ known.at.result)) ∙ sym (pow-succ' 2 known.at.result) ∙
+            ap (λ n. 2 ^ n) succ ∙ ap (λ n. 2 ^ n) (sym old_new) in
+    let half : (wide known.split-input.result / 2 ^ known.at.result) / 2 ≡
+            wide known.split-input.result / 2 ^ known.loop-at.at =
+        div-div-eq-div-mul (wide known.split-input.result) (2 ^ known.at.result) 2 ∙
+            ap (λ n. wide known.split-input.result / n) pow_step in
+    let bit : known.bit-next_bit.result ≡
+            (wide known.split-input.result / 2 ^ known.at.result) % 2 =
+        grind only (known.bit-next_bit.ensures.value) in
+    let divrel : wide known.split-input.result / 2 ^ known.at.result ≡
+            2 * (wide known.split-input.result / 2 ^ known.loop-at.at) + known.bit-next_bit.result =
+        sym (div-add-mod (wide known.split-input.result / 2 ^ known.at.result) 2) ∙
+            ap (λ n. 2 * n + (wide known.split-input.result / 2 ^ known.at.result) % 2) half ∙
+            ap (λ n. 2 * (wide known.split-input.result / 2 ^ known.loop-at.at) + n) (sym bit) in
+    let shift_r : wide known.shift_left-rest.result ≡
+            2 * wide known.loop-at.rest + known.bit-next_bit.result =
+        grind only (known.shift_left-rest.ensures.value) in
+    let shift_q : wide known.shift_left-quotient.result ≡
+            2 * wide known.loop-at.quotient + known.if-take-2.quotient_bit =
+        grind only (known.shift_left-quotient.ensures.value) in
+    let qprod : wide known.shift_left-quotient.result * known.args.by ≡
+            (2 * wide known.loop-at.quotient + known.if-take-2.quotient_bit) * known.args.by =
+        ap (λ n. n * known.args.by) shift_q in
+    elim known.if-take.branch [
+    | inl way ↦
+        let qbit : known.if-take-2.quotient_bit ≡ 1 = grind (known.if-take-2, way.if-take.is, known.take.is) in
+        let rest_eq : wide known.if-take.rest + wide known.split-divisor.result ≡ wide known.shift_left-rest.result =
+            grind only (way.subtract-rest.ensures.value, way.rest-is) in
+        grind (invariant, divrel, shift_r, qprod, qbit, rest_eq, way.rest-is, known.at.is, mul-add, add-mul, mul_assoc, mul_comm)
+    | inr way ↦
+        let qbit : known.if-take-2.quotient_bit ≡ 0 = grind (known.if-take-2, way.if-take.is, known.take.is) in
+        grind (invariant, divrel, shift_r, qprod, qbit, way.rest-is, known.at.is, mul-add, add-mul, mul_assoc, mul_comm)
+    ]
+pub divrem-loop-at-smaller : divrem-loop-at-smaller-goal
+divrem-loop-at-smaller known = grind_qf
+pub divrem-join-requires : divrem-join-requires-goal
+divrem-join-requires known = grind_qf
+pub divrem-join-2-requires : divrem-join-2-requires-goal
+divrem-join-2-requires known = grind_qf
+pub divrem-returns : divrem-returns-goal
+divrem-returns known = grind_qf
+pub bit-overflow_sub-result : bit-overflow_sub-result-goal
+bit-overflow_sub-result known = grind_qf
+pub bit-returns : bit-returns-goal
+bit-returns known =
+    elim known.if-at-lt64.branch [
+    | inl way ↦
+        let mask : bit_and way.wrapping_shr.result 1 ≡ way.wrapping_shr.result % 2 =
+            ap (λ n. bit_and way.wrapping_shr.result n) (sym (omega)) ∙
+                bit_and-two-pow-sub-one 1 way.wrapping_shr.result in
+        let shift : way.wrapping_shr.result ≡ known.args.value.lo / 2 ^ known.args.at =
+            way.wrapping_shr.ensures.value ∙ ap (λ n. known.args.value.lo / 2 ^ n)
+                (mod-eq_of_lt way.if-at-lt64.is) in
+        let low = low_bit known.args.value.hi known.args.value.lo known.args.at
+            known.ranges.value-hi known.ranges.value-lo way.if-at-lt64.is in
+        let small : way.wrapping_shr.result % 2 < 2 =
+            mod-lt way.wrapping_shr.result (two-pow-pos 1) in
+        (omega (small, way.value-is, mask), way.value-is ∙ mask ∙
+            ap (λ n. n % 2) shift ∙ sym low)
+    | inr way ↦
+        let mask : bit_and way.wrapping_shr-else-at-lt64.result 1 ≡ way.wrapping_shr-else-at-lt64.result % 2 =
+            ap (λ n. bit_and way.wrapping_shr-else-at-lt64.result n) (sym (omega)) ∙
+                bit_and-two-pow-sub-one 1 way.wrapping_shr-else-at-lt64.result in
+        let shift : way.wrapping_shr-else-at-lt64.result ≡ known.args.value.hi / 2 ^ (known.args.at - 64) =
+            way.wrapping_shr-else-at-lt64.ensures.value ∙ ap (λ n. known.args.value.hi / 2 ^ n)
+                (mod-eq_of_lt (omega (known.requires, way.if-at-lt64.is))) in
+        let high = high_bit known.args.value.hi known.args.value.lo known.args.at
+            known.ranges.value-hi known.ranges.value-lo way.if-at-lt64.is known.requires in
+        let small : way.wrapping_shr-else-at-lt64.result % 2 < 2 =
+            mod-lt way.wrapping_shr-else-at-lt64.result (two-pow-pos 1) in
+        (omega (small, way.value-is, mask), way.value-is ∙ mask ∙
+            ap (λ n. n % 2) shift ∙ sym high)
+    ]
+pub shift_left-returns : shift_left-returns-goal
+shift_left-returns known = grind_qf
+pub subtract-returns : subtract-returns-goal
+subtract-returns known = grind
+
+pub less-returns : less-returns-goal
+less-returns known = grind_qf
+
+pub start-returns : start-returns-goal
+start-returns known =
+    let value : bit_or known.top.result known.if-top-value.value < 2 ^ 64 =
+        bit_or-lt-two-pow 64 known.top.result known.if-top-value.value
+            known.top.range known.ranges-if-top-value.value in
+    let more : known.if-high-eq0.more ≤ 64 =
+        elim known.if-high-eq0.branch [
+        | inl way ↦ omega (way.more-is, way.if-high-eq0.is)
+        | inr way ↦ omega (way.more-is, way.leading_zeros.ensures.value.above_one)
+        ] in
+    (value, more)
+
+pub start-cast-high : start-cast-high-goal
+start-cast-high known =
+    let all : 2 ^ 128 ≡ 2 ^ 64 * 2 ^ 64 = pow-add 2 64 64 in
+    (div-lt_iff_lt-mul (two-pow-pos 64)).1 (omega (known.ranges.value, all))
+
+pub start-overflow_sub-more : start-overflow_sub-more-goal
+start-overflow_sub-more known =
+    omega (known.leading_zeros.ensures.value.above_one)
+
+pub start-overflow_shr-top : start-overflow_shr-top-goal
+start-overflow_shr-top known =
+    elim known.if-high-eq0.branch [
+    | inl way ↦ omega (way.more-is, way.if-high-eq0.is)
+    | inr way ↦ omega (way.more-is, way.leading_zeros.ensures.value.above_one)
+    ]
+
+pub start-cast-top : start-cast-top-goal
+start-cast-top known =
+    elim known.if-high-eq0.branch [
+    | inl way ↦
+        let more : known.if-high-eq0.more ≡ 0 = way.more-is in
+        let low : known.args.value % 2 ^ 64 < 2 ^ 64 = mod-lt known.args.value (two-pow-pos 64) in
+        let whole : 2 ^ 64 * (known.args.value / 2 ^ 64) + known.args.value % 2 ^ 64 ≡ known.args.value =
+            div-add-mod known.args.value (2 ^ 64) in
+        let bound : known.args.value < 2 ^ 64 = omega (known.high.is, way.if-high-eq0.is, low, whole) in
+        omega (bound, more)
+    | inr way ↦
+        let more_result : way.more.result ≡ log2 known.high.result + 1 =
+            omega (way.leading_zeros.ensures.value.above_one) in
+        let more : known.if-high-eq0.more ≡ log2 known.high.result + 1 =
+            way.more-is ∙ more_result in
+        let high_small' : known.high.result < 2 ^ suc (log2 known.high.result) =
+            lt-log2_self known.high.result in
+        let exponent : suc (log2 known.high.result) ≡ log2 known.high.result + 1 = omega in
+        let high_small : known.high.result < 2 ^ (log2 known.high.result + 1) =
+            omega (high_small', exponent) in
+        let power : 2 ^ known.if-high-eq0.more ≡ 2 ^ (log2 known.high.result + 1) =
+            ap (λ n. 2 ^ n) more in
+        let high_power : known.high.result < 2 ^ known.if-high-eq0.more =
+            omega (high_small, power) in
+        let low : known.args.value % 2 ^ 64 < 2 ^ 64 = mod-lt known.args.value (two-pow-pos 64) in
+        let whole : 2 ^ 64 * (known.args.value / 2 ^ 64) + known.args.value % 2 ^ 64 ≡ known.args.value =
+            div-add-mod known.args.value (2 ^ 64) in
+        let bound : known.args.value < 2 ^ 64 * 2 ^ known.if-high-eq0.more =
+            omega (known.high.is, high_power, low, whole) in
+        (div-lt_iff_lt-mul (two-pow-pos known.if-high-eq0.more)).1 bound
+    ]
+
+pub start-cast-top-2 : start-cast-top-2-goal
+start-cast-top-2 known = omega (known.top.range)
+
+pub start-overflow_shl-top : start-overflow_shl-top-goal
+start-overflow_shl-top known =
+    elim known.if-high-eq0.branch [
+    | inl way ↦ omega (way.more-is, way.if-high-eq0.is)
+    | inr way ↦ omega (way.more-is, way.leading_zeros.ensures.value.above_one)
+    ]
+
+pub power64-overflow_sub-shifted : power64-overflow_sub-shifted-goal
+power64-overflow_sub-shifted known = omega known.if-more-eq0.is
+
+pub power32-overflow_sub-shifted : power32-overflow_sub-shifted-goal
+power32-overflow_sub-shifted known = omega known.if-more-eq0.is
+
+pub __floatuntidf-start-top-requires : __floatuntidf-start-top-requires-goal
+__floatuntidf-start-top-requires known = omega known.ranges.value
+
+pub __floatuntidf-power64-requires : __floatuntidf-power64-requires-goal
+__floatuntidf-power64-requires known = omega known.start-top.ensures.value.1
+
+pub __floatuntisf-start-top-requires : __floatuntisf-start-top-requires-goal
+__floatuntisf-start-top-requires known = omega known.ranges.value
+
+pub __floatuntisf-power32-requires : __floatuntisf-power32-requires-goal
+__floatuntisf-power32-requires known = omega known.start-top.ensures.value.1
+
+pub __floatuntisf-cast-result : __floatuntisf-cast-result-goal
+__floatuntisf-cast-result known = omega known.to_bits.range
+
+pub __udivti3-divrem-requires : __udivti3-divrem-requires-goal
+__udivti3-divrem-requires known = grind_qf
+pub __umodti3-divrem-requires : __umodti3-divrem-requires-goal
+__umodti3-divrem-requires known = grind_qf
+pub __divti3-divrem-quotient-requires : __divti3-divrem-quotient-requires-goal
+__divti3-divrem-quotient-requires known = grind_qf
+pub __modti3-divrem-rest-requires : __modti3-divrem-rest-requires-goal
+__modti3-divrem-rest-requires known = grind_qf
+pub divrem-returns-then-less : divrem-returns-then-less-goal
+divrem-returns-then-less known = grind_qf
+pub divrem-nonzero_div-result : divrem-nonzero_div-result-goal
+divrem-nonzero_div-result known = grind_qf
+pub divrem-cast-result : divrem-cast-result-goal
+divrem-cast-result known = grind_qf
+pub divrem-nonzero_rem-result : divrem-nonzero_rem-result-goal
+divrem-nonzero_rem-result known = grind_qf
+pub divrem-cast-result-then-hi-eq0 : divrem-cast-result-then-hi-eq0-goal
+divrem-cast-result-then-hi-eq0 known = grind_qf
+pub divrem-returns-then-hi-eq0 : divrem-returns-then-hi-eq0-goal
+divrem-returns-then-hi-eq0 known = grind_qf
+pub divrem-less-2-requires : divrem-less-2-requires-goal
+divrem-less-2-requires known = grind_qf
+
+pub __udivti3-returns : __udivti3-returns-goal
+__udivti3-returns known = grind (known.divrem.ensures.value, div-add-mod, lt-div-mul-add)
+pub __umodti3-returns : __umodti3-returns-goal
+__umodti3-returns known = grind (known.divrem.ensures.value, div-add-mod, lt-div-mul-add)
+pub magnitude-returns : magnitude-returns-goal
+magnitude-returns known = grind_qf
+pub __divti3-returns : __divti3-returns-goal
+unfolding signed_quotient
+__divti3-returns known = grind (signed, known.divrem-quotient.ensures.value, div-add-mod, lt-div-mul-add)
+pub __modti3-returns : __modti3-returns-goal
+unfolding signed_remainder
+__modti3-returns known = grind (signed, known.divrem-rest.ensures.value, div-add-mod, lt-div-mul-add)

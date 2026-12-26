@@ -8,7 +8,7 @@ use super::tools::{self, LIMIT, run};
 use super::{Crate, caller, cases, foreign, lines};
 use mir2llvm::library::{self, Built, Library};
 use mir2llvm::system::{self, Part};
-use mir2llvm::{Facts, Options, Request, Target, WIDE, WINDOWS};
+use mir2llvm::{Facts, Options, Request, Target, WINDOWS};
 use rattle_ir::proof;
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -254,12 +254,20 @@ impl Programs {
     /// What asks of the runtime all that MIR does.
     fn runtime(&mut self, root: &Path) -> Result<()> {
         let source = root.join("mir2llvm/tests/programs/runtime.c");
+        let options = self.options(1);
+        let wide = tools::save(
+            self.work.join("runtime-wide.ll"),
+            &mir2llvm::wide(&options)?.text,
+        )?;
+        let wide = tools::object(&wide, 1, &options)?;
         let mut inputs = vec![self.c(&source, &["-O1"])?];
+        inputs.push(wide.clone());
         inputs.extend(self.counted(root, "counted_runtime", mir2llvm::RUNTIME)?);
         self.link("runtime".into(), &inputs)?;
         if self.target.is_apple() {
             let older = format!("#define MIR2LLVM_OLD_APPLE 1\n{}", mir2llvm::RUNTIME);
             inputs.truncate(1);
+            inputs.push(wide);
             inputs.extend(self.counted(root, "older", &older)?);
             self.link("runtime-older".into(), &inputs)?;
         }
@@ -410,10 +418,11 @@ impl Programs {
             "int main(void) {{\n{main}  return failures == 0 ? 0 : 3;\n}}"
         );
         let programs = format!("-I{}", root.join("mir2llvm/tests/programs").display());
+        let wide = tools::save(self.work.join("wide.ll"), &mir2llvm::wide(&options)?.text)?;
         let mut inputs = vec![
             self.text("cases", &text, &["-O1", &programs])?,
             tools::object(&module, level, &options)?,
-            self.text("wide", WIDE, &["-O2", "-DLLVM_CALLS="])?,
+            tools::object(&wide, level, &options)?,
         ];
         inputs.extend(self.counted(root, "counted_runtime", mir2llvm::RUNTIME)?);
         self.link(format!("{}-O{level}", subject.name), &inputs)

@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.mir2llvm_wide.crate.given use divrem-given
+from Rattle.mir2llvm_wide.specs use loop
+abbrev pub divrem {𝓁} : divrem-given {𝓁, _}
+divrem = record {
+  loop-at = λ now. loop now.args.of now.by now.input now.divisor now.quotient now.rest now.at;
+  loop-at-measure = λ now. now.at;
+}

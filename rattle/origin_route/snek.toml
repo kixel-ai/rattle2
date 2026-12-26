@@ -1,4 +1,4 @@
-deps = ["kio", "paths", "kixel_net", "kixel_route"]
+deps = ["paths", "kixel_net", "kixel_route"]
 
 # What it is a port of.
 [oracle.files."moq.origin"]

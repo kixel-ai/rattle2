@@ -1,1 +1,1 @@
-deps = ["moq_mux_core", "mux_cut", "mux_timing", "mux_write", "rangemap"]
+deps = ["moq_mux_core", "mux_cut", "mux_timing", "mux_write"]

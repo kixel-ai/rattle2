@@ -5,12 +5,10 @@ deps = [
   "mux_cut",
   "mux_init",
   "mux_order",
-  "mux_scale",
   "mux_sets",
   "mux_size",
   "mux_timing",
   "mux_write",
-  "rangemap",
 ]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.

@@ -1,1 +1,35 @@
 deps = ["kuic_tokens"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "fallible_collections::cases::deque_cases",
+  "fallible_collections::cases::map_cases",
+  "fallible_collections::cases::number_cases",
+  "fallible_collections::exported::impl-ByteDeque::capacity",
+  "fallible_collections::exported::impl-ByteDeque::front",
+  "fallible_collections::exported::impl-ByteDeque::is_empty",
+  "fallible_collections::exported::impl-ByteDeque::len",
+  "fallible_collections::exported::impl-ByteDeque::new",
+  "fallible_collections::exported::impl-ByteDeque::pop_back",
+  "fallible_collections::exported::impl-ByteDeque::pop_front",
+  "fallible_collections::exported::impl-ByteDeque::try_push_back",
+  "fallible_collections::exported::impl-ByteDeque::try_push_front",
+  "fallible_collections::exported::impl-ByteDeque::try_reserve",
+  "fallible_collections::exported::impl-ByteMap::get",
+  "fallible_collections::exported::impl-ByteMap::get_mut",
+  "fallible_collections::exported::impl-ByteMap::is_empty",
+  "fallible_collections::exported::impl-ByteMap::len",
+  "fallible_collections::exported::impl-ByteMap::new",
+  "fallible_collections::exported::impl-ByteMap::remove",
+  "fallible_collections::exported::impl-ByteMap::try_insert",
+  "fallible_collections::exported::impl-ByteMap::try_reserve",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "fallible_collections::cases::deque_cases",
+  "fallible_collections::cases::map_cases",
+  "fallible_collections::cases::number_cases",
+]

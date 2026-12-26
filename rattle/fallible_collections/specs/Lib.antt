@@ -10,3 +10,4 @@ pub from Rattle.alloc.specs.Vec use All
 pub from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
 pub from Rattle.core.specs.Unsafe.Slot use AreFull, contents, filled, get_elem?, set, vacant
 pub use Rattle.std.specs.Collections.Ring as ring
+pub from Rattle.core.specs.Numbers.Bits use little_endian

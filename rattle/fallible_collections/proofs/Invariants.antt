@@ -1,9 +1,10 @@
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, ⊤
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌%◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Unsafe.Slot.Owning use decode
-from Rattle.fallible_collections.crate.given {𝓁} use deque-FallibleDeque-is_parametric-goal, deque-empty-given, map-close-given, map-empty-given, map-free_cells-given, map-grown-given, map-search-given
+from Rattle.fallible_collections.crate.given {𝓁} use
+    cases-deque_cases-given, cases-fold_all-given, cases-map_cases-given, cases-number_cases-given, deque-FallibleDeque-is_parametric-goal, deque-empty-given, map-close-given, map-empty-given, map-free_cells-given, map-grown-given, map-search-given
 from Rattle.fallible_collections.crate.proofs.Cells use AreTaken
 from Rattle.fallible_collections.crate.proofs.Growing use IsGrowing
 from Rattle.fallible_collections.crate.proofs.Probes use IsPast, IsShifting
@@ -108,3 +109,16 @@ map-grown g = record {
   entries = λ now. IsGrowing g.K-MapKey.bytes now.seeds now.args.slots.old now.needed now.len now.slots.old now.made now.at;
   entries-measure = λ now. length now.slots - now.at;
 }
+
+-- The cases only have to end, and never to panic.
+abbrev pub cases-fold_all : cases-fold_all-given
+cases-fold_all = record { bytes = λ _. ⊤ }
+
+abbrev pub cases-deque_cases : cases-deque_cases-given
+cases-deque_cases = record { steps = λ _. ⊤; left = λ _. ⊤ }
+
+abbrev pub cases-map_cases : cases-map_cases-given
+cases-map_cases = record { steps = λ _. ⊤; turned = λ _. ⊤; keys = λ _. ⊤ }
+
+abbrev pub cases-number_cases : cases-number_cases-given
+cases-number_cases = record { steps = λ _. ⊤ }

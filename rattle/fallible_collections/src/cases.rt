@@ -1,0 +1,108 @@
+//! What Rattle's interpreter and the translation both run, to compare them and Rust's own collections. Each byte of a
+//! case is a step, and what a step takes is in the bytes after it.
+
+use crate::exported::{ByteDeque, ByteMap};
+use crate::map::{FallibleMap, SeededState};
+
+fn fold(hash: u64, word: u64) -> u64 {
+    (hash ^ word).wrapping_mul(0x100000001b3)
+}
+
+/// What is absent differs from all that a step gives.
+fn fold_all(hash: u64, found: Option<&[u8]>) -> u64 {
+    let Some(bytes) = found else { return fold(hash, 1 << 32) };
+    let mut hash = fold(hash, bytes.len() as u64);
+    'bytes: for it in bytes.iter() {
+        hash = fold(hash, *it as u64);
+    }
+    hash
+}
+
+/// The front of the bytes, or nothing if there is no memory.
+fn copy(bytes: &[u8], len: usize) -> Vec<u8> {
+    let mut all = Vec::new();
+    let _ = all.try_extend_from_slice(bytes.split_at(len.min(bytes.len())).0);
+    all
+}
+
+/// Each step on a deque, and its length after it.
+pub fn deque_cases(bytes: &[u8]) -> u64 {
+    let mut deque = ByteDeque::new();
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut rest = bytes;
+    'steps: for it in bytes.iter() {
+        rest = rest.split_at(rest.len().min(1)).1;
+        let number = (*it / 8) as usize;
+        hash = match *it % 8 {
+            0 | 1 => fold(hash, deque.try_push_back(copy(rest, number)).is_ok() as u64),
+            2 | 3 => fold(hash, deque.try_push_front(copy(rest, number)).is_ok() as u64),
+            4 => fold_all(hash, deque.pop_front().as_deref()),
+            5 => fold_all(hash, deque.pop_back().as_deref()),
+            6 => fold_all(hash, deque.front()),
+            _ => fold(hash, deque.try_reserve(number) as u64),
+        };
+        hash = fold(hash, deque.len() as u64);
+    }
+    'left: for _ in bytes.iter() {
+        hash = fold_all(hash, deque.pop_front().as_deref());
+    }
+    hash
+}
+
+/// Each step on a map, and its length after it. There are 32 keys, of up to 3 bytes.
+pub fn map_cases(bytes: &[u8]) -> u64 {
+    let mut map = ByteMap::new(0x0706050403020100, 0x0f0e0d0c0b0a0908);
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut rest = bytes;
+    'steps: for it in bytes.iter() {
+        rest = rest.split_at(rest.len().min(1)).1;
+        let number = *it / 8;
+        let name = [number; 3];
+        let key = name.split_at((number % 4) as usize).0;
+        hash = match *it % 8 {
+            0 | 1 | 2 => match map.try_insert(copy(key, 3), copy(rest, number as usize)) {
+                Ok(had) => fold_all(hash, had.as_deref()),
+                Err(_) => fold(hash, 2 << 32),
+            },
+            3 | 4 => fold_all(hash, map.remove(key).as_deref()),
+            5 => {
+                if let Some(value) = map.get_mut(key) {
+                    'turned: for byte in value.iter_mut() {
+                        *byte ^= number;
+                    }
+                }
+                hash
+            }
+            6 => fold_all(hash, map.get(key)),
+            _ => fold(hash, map.try_reserve(number as usize) as u64),
+        };
+        hash = fold(hash, map.len() as u64);
+    }
+    'keys: for number in 0..32u8 {
+        let name = [number; 3];
+        hash = fold_all(hash, map.get(name.split_at((number % 4) as usize).0));
+    }
+    hash
+}
+
+/// The same with numbers for keys and values, which `[u8; 8]` finds too.
+pub fn number_cases(bytes: &[u8]) -> u64 {
+    let mut map: FallibleMap<u64, u64> = FallibleMap::new(SeededState { key0: 1, key1: 2 });
+    let mut hash: u64 = 0xcbf29ce484222325;
+    'steps: for it in bytes.iter() {
+        let number = (*it / 4) as u64;
+        let answer = match *it % 4 {
+            0 | 1 => match map.try_insert(number, hash % 1000) {
+                Ok(had) => had.unwrap_or(1 << 32),
+                Err(_) => 2 << 32,
+            },
+            2 => map.remove(&number).unwrap_or(1 << 32),
+            _ => match map.get(&number.to_le_bytes()) {
+                Some(value) => *value,
+                None => 1 << 32,
+            },
+        };
+        hash = fold(fold(hash, answer), map.len() as u64);
+    }
+    hash
+}

@@ -8,10 +8,8 @@ use std::marker::Model;
 use std::mem;
 use std::slot::{Slots, values, values_mut};
 
+use crate::key::{MapKey, ROOM};
 use crate::round::{home, round_up, wrap};
-
-/// The most bytes that a key may write to give its name.
-pub const ROOM: usize = 32;
 
 /// The key of a table's hash. It has to be random, and mustn't leave the process, or a peer can choose keys that collide.
 #[derive(Clone, Copy)]
@@ -27,15 +25,6 @@ impl SeededState {
     {
         siphash24((self.key0, self.key1), name)
     }
-}
-
-/// Two keys are the same if their bytes are, whatever their types. So a `Vec<u8>` is found by a `&[u8]`.
-pub trait MapKey {
-    ghost bytes: { Self → List ℕ };
-
-    /// It may write the bytes to `room` if it has them nowhere.
-    fn bytes<'a>(&'a self, room: &'a mut [u8; ROOM]) -> &'a [u8]
-        ensures { result.now ≡ Self-MapKey.bytes self.now };
 }
 
 pub struct Entry<K, V> {

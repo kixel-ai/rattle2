@@ -628,3 +628,9 @@ map-grown-returns-clause-grows g known made is =
       (grind only (known.entries-test.is, known.capacity.ensures.value)) in
     let same_made : known.entries.made ≡ made = grind only is in
     subst (λ m. IsMap bytes seeds m known.args.len × (known.args.needed < length m) × AreMoved (contents known.args.slots.old) (contents m)) same_made (all.1, all.2, all.3)
+
+pub map-make_room-returns-clause-same {𝓁} : needs.map-make_room-returns-clause-same-goal {𝓁}
+map-make_room-returns-clause-same g known =
+    let slots = known.in_ok-slots.field-0 in
+    let (_, _, moved) = known.grown-slots.ensures.grows slots known.in_ok-slots.is in
+    subst (λ s. AreMoved (contents known.args.slots.old) (contents s)) (sym known.end-slots) moved

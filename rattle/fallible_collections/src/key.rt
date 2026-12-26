@@ -1,0 +1,63 @@
+//! What a map's keys are to it: their bytes.
+
+/// The most bytes that a key may write to `room`.
+pub const ROOM: usize = 32;
+
+/// Two keys are the same if their bytes are, whatever their types, so a `Vec<u8>` is found by a `&[u8]`.
+///
+/// One map mustn't mix keys whose bytes say different things. A `u32` and a `[u8; 4]` can be the same key.
+pub trait MapKey {
+    ghost bytes: { Self → List ℕ };
+
+    /// It may write the bytes to `room` if it has them nowhere.
+    fn bytes<'a>(&'a self, room: &'a mut [u8; ROOM]) -> &'a [u8]
+        ensures { result.now ≡ Self-MapKey.bytes self.now };
+}
+
+macro_rules! number_keys {
+    ($($number:ty, $size:literal;)*) => {$(
+        impl MapKey for $number {
+            ghost bytes = { λ number. specs.little_endian $size number };
+
+            #[inline]
+            fn bytes<'a>(&'a self, room: &'a mut [u8; ROOM]) -> &'a [u8] {
+                let start = &mut room[..$size];
+                start.copy_from_slice(&self.to_le_bytes());
+                start
+            }
+        }
+    )*};
+}
+
+number_keys! {
+    u32, 4;
+    u64, 8;
+    u128, 16;
+}
+
+impl<const N: usize> MapKey for [u8; N] {
+    ghost bytes = { λ all. all };
+
+    #[inline]
+    fn bytes<'a>(&'a self, _room: &'a mut [u8; ROOM]) -> &'a [u8] {
+        self
+    }
+}
+
+impl MapKey for Vec<u8> {
+    ghost bytes = { λ all. all };
+
+    #[inline]
+    fn bytes<'a>(&'a self, _room: &'a mut [u8; ROOM]) -> &'a [u8] {
+        self
+    }
+}
+
+impl MapKey for &[u8] {
+    ghost bytes = { λ all. all.now };
+
+    #[inline]
+    fn bytes<'a>(&'a self, _room: &'a mut [u8; ROOM]) -> &'a [u8] {
+        self
+    }
+}

@@ -1,0 +1,105 @@
+//! The two collections at concrete types, since Rust can't name a generic type of ours.
+
+use crate::deque::FallibleDeque;
+use crate::map::{FallibleMap, SeededState};
+
+/// A [`FallibleDeque`] of byte strings.
+#[derive(Drop)]
+pub struct ByteDeque {
+    items: FallibleDeque<Vec<u8>>,
+}
+
+impl ByteDeque {
+    pub fn new() -> ByteDeque {
+        ByteDeque { items: FallibleDeque::new() }
+    }
+
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.items.capacity()
+    }
+
+    pub fn front(&self) -> Option<&[u8]> {
+        match self.items.front() {
+            Some(first) => Some(first),
+            None => None,
+        }
+    }
+
+    /// Whether there is memory for so many more.
+    pub fn try_reserve(&mut self, additional: usize) -> bool {
+        self.items.try_reserve(additional).is_ok()
+    }
+
+    pub fn try_push_back(&mut self, item: Vec<u8>) -> Result<(), Vec<u8>> {
+        self.items.try_push_back(item)
+    }
+
+    pub fn try_push_front(&mut self, item: Vec<u8>) -> Result<(), Vec<u8>> {
+        self.items.try_push_front(item)
+    }
+
+    pub fn pop_front(&mut self) -> Option<Vec<u8>> {
+        self.items.pop_front()
+    }
+
+    pub fn pop_back(&mut self) -> Option<Vec<u8>> {
+        self.items.pop_back()
+    }
+}
+
+/// A [`FallibleMap`] of byte strings.
+#[derive(Drop)]
+pub struct ByteMap {
+    entries: FallibleMap<Vec<u8>, Vec<u8>>,
+}
+
+impl ByteMap {
+    /// The two halves of the hash's key have to be random and secret.
+    pub fn new(key0: u64, key1: u64) -> ByteMap {
+        ByteMap { entries: FallibleMap::new(SeededState { key0, key1 }) }
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn get(&self, key: &[u8]) -> Option<&[u8]> {
+        match self.entries.get(&key) {
+            Some(value) => Some(value),
+            None => None,
+        }
+    }
+
+    pub fn get_mut(&mut self, key: &[u8]) -> Option<&mut [u8]> {
+        match self.entries.get_mut(&key) {
+            Some(value) => Some(value),
+            None => None,
+        }
+    }
+
+    /// Whether there is memory for so many more.
+    pub fn try_reserve(&mut self, additional: usize) -> bool {
+        self.entries.try_reserve(additional).is_ok()
+    }
+
+    /// The value that the key had, or both back if there is no memory.
+    pub fn try_insert(&mut self, key: Vec<u8>, value: Vec<u8>) -> Result<Option<Vec<u8>>, (Vec<u8>, Vec<u8>)> {
+        self.entries.try_insert(key, value)
+    }
+
+    pub fn remove(&mut self, key: &[u8]) -> Option<Vec<u8>> {
+        self.entries.remove(&key)
+    }
+}

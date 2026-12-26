@@ -7,7 +7,6 @@ publish.workspace = true
 [dependencies]
 moq_json = { path = "../generated/moq_json" }
 serde = { workspace = true }
-serde_json = { version = "1", features = ["float_roundtrip"] }
-
+serde_json = { workspace = true }
 [lints]
 workspace = true

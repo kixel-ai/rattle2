@@ -15,9 +15,17 @@
     rust2 = {
       url = "github:kixel-ai/rust2/23b1338a7c8dbd3648b9ee6bea9a92f4d5d10273";
       inputs.quest.follows = "quest";
+      inputs.flake-utils.follows = "quest/flake-utils";
+      inputs.rust-overlay.follows = "quest/rust-overlay";
+      inputs.swole.follows = "swole";
     };
-    # The release of the `swole` that wait/Cargo.toml has, which has to match. It keeps its own nixpkgs, for Valgrind.
-    swole.url = "github:kixel-ai/swole/59ad9a247c05bc5c10a766123898c0309d977a58";
+    # The release of the `swole` that root Cargo.toml has, which has to match. Its Valgrind assertion follows quest/nixpkgs.
+    swole = {
+      url = "github:kixel-ai/swole/59ad9a247c05bc5c10a766123898c0309d977a58";
+      inputs.quest.follows = "quest";
+      inputs.flake-utils.follows = "quest/flake-utils";
+      inputs.rust-overlay.follows = "quest/rust-overlay";
+    };
   };
 
   outputs =

@@ -9,7 +9,7 @@ kio = { workspace = true }
 moq_priority = { path = "../generated/moq_priority" }
 
 # `kio` needs a source of random numbers, which this target has only from JavaScript.
-[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 getrandom = { workspace = true, features = ["wasm_js"] }
 
 [lints]

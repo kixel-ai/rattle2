@@ -1,7 +1,7 @@
 //! What `snek test` starts, all of which ends with it.
 
+use crate::unix::{Signal, kill_process_group};
 use anyhow::{Context, Result, anyhow, ensure};
-use rustix::process::{Pid, Resource, Rlimit, Signal, kill_process_group, setrlimit};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
@@ -109,11 +109,7 @@ pub fn which(environment: &Environment, name: &str) -> Option<PathBuf> {
 
 /// Some tests abort on purpose, and QEMU would leave a core file of that.
 pub fn leave_no_cores() -> Result<()> {
-    let none = Rlimit {
-        current: Some(0),
-        maximum: Some(0),
-    };
-    setrlimit(Resource::Core, none).context("can't turn off core files")
+    crate::unix::leave_no_cores().context("can't turn off core files")
 }
 
 impl Processes {
@@ -161,10 +157,8 @@ impl Processes {
         let mut running = self.running();
         running.is_stopping = true;
         for (group, signal) in &running.groups {
-            if let Some(group) = Pid::from_raw(*group) {
-                // One that already ended is no error.
-                let _ = kill_process_group(group, *signal);
-            }
+            // One that already ended is no error.
+            let _ = kill_process_group(*group, *signal);
         }
         while !running.groups.is_empty() {
             running = self

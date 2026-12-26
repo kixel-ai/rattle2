@@ -18,7 +18,7 @@ mir2rs = { workspace = true }
 
 [dev-dependencies]
 record = { workspace = true }
-swole = "=0.2.0"
+swole = { workspace = true }
 wire_simd = { path = ".", features = ["sets"] }
 
 [[bench]]

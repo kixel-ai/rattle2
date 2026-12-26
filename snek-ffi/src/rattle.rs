@@ -518,7 +518,9 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
                 }
                 Own::AsRef if object.form.is_sliced() => {
                     let (lend, wrap) = match object.form {
-                        Form::String => ("lend_whole_text(&c_self.handle, |it| it.as_str())", "lent"),
+                        Form::String => {
+                            ("lend_whole_text(&c_self.handle, |it| it.as_str())", "lent")
+                        }
                         _ => ("lend_whole(&c_self.handle, |it| it.as_slice())", "lent"),
                     };
                     let none = match object.form {

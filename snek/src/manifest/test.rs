@@ -113,20 +113,15 @@ fn a_library_for_c_is_kept_beside_the_packages() {
 }
 
 #[test]
-fn a_library_for_javascript_is_kept_too() {
-    let js = "[js]\nexports = { \"b::f\" = \"f\" }\ncalls = \"b::calls\"\n\
-              [js.vec]\nany = [\"b::push\"]\ncopy = [\"b::get\"]\nother = [\"b::at\"]\ncopied = [\"u8\"]\nmoved = [\"b::T\"]";
-    let both = "[rs]\nexports = []\n[js]\nrefused = [\"d::f\"]";
-    let manifest = of(&[("b", js), ("d", both)]).unwrap();
+fn a_program_just_for_wasmgc_is_kept_too() {
+    let js = "[js]\nexports = { \"b::f\" = \"f\" }\ncalls = \"b::calls\"";
+    let manifest = of(&[("b", js), ("d", "[rs]\nexports = []")]).unwrap();
     let kept: Vec<_> = manifest.kept().collect();
     assert_eq!(kept, [("d", "d"), ("b", "b")]);
     assert_eq!(manifest.programs().count(), 1);
-    let it = manifest.js("b").unwrap();
-    assert_eq!(it.functions(), ["b::f", "b::push", "b::get", "b::at"]);
-    assert_eq!(
-        (&*it.vec.copied, &*it.vec.moved),
-        (&["u8".to_owned()][..], &["b::T".to_owned()][..])
-    );
+    let it = manifest.wanted("b").unwrap();
+    assert_eq!(it.exports, ["b::f"]);
+    assert_eq!(it.calls.as_deref(), Some("b::calls"));
     for more in [
         "[rs]\nexports = []",
         "[c]\nexports = {}",
@@ -363,7 +358,7 @@ fn an_oracle_that_makes_no_sense_is_refused() {
         &(HARNESS.to_owned() + "checkout = \"moq.wire\"\nported = [\"moq.wire\"]"),
     ] {
         let error = refused(text);
-        assert!(error.starts_with("the [oracle] of rattle/a"), "{error}");
+        assert!(error.starts_with("the [oracle] of `a`"), "{error}");
     }
     assert!(refused(&(HARNESS.to_owned() + "checkout = \"moq.no\"")).contains("moq.no"));
     assert!(refused(&port("../a.rs", "")).contains("../a.rs"));
@@ -461,7 +456,7 @@ fn a_crate_of_another_repository_is_none_of_ours() {
     };
     let resolve = |all: Vec<_>| {
         let manifest = Manifest::new(root(), ours()).unwrap();
-        manifest.resolve(all.into_iter().collect())
+        manifest.resolve(all.into_iter().collect(), Vec::new())
     };
     let whole = resolve([outside("rbsp", &["bits"]), outside("bits", &[])].into()).unwrap();
     assert_eq!(

@@ -13,7 +13,7 @@ pub struct Span {
     placed: Placed,
     /// It has its answer. Before that it takes no group.
     is_answered: bool,
-    /// Its first group, once it is answered.
+    /// Its first group, or the first key that it has to hear of, once it is answered.
     low: u64,
     /// How long it wants a group once there is a later one.
     limit: Limit,
@@ -87,7 +87,7 @@ impl Span {
         self.limit
     }
 
-    /// It was answered with this first group, or with none.
+    /// It was answered, and something has to be said of each group from this one on, or of none.
     pub fn answer(&mut self, start: Option<u64>)
         requires { self.old.is_answered ≡ false }
         ensures { (self.new.id ≡ self.old.id) × (self.new.is_answered ≡ true) × (self.new.placed.end ≡ self.old.placed.end) }

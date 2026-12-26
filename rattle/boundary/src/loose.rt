@@ -1,0 +1,22 @@
+//! What `mirtext` says of a type in dialect Rust, whose traits of these names have no laws.
+
+#![dialect(Rust)]
+
+use std::hash::{Hash, Hasher};
+
+/// Its own hash leaves the number out.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Loose {
+    pub number: u32,
+}
+
+impl Hash for Loose {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u8(0);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Derived {
+    pub number: u32,
+}

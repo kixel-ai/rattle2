@@ -1,5 +1,4 @@
-//! Loads, stores, and lanes in another order. LLVM makes shuffles of the arrays that these go by, for which `mir2js` has
-//! no translation.
+//! Loads, stores, and lanes in another order. LLVM turns the arrays of lanes into shuffles.
 
 use core::slice::{chunk_at_mut, copy_chunk_at};
 use std::simd::{LaneCount, Simd, SupportedLaneCount, prelude::*};

@@ -1,5 +1,12 @@
 # Written by `snek ffi`. Do not edit.
-deps = ["boundary", "boundary_raw", "ffi_runtime", "history", "parcel"]
+deps = [
+  "boundary",
+  "boundary_raw",
+  "ffi_free",
+  "ffi_runtime",
+  "history",
+  "parcel",
+]
 
 [c]
 handles = ["ffi_runtime::call::Held", "ffi_runtime::node::Node"]

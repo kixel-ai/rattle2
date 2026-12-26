@@ -18,7 +18,7 @@ pub unsafe fn boundary_Noisy_free(c_self: Option<boundary_Noisy>)
 {
     let Some(c_self) = c_self else { return };
     let boundary_Noisy { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn boundary_Noisy_amount(c_self: &mut boundary_Noisy_ref, c_status: Option<&mut i32>) -> u64

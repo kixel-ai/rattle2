@@ -18,7 +18,7 @@ pub unsafe fn boundary_Counter_free(c_self: Option<boundary_Counter>)
 {
     let Some(c_self) = c_self else { return };
     let boundary_Counter { handle } = c_self;
-    match call::free(handle) { None => {}, Some(it) => { let _ = it.into_inner(); } }
+    ffi_free::free_alone(handle);
 }
 
 pub unsafe fn boundary_Counter_add(c_self: &mut boundary_Counter_ref, c_amount: u32, c_status: Option<&mut i32>) -> u32

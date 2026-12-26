@@ -249,6 +249,14 @@ impl<'a> Releases<'a> {
         }
     }
 
+    /// Falls back to another checkout's `mir_url` when reading a pre-cutover commit's manifest.
+    pub fn or_base(mut self, fallback: Option<&'a str>) -> Self {
+        if self.base.is_none() {
+            self.base = fallback.map(|url| url.trim_end_matches('/'));
+        }
+        self
+    }
+
     fn url(&self, key: &str) -> Result<String> {
         let base = self.base.context("mir_url must be set in snek.toml")?;
         Ok(format!("{base}/{key}"))

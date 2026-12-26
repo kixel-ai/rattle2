@@ -174,8 +174,75 @@ fn put_with(
 #[cfg(test)]
 mod test {
     use super::*;
+    use snek::Digest;
+    use std::collections::BTreeMap;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
+        let mut block = [0u8; 64];
+        if key.len() > 64 {
+            block[..32].copy_from_slice(Digest::of(key).as_bytes());
+        } else {
+            block[..key.len()].copy_from_slice(key);
+        }
+        let mut ipad = [0x36u8; 64];
+        let mut opad = [0x5cu8; 64];
+        for i in 0..64 {
+            ipad[i] ^= block[i];
+            opad[i] ^= block[i];
+        }
+        let inner = Digest::of(&[&ipad[..], msg].concat());
+        Digest::of(&[&opad[..], inner.as_bytes()].concat())
+            .as_bytes()
+            .try_into()
+            .unwrap()
+    }
+
+    fn verify_sigv4(head: &str, expected_sha: &str, access: &str, secret: &str) {
+        let mut lines = head.split("\r\n");
+        let request_line = lines.next().unwrap();
+        let parts: Vec<_> = request_line.split_whitespace().collect();
+        assert_eq!(parts[0], "PUT", "{request_line}");
+        let path = parts[1];
+        assert_eq!(path, "/bucket/obj.rpkg.zst");
+
+        let mut headers = BTreeMap::new();
+        for line in lines {
+            if let Some((k, v)) = line.split_once(':') {
+                headers.insert(k.to_ascii_lowercase(), v.trim().to_owned());
+            }
+        }
+        assert_eq!(headers["if-none-match"], "*");
+        assert_eq!(headers["x-amz-content-sha256"], expected_sha);
+        assert!(headers["user-agent"].starts_with("snek/"));
+
+        let stamp = &headers["x-amz-date"];
+        let scope = format!("{}/auto/s3/aws4_request", &stamp[..8]);
+        let auth = &headers["authorization"];
+        let prefix = format!("AWS4-HMAC-SHA256 Credential={access}/{scope}, SignedHeaders=");
+        let rest = auth.strip_prefix(&prefix).expect(auth);
+        let (signed_headers, signature) = rest.split_once(", Signature=").expect(auth);
+        let canonical_headers: String = signed_headers
+            .split(';')
+            .map(|name| format!("{name}:{}\n", headers[name]))
+            .collect();
+        let canonical =
+            format!("PUT\n{path}\n\n{canonical_headers}\n{signed_headers}\n{expected_sha}");
+        let string_to_sign = format!(
+            "AWS4-HMAC-SHA256\n{stamp}\n{scope}\n{}",
+            Digest::of(canonical.as_bytes())
+        );
+        let mut key = format!("AWS4{secret}").into_bytes();
+        for field in scope.split('/') {
+            key = hmac_sha256(&key, field.as_bytes()).to_vec();
+        }
+        let expected_sig = hmac_sha256(&key, string_to_sign.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        assert_eq!(signature, expected_sig);
+    }
 
     #[test]
     fn r2_put_signs_requests_and_handles_create_only_and_errors() {
@@ -197,19 +264,9 @@ mod test {
                     head.extend(byte);
                 }
                 let text = String::from_utf8(head).unwrap();
-                let lower = text.to_ascii_lowercase();
-                assert!(text.starts_with("PUT /bucket/obj.rpkg.zst "), "{text}");
-                assert!(lower.contains("if-none-match: *"), "{text}");
-                assert!(
-                    lower.contains(&format!("x-amz-content-sha256: {expected_sha}")),
-                    "{text}"
-                );
-                assert!(
-                    text.contains("Authorization: AWS4-HMAC-SHA256 Credential=testid/"),
-                    "{text}"
-                );
-                assert!(lower.contains("user-agent: snek/"), "{text}");
-                let len: usize = lower
+                verify_sigv4(&text, &expected_sha, "testid", "testsecret");
+                let len: usize = text
+                    .to_ascii_lowercase()
                     .lines()
                     .find_map(|l| l.strip_prefix("content-length:"))
                     .unwrap()

@@ -215,7 +215,7 @@ impl Repo {
             commit: rattle.commit.clone(),
             compiler: rattle.compiler,
             stdlib_hash: stdlib.sha256.to_string(),
-            mir_url: root.stdlib_mir_url().map(str::to_owned),
+            mir_url: root.mir_url.clone(),
             stdlib: stdlib_folder,
             checkout: cache.join("src"),
             shell: shell
@@ -241,26 +241,14 @@ impl Repo {
         if !own.contains_key("rattle") {
             let mut ours: toml::Table = toml::from_str(bundle::text("snek.toml")?)?;
             let repository = ours.remove("repository").context("ours has one")?;
-            let mir_url = ours.remove("mir_url");
             let mut rattle = ours.remove("rattle").context("ours has one")?;
             let stdlib = rattle.get_mut("stdlib").and_then(toml::Value::as_table_mut);
             let stdlib = stdlib.context("ours has one")?;
             stdlib.entry("repository").or_insert(repository);
-            if let Some(url) = mir_url {
-                stdlib.entry("mir_url").or_insert(url);
-            }
             own.insert("rattle".to_owned(), rattle);
         }
         if let Some(url) = own.get("mir_url").and_then(toml::Value::as_str) {
             crate::http::base(url).context("invalid mir_url in snek.toml")?;
-        }
-        if let Some(url) = own
-            .get("rattle")
-            .and_then(|it| it.get("stdlib"))
-            .and_then(|it| it.get("mir_url"))
-            .and_then(toml::Value::as_str)
-        {
-            crate::http::base(url).context("invalid rattle.stdlib.mir_url in snek.toml")?;
         }
         let read = own.try_into();
         read.map_err(|it: toml::de::Error| anyhow!("{}: {it}", file.display()))

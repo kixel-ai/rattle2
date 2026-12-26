@@ -44,7 +44,7 @@ fn public_fetch_verifies_and_uses_user_agent_then_cache_is_offline() {
         stream.write_all(&packed).unwrap();
     });
     let base = format!("http://{address}");
-    let releases = Releases { base: Some(&base) };
+    let releases = Releases { base: None }.or_base(Some(&base));
     let wanted = Named::from([("p".to_owned(), digest)]);
     assert_eq!(releases.fetch(&wanted, &mirs).unwrap(), ["p"]);
     worker.join().unwrap();

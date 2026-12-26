@@ -30,7 +30,7 @@ impl<U: 'static> Packed<U> {
     #[inline]
     #[total]
     fn new(lent: Ref<U>) -> Packed<U>
-        ensures { result.part ≡ Some lent.part }
+        ensures { (result.part ≡ Some lent.part) × (result.lend ≡ lent.lend) }
     {
         let Ref { lend, part } = lent;
         Packed { part: MaybeUninit::new(part), lend }
@@ -39,7 +39,7 @@ impl<U: 'static> Packed<U> {
     #[inline]
     #[total]
     fn open(self) -> Ref<U>
-        ensures { self.part ≡ Some result.part }
+        ensures { (self.part ≡ Some result.part) × (result.lend ≡ self.lend) }
     {
         let Packed { part, lend } = self;
         Ref { lend, part: unsafe { part.assume_init() } }
@@ -89,7 +89,7 @@ impl<U: 'static> Borrow<U> {
     #[inline]
     #[total]
     pub fn new(lent: Ref<U>) -> Borrow<U>
-        ensures { specs.cross.leads_to result ≡ Some lent.part.value }
+        ensures { (specs.cross.leads_to result ≡ Some lent.part.value) × (specs.cross.lender result ≡ Some lent.lend) }
     {
         Borrow::Lent(Packed::new(lent))
     }
@@ -198,6 +198,7 @@ impl<U: 'static> Reading<U> {
     #[inline]
     #[partial]
     pub fn lend<V: Sync + 'static, F: FnOnce(&[U]) -> &[V] + Unconditional>(self, part: F) -> (Reading<U>, Borrow<V>)
+        ensures source { specs.cross.lender result.1 ≡ specs.cross.using self }
         ensures same { result.0 ≡ self }
         ensures {
             (items : _) × (specs.cross.leads_to result.1 ≡ Some items)

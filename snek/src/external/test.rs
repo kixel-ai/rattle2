@@ -10,10 +10,7 @@ use tempfile::TempDir;
 
 /// Repositories on this host in place of those that a manifest names, and a checkout of ours.
 struct World {
-    // TempDir owns the directory. Use its canonical spelling in Git URLs and
-    // paths so /tmp and /private/tmp compare equally on macOS.
-    _folder: TempDir,
-    temp: PathBuf,
+    folder: TempDir,
 }
 
 const CODECS: &str = "https://example.com/codecs.git";
@@ -21,11 +18,9 @@ const BASE: &str = "https://example.com/base.git";
 
 impl World {
     fn new() -> Self {
-        let folder = TempDir::new().unwrap();
-        let temp = fs::canonicalize(folder.path()).unwrap();
         let it = World {
-            _folder: folder,
-            temp,
+            // Match the physical paths that child processes see through macOS's /tmp symlink.
+            folder: TempDir::new_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap(),
         };
         for name in ["codecs", "base"] {
             let work = it.path(name);
@@ -41,7 +36,7 @@ impl World {
     }
 
     fn path(&self, name: &str) -> PathBuf {
-        self.temp.join(name)
+        self.folder.path().join(name)
     }
 
     /// Commits these files to one of them too, and gives the commit.

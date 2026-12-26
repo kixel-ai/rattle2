@@ -189,6 +189,29 @@ impl Routes {
         Some(name)
     }
 
+    /// The first role before this one in which an owner has a name.
+    fn role_before(&self, id: u64, end: u64) -> Option<u64>
+        ensures { result ≡ specs.role_before end (specs.held_by self.now.owners id) }
+    {
+        let held = self.owners.get(&id)?;
+        for it in held {
+            if it.role < end {
+                return Some(it.role);
+            }
+        }
+        None
+    }
+
+    /// Makes all names lead nowhere that an owner has in the roles before this one.
+    pub fn clear(&mut self, id: u64, end: u64)
+        ensures gone { (role : ℕ) → role < end → specs.first_in role (specs.held_by self.new.owners id) ≡ None }
+        ensures counts { specs.SameKeys self.old.owners self.new.owners }
+    {
+        'roles: while let Some(role) = self.role_before(id, end) {
+            self.retire(id, role);
+        }
+    }
+
     /// Removes an owner. No name leads to it from now on, nor to a later owner by mistake.
     pub fn end(&mut self, id: u64) -> bool
         ensures { result ≡ specs.is_some (specs.owner self.old.owners id) }

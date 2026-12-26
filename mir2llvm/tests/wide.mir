@@ -39,3 +39,14 @@ fn wide::floats(_0: non_null, _1: non_null, _2: non_null, _3: non_null, _4: non_
     store *(_4: f32) = _8
     return 0:u32
 }
+fn wide::rounds(_0: non_null, _1: non_null) -> u32 {
+    let _2: f64
+    let _3: f32
+    _2 = load *(_0: f64)
+    _2 = to_whole.strict.ties_even f64 _2
+    store *(_0: f64) = _2
+    _3 = load *(_1: f32)
+    _3 = to_whole.strict.ties_even f32 _3
+    store *(_1: f32) = _3
+    return 0:u32
+}

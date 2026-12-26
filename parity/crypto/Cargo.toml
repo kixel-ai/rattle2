@@ -10,10 +10,11 @@ publish = false
 [dependencies]
 aws-lc-rs = "1.20"
 base64 = "0.22"
-hex = "0.4"
 rand = "0.10"
-rind = "0.5"
-rind-rustls = "0.23.5"
+rind = { version = "0.5", default-features = false, features = ["ml-dsa"] }
+rind-rustls = { version = "0.23.5", default-features = false, features = [
+  "std",
+] }
 rustls = { version = "0.23.49", default-features = false, features = [
   "aws_lc_rs",
   "std",

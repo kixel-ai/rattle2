@@ -25,7 +25,7 @@ pub unsafe fn rattle2_moq_wire_Message_debug(c_self: &mut rattle2_moq_wire_Messa
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -42,7 +42,7 @@ pub unsafe fn rattle2_moq_wire_Message_which(c_self: &mut rattle2_moq_wire_Messa
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_wire_Message_Kind::Group;
@@ -66,7 +66,7 @@ pub unsafe fn rattle2_moq_wire_Message_get_group(c_self: &mut rattle2_moq_wire_M
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_option_wire_Group::None;
@@ -111,7 +111,7 @@ pub unsafe fn rattle2_moq_wire_Message_get_probe(c_self: &mut rattle2_moq_wire_M
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_option_wire_Probe::None;
@@ -282,7 +282,7 @@ pub unsafe fn rattle2_moq_wire_Message_get_control(c_self: &mut rattle2_moq_wire
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_option_wire_ControlType::None;
@@ -327,7 +327,7 @@ pub unsafe fn rattle2_moq_wire_Message_get_data(c_self: &mut rattle2_moq_wire_Me
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_option_wire_DataType::None;
@@ -561,7 +561,7 @@ pub unsafe fn rattle2_moq_wire_Message_get_session_info(c_self: &mut rattle2_moq
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_option_wire_SessionInfo::None;
@@ -732,7 +732,7 @@ pub unsafe fn rattle2_moq_wire_Message_get_announce_ok(c_self: &mut rattle2_moq_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_option_wire_AnnounceOk::None;
@@ -1155,7 +1155,7 @@ pub unsafe fn rattle2_moq_wire_Message_get_track_info(c_self: &mut rattle2_moq_w
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_option_wire_TrackInfo::None;
@@ -1458,7 +1458,7 @@ pub unsafe fn rattle2_moq_wire_Message_get_datagrams_update(c_self: &mut rattle2
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_option_wire_DatagramsUpdate::None;
@@ -1503,7 +1503,7 @@ pub unsafe fn rattle2_moq_wire_Message_get_datagrams_info(c_self: &mut rattle2_m
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_option_wire_DatagramsInfo::None;
@@ -1793,7 +1793,7 @@ pub unsafe fn rattle2_moq_wire_Message_clone(c_self: &mut rattle2_moq_wire_Messa
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -1810,7 +1810,7 @@ pub unsafe fn rattle2_moq_wire_Message_eq(c_self: &mut rattle2_moq_wire_Message_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -1818,7 +1818,7 @@ pub unsafe fn rattle2_moq_wire_Message_eq(c_self: &mut rattle2_moq_wire_Message_
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -1837,7 +1837,7 @@ pub unsafe fn rattle2_moq_wire_Message_hash(c_self: &mut rattle2_moq_wire_Messag
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

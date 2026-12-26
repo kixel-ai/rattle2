@@ -85,7 +85,7 @@ pub unsafe fn rattle2_moq_auth_Claims_debug(c_self: &mut rattle2_moq_auth_Claims
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -209,7 +209,7 @@ pub unsafe fn rattle2_moq_auth_Claims_clone(c_self: &mut rattle2_moq_auth_Claims
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -226,7 +226,7 @@ pub unsafe fn rattle2_moq_auth_Claims_eq(c_self: &mut rattle2_moq_auth_Claims_re
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -234,7 +234,7 @@ pub unsafe fn rattle2_moq_auth_Claims_eq(c_self: &mut rattle2_moq_auth_Claims_re
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -253,7 +253,7 @@ pub unsafe fn rattle2_moq_auth_Claims_hash(c_self: &mut rattle2_moq_auth_Claims_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

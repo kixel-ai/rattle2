@@ -96,22 +96,16 @@ pub unsafe fn moq_wire_Publish_get_request_id(c_self: &mut moq_wire_Publish_ref,
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.request_id) {
-            Err(why) => { refused(c_status, why); return 0; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return 0; }
-                Ok(it) => it,
-            };
-            let given = own.get().request_id.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
         }
+        Ok(it) => it,
     };
+    let given = own.get().request_id.clone();
+    own.end();
     given
 }
 
@@ -153,22 +147,16 @@ pub unsafe fn moq_wire_Publish_get_track_alias(c_self: &mut moq_wire_Publish_ref
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.track_alias) {
-            Err(why) => { refused(c_status, why); return 0; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return 0; }
-                Ok(it) => it,
-            };
-            let given = own.get().track_alias.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
         }
+        Ok(it) => it,
     };
+    let given = own.get().track_alias.clone();
+    own.end();
     given
 }
 
@@ -176,22 +164,16 @@ pub unsafe fn moq_wire_Publish_get_largest_location(c_self: &mut moq_wire_Publis
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.largest_location) {
-            Err(why) => { refused(c_status, why); return moq_wire_option_Location::None; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return moq_wire_option_Location::None; }
-                Ok(it) => it,
-            };
-            let given = own.get().largest_location.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_Location::None;
         }
+        Ok(it) => it,
     };
+    let given = own.get().largest_location.clone();
+    own.end();
     lower_moq_wire_option_Location(given)
 }
 
@@ -199,22 +181,16 @@ pub unsafe fn moq_wire_Publish_get_forward(c_self: &mut moq_wire_Publish_ref, c_
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.forward) {
-            Err(why) => { refused(c_status, why); return false; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return false; }
-                Ok(it) => it,
-            };
-            let given = own.get().forward.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
         }
+        Ok(it) => it,
     };
+    let given = own.get().forward.clone();
+    own.end();
     given
 }
 
@@ -239,22 +215,16 @@ pub unsafe fn moq_wire_Publish_get_subscriber_priority(c_self: &mut moq_wire_Pub
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.subscriber_priority) {
-            Err(why) => { refused(c_status, why); return moq_wire_option_u8::None; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return moq_wire_option_u8::None; }
-                Ok(it) => it,
-            };
-            let given = own.get().subscriber_priority.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_u8::None;
         }
+        Ok(it) => it,
     };
+    let given = own.get().subscriber_priority.clone();
+    own.end();
     lower_moq_wire_option_u8(given)
 }
 
@@ -262,22 +232,16 @@ pub unsafe fn moq_wire_Publish_get_group_order(c_self: &mut moq_wire_Publish_ref
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.group_order) {
-            Err(why) => { refused(c_status, why); return moq_wire_option_GroupOrder::None; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return moq_wire_option_GroupOrder::None; }
-                Ok(it) => it,
-            };
-            let given = own.get().group_order.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_GroupOrder::None;
         }
+        Ok(it) => it,
     };
+    let given = own.get().group_order.clone();
+    own.end();
     lower_moq_wire_option_GroupOrder(given)
 }
 
@@ -285,22 +249,16 @@ pub unsafe fn moq_wire_Publish_get_filter(c_self: &mut moq_wire_Publish_ref, c_s
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.filter) {
-            Err(why) => { refused(c_status, why); return moq_wire_option_Filter::None; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return moq_wire_option_Filter::None; }
-                Ok(it) => it,
-            };
-            let given = own.get().filter.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_Filter::None;
         }
+        Ok(it) => it,
     };
+    let given = own.get().filter.clone();
+    own.end();
     lower_moq_wire_option_Filter(given)
 }
 
@@ -346,7 +304,7 @@ pub unsafe fn moq_wire_Publish_clone(c_self: &mut moq_wire_Publish_ref, c_status
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -363,7 +321,7 @@ pub unsafe fn moq_wire_Publish_eq(c_self: &mut moq_wire_Publish_ref, c_other: &m
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -371,7 +329,7 @@ pub unsafe fn moq_wire_Publish_eq(c_self: &mut moq_wire_Publish_ref, c_other: &m
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -390,7 +348,7 @@ pub unsafe fn moq_wire_Publish_hash(c_self: &mut moq_wire_Publish_ref, c_status:
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

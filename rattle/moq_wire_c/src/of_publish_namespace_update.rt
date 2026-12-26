@@ -49,22 +49,16 @@ pub unsafe fn moq_wire_PublishNamespaceUpdate_get_request_id(c_self: &mut moq_wi
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.request_id) {
-            Err(why) => { refused(c_status, why); return 0; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return 0; }
-                Ok(it) => it,
-            };
-            let given = own.get().request_id.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
         }
+        Ok(it) => it,
     };
+    let given = own.get().request_id.clone();
+    own.end();
     given
 }
 
@@ -98,22 +92,16 @@ pub unsafe fn moq_wire_PublishNamespaceUpdate_get_cost(c_self: &mut moq_wire_Pub
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.cost) {
-            Err(why) => { refused(c_status, why); return moq_wire_option_u64::None; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return moq_wire_option_u64::None; }
-                Ok(it) => it,
-            };
-            let given = own.get().cost.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_u64::None;
         }
+        Ok(it) => it,
     };
+    let given = own.get().cost.clone();
+    own.end();
     lower_moq_wire_option_u64(given)
 }
 
@@ -171,7 +159,7 @@ pub unsafe fn moq_wire_PublishNamespaceUpdate_clone(c_self: &mut moq_wire_Publis
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -188,7 +176,7 @@ pub unsafe fn moq_wire_PublishNamespaceUpdate_eq(c_self: &mut moq_wire_PublishNa
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -196,7 +184,7 @@ pub unsafe fn moq_wire_PublishNamespaceUpdate_eq(c_self: &mut moq_wire_PublishNa
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -215,7 +203,7 @@ pub unsafe fn moq_wire_PublishNamespaceUpdate_hash(c_self: &mut moq_wire_Publish
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

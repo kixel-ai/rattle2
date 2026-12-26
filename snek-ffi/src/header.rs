@@ -14,6 +14,9 @@ pub struct Header {
 /// The types that every header shares.
 pub const STD: &str = include_str!("../../snek-std/include/snek/std.h");
 
+/// How many words of 8 bytes C has as room for a hold. The crate with the C functions doesn't build if the runtime needs another number.
+pub const HOLD_WORDS: usize = 4;
+
 pub fn header(abi: &Abi) -> Header {
     let mut writer = Writer {
         abi,
@@ -150,13 +153,13 @@ const char *{library}_status_message(snek_status status);
 const char *{library}_status_holder(void);
 
 /** Hold what lent a borrow of text or of a list of numbers, whose node and epoch these are, to read it in place, whatever other
- * threads do: until {library}_release gets what this returns, a call that would end the borrow fails. With is_mut, of a T_mut, the
- * holder may write, and is the only one. The caller supplies this aligned room, which stays live until release. */
+ * threads do: until {library}_release, a call that would end the borrow fails. With is_mut, of a T_mut, the holder may write, and is the
+ * only one. It allocates nothing: what it needs goes to held, room of the caller's, which it writes whatever was there. Copy that
+ * nowhere, and release it once: a hold that failed left nothing there to release, but releasing it anyway does nothing. */
 typedef struct {library}_hold_room {{
-	uint64_t room[10];
+	uint64_t room[{HOLD_WORDS}];
 }} {library}_hold_room;
-bool {library}_hold(const void *node, uint64_t epoch, bool is_mut, snek_status *status, {library}_hold_room *out);
-void {library}_hold_empty({library}_hold_room *out);
+void {library}_hold(const void *node, uint64_t epoch, bool is_mut, snek_status *status, {library}_hold_room *held);
 void {library}_release(const void *node, uint64_t epoch, bool is_mut, {library}_hold_room *held);
 
 /* A `T *` is a handle: the caller owns it, and frees it once with T_free, whatever became of its value. A function that takes a

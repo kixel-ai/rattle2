@@ -9,7 +9,7 @@ deps = [
 ]
 
 [c]
-handles = ["ffi_runtime::call::Held", "ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
+handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
 opaque = [
   "boundary_raw::calls::boundary_asked_ask",
   "boundary_raw::calls::boundary_asked_ask_data",
@@ -142,7 +142,6 @@ borrows = [
 "boundary_c::functions::boundary_zoo" = "boundary_zoo"
 "boundary_c::library::boundary_contract" = "boundary_contract"
 "boundary_c::library::boundary_hold" = "boundary_hold"
-"boundary_c::library::boundary_hold_empty" = "boundary_hold_empty"
 "boundary_c::library::boundary_release" = "boundary_release"
 "boundary_c::library::boundary_status_holder" = "boundary_status_holder"
 "boundary_c::library::boundary_status_message" = "boundary_status_message"

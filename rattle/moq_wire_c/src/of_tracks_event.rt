@@ -25,7 +25,7 @@ pub unsafe fn moq_wire_TracksEvent_debug(c_self: &mut moq_wire_TracksEvent_ref, 
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -42,7 +42,7 @@ pub unsafe fn moq_wire_TracksEvent_which(c_self: &mut moq_wire_TracksEvent_ref, 
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_TracksEvent_Kind::Added;
@@ -101,7 +101,7 @@ pub unsafe fn moq_wire_TracksEvent_get_added_info(c_self: &mut moq_wire_TracksEv
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_Listed::None;
@@ -163,7 +163,7 @@ pub unsafe fn moq_wire_TracksEvent_get_removed_kind(c_self: &mut moq_wire_Tracks
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_TrackKind::None;
@@ -251,7 +251,7 @@ pub unsafe fn moq_wire_TracksEvent_get_finished_kind(c_self: &mut moq_wire_Track
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_TrackKind::None;
@@ -337,7 +337,7 @@ pub unsafe fn moq_wire_TracksEvent_clone(c_self: &mut moq_wire_TracksEvent_ref, 
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -354,7 +354,7 @@ pub unsafe fn moq_wire_TracksEvent_eq(c_self: &mut moq_wire_TracksEvent_ref, c_o
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -362,7 +362,7 @@ pub unsafe fn moq_wire_TracksEvent_eq(c_self: &mut moq_wire_TracksEvent_ref, c_o
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -381,7 +381,7 @@ pub unsafe fn moq_wire_TracksEvent_hash(c_self: &mut moq_wire_TracksEvent_ref, c
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

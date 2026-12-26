@@ -25,7 +25,7 @@ pub unsafe fn moq_wire_RangeEdit_debug(c_self: &mut moq_wire_RangeEdit_ref, c_st
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -42,7 +42,7 @@ pub unsafe fn moq_wire_RangeEdit_which(c_self: &mut moq_wire_RangeEdit_ref, c_st
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_RangeEdit_Kind::Replace;
@@ -266,7 +266,7 @@ pub unsafe fn moq_wire_RangeEdit_clone(c_self: &mut moq_wire_RangeEdit_ref, c_st
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -283,7 +283,7 @@ pub unsafe fn moq_wire_RangeEdit_eq(c_self: &mut moq_wire_RangeEdit_ref, c_other
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -291,7 +291,7 @@ pub unsafe fn moq_wire_RangeEdit_eq(c_self: &mut moq_wire_RangeEdit_ref, c_other
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -310,7 +310,7 @@ pub unsafe fn moq_wire_RangeEdit_hash(c_self: &mut moq_wire_RangeEdit_ref, c_sta
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

@@ -6,14 +6,14 @@ ghost { use Rattle.core.specs.Unsafe.Slot as slot };
 use crate::gate::{Status, unseen};
 use crate::lend::{Entered, Lend, Use};
 use crate::handle::{End, Handle};
-use crate::node::{Node, Reserved};
+use crate::node::{Node, Reserved, full};
 use crate::object::{Object, Owned};
 use history::Seen;
 use std::fmt::{Debug, Write};
 use std::marker::Unconditional;
 use std::mem::MaybeUninit;
+use std::slot::Slot;
 use std::process::abort;
-use std::slot::{Slot, empty_array};
 use std::str::from_utf8;
 
 /// The number that C has for it.
@@ -119,23 +119,6 @@ pub fn share<T: Sync + 'static>(handle: &Handle<T>) -> Result<Nearby<T>, Status>
     match shared {
         Err(status) => Err(status),
         Ok(shared) => Ok(Nearby::Whole(shared)),
-    }
-}
-
-/// Reads a field that C gets as it is.
-#[inline]
-#[partial]
-pub fn copy<T: Sync + 'static, U: Copy + Drop, F: FnOnce(&T) -> U + Unconditional + Drop>(
-    handle: &Handle<T>,
-    field: F,
-) -> Result<U, Status> {
-    match handle.object().pass() {
-        Err(status) => Err(status),
-        Ok(passing) => {
-            let value = field(passing.get());
-            passing.end();
-            Ok(value)
-        }
     }
 }
 
@@ -325,84 +308,67 @@ impl Words {
     }
 }
 
-/// What C has while it reads or writes borrowed bytes in place, in a block of its own.
-pub enum Held {
+/// What C has while it reads or writes borrowed bytes in place, in room of its own, so that a hold allocates nothing. C may write
+/// over it, or lose it. Then what lent the borrow stays held.
+#[derive(Drop)]
+pub struct Hold {
+    held: Slot<Held>,
+    ghost is_there: { slot.IsFull held },
+}
+
+enum Held {
+    Empty,
     Shared(Use),
     Alone(Entered),
 }
 
-/// Caller-owned room for one [`Held`]. The C header gives this an opaque, aligned
-/// struct, so a hold does not allocate a block for every call.
-#[derive(Drop)]
-pub struct Hold {
-    held: Slot<Held>,
-}
-
+/// Keeps what lent a borrow until [`release`], and writes that to C's room, whatever was there. Nothing lent C's own bytes, so it
+/// keeps nothing for those, nor when it refuses. The caller has all of the borrow, of which C passes no more than the node and the
+/// epoch.
 #[inline]
-#[total]
-fn vacant() -> Slot<Held>
-    ensures { result ≡ None }
-{
-    let [slot] = empty_array();
-    slot
-}
-
-/// C's room for a hold, which keeps nothing yet.
-#[inline]
-#[total]
-pub fn empty(out: &mut MaybeUninit<Hold>) {
-    out.write(Hold { held: vacant() });
-}
-
-/// Keeps what lent a borrow until [`release`]. Nothing lent C's own bytes, so it keeps nothing for those. The caller has all of the
-/// borrow, of which C passes no more than the node and the epoch.
 #[partial]
-pub fn hold(
-    node: Option<&'static Node>,
-    epoch: u64,
-    seen: Seen,
-    is_mut: bool,
-    status: Option<&mut i32>,
-    out: &mut Hold,
-) -> bool
-    requires { out.old.held ≡ None }
+pub fn hold(node: Option<&'static Node>, epoch: u64, seen: Seen, is_mut: bool, status: Option<&mut i32>, out: &mut MaybeUninit<Hold>)
     requires { (it : _) → node ≡ Some it → specs.nodes.IsLend it.now epoch seen }
     panics_only_if { status ≡ None }
 {
-    let Some(node) = node else { return false };
-    let lend = Lend { node, epoch, seen };
+    let held = match node {
+        None => Ok(Held::Empty),
+        Some(node) => keep(Lend { node, epoch, seen }, is_mut),
+    };
+    match held {
+        Ok(held) => {
+            out.write(Hold { held: full(held) });
+        }
+        Err(why) => {
+            out.write(Hold { held: full(Held::Empty) });
+            refused(status, why);
+        }
+    }
+}
+
+#[inline]
+#[partial]
+fn keep(lend: Lend, is_mut: bool) -> Result<Held, Status> {
     if is_mut {
         let (held, _) = lend.enter(unseen());
         return match held {
-            Ok(held) => {
-                out.held.put(Held::Alone(held));
-                true
-            }
-            Err(why) => {
-                refused(status, why);
-                false
-            }
+            Ok(held) => Ok(Held::Alone(held)),
+            Err(why) => Err(why),
         };
     }
     let (held, _) = lend.hold(unseen());
     match held {
-        Ok(held) => {
-            out.held.put(Held::Shared(held));
-            true
-        }
-        Err(why) => {
-            refused(status, why);
-            false
-        }
+        Ok(held) => Ok(Held::Shared(held)),
+        Err(why) => Err(why),
     }
 }
 
-/// On any thread.
+/// On any thread. The room has nothing then, so that releasing it again does nothing.
+#[inline]
 #[partial]
-pub fn release(held: &mut Hold)
-    requires { slot.IsFull held.old.held }
-{
-    match held.held.take() {
+pub fn release(held: &mut Hold) {
+    match std::mem::replace(held.held.get_mut(), Held::Empty) {
+        Held::Empty => {}
         Held::Shared(held) => {
             held.end(unseen());
         }

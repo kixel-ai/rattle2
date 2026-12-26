@@ -25,7 +25,7 @@ pub unsafe fn boundary_Kind_debug(c_self: &mut boundary_Kind_ref, c_status: Opti
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -41,7 +41,7 @@ pub unsafe fn boundary_Kind_which(c_self: &mut boundary_Kind_ref, c_status: Opti
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return boundary_Kind_Kind::Plain;
@@ -164,7 +164,7 @@ pub unsafe fn boundary_Kind_get_levels_pair(c_self: &mut boundary_Kind_ref, c_st
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return boundary_option_tuple_u8_bool::None;
@@ -208,7 +208,7 @@ pub unsafe fn boundary_Kind_clone(c_self: &mut boundary_Kind_ref, c_status: Opti
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;

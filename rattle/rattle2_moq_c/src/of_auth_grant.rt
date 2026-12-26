@@ -49,7 +49,7 @@ pub unsafe fn rattle2_moq_auth_Grant_debug(c_self: &mut rattle2_moq_auth_Grant_r
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -292,22 +292,16 @@ pub unsafe fn rattle2_moq_auth_Grant_get_expires(c_self: &mut rattle2_moq_auth_G
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.expires) {
-            Err(why) => { refused(c_status, why); return rattle2_moq_option_u64::None; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return rattle2_moq_option_u64::None; }
-                Ok(it) => it,
-            };
-            let given = own.get().expires.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_option_u64::None;
         }
+        Ok(it) => it,
     };
+    let given = own.get().expires.clone();
+    own.end();
     lower_rattle2_moq_option_u64(given)
 }
 
@@ -315,22 +309,16 @@ pub unsafe fn rattle2_moq_auth_Grant_get_revalidate(c_self: &mut rattle2_moq_aut
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.revalidate) {
-            Err(why) => { refused(c_status, why); return rattle2_moq_option_u64::None; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return rattle2_moq_option_u64::None; }
-                Ok(it) => it,
-            };
-            let given = own.get().revalidate.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_option_u64::None;
         }
+        Ok(it) => it,
     };
+    let given = own.get().revalidate.clone();
+    own.end();
     lower_rattle2_moq_option_u64(given)
 }
 
@@ -445,7 +433,7 @@ pub unsafe fn rattle2_moq_auth_Grant_clone(c_self: &mut rattle2_moq_auth_Grant_r
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -462,7 +450,7 @@ pub unsafe fn rattle2_moq_auth_Grant_eq(c_self: &mut rattle2_moq_auth_Grant_ref,
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -470,7 +458,7 @@ pub unsafe fn rattle2_moq_auth_Grant_eq(c_self: &mut rattle2_moq_auth_Grant_ref,
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -489,7 +477,7 @@ pub unsafe fn rattle2_moq_auth_Grant_hash(c_self: &mut rattle2_moq_auth_Grant_re
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

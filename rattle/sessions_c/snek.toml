@@ -9,7 +9,7 @@ deps = [
 ]
 
 [c]
-handles = ["ffi_runtime::call::Held", "ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
+handles = ["ffi_runtime::call::Hold", "ffi_runtime::node::Node"]
 pointers = [
   "sessions_c::types::sessions_Bytes",
   "sessions_c::types::sessions_ietf_Endpoint",
@@ -28,7 +28,6 @@ borrows = [
 [c.exports]
 "sessions_c::library::sessions_contract" = "sessions_contract"
 "sessions_c::library::sessions_hold" = "sessions_hold"
-"sessions_c::library::sessions_hold_empty" = "sessions_hold_empty"
 "sessions_c::library::sessions_release" = "sessions_release"
 "sessions_c::library::sessions_status_holder" = "sessions_status_holder"
 "sessions_c::library::sessions_status_message" = "sessions_status_message"

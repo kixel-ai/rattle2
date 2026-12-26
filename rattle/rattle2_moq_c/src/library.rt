@@ -12,15 +12,19 @@ use std::mem::MaybeUninit;
 use std::slice::from_ref;
 use std::slot::Slot;
 
-ghost { use Rattle.core.specs.Unsafe.Slot as slot };
 use ffi_runtime::call::Hold;
 use ffi_runtime::node::Node;
 use history::Seen;
+use std::mem::{align_of, size_of};
+use std::process::abort;
+
+/// C's `rattle2_moq_hold_room` is as large and as aligned as what this writes there.
+const _: () = if size_of::<Hold>() != 4 * 8 || align_of::<Hold>() != 8 { abort() };
 
 pub unsafe fn rattle2_moq_contract() -> u64
     requires { ⊤ }
 {
-    0xb615fe348a7697f6
+    0x7a96a8eac5202702
 }
 
 pub unsafe fn rattle2_moq_status_message(status: i32) -> *const u8
@@ -42,24 +46,17 @@ pub unsafe fn rattle2_moq_hold(
     seen: Seen,
     is_mut: bool,
     status: Option<&mut i32>,
-    out: &mut Hold,
-) -> bool
-    requires { out.old.held ≡ None }
+    out: &mut MaybeUninit<Hold>,
+)
     requires { (it : _) → node ≡ Some it → IsLend it.now epoch seen }
     panics_only_if { status ≡ None }
 {
     call::hold(node, epoch, seen, is_mut, status, out)
 }
 
-pub unsafe fn rattle2_moq_hold_empty(out: &mut MaybeUninit<Hold>)
-    requires { ⊤ }
-{
-    call::empty(out);
-}
-
-/// The rest says again what was held, which the block knows.
+/// The rest says again what was held, which the room knows.
 pub unsafe fn rattle2_moq_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: bool, held: &mut Hold)
-    requires { slot.IsFull held.old.held }
+    requires { ⊤ }
 {
     call::release(held);
 }

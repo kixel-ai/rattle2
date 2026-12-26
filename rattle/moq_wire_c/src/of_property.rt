@@ -25,7 +25,7 @@ pub unsafe fn moq_wire_Property_debug(c_self: &mut moq_wire_Property_ref, c_stat
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -57,22 +57,16 @@ pub unsafe fn moq_wire_Property_get_id(c_self: &mut moq_wire_Property_ref, c_sta
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.id) {
-            Err(why) => { refused(c_status, why); return 0; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return 0; }
-                Ok(it) => it,
-            };
-            let given = own.get().id.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
         }
+        Ok(it) => it,
     };
+    let given = own.get().id.clone();
+    own.end();
     given
 }
 
@@ -117,7 +111,7 @@ pub unsafe fn moq_wire_Property_clone(c_self: &mut moq_wire_Property_ref, c_stat
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -134,7 +128,7 @@ pub unsafe fn moq_wire_Property_eq(c_self: &mut moq_wire_Property_ref, c_other: 
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -142,7 +136,7 @@ pub unsafe fn moq_wire_Property_eq(c_self: &mut moq_wire_Property_ref, c_other: 
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -161,7 +155,7 @@ pub unsafe fn moq_wire_Property_hash(c_self: &mut moq_wire_Property_ref, c_statu
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

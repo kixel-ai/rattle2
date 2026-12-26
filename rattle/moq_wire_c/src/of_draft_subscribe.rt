@@ -59,22 +59,16 @@ pub unsafe fn moq_wire_DraftSubscribe_get_request_id(c_self: &mut moq_wire_Draft
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.request_id) {
-            Err(why) => { refused(c_status, why); return 0; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return 0; }
-                Ok(it) => it,
-            };
-            let given = own.get().request_id.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
         }
+        Ok(it) => it,
     };
+    let given = own.get().request_id.clone();
+    own.end();
     given
 }
 
@@ -116,22 +110,16 @@ pub unsafe fn moq_wire_DraftSubscribe_get_subscriber_priority(c_self: &mut moq_w
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.subscriber_priority) {
-            Err(why) => { refused(c_status, why); return 0; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return 0; }
-                Ok(it) => it,
-            };
-            let given = own.get().subscriber_priority.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
         }
+        Ok(it) => it,
     };
+    let given = own.get().subscriber_priority.clone();
+    own.end();
     given
 }
 
@@ -139,22 +127,16 @@ pub unsafe fn moq_wire_DraftSubscribe_get_group_order(c_self: &mut moq_wire_Draf
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.group_order) {
-            Err(why) => { refused(c_status, why); return moq_wire_GroupOrder::Any; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return moq_wire_GroupOrder::Any; }
-                Ok(it) => it,
-            };
-            let given = own.get().group_order.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_GroupOrder::Any;
         }
+        Ok(it) => it,
     };
+    let given = own.get().group_order.clone();
+    own.end();
     lower_moq_wire_GroupOrder(given)
 }
 
@@ -162,22 +144,16 @@ pub unsafe fn moq_wire_DraftSubscribe_get_filter(c_self: &mut moq_wire_DraftSubs
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.filter) {
-            Err(why) => { refused(c_status, why); return moq_wire_Filter::Unfiltered; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return moq_wire_Filter::Unfiltered; }
-                Ok(it) => it,
-            };
-            let given = own.get().filter.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_Filter::Unfiltered;
         }
+        Ok(it) => it,
     };
+    let given = own.get().filter.clone();
+    own.end();
     lower_moq_wire_Filter(given)
 }
 
@@ -185,22 +161,16 @@ pub unsafe fn moq_wire_DraftSubscribe_get_fill(c_self: &mut moq_wire_DraftSubscr
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.fill) {
-            Err(why) => { refused(c_status, why); return moq_wire_option_Fill::None; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return moq_wire_option_Fill::None; }
-                Ok(it) => it,
-            };
-            let given = own.get().fill.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_Fill::None;
         }
+        Ok(it) => it,
     };
+    let given = own.get().fill.clone();
+    own.end();
     lower_moq_wire_option_Fill(given)
 }
 
@@ -208,22 +178,16 @@ pub unsafe fn moq_wire_DraftSubscribe_get_properties_wanted(c_self: &mut moq_wir
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.properties_wanted) {
-            Err(why) => { refused(c_status, why); return false; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return false; }
-                Ok(it) => it,
-            };
-            let given = own.get().properties_wanted.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
         }
+        Ok(it) => it,
     };
+    let given = own.get().properties_wanted.clone();
+    own.end();
     given
 }
 
@@ -231,22 +195,16 @@ pub unsafe fn moq_wire_DraftSubscribe_get_forward(c_self: &mut moq_wire_DraftSub
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.forward) {
-            Err(why) => { refused(c_status, why); return false; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return false; }
-                Ok(it) => it,
-            };
-            let given = own.get().forward.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
         }
+        Ok(it) => it,
     };
+    let given = own.get().forward.clone();
+    own.end();
     given
 }
 
@@ -254,22 +212,16 @@ pub unsafe fn moq_wire_DraftSubscribe_get_rendezvous(c_self: &mut moq_wire_Draft
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.rendezvous) {
-            Err(why) => { refused(c_status, why); return false; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return false; }
-                Ok(it) => it,
-            };
-            let given = own.get().rendezvous.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
         }
+        Ok(it) => it,
     };
+    let given = own.get().rendezvous.clone();
+    own.end();
     given
 }
 
@@ -277,22 +229,16 @@ pub unsafe fn moq_wire_DraftSubscribe_get_range_filters(c_self: &mut moq_wire_Dr
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.range_filters) {
-            Err(why) => { refused(c_status, why); return false; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return false; }
-                Ok(it) => it,
-            };
-            let given = own.get().range_filters.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
         }
+        Ok(it) => it,
     };
+    let given = own.get().range_filters.clone();
+    own.end();
     given
 }
 
@@ -326,22 +272,16 @@ pub unsafe fn moq_wire_DraftSubscribe_get_new_group(c_self: &mut moq_wire_DraftS
     requires { ⊤ }
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
-    let given = match &c_self.lent {
-        Near::Whole(Some(handle)) => match call::copy(handle, |it| it.new_group) {
-            Err(why) => { refused(c_status, why); return moq_wire_option_u64::None; }
-            Ok(it) => it,
-        },
-        Near::Whole(None) => missing(),
-        Near::Lent(_) => {
-            let own = match c_self.lent.begin() {
-                Err(why) => { refused(c_status, why); return moq_wire_option_u64::None; }
-                Ok(it) => it,
-            };
-            let given = own.get().new_group.clone();
-            own.end();
-            given
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.pass() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_u64::None;
         }
+        Ok(it) => it,
     };
+    let given = own.get().new_group.clone();
+    own.end();
     lower_moq_wire_option_u64(given)
 }
 
@@ -391,7 +331,7 @@ pub unsafe fn moq_wire_DraftSubscribe_clone(c_self: &mut moq_wire_DraftSubscribe
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -408,7 +348,7 @@ pub unsafe fn moq_wire_DraftSubscribe_eq(c_self: &mut moq_wire_DraftSubscribe_re
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -416,7 +356,7 @@ pub unsafe fn moq_wire_DraftSubscribe_eq(c_self: &mut moq_wire_DraftSubscribe_re
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -435,7 +375,7 @@ pub unsafe fn moq_wire_DraftSubscribe_hash(c_self: &mut moq_wire_DraftSubscribe_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

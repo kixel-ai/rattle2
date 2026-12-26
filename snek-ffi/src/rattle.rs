@@ -8,6 +8,7 @@
 use crate::abi::{Abi, Own, Sig, Ty};
 use crate::call::ident;
 use crate::collect::Sources;
+use crate::header::HOLD_WORDS;
 use crate::ir::{Access, Arg, Closure, Field, Form, Function, Mutability, Type, Variant};
 use crate::name::{escape, join, parameter, snake};
 use crate::package::Files;
@@ -267,7 +268,7 @@ impl Writer<'_> {
             list(key, all.iter().map(|it| format!("{types_in}::types::{it}")))
         };
         let mut manifest = format!(
-            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nhandles = [\"ffi_runtime::call::Held\", \"ffi_runtime::call::Hold\", \"ffi_runtime::node::Node\"]\n",
+            "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nhandles = [\"ffi_runtime::call::Hold\", \"ffi_runtime::node::Node\"]\n",
             deps_of(&deps)
         );
         if has_raw {
@@ -396,10 +397,14 @@ impl Writer<'_> {
             false => "",
         };
         let text = format!(
-            r#"ghost {{ use Rattle.core.specs.Unsafe.Slot as slot }};
-use ffi_runtime::call::Hold;
+            r#"use ffi_runtime::call::Hold;
 use ffi_runtime::node::Node;
 use history::Seen;
+use std::mem::{{align_of, size_of}};
+use std::process::abort;
+
+/// C's `{lib}_hold_room` is as large and as aligned as what this writes there.
+const _: () = if size_of::<Hold>() != {HOLD_WORDS} * 8 || align_of::<Hold>() != 8 {{ abort() }};
 
 pub unsafe fn {lib}_contract() -> u64
     requires {{ ⊤ }}
@@ -426,23 +431,16 @@ pub unsafe fn {lib}_hold(
     seen: Seen,
     is_mut: bool,
     status: Option<&mut i32>,
-    out: &mut Hold,
-) -> bool
-    requires {{ out.old.held ≡ None }}
+    out: &mut MaybeUninit<Hold>,
+)
     requires {{ (it : _) → node ≡ Some it → IsLend it.now epoch seen }}
 {hold_panics}{{
     call::hold(node, epoch, seen, is_mut, status, out)
 }}
 
-pub unsafe fn {lib}_hold_empty(out: &mut MaybeUninit<Hold>)
-    requires {{ ⊤ }}
-{{
-    call::empty(out);
-}}
-
-/// The rest says again what was held, which the block knows.
+/// The rest says again what was held, which the room knows.
 pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: bool, held: &mut Hold)
-    requires {{ slot.IsFull held.old.held }}
+    requires {{ ⊤ }}
 {{
     call::release(held);
 }}
@@ -453,7 +451,6 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
             "contract",
             "status_message",
             "status_holder",
-            "hold_empty",
             "hold",
             "release",
         ] {

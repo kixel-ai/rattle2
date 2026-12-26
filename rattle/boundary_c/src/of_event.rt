@@ -25,7 +25,7 @@ pub unsafe fn boundary_Event_which(c_self: &mut boundary_Event_ref, c_status: Op
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return boundary_Event_Kind::Closed;
@@ -148,7 +148,7 @@ pub unsafe fn boundary_Event_get_noted_signal(c_self: &mut boundary_Event_ref, c
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return boundary_option_Signal::None;

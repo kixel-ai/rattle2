@@ -274,7 +274,7 @@ def main():
     run("bun", "build", "--minify", "--format=esm", f"--outfile={glue}", HERE.parent / "glue.mjs")
     micro = OUT / "micro.wasm"
     run("wasm-as", *(f"--enable-{it}" for it in FEATURES), HERE / "micro.wat", "-o", micro)
-    crates = ["varint", "comb", *CASES]
+    crates = ["comb", *CASES]
     with ThreadPoolExecutor(8) as pool:
         ours = {(crate, kind): pool.submit(translate, crate, kind) for crate in crates for kind in KINDS}
         ours |= {("collections", kind): pool.submit(translate, "collections", kind) for kind in TIMED}

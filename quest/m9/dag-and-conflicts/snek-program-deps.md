@@ -4,7 +4,7 @@
 
 Stop dual library+program Rattle crates (`kuic_base`, `slab`, `moq_mux_core`, `moq_track`) from leaking program-only recording/test dependencies like `record` into every downstream library's proof and MIR closure — cutting `rattle/record`'s transitive fan-out from 100 Rattle crates / 33 MIR programs down to only the 17 direct programs (0 downstream libraries) — and prune redundant unreferenced transitive `deps` across `rattle/**/snek.toml`.
 
-Non-goals: altering Rattle's proof trust boundary or modifying the proven Rattle kernel (`rattle/snek_plan`, `rattle/snek_standing`), or splitting bundled foundation libraries (`slab_store`, `kuic_varint`, owned by [`split-foundation-rattle-crates`](/quest/m9/dag-and-conflicts/split-foundation-rattle-crates.md)).
+Non-goals: altering Rattle's proof trust boundary or modifying the proven Rattle kernel (`rattle/snek_plan`, `rattle/snek_standing`), or splitting bundled foundation libraries (`slab_store` and `kuic_varint`, which are already split).
 
 ## Plan
 
@@ -38,7 +38,3 @@ Implementation:
 
 - linux - requires Rattle on x86-64 Linux to re-prove affected programs, update `mir/sources.sha256`, and upload MIR
 - x86_64
-
-## Related
-
-- [Split slab_store from slab and kuic_varint from kuic_base](/quest/m9/dag-and-conflicts/split-foundation-rattle-crates.md) - orthogonal foundation crate splits; both quests land cleanly in either order

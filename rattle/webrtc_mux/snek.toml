@@ -1,9 +1,4 @@
-deps = [
-  "kio",
-  "kuic_fields",
-  "kuic_tokens",
-  "moq_data",
-]
+deps = ["kio", "kuic_fields", "kuic_tokens", "moq_data"]
 
 # What it is a port of.
 [oracle.files."moq.webrtc"]

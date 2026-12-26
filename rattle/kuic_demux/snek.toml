@@ -1,10 +1,4 @@
-deps = [
-  "kio",
-  "kuic_fields",
-  "kuic_tokens",
-  "moq_data",
-  "moq_dial",
-]
+deps = ["kio", "kuic_fields", "kuic_tokens", "moq_data", "moq_dial"]
 
 # What it is a port of.
 [oracle.files."moq.quic-recovery"]

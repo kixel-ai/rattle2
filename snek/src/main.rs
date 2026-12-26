@@ -252,7 +252,7 @@ enum Task {
         #[arg(value_name = "CRATE")]
         crates: Vec<String>,
     },
-    /// Upload the MIR that this host proved to GitHub, for others to fetch
+    /// Upload the MIR that this host proved, for others to fetch
     ///
     /// Never replaces any. Without a CRATE, uploads that of all programs that we translate.
     Upload {

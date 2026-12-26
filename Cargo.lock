@@ -1683,6 +1683,7 @@ dependencies = [
  "clap",
  "mir2llvm",
  "mir2rs",
+ "mir2wasmgc",
  "rattle-ir",
  "rattle-lower",
  "rustix",

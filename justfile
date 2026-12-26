@@ -127,11 +127,16 @@ upload *programs: toolchain
 fetch *programs:
     rattle/snek.sh fetch {{ programs }}
 
+# Compile one or more proven crates to one WasmGC package in .tmp/js, or --out FOLDER.
+[group('core')]
+js +arguments:
+    quest gate rattle/snek.sh js {{ arguments }}
+
 # Compare WebAssembly GC with mir2rs and moq/js. With web, time receive and publish loops through streams and WebCodecs.
 [group('bench')]
 gc-bench *web:
     rattle/snek.sh upstream parity/wire
-    nix shell --inputs-from . nixpkgs#binaryen --command quest gate mir2wasmgc/bench/run.py {{ web }}
+    quest gate mir2wasmgc/bench/run.py {{ web }}
 
 # Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.
 [group('core')]

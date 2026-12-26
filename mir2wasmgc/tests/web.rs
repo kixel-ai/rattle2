@@ -1,0 +1,101 @@
+//! The optimized packages, including the binding and its refusal paths.
+mod run;
+
+use mir2wasmgc::{Source, package};
+use run::{Engine, everywhere, source};
+use serde_json::json;
+use std::fs;
+
+const WEB: [&str; 9] = [
+    "moq_wire",
+    "moq_auth",
+    "moq_route",
+    "moq_mux_core",
+    "slab",
+    "moq_track",
+    "qmux",
+    "moq_json",
+    "moq_msf",
+];
+
+fn check(names: &[&str]) {
+    let folder = tempfile::tempdir().unwrap();
+    let mut crates = Vec::new();
+    let mut wanted = json!({});
+    let mut sources = Vec::new();
+    for &name in names {
+        let path = source(name);
+        let own = Source::read(&path).unwrap();
+        let manifest: toml::Table = fs::read_to_string(path.join("snek.toml"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let interpreted: Vec<String> = manifest["rs"]["interpreted"].clone().try_into().unwrap();
+        let cases: Vec<_> = interpreted
+            .iter()
+            .map(|it| it.rsplit("::").next().unwrap())
+            .collect();
+        let scripts = fs::read_to_string(path.join("mir/cases.txt")).unwrap();
+        // These three have whole scripts only. Each script calls the crate internally.
+        let (calls, uncalled) = match name {
+            "qmux" | "moq_json" | "moq_msf" => {
+                assert!(
+                    !path.join("mir/calls.txt").exists(),
+                    "also check the new single calls"
+                );
+                (String::new(), own.exports.len() - cases.len())
+            }
+            _ => (fs::read_to_string(path.join("mir/calls.txt")).unwrap(), 0),
+        };
+        let drops = calls
+            .lines()
+            .filter(|line| line.starts_with("{\"drop\":"))
+            .count();
+        wanted[name] = json!({"calls": calls.lines().count() - drops, "drops": drops, "cases": scripts.lines().count(),
+            "uncalled": uncalled, "wrong": 0, "first": []});
+        crates.push(json!({"name":name,"path":path,"cases":cases,"exports":own.exports}));
+        sources.push(own);
+    }
+    package(sources, folder.path()).unwrap();
+    let given = json!({"folder":folder.path(),"crates":crates});
+    for (engine, seen) in Engine::ALL
+        .into_iter()
+        .zip(everywhere("web.mjs", &given.to_string()))
+    {
+        assert_eq!(seen, wanted, "{names:?} in {engine:?}");
+    }
+}
+
+#[test]
+fn joined() {
+    check(&WEB);
+}
+
+#[test]
+fn separate() {
+    for name in WEB {
+        check(&[name]);
+    }
+}
+
+#[test]
+fn aliases() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut journal = Source::read(&source("boundary")).unwrap();
+    journal.exports.retain(|path| {
+        path.contains("impl-Journal::")
+            && matches!(
+                path.rsplit("::").next(),
+                Some("new" | "push" | "append" | "bytes" | "finish")
+            )
+    });
+    let mut motion = Source::read(&source("h264_mc_spike")).unwrap();
+    motion
+        .exports
+        .retain(|path| path.ends_with("::scalar_chroma"));
+    package(vec![journal, motion], folder.path()).unwrap();
+    let given = json!({"folder":folder.path(), "motion":source("h264_mc_spike")});
+    for seen in everywhere("web.mjs", &given.to_string()) {
+        assert_eq!(seen, true);
+    }
+}

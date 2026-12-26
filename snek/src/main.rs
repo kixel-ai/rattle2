@@ -62,7 +62,7 @@ use anyhow::{Context, Result, bail, ensure};
 use chains::{Chain, Crates, Folders};
 use checked::Tree;
 use clap::builder::{FalseyValueParser, NonEmptyStringValueParser};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use external::Externals;
 use mir::{Mirs, Named, Releases};
 use older::Older;
@@ -875,6 +875,13 @@ impl Host {
                 let ended = report::ended(&step.name(), status, &step.command);
                 report.unparsed.push(ended);
             }
+            // Use the very source that this run saw, even if the checkout changed meanwhile.
+            report::attach_sources(&mut report, |file| {
+                let (name, path) = file.strip_prefix("/crates/")?.split_once('/')?;
+                let krate = known.get(&self.repo.root.join(folders.get(name)?))?;
+                let source = self.store.file(*krate.files.get(path)?).ok()?;
+                fs::read_to_string(source).ok()
+            });
             report::move_outside(&mut report, &folders);
             let log = report::log(&self.repo, &step.name(), &text)?;
             // A plan's crate with its tests has its own name.
@@ -1561,10 +1568,47 @@ fn mir_of(repo: &Repo, manifest: &Manifest, name: &str) -> Result<Vec<u8>> {
     })
 }
 
+/// Even on a parse error, only a subcommand that accepts --json may own the flag.
+/// Anything after -- belongs to the program that snek starts or is a positional.
+fn json_command() -> Option<String> {
+    let root = Cli::command();
+    let mut command = &root;
+    let mut path = Vec::new();
+    let mut requested = false;
+    for arg in std::env::args_os().skip(1).take_while(|it| it != "--") {
+        if arg == "--json" {
+            requested = true;
+        } else if let Some(sub) = arg.to_str().and_then(|it| command.find_subcommand(it)) {
+            path.push(sub.get_name());
+            command = sub;
+        }
+    }
+    let supports = command
+        .get_arguments()
+        .any(|it| it.get_long() == Some("json"));
+    (requested && supports).then(|| path.join(" "))
+}
+
+fn json_error(error: &str) {
+    if let Some(command) = json_command() {
+        println!(
+            "{}",
+            serde_json::json!({"ok": false, "command": command, "error": error})
+        );
+    }
+}
+
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    let cli = Cli::try_parse().unwrap_or_else(|error| {
+        if error.use_stderr() {
+            json_error(&error.to_string());
+        }
+        error.exit()
+    });
+    match run(cli) {
         Ok(code) => code,
         Err(error) => {
+            json_error(&format!("{error:#}"));
             eprintln!("error: {error:#}");
             ExitCode::from(2)
         }

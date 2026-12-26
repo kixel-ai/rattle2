@@ -144,9 +144,8 @@ fn a_program_just_for_wasmgc_is_kept_too() {
 #[test]
 fn a_mistake_is_refused_and_named() {
     let unknown = ours().folder("wires").unwrap_err().to_string();
-    assert!(
-        unknown.starts_with("no crate is named `wires`; there are ") && unknown.ends_with("track")
-    );
+    assert!(unknown.contains("no crate is named `wires`"));
+    assert!(unknown.contains("snek status"));
     let same =
         |name: &str, a: &str, b: &str| Error::Same(name.to_owned(), [a.to_owned(), b.to_owned()]);
     let rs = "[rs]\nexports = []";
@@ -165,7 +164,7 @@ fn a_mistake_is_refused_and_named() {
         ),
         (
             &[("a", "deps = [\"b\"]")],
-            Error::NoDep("a".to_owned(), "b".to_owned()),
+            Error::NoDep("a".to_owned(), "b".to_owned(), ["a".to_owned()].into()),
         ),
         (
             &[("a", "deps = [\"b\"]"), ("b", "deps = [\"a\"]")],
@@ -218,6 +217,34 @@ fn a_mistake_is_refused_and_named() {
 }
 
 #[test]
+fn unknown_names_suggest_close_matches_without_listing_every_crate() {
+    let mut entries: Vec<(String, Entry)> = (0..250)
+        .map(|it| (format!("crate_{it}"), toml::from_str("").unwrap()))
+        .collect();
+    entries.push(("moq_auth".to_owned(), toml::from_str("").unwrap()));
+    let manifest = Manifest::new(root(), entries).unwrap();
+    let error = manifest.folder("moq_aut").unwrap_err().to_string();
+    assert!(error.contains("did you mean `moq_auth`"), "{error}");
+    assert!(error.contains("snek status"));
+    assert!(!error.contains("crate_249"));
+
+    let many = manifest.folder("crate_").unwrap_err().to_string();
+    assert!(
+        many.contains("did you mean `crate_0`, `crate_1`, `crate_2`, `crate_3`, `crate_4`?"),
+        "{many}"
+    );
+
+    let pin = root().pin("moq.wir").unwrap_err().to_string();
+    assert!(pin.contains("did you mean `moq.wire`"), "{pin}");
+
+    let dependency = of(&[("clock", ""), ("kio", "deps = ['clok']")])
+        .unwrap_err()
+        .to_string();
+    assert!(dependency.contains("did you mean `clock`"), "{dependency}");
+    assert!(!dependency.contains("snek status"), "{dependency}");
+}
+
+#[test]
 fn an_unknown_key_is_refused() {
     for text in [
         "dep = []",
@@ -255,10 +282,19 @@ fn an_unknown_key_is_refused() {
 fn only_a_commit_is_a_pin() {
     let root = root();
     assert!(root.pin("moq.wire").unwrap().starts_with("e0c7"));
-    for name in ["wire", "moq", "moq.", "kodecs.wire"] {
+    for name in ["wire", "moq", "moq."] {
         let refused = root.pin(name).unwrap_err().to_string();
-        assert!(refused.ends_with("there are moq.wire"), "{refused}");
+        assert!(
+            refused.contains("moq.wire") && refused.contains("[upstream.*.pins]"),
+            "{refused}"
+        );
     }
+    assert!(
+        root.pin("kodecs.wire")
+            .unwrap_err()
+            .to_string()
+            .contains("[upstream.*.pins]")
+    );
     let changed = |from: &str, to: &str| {
         assert_eq!(ROOT.matches(from).count(), 1, "{from}");
         Manifest::new(toml::from_str(&ROOT.replace(from, to)).unwrap(), Vec::new()).unwrap_err()
@@ -523,7 +559,7 @@ fn program_deps_are_resolved_and_checked() {
     let program = "program-deps = ['b']";
     assert_eq!(
         of(&[("a", program)]).unwrap_err(),
-        Error::NoDep("a".into(), "b".into())
+        Error::NoDep("a".into(), "b".into(), ["a".into()].into())
     );
     assert_eq!(
         of(&[("a", program), ("b", "deps = ['a']")]).unwrap_err(),

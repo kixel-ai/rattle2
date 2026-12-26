@@ -148,6 +148,22 @@ pub fn move_outside(report: &mut Report, folders: &BTreeMap<String, String>) {
     }
 }
 
+/// Read each source at most once per failure, including those we cannot find.
+pub fn attach_sources(report: &mut Report, mut read: impl FnMut(&str) -> Option<String>) {
+    let mut files = BTreeMap::new();
+    for goal in report.problems.iter_mut().flat_map(|it| &mut it.goals) {
+        let (Some(file), Some(line)) = (goal.file.as_deref(), goal.line) else {
+            continue;
+        };
+        if file.ends_with(".rt") {
+            let source = files.entry(file).or_insert_with(|| read(file));
+            goal.source_line = source
+                .as_ref()
+                .and_then(|it| Some(it.lines().nth(line.checked_sub(1)?)?.trim().to_owned()));
+        }
+    }
+}
+
 fn describe(standing: &Standing, folders: &BTreeMap<String, String>) -> String {
     match standing {
         Standing::Proven(it) => match it.mir() {
@@ -346,6 +362,9 @@ fn problem<'a>(
             .map(|it| format!(", line {it}"))
             .unwrap_or_default();
         let _ = writeln!(text, "  goal {}{line} : {}", goal.goal, goal.claim);
+        if let Some(source) = &goal.source_line {
+            let _ = writeln!(text, "    | {source}");
+        }
         for hint in &goal.hints {
             let _ = writeln!(text, "    -- {hint}");
         }

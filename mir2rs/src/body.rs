@@ -1449,15 +1449,15 @@ impl Body<'_, '_, '_> {
             (Intrinsic::Transmute, [value]) if named.len() == 2 => {
                 self.same(found[0], named[0])?;
                 let (from, to) = (self.emitter.ty(named[0])?, self.emitter.ty(named[1])?);
-                // Rattle panics too. The library has such code for lane counts that a vector doesn't have, and never runs it.
-                let ([a, b], [c, d]) = (
-                    self.emitter.layouts(named[0])?,
-                    self.emitter.layouts(named[1])?,
-                );
-                if a.size != c.size && b.size != d.size {
-                    return Ok(("rt::abort()".into(), named[1]));
-                }
-                (format!("rt::transmute::<{from}, {to}>({value})"), named[1])
+                let [from32, from64] = self.emitter.layouts(named[0])?;
+                let [to32, to64] = self.emitter.layouts(named[1])?;
+                // Rattle panics on a mismatch. A size guard in MIR can leave one width's transmute unreachable.
+                let call = match (from32.size == to32.size, from64.size == to64.size) {
+                    (true, true) => format!("rt::transmute::<{from}, {to}>({value})"),
+                    (false, false) => "rt::abort()".into(),
+                    _ => format!("rt::transmute_or_abort::<{from}, {to}>({value})"),
+                };
+                (call, named[1])
             }
             // Only a hint.
             (Intrinsic::Prefetch, [_]) => ("()".into(), unit),

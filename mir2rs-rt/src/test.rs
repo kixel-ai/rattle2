@@ -3,7 +3,48 @@
 mod simd;
 
 use crate::rt;
+use core::mem::size_of;
 use std::time::{Duration, Instant};
+
+#[test]
+fn pointer_provenance_survives_a_blob_copy() {
+    #[derive(Clone, Copy)]
+    #[repr(C, align(32))]
+    struct Wide {
+        pointer: *mut u8,
+        number: u128,
+    }
+
+    type Pair = rt::Aligned16<Option<(*mut u8, u128)>>;
+    type Narrow = rt::Aligned8<Option<(*mut u8, u64)>>;
+    let mut byte = 7u8;
+    let pointer = &raw mut byte;
+
+    // SAFETY: a blob accepts any bytes, including padding. Each copy is read back at its original type while byte is live.
+    unsafe {
+        let pair = rt::Aligned16(Some((pointer, 0xfeed_u128)));
+        let blob: rt::Blob<16, { size_of::<Pair>() / 16 }, true> = rt::transmute(pair);
+        let pair: Pair = rt::transmute(std::hint::black_box(blob));
+        let (at, number) = pair.0.unwrap();
+        assert_eq!((*at, number), (7, 0xfeed));
+        *at = 8;
+
+        let narrow = rt::Aligned8(Some((pointer, 0xbeef_u64)));
+        let blob: rt::Blob<8, { size_of::<Narrow>() / 8 }, true> = rt::transmute(narrow);
+        let narrow: Narrow = rt::transmute(std::hint::black_box(blob));
+        let (at, number) = narrow.0.unwrap();
+        assert_eq!((*at, number), (8, 0xbeef));
+        *at = 9;
+
+        let wide = Wide {
+            pointer,
+            number: 0xcafe,
+        };
+        let blob: rt::Blob<32, 1, true> = rt::transmute(wide);
+        let wide: Wide = rt::transmute(std::hint::black_box(blob));
+        assert_eq!((*wide.pointer, wide.number), (9, 0xcafe));
+    }
+}
 
 #[test]
 fn casts_stop_at_the_ends_of_a_type() {

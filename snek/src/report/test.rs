@@ -68,6 +68,48 @@ fn a_goal_has_its_facts_and_how_to_answer_it() {
 }
 
 #[test]
+fn goals_show_their_own_source_line_when_available() {
+    let printed = "error: `f` has goals that are still open
+    --> /crates/sample/src/lib.rt:1:1
+    goal overflow, line 2 : a + b fits
+    goal bounds, line 3 : i < len
+    goal past_end, line 4 : unknown
+";
+    for available in [true, false] {
+        let mut result = outcome("sample", printed, false);
+        let mut reads = 0;
+        let report = &mut result.failures[0].report;
+        attach_sources(report, |file| {
+            assert_eq!(file, "/crates/sample/src/lib.rt");
+            reads += 1;
+            available.then(|| "first\n    let x = a + b;   \n  values[i]\n".to_owned())
+        });
+        assert_eq!(reads, 1);
+        move_outside(
+            report,
+            &BTreeMap::from([("sample".into(), "rattle/sample".into())]),
+        );
+        let text = result.text(&BTreeMap::new());
+        let value = serde_json::to_value(&result).unwrap();
+        let goals = &value["failures"][0]["problems"][0]["goals"];
+        assert_eq!(goals[0]["file"], "rattle/sample/src/lib.rt");
+        assert!(goals[2].get("source_line").is_none());
+        if available {
+            assert!(
+                text.contains("  goal overflow, line 2 : a + b fits\n    | let x = a + b;\n"),
+                "{text}"
+            );
+            assert_eq!(text.matches("    | ").count(), 2);
+            assert_eq!(goals[0]["source_line"], "let x = a + b;");
+            assert_eq!(goals[1]["source_line"], "values[i]");
+        } else {
+            assert!(!text.contains("    | "));
+            assert!(goals[0].get("source_line").is_none());
+        }
+    }
+}
+
+#[test]
 fn a_whole_crate_shows_only_its_first_goals_in_full() {
     let (broad, narrow) = (
         text("track_parts", TRACK_PARTS, false),

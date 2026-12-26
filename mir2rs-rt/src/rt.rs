@@ -322,6 +322,19 @@ pub const unsafe fn transmute<From: Copy, To: Copy>(value: From) -> To {
     unsafe { (&raw const value).cast::<To>().read_unaligned() }
 }
 
+/// A transmute guarded by the pointer width in MIR. Abort if it runs on the wrong target.
+///
+/// # Safety
+/// When the sizes match, the bytes have to be a value of `To`.
+#[inline(always)]
+pub unsafe fn transmute_or_abort<From: Copy, To: Copy>(value: From) -> To {
+    if size_of::<From>() != size_of::<To>() {
+        abort()
+    }
+    // SAFETY: the sizes are equal, and the caller promises the rest.
+    unsafe { (&raw const value).cast::<To>().read_unaligned() }
+}
+
 /// A pointer that Rattle proved isn't null, as in [`must`].
 ///
 /// # Safety
@@ -353,6 +366,11 @@ pub unsafe fn non_null_field(it: *mut u8) -> *mut u8 {
 #[repr(C, align(16))]
 pub struct Aligned16<T>(pub T);
 
+/// Rust gives `u64` four-byte alignment on some 32-bit targets.
+#[derive(Clone, Copy)]
+#[repr(C, align(8))]
+pub struct Aligned8<T>(pub T);
+
 /// An enum's alignment and whether it has a pointer, for the type of its bytes.
 pub struct Align<const BYTES: usize, const HAS_POINTER: bool>;
 
@@ -361,43 +379,59 @@ pub trait Unit {
 }
 
 macro_rules! units {
-    ($($bytes:literal $ty:ty)+) => {$(
-        impl<const HAS_POINTER: bool> Unit for Align<$bytes, HAS_POINTER> {
-            type Unit = $ty;
-        }
-    )+};
-}
-units! { 1 u8  2 u16  16 Aligned16<u128> }
-#[cfg(target_pointer_width = "64")]
-units! { 4 u32 }
-#[cfg(not(target_pointer_width = "64"))]
-units! { 8 u64 }
-
-/// A pointer that is in an enum should still look like one to LLVM, and an integer shouldn't.
-macro_rules! pointer_units {
-    ($bytes:literal $ty:ty) => {
-        impl Unit for Align<$bytes, true> {
-            type Unit = *mut u8;
-        }
+    ($bytes:literal, $plain:ty, $pointer:ty) => {
         impl Unit for Align<$bytes, false> {
-            type Unit = $ty;
+            type Unit = $plain;
         }
+        impl Unit for Align<$bytes, true> {
+            type Unit = $pointer;
+        }
+        const _: () = {
+            check_layout::<<Align<$bytes, false> as Unit>::Unit>($bytes, $bytes);
+            check_layout::<<Align<$bytes, true> as Unit>::Unit>($bytes, $bytes);
+        };
     };
 }
+units!(1, u8, u8);
+units!(2, u16, u16);
 #[cfg(target_pointer_width = "64")]
-pointer_units! { 8 u64 }
+units!(4, u32, u32);
+#[cfg(target_pointer_width = "64")]
+units!(8, u64, *mut u8);
 #[cfg(not(target_pointer_width = "64"))]
-pointer_units! { 4 u32 }
+units!(4, u32, *mut u8);
+
+// Keep pointers visible as pointers even when several fit in one unit. A variant may leave any slot uninitialized.
+macro_rules! pointer_unit {
+    ($bytes:literal, $plain:ty, $name:ident) => {
+        #[derive(Clone, Copy)]
+        #[repr(C, align($bytes))]
+        pub struct $name([MaybeUninit<*mut u8>; $bytes / size_of::<*mut u8>()]);
+        units!($bytes, $plain, $name);
+    };
+}
+#[cfg(not(target_pointer_width = "64"))]
+pointer_unit!(8, Aligned8<u64>, PtrUnit8);
+pointer_unit!(16, Aligned16<u128>, PtrUnit16);
 
 macro_rules! large_units {
-    ($($name:ident $bytes:literal)+) => {$(
+    ($($bytes:literal $plain:ident $pointer:ident)+) => {$(
         #[derive(Clone, Copy)]
         #[repr(align($bytes))]
-        pub struct $name([u8; $bytes]);
-        units! { $bytes $name }
+        pub struct $plain([u8; $bytes]);
+        pointer_unit!($bytes, $plain, $pointer);
     )+};
 }
-large_units! { Unit32 32  Unit64 64  Unit128 128  Unit256 256  Unit512 512  Unit1024 1024  Unit2048 2048  Unit4096 4096 }
+large_units! {
+    32 Unit32 PtrUnit32
+    64 Unit64 PtrUnit64
+    128 Unit128 PtrUnit128
+    256 Unit256 PtrUnit256
+    512 Unit512 PtrUnit512
+    1024 Unit1024 PtrUnit1024
+    2048 Unit2048 PtrUnit2048
+    4096 Unit4096 PtrUnit4096
+}
 
 /// Bytes that may be anything, with this alignment. `COUNT` is their number divided by that.
 pub type Blob<const ALIGN: usize, const COUNT: usize, const HAS_POINTER: bool> =

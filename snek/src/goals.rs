@@ -70,6 +70,9 @@ pub struct Goal {
     pub line: Option<usize>,
     /// What isn't proven.
     pub claim: String,
+    /// The trimmed source line for this goal, when its `.rt` file is available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_line: Option<String>,
     /// What a proof may use, each with its type.
     pub hypotheses: Vec<Hypothesis>,
     /// What Rattle says of it.
@@ -388,6 +391,7 @@ impl Reader {
             goal: name.to_owned(),
             line,
             claim: claim.to_owned(),
+            source_line: None,
             hypotheses,
             hints: Vec::new(),
         });

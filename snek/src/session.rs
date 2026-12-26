@@ -1,10 +1,10 @@
 //! Runs a plan without running anything: says which step to look up or run next, and takes how that went.
 
 use crate::Digest;
-use crate::plan::{From, Plan, Step, StepId};
+use crate::plan::{From, Kind, Plan, Step, StepId};
 use alloc::borrow::ToOwned;
-use alloc::collections::BTreeMap;
-use alloc::string::{String, ToString};
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::string::String;
 use alloc::vec::Vec;
 
 #[cfg(test)]
@@ -146,6 +146,10 @@ pub enum State {
 #[derive(Debug)]
 struct Progress {
     state: State,
+    /// How many of its inputs from other steps aren't there yet. One that can't come any more counts forever.
+    remaining: usize,
+    /// How much of the budget it takes while it runs.
+    weight: usize,
     resolved: Option<Resolved>,
     /// Its entry was looked up, and wasn't there.
     is_missed: bool,
@@ -153,34 +157,82 @@ struct Progress {
 }
 
 /// A plan on its way.
+///
+/// Each step and each input is handled once, when it can go on, so that a run takes about as long as the plan is large.
 #[derive(Debug)]
 pub struct Session<'a> {
     plan: &'a Plan,
     toolchain: Toolchain,
     policy: Policy,
-    /// How many steps may run at once.
-    jobs: usize,
+    /// How much the steps that run at once may weigh.
+    budget: usize,
     running: usize,
     progress: Vec<Progress>,
+    /// By the step that writes them, the steps that wait for its outputs, with the path of each.
+    waiters: Vec<Vec<(StepId, &'a str)>>,
+    /// Those with all inputs that the cache may have.
+    unseen: BTreeSet<StepId>,
+    /// Those that will never run: `OnlyLook` allows no run, or an input can't come any more.
+    lost: BTreeSet<StepId>,
+    /// Those that can run. The kinds are in the order in which others wait for them.
+    ready: BTreeSet<(Kind, StepId)>,
 }
 
 impl<'a> Session<'a> {
-    /// Starts a plan.
+    /// Starts a plan, of which this many steps may run at once.
     pub fn new(plan: &'a Plan, toolchain: Toolchain, policy: Policy, jobs: usize) -> Self {
-        let waiting = |_| Progress {
-            state: State::Waiting,
-            resolved: None,
-            is_missed: false,
-            damage: None,
-        };
-        Session {
+        Session::weighted(plan, toolchain, policy, jobs, |_| 1)
+    }
+
+    /// Starts a plan whose running steps may together weigh as much as the budget. One that weighs more runs alone.
+    ///
+    /// The first step in turn waits until it fits, and no lighter one overtakes it. So a heavy one can't starve.
+    pub fn weighted(
+        plan: &'a Plan,
+        toolchain: Toolchain,
+        policy: Policy,
+        budget: usize,
+        weight: impl Fn(&Step) -> usize,
+    ) -> Self {
+        let mut session = Session {
             plan,
             toolchain,
             policy,
-            jobs,
+            budget,
             running: 0,
-            progress: plan.steps().map(waiting).collect(),
+            progress: Vec::new(),
+            waiters: plan.steps().map(|_| Vec::new()).collect(),
+            unseen: BTreeSet::new(),
+            lost: BTreeSet::new(),
+            ready: BTreeSet::new(),
+        };
+        for (id, step) in plan.steps() {
+            let mut remaining = 0_usize;
+            for (path, from) in &step.inputs {
+                let From::Step(maker) = from else { continue };
+                remaining = remaining.saturating_add(1);
+                match session.waiters.get_mut(maker.0) {
+                    Some(it) => it.push((id, path)),
+                    None => {
+                        session.lost.insert(id);
+                    }
+                }
+            }
+            session.progress.push(Progress {
+                state: State::Waiting,
+                remaining,
+                weight: weight(step).min(budget).max(1),
+                resolved: None,
+                is_missed: false,
+                damage: None,
+            });
         }
+        for (id, _) in plan.steps() {
+            if session.has_inputs(id) {
+                session.resolve(id);
+            }
+        }
+        session
     }
 
     /// What can start now, or nothing until something ends. If nothing is on its way either, the plan is over.
@@ -189,40 +241,32 @@ impl<'a> Session<'a> {
         reason = "it may give more after it gave nothing"
     )]
     pub fn next(&mut self) -> Option<Order> {
-        let mut best: Option<(StepId, Resolved)> = None;
-        for (id, step) in self.plan.steps() {
-            if *self.state(id) != State::Waiting {
-                continue;
-            }
-            let Some(inputs) = self.inputs(step) else {
-                self.set(id, State::Blocked);
-                continue;
+        let unseen = self.unseen.first().copied();
+        // Only up to that step, so that each call says the same of all as `rattle/snek_schedule`, which goes over them in order.
+        while let Some(id) = self.lost.first().copied()
+            && unseen.is_none_or(|it| id < it)
+        {
+            self.lost.remove(&id);
+            let state = match self.has_inputs(id) {
+                true => State::Missing,
+                false => State::Blocked,
             };
-            // Its inputs aren't all there yet.
-            let Some(inputs) = inputs else { continue };
-            let resolved = resolve(&self.toolchain, step, inputs);
-            let is_missed = self.progress.get(id.0).is_some_and(|it| it.is_missed);
-            if let Some(it) = self.progress.get_mut(id.0) {
-                it.resolved = Some(resolved.clone());
-            }
-            if self.policy != Policy::Afresh && step.kind.is_reusable() && !is_missed {
-                self.set(id, State::Busy);
-                return Some(Order::Look(id, resolved));
-            }
-            if self.policy == Policy::OnlyLook {
-                self.set(id, State::Missing);
-                continue;
-            }
-            // The kinds are in the order in which others wait for them.
-            let kind = |it: StepId| self.plan.step(it).map(|it| it.kind);
-            if best.as_ref().is_none_or(|it| kind(id) < kind(it.0)) {
-                best = Some((id, resolved));
-            }
+            self.settle(id, state);
         }
-        let (id, resolved) = best.filter(|_| self.running < self.jobs)?;
-        self.running = self.running.saturating_add(1);
+        if let Some(id) = unseen {
+            self.unseen.remove(&id);
+            self.set(id, State::Busy);
+            return Some(Order::Look(id, self.resolved(id)?.clone()));
+        }
+        let (kind, id) = self.ready.first().copied()?;
+        let running = self.running.saturating_add(self.weight(id));
+        if running > self.budget {
+            return None;
+        }
+        self.running = running;
+        self.ready.remove(&(kind, id));
         self.set(id, State::Busy);
-        Some(Order::Run(id, resolved))
+        Some(Order::Run(id, self.resolved(id)?.clone()))
     }
 
     /// Takes what the cache has for a step.
@@ -233,19 +277,19 @@ impl<'a> Session<'a> {
             Found::Nothing => return self.miss(id, None),
             Found::Damaged(why) => return self.miss(id, Some(why)),
         };
-        self.set(id, state);
+        self.settle(id, state);
     }
 
     /// Takes how a step ended.
     pub fn ended(&mut self, id: StepId, ended: Ended) {
-        self.running = self.running.saturating_sub(1);
+        self.running = self.running.saturating_sub(self.weight(id));
         let state = match ended {
             Ended::Passed(outputs) if self.has_all(id, &outputs) => State::Passed(outputs),
             Ended::Passed(_) => State::Broken("it lacks an output".to_owned()),
             Ended::Refused => State::Refused,
             Ended::Broken(why) => State::Broken(why),
         };
-        self.set(id, state);
+        self.settle(id, state);
     }
 
     /// How far a step has come.
@@ -273,6 +317,11 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// Which steps may reuse what an earlier run made.
+    pub fn policy(&self) -> Policy {
+        self.policy
+    }
+
     /// The plan.
     pub fn plan(&self) -> &'a Plan {
         self.plan
@@ -288,6 +337,7 @@ impl<'a> Session<'a> {
         if let Some(it) = self.progress.get_mut(id.0) {
             (it.is_missed, it.damage, it.state) = (true, damage, State::Waiting);
         }
+        self.enqueue(id);
     }
 
     fn has_all(&self, id: StepId, outputs: &Outputs) -> bool {
@@ -298,25 +348,66 @@ impl<'a> Session<'a> {
         })
     }
 
-    /// None if one can't come any more, and none inside if one hasn't yet.
-    fn inputs(&self, step: &Step) -> Option<Option<Outputs>> {
-        let (mut inputs, mut is_whole) = (Outputs::new(), true);
-        for (path, from) in &step.inputs {
-            let digest = match from {
-                From::File(digest) => Some(*digest),
-                From::Step(id) => match self.state(*id) {
-                    State::Reused(outputs) | State::Passed(outputs) => Some(*outputs.get(path)?),
-                    State::Waiting | State::Busy => None,
-                    _ => return None,
-                },
-            };
-            match digest {
-                Some(digest) => {
-                    inputs.insert(path.to_string(), digest);
-                }
-                None => is_whole = false,
+    fn weight(&self, id: StepId) -> usize {
+        self.progress.get(id.0).map_or(1, |it| it.weight)
+    }
+
+    fn has_inputs(&self, id: StepId) -> bool {
+        self.progress.get(id.0).is_some_and(|it| it.remaining == 0)
+    }
+
+    /// Notes how a step ended, and tells those that wait for it.
+    fn settle(&mut self, id: StepId, state: State) {
+        self.set(id, state);
+        let waiters = self.waiters.get_mut(id.0).map(core::mem::take);
+        for (waiter, path) in waiters.unwrap_or_default() {
+            if !self.outputs(id).is_some_and(|it| it.contains_key(path)) {
+                self.lost.insert(waiter);
+                continue;
+            }
+            if let Some(it) = self.progress.get_mut(waiter.0) {
+                it.remaining = it.remaining.saturating_sub(1);
+            }
+            if self.has_inputs(waiter) {
+                self.resolve(waiter);
             }
         }
-        Some(is_whole.then_some(inputs))
+    }
+
+    /// Makes the key of a step whose inputs are all there, once.
+    fn resolve(&mut self, id: StepId) {
+        let Some(step) = self.plan.step(id) else {
+            return;
+        };
+        let digest = |(path, from): (&String, &From)| {
+            let digest = match from {
+                From::File(digest) => *digest,
+                From::Step(id) => *self.outputs(*id)?.get(path)?,
+            };
+            Some((path.clone(), digest))
+        };
+        let Some(inputs) = step.inputs.iter().map(digest).collect() else {
+            return;
+        };
+        let resolved = resolve(&self.toolchain, step, inputs);
+        if let Some(it) = self.progress.get_mut(id.0) {
+            it.resolved = Some(resolved);
+        }
+        self.enqueue(id);
+    }
+
+    /// Puts a step with all inputs where its next turn comes from.
+    fn enqueue(&mut self, id: StepId) {
+        let Some(step) = self.plan.step(id) else {
+            return;
+        };
+        let is_missed = self.progress.get(id.0).is_some_and(|it| it.is_missed);
+        if self.policy != Policy::Afresh && step.kind.is_reusable() && !is_missed {
+            self.unseen.insert(id);
+        } else if self.policy == Policy::OnlyLook {
+            self.lost.insert(id);
+        } else {
+            self.ready.insert((step.kind, id));
+        }
     }
 }

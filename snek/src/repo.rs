@@ -11,12 +11,14 @@ use snek::modules::{declares_foreign, of_program};
 use snek::plan::{Crate, Foreign, Logic, Tools};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::SystemTime;
 use tempfile::NamedTempFile;
 
-use crate::store::Store;
+use crate::seen::{Reading, Seen, Stamp};
+use crate::store::{Store, hash};
 
 #[cfg(test)]
 mod test;
@@ -54,21 +56,59 @@ const OTHERS: [&str; 2] = ["corpus", "stdlib32"];
 /// The folders of a crate that Rattle sees.
 pub const PARTS: [&str; 4] = ["src", "specs", "lemmas", "proofs"];
 
-/// The crate in this folder, whose files that Rattle sees the store has.
-pub fn crate_of(folder: &str, files: BTreeMap<String, Digest>, store: &Store) -> Result<Crate> {
-    let mut sources = BTreeMap::new();
-    for (path, digest) in &files {
-        if path.starts_with("src/") {
-            sources.insert(path.clone(), fs::read(store.file(*digest)?)?);
-        }
-    }
-    Ok(Crate {
+/// The crate in this folder with these files that Rattle sees, and what is in those of `src/`.
+pub fn crate_of(
+    folder: &str,
+    files: BTreeMap<String, Digest>,
+    sources: &BTreeMap<String, Vec<u8>>,
+) -> Crate {
+    Crate {
         folder: folder.to_owned(),
         files,
         below: Vec::new(),
         is_foreign: sources.values().any(|it| declares_foreign(it)),
-        of_program: of_program(&sources),
-    })
+        of_program: of_program(sources),
+    }
+}
+
+/// What a crate is read for.
+#[derive(Clone, Copy)]
+pub enum Reader<'a> {
+    /// Steps that may run, which see this run's own copy of each file.
+    Run(&'a Store),
+    /// Only to say what holds. A file that is as it was when its hash was noted isn't read again.
+    Look(&'a Seen),
+}
+
+impl Reader<'_> {
+    /// The hash of these bytes, which it just read.
+    pub fn add(self, bytes: &[u8]) -> Result<Digest> {
+        match self {
+            Reader::Run(store) => store.add_bytes(bytes),
+            Reader::Look(_) => Ok(Digest::of(bytes)),
+        }
+    }
+
+    /// The hash of what is in a file.
+    fn file(self, path: &Path) -> Result<Digest> {
+        match self {
+            Reader::Run(store) => store.add_bytes(&fs::read(path)?),
+            Reader::Look(seen) => looked(path, seen),
+        }
+    }
+}
+
+/// The hash of what is in a file, or was when it last changed.
+pub fn looked(path: &Path, seen: &Seen) -> Result<Digest> {
+    let name = Digest::of(path.as_os_str().as_encoded_bytes());
+    if let Some(digest) = seen.get(name, Stamp::of(&fs::metadata(path)?)) {
+        return Ok(digest);
+    }
+    let file = File::open(path)?;
+    let reading = Reading::start(&file, SystemTime::now())?;
+    let digest = hash(&file)?;
+    seen.note(name, reading.end(&file)?, digest);
+    Ok(digest)
 }
 
 /// What a command prints, or an error with what it says.
@@ -143,21 +183,40 @@ impl Repo {
         )?)
     }
 
+    /// The hashes of this checkout's files that an earlier look took.
+    pub fn seen(&self) -> Seen {
+        Seen::new(self.state().join("seen"))
+    }
+
     /// Reads a crate once, so that an edit during the run changes nothing.
-    pub fn read(&self, folder: &Path, store: &Store) -> Result<Crate> {
+    pub fn read(&self, folder: &Path, reader: Reader<'_>) -> Result<Crate> {
         let shown = folder.strip_prefix(&self.root).unwrap_or(folder);
         let shown = shown
             .to_str()
             .with_context(|| format!("{} isn't UTF-8", folder.display()))?;
-        let mut files = BTreeMap::new();
         ensure!(folder.is_dir(), "{shown} is no folder");
+        let (mut files, mut sources) = (BTreeMap::new(), BTreeMap::new());
         for part in PARTS {
-            if fs::symlink_metadata(folder.join(part)).is_ok() {
-                read_into(folder, part, store, &mut files)?;
+            if fs::symlink_metadata(folder.join(part)).is_err() {
+                continue;
             }
+            walk(folder, part, &mut |path, whole| {
+                if is_of_cargo(path) {
+                    return Ok(());
+                }
+                let digest = if part == "src" {
+                    let text = fs::read(whole)?;
+                    let digest = reader.add(&text)?;
+                    sources.insert(path.to_owned(), text);
+                    digest
+                } else {
+                    reader.file(whole)?
+                };
+                files.insert(path.to_owned(), digest);
+                Ok(())
+            })?;
         }
-        files.retain(|it, _| !is_of_cargo(it));
-        crate_of(shown, files, store)
+        Ok(crate_of(shown, files, &sources))
     }
 
     /// Reads what the crate in this folder of rattle/ says of its foreign code. Also returns what it names that isn't there, which
@@ -167,12 +226,13 @@ impl Repo {
         folder: &str,
         declared: &manifest::Foreign,
         store: &Store,
+        reader: Reader<'_>,
     ) -> Result<(Foreign, Vec<String>)> {
         let (mut sources, mut missing) = (BTreeMap::new(), Vec::new());
         for path in declared.sources.iter().chain([&declared.image]) {
             let mut found = BTreeMap::new();
             for file in self.listed(path)? {
-                read_into(&self.root, &file, store, &mut found)?;
+                read_into(&self.root, &file, reader, &mut found)?;
             }
             if found.is_empty() {
                 missing.push(path.clone());
@@ -215,7 +275,7 @@ impl Repo {
         let ours = self.root.join("rattle");
         let mut files = BTreeMap::new();
         for name in names {
-            read_into(&ours, name, store, &mut files)?;
+            read_into(&ours, name, Reader::Run(store), &mut files)?;
         }
         Ok(in_sandbox(files))
     }
@@ -600,9 +660,17 @@ fn in_sandbox(files: BTreeMap<String, Digest>) -> BTreeMap<String, Digest> {
 fn read_into(
     root: &Path,
     path: &str,
-    store: &Store,
+    reader: Reader<'_>,
     files: &mut BTreeMap<String, Digest>,
 ) -> Result<()> {
+    walk(root, path, &mut |path, whole| {
+        files.insert(path.to_owned(), reader.file(whole)?);
+        Ok(())
+    })
+}
+
+/// Gives each file at or below this path, with where it is.
+fn walk(root: &Path, path: &str, each: &mut impl FnMut(&str, &Path) -> Result<()>) -> Result<()> {
     let whole = root.join(path);
     let failed = || format!("can't read {}", whole.display());
     let kind = fs::symlink_metadata(&whole)
@@ -616,14 +684,11 @@ fn read_into(
                 .with_context(|| format!("a name in {} isn't UTF-8", whole.display()))?;
             // Python's own, which no step reads.
             if OsStr::new(name) != "__pycache__" {
-                read_into(root, &format!("{path}/{name}"), store, files)?;
+                walk(root, &format!("{path}/{name}"), each)?;
             }
         }
     } else if kind.is_file() {
-        files.insert(
-            path.to_owned(),
-            store.add_bytes(&fs::read(&whole).with_context(failed)?)?,
-        );
+        each(path, &whole).with_context(failed)?;
     } else {
         // A link could name anything on this host, and Rattle's code would see it.
         bail!("{} is no file or folder", whole.display());

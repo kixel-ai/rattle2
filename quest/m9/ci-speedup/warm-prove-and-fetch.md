@@ -4,7 +4,7 @@
 
 Reduce warm unchanged `snek prove --check` from ~79.3 s wall / 88.7 CPU-s to `<0.5 s` (and 1-crate incremental `prove --check` by 3×+) and warm `snek fetch` from ~2.3 s to `<0.2 s`, while keeping full cryptographic SHA-256 verification for changed proofs, sandbox reads, and `just mir --write`, and never trusting another host's proof results.
 
-Non-goals: duplicating `Policy::OnlyLook` (`snek status`) stat-caching or `O(V+E)` scheduler work (owned by [`snek-scale-status`](/quest/m9/snek-scale-status.md)), trusting remote hosts' proof passes via `quest` task cache, or requiring a cross-repo `cache = "local"` feature in `kixel-ai/quest`.
+Non-goals: duplicating `Policy::OnlyLook` (`snek status`) stat-caching or `O(V+E)` scheduler work (owned by `snek-scale-status`), trusting remote hosts' proof passes via `quest` task cache, or requiring a cross-repo `cache = "local"` feature in `kixel-ai/quest`.
 
 ## Plan
 
@@ -33,7 +33,3 @@ Implementation:
 
 - linux - `snek prove --check` and `just test-prove` require Rattle on x86-64 Linux
 - x86_64
-
-## Related
-
-- [Sub-second snek status, O(V+E) weighted Rust scheduler, and multi-crate check](/quest/m9/snek-scale-status.md) - complementary `Policy::OnlyLook` (`snek status`) stat-cache and scheduler upgrade

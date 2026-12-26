@@ -400,6 +400,9 @@ for object in "${objects[@]}"; do
 done
 rm "$mir"
 none_proven
+if "$snek" cache verify >"$work/log" 2>&1; then fail "a damaged cache was verified"; fi
+says 'damaged objects/'
+says 'damaged unpacked/'
 prove || fail "after its cache was damaged"
 says ', 0 reused'
 cmp <("$snek" status rattle/test_program --target mir) <(echo "rattle/test_program mir: proven (Rattle's MIR, $(sha256sum "$mir" | head -c 12))") ||
@@ -424,6 +427,8 @@ none_proven
 prove || fail "after its cache was deleted"
 says ', 0 reused'
 cmp "$mir" "$work/before" || fail "it has other bytes after its cache was deleted"
+"$snek" cache verify >"$work/log" 2>&1 || fail "a whole cache wasn't verified"
+silent 'damaged'
 # A run that adds to the cache deletes what is over its limit, and nothing that it uses itself.
 sed -i '1i // One more comment.' "$double"
 SNEK_CACHE_GB=0 prove || fail "a run with no room for what it doesn't use"
@@ -457,6 +462,22 @@ above || fail "a passing test of a crate below"
 sed -i 's/^    1$/    2/' "$double"
 if above; then fail "a test ran with an old body of a crate below"; fi
 says '0 passed, 1 failed'
+
+# A crate that is given beside a program on it keeps its own dependencies, in any order.
+mkdir -p rattle/test_top/{src,proofs}
+echo 'deps = ["test_above"]' >rattle/test_top/snek.toml
+cp rattle/test_double/proofs/Lib.antt rattle/test_top/proofs
+printf 'pub fn four() -> u64 {\n    test_double::double(2)\n}\n' >>rattle/test_above/src/lib.rt
+printf 'fn main() -> u8 {\n    let _ = test_above::four();\n    0\n}\n' >rattle/test_top/src/main.rt
+for crates in 'rattle/test_above rattle/test_top' 'rattle/test_top rattle/test_above'; do
+	for command in check prove; do
+		# shellcheck disable=SC2086 # They are words.
+		"$snek" "$command" $crates >"$work/log" 2>&1 || fail "$command $crates"
+		says 'rattle/test_above: '
+		says 'rattle/test_top: '
+	done
+done
+rm -r rattle/test_top
 
 # A crate that is a program and also a library of another one has one record, of the program.
 printf 'fn main() -> u8 {\n    0\n}\n' >rattle/test_double/src/main.rt

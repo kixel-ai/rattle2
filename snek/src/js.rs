@@ -21,7 +21,7 @@ pub fn run(task: Task) -> Result<()> {
     let manifest = repo.manifest()?;
     let mut sources = Vec::new();
     for name in &task.crates {
-        let path = repo.root.join("rattle").join(manifest.folder(name)?);
+        let path = repo.folder(manifest.folder(name)?);
         sources.push(Source::read(&path).map_err(|it| anyhow!(it))?);
     }
     mir2wasmgc::package(sources, &task.out).map_err(|it| anyhow!(it))

@@ -60,7 +60,7 @@ pub struct Root {
     /// Where a crate's Rust is tested, unless its own file says.
     #[serde(default = "host_only")]
     pub targets: Vec<Runner>,
-    /// The repository on GitHub whose releases have the standard library and the MIR.
+    /// The repository on GitHub that owns these crates.
     pub repository: String,
     /// Public HTTPS base for MIR, line maps and the pinned standard library.
     pub mir_url: Option<String>,

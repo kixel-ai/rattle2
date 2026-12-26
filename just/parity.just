@@ -71,6 +71,23 @@ track-js count="20000":
     quest gate cargo build --profile cache --manifest-path parity/net/Cargo.toml
     quest gate node --disable-warning=ExperimentalWarning parity/js/track.ts .tmp/net/moq/js {{ count }}
 
+# Compare the recorded QMux scalar calls with moq/js. Endpoint scripts remain a Rust differential test because moq/js has no endpoint oracle.
+[group('parity')]
+qmux-js:
+    rattle/snek.sh upstream parity/qmux
+    quest gate node --disable-warning=ExperimentalWarning parity/js/qmux.ts rattle/qmux/mir/calls.txt .tmp/qmux/moq/js
+
+# Run the recorded web corpus in all three caller engines. This is a differential runtime test,
+# not a Rattle proof, and includes the generated declaration and reserved-memory checks.
+[group('parity')]
+web-cores:
+    env -u MIR2WASMGC_FAST quest gate cargo test -p mir2wasmgc --test web
+    quest gate ffi/test.sh typescript
+    quest gate just ffi-js
+    quest gate just track-js 20000
+    quest gate just qmux-js
+    quest gate just gc-bench
+
 # List where moq's Rust and TypeScript read an MSF catalog differently, on moq's fuzz seeds and this many random ones.
 [group('parity')]
 msf-js count="200000":

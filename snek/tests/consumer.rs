@@ -56,7 +56,8 @@ impl Consumer {
         let here = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
         let ours = here.parent().unwrap();
         let it = Consumer {
-            folder: TempDir::new().unwrap(),
+            // Match the physical paths that child processes see through macOS's /tmp symlink.
+            folder: TempDir::new_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap(),
             name,
         };
         let root = it.root();

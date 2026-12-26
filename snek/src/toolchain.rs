@@ -87,44 +87,19 @@ fn settle(from: &Path, to: &Path) -> Result<()> {
     }
 }
 
-fn github(pins: &Pins) -> String {
-    format!(
-        "https://github.com/{}/releases/download/{}/stdlib.tar.zst",
-        pins.repository, pins.release
-    )
-}
-
 fn key(pins: &Pins) -> String {
     format!("stdlib-{}.tar.zst", pins.stdlib_hash)
 }
 
 fn download(pins: &Pins, work: &Path) -> Result<PathBuf> {
-    let url = match &pins.mir_url {
-        Some(base) => format!("{}/{}", base.trim_end_matches('/'), key(pins)),
-        None => github(pins),
-    };
-    let path = work.join("stdlib.tar.zst");
-    http::get(&url, &path)?;
-    Ok(path)
-}
-
-/// The pinned digest covers the compressed tarball. Never recreate it from the installed tree.
-pub fn backfill(pins: &Pins) -> Result<()> {
     let base = pins
         .mir_url
         .as_deref()
-        .context("backfill requires mir_url")?;
-    let key = key(pins);
-    if !http::has(&format!("{}/{key}", base.trim_end_matches('/')))? {
-        let work = tempfile::tempdir()?;
-        let path = work.path().join(&key);
-        http::get(&github(pins), &path)?;
-        verify(&path, pins)?;
-        if http::put(&key, &path)? {
-            println!("copied {key}");
-        }
-    }
-    Ok(())
+        .context("mir_url must be set in snek.toml")?;
+    let url = format!("{}/{}", base.trim_end_matches('/'), key(pins));
+    let path = work.join("stdlib.tar.zst");
+    http::get(&url, &path)?;
+    Ok(path)
 }
 
 fn verify(bundle: &Path, pins: &Pins) -> Result<()> {

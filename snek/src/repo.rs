@@ -35,9 +35,6 @@ pub struct Pins {
     pub commit: String,
     pub compiler: Digest,
     pub stdlib_hash: String,
-    /// The release that has the standard library, and its repository.
-    pub release: String,
-    pub repository: String,
     pub mir_url: Option<String>,
     pub stdlib: PathBuf,
     pub checkout: PathBuf,
@@ -218,8 +215,6 @@ impl Repo {
             commit: rattle.commit.clone(),
             compiler: rattle.compiler,
             stdlib_hash: stdlib.sha256.to_string(),
-            release: stdlib.release.clone(),
-            repository: root.stdlib_repository().to_owned(),
             mir_url: root.mir_url.clone(),
             stdlib: stdlib_folder,
             checkout: cache.join("src"),

@@ -61,10 +61,10 @@ struct Metadata {
 }
 
 /// Has the build script of a package in this repository write the crate of that name to `OUT_DIR`, whose `lib.rs` the package
-/// includes.
+/// includes. This build script owns the regular files in that directory, including any left from older translations.
 pub fn build() -> ExitCode {
     let variable = |name: &str| std::env::var_os(name).ok_or(format!("Cargo sets no {name}"));
-    let run = || {
+    let run = || -> Result<()> {
         let package = variable("CARGO_PKG_NAME")?;
         let package = package.to_str().ok_or("the package's name isn't UTF-8")?;
         let here = PathBuf::from(variable("CARGO_MANIFEST_DIR")?);
@@ -82,7 +82,21 @@ pub fn build() -> ExitCode {
             Some("s" | "z") => Goal::Size,
             _ => Goal::Speed,
         };
-        write(&folder, Path::new(&variable("OUT_DIR")?), goal, None)
+        let out = PathBuf::from(variable("OUT_DIR")?);
+        let names = write_crate(&folder, &out, goal, None)?;
+        // Cargo reuses OUT_DIR, and snek checks the entire directory against the translation.
+        let failed = |error| format!("can't read {}: {error}", out.display());
+        for entry in std::fs::read_dir(&out).map_err(failed)? {
+            let entry = entry.map_err(failed)?;
+            let name = entry.file_name();
+            if entry.file_type().map_err(failed)?.is_file()
+                && !names.iter().any(|generated| name == *generated)
+            {
+                std::fs::remove_file(entry.path())
+                    .map_err(|error| format!("can't remove {}: {error}", entry.path().display()))?;
+            }
+        }
+        Ok(())
     };
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -173,34 +187,26 @@ fn subfolders(folder: &Path) -> Result<Vec<PathBuf>> {
 pub const MAP: &str = "mir.map";
 
 /// Writes the files of [`generate`] for the crate in this folder, whose package [`proof::package`] has.
+/// Leaves other files in `out` alone.
 pub fn write(folder: &Path, out: &Path, goal: Goal, exports: Option<&[String]>) -> Result<()> {
+    write_crate(folder, out, goal, exports).map(|_| ())
+}
+
+fn write_crate(
+    folder: &Path,
+    out: &Path,
+    goal: Goal,
+    exports: Option<&[String]>,
+) -> Result<[&'static str; 6]> {
     let files = proof::package(folder).and_then(|it| generate(folder, it, goal, exports));
     let files = files.map_err(|error| format!("{}: {error}", folder.display()))?;
-    let names: std::collections::BTreeSet<_> = files.iter().map(|(name, _)| *name).collect();
-    if let Ok(entries) = std::fs::read_dir(out) {
-        for entry in entries {
-            let entry = entry.map_err(|error| format!("can't read {}: {error}", out.display()))?;
-            let is_file = entry
-                .file_type()
-                .map_err(|error| format!("can't inspect {}: {error}", entry.path().display()))?
-                .is_file();
-            if is_file
-                && entry
-                    .file_name()
-                    .to_str()
-                    .is_none_or(|name| !names.contains(name))
-            {
-                std::fs::remove_file(entry.path())
-                    .map_err(|error| format!("can't remove {}: {error}", entry.path().display()))?;
-            }
-        }
-    }
+    let names = files.each_ref().map(|(name, _)| *name);
     for (name, text) in files {
         let path = out.join(name);
         std::fs::write(&path, text)
             .map_err(|error| format!("can't write {}: {error}", path.display()))?;
     }
-    Ok(())
+    Ok(names)
 }
 
 fn parse_config(config: &Path) -> Result<Manifest> {

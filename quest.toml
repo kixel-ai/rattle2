@@ -45,6 +45,12 @@ cargo build -q --target-dir .tmp/targets/setup -p snek --bin snek
 .tmp/targets/setup/debug/snek fetch
 '''
 
+[tests.remote-sync]
+tier = "gate"
+phase = "fast"
+paths = ["rattle/on.sh", "rattle/test_on.sh"]
+run = "rattle/test_on.sh"
+
 [tests.lint]
 tier = "gate"
 phase = "fast"

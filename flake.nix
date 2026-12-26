@@ -304,6 +304,7 @@
                 chmod +x "$out/bin/chromium-headless"
               '')
               pkgs.python3
+              pkgs.rsync
               pkgs.typescript
               pkgs.wasmtime
               rust2.packages.${system}.ffi

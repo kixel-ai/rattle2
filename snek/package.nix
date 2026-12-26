@@ -41,6 +41,8 @@ in
         # Its hash is in `snek`, once there.
         (lib.fileset.maybeMissing ../mir2rs-rt)
         ../rattle-ir
+        ../rattle-lower
+        ../rattle-typed
         ../rattle/corpus/join
         ../rattle/ffi_free
         ../rattle/ffi_parked

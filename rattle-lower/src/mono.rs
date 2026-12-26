@@ -1,7 +1,7 @@
 //! A whole program with nothing generic left, which every backend can read and none can change.
 //!
 //! [`lower`] starts from some entries and follows all that they reach. The whole program is known, so a call through a `dyn` is
-//! one of the functions that its tables lead to, and [`Lowered`] lists them all. A backend writes each item once.
+//! one of the functions that its tables lead to, and [`LoweredUnit`] lists them all. A backend writes each item once.
 //!
 //! Lowering refuses nothing itself. What it can't follow is an error at the call, constant or type that has it, so a backend
 //! refuses it only if it gets there, and [`effects`] takes it for the worst.
@@ -12,12 +12,12 @@ pub mod effects;
 mod lower;
 mod table;
 
-use crate::arms::Instance;
 use crate::export::ExportSchema;
-use crate::interface::declared;
-use crate::syntax::{Callee, Function, Opened, Program, Statement};
-use crate::types::{Environment, HEAP, Id, Result};
 use effects::EffectTable;
+use rattle_ir::arms::Instance;
+use rattle_ir::interface::declared;
+use rattle_ir::syntax::{Callee, Function, Opened, Program, Statement};
+use rattle_ir::types::{Environment, HEAP, Id, Result};
 use std::collections::HashMap;
 use std::ops::Index;
 
@@ -186,7 +186,7 @@ pub struct MonoFunc<'p> {
 
 /// What the generic parts of a body are, where these terms and locals are known.
 ///
-/// Its keys are the addresses of parts of the MIR, as those of [`crate::marks`] are, so only the parts of the program itself have
+/// Its keys are the addresses of parts of the MIR, as those of [`rattle_ir::marks`] are, so only the parts of the program itself have
 /// anything here, and a copy of one has nothing.
 #[derive(Clone, Debug, Default)]
 pub struct Scope {

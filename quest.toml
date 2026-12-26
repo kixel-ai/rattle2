@@ -76,6 +76,7 @@ paths = [
   # What reads a package, writes its MIR as text, and finds the lines of a program again.
   "rattle-ir/fixtures/Cargo.toml",
   "rattle-ir/src/**",
+  "rattle-lower/src/**",
   "rattle/**",
   "rust-toolchain.toml",
   "snek.toml",
@@ -173,6 +174,8 @@ paths = [
   # Whose paths a test of `snek` checks.
   "quest.toml",
   "rattle-ir/**",
+  "rattle-lower/**",
+  "rattle-typed/**",
   "rattle/**/snek.toml",
   "rattle/boundary/mir/**",
   "rattle/c_abi_models/mir/**",
@@ -209,7 +212,7 @@ paths = [
 ]
 after = ["mir"]
 # `plans` and `plans-standing` have those of `parity`.
-run = "cargo test -p mir2rs -p rattle-fixtures -p rattle-ir -p record -p snek"
+run = "cargo test -p mir2rs -p rattle-fixtures -p rattle-ir -p rattle-lower -p rattle-typed -p record -p snek"
 
 # What `just migrate` runs, which has a workspace of its own, so that nothing else builds its parser of Rust.
 [tests.migrate]
@@ -236,6 +239,7 @@ paths = [
   "parity/src/**",
   "parity/tests/**",
   "rattle-ir/**",
+  "rattle-lower/**",
   "rattle/snek_ledger/mir/**",
   "rattle/snek_ledger/snek.toml",
   "rattle/snek_plan/mir/**",
@@ -286,6 +290,7 @@ paths = [
   "parity/src/**",
   "parity/tests/**",
   "rattle-ir/**",
+  "rattle-lower/**",
   "rattle/**/lemmas/**",
   "rattle/**/proofs/**",
   "rattle/**/snek.toml",
@@ -343,6 +348,7 @@ paths = [
   "mir2llvm/tests/**",
   "mir2rs/src/**",
   "rattle-ir/**",
+  "rattle-lower/**",
   "rattle/boundary/mir/**",
   "rattle/boundary/snek.toml",
   "rattle/boundary/src/calls.rt",
@@ -403,6 +409,7 @@ paths = [
   "mir2llvm/src/**",
   "mir2llvm/tests/*.mir",
   "rattle-ir/**",
+  "rattle-lower/**",
   "rattle/boundary/mir/**",
   "rattle/boundary/snek.toml",
   "rattle/h264_transform/mir/**",
@@ -441,6 +448,7 @@ paths = [
   "generated/*/Cargo.toml",
   "mir2rs/**",
   "rattle-ir/**",
+  "rattle-lower/**",
   "rattle/**/api.json",
   "rattle/**/snek.toml",
   "rattle/*/mir/**",
@@ -466,6 +474,7 @@ paths = [
   "mir2llvm/**",
   "mir2rs/**",
   "rattle-ir/**",
+  "rattle-lower/**",
   "rattle/**/snek.toml",
   "rattle/**/src/lib.rt",
   "rattle/boundary/mir/**",
@@ -514,6 +523,7 @@ paths = [
   "mir2llvm/**",
   "mir2rs/**",
   "rattle-ir/**",
+  "rattle-lower/**",
   "rattle/**/snek.toml",
   "rattle/**/src/lib.rt",
   "rattle/moq_auth/mir/**",
@@ -609,6 +619,8 @@ paths = [
   "mir2js/**",
   "mir2rs/**",
   "rattle-ir/**",
+  "rattle-lower/**",
+  "rattle-typed/**",
   "rattle/boundary/mir/**",
   "rattle/boundary/snek.toml",
   "rattle/collections/mir/**",
@@ -665,6 +677,7 @@ paths = [
   "mir2rs/**",
   "mir2wasmgc/**",
   "rattle-ir/**",
+  "rattle-typed/**",
   "rattle/collections/mir/**",
   "rattle/collections/snek.toml",
   "rattle/comb/mir/**",
@@ -780,6 +793,7 @@ paths = [
   "generated/spike/**",
   "mir2rs/**",
   "rattle-ir/**",
+  "rattle-lower/**",
   "rattle/**/snek.toml",
   "rattle/boundary/mir/**",
   "rattle/moq_wire/mir/**",

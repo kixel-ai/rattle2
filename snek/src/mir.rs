@@ -94,7 +94,7 @@ pub fn files(folder: &Path) -> Result<Vec<String>> {
 pub enum Kind {
     /// The MIR of a program and its interface, which are one package.
     Mir,
-    /// Where each of its statements is written, of the few programs that have a [`rattle_ir::lines::LINES`].
+    /// Where each of its statements is written, of the few programs that have a [`rattle_lower::lines::LINES`].
     Lines,
 }
 

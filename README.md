@@ -5298,7 +5298,7 @@ A source is named if [the text says so outside of comments](rattle/snek_standing
 ```sh
 just prove snek_runner
 cp .tmp/proofs/snek_runner ~/snek_runner
-SNEK_RUNNER=~/snek_runner just prove
+SNEK_RUNNER=~/snek_runner just prove snek_plan
 ```
 
 The Rust `snek` still reads each `snek.toml`, plans the steps, keeps the files of the cache and prints. It gives its plan to the runner, which believes none of it. The runner reads and hashes the crates, finds in their bytes which declare foreign code, checks each input of a step before the step reads it, starts each sandbox, hashes what comes out, writes and reads the receipts, and settles each claim. If the plan claims what its steps can't show, both exit with 2. The Rust still makes up its own mind, and `snek` stops if the two differ.
@@ -5309,11 +5309,11 @@ The Rust `snek` still reads each `snek.toml`, plans the steps, keeps the files o
 
 | [`test_runner.sh`](rattle/test_runner.sh) | Has |
 |---|---|
-| [A planner that lies](snek/src/runner/test.rs) about crates that Rattle proves | It omits a file, says that only the program has it, swaps a hash, hides an `extern`, passes a trial off as a proof, or plans before an edit. The runner says `Wrong` each time, or that the step failed |
+| [A planner that lies](snek/src/runner/test.rs) about crates that Rattle proves | It omits a file, says that only the program has it, swaps a hash, hides an `extern`, passes a trial off as a proof, or plans before an edit. The runner says `Wrong` each time, or that the step failed. A script to run outside of the sandbox that nobody asked for ends it before any step |
 | `snek status --json` of every crate here | The same bytes from both |
 | [The C](rattle/snek_runner/process_test.c) | Each part of both axioms that one process can try, with AddressSanitizer |
 
-`just test-runner` also runs all of [`test.sh`](rattle/test.sh) with it.
+`just test-runner` also runs all of [`test.sh`](rattle/test.sh) and [`test_external.sh`](rattle/test_external.sh) with it.
 
 | It trusts | For |
 |---|---|
@@ -5326,7 +5326,7 @@ The Rust `snek` still reads each `snek.toml`, plans the steps, keeps the files o
 
 | | Rust | `snek_runner` |
 |---|---|---|
-| `prove`, 1,853 steps | 2.3 to 3.0 s | 2.5 to 2.9 s |
+| `prove`, 1,863 steps | 2.0 to 2.2 s | 2.1 s |
 | `prove snek_plan`, 19 steps | 0.13 s | 0.27 s |
 | `status` | 0.21 s | 0.36 s |
 

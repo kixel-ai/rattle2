@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# test_runner.sh [COMMAND...]
+# test_runner.sh [SCRIPT...]
 #
 # Tests rattle/snek_runner, the program that decides for `snek` where `SNEK_RUNNER` names it. It tries both axioms about its C, has a
 # planner lie to it about crates that Rattle proves, and compares what it says of every crate here with what the Rust says. Then it
-# runs the command with it, such as rattle/test.sh.
+# runs these with it, such as rattle/test.sh.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -24,4 +24,4 @@ export SNEK_RUNNER=$work/runner
 rattle/snek.sh status --json >"$work/rattle.json"
 diff "$work/rust.json" "$work/rattle.json"
 cargo test -q -p snek --bin snek runner:: -- --ignored
-"$@"
+for it in "$@"; do "$it"; done

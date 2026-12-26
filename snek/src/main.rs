@@ -436,7 +436,7 @@ impl Host {
         let runner = Program::open(&repo, &store, &sandbox)?;
         let (seen, compiler) = (repo.seen(), pins.stdlib.join("rattle"));
         let compiler = match (&runner, policy) {
-            // It hashes that itself, and refuses to do anything if this isn't what it gets.
+            // It hashes that itself, and refuses to do anything if this isn't what it gets. `drive_here` does without it.
             (Some(_), _) => pins.compiler,
             (None, Policy::OnlyLook) => repo::looked(&compiler, &seen)?,
             (None, _) => hash(&compiler)?,
@@ -629,6 +629,9 @@ impl Host {
         };
         let (session, _, verdicts) =
             self.drive(session, Action::Status, &asks, &folders, record)?;
+        if let Some(it) = &verdicts {
+            it.refuse_wrong(&plan)?;
+        }
         // Without it, the next look reads those files again.
         let _ = self.seen.save(|_| true);
         let mut lines = Vec::new();
@@ -677,10 +680,29 @@ impl Host {
             repo,
             store,
             sandbox,
+            externals: &self.externals,
             folders,
         };
         let (printed, verdicts) = runner.run(&mut session, &self.toolchain, asks, record)?;
         Ok((session, printed, Some(verdicts)))
+    }
+
+    /// Runs what this session wants without the runner, for what claims nothing of a crate. What it makes may be of use to a proof.
+    fn drive_here(
+        &self,
+        session: &mut Session<'_>,
+        folders: &BTreeMap<String, String>,
+    ) -> Result<drive::Printed> {
+        if self.runner.is_some() {
+            let pins = Repo::pins(self.manifest.root(), &caches()?)?;
+            ensure!(
+                hash(&pins.stdlib.join("rattle"))? == self.toolchain.compiler,
+                "the compiler in {} isn't the pinned one",
+                pins.stdlib.display()
+            );
+        }
+        let (repo, store, sandbox) = (&self.repo, &self.store, &self.sandbox);
+        Ok(drive::run(session, repo, store, sandbox, folders))
     }
 
     fn run(
@@ -766,6 +788,9 @@ impl Host {
         let action = Action::of(mode);
         let (session, printed, verdicts) =
             self.drive(session, action, &asks, &folders, |_| Ok(None))?;
+        if let Some(it) = &verdicts {
+            it.refuse_wrong(&plan)?;
+        }
         let mut outcome = Outcome {
             ok: true,
             is_narrow: matches!(mode, Mode::Trial { only } if !only.is_empty()),

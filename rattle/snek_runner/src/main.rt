@@ -22,7 +22,7 @@ mod process;
 mod seal;
 mod wire;
 
-use crate::ask::{Action, Ask, Disk, ask, is_open, record, say_all, settle_all};
+use crate::ask::{Action, Ask, Disk, ask, is_open, is_script_of, read_foreign, record, say_all, settle_all};
 use crate::disk::Place;
 use crate::drive::{Event, Extra, Run, listen};
 use crate::job::Shared;
@@ -96,7 +96,18 @@ fn settle() -> Result<bool, String> {
         return Err(String::from("snek says more than this knows"));
     }
 
+    // All that the claims are about is read before any step runs, as `snek` did before it planned.
     let (places, crates) = read_all(places)?;
+    let disk = Disk { root: root.clone(), places, crates, logic };
+    let foreign = read_foreign(&disk, &asks)?;
+    // A script runs outside of the sandbox, so the plan's word isn't enough for one.
+    for (step, extra) in plan.iter().zip(&extras) {
+        if let Some(program) = &extra.links {
+            if !step.command.iter().all(|it| is_script_of(&disk, &asks, program, it)) {
+                return Err(format!("{} runs a script that nobody asked for", extra.name));
+            }
+        }
+    }
     let sandbox = sealed.digest();
     let mut out = Writer::new(TOOLCHAIN);
     out.digest(&sandbox);
@@ -109,14 +120,13 @@ fn settle() -> Result<bool, String> {
         return Err(String::from("a step reads from one after it"));
     };
     let shared = Shared { scratch, checked: Mutex::new(HashSet::new()), cores: drive::cores(&cores)? };
-    let run = Run { extras, sealed, bwrap: host.bwrap.clone(), root: root.clone(), steps, shared: Arc::new(shared) };
+    let run = Run { extras, sealed, bwrap: host.bwrap.clone(), root, steps, shared: Arc::new(shared) };
     let (sender, events) = listen();
     let mut compiler = Compiler { expected, hash: Some(compiler) };
     drive::run(&mut schedule, &run, &mut compiler, &sender, &events)?;
     compiler.confirm()?;
 
-    let disk = Disk { root, places, crates, logic };
-    let standings = settle_all(action, &schedule, &disk, &asks)?;
+    let standings = settle_all(action, &schedule, &disk, &asks, &foreign)?;
     // Most need no record, and those take a while to read.
     let mut records = Vec::new();
     if action == Action::Status {

@@ -40,6 +40,9 @@ pub fn name_of(folder: &str) -> &str {
 
 /// Reads a crate, with what the proven checks say of its sources: whether it declares foreign code, and what only its program has.
 pub fn read(place: &Place) -> Result<Crate, String> {
+    if !fs::metadata(&place.folder).is_ok_and(|it| it.is_dir()) {
+        return Err(format!("{} is no folder", place.folder));
+    }
     let mut found = Vec::new();
     for part in PARTS {
         if fs::symlink_metadata(&format!("{}/{part}", place.folder)).is_ok() {

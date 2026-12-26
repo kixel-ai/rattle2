@@ -200,6 +200,28 @@ fn a_foreign_declaration_can_not_be_hidden() {
 
 #[test]
 #[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
+fn a_script_that_nobody_asked_for_is_refused() {
+    let world = World::new(TWO);
+    let (plan, _) = world.plan(&world.crates(1), &PROVE);
+    let id = plan.aims().last().expect("a claim").needs[0];
+    let mut step = plan.step(id).expect("a step").clone();
+    step.kind = Kind::Image;
+    step.command = vec!["rattle/snek_runner/image.sh".to_owned()];
+    let plan = plan.replaced(id, step);
+    let mut asks = Asks::default();
+    let told = world.crates(1);
+    asks.note(&plan, &told, &PROVE, None).expect("its crates");
+    let session = Session::new(&plan, world.host.toolchain.clone(), Policy::Reuse, 1);
+    let folders = BTreeMap::new();
+    let done = world
+        .host
+        .drive(session, Action::Prove, &asks, &folders, |_| Ok(None));
+    // It ends before any step starts, so it says nothing of a claim either.
+    assert!(done.is_err());
+}
+
+#[test]
+#[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
 fn a_trial_is_no_proof() {
     let world = World::new(TWO);
     let told = world.crates(2);

@@ -8,6 +8,7 @@
 //! Both sides speak through its standard streams, in messages of numbers of 32 bits, and of texts and lists after how long they are.
 
 use crate::drive::{self, Printed};
+use crate::external::Externals;
 use crate::image;
 use crate::repo::Repo;
 use crate::sandbox::Sandbox;
@@ -217,6 +218,12 @@ impl Asks {
         mode: &Mode,
         declared: Option<&manifest::Foreign>,
     ) -> Result<()> {
+        let last = crates.last().context("a plan for no crate")?;
+        ensure!(
+            plan.aims().iter().any(|it| it.folder == last.folder),
+            "the plan claims nothing of {}",
+            last.folder
+        );
         for aim in plan.aims().iter().skip(self.asks.len()) {
             let one = crates.iter().find(|it| it.folder == aim.folder);
             let one = one.with_context(|| format!("a claim about {}", aim.folder))?;
@@ -224,7 +231,7 @@ impl Asks {
                 .iter()
                 .filter(|it| one.below.iter().any(|name| name == it.name()));
             let chain = below.chain([one]).map(|it| self.at(it)).collect();
-            let is_last = crates.last().is_some_and(|it| it.folder == aim.folder);
+            let is_last = last.folder == aim.folder;
             let part = match (mode, declared) {
                 (Mode::Linked(_), Some(it)) if is_last => Part::Linked(it.clone()),
                 (
@@ -387,15 +394,22 @@ impl Verdicts {
         Ok(Verdicts(list))
     }
 
+    /// Refuses a plan that the runner calls wrong about any claim, also about one that nobody asked for by itself.
+    pub fn refuse_wrong(&self, plan: &Plan) -> Result<()> {
+        for (said, aim) in self.0.iter().zip(plan.aims()) {
+            ensure!(
+                *said != Verdict::Wrong,
+                "the plan claims what its steps can't show of {}, or its files changed meanwhile. If they didn't, that is a bug in `snek`",
+                aim.folder
+            );
+        }
+        Ok(())
+    }
+
     /// Refuses all that the runner didn't say of this claim too.
     pub fn agree(&self, plan: &Plan, at: usize, standing: &Standing) -> Result<()> {
         let aim = plan.aims().get(at).context("no such claim")?;
         let said = self.0.get(at).context("the runner left out a claim")?;
-        ensure!(
-            *said != Verdict::Wrong,
-            "the plan claims what its steps can't show of {}, or its files changed meanwhile. If they didn't, that is a bug in `snek`",
-            aim.folder
-        );
         let names = |them: &[usize]| -> Vec<String> {
             let steps = them.iter().map(|it| plan.steps().nth(*it));
             steps.flatten().map(|it| it.1.name()).collect()
@@ -434,6 +448,7 @@ pub struct Runner<'a> {
     pub repo: &'a Repo,
     pub store: &'a Store,
     pub sandbox: &'a Sandbox,
+    pub externals: &'a Externals,
     /// The folder of each crate, by its name.
     pub folders: &'a BTreeMap<String, String>,
 }
@@ -485,7 +500,7 @@ impl Runner<'_> {
         // An error drops the child, which may wait for an answer. What it failed for itself, it has printed by then.
         let (told, verdicts) = self.talk(&mut child.0, session, toolchain, asks, &mut record)?;
         let status = child.0.wait()?;
-        // A wrong plan ends it with 2, and `agree` says which claim that is about.
+        // A wrong plan ends it with 2, and `refuse_wrong` says which claim that is about.
         ensure!(
             status.success() || verdicts.0.contains(&Verdict::Wrong),
             "the runner ended with {status}"
@@ -752,7 +767,11 @@ impl Runner<'_> {
         }
         out.number(asks.crates.len());
         for (folder, below) in &asks.crates {
-            out.text(folder);
+            // One of another repository stands in the cache, in a folder with the same name.
+            match self.externals.place(folder) {
+                Some(it) => out.path(it),
+                None => out.text(folder),
+            }
             out.texts(below);
         }
         ensure!(

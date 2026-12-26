@@ -276,13 +276,7 @@ pub fn go(
     folders: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<StepId, Outputs>> {
     let mut session = Session::new(plan, host.toolchain.clone(), Policy::Reuse, jobs);
-    let printed = drive::run(
-        &mut session,
-        &host.repo,
-        &host.store,
-        &host.sandbox,
-        folders,
-    );
+    let printed = host.drive_here(&mut session, folders)?;
     let mut made = BTreeMap::new();
     for (id, step) in plan.steps() {
         match session.state(id) {

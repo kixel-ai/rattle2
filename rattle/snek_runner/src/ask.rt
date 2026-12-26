@@ -145,18 +145,37 @@ pub struct Disk {
     pub logic: Logic,
 }
 
-/// Settles each claim by this run alone.
-pub fn settle_all(action: Action, schedule: &Schedule, disk: &Disk, asks: &[Ask]) -> Result<Vec<Standing>, String> {
+/// The foreign code that each claim is about, as it is before any step runs.
+pub fn read_foreign(disk: &Disk, asks: &[Ask]) -> Result<Vec<Option<Foreign>>, String> {
+    asks.iter().map(|it| foreign(it, disk)).collect()
+}
+
+/// Whether one of these programs was asked for, and this script links its image.
+pub fn is_script_of(disk: &Disk, asks: &[Ask], program: &str, script: &[u8]) -> bool {
+    asks.iter().any(|it| {
+        let last = it.chain.last().and_then(|at| disk.crates.get(*at));
+        let is_its = last.is_some_and(|it| it.name == program.as_bytes());
+        is_its && matches!(&it.part, Part::Linked { image, .. } if image.as_bytes() == script)
+    })
+}
+
+/// Settles each claim by this run alone, with what `read_foreign` gave.
+pub fn settle_all(
+    action: Action,
+    schedule: &Schedule,
+    disk: &Disk,
+    asks: &[Ask],
+    foreign: &[Option<Foreign>],
+) -> Result<Vec<Standing>, String> {
     let mut checked = Checked::new(&schedule.ledger, &disk.logic);
     let mut standings = Vec::new();
-    for ask in asks {
+    for (ask, foreign) in asks.iter().zip(foreign) {
         if !action.allows(&ask.aim.claim) {
             standings.push(Standing::Wrong);
             continue;
         }
         let of = subject(ask, disk)?;
-        let foreign = foreign(ask, disk)?;
-        let role = match (&ask.part, &foreign) {
+        let role = match (&ask.part, foreign) {
             (Part::Joined(it), _) => Role::Joined(it),
             (_, Some(it)) => Role::Linked(it),
             _ => Role::Library,

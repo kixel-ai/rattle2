@@ -348,10 +348,10 @@ impl Writer<'_> {
             self.class(&mut specs, &mut stub, &ty, &class);
             classes.push(class);
         }
-        for i in 0..api.objects.len() {
+        for (i, object) in api.objects.iter().enumerate() {
             if let Some(it) = &mut self.glue {
                 it.object(i)
-                    .map_err(|it| format!("Python: `{}`: {it}", api.objects[i].path.join("::")))?;
+                    .map_err(|it| format!("Python: `{}`: {it}", object.path.join("::")))?;
             }
             let of = self.object(i, |name| {
                 let methods = functions

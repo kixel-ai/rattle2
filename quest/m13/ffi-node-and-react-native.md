@@ -25,12 +25,9 @@
 - Decided 2026-12-23: ✅ bring React Native back, which rust2 dropped on 2026-12-11 (rejected: only Node).
 - Decided 2026-12-25: ✅ align the shared `.d.ts` with zero-cost `[Symbol.dispose]()` on `snek js` owned handles, branded `U53` (proven `<= 2^53 - 1`) vs `U64`/`I64`/`U128`/`I128`, and layout-erased `Vec<T>` in the shared runtime so `using` code is 100% portable across Web, Node, and React Native (rejected: keeping `[Symbol.dispose]` native-only).
 
-## Required
-
-- [Python's extension in Rattle](/quest/m13/ffi-glue-direct.md) - is the pattern for a module that a runtime loads
-
 ## Related
 
+- [Python's extension](/README.md#python) - is the pattern for a module that a runtime loads
 - [MoQ's cores for the web](/quest/m14/web-cores.md) - shares the TypeScript API
 
 ## Hosts

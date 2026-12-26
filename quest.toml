@@ -898,8 +898,13 @@ paths = [
   "rattle-lower/**",
   "rattle/**/snek.toml",
   "rattle/**/src/lib.rt",
-  "rattle/cpython*/**",
-  "rattle/ffi_*/**",
+  "rattle/cpython/**",
+  "rattle/cpython_glue/**",
+  "rattle/cpython_raw/**",
+  "rattle/cpython_values/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
+  "rattle/ffi_runtime/**",
   "rattle/history/**",
   "rattle/moq_auth/mir/**",
   "rattle/moq_auth/src/cases.rt",
@@ -915,6 +920,15 @@ paths = [
   "snek-ffi/**",
   "snek.toml",
   "snek/**",
+  # What is bundled in `snek`.
+  "rattle/corpus/join/**",
+  "rattle/interpret.sh",
+  "rattle/interpret/**",
+  "rattle/lines/**",
+  "rattle/mirtext/**",
+  "rattle/print.sh",
+  "rattle/record/**",
+  "rattle/steps.py",
 ]
 after = ["snek", "mir"]
 run = 'SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" CARGO_TARGET_DIR="$PWD/.tmp/targets/ffi" ffi/test.sh'

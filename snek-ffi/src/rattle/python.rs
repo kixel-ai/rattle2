@@ -1065,17 +1065,15 @@ impl<'a> Glue<'a> {
             if self.api().objects[*i].lifetimes > 0 {
                 return Err("it takes a value apart that keeps a borrow".into());
             }
-            body = format!("    let mut own = own.own();\n");
+            body = "    let mut own = own.own();\n".into();
             let taken = self
                 .writer
                 .taken(owner, variant, function.is_group(), "@")?;
             // A block has no `return`, so what comes after it is the other half of it.
-            let taken = taken
-                .replace(
-                    "        @\n    }\n    let given = ",
-                    "        None\n    } else {\n        ",
-                )
-                .replace("if !is_it {", "if !is_it {");
+            let taken = taken.replace(
+                "        @\n    }\n    let given = ",
+                "        None\n    } else {\n        ",
+            );
             body += taken.trim_end().trim_end_matches(';');
             body += "\n    }\n";
             return Ok((body, self.gives(function, error)?));

@@ -2,17 +2,15 @@
 
 ## Goal
 
-On [`mir2wasmgc`](/README.md#straight-to-webassembly-gc), the web backend that the maintainer picked, finish differential parity and benchmarking for `moq_wire`, `moq_auth`, `moq_route`, `moq_mux_core`, `slab`, `moq_track`, `qmux`, `moq_json`, and `moq_msf` against Rattle's interpreter and `moq/js/{net,auth,qmux,hang}`, unblocking `moq_auth` graduation and `rust2` removal.
-
-Not in scope: publishing npm packages, replacing packages in `moq-dev/moq`.
+Finish the caller-facing comparison with `moq/js` before graduating `moq_auth` and retiring `rust2`. Publishing npm packages and replacing packages in `moq-dev/moq` remain outside this quest.
 
 ## Plan
 
-[`snek js`](/README.md#straight-to-webassembly-gc) translates every crate. [PR #443](https://github.com/kixel-ai/rattle2/pull/443) adds the shared `snek-ffi` TypeScript declarations and dispatch table, typed wrappers, payload reservations and recorded QMux calls. It tests the WasmGC package against recordings in Node, Bun and Chromium. The separate `ffi/browser.mjs` harness exercises the rust2 binding. The [Node and React Native quest](/quest/m13/ffi-node-and-react-native.md) still needs to adapt `snek_ffi::ir::Api` to the shared generator. Only the WasmGC adapter exists today.
+[PR #454](https://github.com/kixel-ai/rattle2/pull/454) records the [nine-core baseline](/README.md#straight-to-webassembly-gc), including whole-script route and track traces, direct timings for four operations and the seven-kind player experiment. [Subtype-enum lowering](/quest/m14/wasmgc-subtype-enums.md) owns the next size measurement for [#173](https://github.com/kixel-ai/rattle2/issues/173).
 
-- **Differential `moq/js` and Chromium parity:** extend [`compare.ts`](/parity/js/compare.ts) and [`browser.mjs`](/ffi/browser.mjs) to compare against `moq/js` at a pinned commit on recorded and random inputs in Node, Bun, and Chromium.
-- **Whole-script stepping:** run whole scripts through `moq_track` and `moq_route`, checking state after each step so aliasing bugs on copied MIR values show up.
-- **Report card & trust base:** extend the whole-crate and single-function size measurements to a player message subset (checking whether [#173](https://github.com/kixel-ai/rattle2/issues/173) requires splitting `moq_wire::read`) and measure the missing V8/JSC timings for `moq_route`, `moq_mux_core`, `slab`, `moq_track`, `qmux`, `moq_json` and `moq_msf` beside `moq/js` and `snek rs` wasm32. State in [`README.md`](/README.md) what is proven (Rattle MIR only) vs tested (the chosen web backend, runtime, and JS/Wasm engines), and note whether each crate is ready to replace `moq/js`.
+- Compare the caller-facing `moq_auth` wrapper with the consumers of `js/auth`, covering accepted inputs, errors and conversions. Record any blockers to replacing it in the readiness table.
+- Extend [the paired harness](/parity/js/compare.ts) to comparable application operations for `moq_route`, `moq_track`, `moq_json` and `moq_msf`. Use the existing script traces and application parity fixtures to check the same inputs before timing in Node, Bun and Chromium. Document operations with no JS equivalent, as for `slab`.
+- Update the [report](/README.md#straight-to-webassembly-gc) with the direct comparisons and remaining gaps. Rattle proves only its MIR contracts. The web backend, runtime and engines are tested.
 
 **Decisions**
 

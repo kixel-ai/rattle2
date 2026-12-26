@@ -122,6 +122,7 @@ pub fn write(out: &mut Vec<u8>, delay: VarInt, ranges: &ArrayRangeSet, ecn: Opti
 pub fn write_path(out: &mut Vec<u8>, path: PathId, delay: VarInt, ranges: &ArrayRangeSet, ecn: Option<&EcnCounts>)
     requires some { ranges.now ≢ [] }
     requires small { specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges.now }
+    ensures grows { length out.old ≤ length out.new }
 {
     let ty = if ecn.is_some() { kind::PATH_ACK_ECN } else { kind::PATH_ACK };
     put(out, ty, &VarInt::from(path));

@@ -9,10 +9,10 @@ Non-goals: introducing `rattle_ir::diagnostic::Diagnostic` / `Diagnostics` multi
 ## Plan
 
 Decided 2026-12-25:
-- ✅ Emit `.rt` item spans strictly inside `Whole.metadata` (introduced by [`packaging-and-rpkg-compat`](/quest/m9/consumer-seams/packaging-and-rpkg-compat.md), keeping `Signature`/`Shape`/`Interface` and all MIR items fail-closed) and wire them plus monomorphization call chains into `rattle_ir::diagnostic::Diagnostic` after [`compiler-structured-diagnostics`](/quest/m13/compiler-structured-diagnostics.md) lands so all backends (`mir2rs`, `mir2llvm`, `mir2js`, `snek-ffi`) benefit without duplicating the `Diagnostic` type (rejected: adding fields directly to `Signature`/`Shape` under `schema_version = 1`, which would either break older `snek` builds or weaken fail-closed safety checks; rejected: generating `lines.sha256` for every crate just to report item locations; rejected: putting codegen-relevant `closure_traits` inside ignorable `metadata`).
+- ✅ Emit `.rt` item spans strictly inside `Whole.metadata` (introduced by `packaging-and-rpkg-compat`, keeping `Signature`/`Shape`/`Interface` and all MIR items fail-closed) and wire them plus monomorphization call chains into `rattle_ir::diagnostic::Diagnostic` after [`compiler-structured-diagnostics`](/quest/m13/compiler-structured-diagnostics.md) lands so all backends (`mir2rs`, `mir2llvm`, `mir2js`, `snek-ffi`) benefit without duplicating the `Diagnostic` type (rejected: adding fields directly to `Signature`/`Shape` under `schema_version = 1`, which would either break older `snek` builds or weaken fail-closed safety checks; rejected: generating `lines.sha256` for every crate just to report item locations; rejected: putting codegen-relevant `closure_traits` inside ignorable `metadata`).
 
 Rollout order:
-- External consumers (`kodecs`, `moq`) must be pinned to a `snek` release containing [`packaging-and-rpkg-compat`](/quest/m9/consumer-seams/packaging-and-rpkg-compat.md)'s `Whole.metadata` reader before `mirtext` starts writing `metadata.spans` into shared `mir.moq.dev` bundles (existing bundles without `metadata` continue decoding cleanly with `span: None`).
+- External consumers (`kodecs`, `moq`) must be pinned to a `snek` release containing `packaging-and-rpkg-compat`'s `Whole.metadata` reader before `mirtext` starts writing `metadata.spans` into shared `mir.moq.dev` bundles (existing bundles without `metadata` continue decoding cleanly with `span: None`).
 
 Implementation:
 
@@ -36,7 +36,6 @@ Implementation:
 
 ## Required
 
-- [Harden crates.io materialization, translator cache keys, and rpkg metadata envelope](/quest/m9/consumer-seams/packaging-and-rpkg-compat.md) - introduces the non-safety-critical `Whole.metadata` envelope in `rattle-ir` before `mirtext` emits `metadata.spans`
 - [Replace string errors with structured compiler diagnostics and multi-error sinks](/quest/m13/compiler-structured-diagnostics.md) - introduces `rattle_ir::diagnostic::Diagnostic` and `Location` (and already requires `mir2rs-on-rattle-ir.md`)
 
 ## Related

@@ -593,7 +593,7 @@ fn spike(root: &Path, folder: &Path, options: &Options) -> Result<Code> {
     let library = Library {
         name: "spike",
         root,
-        modules: vec![own.translate(&exports, options)?],
+        modules: vec![own.module(&exports, options)?],
         sources: Vec::new(),
         exports: exports.iter().map(|it| mir2llvm::symbol(it)).collect(),
         host: BTreeSet::new(),

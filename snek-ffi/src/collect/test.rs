@@ -76,6 +76,11 @@ fn read(text: &str) -> Surface {
 
 /// The API of one function, `on TYPE RECEIVER; NAME: TYPE, ...; RESULT`, whose MIR never waits.
 fn api_of(receiver: &str, params: &[&str], result: &str) -> Result<Api> {
+    api_with(receiver, params, result, EffectFlags::NONE)
+}
+
+/// The same, of one whose MIR may do this.
+fn api_with(receiver: &str, params: &[&str], result: &str, effects: EffectFlags) -> Result<Api> {
     let receiver = (!receiver.is_empty()).then(|| read(receiver));
     let owner = receiver.as_ref().map(|it| match it {
         Surface::Reference { target, .. } => (**target).clone(),
@@ -98,7 +103,7 @@ fn api_of(receiver: &str, params: &[&str], result: &str) -> Result<Api> {
         types: types(),
         conversions: Vec::new(),
     };
-    convert("c", &made, &HashMap::from([("c::f", EffectFlags::NONE)]))
+    convert("c", &made, &HashMap::from([("c::f", effects)]))
 }
 
 fn collected(receiver: &str, params: &[&str], result: &str) -> Result<Function> {
@@ -367,6 +372,22 @@ fn what_the_glue_drops() {
     assert!(!facts("Tail<'_>", &[], "()"));
     assert!(!facts("", &["Tail<'_>"], "()"));
     assert!(!facts("", &["Word<'_>"], "()"));
+}
+
+/// One that calls itself again may run for long, and runs foreign code only if its cycle does.
+#[test]
+fn a_function_that_recurses() {
+    let facts = |effects: EffectFlags| {
+        let api = api_with("", &["u32"], "u32", effects).unwrap_or_else(|error| panic!("{error}"));
+        let it = &api.functions[0];
+        (it.no_foreign_callback, it.no_block)
+    };
+    let recurses = EffectFlags::LOOPS_OR_RECURSES;
+    assert_eq!(facts(EffectFlags::NONE), (true, true));
+    assert_eq!(facts(recurses), (true, false));
+    assert_eq!(facts(recurses | EffectFlags::MAY_ALLOC), (true, false));
+    assert_eq!(facts(recurses | EffectFlags::MAY_CALLBACK), (false, false));
+    assert_eq!(facts(EffectFlags::ALL), (false, false));
 }
 
 #[test]

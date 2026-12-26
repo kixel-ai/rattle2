@@ -58,6 +58,7 @@ impl<R: Drop> State<R> {
     /// How far the handshake is, until it completes.
     pub fn handshake_mut(&mut self) -> Option<&mut Handshake>
         ensures { specs.rank self.new.phase ≡ specs.rank self.old.phase }
+        ensures over { 1 ≤ specs.rank self.old.phase → self.new ≡ self.old }
     {
         match &mut self.phase {
             Phase::Handshake(handshake) => Some(handshake),

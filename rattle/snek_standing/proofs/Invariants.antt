@@ -2,19 +2,20 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌<◌
-from RattleGenerated.Prelude use Some, cond, drop, false, length, ltb, ◌++◌, ◌-◌, ◌≡◌, ◌≢◌, ◌≤◌
+from RattleGenerated.Prelude use Some, cond, drop, false, length, ltb, ◌+◌, ◌++◌, ◌-◌, ◌≡◌, ◌≢◌, ◌≤◌
 from Rattle.snek_standing.crate.given use
-    assumes-written-given, foreign-declares_foreign-given, modules-code-given, modules-find-given, modules-follow-given, modules-lefts-given,
+    assumes-written-given, comments-code-given, comments-hashes-given, foreign-declares_foreign-given, modules-find-given, modules-follow-given, modules-lefts-given,
     modules-mentions-given, modules-none-given, modules-of_program-given, modules-open-given, modules-start-given, names-before-given,
     names-names_in-given, records-changes-given, records-recorded_run-given, records-recorded-given, records-with_record-given,
-    words-from_word-given, words-name_of-given, words-trimmed-given
+    words-from_word-given, words-name_of-given
+from Rattle.snek_standing.specs.Comments use code, code_from, depth, hashes
 from Rattle.snek_standing.specs.Earlier use IsStale, edited, recorded, removed, steps_of
 from Rattle.snek_standing.specs.Foreign use declares_foreign
 from Rattle.snek_standing.specs.Given use AreWritten
 from Rattle.snek_standing.specs.Lemmas.Modules use IsSearch, pending
-from Rattle.snek_standing.specs.Modules use code, code_from, find, find_from, first_mark, followed, lefts, mentions, mentions_from, nones
+from Rattle.snek_standing.specs.Modules use find, find_from, first_mark, followed, lefts, mentions, mentions_from, nones
 from Rattle.snek_standing.specs.Names use before, names_after, names_in
-from Rattle.snek_standing.specs.Words use from_word, has_slash, trimmed
+from Rattle.snek_standing.specs.Words use from_word, has_slash
 from Rattle.snek_standing.types use Open, modules-Mark as Mark, modules-Read as Read
 from native.List use get_elem?
 
@@ -113,11 +114,18 @@ modules-follow = record {
   files-measure = λ now. length now.args.files - now.i;
 }
 
-abbrev pub modules-code {𝓁} : modules-code-given {𝓁, _}
-modules-code = record {
+abbrev pub comments-code {𝓁} : comments-code-given {𝓁, _}
+comments-code = record {
   bytes = λ now.
-    (code now.args.text.now ≡ now.out ++ code_from now.is_comment (drop now.i now.args.text.now)) × (now.i ≤ length now.args.text.now);
+    (code now.args.text.now ≡ now.out ++ code_from now.place (drop now.i now.args.text.now)) × (now.i ≤ length now.args.text.now)
+    × (depth now.place ≤ now.i);
   bytes-measure = λ now. length now.args.text - now.i;
+}
+
+abbrev pub comments-hashes {𝓁} : comments-hashes-given {𝓁, _}
+comments-hashes = record {
+  hashes = λ now. (hashes now.args.text.now ≡ now.i + hashes (drop now.i now.args.text.now)) × (now.i ≤ length now.args.text.now);
+  hashes-measure = λ now. length now.args.text - now.i;
 }
 
 abbrev pub modules-mentions {𝓁} : modules-mentions-given {𝓁, _}
@@ -132,12 +140,6 @@ abbrev pub words-from_word {𝓁} : words-from_word-given {𝓁, _}
 words-from_word = record {
   letters = λ now. (from_word now.args.text.now ≡ from_word (drop now.i now.args.text.now)) × (now.i ≤ length now.args.text.now);
   letters-measure = λ now. length now.args.text - now.i;
-}
-
-abbrev pub words-trimmed {𝓁} : words-trimmed-given {𝓁, _}
-words-trimmed = record {
-  spaces = λ now. (trimmed now.args.text.now ≡ trimmed (drop now.i now.args.text.now)) × (now.i ≤ length now.args.text.now);
-  spaces-measure = λ now. length now.args.text - now.i;
 }
 
 abbrev pub words-name_of {𝓁} : words-name_of-given {𝓁, _}

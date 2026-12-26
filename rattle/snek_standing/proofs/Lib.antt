@@ -3,6 +3,8 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Assumes
 pub from Assumes use *
+pub mod Comments
+pub from Comments use *
 pub mod Foreign
 pub from Foreign use *
 pub mod Modules

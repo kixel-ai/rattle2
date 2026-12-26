@@ -186,6 +186,7 @@ impl Host {
 
     pub fn receive(&mut self, now: u64, it: Datagram) {
         let arrived = Arrived {
+            path: 0,
             remote: it.from,
             local: None,
             mark: None,

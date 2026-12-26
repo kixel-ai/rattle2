@@ -124,8 +124,9 @@ fn is_vpcc(it: &[u8]) -> bool {
 fn is_dops(it: &[u8]) -> bool {
     match it {
         &[0, _, _, _, _, _, _, _, _, _, 0] => true,
-        &[0, channels, _, _, _, _, _, _, _, _, _, streams, coupled, ref table @ ..] => {
-            table.len() == channels as usize && channels != 0 && is_mapping(streams, coupled, table)
+        // Family 0 has no table.
+        &[0, channels, _, _, _, _, _, _, _, _, family, streams, coupled, ref table @ ..] => {
+            family != 0 && table.len() == channels as usize && channels != 0 && is_mapping(streams, coupled, table)
         }
         _ => false,
     }

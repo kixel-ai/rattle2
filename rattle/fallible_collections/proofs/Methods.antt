@@ -4,13 +4,15 @@ mod Methods ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.fallible_collections.crate.needs as needs
+from Rattle.alloc.specs.Vec use All
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from Rattle.core.specs.Unsafe.Slot use contents, filled, get_elem?, set
+from Rattle.core.specs.Unsafe.Slot use AreFull, contents, filled, get_elem?, set
 from Rattle.fallible_collections.crate.proofs.Cells use cell_at, slot_at, unsome, whole_is, whole_set, whole_size
-from Rattle.fallible_collections.crate.proofs.Kept use absent, found_at, holed, inserted, map_len, map_unique, moved, removed, replaced, restate, stores
+from Rattle.fallible_collections.crate.proofs.Kept use absent, all_pairs, blank, found_at, holed, inserted, map_len, map_unique, moved, removed, replaced, restate, stores
+from Rattle.fallible_collections.crate.proofs.Tables use same_or_other
 from Rattle.fallible_collections.specs.Maps use IsAbsent, IsAt, IsHoledAt, IsMap, IsOpenAt, IsTableOf, hash_by, pairs
 from Rattle.fallible_collections.specs.Rings use seen
-from Rattle.fallible_collections.specs.Tables use AreUnique, Assigns, Holds, find, same, size, value
+from Rattle.fallible_collections.specs.Tables use AreMoved, AreUnique, Assigns, HasOther, Holds, find, same, size, value
 from Rattle.fallible_collections.types use map-Entry, map-SeededState
 from RattleGenerated.Prelude use Err, Ok, Result, ⊤
 from native.Bool use eqb
@@ -355,3 +357,170 @@ map-impl-FallibleMap-K-V-try_insert-returns-clause-stores g known had is =
       (ap length known.end-self ∙ map_len bytes it.seeds known.borrow-as_mut_slice.new (it.len + 1) kept
         ∙ ap (λ n. n + 1) (sym (ap length it.is ∙ map_len bytes it.seeds it.slots it.len was))
         ∙ ap (λ h. elim h [ none ↦ length known.args.self.old + 1 | some _ ↦ length known.args.self.old ]) (sym is_had))
+
+-- ---- Taking a key out
+
+pub map-impl-FallibleMap-K-V-remove-returns-in_err-at {𝓁} : needs.map-impl-FallibleMap-K-V-remove-returns-in_err-at-goal {𝓁}
+map-impl-FallibleMap-K-V-remove-returns-in_err-at g known =
+    let it = known.fields_of-self in
+    let bytes = g.K-MapKey.bytes in
+    let cells = contents it.slots in
+    let map = known.invariant_of-self.is_map in
+    let wanted = known.bytes-name.result.now in
+    let lacks = on_none (IsAt bytes wanted cells) (IsAbsent bytes wanted cells) known.find-at.result known.find-at.ensures.value known.in_err-at.is in
+    let nothing = ap (λ m. find bytes (g.Q-MapKey.bytes known.args.key.now) m) it.is
+      ∙ ap (λ n. find bytes n (pairs cells)) (sym known.bytes-name.ensures.value) ∙ absent bytes it.seeds cells wanted lacks in
+    (ap value nothing, λ other. elim (same_or_other (g.Q-MapKey.bytes known.args.key.now) other) [
+        | inl (is_same, equal) ↦ grind only (is_same, nothing, known.end-self, equal)
+        | inr (isnt, _) ↦ grind only (isnt, known.end-self)
+      ], ap length (sym known.end-self))
+
+pub map-impl-FallibleMap-K-V-remove-at_mut-requires {𝓁} : needs.map-impl-FallibleMap-K-V-remove-at_mut-requires-goal {𝓁}
+map-impl-FallibleMap-K-V-remove-at_mut-requires g known =
+    let it = known.fields_of-self in
+    let bytes = g.K-MapKey.bytes in
+    let cells = contents it.slots in
+    let map = known.invariant_of-self.is_map in
+    let wanted = known.bytes-name.result.now in
+    let there = on_some (IsAt bytes wanted cells) (IsAbsent bytes wanted cells) known.find-at.result known.find-at.ensures.value known.in_ok-at.field-0 known.in_ok-at.is in
+    full_slot bytes it.seeds it.slots it.len map wanted known.in_ok-at.field-0 there
+
+pub map-impl-FallibleMap-K-V-remove-unreachable!abort-allowed {𝓁} : needs.map-impl-FallibleMap-K-V-remove-unreachable!abort-allowed-goal {𝓁}
+map-impl-FallibleMap-K-V-remove-unreachable!abort-allowed g known _ =
+    let it = known.fields_of-self in
+    let bytes = g.K-MapKey.bytes in
+    let cells = contents it.slots in
+    let map = known.invariant_of-self.is_map in
+    let wanted = known.bytes-name.result.now in
+    let there = on_some (IsAt bytes wanted cells) (IsAbsent bytes wanted cells) known.find-at.result known.find-at.ensures.value known.in_ok-at.field-0 known.in_ok-at.is in
+    absurd (not_none bytes it.seeds it.slots it.len map wanted known.in_ok-at.field-0 there known.at_mut.result.old known.at_mut.ensures.value (sym known.take-entry.ensures.value ∙ known.in-None.is))
+
+pub map-impl-FallibleMap-K-V-remove-values_mut-requires {𝓁} : needs.map-impl-FallibleMap-K-V-remove-values_mut-requires-goal {𝓁}
+map-impl-FallibleMap-K-V-remove-values_mut-requires g known =
+    let it = known.fields_of-self in
+    let bytes = g.K-MapKey.bytes in
+    let cells = contents it.slots in
+    let map = known.invariant_of-self.is_map in
+    let wanted = known.bytes-name.result.now in
+    let at = known.in_ok-at.field-0 in
+    let gone : known.borrow-at_mut.new ≡ set it.slots at (some none) =
+      known.at_mut.ensures.writes_back ∙ ap (λ c. set it.slots at (some c)) known.take-entry.ensures.unnamed-2 in
+    let (full, whole) = whole_set it.slots map.full at none in
+    subst AreFull (sym (known.as_mut_slice.ensures.before ∙ gone)) full
+
+pub map-impl-FallibleMap-K-V-remove-close-requires-clause-holed {𝓁} : needs.map-impl-FallibleMap-K-V-remove-close-requires-clause-holed-goal {𝓁}
+map-impl-FallibleMap-K-V-remove-close-requires-clause-holed g known =
+    let it = known.fields_of-self in
+    let bytes = g.K-MapKey.bytes in
+    let cells = contents it.slots in
+    let map = known.invariant_of-self.is_map in
+    let wanted = known.bytes-name.result.now in
+    let at = known.in_ok-at.field-0 in
+    let gone : known.borrow-at_mut.new ≡ set it.slots at (some none) =
+      known.at_mut.ensures.writes_back ∙ ap (λ c. set it.slots at (some c)) known.take-entry.ensures.unnamed-2 in
+    let (full, whole) = whole_set it.slots map.full at none in
+    let lent : set cells at none ≡ known.values_mut.result.old =
+      sym whole ∙ whole_is _ _ (sym (known.as_mut_slice.ensures.before ∙ gone) ∙ known.values_mut.ensures.before) in
+    let there = on_some (IsAt bytes wanted cells) (IsAbsent bytes wanted cells) known.find-at.result known.find-at.ensures.value known.in_ok-at.field-0 known.in_ok-at.is in
+    let entry = known.in-Some.field-0 in
+    let (holds, called, found) = finds_it bytes it.seeds it.slots it.len map wanted known.in_ok-at.field-0 there known.at_mut.result.old known.at_mut.ensures.value
+      entry (sym known.take-entry.ensures.value ∙ known.in-Some.is) in
+    subst (λ c. IsHoledAt bytes it.seeds c at) lent (holed bytes it.seeds it.slots it.len map at entry holds).0
+
+pub map-impl-FallibleMap-K-V-remove-close-requires-clause-ends {𝓁} : needs.map-impl-FallibleMap-K-V-remove-close-requires-clause-ends-goal {𝓁}
+map-impl-FallibleMap-K-V-remove-close-requires-clause-ends g known =
+    let it = known.fields_of-self in
+    let bytes = g.K-MapKey.bytes in
+    let cells = contents it.slots in
+    let map = known.invariant_of-self.is_map in
+    let wanted = known.bytes-name.result.now in
+    let at = known.in_ok-at.field-0 in
+    let gone : known.borrow-at_mut.new ≡ set it.slots at (some none) =
+      known.at_mut.ensures.writes_back ∙ ap (λ c. set it.slots at (some c)) known.take-entry.ensures.unnamed-2 in
+    let (full, whole) = whole_set it.slots map.full at none in
+    let lent : set cells at none ≡ known.values_mut.result.old =
+      sym whole ∙ whole_is _ _ (sym (known.as_mut_slice.ensures.before ∙ gone) ∙ known.values_mut.ensures.before) in
+    let there = on_some (IsAt bytes wanted cells) (IsAbsent bytes wanted cells) known.find-at.result known.find-at.ensures.value known.in_ok-at.field-0 known.in_ok-at.is in
+    let entry = known.in-Some.field-0 in
+    let (holds, called, found) = finds_it bytes it.seeds it.slots it.len map wanted known.in_ok-at.field-0 there known.at_mut.result.old known.at_mut.ensures.value
+      entry (sym known.take-entry.ensures.value ∙ known.in-Some.is) in
+    subst (λ c. HasOther c at) lent (holed bytes it.seeds it.slots it.len map at entry holds).1
+
+pub map-impl-FallibleMap-K-V-remove-overflow_sub-len {𝓁} : needs.map-impl-FallibleMap-K-V-remove-overflow_sub-len-goal {𝓁}
+map-impl-FallibleMap-K-V-remove-overflow_sub-len g known =
+    let it = known.fields_of-self in
+    let bytes = g.K-MapKey.bytes in
+    let cells = contents it.slots in
+    let map = known.invariant_of-self.is_map in
+    let wanted = known.bytes-name.result.now in
+    let there = on_some (IsAt bytes wanted cells) (IsAbsent bytes wanted cells) known.find-at.result known.find-at.ensures.value known.in_ok-at.field-0 known.in_ok-at.is in
+    let entry = known.in-Some.field-0 in
+    let (holds, called, found) = finds_it bytes it.seeds it.slots it.len map wanted known.in_ok-at.field-0 there known.at_mut.result.old known.at_mut.ensures.value
+      entry (sym known.take-entry.ensures.value ∙ known.in-Some.is) in
+    omega (holed bytes it.seeds it.slots it.len map known.in_ok-at.field-0 entry holds).2
+
+pub map-impl-FallibleMap-K-V-remove-invariant_of-self {𝓁} : needs.map-impl-FallibleMap-K-V-remove-invariant_of-self-goal {𝓁}
+map-impl-FallibleMap-K-V-remove-invariant_of-self g known =
+    let it = known.fields_of-self in
+    let bytes = g.K-MapKey.bytes in
+    let cells = contents it.slots in
+    let map = known.invariant_of-self.is_map in
+    let wanted = known.bytes-name.result.now in
+    let at = known.in_ok-at.field-0 in
+    let gone : known.borrow-at_mut.new ≡ set it.slots at (some none) =
+      known.at_mut.ensures.writes_back ∙ ap (λ c. set it.slots at (some c)) known.take-entry.ensures.unnamed-2 in
+    let (full, whole) = whole_set it.slots map.full at none in
+    let lent : set cells at none ≡ known.values_mut.result.old =
+      sym whole ∙ whole_is _ _ (sym (known.as_mut_slice.ensures.before ∙ gone) ∙ known.values_mut.ensures.before) in
+    let there = on_some (IsAt bytes wanted cells) (IsAbsent bytes wanted cells) known.find-at.result known.find-at.ensures.value known.in_ok-at.field-0 known.in_ok-at.is in
+    let entry = known.in-Some.field-0 in
+    let (holds, called, found) = finds_it bytes it.seeds it.slots it.len map wanted known.in_ok-at.field-0 there known.at_mut.result.old known.at_mut.ensures.value
+      entry (sym known.take-entry.ensures.value ∙ known.in-Some.is) in
+    let done = known.close.ensures in
+    let after : known.borrow-as_mut_slice.new ≡ filled known.borrow-2.new =
+      known.as_mut_slice.ensures.after ∙ known.end-value-2 ∙ known.values_mut.ensures.after ∙ ap filled known.end-value in
+    let (kept, assigns) = removed bytes it.seeds it.slots it.len map at entry holds known.borrow-2.new (done.length ∙ ap length (sym lent)) done.table
+      (subst (λ c. AreMoved c known.borrow-2.new) (sym lent) done.same) known.borrow-as_mut_slice.new after in
+    record { is_map = kept }
+
+pub map-impl-FallibleMap-K-V-remove-returns {𝓁} : needs.map-impl-FallibleMap-K-V-remove-returns-goal {𝓁}
+map-impl-FallibleMap-K-V-remove-returns g known =
+    let it = known.fields_of-self in
+    let bytes = g.K-MapKey.bytes in
+    let cells = contents it.slots in
+    let map = known.invariant_of-self.is_map in
+    let wanted = known.bytes-name.result.now in
+    let at = known.in_ok-at.field-0 in
+    let gone : known.borrow-at_mut.new ≡ set it.slots at (some none) =
+      known.at_mut.ensures.writes_back ∙ ap (λ c. set it.slots at (some c)) known.take-entry.ensures.unnamed-2 in
+    let (full, whole) = whole_set it.slots map.full at none in
+    let lent : set cells at none ≡ known.values_mut.result.old =
+      sym whole ∙ whole_is _ _ (sym (known.as_mut_slice.ensures.before ∙ gone) ∙ known.values_mut.ensures.before) in
+    let there = on_some (IsAt bytes wanted cells) (IsAbsent bytes wanted cells) known.find-at.result known.find-at.ensures.value known.in_ok-at.field-0 known.in_ok-at.is in
+    let entry = known.in-Some.field-0 in
+    let (holds, called, found) = finds_it bytes it.seeds it.slots it.len map wanted known.in_ok-at.field-0 there known.at_mut.result.old known.at_mut.ensures.value
+      entry (sym known.take-entry.ensures.value ∙ known.in-Some.is) in
+    let done = known.close.ensures in
+    let after : known.borrow-as_mut_slice.new ≡ filled known.borrow-2.new =
+      known.as_mut_slice.ensures.after ∙ known.end-value-2 ∙ known.values_mut.ensures.after ∙ ap filled known.end-value in
+    let (kept, assigns) = removed bytes it.seeds it.slots it.len map at entry holds known.borrow-2.new (done.length ∙ ap length (sym lent)) done.table
+      (subst (λ c. AreMoved c known.borrow-2.new) (sym lent) done.same) known.borrow-as_mut_slice.new after in
+    let positive = (holed bytes it.seeds it.slots it.len map at entry holds).2 in
+    (ap value (ap (λ m. find bytes (g.Q-MapKey.bytes known.args.key.now) m) it.is
+        ∙ ap (λ n. find bytes n (pairs cells)) (sym known.bytes-name.ensures.value) ∙ found),
+      restate bytes it.seeds _ _ _ _ _ _ _ (called ∙ known.bytes-name.ensures.value) it.is known.end-self assigns,
+      omega (positive, ap length it.is ∙ map_len bytes it.seeds it.slots it.len map,
+        ap length known.end-self ∙ map_len bytes it.seeds known.borrow-as_mut_slice.new (it.len - 1) kept))
+
+-- ---- The end
+
+pub map-impl-Drop-for-FallibleMap-K-V-drop-invariant_of-self {𝓁} : needs.map-impl-Drop-for-FallibleMap-K-V-drop-invariant_of-self-goal {𝓁}
+map-impl-Drop-for-FallibleMap-K-V-drop-invariant_of-self g known =
+    let it = known.fields_of-self in
+    record { is_map = blank g.K-MapKey.bytes it.seeds known.borrow-empty.new (length it.slots) known.empty.ensures.vacant known.invariant_of-self.is_map.round }
+
+pub map-impl-Drop-for-FallibleMap-K-V-drop-returns {𝓁} : needs.map-impl-Drop-for-FallibleMap-K-V-drop-returns-goal {𝓁}
+map-impl-Drop-for-FallibleMap-K-V-drop-returns g known =
+    let it = known.fields_of-self in
+    let P = λ (entry : g.K.Value × g.V.Value). g.K-Drop.dropped entry.0 × g.V-Drop.dropped entry.1 in
+    subst (λ l. All l P) (sym it.is) (all_pairs g.K-MapKey.bytes it.seeds P (contents it.slots) known.empty.ensures.drops)

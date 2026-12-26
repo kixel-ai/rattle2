@@ -79,6 +79,7 @@ fn pass(from: &mut Session, to: &mut Session, sent: &mut Side) -> Option<()> {
 
 fn run(keeper: &mut Keeper, client: &mut Session, server: &mut Session) -> Option<()> {
     tokens(keeper, client)?;
+    if client.next_keys().is_some() || keeper.server_keys(&[0; 21]).is_some() { return None; }
     round_trip(client.initial_keys(b"original")?, keeper.server_keys(b"original")?, 0)?;
     let mut a = Side { level: 0, handshake: None, data: None };
     let mut b = Side { level: 0, handshake: None, data: None };

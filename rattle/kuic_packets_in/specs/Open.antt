@@ -50,7 +50,7 @@ pub record State (C O : Type 0) : Type 0 where
 abbrev in_handshake_of : Side → open-Reading → Type 0
 in_handshake_of side reading = (reading.handshaking ≡ true) × (reading.context.side ≡ side)
 
-mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (reading : open-Reading) (arrived : datagram-Arrived) where
+mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ → Type 0) (reading : open-Reading) (arrived : datagram-Arrived) where
   -- ---- What the keys make of it
 
   -- This number is the one that the header stands for.

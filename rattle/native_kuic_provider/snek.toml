@@ -1,1 +1,19 @@
-deps = ["kio", "kuic_base", "kuic_tokens", "native_crypto"]
+deps = [
+  "kio",
+  "kuic_base",
+  "kuic_conn",
+  "kuic_connection",
+  "kuic_crypto",
+  "kuic_endpoint",
+  "kuic_fields",
+  "kuic_frame",
+  "kuic_frames_out",
+  "kuic_handshake",
+  "kuic_keys",
+  "kuic_numbers",
+  "kuic_packet",
+  "kuic_params",
+  "kuic_tokens",
+  "kuic_varint",
+  "native_crypto",
+]

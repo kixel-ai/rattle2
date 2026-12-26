@@ -78,20 +78,22 @@ impl Toy {
 }
 
 impl NextKeys<Seal, Opener> for Toy {
-    fn next_keys(&mut self) -> PacketKeys<Seal, Opener> {
+    fn next_keys(&mut self) -> Option<PacketKeys<Seal, Opener>> {
         self.phase = (self.phase + 1) % 0x80;
-        self.keys(self.phase)
+        Some(self.keys(self.phase))
     }
 }
 
 impl Session<Mask, Seal, Opener> for Toy {
-    fn initial_keys(&mut self, dst_cid: &ConnectionId, side: Side) -> LevelKeys<Mask, Seal, Opener> {
+    ghost is_right = { λ _ _ _ _. ⊤ };
+
+    fn initial_keys(&mut self, dst_cid: &ConnectionId, side: Side) -> Option<LevelKeys<Mask, Seal, Opener>> {
         check(side == self.side, "keys for the other side");
         let mut secret = 0;
         for &byte in dst_cid.as_slice() {
             secret = (secret ^ byte).rotate_left(3);
         }
-        self.level(secret & 0x7f)
+        Some(self.level(secret & 0x7f))
     }
 
     fn read(&mut self, space: SpaceId, bytes: &[u8]) -> Result<bool, TransportError> {
@@ -117,9 +119,9 @@ impl Session<Mask, Seal, Opener> for Toy {
         Ok(!knew && self.knows())
     }
 
-    fn write(&mut self, out: &mut Vec<u8>) -> Option<LevelKeys<Mask, Seal, Opener>> {
+    fn write(&mut self, out: &mut Vec<u8>) -> Result<Option<LevelKeys<Mask, Seal, Opener>>, TransportError> {
         let (initial, handshake) = (self.came[0].len(), self.came[1].len());
-        match (self.side, self.step) {
+        Ok(match (self.side, self.step) {
             (Side::Client, 0) => {
                 self.step = 1;
                 self.letter(HELLO, out);
@@ -145,7 +147,7 @@ impl Session<Mask, Seal, Opener> for Toy {
                 Some(self.level(DATA))
             }
             _ => None,
-        }
+        })
     }
 
     fn is_handshaking(&self) -> bool {

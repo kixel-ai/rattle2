@@ -90,7 +90,7 @@ impl Opener {
 }
 
 impl OpenKey for Opener {
-    ghost opens = { λ _ _ _ _ _. None };
+    ghost opens = { λ _ _ _ _ _ _. ⊤ };
 
     fn decrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize> {
         let end = packet.len().checked_sub(TAG)?;
@@ -124,9 +124,9 @@ impl Session {
 }
 
 impl NextKeys<Seal, Opener> for Session {
-    fn next_keys(&mut self) -> PacketKeys<Seal, Opener> {
+    fn next_keys(&mut self) -> Option<PacketKeys<Seal, Opener>> {
         self.secret = self.secret.wrapping_add(1);
-        self.keys(self.secret)
+        Some(self.keys(self.secret))
     }
 }
 

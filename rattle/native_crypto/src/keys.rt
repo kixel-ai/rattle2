@@ -107,3 +107,26 @@ impl HeaderKey for HidingKey {
         let _is_hidden = foreign::hide(&self.key, number_at, packet);
     }
 }
+
+impl kuic_keys::OpenKey for OpeningKey {
+    // This is the checked result of one foreign call. No equation says which
+    // packets authenticate, even on a second call with the same inputs.
+    ghost opens = {
+        λ _ _ _ header packet answer.
+        elim answer [ Some n ↦ header + n ≤ length packet | None ↦ ⊤ ]
+    };
+
+    #[total]
+    fn decrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize> {
+        let (header, payload) = packet.split_at_mut(header_len);
+        Some(self.decrypt(path, number, header, payload)?.len())
+    }
+
+    #[total]
+    fn ends_with(packet: &[u8], token: &[u8; 16]) -> bool {
+        match packet.last_chunk::<16>() {
+            Some(last) => foreign::is_same(last, token),
+            None => false,
+        }
+    }
+}

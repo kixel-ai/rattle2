@@ -24,8 +24,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     pub fn start<N: Session<H, S, O>>(&mut self, cid: &ConnectionId, session: &mut N)
         ensures { self.new ≡ record self.old { ring = self.new.ring } }
     {
-        let keys = session.initial_keys(cid, self.side);
-        self.ring.install(SpaceId::Initial, keys, session);
+        if let Some(keys) = session.initial_keys(cid, self.side) {
+            self.ring.install(SpaceId::Initial, keys, session);
+        }
     }
 
     /// Queues what TLS says next, and installs the keys that it gives.

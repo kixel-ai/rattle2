@@ -321,6 +321,11 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         (&mut self.parts.streams, &mut self.parts.packets.data.pending)
     }
 
+    /// A checked random source can report failure at the end of a step.
+    pub fn random(&self) -> &R {
+        &self.random
+    }
+
     pub fn session(&self) -> &N {
         &self.session
     }

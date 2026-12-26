@@ -57,6 +57,7 @@ pub struct Traits {
     pub debug: bool,
     pub partial_eq: bool,
     pub eq: bool,
+    pub hash: bool,
 }
 
 impl Traits {
@@ -65,6 +66,7 @@ impl Traits {
         debug: true,
         partial_eq: true,
         eq: true,
+        hash: true,
     };
 
     pub fn and(self, other: Traits) -> Traits {
@@ -73,6 +75,7 @@ impl Traits {
             debug: self.debug && other.debug,
             partial_eq: self.partial_eq && other.partial_eq,
             eq: self.eq && other.eq,
+            hash: self.hash && other.hash,
         }
     }
 }
@@ -280,10 +283,15 @@ impl Emitter<'_, '_> {
             debug: false,
             partial_eq: false,
             eq: false,
+            hash: false,
         };
         let own = match (surface, self.types.get(id).clone()) {
             (Surface::Float(_) | Surface::MaybeNan(_), _) => {
-                return Ok(Traits { eq: false, ..all });
+                return Ok(Traits {
+                    eq: false,
+                    hash: false,
+                    ..all
+                });
             }
             (Surface::Reference { .. } | Surface::Callback(_), _) => return Ok(none),
             (Surface::Named { .. }, _) => {
@@ -295,6 +303,7 @@ impl Emitter<'_, '_> {
                             clone: self.is_copy(id)?,
                             partial_eq: is_eq,
                             eq: is_eq,
+                            hash: self.is_hash(id)?,
                             ..none
                         }
                     }

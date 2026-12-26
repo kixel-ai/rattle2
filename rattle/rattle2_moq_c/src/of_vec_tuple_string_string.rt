@@ -17,7 +17,7 @@ pub unsafe fn rattle2_moq_Vec_Tuple_String_String_free(c_self: Option<rattle2_mo
 {
     let Some(c_self) = c_self else { return };
     let rattle2_moq_Vec_Tuple_String_String { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn rattle2_moq_Vec_Tuple_String_String_as_ref(c_self: Option<&rattle2_moq_Vec_Tuple_String_String>, c_status: Option<&mut i32>) -> rattle2_moq_Vec_Tuple_String_String_ref

@@ -216,6 +216,7 @@ impl Writer<'_> {
         deps.extend(["ffi_runtime", "history"]);
         let deps_of = |all: &BTreeSet<&str>| list("deps", all.iter().map(|it| it.to_string()));
         let below = deps_of(&deps);
+        deps.insert("ffi_free");
         let mut files = Vec::new();
         let types_in = if has_raw { &raw } else { &name };
         if has_raw {
@@ -559,10 +560,8 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
     /// What gives up the `handle` of an object.
     fn freed(&self, i: usize) -> &'static str {
         match self.abi.api.objects[i].sync {
-            true => "let _ = call::free(handle);",
-            false => {
-                "match call::free(handle) { None => {}, Some(it) => { let _ = it.into_inner(); } }"
-            }
+            true => "ffi_free::free(handle);",
+            false => "ffi_free::free_alone(handle);",
         }
     }
 }
@@ -592,8 +591,8 @@ fn invariants(name: &str, generics: &BTreeSet<&str>) -> String {
         .map(|it| format!("ffi_runtime-{it}-is_parametric-goal"))
         .collect();
     let mut text = format!(
-        "{INVARIANTS}from Rattle.{name}.crate.given use {}\nfrom Rattle.ffi_runtime.contracts use node-Node-read-Hidden\n\
-         from Rattle.history.contracts use Seen-read-Hidden\n",
+        "{INVARIANTS}from Rattle.{name}.crate.given use {}\nfrom Rattle.std.contracts use sync-keyed_mutex-KeyedMutex-read-Hidden\n\
+         from Rattle.history.contracts use Ledger-read-Hidden, Seen-read-Hidden\n",
         goals.join(", ")
     );
     // A `Single` speaks of a length.
@@ -610,7 +609,7 @@ fn invariants(name: &str, generics: &BTreeSet<&str>) -> String {
     for it in generics {
         let _ = write!(
             text,
-            "\npub ffi_runtime-{it}-is_parametric {{𝓁}} :\n  ⦃the-Seen-read : Seen-read-Hidden {{𝓁}}⦄ → ⦃the-node-Node-read : node-Node-read-Hidden {{𝓁}}⦄ → ffi_runtime-{it}-is_parametric-goal {{𝓁}}\n\
+            "\npub ffi_runtime-{it}-is_parametric {{𝓁}} :\n  ⦃the-Seen-read : Seen-read-Hidden {{𝓁}}⦄ → ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {{𝓁}}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {{𝓁}}⦄ → ffi_runtime-{it}-is_parametric-goal {{𝓁}}\n\
              ffi_runtime-{it}-is_parametric = grind{}\n",
             with(it)
         );

@@ -10,16 +10,16 @@ use crate::debug::{Debug, quoted};
 use crate::form::Form;
 use crate::value::{self, Value};
 use crate::{Module, Options, Request, Scalarized, symbol};
-use rattle_ir::export::{self, ExportSchema};
 use rattle_ir::interface;
-use rattle_ir::lines::{Lines, Written};
-use rattle_ir::mono::{
+use rattle_ir::syntax::{Constant, Inline};
+use rattle_ir::types::{Environment, Id, Result, Type, Types, lookup, pick};
+use rattle_lower::export::{self, ExportSchema};
+use rattle_lower::lines::{Lines, Written};
+use rattle_lower::mono::{
     self, ConstantTarget, DispatchArm, DispatchId, FuncKind, HeapOp, Item, LoweredUnit,
     MonoDispatch, MonoFuncId, MonoSignature, Purpose, RuntimeHook, StaticId, ThreadLocalId,
     TypeTable,
 };
-use rattle_ir::syntax::{Constant, Inline};
-use rattle_ir::types::{Environment, Id, Result, Type, Types, lookup, pick};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 use std::rc::Rc;
@@ -64,7 +64,7 @@ fn lowered<'t>(mut types: Types<'t>, request: &Request<'t>) -> Result<LoweredUni
     let named = request.binding.iter().flat_map(|it| it.exports.keys());
     for path in request.exports.iter().chain(named) {
         check_callbacks(&exports, path)
-            .and_then(|()| exports.add(&mut types, path, &[], None))
+            .and_then(|()| exports.add(&mut types, path, &[]))
             .map_err(|error| format!("can't export {path}: {error}"))?;
     }
     let own = mono::Request {

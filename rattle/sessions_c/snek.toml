@@ -1,5 +1,6 @@
 # Written by `snek ffi`. Do not edit.
 deps = [
+  "ffi_free",
   "ffi_runtime",
   "history",
   "moq_ietf_session",

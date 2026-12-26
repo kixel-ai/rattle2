@@ -17,7 +17,7 @@ pub unsafe fn rattle2_moq_slab_Cache_free(c_self: Option<rattle2_moq_slab_Cache>
 {
     let Some(c_self) = c_self else { return };
     let rattle2_moq_slab_Cache { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn rattle2_moq_slab_Cache_advance(c_self: Option<&rattle2_moq_slab_Cache>, c_tick: u64, c_status: Option<&mut i32>)

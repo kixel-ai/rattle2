@@ -17,7 +17,7 @@ pub unsafe fn slab_SliceRef_free(c_self: Option<slab_SliceRef>)
 {
     let Some(c_self) = c_self else { return };
     let slab_SliceRef { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn slab_SliceRef_len(c_self: &mut slab_SliceRef_ref, c_status: Option<&mut i32>) -> u32

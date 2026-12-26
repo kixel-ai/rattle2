@@ -156,8 +156,8 @@ static void stays(void) {
 	free(own), free(numbers);
 }
 
-// What C holds stays borrowed until it lets go of it. If C frees its handle before that, which it shouldn't, nothing ever frees the
-// value, so what C still holds is there.
+// What C holds stays borrowed until it lets go of it. If C frees its handle before that, the last hold to end frees the value.
+// LeakSanitizer sees that nothing is left.
 static void holds(void) {
 	boundary_Journal *journal = journal_of(7);
 	boundary_Bytes_ref bytes = boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status);
@@ -176,15 +176,29 @@ static void holds(void) {
 	CHECK(status == 0);
 	boundary_Journal_free(journal);
 
-	__lsan_disable();
 	journal = journal_of(8);
-	__lsan_enable();
 	bytes = boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status);
 	held = boundary_hold(bytes.node, bytes.epoch, false, &status);
+	const uintptr_t last = boundary_hold(bytes.node, bytes.epoch, false, &status);
 	boundary_Journal_free(journal);
 	CHECK(status == 0 && SAYS(bytes, "\10"));
+	// Nobody else may start.
+	FAILS(boundary_hold(bytes.node, bytes.epoch, false, &status), SNEK_STATUS_OUTLIVED);
 	boundary_release(bytes.node, bytes.epoch, false, held);
+	CHECK(SAYS(bytes, "\10"));
+	boundary_release(bytes.node, bytes.epoch, false, last);
 	FAILS(boundary_hash(bytes, &status), SNEK_STATUS_OUTLIVED);
+
+	// The same for one that may write.
+	journal = journal_of(8);
+	const boundary_Bytes_mut place = boundary_Journal_bytes_mut(journal, &status);
+	held = boundary_hold(place.node, place.epoch, true, &status);
+	boundary_Journal_free(journal);
+	CHECK(status == 0);
+	place.ptr[0] = 9;
+	CHECK(SAYS(place, "\11"));
+	boundary_release(place.node, place.epoch, true, held);
+	FAILS(boundary_reverse(place, &status), SNEK_STATUS_OUTLIVED);
 }
 
 static lent_Page *page;
@@ -456,6 +470,33 @@ static void *releases(void *data) {
 	boundary_release(lent->node, lent->epoch, false, held);
 	return NULL;
 }
+// Many free a handle while another thread holds its value, so either may be the last.
+struct both {
+	boundary_Bytes_ref lent;
+	uintptr_t held;
+	atomic_bool *go;
+};
+static void *releases_once(void *data) {
+	const struct both *it = data;
+	while (!atomic_load(it->go)) sched_yield();
+	boundary_release(it->lent.node, it->lent.epoch, false, it->held);
+	return NULL;
+}
+static void races(void) {
+	for (int n = 0; n < 500; n++) {
+		boundary_Journal *journal = journal_of(7);
+		atomic_bool go = false;
+		struct both it = {.lent = boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status), .go = &go};
+		it.held = boundary_hold(it.lent.node, it.lent.epoch, false, &status);
+		CHECK(status == 0);
+		pthread_t thread;
+		CHECK(pthread_create(&thread, NULL, releases_once, &it) == 0);
+		atomic_store(&go, true);
+		boundary_Journal_free(journal);
+		CHECK(pthread_join(thread, NULL) == 0);
+		FAILS(boundary_hash(it.lent, &status), SNEK_STATUS_OUTLIVED);
+	}
+}
 static void threads(void) {
 	boundary_Counter *counter = boundary_Counter_new();
 	CHECK(boundary_Counter_add(boundary_Counter_as_ref(counter), 1, &status) == 1);
@@ -496,5 +537,6 @@ int main(void) {
 	at = "refuses", refuses();
 	at = "lists", lists();
 	at = "threads", threads();
+	at = "races", races();
 	return 0;
 }

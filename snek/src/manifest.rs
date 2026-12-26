@@ -60,7 +60,7 @@ pub struct Root {
     /// Where a crate's Rust is tested, unless its own file says.
     #[serde(default = "host_only")]
     pub targets: Vec<Runner>,
-    /// The repository on GitHub whose releases have the standard library and the MIR.
+    /// The repository on GitHub that owns these crates.
     pub repository: String,
     /// Public HTTPS base for MIR, line maps and the pinned standard library.
     pub mir_url: Option<String>,
@@ -164,6 +164,8 @@ pub struct Rattle {
 pub struct Stdlib {
     /// The repository on GitHub with that release, if it isn't the one that has the MIR.
     pub repository: Option<String>,
+    /// Public HTTPS base with the pinned standard library, if it isn't the root's `mir_url`.
+    pub mir_url: Option<String>,
     /// The release that has it.
     pub release: String,
     /// The hash of the bundle.
@@ -693,6 +695,15 @@ impl Root {
     pub fn stdlib_repository(&self) -> &str {
         let own = self.rattle.stdlib.repository.as_ref();
         own.unwrap_or(&self.repository)
+    }
+
+    /// Public HTTPS base with the pinned standard library.
+    pub fn stdlib_mir_url(&self) -> Option<&str> {
+        self.rattle
+            .stdlib
+            .mir_url
+            .as_deref()
+            .or(self.mir_url.as_deref())
     }
 
     /// The commit of a pin such as `moq.wire`.

@@ -1,4 +1,4 @@
-"""Public reads, GitHub migration and a create-only S3 endpoint, all on loopback."""
+"""Public HTTPS reads and toolchain verification, all on loopback."""
 
 from compression.zstd import compress as packed
 import hashlib
@@ -172,27 +172,7 @@ exec "$REAL_CURL" "${@:1:$#-1}" --noproxy '*' --proto =http "$LOOPBACK/${url#htt
     assert not (root / "rattle2" / commit / ("stdlib-" + sha(bundle))).exists()
     config.write_text(pins)
     run("toolchain")
-    expected = objects.copy()
-    objects.clear()
-    for path, data in expected.items():
-        name = Path(path).name
-        release = "pinned/stdlib.tar.zst" if path == stdlib else f"mir-{name[0]}/{name}"
-        objects["/o/r/releases/download/" + release] = data
-    errors[stdlib] = 403
-    run("upload", "--backfill", error="HTTP 403", write=True)
-    assert stdlib not in objects
-    errors.clear()
-    run("upload", "--backfill", write=True)
-    assert all(objects[path] == data for path, data in expected.items())
-    calls.clear()
-    run("upload", "--backfill")
-    assert sorted(calls) == [("HEAD", path) for path in sorted(expected)]
-    # The public edge can still miss an object created by another publisher.
-    errors["/public/" + key] = 404
-    errors[stdlib] = 404
-    calls.clear()
-    run("upload", "--backfill", write=True)
-    assert sorted(path for method, path in calls if method == "PUT") == [
-        "/bucket/" + key, "/bucket/" + Path(stdlib).name]
-    assert all(objects[path] == data for path, data in expected.items())
+    # Missing mir_url is refused instead of falling back to GitHub Releases.
+    config.write_text(base.replace('mir_url = "https://store.test/public/"\n', ""))
+    run("upload", "--check", error="mir_url")
     server.shutdown()

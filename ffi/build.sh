@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# build.sh OUT
+# build.sh OUT [typescript | python]...
 #
 # Has rust2 write the Python and TypeScript bindings to the new folder OUT, and builds each. OUT/ffi/python is the module,
 # and OUT/web the TypeScript with its .wasm. All of OUT is new, but Cargo keeps what it compiled in
-# .tmp/target-ffi, which one run uses at a time.
+# .tmp/target-ffi, which one run uses at a time. With languages, it only builds those.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 out=$1
+languages=("${@:2}")
+[ $# != 1 ] || languages=(typescript python)
 targets=.tmp/target-ffi
 mkdir -p "$targets"
 exec 8>"$targets.lock"
@@ -35,9 +37,14 @@ build() {
 	cp "$library" "$2"
 }
 mv "$out/ffi/web" "$out/web"
-# Each browser with WebCodecs has these registers. Without them, the search for start codes is slower than a loop over bytes.
-RUSTFLAGS=-Ctarget-feature=+simd128 build wasm "$out/web/" --features web --target wasm32-wasip1 &
-jobs=($!)
-build python "$out/ffi/python/" --features python &
-jobs+=($!)
+jobs=()
+for it in "${languages[@]}"; do
+	case $it in
+	# Each browser with WebCodecs has these registers. Without them, the search for start codes is slower than a loop over bytes.
+	typescript) RUSTFLAGS=-Ctarget-feature=+simd128 build wasm "$out/web/" --features web --target wasm32-wasip1 & ;;
+	python) build python "$out/ffi/python/" --features python & ;;
+	*) echo "there is no \`$it\`" >&2 && exit 2 ;;
+	esac
+	jobs+=($!)
+done
 for job in "${jobs[@]}"; do wait "$job"; done

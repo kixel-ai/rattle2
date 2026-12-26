@@ -40,13 +40,15 @@ pub unsafe fn boundary_Shelf_get_journal(c_self: &mut boundary_Shelf_ref, c_stat
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let lent = match c_self.lent.lend(move |it| from_ref(&it.journal)) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return boundary_Journal_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
+    let (own, lent) = own.lend(move |it| from_ref(&it.journal));
+    own.end();
     boundary_Journal_ref { lent: lent.near() }
 }
 
@@ -54,7 +56,7 @@ pub unsafe fn boundary_Shelf_get_column(c_self: &mut boundary_Shelf_ref, c_statu
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return boundary_Column_given { value: MaybeUninit::uninit() };

@@ -25,7 +25,7 @@ pub unsafe fn slab_SliceRef_len(c_self: &mut slab_SliceRef_ref, c_status: Option
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;

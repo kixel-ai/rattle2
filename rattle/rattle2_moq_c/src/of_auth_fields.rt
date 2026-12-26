@@ -51,7 +51,7 @@ pub unsafe fn rattle2_moq_auth_Fields_debug(c_self: &mut rattle2_moq_auth_Fields
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -114,21 +114,23 @@ pub unsafe fn rattle2_moq_auth_Fields_get_put(c_self: &mut rattle2_moq_auth_Fiel
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let mut is_some = false;
-    let some = &mut is_some;
-    let lent = match c_self.lent.lend(move |it| match match &it.put { None => None, Some(it) => Some(it.as_slice()) } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    }) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_String_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match match &it.put { None => None, Some(it) => Some(it.as_slice()) } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
     if !is_some { return rattle2_moq_Vec_String_ref { lent: Borrow::none() }; }
     rattle2_moq_Vec_String_ref { lent: lent }
 }
@@ -138,21 +140,23 @@ pub unsafe fn rattle2_moq_auth_Fields_get_get(c_self: &mut rattle2_moq_auth_Fiel
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let mut is_some = false;
-    let some = &mut is_some;
-    let lent = match c_self.lent.lend(move |it| match match &it.get { None => None, Some(it) => Some(it.as_slice()) } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    }) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_String_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match match &it.get { None => None, Some(it) => Some(it.as_slice()) } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
     if !is_some { return rattle2_moq_Vec_String_ref { lent: Borrow::none() }; }
     rattle2_moq_Vec_String_ref { lent: lent }
 }
@@ -162,21 +166,23 @@ pub unsafe fn rattle2_moq_auth_Fields_get_publish(c_self: &mut rattle2_moq_auth_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let mut is_some = false;
-    let some = &mut is_some;
-    let lent = match c_self.lent.lend(move |it| match match &it.publish { None => None, Some(it) => Some(it.as_slice()) } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    }) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_String_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match match &it.publish { None => None, Some(it) => Some(it.as_slice()) } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
     if !is_some { return rattle2_moq_Vec_String_ref { lent: Borrow::none() }; }
     rattle2_moq_Vec_String_ref { lent: lent }
 }
@@ -186,21 +192,23 @@ pub unsafe fn rattle2_moq_auth_Fields_get_subscribe(c_self: &mut rattle2_moq_aut
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let mut is_some = false;
-    let some = &mut is_some;
-    let lent = match c_self.lent.lend(move |it| match match &it.subscribe { None => None, Some(it) => Some(it.as_slice()) } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    }) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_String_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match match &it.subscribe { None => None, Some(it) => Some(it.as_slice()) } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
     if !is_some { return rattle2_moq_Vec_String_ref { lent: Borrow::none() }; }
     rattle2_moq_Vec_String_ref { lent: lent }
 }
@@ -233,7 +241,7 @@ pub unsafe fn rattle2_moq_auth_Fields_clone(c_self: &mut rattle2_moq_auth_Fields
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -250,7 +258,7 @@ pub unsafe fn rattle2_moq_auth_Fields_eq(c_self: &mut rattle2_moq_auth_Fields_re
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -258,7 +266,7 @@ pub unsafe fn rattle2_moq_auth_Fields_eq(c_self: &mut rattle2_moq_auth_Fields_re
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.pass() {
+    let a0 = match c_other.lent.begin() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -277,7 +285,7 @@ pub unsafe fn rattle2_moq_auth_Fields_hash(c_self: &mut rattle2_moq_auth_Fields_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;

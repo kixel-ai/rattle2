@@ -25,7 +25,7 @@ pub unsafe fn moq_wire_Client_debug(c_self: &mut moq_wire_Client_ref, c_status: 
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -67,13 +67,15 @@ pub unsafe fn moq_wire_Client_get_versions(c_self: &mut moq_wire_Client_ref, c_s
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let lent = match c_self.lent.lend(move |it| it.versions.as_slice()) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Vec_u64_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
+    let (own, lent) = own.lend(move |it| it.versions.as_slice());
+    own.end();
     moq_wire_Vec_u64_ref { lent: lent }
 }
 
@@ -82,13 +84,15 @@ pub unsafe fn moq_wire_Client_get_parameters(c_self: &mut moq_wire_Client_ref, c
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let lent = match c_self.lent.lend(move |it| it.parameters.as_slice()) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Bytes_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
+    let (own, lent) = own.lend(move |it| it.parameters.as_slice());
+    own.end();
     moq_wire_Bytes_ref { lent: lent }
 }
 
@@ -116,7 +120,7 @@ pub unsafe fn moq_wire_Client_clone(c_self: &mut moq_wire_Client_ref, c_status: 
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -133,7 +137,7 @@ pub unsafe fn moq_wire_Client_eq(c_self: &mut moq_wire_Client_ref, c_other: &mut
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -141,7 +145,7 @@ pub unsafe fn moq_wire_Client_eq(c_self: &mut moq_wire_Client_ref, c_other: &mut
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.pass() {
+    let a0 = match c_other.lent.begin() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -160,7 +164,7 @@ pub unsafe fn moq_wire_Client_hash(c_self: &mut moq_wire_Client_ref, c_status: O
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;

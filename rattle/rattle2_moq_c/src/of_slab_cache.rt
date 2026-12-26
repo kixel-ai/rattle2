@@ -42,7 +42,7 @@ pub unsafe fn rattle2_moq_slab_Cache_allocated(c_self: &mut rattle2_moq_slab_Cac
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;
@@ -146,7 +146,7 @@ pub unsafe fn rattle2_moq_slab_Cache_contains(c_self: &mut rattle2_moq_slab_Cach
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -197,7 +197,7 @@ pub unsafe fn rattle2_moq_slab_Cache_frame(c_self: &mut rattle2_moq_slab_Cache_r
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_option_slab_Frame::None;
@@ -214,7 +214,7 @@ pub unsafe fn rattle2_moq_slab_Cache_kept(c_self: &mut rattle2_moq_slab_Cache_re
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;
@@ -367,7 +367,7 @@ pub unsafe fn rattle2_moq_slab_Cache_used(c_self: &mut rattle2_moq_slab_Cache_re
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;

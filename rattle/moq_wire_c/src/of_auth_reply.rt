@@ -25,7 +25,7 @@ pub unsafe fn moq_wire_AuthReply_debug(c_self: &mut moq_wire_AuthReply_ref, c_st
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -42,7 +42,7 @@ pub unsafe fn moq_wire_AuthReply_which(c_self: &mut moq_wire_AuthReply_ref, c_st
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_AuthReply_Kind::Ok;
@@ -75,21 +75,23 @@ pub unsafe fn moq_wire_AuthReply_get_ok(c_self: &mut moq_wire_AuthReply_ref, c_s
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let mut is_some = false;
-    let some = &mut is_some;
-    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::AuthReply::Ok { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    }) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_AuthOk_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::AuthReply::Ok { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    });
+    own.end();
     if !is_some { return moq_wire_AuthOk_ref { lent: Near::none() }; }
     moq_wire_AuthOk_ref { lent: lent.near() }
 }
@@ -136,21 +138,23 @@ pub unsafe fn moq_wire_AuthReply_get_error(c_self: &mut moq_wire_AuthReply_ref, 
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let mut is_some = false;
-    let some = &mut is_some;
-    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::AuthReply::Error { 0: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    }) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_AuthError_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::AuthReply::Error { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    });
+    own.end();
     if !is_some { return moq_wire_AuthError_ref { lent: Near::none() }; }
     moq_wire_AuthError_ref { lent: lent.near() }
 }
@@ -181,7 +185,7 @@ pub unsafe fn moq_wire_AuthReply_clone(c_self: &mut moq_wire_AuthReply_ref, c_st
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -198,7 +202,7 @@ pub unsafe fn moq_wire_AuthReply_eq(c_self: &mut moq_wire_AuthReply_ref, c_other
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -206,7 +210,7 @@ pub unsafe fn moq_wire_AuthReply_eq(c_self: &mut moq_wire_AuthReply_ref, c_other
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.pass() {
+    let a0 = match c_other.lent.begin() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -225,7 +229,7 @@ pub unsafe fn moq_wire_AuthReply_hash(c_self: &mut moq_wire_AuthReply_ref, c_sta
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;

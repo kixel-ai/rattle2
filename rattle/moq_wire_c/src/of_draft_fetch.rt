@@ -50,21 +50,23 @@ pub unsafe fn moq_wire_DraftFetch_get_authorization_token(c_self: &mut moq_wire_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let mut is_some = false;
-    let some = &mut is_some;
-    let lent = match c_self.lent.lend(move |it| match match &it.authorization_token { None => None, Some(it) => Some(it) } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    }) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Token_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match match &it.authorization_token { None => None, Some(it) => Some(it) } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    });
+    own.end();
     if !is_some { return moq_wire_Token_ref { lent: Near::none() }; }
     moq_wire_Token_ref { lent: lent.near() }
 }
@@ -74,7 +76,7 @@ pub unsafe fn moq_wire_DraftFetch_get_request_id(c_self: &mut moq_wire_DraftFetc
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;
@@ -91,7 +93,7 @@ pub unsafe fn moq_wire_DraftFetch_get_subscriber_priority(c_self: &mut moq_wire_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;
@@ -108,7 +110,7 @@ pub unsafe fn moq_wire_DraftFetch_get_group_order(c_self: &mut moq_wire_DraftFet
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_GroupOrder::Any;
@@ -125,13 +127,15 @@ pub unsafe fn moq_wire_DraftFetch_get_fetch_type(c_self: &mut moq_wire_DraftFetc
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let lent = match c_self.lent.lend(move |it| from_ref(&it.fetch_type)) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_FetchType_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
+    let (own, lent) = own.lend(move |it| from_ref(&it.fetch_type));
+    own.end();
     moq_wire_FetchType_ref { lent: lent.near() }
 }
 
@@ -140,7 +144,7 @@ pub unsafe fn moq_wire_DraftFetch_get_range_filters(c_self: &mut moq_wire_DraftF
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -157,7 +161,7 @@ pub unsafe fn moq_wire_DraftFetch_get_fill_timeout(c_self: &mut moq_wire_DraftFe
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -174,7 +178,7 @@ pub unsafe fn moq_wire_DraftFetch_get_properties_wanted(c_self: &mut moq_wire_Dr
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -222,7 +226,7 @@ pub unsafe fn moq_wire_DraftFetch_clone(c_self: &mut moq_wire_DraftFetch_ref, c_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -239,7 +243,7 @@ pub unsafe fn moq_wire_DraftFetch_eq(c_self: &mut moq_wire_DraftFetch_ref, c_oth
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -247,7 +251,7 @@ pub unsafe fn moq_wire_DraftFetch_eq(c_self: &mut moq_wire_DraftFetch_ref, c_oth
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.pass() {
+    let a0 = match c_other.lent.begin() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -266,7 +270,7 @@ pub unsafe fn moq_wire_DraftFetch_hash(c_self: &mut moq_wire_DraftFetch_ref, c_s
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;

@@ -25,7 +25,7 @@ pub unsafe fn rattle2_moq_mux_TemporalUnit_at(c_self: &mut rattle2_moq_mux_Tempo
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_mux_Timestamp_given { value: MaybeUninit::uninit() };
@@ -59,7 +59,7 @@ pub unsafe fn rattle2_moq_mux_TemporalUnit_is_keyframe(c_self: &mut rattle2_moq_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return false;

@@ -52,7 +52,7 @@ pub unsafe fn rattle2_moq_auth_Lease_closed(c_self: &mut rattle2_moq_auth_Lease_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -86,7 +86,7 @@ pub unsafe fn rattle2_moq_auth_Lease_epoch(c_self: &mut rattle2_moq_auth_Lease_r
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;
@@ -103,7 +103,7 @@ pub unsafe fn rattle2_moq_auth_Lease_expires(c_self: &mut rattle2_moq_auth_Lease
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_option_u64::None;
@@ -161,7 +161,7 @@ pub unsafe fn rattle2_moq_auth_Lease_next(c_self: &mut rattle2_moq_auth_Lease_re
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_option_u64::None;

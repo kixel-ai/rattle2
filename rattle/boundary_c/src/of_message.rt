@@ -61,7 +61,7 @@ pub unsafe fn boundary_Message_number(c_self: &mut boundary_Message_ref, c_statu
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;
@@ -138,13 +138,15 @@ pub unsafe fn boundary_Message_get_name(c_self: &mut boundary_Message_ref, c_sta
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let lent = match c_self.lent.lend_text(move |it| it.name.as_str()) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return boundary_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
+    let (own, lent) = own.lend_text(move |it| it.name.as_str());
+    own.end();
     boundary_String_ref { lent: lent }
 }
 
@@ -152,7 +154,7 @@ pub unsafe fn boundary_Message_get_key(c_self: &mut boundary_Message_ref, c_stat
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return boundary_array_u8_4 { items: [0, 0, 0, 0] };
@@ -168,13 +170,15 @@ pub unsafe fn boundary_Message_get_body(c_self: &mut boundary_Message_ref, c_sta
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let lent = match c_self.lent.lend(move |it| it.body.as_slice()) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return boundary_Bytes_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
+    let (own, lent) = own.lend(move |it| it.body.as_slice());
+    own.end();
     boundary_Bytes_ref { lent: lent }
 }
 
@@ -182,13 +186,15 @@ pub unsafe fn boundary_Message_get_samples(c_self: &mut boundary_Message_ref, c_
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let lent = match c_self.lent.lend(move |it| it.samples.as_slice()) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return boundary_Vec_Sample_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
+    let (own, lent) = own.lend(move |it| it.samples.as_slice());
+    own.end();
     boundary_Vec_Sample_ref { lent: lent }
 }
 
@@ -196,13 +202,15 @@ pub unsafe fn boundary_Message_get_kind(c_self: &mut boundary_Message_ref, c_sta
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let lent = match c_self.lent.lend(move |it| from_ref(&it.kind)) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return boundary_Kind_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
+    let (own, lent) = own.lend(move |it| from_ref(&it.kind));
+    own.end();
     boundary_Kind_ref { lent: lent.near() }
 }
 
@@ -210,7 +218,7 @@ pub unsafe fn boundary_Message_get_route(c_self: &mut boundary_Message_ref, c_st
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return boundary_option_tuple_u16_Column::None;
@@ -252,7 +260,7 @@ pub unsafe fn boundary_Message_clone(c_self: &mut boundary_Message_ref, c_status
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;

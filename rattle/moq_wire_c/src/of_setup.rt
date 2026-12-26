@@ -25,7 +25,7 @@ pub unsafe fn moq_wire_Setup_debug(c_self: &mut moq_wire_Setup_ref, c_status: Op
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -77,7 +77,7 @@ pub unsafe fn moq_wire_Setup_get_probe(c_self: &mut moq_wire_Setup_ref, c_status
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_ProbeLevel::None;
@@ -94,21 +94,23 @@ pub unsafe fn moq_wire_Setup_get_path(c_self: &mut moq_wire_Setup_ref, c_status:
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let mut is_some = false;
-    let some = &mut is_some;
-    let lent = match c_self.lent.lend_text(move |it| match match &it.path { None => None, Some(it) => Some(it.as_str()) } {
-        None => "",
-        Some(it) => {
-            *some = true;
-            it
-        }
-    }) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend_text(move |it| match match &it.path { None => None, Some(it) => Some(it.as_str()) } {
+        None => "",
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
     if !is_some { return moq_wire_String_ref { lent: Text::none() }; }
     moq_wire_String_ref { lent: lent }
 }
@@ -118,7 +120,7 @@ pub unsafe fn moq_wire_Setup_get_role(c_self: &mut moq_wire_Setup_ref, c_status:
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_Role::None;
@@ -135,7 +137,7 @@ pub unsafe fn moq_wire_Setup_get_cost(c_self: &mut moq_wire_Setup_ref, c_status:
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_u64::None;
@@ -152,7 +154,7 @@ pub unsafe fn moq_wire_Setup_get_hop(c_self: &mut moq_wire_Setup_ref, c_status: 
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_u64::None;
@@ -169,7 +171,7 @@ pub unsafe fn moq_wire_Setup_get_node(c_self: &mut moq_wire_Setup_ref, c_status:
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_NodeName::None;
@@ -186,21 +188,23 @@ pub unsafe fn moq_wire_Setup_get_token(c_self: &mut moq_wire_Setup_ref, c_status
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let mut is_some = false;
-    let some = &mut is_some;
-    let lent = match c_self.lent.lend(move |it| match match &it.token { None => None, Some(it) => Some(it.as_slice()) } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    }) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Bytes_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match match &it.token { None => None, Some(it) => Some(it.as_slice()) } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
     if !is_some { return moq_wire_Bytes_ref { lent: Borrow::none() }; }
     moq_wire_Bytes_ref { lent: lent }
 }
@@ -210,7 +214,7 @@ pub unsafe fn moq_wire_Setup_get_ietf(c_self: &mut moq_wire_Setup_ref, c_status:
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -227,7 +231,7 @@ pub unsafe fn moq_wire_Setup_get_track_resync(c_self: &mut moq_wire_Setup_ref, c
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -244,21 +248,23 @@ pub unsafe fn moq_wire_Setup_get_implementation(c_self: &mut moq_wire_Setup_ref,
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let mut is_some = false;
-    let some = &mut is_some;
-    let lent = match c_self.lent.lend_text(move |it| match match &it.implementation { None => None, Some(it) => Some(it.as_str()) } {
-        None => "",
-        Some(it) => {
-            *some = true;
-            it
-        }
-    }) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend_text(move |it| match match &it.implementation { None => None, Some(it) => Some(it.as_str()) } {
+        None => "",
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
     if !is_some { return moq_wire_String_ref { lent: Text::none() }; }
     moq_wire_String_ref { lent: lent }
 }
@@ -303,7 +309,7 @@ pub unsafe fn moq_wire_Setup_clone(c_self: &mut moq_wire_Setup_ref, c_status: Op
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -320,7 +326,7 @@ pub unsafe fn moq_wire_Setup_eq(c_self: &mut moq_wire_Setup_ref, c_other: &mut m
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -328,7 +334,7 @@ pub unsafe fn moq_wire_Setup_eq(c_self: &mut moq_wire_Setup_ref, c_other: &mut m
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.pass() {
+    let a0 = match c_other.lent.begin() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -347,7 +353,7 @@ pub unsafe fn moq_wire_Setup_hash(c_self: &mut moq_wire_Setup_ref, c_status: Opt
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;

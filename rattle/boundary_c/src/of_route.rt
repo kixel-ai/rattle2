@@ -25,7 +25,7 @@ pub unsafe fn boundary_Route_debug(c_self: &mut boundary_Route_ref, c_status: Op
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -56,7 +56,7 @@ pub unsafe fn boundary_Route_get_port(c_self: &mut boundary_Route_ref, c_status:
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return boundary_tuple_u16_bool { _0: 0, _1: false };
@@ -72,21 +72,23 @@ pub unsafe fn boundary_Route_get_others(c_self: &mut boundary_Route_ref, c_statu
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let mut is_some = false;
-    let some = &mut is_some;
-    let lent = match c_self.lent.lend(move |it| match match &it.others { None => None, Some(it) => Some(it.as_slice()) } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    }) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return boundary_Vec_tuple_u16_bool_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match match &it.others { None => None, Some(it) => Some(it.as_slice()) } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
     if !is_some { return boundary_Vec_tuple_u16_bool_ref { lent: Borrow::none() }; }
     boundary_Vec_tuple_u16_bool_ref { lent: lent }
 }
@@ -95,7 +97,7 @@ pub unsafe fn boundary_Route_get_sample(c_self: &mut boundary_Route_ref, c_statu
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return boundary_Sample { is_last: false, at: 0, level: 0 };
@@ -131,7 +133,7 @@ pub unsafe fn boundary_Route_clone(c_self: &mut boundary_Route_ref, c_status: Op
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;

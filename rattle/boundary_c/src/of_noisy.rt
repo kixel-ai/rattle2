@@ -25,7 +25,7 @@ pub unsafe fn boundary_Noisy_amount(c_self: &mut boundary_Noisy_ref, c_status: O
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;

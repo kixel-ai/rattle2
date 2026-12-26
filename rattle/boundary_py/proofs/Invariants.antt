@@ -18,7 +18,6 @@ pub ffi_runtime-object-Shared-is_parametric {𝓁} :
   ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → ffi_runtime-object-Shared-is_parametric-goal {𝓁}
 ffi_runtime-object-Shared-is_parametric = grind
 
-
 pub cpython_glue-kept-Parts-is_parametric {𝓁} :
   ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → cpython_glue-kept-Parts-is_parametric-goal {𝓁}
 cpython_glue-kept-Parts-is_parametric = grind length-map

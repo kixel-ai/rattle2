@@ -25,7 +25,7 @@ pub unsafe fn rattle2_moq_auth_Closed_debug(c_self: &mut rattle2_moq_auth_Closed
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -67,13 +67,15 @@ pub unsafe fn rattle2_moq_auth_Closed_get_reason(c_self: &mut rattle2_moq_auth_C
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let lent = match c_self.lent.lend_text(move |it| it.reason.as_str()) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
+    let (own, lent) = own.lend_text(move |it| it.reason.as_str());
+    own.end();
     rattle2_moq_String_ref { lent: lent }
 }
 
@@ -82,7 +84,7 @@ pub unsafe fn rattle2_moq_auth_Closed_get_sent(c_self: &mut rattle2_moq_auth_Clo
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;
@@ -99,7 +101,7 @@ pub unsafe fn rattle2_moq_auth_Closed_get_received(c_self: &mut rattle2_moq_auth
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;
@@ -116,21 +118,23 @@ pub unsafe fn rattle2_moq_auth_Closed_get_detail(c_self: &mut rattle2_moq_auth_C
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let mut is_some = false;
-    let some = &mut is_some;
-    let lent = match c_self.lent.lend_text(move |it| match match &it.detail { None => None, Some(it) => Some(it.as_str()) } {
-        None => "",
-        Some(it) => {
-            *some = true;
-            it
-        }
-    }) {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend_text(move |it| match match &it.detail { None => None, Some(it) => Some(it.as_str()) } {
+        None => "",
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
     if !is_some { return rattle2_moq_String_ref { lent: Text::none() }; }
     rattle2_moq_String_ref { lent: lent }
 }
@@ -163,7 +167,7 @@ pub unsafe fn rattle2_moq_auth_Closed_clone(c_self: &mut rattle2_moq_auth_Closed
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -180,7 +184,7 @@ pub unsafe fn rattle2_moq_auth_Closed_eq(c_self: &mut rattle2_moq_auth_Closed_re
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -188,7 +192,7 @@ pub unsafe fn rattle2_moq_auth_Closed_eq(c_self: &mut rattle2_moq_auth_Closed_re
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.pass() {
+    let a0 = match c_other.lent.begin() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -207,7 +211,7 @@ pub unsafe fn rattle2_moq_auth_Closed_hash(c_self: &mut rattle2_moq_auth_Closed_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.pass() {
+    let own = match c_self.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return 0;

@@ -18,7 +18,7 @@ pub unsafe fn lent_Scale_count(c_self: &mut lent_Scale, c_page: &mut lent_Page_r
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_page.old.lent)) }
 {
     if c_page.lent.is_none() { missing() }
-    let a0 = match c_page.lent.pass() {
+    let a0 = match c_page.lent.begin() {
         Err(why) => {
             refused(c_status, why);
             return;

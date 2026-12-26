@@ -11,6 +11,7 @@ void mir2llvm_deallocate(void *block, uint64_t size, uint64_t align);
 void mir2llvm_wait(void *word, uint32_t expected, uint64_t nanoseconds, bool has_timeout);
 void mir2llvm_wake(void *word, uint32_t count);
 int64_t mir2llvm_write(uint32_t file, const void *bytes, uint64_t size);
+int mir2llvm_compare_bytes(const void *first, const void *second, size_t size);
 
 // Of counted.c.
 extern long blocks;
@@ -33,7 +34,7 @@ static void fill(uint8_t *block, uint64_t size, uint8_t start) {
 }
 
 static void memory(void) {
-  static const uint64_t sizes[] = {1, 15, 16, 17, 100, 4096, 100000}, aligns[] = {1, 8, 16, 32, 64, 4096, 16384};
+  static const uint64_t sizes[] = {1, 15, 16, 17, 24, 100, 4096, 100000}, aligns[] = {1, 8, 16, 32, 64, 4096, 16384};
   enum { SIZES = sizeof sizes / sizeof *sizes, ALIGNS = sizeof aligns / sizeof *aligns };
   for (int a = 0; a < ALIGNS; a += 1) {
     uint64_t align = aligns[a];
@@ -77,6 +78,19 @@ static void memory(void) {
   CHECK(holds(block, 16, 5));
   mir2llvm_deallocate(block, 16, 8);
   CHECK(blocks == 0);
+  block = mir2llvm_allocate(16, 16);
+  CHECK(block != NULL);
+  fill(block, 16, 5);
+  CHECK(mir2llvm_reallocate(block, 16, (uint64_t)INT64_MAX - 15, 16) == NULL);
+  CHECK(holds(block, 16, 5));
+  mir2llvm_deallocate(block, 16, 16);
+  CHECK(blocks == 0);
+}
+
+static void comparison(void) {
+  CHECK(mir2llvm_compare_bytes(NULL, NULL, 0) == 0);
+  static const uint8_t first[] = {1, 2}, second[] = {1, 3};
+  CHECK(mir2llvm_compare_bytes(first, second, sizeof first) < 0);
 }
 
 // ---- Numbers of 128 bits
@@ -249,6 +263,7 @@ int main(void) {
   thread watch;
   CHECK(starts(&watch, watches, NULL));
   memory();
+  comparison();
   division();
   floats();
   CHECK(deep(3) == 3);

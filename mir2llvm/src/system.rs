@@ -33,10 +33,10 @@ const UNIX: &[&str] = &[
     "sched_yield",
     "write",
 ];
-/// What LLVM calls for an operator that a processor has no instruction for.
+/// What LLVM calls for an operator that a processor has no instruction for. `roundeven` is in [`WIDE`](crate::WIDE), as not each system has it.
 const MATH: &[&str] = &[
-    "ceil", "ceilf", "floor", "floorf", "fma", "fmaf", "fmod", "fmodf", "rint", "rintf", "round",
-    "roundf", "trunc", "truncf",
+    "ceil", "ceilf", "floor", "floorf", "fma", "fmaf", "fmod", "fmodf", "round", "roundf", "trunc",
+    "truncf",
 ];
 
 impl Target {
@@ -108,6 +108,13 @@ const APPLE_ONLY: &[&str] = &[
     "memset_pattern16",
     "memset_pattern4",
     "memset_pattern8",
+    "dispatch_release",
+    "dispatch_semaphore_create",
+    "dispatch_semaphore_signal",
+    "dispatch_semaphore_wait",
+    "dispatch_time",
+    "os_unfair_lock_lock",
+    "os_unfair_lock_unlock",
     "os_sync_wait_on_address",
     "os_sync_wait_on_address_with_timeout",
     "os_sync_wake_by_address_all",
@@ -124,6 +131,8 @@ pub fn linker(options: &Options) -> Command {
             let (platform, version) = target.apple_version();
             linker.args(["-arch", arch, "-platform_version", platform]);
             linker.args([version, version]);
+            // As on macOS 13+, avoid lazy stubs that need dyld_stub_binder.
+            linker.arg("-fixup_chains");
             linker
         }
         _ if target.is_windows() => {

@@ -3,10 +3,11 @@
 use kuic_connection::types::{Address, Ip};
 use kuic_fields::ConnectionId;
 
-/// Where in a list of names each is. An ID has its sequence number, which is below 2^62.
-pub const FIRST: u64 = 1 << 62;
-pub const PEER: u64 = FIRST + 1;
-pub const RESET: u64 = FIRST + 2;
+/// Where in a list of names each is. An ID has its sequence number, which is below 2^62. What is below [`FIRST`] goes with its path, and what
+/// led to path 0 in the handshake with its connection.
+pub const RESET: u64 = 1 << 62;
+pub const FIRST: u64 = RESET + 1;
+pub const PEER: u64 = RESET + 2;
 
 /// An ID of ours.
 pub fn own(id: &ConnectionId) -> Vec<u8> {

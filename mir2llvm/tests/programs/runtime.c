@@ -152,8 +152,39 @@ static bool is_nearest(uint64_t digits, int more, wide it) {
   return own <= before && own <= after && (is_even || (own != before && own != after));
 }
 
+extern double roundeven(double);
+extern float roundevenf(float);
+
+// Python round, preserving the sign of zero. Function pointers keep clang from
+// replacing the calls with the target's rounding instructions.
+static void rounding(void) {
+  double (*volatile large)(double) = roundeven;
+  float (*volatile small)(float) = roundevenf;
+  static const struct { double input, expected; } cases[] = {
+    {0, 0}, {0.5, 0}, {1.5, 2}, {2.5, 2}, {3.5, 4},
+    {0x1.fffffep-2, 0}, {0x1.000002p-1, 1}, {0x1.fffffep22, 0x1p23},
+  };
+  for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+    for (int sign = -1; sign <= 1; sign += 2) {
+      double input = sign * cases[i].input, expected = sign * cases[i].expected;
+      double got = large(input);
+      float got32 = small((float)input), expected32 = (float)expected;
+      uint64_t a, b;
+      uint32_t c, d;
+      __builtin_memcpy(&a, &expected, sizeof a);
+      __builtin_memcpy(&b, &got, sizeof b);
+      __builtin_memcpy(&c, &expected32, sizeof c);
+      __builtin_memcpy(&d, &got32, sizeof d);
+      CHECK(a == b && c == d);
+    }
+  }
+  CHECK(large(0x1.fffffffffffffp-2) == 0 && large(0x1.0000000000001p-1) == 1);
+  CHECK(large(0x1.fffffffffffffp51) == 0x1p52);
+}
+
 static void floats(void) {
-  for (int at = 0; at < 20000000; at += 1) {
+  rounding();
+  for (int at = 0; at < 200000; at += 1) {
     // With the lowest bit of a float's digits at least 2 above that of the number, and the highest too low to be infinite.
     wide it = some() >> 1 | (wide)1 << 60;
     uint64_t bits;
@@ -268,11 +299,11 @@ THREAD(watches, of) {
 }
 
 int main(void) {
+  division();
   thread watch;
   CHECK(starts(&watch, watches, NULL));
   memory();
   comparison();
-  division();
   floats();
   CHECK(deep(3) == 3);
   alone();

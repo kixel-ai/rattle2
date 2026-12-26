@@ -6,18 +6,24 @@
 
 int __sanitizer_install_malloc_and_free_hooks(void (*)(const volatile void *, size_t), void (*)(const volatile void *));
 
-static _Thread_local size_t counts[2], least_large;
-static _Thread_local int is_active;
+struct measurement {
+	size_t counts[2], least_large;
+};
+static _Thread_local struct measurement current;
+// First access to current can itself call malloc. Give the hook its address only once it exists.
+static pthread_key_t active;
 
 static void allocates(const volatile void *place, size_t size) {
 	(void)place;
-	if (!is_active) return;
-	counts[0]++;
-	counts[1] += size >= least_large;
+	struct measurement *m = pthread_getspecific(active);
+	if (!m) return;
+	m->counts[0]++;
+	m->counts[1] += size >= m->least_large;
 }
 static void frees(const volatile void *place) { (void)place; }
 
 static void install(void) {
+	if (pthread_key_create(&active, NULL)) abort();
 	if (!__sanitizer_install_malloc_and_free_hooks(allocates, frees)) abort();
 }
 
@@ -25,9 +31,10 @@ static void install(void) {
 void start(size_t least) {
 	static pthread_once_t once = PTHREAD_ONCE_INIT;
 	pthread_once(&once, install);
-	least_large = least;
-	counts[0] = counts[1] = 0;
-	is_active = 1;
+	current = (struct measurement){.least_large = least};
+	if (pthread_setspecific(active, &current)) abort();
 }
-void stop(void) { is_active = 0; }
-size_t count(int is_large) { return counts[is_large]; }
+void stop(void) {
+	if (pthread_setspecific(active, NULL)) abort();
+}
+size_t count(int is_large) { return current.counts[is_large]; }

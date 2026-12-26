@@ -46,7 +46,6 @@ async function encode(draft, kind, it) {
 }
 
 export function checksForWeb(api, web, measure) {
-	const datagrams = [];
 	let reads = 0, accepted = 0, writes = 0, wider = 0, skipped = 0;
 	return {
 		async write({ version, message, answer }) {
@@ -65,9 +64,6 @@ export function checksForWeb(api, web, measure) {
 				if (error instanceof TypeError || error instanceof ReferenceError) throw error;
 			}
 			writes++;
-			if (kind === "Datagram" && version === "Lite07" && theirs) {
-				datagrams.push({ body, draft });
-			}
 			if (theirs !== answer.bytes) throw new Error(JSON.stringify({ version, kind, answer, theirs, body }).slice(0, 350));
 		},
 		async read({ version, kind, bytes, answer }) {
@@ -98,8 +94,6 @@ export function checksForWeb(api, web, measure) {
 		},
 		async finish(folder, host) {
 			if (!reads || !accepted || !writes) throw new Error("missing wire corpus");
-			measure("datagram", datagrams, ({ body }) => web.invoke("moq_wire", "write", ["Lite07", { Datagram: body }]),
-				({ body, draft }) => hexOf(new Datagram(BigInt(body.subscribe), undefined, BigInt(body.timestamp), bytesOf(body.payload)).encode(draft)));
 			let state = 1;
 			const next = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) >>> 24;
 			for (const version of ["Lite03", "Lite05", "Lite07"]) {

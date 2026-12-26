@@ -924,6 +924,7 @@ paths = [
   "generated/moq_wire/**",
   "generated/slab/**",
   "mir2rs/**",
+  "rattle/**/snek.toml",
   "mir2rs-rt/**",
   "parity/auth/src/inputs.rs",
   "parity/mux/src/inputs.rs",

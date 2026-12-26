@@ -361,6 +361,7 @@ impl<'a> Glue<'a> {
         let object = &self.api().objects[i];
         let path = self.writer.path(&Type::Object(i))?;
         let item = self.parted(i)?.item;
+        self.writer.has_kept = true;
         let variants: Vec<(String, &[Field])> = match &object.form {
             Form::Struct(all) => vec![(String::new(), all)],
             Form::Enum(all) => all
@@ -1499,8 +1500,8 @@ pub fn execute(python: Python<'_>, module: &Object) -> i32 {{
             (format!("{name}/proofs/Lib.antt"), TACTIC.into()),
         ];
         // Rattle has no such goal of a type that no function uses, and refuses a file that names one.
-        if !self.writer.generics.is_empty() {
-            let text = invariants(&name, &self.writer.generics);
+        if !self.writer.generics.is_empty() || self.writer.has_kept {
+            let text = invariants(&name, &self.writer.generics, self.writer.has_kept);
             files.push((format!("{name}/proofs/Invariants.antt"), text));
         }
         let sources = std::mem::take(&mut self.writer.modules).into_iter();

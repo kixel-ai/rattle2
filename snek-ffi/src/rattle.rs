@@ -122,6 +122,8 @@ struct Writer<'a> {
     values: BTreeMap<String, String>,
     /// The runtime's types with an invariant that some function here has at a type of its own, of which Rattle asks a proof then.
     generics: BTreeSet<&'static str>,
+    /// Whether Python glue keeps a retained borrow in a `Kept` value.
+    has_kept: bool,
 }
 
 /// What a `Borrow` or a `Near` has inside.
@@ -151,8 +153,6 @@ struct Pass {
 #[derive(Clone, PartialEq, Eq)]
 enum Lender {
     No,
-    /// A `Near` that no use began of, whose `lend` gets a closure that only reads a field.
-    Field,
     /// `ffi_runtime`'s `Nearby`, whose closure gets a `&T`, or a `Reading`, whose closure gets a `&[T]`.
     Shared,
     /// An `Owned`, whose closure gets a `&mut T`, or a `&mut Exclusive<T>`.
@@ -194,6 +194,7 @@ impl<'a> Writer<'a> {
             borrows: BTreeSet::new(),
             values: BTreeMap::new(),
             generics: BTreeSet::new(),
+            has_kept: false,
         }
     }
 }
@@ -332,8 +333,8 @@ impl Writer<'_> {
             (format!("{name}/proofs/Lib.antt"), TACTIC.into()),
         ]);
         // Rattle has no such goal of a type that no function uses, and refuses a file that names one.
-        if !self.generics.is_empty() {
-            let text = invariants(&name, &self.generics);
+        if !self.generics.is_empty() || self.has_kept {
+            let text = invariants(&name, &self.generics, self.has_kept);
             files.push((format!("{name}/proofs/Invariants.antt"), text));
         }
         let sources = modules
@@ -608,11 +609,14 @@ fn raw(name: &str) -> String {
     format!("c_{name}")
 }
 
-fn invariants(name: &str, generics: &BTreeSet<&str>) -> String {
-    let goals: Vec<String> = generics
+fn invariants(name: &str, generics: &BTreeSet<&str>, has_kept: bool) -> String {
+    let mut goals: Vec<String> = generics
         .iter()
         .map(|it| format!("ffi_runtime-{it}-is_parametric-goal"))
         .collect();
+    if has_kept {
+        goals.push("cpython_glue-kept-Parts-is_parametric-goal".into());
+    }
     let mut text = format!(
         "{INVARIANTS}from Rattle.{name}.crate.given use {}\nfrom Rattle.std.contracts use sync-keyed_mutex-KeyedMutex-read-Hidden\n\
          from Rattle.history.contracts use Ledger-read-Hidden, Seen-read-Hidden\n",
@@ -626,7 +630,7 @@ fn invariants(name: &str, generics: &BTreeSet<&str>) -> String {
             ""
         }
     };
-    if generics.iter().any(|it| !with(it).is_empty()) {
+    if has_kept || generics.iter().any(|it| !with(it).is_empty()) {
         text += "from native.List use length-map\n";
     }
     for it in generics {
@@ -636,6 +640,9 @@ fn invariants(name: &str, generics: &BTreeSet<&str>) -> String {
              ffi_runtime-{it}-is_parametric = grind{}\n",
             with(it)
         );
+    }
+    if has_kept {
+        text += "\npub cpython_glue-kept-Parts-is_parametric {𝓁} :\n  ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → cpython_glue-kept-Parts-is_parametric-goal {𝓁}\ncpython_glue-kept-Parts-is_parametric = grind length-map\n";
     }
     text
 }

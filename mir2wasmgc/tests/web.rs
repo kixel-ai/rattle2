@@ -84,6 +84,22 @@ fn separate() {
 }
 
 #[test]
+fn slab_metadata_keeps_store_facade_names() {
+    let folder = tempfile::tempdir().unwrap();
+    mir2wasmgc::package(vec![Source::read(&source("slab")).unwrap()], folder.path()).unwrap();
+    let description: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(folder.path().join("index.json")).unwrap())
+            .unwrap();
+    let names = description["names"].as_array().unwrap();
+    assert!(names.iter().any(|name| name == "slab::store::StreamSlab"));
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.as_str().unwrap().starts_with("slab_store::store::"))
+    );
+}
+
+#[test]
 fn refuses_shared_mutable_reference() {
     let path = source("boundary");
     let mut counter = Source::read(&path).unwrap();

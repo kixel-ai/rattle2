@@ -11,6 +11,7 @@ wait = { path = "../generated/wait" }
 kio = { workspace = true }
 klaw = { workspace = true }
 swole = { workspace = true }
+
 [[bench]]
 name = "wait"
 harness = false

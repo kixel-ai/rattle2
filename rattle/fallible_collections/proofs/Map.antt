@@ -1,0 +1,60 @@
+-- The goals that the default tactic leaves of the map.
+from RattleGenerated.Prelude use ThisTarget
+mod Map ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌
+use Rattle.fallible_collections.crate.needs as needs
+from Rattle.fallible_collections.crate.proofs.Probes use IsPast, goes_on, steps_most
+from Rattle.fallible_collections.crate.proofs.Tables use same_is, same_itself
+from Rattle.fallible_collections.specs.Maps use hash_by, name, tag
+from Rattle.fallible_collections.specs.Tables use step, steps
+from Rattle.fallible_collections.types use map-Entry
+from native.List use length
+from std.List use List
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Looking for a name
+
+pub map-search-returns-then-is_named-clause-there {𝓁} : needs.map-search-returns-then-is_named-clause-there-goal {𝓁}
+map-search-returns-then-is_named-clause-there _ known _ =
+    (known.in-Some.field-0, known.element-cells.is ∙ ap some known.in-Some.is,
+      same_is _ _ (sym known.is_named.ensures.value ∙ known.if-is_named.is))
+
+mod _ {𝓁} (g : _) (known : needs.map-search-known-13 {𝓁} g) where
+  abbrev cells : List (Option (map-Entry g.K.Value g.V.Value))
+  cells = known.args.cells.now
+
+  abbrev bytes : g.K.Value → List ℕ
+  bytes = g.K-MapKey.bytes
+
+  -- This entry's name is another one.
+  not_this : name bytes known.in-Some.field-0 ≢ known.args.name.now
+  not_this called = elim known.not-then-tag-tag.branch [
+      | inl way ↦ way.if-tag-tag.is (known.requires.table.tagged _ _ (known.element-cells.is ∙ ap some known.in-Some.is)
+          ∙ ap (hash_by known.args.seeds) called ∙ sym known.requires.tag)
+      | inr way ↦ absurd (grind only (way.is_named.ensures.value, way.if-is_named.is, called, same_itself known.args.name.now))
+    ]
+
+  nexts : known.wrap-at.result ≡ step (length cells) known.probes.at
+  nexts = known.wrap-at.ensures.value ∙ ap (λ n. (known.probes.at + 1) % n) known.len-2.ensures.value
+
+  searched : IsPast tag (name bytes) (hash_by known.args.seeds) cells known.args.name.now (step (length cells) known.probes.at)
+      × (let first = hash_by known.args.seeds known.args.name.now % length cells in
+        steps (length cells) first known.probes.at < steps (length cells) first (step (length cells) known.probes.at))
+  searched = goes_on tag (name bytes) (hash_by known.args.seeds) cells known.args.name.now known.requires.spare
+      known.probes.at known.in-Some.field-0 known.probes.invariant (known.element-cells.is ∙ ap some known.in-Some.is) not_this
+
+pub map-search-probes-preserved {𝓁} : needs.map-search-probes-preserved-goal {𝓁}
+map-search-probes-preserved g known =
+    subst (IsPast tag (name g.K-MapKey.bytes) (hash_by known.args.seeds) known.args.cells.now known.args.name.now) (sym (nexts g known)) (searched g known).0
+
+pub map-search-probes-smaller {𝓁} : needs.map-search-probes-smaller-goal {𝓁}
+map-search-probes-smaller g known =
+    let more = (searched g known).1 in
+    let size = length known.args.cells.now in
+    let most = steps_most size (known.args.tag % size) known.wrap-at.result
+      (grind only (known.home-at.ensures.inside, known.home-at.ensures.value, known.len.ensures.value)) (grind only (known.wrap-at.ensures.inside, known.len-2.ensures.value)) in
+    omega (most, subst (λ n. steps size (known.args.tag % size) known.probes.at < steps size (known.args.tag % size) n) (sym (nexts g known))
+      (subst (λ h. steps size (h % size) known.probes.at < steps size (h % size) (step size known.probes.at)) (sym known.requires.tag) more))

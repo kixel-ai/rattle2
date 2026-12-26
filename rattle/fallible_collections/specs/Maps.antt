@@ -1,0 +1,80 @@
+-- What a map's cells keep true: a table whose entries have a key, a value and the key's SipHash-2-4.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.fallible_collections.types use map-Entry, map-SeededState
+from Rattle.fallible_collections.specs.Tables use
+    AreSettled, Assigns, EndsAt, Holds, IsHoled, IsTable, Lacks, entries, find, size, value
+from Rattle.core.specs.Unsafe.Slot use AreFull, contents
+from Rattle.fallible_collections.specs.Rings use IsRound
+from RattleOwnership.References use MutValue
+from native.List use length
+from Rattle.kuic_tokens.specs.Hashes use siphash
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub Entry : (K V : Type 0) → Type 0
+Entry K V = map-Entry K V
+
+abbrev pub hash_by : map-SeededState → List ℕ → ℕ
+hash_by seeds name = siphash seeds.key0 seeds.key1 name
+
+mod _ {K V : Type 0} where
+  abbrev pub tag : map-Entry K V → ℕ
+  tag entry = entry.tag
+
+  abbrev pub pair : map-Entry K V → K × V
+  pair entry = (entry.key, entry.value)
+
+  abbrev pub pairs : List (Option (map-Entry K V)) → List (K × V)
+  pairs cells = entries pair cells
+
+  mod _ (bytes : K → List ℕ) where
+    abbrev pub name : map-Entry K V → List ℕ
+    name entry = bytes entry.key
+
+    abbrev pub IsAt : (wanted : List ℕ) → List (Option (map-Entry K V)) → (at : ℕ) → Type 0
+    IsAt wanted cells at = (entry : map-Entry K V) × Holds cells at entry × (name entry ≡ wanted)
+
+    abbrev pub IsAbsent : (wanted : List ℕ) → List (Option (map-Entry K V)) → Type 0
+    IsAbsent wanted cells = Lacks name cells wanted
+
+    mod _ (seeds : map-SeededState) where
+      abbrev pub IsTableOf : List (Option (map-Entry K V)) → Type 0
+      IsTableOf cells = IsTable tag name (hash_by seeds) cells
+
+      abbrev pub IsOpenAt : (wanted : List ℕ) → List (Option (map-Entry K V)) → (at : ℕ) → Type 0
+      IsOpenAt wanted cells at = EndsAt tag name (hash_by seeds) cells wanted at
+
+      abbrev pub IsHoledAt : List (Option (map-Entry K V)) → (hole : ℕ) → Type 0
+      IsHoledAt cells hole = IsHoled tag name (hash_by seeds) cells hole
+
+      abbrev pub AreSettledTo : List (Option (map-Entry K V)) → (hole scan : ℕ) → Type 0
+      AreSettledTo cells hole scan = AreSettled tag name (hash_by seeds) cells hole scan
+
+      -- What a map keeps true. Each slot is full, with an entry or with none.
+      pub record IsMap (slots : List (Option (Option (map-Entry K V)))) (len : ℕ) : Type 0 where
+        pub full : AreFull slots
+        pub round : IsRound (length slots)
+        pub counts : size (contents slots) ≡ len
+        pub spare : (len ≡ 0) ⊎ (len < length slots)
+        pub table : IsTableOf (contents slots)
+
+    -- The value that is lent is the one that the name finds, and only that can change.
+    abbrev pub Lends : (wanted : List ℕ) (old new : List (K × V)) → Option (MutValue V) → Type 0
+    Lends wanted old new none = (find bytes wanted old ≡ none) × (new ≡ old)
+    Lends wanted old new (some lent) =
+        (key : K) × (find bytes wanted old ≡ some (key, lent.old))
+        × Assigns bytes wanted (some (key, lent.new)) old new × (length new ≡ length old)
+
+    -- A key that is there stays as it is stored.
+    abbrev pub Stores : (key : K) (value : V) (had : Option V) (old new : List (K × V)) → Type 0
+    Stores key it had old new =
+        (value (find bytes (bytes key) old) ≡ had)
+        × Assigns bytes (bytes key) (some (elim (find bytes (bytes key) old) [ none ↦ key | some stored ↦ stored.0 ], it)) old new
+        × (length new ≡ elim had [ none ↦ length old + 1 | some _ ↦ length old ])
+
+    abbrev pub Removes : (wanted : List ℕ) (had : Option V) (old new : List (K × V)) → Type 0
+    Removes wanted had old new =
+        (value (find bytes wanted old) ≡ had) × Assigns bytes wanted none old new
+        × (length old ≡ elim had [ none ↦ length new | some _ ↦ length new + 1 ])

@@ -1,9 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Cells
 pub mod Deque
 pub mod Elements
 pub mod Lists
+pub mod Map
 pub mod Probes
 pub mod Round
 pub mod Tables

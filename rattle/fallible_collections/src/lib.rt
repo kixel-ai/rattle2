@@ -8,5 +8,7 @@
 
 mod round;
 pub mod deque;
+pub mod map;
 
 pub use deque::FallibleDeque;
+pub use map::{FallibleMap, MapKey, SeededState};

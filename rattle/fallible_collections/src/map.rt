@@ -1,0 +1,337 @@
+//! A hash table that says when there is no memory. A contract sees the list of its keys and values, in an order that it doesn't tell.
+//!
+//! It probes one cell after the other, and moves later entries back when one is removed. So it has no tombstones, and only growth takes memory.
+
+use kuic_tokens::siphash::siphash24;
+use std::alloc::AllocError;
+use std::marker::Model;
+use std::mem;
+use std::slot::{Slots, values, values_mut};
+
+use crate::round::{home, round_up, wrap};
+
+/// The most bytes that a key may write to give its name.
+pub const ROOM: usize = 32;
+
+/// The key of a table's hash. It has to be random, and mustn't leave the process, or a peer can choose keys that collide.
+#[derive(Clone, Copy)]
+pub struct SeededState {
+    pub key0: u64,
+    pub key1: u64,
+}
+
+impl SeededState {
+    #[inline]
+    fn tag(self, name: &[u8]) -> u64
+        ensures { result ≡ specs.hash_by self name.now }
+    {
+        siphash24((self.key0, self.key1), name)
+    }
+}
+
+/// Two keys are the same if their bytes are, whatever their types. So a `Vec<u8>` is found by a `&[u8]`.
+pub trait MapKey {
+    ghost bytes: { Self → List ℕ };
+
+    /// It may write the bytes to `room` if it has them nowhere.
+    fn bytes<'a>(&'a self, room: &'a mut [u8; ROOM]) -> &'a [u8]
+        ensures { result.now ≡ Self-MapKey.bytes self.now };
+}
+
+pub struct Entry<K, V> {
+    tag: u64,
+    key: K,
+    value: V,
+}
+
+type Cells<K, V> = Slots<Option<Entry<K, V>>>;
+
+#[keyed_by(MapKey)]
+pub struct FallibleMap<K: MapKey, V> {
+    seeds: SeededState,
+    slots: Cells<K, V>,
+    len: usize,
+
+    ghost is_map: { specs.IsMap K-MapKey.bytes seeds slots len },
+}
+
+impl<K: MapKey, V> Model for FallibleMap<K, V> {
+    ghost Value = { List (K × V) };
+    ghost FallibleMap = { λ seeds slots len. specs.pairs (specs.contents slots) };
+}
+
+impl<K: MapKey, V> FallibleMap<K, V> {
+    /// It takes no memory.
+    #[inline]
+    pub const fn new(seeds: SeededState) -> FallibleMap<K, V>
+        ensures { result ≡ [] }
+    {
+        FallibleMap { seeds, slots: Slots::new(), len: 0 }
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+        ensures unique { specs.AreUnique K-MapKey.bytes self.now }
+    {
+        self.len
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length self.now) 0 }
+    {
+        self.len == 0
+    }
+
+    pub fn get<Q: MapKey>(&self, key: &Q) -> Option<&V>
+        ensures { specs.seen result ≡ specs.value (specs.find K-MapKey.bytes (Q-MapKey.bytes key.now) self.now) }
+    {
+        let mut room = [0; ROOM];
+        let name = key.bytes(&mut room);
+        let at = find(&self.slots, self.len, self.seeds, self.seeds.tag(name), name)?;
+        let Some(entry) = self.slots.at(at) else { unreachable!() };
+        Some(&entry.value)
+    }
+
+    pub fn get_mut<Q: MapKey>(&mut self, key: &Q) -> Option<&mut V>
+        ensures { specs.Lends K-MapKey.bytes (Q-MapKey.bytes key.now) self.old self.new result }
+    {
+        let mut room = [0; ROOM];
+        let name = key.bytes(&mut room);
+        let at = find(&self.slots, self.len, self.seeds, self.seeds.tag(name), name)?;
+        let Some(entry) = self.slots.at_mut(at) else { unreachable!() };
+        Some(&mut entry.value)
+    }
+
+    /// Makes room for so many more keys. Without memory, nothing changes.
+    pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocError>
+        ensures { specs.AreSame K-MapKey.bytes self.old self.new }
+        ensures refuses { elim result [ Ok _ ↦ ⊤ | Err _ ↦ self.new ≡ self.old ] }
+    {
+        make_room(&mut self.slots, self.len, self.seeds, additional)
+    }
+
+    /// Gives the value that the key had, if any. If there is no memory for a new key, it gives both back.
+    pub fn try_insert(&mut self, key: K, value: V) -> Result<Option<V>, (K, V)>
+    where
+        K: Drop,
+        ensures stores { (had : Option V) → result ≡ Ok had → specs.Stores K-MapKey.bytes key value had self.old self.new }
+        ensures refuses {
+            (back : K × V) → result ≡ Err back
+            → (back ≡ (key, value)) × (self.new ≡ self.old) × (specs.find K-MapKey.bytes (K-MapKey.bytes key) self.old ≡ None)
+        }
+    {
+        let mut room = [0; ROOM];
+        let name = key.bytes(&mut room);
+        let tag = self.seeds.tag(name);
+        if let Some(at) = find(&self.slots, self.len, self.seeds, tag, name) {
+            let Some(entry) = self.slots.at_mut(at) else { unreachable!() };
+            return Ok(Some(mem::replace(&mut entry.value, value)));
+        }
+        if make_room(&mut self.slots, self.len, self.seeds, 1).is_err() {
+            return Err((key, value));
+        }
+        settle(values_mut(self.slots.as_mut_slice()), self.seeds, Entry { tag, key, value });
+        self.len += 1;
+        Ok(None)
+    }
+
+    pub fn remove<Q: MapKey>(&mut self, key: &Q) -> Option<V>
+    where
+        K: Drop,
+        ensures { specs.Removes K-MapKey.bytes (Q-MapKey.bytes key.now) result self.old self.new }
+    {
+        let mut room = [0; ROOM];
+        let name = key.bytes(&mut room);
+        let at = find(&self.slots, self.len, self.seeds, self.seeds.tag(name), name)?;
+        let Some(entry) = self.slots.at_mut(at).take() else { unreachable!() };
+        close(values_mut(self.slots.as_mut_slice()), self.seeds, at);
+        self.len -= 1;
+        let Entry { tag: _, key: _, value } = entry;
+        Some(value)
+    }
+}
+
+impl<K: MapKey + Drop, V: Drop> Drop for FallibleMap<K, V> {
+    ghost dropped = { λ entries. specs.All entries (λ entry. K-Drop.dropped entry.0 × V-Drop.dropped entry.1) };
+
+    /// `Slots` drops no value, so this has to.
+    fn drop(&mut self) {
+        empty(&mut self.slots);
+        self.len = 0;
+    }
+}
+
+/// Drops all entries. No slot has one afterwards, so what frees them leaks nothing.
+fn empty<K: Drop, V: Drop>(slots: &mut Cells<K, V>)
+    requires { specs.AreFull slots.old }
+    ensures vacant { slots.new ≡ specs.filled (specs.vacant (length slots.old)) }
+    ensures drops {
+        specs.AllHeld (specs.contents slots.old) (λ entry. K-Drop.dropped entry.key × V-Drop.dropped entry.value)
+    }
+{
+    let mut at = 0;
+    'entries: while at < slots.capacity() {
+        if let Some(Entry { tag: _, key, value }) = slots.at_mut(at).take() {
+            drop(key);
+            drop(value);
+        }
+        at += 1;
+    }
+}
+
+/// Where a name's entry is, if it has one.
+fn find<K: MapKey, V>(slots: &Cells<K, V>, len: usize, seeds: SeededState, tag: u64, name: &[u8]) -> Option<usize>
+    requires is_map { specs.IsMap K-MapKey.bytes seeds slots.now len }
+    requires tag { tag ≡ specs.hash_by seeds name.now }
+    ensures {
+        elim result [
+            | Some at ↦ specs.IsAt K-MapKey.bytes name.now (specs.contents slots.now) at
+            | None ↦ specs.IsAbsent K-MapKey.bytes name.now (specs.contents slots.now)
+        ]
+    }
+{
+    if len == 0 {
+        return None;
+    }
+    let probe = search(values(slots.as_slice()), seeds, tag, name);
+    if probe.is_there { Some(probe.at) } else { None }
+}
+
+#[derive(Clone, Copy)]
+struct Probe {
+    at: usize,
+    is_there: bool,
+}
+
+/// Where a name's entry is, or else the free cell that it would go to.
+fn search<K: MapKey, V>(cells: &[Option<Entry<K, V>>], seeds: SeededState, tag: u64, name: &[u8]) -> Probe
+    requires round { specs.IsPowerOfTwo (length cells.now) }
+    requires spare { specs.size cells.now < length cells.now }
+    requires table { specs.IsTableOf K-MapKey.bytes seeds cells.now }
+    requires tag { tag ≡ specs.hash_by seeds name.now }
+    ensures there { result.is_there ≡ true → specs.IsAt K-MapKey.bytes name.now cells.now result.at }
+    ensures opens { result.is_there ≡ false → specs.IsOpenAt K-MapKey.bytes seeds name.now cells.now result.at }
+{
+    let mut at = home(tag, cells.len());
+    'probes: loop {
+        let Some(entry) = &cells[at] else { return Probe { at, is_there: false } };
+        if entry.tag == tag && is_named(&entry.key, name) {
+            return Probe { at, is_there: true };
+        }
+        at = wrap(at + 1, cells.len());
+    }
+}
+
+#[inline]
+fn is_named<K: MapKey>(key: &K, name: &[u8]) -> bool
+    ensures { result ≡ specs.same (K-MapKey.bytes key.now) name.now }
+{
+    let mut room = [0; ROOM];
+    key.bytes(&mut room) == name
+}
+
+/// Puts a new key's entry where a probe for it ends.
+fn settle<K: MapKey, V>(cells: &mut [Option<Entry<K, V>>], seeds: SeededState, entry: Entry<K, V>)
+    requires round { specs.IsPowerOfTwo (length cells.old) }
+    requires spare { specs.size cells.old < length cells.old }
+    requires table { specs.IsTableOf K-MapKey.bytes seeds cells.old }
+    requires tag { entry.tag ≡ specs.hash_by seeds (K-MapKey.bytes entry.key) }
+    requires absent { specs.IsAbsent K-MapKey.bytes (K-MapKey.bytes entry.key) cells.old }
+    ensures {
+        (at : ℕ) × specs.IsOpenAt K-MapKey.bytes seeds (K-MapKey.bytes entry.key) cells.old at
+        × (cells.new ≡ specs.set cells.old at (Some entry))
+    }
+{
+    let mut room = [0; ROOM];
+    let probe = search(cells, seeds, entry.tag, entry.key.bytes(&mut room));
+    match cells[probe.at].replace(entry) {
+        None => {}
+        Some(_had) => unreachable!(),
+    }
+}
+
+/// Makes the table whole after an entry was taken out: what a probe would no longer come to moves back.
+fn close<K: MapKey, V>(cells: &mut [Option<Entry<K, V>>], seeds: SeededState, hole: usize)
+    requires round { specs.IsPowerOfTwo (length cells.old) }
+    requires holed { specs.IsHoledAt K-MapKey.bytes seeds cells.old hole }
+    requires ends { specs.HasOther cells.old hole }
+    ensures length { length cells.new ≡ length cells.old }
+    ensures table { specs.IsTableOf K-MapKey.bytes seeds cells.new }
+    ensures same { specs.AreMoved cells.old cells.new }
+{
+    let mut hole = hole;
+    let mut scan = wrap(hole + 1, cells.len());
+    'shifts: loop {
+        let Some(entry) = &cells[scan] else { return };
+        if passes(home(entry.tag, cells.len()), hole, scan) {
+            cells.swap(hole, scan);
+            hole = scan;
+        }
+        scan = wrap(scan + 1, cells.len());
+    }
+}
+
+/// Whether a probe from `from` comes by `at` before it comes to `end`.
+#[inline]
+fn passes(from: usize, at: usize, end: usize) -> bool
+    ensures yes { result ≡ true → specs.Passes from at end }
+    ensures no { result ≡ false → specs.Passes from at end → ⊥ }
+{
+    if from <= end { from <= at && at < end } else { from <= at || at < end }
+}
+
+/// It takes a map's fields, since a contract that sees the whole doesn't see its capacity.
+fn make_room<K: MapKey, V>(slots: &mut Cells<K, V>, len: usize, seeds: SeededState, additional: usize) -> Result<(), AllocError>
+    requires { specs.IsMap K-MapKey.bytes seeds slots.old len }
+    ensures is_map { specs.IsMap K-MapKey.bytes seeds slots.new len }
+    ensures room { result ≡ Ok tt → 0 < additional → len + additional < length slots.new }
+    ensures same { specs.AreMoved (specs.contents slots.old) (specs.contents slots.new) }
+    ensures refuses { elim result [ Ok _ ↦ ⊤ | Err _ ↦ slots.new ≡ slots.old ] }
+{
+    let needed = len.checked_add(additional).ok_or(AllocError)?;
+    if needed <= slots.capacity() / 4 * 3 {
+        return Ok(());
+    }
+    *slots = grown(slots, len, seeds, needed)?;
+    Ok(())
+}
+
+/// A larger table with all entries. The old one is left without any, or as it was if there is no memory.
+#[inline(never)]
+fn grown<K: MapKey, V>(slots: &mut Cells<K, V>, len: usize, seeds: SeededState, needed: usize) -> Result<Cells<K, V>, AllocError>
+    requires is_map { specs.IsMap K-MapKey.bytes seeds slots.old len }
+    requires more { len ≤ needed }
+    ensures refuses { elim result [ Ok _ ↦ specs.size (specs.contents slots.new) ≡ 0 | Err _ ↦ slots.new ≡ slots.old ] }
+    ensures grows {
+        (made : List (Option (Option (specs.Entry K V)))) → result ≡ Ok made
+        → specs.IsMap K-MapKey.bytes seeds made len × (needed < length made)
+          × specs.AreMoved (specs.contents slots.old) (specs.contents made)
+    }
+{
+    // A quarter stays free, so that probes are short.
+    let room = needed.checked_add(needed / 3 + 1).ok_or(AllocError)?;
+    let mut made = free_cells(round_up(room)?)?;
+    let mut at = 0;
+    'entries: while at < slots.capacity() {
+        if let Some(entry) = slots.at_mut(at).take() {
+            settle(values_mut(made.as_mut_slice()), seeds, entry);
+        }
+        at += 1;
+    }
+    Ok(made)
+}
+
+/// Cells without entries.
+fn free_cells<K, V>(capacity: usize) -> Result<Cells<K, V>, AllocError>
+    ensures { elim result [ Ok made ↦ made ≡ specs.filled (specs.vacant capacity) | Err _ ↦ ⊤ ] }
+{
+    let mut made = Slots::try_with_capacity(capacity)?;
+    let mut at = 0;
+    'cells: while at < capacity {
+        made.put(at, None);
+        at += 1;
+    }
+    Ok(made)
+}

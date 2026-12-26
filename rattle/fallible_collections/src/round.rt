@@ -15,6 +15,16 @@ pub(crate) fn wrap(at: usize, capacity: usize) -> usize
     at & (capacity - 1)
 }
 
+/// The home of a hash.
+#[inline]
+pub(crate) fn home(hash: u64, capacity: usize) -> usize
+    requires { specs.IsPowerOfTwo capacity }
+    ensures value { result ≡ hash % capacity }
+    ensures inside { result < capacity }
+{
+    (hash & (capacity as u64 - 1)) as usize
+}
+
 /// A capacity for at least so many, or an error if there is no such number.
 pub(crate) fn round_up(needed: usize) -> Result<usize, AllocError>
     ensures { elim result [ Ok capacity ↦ specs.IsPowerOfTwo capacity × (needed ≤ capacity) × (0 < capacity) | Err _ ↦ ⊤ ] }

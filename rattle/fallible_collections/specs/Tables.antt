@@ -120,12 +120,15 @@ abbrev pub steps : (capacity home at : ℕ) → ℕ
 steps capacity home at = cond (leb home at) (at - home) (at + capacity - home)
 
 mod _ {E : Type 0} where
-  -- The same entries, in other cells.
+  -- The same entries, in other cells, of which there may be more.
   abbrev pub AreMoved : (old new : List (Option E)) → Type 0
   AreMoved old new =
-      (size new ≡ size old) × (length new ≡ length old)
+      (size new ≡ size old)
       × ((at : ℕ) (entry : E) → Holds old at entry → (to : ℕ) × Holds new to entry)
       × ((at : ℕ) (entry : E) → Holds new at entry → (to : ℕ) × Holds old to entry)
 
   abbrev pub HasOther : List (Option E) → (hole : ℕ) → Type 0
   HasOther cells hole = (at : ℕ) × IsFree cells at × at ≢ hole
+
+  abbrev pub AllHeld {ℓ} : List (Option E) → (P : E → Type ℓ) → Type ℓ
+  AllHeld cells P = (at : ℕ) (entry : E) → Holds cells at entry → P entry

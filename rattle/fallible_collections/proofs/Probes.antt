@@ -3,9 +3,9 @@ mod Probes where
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, same_or_not
-from Rattle.fallible_collections.crate.proofs.Tables use all_free, size_set
+from Rattle.fallible_collections.crate.proofs.Tables use has_free, size_set
 from Rattle.fallible_collections.specs.Tables use
-    AreApart, AreMoved, AreReached, AreSettled, AreTagged, EndsAt, HasOther, Holds, IsFree, IsHoled, IsTable, Lacks, Passes, count, home, size, step
+    AreApart, AreMoved, AreReached, AreSettled, AreTagged, EndsAt, HasOther, Holds, IsFree, IsHoled, IsTable, Lacks, Passes, count, home, size, step, steps
 from native.List use get_elem?, length, lengths, set
 from native.Nat use mod-eq_of_lt, mod-lt, mod_self
 from std.List use List
@@ -59,7 +59,21 @@ pub steps_on : (capacity from at free before : ℕ) → from < capacity → at <
     → Passes from before (step capacity at) → Passes from before at ⊎ (before ≡ at)
 steps_on capacity from at free before f a z b unpassed other passes = omega (step_is capacity at a)
 
+pub steps_most : (capacity from at : ℕ) → from < capacity → at < capacity → steps capacity from at < capacity
+steps_most capacity from at f a = grind
+
+further : (capacity from at next free : ℕ) → from < capacity → at < capacity → free < capacity → Misses from free at → at ≢ free
+    → ((at + 1 < capacity) × (next ≡ at + 1)) ⊎ ((at + 1 ≡ capacity) × (next ≡ 0))
+    → steps capacity from at < steps capacity from next
+further capacity from at next free f a z missed beside is = grind
+
+before_end : {at end : ℕ} → at < end → 0 < end
+before_end below = omega below
+
 mod _ {E : Type 0} where
+  held_same : (cells : List (Option E)) (at : ℕ) (one other : E) → Holds cells at one → Holds cells at other → one ≡ other
+  held_same cells at one other a b = grind only (a, b)
+
   free_not_held : (cells : List (Option E)) (at : ℕ) (entry : E) → IsFree cells at → Holds cells at entry → ⊥
   free_not_held cells at entry free holds = absurd (grind only (free, holds))
 
@@ -216,7 +230,6 @@ mod _ {E : Type 0} where
           let mid = set cells hole (some entry) in
           let there = at_set_other cells hole scan (some entry) apart ∙ held in
           (omega (size_set cells hole none (some entry) free, size_set mid scan (some entry) none there),
-            long_shifted,
             λ at it holds. elim (same_or_not at scan) [
               | inl here ↦
                   (hole, at_set_other mid scan hole none (λ e. apart (sym e)) ∙ at_set_same cells hole (some entry) (at_bound cells hole free)
@@ -254,3 +267,188 @@ mod _ {E : Type 0} where
               ]
         ];
       }
+
+    -- ---- Looking for a name
+
+    mod _ (cells : List (Option E)) (wanted : List ℕ) where
+      abbrev start : ℕ
+      start = hash wanted % length cells
+
+      -- A probe came as far as `at` without finding its end.
+      abbrev pub IsPast : (at : ℕ) → Type 0
+      IsPast at =
+          at < length cells
+          × ((before : ℕ) → Passes start before at → (IsFree cells before → ⊥) × ((entry : E) → Holds cells before entry → name entry ≢ wanted))
+
+      pub at_start : 0 < length cells → IsPast start
+      at_start some_cell = (mod-lt (hash wanted) some_cell, λ before passes. absurd (omega passes))
+
+      pub goes_on : size cells < length cells → (at : ℕ) (entry : E) → IsPast at → Holds cells at entry → name entry ≢ wanted
+          → IsPast (step (length cells) at) × (steps (length cells) start at < steps (length cells) start (step (length cells) at))
+      goes_on spare at entry (inside, past) holds other =
+          let (free, is_free) = has_free cells spare in
+          let near : start < length cells = mod-lt (hash wanted) (before_end inside) in
+          let free_inside = at_bound cells free is_free in
+          let unpassed = misses start free at λ passes. (past free passes).0 is_free in
+          let beside : at ≢ free = λ e. free_not_held cells at entry (ap (get_elem? cells) e ∙ is_free) holds in
+          let next = step_is (length cells) at inside in
+          let here : (before : ℕ) → before ≡ at → (IsFree cells before → ⊥) × ((it : E) → Holds cells before it → name it ≢ wanted) =
+            λ before is. (λ e. free_not_held cells at entry (ap (get_elem? cells) (sym is) ∙ e) holds,
+              λ it held called. other (ap name (held_same cells at entry it holds (ap (get_elem? cells) (sym is) ∙ held)) ∙ called)) in
+          let back : (before : ℕ) → before < length cells → Passes start before (step (length cells) at)
+              → (IsFree cells before → ⊥) × ((it : E) → Holds cells before it → name it ≢ wanted) =
+            λ before bound passes. elim (same_or_not before at) [
+              | inl is ↦ here before is
+              | inr isnt ↦ elim (passes_or_not start before at) [
+                  | inl was ↦ past before was
+                  | inr wasnt ↦ absurd (omega (next, near, free_inside, unpassed, beside, isnt, wasnt, bound, passes, inside))
+                ]
+            ] in
+          ((elim next [ | inl (more, is) ↦ omega (more, is) | inr (_, is) ↦ omega (is, inside) ],
+            λ before passes.
+              (λ e. (back before (at_bound cells before e) passes).0 e, λ it held. (back before (at_bound cells before held) passes).1 it held)),
+            further (length cells) start at (step (length cells) at) free near inside free_inside unpassed beside next)
+
+      pub ends_free : IsTable tag name hash cells → (at : ℕ) → IsPast at → IsFree cells at → EndsAt tag name hash cells wanted at
+      ends_free table at (inside, past) free =
+          (free, λ i entry holds called.
+            let from : home tag name hash cells entry ≡ start = ap (λ n. n % length cells) (table.tagged i entry holds ∙ ap hash called) in
+            let bound = at_bound cells i holds in
+            let near : start < length cells = mod-lt (hash wanted) (before_end inside) in
+            let beside : i ≢ at = λ e. free_not_held cells at entry free (ap (get_elem? cells) (sym e) ∙ holds) in
+            elim (passes_or_not start i at) [
+              | inl passes ↦ (past i passes).1 entry holds called
+              | inr isnt ↦ elim (passes_or_not start at i) [
+                  | inl after ↦ table.reached i entry holds at (subst (λ n. Passes n at i) (sym from) after) (omega inside) free
+                  | inr not_after ↦ absurd (omega (isnt, not_after, beside, bound, near, inside))
+                ]
+            ],
+            λ before passes. (past before passes).0)
+
+    -- ---- Moving entries back
+
+    -- What the loop that closes a hole keeps true. It started after `start`, and looks at `scan` next.
+    pub record IsShifting (cells : List (Option E)) (start hole scan : ℕ) : Type 0 where
+      pub holed : IsHoled tag name hash cells hole
+      pub settled : AreSettled tag name hash cells hole scan
+      pub past : (at : ℕ) → Passes start at scan → at ≢ hole → IsFree cells at → ⊥
+      pub other : HasOther cells hole
+      pub near : start < length cells
+      pub inside : scan < length cells
+      pub beside : scan ≢ hole
+
+    pub shifts_start : (cells : List (Option E)) (hole : ℕ) → IsHoled tag name hash cells hole → HasOther cells hole
+        → IsShifting cells hole hole (step (length cells) hole)
+    shifts_start cells hole holed (free, is_free, apart) =
+        let near = at_bound cells hole holed.free in
+        let next = step_is (length cells) hole near in
+        let free_inside = at_bound cells free is_free in
+        let none_yet : (at : ℕ) → Passes hole at (step (length cells) hole) → at ≢ hole → at < length cells → ⊥ =
+          λ at passes beside bound. omega (next, passes, beside, bound, free_inside, apart, near) in
+        record {
+          holed = holed;
+          settled = λ at passes beside bound. absurd (none_yet at passes beside bound);
+          past = λ at passes beside is. none_yet at passes beside (at_bound cells at is);
+          other = (free, is_free, apart);
+          near = near;
+          inside = elim next [ | inl (more, is) ↦ omega (more, is) | inr (_, is) ↦ omega (is, near) ];
+          beside = λ e. omega (next, e, free_inside, apart, near);
+        }
+
+    mod _ (cells : List (Option E)) (start hole scan : ℕ) (it : IsShifting cells start hole scan) (entry : E) (held : Holds cells scan entry) where
+      abbrev next : ℕ
+      next = step (length cells) scan
+
+      abbrev free : ℕ
+      free = it.other.0
+
+      free_facts : IsFree cells free × free ≢ hole × free < length cells × scan ≢ free
+      free_facts =
+          (it.other.1, it.other.2, at_bound cells it.other.0 it.other.1,
+            λ e. free_not_held cells scan entry (ap (get_elem? cells) e ∙ it.other.1) held)
+
+      from_start : Misses start free scan
+      from_start = misses start free scan λ passes. it.past free passes free_facts.1 free_facts.0
+
+      from_hole : Misses hole free scan
+      from_hole = misses hole free scan λ passes. (it.settled free passes free_facts.1 free_facts.2).0 free_facts.0
+
+      hole_inside : hole < length cells
+      hole_inside = at_bound cells hole it.holed.free
+
+      next_inside : next < length cells
+      next_inside = elim (step_is (length cells) scan it.inside) [ | inl (more, is) ↦ omega (more, is) | inr (_, is) ↦ omega (is, it.inside) ]
+
+      pub shifts_further : steps (length cells) start scan < steps (length cells) start next
+      shifts_further =
+          further (length cells) start scan next free it.near it.inside free_facts.2 from_start free_facts.3 (step_is (length cells) scan it.inside)
+
+      on_from : (from at : ℕ) → from < length cells → Misses from free scan → at < length cells
+          → Passes from at next → Passes from at scan ⊎ (at ≡ scan)
+      on_from from at near missed bound passes = elim (same_or_not at scan) [
+          | inl is ↦ inr is
+          | inr isnt ↦ elim (passes_or_not from at scan) [
+              | inl was ↦ inl was
+              | inr wasnt ↦ absurd (omega (step_is (length cells) scan it.inside, near, missed, bound, passes, isnt, wasnt, it.inside, free_facts.2, free_facts.3))
+            ]
+        ]
+
+      pub shifts_stay : (Passes (home tag name hash cells entry) hole scan → ⊥) → IsShifting cells start hole next
+      shifts_stay keeps = record {
+          holed = it.holed;
+          settled = λ at passes beside bound. elim (on_from hole at hole_inside from_hole bound passes) [
+            | inl was ↦ it.settled at was beside bound
+            | inr is ↦ (λ e. free_not_held cells scan entry (ap (get_elem? cells) (sym is) ∙ e) held,
+                λ other holds comes_by. keeps
+                  (subst (λ e. Passes (home tag name hash cells e) hole scan)
+                    (held_same cells scan other entry (ap (get_elem? cells) (sym is) ∙ holds) held)
+                    (subst (Passes (home tag name hash cells other) hole) is comes_by)))
+          ];
+          past = λ at passes beside is_free. elim (on_from start at it.near from_start (at_bound cells at is_free) passes) [
+            | inl was ↦ it.past at was beside is_free
+            | inr is ↦ free_not_held cells scan entry (ap (get_elem? cells) (sym is) ∙ is_free) held
+          ];
+          other = it.other;
+          near = it.near;
+          inside = next_inside;
+          beside = λ e. omega (step_is (length cells) scan it.inside, e, from_hole, free_facts.1, free_facts.2, free_facts.3, hole_inside, it.inside);
+        }
+
+      pub shifts_move : Passes (home tag name hash cells entry) hole scan
+          → IsShifting (shifted cells hole scan entry) start scan next
+      shifts_move keeps =
+          let new = shifted cells hole scan entry in
+          let long : length new ≡ length cells = grind only lengths in
+          let was_free : (at : ℕ) → at ≢ scan → IsFree new at → at ≢ hole × IsFree cells at =
+            λ at beside is_free. elim (at_set cells hole at (some entry) (sym (at_set_other (set cells hole (some entry)) scan at none beside) ∙ is_free)) [
+              | inl (_, is) ↦ absurd (grind only is)
+              | inr had ↦ had
+            ] in
+          let facts = step_is (length cells) scan it.inside in
+          let two : hole < length cells = hole_inside in
+          let apart = it.beside in
+          record {
+            holed = moved_cell cells hole scan entry it.holed held keeps;
+            settled = λ at passes beside bound. absurd (omega (facts, passes, beside, bound, long, two, apart, it.inside));
+            past = λ at passes beside is_free.
+              let (not_hole, had_free) = was_free at beside is_free in
+              elim (on_from start at it.near from_start (at_bound cells at had_free) passes) [
+                | inl was ↦ it.past at was not_hole had_free
+                | inr is ↦ beside is
+              ];
+            other = (free, at_set_other (set cells hole (some entry)) scan free none (λ e. free_facts.3 (sym e))
+                ∙ at_set_other cells hole free (some entry) free_facts.1 ∙ free_facts.0, λ e. free_facts.3 (sym e));
+            near = subst (λ n. start < n) (sym long) it.near;
+            inside = subst (λ n. next < n) (sym long) next_inside;
+            beside = λ e. omega (facts, e, two, apart, it.inside);
+          }
+
+mod _ {E : Type 0} where
+  pub still_same : (cells : List (Option E)) → AreMoved cells cells
+  still_same cells = (refl, λ at it holds. (at, holds), λ at it holds. (at, holds))
+
+  pub then_same : (one two three : List (Option E)) → AreMoved one two → AreMoved two three → AreMoved one three
+  then_same one two three a b =
+      (b.0 ∙ a.0,
+        λ at it holds. let (to, there) = a.1 at it holds in b.1 to it there,
+        λ at it holds. let (to, there) = b.2 at it holds in a.2 to it there)

@@ -1,11 +1,17 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌%◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
+from Rattle.core.specs.Unsafe.Slot use AreFull, contents
 from Rattle.core.specs.Unsafe.Slot.Owning use decode
-from Rattle.fallible_collections.crate.given {𝓁} use deque-FallibleDeque-is_parametric-goal, deque-empty-given
+from Rattle.fallible_collections.crate.given {𝓁} use deque-FallibleDeque-is_parametric-goal, deque-empty-given, map-close-given, map-empty-given, map-free_cells-given, map-grown-given, map-search-given
+from Rattle.fallible_collections.crate.proofs.Probes use IsPast, IsShifting
+from Rattle.fallible_collections.specs.Maps use IsTableOf, hash_by, name, tag
 from Rattle.fallible_collections.specs.Rings use AreVacant
-from Rattle.std.specs.Collections.Ring use AreFull, position, slot
+from Rattle.fallible_collections.specs.Tables use AreMoved, Holds, IsFree, count, size, steps
+from Rattle.std.specs.Collections.Ring use position, slot
+use Rattle.std.specs.Collections.Ring as ring
 from RattleGenerated.Logic.Types.Forms {𝓁} use read_code
 from RattleOwnership.Ends use Ends
 from RattleOwnership.Model use Model, number, pair
@@ -25,8 +31,8 @@ mod _ {A B : Type 0} (f : Model → A) (g : Model → B) (π : Ends) where
   stays_empty (_ ∷ rest) (suc i) e = stays_empty rest i e
 
   stay_full : (ms : List Model) (head start end : ℕ)
-      → AreFull (map (decode (λ _. f) π) ms) head start end
-      → AreFull (map (decode (λ _. g) π) ms) head start end
+      → ring.AreFull (map (decode (λ _. f) π) ms) head start end
+      → ring.AreFull (map (decode (λ _. g) π) ms) head start end
   unfolding slot
   stay_full ms head _ _ full i = grind only (lengths, full i, stays_empty ms (position (length ms) head i))
 
@@ -60,4 +66,61 @@ deque-empty g = record {
       × ((i : ℕ) → now.index ≤ i → i < length before → slot slots now.head i ≡ slot before now.head i)
       × ((i : ℕ) (x : g.T.Value) → i < now.index → slot before now.head i ≡ some (some x) → g.T-Drop.dropped x);
   elements-measure = λ now. now.len - now.index;
+}
+
+abbrev pub map-search : (g : _) → map-search-given g
+map-search g = record {
+  probes = λ now. IsPast tag (name g.K-MapKey.bytes) (hash_by now.seeds) now.cells.now now.name.now now.at;
+  probes-measure = λ now. length now.cells - steps (length now.cells) (now.tag % length now.cells) now.at;
+}
+
+abbrev pub map-close : (g : _) → map-close-given g
+map-close g = record {
+  shifts = λ now.
+      let cells = now.cells.old in
+      let before = now.args.cells.old in
+      (length cells ≡ length before)
+      × IsShifting tag (name g.K-MapKey.bytes) (hash_by now.seeds) cells now.args.hole now.hole now.scan
+      × AreMoved before cells;
+  shifts-measure = λ now. length now.cells - steps (length now.cells) now.args.hole now.scan;
+}
+
+abbrev pub map-free_cells : (g : _) → map-free_cells-given g
+map-free_cells g = record {
+  cells = λ now.
+      (length now.made ≡ now.capacity) × now.at ≤ now.capacity
+      × ((i : ℕ) → i < now.at → get_elem? now.made i ≡ some (some none));
+  cells-measure = λ now. now.capacity - now.at;
+}
+
+abbrev pub map-empty : (g : _) → map-empty-given g
+map-empty g = record {
+  entries = λ now.
+      let slots = now.slots.old in
+      let before = now.args.slots.old in
+      (length slots ≡ length before) × now.at ≤ length before
+      × ((i : ℕ) → i < now.at → get_elem? slots i ≡ some (some none))
+      × ((i : ℕ) → now.at ≤ i → get_elem? slots i ≡ get_elem? before i)
+      × ((i : ℕ) (entry : _) → i < now.at → get_elem? before i ≡ some (some (some entry))
+          → g.K-Drop.dropped entry.key × g.V-Drop.dropped entry.value);
+  entries-measure = λ now. length now.slots - now.at;
+}
+
+-- The new table has what the old one had up to `at`.
+abbrev pub map-grown : (g : _) → map-grown-given g
+map-grown g = record {
+  entries = λ now.
+      let slots = now.slots.old in
+      let before = now.args.slots.old in
+      let had = contents before in
+      let made = contents now.made in
+      (length slots ≡ length before) × now.at ≤ length before
+      × ((i : ℕ) → i < now.at → get_elem? slots i ≡ some (some none))
+      × ((i : ℕ) → now.at ≤ i → get_elem? slots i ≡ get_elem? before i)
+      × AreFull now.made × IsPowerOfTwo (length now.made) × now.needed < length now.made
+      × IsTableOf g.K-MapKey.bytes now.seeds made
+      × (size made + size (contents slots) ≡ now.len)
+      × ((i : ℕ) (entry : _) → i < now.at → Holds had i entry → (to : ℕ) × Holds made to entry)
+      × ((to : ℕ) (entry : _) → Holds made to entry → (i : ℕ) × i < now.at × Holds had i entry);
+  entries-measure = λ now. length now.slots - now.at;
 }

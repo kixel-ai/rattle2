@@ -66,3 +66,28 @@ fn a_drop_keeps_the_gil_if_it_only_frees() {
     let all: Vec<bool> = (0..api.objects.len()).map(|i| api.only_frees(i)).collect();
     assert_eq!(all, [true, true, true, false, true, false, false]);
 }
+
+#[test]
+fn a_library_of_crates_has_local_modules_and_class_aliases() {
+    let mut api: Value = serde_json::from_str(include_str!("../../waits/api.json")).unwrap();
+    api["crates"] = json!(["waits", "other"]);
+    let library = Library {
+        name: "waits".into(),
+        may_panic: false,
+        api: serde_json::from_value(api).unwrap(),
+        sources: Default::default(),
+    };
+    let paths = Paths {
+        runtime: String::new(),
+        crates: String::new(),
+    };
+    let made = files(&library, &paths).expect("multi-crate Python package");
+    let waits = made
+        .iter()
+        .find(|(path, _)| path == "waits/waits/__init__.py")
+        .map(|(_, text)| text)
+        .expect("crate-local module");
+    assert!(waits.contains("from .._native import waits_Gate as Gate"));
+    assert!(waits.contains("from .._native import waits_live as live"));
+    assert!(made.iter().any(|(path, _)| path == "waits/other/__init__.pyi"));
+}

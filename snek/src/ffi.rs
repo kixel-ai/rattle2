@@ -52,10 +52,6 @@ pub fn run(task: Task) -> Result<()> {
     let repo = Repo::find()?;
     let several = repo.root.join(&task.program);
     let is_several = several.join(snek_ffi::MANIFEST).exists();
-    ensure!(
-        !is_several || !task.lang.contains(&Language::Python),
-        "no Python yet for a library of several crates"
-    );
     let manifest = repo.manifest()?;
     let folder = match (is_several, manifest.folder(&task.program)) {
         (true, Ok(_)) => bail!("both a crate and a library are called {}", task.program),

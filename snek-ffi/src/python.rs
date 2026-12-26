@@ -49,7 +49,7 @@ pub fn files_without(library: &Library, paths: &Paths, left_out: &[&str]) -> Res
     };
     let made = writer.write(left_out)?;
     let docs = module_docs(name, &api.crates.join(", "));
-    Ok(vec![
+    let mut files = vec![
         ("Cargo.toml".into(), manifest(library, paths)),
         ("build.rs".into(), BUILD.into()),
         ("src/lib.rs".into(), made.extension),
@@ -62,7 +62,57 @@ pub fn files_without(library: &Library, paths: &Paths, left_out: &[&str]) -> Res
             format!("{docs}\n{}", made.stub),
         ),
         (format!("{name}/py.typed"), String::new()),
-    ])
+    ];
+    // A library exposes one Python module for each crate. The native
+    // extension still owns the classes, while these small modules provide
+    // the crate-local names that callers use.
+    if api.crates.len() > 1 {
+        for crate_name in &api.crates {
+            let module = crate_name.replace('-', "_");
+            let mut py = format!("\"\"\"The {crate_name} part of {name}.\"\"\"\n\n");
+            let mut pyi = format!("\"\"\"The {crate_name} part of {name}.\"\"\"\n\n");
+            // Classes are emitted by the native module with a crate prefix so
+            // two crates can export the same Rust name.  Re-export the
+            // crate-local spelling from its submodule as well.  This keeps a
+            // multi-crate package pleasant to import while preserving one
+            // unambiguous native namespace.
+            for ty in (0..api.records.len())
+                .map(Type::Record)
+                .chain((0..api.enums.len()).map(Type::Enum))
+                .chain((0..api.objects.len()).map(Type::Object))
+            {
+                let Some(path) = api.path(&ty) else { continue };
+                if path.first() != Some(crate_name) { continue }
+                let exported = Python { api: &api, package: "" }.class(&ty);
+                let local = path[1..]
+                    .iter()
+                    .map(|it| Python::segment(it))
+                    .collect::<Vec<_>>()
+                    .join("_");
+                if exported != local {
+                    let _ = writeln!(py, "from .._native import {exported} as {local}");
+                    let _ = writeln!(pyi, "from .._native import {exported} as {local}");
+                }
+            }
+            for (owner, function) in api.all() {
+                if function.path.first() != Some(crate_name) {
+                    continue;
+                }
+                let exported = Python { api: &api, package: "" }.name(&function, owner.as_ref());
+                let local = Python { api: &api, package: "" }.local_name(&function, owner.as_ref());
+                if exported == local {
+                    continue;
+                }
+                let _ = writeln!(py, "from .._native import {exported} as {local}");
+                let _ = writeln!(pyi, "from .._native import {exported} as {local}");
+            }
+            let _ = writeln!(py, "\n__all__ = [name for name in globals() if not name.startswith('_')]");
+            files.push((format!("{name}/{module}/__init__.py"), py));
+            files.push((format!("{name}/{module}/__init__.pyi"), pyi));
+            files.push((format!("{name}/{module}/py.typed"), String::new()));
+        }
+    }
+    Ok(files)
 }
 
 fn module_docs(name: &str, crates: &str) -> String {
@@ -134,9 +184,27 @@ pub struct Python<'a> {
 }
 
 impl Python<'_> {
+    fn segment(name: &str) -> String {
+        let mut out = String::with_capacity(name.len());
+        for byte in name.bytes() {
+            out.push(match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_' => byte as char,
+                _ => '_',
+            });
+        }
+        escape(&out)
+    }
+
     /// The class of a type with a name, or that owns one of its values.
     pub fn class(&self, ty: &Type) -> String {
-        let path = self.api.path(ty).map(|it| it[1..].join("_"));
+        let path = self.api.path(ty).map(|it| {
+            let start = usize::from(self.api.crates.len() == 1);
+            it[start..]
+                .iter()
+                .map(|it| Self::segment(it))
+                .collect::<Vec<_>>()
+                .join("_")
+        });
         format!("{}{}", self.package, path.unwrap_or_default())
     }
 
@@ -175,7 +243,29 @@ impl Python<'_> {
             (Some(_), Access::Hash) => "__hash__".into(),
             (Some(_), Access::Debug) => "__repr__".into(),
             (Some(_), _) => escape(function.name()),
-            (None, _) => format!("{}{}", self.package, escape(&function.path[1..].join("_"))),
+            (None, _) => {
+                let local = self.local_name(function, owner);
+                let qualified = match self.api.crates.len() > 1 {
+                    true => format!("{}_{}", Self::segment(&function.path[0]), local),
+                    false => local,
+                };
+                format!("{}{}", self.package, escape(&qualified))
+            }
+        }
+    }
+
+    /// The unqualified Python name of an item in a crate-local module.
+    fn local_name(&self, function: &Function, owner: Option<&Type>) -> String {
+        match (owner, &function.access) {
+            (Some(_), Access::Eq) => "__eq__".into(),
+            (Some(_), Access::Hash) => "__hash__".into(),
+            (Some(_), Access::Debug) => "__repr__".into(),
+            (Some(_), _) => escape(function.name()),
+            (None, _) => function.path[1..]
+                .iter()
+                .map(|it| Self::segment(it))
+                .collect::<Vec<_>>()
+                .join("_"),
         }
     }
 

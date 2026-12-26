@@ -103,6 +103,7 @@ fn build(
         sources: Vec::new(),
         exports: BTreeSet::new(),
         host: BTreeSet::new(),
+        may_take: BTreeSet::new(),
         level: task.level,
         limit: LIMIT,
     };

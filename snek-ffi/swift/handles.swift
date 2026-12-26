@@ -39,7 +39,15 @@ func drop(_ value: consuming Cache) {}
         }
         let piece = try store.publish(1)!
         let chunk = try store.asRef().get(piece.asRef())!
-        try chunk.withSpan { precondition($0[0] == 7) }
+        try chunk.withSpan { bytes in
+            precondition(bytes[0] == 7)
+            do {
+                try store.release(piece)
+                fatalError("released a piece under a shared hold")
+            } catch BindingError.status { }
+        }
+        // A refused release must leave the caller with the same piece.
+        precondition(try! piece.asRef().len() == 1)
         try store.release(piece)
         do {
             try chunk.withSpan { _ in fatalError("stale bytes") }

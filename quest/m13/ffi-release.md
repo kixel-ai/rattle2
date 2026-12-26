@@ -25,7 +25,7 @@ It publishes nothing.
 - **The lock:** a package whose `api.json` breaks the last one is refused without a new major version.
 - **Reproducible:** build everything twice from two checkouts, and compare the bytes. Fix the cause of each difference, and don't leave a file out.
 - **One host builds all targets:** [`just c --target all`](/README.md#every-platform) needs no SDK, and only the XCFramework needs a Mac. Refuse to join two libraries that came from different commits or MIR.
-- **Apple:** the libraries say that they were built with the SDK of the oldest system that they run on, 14.4 or 17.4. That is fine for a static one, but App Store checks the SDK of a framework.
+- **Apple:** the libraries say that they were built with the SDK of the oldest system that they run on, as [`Target::apple_version`](/mir2llvm/src/target.rs) specifies. That is fine for a static one, but App Store checks the SDK of a framework.
 - **Consumers:** install each package as a user would, with nothing of this checkout in reach, and run the recorded inputs of `moq_wire`.
 - Add unit tests catching a stale library in a wheel, a missing exported symbol, and a timestamp in an archive.
 

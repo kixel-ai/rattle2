@@ -2,7 +2,7 @@
 //! each borrow, and only a hold lets Swift open one as a Span. Only tested.
 
 use crate::abi::{Abi, Ty};
-use crate::ir::{Access, Arg, Field, Form, Function, Int, Receiver, Type};
+use crate::ir::{Access, Arg, Field, Form, Function, Int, Type};
 use crate::name::{escape, member};
 use std::collections::BTreeSet;
 
@@ -395,13 +395,17 @@ public struct {name}: ~Copyable, Sendable {{
                     .replace("PREFIX", p);
             }
         } else {
+            let count = if form.is_sliced() {
+                "    public var count: Int { raw.len }\n"
+            } else {
+                ""
+            };
             *out += &format!(
                 "public struct {name}Ref: @unchecked Sendable {{
     fileprivate let raw: {c}_ref
     fileprivate let owner: Handle
     fileprivate init(_ raw: {c}_ref, _ owner: Handle) {{ self.raw = raw; self.owner = owner }}
-    public var count: Int {{ raw.len }}
-}}
+{count}}}
 "
             );
         }
@@ -425,9 +429,9 @@ public struct {name}: ~Copyable, Sendable {{
         for ((v, t), (_, c)) in all.iter().zip(&sig.params) {
             let ty = self.ty(t)?;
             if v != "self" {
-                let mode = if t.some().is_object() {
-                    "consuming "
-                } else if matches!(c, Ty::Handle { .. }) {
+                // Only the C call can commit a move. A refused call leaves
+                // every handle available to retry, including the receiver.
+                let mode = if matches!(c, Ty::Handle { .. }) {
                     "borrowing "
                 } else {
                     ""
@@ -435,10 +439,24 @@ public struct {name}: ~Copyable, Sendable {{
                 params.push(format!("_ {v}: {mode}{ty}"));
             }
             let arg = match c {
+                Ty::Handle { .. } if t.some() != *t => {
+                    // Swift's optional chaining consumes a noncopyable optional.
+                    // A switch can borrow it and copy just the ARC reference.
+                    let h = format!("handle{}", args.len());
+                    keep += &format!(
+                        "    let {h}: Handle?
+    switch {v} {{
+    case .some(let value): {h} = value.owner
+    case .none: {h} = nil
+    }}
+    defer {{ withExtendedLifetime({h}) {{}} }}
+"
+                    );
+                    format!("{h}?.ptr")
+                }
                 Ty::Handle { .. } => {
-                    let opt = if t.some() != *t { "?" } else { "" };
-                    keep += &format!("    defer {{ withExtendedLifetime({v}{opt}.owner) {{}} }}\n");
-                    format!("{v}{opt}.owner.ptr")
+                    keep += &format!("    defer {{ withExtendedLifetime({v}.owner) {{}} }}\n");
+                    format!("{v}.owner.ptr")
                 }
                 Ty::Ref(i) if self.span(*i) => {
                     if t.some() != *t {
@@ -571,15 +589,9 @@ public struct {name}: ~Copyable, Sendable {{
         if let Some(own) = owner {
             let ty = self.ty(receiver.as_ref().unwrap_or(own))?;
             *out += &format!("\nextension {ty} {{\n");
-            mode = match f.receiver {
-                None => "static ",
-                Some(Receiver::Owned)
-                    if !own.is_plain() && !matches!(f.access, Access::Take(Some(_))) =>
-                {
-                    "consuming "
-                }
-                _ => "",
-            };
+            if f.receiver.is_none() {
+                mode = "static ";
+            }
         }
         let name = f.name();
         let params = params.join(", ");

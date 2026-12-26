@@ -494,7 +494,7 @@ pub fn in_callee<'a>(callee: &'a Callee, read: &mut Vec<&'a Operand>) {
     }
 }
 
-fn in_generic<'a>(generic: &'a Generic, read: &mut Vec<&'a Operand>) {
+pub fn in_generic<'a>(generic: &'a Generic, read: &mut Vec<&'a Operand>) {
     match generic {
         Generic::Known(_) => {}
         Generic::Table(it) | Generic::TablePart(it, _) => read.push(it),

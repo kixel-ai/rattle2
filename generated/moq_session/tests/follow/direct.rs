@@ -744,13 +744,16 @@ fn a_live_reader_keeps_its_place_if_it_wants_no_other() {
 /// Nor are the groups wanted again that it had already and that are gone here.
 #[test]
 fn another_priority_brings_nothing_back() {
-    for from in [
+    // One takes Miri long enough.
+    let count = if cfg!(miri) { 1 } else { 4 };
+    let all = [
         From::Live(Some(0), None),
         From::Live(Some(300), None),
         From::Oldest,
         From::Time(0),
-    ] {
-        let keys: Vec<u64> = (0..40).collect();
+    ];
+    for from in all.into_iter().take(count) {
+        let keys: Vec<u64> = (0..if cfg!(miri) { 12 } else { 40 }).collect();
         // Not all of these fit.
         let mut talk = Talk::with(1 << 12, LIMITS);
         for key in &keys {
@@ -783,6 +786,27 @@ fn another_priority_brings_nothing_back() {
         assert_eq!(talk.subs(), 1, "{from:?} {:?}", talk.asks(talk.subs() - 1));
         assert!(!talk.is_here(0), "{from:?}");
     }
+}
+
+/// Parity's seed 267: the groups before a time aren't here as nobody wants them, which doesn't say that there are none. So the range
+/// starts at the time, and not after the last group that is here.
+#[test]
+fn what_nobody_wanted_may_still_have_a_time() {
+    let mut talk = Talk::new();
+    talk.has(&[0, 1, 2, 3, 4, 5]);
+    let from = |time| Want {
+        from: From::Time(time),
+        ..Want::ALL
+    };
+    let reader = talk.come(0, Want::ALL);
+    talk.come(0, from(5));
+    talk.start(0, 0, 0);
+    talk.send(0, &[0]);
+    talk.read(reader);
+    talk.change(reader, Some(from(8)));
+    talk.answer();
+    talk.change(reader, Some(from(4)));
+    assert_eq!(talk.asks(0), [(Anchor::Time(4), Anchor::None)]);
 }
 
 /// Only the peer knows which group is the newest. The one that is here may be much older.

@@ -94,7 +94,8 @@ fn another_copy_completes_a_group() {
     for ends in [Ends::Reset, Ends::Unsubscribed, Ends::Refused] {
         for is_timed in [false, true] {
             for is_late in [false, true] {
-                for count in 0..20 {
+                // Miri takes a minute for each.
+                for count in (0..20).step_by(if cfg!(miri) { 7 } else { 1 }) {
                     let mut talk = Talk::alone();
                     talk.world.publisher.is_timed = is_timed;
                     talk.world.publisher.width = 3;

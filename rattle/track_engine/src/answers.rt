@@ -176,23 +176,12 @@ impl Engine {
         self.tracks.get(track)?.demand.widest()
     }
 
-    /// The group that has this time, if all of that is here and none is missing that could have it instead.
+    /// The last group here up to this time, if all of that is here, and the first key after it. If a group comes between that and
+    /// the time, that one has the time instead.
     #[total]
-    pub fn whole_at(&self, track: Id, time: u64) -> Option<u64> {
+    pub fn whole_at(&self, track: Id, time: u64) -> Option<(u64, u64)> {
         let key = self.group_in(track, 0, time, Order::Descending)?;
-        let end = self.whole_to(track, key)?;
-        if key == time || end > time {
-            return Some(key);
-        }
-        let it = self.tracks.get(track)?;
-        match it.line.find(end) {
-            Spot::Gone(next) if next > time => {}
-            _ => return None,
-        }
-        match at_or_after(&it.lost, &end) {
-            Some((lost, _)) if *lost <= time => None,
-            _ => Some(key),
-        }
+        Some((key, self.whole_to(track, key)?))
     }
 
     /// The first group from this key on that is whole here, and the first key after it.

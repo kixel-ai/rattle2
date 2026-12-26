@@ -5,6 +5,7 @@
 
 use crate::ask::Ask;
 use moq_lite::{Anchor, Range};
+use session_parts::cover::Cover;
 use session_wants::asked::Want;
 use session_wants::range::{bare, high, longer, max_age, wired};
 use track_engine::answers::Since;
@@ -23,12 +24,16 @@ pub struct Known {
 }
 
 /// What to ask for if readers want these `ranges` together.
-pub fn starts(engine: &Engine, track: Id, ranges: &[Range], main: &Option<Ask>, fills: &[Ask], known: Known) -> Vec<Want> {
+pub fn starts(engine: &Engine, track: Id, ranges: &[Range], main: &Option<Ask>, fills: &[Ask], known: Known, gone: &Cover) -> Vec<Want> {
     let since = engine.since(track);
     let mut wants = Vec::new();
     'ranges: for range in ranges {
         let base = match range.start {
-            Some(Anchor::Time(time)) => engine.whole_at(track, time),
+            // That it isn't here says little: nobody may have wanted it, or it left again. Only the peer knows that there is none.
+            Some(Anchor::Time(time)) => match engine.whole_at(track, time) {
+                Some((key, end)) if end > time || gone.has_all(end, time.saturating_add(1)) => Some(key),
+                _ => None,
+            },
             // Within a subscription nothing comes twice, so the peer may as well say so again: older ones may have come since, unless
             // there can't be any.
             None | Some(Anchor::Live { min: None, .. }) => if main.is_none() || known.oldest == Some(0) { known.oldest } else { None },

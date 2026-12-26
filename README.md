@@ -3136,14 +3136,14 @@ Datagrams had one that the proof allowed, and the random scripts found it: **no 
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 140,116 | 38,382 | −73% | 25,132 |
-| 30 of 64 B | 472,995 | 88,678 | −81% | 74,377 |
-| 30 of 1200 B | 476,435 | 275,653 | −42% | 147,249 |
-| 30 of 1200 B, each as it comes | 1,276,170 | 459,212 | −64% | 194,703 |
+| 1 of 64 B | 140,116 | 38,614 | −72% | 25,132 |
+| 30 of 64 B | 472,995 | 89,722 | −81% | 74,377 |
+| 30 of 1200 B | 476,435 | 277,219 | −42% | 147,249 |
+| 30 of 1200 B, each as it comes | 1,276,170 | 460,973 | −64% | 194,703 |
 
-These don't do the same work. `moq-net` also has statistics, and works across threads. Times and compression aren't in use here. That a session knows of them costs a group of small frames 1% to 2%, most of it once for each group, and one of large frames nothing. That a subscription may have many ranges and more than one stream costs 1% to 4%. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
+These don't do the same work. `moq-net` also has statistics, and works across threads. Times and compression aren't in use here. That a session knows of them costs a group of small frames 1% to 2%, most of it once for each group, and one of large frames nothing. That a track may have several subscriptions, each with many ranges and more than one stream, costs about 1,700 for each group, and 20 to 220 for each frame, which is 2% to 5%: most is to find the feed that a stream belongs to, to count the group for it, and to see that nothing else is missing. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 
-**A track is followed for its readers.** `follow` takes a track from a peer, `ask` says what a reader wants of it, and `unfollow` ends that. Without `ask`, a reader takes what is there. `Event::Over` says that the peer has no more of it. `subscribe` still asks for one range by hand.
+**A track is followed for its readers.** `follow` takes a track from a peer, `ask` says what a reader wants of it, and `unfollow` ends that. Without `ask`, a reader takes what is there. `Event::Over` says that the peer has no more of it. `subscribe` asks for one range by hand, also beside others.
 
 - **One subscription** has all that the readers want, and changes with them. A range whose groups all came isn't asked for, and one that starts or ends with some that came is trimmed. It is never split, so groups in its middle may come again after a new subscription.
 - **What was lost is asked for once more,** by a SUBSCRIBE of its own that ends with a FIN at once, as an update can't bring a group back. That goes for a DROP, for an OLD that was too hasty for some reader, for a group that broke off, and for one that was evicted here. After that its readers hear that it won't come. A SKIP is for good, and asked for by nobody.
@@ -3153,7 +3153,18 @@ These don't do the same work. `moq-net` also has statistics, and works across th
 - **Our Track Stream** stays open until the peer has answered the SUBSCRIBE, so the demand never lapses between the two.
 - **Too many ranges** for one message are joined across the narrowest gap. If the peer refuses them, the track is over for its readers.
 
-[Random readers](generated/moq_session/tests/follow/main.rs) come, change and leave against a publisher written from the draft, which loses groups, answers late, refuses and breaks off, 2,000 times in each of six tests in release and 200 in debug. 200,000 of each passed once. [The same readers](parity/wire/tests/session/follow.rs) go to ours and to `moq-net`'s subscriber, 300 times: without live readers a publisher owes both the same groups at the same priorities, and with them it owes ours less only of what no reader of ours can still get, as they never go back. [Three more tests](generated/moq_session/tests/follow/both.rs) have our own publisher at the other end, also one that loses groups or has few streams. Of the last 80,000 runs of each, one failed, by [a fault of that publisher](https://github.com/kixel-ai/rattle2/issues/340) that is still open: it says nothing of the first keys of a group that ends before a range starts in it, until the track ends. The two differ in what is said to get there, as ours trims and `moq-net` doesn't. Four mistakes that we planted pass the proof, and these tests find each: an OLD that settles every reader, a DROP that is kept for good, a group that is asked for again in vain, and a change that is never sent.
+**A track takes several subscriptions at a time,** so that one can replace another before that is over: by `subscribe`, again and again, and by one `follow` beside them. `update` and `unsubscribe` touch only their own.
+
+- **One owner for each track,** [`TrackFeeds`](rattle/session_feed/src/feeds.rt), knows what each of them still owes. So a DROP, an OLD, an end or a refusal of one gives up no group that another owes. A SKIP says that a group never was, which is true for all. The track is over for its readers once the last one is.
+- **A group that comes twice** is taken once. The second stream waits unread, or is stopped if it is of the same subscription. If the first breaks off, the second goes on where that was, so no reader sees a cut. If there is no second one yet, the group stays open as long as somebody owes it.
+- **If the track is followed,** only the follower asks again for what all others lost.
+- **They have to be of one track:** the same path, identity, name and kind of frames, or `subscribe` gives `None` and `follow` false. A peer that says other properties for one of them has that one refused.
+
+**What is proven of this,** about the MIR: each group that the readers' ranges name is asked for or accounted for already, also as they change or are joined. A trimmed range loses only what is accounted for. No feed gives up a group that another one owes. Nothing panics, overflows or runs for good. **What is only tested:** that no group is asked for twice in one subscription, that nobody who waits is forgotten, that a second stream goes on in the right place, where a range starts, and all of the Rust.
+
+[Random readers](generated/moq_session/tests/follow/main.rs) come, change and leave against a publisher written from the draft, which loses groups, answers late, refuses and breaks off, 2,000 times in each of nine tests in release and 200 in debug. In three of them other subscriptions feed the track too. 100,000 of each passed once. [The same readers](parity/wire/tests/session/follow.rs) go to ours and to `moq-net`'s subscriber, 300 times: without live readers a publisher owes both the same groups at the same priorities, and with them it owes ours less only of what no reader of ours can still get, as they never go back. 20,000 of each passed once. [Six more tests](generated/moq_session/tests/follow/both.rs) have our own publisher at the other end, also one that loses groups or has few streams, and three of these several subscriptions. They leave out the case of [a fault of that publisher](https://github.com/kixel-ai/rattle2/issues/340) that is still open: it says nothing of the first keys of a group that ends before a range starts in it, until the track ends. [Tests by hand](generated/moq_session/tests/follow/several.rs) have each way in which two subscriptions overlap, and [`klaw`](generated/moq_session/tests/model_followed.rs) one follower beside one subscription, in 2.7 million states. That scene runs only by hand.
+
+Seven mistakes that we planted pass the proof, and these tests find each: an OLD that settles every reader, a DROP that is kept for good, a group that is asked for again in vain, a change that is never sent, one subscription that gives up what another owes, a held group that is given up at once, and a track that ends with one of two. No test saw the last one at first, and now one does.
 
 They found these, which the proof allowed, and [each has a test](generated/moq_session/tests/follow/direct.rs):
 
@@ -3185,6 +3196,14 @@ Reviews found nine more, and their fixes the last. They have such tests too:
 - Without room for two streams, the first subscription of a track that was only asked for a lost group ended the session.
 - A reader of the newest groups whose range had nothing left to ask for was never told where it starts.
 - Who joined a reader of the newest groups started after those that had come, and so missed the newest one.
+
+Random runs with several subscriptions found four more, and those against `moq-net` one:
+
+- A live reader of a follower was never told where it starts if other subscriptions had brought its whole range before.
+- A second stream that nobody needed kept its place, and the next one that could complete the group waited behind it.
+- A group was given up as its follower was about to ask for it.
+- A group that had broken off waited for a stream that had begun too, and would never go on.
+- **A reader by time got groups from before it,** if nobody had wanted those: they weren't here, which was taken for a sign that there are none.
 
 **More ranges cost more, for each of them.** In instructions, for a session that publishes to a scripted peer, with its transport. In the first two rows all ranges are live joins, and each group goes to all of them at once. In the last they are of older groups:
 

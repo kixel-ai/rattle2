@@ -422,7 +422,7 @@ impl Feed {
     fn based(&self, engine: &Engine) -> Vec<Want> {
         if self.is_followed {
             let known = Known { oldest: self.oldest, resume: self.resume, is_ended: self.end.is_some() };
-            return starts(engine, self.track, self.wants.as_slice(), &self.main, self.fills.as_slice(), known);
+            return starts(engine, self.track, self.wants.as_slice(), &self.main, self.fills.as_slice(), known, &self.gone);
         }
         let mut wants = Vec::new();
         'wants: for range in self.wants.iter() {

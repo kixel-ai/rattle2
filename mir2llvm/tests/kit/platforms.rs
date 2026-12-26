@@ -256,7 +256,14 @@ impl Programs {
         let source = root.join("mir2llvm/tests/programs/runtime.c");
         let mut inputs = vec![self.c(&source, &["-O1"])?];
         inputs.extend(self.counted(root, "counted_runtime", mir2llvm::RUNTIME)?);
-        self.link("runtime".into(), &inputs)
+        self.link("runtime".into(), &inputs)?;
+        if self.target.is_apple() {
+            let older = format!("#define MIR2LLVM_OLD_APPLE 1\n{}", mir2llvm::RUNTIME);
+            inputs.truncate(1);
+            inputs.extend(self.counted(root, "older", &older)?);
+            self.link("runtime-older".into(), &inputs)?;
+        }
+        Ok(())
     }
 
     /// The random functions that cross to C and back.

@@ -17,18 +17,6 @@ pub const TRANSLATOR: &str = "mir2rs";
 /// The zero-dependency crate whose tests exercise translated runtime support.
 pub const RUNTIME: &str = "mir2rs-rt";
 
-/// What the tests of `mir2rs` itself read of the crates.
-const READ_BY_TRANSLATOR: [&str; 8] = [
-    "rattle/boundary/mir/rpkg.sha256",
-    "rattle/boundary/snek.toml",
-    "rattle/loudness/mir/rpkg.sha256",
-    "rattle/loudness/snek.toml",
-    "rattle/rbsp/mir/rpkg.sha256",
-    "rattle/rbsp/snek.toml",
-    "rattle/slab/mir/rpkg.sha256",
-    "rattle/slab/snek.toml",
-];
-
 /// What `cargo metadata` prints.
 #[derive(Debug, Deserialize)]
 pub struct Metadata {
@@ -44,6 +32,23 @@ struct Package {
     name: String,
     version: String,
     manifest_path: String,
+    metadata: Option<PackageMetadata>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct PackageMetadata {
+    #[serde(default)]
+    snek: SnekMetadata,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct SnekMetadata {
+    #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
+    targets: Vec<String>,
+    #[serde(default)]
+    inputs: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -81,6 +86,7 @@ pub struct Workspace {
     specs: BTreeMap<String, String>,
     /// The folder of each member in the checkout.
     folders: BTreeMap<String, String>,
+    metadata: BTreeMap<String, SnekMetadata>,
     /// The files that Git knows or would add.
     files: BTreeSet<String>,
     /// The folder in rattle/ of each generated crate.
@@ -107,7 +113,8 @@ impl Workspace {
     ) -> Result<Self, Error> {
         let member_ids: BTreeSet<_> = metadata.workspace_members.into_iter().collect();
         let (mut names, mut members) = (BTreeMap::new(), BTreeMap::new());
-        let (mut specs, mut folders) = (BTreeMap::new(), BTreeMap::new());
+        let (mut specs, mut folders, mut package_metadata) =
+            (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
         for it in metadata.packages {
             if member_ids.contains(&it.id) {
                 let folder = it
@@ -123,6 +130,7 @@ impl Workspace {
                 folders.insert(it.name.clone(), folder.to_owned());
                 specs.insert(it.name.clone(), format!("{}@{}", it.name, it.version));
                 members.insert(it.name.clone(), it.id.clone());
+                package_metadata.insert(it.name.clone(), it.metadata.unwrap_or_default().snek);
             }
             names.insert(it.id, it.name);
         }
@@ -145,6 +153,7 @@ impl Workspace {
             members,
             specs,
             folders,
+            metadata: package_metadata,
             files,
             programs,
             answers,
@@ -196,6 +205,25 @@ impl Workspace {
         self.programs.contains_key(name)
     }
 
+    /// Whether a package is a tool that has its own checks instead of crate tests.
+    pub fn is_tool(&self, name: &str) -> bool {
+        self.metadata.get(name).and_then(|it| it.role.as_deref()) == Some("tool")
+    }
+
+    /// Whether a package has opted into a target by name.
+    pub fn metadata_targets(&self, name: &str) -> &[String] {
+        self.metadata
+            .get(name)
+            .map_or(&[], |it| it.targets.as_slice())
+    }
+
+    /// Extra files a package's tests read outside its normal source tree.
+    pub fn metadata_inputs(&self, name: &str) -> &[String] {
+        self.metadata
+            .get(name)
+            .map_or(&[], |it| it.inputs.as_slice())
+    }
+
     /// A crate with all that it and its tests use. What `mir2rs` writes stands for it below others.
     pub fn closure(&self, name: &str) -> Result<Closure, Error> {
         self.reach(name, true)
@@ -243,10 +271,10 @@ impl Workspace {
     /// The files that a crate and its tests are made of, but for the Rust that `mir2rs` writes.
     pub fn inputs(&self, name: &str) -> Result<BTreeSet<String>, Error> {
         let mut found = BTreeSet::new();
-        if name == TRANSLATOR {
-            found.extend(READ_BY_TRANSLATOR.map(ToOwned::to_owned));
-        }
         for it in self.closure(name)?.own {
+            if it == name {
+                found.extend(self.metadata_inputs(&it).iter().cloned());
+            }
             let folder = self.folder(&it)?;
             let is_input = |file: &&String| {
                 let Some(inside) = below(file, folder) else {
@@ -276,25 +304,6 @@ impl Workspace {
                     "rattle-ir/src/proof.rs",
                 ];
                 found.extend(between.map(ToOwned::to_owned));
-                // What the tests of several crates share.
-                let has = |file: &str| found.contains(&format!("{folder}/tests/{file}.rs"));
-                let mut shared = Vec::new();
-                if has("said/mod") {
-                    shared.push("generated/sorted.rs".to_owned());
-                }
-                if has("endpoints/tls") {
-                    shared.push("generated/kuic_tls.rs".to_owned());
-                }
-                if it.ends_with("_session") {
-                    if has("endpoints") {
-                        shared.push("generated/session_endpoints.rs".to_owned());
-                    }
-                    if has("model") || has("model/mod") {
-                        shared.push("generated/session_model.rs".to_owned());
-                        shared.push("generated/session_scenes.rs".to_owned());
-                    }
-                }
-                found.extend(shared);
             }
         }
         Ok(found)

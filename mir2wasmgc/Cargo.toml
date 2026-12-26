@@ -26,3 +26,5 @@ rattle-fixtures = { workspace = true }
 
 [lints]
 workspace = true
+[package.metadata.snek]
+role = "tool"

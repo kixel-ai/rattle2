@@ -23,3 +23,5 @@ snek-std = { path = "../snek-std" }
 
 [lints]
 workspace = true
+[package.metadata.snek]
+role = "tool"

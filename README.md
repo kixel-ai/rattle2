@@ -138,7 +138,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 
 | [A package for crates.io](#a-proven-crate-on-cratesio) that `snek rs materialize` fills answers as Rattle's interpreter does, and builds without `snek` | **Tested**, [as below](#a-proven-crate-on-cratesio). No proof covers the Rust in it |
 | [`snek ffi`](#other-languages-without-rust2) gives C, C++, [Go](#go) and [Python](#python) the functions of a proven crate, and says which of them [never wait](#leaf-calls) | That C's functions keep the crate's `requires` and add no panic is **proven** by Rattle, about their MIR. All of it is **tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter |
-| [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
+| [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [46 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
 | Those axioms hold | **Tested**, [as below](#foreign-calls) |
 
 **Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, `mir2llvm`, `mir2wasmgc`, the safe functions, the stand-ins, `rustc` and LLVM, is only tested, but for one step: SMT solvers [check what `mir2llvm` writes](#each-function-against-its-mir) for nine crates against the MIR. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 31 functions of `core`, and that Rattle has no 32-bit host.
@@ -1534,17 +1534,22 @@ A native relay needs a TLS stack, an AEAD, and many datagrams in one system call
 
 [`native_crypto`](rattle/native_crypto) calls [Rust](native/src/tls.rs), behind the `PacketKey` and `HeaderKey` of [`kuic_packet`](#quic-wire). [`native_udp`](rattle/native_udp) calls [196 lines of C](native/src/udp.c) around `sendmmsg` and `recvmmsg`, which keep no state.
 
+[`native_kuic_provider`](rattle/native_kuic_provider) adds QUIC v1 Initial keys, Retry integrity, address tokens, reset signatures and key updates to that program. An endpoint owns one `Keeper` and lends it for each operation. Give each connection its own `Session`. A TLS write transfers the new keys once, after the bytes to send under the previous keys. Drop keys when retiring their level. A phase change replaces only packet keys. Calling `end` consumes the owner, so there is no stale ID to call through. Keep the replay cache alive for as long as its token secret, or rotate the secret when restarting. A full cache refuses new validations until an entry expires.
+
+The [translated endpoint and connection tests](generated/kuic_tls.rs) use the same [Rust implementation](native/src/provider.rs) through the test table. Rattle's native program exercises the [typed adapter](rattle/native_ffi/src/provider.rt) separately. The native relay still uses TCP. Linking the QUIC cores directly needs a change to their provider contracts. The pinned compiler cannot put a `Model` on an opaque foreign type or import ghost types in a foreign signature. The native adapter checks results without assuming the interpreter's deterministic answers about plaintext or signatures.
+
 | | |
 |---|---|
-| The program's MIR, headers and entries included, never panics, overflows or goes out of bounds | **Proven, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) hold.** One that is false voids all of it |
-| Those axioms: 25 foreign functions and drops stay within what they are given, give valid values, and return. Four clauses say more: a count of entries (twice), a length of plain bytes, and where a datagram lies | **Tested.** [These tests](native/tests/contracts) call them, with bad lengths where they take a slice, at the edge of a page that nobody may touch, on several threads, and for UDP with full buffers. The list says why each holds |
+| The program's MIR, headers and entries included, never panics, overflows or goes out of bounds | **Proven, if [46 axioms](rattle/native_ffi/native_ffi.verdict.axioms) hold.** One that is false voids all of it |
+| Those 46 foreign functions and drops stay within what they are given, give valid values, and return. Five clauses bound an entry count (twice), a plaintext length, a datagram range and a random draw | **Tested.** [These tests](native/tests/contracts) call them, with bad lengths where they take a slice, at the edge of a page that nobody may touch, on several threads, and for UDP with full buffers. The list says why each holds |
+| The [RFC 9001 vectors and token checks](native/tests/contracts/provider.rs), randomness bounds and replay rejection | **Tested.** No proof of entropy, cryptography or the foreign implementation |
 | The handshake, that packets open and that tampered ones don't, GSO, GRO, and ECN on IPv4 and IPv6 | **Tested** over loopback |
 | The executable: Rattle's compiler, the link, libc, and the foreign code | Trusted. With an axiom, a verdict is only about the MIR |
 | No packet number is used twice with one key, which would [give away what it sealed](#the-key-that-seals) | **Proven,** if the same axioms hold, and `rustls` makes a nonce of the numbers as QUIC says. The benchmark, which sends nothing and isn't proven, does use them again |
 
 **A false contract is proven all the same,** such as one by which `send` always sends everything. Only the tests can refute it. `just ci` proves the program too, and fails if the list isn't the verdict's own.
 
-**What it adds to the trust.** Rattle's part of the executable has 0.2 MB, and the foreign image 5.3 MB. That is 20 crates that others wrote, with 930,000 lines, of which `rind` has 670,000 and 3.8 MB. The C has 2 KB.
+**Measurements of the original spike, before the provider.** Rattle's part of the executable has 0.2 MB, and the foreign image 5.3 MB. That is 20 crates that others wrote, with 930,000 lines, of which `rind` has 670,000 and 3.8 MB. The C has 2 KB.
 
 **What a call costs.** Rattle's compiler at `-O3`, on a Ryzen 9 9950X, with instructions from Valgrind. This is an unproved build, since a benchmark has to call into it, and no verdict allows that.
 
@@ -1986,7 +1991,7 @@ just native-relay                       # prove it, compile it at -O3, and test 
 
 ### What else Linux offers
 
-What `std` has beside that, and whether it could replace the C and Rust that [`native_ffi`](#foreign-calls) trusts. It has 25 axioms, 3 of them for UDP, and still does. `native_relay` and `lockdown` have none. We only read the rows without a "used" or "measured", and built nothing for them:
+What `std` has beside that, and whether it could replace the C and Rust that [`native_ffi`](#foreign-calls) trusts. It has 46 axioms, 3 of them for UDP. `native_relay` and `lockdown` have none. We only read the rows without a "used" or "measured", and built nothing for them:
 
 | | Worth it? |
 |---|---|
@@ -5467,12 +5472,15 @@ The interpreter costs the most, so each function that it runs is a step of its o
 `snek` is one executable with all of our scripts and programs in it, so a repository needs only crates and a `snek.toml` at its root:
 
 ```toml
-repository = "moq-dev/kodecs" # whose releases have the MIR of its programs
+repository = "moq-dev/kodecs" # GitHub Releases when mir_url is absent
+# mir_url = "https://mir.moq.dev" # public MIR, line maps and stdlib
 # crates_dir = "rattle"       # the folder with the crates, each with a snek.toml of its own
 # skipped = ["old"]           # folders in that with proofs that `snek` leaves alone, without which it refuses proofs with no snek.toml
 ```
 
-- **The pinned Rattle** is the one of this `snek`, as `mirtext` compiles with no other. `snek toolchain` gets it from our releases, and checks each hash. A `[rattle]` in that file takes its place, and then its `stdlib` can name a `repository` too. Either way it is in each `sources.sha256`, so with a `snek` of another pin the MIR that Git has is of other sources, and `prove --check` and `fetch` say so.
+- **Public downloads** use `curl` over HTTPS. `snek fetch`, `snek toolchain` and `snek upload --check` need no GitHub login. Each MIR and line map is named by its SHA-256 before compression. The stdlib pin hashes the compressed archive.
+- **Publishing** without `mir_url` still uses `gh`. With `mir_url`, `snek upload` checks public availability with HEAD and creates missing keys using curl's `--aws-sigv4`. Set `SNEK_R2_ENDPOINT` to the HTTPS S3 endpoint, `SNEK_R2_BUCKET` to the bucket behind the public URL, and supply `SNEK_R2_ACCESS_KEY_ID` and `SNEK_R2_SECRET_ACCESS_KEY` only for writing. To migrate, set `mir_url` locally, run `snek upload --backfill` to copy every committed package, line map and the pinned stdlib from GitHub Releases, then run `snek upload --check` before committing the URL. Backfill verifies the pinned hashes and proves nothing.
+- **The pinned Rattle** is the one of this `snek`, as `mirtext` compiles with no other. `snek toolchain` gets it from `mir_url` or our public releases and checks each hash. A `[rattle]` in that file takes its place, and then its `stdlib` can name a `repository` too. Either way it is in each `sources.sha256`, so with a `snek` of another pin the MIR that Git has is of other sources, and `prove --check` and `fetch` say so.
 - **`record`** comes with `snek`, for each crate that has it in its `deps`. So do `ffi_runtime` and the `ffi_free`, `ffi_parked` and `history` around it for the C functions of `snek ffi`, and `snek-std` and `snek-python` for Python, which go to `.tmp/snek/runtime`. A repository's own goes first, and so does an `[external.record]`. A crate that you pin by `[external]` and whose repository has no `record` shares yours, or else the one of `snek`. If its repository has one, and yours use that of `snek`, `snek` says what to pin. Those of `snek` for C refuse one of the others that isn't.
 - **`snek ffi CRATE --lang c`** writes the C functions as Rattle to `rattle/CRATE_c`, as here. `snek prove --write CRATE_c` proves them, with the runtime, and `snek c CRATE_c` makes the library. That needs LLVM's `clang`, `opt` and their like on `PATH`, which no `snek` brings: `nix develop github:kixel-ai/rattle2#llvm` has them.
 - **`snek ffi CRATE --lang python`** also writes the Cargo package with the crate's Rust where no `generated/CRATE` has it, as here. `cargo build` in `.tmp/ffi/CRATE/python` makes the extension.
@@ -5506,7 +5514,7 @@ These are medians of 5 rounds with nothing proven yet, but one run for the stand
 
 ```bash
 nix develop --command just ci   # every check, which on x86-64 Linux proves with Rattle what changed
-just toolchain                  # download the pinned Rattle and its proven standard library, 450 MB (needs `gh auth login`)
+just toolchain                  # download the pinned Rattle and its proven standard library, 450 MB
 just wait                       # prove rattle/wait, and run it
 just hls                        # prove rattle/hls, and run it
 just ffi-measure                # measure what TypeScript and Python cost: the .wasm's size, calls, copies and times

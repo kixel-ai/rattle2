@@ -15,18 +15,25 @@ pub struct Keys {
     pub open: OpeningKey,
     pub hide: HidingKey,
     pub show: HidingKey,
+    pub seals: u64,
+    pub failures: u64,
 }
 
 impl Keys {
     #[total]
-    fn take(session: &mut Session) -> Option<Keys>
+    pub fn take(mut level: foreign::Level) -> Option<Keys>
         ensures { (it : _) → result ≡ Some it → it.seal.sent ≡ [] }
     {
-        let seal = SealingKey::new(foreign::seal_key(session))?;
-        let open = OpeningKey::new(foreign::open_key(session))?;
-        let hide = HidingKey::new(foreign::hide_key(session))?;
-        let show = HidingKey::new(foreign::show_key(session))?;
-        Some(Keys { seal, open, hide, show })
+        let seal = foreign::seal_key(&mut level);
+        let open = foreign::open_key(&mut level);
+        let seals = foreign::seals(&seal);
+        let failures = foreign::failures(&open);
+        if seals == 0 || failures == 0 { return None; }
+        let seal = SealingKey::new(seal)?;
+        let open = OpeningKey::new(open)?;
+        let hide = HidingKey::new(foreign::hide_key(&mut level))?;
+        let show = HidingKey::new(foreign::show_key(&mut level))?;
+        Some(Keys { seal, open, hide, show, seals, failures })
     }
 }
 
@@ -72,5 +79,5 @@ pub fn handshake(identity: &Identity, client_params: &[u8], server_params: &[u8]
     if !is_over || !is_told || client.keys != DATA_KEYS || server.keys != DATA_KEYS {
         return None;
     }
-    Some((Keys::take(&mut client.session)?, Keys::take(&mut server.session)?))
+    Some((Keys::take(foreign::take_keys(&mut client.session))?, Keys::take(foreign::take_keys(&mut server.session))?))
 }

@@ -20,15 +20,15 @@ case "$1 $2" in
 	shift 5
 	for it; do [ ! -e "$tag/$(basename "$it")" ] && cp "$it" "$tag"; done
 	;;
-"release download")
-	tag=$3 to=$7 any=
-	shift 7
-	[ -d "$tag" ] || { echo "release not found" >&2 && exit 1; }
-	while [ $# -gt 0 ]; do
-		if [ -e "$tag/$2" ]; then cp "$tag/$2" "$to" && any=1; fi
-		shift 2
-	done
-	[ "$any" ] || { echo "no assets match the file pattern" >&2 && exit 1; }
+--disable*)
+	# curl's public GitHub Release path, for rattle/test.sh.
+	asset=${!#}
+	asset=${asset#https://github.com/*/*/releases/download/}
+	asset=${asset%%\?*}
+	if [ ! -f "$asset" ]; then echo 404 && exit; fi
+	while [ "$1" != --output ]; do shift; done
+	if [ "$2" != /dev/null ]; then cp "$asset" "$2"; fi
+	echo 200
 	;;
 *) exit 2 ;;
 esac

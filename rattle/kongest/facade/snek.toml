@@ -2,6 +2,7 @@ deps = ["kio", "kongest"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
+test-32bit = true
 package = "kongest"
 # What safe Rust can call.
 exports = [

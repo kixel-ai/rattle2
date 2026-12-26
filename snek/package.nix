@@ -8,6 +8,7 @@
   rust-bin,
   bubblewrap,
   binaryen,
+  curl,
   gh,
   git,
   gnutar,
@@ -36,6 +37,8 @@ in
         ../Cargo.lock
         ../flake.lock
         ../flake.nix
+        ../nix/rattle-root.nix
+        ../nix/shells/default.nix
         ../mir2llvm
         ../mir2rs
         ../mir2wasmgc
@@ -84,6 +87,7 @@ in
         ${lib.optionalString isProving "--set-default SNEK_RATTLE_ROOT ${rattle-root} --prefix PATH : ${lib.makeBinPath [ bubblewrap ]}"} \
         --suffix PATH : ${
           lib.makeBinPath [
+            curl
             gh
             git
             gnutar

@@ -227,7 +227,7 @@ fn a_file_is_read_again_only_after_a_write() {
         assert!(open().renew(digest));
         assert!(open().is_seen(digest), "a renewal keeps that");
 
-        // After an hour, a use is noted, and it is read once more.
+        // After a day, a use is noted, and it is read once more.
         let old = SystemTime::now() - RENEWED * 2;
         let file = fs::File::options().write(true).open(&path).unwrap();
         file.set_modified(old).unwrap();
@@ -251,4 +251,19 @@ fn a_file_is_read_again_only_after_a_write() {
         fs::remove_file(&path).unwrap();
         assert!(!open().renew(digest));
     }
+}
+
+#[test]
+fn only_what_git_has_of_a_program_is_known() {
+    let (cache, folder) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let mirs = Mirs::new(cache.path(), Kind::Mir);
+    let [digest, other] = [&b"a package"[..], b"another"].map(|it| mirs.add(it).unwrap());
+    assert!(!mirs.is_committed(folder.path(), digest), "no file");
+    let hashes = hash_file(digest, &BTreeMap::new());
+    let place = folder.path().join("mir").join(HASH_FILE);
+    crate::repo::write(&place, hashes.as_bytes()).unwrap();
+    assert!(mirs.is_committed(folder.path(), digest));
+    assert!(!mirs.is_committed(folder.path(), other));
+    fs::remove_file(mirs.path(digest)).unwrap();
+    assert!(!mirs.is_committed(folder.path(), digest), "no package");
 }

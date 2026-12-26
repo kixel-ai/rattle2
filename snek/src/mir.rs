@@ -135,8 +135,9 @@ impl Kind {
     }
 }
 
-/// How long ago a use may be that is noted. Nobody prunes what was used in the last hour.
-const RENEWED: Duration = Duration::from_secs(60 * 60);
+/// How old the last use that a file notes may get before a new one is noted, which has the next run read the file once more. Pruning
+/// goes by days.
+const RENEWED: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// All of one kind on this host.
 pub struct Mirs {
@@ -193,6 +194,11 @@ impl Mirs {
             }
         }
         is_there
+    }
+
+    /// Whether it is here, and Git has it for the program in this folder.
+    pub fn is_committed(&self, folder: &Path, digest: Digest) -> bool {
+        committed(folder).is_ok_and(|it| it == digest) && self.renew(digest)
     }
 
     fn is_seen(&self, digest: Digest) -> bool {

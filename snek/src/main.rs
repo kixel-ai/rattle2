@@ -990,7 +990,8 @@ impl Host {
             sources_after == before.sources,
             "a source of {folder} changed while it was proved, so prove it again"
         );
-        let place = self.repo.root.join(&folder).join("mir");
+        let own = self.repo.root.join(&folder);
+        let place = own.join("mir");
         let mut beside = Vec::new();
         let package = session.outputs(printed.0);
         let package = package.and_then(|it| it.get(&printed.1)).copied();
@@ -1001,8 +1002,7 @@ impl Host {
             answers == Answers::Check
                 && c.is_none()
                 && wanted.shown.is_empty()
-                && mir::committed(&place).is_ok_and(|committed| committed == *it)
-                && self.mirs.renew(*it)
+                && self.mirs.is_committed(&own, *it)
         });
         let program = match known {
             Some(it) => it,
@@ -1011,7 +1011,7 @@ impl Host {
                 let package =
                     Package::read(&json).map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
                 if let Some(c) = c {
-                    c::check(&self.repo.root.join(&folder), c, &package.interface)?;
+                    c::check(&own, c, &package.interface)?;
                 }
                 if !wanted.shown.is_empty() {
                     let text = pkg::text(&json, &wanted.shown).map_err(|it| anyhow::anyhow!(it))?;

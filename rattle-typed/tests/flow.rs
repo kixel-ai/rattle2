@@ -1,7 +1,7 @@
 //! Which operands a statement reads, and what the parser says of a word that it doesn't know.
 
 use rattle_ir::parse::parse;
-use rattle_ir::syntax::{operands, Operand, Statement};
+use rattle_ir::syntax::{Operand, Statement, operands};
 use rattle_typed::flow::flow;
 
 /// A witness can be the table that an address leads to, and that address is read like any other.

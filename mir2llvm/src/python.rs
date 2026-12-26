@@ -14,6 +14,18 @@ use std::fmt::Write;
 
 type Result<T> = std::result::Result<T, String>;
 
+impl std::str::FromStr for Abi {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self> {
+        match name {
+            "abi3" => Ok(Abi::Abi3),
+            "abi3t" => Ok(Abi::Abi3t),
+            _ => Err(format!("CPython has a stable ABI abi3 and abi3t, and not `{name}`")),
+        }
+    }
+}
+
 /// The stable ABI that an extension is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Abi {
@@ -208,7 +220,9 @@ impl Writer<'_> {
             && !function.is_unsafe
             && function.receiver.is_none()
             && function.generics.is_empty()
-            && !function.clauses.iter().any(|it| it == "requires");
+            // Each instance has a value from the start, as `mir2llvm_py_store` makes it, until its end. That is all a `requires` can ask.
+            && (!function.clauses.iter().any(|it| it == "requires")
+                || matches!(takes, [_, Want::Room]));
         let symbol = self.binding.exports.get(path);
         symbol
             .filter(|_| is_right)
@@ -504,7 +518,10 @@ define ptr @{export}() {{ ret ptr @py.slots }}"
         if let Some(it) = unknown.next() {
             return Err(format!("nothing is known as {it}"));
         }
-        join(&mut module.text, &own.out, &mut own.host)?;
+        join(&mut module.text, &own.out, &mut own.host);
+        let theirs = binding.imports.values();
+        own.host
+            .extend(theirs.filter(|it| !it.starts_with(PREFIX)).cloned());
         Ok(Entry {
             export,
             host: own.host,
@@ -869,7 +886,7 @@ const HOST: &[(&str, &str)] = &[
 ];
 
 /// Adds the text to the module, which may have declared what that defines, or what it only calls.
-fn join(module: &mut String, own: &str, host: &mut BTreeSet<String>) -> Result<()> {
+fn join(module: &mut String, own: &str, host: &mut BTreeSet<String>) {
     let is_ours = |line: &&str| {
         line.starts_with("declare ") && line.contains(&format!("@{PREFIX}"))
     };
@@ -898,5 +915,4 @@ fn join(module: &mut String, own: &str, host: &mut BTreeSet<String>) -> Result<(
     }
     all += own;
     *module = all;
-    Ok(())
 }

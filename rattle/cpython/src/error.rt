@@ -1,9 +1,10 @@
 //! Exceptions, and what else says something to a caller.
 
 use crate::number::{put, tuple};
+use crate::typed;
 use cpython_raw::{
     Known, Object, Owned, PyErr_Clear, PyErr_SetObject, PyObject_CallObject, PyObject_SetAttr, PyType_GetName,
-    PyUnicode_FromStringAndSize, Py_DecRef, Py_NewRef, Python, Raised, mir2llvm_py_known, mir2llvm_py_text, mir2llvm_py_type,
+    PyUnicode_FromStringAndSize, Py_DecRef, Py_NewRef, Python, Raised, mir2llvm_py_known, mir2llvm_py_type,
 };
 
 /// Python's own text, which is a copy.
@@ -35,7 +36,7 @@ pub fn kind(python: Python<'_>, object: &Object) -> String {
     match PyType_GetName(python, mir2llvm_py_type(object)) {
         Err(raised) => PyErr_Clear(python, raised),
         Ok(name) => {
-            let text = match mir2llvm_py_text(python, name.as_object()) {
+            let text = match typed::text(python, name.as_object()) {
                 Some(bytes) => match std::str::from_utf8(bytes) {
                     Ok(it) => Some(String::from(it)),
                     Err(_) => None,

@@ -1,0 +1,139 @@
+deps = [
+  "cpython",
+  "cpython_cases_raw",
+  "cpython_glue",
+  "cpython_raw",
+  "ffi_free",
+  "ffi_runtime",
+  "history",
+]
+
+[c]
+handles = ["cpython_cases_raw::Value"]
+opaque = [
+  "cpython_raw::ModuleDef",
+  "cpython_raw::Object",
+  "cpython_raw::ThreadState",
+]
+
+[c.python]
+name = "cpython_cases"
+execute = "cpython_cases::execute"
+end = "cpython_cases::numbers::dropped"
+buffer = "cpython_cases::numbers::buffer"
+
+[[c.python.exceptions]]
+name = "cpython_cases.BorrowError"
+
+[[c.python.exceptions]]
+name = "cpython_cases.RustError"
+
+[[c.python.classes]]
+name = "cpython_cases.Exporter"
+has_buffer = true
+
+[[c.python.classes]]
+name = "cpython_cases.NumbersRef"
+is_base = true
+len = "cpython_cases::numbers::len"
+repr = "cpython_cases::numbers::repr"
+compare = "cpython_cases::numbers::equal"
+methods = [
+  { name = "largest", passes = "alone", path = "cpython_cases::numbers::largest", docs = "largest($self, /)\n--\n\n" },
+  { name = "rest", passes = "alone", path = "cpython_cases::numbers::rest", docs = "rest($self, /)\n--\n\n" },
+  { name = "read", passes = "alone", path = "cpython_cases::numbers::memory", docs = "read($self, /)\n--\n\n" },
+]
+
+[[c.python.classes]]
+name = "cpython_cases.Numbers"
+methods = [
+  { name = "new", passes = "alone", path = "cpython_cases::numbers::new", docs = "new()\n--\n\n", is_static = true },
+  { name = "push", passes = "fast", path = "cpython_cases::numbers::push", docs = "push($self, /, number)\n--\n\n" },
+  { name = "free", passes = "alone", path = "cpython_cases::numbers::free", docs = "free($self, /)\n--\n\n" },
+  { name = "view", passes = "one", path = "cpython_cases::numbers::view", docs = "view(object, /)\n--\n\n", is_static = true },
+]
+
+[c.exports]
+"cpython::init" = "cpython_init"
+"cpython_cases::execute" = "cases_execute"
+"cpython_cases::numbers::buffer" = "cases_buffer"
+"cpython_cases::numbers::dropped" = "cases_dropped"
+"cpython_cases::numbers::equal" = "cases_equal"
+"cpython_cases::numbers::free" = "cases_free"
+"cpython_cases::numbers::largest" = "cases_largest"
+"cpython_cases::numbers::len" = "cases_len"
+"cpython_cases::numbers::memory" = "cases_memory"
+"cpython_cases::numbers::new" = "cases_new"
+"cpython_cases::numbers::push" = "cases_push"
+"cpython_cases::numbers::repr" = "cases_repr"
+"cpython_cases::numbers::rest" = "cases_rest"
+"cpython_cases::numbers::view" = "cases_view"
+
+[c.imports]
+"cpython_cases_raw::store" = "mir2llvm_py_store"
+"cpython_cases_raw::value" = "mir2llvm_py_value"
+"cpython_raw::PyBuffer_FillInfo" = "PyBuffer_FillInfo"
+"cpython_raw::PyBuffer_IsContiguous" = "PyBuffer_IsContiguous"
+"cpython_raw::PyBuffer_Release" = "PyBuffer_Release"
+"cpython_raw::PyBytes_FromStringAndSize" = "PyBytes_FromStringAndSize"
+"cpython_raw::PyBytes_Size" = "PyBytes_Size"
+"cpython_raw::PyDict_New" = "PyDict_New"
+"cpython_raw::PyErr_Clear" = "PyErr_Clear"
+"cpython_raw::PyErr_Occurred" = "PyErr_Occurred"
+"cpython_raw::PyErr_SetObject" = "PyErr_SetObject"
+"cpython_raw::PyEval_RestoreThread" = "PyEval_RestoreThread"
+"cpython_raw::PyEval_SaveThread" = "PyEval_SaveThread"
+"cpython_raw::PyFloat_AsDouble" = "PyFloat_AsDouble"
+"cpython_raw::PyFloat_FromDouble" = "PyFloat_FromDouble"
+"cpython_raw::PyImport_Import" = "PyImport_Import"
+"cpython_raw::PyIndex_Check" = "PyIndex_Check"
+"cpython_raw::PyLong_AsLongLongAndOverflow" = "PyLong_AsLongLongAndOverflow"
+"cpython_raw::PyLong_AsUnsignedLongLong" = "PyLong_AsUnsignedLongLong"
+"cpython_raw::PyLong_FromLongLong" = "PyLong_FromLongLong"
+"cpython_raw::PyLong_FromUnsignedLongLong" = "PyLong_FromUnsignedLongLong"
+"cpython_raw::PyMemoryView_FromObject" = "PyMemoryView_FromObject"
+"cpython_raw::PyModuleDef_Init" = "PyModuleDef_Init"
+"cpython_raw::PyNumber_And" = "PyNumber_And"
+"cpython_raw::PyNumber_Index" = "PyNumber_Index"
+"cpython_raw::PyNumber_Lshift" = "PyNumber_Lshift"
+"cpython_raw::PyNumber_Or" = "PyNumber_Or"
+"cpython_raw::PyNumber_Rshift" = "PyNumber_Rshift"
+"cpython_raw::PyObject_Call" = "PyObject_Call"
+"cpython_raw::PyObject_CallObject" = "PyObject_CallObject"
+"cpython_raw::PyObject_GetAttr" = "PyObject_GetAttr"
+"cpython_raw::PyObject_GetBuffer" = "PyObject_GetBuffer"
+"cpython_raw::PyObject_GetItem" = "PyObject_GetItem"
+"cpython_raw::PyObject_SetAttr" = "PyObject_SetAttr"
+"cpython_raw::PyObject_SetItem" = "PyObject_SetItem"
+"cpython_raw::PyTuple_GetItem" = "PyTuple_GetItem"
+"cpython_raw::PyTuple_New" = "PyTuple_New"
+"cpython_raw::PyTuple_SetItem" = "PyTuple_SetItem"
+"cpython_raw::PyTuple_Size" = "PyTuple_Size"
+"cpython_raw::PyType_GetFlags" = "PyType_GetFlags"
+"cpython_raw::PyType_GetName" = "PyType_GetName"
+"cpython_raw::PyType_IsSubtype" = "PyType_IsSubtype"
+"cpython_raw::PyUnicode_FromStringAndSize" = "PyUnicode_FromStringAndSize"
+"cpython_raw::Py_DecRef" = "Py_DecRef"
+"cpython_raw::Py_NewRef" = "Py_NewRef"
+"cpython_raw::mir2llvm_py_class" = "mir2llvm_py_class"
+"cpython_raw::mir2llvm_py_exception" = "mir2llvm_py_exception"
+"cpython_raw::mir2llvm_py_format" = "mir2llvm_py_format"
+"cpython_raw::mir2llvm_py_is" = "mir2llvm_py_is"
+"cpython_raw::mir2llvm_py_is_bytes" = "mir2llvm_py_is_bytes"
+"cpython_raw::mir2llvm_py_is_float" = "mir2llvm_py_is_float"
+"cpython_raw::mir2llvm_py_is_main" = "mir2llvm_py_is_main"
+"cpython_raw::mir2llvm_py_is_view" = "mir2llvm_py_is_view"
+"cpython_raw::mir2llvm_py_items_f32" = "mir2llvm_py_items_f32"
+"cpython_raw::mir2llvm_py_items_f64" = "mir2llvm_py_items_f64"
+"cpython_raw::mir2llvm_py_items_i16" = "mir2llvm_py_items_i16"
+"cpython_raw::mir2llvm_py_items_i32" = "mir2llvm_py_items_i32"
+"cpython_raw::mir2llvm_py_items_i64" = "mir2llvm_py_items_i64"
+"cpython_raw::mir2llvm_py_items_i8" = "mir2llvm_py_items_i8"
+"cpython_raw::mir2llvm_py_items_u16" = "mir2llvm_py_items_u16"
+"cpython_raw::mir2llvm_py_items_u32" = "mir2llvm_py_items_u32"
+"cpython_raw::mir2llvm_py_items_u64" = "mir2llvm_py_items_u64"
+"cpython_raw::mir2llvm_py_items_u8" = "mir2llvm_py_items_u8"
+"cpython_raw::mir2llvm_py_known" = "mir2llvm_py_known"
+"cpython_raw::mir2llvm_py_method" = "mir2llvm_py_method"
+"cpython_raw::mir2llvm_py_text" = "mir2llvm_py_text"
+"cpython_raw::mir2llvm_py_type" = "mir2llvm_py_type"

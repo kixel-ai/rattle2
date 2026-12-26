@@ -615,6 +615,7 @@ fn library(
         sources: foreign.sources.clone(),
         exports,
         host: foreign.host.clone(),
+        may_take: BTreeSet::new(),
         level: variant.level,
         limit: tools::LIMIT,
     };

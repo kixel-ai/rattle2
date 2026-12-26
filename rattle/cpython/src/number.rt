@@ -1,13 +1,14 @@
 //! Python's own numbers, `bool`, text, tuples and `None`, as Rattle takes and gives them.
 
 use crate::error::{raise_known, unexpected};
+use crate::typed::{self, unsigned};
 use core::num::MaybeNan;
 use core::num::casts::FloatCast;
 use cpython_raw::{
     Known, Object, Owned, PyErr_Clear, PyFloat_AsDouble, PyFloat_FromDouble, PyIndex_Check, PyLong_AsLongLongAndOverflow,
     PyLong_FromLongLong, PyLong_FromUnsignedLongLong, PyNumber_And, PyNumber_Index, PyNumber_Lshift, PyNumber_Or, PyNumber_Rshift,
-    PyTuple_GetItem, PyTuple_New, PyTuple_SetItem, PyTuple_Size, PyType_GetFlags, Py_DecRef, Py_NewRef, Python, Raised,
-    mir2llvm_py_is, mir2llvm_py_is_float, mir2llvm_py_known, mir2llvm_py_text, mir2llvm_py_type, unsigned,
+    PyTuple_New, PyTuple_SetItem, PyTuple_Size, PyType_GetFlags, Py_DecRef, Py_NewRef, Python, Raised,
+    mir2llvm_py_is, mir2llvm_py_is_float, mir2llvm_py_known, mir2llvm_py_type,
 };
 
 /// The bits of a class's flags that say what each class below one of CPython's own has.
@@ -60,8 +61,8 @@ pub fn text<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a 
     if !has(object, TEXT) {
         return Err(unexpected(python, at, "str", object));
     }
-    match mir2llvm_py_text(python, object) {
-        None => match cpython_raw::raised(python) {
+    match typed::text(python, object) {
+        None => match typed::raised(python) {
             Some(raised) => Err(raised),
             None => Err(raise_known(python, Known::TypeError, "a str has no text")),
         },
@@ -320,12 +321,12 @@ pub fn check_tuple(python: Python<'_>, object: &Object, len: usize, at: &str) ->
 /// An item of a tuple, which that keeps.
 pub fn item<'a>(python: Python<'_>, tuple: &'a Object, n: usize, at: &str) -> Result<&'a Object, Raised> {
     let found = match isize::try_from(n) {
-        Ok(n) => PyTuple_GetItem(python, tuple, n),
+        Ok(n) => typed::tuple_item(python, tuple, n),
         Err(_) => None,
     };
     match found {
         Some(it) => Ok(it),
-        None => match cpython_raw::raised(python) {
+        None => match typed::raised(python) {
             Some(raised) => Err(raised),
             None => Err(raise_known(python, Known::IndexError, &format!("{at} lacks an item"))),
         },

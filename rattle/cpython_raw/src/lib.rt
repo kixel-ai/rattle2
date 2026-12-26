@@ -85,6 +85,14 @@ impl Model for Raised {
 }
 
 impl Raised {
+    /// The exception that a function set which says so in no type. The caller has just seen it, or it would forge one.
+    #[total]
+    pub unsafe fn seen() -> Raised
+        requires { ⊤ }
+    {
+        Raised { set: () }
+    }
+
     /// Leaves the exception set, for CPython to see once the call returns this.
     #[total]
     pub fn leave(self) -> i32 {
@@ -158,23 +166,6 @@ pub struct Buffer {
     pub internal: *const u8,
 }
 
-/// The number of an `int` that isn't negative, unless that has more than 64 bits. For anything else CPython sets an exception.
-pub fn unsigned(python: Python<'_>, object: &Object) -> Result<u64, Raised> {
-    let number = PyLong_AsUnsignedLongLong(python, object);
-    if number == 0xffff_ffff_ffff_ffff && PyErr_Occurred(python).is_some() {
-        return Err(Raised { set: () });
-    }
-    Ok(number)
-}
-
-/// The exception that is set, after a function that says by nothing else that it set one.
-pub fn raised(python: Python<'_>) -> Option<Raised> {
-    match PyErr_Occurred(python) {
-        Some(_) => Some(Raised { set: () }),
-        None => None,
-    }
-}
-
 unsafe extern "Rattle" {
     /// `PyThreadState *PyEval_SaveThread(void)`: detach this thread, which is attached.
     #[never_panics]
@@ -242,7 +233,8 @@ unsafe extern "Rattle" {
     /// `PyUnicode_AsUTF8AndSize`: the text of a `str`, which that keeps for as long as it lives. It raises for any other object, and
     /// for half of a surrogate pair.
     #[never_panics]
-    pub safe fn mir2llvm_py_text<'a>(python: Python<'_>, object: &'a Object) -> Option<&'a [u8]>;
+    pub fn mir2llvm_py_text(object: &Object) -> Option<&[u8]>
+        requires { ⊤ };
 
     /// `PyBytes_Check`, for a `bytes` and nothing below that.
     #[never_panics]
@@ -379,7 +371,8 @@ unsafe extern "Rattle" {
 
     /// A tuple never changes once others have it, so it keeps each item for as long as it lives.
     #[never_panics]
-    pub safe fn PyTuple_GetItem<'a>(python: Python<'_>, tuple: &'a Object, at: isize) -> Option<&'a Object>;
+    pub fn PyTuple_GetItem(tuple: &Object, at: isize) -> Option<&Object>
+        requires { ⊤ };
 
     #[never_panics]
     pub safe fn PyDict_New(python: Python<'_>) -> Result<Owned, Raised>;
@@ -424,7 +417,7 @@ unsafe extern "Rattle" {
 /// that it holds the GIL, or that an exception is set. Only the interpreter may use these functions. The object helpers need the
 /// layout of an opaque type. The rest call a declaration that has no entry in the library's imports, even if the helper is inlined.
 pub mod model {
-    use super::{Length, ModuleDef, Object, Owned, Python, Raised, ThreadState};
+    use super::{Done, Length, ModuleDef, Object, Owned, Python, Raised, ThreadState};
     use core::marker::PhantomData;
 
     unsafe extern "Rattle" {
@@ -450,6 +443,18 @@ pub mod model {
     {
         only_in_models();
         Length { number }
+    }
+
+    #[total]
+    pub unsafe fn done(number: i32) -> Done {
+        only_in_models();
+        Done { number }
+    }
+
+    #[total]
+    pub unsafe fn raise() -> Raised {
+        only_in_models();
+        Raised { set: () }
     }
 
     pub unsafe fn save() -> Box<ThreadState> {

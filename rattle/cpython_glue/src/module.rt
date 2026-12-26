@@ -8,9 +8,9 @@ use cpython_raw::{
     mir2llvm_py_class, mir2llvm_py_exception, mir2llvm_py_is_main, mir2llvm_py_known, mir2llvm_py_method,
 };
 
-/// A class of this process, or a member of one, once there is one. It is never freed.
+/// A class of this process, or a member of one, once there is one. It has that reference for as long as the process.
 pub struct Cell {
-    object: SetOnce<&'static Object>,
+    object: SetOnce<Owned>,
 }
 
 impl Cell {
@@ -24,20 +24,23 @@ impl Cell {
     }
 
     #[inline]
-    pub fn get(&self, python: Python<'_>) -> Result<&'static Object, Raised> {
+    pub fn get(&self, python: Python<'_>) -> Result<&Object, Raised> {
         match self.object.get() {
-            Some(it) => Ok(*it),
+            Some(it) => Ok(it.as_object()),
             None => Err(raise_known(python, Known::ImportError, "the extension hasn't loaded")),
         }
     }
 
     /// Has this be `object`, unless another import was first. It never changes after that. No lock would do: what makes a class may run
-    /// Python, for which the thread that waits would have to detach. Two that come here at once leave one class too many, for good.
+    /// Python, for which the thread that waits would have to detach.
     pub fn publish(&self, python: Python<'_>, object: Owned) {
-        if self.is_empty() {
-            let _ = self.object.set(object.keep());
-        } else {
+        if let Err(object) = self.object.set(object) {
             Py_DecRef(python, object);
+            // The other thread may be between the two stores by which it moves its own here, and then this has none to give yet. It
+            // waits for nothing there. With a GIL it never stops between them.
+            while self.is_empty() {
+                std::thread::yield_now();
+            }
         }
     }
 }

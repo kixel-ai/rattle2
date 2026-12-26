@@ -5,6 +5,7 @@
 pub mod arguments;
 pub mod error;
 pub mod number;
+mod typed;
 
 use cpython_raw::{ModuleDef, Object, PyEval_RestoreThread, PyEval_SaveThread, PyModuleDef_Init, Python};
 

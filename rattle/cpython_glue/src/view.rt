@@ -57,20 +57,29 @@ numbers! {
     MaybeNan<f64>, b"d\0";
 }
 
+/// Where some items are, by which a consumer reads them after this looked.
+#[derive(Clone, Copy, Drop)]
+pub struct Items {
+    at: *const u8,
+    bytes: isize,
+    len: isize,
+    size: isize,
+    format: *const u8,
+}
+
+impl Items {
+    #[inline]
+    pub fn of<T: Number>(items: &[T]) -> Items {
+        let (len, size) = (items.len().cast_signed(), size_of::<T>().cast_signed());
+        Items { at: items.as_ptr() as *const u8, bytes: len.wrapping_mul(size), len, size, format: T::format().as_ptr() }
+    }
+}
+
 impl Exporter {
     /// `hold` keeps the items where they are, and `lender` the value that they are of.
-    pub fn new<T: Number>(items: &[T], is_mut: bool, hold: Hold, lender: Owned) -> Exporter {
-        let (len, size) = (items.len().cast_signed(), size_of::<T>().cast_signed());
-        Exporter {
-            at: items.as_ptr() as *const u8,
-            bytes: len.wrapping_mul(size),
-            len,
-            size,
-            format: T::format().as_ptr(),
-            is_mut,
-            hold,
-            lender,
-        }
+    pub fn new(items: Items, is_mut: bool, hold: Hold, lender: Owned) -> Exporter {
+        let Items { at, bytes, len, size, format } = items;
+        Exporter { at, bytes, len, size, format, is_mut, hold, lender }
     }
 
     /// Whether nobody can write through it.

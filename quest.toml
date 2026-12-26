@@ -428,6 +428,7 @@ paths = [
   "generated/*/Cargo.toml",
   "generated/boundary/tests/**",
   "generated/h264_transform/tests/**",
+  "generated/mir2llvm_wide/tests/**",
   "generated/moq_track/tests/**",
   "generated/moq_wire/tests/**",
   "generated/spike/tests/**",

@@ -124,13 +124,12 @@ static wide some(void) {
 
 // The quotient and the rest are right if they make the number again, the rest is smaller than the divisor, and nothing wraps.
 static void division(void) {
-  for (int at = 0; at < 200000; at += 1) {
+  for (int at = 0; at < 20000000; at += 1) {
     wide of = some(), by = some(), product;
-    if (by == 0) continue;
+    while (by == 0) by = some();
     wide result = __udivti3(of, by), rest = __umodti3(of, by);
     CHECK(rest < by && !__builtin_mul_overflow(result, by, &product) && product + rest == of && product <= of);
     __int128 left = (__int128)of, right = (__int128)by;
-    if (right == -1) continue;
     // It rounds toward zero, so the rest has the sign of the number.
     __int128 signed_result = __divti3(left, right), signed_rest = __modti3(left, right);
     CHECK((wide)signed_result * by + (wide)signed_rest == of && size(signed_rest) < size(right));
@@ -154,7 +153,7 @@ static bool is_nearest(uint64_t digits, int more, wide it) {
 }
 
 static void floats(void) {
-  for (int at = 0; at < 200000; at += 1) {
+  for (int at = 0; at < 20000000; at += 1) {
     // With the lowest bit of a float's digits at least 2 above that of the number, and the highest too low to be infinite.
     wide it = some() >> 1 | (wide)1 << 60;
     uint64_t bits;

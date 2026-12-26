@@ -1605,7 +1605,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if words.is_only_interpreted() {
                 return Ok(interpreted);
             }
-            let tested = tester::run(&words, &caches()?)?;
+            let tested = tester::run(&words, &caches()?, limits)?;
             Ok(if interpreted == ExitCode::SUCCESS {
                 tested
             } else {

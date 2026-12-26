@@ -322,7 +322,7 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 
 - **Types**: integers, floats, `bool`, pointers, structs, arrays, vectors, enums with their niches, closures and `dyn`.
 - **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics, and [`Mutex`](rattle/boundary/src/main.rt) with or without a level.
-- **Vectors**: [`simd.rs`](mir2rs/src/simd.rs) has instructions for SSE2, AVX2, NEON and wasm32's `simd128`, as the compiler's `target-feature`s say, and a loop over the lanes for everything else. A crate can also [pick AVX2 and FMA as it runs](#avx2-and-fma-in-a-build-for-any-x86-64). `--cfg mir2rs_scalar` leaves only the loops. It refuses gathers, masked loads and stores, a lane at an index that varies, swizzles within blocks, and SHA-256.
+- **Vectors**: [`simd.rs`](mir2rs-rt/src/simd.rs) has instructions for SSE2, AVX2, NEON and wasm32's `simd128`, as the compiler's `target-feature`s say, and a loop over the lanes for everything else. A crate can also [pick AVX2 and FMA as it runs](#avx2-and-fma-in-a-build-for-any-x86-64). `--cfg mir2rs_scalar` leaves only the loops. It refuses gathers, masked loads and stores, a lane at an index that varies, swizzles within blocks, and SHA-256.
 - **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work. Those that differ only in names [are written once](#size).
 - **Platforms**: little-endian ones with 64 bits, wasm32 and armv7. The compiler works out each layout, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` on 32-bit ones. Rust aligns a `u128` to 8 bytes on armv7 and Rattle to 16, so there we align it ourselves, and a function that takes a `&[u128]` doesn't compile.
 - **Futexes**: Rattle's locks sleep by Linux's own on x86-64, ARM64 and 32-bit ARM, where our tests ran. Elsewhere, and in Miri, 64 condition variables of `std` stand in for them, so a wake may reach threads that wait for another address.
@@ -544,7 +544,7 @@ Miri runs those with `miri` at the end of their line, and **all other targets ru
 - **Three contracts of [`native_udp`](rattle/native_udp/src/foreign.rt)**: the [C behind them](native/src/udp.c) needs Linux's `UDP_SEGMENT` and `UDP_GRO`.
 - **AddressSanitizer in [Go](#go)**, which has none there. Go's tests run without it. The Go of [a library of several crates](#a-library-of-several-crates) isn't tested there.
 - **A run that is killed as it unpacks a proof**: the test locks a FIFO, which macOS can't.
-- **How many threads a futex wakes**: only Linux's own say it. The tests there run on the condition variables that [stand in for them](mir2rs/src/rt.rs).
+- **How many threads a futex wakes**: only Linux's own say it. The tests there run on the condition variables that [stand in for them](mir2rs-rt/src/rt.rs).
 
 ### Rattle's own tests
 
@@ -4149,7 +4149,7 @@ Rattle's own compiler at `-O3`, which exists only for x86-64 and always uses AVX
 | `moq_track` | 67.7 M, 5.4–5.5 ms |
 
 - **On the two large crates it is a tie with `mir2rs`**, within about 3% on each host. Both are LLVM on the same MIR.
-- `h264_transform` takes 7% to 43% fewer cycles than `mir2rs` through C. LLVM's vector types took 290 lines in place of the 1,306 of [`simd.rs`](mir2rs/src/simd.rs). From Rust, `mir2rs` wins that back in two of four columns, by inlining.
+- `h264_transform` takes 7% to 43% fewer cycles than `mir2rs` through C. LLVM's vector types took 290 lines in place of the 1,306 of [`simd.rs`](mir2rs-rt/src/simd.rs). From Rust, `mir2rs` wins that back in two of four columns, by inlining.
 - **A call through C costs small functions more than any fact gains**: with `mir2rs` on both sides, `varint` takes 28% to 45% longer through C than from Rust, by the least times above.
 - **Rattle's own compiler makes faster code than `mir2llvm` for the same processors on five of six**, by 8% to 39% of the cycles, and slower on `wire_simd`. On `moq_wire` it runs 29% fewer instructions. Its allocator is a part of that: `mimalloc` in place of glibc's took 7% off the instructions of `mir2rs`.
 

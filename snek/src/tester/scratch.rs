@@ -7,13 +7,16 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 
 pub struct Scratch {
     pub folder: PathBuf,
+    root: PathBuf,
     /// Its lock says that it is ours until we end.
     _lock: File,
     /// What holds the jobs of all our Cargos.
     _jobs: File,
+    active: Mutex<std::collections::BTreeSet<String>>,
 }
 
 impl Scratch {
@@ -47,9 +50,53 @@ impl Scratch {
         jobs.write_all(&vec![b'+'; cpus])?;
         Ok(Scratch {
             folder,
+            root: root.to_owned(),
             _lock: lock,
             _jobs: jobs,
+            active: Mutex::default(),
         })
+    }
+
+    /// Opens the persistent Cargo target directory for this target. The lock makes targets that
+    /// share a compilation directory wait for the current Cargo process to finish.
+    pub fn target(&self, name: &str) -> Result<CargoDir> {
+        let parent = self.root.join(".tmp/targets/crates");
+        fs::create_dir_all(&parent)?;
+        let folder = parent.join(name);
+        fs::create_dir_all(&folder)?;
+        let lock_path = parent.join(format!("{name}.lock"));
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(lock_path)?;
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let same_process = active.contains(name);
+        if same_process {
+            drop(active);
+            lock.lock()?;
+            Ok(CargoDir {
+                folder,
+                _lock: Some(lock),
+            })
+        } else if lock.try_lock().is_ok() {
+            active.insert(name.to_owned());
+            Ok(CargoDir {
+                folder,
+                _lock: Some(lock),
+            })
+        } else {
+            drop(active);
+            let folder = tempfile::tempdir_in(&self.folder)?.keep();
+            Ok(CargoDir {
+                folder,
+                _lock: None,
+            })
+        }
     }
 
     /// Has whatever gets these variables use it.
@@ -61,6 +108,11 @@ impl Scratch {
         // mbx would stop looking for a crate in its cache that keeps changing.
         environment.insert("MBX_LEARNED_INCREMENTAL".into(), "false".into());
     }
+}
+
+pub struct CargoDir {
+    pub folder: PathBuf,
+    _lock: Option<File>,
 }
 
 impl Drop for Scratch {

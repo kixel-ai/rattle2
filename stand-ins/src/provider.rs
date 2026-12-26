@@ -28,6 +28,11 @@ pub trait Session: Send {
     fn params(&self) -> Option<Vec<u8>>;
     /// Whether the last 16 bytes of a Retry are its tag.
     fn is_retry(&self, dst_cid: &[u8], packet: &[u8]) -> bool;
+    /// Whether the keys of each suite that it may negotiate take the path into the nonce, as RFC 10069, section 2.4, says. Packets of two
+    /// paths have the same numbers, so one whose keys ignore the path would use nonces twice, and is refused several paths.
+    fn multipath(&self) -> bool {
+        false
+    }
     /// Both sides know that the handshake is complete.
     fn confirmed(&mut self) {}
 }
@@ -39,7 +44,7 @@ pub trait HeaderKey: Send + Sync {
     fn mask(&self, number_at: usize, packet: &mut [u8], hides: bool);
 }
 
-/// Seals or opens packets.
+/// Seals or opens packets. The path is 0 unless [`Session::multipath`] says that the keys take it into the nonce.
 pub trait PacketKey: Send + Sync {
     fn tag_len(&self) -> u8;
     /// Encrypts what is between the header and the tag, and writes the tag at the end.
@@ -222,6 +227,10 @@ pub fn params(tls: u64) -> Option<Vec<u8>> {
 
 pub fn is_retry(tls: u64, dst_cid: &[u8], packet: &[u8]) -> bool {
     session(tls, |it| it.is_retry(dst_cid, packet)).unwrap_or(false)
+}
+
+pub fn multipath(tls: u64) -> bool {
+    session(tls, |it| it.multipath()).unwrap_or(false)
 }
 
 pub fn confirmed(tls: u64) {

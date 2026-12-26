@@ -13,6 +13,7 @@
 
 mod affected;
 mod c;
+mod chains;
 mod cores;
 mod drive;
 mod external;
@@ -30,6 +31,7 @@ mod repo;
 mod report;
 mod rs;
 mod sandbox;
+mod seen;
 mod store;
 #[cfg(test)]
 mod test;
@@ -39,15 +41,17 @@ mod upstream;
 mod wide;
 
 use anyhow::{Context, Result, bail, ensure};
+use chains::{Chain, Crates, Folders};
 use clap::builder::NonEmptyStringValueParser;
 use clap::{Args, Parser, Subcommand};
 use external::Externals;
 use mir::{Mirs, Named, Releases};
 use older::Older;
 use rattle_ir::pkg::{self, Package};
-use repo::Repo;
+use repo::{Reader, Repo};
 use report::{Failure, Line, Note, Outcome};
 use sandbox::Sandbox;
+use seen::Seen;
 use serde::Serialize;
 use snek::cases::{self, Case};
 use snek::explain::{self, Record, Was};
@@ -68,7 +72,8 @@ use store::{Limits, Store};
 /// Checks and proves crates of Rattle.
 ///
 /// A CRATE is the name of one with a snek.toml in rattle/, which brings the crates that it uses. Or it is a folder with a `/`
-/// in it: then each can use those before it, and the last is what they are for. One folder with a snek.toml brings its own.
+/// in it. Folders that all have a snek.toml each bring their own crates too. If one has none, or if the command is only about the
+/// last crate, as `prove --tests` is, then each can use those before it, and the last is what they are for.
 ///
 /// `proven` is only ever Rattle's proof of its own MIR, never a trial, a translation or a benchmark. Exits with 0 if all that
 /// was asked for holds, with 1 if not, and with 2 if it can't tell.
@@ -343,6 +348,15 @@ enum Cache {
         #[arg(long)]
         json: bool,
     },
+    /// Read all that the cache has, and fail if some of it isn't what a step wrote
+    ///
+    /// `status` believes that a file which nothing wrote to since a run read it is still whole, and this doesn't. What is damaged
+    /// proves nothing: the next run that needs it makes it again.
+    Verify {
+        /// Print everything as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Args)]
@@ -352,13 +366,6 @@ struct Chosen {
     /// Print everything as JSON
     #[arg(long)]
     json: bool,
-}
-
-/// Crates that are proved together, the last one with those before it.
-struct Chain {
-    /// The folder in rattle/ of the last, if it is a program that we translate.
-    program: Option<String>,
-    folders: Vec<PathBuf>,
 }
 
 /// What to do with the MIR and the answers of the programs that we translate.
@@ -388,6 +395,8 @@ struct Host {
     mirs: Mirs,
     lines: Mirs,
     store: Store,
+    /// The hashes of this checkout's files, for looks.
+    seen: Seen,
     sandbox: Sandbox,
     toolchain: Toolchain,
     logic: Logic,
@@ -401,6 +410,11 @@ impl Host {
 
     /// The same for this checkout, or for a commit's files.
     fn at(repo: Repo) -> Result<Self> {
+        Host::with(repo, Policy::Reuse)
+    }
+
+    /// The same for steps with this policy. With `OnlyLook`, none can run.
+    fn with(repo: Repo, policy: Policy) -> Result<Self> {
         ensure!(
             cfg!(all(target_os = "linux", target_arch = "x86_64")),
             "Rattle runs only on x86-64 Linux, so nothing can be proven here"
@@ -415,7 +429,11 @@ impl Host {
         let (manifest, externals) = external::resolve(manifest, &caches.join("snek"), &[])?;
         let store = Store::open(&caches.join("snek"), SystemTime::now())?;
         let sandbox = Sandbox::new(&repo.root, &caches, &pins, &store)?;
-        let compiler = hash(&pins.stdlib.join("rattle"))?;
+        let (seen, compiler) = (repo.seen(), pins.stdlib.join("rattle"));
+        let compiler = match policy {
+            Policy::OnlyLook => repo::looked(&compiler, &seen)?,
+            _ => hash(&compiler)?,
+        };
         ensure!(
             compiler == pins.compiler,
             "the compiler in {} isn't the pinned one",
@@ -437,24 +455,23 @@ impl Host {
             out: repo.root.join(".tmp/proofs"),
             repo,
             store,
+            seen,
             sandbox,
             toolchain,
         })
     }
 
+    fn crates(&self) -> Crates<'_> {
+        Crates {
+            repo: &self.repo,
+            manifest: &self.manifest,
+            externals: &self.externals,
+        }
+    }
+
     /// This folder in rattle/, after those that it uses.
     fn chain(&self, folder: &str) -> Result<Chain> {
-        let chain = self.manifest.chain(folder);
-        let chain = chain.with_context(|| format!("rattle/{folder} has no snek.toml"))?;
-        let ours = self.repo.root.join("rattle");
-        let place = |it: &String| match self.externals.place(it) {
-            Some(place) => place.to_owned(),
-            None => ours.join(it),
-        };
-        Ok(Chain {
-            program: self.manifest.kept_in(folder).map(|_| folder.to_owned()),
-            folders: chain.iter().map(place).collect(),
-        })
+        self.crates().chain(folder)
     }
 
     /// Each crate that there is.
@@ -464,16 +481,21 @@ impl Host {
 
     /// The folder in rattle/ of the last of these crates, with its foreign code, if its `snek.toml` has any.
     fn declared<'a>(&'a self, chain: &'a Chain) -> Option<(&'a str, &'a snek::manifest::Foreign)> {
-        let folder = self.ours(chain.folders.last()?)?;
+        let folder = self.crates().ours(chain.folders.last()?)?;
         Some((folder, self.manifest.foreign(folder)?))
     }
 
     /// How to prove these crates, which is with that foreign code, and what of that isn't there.
-    fn proving(&self, chain: &Chain, executable: Option<Level>) -> Result<(Mode, Vec<String>)> {
+    fn proving(
+        &self,
+        chain: &Chain,
+        executable: Option<Level>,
+        reader: Reader<'_>,
+    ) -> Result<(Mode, Vec<String>)> {
         let Some((folder, it)) = self.declared(chain) else {
             return Ok((Mode::Prove { executable }, Vec::new()));
         };
-        let (foreign, missing) = self.repo.foreign(folder, it, &self.store)?;
+        let (foreign, missing) = self.repo.foreign(folder, it, &self.store, reader)?;
         Ok((Mode::Linked(foreign), missing))
     }
 
@@ -545,59 +567,9 @@ impl Host {
         Ok(false)
     }
 
-    /// Finds the crates that these words name.
-    fn chains(&self, words: &[String]) -> Result<Vec<Chain>> {
-        if !words.iter().any(|it| it.contains('/')) {
-            let chain = |it: &String| self.chain(self.manifest.folder(it)?);
-            return words.iter().map(chain).collect();
-        }
-        let folders = words.iter().map(|it| {
-            ensure!(
-                it.contains('/'),
-                "`{it}` is a name and others are folders, so write ./{it} if it is one too"
-            );
-            fs::canonicalize(it).with_context(|| format!("no folder {it}"))
-        });
-        let folders: Vec<PathBuf> = folders.collect::<Result<_>>()?;
-        if let [one] = &folders[..]
-            && let Some(folder) = self.ours(one)
-        {
-            return Ok([self.chain(folder)?].into());
-        }
-        Ok([Chain {
-            program: None,
-            folders,
-        }]
-        .into())
-    }
-
-    /// The folder in rattle/ of a crate that has a manifest, or what stands for that.
-    fn ours<'a>(&'a self, folder: &'a Path) -> Option<&'a str> {
-        if let Some(it) = self.externals.at(folder) {
-            return Some(it);
-        }
-        let inside = folder.strip_prefix(self.repo.root.join("rattle")).ok()?;
-        inside.to_str().filter(|it| self.manifest.has(it))
-    }
-
+    /// Reads a chain for steps that may run.
     fn read(&self, chain: &Chain, known: &mut BTreeMap<PathBuf, Crate>) -> Result<Vec<Crate>> {
-        let mut read: Vec<Crate> = Vec::new();
-        for (index, folder) in chain.folders.iter().enumerate() {
-            if !known.contains_key(folder) {
-                let read = match self.externals.at(folder) {
-                    Some(it) => self.externals.read(it, &self.store)?,
-                    None => self.repo.read(folder, &self.store)?,
-                };
-                known.insert(folder.clone(), read);
-            }
-            let mut it = known.get(folder).cloned().context("it was just read")?;
-            let before: Vec<_> = read.iter().map(|it| it.name().to_owned()).collect();
-            let is_last = index.saturating_add(1) == chain.folders.len();
-            let used = self.ours(folder).filter(|_| !is_last);
-            it.below = self.manifest.seen(used, before);
-            read.push(it);
-        }
-        Ok(read)
+        self.crates().read(chain, known, Reader::Run(&self.store))
     }
 
     /// Plans this for each crate that has a record of it, or for all if it is about proofs, without running it.
@@ -613,12 +585,13 @@ impl Host {
         let chains = if chosen.is_empty() {
             self.all()?
         } else {
-            self.chains(chosen)?
+            self.crates().chains(chosen, Folders::Each)?
         };
-        let (mut known, mut plan, mut wanted) = (BTreeMap::new(), Plan::new(), Vec::new());
-        let mut folders = BTreeMap::new();
+        let (mut plan, mut wanted) = (Plan::new(), Vec::new());
+        let (mut folders, reader) = (BTreeMap::new(), Reader::Look(&self.seen));
+        let mut known = self.crates().read_all(&chains, reader)?;
         for chain in &chains {
-            let crates = self.read(chain, &mut known)?;
+            let crates = self.crates().read(chain, &mut known, reader)?;
             let Some(last) = crates.last() else { continue };
             folders.extend(
                 crates
@@ -626,23 +599,21 @@ impl Host {
                     .map(|it| (it.name().to_owned(), it.folder.clone())),
             );
             for target in &targets {
-                let record = self.repo.record(&last.folder, *target)?;
-                let only = record.as_ref().map(|it| it.only.clone());
                 let mode = match target {
-                    Target::Mir => self.proving(chain, None)?.0,
+                    Target::Mir => self.proving(chain, None, reader)?.0,
                     Target::Linux if last.files.contains_key("src/lib.rt") => Mode::Tests,
-                    Target::Trial => match only {
-                        Some(only) => Mode::Trial { only },
+                    Target::Trial => match self.repo.record(&last.folder, *target)? {
+                        Some(record) => Mode::Trial { only: record.only },
                         None => continue,
                     },
                     _ => continue,
                 };
                 plan.add(&crates, &mode, &self.logic, &self.tools, None)?;
-                wanted.push((last.folder.clone(), *target, record, plan.newest()));
+                wanted.push((last.folder.clone(), *target, plan.newest()));
             }
         }
-        let mut session =
-            Session::new(&plan, self.toolchain.clone(), Policy::OnlyLook, drive::JOBS);
+        let toolchain = self.toolchain.clone();
+        let mut session = Session::new(&plan, toolchain, Policy::OnlyLook, drive::JOBS);
         drive::run(
             &mut session,
             &self.repo,
@@ -650,10 +621,19 @@ impl Host {
             &self.sandbox,
             &folders,
         );
+        // Without it, the next look reads those files again.
+        let _ = self.seen.save(|_| true);
         let mut lines = Vec::new();
-        for (folder, target, record, aim) in wanted {
+        for (folder, target, aim) in wanted {
             let aim = plan.aims().get(aim).context("every plan has an aim")?;
-            let standing = self.named(&folder, ledger::standing(&session, aim, record.as_ref()))?;
+            let mut standing = ledger::standing(&session, aim, None);
+            // What the last run showed says nothing more of one that holds, and takes a while to read.
+            if !standing.is_good()
+                && let Some(record) = self.repo.record(&folder, target)?
+            {
+                standing = ledger::standing(&session, aim, Some(&record));
+            }
+            let standing = self.named(&folder, standing)?;
             // Nobody tested most crates.
             if standing != Standing::Unknown || target == Target::Mir {
                 lines.push(Line {
@@ -719,7 +699,8 @@ impl Host {
             }
             let own = match mode {
                 Mode::Prove { executable } => {
-                    let (own, missing) = self.proving(chain, *executable)?;
+                    let (own, missing) =
+                        self.proving(chain, *executable, Reader::Run(&self.store))?;
                     let named = crates.last().map_or("", |it| &it.folder);
                     ensure!(
                         missing.is_empty(),
@@ -741,7 +722,8 @@ impl Host {
             }
         }
 
-        let mut session = Session::new(&plan, self.toolchain.clone(), policy, drive::JOBS);
+        let toolchain = self.toolchain.clone();
+        let mut session = Session::weighted(&plan, toolchain, policy, drive::BUDGET, drive::weight);
         let printed = drive::run(
             &mut session,
             &self.repo,
@@ -1277,7 +1259,7 @@ fn interpret(words: &tester::Words, limits: Limits) -> Result<ExitCode> {
     } else {
         words.crates.clone()
     };
-    let chains = host.chains(&names)?;
+    let chains = host.crates().chains(&names, Folders::Each)?;
     for (name, chain) in names.iter().zip(&chains) {
         ensure!(
             chain.program.is_some(),
@@ -1314,7 +1296,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 };
                 host.all()?.into_iter().filter(|it| !proven(it)).collect()
             } else {
-                host.chains(&chosen.crates)?
+                host.crates().chains(&chosen.crates, Folders::Each)?
             };
             let mut ran = host.run(&chains, &Mode::Trial { only }, Policy::Reuse, Answers::Skip);
             if let Ok((outcome, _)) = &mut ran {
@@ -1378,7 +1360,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 let chains = folders.iter().map(|it| host.chain(it));
                 chains.collect::<Result<_>>()?
             } else {
-                let chains = host.chains(&chosen.crates)?;
+                // Every other mode is about the last crate alone.
+                let folders = match mode {
+                    Mode::Prove { executable: None } => Folders::Each,
+                    _ => Folders::Chain,
+                };
+                let chains = host.crates().chains(&chosen.crates, folders)?;
                 ensure!(
                     answers == Answers::Skip || chains.iter().all(|it| it.program.is_some()),
                     "--write and --check need programs that we translate, and one of these has no {} in its snek.toml",
@@ -1405,7 +1392,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Task::Lookup(it) => lookup::run(&it),
         Task::Status { chosen, target } => {
-            let host = Host::open()?;
+            let host = Host::with(Repo::find()?, Policy::OnlyLook)?;
             let (lines, folders) = host.standings(&chosen.crates, target)?;
             let text = if chosen.json {
                 json(&lines)?
@@ -1439,6 +1426,19 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 );
             }
             Ok(ExitCode::SUCCESS)
+        }
+        Task::Cache(Cache::Verify { json: is_json }) => {
+            let done = Store::open(&cache()?, SystemTime::now())?.verify()?;
+            if is_json {
+                println!("{}", json(&done)?);
+            } else {
+                for it in &done.damaged {
+                    println!("damaged {it}");
+                }
+                let files = done.objects.saturating_add(done.copies);
+                println!("read {} steps and {files} files", done.entries);
+            }
+            Ok(ExitCode::from(u8::from(!done.damaged.is_empty())))
         }
         Task::Explain { chosen, target } => {
             let repo = Repo::find()?;
@@ -1603,7 +1603,7 @@ fn mir_of(repo: &Repo, manifest: &Manifest, name: &str) -> Result<Vec<u8>> {
     let folder = repo.root.join("rattle").join(manifest.folder(name)?);
     let bytes = Mirs::new(&cache()?, mir::Kind::Mir).read(mir::committed(&folder)?);
     bytes.with_context(|| {
-        format!("this host lacks the MIR of {name}, which `just fetch {name}` gets")
+        format!("this host lacks the MIR of {name}, which `snek fetch {name}` gets")
     })
 }
 

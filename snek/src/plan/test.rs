@@ -534,6 +534,52 @@ fn only_a_count_outlives_its_run() {
     }
 }
 
+/// A library that is below many is planned once. The plan is the same as if it were planned for each, also when a crate of the same
+/// name has other files, uses others or is only tried.
+#[test]
+fn what_was_planned_before_is_planned_the_same() {
+    let mut other = library("b");
+    other.files.insert("src/lib.rt".to_owned(), file("other"));
+    let mut foreign = library("a");
+    foreign.is_foreign = true;
+    let trial = Mode::Trial { only: Vec::new() };
+    let chains = [
+        (vec![library("a"), library("b")], &PROVE),
+        (vec![library("b")], &trial),
+        (vec![library("a"), library("b"), program("c")], &PROVE),
+        (vec![library("b"), library("d")], &PROVE),
+        (vec![library("a"), other, library("d")], &PROVE),
+        (vec![library("a"), library("b")], &Mode::Tests),
+        (vec![foreign, library("b"), program("c")], &PROVE),
+        (vec![library("a"), library("b"), library("d")], &trial),
+        (vec![library("a"), library("b")], &PROVE),
+    ];
+    let (mut kept, mut afresh) = (Plan::new(), Plan::new());
+    for (crates, mode) in chains {
+        for plan in [&mut kept, &mut afresh] {
+            let crates = stacked(&crates);
+            plan.add(&crates, mode, &logic(), &tools(), None).unwrap();
+        }
+        afresh.libraries.clear();
+        assert_eq!(kept.steps, afresh.steps);
+        assert_eq!(kept.exports, afresh.exports);
+        assert_eq!(kept.newest, afresh.newest);
+        let aims = |plan: &Plan| -> Vec<_> {
+            let aims = plan.aims.iter();
+            aims.map(|it| (it.folder.clone(), it.claim.clone(), it.needs.clone()))
+                .collect()
+        };
+        assert_eq!(aims(&kept), aims(&afresh));
+    }
+    // With another logic they are other steps.
+    let mut less = logic();
+    less.crates.pop();
+    let before = kept.steps.len();
+    kept.add(&[library("a")], &PROVE, &less, &tools(), None)
+        .unwrap();
+    assert!(kept.steps.len() > before);
+}
+
 /// So the names for a missed `--only` cost nothing where a proof was, and wait for none where there was none.
 #[test]
 fn bodies_alone_are_those_of_a_proof() {

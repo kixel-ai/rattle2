@@ -1,4 +1,4 @@
-// Lends bytes past 2 GiB, more than a memory can grow to, and past 4 GiB.
+// Lends bytes past 2 GiB, more than a memory can grow to, and past 4 GiB, and keeps some for the host.
 //
 //     run.mjs lender.mjs
 
@@ -47,6 +47,22 @@ export async function main() {
 		// One byte past the last multiple of 16, and one whose end is past 32 bits.
 		const failed = [17, 64].map((count) => failure(() => lender.lend(new Uint8Array(count))));
 		found.past = { failed, next: lender.next, pages: memory.buffer.byteLength / PAGE };
+	}
+	{
+		const memory = new WebAssembly.Memory({ initial: 1 });
+		const lender = new Lender({ memory, heap: { value: 1024 } });
+		const region = lender.reserve(100);
+		region.bytes.set([1, 2, 3], 97);
+		const late = failure(() => (lender.lend(Uint8Array.of(9)), lender.reserve(1)));
+		lender.end();
+		// This grows the memory, which takes the region's first view away, and nothing lent is in the region.
+		const before = region.bytes;
+		const at = [region.at, lender.lend(new Uint8Array(PAGE).fill(7))];
+		found.reserved = { at, late, gone: before.length, length: region.bytes.length, read: Array.from(region.bytes.subarray(96)) };
+		lender.end();
+		const other = lender.reserve(PAGE);
+		other.bytes.fill(8);
+		found.reserved.other = [other.at, ...region.bytes.subarray(99), lender.lend(Uint8Array.of(5))];
 	}
 	return found;
 }

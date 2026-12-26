@@ -10,7 +10,7 @@ from Rattle.kuic_fields.types use id-PathId, stream-Side
 from Rattle.kio.types use clock-Instant
 from Rattle.kuic_keys.specs use Keys, NoneNew, sent as sealed
 from Rattle.kuic_loss.specs {𝓁} use Armed, Timed
-from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_loss.types use timer-Context, timer-Role
 from Rattle.kuic_packet.specs.Nonces use next
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_packets_in.specs.Lemmas.Still {𝓁} use comes_rests
@@ -32,7 +32,7 @@ from Rattle.kuic_spaces.specs.Spaces use SameNumbers, SameSent, came, next_of, n
 from Rattle.kuic_spaces.types use numbers-NumberSpace, spaces-Spaces
 from Rattle.kuic_timing.specs use rank
 from Rattle.kuic_timing.types use state-Phase
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], inl, inr, leb, refl, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], inl, inr, leb, refl, ◌||◌, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, ◌∷◌
 from std.Path use ap, subst, sym, ◌∙◌
 
 -- ---- What the keys sealed
@@ -158,6 +158,10 @@ pub counted_keeps : (old new : flight-Outstanding) (before after : spaces-Spaces
 unfolding Stays
 counted_keeps old new before after counted (left, _, same) = leaves_counted old new before after counted left (numbers_upcoming before after same)
 
+pub stays_numbers : (old new : flight-Outstanding) (before after : spaces-Spaces) → Stays old new before after → SameNumbers before after
+unfolding Stays
+stays_numbers old new before after (_, _, same) = same
+
 pub counted_drains : (old new : flight-Outstanding) (before after : spaces-Spaces) → Counted old before → Drains old new → SameNumbers before after → Counted new after
 unfolding Drains Left
 counted_drains old new before after counted drains same = leaves_counted old new before after counted drains.1 (numbers_upcoming before after same)
@@ -234,35 +238,35 @@ mod _ {C O : Type 0} where
 
   -- ---- All that `transmit` asks for
 
-  pub good : (now : clock-Instant) (id : id-PathId) (side : stream-Side) (phase : state-Phase Unit) (confirmed : Bool) (highest : SpaceId) (path : path-Path C) (keys : Keys O)
-      → Timed path → Watched phase confirmed path → Fresh id.field-0 keys path.spaces → Counted path.tracked path.spaces
-      → Good (context now id side phase confirmed highest) (state path keys None)
+  pub good : (now : clock-Instant) (id : id-PathId) (left : Bool) (side : stream-Side) (phase : state-Phase Unit) (confirmed : Bool) (highest : SpaceId) (role : timer-Role) (path : path-Path C) (keys : Keys O)
+      → Timed path → Watched phase confirmed left path → Fresh id.field-0 keys path.spaces → Counted path.tracked path.spaces
+      → Good (context now id left side phase confirmed highest role) (state path keys None)
   unfolding Good Fresh
-  good now id side phase confirmed highest path keys timed watched fresh counted =
-      (timed, watches_arms (leb 2 (rank phase)) confirmed _ _ _ _ path.tracked (context now id side phase confirmed highest) watched refl refl, fresh, tt,
+  good now id left side phase confirmed highest role path keys timed watched fresh counted =
+      (timed, watches_arms (leb 2 (rank phase) || left) confirmed _ _ _ _ path.tracked (context now id left side phase confirmed highest role) watched refl refl, fresh, tt,
        counted_under path.tracked path.spaces counted)
 
   -- What it leaves is so again.
-  pub good_left : (now : clock-Instant) (id : id-PathId) (side : stream-Side) (phase : state-Phase Unit) (confirmed : Bool) (highest : SpaceId) (old new : path-Path C) (keys keys_ : Keys O)
-      → Timed old → Watched phase confirmed old → Fresh id.field-0 keys old.spaces → Counted old.tracked old.spaces
-      → Moves (context now id side phase confirmed highest) (state old keys None) (state new keys_ None)
-      → Timed new × Watched phase confirmed new × Fresh id.field-0 keys_ new.spaces × Counted new.tracked new.spaces
+  pub good_left : (now : clock-Instant) (id : id-PathId) (left : Bool) (side : stream-Side) (phase : state-Phase Unit) (confirmed : Bool) (highest : SpaceId) (role : timer-Role) (old new : path-Path C) (keys keys_ : Keys O)
+      → Timed old → Watched phase confirmed left old → Fresh id.field-0 keys old.spaces → Counted old.tracked old.spaces
+      → Moves (context now id left side phase confirmed highest role) (state old keys None) (state new keys_ None)
+      → Timed new × Watched phase confirmed left new × Fresh id.field-0 keys_ new.spaces × Counted new.tracked new.spaces
   unfolding Good Fresh Moves
-  good_left now id side phase confirmed highest old new keys keys_ timed watched fresh counted moves =
-      let (timed_, armed, fresh_, _, _) = moves.0 (good now id side phase confirmed highest old keys timed watched fresh counted) in
-      (timed_, arms_watches (leb 2 (rank phase)) confirmed _ _ _ _ new.tracked (context now id side phase confirmed highest) armed refl refl, fresh_,
-       counted_moves (context now id side phase confirmed highest) old new keys keys_ counted moves)
+  good_left now id left side phase confirmed highest role old new keys keys_ timed watched fresh counted moves =
+      let (timed_, armed, fresh_, _, _) = moves.0 (good now id left side phase confirmed highest role old keys timed watched fresh counted) in
+      (timed_, arms_watches (leb 2 (rank phase) || left) confirmed _ _ _ _ new.tracked (context now id left side phase confirmed highest role) armed refl refl, fresh_,
+       counted_moves (context now id left side phase confirmed highest role) old new keys keys_ counted moves)
 
 -- A packet of the peer's came, whatever became of it.
 pub comes_left : {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (reading : open-Reading) (arrived : datagram-Arrived)
-    (id : ℕ) (phase : state-Phase Unit) (confirmed : Bool) (old new : Opened C O) (datagram : datagram-Sealed) (step : open-Step)
+    (id : ℕ) (phase : state-Phase Unit) (confirmed left : Bool) (old new : Opened C O) (datagram : datagram-Sealed) (step : open-Step)
     → Comes opens reading arrived old new datagram step → NoneNew old.keys new.keys
-    → Timed old.path → Watched phase confirmed old.path → Fresh id old.keys old.path.spaces → Counted old.path.tracked old.path.spaces
-    → Timed new.path × Watched phase confirmed new.path × Fresh id new.keys new.path.spaces × Counted new.path.tracked new.path.spaces
-comes_left opens reading arrived id phase confirmed old new datagram step comes none timed watched fresh counted =
+    → Timed old.path → Watched phase confirmed left old.path → Fresh id old.keys old.path.spaces → Counted old.path.tracked old.path.spaces
+    → Timed new.path × Watched phase confirmed left new.path × Fresh id new.keys new.path.spaces × Counted new.path.tracked new.path.spaces
+comes_left opens reading arrived id phase confirmed left old new datagram step comes none timed watched fresh counted =
     let (rest, dates, sends) = comes_rests opens reading arrived old new datagram step comes in
     let fresh_ = fresh_sent id new.keys old.path.spaces new.path.spaces (fresh_keys id old.keys new.keys old.path.spaces fresh none) sends in
     let counted_ = counted_sent old.path.tracked old.path.spaces new.path.spaces counted sends in
     let timed_ = dated_same old.path.tracked old.path.spaces new.path.spaces timed dates in
-    (subst Timed (sym rest) timed_, subst (Watched phase confirmed) (sym rest) watched, fresh_,
+    (subst Timed (sym rest) timed_, subst (Watched phase confirmed left) (sym rest) watched, fresh_,
      subst (λ path. Counted path.tracked new.path.spaces) (sym rest) counted_)

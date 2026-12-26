@@ -6,7 +6,7 @@ use kuic_fields::ConnectionId;
 use kuic_frame::Ack;
 use kuic_numbers::PacketNumberFilter;
 use kuic_packet::SpaceId;
-use kuic_resend::{Retransmits, Streams};
+use kuic_resend::{PathFrames, Retransmits, Streams};
 use kuic_sent::{Outstanding, SentPacket};
 use kuic_spaces::numbers::{NumberSpace, Probe, resend_in_flight};
 use kuic_spaces::{LostPacket, Spaces};
@@ -17,7 +17,8 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use crate::address::{PathData, Report};
-use crate::responses::{PathResponses};
+use crate::responses::PathResponses;
+use crate::several::Several;
 
 ghost { from Rattle.kuic_packet.types use SpaceId as Space };
 ghost { from Rattle.kuic_timing.types use timer-PathTimer as Timer };
@@ -84,6 +85,8 @@ pub struct Path<C> {
     /// The numbers of the last probes with only a PING, the oldest first.
     probes: VecDeque<u64>,
     pub counters: PathCounters,
+    /// What only a path of a connection with several has.
+    pub several: Option<Box<Several>>,
 }
 
 impl<C: Controller> Path<C> {
@@ -110,6 +113,7 @@ impl<C: Controller> Path<C> {
             congestion_wait: None,
             probes: VecDeque::new(),
             counters: PathCounters::ZERO,
+            several: None,
         }
     }
 
@@ -337,6 +341,10 @@ impl<C: Controller> Path<C> {
             return false;
         }
         let left = self.replace(now, data, local);
+        // What it left unacknowledged went to the address before.
+        if let Some(several) = self.several.as_deref_mut() {
+            several.count_from(None);
+        }
         if let Some(cid) = keep {
             self.prev = Some(Box::new(Previous { cid, data: left, local }));
         }
@@ -357,6 +365,59 @@ impl<C: Controller> Path<C> {
         self.data.challenge = None;
         self.timers.stop(PathTimer::PathValidation);
         Some((left.first_packet, before))
+    }
+
+    /// Finds the oldest packet that the peer has not answered, now that the path is back where it was: those below the largest that was
+    /// acknowledged wait for loss detection.
+    pub fn recount(&mut self)
+        ensures { self.new ≡ record self.old { several = self.new.several } }
+    {
+        let Some(several) = self.several.as_deref_mut() else { return };
+        let mut low = match self.spaces.data.largest_acked {
+            Some(it) => it.saturating_add(1),
+            None => 0,
+        };
+        let mut since = None;
+        if let Some(sent) = self.tracked.packets(SpaceId::Data) {
+            'packets: while let Some(number) = sent.next(low) {
+                if let Some(packet) = sent.get(number) {
+                    if packet.ack_eliciting {
+                        since = Some(packet.time_sent);
+                        break;
+                    }
+                }
+                let Some(next) = number.checked_add(1) else { break };
+                low = next;
+            }
+        }
+        several.count_from(since);
+    }
+
+    /// Takes the frames about paths of the packets that were lost or given up.
+    pub fn take_lost(&mut self) -> Vec<PathFrames>
+        ensures { self.new ≡ record self.old { several = self.new.several } }
+    {
+        let Some(several) = self.several.as_deref_mut() else { return Vec::new() };
+        match self.tracked.packets(SpaceId::Data) {
+            Some(tracked) => several.take_lost(tracked),
+            None => Vec::new(),
+        }
+    }
+
+    /// Whether an ACK is the first that shows that the peer validated the path.
+    pub fn is_response_heard(&mut self, ack: &Ack<'_>) -> bool
+        ensures { self.new ≡ record self.old { several = self.new.several } }
+    {
+        let Some(several) = self.several.as_deref_mut() else { return false };
+        let numbers = &self.spaces.data;
+        let mut oldest = numbers.sent.next();
+        if let Some(sent) = self.tracked.packets(SpaceId::Data) && let Some(first) = sent.next(0) {
+            oldest = oldest.min(first);
+        }
+        if let Some(first) = numbers.lost.first() {
+            oldest = oldest.min(first);
+        }
+        several.on_ack(ack, oldest)
     }
 
     /// Stays where it is, and forgets the address before.

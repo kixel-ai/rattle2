@@ -6,6 +6,7 @@ use crate::toys::{Draw, Mask, Opener, Seal, Session, Steady, check, fail, millis
 use kuic_fields::{ConnectionId, PathId, Side};
 use kuic_frame::Frame;
 use kuic_keys::Keyring;
+use kuic_loss::probe_timeout;
 use kuic_numbers::Arrivals;
 use kuic_packet::{FixedLength, Header, PacketNumber, SpaceId};
 use kuic_packets_in::{Arrived, Datagram, HandshakeFrame, Kept, Mark, Reader, Reading, Rules, Sealed, Step, Why, open};
@@ -144,7 +145,8 @@ impl Scene {
             token: TOKEN,
             reset_token: Some(&[0xee; 16]),
             phase_start: None,
-            frequency: &self.end.frequency,
+            multipath: false,
+            slowest: probe_timeout(&self.end.path, SpaceId::Data, &self.end.frequency),
         };
         let reader = Reader { session: &mut self.end.session, timers: &mut self.end.timers, kept: &mut self.kept };
         let step = open(&mut self.end.path, &mut self.end.ring, &reading, reader, arrived, sealed);
@@ -190,7 +192,7 @@ impl Scene {
         text.push('D');
         text.push_str(&packet.number().to_string());
         text.push('[');
-        let rules = Rules::new(context.side, &self.end.config);
+        let rules = Rules::new(context.side, &self.end.config, false);
         while let Some(frame) = packet.next(&rules, stats) {
             match frame {
                 Ok(Frame::PathChallenge(_)) => {
@@ -348,7 +350,7 @@ fn replay(scene: &mut Scene, text: &mut String) {
     let mut stats = FrameStats::ZERO;
     for early in scene.kept.take_early() {
         text.push(' ');
-        match early.read() {
+        match early.read(false) {
             Ok(packet) => scene.data(packet, &mut stats, text),
             Err(error) => fault(&error, text),
         }

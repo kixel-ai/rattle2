@@ -2,9 +2,10 @@
 //
 //     browser.mjs [SCRIPT ARGUMENT...]
 //
-// With a SCRIPT it runs only that, and prints what it gives. Otherwise each line of the input is `{ id, script, arguments }`, and that of the answer `{ id, said }`, in which `said` is `{ gave }` or
-// `{ failed }`. All paths are absolute. Each script has a worker of its own, so all run at once, and none sees what another one
-// left. They get each file from here, by its path, and TypeScript without its types.
+// With a SCRIPT it runs only that, and prints what it gives. `JS_FLAGS` then has flags for V8, whose own lines are printed first.
+// Otherwise each line of the input is `{ id, script, arguments }`, and that of the answer `{ id, said }`, in which `said` is
+// `{ gave }` or `{ failed }`. All paths are absolute. Each script has a worker of its own, so all run at once, and none sees what
+// another one left. They get each file from here, by its path, and TypeScript without its types.
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -93,6 +94,9 @@ const serve = async (request, response) => {
 		return;
 	}
 	goes();
+	// A page that no other can look into gets a clock of 5 µs, and not of 100. Its workers need the same.
+	response.setHeader("cross-origin-opener-policy", "same-origin");
+	response.setHeader("cross-origin-embedder-policy", "require-corp");
 	const path = decodeURIComponent(pathname.slice(key.length + 1));
 	const [, what, id] = path.split("/");
 	const give = (type, body) => response.setHeader("content-type", type).end(body);
@@ -136,7 +140,10 @@ await once(server, "listening");
 const profile = mkdtempSync(join(tmpdir(), "chromium-"));
 // It opens only the page above, and its own sandbox needs user namespaces, which not every host allows.
 const flags = ["--no-sandbox", "--disable-gpu", "--disable-background-networking", `--user-data-dir=${profile}`, "--remote-debugging-port=0"];
-const chromium = spawn("chromium-headless", [...flags, `http://127.0.0.1:${server.address().port}/${key}`], { stdio: ["ignore", "ignore", "pipe"] });
+const JS_FLAGS = only === undefined ? undefined : process.env.JS_FLAGS;
+if (JS_FLAGS !== undefined) flags.push(`--js-flags=${JS_FLAGS}`);
+const stdio = ["ignore", JS_FLAGS === undefined ? "ignore" : "inherit", "pipe"];
+const chromium = spawn("chromium-headless", [...flags, `http://127.0.0.1:${server.address().port}/${key}`], { stdio });
 chromium.stderr.on("data", (it) => (noise += it));
 chromium.on("error", (it) => fail(String(it)));
 chromium.on("exit", (code) => fail(`Chromium ended with ${code}`));

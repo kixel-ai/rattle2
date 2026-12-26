@@ -1,7 +1,8 @@
-//! A QUIC connection on one path, from its first datagram to its end (RFC 9000 to 9002).
+//! A QUIC connection, from its first datagram to its end (RFC 9000 to 9002), on one path or on several (RFC 10069).
 //!
 //! It follows `kuic::connection`. It does no IO: its caller gives it datagrams and the time, and asks what to send and when to call again.
-//! What decides which packets are sealed and which are the peer's is in [`kuic_core`], with its proof.
+//! What decides which packets are sealed and which are the peer's is in [`kuic_core`], with its proof, and what
+//! several paths need besides is in [`kuic_multipath`].
 //!
 //! - [`conn`] is the connection, and what it's made of.
 //! - [`hear`] is what a datagram does, packet by packet.
@@ -18,4 +19,5 @@ pub mod frames;
 pub mod hear;
 pub mod shake;
 
+pub use calls::Sent;
 pub use conn::{Connection, Event, Start, Stats};

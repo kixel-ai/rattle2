@@ -73,7 +73,9 @@ impl NewConnectionId {
     }
 
     /// The path that it is for, if this is a PATH_NEW_CONNECTION_ID.
-    pub fn path(&self) -> Option<VarInt> {
+    pub fn path(&self) -> Option<VarInt>
+        ensures { result ≡ self.now.path }
+    {
         self.path
     }
 

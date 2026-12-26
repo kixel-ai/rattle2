@@ -5,6 +5,7 @@ from Rattle.kuic_life.types use life-Life
 from Rattle.kuic_timing.specs use rank
 from Rattle.kuic_timing.types use state-Phase
 from RattleGenerated.Prelude use None, inl, refl, true, ◌≡◌, ◌≤◌, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌
 
 most : (it : state-Phase Unit) → rank it ≤ 4
 most (state-Phase.Handshake _) = omega
@@ -39,3 +40,8 @@ waits_refl it = (inl refl, λ is. is, λ _. inl refl)
 pub waits_then : (one two three : life-Life) → Waits one two → Waits two three → Waits one three
 unfolding Waits
 waits_then one two three first second = grind (first, second)
+
+-- When a peer counts as stale is no matter.
+pub waits_stale : (old new : life-Life) → new ≡ record old { stale = new.stale } → Waits old new
+unfolding Waits
+waits_stale old new same = (inl (ap (λ it. it.idle) same), (λ is. sym (ap (λ it. it.may_restart) same) ∙ is), λ _. inl (ap (λ it. it.state) same))

@@ -277,6 +277,23 @@ impl<H: HeaderKey, S: PacketKey + Drop, O: OpenKey + Drop> Phases<H, S, O> {
         Ok(Opened { number, payload_len, is_current, update_acked, is_update })
     }
 
+    /// Whether a packet opens, with the keys that [`Self::open`] would take. It stays in the key phase, so the packet can be opened again.
+    #[cold]
+    pub fn admits(&self, read: &Packet, packet: &mut [u8], number: u64, arrival: &Arrival) -> bool
+        requires { read.now.header_len ≤ length packet.old }
+        ensures { length packet.new ≡ length packet.old }
+        ensures opened {
+            result ≡ true
+              → specs.IsOpened (specs.tries O-OpenKey.opens arrival.now.path.field-0 number read.now.header_len packet.old) (specs.OfPhase self.now (phase_of read.now.header))
+        }
+    {
+        if read.header.key_phase() == self.phase {
+            self.level.opens().decrypt(arrival.path, number, packet, read.header_len).is_some()
+        } else {
+            self.open_other(packet, read.header_len, number, arrival).is_some()
+        }
+    }
+
     /// Opens a packet with other keys than those of now. Returns whether they were the next, and how many bytes there are.
     #[inline(never)]
     fn open_other(&self, packet: &mut [u8], header_len: usize, number: u64, arrival: &Arrival) -> Option<(bool, usize)>

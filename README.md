@@ -2424,8 +2424,8 @@ slab_Bytes *copy = slab_Bytes_clone(chunk, &status);
 | A C function calls the crate's only where its `requires` holds, stays in bounds and never overflows. It panics only if the crate may, as `boundary` does. Else it ends the process where C broke a rule that it can see, such as a null handle | **Proven** by Rattle, about the MIR of [each crate that `snek ffi` writes](rattle/slab_c). No contract says what a function gives back |
 | Who may use a value that has a handle, and how long a borrow stands | **Proven** [of the runtime](#who-may-use-a-handle), for any number of threads |
 | No function leaks what it takes, frees it twice or uses it after | **Checked by Rattle's compiler**, by types that are linear. No theorem states it. `unsafe` could get around it, so [a test](snek-ffi/tests/committed.rs) looks for it in all that `snek ffi` writes: no body has any |
-| Each of the 1,474 C functions of `boundary`, `moq_wire`, `slab` and [a small library written by hand](rattle/lent) does what Rattle's interpreter does, through LLVM | **Tested** by [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer in C and in the library: each call that the interpreter recorded. It fails if no test calls a function |
-| Each of the 1,626 C++ functions over them does too, and every value is freed once | **Tested** by the same calls [from C++](snek-ffi/examples/replay/cpp.rs), also with AddressSanitizer |
+| Each of the 1,468 C functions of `boundary`, `moq_wire`, `slab` and [a small library written by hand](rattle/lent) does what Rattle's interpreter does, through LLVM | **Tested** by [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer in C and in the library: each call that the interpreter recorded. It fails if no test calls a function |
+| Each of the 1,620 C++ functions over them does too, and every value is freed once | **Tested** by the same calls [from C++](snek-ffi/examples/replay/cpp.rs), also with AddressSanitizer |
 | A string, a list, a message and bytes go from one call into another with no copy | **Tested** in [C](snek-ffi/replay/handles.c), [C++](snek-ffi/replay/handles.cpp) and [Go](snek-ffi/go/uses_test.go), by counting copies and allocations |
 | A handle that moved, and a borrow whose value was changed, moved or freed since a function lent it, are refused, and not read | **Tested** there too, also from several threads |
 
@@ -4396,7 +4396,7 @@ opaque = ["cpython_raw::ModuleDef", "cpython_raw::Object", "cpython_raw::ThreadS
 host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "PyEval_RestoreThread", "PyEval_SaveThread", "PyModuleDef_Init", "Py_DecRef"]
 ```
 
-`host` has the names that only the process has which loads the library. Any other that is missing is an error, and so is one on the list that nothing calls. An extension that `snek ffi` writes lists all that any has, so only a missing one is refused there.
+`host` has the names that only the process has which loads the library. Any other that is missing is an error, and so is one on the list that nothing calls. For an extension (`snek c --python`), `host` has to have just the names in `[c.imports]`, and a test sees that each is called.
 
 | | How we know |
 |---|---|

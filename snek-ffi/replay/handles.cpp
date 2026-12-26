@@ -194,9 +194,9 @@ static void lends() {
 	const lent::Tally whole = lent::Tally::new_(std::move(page));
 	THROWS(lent::Scale_count(scale, page.as_ref()), SNEK_STATUS_MOVED);
 	CHECK(scale.count == 9);
-	const lent::String_ref text = lent::String::view("text").value();
-	const lent::String copied = text.clone();
-	CHECK(text == copied.as_ref() && std::hash<lent::String_ref>()(text) == std::hash<lent::String_ref>()(copied.as_ref()));
+	const boundary::String_ref text = boundary::String::view("text").value();
+	const boundary::String copied = text.clone();
+	CHECK(text == copied.as_ref() && std::hash<boundary::String_ref>()(text) == std::hash<boundary::String_ref>()(copied.as_ref()));
 
 	lent::Vec_Mark marks = lent::Vec_Mark::new_(1);
 	marks.push(lent::Mark_new(3)), marks.push(lent::Mark_new(4));

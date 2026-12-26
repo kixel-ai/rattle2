@@ -401,6 +401,12 @@ impl Extension {
                 "nothing has {it}, which {path} is: `host` doesn't say that CPython does"
             ));
         }
+        if let Some(it) = host
+            .iter()
+            .find(|it| !binding.imports.values().any(|own| own == *it))
+        {
+            return Err(format!("`host` has {it}, which no import is"));
+        }
         let name = &self.name;
         if !is_name(name) {
             return Err(format!("invalid CPython module name {name:?}"));

@@ -478,7 +478,7 @@ fn foreign<'t>(root: &'t Path, runtimes: &'t Runtimes) -> Vec<Job<'t>> {
     }));
     jobs.push(seen(
         "cpython-uncalled",
-        "doesn't take PyBytes_AsString from",
+        "`host` has PyBytes_AsString, which no import is",
         move |folder| {
             python(root, folder, &all(), |it| {
                 it.host.insert("PyBytes_AsString".into());

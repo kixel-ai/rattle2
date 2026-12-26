@@ -1,4 +1,4 @@
-deps = ["kio", "kuic_base", "kuic_fields"]
+deps = ["kio", "kuic_varint", "kuic_fields"]
 
 # What it is a port of.
 [oracle.files."moq.quic-ids"]

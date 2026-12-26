@@ -5,8 +5,8 @@ use crate::encode::Header;
 use crate::error::PacketError;
 use crate::number::PacketNumber;
 use crate::{FIXED_BIT, KEY_PHASE_BIT, LONG_HEADER_FORM, LONG_RESERVED_BITS, SHORT_RESERVED_BITS, SPIN_BIT, SpaceId, VERSION};
-use kuic_base::coding::{Codec, Reader, get_var};
 use kuic_fields::{ConnectionId, Field, MAX_CID_SIZE, take};
+use kuic_varint::coding::{Codec, Reader, get_var};
 
 /// Knows how long the connection IDs are that this end chose, since a short header doesn't say.
 pub trait CidParser {

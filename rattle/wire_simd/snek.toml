@@ -1,4 +1,4 @@
-deps = ["kuic_base", "record"]
+deps = ["kuic_varint", "record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]

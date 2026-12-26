@@ -1,7 +1,7 @@
 //! The settings of a transport, the same for a client and a server. kuic's congestion controller and its log aren't here.
 
 use crate::limits::{Limits, LimitsError};
-use kuic_base::varint::VarInt;
+use kuic_varint::varint::VarInt;
 use std::num::{NonZeroU8, NonZeroU32, NonZeroU64};
 use std::time::Duration;
 

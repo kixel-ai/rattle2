@@ -3,7 +3,6 @@
 use crate::end::{End, Got, START, address, params};
 use crate::toys::{check, millis};
 use kio::clock::Instant;
-use kuic_base::varint::VarInt;
 use kuic_fields::{Dir, Side, StreamId};
 use kuic_frame::{ApplicationClose, Close};
 use kuic_packet::SpaceId;
@@ -12,6 +11,7 @@ use kuic_paths::{Challenge, CongestionLimit, PathData};
 use kuic_probe::MtuDiscovery;
 use kuic_settings::{Bucket, Config};
 use kuic_timing::{PathTimer, Timer};
+use kuic_varint::varint::VarInt;
 use std::num::NonZeroU64;
 
 /// Scenes add their lines to it.

@@ -1,7 +1,6 @@
 //! What the peer's frames and the application's calls do.
 
 use kio::clock::Instant;
-use kuic_base::varint::VarInt;
 use kuic_fields::{Dir, Side, StreamId};
 use kuic_frame::{Code, ResetStream, StreamMeta, TransportError};
 use kuic_probe::bandwidth;
@@ -9,6 +8,7 @@ use kuic_receive::{Fate, Inbound};
 use kuic_resend::{Retransmits, Streams};
 use kuic_send::{Outbound, Report};
 use kuic_settings::Rate;
+use kuic_varint::varint::VarInt;
 use qmux_half::{End, Fail};
 use qmux_order::{Arrived, Wait, Waits, Wake};
 use qmux_streams::ids::{Ids, Open, Touch};

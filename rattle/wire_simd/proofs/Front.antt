@@ -5,8 +5,8 @@ mod Front ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_and, suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 use Rattle.core.specs.Numbers.Simd as Simd
 from Rattle.core.specs.Numbers.Bits use of_big_endian
-from Rattle.kuic_base.specs use ReadsVarint
-from Rattle.kuic_base.specs.Lemmas.Varints use Bytes, read1, read2, read4, read8
+from Rattle.kuic_varint.specs use ReadsVarint
+from Rattle.kuic_varint.specs.Lemmas.Varints use Bytes, read1, read2, read4, read8
 from Rattle.wire_simd.crate.needs use
     scalar-front-returns-goal, scalar-read_eight-eight-preserved-goal, vectors-read_varints-read-preserved-goal
 from Rattle.wire_simd.crate.invariants use ReadUpTo

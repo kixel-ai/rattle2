@@ -58,11 +58,20 @@ impl Source {
             (None, Some(js)) if !js.exports.is_empty() => js.exports.into_keys().collect(),
             _ => return Err(failed("it has no exports in an [rs] or a [js]".into())),
         };
+        let name = name.ok_or("a crate's folder has no name")?;
         Ok(Source {
-            name: name.ok_or("a crate's folder has no name")?.into(),
+            name: name.into(),
             exports,
             package: proof::package(folder)?,
         })
+    }
+
+    /// The paths a web package exposes, including the facade path of re-exports.
+    pub fn public_exports(&self) -> Vec<String> {
+        self.exports
+            .iter()
+            .map(|it| public_path(&self.name, it).unwrap_or_else(|| it.clone()))
+            .collect()
     }
 
     /// Its MIR, whose heap has to be Rattle's own.
@@ -84,8 +93,20 @@ impl Source {
             options,
             Some((&self.package.interface, is_described)),
             false,
+            &BTreeMap::new(),
         )
     }
+}
+
+/// Return the public facade path for an export from another crate.
+fn public_path(name: &str, path: &str) -> Option<String> {
+    // `slab` historically exposed these dependency items under its own facade path.
+    // Keep that one established WebAssembly API while leaving other cross-crate exports
+    // at their MIR paths.
+    (name == "slab")
+        .then(|| path.strip_prefix("slab_store::store::"))
+        .flatten()
+        .map(|rest| format!("slab::store::{rest}"))
 }
 
 /// How to write a module.
@@ -128,7 +149,7 @@ pub fn describe(source: &Source, options: Options) -> Result<(Vec<u8>, String)> 
 
 /// Translates the functions at these paths. Tests want this, for MIR of their own.
 pub fn translate(program: &Program, entries: &[&str], options: Options) -> Result<Vec<u8>> {
-    on_a_deep_stack(|| Ok(module_of(program, entries, options, None, false)?.0))
+    on_a_deep_stack(|| Ok(module_of(program, entries, options, None, false, &BTreeMap::new())?.0))
 }
 
 /// The owner of the function at a path, if it is a method, and its name.
@@ -173,6 +194,7 @@ fn module_of(
     options: Options,
     interface: Option<(&Interface, bool)>,
     web: bool,
+    aliases: &BTreeMap<String, String>,
 ) -> Result<(Vec<u8>, Description)> {
     let mut types = Types::new(program);
     let mut emitter = Emitter::new(&mut types, !options.is_pure, options.is_optimized);
@@ -208,7 +230,15 @@ fn module_of(
         }
         entries.push(Entry {
             path: path.to_string(),
-            name: if web { path.to_string() } else { name_of(path) },
+            name: if web {
+                aliases
+                    .get(*path)
+                    .map(String::as_str)
+                    .unwrap_or(path)
+                    .to_string()
+            } else {
+                name_of(path)
+            },
             parameters,
             result,
             vars,
@@ -354,11 +384,22 @@ pub fn web(sources: Vec<Source>) -> Result<(Vec<u8>, String)> {
                 return Err(format!("{} has its own allocator", source.name));
             }
         }
+        let mut all_aliases = BTreeMap::new();
         let mut programs = sources.into_iter();
         let mut all = programs.next().ok_or("no crate for the web package")?;
+        for export in &all.exports {
+            if let Some(public) = public_path(&all.name, export) {
+                all_aliases.insert(export.clone(), public);
+            }
+        }
         for source in programs {
             all.package.program.join(source.package.program)?;
             all.package.interface.join(source.package.interface)?;
+            for export in &source.exports {
+                if let Some(public) = public_path(&source.name, export) {
+                    all_aliases.insert(export.clone(), public);
+                }
+            }
             all.exports.extend(source.exports);
         }
         all.exports.sort();
@@ -374,6 +415,7 @@ pub fn web(sources: Vec<Source>) -> Result<(Vec<u8>, String)> {
             options,
             Some((&all.package.interface, true)),
             true,
+            &all_aliases,
         )?;
         let json = serde_json::to_string(&description).map_err(|error| error.to_string())?;
         Ok((module, json))

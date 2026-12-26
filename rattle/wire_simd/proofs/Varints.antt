@@ -4,7 +4,7 @@ mod Varints ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 use Rattle.core.specs.Numbers.Simd as Simd
-from Rattle.kuic_base.specs use ReadsVarint
+from Rattle.kuic_varint.specs use ReadsVarint
 from Rattle.wire_simd.crate.needs use scalar-next-returns-goal, scalar-read_until-read-preserved-goal
 from Rattle.wire_simd.crate.proofs.Slices use Replaced, replaced-one
 from Rattle.wire_simd.specs use HasRead, ReadsNext, ReadsVarints

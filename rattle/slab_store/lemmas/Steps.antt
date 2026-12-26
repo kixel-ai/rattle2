@@ -6,8 +6,8 @@ from RattleGenerated.Prelude use
     ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use
     at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, same_or_not
-from Rattle.slab.specs use Accounts, AllHeld, Follows, Held, Unmoved, content, cut, readers_of
-from Rattle.slab.types use store-Slab, store-SliceRef
+from Rattle.slab_store.specs use Accounts, AllHeld, Follows, Held, Unmoved, content, cut, readers_of
+from Rattle.slab_store.types use store-Slab, store-SliceRef
 from native.List use
     drop-append, drop-append_of_le, drop-drop, drop-take, drop_left, get_elem?, length-append, length-set, length-take, length-take_of_le, set,
     take-add, take-append, take-append_of_le, take-take, take_left

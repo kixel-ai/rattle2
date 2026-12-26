@@ -1,7 +1,7 @@
 //! Why a packet is dropped.
 
-use kuic_base::coding::UnexpectedEnd;
 use kuic_fields::{ConnectionId, Error};
+use kuic_varint::coding::UnexpectedEnd;
 use std::fmt;
 
 #[derive(Copy, Clone)]

@@ -1,11 +1,11 @@
 //! Frames about the path that carries them.
 
-use kuic_base::coding::write_var;
 use kuic_frame::control::Address;
 use kuic_frame::{ObservedAddress, kind};
 use kuic_paths::responses::canonical;
 use kuic_paths::{Challenge, PathResponses, Report};
 use kuic_timing::stats::FrameStats;
+use kuic_varint::coding::write_var;
 use std::net::{IpAddr, SocketAddr};
 
 /// PATH_CHALLENGE and PATH_RESPONSE: a type and eight bytes.

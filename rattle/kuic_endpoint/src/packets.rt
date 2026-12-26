@@ -2,12 +2,12 @@
 
 use crate::ids::word;
 use crate::secret::{Keys, Secret};
-use kuic_base::varint::VarInt;
 use kuic_crypto::Chance;
 use kuic_fields::{ConnectionId, Field, PathId, ResetToken};
 use kuic_frame::Close;
 use kuic_numbers::Random;
 use kuic_packet::{Header, HeaderKey, PacketKey, PacketNumber, VERSION};
+use kuic_varint::varint::VarInt;
 
 ghost { use Rattle.kuic_frame.specs as frame_specs };
 

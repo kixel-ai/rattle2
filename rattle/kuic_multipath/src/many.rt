@@ -2,7 +2,6 @@
 
 use kio::clock::Instant;
 use kongest::Controller;
-use kuic_base::varint::VarInt;
 use kuic_cids::CidState;
 use kuic_core::{Common, Core};
 use kuic_probe::BandwidthProbe;
@@ -16,6 +15,7 @@ use kuic_resend::PathFrames;
 use kuic_route::{Around, Event, Ids, Reason, State};
 use kuic_timing::stats::{PathCounters, PathFrameStats};
 use kuic_timing::{Timer, TimerTable, earlier};
+use kuic_varint::varint::VarInt;
 use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::num::NonZeroU8;

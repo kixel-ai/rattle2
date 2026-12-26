@@ -2,9 +2,9 @@
 
 use crate::api::note_error;
 use crate::log::{note_bytes, note_flag, note_some};
-use kuic_base::varint::VarInt;
 use kuic_fields::{ConnectionId, Side};
 use kuic_params::{AddressDiscovery, Order, PreferredAddress, Reserved, TransportParameters};
+use kuic_varint::varint::VarInt;
 
 fn note_address(log: &mut Vec<u64>, it: &PreferredAddress) {
     match it.v4() {

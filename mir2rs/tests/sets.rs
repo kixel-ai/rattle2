@@ -243,7 +243,13 @@ fn a_clamp_to_bytes_and_a_mean_of_bytes_are_an_instruction_each() {
     let functions = instructions("h264_mc_spike");
     let has = |name: &str| {
         let mut all = functions.iter().flat_map(|(_, own)| own);
-        all.any(|it| it.split_whitespace().next() == Some(name))
+        all.any(|it| {
+            let op = it.split_whitespace().next();
+            // Apple puts the lane arrangement on the mnemonic (sqshrun.8b), Linux on the operands.
+            #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+            let op = op.and_then(|word| word.split('.').next());
+            op == Some(name)
+        })
     };
     let (expected, replaced) = if cfg!(target_arch = "x86_64") {
         (

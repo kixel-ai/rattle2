@@ -377,7 +377,7 @@ fn web_argument(surface: &Surface) -> Result<()> {
 
 /// Link before inference, so shared values have one representation and one heap. A module's
 /// export names are full paths, since different crates routinely export e.g. `read`.
-pub fn web(sources: Vec<Source>) -> Result<(Vec<u8>, String)> {
+pub fn web(sources: Vec<Source>) -> Result<(Vec<u8>, Description)> {
     on_a_deep_stack(move || {
         for source in &sources {
             if !Types::new(&source.package.program).has_own_heap() {
@@ -409,15 +409,13 @@ pub fn web(sources: Vec<Source>) -> Result<(Vec<u8>, String)> {
             is_optimized: true,
             ..Options::default()
         };
-        let (module, description) = module_of(
+        module_of(
             &all.program()?,
             &paths,
             options,
             Some((&all.package.interface, true)),
             true,
             &all_aliases,
-        )?;
-        let json = serde_json::to_string(&description).map_err(|error| error.to_string())?;
-        Ok((module, json))
+        )
     })
 }

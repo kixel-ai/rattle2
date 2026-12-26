@@ -3,12 +3,7 @@
 //!
 //! Producers push into a queue with room for one, and consumers pop from it. The last producer may close it.
 
-#![expect(
-    clippy::result_large_err,
-    reason = "an error has the trace that a failure prints"
-)]
-
-use klaw::{Checker, Disabled, Error, Explore, Fair, Machine, Property, Stats};
+use klaw::{Checker, Disabled, Error, Fair, Fairness, Machine, Property, Stats, Trace};
 use rattle_wait::{Closed, Numbers, Poll, Registered, Scheduler, Wait};
 use std::num::NonZeroUsize;
 
@@ -194,14 +189,8 @@ impl World {
             }
         }
     }
-}
 
-impl Machine for World {
-    /// The thread that takes its next step.
-    type Event = usize;
-    type Output = ();
-
-    fn step(&mut self, thread: usize, _: &mut Vec<()>) -> Result<(), Disabled> {
+    fn apply(&mut self, thread: usize) -> Result<(), Disabled> {
         self.threads[thread] = match self.threads[thread].clone() {
             Thread::Idle => {
                 let id = self.scheduler.next().ok_or(Disabled)?;
@@ -226,6 +215,18 @@ impl Machine for World {
         };
         Ok(())
     }
+}
+
+impl Machine for World {
+    /// The thread that takes its next step.
+    type Event = usize;
+
+    fn step(&self, thread: usize, cx: &mut klaw::Step<'_, Self>) -> Result<(), Disabled> {
+        let mut next = self.clone();
+        next.apply(thread)?;
+        cx.replace(next);
+        Ok(())
+    }
 
     fn invariant(&self) -> Result<(), &'static str> {
         if self.is_doubled {
@@ -243,9 +244,7 @@ impl Machine for World {
         }
         Ok(())
     }
-}
 
-impl Explore for World {
     fn events(&self, out: &mut Vec<usize>) {
         out.extend(0..THREADS);
     }
@@ -263,29 +262,31 @@ impl Fair for World {
     type Class = usize;
 
     /// The machine goes on with each thread that can go on.
-    fn fairness(&self, thread: &usize) -> Option<usize> {
-        Some(*thread)
-    }
-
-    fn strong(_: &usize) -> bool {
-        false
+    fn fairness(&self, thread: &usize, _: &Self, out: &mut Vec<Fairness<usize>>) {
+        out.push(Fairness::Weak(*thread));
     }
 }
 
-fn check(world: World) -> Result<Stats, Error<World>> {
-    klaw::checker(world).check()
+fn check(world: World) -> Result<Stats, Error<Trace<World>>> {
+    klaw::checker(world)
+        .fingerprint()
+        .check()
+        .map(|report| report.stats)
 }
 
-fn live(checker: Checker<World>) -> Result<Stats, Error<World>> {
-    checker.live(&[
-        Property::eventually("every number arrives", World::is_delivered),
-        Property::settles("the threads come to rest", World::is_at_rest),
-        Property::leads_to(
-            "whatever is queued is popped",
-            World::has_number,
-            |it: &World| !it.has_number(),
-        ),
-    ])
+fn live(checker: Checker<World>) -> Result<Stats, Error<Trace<World>>> {
+    checker
+        .fingerprint()
+        .live(&[
+            Property::eventually("every number arrives", World::is_delivered),
+            Property::settles("the threads come to rest", World::is_at_rest),
+            Property::leads_to(
+                "whatever is queued is popped",
+                World::has_number,
+                |it: &World| !it.has_number(),
+            ),
+        ])
+        .map(|report| report.stats)
 }
 
 #[test]
@@ -295,8 +296,7 @@ fn every_schedule_delivers() {
         for (producers, pushes, consumers) in [(1, 2, 1), (1, 2, 2), (2, 1, 1), (2, 1, 2)] {
             let world = World::new(producers, pushes, consumers, closes, Bug::None);
             let stats = check(world.clone()).unwrap_or_else(|error| panic!("{error}"));
-            let end = klaw::checker(world.clone()).find(|_, is_quiet| is_quiet);
-            assert!(end.expect("no bound").is_some(), "nothing came to its end");
+            assert!(stats.quiet > 0, "nothing came to its end");
             let lively = live(klaw::checker(world)).unwrap_or_else(|error| panic!("{error}"));
             assert_eq!(lively.distinct, stats.distinct);
             println!("{producers}x{pushes} to {consumers}, closes: {closes}: {stats:?}");
@@ -308,7 +308,6 @@ fn every_schedule_delivers() {
 fn the_model_is_sound() {
     klaw::checker(World::new(1, 1, 1, true, Bug::None))
         .audit()
-        .exact()
         .check()
         .unwrap_or_else(|error| panic!("{error}"));
 }
@@ -325,7 +324,7 @@ fn the_races_are_reached() {
             _ => false,
         })
     };
-    let found = klaw::checker(world.clone()).find(|it, _| is_stale(it));
+    let found = klaw::checker(world.clone()).find(is_stale);
     assert!(found.expect("no bound").is_some(), "no stale wait");
 
     let is_early = |it: &World| {
@@ -336,7 +335,7 @@ fn the_races_are_reached() {
             _ => false,
         })
     };
-    let found = klaw::checker(world).find(|it, _| is_early(it));
+    let found = klaw::checker(world).find(is_early);
     assert!(
         found.expect("no bound").is_some(),
         "no wake before the park"
@@ -344,7 +343,7 @@ fn the_races_are_reached() {
 }
 
 #[track_caller]
-fn assert_rule(found: Result<Stats, Error<World>>, rule: &str) {
+fn assert_rule(found: Result<Stats, Error<Trace<World>>>, rule: &str) {
     match found {
         Ok(stats) => panic!("the bug passes: {stats:?}"),
         Err(error) => assert_eq!(error.rule(), Some(rule), "{error}"),

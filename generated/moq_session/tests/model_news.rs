@@ -2,10 +2,6 @@
 //!
 //! Only in release builds, as it takes 7 times as long in debug.
 #![cfg(all(not(debug_assertions), not(miri), target_pointer_width = "64"))]
-#![expect(
-    clippy::result_large_err,
-    reason = "an error has the trace that a failure prints"
-)]
 
 #[expect(dead_code, reason = "the other programs use the rest")]
 mod model;
@@ -167,7 +163,7 @@ fn announcements_end_with_what_they_need() {
             shown: [&[], &[("a", 1)]],
             ..NEWS
         };
-        let shows = Box::new(|it: &World, _| !it.end(SUBSCRIBER).shown.is_empty());
+        let shows = Goal::State(Box::new(|it| !it.end(SUBSCRIBER).shown.is_empty()));
         passes(scene, vec![shows]);
     }
 }
@@ -186,9 +182,8 @@ fn an_end_can_leave() {
 
 /// Every order leaves the subscriber's listings in one of these ways, and some in each.
 fn hears(scene: Scene) {
-    let ends = |heard: &'static &[Heard]| -> Goal {
-        Box::new(move |it, is_quiet| is_quiet && it.has_heard(heard))
-    };
+    let ends =
+        |heard: &'static &[Heard]| -> Goal { Goal::Quiet(Box::new(move |it| it.has_heard(heard))) };
     passes(scene, scene.heard.iter().map(ends).collect());
 }
 

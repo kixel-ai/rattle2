@@ -2,12 +2,7 @@
 //!
 //! The lock makes a write one step, since nobody sees the value during it. Its wakes come after.
 
-#![expect(
-    clippy::result_large_err,
-    reason = "an error has the trace that a failure prints"
-)]
-
-use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
+use klaw::{Disabled, Error, Fair, Fairness, Machine, Property, Stats, Trace};
 use rattle_wait::{Notifier, Registered, State};
 
 const READERS: usize = 2;
@@ -86,13 +81,8 @@ impl World {
             Reader::Asleep | Reader::Done => return None,
         })
     }
-}
 
-impl Machine for World {
-    type Event = Event;
-    type Output = ();
-
-    fn step(&mut self, event: Event, _: &mut Vec<()>) -> Result<(), Disabled> {
+    fn apply(&mut self, event: Event) -> Result<(), Disabled> {
         match event {
             Event::Write if self.writes < LAST && !self.is_changing => {
                 self.writes += 1;
@@ -121,7 +111,16 @@ impl Machine for World {
     }
 }
 
-impl Explore for World {
+impl Machine for World {
+    type Event = Event;
+
+    fn step(&self, event: Event, cx: &mut klaw::Step<'_, Self>) -> Result<(), Disabled> {
+        let mut next = self.clone();
+        next.apply(event)?;
+        cx.replace(next);
+        Ok(())
+    }
+
     fn events(&self, out: &mut Vec<Event>) {
         out.extend([Event::Write, Event::Change, Event::Deliver]);
         out.extend((0..READERS).map(Event::Read));
@@ -138,31 +137,27 @@ impl Explore for World {
 impl Fair for World {
     type Class = Event;
 
-    fn fairness(&self, event: &Event) -> Option<Event> {
-        Some(*event)
-    }
-
-    fn strong(_: &Event) -> bool {
-        false
+    fn fairness(&self, event: &Event, _: &Self, out: &mut Vec<Fairness<Event>>) {
+        out.push(Fairness::Weak(*event));
     }
 }
 
-fn live(bug: Bug) -> Result<Stats, Error<World>> {
-    klaw::checker(World::new(bug)).live(&[Property::eventually(
-        "each reader sees the last value",
-        |it: &World| it.readers.iter().all(|it| *it == Reader::Done),
-    )])
+fn live(bug: Bug) -> Result<Stats, Error<Trace<World>>> {
+    klaw::checker(World::new(bug))
+        .live(&[Property::eventually(
+            "each reader sees the last value",
+            |it: &World| it.readers.iter().all(|it| *it == Reader::Done),
+        )])
+        .map(|report| report.stats)
 }
 
 #[test]
 fn no_reader_misses_a_value() {
     let stats = live(Bug::None).unwrap_or_else(|error| panic!("{error}"));
-    let end = klaw::checker(World::new(Bug::None)).find(|_, is_quiet| is_quiet);
-    assert!(end.expect("no bound").is_some(), "nothing came to its end");
+    assert!(stats.quiet > 0, "nothing came to its end");
     println!("{stats:?}");
     klaw::checker(World::new(Bug::None))
         .audit()
-        .exact()
         .check()
         .unwrap_or_else(|error| panic!("{error}"));
 }

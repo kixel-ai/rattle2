@@ -6,8 +6,8 @@
 
 use rattle_ir::layout::Width;
 use rattle_ir::syntax::{Format, Int};
-use rattle_ir::typed::vars;
 use rattle_ir::types::{Id, Result, Type, Types};
+use rattle_typed::vars;
 use std::collections::HashMap;
 use std::rc::Rc;
 use wasm_encoder::{StorageType, ValType};

@@ -183,19 +183,17 @@ pub fn handle<T: Send>(value: T) -> Handle<T> {
     handle
 }
 
-/// C gives a handle up. What is left of its value comes out, for the caller to drop. If a call still has the value, C broke its
-/// contract, and the block stays.
+/// C gives a handle up for its value, if that is still there. It ends the process if C still uses the value.
 #[inline]
 #[partial]
-pub fn free<T>(handle: Handle<T>) -> Option<T> {
+pub fn into_value<T>(handle: Handle<T>) -> Option<T>
+    panics_only_if { ⊤ }
+{
     let (end, _) = handle.free(unseen());
     match end {
         None => None,
         Some(End::Gone(value)) => value,
-        Some(End::Busy(handle, _)) => {
-            handle.leak();
-            None
-        }
+        Some(End::Busy(_handle, _)) => missing(),
     }
 }
 

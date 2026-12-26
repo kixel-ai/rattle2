@@ -440,7 +440,11 @@ impl Outcome {
         }
         if !self.differs.is_empty() {
             let names: Vec<_> = self.outdated.iter().map(String::as_str).collect();
-            let _ = writeln!(text, "`just mir {}` writes these files", names.join(" "));
+            let _ = writeln!(
+                text,
+                "`snek prove --write {}` writes these files",
+                names.join(" ")
+            );
         }
         for file in &self.wrote {
             let _ = writeln!(text, "wrote {file}");

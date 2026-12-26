@@ -1,8 +1,9 @@
 //! Runs a step in a sandbox that has its inputs, can't write to them, and gives its outputs back through a pipe.
 
 use crate::cores::Cores;
-use crate::repo::{Pins, output};
+use crate::repo::Pins;
 use crate::store::{Hashing, Store, copy, unless};
+use crate::toolchain;
 use anyhow::{Context, Result, ensure};
 use snek::Digest;
 use snek::frame::{Frames, Next};
@@ -75,7 +76,6 @@ impl Sealed {
             ("TERM", "dumb"),
             // `rattle/steps.py` reads it. The step's own key has the commit.
             ("RATTLE_COMMIT", ""),
-            ("SSL_CERT_FILE", "/etc/ssl/certs/ca-bundle.crt"),
         ] {
             it.say(&["--setenv", name, value]);
         }
@@ -90,7 +90,6 @@ impl Sealed {
         }
         it.show(&shown.passwd, "/etc/passwd");
         it.show(&shown.hosts, "/etc/hosts");
-        it.say(&["--ro-bind", &format!("{root}/etc/ssl"), "/etc/ssl"]);
         it.say(&["--proc", "/proc", "--dev", "/dev"]);
         for folder in ["/tmp", "/home/build", "/proofs"] {
             it.say(&["--tmpfs", folder]);
@@ -143,9 +142,9 @@ fn runner(script: &str) -> [&str; 5] {
 
 impl Sandbox {
     /// `caches` is the folder with those of `rattle/sandbox.sh`, which shares the loader's cache with this.
-    pub fn new(repo: &Path, caches: &Path, pins: &Pins, store: &Store) -> Result<Self> {
+    pub fn new(caches: &Path, pins: &Pins, store: &Store) -> Result<Self> {
         let bwrap = bwrap();
-        let root = root(repo, store)?;
+        let root = root(caches, store)?;
         let loader = Path::new(&root).join("usr/lib64/ld-linux-x86-64.so.2");
         let loader = fs::canonicalize(&loader)
             .with_context(|| format!("can't find {}", loader.display()))?;
@@ -257,20 +256,17 @@ fn bwrap() -> PathBuf {
 }
 
 /// Where Nix's store has the `/usr` of each sandbox.
-fn root(repo: &Path, store: &Store) -> Result<String> {
-    let read = |file: &str| {
-        let path = repo.join(file);
-        fs::read(&path).with_context(|| format!("can't read {}", path.display()))
-    };
-    // Nix takes a while to say where it is, and says the same for the same files.
-    let flake = Digest::of_parts([&*read("flake.nix")?, &read("flake.lock")?]);
+fn root(caches: &Path, store: &Store) -> Result<String> {
+    if let Some(root) = toolchain::given()? {
+        return Ok(root);
+    }
+    let flake = toolchain::flake()?;
     if let Some(root) = store.root(flake).filter(|it| Path::new(it).exists()) {
         return Ok(root);
     }
-    let mut command = Command::new("bash");
-    let root = output(command.arg(repo.join("rattle/sandbox.sh")).arg("--root"))?;
-    store.set_root(flake, root.trim())?;
-    Ok(root.trim().to_owned())
+    let root = toolchain::root(caches)?;
+    store.set_root(flake, &root)?;
+    Ok(root)
 }
 
 /// What the loader's cache says for this root. Only the root and its own `ldconfig` decide that.

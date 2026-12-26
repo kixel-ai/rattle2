@@ -1,6 +1,8 @@
 //! Writes one crate's module to standard output, to look at it and to measure:
 //! `cargo run -p mir2llvm --example emit -- rattle/spike [--facts wraps,casts,values] [--target linux-arm64] [--cpu x86-64-v3]
-//! [--checked] [--asan] [--debug] [--export PATH]...`
+//! [--features +ssse3,-avx] [--simd-report] [--checked] [--asan] [--debug] [--export PATH]...`
+//!
+//! `--simd-report` writes each vector operation that goes lane by lane to standard error.
 //!
 //! For `bench/bench.py`, `--mir FILE` is the MIR instead, `--rust FOLDER` writes `mir2rs`'s files in place of ours, and
 //! `--package FOLDER` writes `bench.rs` and the Rust that calls our object, and prints what that has to export.
@@ -36,6 +38,8 @@ fn main() -> Result<(), String> {
                 options.target = Target::named(&value()?)?;
             }
             "--cpu" => options.cpu = value()?,
+            "--features" => options.features = value()?,
+            "--simd-report" => options.has_simd_report = true,
             "--checked" => options.is_checked = true,
             "--debug" => options.has_debug = true,
             "--asan" => options.is_sanitized = true,
@@ -71,6 +75,10 @@ fn main() -> Result<(), String> {
     } else {
         exports
     };
-    print!("{}", own.translate(&exports, &options)?);
+    let module = own.module(&exports, &options)?;
+    print!("{}", module.text);
+    for it in module.scalarized {
+        eprintln!("{it}");
+    }
     Ok(())
 }

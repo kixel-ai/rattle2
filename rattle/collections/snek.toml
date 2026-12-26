@@ -1,6 +1,6 @@
 deps = ["record"]
 
-# What `snek js` makes of Rattle's own collections, for the tests and the benchmark of `mir2js`. No program uses it.
+# The exports and calls for the WebAssembly GC tests of Rattle's collections.
 [js]
 # It prints a line for each call in `mir/calls.txt`.
 calls = "collections::recorded"

@@ -129,7 +129,9 @@ impl Checkout {
         let all = each(&crates, lanes, |it| {
             let folder = into.join(it);
             fs::create_dir_all(&folder)?;
-            let program = self.root.join("rattle").join(self.manifest.folder(it)?);
+            let program = self
+                .root
+                .join(self.manifest.path(self.manifest.folder(it)?));
             crate::rs::write(&program, &folder, is_for_size)?;
             read_written(&folder)
         })?;

@@ -1,5 +1,5 @@
 # Written by `snek ffi`. Do not edit.
-deps = ["ffi_runtime", "history", "slab"]
+deps = ["ffi_free", "ffi_runtime", "history", "slab"]
 
 [c]
 handles = ["ffi_runtime::call::Held", "ffi_runtime::node::Node"]

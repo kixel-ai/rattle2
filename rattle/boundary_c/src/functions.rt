@@ -778,7 +778,7 @@ pub unsafe fn boundary_piped(c_bytes: boundary_Bytes_ref, c_pipe: Option<&'stati
     };
     let function = match c_pipe { None => missing(), Some(it) => it };
     let data = c_pipe_data;
-    let a1 = &mut |p0: std::vec::Vec<u8>| { let given = boundary_piped_pipe_call(function, data, boundary_Bytes { handle: call::handle(p0) }); match given { None => missing(), Some(it) => { let boundary_Bytes { handle } = it; match call::free(handle) { None => missing(), Some(it) => it } } } };
+    let a1 = &mut |p0: std::vec::Vec<u8>| { let given = boundary_piped_pipe_call(function, data, boundary_Bytes { handle: call::handle(p0) }); match given { None => missing(), Some(it) => { let boundary_Bytes { handle } = it; match call::into_value(handle) { None => missing(), Some(it) => it } } } };
     let given = boundary::values::piped(a0.get(), a1);
     a0.end();
     Some(boundary_Bytes { handle: call::handle(given) })
@@ -836,7 +836,7 @@ pub unsafe fn boundary_sent(c_message: Option<&boundary_Message>, c_send: Option
     let a0 = a0.into_value();
     let function = match c_send { None => missing(), Some(it) => it };
     let data = c_send_data;
-    let a1 = &|p0: boundary::values::Message, p1: boundary::Column| { let mut ok: Option<boundary_Message> = None; let mut err: Option<boundary_String> = None; if boundary_sent_send_call(function, data, boundary_Message { handle: call::handle(p0) }, p1, &mut ok, &mut err) { match err { None => {}, Some(it) => { let boundary_String { handle } = it; let _ = call::free(handle); } } Ok(match ok { None => missing(), Some(it) => { let boundary_Message { handle } = it; match call::free(handle) { None => missing(), Some(it) => it } } }) } else { match ok { None => {}, Some(it) => { let boundary_Message { handle } = it; let _ = call::free(handle); } } Err(match err { None => missing(), Some(it) => { let boundary_String { handle } = it; match call::free(handle) { None => missing(), Some(it) => it } } }) } };
+    let a1 = &|p0: boundary::values::Message, p1: boundary::Column| { let mut ok: Option<boundary_Message> = None; let mut err: Option<boundary_String> = None; if boundary_sent_send_call(function, data, boundary_Message { handle: call::handle(p0) }, p1, &mut ok, &mut err) { match err { None => {}, Some(it) => { let boundary_String { handle } = it; ffi_free::free(handle); } } Ok(match ok { None => missing(), Some(it) => { let boundary_Message { handle } = it; match call::into_value(handle) { None => missing(), Some(it) => it } } }) } else { match ok { None => {}, Some(it) => { let boundary_Message { handle } = it; ffi_free::free(handle); } } Err(match err { None => missing(), Some(it) => { let boundary_String { handle } = it; match call::into_value(handle) { None => missing(), Some(it) => it } } }) } };
     let given = boundary::values::sent(a0, a1);
     Some(boundary_Message { handle: call::handle(given) })
 }

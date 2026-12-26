@@ -53,7 +53,7 @@ fn checkout() -> Checkout {
             write(&format!("rattle/{name}/snek.toml"), &text);
         }
     }
-    let repo = Repo { root };
+    let repo = Repo::at(root).unwrap();
     let manifest = repo.manifest().unwrap();
     let store = Store::open(&repo.root.join("cache"), SystemTime::now()).unwrap();
     Checkout {
@@ -250,4 +250,40 @@ fn many_crates_are_read_as_each_is() {
     fs::remove_dir_all(it.repo.root.join("rattle/alone")).unwrap();
     let error = it.crates().read_all(&chains, Reader::Run(&it.store));
     assert!(format!("{:#}", error.unwrap_err()).contains("rattle/alone is no folder"));
+}
+
+#[test]
+fn crates_in_another_folder_bring_what_they_use_too() {
+    let mut it = checkout();
+    let root = &it.repo.root;
+    fs::write(
+        root.join("snek.toml"),
+        format!("crates_dir = \"proofs/rt\"\n{ROOT}"),
+    )
+    .unwrap();
+    fs::create_dir(root.join("proofs")).unwrap();
+    fs::rename(root.join("rattle"), root.join("proofs/rt")).unwrap();
+    // Only `snek` has this one.
+    fs::write(
+        root.join("proofs/rt/alone/snek.toml"),
+        "deps = [\"record\"]",
+    )
+    .unwrap();
+    it.repo = Repo::at(root.clone()).unwrap();
+    it.manifest = it.repo.manifest().unwrap();
+    let folders = ["left", "alone"].map(|name| {
+        let path = it.repo.folder(name);
+        path.to_str().unwrap().to_owned()
+    });
+    let chains = it.crates().chains(&folders, Folders::Each).unwrap();
+    assert_eq!(names(&chains), [["base", "left"], ["record", "alone"]]);
+    let seen = it.repo.seen();
+    let looked = it.crates().read_all(&chains, Reader::Look(&seen)).unwrap();
+    let run = it.crates().read_all(&chains, Reader::Run(&it.store));
+    assert_eq!(looked, run.unwrap());
+    let record = &looked[&it.repo.folder("record")];
+    assert_eq!(record.folder, "proofs/rt/record");
+    assert!(record.files.contains_key("src/lib.rt"));
+    let error = it.crates().chain("plain").unwrap_err().to_string();
+    assert_eq!(error, "proofs/rt/plain has no snek.toml");
 }

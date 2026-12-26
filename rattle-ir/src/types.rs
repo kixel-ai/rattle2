@@ -59,7 +59,7 @@ pub enum Type {
 
 impl Program {
     /// The function at a path, with that.
-    pub(crate) fn function(&self, path: &str) -> Result<(&str, &Function)> {
+    pub fn function(&self, path: &str) -> Result<(&str, &Function)> {
         let own = self.functions.get_key_value(path);
         let own = own.map(|(path, it)| (path.as_str(), it));
         own.ok_or_else(|| match path.starts_with('#') {
@@ -72,7 +72,7 @@ impl Program {
 
 impl Ty {
     /// The type, or the number of the term that says which it is.
-    pub(crate) fn known(self) -> std::result::Result<Type, usize> {
+    pub fn known(self) -> std::result::Result<Type, usize> {
         Ok(match self {
             Ty::Unit => Type::Unit,
             Ty::Bool => Type::Bool,
@@ -115,6 +115,25 @@ fn passes_on(function: &Function, method: &str) -> bool {
 /// The values of an item's parameters and terms. One with no value only matters if something uses it.
 pub type Environment = Vec<Result<Id>>;
 
+/// A path with `u64` for each `usize` in it and `i64` for each `isize`, but not for a part of a longer name.
+fn path_in_rattle(path: &str) -> String {
+    let mut out = String::new();
+    let mut rest = path;
+    while !rest.is_empty() {
+        let is_word = |it: char| it.is_alphanumeric() || it == '_';
+        let end = rest.find(|it| !is_word(it)).unwrap_or(rest.len());
+        out += match &rest[..end] {
+            "usize" => "u64",
+            "isize" => "i64",
+            word => word,
+        };
+        let next = rest[end..].find(is_word).map_or(rest.len(), |it| end + it);
+        out += &rest[end..next];
+        rest = &rest[next..];
+    }
+    out
+}
+
 /// Where a witness's constant is.
 pub enum Held {
     Static(String),
@@ -147,7 +166,7 @@ pub fn pick(environment: &Environment, indices: &[usize]) -> Result<Vec<Id>> {
 }
 
 /// Adds the name of a type, whose parts are among these.
-pub(crate) fn write_name(types: &[Type], ty: &Type, text: &mut String) {
+pub fn write_name(types: &[Type], ty: &Type, text: &mut String) {
     if text.len() > MAX_NAME {
         if !text.ends_with("..") {
             *text += "..";
@@ -194,7 +213,7 @@ pub(crate) fn write_name(types: &[Type], ty: &Type, text: &mut String) {
     }
 }
 
-pub(crate) fn write_names(types: &[Type], arguments: &[Id], text: &mut String) {
+pub fn write_names(types: &[Type], arguments: &[Id], text: &mut String) {
     for (index, &it) in arguments.iter().enumerate() {
         *text += if index == 0 { "<" } else { ", " };
         write_name(types, &types[it.0], text);
@@ -248,12 +267,12 @@ impl<'p> Types<'p> {
     }
 
     /// The one with this number, if there are so many.
-    pub(crate) fn nth(&self, index: usize) -> Option<Id> {
+    pub fn nth(&self, index: usize) -> Option<Id> {
         (index < self.types.len()).then_some(Id(index))
     }
 
     /// All types by their numbers, and the number of each.
-    pub(crate) fn into_parts(self) -> (Vec<Type>, HashMap<Type, Id>) {
+    pub fn into_parts(self) -> (Vec<Type>, HashMap<Type, Id>) {
         (self.types, self.ids)
     }
 
@@ -283,7 +302,6 @@ impl<'p> Types<'p> {
         if let Some(&it) = self.same.get(&id) {
             return it;
         }
-        let path = |it: String| it.replace("usize", "u64").replace("isize", "i64");
         let ty = match self.get(id).clone() {
             Type::Usize => Type::Int(Int::U64),
             Type::Isize => Type::Int(Int::I64),
@@ -291,11 +309,11 @@ impl<'p> Types<'p> {
             Type::Simd(lane, count) => Type::Simd(self.in_rattle(lane), count),
             Type::MaybeUninit(inner) => Type::MaybeUninit(self.in_rattle(inner)),
             Type::Named(name, arguments) => Type::Named(
-                path(name),
+                path_in_rattle(&name),
                 arguments.iter().map(|&it| self.in_rattle(it)).collect(),
             ),
             Type::Witness(name, arguments) => Type::Witness(
-                path(name),
+                path_in_rattle(&name),
                 arguments.iter().map(|&it| self.in_rattle(it)).collect(),
             ),
             ty => ty,

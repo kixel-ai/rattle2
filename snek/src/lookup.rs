@@ -9,7 +9,7 @@ mod contracts;
 mod test;
 
 use crate::repo::{self, Repo};
-use crate::{caches, json};
+use crate::{caches, json, toolchain};
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use contracts::Contract;
@@ -256,8 +256,8 @@ pub fn run(it: &Lookup) -> Result<ExitCode> {
     let manifest = Repo::find()?.manifest()?;
     let pins = Repo::pins(manifest.root(), &caches()?)?;
     ensure!(
-        pins.checkout.exists() && pins.stdlib.exists(),
-        "the pinned Rattle isn't here; run `just toolchain`"
+        toolchain::is_here(&pins),
+        "the pinned Rattle isn't here; run `snek toolchain`"
     );
     let logic = repo::logic(&pins)?.crates;
     let folders = Folders {

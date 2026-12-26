@@ -809,31 +809,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
-name = "mir2js"
-version = "0.0.0"
-dependencies = [
- "boundary",
- "comb",
- "kuic_base",
- "mir2rs",
- "rattle-fixtures",
- "rattle-ir",
- "record",
- "serde",
- "serde_json",
- "spike",
- "tempfile",
- "toml",
- "varint",
-]
-
-[[package]]
 name = "mir2llvm"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
+ "rattle-lower",
  "serde_json",
  "tempfile",
  "toml",
@@ -845,6 +827,7 @@ version = "0.0.0"
 dependencies = [
  "mir2llvm",
  "rattle-ir",
+ "rattle-lower",
  "toml",
 ]
 
@@ -866,6 +849,7 @@ dependencies = [
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
+ "rattle-typed",
  "serde",
  "serde_json",
  "tempfile",
@@ -1221,7 +1205,6 @@ name = "rattle-fixtures"
 version = "0.0.0"
 dependencies = [
  "rattle-ir",
- "syn 3.0.10",
 ]
 
 [[package]]
@@ -1252,6 +1235,16 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "kuic_buffer",
+]
+
+[[package]]
+name = "rattle-lower"
+version = "0.0.0"
+dependencies = [
+ "rattle-fixtures",
+ "rattle-ir",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]
@@ -1307,6 +1300,13 @@ name = "rattle-track"
 version = "0.0.0"
 dependencies = [
  "moq_track",
+]
+
+[[package]]
+name = "rattle-typed"
+version = "0.0.0"
+dependencies = [
+ "rattle-ir",
 ]
 
 [[package]]
@@ -1681,10 +1681,10 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "clap",
- "mir2js",
  "mir2llvm",
  "mir2rs",
  "rattle-ir",
+ "rattle-lower",
  "rustix",
  "serde",
  "serde_json",
@@ -1704,6 +1704,7 @@ dependencies = [
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
+ "rattle-lower",
  "serde",
  "serde_json",
  "toml",

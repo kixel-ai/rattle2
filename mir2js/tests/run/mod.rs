@@ -7,7 +7,7 @@ pub mod oracle;
 use engines::{Engine, at_exit, at_once, succeeds};
 use mir2js::{Exports, Output, Source, generate};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -148,45 +148,25 @@ pub struct Left {
     pub uncalled: Vec<String>,
 }
 
-/// Has `replay.mjs` compare a module with the lines in `CRATE/mir`, in all of these engines at once.
+/// Has `replay.mjs` compare a module with the lines in `CRATE/mir`, in each of these engines: one after another for a large module,
+/// and else at once.
 #[track_caller]
 pub fn replays(module: &Path, crate_: &Path, cases: &[String], engines: &[Engine]) -> Left {
-    let size = std::fs::metadata(module.join("index.ts")).expect("a module");
-    let is_large = size.len() > 10 << 20;
-    // Bun takes most of a minute for the cases of moq_route in one process, and as much CPU time in several. V8 is faster once it
-    // has run most of the code, which each process would do again. The cases don't depend on each other.
-    let parts = |engine: Engine| {
-        if is_large && engine == Engine::Bun {
-            4
-        } else {
-            1
-        }
-    };
-    let run = |engine: Engine, part: usize| {
-        let mut arguments: Vec<String> = [module, crate_]
-            .map(|it| it.to_str().expect("UTF-8").to_string())
-            .into();
-        arguments.extend([part.to_string(), parts(engine).to_string()]);
-        arguments.extend_from_slice(cases);
-        engine.main(&here().join("tests/replay.mjs"), &arguments)
-    };
+    let mut arguments = [module, crate_]
+        .map(|it| it.to_str().expect("UTF-8").to_string())
+        .to_vec();
+    arguments.extend_from_slice(cases);
+    let script = here().join("tests/replay.mjs");
+    let run = |&engine: &Engine| engine.main(&script, &arguments);
     let run = &run;
-    let all = engines.iter().map(|&engine| {
-        move || {
-            let parts = (0..parts(engine)).map(|part| move || run(engine, part));
-            at_once(parts.collect())
-        }
-    });
-    let seen = at_once(all.collect());
-    let rows = std::fs::read_to_string(crate_.join("mir/cases.txt")).unwrap_or_default();
-    let of = |pair: &String| {
-        let name = pair.split('=').next();
-        rows.lines()
-            .filter(|it| it.split(' ').next() == name)
-            .count()
+    let size = std::fs::metadata(module.join("index.ts")).expect("a module");
+    // This is for less CPU time, although it takes longer.
+    let seen: Vec<Value> = if size.len() > 10 << 20 {
+        engines.iter().map(run).collect()
+    } else {
+        at_once(engines.iter().map(|it| move || run(it)).collect())
     };
-    let rows: usize = cases.iter().map(of).sum();
-    let mut left = seen.iter().map(|it| compared(it, rows));
+    let mut left = seen.iter().map(compared);
     let first = left.next().expect("an engine");
     for (it, engine) in left.zip(&engines[1..]) {
         assert_eq!(it, first, "{engine:?} left others than {:?}", engines[0]);
@@ -194,36 +174,22 @@ pub fn replays(module: &Path, crate_: &Path, cases: &[String], engines: &[Engine
     first
 }
 
-/// What the parts of `replay.mjs` say, which has to be something and all right. Together they have so many cases.
+/// What `replay.mjs` says, which has to be something and all right.
 #[track_caller]
-fn compared(parts: &[Value], cases: usize) -> Left {
-    let count = |it: &str| -> u64 {
-        let counts = parts.iter().map(|seen| seen[it].as_u64());
-        counts.map(|it| it.expect("a count")).sum()
-    };
-    assert_eq!(count("wrong"), 0, "{parts:#?}");
-    assert_eq!(count("cases"), cases as u64, "{parts:?}");
-    assert!(count("calls") + count("cases") > 0, "{parts:?}");
+fn compared(seen: &Value) -> Left {
+    let count = |it: &str| seen[it].as_u64().expect("a count");
+    assert_eq!(count("wrong"), 0, "{seen:#}");
+    assert!(count("calls") + count("cases") > 0, "{seen}");
     let names = |it: &str| {
-        let calls = parts
-            .iter()
-            .flat_map(|seen| seen[it].as_object().expect("an object").keys());
-        calls
-            .cloned()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect()
+        let calls = seen[it].as_object().expect("an object");
+        calls.keys().cloned().collect()
     };
-    let uncalled = parts.iter().map(|seen| -> Vec<String> {
-        serde_json::from_value(seen["uncalled"].clone()).expect("a list")
-    });
-    // What one part calls is called.
-    let uncalled =
-        uncalled.reduce(|all, it| all.into_iter().filter(|name| it.contains(name)).collect());
+    let uncalled = seen["uncalled"].as_array().expect("a list");
+    let uncalled = uncalled.iter().filter_map(|it| it.as_str());
     Left {
         skipped: names("skipped"),
         lost: names("lost"),
-        uncalled: uncalled.expect("a part"),
+        uncalled: uncalled.map(str::to_string).collect(),
     }
 }
 

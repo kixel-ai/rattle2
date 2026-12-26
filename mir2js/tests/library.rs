@@ -309,7 +309,7 @@ fn no_call_borrows_a_value_twice() {
         run::packages(Some(&own), is_debug, folder.path());
         let program = folder.path().join("own.ts");
         std::fs::write(&program, BORROWS).expect("a file");
-        run::check_types(folder.path(), "own.ts");
+        run::check_types(folder.path(), &["own.ts".into()]);
         for engine in run::ENGINES {
             let printed = run::script(engine, program.to_str().expect("UTF-8"), &[]);
             assert_eq!(printed, wanted);

@@ -1,17 +1,16 @@
 // Calls a crate's TypeScript as Rattle's interpreter called its MIR, and compares each answer.
 //
-//     run.mjs replay.mjs MODULE CRATE PART PARTS [NAME=EXPORT ...]
+//     run.mjs replay.mjs MODULE CRATE [NAME=EXPORT ...]
 //
 // MODULE has the output and its `types.json`, and the package that it imports is beside it. CRATE has `mir/calls.txt`, a line for
 // each call, and `mir/cases.txt`, a line `NAME INPUT ANSWER` for each case. It gives how many of each it compared, which calls it
 // had no export for, which had an object that one of those made or took, and which exports neither called. An EXPORT such as
-// `msf.mjs` is a script beside this, which has a function of that NAME to call the exports. Of PARTS that run at once, the one with
-// number PART takes each PARTS-th case, and the first one all calls, as those build on each other.
+// `msf.mjs` is a script beside this, which has a function of that NAME to call the exports.
 
 import { Values, big, bytesOf, isHidden } from "./values.mjs";
 
 /** `read` gives the text of a file in the crate's `mir`, or nothing if there is none. `rs` is the module's runtime. */
-async function replay(own, rs, { functions, types, drops }, read, goes, [part, parts], cases) {
+async function replay(own, rs, { functions, types, drops }, read, goes, cases) {
 	const seen = { calls: 0, cases: 0, skipped: {}, lost: {} };
 	const called = new Set(cases.map((it) => it.split("=")[1]));
 	const wrong = [];
@@ -26,7 +25,7 @@ async function replay(own, rs, { functions, types, drops }, read, goes, [part, p
 		}
 		return found;
 	};
-	for (const line of (part === 0 && (await lines("calls.txt"))) || []) {
+	for (const line of (await lines("calls.txt")) ?? []) {
 		goes();
 		const want = JSON.parse(line);
 		const name = want.call ?? "drop";
@@ -78,7 +77,7 @@ async function replay(own, rs, { functions, types, drops }, read, goes, [part, p
 		const script = export_.endsWith(".mjs") ? (await import(`./${export_}`)).scripts[name] : undefined;
 		const rows = (await lines("cases.txt")).filter((it) => it.startsWith(`${name} `));
 		if (rows.length === 0) throw new Error(`${name} has no cases`);
-		for (const line of rows.filter((_, at) => at % parts === part)) {
+		for (const line of rows) {
 			goes();
 			seen.cases++;
 			const [, input, answer] = line.split(" ");
@@ -96,8 +95,8 @@ async function replay(own, rs, { functions, types, drops }, read, goes, [part, p
 	return { ...seen, uncalled, wrong: wrong.length, first: wrong.slice(0, 5) };
 }
 
-export async function main([module, crate, part, parts, ...cases], host) {
+export async function main([module, crate, ...cases], host) {
 	const [own, rs] = await Promise.all([`${module}/index.ts`, `${module}/../js_std/rs.ts`].map(host.load));
 	const types = JSON.parse(await host.text(`${module}/types.json`));
-	return replay(own, rs, types, (name) => host.text(`${crate}/mir/${name}`), host.goes, [Number(part), Number(parts)], cases);
+	return replay(own, rs, types, (name) => host.text(`${crate}/mir/${name}`), host.goes, cases);
 }

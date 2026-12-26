@@ -483,7 +483,7 @@ fn receive(from: &mut ChildStdout) -> Result<(u8, Answer)> {
 #[derive(Default)]
 struct Told {
     found: HashMap<usize, (Digest, Found)>,
-    ended: HashMap<usize, (Digest, Ended)>,
+    ended: HashMap<usize, (Digest, Ended, u8)>,
     texts: HashMap<usize, String>,
 }
 
@@ -620,6 +620,7 @@ impl Runner<'_> {
                     ENDED => {
                         let (id, key) = (it.number()?, it.digest()?);
                         let (how, outputs) = (it.byte()?, it.outputs()?);
+                        let status = it.byte()?;
                         let text = String::from_utf8_lossy(&it.bytes()?).into_owned();
                         let (word, ended, text) = match how {
                             0 => ("passed", Ended::Passed(outputs), text),
@@ -631,7 +632,7 @@ impl Runner<'_> {
                             .remove(&id)
                             .map_or(0.0, |it| it.elapsed().as_secs_f64());
                         eprintln!("{word} {took:6.1} s  {}", step.name());
-                        told.ended.insert(id, (key, ended));
+                        told.ended.insert(id, (key, ended, status));
                         told.texts.insert(id, text);
                         let mut befores = befores.lock().unwrap_or_else(PoisonError::into_inner);
                         befores.remove(&id);
@@ -821,10 +822,13 @@ fn replay(session: &mut Session<'_>, mut told: Told) -> Result<Printed> {
             ensure!(key == resolved.key, differs());
             session.found(id, found);
         } else {
-            let (key, ended) = told.ended.remove(at).with_context(differs)?;
+            let (key, ended, status) = told.ended.remove(at).with_context(differs)?;
             ensure!(key == resolved.key, differs());
             let text = told.texts.remove(at).unwrap_or_default();
             printed.texts.insert(id, text);
+            if matches!(ended, Ended::Refused) {
+                printed.statuses.insert(id, status);
+            }
             session.ended(id, ended);
         }
     }

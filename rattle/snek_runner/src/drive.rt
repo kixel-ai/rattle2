@@ -176,7 +176,7 @@ pub fn run(
                     if !error.is_empty() {
                         end(schedule, id, Ended::Broken, 2, error.as_bytes())?;
                     } else if status != 0 {
-                        end(schedule, id, Ended::Refused, 1, &text)?;
+                        end(schedule, id, Ended::Refused, status, &text)?;
                     } else {
                         if is_reusable(schedule, id) {
                             keep(schedule, run, id, &entries)?;
@@ -242,15 +242,21 @@ fn look(schedule: &mut Schedule, run: &Run, id: usize, is_whole: bool, why: Stri
 }
 
 /// Tells how a step ended: 0 if it passed, 1 if it was refused, or 2 if it broke, with what it printed or why.
-fn end(schedule: &mut Schedule, id: usize, ended: Ended, tag: u8, text: &[u8]) -> Result<(), String> {
+fn end(schedule: &mut Schedule, id: usize, ended: Ended, status: u8, text: &[u8]) -> Result<(), String> {
     let mut out = Writer::new(ENDED);
     out.number(id);
     out.digest(&key(schedule, id)?);
-    out.bytes.push(tag);
+    out.bytes.push(match ended {
+        Ended::Passed(_) => 0,
+        Ended::Refused => 1,
+        Ended::Broken => 2,
+        _ => return Err(String::from("a new ending")),
+    });
     match &ended {
         Ended::Passed(files) => out.entries(files),
         _ => out.number(0),
     }
+    out.bytes.push(status);
     out.text(text);
     if schedule.ended(id, ended).is_none() {
         return Err(format!("step {id} ended, and never ran"));

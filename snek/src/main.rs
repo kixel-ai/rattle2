@@ -1553,7 +1553,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let is_of_all = chosen.crates.is_empty()
                 && answers == Answers::Check
                 && mode == Mode::Prove { executable: None };
-            let tree = (is_of_all && is_plain)
+            // The native runner is part of the proof decision, so its plan must run even when Rust's
+            // whole-tree result is cached.
+            let tree = (is_of_all && is_plain && host.runner.is_none())
                 .then(|| Tree::of(&host).ok())
                 .flatten();
             let checked = cache()?.join(checked::FOLDER);

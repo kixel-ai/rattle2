@@ -15,7 +15,6 @@ use rattle_ir::written::{check, id_of, whole};
 use rattle_typed::instead;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
 use std::path::Path;
 
 /// A crate's `snek.toml`. `snek` has the rest of it, and refuses a key that it doesn't know.
@@ -44,7 +43,6 @@ pub struct Source {
     pub package: Package,
     /// The functions that a host can call.
     pub exports: Vec<String>,
-    aliases: BTreeMap<String, String>,
 }
 
 impl Source {
@@ -61,11 +59,9 @@ impl Source {
             _ => return Err(failed("it has no exports in an [rs] or a [js]".into())),
         };
         let name = name.ok_or("a crate's folder has no name")?;
-        let aliases = facade_aliases(folder, name, &exports);
         Ok(Source {
             name: name.into(),
             exports,
-            aliases,
             package: proof::package(folder)?,
         })
     }
@@ -74,7 +70,7 @@ impl Source {
     pub fn public_exports(&self) -> Vec<String> {
         self.exports
             .iter()
-            .map(|it| self.aliases.get(it).unwrap_or(it).clone())
+            .map(|it| public_path(&self.name, it).unwrap_or_else(|| it.clone()))
             .collect()
     }
 
@@ -97,35 +93,15 @@ impl Source {
             options,
             Some((&self.package.interface, is_described)),
             false,
-            &self.aliases,
+            &BTreeMap::new(),
         )
     }
 }
 
-/// Return the public paths of functions re-exported by a crate facade. The MIR keeps the
-/// dependency's path, while a web package must retain the facade path callers already use.
-fn facade_aliases(folder: &Path, name: &str, exports: &[String]) -> BTreeMap<String, String> {
-    let Ok(text) = fs::read_to_string(folder.join("src/lib.rt")) else {
-        return BTreeMap::new();
-    };
-    let mut aliases = BTreeMap::new();
-    for line in text.lines().map(str::trim) {
-        let Some(path) = line
-            .strip_prefix("pub use ")
-            .and_then(|it| it.strip_suffix(';'))
-        else {
-            continue;
-        };
-        let Some(module) = path.rsplit("::").next() else {
-            continue;
-        };
-        let prefix = format!("{path}::");
-        for export in exports.iter().filter(|it| it.starts_with(&prefix)) {
-            let suffix = &export[prefix.len()..];
-            aliases.insert(export.clone(), format!("{name}::{module}::{suffix}"));
-        }
-    }
-    aliases
+/// Return the public facade path for an export from another crate.
+fn public_path(name: &str, path: &str) -> Option<String> {
+    let (crate_name, rest) = path.split_once("::")?;
+    (crate_name != name).then(|| format!("{name}::{rest}"))
 }
 
 /// How to write a module.
@@ -403,13 +379,23 @@ pub fn web(sources: Vec<Source>) -> Result<(Vec<u8>, String)> {
                 return Err(format!("{} has its own allocator", source.name));
             }
         }
+        let mut all_aliases = BTreeMap::new();
         let mut programs = sources.into_iter();
         let mut all = programs.next().ok_or("no crate for the web package")?;
+        for export in &all.exports {
+            if let Some(public) = public_path(&all.name, export) {
+                all_aliases.insert(export.clone(), public);
+            }
+        }
         for source in programs {
             all.package.program.join(source.package.program)?;
             all.package.interface.join(source.package.interface)?;
+            for export in &source.exports {
+                if let Some(public) = public_path(&source.name, export) {
+                    all_aliases.insert(export.clone(), public);
+                }
+            }
             all.exports.extend(source.exports);
-            all.aliases.extend(source.aliases);
         }
         all.exports.sort();
         all.exports.dedup();
@@ -424,7 +410,7 @@ pub fn web(sources: Vec<Source>) -> Result<(Vec<u8>, String)> {
             options,
             Some((&all.package.interface, true)),
             true,
-            &all.aliases,
+            &all_aliases,
         )?;
         let json = serde_json::to_string(&description).map_err(|error| error.to_string())?;
         Ok((module, json))

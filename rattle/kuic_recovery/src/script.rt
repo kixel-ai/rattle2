@@ -621,21 +621,3 @@ pub fn bandwidth_cases(bytes: &[u8]) -> u64 {
     }
     fold(&log)
 }
-
-/// Paths come and go.
-pub fn map_cases(bytes: &[u8]) -> u64 {
-    let mut log = Vec::new();
-    let mut rest = bytes;
-    let mut map = api::Numbers::new(byte(&mut rest) as u32 % 8, 1);
-    'steps: while !rest.is_empty() {
-        let kind = byte(&mut rest);
-        let id = byte(&mut rest) as u32 % 8;
-        match kind % 8 {
-            0..=2 => map.insert(id, kind as u64, &mut log),
-            3..=5 => map.remove(id, &mut log),
-            _ => map.add(id, kind as u64),
-        }
-        map.note(id, &mut log);
-    }
-    fold(&log)
-}

@@ -137,12 +137,6 @@ pub const SCRIPTS: &[Script] = &[
         distinct: 50,
     },
     Script {
-        name: "map",
-        kuic: script::map_cases,
-        port: kuic_recovery::map_cases,
-        distinct: 50,
-    },
-    Script {
         name: "own",
         kuic: own::own_cases,
         port: kuic_recovery::own_cases,

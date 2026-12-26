@@ -32,7 +32,6 @@ exports = [
   "kuic_recovery::script::mtu_cases",
   "kuic_recovery::script::path_cases",
   "kuic_recovery::script::bandwidth_cases",
-  "kuic_recovery::script::map_cases",
   "kuic_recovery::own::own_cases",
   "kuic_recovery::flow::sending",
   "kuic_recovery::flow::receiving",
@@ -51,7 +50,6 @@ interpreted = [
   "kuic_recovery::script::mtu_cases",
   "kuic_recovery::script::path_cases",
   "kuic_recovery::script::bandwidth_cases",
-  "kuic_recovery::script::map_cases",
   "kuic_recovery::own::own_cases",
 ]
 

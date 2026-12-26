@@ -63,5 +63,5 @@ count = 100000
 "kodecs-rtmp/src/amf0/serialization.rs" = "1bc62d624d14f2ab3b3eebcd62a9a15fade35ac6"
 "kodecs-rtmp/src/chunk_io/chunk_header.rs" = "235e4f9384b305dc7ff680d53efa61a1b649c917"
 "kodecs-rtmp/src/chunk_io/deserializer.rs" = "848ba7a0b5b6fdb81870a06fa6ccf5e305887ddc"
-"kodecs-rtmp/src/chunk_io/serializer.rs" = "b4e0a705755c6fba310ad3e3d43899fa59df1060"
+"kodecs-rtmp/src/chunk_io/serializer.rs" = "030c9b7b0196e86d953fa0dee46dfe7416bc81fe"
 "kodecs-rtmp/src/handshake/mod.rs" = "320228fe0684f325a04bbf1e91c1f346ce4a8a27"

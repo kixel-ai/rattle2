@@ -129,17 +129,10 @@ impl Passes {
             }
         }
         let what = [name].into_iter().chain(what.iter().copied());
-        let mut profiles = Vec::new();
-        for package in closure
-            .own
-            .iter()
-            .map(String::as_str)
-            .chain(std::iter::once(name))
-        {
-            if let Some(profile) = self.profiles.get(package) {
-                profiles.push(profile.clone());
-            }
-        }
+        let profiles = self.profile_parts(
+            closure.own.iter().map(String::as_str),
+            closure.others.iter().map(String::as_str),
+        );
         let others = closure.others.into_iter();
         Ok(self.key(&[
             what.map(|it| it.as_bytes().to_vec()).collect(),
@@ -158,7 +151,34 @@ impl Passes {
             files.push(checkout.hash(file)?.as_bytes().to_vec());
             files.push(file.as_bytes().to_vec());
         }
-        Ok(self.key(&[[b"the runtime".to_vec()].into(), how.to_vec(), files]))
+        let profiles = self.profile_parts(["mir2rs-rt"].into_iter(), [].into_iter());
+        Ok(self.key(&[
+            [b"the runtime".to_vec()].into(),
+            profiles,
+            how.to_vec(),
+            files,
+        ]))
+    }
+
+    fn profile_parts<'a>(
+        &self,
+        own: impl Iterator<Item = &'a str>,
+        others: impl Iterator<Item = &'a str>,
+    ) -> Vec<Vec<u8>> {
+        let mut packages: std::collections::BTreeSet<_> = own.collect();
+        packages.extend(others.filter_map(|it| it.split('#').next()));
+        self.profiles
+            .iter()
+            .filter(|(name, _)| {
+                *name == "*"
+                    || packages.contains(name.as_str())
+                    || packages.iter().any(|package| {
+                        name.strip_prefix(package)
+                            .is_some_and(|rest| rest.starts_with('@') || rest.starts_with(' '))
+                    })
+            })
+            .map(|(name, settings)| [name.as_bytes(), b"\0", settings.as_slice()].concat())
+            .collect()
     }
 
     fn key(&self, lists: &[Vec<Vec<u8>>]) -> Digest {

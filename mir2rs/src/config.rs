@@ -175,7 +175,27 @@ pub const MAP: &str = "mir.map";
 /// Writes the files of [`generate`] for the crate in this folder, whose package [`proof::package`] has.
 pub fn write(folder: &Path, out: &Path, goal: Goal, exports: Option<&[String]>) -> Result<()> {
     let files = proof::package(folder).and_then(|it| generate(folder, it, goal, exports));
-    for (name, text) in files.map_err(|error| format!("{}: {error}", folder.display()))? {
+    let files = files.map_err(|error| format!("{}: {error}", folder.display()))?;
+    let names: std::collections::BTreeSet<_> = files.iter().map(|(name, _)| *name).collect();
+    if let Ok(entries) = std::fs::read_dir(out) {
+        for entry in entries {
+            let entry = entry.map_err(|error| format!("can't read {}: {error}", out.display()))?;
+            let is_file = entry
+                .file_type()
+                .map_err(|error| format!("can't inspect {}: {error}", entry.path().display()))?
+                .is_file();
+            if is_file
+                && entry
+                    .file_name()
+                    .to_str()
+                    .is_none_or(|name| !names.contains(name))
+            {
+                std::fs::remove_file(entry.path())
+                    .map_err(|error| format!("can't remove {}: {error}", entry.path().display()))?;
+            }
+        }
+    }
+    for (name, text) in files {
         let path = out.join(name);
         std::fs::write(&path, text)
             .map_err(|error| format!("can't write {}: {error}", path.display()))?;

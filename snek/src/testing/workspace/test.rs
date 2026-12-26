@@ -32,7 +32,7 @@ const METADATA: &str = r#"{
   ]}
 }"#;
 
-const FILES: [&str; 34] = [
+const FILES: [&str; 33] = [
     "app/Cargo.toml",
     "app/benches/fast.rs",
     "app/run.sh",
@@ -49,7 +49,6 @@ const FILES: [&str; 34] = [
     "mir2rs-rt/src/lib.rs",
     "mir2rs-rt/src/rt.rs",
     "mir2rs-rt/src/test.rs",
-    "mir2rs-rt/Cargo.toml",
     "mir2rs/Cargo.toml",
     "mir2rs/src/config.rs",
     "mir2rs/src/lib.rs",
@@ -164,7 +163,6 @@ fn the_runtime_is_tested_by_itself() {
         "mir2rs-rt/src/rt.rs",
         "mir2rs-rt/src/test.rs",
         "mir2rs-rt/Cargo.toml",
-        "mir2rs/src/lib.rs",
     ];
     assert_eq!(runtime, expected);
 }

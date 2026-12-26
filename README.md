@@ -321,7 +321,7 @@ fn "spike::impl-Rect::width"(_0: non_null) -> u32 {
 
 - **Types**: integers, floats, `bool`, pointers, structs, arrays, vectors, enums with their niches, closures and `dyn`.
 - **Values**: arithmetic, comparisons, casts, `load`, `store`, addresses, atomics, and [`Mutex`](rattle/boundary/src/main.rt) with or without a level.
-- **Vectors**: [`simd.rs`](mir2rs/src/simd.rs) has instructions for SSE2, AVX2, NEON and wasm32's `simd128`, as the compiler's `target-feature`s say, and a loop over the lanes for everything else. A crate can also [pick AVX2 and FMA as it runs](#avx2-and-fma-in-a-build-for-any-x86-64). `--cfg mir2rs_scalar` leaves only the loops. It refuses gathers, masked loads and stores, a lane at an index that varies, swizzles within blocks, and SHA-256.
+- **Vectors**: [`simd.rs`](mir2rs-rt/src/simd.rs) has instructions for SSE2, AVX2, NEON and wasm32's `simd128`, as the compiler's `target-feature`s say, and a loop over the lanes for everything else. A crate can also [pick AVX2 and FMA as it runs](#avx2-and-fma-in-a-build-for-any-x86-64). `--cfg mir2rs_scalar` leaves only the loops. It refuses gathers, masked loads and stores, a lane at an index that varies, swizzles within blocks, and SHA-256.
 - **Generics**: one instance for each use, so `Vec`, `Box`, closures and traits work. Those that differ only in names [are written once](#size).
 - **Platforms**: little-endian ones with 64 bits, wasm32 and armv7. The compiler works out each layout, and refuses a crate that Rattle proved with `#![targets("x86_64-linux")]` on 32-bit ones. Rust aligns a `u128` to 8 bytes on armv7 and Rattle to 16, so there we align it ourselves, and a function that takes a `&[u128]` doesn't compile.
 - **Futexes**: Rattle's locks sleep by Linux's own on x86-64, ARM64 and 32-bit ARM, where our tests ran. Elsewhere, and in Miri, 64 condition variables of `std` stand in for them, so a wake may reach threads that wait for another address.
@@ -541,7 +541,7 @@ Miri runs those with `miri` at the end of their line, and **all other targets ru
 - **Three contracts of [`native_udp`](rattle/native_udp/src/foreign.rt)**: the [C behind them](native/src/udp.c) needs Linux's `UDP_SEGMENT` and `UDP_GRO`.
 - **AddressSanitizer in [Go](#go)**, which has none there. Go's tests run without it. The Go of [a library of several crates](#a-library-of-several-crates) isn't tested there.
 - **A run that is killed as it unpacks a proof**: the test locks a FIFO, which macOS can't.
-- **How many threads a futex wakes**: only Linux's own say it. The tests there run on the condition variables that [stand in for them](mir2rs/src/rt.rs).
+- **How many threads a futex wakes**: only Linux's own say it. The tests there run on the condition variables that [stand in for them](mir2rs-rt/src/rt.rs).
 
 ### Rattle's own tests
 
@@ -4253,7 +4253,7 @@ Rattle's own compiler at `-O3`, which exists only for x86-64 and always uses AVX
 | `moq_track` | 67.7 M, 5.4–5.5 ms |
 
 - **On the two large crates it is a tie with `mir2rs`**, within about 3% on each host. Both are LLVM on the same MIR.
-- `h264_transform` takes 7% to 43% fewer cycles than `mir2rs` through C. LLVM's vector types took 290 lines in place of the 1,306 of [`simd.rs`](mir2rs/src/simd.rs). From Rust, `mir2rs` wins that back in two of four columns, by inlining.
+- `h264_transform` takes 7% to 43% fewer cycles than `mir2rs` through C. LLVM's vector types took 290 lines in place of the 1,306 of [`simd.rs`](mir2rs-rt/src/simd.rs). From Rust, `mir2rs` wins that back in two of four columns, by inlining.
 - **A call through C costs small functions more than any fact gains**: with `mir2rs` on both sides, `varint` takes 28% to 45% longer through C than from Rust, by the least times above.
 - **Rattle's own compiler makes faster code than `mir2llvm` for the same processors on five of six**, by 8% to 39% of the cycles, and slower on `wire_simd`. On `moq_wire` it runs 29% fewer instructions. Its allocator is a part of that: `mimalloc` in place of glibc's took 7% off the instructions of `mir2rs`.
 
@@ -4716,7 +4716,7 @@ Port over kodecs' `unsafe` intrinsics or assembly, so below 1 is faster. Each is
 `just rs-bench h264_mc_spike h264_cabac_spike` repeats them, and `--wall` takes the time: here on a shared x86-64 desktop, the least of two runs, and on a shared Neoverse V3, where two runs differed by under 2% for most. AVX2 is beside what kodecs picks there, its assembly for 16-wide luma. For chroma, kodecs' SSE2 column is safe Rust that LLVM vectorizes, as it has no SSE2 kernel. CABAC has no vectors, so its first two columns are plain x86-64. On wasm32 with `simd128`, in wasmtime, kodecs has no kernels by hand. Beside its safe Rust, motion takes 0.92 of the time, from 0.29 for diagonal luma to 2.4 for a copy, and CABAC 1.07. None of this is a threshold.
 
 - **Chroma is behind since kodecs filters both planes in one vector**, and ours takes a call for each. A kernel for both would need a new contract, and no new operation.
-- **NEON is behind for want of two operations.** `mir2rs` refuses no operation that these kernels use, but [`narrow`](mir2rs/src/simd.rs) writes `vuzp1q_u8`, so LLVM can't merge the clamp before it, and where kodecs has one `sqrshrun`, ours has `add`, `sshr`, `smax`, `smin` and `uzp1`. The least addition is to translate `cast` of `simd_max(0).simd_min(255)` as one step (`vqmovun_s16`, `packus`, `i8x16.narrow_i16x8_u`), and `(a + b + 1) >> 1` of widened bytes as `vrhaddq_u8`, `pavgb` or `i8x16.avgr_u`. On 16 lanes, LLVM finds the latter only for each half.
+- **NEON is behind for want of two operations.** `mir2rs` refuses no operation that these kernels use, but [`narrow`](mir2rs-rt/src/simd.rs) writes `vuzp1q_u8`, so LLVM can't merge the clamp before it, and where kodecs has one `sqrshrun`, ours has `add`, `sshr`, `smax`, `smin` and `uzp1`. The least addition is to translate `cast` of `simd_max(0).simd_min(255)` as one step (`vqmovun_s16`, `packus`, `i8x16.narrow_i16x8_u`), and `(a + b + 1) >> 1` of widened bytes as `vrhaddq_u8`, `pavgb` or `i8x16.avgr_u`. On 16 lanes, LLVM finds the latter only for each half.
 - **The order in which chroma sums its four products matters by up to 10% on NEON**, not the 60% that kodecs saw with intrinsics. Of seven orders, the three that add up a row and then add a product at a time to that sum, as ours does, took 4.18 to 4.31 µs for 256 blocks of 8 by 8, and the others 4.55 to 4.61. One of those is one of the three with the operands of each `+` swapped. At widths 4 and 2 they are within 5%.
 - **A multiplication by 4 stands for `<< 2`**: `mir2rs` checks the shift of each lane, and on AVX2 that wasn't inlined.
 

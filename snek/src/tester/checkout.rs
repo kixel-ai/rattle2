@@ -2,6 +2,7 @@
 
 use super::process::{Processes, each};
 use crate::repo::Repo;
+use crate::store::Limits;
 use anyhow::{Context, Result, ensure};
 use snek::Digest;
 use snek::manifest::Manifest;
@@ -126,6 +127,7 @@ impl Checkout {
         is_for_size: bool,
         lanes: usize,
         packages: &BTreeSet<String>,
+        limits: Limits,
     ) -> Result<Written> {
         let crates: BTreeSet<String> = if packages.is_empty() {
             self.workspace.generated().map(str::to_owned).collect()
@@ -161,6 +163,7 @@ impl Checkout {
                 written.documented.insert(name);
             }
         }
+        crate::rs::tidy(limits)?;
         Ok(written)
     }
 

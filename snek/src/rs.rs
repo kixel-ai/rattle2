@@ -195,6 +195,11 @@ pub fn cached_files(folder: &Path, program: &str, is_for_size: bool) -> Result<c
     Ok(rust(folder, program, goal, None, None)?.files)
 }
 
+pub fn tidy(limits: Limits) -> Result<()> {
+    cache::Cache::new(&crate::cache()?).collect(limits, SystemTime::now(), false)?;
+    Ok(())
+}
+
 fn folder(repo: &Repo, manifest: &Manifest, program: &str) -> Result<PathBuf> {
     Ok(repo.root.join("rattle").join(manifest.folder(program)?))
 }

@@ -7,6 +7,7 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 
 pub struct Scratch {
     pub folder: PathBuf,
@@ -15,6 +16,7 @@ pub struct Scratch {
     _lock: File,
     /// What holds the jobs of all our Cargos.
     _jobs: File,
+    active: Mutex<std::collections::BTreeSet<String>>,
 }
 
 impl Scratch {
@@ -51,11 +53,12 @@ impl Scratch {
             root: root.to_owned(),
             _lock: lock,
             _jobs: jobs,
+            active: Mutex::default(),
         })
     }
 
-    /// Opens the persistent Cargo target directory for this target. A concurrent process gets an
-    /// ephemeral directory so it cannot observe another process's partial artifacts.
+    /// Opens the persistent Cargo target directory for this target. The lock makes targets that
+    /// share a compilation directory wait for the current Cargo process to finish.
     pub fn target(&self, name: &str) -> Result<CargoDir> {
         let parent = self.root.join(".tmp/targets/crates");
         fs::create_dir_all(&parent)?;
@@ -68,7 +71,22 @@ impl Scratch {
             .read(true)
             .write(true)
             .open(lock_path)?;
-        if lock.try_lock().is_ok() {
+        let same_process = self
+            .active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(name);
+        if same_process {
+            lock.lock()?;
+            Ok(CargoDir {
+                folder,
+                _lock: Some(lock),
+            })
+        } else if lock.try_lock().is_ok() {
+            self.active
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(name.to_owned());
             Ok(CargoDir {
                 folder,
                 _lock: Some(lock),

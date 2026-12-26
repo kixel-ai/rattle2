@@ -169,7 +169,7 @@ impl Tester<'_> {
         let mut wanted = tried.crates.clone();
         if is_miri && tried.has_runtime {
             // nextest builds all that it runs at once, and with others Cargo may choose other features.
-            wanted.insert(TRANSLATOR.to_owned());
+            wanted.insert(RUNTIME.to_owned());
         }
         if !wanted.is_empty() {
             let how = Building {

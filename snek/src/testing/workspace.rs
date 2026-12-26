@@ -268,12 +268,7 @@ impl Workspace {
                     "mir2rs/src/config.rs",
                     "rattle-ir/src/proof.rs",
                 ];
-                found.extend(
-                    between
-                        .into_iter()
-                        .filter(|file| self.files.contains(*file))
-                        .map(ToOwned::to_owned),
-                );
+                found.extend(between.map(ToOwned::to_owned));
                 // What the tests of several crates share.
                 let has = |file: &str| found.contains(&format!("{folder}/tests/{file}.rs"));
                 let mut shared = Vec::new();
@@ -319,7 +314,7 @@ impl Workspace {
 
     /// The files that the runtime's own tests are about, and what they are built with.
     pub fn runtime(&self) -> impl Iterator<Item = &str> {
-        let own = ["mir2rs-rt/Cargo.toml", "mir2rs/src/lib.rs"];
+        let own = ["mir2rs-rt/Cargo.toml"];
         self.files()
             .filter(|it| it.starts_with("mir2rs-rt/src/"))
             .chain(own)

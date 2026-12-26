@@ -284,7 +284,7 @@ pub fn all(host: &Host) -> Vec<Target> {
             .optimized("2")
             .built_for(&host.triple)
     };
-    // Each set of vector registers that `mir2rs/src/simd.rs` has. `debug` has SSE2 on x86-64, and NEON on aarch64.
+    // Each set of vector registers that `mir2rs-rt/src/simd.rs` has. `debug` has SSE2 on x86-64, and NEON on aarch64.
     let vectors = |name, flags: &str| {
         let it = Target {
             is_chosen: true,

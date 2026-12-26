@@ -21,7 +21,7 @@ Implementation:
 - **Extract `rattle-typed` and `rattle-lower` workspace crates ([`Cargo.toml`](/Cargo.toml), `rattle-typed/`, `rattle-lower/`):**
   - Create `rattle-typed` depending only on `rattle-ir` (`typed/{mod,facts,flow,fold,instead,vars}` and its unit/integration tests).
   - Create `rattle-lower` depending only on `rattle-ir` (`mono/*`, `export`, `binding`, `lines`, and their tests including `tests/export.rs` and `tests/lines.rs`).
-  - Register both crates in root [`Cargo.toml`](/Cargo.toml) `[workspace] members`, `[workspace.dependencies]`, and `[profile.dev.package.*]` (matching `rattle-ir`'s dev optimization level as tuned by [`quest-paths-splits-and-loom`](/quest/m9/ci-speedup/quest-paths-splits-and-loom.md)).
+  - Register both crates in root [`Cargo.toml`](/Cargo.toml) `[workspace] members`, `[workspace.dependencies]`, and `[profile.dev.package.*]` (matching `rattle-ir`'s dev optimization level).
   - Register `rattle-typed` and `rattle-lower` in [`snek/src/testing/targets.rs`](/snek/src/testing/targets.rs) `TOOLS` (or via `[package.metadata.snek]` if [`decouple-snek-and-flake-hotspots`](/quest/m9/dag-and-conflicts/decouple-snek-and-flake-hotspots.md) has already replaced `TOOLS`).
 - **Update backend Cargo manifests and imports:**
   - `mir2rs` and `rattle-fixtures`: keep depending **only** on `rattle-ir` (verify with `cargo tree` that neither `rattle-typed` nor `rattle-lower` enters their dependency graphs).

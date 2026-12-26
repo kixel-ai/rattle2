@@ -2,7 +2,8 @@
 
 use rattle_ir::parse::parse;
 use rattle_ir::syntax::{Operand, Statement};
-use rattle_ir::typed::flow::{flow, operands};
+use rattle_ir::syntax::operands;
+use rattle_typed::flow::flow;
 
 /// A witness can be the table that an address leads to, and that address is read like any other.
 #[test]

@@ -1,0 +1,193 @@
+//! Text and lists of numbers where they lie: Python's own that never change, and a `memoryview` of Rattle's, which holds what lent them
+//! for as long as Python reads it.
+
+use core::num::MaybeNan;
+use cpython::error::{raise_known, str, unexpected};
+use cpython_raw::{
+    Buffer, Known, Object, Owned, PyBuffer_FillInfo, PyBuffer_IsContiguous, PyBuffer_Release, PyObject_GetAttr, PyObject_GetBuffer,
+    Py_DecRef, Py_NewRef, Python, Raised, mir2llvm_py_format, mir2llvm_py_is_bytes, mir2llvm_py_is_view, mir2llvm_py_items_f32,
+    mir2llvm_py_items_f64, mir2llvm_py_items_i8, mir2llvm_py_items_i16, mir2llvm_py_items_i32, mir2llvm_py_items_i64,
+    mir2llvm_py_items_u8, mir2llvm_py_items_u16, mir2llvm_py_items_u32, mir2llvm_py_items_u64,
+};
+use ffi_runtime::cross::Hold;
+
+/// What a `memoryview` reads: the one object that holds the borrow. CPython drops it with the last `memoryview` of it, also of a part
+/// of it, or as the caller releases that.
+pub struct Exporter {
+    at: *const u8,
+    bytes: isize,
+    /// How many items there are, and how large each is, which CPython reads as the shape and the strides.
+    len: isize,
+    size: isize,
+    format: *const u8,
+    is_mut: bool,
+    hold: Hold,
+    lender: Owned,
+}
+
+/// A number that Python can read in place, as the `struct` module has it.
+pub trait Number: Copy + Drop + Sync + 'static {
+    /// With a zero at its end.
+    fn format() -> &'static [u8];
+}
+
+macro_rules! numbers {
+    ($($T:ty, $format:literal;)*) => {$(
+        impl Number for $T {
+            #[inline]
+            fn format() -> &'static [u8] {
+                $format
+            }
+        }
+    )*};
+}
+
+numbers! {
+    u8, b"B\0";
+    u16, b"H\0";
+    u32, b"I\0";
+    u64, b"Q\0";
+    usize, b"Q\0";
+    i8, b"b\0";
+    i16, b"h\0";
+    i32, b"i\0";
+    i64, b"q\0";
+    isize, b"q\0";
+    MaybeNan<f32>, b"f\0";
+    MaybeNan<f64>, b"d\0";
+}
+
+impl Exporter {
+    /// `hold` keeps the items where they are, and `lender` the value that they are of.
+    pub fn new<T: Number>(items: &[T], is_mut: bool, hold: Hold, lender: Owned) -> Exporter {
+        let (len, size) = (items.len().cast_signed(), size_of::<T>().cast_signed());
+        Exporter {
+            at: items.as_ptr() as *const u8,
+            bytes: len.wrapping_mul(size),
+            len,
+            size,
+            format: T::format().as_ptr(),
+            is_mut,
+            hold,
+            lender,
+        }
+    }
+
+    /// Whether nobody can write through it.
+    #[inline]
+    pub fn is_frozen(&self) -> bool {
+        !self.is_mut
+    }
+
+    /// Fills in a buffer for a consumer, which then has a reference to `object`, the instance with this. It gives CPython's own number.
+    pub fn fill(&self, _python: Python<'_>, object: &Object, out: &mut Buffer, flags: i32) -> i32 {
+        let is_readonly = if self.is_mut { 0 } else { 1 };
+        if let Err(raised) = PyBuffer_FillInfo(out, object, self.at, self.bytes, is_readonly, flags).finish() {
+            return raised.leave();
+        }
+        out.size = self.size;
+        // The consumer asked for each that isn't null yet.
+        if !out.format.is_null() {
+            out.format = self.format;
+        }
+        if !out.shape.is_null() {
+            out.shape = &self.len as *const isize;
+        }
+        if !out.strides.is_null() {
+            out.strides = &self.size as *const isize;
+        }
+        0
+    }
+
+    /// The borrow is never the last thing that keeps a value, as its lender is there too.
+    pub fn end(self, python: Python<'_>) {
+        let Exporter { at: _, bytes: _, len: _, size: _, format: _, is_mut: _, hold, lender } = self;
+        hold.end();
+        Py_DecRef(python, lender);
+    }
+}
+
+/// With every kind of item, for a consumer that only reads.
+const FULL: i32 = 0x11c;
+
+fn empty() -> Buffer {
+    Buffer {
+        at: std::ptr::null(),
+        object: std::ptr::null(),
+        bytes: 0,
+        size: 0,
+        is_readonly: 0,
+        dimensions: 0,
+        format: std::ptr::null(),
+        shape: std::ptr::null(),
+        strides: std::ptr::null(),
+        suboffsets: std::ptr::null(),
+        internal: std::ptr::null(),
+    }
+}
+
+/// Whose memory a `bytes` or a `memoryview` shows.
+fn owner(python: Python<'_>, object: &Object, is_bytes: bool) -> Result<Owned, Raised> {
+    if is_bytes {
+        return Ok(Py_NewRef(python, object));
+    }
+    let name = str(python, "obj")?;
+    let of = PyObject_GetAttr(python, object, name.as_object());
+    Py_DecRef(python, name);
+    of
+}
+
+macro_rules! views {
+    ($($T:ty, $view:ident, $items:ident, $letter:literal, $text:literal;)*) => {$(
+        /// The numbers of Python's own memory that never change, and what keeps them there: a `bytes`, or an [`Exporter`] that Python
+        /// can't write to, which `is_frozen` says of another object. Any other memory has none, as another thread may write to that.
+        /// Whoever has the numbers gives the object back only after the last use of them.
+        pub fn $view<F: FnOnce(&Object) -> bool + Unconditional + Drop>(
+            python: Python<'_>,
+            object: &Object,
+            at: &str,
+            is_frozen: F,
+        ) -> Result<(&'static [$T], Owned), Raised> {
+            let is_bytes = mir2llvm_py_is_bytes(object);
+            if !is_bytes && !mir2llvm_py_is_view(object) {
+                return Err(unexpected(python, at, "bytes or memoryview", object));
+            }
+            let mut buffer = empty();
+            PyObject_GetBuffer(python, object, &mut buffer, FULL).finish()?;
+            // Of no numbers, none has another format.
+            let is_right = buffer.bytes == 0
+                || PyBuffer_IsContiguous(&buffer, 67) != 0 && mir2llvm_py_format(&buffer) == $letter;
+            // SAFETY: `owner` finds what has the memory, and this gives that with it.
+            let items = if is_right { unsafe { $items(&buffer) } } else { None };
+            let of = owner(python, object, is_bytes);
+            PyBuffer_Release(python, &mut buffer);
+            let of = of?;
+            let never_changes = mir2llvm_py_is_bytes(of.as_object()) || is_frozen(of.as_object());
+            match items {
+                Some(items) if never_changes => Ok((items, of)),
+                _ => {
+                    Py_DecRef(python, of);
+                    let message = format!(
+                        "{at} may change, has gaps, or isn't of the format {}: copy it with bytes()", $text
+                    );
+                    Err(raise_known(python, Known::TypeError, &message))
+                }
+            }
+        }
+    )*};
+}
+
+use std::marker::Unconditional;
+
+views! {
+    u8, view_u8, mir2llvm_py_items_u8, 66, "B";
+    u16, view_u16, mir2llvm_py_items_u16, 72, "H";
+    u32, view_u32, mir2llvm_py_items_u32, 73, "I";
+    u64, view_u64, mir2llvm_py_items_u64, 81, "Q";
+    i8, view_i8, mir2llvm_py_items_i8, 98, "b";
+    i16, view_i16, mir2llvm_py_items_i16, 104, "h";
+    i32, view_i32, mir2llvm_py_items_i32, 105, "i";
+    i64, view_i64, mir2llvm_py_items_i64, 113, "q";
+    MaybeNan<f32>, view_f32, mir2llvm_py_items_f32, 102, "f";
+    MaybeNan<f64>, view_f64, mir2llvm_py_items_f64, 100, "d";
+}

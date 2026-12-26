@@ -53,6 +53,13 @@ impl Owned {
     {
         &self.object
     }
+
+    /// Never gives it back, so the object stays for as long as the process.
+    #[total]
+    pub fn keep(self) -> &'static Object {
+        let Owned { object } = self;
+        Box::leak(object)
+    }
 }
 
 /// That this thread holds the GIL. It has no bytes, so C passes nothing for it. A function that Python calls takes one, which it
@@ -75,6 +82,15 @@ pub struct Raised {
 impl Model for Raised {
     ghost Value = { Unit };
     ghost Raised = { λ _. tt };
+}
+
+impl Raised {
+    /// Leaves the exception set, for CPython to see once the call returns this.
+    #[total]
+    pub fn leave(self) -> i32 {
+        let Raised { set: _ } = self;
+        -1
+    }
 }
 
 /// A length, or -1 with an exception that is set.
@@ -121,6 +137,8 @@ pub enum Known {
     OverflowError = 5,
     IndexError = 6,
     ImportError = 7,
+    RuntimeError = 8,
+    Exception = 9,
 }
 
 /// CPython's own struct of a buffer, which the consumer has room for. An exporter fills it in.
@@ -147,6 +165,14 @@ pub fn unsigned(python: Python<'_>, object: &Object) -> Result<u64, Raised> {
         return Err(Raised { set: () });
     }
     Ok(number)
+}
+
+/// The exception that is set, after a function that says by nothing else that it set one.
+pub fn raised(python: Python<'_>) -> Option<Raised> {
+    match PyErr_Occurred(python) {
+        Some(_) => Some(Raised { set: () }),
+        None => None,
+    }
 }
 
 unsafe extern "Rattle" {
@@ -201,6 +227,14 @@ unsafe extern "Rattle" {
     #[never_panics]
     pub safe fn mir2llvm_py_class(python: Python<'_>, at: usize, base: Option<&Object>, size: usize) -> Result<Owned, Raised>;
 
+    /// Makes the exception with this place in the extension's own table, below `base`.
+    #[never_panics]
+    pub safe fn mir2llvm_py_exception(python: Python<'_>, at: usize, base: &Object) -> Result<Owned, Raised>;
+
+    /// Whether both are one object.
+    #[never_panics]
+    pub safe fn mir2llvm_py_is(left: &Object, right: &Object) -> bool;
+
     /// Makes the function with this place in the extension's table of what an enumeration has, for that class.
     #[never_panics]
     pub safe fn mir2llvm_py_method(python: Python<'_>, class: &Object, at: usize) -> Result<Owned, Raised>;
@@ -213,6 +247,66 @@ unsafe extern "Rattle" {
     /// `PyBytes_Check`, for a `bytes` and nothing below that.
     #[never_panics]
     pub safe fn mir2llvm_py_is_bytes(object: &Object) -> bool;
+
+    /// `PyMemoryView_Check`.
+    #[never_panics]
+    pub safe fn mir2llvm_py_is_view(object: &Object) -> bool;
+
+    #[never_panics]
+    pub safe fn PyObject_GetBuffer(python: Python<'_>, object: &Object, buffer: &mut Buffer, flags: i32) -> Done;
+
+    #[never_panics]
+    pub safe fn PyBuffer_Release(python: Python<'_>, buffer: &mut Buffer);
+
+    #[never_panics]
+    pub safe fn PyBuffer_IsContiguous(buffer: &Buffer, order: u8) -> i32;
+
+    /// The one letter that says which numbers a buffer has, as the `struct` module has it, or 0 for any other format.
+    #[never_panics]
+    pub safe fn mir2llvm_py_format(buffer: &Buffer) -> i32;
+
+    // The numbers of a buffer that has only these and no gap, unless their address isn't aligned. Whoever calls one keeps the object
+    // that has them, which never changes, for as long as it has the slice.
+
+    #[never_panics]
+    pub fn mir2llvm_py_items_u8(buffer: &Buffer) -> Option<&'static [u8]>
+        requires { ⊤ };
+
+    #[never_panics]
+    pub fn mir2llvm_py_items_u16(buffer: &Buffer) -> Option<&'static [u16]>
+        requires { ⊤ };
+
+    #[never_panics]
+    pub fn mir2llvm_py_items_u32(buffer: &Buffer) -> Option<&'static [u32]>
+        requires { ⊤ };
+
+    #[never_panics]
+    pub fn mir2llvm_py_items_u64(buffer: &Buffer) -> Option<&'static [u64]>
+        requires { ⊤ };
+
+    #[never_panics]
+    pub fn mir2llvm_py_items_i8(buffer: &Buffer) -> Option<&'static [i8]>
+        requires { ⊤ };
+
+    #[never_panics]
+    pub fn mir2llvm_py_items_i16(buffer: &Buffer) -> Option<&'static [i16]>
+        requires { ⊤ };
+
+    #[never_panics]
+    pub fn mir2llvm_py_items_i32(buffer: &Buffer) -> Option<&'static [i32]>
+        requires { ⊤ };
+
+    #[never_panics]
+    pub fn mir2llvm_py_items_i64(buffer: &Buffer) -> Option<&'static [i64]>
+        requires { ⊤ };
+
+    #[never_panics]
+    pub fn mir2llvm_py_items_f32(buffer: &Buffer) -> Option<&'static [MaybeNan<f32>]>
+        requires { ⊤ };
+
+    #[never_panics]
+    pub fn mir2llvm_py_items_f64(buffer: &Buffer) -> Option<&'static [MaybeNan<f64>]>
+        requires { ⊤ };
 
     #[never_panics]
     pub safe fn PyErr_SetObject(python: Python<'_>, class: &Object, value: &Object) -> Raised;
@@ -304,6 +398,9 @@ unsafe extern "Rattle" {
 
     #[never_panics]
     pub safe fn PyObject_CallObject(python: Python<'_>, callable: &Object, arguments: Option<&Object>) -> Result<Owned, Raised>;
+
+    #[never_panics]
+    pub safe fn PyObject_Call(python: Python<'_>, callable: &Object, arguments: &Object, named: &Object) -> Result<Owned, Raised>;
 
     #[never_panics]
     pub safe fn PyImport_Import(python: Python<'_>, name: &Object) -> Result<Owned, Raised>;

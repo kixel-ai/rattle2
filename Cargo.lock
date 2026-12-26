@@ -815,6 +815,7 @@ dependencies = [
  "rattle-fixtures",
  "rattle-ir",
  "rattle-lower",
+ "serde",
  "serde_json",
  "tempfile",
  "toml",

@@ -1,0 +1,39 @@
+//! What the CPython extension of every crate shares, over `ffi_runtime`: the classes of the process, `BorrowError`, and the buffers by
+//! which Python reads what stays Rattle's. `snek ffi CRATE --lang python` writes the rest, which has the types of the crate.
+//!
+//! An instance has one value of the extension's own type, and that says which class it is of. So no code here trusts a pointer for its
+//! type, and there is no `unsafe` but where a buffer of Python's own becomes a slice, in `view`.
+
+#![targets("x86_64-linux")]
+
+pub mod module;
+pub mod view;
+
+pub use module::Cell;
+
+use cpython::error::raise;
+use cpython_raw::{Python, Raised};
+use ffi_runtime::call;
+use ffi_runtime::gate::Status;
+
+/// Says which borrow a call broke, which did nothing.
+#[cold]
+pub fn refused(python: Python<'_>, what: &str, status: Status) -> Raised {
+    let by = match status {
+        Status::Borrowed | Status::Exclusive => {
+            " by a call of another thread, by what another call returned, or by a memoryview: free() or release() that first"
+        }
+        _ => "",
+    };
+    let message = match call::message(call::code(status)) {
+        [text @ .., _] => match std::str::from_utf8(text) {
+            Ok(it) => it,
+            Err(_) => "",
+        },
+        [] => "",
+    };
+    match module::BORROW_ERROR.get(python) {
+        Err(raised) => raised,
+        Ok(class) => raise(python, class, &format!("{what}(): {message}{by}")),
+    }
+}

@@ -1,0 +1,101 @@
+//! Exceptions, and what else says something to a caller.
+
+use crate::number::{put, tuple};
+use cpython_raw::{
+    Known, Object, Owned, PyErr_Clear, PyErr_SetObject, PyObject_CallObject, PyObject_SetAttr, PyType_GetName,
+    PyUnicode_FromStringAndSize, Py_DecRef, Py_NewRef, Python, Raised, mir2llvm_py_known, mir2llvm_py_text, mir2llvm_py_type,
+};
+
+/// Python's own text, which is a copy.
+pub fn str(python: Python<'_>, text: &str) -> Result<Owned, Raised> {
+    PyUnicode_FromStringAndSize(python, text.as_bytes())
+}
+
+/// Raises an exception of this class. If its text can't be made, that is the exception.
+#[cold]
+pub fn raise(python: Python<'_>, class: &Object, message: &str) -> Raised {
+    match str(python, message) {
+        Err(raised) => raised,
+        Ok(text) => {
+            let raised = PyErr_SetObject(python, class, text.as_object());
+            Py_DecRef(python, text);
+            raised
+        }
+    }
+}
+
+/// The same with one of CPython's own classes.
+#[cold]
+pub fn raise_known(python: Python<'_>, class: Known, message: &str) -> Raised {
+    raise(python, mir2llvm_py_known(class), message)
+}
+
+/// The name of an object's class, for a message.
+pub fn kind(python: Python<'_>, object: &Object) -> String {
+    match PyType_GetName(python, mir2llvm_py_type(object)) {
+        Err(raised) => PyErr_Clear(python, raised),
+        Ok(name) => {
+            let text = match mir2llvm_py_text(python, name.as_object()) {
+                Some(bytes) => match std::str::from_utf8(bytes) {
+                    Ok(it) => Some(String::from(it)),
+                    Err(_) => None,
+                },
+                None => None,
+            };
+            Py_DecRef(python, name);
+            if let Some(it) = text {
+                return it;
+            }
+        }
+    }
+    String::from("another")
+}
+
+/// Says that the argument `at` is of another class than it has to be.
+#[cold]
+pub fn unexpected(python: Python<'_>, at: &str, expected: &str, object: &Object) -> Raised {
+    let kind = kind(python, object);
+    raise_known(python, Known::TypeError, &format!("{at} must be {expected}, not {kind}"))
+}
+
+/// Raises the class of an error, with the value that the call returned as its `error`.
+#[cold]
+pub fn fail(python: Python<'_>, class: &Object, error: Result<Owned, Raised>) -> Raised {
+    let error = match error {
+        Err(raised) => return raised,
+        Ok(it) => it,
+    };
+    // `PyErr_SetObject` would take a tuple for the arguments themselves.
+    let arguments = match tuple(python, 1) {
+        Err(raised) => Err(raised),
+        Ok(it) => put(python, it, 0, Ok(Py_NewRef(python, error.as_object()))),
+    };
+    let raised = match arguments {
+        Err(raised) => raised,
+        Ok(arguments) => {
+            let made = PyObject_CallObject(python, class, Some(arguments.as_object()));
+            Py_DecRef(python, arguments);
+            match made {
+                Err(raised) => raised,
+                Ok(made) => {
+                    let raised = match set(python, made.as_object(), "error", error.as_object()) {
+                        Err(raised) => raised,
+                        Ok(()) => PyErr_SetObject(python, class, made.as_object()),
+                    };
+                    Py_DecRef(python, made);
+                    raised
+                }
+            }
+        }
+    };
+    Py_DecRef(python, error);
+    raised
+}
+
+/// Sets an attribute.
+pub fn set(python: Python<'_>, object: &Object, name: &str, value: &Object) -> Result<(), Raised> {
+    let name = str(python, name)?;
+    let done = PyObject_SetAttr(python, object, name.as_object(), value).finish();
+    Py_DecRef(python, name);
+    done
+}

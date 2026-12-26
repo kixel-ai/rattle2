@@ -987,11 +987,18 @@ impl Writer<'_> {
                 _ => format!("{owner_place}.clone()"),
             },
             Access::Eq => format!("{first} == {}", pass[1]),
-            // A list is no type by itself there.
-            Access::Hash if form.is_some_and(Form::is_sliced) => {
-                format!("std::hash::hash_one(&{first})")
+            Access::Hash => {
+                let borrow = if form.is_some_and(Form::is_sliced) {
+                    "&"
+                } else {
+                    ""
+                };
+                if self.for_python {
+                    format!("cpython_glue::protocols::hash(keys, {borrow}{first})")
+                } else {
+                    format!("std::hash::hash_one({borrow}{first})")
+                }
             }
-            Access::Hash => format!("std::hash::hash_one({first})"),
             Access::Debug if form.is_some_and(Form::is_sliced) => format!("call::debug(&{first})"),
             Access::Debug => format!("call::debug({first})"),
         })

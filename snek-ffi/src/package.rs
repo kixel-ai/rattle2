@@ -103,7 +103,7 @@ pub fn read_with(folder: &Path, caller: Caller, put_back: Option<&str>) -> Resul
             }
         }
         sources.parts = all.parts;
-        api.of_rattle();
+        api.of_rattle(caller == Caller::C);
         Ok(Library {
             name: source.name.clone(),
             api,

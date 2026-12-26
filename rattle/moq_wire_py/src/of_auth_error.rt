@@ -102,9 +102,10 @@ pub fn f500_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -
 }
 
 fn f501_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
     let own = read_AuthError(python, this, "AuthError.__hash__", "AuthError.__hash__() argument 'self'")?;
     let given = cpython::detached(python, move || {
-        let given = std::hash::hash_one(own.get());
+        let given = cpython_glue::protocols::hash(keys, own.get());
         own.end();
         given
     });

@@ -1,6 +1,7 @@
 //! What Python's own protocols ask of a value: its `==` and its hash, and the members of an enumeration.
 
 use crate::module::Cell;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use cpython_values::error::{kind, raise_known, unexpected};
 use cpython_values::number::{known, take_i64};
 use cpython_raw::{Known, Object, Owned, Py_NewRef, Python, Raised, mir2llvm_py_is, mir2llvm_py_type};
@@ -29,6 +30,14 @@ pub fn incomparable(python: Python<'_>, this: &Object, is_same: bool, operation:
     let kind = kind(python, this);
     let message = format!("two of {kind} can't be compared, as Rust has no `==` for them that Python could use");
     Err(raise_known(python, Known::TypeError, &message))
+}
+
+/// Hash the value itself with this extension's keys, including every byte of a slice.
+#[inline]
+pub fn hash<T: Hash>(keys: (u64, u64), value: &T) -> u64 {
+    let mut hasher = DefaultHasher::new_with_keys(keys.0, keys.1);
+    value.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// A hash as CPython has it, for which -1 says that there is none.

@@ -2,9 +2,9 @@
 
 use core::sync::SetOnce;
 use cpython_values::error::{raise_known, set, str};
-use cpython_values::number::{give_i64, put, tuple};
+use cpython_values::number::{give_i64, put, take_u128, tuple};
 use cpython_raw::{
-    Known, Object, Owned, PyDict_New, PyImport_Import, PyObject_Call, PyObject_GetAttr, PyObject_SetItem, Py_DecRef, Python, Raised,
+    Known, Object, Owned, PyDict_New, PyImport_Import, PyObject_Call, PyObject_CallObject, PyObject_GetAttr, PyObject_SetItem, Py_DecRef, Python, Raised,
     mir2llvm_py_class, mir2llvm_py_exception, mir2llvm_py_is_main, mir2llvm_py_known, mir2llvm_py_method,
 };
 
@@ -76,6 +76,15 @@ pub fn exception(
 /// The two exceptions that every extension has, as the first in its table.
 pub fn errors(python: Python<'_>, module: &Object) -> Result<(), Raised> {
     check_main(python)?;
+    if HASH_KEYS.get().is_none() {
+        let keys = draw_keys(python)?;
+        if HASH_KEYS.set(keys).is_err() {
+            // As in Cell::publish, wait for the winning import to finish the store.
+            while HASH_KEYS.get().is_none() {
+                std::thread::yield_now();
+            }
+        }
+    }
     exception(python, module, &BORROW_ERROR, "BorrowError", 0, mir2llvm_py_known(Known::RuntimeError))?;
     exception(python, module, &RUST_ERROR, "RustError", 1, mir2llvm_py_known(Known::Exception))
 }
@@ -149,15 +158,48 @@ fn pair(python: Python<'_>, name: &str, number: i64) -> Result<Owned, Raised> {
     put(python, it, 1, number)
 }
 
-/// What `IntEnum` makes of these members.
-fn made(python: Python<'_>, package: &str, name: &str, variants: &[(&str, i64)]) -> Result<Owned, Raised> {
-    let library = str(python, "enum")?;
+/// All imports of this extension share the key, including on free-threaded CPython.
+static HASH_KEYS: SetOnce<(u64, u64)> = SetOnce::new();
+
+pub fn hash_keys(python: Python<'_>) -> Result<(u64, u64), Raised> {
+    match HASH_KEYS.get() {
+        Some(keys) => Ok(*keys),
+        None => Err(raise_known(python, Known::ImportError, "the extension hasn't loaded")),
+    }
+}
+
+fn draw_keys(python: Python<'_>) -> Result<(u64, u64), Raised> {
+    let args = tuple(python, 1)?;
+    let args = put(python, args, 0, give_i64(python, 128))?;
+    let draw = match imported(python, "secrets", "randbits") {
+        Err(raised) => Err(raised),
+        Ok(function) => {
+            let draw = PyObject_CallObject(python, function.as_object(), Some(args.as_object()));
+            Py_DecRef(python, function);
+            draw
+        }
+    };
+    Py_DecRef(python, args);
+    let draw = draw?;
+    let value = take_u128(python, draw.as_object(), "secrets.randbits(128)");
+    Py_DecRef(python, draw);
+    let bits = value?;
+    Ok(((bits >> 64) as u64, (bits & 0xffff_ffff_ffff_ffff) as u64))
+}
+
+fn imported(python: Python<'_>, package: &str, name: &str) -> Result<Owned, Raised> {
+    let library = str(python, package)?;
     let of = PyImport_Import(python, library.as_object());
     Py_DecRef(python, library);
     let of = of?;
-    let kind = get(python, of.as_object(), "IntEnum");
+    let item = get(python, of.as_object(), name);
     Py_DecRef(python, of);
-    let kind = kind?;
+    item
+}
+
+/// What `IntEnum` makes of these members.
+fn made(python: Python<'_>, package: &str, name: &str, variants: &[(&str, i64)]) -> Result<Owned, Raised> {
+    let kind = imported(python, "enum", "IntEnum")?;
     let made = called(python, kind.as_object(), package, name, variants);
     Py_DecRef(python, kind);
     made

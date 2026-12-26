@@ -51,7 +51,6 @@ inputs = [
   "record/marks/Cargo.toml",
   "rust-toolchain.toml",
   "snek-ffi/**",
-  "snek-std/include/**",
   "snek/**",
 ]
 run = "cargo build -q --target-dir .tmp/targets/setup -p snek --bin snek -p snek-ffi --example replay --example bind"
@@ -215,8 +214,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
-  "snek-std/**",
   "snek.toml",
   "flake.nix",
   "nix/shells/default.nix",
@@ -287,8 +284,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
-  "snek-std/**",
   "flake.nix",
   "nix/shells/default.nix",
 ]
@@ -355,8 +350,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
-  "snek-std/**",
   "flake.nix",
   "nix/shells/default.nix",
 ]
@@ -415,8 +408,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
-  "snek-std/**",
   "flake.nix",
   "nix/shells/default.nix",
 ]
@@ -598,7 +589,6 @@ paths = [
   "rattle/snek_runner/src/step.sh",
   "rust-toolchain.toml",
   "snek-ffi/**",
-  "snek-std/**",
   "snek.toml",
   "snek/**",
   # What is bundled in `snek`.
@@ -618,7 +608,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
   "nix/rattle-root.nix",
   "nix/shells/llvm.nix",
   "nix/shells/go.nix",
@@ -662,7 +651,6 @@ paths = [
   "rattle/snek_runner/src/step.sh",
   "rust-toolchain.toml",
   "snek-ffi/**",
-  "snek-std/**",
   "snek.toml",
   "snek/**",
   # What is bundled in `snek`.
@@ -682,7 +670,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
   "nix/rattle-root.nix",
   "nix/shells/llvm.nix",
   "nix/shells/go.nix",
@@ -733,8 +720,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
-  "snek-std/**",
   "flake.nix",
   "nix/shells/default.nix",
 ]
@@ -885,8 +870,6 @@ paths = [
   "rattle/print.sh",
   "rattle/record/**",
   "rattle/steps.py",
-  "snek-python/**",
-  "snek-std/**",
   "flake.nix",
   "nix/shells/default.nix",
 ]
@@ -897,6 +880,7 @@ run = 'SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh test'
 [tests.snek-ffi-python]
 tier = "gate"
 paths = [
+  "nix/shells/llvm.nix",
   "*/Cargo.toml",
   "Cargo.*",
   "ffi/library.toml",
@@ -965,6 +949,7 @@ snek-ffi/python/test.sh
 [tests.ffi]
 tier = "gate"
 paths = [
+  "nix/shells/llvm.nix",
   "*/Cargo.toml",
   "Cargo.*",
   "flake.nix",

@@ -891,7 +891,7 @@ impl<'a> Glue<'a> {
                 self.class(owner)
             ),
             (Access::Hash, Some(_)) => format!(
-                "fn {own}_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {{\n{lines}    Ok(given)\n}}\n\n\
+                "fn {own}_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {{\n    let keys = cpython_glue::module::hash_keys(python)?;\n{lines}    Ok(given)\n}}\n\n\
                  pub fn {own}(python: Python<'_>, this: &Object) -> isize {{\n    hashed({own}_of(python, this))\n}}\n"
             ),
             (Access::Debug, Some(_)) => format!(

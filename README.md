@@ -2639,7 +2639,7 @@ cache.push(group, slab.Bytes.view(b"next"))  # ends the borrow: each later use o
 | The crate's MIR has what [its section](#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle |
 | A function that CPython calls uses the crate's only where its `requires` holds, stays in bounds and never overflows. It panics only if the crate may, as `boundary` does | **Proven** by Rattle, about the MIR of [each crate that `snek ffi` writes](rattle/slab_py), if [these 66 contracts](rattle/slab_py/imports.axioms) hold. No contract says what a function gives back |
 | Who may use a value, and how long a borrow stands | **Proven** [of the runtime](#who-may-use-a-handle), for any number of threads |
-| A `Reader` or `Slip` keeps its lender in use across shared calls, moves and clones | **Proven** in [the glue's MIR](rattle/cpython_glue/src/kept.rt), under the same foreign contracts. Each instance owns a reading. Its shared-call count equals the number of outstanding linear pieces of its own lifetime. A call ends its reading before returning its piece. A move or exclusive call requires a zero count. A clone acquires its own reading. |
+| A `Reader` or `Slip` keeps its lender in use across shared calls, moves and clones | **Proven** in [the glue's MIR](rattle/cpython_glue/src/kept.rt), under the same foreign contracts. Each instance owns a reading. Its shared-call count equals the number of outstanding linear pieces of its own lifetime. A move or exclusive call requires a zero count. A clone acquires its own reading. |
 | CPython keeps those 66: 40 are of functions of its stable ABI, and 26 of small ones that [`mir2llvm` writes](mir2llvm/src/python.rs) for what a macro or a table of CPython's has | Assumed, from its documentation. [Calls of each shape](rattle/cpython_cases) are **tested**, and `clang` compares each signature with `Python.h` |
 | No reference to an object is lost or given back twice | **Checked by Rattle's compiler**, as [such a reference is linear](#cpythons-rules-as-types). No theorem states it. No function that `snek ffi` writes has an `unsafe`, which [a test](snek-ffi/tests/committed.rs) looks for |
 | Each function of `moq_wire`, `slab`, `boundary` and [`rattle2-moq`](#a-library-of-several-crates) does what Rattle's interpreter does, but for the [eight of `boundary`](rattle/boundary/snek.toml) that Python refuses | **Tested** by [`snek-ffi/python/test.sh`](snek-ffi/python/test.sh) on CPython 3.15: each recorded call, by position and by name. CPython 3.11 and 3.15 without a GIL make only `boundary`'s, by position. AddressSanitizer checks the extension, and finds what leaks but on 3.11, which leaks by itself. It fails if nothing calls a function |
@@ -2653,7 +2653,7 @@ cache.push(group, slab.Bytes.view(b"next"))  # ends the borrow: each later use o
 - **`view` takes `bytes`**, and a `memoryview` of those or of what `read` gave. Another thread may write to any other buffer, so `TypeError` asks for a copy.
 - **A plain value** has only numbers and never changes. It has `from_fields` and a `get_` for each field. Numbers, `bool`, tuples and enums without data, as an `IntEnum`, are Python's own.
 - **A `Result` raises** an exception of its error's class, whose `error` has the value. A call that breaks a rule of Rust's borrows raises `BorrowError` and does nothing.
-- **`==`, `hash()` and `repr()`** are Rust's, without a conversion, [where they are there](#other-languages-without-rust2). `==` raises `TypeError` for any other type.
+- **`==`, `hash()` and `repr()`** use Rattle’s traits, without a conversion, [where they are there](#other-languages-without-rust2). `==` raises `TypeError` for any other type.
 - **Losing the last reference drops a value**, and so does `free`, which raises `BorrowError` while something borrows it.
 - **A library of several crates** is one package with a module for each, as `rattle2_moq.wire`, which has the names of its own crate. What they share, such as `Bytes` and `BorrowError`, is one type.
 - **`BorrowError` doesn't say who** has the value, only how to end that.
@@ -2676,7 +2676,7 @@ cache.push(group, slab.Bytes.view(b"next"))  # ends the borrow: each later use o
 | Rescale a timestamp | | | 129 ns | 111 ns | 507 ns | 202 ns | 147 ns |
 | Authorize a path | | | 1,399 ns | 908 ns | 915 ns | 1,566 ns | 976 ns |
 
-These are medians of nine rounds of CPU time on a shared and busy host, with CPython 3.15, so only compare them with each other. These measurements predate [the fast path for shared calls](#who-may-use-a-handle).
+These are medians of nine rounds of CPU time on a shared and busy host, with CPython 3.15, so only compare them with each other. Python uses the shared handle lock. The [fast path for reads](#who-may-use-a-handle) applies to C-family callers.
 
 ### Leaf calls
 
@@ -4501,7 +4501,7 @@ pointers = ["ffi_cases::journal::Journal", "ffi_cases::journal::Reader", "ffi_ca
 - **The epoch has 64 bits and stops at the last one.** What is lent then is over from the start, so none ever stands again by chance.
 - **Orders of atomics:** the lane's are the only ones that a proof here names. Only the thread with the lock touches all other state, and the lock is Rattle's `KeyedMutex`.
 
-**`loom` tried each of these with two or three threads**, on small models of `snek-std`. A claim now says it for any number, so the models are gone. Python's runtime hasn't changed since they last passed:
+**`loom` tried each of these with two or three threads**, on small models before the Python runtime moved to `ffi_runtime`. The following claims now cover any number of threads.
 
 | Model | In its place |
 |---|---|
@@ -4516,7 +4516,7 @@ pointers = ["ffi_cases::journal::Journal", "ffi_cases::journal::Reader", "ffi_ca
 
 Instructions of the same call from C, as callgrind counts them on x86-64:
 
-| | `snek-std` | `ffi_runtime` |
+| | Earlier Rust runtime | `ffi_runtime` |
 |---|---|---|
 | Lend the bytes of a handle | **132** | 190 |
 | Hold borrowed bytes, and release them | 130 | **105** |
@@ -4536,7 +4536,7 @@ And the CPU time of one when threads do nothing else to one handle, as the media
 | 8 | **48**, 946 ns | **20**, 587 ns |
 | 32 | **56**, 3,039 ns | **25**, 3,776 ns |
 
-**So threads that share one handle pay for the lock.** `snek-std` keeps readers apart in a table, and this has none until a crate has a handle that so many threads read at once.
+The earlier Rust runtime kept readers apart in a table. Lending still takes the lock. A C call that only reads a handle’s own value can now use the fast path above.
 
 ### What it lacks for a binding
 

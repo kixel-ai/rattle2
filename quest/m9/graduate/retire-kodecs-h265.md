@@ -25,7 +25,6 @@ Steps once [moq-dev/kodecs#539](https://github.com/moq-dev/kodecs/issues/539) la
 
 ## Required
 
-- [Package snek as a standalone multi-repo toolchain](/quest/m9/graduate/snek-standalone.md) - supplies the standalone `snek` toolchain `kodecs` pins
 - [Cut rattle2 over from GitHub Releases to mir.moq.dev](/quest/m9/graduate/r2-bucket-cutover.md) - provides `mir.moq.dev` for `kodecs` MIR fetch/upload
 
 ## Hosts

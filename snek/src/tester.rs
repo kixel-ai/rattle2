@@ -133,7 +133,9 @@ fn packages(checkout: &Checkout, words: &[String]) -> Result<BTreeSet<String>> {
         } else {
             let folder = checkout.manifest.folder(word)?;
             let package = checkout.manifest.program_in(folder);
-            package.with_context(|| format!("rattle/{folder} has no Rust to test"))?
+            package.with_context(|| {
+                format!("{} has no Rust to test", checkout.manifest.path(folder))
+            })?
         };
         ensure!(
             name == TRANSLATOR || !TOOLS.contains(&name),

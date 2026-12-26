@@ -40,9 +40,9 @@ impl Tree {
     pub fn of(host: &Host) -> Result<Self> {
         let (repo, manifest, tools) = (&host.repo, &host.manifest, &host.tools);
         // Steps read what is there, whether Git ignores it or not, and `sources.sha256` has what Git lists.
-        let listed = repo.listed("rattle")?;
+        let listed = repo.listed(&repo.crates_dir)?;
         let mut paths = BTreeSet::from(["snek.toml".to_owned()]);
-        walk(&repo.root, "rattle", &mut |path, _| {
+        walk(&repo.root, &repo.crates_dir, &mut |path, _| {
             paths.insert(path.to_owned());
             Ok(())
         })?;

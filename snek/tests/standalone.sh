@@ -6,10 +6,12 @@
 # bundled reaches the keys of the proof. Elsewhere it checks that `snek` refuses to prove.
 set -euo pipefail
 
-snek=$(realpath "$1")
-cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# A copy, as another check that builds the workspace replaces the one in `target/` meanwhile.
+snek=$work/snek
+cp "$1" "$snek"
+cd "$(dirname "$0")/../.."
 fail() {
 	cat "$work/log" >&2 || true
 	echo "FAIL: $*" >&2

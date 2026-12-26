@@ -9,12 +9,12 @@ use super::{
     CallTarget, ConstantTarget, DispatchArm, DispatchId, FuncKind, MonoFuncId, MonoProgram,
     RuntimeHook, Scope,
 };
-use crate::syntax::{
+use rattle_ir::syntax::operands;
+use rattle_ir::syntax::{
     Constant, Function, ImplConstant, Int, Intrinsic, Operand, Program, Rvalue, Statement, Term,
     Ty, Vector,
 };
-use crate::typed::flow::operands;
-use crate::types::{Result, Type};
+use rattle_ir::types::{Result, Type};
 use std::collections::BTreeSet;
 use std::fmt::{self, Debug, Formatter};
 use std::ops::{BitOr, BitOrAssign, Index};
@@ -503,7 +503,7 @@ fn mentions(function: &Function) -> Vec<Named<'_>> {
     let mut open: Vec<&[Statement]> = vec![body];
     while let Some(body) = open.pop() {
         for statement in body {
-            open.extend(crate::marks::bodies(statement));
+            open.extend(rattle_ir::marks::bodies(statement));
             match statement {
                 Statement::Assign(_, Rvalue::StaticPointer(it)) => found.push(Named::Static(it)),
                 Statement::WithWitness(it) => found.extend(in_terms(&it.terms)),
@@ -521,7 +521,7 @@ fn has_wide(function: &Function, kind: impl Fn(Ty) -> Option<Type>) -> bool {
     };
     let mut terms = function.generics.terms.iter();
     let mut is_wide = terms.any(|it| matches!(it, Term::Const(it) if *it >= 1 << 32));
-    crate::marks::walk(body, &mut |statement| {
+    rattle_ir::marks::walk(body, &mut |statement| {
         for it in operands(statement) {
             if let Operand::Constant(bits, ty) = *it {
                 is_wide |= match kind(ty) {

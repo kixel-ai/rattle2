@@ -2,8 +2,8 @@
 //! the sizes of memory in bytes. Here a pointer is a block and an index, so this has to know which sums those numbers are.
 
 use super::vars::Var;
-use crate::syntax::{Binary, Mode};
-use crate::types::Id;
+use rattle_ir::syntax::{Binary, Mode};
+use rattle_ir::types::Id;
 use std::collections::HashMap;
 
 /// Some variables times a number each, and a number more.

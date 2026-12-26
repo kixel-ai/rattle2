@@ -2,7 +2,7 @@
 //!
 //! Each pointer has a variable, and two that meet become one. A variable that has to lead to two types is refused.
 
-use crate::types::Result;
+use rattle_ir::types::Result;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::fmt::{Debug, Write};

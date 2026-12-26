@@ -5,12 +5,12 @@ mod kit;
 
 use mir2llvm::library::check_axioms;
 use mir2llvm::{AXIOMS, Binding, Facts, Options, Request, Target};
-use rattle_ir::export::{ExportSchema, Module};
 use rattle_ir::interface::Interface;
 use rattle_ir::parse::parse;
 use rattle_ir::pkg::Package;
 use rattle_ir::proof;
 use rattle_ir::types::Types;
+use rattle_lower::export::{ExportSchema, Module};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 

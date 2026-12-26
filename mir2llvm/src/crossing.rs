@@ -9,12 +9,12 @@ use crate::emit::Emitter;
 use crate::entering::{aborts_if, clears_none, is_borrow_missing, is_missing};
 use crate::form::{Form, Valid};
 use crate::value::{self, at};
-use rattle_ir::binding::{CALLED, numbers};
-use rattle_ir::export::Exposure;
 use rattle_ir::interface::{self, Access, MUT_SLICE, SLICE, Shape, Signature};
 use rattle_ir::layout::Layout;
-use rattle_ir::mono::MonoSignature;
 use rattle_ir::types::{Id, Result, Type};
+use rattle_lower::binding::{CALLED, numbers};
+use rattle_lower::export::Exposure;
+use rattle_lower::mono::MonoSignature;
 
 /// A parameter on its way to or from C.
 struct Crossing {

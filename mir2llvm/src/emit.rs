@@ -10,15 +10,15 @@ use crate::debug::{Debug, Scope, quoted};
 use crate::form::Form;
 use crate::value::{self, Value};
 use crate::{Options, Request, symbol};
-use rattle_ir::export::{ExportSchema, Module};
 use rattle_ir::interface;
-use rattle_ir::mono::{
+use rattle_ir::syntax::{Constant, Inline};
+use rattle_ir::types::{Environment, Id, Result, Type, Types, lookup, pick};
+use rattle_lower::export::{ExportSchema, Module};
+use rattle_lower::mono::{
     self, ConstantTarget, DispatchArm, DispatchId, FuncKind, HeapOp, Item, LoweredUnit,
     MonoDispatch, MonoFuncId, MonoSignature, Purpose, RuntimeHook, StaticId, ThreadLocalId,
     TypeTable,
 };
-use rattle_ir::syntax::{Constant, Inline};
-use rattle_ir::types::{Environment, Id, Result, Type, Types, lookup, pick};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 use std::rc::Rc;

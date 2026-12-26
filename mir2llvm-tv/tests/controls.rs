@@ -5,8 +5,8 @@ use mir2llvm::{Facts, Options, Request, Target};
 use mir2llvm_tv::module::Report;
 use mir2llvm_tv::subject;
 use mir2llvm_tv::verdict::{Finding, Kind, Verdict, dump, settle};
-use rattle_ir::lines::{Lines, Written};
 use rattle_ir::parse::parse;
+use rattle_lower::lines::{Lines, Written};
 use std::process::Command;
 
 fn walk(mir: &str, module: &str) -> Result<Vec<Report>, String> {

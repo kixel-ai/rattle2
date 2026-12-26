@@ -5,9 +5,9 @@
 
 use crate::debug::Node;
 use crate::{Facts, Options};
-use rattle_ir::mono::TypeTable;
 use rattle_ir::syntax::{Binary, Cast, Format, Int, Mode, Rounding, Unary};
 use rattle_ir::types::{Id, Result, Type};
+use rattle_lower::mono::TypeTable;
 use std::fmt::{Arguments, Write};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

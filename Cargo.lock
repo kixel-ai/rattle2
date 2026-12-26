@@ -800,6 +800,8 @@ dependencies = [
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
+ "rattle-lower",
+ "rattle-typed",
  "record",
  "serde",
  "serde_json",
@@ -816,6 +818,7 @@ dependencies = [
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
+ "rattle-lower",
  "serde_json",
  "tempfile",
  "toml",
@@ -827,6 +830,7 @@ version = "0.0.0"
 dependencies = [
  "mir2llvm",
  "rattle-ir",
+ "rattle-lower",
  "toml",
 ]
 
@@ -848,6 +852,7 @@ dependencies = [
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
+ "rattle-typed",
  "serde",
  "serde_json",
  "tempfile",
@@ -1237,6 +1242,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rattle-lower"
+version = "0.0.0"
+dependencies = [
+ "rattle-fixtures",
+ "rattle-ir",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "rattle-model"
 version = "0.0.0"
 dependencies = [
@@ -1289,6 +1304,13 @@ name = "rattle-track"
 version = "0.0.0"
 dependencies = [
  "moq_track",
+]
+
+[[package]]
+name = "rattle-typed"
+version = "0.0.0"
+dependencies = [
+ "rattle-ir",
 ]
 
 [[package]]
@@ -1667,6 +1689,7 @@ dependencies = [
  "mir2llvm",
  "mir2rs",
  "rattle-ir",
+ "rattle-lower",
  "rustix",
  "serde",
  "serde_json",
@@ -1686,6 +1709,7 @@ dependencies = [
  "mir2rs",
  "rattle-fixtures",
  "rattle-ir",
+ "rattle-lower",
  "serde",
  "serde_json",
  "toml",

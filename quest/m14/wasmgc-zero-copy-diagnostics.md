@@ -25,7 +25,7 @@ Implementation:
 
 ## Required
 
-- [Wrap and verify MoQ's proven cores for the web](/quest/m14/web-cores.md) - lands the typed `snek js` wrapper that `RegionPool` and default export filtering extend
+- [Straight to WebAssembly GC](/README.md#straight-to-webassembly-gc) - the completed web report whose typed `snek js` wrapper `RegionPool` and default export filtering extend
 
 ## Related
 

@@ -26,14 +26,14 @@ fn boundary_count_if_test_call(_function: &boundary_count_if_test, _data: Option
 #[unsafe(defines(boundary_raw::calls::boundary_piped_pipe_call))]
 fn boundary_piped_pipe_call(_function: &boundary_piped_pipe, _data: Option<&boundary_piped_pipe_data>, p0: boundary_Bytes) -> Option<boundary_Bytes> {
     let it = p0;
-    let boundary_Bytes { handle } = it; let _ = call::free(handle);
+    let boundary_Bytes { handle } = it; ffi_free::free(handle);
     None
 }
 
 #[unsafe(defines(boundary_raw::calls::boundary_sent_send_call))]
 fn boundary_sent_send_call(_function: &boundary_sent_send, _data: Option<&boundary_sent_send_data>, p0: boundary_Message, p1: boundary::Column, _ok: &mut Option<boundary_Message>, _err: &mut Option<boundary_String>) -> bool {
     let it = p0;
-    let boundary_Message { handle } = it; let _ = call::free(handle);
+    let boundary_Message { handle } = it; ffi_free::free(handle);
     let _ = p1;
     false
 }

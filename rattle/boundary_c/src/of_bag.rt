@@ -18,6 +18,6 @@ pub unsafe fn boundary_Bag_free(c_self: Option<boundary_Bag>)
 {
     let Some(c_self) = c_self else { return };
     let boundary_Bag { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 

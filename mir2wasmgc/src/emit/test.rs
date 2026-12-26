@@ -50,7 +50,7 @@ fn a_type_with_more_pointers_than_there_are() {
             let error = error.expect_err("one is missing");
             assert_eq!(
                 error,
-                format!("a type has 1 pointers, and only 0 are left of its value's")
+                "a type has 1 pointers, and only 0 are left of its value's"
             );
         }
 

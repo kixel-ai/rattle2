@@ -15,7 +15,7 @@ mod trail;
 
 pub(crate) use asks::{Frequency, count, sum};
 pub(crate) use clock::{Clock, Life};
-pub(crate) use duplicates::{Numbers, Probing};
+pub(crate) use duplicates::Probing;
 pub(crate) use keys::protect;
 pub(crate) use lost::Lost;
 pub(crate) use mtu::Mtu;

@@ -5,6 +5,7 @@ use mir2wasmgc::{Source, package};
 use run::{Engine, everywhere, source};
 use serde_json::json;
 use std::fs;
+use std::process::Command;
 
 const WEB: [&str; 9] = [
     "moq_wire",
@@ -17,6 +18,28 @@ const WEB: [&str; 9] = [
     "moq_json",
     "moq_msf",
 ];
+
+fn compile_consumer(folder: &std::path::Path) {
+    assert_eq!(
+        fs::read(folder.join("index.d.ts")).unwrap(),
+        fs::read(folder.join("index.d.mts")).unwrap()
+    );
+    fs::write(folder.join("consumer.mts"), include_str!("consumer.mts")).unwrap();
+    let status = Command::new("tsc")
+        .args([
+            "--strict",
+            "--module",
+            "nodenext",
+            "--lib",
+            "esnext,esnext.disposable,dom",
+            "--noEmitOnError",
+            "consumer.mts",
+        ])
+        .current_dir(folder)
+        .status()
+        .unwrap();
+    assert!(status.success(), "generated declarations do not type-check");
+}
 
 fn check(names: &[&str]) {
     let folder = tempfile::tempdir().unwrap();
@@ -36,9 +59,9 @@ fn check(names: &[&str]) {
             .map(|it| it.rsplit("::").next().unwrap())
             .collect();
         let scripts = fs::read_to_string(path.join("mir/cases.txt")).unwrap();
-        // These three have whole scripts only. Each script calls the crate internally.
+        // These two have whole scripts only. Each script calls the crate internally.
         let (calls, uncalled) = match name {
-            "qmux" | "moq_json" | "moq_msf" => {
+            "moq_json" | "moq_msf" => {
                 assert!(
                     !path.join("mir/calls.txt").exists(),
                     "also check the new single calls"
@@ -51,6 +74,15 @@ fn check(names: &[&str]) {
             .lines()
             .filter(|line| line.starts_with("{\"drop\":"))
             .count();
+        if matches!(name, "moq_route" | "moq_track") {
+            // `replay` compares every calls.txt answer, so this is a stepwise
+            // trace check rather than a single final hash.
+            let steps = calls.lines().filter(|line| !line.starts_with("{\"drop\":"));
+            assert!(
+                steps.count() > 0,
+                "{name} must record state after each script step"
+            );
+        }
         wanted[name] = json!({"calls": calls.lines().count() - drops, "drops": drops, "cases": scripts.lines().count(),
             "uncalled": uncalled, "wrong": 0, "first": []});
         let exports = if name == "slab" {
@@ -62,6 +94,9 @@ fn check(names: &[&str]) {
         sources.push(own);
     }
     package(sources, folder.path()).unwrap();
+    if names.len() > 1 {
+        compile_consumer(folder.path());
+    }
     let given = json!({"folder":folder.path(),"crates":crates});
     for (engine, seen) in Engine::ALL
         .into_iter()

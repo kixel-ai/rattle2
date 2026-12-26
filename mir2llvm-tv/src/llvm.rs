@@ -321,7 +321,7 @@ pub struct Module {
 }
 
 /// What the runtime has. Its attributes are assumed of it, so they have to be just these.
-const DECLARATIONS: [&str; 10] = [
+const DECLARATIONS: [&str; 11] = [
     "declare noalias ptr @mir2llvm_allocate(i64, i64 allocalign) nounwind allocsize(0)",
     "declare noalias ptr @mir2llvm_allocate_zeroed(i64, i64 allocalign) nounwind allocsize(0)",
     "declare ptr @mir2llvm_reallocate(ptr, i64, i64, i64) nounwind",
@@ -331,6 +331,7 @@ const DECLARATIONS: [&str; 10] = [
     "declare void @mir2llvm_wait(ptr, i32, i64, i1 zeroext) nounwind",
     "declare void @mir2llvm_wake(ptr, i32) nounwind",
     "declare i64 @mir2llvm_write(i32, ptr, i64) nounwind",
+    "declare i32 @mir2llvm_compare_bytes(ptr, ptr, i64) nofree nounwind willreturn memory(argmem: read)",
     "declare i32 @memcmp(ptr, ptr, i64) nounwind",
 ];
 

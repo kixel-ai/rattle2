@@ -1,4 +1,4 @@
-the proof holds only if C keeps these contracts and none of these functions unwinds, and nothing here is proven of C
+the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C
 
 axiom cpython_raw::PyBytes_FromStringAndSize, of the symbol `PyBytes_FromStringAndSize`
     // Why: its documentation says that it gives a new reference to an object with a copy, which nobody changes later, or null with an exception that is set. It only reads the bytes.

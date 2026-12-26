@@ -59,6 +59,7 @@ rand_pcg = "0.10.3"
 kio = "0.7.3"
 mir2llvm = { path = "mir2llvm" }
 mir2rs = { path = "mir2rs" }
+mir2wasmgc = { path = "mir2wasmgc" }
 rattle-fixtures = { path = "rattle-ir/fixtures" }
 rattle-ir = { path = "rattle-ir" }
 rattle-lower = { path = "rattle-lower" }

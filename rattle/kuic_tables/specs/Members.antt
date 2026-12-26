@@ -1,10 +1,12 @@
--- Every owner is an attempt or a connection, and not both.
-from Prim.Native.Nat use ℕ, ◌+◌
-from Rattle.kuic_tables.specs.Routes use owner_of, same_id
-from Rattle.kuic_tables.types use attempts-Attempt as Attempt, routes-Held as Held
+-- Every owner is an attempt, a connection or another path of one, and no two of these.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.kuic_tables.specs.Routes use at, owner_of, same_id
+from Rattle.kuic_tables.types use
+    attempts-Attempt as Attempt, members-Linked as Linked, members-Opened as Opened, members-Side as Side, routes-Held as Held
+from Rattle.moq_dial.types use names-Names as Names
 from native.List use length
-from std.List use List
-from std.Bool use cond
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -22,6 +24,52 @@ mod _ {V : Type 0} where
     pub keys : (other : ℕ) → one (owner_of new other) ≡ one (owner_of old other)
     pub size : length new ≡ length old
 
-pub record Split {T : Type 0} (owners : List (ℕ × List Held)) (attempts : List (ℕ × Attempt T)) (connections : List (ℕ × ℕ)) : Type 0 where
-  pub each : (id : ℕ) → one (owner_of owners id) ≡ one (owner_of attempts id) + one (owner_of connections id)
-  pub all : length owners ≡ length attempts + length connections
+-- ---- Paths beside path 0
+
+abbrev pub side_in : ℕ → List Opened → Option ℕ
+side_in _ [] = none
+side_in path (first ∷ rest) = cond (same_id first.path path) (some first.owner) (side_in path rest)
+
+abbrev pub first_side : List Opened → Option ℕ
+first_side [] = none
+first_side (first ∷ _) = some first.owner
+
+abbrev pub links : List Opened → (path owner : ℕ) → Bool
+links [] _ _ = false
+links (first ∷ rest) path owner = (same_id first.path path && same_id first.owner owner) || links rest path owner
+
+abbrev pub unlinked : ℕ → List Opened → List Opened
+unlinked _ [] = []
+unlinked owner (first ∷ rest) = cond (same_id first.owner owner) (unlinked owner rest) (first ∷ unlinked owner rest)
+
+abbrev pub linked : Option Linked → List Opened
+linked none = []
+linked (some it) = it.paths
+
+abbrev pub owner_in : (id path : ℕ) → Option Linked → Option ℕ
+owner_in _ _ none = none
+owner_in id path (some it) = cond (same_id path 0) (some id) (side_in path it.paths)
+
+-- The owner that a path of a connection is.
+abbrev pub owner_at : List (ℕ × Linked) → (id path : ℕ) → Option ℕ
+owner_at connections id path = owner_in id path (owner_of connections id)
+
+abbrev pub side_or : ℕ → Option Side → ℕ × ℕ
+side_or owner none = (owner, 0)
+side_or _ (some it) = (it.id, it.path)
+
+-- Which connection an owner is, and which path of it.
+abbrev pub whose : List (ℕ × Side) → (owner : ℕ) → ℕ × ℕ
+whose paths owner = side_or owner (owner_of paths owner)
+
+-- Some name leads to this path of this connection.
+abbrev pub Reaches : Names ℕ → List (ℕ × Side) → (id path : ℕ) → Type 0
+Reaches names paths id path = (name : List ℕ) × (owner : ℕ) × (at names name ≡ some owner) × (whose paths owner ≡ (id, path))
+
+pub record Split {T : Type 0} (owners : List (ℕ × List Held)) (attempts : List (ℕ × Attempt T)) (connections : List (ℕ × Linked))
+    (paths : List (ℕ × Side)) : Type 0 where
+  pub each : (id : ℕ) → one (owner_of owners id) ≡ one (owner_of attempts id) + one (owner_of connections id) + one (owner_of paths id)
+  pub all : length owners ≡ length attempts + length connections + length paths
+  -- A path is only there as long as its connection, which lists it, and lists few.
+  pub belongs : (owner : ℕ) (it : Side) → owner_of paths owner ≡ some it → links (linked (owner_of connections it.id)) it.path owner ≡ true
+  pub few : (id : ℕ) → length (linked (owner_of connections id)) ≤ 255

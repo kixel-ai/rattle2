@@ -34,7 +34,7 @@ fn with_list(plan: &Plan, list: &str) -> Standing {
             _ => panic!("a new order"),
         }
     }
-    settle(&session, &plan.aims()[0])
+    settle(&session, &plan.aims()[0]).expect("valid simulated ledger")
 }
 
 fn spoiled(list: &str, random: &mut Random) -> String {

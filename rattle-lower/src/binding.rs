@@ -41,7 +41,7 @@ pub const CALLED: &str = "*";
 pub const AXIOMS: &str = "imports.axioms";
 
 /// The start of a file with what [`Binding::axioms`] gives.
-const HEAD: &str = "the proof holds only if C keeps these contracts and none of these functions unwinds, and nothing here is proven of C\n";
+const HEAD: &str = "the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C\n";
 /// What a line starts with that says why, which nothing compares.
 const WHY: &str = "    // Why: ";
 

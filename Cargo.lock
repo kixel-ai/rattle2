@@ -1621,6 +1621,7 @@ dependencies = [
  "libc",
  "mir2llvm",
  "mir2rs",
+ "mir2wasmgc",
  "rattle-ir",
  "rattle-lower",
  "serde",

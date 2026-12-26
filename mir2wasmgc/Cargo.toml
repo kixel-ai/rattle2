@@ -13,6 +13,7 @@ rattle-ir = { workspace = true }
 rattle-typed = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tempfile = { workspace = true }
 toml = { workspace = true }
 wasm-encoder = { version = "0.264", default-features = false, features = [
   "std",
@@ -21,7 +22,6 @@ wasm-encoder = { version = "0.264", default-features = false, features = [
 [dev-dependencies]
 mir2rs = { workspace = true }
 rattle-fixtures = { workspace = true }
-tempfile = { workspace = true }
 
 [lints]
 workspace = true

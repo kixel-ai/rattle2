@@ -1,1 +1,13 @@
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Deque
+pub mod Elements
+pub mod Lists
+pub mod Round
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.fallible_collections.crate.proofs.Elements use on_rings
+
+pub ruleset default_tactic = auto
+pub ruleset deque-default_tactic = on_rings

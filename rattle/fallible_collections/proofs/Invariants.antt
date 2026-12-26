@@ -1,0 +1,63 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Unsafe.Slot.Owning use decode
+from Rattle.fallible_collections.crate.given {𝓁} use deque-FallibleDeque-is_parametric-goal, deque-empty-given
+from Rattle.fallible_collections.specs.Rings use AreVacant
+from Rattle.std.specs.Collections.Ring use AreFull, position, slot
+from RattleGenerated.Logic.Types.Forms {𝓁} use read_code
+from RattleOwnership.Ends use Ends
+from RattleOwnership.Model use Model, number, pair
+from native.List use get_elem?, length, lengths
+from std.List use List, [], map, ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+-- Whether a slot is empty doesn't depend on how its value is read. This is adapted from `Invariants/Ring.antt` of Rattle's `std`.
+mod _ {A B : Type 0} (f : Model → A) (g : Model → B) (π : Ends) where
+  stays_empty : (ms : List Model) (i : ℕ)
+      → get_elem? (map (decode (λ _. g) π) ms) i ≡ some none
+      → get_elem? (map (decode (λ _. f) π) ms) i ≡ some none
+  stays_empty [] _ e = absurd (grind only e)
+  stays_empty (number _ ∷ _) zero _ = refl
+  stays_empty (pair _ _ ∷ _) zero e = absurd (grind only e)
+  stays_empty (_ ∷ rest) (suc i) e = stays_empty rest i e
+
+  stay_full : (ms : List Model) (head start end : ℕ)
+      → AreFull (map (decode (λ _. f) π) ms) head start end
+      → AreFull (map (decode (λ _. g) π) ms) head start end
+  unfolding slot
+  stay_full ms head _ _ full i = grind only (lengths, full i, stays_empty ms (position (length ms) head i))
+
+  stay_vacant : (ms : List Model) (head len : ℕ)
+      → AreVacant (map (decode (λ _. g) π) ms) head len (length (map (decode (λ _. g) π) ms))
+      → AreVacant (map (decode (λ _. f) π) ms) head len (length (map (decode (λ _. f) π) ms))
+  unfolding slot
+  stay_vacant ms head _ vacant i = grind only (lengths, vacant i, stays_empty ms (position (length ms) head i))
+
+pub deque-FallibleDeque-is_parametric : deque-FallibleDeque-is_parametric-goal
+deque-FallibleDeque-is_parametric _ _ π read _ = (
+    λ it. record { lower = record {
+      round = grind only (lengths, it.lower.round);
+      fits = grind only (lengths, it.lower.fits);
+      full = stay_full read_code read π _ _ _ _ it.lower.full;
+      spare = stay_vacant read read_code π _ _ _ it.lower.spare } },
+    λ it. record { lower = record {
+      round = grind only (lengths, it.lower.round);
+      fits = grind only (lengths, it.lower.fits);
+      full = stay_full read read_code π _ _ _ _ it.lower.full;
+      spare = stay_vacant read_code read π _ _ _ it.lower.spare } })
+
+abbrev pub deque-empty : (g : _) → deque-empty-given g
+deque-empty g = record {
+  elements = λ now.
+      let slots = now.slots.old in
+      let before = now.args.slots.old in
+      (length slots ≡ length before)
+      × now.index ≤ now.len
+      × AreVacant slots now.head 0 now.index
+      × ((i : ℕ) → now.index ≤ i → i < length before → slot slots now.head i ≡ slot before now.head i)
+      × ((i : ℕ) (x : g.T.Value) → i < now.index → slot before now.head i ≡ some (some x) → g.T-Drop.dropped x);
+  elements-measure = λ now. now.len - now.index;
+}

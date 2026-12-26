@@ -1,88 +1,229 @@
-use std::alloc::AllocError;
-use std::slot::Slots;
+//! A queue that says when there is no memory. A contract sees the list of its elements, from the front.
 
-pub struct FallibleDeque<T: Drop> {
+use std::alloc::AllocError;
+use std::marker::Model;
+use std::slot::{Slot, Slots, move_from};
+
+use crate::round::{round_up, wrap};
+
+/// A ring: its elements start at `head`, and wrap around at the end of the slots. All other slots are empty, so none leaks.
+pub struct FallibleDeque<T> {
     slots: Slots<T>,
     head: usize,
     len: usize,
+
+    ghost round: { specs.IsRound (length slots) },
+    ghost fits: { specs.ring.Fits slots head len },
+    ghost full: { specs.ring.AreFull slots head 0 len },
+    ghost spare: { specs.AreVacant slots head len (length slots) },
 }
 
-impl<T: Drop> FallibleDeque<T> {
-    pub fn try_with_capacity(capacity: usize) -> Result<FallibleDeque<T>, AllocError> {
-        let capacity = capacity.max(1).checked_next_power_of_two().ok_or(AllocError)?;
-        let slots = Slots::try_with_capacity(capacity)?;
+impl<T> Model for FallibleDeque<T> {
+    ghost Value = { List T };
+    ghost FallibleDeque = { λ slots head len. specs.ring.elements slots head len };
+}
+
+impl<T> FallibleDeque<T> {
+    /// It takes no memory.
+    #[inline]
+    pub const fn new() -> FallibleDeque<T>
+        ensures { result ≡ [] }
+    {
+        FallibleDeque { slots: Slots::new(), head: 0, len: 0 }
+    }
+
+    /// Room for so many elements at least.
+    pub fn try_with_capacity(capacity: usize) -> Result<FallibleDeque<T>, AllocError>
+        ensures { elim result [ Ok made ↦ made ≡ [] | Err _ ↦ ⊤ ] }
+    {
+        let slots = Slots::try_with_capacity(round_up(capacity)?)?;
         Ok(FallibleDeque { slots, head: 0, len: 0 })
     }
 
-    pub fn len(&self) -> usize { self.len }
-    pub fn is_empty(&self) -> bool { self.len == 0 }
-
-    fn position(&self, offset: usize) -> usize {
-        (self.head + offset) & (self.slots.capacity() - 1)
+    #[inline]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        self.len
     }
 
-    pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocError> {
-        let needed = self.len.checked_add(additional).ok_or(AllocError)?;
-        if needed <= self.slots.capacity() { return Ok(()); }
-        let capacity = needed.checked_next_power_of_two().ok_or(AllocError)?;
-        let mut fresh = Slots::try_with_capacity(capacity)?;
-        let mut i = 0;
-        while i < self.len {
-            let old = self.position(i);
-            let value = self.slots.take(old);
-            fresh.put(i, value);
-            i += 1;
-        }
-        self.slots = fresh;
-        self.head = 0;
-        Ok(())
+    #[inline]
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length self.now) 0 }
+    {
+        self.len == 0
     }
 
-    pub fn try_push_back(&mut self, value: T) -> Result<(), T> {
-        if self.try_reserve(1).is_err() { return Err(value); }
-        let index = self.position(self.len);
-        self.slots.put(index, value);
-        self.len += 1;
-        Ok(())
+    /// How many elements fit before it needs more memory.
+    #[inline]
+    pub fn capacity(&self) -> usize
+        ensures { length self.now ≤ result }
+    {
+        self.slots.capacity()
     }
 
-    pub fn try_push_front(&mut self, value: T) -> Result<(), T> {
-        if self.try_reserve(1).is_err() { return Err(value); }
-        self.head = (self.head + self.slots.capacity() - 1) & (self.slots.capacity() - 1);
-        self.slots.put(self.head, value);
-        self.len += 1;
-        Ok(())
-    }
-
-    pub fn pop_front(&mut self) -> Option<T> {
-        if self.len == 0 { return None; }
-        let value = self.slots.take(self.head);
-        self.head = (self.head + 1) & (self.slots.capacity() - 1);
-        self.len -= 1;
-        Some(value)
-    }
-
-    pub fn pop_back(&mut self) -> Option<T> {
-        if self.len == 0 { return None; }
-        let index = self.position(self.len - 1);
-        let value = self.slots.take(index);
-        self.len -= 1;
-        Some(value)
-    }
-
-    pub fn front(&self) -> Option<&T> {
+    #[inline]
+    pub fn front(&self) -> Option<&T>
+        ensures { specs.seen result ≡ specs.get_elem? self.now 0 }
+    {
         if self.len == 0 { None } else { Some(self.slots.at(self.head)) }
     }
 
-    pub fn back(&self) -> Option<&T> {
-        if self.len == 0 { None } else { Some(self.slots.at(self.position(self.len - 1))) }
+    /// Makes room for so many more elements. Without memory, nothing changes.
+    pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocError>
+        ensures { self.new ≡ self.old }
+    {
+        make_room(&mut self.slots, &mut self.head, self.len, additional)
+    }
+
+    /// Adds an element at the back, or gives it back if there is no memory for it.
+    #[inline]
+    pub fn try_push_back(&mut self, value: T) -> Result<(), T>
+        ensures {
+            ((result ≡ Ok tt) × (self.new ≡ self.old ++ [ value ]))
+            ⊎ ((result ≡ Err value) × (self.new ≡ self.old))
+        }
+    {
+        if make_room(&mut self.slots, &mut self.head, self.len, 1).is_err() {
+            return Err(value);
+        }
+        let end = position(self.slots.capacity(), self.head, self.len);
+        self.len += 1;
+        self.slots.put(end, value);
+        Ok(())
+    }
+
+    /// Adds an element at the front, or gives it back if there is no memory for it.
+    #[inline]
+    pub fn try_push_front(&mut self, value: T) -> Result<(), T>
+        ensures {
+            ((result ≡ Ok tt) × (self.new ≡ value ∷ self.old))
+            ⊎ ((result ≡ Err value) × (self.new ≡ self.old))
+        }
+    {
+        if make_room(&mut self.slots, &mut self.head, self.len, 1).is_err() {
+            return Err(value);
+        }
+        let capacity = self.slots.capacity();
+        let first = position(capacity, self.head, capacity - 1);
+        self.slots.put(first, value);
+        self.head = first;
+        self.len += 1;
+        Ok(())
+    }
+
+    #[inline]
+    pub fn pop_front(&mut self) -> Option<T>
+        ensures first { result ≡ specs.get_elem? self.old 0 }
+        ensures rest { self.new ≡ drop 1 self.old }
+    {
+        if self.len == 0 {
+            return None;
+        }
+        let first = self.head;
+        self.head = position(self.slots.capacity(), first, 1);
+        self.len -= 1;
+        Some(self.slots.take(first))
+    }
+
+    #[inline]
+    pub fn pop_back(&mut self) -> Option<T>
+        ensures last { result ≡ specs.get_elem? self.old (length self.old - 1) }
+        ensures rest { self.new ≡ take (length self.old - 1) self.old }
+    {
+        if self.len == 0 {
+            return None;
+        }
+        self.len -= 1;
+        let last = position(self.slots.capacity(), self.head, self.len);
+        Some(self.slots.take(last))
     }
 }
 
 impl<T: Drop> Drop for FallibleDeque<T> {
+    ghost dropped = { λ elements. specs.All elements T-Drop.dropped };
+
+    /// `Slots` drops no value, so this has to.
     fn drop(&mut self) {
-        while self.len > 0 {
-            let _ = self.pop_front();
-        }
+        empty(&mut self.slots, self.head, self.len);
+        self.len = 0;
     }
+}
+
+/// Drops all elements. No slot is full afterwards, so what frees them leaks nothing.
+fn empty<T: Drop>(slots: &mut Slots<T>, head: usize, len: usize)
+    requires round { specs.IsRound (length slots.old) }
+    requires fits { specs.ring.Fits slots.old head len }
+    requires full { specs.ring.AreFull slots.old head 0 len }
+    requires spare { specs.AreVacant slots.old head len (length slots.old) }
+    ensures vacant { slots.new ≡ specs.vacant (length slots.old) }
+    ensures drops { specs.All (specs.ring.elements slots.old head len) T-Drop.dropped }
+{
+    let capacity = slots.capacity();
+    let mut index = 0;
+    'elements: while index < len {
+        drop(slots.take(position(capacity, head, index)));
+        index += 1;
+    }
+}
+
+/// Where the element at an index is.
+#[inline]
+fn position(capacity: usize, head: usize, index: usize) -> usize
+    requires { specs.IsPowerOfTwo capacity × (head < capacity) × (index ≤ capacity) }
+    ensures { result ≡ specs.ring.position capacity head index }
+    ensures inside { result < capacity }
+{
+    wrap(head + index, capacity)
+}
+
+/// It takes a queue's fields, since a contract that sees the whole doesn't see its capacity.
+#[inline]
+fn make_room<T>(slots: &mut Slots<T>, head: &mut usize, len: usize, additional: usize) -> Result<(), AllocError>
+    requires round { specs.IsRound (length slots.old) }
+    requires fits { specs.ring.Fits slots.old head.old len }
+    requires full { specs.ring.AreFull slots.old head.old 0 len }
+    requires spare { specs.AreVacant slots.old head.old len (length slots.old) }
+    ensures round { specs.IsRound (length slots.new) }
+    ensures fits { specs.ring.Fits slots.new head.new len }
+    ensures room { result ≡ Ok tt → len + additional ≤ length slots.new }
+    ensures full { specs.ring.AreFull slots.new head.new 0 len }
+    ensures spare { specs.AreVacant slots.new head.new len (length slots.new) }
+    ensures same { specs.ring.elements slots.new head.new len ≡ specs.ring.elements slots.old head.old len }
+{
+    if additional <= slots.capacity() - len {
+        return Ok(());
+    }
+    *slots = grown(slots, *head, len, additional)?;
+    *head = 0;
+    Ok(())
+}
+
+/// More slots, with the elements at their start. The old ones are left empty, or as they were if there is no memory.
+#[inline(never)]
+fn grown<T>(slots: &mut Slots<T>, head: usize, len: usize, additional: usize) -> Result<Slots<T>, AllocError>
+    requires fits { specs.ring.Fits slots.old head len }
+    requires full { specs.ring.AreFull slots.old head 0 len }
+    ensures refuses { elim result [ Ok _ ↦ ⊤ | Err _ ↦ slots.new ≡ slots.old ] }
+    ensures grows {
+        (made : List (Option T)) → result ≡ Ok made
+        → specs.IsPowerOfTwo (length made) × (len + additional ≤ length made)
+          × (made ≡ specs.filled (specs.ring.elements slots.old head len) ++ specs.vacant (length made - len))
+    }
+{
+    let needed = len.checked_add(additional).ok_or(AllocError)?;
+    let mut made = Slots::try_with_capacity(round_up(needed)?)?;
+    let front = len.min(slots.capacity() - head);
+    move_from(part(&mut made, 0, front), part(slots, head, front));
+    move_from(part(&mut made, front, len - front), part(slots, 0, len - front));
+    Ok(made)
+}
+
+#[inline]
+fn part<T>(slots: &mut Slots<T>, start: usize, count: usize) -> &mut [Slot<T>]
+    requires { start + count ≤ length slots.old }
+    ensures before { result.old ≡ take count (drop start slots.old) }
+    ensures after { slots.new ≡ take start slots.old ++ (result.new ++ drop count (drop start slots.old)) }
+{
+    slots.as_mut_slice().split_at_mut(start).1.split_at_mut(count).0
 }

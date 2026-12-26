@@ -5,8 +5,8 @@
 //!
 //! Only what proves or prints a program needs them. What only builds from MIR that Git has the hash of never gets them.
 
-use crate::repo::{PARTS, crate_of, is_of_cargo, output};
-use crate::store::{Store, set_mode};
+use crate::repo::{PARTS, Reader, crate_of, is_of_cargo, output};
+use crate::store::set_mode;
 use crate::upstream::{Blobs, git, listed};
 use anyhow::{Context, Result, anyhow, ensure};
 use serde::Deserialize;
@@ -222,15 +222,19 @@ impl Externals {
         found.map(|it| it.0.as_str())
     }
 
-    /// Reads the crate that this stands for, as `Repo::read` does one of ours.
-    pub fn read(&self, folder: &str, store: &Store) -> Result<Crate> {
+    /// Reads the crate that this stands for, as `Repo::read` does one of ours. Its bytes are checked against its commit for
+    /// a look too.
+    pub fn read(&self, folder: &str, reader: Reader<'_>) -> Result<Crate> {
         let (_, from) = self.crates.get(folder).context("it was resolved")?;
         let tree = self.trees.get(&from.rev).context("it was fetched")?;
-        let mut files = BTreeMap::new();
+        let (mut files, mut sources) = (BTreeMap::new(), BTreeMap::new());
         for (path, bytes) in tree.files(&from.path)? {
-            files.insert(path, store.add_bytes(&bytes)?);
+            files.insert(path.clone(), reader.add(&bytes)?);
+            if path.starts_with("src/") {
+                sources.insert(path, bytes);
+            }
         }
-        crate_of(folder, files, store)
+        Ok(crate_of(folder, files, &sources))
     }
 }
 

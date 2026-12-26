@@ -1,0 +1,312 @@
+# Written by `snek ffi`. Do not edit.
+deps = ["boundary", "boundary_raw", "ffi_runtime", "history", "parcel"]
+
+[c]
+handles = ["ffi_runtime::call::Held", "ffi_runtime::node::Node"]
+opaque = [
+  "boundary_raw::calls::boundary_asked_ask",
+  "boundary_raw::calls::boundary_asked_ask_data",
+  "boundary_raw::calls::boundary_chosen_choose",
+  "boundary_raw::calls::boundary_chosen_choose_data",
+  "boundary_raw::calls::boundary_count_if_test",
+  "boundary_raw::calls::boundary_count_if_test_data",
+  "boundary_raw::calls::boundary_piped_pipe",
+  "boundary_raw::calls::boundary_piped_pipe_data",
+  "boundary_raw::calls::boundary_sent_send",
+  "boundary_raw::calls::boundary_sent_send_data",
+]
+pointers = [
+  "boundary_raw::types::boundary_Bag",
+  "boundary_raw::types::boundary_Bytes",
+  "boundary_raw::types::boundary_Counter",
+  "boundary_raw::types::boundary_Event",
+  "boundary_raw::types::boundary_Journal",
+  "boundary_raw::types::boundary_Kind",
+  "boundary_raw::types::boundary_Message",
+  "boundary_raw::types::boundary_Noisy",
+  "boundary_raw::types::boundary_Route",
+  "boundary_raw::types::boundary_Shelf",
+  "boundary_raw::types::boundary_String",
+  "boundary_raw::types::boundary_Vault",
+  "boundary_raw::types::boundary_Vec_Acked",
+  "boundary_raw::types::boundary_Vec_Sample",
+  "boundary_raw::types::boundary_Vec_Shelf",
+  "boundary_raw::types::boundary_Vec_Stamp",
+  "boundary_raw::types::boundary_Vec_String",
+  "boundary_raw::types::boundary_Vec_Wide",
+  "boundary_raw::types::boundary_Vec_tuple_u16_bool",
+  "boundary_raw::types::boundary_Vec_u32",
+]
+borrows = [
+  "boundary_raw::types::boundary_Bag_ref",
+  "boundary_raw::types::boundary_Bytes_mut",
+  "boundary_raw::types::boundary_Bytes_ref",
+  "boundary_raw::types::boundary_Counter_ref",
+  "boundary_raw::types::boundary_Event_ref",
+  "boundary_raw::types::boundary_Journal_ref",
+  "boundary_raw::types::boundary_Kind_ref",
+  "boundary_raw::types::boundary_Message_ref",
+  "boundary_raw::types::boundary_Noisy_ref",
+  "boundary_raw::types::boundary_Route_ref",
+  "boundary_raw::types::boundary_Shelf_ref",
+  "boundary_raw::types::boundary_String_ref",
+  "boundary_raw::types::boundary_Vault_ref",
+  "boundary_raw::types::boundary_Vec_Acked_ref",
+  "boundary_raw::types::boundary_Vec_Sample_ref",
+  "boundary_raw::types::boundary_Vec_Shelf_ref",
+  "boundary_raw::types::boundary_Vec_Stamp_ref",
+  "boundary_raw::types::boundary_Vec_String_ref",
+  "boundary_raw::types::boundary_Vec_Wide_ref",
+  "boundary_raw::types::boundary_Vec_tuple_u16_bool_ref",
+  "boundary_raw::types::boundary_Vec_u32_ref",
+]
+
+[c.values]
+"boundary::cases::Column" = "[u32; 1]"
+"boundary::crossing::Acked" = "[u64; 2]"
+"boundary::owned::Address" = "[u64; 1]"
+"boundary::values::Code" = "[u8; 2]"
+"parcel::post::Weight" = "[u16; 1]"
+
+[c.imports]
+"boundary_raw::calls::boundary_asked_ask_call" = "*"
+"boundary_raw::calls::boundary_chosen_choose_call" = "*"
+"boundary_raw::calls::boundary_count_if_test_call" = "*"
+"boundary_raw::calls::boundary_piped_pipe_call" = "*"
+"boundary_raw::calls::boundary_sent_send_call" = "*"
+
+[c.exports]
+"boundary_c::functions::boundary_add_sample" = "boundary_add_sample"
+"boundary_c::functions::boundary_after" = "boundary_after"
+"boundary_c::functions::boundary_asked" = "boundary_asked"
+"boundary_c::functions::boundary_bag" = "boundary_bag"
+"boundary_c::functions::boundary_chosen" = "boundary_chosen"
+"boundary_c::functions::boundary_coded" = "boundary_coded"
+"boundary_c::functions::boundary_count_cases" = "boundary_count_cases"
+"boundary_c::functions::boundary_count_if" = "boundary_count_if"
+"boundary_c::functions::boundary_crossing_cases" = "boundary_crossing_cases"
+"boundary_c::functions::boundary_cut" = "boundary_cut"
+"boundary_c::functions::boundary_decode" = "boundary_decode"
+"boundary_c::functions::boundary_deposit" = "boundary_deposit"
+"boundary_c::functions::boundary_deposit_cases" = "boundary_deposit_cases"
+"boundary_c::functions::boundary_digit_cases" = "boundary_digit_cases"
+"boundary_c::functions::boundary_encode" = "boundary_encode"
+"boundary_c::functions::boundary_extended" = "boundary_extended"
+"boundary_c::functions::boundary_first_digit" = "boundary_first_digit"
+"boundary_c::functions::boundary_halve" = "boundary_halve"
+"boundary_c::functions::boundary_halvings" = "boundary_halvings"
+"boundary_c::functions::boundary_hash" = "boundary_hash"
+"boundary_c::functions::boundary_joined" = "boundary_joined"
+"boundary_c::functions::boundary_last" = "boundary_last"
+"boundary_c::functions::boundary_last_shelf" = "boundary_last_shelf"
+"boundary_c::functions::boundary_latest" = "boundary_latest"
+"boundary_c::functions::boundary_levels" = "boundary_levels"
+"boundary_c::functions::boundary_logged" = "boundary_logged"
+"boundary_c::functions::boundary_mask" = "boundary_mask"
+"boundary_c::functions::boundary_mask_cases" = "boundary_mask_cases"
+"boundary_c::functions::boundary_opened" = "boundary_opened"
+"boundary_c::functions::boundary_operators" = "boundary_operators"
+"boundary_c::functions::boundary_owned_cases" = "boundary_owned_cases"
+"boundary_c::functions::boundary_paid" = "boundary_paid"
+"boundary_c::functions::boundary_parcels_cases" = "boundary_parcels_cases"
+"boundary_c::functions::boundary_piped" = "boundary_piped"
+"boundary_c::functions::boundary_price" = "boundary_price"
+"boundary_c::functions::boundary_put" = "boundary_put"
+"boundary_c::functions::boundary_remaining" = "boundary_remaining"
+"boundary_c::functions::boundary_remaining_cases" = "boundary_remaining_cases"
+"boundary_c::functions::boundary_repeat" = "boundary_repeat"
+"boundary_c::functions::boundary_reverse" = "boundary_reverse"
+"boundary_c::functions::boundary_reverse_cases" = "boundary_reverse_cases"
+"boundary_c::functions::boundary_samples_number" = "boundary_samples_number"
+"boundary_c::functions::boundary_scaled" = "boundary_scaled"
+"boundary_c::functions::boundary_sent" = "boundary_sent"
+"boundary_c::functions::boundary_sentence" = "boundary_sentence"
+"boundary_c::functions::boundary_shelves" = "boundary_shelves"
+"boundary_c::functions::boundary_swapped" = "boundary_swapped"
+"boundary_c::functions::boundary_turn" = "boundary_turn"
+"boundary_c::functions::boundary_turned" = "boundary_turned"
+"boundary_c::functions::boundary_unused" = "boundary_unused"
+"boundary_c::functions::boundary_values_cases" = "boundary_values_cases"
+"boundary_c::functions::boundary_vectors" = "boundary_vectors"
+"boundary_c::functions::boundary_weighed" = "boundary_weighed"
+"boundary_c::functions::boundary_weight" = "boundary_weight"
+"boundary_c::functions::boundary_widest" = "boundary_widest"
+"boundary_c::functions::boundary_words" = "boundary_words"
+"boundary_c::functions::boundary_zoo" = "boundary_zoo"
+"boundary_c::library::boundary_contract" = "boundary_contract"
+"boundary_c::library::boundary_hold" = "boundary_hold"
+"boundary_c::library::boundary_release" = "boundary_release"
+"boundary_c::library::boundary_status_holder" = "boundary_status_holder"
+"boundary_c::library::boundary_status_message" = "boundary_status_message"
+"boundary_c::of_acked::boundary_Acked_eq" = "boundary_Acked_eq"
+"boundary_c::of_acked::boundary_Acked_hash" = "boundary_Acked_hash"
+"boundary_c::of_acked::boundary_Acked_new" = "boundary_Acked_new"
+"boundary_c::of_acked::boundary_Acked_packet" = "boundary_Acked_packet"
+"boundary_c::of_acked::boundary_Acked_size" = "boundary_Acked_size"
+"boundary_c::of_address::boundary_Address_is_none" = "boundary_Address_is_none"
+"boundary_c::of_address::boundary_Address_none" = "boundary_Address_none"
+"boundary_c::of_bag::boundary_Bag_free" = "boundary_Bag_free"
+"boundary_c::of_bytes::boundary_Bytes_as_mut" = "boundary_Bytes_as_mut"
+"boundary_c::of_bytes::boundary_Bytes_as_ref" = "boundary_Bytes_as_ref"
+"boundary_c::of_bytes::boundary_Bytes_clone" = "boundary_Bytes_clone"
+"boundary_c::of_bytes::boundary_Bytes_eq" = "boundary_Bytes_eq"
+"boundary_c::of_bytes::boundary_Bytes_free" = "boundary_Bytes_free"
+"boundary_c::of_bytes::boundary_Bytes_hash" = "boundary_Bytes_hash"
+"boundary_c::of_bytes::boundary_Bytes_zeroed" = "boundary_Bytes_zeroed"
+"boundary_c::of_code::boundary_Code_gap" = "boundary_Code_gap"
+"boundary_c::of_code::boundary_Code_into_tuple_u8_u8" = "boundary_Code_into_tuple_u8_u8"
+"boundary_c::of_code::boundary_Code_try_from_array_u8_2" = "boundary_Code_try_from_array_u8_2"
+"boundary_c::of_code::boundary_Code_try_from_bytes" = "boundary_Code_try_from_bytes"
+"boundary_c::of_column::boundary_Column_into_u32" = "boundary_Column_into_u32"
+"boundary_c::of_column::boundary_Column_try_from_u32" = "boundary_Column_try_from_u32"
+"boundary_c::of_counter::boundary_Counter_add" = "boundary_Counter_add"
+"boundary_c::of_counter::boundary_Counter_free" = "boundary_Counter_free"
+"boundary_c::of_counter::boundary_Counter_new" = "boundary_Counter_new"
+"boundary_c::of_event::boundary_Event_free" = "boundary_Event_free"
+"boundary_c::of_event::boundary_Event_get_data" = "boundary_Event_get_data"
+"boundary_c::of_event::boundary_Event_get_noted_journal" = "boundary_Event_get_noted_journal"
+"boundary_c::of_event::boundary_Event_get_noted_signal" = "boundary_Event_get_noted_signal"
+"boundary_c::of_event::boundary_Event_into_data" = "boundary_Event_into_data"
+"boundary_c::of_event::boundary_Event_into_noted" = "boundary_Event_into_noted"
+"boundary_c::of_event::boundary_Event_new_closed" = "boundary_Event_new_closed"
+"boundary_c::of_event::boundary_Event_new_data" = "boundary_Event_new_data"
+"boundary_c::of_event::boundary_Event_new_noted" = "boundary_Event_new_noted"
+"boundary_c::of_event::boundary_Event_which" = "boundary_Event_which"
+"boundary_c::of_fault::boundary_Fault_debug" = "boundary_Fault_debug"
+"boundary_c::of_fault::boundary_Fault_eq" = "boundary_Fault_eq"
+"boundary_c::of_fault::boundary_Fault_hash" = "boundary_Fault_hash"
+"boundary_c::of_journal::boundary_Journal_append" = "boundary_Journal_append"
+"boundary_c::of_journal::boundary_Journal_bytes" = "boundary_Journal_bytes"
+"boundary_c::of_journal::boundary_Journal_bytes_mut" = "boundary_Journal_bytes_mut"
+"boundary_c::of_journal::boundary_Journal_finish" = "boundary_Journal_finish"
+"boundary_c::of_journal::boundary_Journal_free" = "boundary_Journal_free"
+"boundary_c::of_journal::boundary_Journal_new" = "boundary_Journal_new"
+"boundary_c::of_journal::boundary_Journal_push" = "boundary_Journal_push"
+"boundary_c::of_journal::boundary_Journal_take" = "boundary_Journal_take"
+"boundary_c::of_kind::boundary_Kind_clone" = "boundary_Kind_clone"
+"boundary_c::of_kind::boundary_Kind_debug" = "boundary_Kind_debug"
+"boundary_c::of_kind::boundary_Kind_free" = "boundary_Kind_free"
+"boundary_c::of_kind::boundary_Kind_get_levels_levels" = "boundary_Kind_get_levels_levels"
+"boundary_c::of_kind::boundary_Kind_get_levels_pair" = "boundary_Kind_get_levels_pair"
+"boundary_c::of_kind::boundary_Kind_get_tagged" = "boundary_Kind_get_tagged"
+"boundary_c::of_kind::boundary_Kind_into_levels" = "boundary_Kind_into_levels"
+"boundary_c::of_kind::boundary_Kind_into_tagged" = "boundary_Kind_into_tagged"
+"boundary_c::of_kind::boundary_Kind_new_levels" = "boundary_Kind_new_levels"
+"boundary_c::of_kind::boundary_Kind_new_plain" = "boundary_Kind_new_plain"
+"boundary_c::of_kind::boundary_Kind_new_tagged" = "boundary_Kind_new_tagged"
+"boundary_c::of_kind::boundary_Kind_which" = "boundary_Kind_which"
+"boundary_c::of_message::boundary_Message_clone" = "boundary_Message_clone"
+"boundary_c::of_message::boundary_Message_free" = "boundary_Message_free"
+"boundary_c::of_message::boundary_Message_from_fields" = "boundary_Message_from_fields"
+"boundary_c::of_message::boundary_Message_get_body" = "boundary_Message_get_body"
+"boundary_c::of_message::boundary_Message_get_key" = "boundary_Message_get_key"
+"boundary_c::of_message::boundary_Message_get_kind" = "boundary_Message_get_kind"
+"boundary_c::of_message::boundary_Message_get_name" = "boundary_Message_get_name"
+"boundary_c::of_message::boundary_Message_get_route" = "boundary_Message_get_route"
+"boundary_c::of_message::boundary_Message_get_samples" = "boundary_Message_get_samples"
+"boundary_c::of_message::boundary_Message_into_fields" = "boundary_Message_into_fields"
+"boundary_c::of_message::boundary_Message_into_parts" = "boundary_Message_into_parts"
+"boundary_c::of_message::boundary_Message_new" = "boundary_Message_new"
+"boundary_c::of_message::boundary_Message_number" = "boundary_Message_number"
+"boundary_c::of_message::boundary_Message_push" = "boundary_Message_push"
+"boundary_c::of_no_code::boundary_NoCode_debug" = "boundary_NoCode_debug"
+"boundary_c::of_noisy::boundary_Noisy_amount" = "boundary_Noisy_amount"
+"boundary_c::of_noisy::boundary_Noisy_free" = "boundary_Noisy_free"
+"boundary_c::of_noisy::boundary_Noisy_new" = "boundary_Noisy_new"
+"boundary_c::of_only::boundary_Only_debug" = "boundary_Only_debug"
+"boundary_c::of_refused::boundary_Refused_debug" = "boundary_Refused_debug"
+"boundary_c::of_route::boundary_Route_clone" = "boundary_Route_clone"
+"boundary_c::of_route::boundary_Route_debug" = "boundary_Route_debug"
+"boundary_c::of_route::boundary_Route_free" = "boundary_Route_free"
+"boundary_c::of_route::boundary_Route_from_fields" = "boundary_Route_from_fields"
+"boundary_c::of_route::boundary_Route_get_others" = "boundary_Route_get_others"
+"boundary_c::of_route::boundary_Route_get_port" = "boundary_Route_get_port"
+"boundary_c::of_route::boundary_Route_get_sample" = "boundary_Route_get_sample"
+"boundary_c::of_route::boundary_Route_into_fields" = "boundary_Route_into_fields"
+"boundary_c::of_sample::boundary_Sample_debug" = "boundary_Sample_debug"
+"boundary_c::of_sample::boundary_Sample_moved" = "boundary_Sample_moved"
+"boundary_c::of_sample::boundary_Sample_new" = "boundary_Sample_new"
+"boundary_c::of_sample::boundary_Sample_raise" = "boundary_Sample_raise"
+"boundary_c::of_shelf::boundary_Shelf_free" = "boundary_Shelf_free"
+"boundary_c::of_shelf::boundary_Shelf_from_fields" = "boundary_Shelf_from_fields"
+"boundary_c::of_shelf::boundary_Shelf_get_column" = "boundary_Shelf_get_column"
+"boundary_c::of_shelf::boundary_Shelf_get_journal" = "boundary_Shelf_get_journal"
+"boundary_c::of_shelf::boundary_Shelf_into_fields" = "boundary_Shelf_into_fields"
+"boundary_c::of_signal::boundary_Signal_size" = "boundary_Signal_size"
+"boundary_c::of_stamp::boundary_Stamp_debug" = "boundary_Stamp_debug"
+"boundary_c::of_stamp::boundary_Stamp_eq" = "boundary_Stamp_eq"
+"boundary_c::of_stamp::boundary_Stamp_hash" = "boundary_Stamp_hash"
+"boundary_c::of_string::boundary_String_as_ref" = "boundary_String_as_ref"
+"boundary_c::of_string::boundary_String_clone" = "boundary_String_clone"
+"boundary_c::of_string::boundary_String_eq" = "boundary_String_eq"
+"boundary_c::of_string::boundary_String_free" = "boundary_String_free"
+"boundary_c::of_string::boundary_String_hash" = "boundary_String_hash"
+"boundary_c::of_string::boundary_String_view" = "boundary_String_view"
+"boundary_c::of_vault::boundary_Vault_deposit" = "boundary_Vault_deposit"
+"boundary_c::of_vault::boundary_Vault_free" = "boundary_Vault_free"
+"boundary_c::of_vault::boundary_Vault_new" = "boundary_Vault_new"
+"boundary_c::of_vec_acked::boundary_Vec_Acked_as_ref" = "boundary_Vec_Acked_as_ref"
+"boundary_c::of_vec_acked::boundary_Vec_Acked_clone" = "boundary_Vec_Acked_clone"
+"boundary_c::of_vec_acked::boundary_Vec_Acked_eq" = "boundary_Vec_Acked_eq"
+"boundary_c::of_vec_acked::boundary_Vec_Acked_free" = "boundary_Vec_Acked_free"
+"boundary_c::of_vec_acked::boundary_Vec_Acked_get" = "boundary_Vec_Acked_get"
+"boundary_c::of_vec_acked::boundary_Vec_Acked_hash" = "boundary_Vec_Acked_hash"
+"boundary_c::of_vec_acked::boundary_Vec_Acked_new" = "boundary_Vec_Acked_new"
+"boundary_c::of_vec_acked::boundary_Vec_Acked_pop" = "boundary_Vec_Acked_pop"
+"boundary_c::of_vec_acked::boundary_Vec_Acked_push" = "boundary_Vec_Acked_push"
+"boundary_c::of_vec_sample::boundary_Vec_Sample_as_ref" = "boundary_Vec_Sample_as_ref"
+"boundary_c::of_vec_sample::boundary_Vec_Sample_clone" = "boundary_Vec_Sample_clone"
+"boundary_c::of_vec_sample::boundary_Vec_Sample_free" = "boundary_Vec_Sample_free"
+"boundary_c::of_vec_sample::boundary_Vec_Sample_get" = "boundary_Vec_Sample_get"
+"boundary_c::of_vec_sample::boundary_Vec_Sample_new" = "boundary_Vec_Sample_new"
+"boundary_c::of_vec_sample::boundary_Vec_Sample_pop" = "boundary_Vec_Sample_pop"
+"boundary_c::of_vec_sample::boundary_Vec_Sample_push" = "boundary_Vec_Sample_push"
+"boundary_c::of_vec_shelf::boundary_Vec_Shelf_as_ref" = "boundary_Vec_Shelf_as_ref"
+"boundary_c::of_vec_shelf::boundary_Vec_Shelf_free" = "boundary_Vec_Shelf_free"
+"boundary_c::of_vec_shelf::boundary_Vec_Shelf_get" = "boundary_Vec_Shelf_get"
+"boundary_c::of_vec_shelf::boundary_Vec_Shelf_new" = "boundary_Vec_Shelf_new"
+"boundary_c::of_vec_shelf::boundary_Vec_Shelf_pop" = "boundary_Vec_Shelf_pop"
+"boundary_c::of_vec_shelf::boundary_Vec_Shelf_push" = "boundary_Vec_Shelf_push"
+"boundary_c::of_vec_stamp::boundary_Vec_Stamp_as_ref" = "boundary_Vec_Stamp_as_ref"
+"boundary_c::of_vec_stamp::boundary_Vec_Stamp_clone" = "boundary_Vec_Stamp_clone"
+"boundary_c::of_vec_stamp::boundary_Vec_Stamp_eq" = "boundary_Vec_Stamp_eq"
+"boundary_c::of_vec_stamp::boundary_Vec_Stamp_free" = "boundary_Vec_Stamp_free"
+"boundary_c::of_vec_stamp::boundary_Vec_Stamp_get" = "boundary_Vec_Stamp_get"
+"boundary_c::of_vec_stamp::boundary_Vec_Stamp_hash" = "boundary_Vec_Stamp_hash"
+"boundary_c::of_vec_stamp::boundary_Vec_Stamp_new" = "boundary_Vec_Stamp_new"
+"boundary_c::of_vec_stamp::boundary_Vec_Stamp_pop" = "boundary_Vec_Stamp_pop"
+"boundary_c::of_vec_stamp::boundary_Vec_Stamp_push" = "boundary_Vec_Stamp_push"
+"boundary_c::of_vec_string::boundary_Vec_String_as_ref" = "boundary_Vec_String_as_ref"
+"boundary_c::of_vec_string::boundary_Vec_String_clone" = "boundary_Vec_String_clone"
+"boundary_c::of_vec_string::boundary_Vec_String_eq" = "boundary_Vec_String_eq"
+"boundary_c::of_vec_string::boundary_Vec_String_free" = "boundary_Vec_String_free"
+"boundary_c::of_vec_string::boundary_Vec_String_get" = "boundary_Vec_String_get"
+"boundary_c::of_vec_string::boundary_Vec_String_hash" = "boundary_Vec_String_hash"
+"boundary_c::of_vec_string::boundary_Vec_String_new" = "boundary_Vec_String_new"
+"boundary_c::of_vec_string::boundary_Vec_String_pop" = "boundary_Vec_String_pop"
+"boundary_c::of_vec_string::boundary_Vec_String_push" = "boundary_Vec_String_push"
+"boundary_c::of_vec_tuple_u16_bool::boundary_Vec_tuple_u16_bool_as_ref" = "boundary_Vec_tuple_u16_bool_as_ref"
+"boundary_c::of_vec_tuple_u16_bool::boundary_Vec_tuple_u16_bool_clone" = "boundary_Vec_tuple_u16_bool_clone"
+"boundary_c::of_vec_tuple_u16_bool::boundary_Vec_tuple_u16_bool_eq" = "boundary_Vec_tuple_u16_bool_eq"
+"boundary_c::of_vec_tuple_u16_bool::boundary_Vec_tuple_u16_bool_free" = "boundary_Vec_tuple_u16_bool_free"
+"boundary_c::of_vec_tuple_u16_bool::boundary_Vec_tuple_u16_bool_get" = "boundary_Vec_tuple_u16_bool_get"
+"boundary_c::of_vec_tuple_u16_bool::boundary_Vec_tuple_u16_bool_hash" = "boundary_Vec_tuple_u16_bool_hash"
+"boundary_c::of_vec_tuple_u16_bool::boundary_Vec_tuple_u16_bool_new" = "boundary_Vec_tuple_u16_bool_new"
+"boundary_c::of_vec_tuple_u16_bool::boundary_Vec_tuple_u16_bool_pop" = "boundary_Vec_tuple_u16_bool_pop"
+"boundary_c::of_vec_tuple_u16_bool::boundary_Vec_tuple_u16_bool_push" = "boundary_Vec_tuple_u16_bool_push"
+"boundary_c::of_vec_u32::boundary_Vec_u32_as_ref" = "boundary_Vec_u32_as_ref"
+"boundary_c::of_vec_u32::boundary_Vec_u32_clone" = "boundary_Vec_u32_clone"
+"boundary_c::of_vec_u32::boundary_Vec_u32_eq" = "boundary_Vec_u32_eq"
+"boundary_c::of_vec_u32::boundary_Vec_u32_free" = "boundary_Vec_u32_free"
+"boundary_c::of_vec_u32::boundary_Vec_u32_hash" = "boundary_Vec_u32_hash"
+"boundary_c::of_vec_u32::boundary_Vec_u32_zeroed" = "boundary_Vec_u32_zeroed"
+"boundary_c::of_vec_wide::boundary_Vec_Wide_as_ref" = "boundary_Vec_Wide_as_ref"
+"boundary_c::of_vec_wide::boundary_Vec_Wide_clone" = "boundary_Vec_Wide_clone"
+"boundary_c::of_vec_wide::boundary_Vec_Wide_free" = "boundary_Vec_Wide_free"
+"boundary_c::of_vec_wide::boundary_Vec_Wide_get" = "boundary_Vec_Wide_get"
+"boundary_c::of_vec_wide::boundary_Vec_Wide_new" = "boundary_Vec_Wide_new"
+"boundary_c::of_vec_wide::boundary_Vec_Wide_pop" = "boundary_Vec_Wide_pop"
+"boundary_c::of_vec_wide::boundary_Vec_Wide_push" = "boundary_Vec_Wide_push"
+"boundary_c::of_wide::boundary_Wide_debug" = "boundary_Wide_debug"
+"boundary_c::of_wide::boundary_Wide_grow" = "boundary_Wide_grow"
+"boundary_c::of_wide::boundary_Wide_low" = "boundary_Wide_low"

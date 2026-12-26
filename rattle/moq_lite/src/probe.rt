@@ -8,7 +8,7 @@ use crate::info::nonzero;
 use crate::{Message, Version};
 
 /// PROBE: the available bitrate and round-trip time.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub struct Probe {
     /// The bitrate in bits per second, or `None` if unknown.
     pub bitrate: Option<u64>,

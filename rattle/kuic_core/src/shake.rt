@@ -13,6 +13,7 @@ use kuic_spaces::PacketSpaces;
 use kuic_timing::AckFrequencyState;
 use kuic_timing::state::Handshake;
 
+use crate::all::confirm_all;
 use crate::core::Core;
 
 ghost { use Rattle.kuic_spaces.specs as space_specs };
@@ -68,6 +69,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     pub fn discard_initial(&mut self, now: Instant, packets: &mut PacketSpaces, window: u64, frequency: &AckFrequencyState)
         ensures { (self.new.life ≡ self.old.life) × space_specs.SameNumbers self.old.route.path.spaces self.new.route.path.spaces }
         ensures lasts { specs.Continues self.old self.new }
+        ensures rest { self.new ≡ record self.old { route = record self.old.route { path = self.new.route.path }; ring = self.new.ring } }
     {
         if !self.ring.has(SpaceId::Initial) {
             return;
@@ -100,7 +102,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         if let (Some(hello), Some(initial)) = (hello, packets.get_mut(SpaceId::Initial)) {
             initial.pending.queue_crypto(Crypto { offset: 0, data: hello });
         }
-        let pto = self.probe_timeout(SpaceId::Initial, frequency);
+        let pto = self.slowest(SpaceId::Initial, frequency);
         self.life.on_retry(now, pto);
     }
 
@@ -108,7 +110,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     pub fn establish(&mut self, now: Instant, frequency: &AckFrequencyState)
         ensures lasts { specs.Continues self.old self.new }
     {
-        let pto = self.probe_timeout(SpaceId::Data, frequency);
+        let pto = self.slowest(SpaceId::Data, frequency);
         self.life.establish(now, pto);
         self.arm_keep_alive(frequency);
     }
@@ -123,7 +125,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         }
         let mut context = self.context(now);
         context.confirmed = true;
+        let mut others = context;
+        others.closed = self.is_closed();
         self.confirmed = true;
+        confirm_all(&mut self.others, others, frequency, &self.ring, &self.life);
         self.ring.confirm();
         packets.end_handshake();
         end_handshake(&mut self.route.path, context, frequency);

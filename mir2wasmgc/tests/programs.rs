@@ -134,6 +134,21 @@ fn no_length_is_cut_short() {
     }
 }
 
+/// Where `Lender` puts bytes from 2 GiB on, that one that fails lends nothing, and that it never lends what a host has reserved.
+#[test]
+fn what_a_host_lends() {
+    for seen in run::everywhere("lender.mjs", "") {
+        let wanted = json!({
+            "high": { "at": [2147483632u32, 2147483664u32], "next": 2147483680u32, "read": [1, 17, 5], "again": 2147483632u32 },
+            "negative": 2147483664u32,
+            "full": { "failed": ["RangeError", "RangeError"], "next": [65520, 65520], "pages": 1, "then": 65520 },
+            "past": { "failed": ["RangeError", "RangeError"], "next": 4294967264u32, "pages": 1 },
+            "reserved": { "at": [1024, 1136], "late": "Error", "gone": 0, "length": 100, "read": [0, 1, 2, 3], "other": [1136, 3, 66672] },
+        });
+        assert_eq!(seen, wanted);
+    }
+}
+
 /// So many arms become a table, and MIR has the bits of a negative number as a key.
 #[test]
 fn a_dense_switch_on_a_signed_number() {

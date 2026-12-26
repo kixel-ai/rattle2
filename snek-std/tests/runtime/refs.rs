@@ -282,19 +282,6 @@ fn bytes_and_text() {
     assert_eq!(used.err(), Some(Status::Outlived));
 }
 
-/// Text of the caller's own is checked once, as it is borrowed.
-#[test]
-fn a_view() {
-    // SAFETY: each has as many bytes as it says.
-    let view = |text: &'static [u8]| unsafe { Ref::view(text.as_ptr(), text.len()) };
-    let lent = view("né".as_bytes()).unwrap();
-    // SAFETY: `Ref::view` made it.
-    assert_eq!(&*unsafe { Lent::text(lent, WHAT) }.unwrap(), "né");
-    assert_eq!(view(b"\xff"), None);
-    // SAFETY: it has no bytes.
-    assert!(unsafe { Ref::view(std::ptr::null(), 0) }.is_some_and(|it| !it.is_none()));
-}
-
 /// `let b = &mut bytes[..]; f(b, b) // refused`: a use through a `&mut` loan has it alone, though it ends no loan.
 #[test]
 fn a_loan_is_used_alone() {

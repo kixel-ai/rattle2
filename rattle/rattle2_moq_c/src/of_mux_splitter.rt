@@ -1,0 +1,115 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn rattle2_moq_mux_Splitter_free(c_self: Option<rattle2_moq_mux_Splitter>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let rattle2_moq_mux_Splitter { handle } = c_self;
+    let _ = call::free(handle);
+}
+
+pub unsafe fn rattle2_moq_mux_Splitter_flush(c_self: Option<&rattle2_moq_mux_Splitter>, c_at: moq_mux_core::time::Timestamp, c_status: Option<&mut i32>)
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = moq_mux_core::av1::Splitter::flush(own.get_mut(), c_at);
+    call::put_back(own);
+    given
+}
+
+pub unsafe fn rattle2_moq_mux_Splitter_new() -> Option<rattle2_moq_mux_Splitter>
+    requires { ⊤ }
+{
+    let given = moq_mux_core::av1::Splitter::new();
+    Some(rattle2_moq_mux_Splitter { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_mux_Splitter_next(c_self: Option<&rattle2_moq_mux_Splitter>, c_status: Option<&mut i32>) -> Option<rattle2_moq_mux_TemporalUnit>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = moq_mux_core::av1::Splitter::next(own.get_mut());
+    call::put_back(own);
+    match given { None => None, Some(it) => Some(rattle2_moq_mux_TemporalUnit { handle: call::handle(it) }) }
+}
+
+pub unsafe fn rattle2_moq_mux_Splitter_push(c_self: Option<&rattle2_moq_mux_Splitter>, c_data_: rattle2_moq_Bytes_ref, c_at: moq_mux_core::time::Timestamp, c_err: &mut Slot<rattle2_moq_mux_ObuError>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) ⊎ (¬ (IsSome c_data_.lent)) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    } };
+    if c_data_.lent.is_none() { missing() }
+    let a0 = match c_data_.lent.begin() {
+        Err(why) => {
+            own.undo();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let mut own = own.own();
+    let given = moq_mux_core::av1::Splitter::push(own.get_mut(), a0.get(), c_at);
+    call::put_back(own);
+    a0.end();
+    match given {
+        Ok(r0) => {
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_rattle2_moq_mux_ObuError(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_mux_Splitter_reset(c_self: Option<&rattle2_moq_mux_Splitter>, c_status: Option<&mut i32>)
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = moq_mux_core::av1::Splitter::reset(own.get_mut());
+    call::put_back(own);
+    given
+}
+

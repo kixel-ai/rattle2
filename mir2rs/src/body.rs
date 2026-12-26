@@ -561,18 +561,12 @@ impl Body<'_, '_, '_> {
         let (size, _) = self.operand(size)?;
         let unit = self.unit();
         let (value, ty) = match bulk {
-            Bulk::Copy => (
-                format!("core::ptr::copy::<u8>({second}, {first}, {size})"),
-                unit,
-            ),
+            Bulk::Copy => (format!("rt::copy_bytes({second}, {first}, {size})"), unit),
             Bulk::CopyNonoverlapping => (
-                format!("core::ptr::copy_nonoverlapping::<u8>({second}, {first}, {size})"),
+                format!("rt::copy_bytes_nonoverlapping({second}, {first}, {size})"),
                 unit,
             ),
-            Bulk::Fill => (
-                format!("core::ptr::write_bytes::<u8>({first}, {second}, {size})"),
-                unit,
-            ),
+            Bulk::Fill => (format!("rt::fill_bytes({first}, {second}, {size})"), unit),
             Bulk::Compare => (
                 format!("rt::compare_bytes({first}, {second}, {size})"),
                 self.emitter.types.intern(Type::Int(Int::I8)),
@@ -1209,9 +1203,6 @@ impl Body<'_, '_, '_> {
     }
 
     fn function_pointer(&mut self, callee: &Callee) -> Result<String> {
-        if let Callee::Indirect(operand) = callee {
-            return Ok(self.operand(operand)?.0);
-        }
         let unit = self.unit();
         if let Callee::Method(witness, trait_name, index, more) = callee
             && let Witness::Table(pointer, part) = self.generic(witness)?
@@ -1229,8 +1220,19 @@ impl Body<'_, '_, '_> {
             });
             return Ok(format!("{name}({pointer})"));
         }
-        let (name, _) = self.callee(callee, &[], unit)?;
-        Ok(format!("{name} as *const () as *mut u8"))
+        let (path, arguments) = match callee {
+            Callee::Function(path, arguments) => (path.clone(), self.known(arguments)?),
+            Callee::Method(witness, trait_name, index, more) => {
+                let more = self.known(more)?;
+                let Witness::Known(witness) = self.generic(witness)? else {
+                    return Err("a method of a table has no one address".into());
+                };
+                let types = &mut self.emitter.types;
+                types.method(witness, trait_name, *index, &more)?
+            }
+            Callee::Indirect(operand) => return Ok(self.operand(operand)?.0),
+        };
+        self.emitter.address(&path, &arguments)
     }
 
     // ---- Places

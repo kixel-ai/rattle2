@@ -5,6 +5,7 @@
 //!
 //! - [`route`] is the path with all that is its own.
 //! - [`ids`] is its connection IDs: what the peer's frames about them do, and what we ask the endpoint for.
+//! - [`stage`] is what a path keeps once there may be several, up to its end.
 //! - [`moves`] is the address that a path is at: how the peer shows that it is there, how it moves, and how the path goes back.
 
 #![never_panics]
@@ -13,7 +14,9 @@
 pub mod ids;
 pub mod moves;
 pub mod route;
+pub mod stage;
 
 pub use ids::{Event, Ids};
-pub use moves::{Answer, Around};
+pub use moves::{Answer, Around, Silence};
 pub use route::Route;
+pub use stage::{Closing, Idle, More, Reason, State};

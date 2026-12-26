@@ -1,0 +1,123 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use lent_raw::calls::*;
+use lent_raw::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn lent_Bytes_free(c_self: Option<lent_Bytes>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let lent_Bytes { handle } = c_self;
+    let _ = call::free(handle);
+}
+
+pub unsafe fn lent_Bytes_as_ref(c_self: Option<&lent_Bytes>, c_status: Option<&mut i32>) -> lent_Bytes_ref
+    requires { ⊤ }
+    panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }
+{
+    let Some(c_self) = c_self else { missing() };
+    let own = match call::share(&c_self.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return lent_Bytes_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    let (own, lent) = own.lend(|it| it.as_slice());
+    own.end();
+    lent_Bytes_ref { lent }
+}
+
+pub unsafe fn lent_Bytes_as_mut(c_self: Option<&lent_Bytes>, c_status: Option<&mut i32>) -> lent_Bytes_mut
+    requires { ⊤ }
+    panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }
+{
+    let Some(c_self) = c_self else { missing() };
+    let own = match call::take(&c_self.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return lent_Bytes_mut { lent: Loan::none() };
+        }
+        Ok(it) => it,
+    };
+    lent_Bytes_mut { lent: call::lend_mut(own.own(), |it| it.as_mut_slice()) }
+}
+
+pub unsafe fn lent_Bytes_zeroed(c_len: usize) -> Option<lent_Bytes>
+    requires { ⊤ }
+{
+    let given = call::zeroed(c_len, 0);
+    Some(lent_Bytes { handle: call::handle(given) })
+}
+
+pub unsafe fn lent_Bytes_clone(c_self: lent_Bytes_ref, c_status: Option<&mut i32>) -> Option<lent_Bytes>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().to_vec();
+    own.end();
+    Some(lent_Bytes { handle: call::handle(given) })
+}
+
+pub unsafe fn lent_Bytes_eq(c_self: lent_Bytes_ref, c_other: lent_Bytes_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent)) ⊎ (¬ (IsSome c_other.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.begin() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn lent_Bytes_hash(c_self: lent_Bytes_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(&own.get());
+    own.end();
+    given
+}
+

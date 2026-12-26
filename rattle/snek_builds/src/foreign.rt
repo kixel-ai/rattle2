@@ -166,7 +166,8 @@ pub const BASH: [u8; 4] = *b"bash";
 pub const STRICT: [u8; 4] = *b"-euo";
 pub const PIPEFAIL: [u8; 8] = *b"pipefail";
 pub const A_SCRIPT: [u8; 2] = *b"-c";
-pub const COMPARE: [u8; 237] = *b"if ! changes=$(diff <(grep -v '^    // Why: ' \"$1\") \"$2\"); then printf 'error: the verdict rests on other axioms than this file has. Read each that is new, say why it holds, and test it\\n --> %s:1:1\\n%s\\n' \"$1\" \"$changes\" >&2; exit 1; fi";
+/// Fails too if the committed list is no file: a pipe keeps the status of what reads it, which `<(..)` would lose.
+pub const COMPARE: [u8; 260] = *b"if ! changes=$({ test -f \"$1\" && sed '/^    \\/\\/ Why: /d' \"$1\"; } | diff - \"$2\"); then printf 'error: the verdict rests on other axioms than this file has. Read each that is new, say why it holds, and test it\\n --> %s:1:1\\n%s\\n' \"$1\" \"$changes\" >&2; exit 1; fi";
 pub const AXIOMS: [u8; 6] = *b"axioms";
 
 /// Compares the axioms of a verdict, which this step listed there, with the committed ones.

@@ -5,7 +5,7 @@
 
 use crate::edge::defaults;
 use crate::hash::{Hash, pick};
-use crate::net::{MILLI, Pair, setup, weather};
+use crate::net::{End, MILLI, Pair, Weather, client_place, setup, weather};
 
 /// The most things that happen between two steps, and until both ends are over.
 const TURNS: u32 = 400;
@@ -14,6 +14,10 @@ const LAST: u32 = 3000;
 /// Two connections over a network that is as bad as the input says, from the first datagram until both are over.
 pub fn pair_cases(bytes: &[u8]) -> u64 {
     run(bytes).value
+}
+
+fn end_of(pair: &mut Pair, operation: u8) -> Option<&mut End> {
+    if operation >= 128 { Some(&mut pair.client) } else { pair.server.as_mut() }
 }
 
 fn step(pair: &mut Pair, operation: u8, a: u8, b: u8, hash: &mut Hash) {
@@ -30,19 +34,42 @@ fn step(pair: &mut Pair, operation: u8, a: u8, b: u8, hash: &mut Hash) {
             pair.settle(hash);
         }
         25 | 26 => {
-            pair.client_at = 2 + a % 3;
+            pair.places[0] = client_place(0, a);
             if b % 2 == 0 {
                 pair.client.conn.local_address_changed();
             }
         }
-        27 => pair.weather = weather(a, b),
+        27 => pair.weathers[0] = weather(a, b),
         28 => pair.cuts = ((a % 8) as u32, (b % 8) as u32),
+        29 | 30 => {
+            pair.client.open_path(pair.now, 1 + a % 3, b, pair.v6, hash);
+            pair.settle(hash);
+        }
+        31 | 32 => {
+            let now = pair.now;
+            if let Some(end) = end_of(pair, operation) {
+                let path = end.some_path(a);
+                if b % 2 == 0 { end.abandon_path(now, path, hash) } else { end.set_backup(now, path, b % 4 == 1, hash) }
+            }
+            pair.settle(hash);
+        }
+        // One link gets better or worse, moves the client, or is cut off.
+        33 => pair.weathers[(b % 4) as usize] = weather(a, b / 16),
+        34 => pair.places[(b % 4) as usize] = client_place(b, a),
+        35 => pair.weathers[(b % 4) as usize] = Weather { lose: 1, ..weather(a, b / 16) },
         63 => pair.forget(a, b),
         _ => {
             let time = pick(&[1, 5, 20, 40, 100, 300, 1000, 4000], a).saturating_mul(MILLI * (1 + b as u64 % 8));
             pair.advance(pair.now.saturating_add(time), TURNS, hash);
             pair.look(hash);
         }
+    }
+}
+
+fn some(list: &[u8], at: u8) -> Option<u8> {
+    match list.get(at as usize % list.len().max(1)) {
+        Some(0) | None => None,
+        Some(it) => Some(*it),
     }
 }
 
@@ -62,10 +89,17 @@ fn end(pair: &mut Pair, hash: &mut Hash) {
 fn start(head: [u8; 8]) -> Option<Pair> {
     let [a, b, c, d, e, f, g, h] = head;
     let seed = h as u64;
-    let client = setup(a, b, c, d, seed.wrapping_mul(3).wrapping_add(1));
-    let mut server = setup(b, a, e, f, seed.wrapping_mul(5).wrapping_add(2));
+    // Half of them allow several paths, at both ends or only at one.
+    let is_many = g / 128 == 1;
+    let (ours, theirs) = if is_many { (some(&[3, 2, 4, 0], h), some(&[4, 3, 2, 1], h / 4)) } else { (None, if h % 8 == 0 { Some(3) } else { None }) };
+    let mut client = setup(a, b, c, d, seed.wrapping_mul(3).wrapping_add(1), ours);
+    if is_many {
+        client.config.receive_timestamps = 0;
+    }
+    let mut server = setup(b, a, e, f, seed.wrapping_mul(5).wrapping_add(2), theirs);
     server.v6 = client.v6;
-    Pair::new(client, server, weather(g, g / 16), seed, g / 64 == 1)
+    let asks_again = g / 64 == 1 || (is_many && h / 16 % 8 == 0);
+    Pair::new(client, server, [weather(g, g / 16), weather(e, f), weather(0, h), weather(c, a)], seed, asks_again)
 }
 
 pub fn run(bytes: &[u8]) -> Hash {

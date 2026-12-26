@@ -7,7 +7,7 @@ use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
 use crate::{Message, Version};
 
 /// SESSION_INFO: what the sender estimates of the connection.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub struct SessionInfo {
     /// The bitrate in bits per second, or `None` if unknown.
     pub bitrate: Option<u64>,

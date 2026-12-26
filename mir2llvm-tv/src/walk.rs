@@ -8,6 +8,7 @@ use crate::module::{Module, Symbol};
 use crate::rope::{Piece, Rope};
 use crate::smt::{self, Question};
 use crate::term::{Node, Space, T};
+use rattle_ir::syntax::Statement;
 use rattle_ir::types::{Environment, Id};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -136,9 +137,88 @@ pub struct State {
     pub at: (usize, usize),
 }
 
+/// Where a way through a function is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// The path of MIR's function. What finds its way by a table, and the allocator, have none.
+    pub function: Option<String>,
+    /// The number of MIR's statement, as `rattle_ir::marks::numbers` counts them. There is none before the first.
+    pub statement: Option<usize>,
+    /// Where that is written, if somebody asked for the lines of the crate: a file and a line.
+    pub written: Option<String>,
+    /// There is none before the first.
+    pub instruction: Option<Position>,
+}
+
+/// An instruction of LLVM's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Position {
+    /// The label of its block.
+    pub block: String,
+    /// Its number in the block.
+    pub index: usize,
+    pub text: String,
+}
+
+impl std::fmt::Display for Place {
+    fn fmt(&self, to: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let mut parts = Vec::new();
+        if let Some(it) = &self.function {
+            parts.push(format!("MIR {it}"));
+        }
+        if let Some(it) = self.statement {
+            parts.push(format!("statement {it}"));
+        }
+        if let Some(it) = &self.written {
+            parts.push(it.clone());
+        }
+        if let Some(it) = &self.instruction {
+            parts.push(format!(
+                "LLVM block {}, instruction {}: `{}`",
+                it.block, it.index, it.text
+            ));
+        }
+        to.write_str(&parts.join(", "))
+    }
+}
+
+/// Where the walk that runs now is. All that fails is there, so no rule has to say it.
+#[derive(Default)]
+pub struct Here<'p> {
+    pub code: Option<&'p llvm::Function>,
+    pub function: Option<String>,
+    pub numbers: HashMap<*const Statement, usize>,
+    pub statement: Option<usize>,
+    /// The block and the instruction in it.
+    pub at: Option<(usize, usize)>,
+}
+
+impl Here<'_> {
+    /// `None` outside of a function.
+    pub fn place(&self, at: Option<(usize, usize)>) -> Option<Place> {
+        let code = self.code?;
+        let position = |(block, index): (usize, usize)| {
+            let label = code.labels.iter().find(|it| *it.1 == block)?.0;
+            let line = code.blocks.get(block)?.get(index);
+            Some(Position {
+                block: label.clone(),
+                index,
+                text: line.map_or("the block has ended", |it| &it.text).into(),
+            })
+        };
+        Some(Place {
+            function: self.function.clone(),
+            statement: self.statement,
+            written: None,
+            instruction: at.and_then(position),
+        })
+    }
+}
+
 /// A goal that has to follow from the facts.
 #[derive(Clone, Debug)]
 pub struct Obligation {
+    pub place: Option<Place>,
     pub why: String,
     pub question: Question,
     /// What each unknown of the question is.
@@ -202,7 +282,6 @@ pub struct Walk<'m, 'p> {
     pub registers: Vec<Option<Reg>>,
     /// The unknowns that stand for bytes that nobody wrote.
     pub raw: HashSet<T>,
-    pub obligations: Vec<Obligation>,
     /// How many things both have done that the other can see.
     pub interval: usize,
     pub notes: Notes,
@@ -293,8 +372,9 @@ impl<'p> Walk<'_, 'p> {
             .iter()
             .map(|&it| self.m.describe(it))
             .collect();
-        self.obligations.push(Obligation {
-            why: format!("{}: {}", self.code.name, why()),
+        self.m.obligations.push(Obligation {
+            place: self.m.here.place(Some(state.at)),
+            why: why(),
             question,
             names,
         });

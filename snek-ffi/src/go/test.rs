@@ -1,15 +1,14 @@
-//! What the package has that no call of the replays shows, over the library written by hand.
+//! What the package has that no call of the replays shows, over `rattle/lent`.
 
 use super::*;
 use crate::ir::Api;
 
-/// The Go of that library once `change` has changed its API.
+/// The Go of that crate once `change` has changed its API.
 fn text(change: impl FnOnce(&mut Api)) -> Result<String> {
-    let mut api: Api =
-        serde_json::from_str(include_str!("../../replay/lent.json")).expect("an API");
-    change(&mut api);
-    let name = "lent".into();
-    Ok(files(&crate::Library { name, api })?.swap_remove(0).1)
+    let folder = std::path::Path::new("../rattle/lent");
+    let mut library = crate::read(folder, crate::Caller::C).expect("a library");
+    change(&mut library.api);
+    Ok(files(&library)?.swap_remove(0).1)
 }
 
 fn method<'a>(api: &'a mut Api, name: &str) -> &'a mut Function {
@@ -53,22 +52,49 @@ fn a_borrow_of_what_go_has() {
             })
             .to_vec();
         bytes.loans = vec![Some(Arg::Param(1))];
+        // Of any other, nothing would be marked.
+        bytes.no_foreign_callback = true;
+        method(api, "push").no_foreign_callback = true;
     })
     .expect("Go has it");
     let has = |it: &str| text.contains(it);
     assert!(has("#cgo noescape go_lent_Page_push\n"));
+    assert!(has("#cgo nocallback go_lent_Page_bytes\n"));
     assert!(!has("#cgo noescape go_lent_Page_bytes\n"), "noescape");
     assert!(has("(c.o0, other.lender)"), "{text}");
+}
+
+/// Go panics if a call that is marked `nocallback` calls back, and only heeds `noescape` beside that.
+#[test]
+fn only_what_never_calls_back_is_marked() {
+    let marks = |is_leaf: bool, form: Form| {
+        let text = text(|api| {
+            without_callbacks(api);
+            method(api, "push").no_foreign_callback = is_leaf;
+            let page = api.objects.iter_mut().find(|it| it.path[1] == "Page");
+            page.expect("a page").form = form;
+        })
+        .expect("Go has it");
+        let marks = ["nocallback", "noescape"].map(|mark| {
+            ["push", "free"].map(|it| text.contains(&format!("#cgo {mark} go_lent_Page_{it}\n")))
+        });
+        assert_eq!(marks[0], marks[1], "{text}");
+        marks[0]
+    };
+    assert_eq!(marks(true, Form::Hidden), [true, false]);
+    assert_eq!(marks(false, Form::Hidden), [false, false]);
+    let plain = || Form::Struct(Vec::new());
+    assert_eq!(marks(true, plain()), [true, true]);
+    assert_eq!(marks(false, plain()), [false, true]);
 }
 
 #[test]
 fn one_name_for_two() {
     let error = text(|api| {
         without_callbacks(api);
-        let methods = &mut api.objects[0].methods;
-        let mut again = methods[0].clone();
+        let mut again = method(api, "new").clone();
         *again.path.last_mut().expect("a name") = "New".into();
-        methods.push(again);
+        api.objects[0].methods.push(again);
     });
     let error = error.expect_err("two are one");
     assert_eq!(

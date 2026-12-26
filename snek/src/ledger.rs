@@ -114,7 +114,7 @@ impl Conditional {
         &self.axioms
     }
 
-    /// The hash of the list of them that a program's verdict wrote. A library has none.
+    /// The hash of the list of them that a program's verdict wrote, or of the one that says why C keeps them. A library has none.
     pub fn list(&self) -> Option<Digest> {
         self.list
     }
@@ -240,6 +240,21 @@ impl Standing {
         Ok(Standing::Conditional(Conditional { axioms, ..it }))
     }
 
+    /// The same for a program of which C gets a library that calls these functions of its own in the place of proven bodies. Its proof
+    /// is about the bodies, so what it says holds there only if C keeps their contracts, which this list has.
+    pub fn with_imports(self, axioms: Vec<String>, list: Digest) -> Self {
+        let Standing::Proven(_) = self else {
+            return self;
+        };
+        let crates = axioms.iter().filter_map(|it| it.split_once("::"));
+        let crates: BTreeSet<_> = crates.map(|it| it.0.to_owned()).collect();
+        Standing::Conditional(Conditional {
+            foreign: crates.into_iter().collect(),
+            axioms,
+            list: Some(list),
+        })
+    }
+
     /// Whether what was asked for holds.
     pub fn is_good(&self) -> bool {
         matches!(
@@ -280,16 +295,12 @@ pub fn target_of(claim: &Claim) -> Option<Target> {
 pub fn settle(session: &Session<'_>, aim: &Aim) -> Standing {
     let (mut failed, mut blocked, mut is_missing) = (Vec::new(), Vec::new(), false);
     for id in &aim.needs {
-        let name = session
-            .plan()
-            .step(*id)
-            .map(|it| it.name())
-            .unwrap_or_default();
+        let name = || session.plan().step(*id).map(Step::name).unwrap_or_default();
         match session.state(*id) {
             State::Passed(_) | State::Reused(_) => {}
-            State::Refused | State::Broken(_) => failed.push(name),
+            State::Refused | State::Broken(_) => failed.push(name()),
             State::Missing => is_missing = true,
-            _ => blocked.push(name),
+            _ => blocked.push(name()),
         }
     }
     if is_missing {

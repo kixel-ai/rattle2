@@ -18,6 +18,15 @@ const MAX_BACKOFF: u32 = 16;
 /// a PING alone, so that a peer that never acknowledges doesn't make us keep ever more packets.
 pub(crate) const MAX_DATA_BACKOFF: u32 = 2;
 
+/// What a path is to its connection.
+#[derive(Copy, Clone, Debug)]
+pub struct Role {
+    /// It has the connection's data. Any other sends only frames of its own.
+    pub carries: bool,
+    /// Another path is open, which could take over from it.
+    pub contested: bool,
+}
+
 /// What loss recovery has to know of its connection.
 #[derive(Copy, Clone, Debug)]
 pub struct Context {
@@ -25,12 +34,13 @@ pub struct Context {
     /// The path that this is about.
     pub path: PathId,
     pub side: Side,
-    /// The connection closed. Whoever closes it stops the timers, and nothing here sets one again.
+    /// The connection closed, or the path is abandoned. Whoever does that stops the timers, and nothing here sets one again.
     pub closed: bool,
     /// The handshake is confirmed, and its keys are gone (RFC 9001, section 4.1.2).
     pub confirmed: bool,
     /// The highest level that there were keys for.
     pub highest: SpaceId,
+    pub role: Role,
 }
 
 /// Whether the peer surely validated our address, so that it may answer whatever it gets. A server never has to ask that.
@@ -87,7 +97,7 @@ fn backed_off<C: Controller>(path: &Path<C>, space: SpaceId, frequency: &AckFreq
 }
 
 /// When to probe for the packets of a space.
-fn probe_in<C: Controller>(path: &Path<C>, now: Instant, space: SpaceId, frequency: &AckFrequencyState) -> Option<(Instant, SpaceId)>
+fn probe_in<C: Controller>(path: &Path<C>, context: Context, space: SpaceId, frequency: &AckFrequencyState) -> Option<(Instant, SpaceId)>
     requires { specs.Timed path.now }
     ensures { result ≡ None → specs.Quiet path.now.tracked space }
 {
@@ -96,13 +106,19 @@ fn probe_in<C: Controller>(path: &Path<C>, now: Instant, space: SpaceId, frequen
     }
     // Without one, all that is in flight is padding.
     let mut since = path.spaces.get(space)?.time_of_last_ack_eliciting?;
+    // One that may be silent is asked by its oldest packet without an answer, which those that it sends since don't put off.
+    if context.role.contested && space == SpaceId::Data && let Some(several) = path.several.as_deref() {
+        if let Some(oldest) = several.since() {
+            since = since.min(oldest);
+        }
+    }
     let mut soonest = Instant::ZERO;
     if let Some(fired) = path.pto_fired {
         // The next one counts from the last, if nothing went out since.
         if path.pto_count > 0 && since.to_nanos() < fired.to_nanos() {
             since = fired;
         }
-        soonest = now.saturating_add(Duration::from_nanos(TIMER_GRANULARITY));
+        soonest = context.now.saturating_add(Duration::from_nanos(TIMER_GRANULARITY));
     }
     let due = since.saturating_add(backed_off(path, space, frequency));
     Some((if due.to_nanos() < soonest.to_nanos() { soonest } else { due }, space))
@@ -115,19 +131,18 @@ pub(crate) fn probe_due<C: Controller>(path: &Path<C>, context: Context, frequen
     requires { specs.Timed path.now }
     ensures { result ≡ None → (space : _) → specs.MayProbe context space → specs.Quiet path.now.tracked space }
 {
-    let now = context.now;
     if path.tracked().current().ack_eliciting() == 0 && !peer_validated(context, &path.spaces) {
         let space = if context.highest == SpaceId::Handshake { SpaceId::Handshake } else { SpaceId::Initial };
         if path.spaces.has(space) {
-            return Some((now.saturating_add(backed_off(path, space, frequency)), space));
+            return Some((context.now.saturating_add(backed_off(path, space, frequency)), space));
         }
     }
-    let first = earlier(probe_in(path, now, SpaceId::Initial, frequency), probe_in(path, now, SpaceId::Handshake, frequency));
+    let first = earlier(probe_in(path, context, SpaceId::Initial, frequency), probe_in(path, context, SpaceId::Handshake, frequency));
     if !context.confirmed {
         // A client's probe of 1-RTT would put off the one that sends its Finished again.
         return first;
     }
-    earlier(first, probe_in(path, now, SpaceId::Data, frequency))
+    earlier(first, probe_in(path, context, SpaceId::Data, frequency))
 }
 
 /// What the timer is set to.

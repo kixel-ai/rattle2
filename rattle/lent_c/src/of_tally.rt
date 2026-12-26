@@ -1,0 +1,91 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use lent_raw::calls::*;
+use lent_raw::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn lent_Tally_free(c_self: Option<lent_Tally>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let lent_Tally { handle } = c_self;
+    match call::free(handle) { None => {}, Some(it) => { let _ = it.into_inner(); } }
+}
+
+pub unsafe fn lent_Tally_add(c_self: &mut lent_Tally_ref, c_then: Option<&'static lent_Tally_add_then>, c_then_data: Option<&'static lent_Tally_add_then_data>, c_status: Option<&mut i32>) -> u32
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsWhole c_self.old.lent)) ⊎ ⊤ }
+{
+    let own = match c_self.lent.whole() { None => missing(), Some(it) => match call::take(it) {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let function = match c_then { None => missing(), Some(it) => it };
+    let data = c_then_data;
+    let a0 = &mut || { lent_Tally_add_then_call(function, data) };
+    let given = lent::Tally::add(own.get_mut().get_mut(), a0);
+    call::put_back(own);
+    given
+}
+
+pub unsafe fn lent_Tally_new(c_page: Option<&lent_Page>, c_status: Option<&mut i32>) -> Option<lent_Tally>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_page ≡ None) }
+{
+    let a0 = match c_page { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = lent::Tally::new(a0);
+    Some(lent_Tally { handle: call::handle(Exclusive::new(given)) })
+}
+
+pub unsafe fn lent_Tally_page(c_self: &mut lent_Tally_ref, c_status: Option<&mut i32>) -> lent_Page_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsWhole c_self.old.lent)) }
+{
+    let own = match c_self.lent.whole() { None => missing(), Some(it) => match call::take(it) {
+        Err(why) => {
+            refused(c_status, why);
+            return lent_Page_ref { lent: Near::none() };
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let lent = call::lend(own, move |it| from_ref(lent::Tally::page(it.get_mut())));
+    lent_Page_ref { lent: lent.near() }
+}
+
+pub unsafe fn lent_Tally_renewed(c_self: Option<&lent_Tally>, c_status: Option<&mut i32>) -> lent_Page_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return lent_Page_ref { lent: Near::none() };
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let lent = call::lend(own, move |it| from_ref(lent::Tally::renewed(it.get_mut())));
+    lent_Page_ref { lent: lent.near() }
+}
+

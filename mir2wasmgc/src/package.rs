@@ -47,6 +47,11 @@ pub fn package(sources: Vec<Source>, out: &Path) -> Result<(), String> {
         crate::typescript::generate(&declarations),
     )
     .map_err(io)?;
+    fs::write(
+        out.join("index.d.mts"),
+        crate::typescript::generate(&declarations),
+    )
+    .map_err(io)?;
     fs::write(out.join("index.mjs"), include_str!("../web.mjs")).map_err(io)?;
     Ok(())
 }

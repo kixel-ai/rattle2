@@ -16,10 +16,12 @@ export async function instantiate(wasm, json) {
 	const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 	const base = own.heap.value >>> 0;
 	let reserved = base;
+	let scratch = base;
+	const temporary = new Set();
 	let trapped = false;
 
 	// Offsets are relative to the host heap. Reacquire .bytes after growing the memory.
-	function region(offset, length) {
+	function region(offset, length, isTemporary = false) {
 		if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(length) || length < 0 || length > 0x7fff_ffff)
 			throw new RangeError("invalid byte range");
 		const at = base + offset;
@@ -33,28 +35,37 @@ export async function instantiate(wasm, json) {
 			get bytes() { return new Uint8Array(own.memory.buffer, at, length); },
 		});
 		regions.set(token, { at, end, length });
+		if (isTemporary) temporary.add(token);
 		return token;
 	}
 
 	function reserve(length) {
 		if (!Number.isSafeInteger(length) || length < 0) throw new RangeError("invalid reserved length");
-		const at = reserved;
+		const at = Math.max(reserved, scratch);
 		const end = at + length;
 		if (end > 0xffff_fff0) throw new RangeError("reserved region past 4 GiB");
 		const missing = end - own.memory.buffer.byteLength;
 		if (missing > 0) own.memory.grow(Math.ceil(missing / 65536));
-		reserved = (end + 15) & ~15;
+		reserved = Math.ceil(end / 16) * 16;
+		scratch = Math.max(scratch, reserved);
 		return region(at - base, length);
 	}
 
 	function copy(bytes) {
 		if (!(bytes instanceof Uint8Array)) throw new TypeError("expected Uint8Array");
-		const target = reserve(bytes.byteLength);
-		target.bytes.set(bytes);
+		const source = bytes.slice();
+		const at = scratch;
+		const end = at + source.byteLength;
+		if (end > 0xffff_fff0) throw new RangeError("reserved region past 4 GiB");
+		const missing = end - own.memory.buffer.byteLength;
+		if (missing > 0) own.memory.grow(Math.ceil(missing / 65536));
+		scratch = Math.ceil(end / 16) * 16;
+		const target = region(at - base, source.byteLength, true);
+		target.bytes.set(source);
 		return target;
 	}
 
-	function end() { reserved = base; }
+	function end() { for (const token of temporary) regions.delete(token); temporary.clear(); scratch = reserved; }
 
 	function invoke(name, ...args) {
 		if (trapped) throw new Error("instance trapped");
@@ -274,7 +285,7 @@ export async function instantiate(wasm, json) {
 
 	const api = { region, reserve, copy, end, call, make, split, duplicate, copyIn, copyOut, copyInto };
 	for (const fn of functions) {
-		const name = fn.call.replaceAll(/[^A-Za-z0-9_]/g, "_");
+		const name = `fn_${fn.call.replaceAll(/[^A-Za-z0-9_]/g, "_")}`;
 		api[name] = (...args) => call(fn.export, ...args);
 	}
 	return api;

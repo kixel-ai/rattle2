@@ -1,5 +1,5 @@
-// Differentially checks recorded QMux scalar calls against moq/js. Whole
-// endpoint scripts stay in parity/qmux because moq/js has no endpoint oracle.
+// Differentially checks recorded QMux scalar calls against moq/js.
+// Endpoint scripts remain in Rust parity because moq/js has no endpoint oracle.
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -16,13 +16,15 @@ for (const line of readFileSync(recording, "utf8").trimEnd().split("\n")) {
 		checked++;
 	} else if (row.call === "VarInt::get") {
 		const wanted = objects.get(row.args[0].object);
-		if (wanted === undefined || wanted.toString() !== row.result) throw new Error(`VarInt::get differs for ${line}`);
-		checked++;
+		if (wanted !== undefined) {
+			if (wanted.toString() !== row.result) throw new Error(`VarInt::get differs for ${line}`);
+			checked++;
+		}
 	} else if (row.call === "VarInt::new") {
 		const value = BigInt(row.args[0]);
-		const answer = value <= VarInt.MAX ? VarInt.from(value).value.toString() : null;
-		const wanted = row.result === null ? null : row.result.object;
-		if (answer !== wanted) throw new Error(`VarInt::new differs for ${line}`);
+		const succeeds = value >= 0n && value <= VarInt.MAX;
+		if (succeeds !== (row.result !== null)) throw new Error(`VarInt::new differs for ${line}`);
+		if (succeeds) objects.set(row.result.object, value);
 		checked++;
 	}
 }

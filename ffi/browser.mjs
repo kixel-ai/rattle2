@@ -63,8 +63,8 @@ let bunText = "";
 bun.stdout.on("data", (it) => (bunText += it));
 let bunNoise = "";
 bun.stderr.on("data", (it) => (bunNoise += it));
-const bunDone = once(bun, "exit").then(([code]) => {
-	if (code !== 0) throw new Error(`Bun ended with ${code}:\n${bunNoise}`);
+const bunDone = once(bun, "close").then(([code]) => {
+	if (code !== 0) return `fails: Bun ended with ${code}:\n${bunNoise}`;
 	return bunText.trim();
 });
 

@@ -11,7 +11,7 @@ pub struct Task {
     /// Crates whose values can pass between them without copying
     #[arg(required = true, value_name = "CRATE")]
     crates: Vec<String>,
-    /// Destination for index.wasm, index.json and index.mjs
+    /// Destination for index.wasm, index.json, index.mjs and index.d.mts
     #[arg(long, value_name = "FOLDER", default_value = ".tmp/js")]
     out: PathBuf,
 }

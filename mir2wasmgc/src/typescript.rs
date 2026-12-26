@@ -1,11 +1,9 @@
 //! The checked caller-facing declarations for a WasmGC package.
 
-use crate::describe::{Description, Is};
+use crate::describe::{Description, Is, Parameter};
 
 pub fn generate(description: &Description) -> String {
-    let mut out = String::from(
-        "/** Generated from index.json. Keep this file beside index.wasm and index.mjs. */\n",
-    );
+    let mut out = String::from("/** Generated from index.json. */\n");
     out.push_str(snek_ffi::typescript::PRELUDE);
     out.push_str("\nexport interface Region extends Uint8Region {}\n\n");
     for (index, name) in description.names.iter().enumerate() {
@@ -21,26 +19,21 @@ pub fn generate(description: &Description) -> String {
         let parameters = function
             .parameters
             .iter()
-            .map(|parameter| {
-                if parameter.lent.is_some() {
-                    "Region".into()
-                } else {
-                    format!("T{}", parameter.of)
-                }
-            })
+            .enumerate()
+            .map(|(i, p)| format!("arg{i}: {}", parameter_type(description, p)))
             .collect::<Vec<_>>()
             .join(", ");
         out.push_str(&format!(
-            "  {}({parameters}): T{};\n",
+            "  fn_{}({parameters}): T{};\n",
             identifier(&function.call),
             function.result
         ));
     }
-    out.push_str("}\n\nexport declare function instantiate(wasm: BufferSource, index: string): Promise<Api>;\n");
+    out.push_str("  make(type: U53, tag: string, ...fields: Owned[]): Owned;\n  split(value: Owned): { readonly tag: string; readonly fields: Owned[] };\n  duplicate(value: Owned): Owned;\n  copyIn(type: U53, values: Iterable<unknown>): Owned;\n  copyOut(value: Owned): unknown[];\n  copyInto(value: Owned, bytes: Uint8Array): void;\n}\n\nexport declare function instantiate(wasm: BufferSource, index: string): Promise<Api>;\n");
     out
 }
 
-fn identifier(name: &str) -> String {
+pub fn identifier(name: &str) -> String {
     let mut out: String = name
         .chars()
         .map(|it| {
@@ -60,64 +53,35 @@ fn identifier(name: &str) -> String {
     out
 }
 
+fn parameter_type(description: &Description, parameter: &Parameter) -> String {
+    if parameter.lent.is_some() {
+        "Region".into()
+    } else {
+        type_name(description, parameter.of, "value")
+    }
+}
+
 fn type_name(description: &Description, index: usize, short: &str) -> String {
     match &description.types[index] {
         Is::Unit => "void".into(),
         Is::Boolean => "boolean".into(),
-        Is::Character => "string".into(),
+        Is::Character | Is::Single | Is::Double => "number".into(),
         Is::Integer(bits, signed) => match (*bits, *signed) {
-            (0..=32, _) => "number".into(),
+            (0..=53, false) => "U53".into(),
+            (0..=53, true) => "number".into(),
             (64, false) => "U64".into(),
             (64, true) => "I64".into(),
             (128, false) => "U128".into(),
             (128, true) => "I128".into(),
             _ => "bigint".into(),
         },
-        Is::Single | Is::Double => "number".into(),
-        Is::Text(_) | Is::String(_) => "string".into(),
-        Is::Slice(list) | Is::Vec(list) => {
-            if description.memories[list.memory].of == 1 {
-                "Uint8Array".into()
-            } else {
-                format!("ReadonlyArray<T{}>", description.memories[list.memory].of)
-            }
-        }
-        Is::Reference(of) => format!("T{of}"),
-        Is::Struct(variant) => {
-            let fields = variant
-                .members
-                .iter()
-                .enumerate()
-                .map(|(at, member)| {
-                    let name = member
-                        .name
-                        .as_deref()
-                        .map_or_else(|| format!("_{at}"), str::to_string);
-                    format!("  {name}: T{};\n", member.of)
-                })
-                .collect::<String>();
-            format!("{{\n{fields}}}")
-        }
-        Is::Enum(variants) => variants
-            .iter()
-            .map(|variant| {
-                let fields = variant
-                    .members
-                    .iter()
-                    .map(|member| format!("T{}", member.of))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                if fields.is_empty() {
-                    format!("{{ readonly tag: '{}' }}", variant.name)
-                } else {
-                    format!(
-                        "{{ readonly tag: '{}'; readonly fields: [{fields}] }}",
-                        variant.name
-                    )
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" | "),
+        Is::Text(_)
+        | Is::String(_)
+        | Is::Slice(_)
+        | Is::Vec(_)
+        | Is::Reference(_)
+        | Is::Struct(_)
+        | Is::Enum(_) => "Owned".into(),
         Is::Hidden => format!("{{ readonly __type: '{short}' }} & Owned"),
     }
 }

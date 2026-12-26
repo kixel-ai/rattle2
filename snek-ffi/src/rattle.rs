@@ -615,7 +615,7 @@ fn invariants(name: &str, generics: &BTreeSet<&str>, has_kept: bool) -> String {
         .map(|it| format!("ffi_runtime-{it}-is_parametric-goal"))
         .collect();
     if has_kept {
-        goals.push("cpython_glue-kept-Parts-is_parametric-goal".into());
+        goals.push("cpython_glue-kept-State-is_parametric-goal".into());
     }
     let mut text = format!(
         "{INVARIANTS}from Rattle.{name}.crate.given use {}\nfrom Rattle.std.contracts use sync-keyed_mutex-KeyedMutex-read-Hidden\n\
@@ -642,7 +642,7 @@ fn invariants(name: &str, generics: &BTreeSet<&str>, has_kept: bool) -> String {
         );
     }
     if has_kept {
-        text += "\npub cpython_glue-kept-Parts-is_parametric {𝓁} :\n  ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → cpython_glue-kept-Parts-is_parametric-goal {𝓁}\ncpython_glue-kept-Parts-is_parametric = grind length-map\n";
+        text += "\npub cpython_glue-kept-State-is_parametric {𝓁} :\n  ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → cpython_glue-kept-State-is_parametric-goal {𝓁}\ncpython_glue-kept-State-is_parametric = grind length-map\n";
     }
     text
 }

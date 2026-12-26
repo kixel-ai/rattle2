@@ -169,6 +169,21 @@ impl<U: 'static> Borrow<U> {
 
 impl<U: 'static> Reading<U> {
     #[inline]
+    #[partial]
+    pub fn again(&mut self) -> Result<Reading<U>, Status>
+        ensures same { self.new ≡ self.old }
+        ensures held { (it : _) → result ≡ Ok it → it ≡ self.old }
+    {
+        match self {
+            Reading::View(items) => Ok(Reading::View(*items)),
+            Reading::Lent(held) => match held.again() {
+                Ok(other) => Ok(Reading::Lent(other)),
+                Err(status) => Err(status),
+            },
+        }
+    }
+
+    #[inline]
     #[total]
     pub fn get(&self) -> &[U]
         ensures { result.now ≡ specs.cross.read_by self.now }

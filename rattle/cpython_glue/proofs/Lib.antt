@@ -2,13 +2,4 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.cpython_glue.crate.needs use kept-impl-Sharing-a-U-R-lend-invariant_of-result-goal
-from Rattle.std.contracts use sync-keyed_mutex-KeyedMutex-read-Hidden
-from Rattle.cpython_raw.contracts use Owned-read-Hidden
-from Rattle.history.contracts use Ledger-read-Hidden, Seen-read-Hidden
-from Rattle.ffi_runtime.specs.Cross use IsSome
-
 pub ruleset default_tactic = (auto)
-
-pub kept-impl-Sharing-a-U-R-lend-invariant_of-result {𝓁} : ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Owned-read : Owned-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → kept-impl-Sharing-a-U-R-lend-invariant_of-result-goal {𝓁}
-kept-impl-Sharing-a-U-R-lend-invariant_of-result _ known = grind_qf

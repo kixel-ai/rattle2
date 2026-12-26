@@ -1,4 +1,4 @@
-//! Data that is sent twice to find more bandwidth, and values by path.
+//! Data that is sent twice to find more bandwidth.
 
 use super::super::bandwidth_probe::{BandwidthProbe, Ready};
 use super::super::paths::{Challenge, Path, PathMap};
@@ -10,7 +10,7 @@ use super::control::{self, Control};
 use super::keys::keys;
 use super::resend::stream;
 use super::sent::plain;
-use super::{note_bytes, note_flag, note_some, note_time};
+use super::{note_bytes, note_flag, note_time};
 use crate::entropy::{self, pick};
 use crate::frame::{StreamMeta, StreamMetaVec};
 use crate::instant;
@@ -135,43 +135,5 @@ impl Probing {
         note_flag(log, probe.sampling(numbers.largest_acked_packet));
         note_time(log, probe.poll_timeout());
         log.extend([numbers.next_packet_number, path.data.in_flight.bytes]);
-    }
-}
-
-/// A number for each path.
-pub(crate) struct Numbers(PathMap<u64>);
-
-impl Numbers {
-    pub(crate) fn new(id: u32, value: u64) -> Self {
-        Self(PathMap::new(Id(id), value))
-    }
-
-    pub(crate) fn insert(&mut self, id: u32, value: u64, log: &mut Vec<u64>) {
-        // `kuic` asserts that there is none.
-        let is_new = self.0.get(Id(id)).is_none();
-        if is_new {
-            self.0.insert(Id(id), value);
-        }
-        note_flag(log, is_new);
-    }
-
-    pub(crate) fn remove(&mut self, id: u32, log: &mut Vec<u64>) {
-        // `kuic` asserts that it isn't the last.
-        let is_last = self.0.len() == 1 && self.0.lowest() == Id(id);
-        let value = if is_last { None } else { self.0.remove(Id(id)) };
-        note_some(log, value);
-    }
-
-    pub(crate) fn add(&mut self, id: u32, more: u64) {
-        if let Some(it) = self.0.get_mut(Id(id)) {
-            *it = it.saturating_add(more);
-        }
-    }
-
-    pub(crate) fn note(&self, id: u32, log: &mut Vec<u64>) {
-        note_some(log, self.0.get(Id(id)).copied());
-        log.extend([self.0.len() as u64, *self.0.first()]);
-        log.extend(self.0.ids().map(|it| u64::from(it.0)));
-        log.push(self.0.after(Id(id)).map_or(99, |it| it.0.into()));
     }
 }

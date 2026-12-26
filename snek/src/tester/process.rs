@@ -15,12 +15,14 @@ use std::thread;
 pub use super::environment::without_cargos;
 pub use super::environment::{Environment, command, of_signal, which};
 
+/// How a process ended.
 pub struct Done {
     pub status: i32,
     pub output: String,
     pub errors: String,
 }
 
+/// The processes that run now, and what each new one gets.
 pub struct Processes {
     pub environment: Environment,
     running: Mutex<Running>,

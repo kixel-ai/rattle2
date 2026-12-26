@@ -6,9 +6,13 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
+/// What a test program may use, in seconds of CPU. With a mistake in `mir2rs` a loop may never end, and all of them together would
+/// keep the host busy until someone looks. The most that one uses is 40, for the runtime on armv7 in QEMU.
 pub type Environment = BTreeMap<OsString, OsString>;
-pub const MOST_CPU: u32 = 200;
+const MOST_CPU: u32 = 200;
 
+/// This process's own variables, without what `cargo run` adds for the program that it runs, which would tell another Cargo and
+/// the tests that they are part of `snek`, and without what has tests take few inputs, which only a target says.
 pub fn inherited() -> Environment {
     let is_ours = |name: &OsStr| {
         let name = name.to_string_lossy();
@@ -33,6 +37,7 @@ pub fn inherited() -> Environment {
             found.insert(name.into(), own);
         }
     }
+    // On a Mac, AddressSanitizer looks for leaks only when asked to.
     let mut options = OsString::from("detect_leaks=1");
     if let Some(own) = found.get(OsStr::new("ASAN_OPTIONS")) {
         options.push(":");
@@ -66,6 +71,7 @@ pub fn which(environment: &Environment, name: &str) -> Option<PathBuf> {
     })
 }
 
+/// A command with only these variables.
 pub fn command(
     environment: &Environment,
     name: &OsStr,
@@ -80,17 +86,20 @@ pub fn command(
     command
 }
 
+/// The command that runs this program with a limit on the CPU time of each of its processes.
 pub fn limited(
     environment: &Environment,
     program: impl AsRef<OsStr>,
     more: &BTreeMap<String, String>,
 ) -> Command {
     let mut command = command(environment, OsStr::new("sh"), more);
+    // Only the soft limit, as the hard one sends SIGKILL, which is also what a host without memory does.
     let script = format!("ulimit -S -t {MOST_CPU} && exec \"$@\"");
     command.args(["-c", &script, "sh"]).arg(program);
     command
 }
 
+/// How Cargo reports a process that ended by a signal.
 pub fn number(status: ExitStatus) -> i32 {
     let signal = || status.signal().unwrap_or(1).saturating_neg();
     status.code().unwrap_or_else(signal)

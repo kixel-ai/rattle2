@@ -5212,7 +5212,7 @@ A crate of Rattle can be a package of Rust in the same folder: a `Cargo.toml` be
 
 **Rattle proved the MIR, for a 64-bit `core` and `alloc`.** `mir2rs`, `rustc` and the package are only **tested**, which the crate's docs and what is generated say too.
 
-`snek rs emit` keeps the Rust in `~/.cache/snek/rs`, by the hash of the MIR, the crate's `snek.toml`, `snek` itself, `--size` and each `--export`. So the same again needs no MIR. That may have a tenth of `--cache-gb`, and `snek cache prune` tidies it too. Cargo can't tell that `snek` changed: run `cargo clean -p CRATE` after an update of it.
+`snek rs emit` keeps the Rust in `~/.cache/snek/rs`, by the hash of the MIR, the crate's `snek.toml`, `snek` itself, `--size` and each `--export`. So the same again needs no MIR. That may have a tenth of `--cache-gb`, and `snek cache prune` tidies it too. Cargo runs `build.rs` again once the `snek` that it found on `PATH` changes. With a `build.rs` from before it did that, or another `PATH`, run `cargo clean -p CRATE`.
 
 A release takes three steps:
 

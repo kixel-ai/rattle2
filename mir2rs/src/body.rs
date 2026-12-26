@@ -1140,9 +1140,6 @@ impl Body<'_, '_, '_> {
     }
 
     fn function_pointer(&mut self, callee: &Callee) -> Result<String> {
-        if let Callee::Indirect(operand) = callee {
-            return Ok(self.operand(operand)?.0);
-        }
         let unit = self.unit();
         if let Callee::Method(witness, trait_name, index, more) = callee
             && let Witness::Table(pointer, part) = self.generic(witness)?
@@ -1160,8 +1157,19 @@ impl Body<'_, '_, '_> {
             });
             return Ok(format!("{name}({pointer})"));
         }
-        let (name, _) = self.callee(callee, &[], unit)?;
-        Ok(fold::pointer(&name))
+        let (path, arguments) = match callee {
+            Callee::Function(path, arguments) => (path.clone(), self.known(arguments)?),
+            Callee::Method(witness, trait_name, index, more) => {
+                let more = self.known(more)?;
+                let Witness::Known(witness) = self.generic(witness)? else {
+                    return Err("a method of a table has no one address".into());
+                };
+                let types = &mut self.emitter.types;
+                types.method(witness, trait_name, *index, &more)?
+            }
+            Callee::Indirect(operand) => return Ok(self.operand(operand)?.0),
+        };
+        self.emitter.address(&path, &arguments)
     }
 
     // ---- Places

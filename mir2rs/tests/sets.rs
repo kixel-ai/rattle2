@@ -94,7 +94,7 @@ fn a_function_has_one_address_in_both_sets() {
             let _0: raw_pointer let _1: non_null
             _1 = static_pointer c::S _0 = load *(_1: raw_pointer) return _0
         }
-        fn c::g(_0: f64) -> f64 { let _1: f64 _1 = mul_add.any_nan f64 _0, _0, 1:f64 return _1 }
+        fn c::g(_0: f64) -> f64 { hint inline_always let _1: f64 _1 = mul_add.any_nan f64 _0, _0, 1:f64 return _1 }
         static c::S: raw_pointer { initial function c::g }
         impl "c::one" { trait c::Named term t0 = u32 part t0 method c::g }
     "#;
@@ -111,6 +111,10 @@ fn a_function_has_one_address_in_both_sets() {
         let name = functions.find(|it| it.contains(&end)).expect(name);
         name.split('(').next().expect("a name").to_owned()
     };
+    assert!(
+        !copy.contains("_g("),
+        "a function that is only pointed to needs no copy"
+    );
     let mut checks = String::new();
     for name in ["direct", "opened", "stored"].map(named) {
         assert!(copy.contains(&format!(" fn {name}(")), "{name}: {copy}");
@@ -129,20 +133,29 @@ fn a_function_has_one_address_in_both_sets() {
         };
         std::fs::write(folder.path().join(name), text.clone() + &main).expect("a file");
     }
-    // Without optimizing, rustc never merges two functions that do the same.
+    // Only optimizing copies a function to each part of the crate that uses it, and it may also merge two that do the same.
     let program = folder.path().join("main");
-    for command in [
-        std::process::Command::new("rustc")
-            .args(["--edition", "2024", "-Cdebug-assertions=on", "-o"])
-            .args([&program, &folder.path().join("lib.rs")]),
-        &mut std::process::Command::new(&program),
-    ] {
-        let output = command
-            .current_dir(folder.path())
-            .output()
-            .expect("it starts");
-        let errors = String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "{errors}");
+    for level in ["-Copt-level=0", "-Copt-level=3"] {
+        for command in [
+            std::process::Command::new("rustc")
+                .args([
+                    "--edition",
+                    "2024",
+                    "-Cdebug-assertions=on",
+                    "-Ccodegen-units=16",
+                    level,
+                    "-o",
+                ])
+                .args([&program, &folder.path().join("lib.rs")]),
+            &mut std::process::Command::new(&program),
+        ] {
+            let output = command
+                .current_dir(folder.path())
+                .output()
+                .expect("it starts");
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{level}: {errors}");
+        }
     }
 }
 

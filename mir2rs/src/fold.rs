@@ -40,10 +40,12 @@ fn numbered(text: &str) -> (String, Statements) {
     (out, numbers)
 }
 
-/// The address of a function with such a name. It is the same in a copy for AVX2, as MIR has one function there, and may
-/// compare it.
+/// Before a name whose address is all that is asked for, and never that of a copy for AVX2.
+const PLAIN: &str = "crate::mir::";
+
+/// The address of the function with this name, which is the same wherever this is.
 pub fn pointer(name: &str) -> String {
-    format!("crate::mir::{name} as *const () as *mut u8")
+    format!("{PLAIN}{name} as *const () as *mut u8")
 }
 
 /// A name that [`Folded::text`] replaces.
@@ -159,6 +161,15 @@ fn split(text: &str) -> (Vec<&str>, Vec<&str>) {
     parts
 }
 
+/// The names in a text but for those of which it only has the address.
+fn reached(text: &str) -> Vec<&str> {
+    let (between, names) = split(text);
+    let own = names.into_iter().zip(between);
+    own.filter(|(_, before)| !before.ends_with(PLAIN))
+        .map(|(name, _)| name)
+        .collect()
+}
+
 pub fn fold(mut items: Vec<Item>) -> Result<Folded> {
     let mut statements = Vec::new();
     for item in &mut items {
@@ -232,8 +243,9 @@ pub fn fold(mut items: Vec<Item>) -> Result<Folded> {
         .collect();
     loop {
         let mut has_changed = false;
-        for ((_, names), &class) in shapes.iter().zip(&classes) {
-            if !reaches[class] && names.iter().any(|&it| reaches[classes[it]]) {
+        for (item, &class) in items.iter().zip(&classes) {
+            let names = reached(&item.text);
+            if !reaches[class] && names.iter().any(|it| reaches[classes[found[it]]]) {
                 reaches[class] = true;
                 has_changed = true;
             }
@@ -266,7 +278,7 @@ pub fn fold(mut items: Vec<Item>) -> Result<Folded> {
                 .iter()
                 .filter_map(|(item, statements)| Some((item.path.clone()?, (*statements).clone())));
             let mut others = Vec::new();
-            for it in split(&class[0].0.text).1 {
+            for it in reached(&class[0].0.text) {
                 others.push(folded.text(&self::name(it))?);
             }
             let function = Function {

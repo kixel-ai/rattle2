@@ -24,6 +24,7 @@ case "$1 $2" in
 	# curl's public GitHub Release path, for rattle/test.sh.
 	asset=${!#}
 	asset=${asset#https://github.com/*/*/releases/download/}
+	asset=${asset%%\?*}
 	if [ ! -f "$asset" ]; then echo 404 && exit; fi
 	while [ "$1" != --output ]; do shift; done
 	if [ "$2" != /dev/null ]; then cp "$asset" "$2"; fi

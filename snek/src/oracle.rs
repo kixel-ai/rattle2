@@ -33,11 +33,14 @@ pub fn parity(repo: &Repo, words: &Parity) -> Result<()> {
         && !words.crates.is_empty()
         && let Some((folder, ..)) = chosen.iter().find(|it| it.1.test.is_some())
     {
-        bail!("rattle/{folder} is compared by a test, which takes no --count");
+        bail!(
+            "{} is compared by a test, which takes no --count",
+            repo.path(folder)
+        );
     }
     for (folder, oracle, harness) in chosen {
         upstream::prepare(&repo.root, &manifest, harness)?;
-        eprintln!("comparing rattle/{folder} with {harness}");
+        eprintln!("comparing {} with {harness}", repo.path(folder));
         let work = Work::Compare(words.count.or(oracle.count));
         let mut command = work.command(&repo.root, folder, oracle, harness)?;
         let status = command.status();
@@ -45,7 +48,7 @@ pub fn parity(repo: &Repo, words: &Parity) -> Result<()> {
             .with_context(|| format!("can't start {command:?}"))?
             .success()
         {
-            failed.push(format!("rattle/{folder}"));
+            failed.push(repo.path(folder));
         }
     }
     ensure!(
@@ -68,12 +71,19 @@ pub fn record(repo: &Repo, names: &[String]) -> Result<()> {
         found.collect::<Result<_>>()?
     };
     for folder in folders {
-        let recorded = recorded(&manifest, folder)
-            .with_context(|| format!("rattle/{folder} has no function that the interpreter runs, and records no `answers`"))?;
+        let recorded = recorded(&manifest, folder).with_context(|| {
+            format!(
+                "{} has no function that the interpreter runs, and records no `answers`",
+                repo.path(folder)
+            )
+        })?;
         let mut said = None;
         if let Some((oracle, harness, answers)) = recorded.original {
             upstream::prepare(&repo.root, &manifest, harness)?;
-            eprintln!("recording what the original of rattle/{folder} answers");
+            eprintln!(
+                "recording what the original of {} answers",
+                repo.path(folder)
+            );
             let command = Work::Record.command(&repo.root, folder, oracle, harness)?;
             let new = repo.root.join(".tmp").join(name_of(harness));
             let new = new.join(name_of(folder)).with_extension("answers");
@@ -81,7 +91,7 @@ pub fn record(repo: &Repo, names: &[String]) -> Result<()> {
             if answers == cases::PATH {
                 said = Some(new);
             } else {
-                let file = repo.root.join("rattle").join(folder).join(answers);
+                let file = repo.folder(folder).join(answers);
                 let is_new = fs::read(&file).ok() != Some(fs::read(&new)?);
                 fs::rename(&new, &file)?;
                 let state = if is_new {
@@ -89,7 +99,7 @@ pub fn record(repo: &Repo, names: &[String]) -> Result<()> {
                 } else {
                     "the same answers as before"
                 };
-                println!("{folder}/{answers} has {state}");
+                println!("{}/{answers} has {state}", repo.path(folder));
             }
         }
         if let Some((package, wanted)) = recorded.program {
@@ -167,7 +177,10 @@ fn chosen<'a>(
     let found = names.iter().map(|name| {
         let folder = manifest.folder(name)?;
         harness(folder).with_context(|| {
-            format!("the snek.toml of rattle/{folder} has no [oracle] with a `harness`")
+            format!(
+                "the snek.toml of {} has no [oracle] with a `harness`",
+                manifest.path(folder)
+            )
         })
     });
     found.collect()
@@ -206,7 +219,7 @@ impl Work {
             match self {
                 Work::Compare(count) => {
                     let count = count.with_context(|| {
-                        format!("the [oracle] of rattle/{folder} has no `count`; give --count")
+                        format!("the [oracle] of `{folder}` has no `count`; give --count")
                     })?;
                     command.args(["compare", name, &count.to_string()]);
                 }

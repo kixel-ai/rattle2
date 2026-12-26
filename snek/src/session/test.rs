@@ -1,6 +1,6 @@
 use super::*;
-use crate::ledger::{Standing, settle};
-use crate::plan::{Crate, Kind, Mode};
+use crate::ledger::{Standing, settle as settle_result};
+use crate::plan::{Aim, Crate, Kind, Mode};
 use crate::simulate::{Random, World, file, library, plan, program};
 use alloc::collections::BTreeSet;
 use std::{format, println};
@@ -10,6 +10,10 @@ fn chain() -> [Crate; 3] {
 }
 
 const PROVE: Mode = Mode::Prove { executable: None };
+
+fn settle(session: &Session<'_>, aim: &Aim) -> Standing {
+    settle_result(session, aim).expect("valid simulated ledger")
+}
 
 /// The names of all that a step reads, and of all that those read.
 fn below(plan: &Plan, id: StepId, found: &mut BTreeSet<String>) {

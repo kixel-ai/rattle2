@@ -19,12 +19,13 @@ fn checkout() -> (TempDir, PathBuf) {
          [rattle.stdlib]\nrelease = \"r\"\nsha256 = \"{zeros}\"\n[upstream]\n",
         "0".repeat(40)
     );
-    let lock = "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.0.0\"\ndependencies = [\"low\"]\n\
-                [[package]]\nname = \"low\"\nversion = \"0.0.0\"\n";
+    let lock = "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.0.0\"\ndependencies = [\"low\", \"serde\"]\n\
+                [[package]]\nname = \"low\"\nversion = \"0.0.0\"\n\
+                [[package]]\nname = \"serde\"\nversion = \"0.0.0\"\n";
     for (path, text) in [
         (
             "Cargo.toml",
-            "[workspace]\nmembers = [\"app\", \"generated/low\"]\nexclude = [\".tmp\"]\nresolver = \"3\"\n[workspace.dependencies]\n",
+            "[workspace]\nmembers = [\"app\", \"generated/low\"]\nexclude = [\".tmp\", \"external\"]\nresolver = \"3\"\n[workspace.dependencies]\n",
         ),
         ("Cargo.lock", lock),
         ("snek.toml", &snek),
@@ -32,7 +33,7 @@ fn checkout() -> (TempDir, PathBuf) {
             "app/Cargo.toml",
             &package(
                 "app",
-                "[dependencies]\nlow = { path = \"../generated/low\" }\n",
+                "[dependencies]\nlow = { path = \"../generated/low\" }\nserde = { path = \"../external/serde\" }\n",
             ),
         ),
         ("app/src/lib.rs", ""),
@@ -41,6 +42,8 @@ fn checkout() -> (TempDir, PathBuf) {
         ("generated/lib.rs", ""),
         ("generated/low/Cargo.toml", &package("low", "")),
         ("generated/low/src/lib.rs", ""),
+        ("external/serde/Cargo.toml", &package("serde", "")),
+        ("external/serde/src/lib.rs", ""),
         ("mir2rs/Cargo.toml", ""),
         ("mir2rs/src/config.rs", ""),
         ("mir2rs/src/lib.rs", ""),
@@ -94,13 +97,7 @@ impl Keys {
     }
 
     fn open(&self) -> Checkout {
-        Checkout::open(
-            Repo {
-                root: self.root.clone(),
-            },
-            &self.processes,
-        )
-        .unwrap()
+        Checkout::open(Repo::at(self.root.clone()).unwrap(), &self.processes).unwrap()
     }
 
     fn of(&self, name: &str) -> Digest {
@@ -264,7 +261,7 @@ fn said(built: &mut Built, checkout: &Checkout, name: &str, file: &Path, out: &P
 fn what_rustc_read_has_to_be_in_the_key() {
     let (_folder, root) = checkout();
     let processes = processes(&[]);
-    let checkout = Checkout::open(Repo { root: root.clone() }, &processes).unwrap();
+    let checkout = Checkout::open(Repo::at(root.clone()).unwrap(), &processes).unwrap();
     let made = root.join(".tmp/target");
     let out = made.join("out");
     fs::create_dir_all(&out).unwrap();
@@ -367,6 +364,19 @@ fn the_passes_of_quest_toml_name_what_they_depend_on() {
         }
         let paths = test["paths"].as_array().unwrap();
         let has = |path: &str| paths.iter().any(|it| it.as_str() == Some(path));
+        // What is bundled in `snek` is part of it.
+        if has("snek/**") || has("snek/src/**") {
+            let is_named = |file: &str| {
+                has(file)
+                    || file.starts_with("flake.") && has("flake.*")
+                    || Path::new(file)
+                        .ancestors()
+                        .any(|it| has(&format!("{}/**", it.display())))
+            };
+            for file in crate::bundle::names().chain(["snek/build.rs"]) {
+                assert!(is_named(file), "{name} lacks {file}");
+            }
+        }
         if run(name).contains("snek.sh test") {
             assert!(has("snek/**"), "{name} lacks snek/**");
             run_snek.push(name.as_str());
@@ -408,14 +418,20 @@ fn the_passes_of_quest_toml_name_what_they_depend_on() {
         "tools",
     ];
     assert_eq!(read_all_manifests, expected);
-    // These use more of the flake than the dev shell, which is in every key.
+    // These use more of the flake than the dev shell, which is in every key, or `snek`, which has the flake in it.
     read_the_flake.sort_unstable();
     let expected = [
+        "clippy",
+        "crates",
+        "emit",
         "mir2llvm",
         "mir2llvm-tv",
+        "plans",
+        "plans-standing",
         "snek-ffi-c",
         "snek-ffi-libraries",
         "snek-ffi-python",
+        "tools",
     ];
     assert_eq!(read_the_flake, expected);
     // Each names those of `parity` that it runs, so a new one could be in neither.
@@ -611,4 +627,59 @@ fn what_it_started_ends_with_it() {
     wait(&|| ended().is_some());
     assert_eq!(ended().unwrap().code(), Some(143));
     wait(&|| rustix::process::test_kill_process(started).is_err());
+}
+
+#[test]
+fn profile_keys_only_include_relevant_packages() {
+    let (folder, root) = checkout();
+    let keys = Keys {
+        processes: processes(&[]),
+        root: root.clone(),
+        home: folder.path().join("home"),
+        rustc: "rustc 1",
+        rust: "",
+        target: target("debug"),
+    };
+    let original = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.other]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_eq!(keys.of("app"), original, "an unrelated package profile");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.low]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(keys.of("app"), original, "a dependency package profile");
+    let changed = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.serde]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(
+        keys.of("app"),
+        changed,
+        "an external dependency package profile"
+    );
+    let changed = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.\"https://github.com/rust-lang/crates.io-index#serde@0.0.0\"]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(keys.of("app"), changed, "a URL package profile");
+    let changed = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap() + "\n[profile.dev]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(keys.of("app"), changed, "a global profile");
 }

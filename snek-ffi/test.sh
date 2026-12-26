@@ -1,11 +1,27 @@
 #!/usr/bin/env bash
-# test.sh
+# test.sh [CRATE | handles | messages | go]...
 #
 # Calls every C function that `snek ffi` writes for `boundary`, `lent`, `moq_wire` and `slab` from C, and every C++ one from C++. It
 # makes each call that Rattle's interpreter recorded, in each form that the function has, and compares the answers. All of it runs with
 # AddressSanitizer, but for Go on a Mac. `go` makes the same calls of three of them with the package that `snek ffi --lang go`
 # writes, and also calls `cut`, which is written by hand. It also checks that they call every function.
+#
+# With arguments, it runs only those of them, and doesn't check that.
 set -euo pipefail
+
+crates=(boundary moq_wire slab)
+known=("${crates[@]}" handles messages go)
+for it in "$@"; do
+	[[ " ${known[*]} " = *" $it "* ]] || { echo "there is no \`$it\`, only ${known[*]}" >&2 && exit 2; }
+done
+wanted=("$@")
+[ $# != 0 ] || wanted=("${known[@]}")
+# Whether one of these is wanted.
+wants() {
+	local it
+	for it in "$@"; do [[ " ${wanted[*]} " != *" $it "* ]] || return 0; done
+	return 1
+}
 
 cd "$(dirname "$0")/.."
 mkdir -p .tmp
@@ -14,8 +30,12 @@ trap 'rm -rf "$out"' EXIT
 # shellcheck source=snek-ffi/programs.sh
 . snek-ffi/programs.sh
 
-crates=(boundary moq_wire slab)
-libraries boundary=boundary_c lent=lent_c moq_wire=moq_wire_c slab=slab_c
+needed=()
+! wants boundary handles go || needed+=(boundary=boundary_c)
+! wants handles || needed+=(lent=lent_c)
+! wants moq_wire messages go || needed+=(moq_wire=moq_wire_c)
+! wants slab go || needed+=(slab=slab_c)
+libraries "${needed[@]}"
 
 # Handles, borrows and threads, as no recorded call has them. It ignores what refused calls return.
 handles() {
@@ -37,8 +57,9 @@ go() {
 }
 
 jobs=()
-all=(go)
-for it in "${crates[@]}" handles messages; do all+=("$it.c" "$it.cpp"); done
+all=()
+! wants go || all+=(go)
+for it in "${crates[@]}" handles messages; do ! wants "$it" || all+=("$it.c" "$it.cpp"); done
 for it in "${all[@]}"; do
 	case $it in go) go & ;; handles.* | messages.*) "${it%.*}" "$it" & ;; *) replay "$it" "rattle/${it%.*}" "rattle/${it%.*}/mir" & ;; esac
 	jobs+=($!)
@@ -46,6 +67,7 @@ done
 failed=0
 for job in "${jobs[@]}"; do wait "$job" || failed=1; done
 [ "$failed" = 0 ] || exit 1
+[ $# = 0 ] || exit 0
 
 names=$(IFS='|' && echo "${crates[*]}|lent")
 all_called "^($names)_"

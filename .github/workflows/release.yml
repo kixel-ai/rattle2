@@ -1,0 +1,113 @@
+name: Release snek
+
+# Builds `snek` for the hosts that have no Nix, and tests each archive on its own platform. A run on `main` then publishes them as
+# the release `snek-vVERSION`: `gh workflow run release.yml --ref main -f version=0.1.0`. On another branch it only builds and tests.
+# Pull requests don't run this. Nothing here proves anything: `just ci` does that, on our own hosts.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version, such as 0.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: x86_64-linux
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - platform: aarch64-linux
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - platform: aarch64-darwin
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - platform: x86_64-windows
+            runner: windows-2022
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The test copies our files, and they have to have the bytes that Git has.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: '[[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      # The toolchain of rust-toolchain.toml, with no more than the build needs.
+      - name: Get Rust
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --target "$TARGET"
+          echo "RUSTUP_TOOLCHAIN=$channel" >>"$GITHUB_ENV"
+      - name: Get musl's C compiler
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          VERSION: ${{ inputs.version }}
+        run: snek/release.sh "$PLATFORM" "$VERSION" release
+      # From the archive, in a repository of its own. No runner has our proven standard library, so it proves nothing.
+      - name: Test
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir installed
+          tar -xzf "release/snek-$PLATFORM.tar.gz" -C installed
+          program=$(echo "$PWD"/installed/snek*)
+          [ "$("$program" --version | tr -d '\r')" = "snek $VERSION" ]
+          snek/tests/standalone.sh "$program"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snek-${{ matrix.platform }}
+          path: release/snek-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: snek-*
+          merge-multiple: true
+          path: release
+      # The release is a draft until it has all files, and its tag comes with it. A version that is there already is never replaced.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: snek-v${{ inputs.version }}
+        run: |
+          cd release
+          sha256sum snek-*.tar.gz >SHA256SUMS
+          gh release create "$TAG" --latest --target "$GITHUB_SHA" --title "$TAG" \
+            --notes "The \`snek\` of this commit for hosts without Nix. Only x86-64 Linux proves, and needs Nix or \`SNEK_RATTLE_ROOT\` for the /usr that Rattle runs on." \
+            snek-*.tar.gz SHA256SUMS

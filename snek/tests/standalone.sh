@@ -24,10 +24,12 @@ run() { "$snek" "$@" >"$work/log" 2>&1 || fail "snek $*"; }
 # `cargo` sets it, and `snek` would take our repository for the one that it is in.
 unset CARGO_MANIFEST_DIR
 mkdir -p "$work/other/rattle"
-cp -r rattle/{slab,slab_c,slab_py,slab_pyraw,spike} "$work/other/rattle"
+cp -r rattle/{slab,slab_store,slab_c,slab_py,slab_pyraw,spike} "$work/other/rattle"
 cd "$work/other"
 # This repository pins no original, and what a crate ports isn't in its MIR.
-sed -i.old '/^# What it is a port of/,$d' rattle/slab/snek.toml && rm rattle/slab/snek.toml.old
+for crate in slab slab_store; do
+	sed -i.old '/^# What it is a port of/,$d' "rattle/$crate/snek.toml" && rm "rattle/$crate/snek.toml.old"
+done
 git init -q
 echo .tmp/ >.gitignore
 echo 'repository = "kixel-ai/rattle2"' >snek.toml
@@ -109,7 +111,7 @@ ln -s main.rt proofs/rt/c_abi_models/src/link.rt
 if "$snek" prove --check >"$work/log" 2>&1; then fail "a link in a source was taken"; fi
 says 'link.rt is no file or folder'
 cd "$work/other"
-rm -r rattle/{slab,slab_c,slab_py,slab_pyraw,spike}
+rm -r rattle/{slab,slab_store,slab_c,slab_py,slab_pyraw,spike}
 mkdir -p rattle/doubled/{src,proofs}
 echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >rattle/doubled/proofs/Lib.antt
 cat >rattle/doubled/snek.toml <<'TOML'

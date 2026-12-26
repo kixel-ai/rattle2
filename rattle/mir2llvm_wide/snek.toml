@@ -1,7 +1,7 @@
 deps = []
 
 [rs]
-targets = []
+targets = ["host"]
 exports = [
   "mir2llvm_wide::__udivti3",
   "mir2llvm_wide::__umodti3",

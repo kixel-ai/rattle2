@@ -7,7 +7,7 @@ use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
 use crate::Version;
 
 /// What a bidirectional stream is for.
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Drop)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Drop, Hash)]
 pub enum ControlType {
     Session,
     Announce,
@@ -67,7 +67,7 @@ impl ControlType {
 }
 
 /// What a unidirectional stream is for.
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Drop)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Drop, Hash)]
 pub enum DataType {
     /// A group of frames (the only data stream on every version).
     Group,

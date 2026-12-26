@@ -483,9 +483,29 @@ fn threads(calls: &mut Calls) {
     }
 }
 
-unsafe extern "C" {
-    /// What `receive` reads the kernel's control messages with. It isn't in `rattle_native::udp`, as only this calls it.
-    fn rattle2_udp_read_control(entry: *mut Entry, message: *mut libc::msghdr);
+/// The C as it is, for pointers that no slice has.
+mod c {
+    use super::Entry;
+
+    unsafe extern "C" {
+        pub fn rattle2_udp_send(
+            socket: i32,
+            is_v6: bool,
+            entries: *const Entry,
+            count: usize,
+            bytes: *const u8,
+            length: usize,
+        ) -> i32;
+        pub fn rattle2_udp_receive(
+            socket: i32,
+            entries: *mut Entry,
+            count: usize,
+            bytes: *mut u8,
+            length: usize,
+        ) -> i32;
+        /// What `receive` reads the kernel's control messages with. `rattle_native::udp` leaves it out, as only this calls it.
+        pub fn rattle2_udp_read_control(entry: *mut Entry, message: *mut libc::msghdr);
+    }
 }
 
 /// A control message's level, type and value.
@@ -517,7 +537,7 @@ fn read_control(messages: &[Control]) -> (u32, u16) {
     message.msg_controllen = used as _;
     let mut entry = Entry::default();
     // SAFETY: both outlive the call, and the control messages are within the array.
-    unsafe { rattle2_udp_read_control(&raw mut entry, &raw mut message) };
+    unsafe { c::rattle2_udp_read_control(&raw mut entry, &raw mut message) };
     (entry.ecn, entry.segment)
 }
 
@@ -555,6 +575,36 @@ fn control_messages() {
         read_control(&[(libc::SOL_SOCKET, libc::UDP_GRO, &size)]),
         (0, 0)
     );
+}
+
+/// No bytes may be a null pointer in C, and then only an empty datagram fits.
+#[test]
+fn null_is_no_bytes() {
+    use std::ptr::{null, null_mut};
+    let (from, to, port) = pair(false, false);
+    let (sender, receiver) = (from.as_raw_fd(), to.as_raw_fd());
+    let mut entry = row(1, 0, MAPPED, port)[0];
+    let long = Entry { len: 1, ..entry };
+    // SAFETY: each call gets one entry and no bytes, or nothing at all.
+    unsafe {
+        assert_eq!(
+            c::rattle2_udp_send(sender, false, &long, 1, null(), 0),
+            -libc::EINVAL
+        );
+        assert_eq!(c::rattle2_udp_send(sender, false, null(), 0, null(), 0), 0);
+        assert_eq!(
+            c::rattle2_udp_receive(receiver, null_mut(), 0, null_mut(), 0),
+            0
+        );
+        assert_eq!(c::rattle2_udp_send(sender, false, &entry, 1, null(), 0), 1);
+        wait(&to);
+        assert_eq!(
+            c::rattle2_udp_receive(receiver, &mut entry, 1, null_mut(), 0),
+            1
+        );
+    }
+    let sent_from = from.local_addr().expect("it is bound").port();
+    assert_eq!((entry.len, entry.port), (0, sent_from));
 }
 
 #[test]

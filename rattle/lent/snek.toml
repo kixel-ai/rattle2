@@ -1,0 +1,19 @@
+deps = []
+
+# `snek ffi` reads the exports here. No package has the Rust, so nothing tests it.
+[rs]
+targets = []
+exports = [
+  "lent::cases::impl-Mark::new",
+  "lent::cases::impl-Page::bytes",
+  "lent::cases::impl-Page::new",
+  "lent::cases::impl-Page::push",
+  "lent::cases::impl-Scale::count",
+  "lent::cases::impl-Tally::add",
+  "lent::cases::impl-Tally::new",
+  "lent::cases::impl-Tally::page",
+  "lent::cases::impl-Tally::renewed",
+  "lent::cases::marked",
+  "lent::cases::sum_after",
+  "lent::cases::taken",
+]

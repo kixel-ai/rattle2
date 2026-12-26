@@ -1,0 +1,39 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn rattle2_moq_auth_Due_debug(c_self: rattle2_moq_auth_Due) -> Option<rattle2_moq_String>
+    requires { ⊤ }
+{
+    let own = lift_rattle2_moq_auth_Due(c_self);
+    let given = call::debug(&own);
+    Some(rattle2_moq_String { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_auth_Due_eq(c_self: rattle2_moq_auth_Due, c_other: rattle2_moq_auth_Due) -> bool
+    requires { ⊤ }
+{
+    let own = lift_rattle2_moq_auth_Due(c_self);
+    let a0 = lift_rattle2_moq_auth_Due(c_other);
+    let given = &own == &a0;
+    given
+}
+
+pub unsafe fn rattle2_moq_auth_Due_hash(c_self: rattle2_moq_auth_Due) -> u64
+    requires { ⊤ }
+{
+    let own = lift_rattle2_moq_auth_Due(c_self);
+    let given = std::hash::hash_one(&own);
+    given
+}
+

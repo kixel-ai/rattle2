@@ -1,0 +1,89 @@
+// Written by `snek ffi`. Do not edit.
+
+use ffi_runtime::call::Text;
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::handle::Handle;
+use std::mem::MaybeUninit;
+
+/// C has no number of 128 bits.
+#[repr(C)]
+#[derive(Clone, Copy, Drop)]
+pub struct snek_u128 {
+    pub lo: u64,
+    pub hi: u64,
+}
+
+#[inline]
+pub(crate) fn lower_u128(it: u128) -> snek_u128 {
+    snek_u128 { lo: (it & 0xffff_ffff_ffff_ffff) as u64, hi: (it >> 64) as u64 }
+}
+
+#[inline]
+pub(crate) fn lift_u128(it: snek_u128) -> u128 {
+    (it.hi as u128) << 64 | it.lo as u128
+}
+
+#[inline]
+pub(crate) fn lower_i128(it: i128) -> snek_u128 {
+    lower_u128(it.cast_unsigned())
+}
+
+#[inline]
+pub(crate) fn lift_i128(it: snek_u128) -> i128 {
+    lift_u128(it).cast_signed()
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum sessions_option_edge_Stream {
+    None,
+    Some(session_edge::Stream),
+}
+
+#[inline]
+pub(crate) fn lower_sessions_option_edge_Stream(it: Option<session_edge::Stream>) -> sessions_option_edge_Stream {
+    match it { None => sessions_option_edge_Stream::None, Some(it) => sessions_option_edge_Stream::Some(it) }
+}
+
+#[inline]
+pub(crate) fn lift_sessions_option_edge_Stream(it: sessions_option_edge_Stream) -> Option<session_edge::Stream> {
+    match it { sessions_option_edge_Stream::None => None, sessions_option_edge_Stream::Some(it) => Some(it) }
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct sessions_edge_Stream_given {
+    pub(crate) value: MaybeUninit<session_edge::Stream>,
+}
+
+pub struct sessions_lite_Endpoint {
+    pub(crate) handle: Handle<moq_session::edge::Endpoint>,
+}
+
+pub struct sessions_lite_Endpoint_ref {
+    pub(crate) lent: Near<moq_session::edge::Endpoint>,
+}
+
+pub struct sessions_ietf_Endpoint {
+    pub(crate) handle: Handle<moq_ietf_session::edge::Endpoint>,
+}
+
+pub struct sessions_ietf_Endpoint_ref {
+    pub(crate) lent: Near<moq_ietf_session::edge::Endpoint>,
+}
+
+pub struct sessions_Bytes {
+    pub(crate) handle: Handle<std::vec::Vec<u8>>,
+}
+
+#[derive(Drop)]
+pub struct sessions_Bytes_ref {
+    pub(crate) lent: Borrow<u8>,
+}
+
+#[derive(Drop)]
+pub struct sessions_Bytes_mut {
+    pub(crate) lent: Loan,
+}
+

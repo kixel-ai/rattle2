@@ -225,6 +225,14 @@ impl<'a> DataPacket<'a> {
         self.contents.about.arrived
     }
 
+    /// Its key phase.
+    pub fn phase(&self) -> bool {
+        match self.contents.about.header {
+            Header::Short { key_phase, .. } => key_phase,
+            _ => false,
+        }
+    }
+
     /// How many bytes the address that sent the packet may count for its first PATH_CHALLENGE. The others count none, or a small packet
     /// of many would have us send much there.
     pub fn take_size(&mut self) -> usize

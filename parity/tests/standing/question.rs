@@ -3,7 +3,7 @@
 use crate::crates::{Subject, made_again, proving, tells};
 use crate::ledger::{Standing, settle, standing};
 use crate::plan::{Aim, Claim, Kind, Mode, Plan, StepId};
-use crate::run::{Run, World};
+use crate::run::{Run, World, even};
 use crate::session::State;
 use crate::simulate::Random;
 use crate::transcript::Transcript;
@@ -384,7 +384,7 @@ impl Answers<'_> {
 
 /// Runs a session to its end, whose steps end in any order.
 pub fn over<'a>(plan: &'a Plan, world: &World, random: &mut Random) -> Question<'a> {
-    let mut run = Run::new(plan, world);
+    let mut run = Run::new(plan, world, &even(plan));
     let start = run.transcript.bytes.len();
     loop {
         // It may as well ask later.

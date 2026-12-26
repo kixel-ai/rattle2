@@ -5,6 +5,8 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.kuic_loss.specs.Lemmas.Timer use arms_drains
 from Rattle.kuic_paths.specs.Lemmas.Moves use stays, stays_drains, stays_refl, stays_sent, stays_then
 from Rattle.kuic_route.specs.Lemmas.Moves use stays_dated
-from Rattle.kuic_sent.specs.Lemmas.Drains use drains_refl
+from Rattle.kuic_sent.specs.Lemmas.Drains use drains_refl, same_drains
+from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_refl
+from Rattle.kuic_spaces.specs.Lemmas.Numbers use same_numbers_refl
 
-pub ruleset default_tactic = (arms_drains, auto, drains_refl, stays, stays_dated, stays_drains, stays_refl, stays_sent, stays_then)
+pub ruleset default_tactic = (arms_drains, auto, drains_refl, same_dates_refl, same_drains, same_numbers_refl, stays, stays_dated, stays_drains, stays_refl, stays_sent, stays_then)

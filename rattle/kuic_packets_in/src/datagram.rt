@@ -60,6 +60,13 @@ impl<'a> Datagram<'a> {
         (Datagram { rest: bytes }, credit)
     }
 
+    /// Looks at a datagram that counts for no path yet. Whoever reads it for real calls [`Self::new`].
+    pub fn peek(bytes: &'a mut [u8]) -> Datagram<'a>
+        ensures { result.rest ≡ bytes }
+    {
+        Datagram { rest: bytes }
+    }
+
     /// Takes the next packet. 0-RTT packets are skipped unread, and nothing follows a header that isn't one.
     ///
     /// `ids` is how long our connection IDs are, and `grease` whether the peer may leave out the fixed bit (RFC 9287).

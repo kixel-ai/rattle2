@@ -96,6 +96,10 @@ opt-level = 3
 [profile.dev.package.rattle-ir]
 opt-level = 3
 
+# Each `just check` and `just status` plans every crate with it.
+[profile.dev.package.snek]
+opt-level = 2
+
 # The comparison in `parity` hashes tens of thousands of requests, which takes 20 times as long without. Overflows are still checked.
 [profile.dev.package.snek_ledger]
 opt-level = 1

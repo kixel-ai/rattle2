@@ -1,5 +1,5 @@
 //! With `klaw`, that two connections finish a handshake and get all that they say across, whatever the network does to a few of their
-//! datagrams.
+//! datagrams, and whichever of two paths dies, at whatever time.
 //!
 //! The network decides for one datagram after the other. A state is what it decided so far, and to get there both connections start again. So
 //! this runs the translated code itself. No two ways to a state are the same, so each schedule within the bounds is run.
@@ -7,9 +7,9 @@
 use std::collections::BTreeMap;
 
 use klaw::{Disabled, Explore, Machine};
-use kuic_connection::defaults;
+use kuic_connection::{Address, Open, PathState, defaults};
 
-use crate::net::{Datagram, End, LATENCY, MILLI, START, Setup};
+use crate::net::{Datagram, End, LATENCY, MILLI, SERVER_AT, START, Setup};
 
 /// What becomes of a datagram.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -22,25 +22,37 @@ enum Fate {
     Late,
     /// It takes longer than that.
     VeryLate,
+    /// It's lost, and so is all that comes on its path from then on, in both directions.
+    Dies,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Scene {
     /// How many datagrams the network decides on. All later ones arrive.
     decides: usize,
-    /// How many of them it does something bad to.
+    /// How many of them it does something bad to, beside the death of a path.
     harms: usize,
+    /// The client opens another path, each end says what it has once both are live, and then one of them dies.
+    dies: bool,
     /// How many bytes each end says.
     says: [usize; 2],
-    /// Nothing that a timeout sends goes out, as if the endpoints forgot to.
+    /// Nothing that a timeout sends goes out, as if the endpoints forgot to. If a path may die, that is so once one did.
     forgets_probes: bool,
 }
 
 const SCENE: Scene = Scene {
     decides: 20,
     harms: 3,
+    dies: false,
     says: [3000, 2000],
     forgets_probes: false,
+};
+
+const DEATH: Scene = Scene {
+    decides: 32,
+    harms: 2,
+    dies: true,
+    ..SCENE
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -55,6 +67,10 @@ struct World {
 struct Outcome {
     /// How many datagrams there were.
     sent: usize,
+    /// How many there were once both ends had two live paths.
+    both_live: Option<usize>,
+    /// Whether the path that died had been the one that something was said on.
+    had_data: Option<bool>,
     broken: Option<&'static str>,
     took: u64,
 }
@@ -69,6 +85,7 @@ const PATIENCE: u64 = 60_000 * MILLI;
 fn run(scene: Scene, fates: &[Fate]) -> Outcome {
     let mut setup = Setup::new();
     setup.config = defaults();
+    setup.config.max_paths = scene.dies.then_some(2);
     let mut now = START;
     let mut ends = [false, true].map(|is_server| End::toy(now, is_server, &setup));
     let mut flights: BTreeMap<(u64, usize), (usize, Datagram)> = BTreeMap::new();
@@ -76,22 +93,58 @@ fn run(scene: Scene, fates: &[Fate]) -> Outcome {
     let mut has_said = [false; 2];
     let mut is_probe = [false; 2];
     let mut is_closing = false;
+    let mut has_opened = false;
+    let mut both_live = None;
+    // Where the client is on the path that died.
+    let mut dead: Option<Address> = None;
+    let mut had_data = None;
+    // Where it was on the path that last had what the ends say.
+    let mut carrier = None;
     let broken = loop {
+        if scene.dies && !has_opened && ends[0].conn.is_connected() == Ok(true) {
+            has_opened = true;
+            let open = Open {
+                socket: Some(1),
+                remote: SERVER_AT,
+                is_backup: false,
+            };
+            assert!(ends[0].conn.open_path(now, open).is_ok());
+            ends[0].follow(now);
+        }
         for side in 0..2 {
-            if !has_said[side] && ends[side].conn.is_connected() == Ok(true) {
+            let conn = &mut ends[side].conn;
+            let is_ready = if scene.dies {
+                conn.path_state(1) == Some(PathState::Live)
+            } else {
+                conn.is_connected() == Ok(true)
+            };
+            if !has_said[side] && is_ready {
                 has_said[side] = true;
                 ends[side].say(vec![side as u8; scene.says[side]]);
             }
-            let is_lost = scene.forgets_probes && is_probe[side];
+            let is_lost = scene.forgets_probes && is_probe[side] && (!scene.dies || dead.is_some());
             is_probe[side] = false;
+            if has_said == [true; 2] {
+                both_live = both_live.or(Some(sent));
+            }
             for it in ends[side].send(now) {
                 if is_lost {
                     continue;
                 }
+                let at = if side == 0 { it.from } else { it.to };
                 let fate = fates.get(sent).copied().unwrap_or(Fate::Arrives);
+                // A long datagram has some of what was said.
+                if has_said[side] && it.bytes.len() >= 1000 {
+                    carrier = Some(at);
+                }
+                if fate == Fate::Dies {
+                    dead = Some(at);
+                    had_data = Some(carrier == Some(at));
+                }
                 let times: &[u64] = match fate {
+                    _ if dead == Some(at) => &[],
                     Fate::Arrives => &[1],
-                    Fate::Lost => &[],
+                    Fate::Lost | Fate::Dies => &[],
                     Fate::Twice => &[1, 3],
                     Fate::Late => &[4],
                     Fate::VeryLate => &[60],
@@ -143,6 +196,8 @@ fn run(scene: Scene, fates: &[Fate]) -> Outcome {
     };
     Outcome {
         sent,
+        both_live,
+        had_data,
         broken,
         took: now - START,
     }
@@ -158,7 +213,14 @@ impl World {
     }
 
     fn harms(&self) -> usize {
-        self.fates.iter().filter(|it| **it != Fate::Arrives).count()
+        let is_harm = |it: &&Fate| !matches!(it, Fate::Arrives | Fate::Dies);
+        self.fates.iter().filter(is_harm).count()
+    }
+
+    /// Whether the path of the next datagram may die, so that the other one is left.
+    fn may_die(&self) -> bool {
+        let is_live = self.end.both_live.is_some_and(|it| it <= self.fates.len());
+        self.scene.dies && is_live && !self.fates.contains(&Fate::Dies)
     }
 
     fn is_over(&self) -> bool {
@@ -171,7 +233,12 @@ impl Machine for World {
     type Output = ();
 
     fn step(&mut self, fate: Fate, _: &mut Vec<()>) -> Result<(), Disabled> {
-        if self.is_over() || fate != Fate::Arrives && self.harms() == self.scene.harms {
+        let may = match fate {
+            Fate::Arrives => true,
+            Fate::Dies => self.may_die(),
+            _ => self.harms() < self.scene.harms,
+        };
+        if self.is_over() || !may {
             return Err(Disabled);
         }
         self.fates.push(fate);
@@ -195,6 +262,7 @@ impl Explore for World {
             Fate::Twice,
             Fate::Late,
             Fate::VeryLate,
+            Fate::Dies,
         ]);
     }
 
@@ -219,6 +287,37 @@ fn all_arrives_whatever_is_lost() {
     println!("{:?}", covered.stats);
 }
 
+/// Either path may die, with all that is under way later on it, as long as the other one stays.
+#[test]
+fn all_arrives_whichever_path_dies() {
+    let covered = klaw::checker(World::new(DEATH))
+        .cover("the path with the data dies", |it, _| {
+            it.end.had_data == Some(true)
+        })
+        .cover("the other one does", |it, _| it.end.had_data == Some(false))
+        .cover("one dies, and the network harms more", |it, _| {
+            it.end.had_data.is_some() && it.harms() == DEATH.harms
+        })
+        .parallel()
+        .check()
+        .unwrap_or_else(|error| panic!("{error}"));
+    println!("{:?}", covered.stats);
+}
+
+/// Without probes nobody notices that a path died.
+#[test]
+fn a_dead_path_is_found_by_probes() {
+    let scene = Scene {
+        forgets_probes: true,
+        harms: 0,
+        ..DEATH
+    };
+    match klaw::checker(World::new(scene)).check() {
+        Err(klaw::Error::Violation(it)) => assert_eq!(it.rule, NOT_ALL, "{it}"),
+        other => panic!("{other:?}"),
+    }
+}
+
 /// The rule that breaks if no timeout sends anything.
 #[test]
 fn probes_that_are_lost_are_found() {
@@ -236,6 +335,8 @@ fn probes_that_are_lost_are_found() {
 #[test]
 fn a_server_hello_is_sent_until_it_arrives() {
     let mut fates = [Fate::Arrives; 16];
-    [3, 7, 15].map(|at| fates[at] = Fate::Lost);
+    for at in [3, 7, 15] {
+        fates[at] = Fate::Lost;
+    }
     assert_eq!(run(SCENE, &fates).broken, None);
 }

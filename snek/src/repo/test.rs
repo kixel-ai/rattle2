@@ -11,6 +11,7 @@ fn checkout() -> (TempDir, Repo, Store) {
         ("proofs/lib/f.antt", "module f"),
         ("README.md", "no part"),
         ("src/generated/lib.rs", "no part"),
+        ("src/generated/snek.toml", "no part"),
     ] {
         let path = root.join("rattle/a").join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -23,7 +24,9 @@ fn checkout() -> (TempDir, Repo, Store) {
 #[test]
 fn a_crate_is_its_four_folders() {
     let (_folder, repo, store) = checkout();
-    let found = repo.read(&repo.root.join("rattle/a"), &store).unwrap();
+    let found = repo
+        .read(&repo.root.join("rattle/a"), Reader::Run(&store))
+        .unwrap();
     assert_eq!(found.folder, "rattle/a");
     let files: Vec<_> = found
         .files
@@ -40,13 +43,57 @@ fn a_crate_is_its_four_folders() {
     assert!(!found.is_foreign);
     let foreign = repo.root.join("rattle/a/src/foreign.rt");
     fs::write(foreign, "unsafe extern \"C\" {}").unwrap();
-    let found = repo.read(&repo.root.join("rattle/a"), &store).unwrap();
+    let found = repo
+        .read(&repo.root.join("rattle/a"), Reader::Run(&store))
+        .unwrap();
     assert!(found.is_foreign);
     assert!(found.of_program.is_empty());
     fs::write(repo.root.join("rattle/a/src/main.rt"), "mod foreign;").unwrap();
-    let found = repo.read(&repo.root.join("rattle/a"), &store).unwrap();
+    let found = repo
+        .read(&repo.root.join("rattle/a"), Reader::Run(&store))
+        .unwrap();
     let of_program: Vec<_> = found.of_program.iter().collect();
     assert_eq!(of_program, ["src/foreign.rt", "src/main.rt"]);
+}
+
+#[test]
+fn a_look_reads_what_a_run_does_and_sees_each_edit() {
+    let (_folder, repo, store) = checkout();
+    let folder = repo.root.join("rattle/a");
+    fs::write(folder.join("src/main.rt"), "extern \"C\" {}").unwrap();
+    let look = || {
+        let seen = repo.seen();
+        let found = repo.read(&folder, Reader::Look(&seen)).unwrap();
+        seen.save(|_| true).unwrap();
+        found
+    };
+    let run = || repo.read(&folder, Reader::Run(&store)).unwrap();
+    let proof = folder.join("proofs/lib/f.antt");
+    crate::seen::test::settle(&proof);
+    assert_eq!(look(), run());
+    let noted = Digest::of(proof.as_os_str().as_encoded_bytes());
+    let stamp = || Stamp::of(&fs::metadata(&proof).unwrap());
+    assert!(repo.seen().get(noted, stamp()).is_some());
+    assert_eq!(look(), run());
+    // The same size, and the same time as before for whoever asks.
+    for (path, text) in [
+        (&proof, "module g"),
+        (&folder.join("src/lib.rt"), "fn g() {}"),
+    ] {
+        let was = fs::metadata(path).unwrap();
+        fs::write(path, text).unwrap();
+        let file = File::options().write(true).open(path).unwrap();
+        file.set_modified(was.modified().unwrap()).unwrap();
+        assert_eq!(was.len(), text.len() as u64);
+        let found = look();
+        assert!(
+            found
+                .files
+                .values()
+                .any(|it| *it == Digest::of(text.as_bytes()))
+        );
+        assert_eq!(found, run());
+    }
 }
 
 #[test]
@@ -55,7 +102,7 @@ fn a_link_is_refused() {
         let (_folder, repo, store) = checkout();
         let folder = repo.root.join("rattle/a");
         symlink("/etc/hostname", folder.join(link)).unwrap();
-        let refused = repo.read(&folder, &store).unwrap_err();
+        let refused = repo.read(&folder, Reader::Run(&store)).unwrap_err();
         assert!(
             format!("{refused:#}").contains(&format!("{link} is no file or folder")),
             "{refused:#}"
@@ -148,6 +195,7 @@ fn program() -> (TempDir, Repo) {
         ("rattle/p/Cargo.toml", ""),
         ("rattle/p/build.rs", ""),
         ("rattle/p/src/generated/lib.rs", ""),
+        ("rattle/p/src/generated/snek.toml", ""),
         // What `cargo package` leaves, whose name no crate can have.
         ("rattle/a/target/package/a-0.1.0/snek.toml", ""),
         ("rattle/other/snek.toml", ""),
@@ -360,7 +408,7 @@ fn the_sources_of_foreign_code_are_all_that_git_would_have() {
             axioms: "p.axioms".to_owned(),
             stack: 1,
         };
-        repo.foreign("p", &declared, &store)
+        repo.foreign("p", &declared, &store, Reader::Run(&store))
     };
     let names = |it: &(Foreign, Vec<String>)| it.0.sources.keys().cloned().collect::<Vec<_>>();
     let before = read(&["native"]).unwrap();

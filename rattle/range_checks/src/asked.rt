@@ -26,6 +26,9 @@ pub(crate) struct Asked {
     pub is_live: bool,
     /// What START said. `Some(None)` if there is no group for it.
     pub answer: Option<Option<u64>>,
+    /// From where on the peer has to hear of each group. That is before the START if it asks for keys in the time of a group that
+    /// ended by then. `None` as long as it has no answer, or if it has no group.
+    pub from: Option<u64>,
     /// Groups that were too late for it at some time since its max age was set. It may have given them up, also if one that
     /// came out of order would give them more time.
     pub late: BTreeSet<u64>,
@@ -33,7 +36,7 @@ pub(crate) struct Asked {
 
 impl Asked {
     pub fn new(range: Range) -> Asked {
-        Asked { range, is_live: true, answer: None, late: BTreeSet::new() }
+        Asked { range, is_live: true, answer: None, from: None, late: BTreeSet::new() }
     }
 
     /// The first group after it.
@@ -54,9 +57,15 @@ impl Asked {
 
     /// Whether it is one of the ranges that this group goes to, or would if it weren't too late.
     pub fn covers(&self, key: u64) -> bool {
-        self.is_live && match self.answer {
-            Some(Some(start)) => start <= key && key < self.end(),
-            _ => false,
+        self.is_live && matches!(self.from, Some(from) if from <= key) && key < self.end()
+    }
+
+    /// The first group that it asks for, if it says which.
+    pub fn low(&self) -> Option<u64> {
+        match self.range.start {
+            Some(Anchor::Absolute(at)) => Some(at.group),
+            Some(Anchor::Joined { at, max: _ }) => Some(at.group),
+            _ => None,
         }
     }
 

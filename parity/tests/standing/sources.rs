@@ -4,7 +4,7 @@
 use crate::checkout::{entries, files};
 use crate::crates::pick;
 use crate::plan::{Crate, Plan};
-use crate::run::{World, started};
+use crate::run::{World, even, started};
 use crate::session::Policy;
 use crate::simulate::{Random, toolchain};
 use snek::{Digest, modules};
@@ -23,7 +23,7 @@ fn asked(files: &[(&String, &Vec<u8>)]) -> Vec<(bool, bool)> {
         cached: 1,
         failing: 1,
     };
-    let mut to = started(&plan, &world);
+    let mut to = started(&plan, &world, &even(&plan));
     to.bytes.push(11);
     to.number(files.len());
     for (path, text) in files {

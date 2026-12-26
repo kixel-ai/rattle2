@@ -7,8 +7,12 @@
 //! folder, and then checks the hash of what it linked, once. So whatever happens to the copy's name after that, the run
 //! keeps the file that it checked. Only a write into that file itself would change it, and nothing here does that.
 //!
+//! A look that runs nothing only checks that an object is the file that an earlier run wrote or read whole, by [`Seen`]. Nothing
+//! that a sandbox reads goes by that.
+//!
 //! A run pins what it looks up or keeps until it ends, and [`collect`] deletes only what no live run pins.
 
+use crate::seen::{Reading, Seen, Stamp};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -25,7 +29,8 @@ use tempfile::NamedTempFile;
 
 mod collect;
 #[cfg(test)]
-mod test;
+pub mod test;
+mod verify;
 
 pub use collect::{Limits, collect};
 
@@ -82,6 +87,15 @@ impl Entry {
     }
 }
 
+/// How sure a look has to be that an object is as it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trust {
+    /// It reads all its bytes, as something may be built on them.
+    Bytes,
+    /// Nothing changed the file since a run read all its bytes.
+    Stamps,
+}
+
 /// The shared cache, and this run's own folder in it.
 pub struct Store {
     root: PathBuf,
@@ -99,10 +113,14 @@ pub struct Store {
     unpacked: Slots<bool>,
     /// What the check of an object said that has no copy.
     checked: Slots<Option<bool>>,
+    /// The objects that some run wrote or read whole.
+    seen: Seen,
 }
 
 impl Drop for Store {
     fn drop(&mut self) {
+        // Without it, the next look reads them again.
+        let _ = self.seen.save(|it| self.object(it).exists());
         // Another run would sweep it later.
         let _ = fs::remove_file(&self.lock.0);
     }
@@ -146,6 +164,7 @@ impl Store {
             has_grown: AtomicBool::new(false),
             unpacked: Mutex::default(),
             checked: Mutex::default(),
+            seen: Seen::new(root.join("seen")),
         })
     }
 
@@ -211,7 +230,7 @@ impl Store {
             packed.lock()?;
             if !self.link(digest)? {
                 let mut file = self.temporary()?;
-                unpack(&packed, digest, &mut file)?;
+                self.unpack(&packed, digest, &mut file)?;
                 self.share(digest, &self.place(digest, file)?)?;
             }
         }
@@ -276,11 +295,45 @@ impl Store {
         if is_whole.is_none() {
             let checked = self
                 .packed(digest)
-                .and_then(|it| unpack(&it, digest, &mut io::sink()));
+                .and_then(|it| self.unpack(&it, digest, &mut io::sink()));
             *is_whole = Some(checked.is_ok());
             return checked;
         }
         ensure!(*is_whole == Some(true), "{digest} is damaged");
+        Ok(())
+    }
+
+    /// The same for a look that runs nothing, which believes the stamp of an object.
+    fn check_stamp(&self, digest: Digest) -> Result<()> {
+        let stamp = fs::metadata(self.object(digest));
+        let stamp = stamp.ok().and_then(|it| Stamp::of(&it));
+        if self.seen.get(digest, stamp).is_some() {
+            return Ok(());
+        }
+        {
+            // The object first, as a copy's times change with each link to it.
+            let slot = slot(&self.checked, digest);
+            let mut is_whole = slot.lock().unwrap_or_else(PoisonError::into_inner);
+            if is_whole.is_none() {
+                let packed = self.packed(digest);
+                let checked = packed.and_then(|it| self.unpack(&it, digest, &mut io::sink()));
+                *is_whole = Some(checked.is_ok());
+            }
+            if *is_whole == Some(true) {
+                return Ok(());
+            }
+        }
+        self.check(digest)
+    }
+
+    /// Writes what an object has, if that has its hash, and notes whether it did.
+    fn unpack(&self, packed: &File, digest: Digest, to: &mut impl Write) -> Result<()> {
+        let reading = Reading::start(packed, SystemTime::now())?;
+        if let Err(error) = unpack(packed, digest, to) {
+            self.seen.forget(digest);
+            return Err(error);
+        }
+        self.seen.note(digest, reading.end(packed)?, digest);
         Ok(())
     }
 
@@ -298,11 +351,14 @@ impl Store {
     }
 
     /// What a step with this key made, if all of it is still as it was.
-    pub fn look(&self, key: Digest) -> Found {
+    pub fn look(&self, key: Digest, trust: Trust) -> Found {
         let checked = self.find(key).and_then(|entry| {
             let Some(entry) = entry else { return Ok(None) };
             for digest in entry.objects() {
-                self.check(digest)?;
+                match trust {
+                    Trust::Bytes => self.check(digest)?,
+                    Trust::Stamps => self.check_stamp(digest)?,
+                }
             }
             Ok(Some(entry.outputs))
         });
@@ -349,7 +405,10 @@ impl Store {
             copy(&mut File::open(self.file(*digest)?)?, &mut encoder)?;
             encoder.finish()?;
             // It replaces one that is damaged.
-            packed.persist(self.object(*digest))?;
+            let packed = packed.persist(self.object(*digest))?;
+            // Only a run writes there, and never into a file that is in its place.
+            self.seen
+                .note(*digest, Stamp::of(&packed.metadata()?), *digest);
             let slot = slot(&self.checked, *digest);
             *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(true);
         }

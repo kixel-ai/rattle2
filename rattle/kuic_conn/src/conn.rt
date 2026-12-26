@@ -6,18 +6,19 @@ use kuic_base::varint::VarInt;
 use kuic_cids::CidState;
 use kuic_core::Core;
 use kuic_fields::{ConnectionId, PathId, Side};
-use kuic_frame::{Datagram, ObservedAddress};
+use kuic_frame::ObservedAddress;
 use kuic_frames_out::Tokens;
 use kuic_handshake::{Ids, Peer, Session};
 use kuic_keys::OpenKey;
 use kuic_life::{Life, Lost};
 use kuic_loss::Shared;
+use kuic_multipath::{Env, Many};
 use kuic_numbers::{Arrivals, PacketNumberFilter, Random};
 use kuic_packet::{HeaderKey, PacketKey};
 use kuic_packets_in::Rules;
 use kuic_paths::{Path, PathData};
 use kuic_probe::BandwidthProbe;
-use kuic_route::Route;
+use kuic_route::{Around, Route, State};
 use kuic_route::moves::{Controllers, first_mtu};
 use kuic_send::Report;
 use kuic_settings::{Bucket, Config, Rate};
@@ -107,6 +108,8 @@ pub(crate) struct Names {
     /// The address of ours that the peer said it sees, and how many we told it.
     pub(crate) observed: Option<ObservedAddress>,
     pub(crate) reports: u64,
+    /// The peer wants to hear its address, and our settings let us tell it.
+    pub(crate) tells: bool,
     ghost short: { length token < 2 ^ 62 },
 }
 
@@ -124,6 +127,22 @@ impl Names {
         match &self.peer {
             Some(peer) => peer.frequency,
             None => None,
+        }
+    }
+
+    /// The longest DATAGRAM frame that the peer takes, if it takes any.
+    pub(crate) fn max_datagram(&self) -> Option<u64> {
+        match &self.peer {
+            Some(peer) => peer.max_datagram,
+            None => None,
+        }
+    }
+
+    /// How many of our IDs the peer takes at once, for each path.
+    pub(crate) fn most_ids(&self) -> u16 {
+        match &self.peer {
+            Some(peer) => peer.most_ids as u16,
+            None => 0,
         }
     }
 }
@@ -149,12 +168,36 @@ impl Parts {
     }
 }
 
+/// What the calls about several paths take of a connection, besides its paths.
+macro_rules! env {
+    ($it:ident, $now:expr) => {
+        Env {
+            now: $now,
+            most_ids: $it.names.most_ids(),
+            max_datagram: $it.names.max_datagram(),
+            shared: $it.parts.shared(),
+            timers: &mut $it.timers,
+            around: Around {
+                random: &mut $it.random,
+                controllers: &mut $it.controllers,
+                max_udp_payload: $it.names.max_udp_payload(),
+                limits: $it.names.limits(),
+            },
+            reports: if $it.names.tells { Some(&mut $it.names.reports) } else { None },
+            probe: &mut $it.probe,
+        }
+    };
+}
+pub(crate) use env;
+
 /// `N` is the TLS session, `R` gives random numbers, `T` the tokens for later connections, and `F` the congestion controllers.
 ///
 /// It can't be forgotten, as its keys can't: [`retire`](Self::retire) it.
 #[keyed_by(HeaderKey, PacketKey)]
 pub struct Connection<C, H: HeaderKey, S: PacketKey, O, N, R, T, F> {
     pub(crate) core: Core<C, H, S, O>,
+    /// What there is besides its paths, if both ends allow several. Between calls the path with the data is in use.
+    pub(crate) many: Option<Box<Many>>,
     pub(crate) parts: Parts,
     pub(crate) names: Names,
     pub(crate) rules: Rules,
@@ -219,7 +262,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         let frequency = AckFrequencyState::new(Duration::from_millis(MAX_ACK_DELAY), config.local_max_ack_delay());
         let mut it = Connection {
             core,
-            rules: Rules::new(side, &config),
+            many: None,
+            rules: Rules::new(side, &config, false),
             parts: Parts { config, packets, streams, frequency },
             names: Names {
                 version,
@@ -233,6 +277,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
                 peer: None,
                 observed: None,
                 reports: 0,
+                tells: false,
             },
             session,
             timers: TimerTable::new(),
@@ -251,7 +296,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         }
         if side == Side::Client {
             if let Err(error) = it.write_crypto() {
-                it.end(now, Lost::Fault(error));
+                it.end(now, Lost::Fault(error), true);
             }
         }
         it
@@ -259,6 +304,11 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     pub fn is_client(&self) -> bool {
         self.core.side() == Side::Client
+    }
+
+    /// Whether our settings allow several paths. The peer may still not.
+    pub fn allows_paths(&self) -> bool {
+        self.parts.config.max_paths.is_some()
     }
 
     pub fn core(&self) -> &Core<C, H, S, O> {
@@ -303,10 +353,35 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     pub fn next_event(&mut self) -> Option<Event>
         ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
-        if let Some(event) = self.core.ids_mut().next_event() {
+        let event = match self.many.as_deref_mut() {
+            Some(many) => many.next_event(&mut self.core),
+            None => self.core.ids_mut().next_event(),
+        };
+        if let Some(event) = event {
             return Some(Event::Route(event));
         }
         self.events.pop_front()
+    }
+
+    /// A path whose state changed since the last call, with where it stands. Several changes count as one, the last. A connection with one
+    /// path says nothing.
+    pub fn next_change(&mut self) -> Option<(PathId, State)>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+    {
+        self.many.as_deref_mut()?.next_change(&mut self.core)
+    }
+
+    /// What there is besides the paths, if both ends allow several.
+    pub fn many(&self) -> Option<&Many> {
+        self.many.as_deref()
+    }
+
+    /// How many paths there may be.
+    pub(crate) fn paths(&self) -> u64 {
+        match self.many.as_deref() {
+            Some(it) => it.paths(),
+            None => 1,
+        }
     }
 
     /// A validated client gets tokens for later connections.
@@ -322,14 +397,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     /// The most bytes of a DATAGRAM frame's payload, by what the path carries and what the peer takes.
     pub fn max_datagram(&self) -> Option<usize> {
-        self.parts.config.datagram.receive_buffer?;
-        let mtu = self.core.route().path.data.current_mtu() as usize;
-        let path = Datagram::max_payload(mtu.saturating_sub(self.core.overhead()) as u64)?;
-        let peer = match &self.names.peer {
-            Some(peer) => Datagram::max_payload(peer.max_datagram?)?,
-            None => return None,
-        };
-        usize::try_from(path.min(peer)).ok()
+        self.core.max_datagram(&self.parts.config, self.names.max_datagram())
     }
 
     /// The path takes less than before, so datagrams that wait may be too large.
@@ -348,16 +416,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
         ensures life { self.new.core.life ≡ self.old.core.life }
     {
-        let sends = match self.parts.config.address_discovery {
-            kuic_settings::AddressDiscovery::Send | kuic_settings::AddressDiscovery::Both => true,
-            kuic_settings::AddressDiscovery::Auto => !self.is_client(),
-            _ => false,
-        };
-        let takes = match &self.names.peer {
-            Some(peer) => peer.takes_address,
-            None => false,
-        };
-        if !sends || !takes {
+        if !self.names.tells {
             return;
         }
         if let Some(sequence) = VarInt::from_u64(self.names.reports).ok() {
@@ -368,15 +427,15 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     // ---- Its end
 
-    /// Ends the connection, if it's open. Only the first reason counts.
-    pub(crate) fn end(&mut self, now: Instant, lost: Lost)
+    /// Ends the connection, if it's open. Only the first reason counts. `is_here` is as `Life::end` has it.
+    pub(crate) fn end(&mut self, now: Instant, lost: Lost, is_here: bool)
         ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures closes { (2 ≤ rank self.new.core.life.state.phase) × (is_silence lost ≡ true → rank self.new.core.life.state.phase ≡ 4) }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
         ensures waits { specs.Waits self.old.core.life self.new.core.life }
         ensures first { rank self.old.core.life.state.phase < 2 → self.new.core.life.lost ≡ Some lost }
     {
-        if self.core.end(lost, now, &self.parts.frequency) {
+        if self.core.end(lost, is_here, now, &self.parts.frequency) {
             self.silence(now);
         }
         self.tell_end();
@@ -422,13 +481,17 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
         self.parts.streams.observe(now);
-        self.core.observe_congestion(now);
+        match self.many.as_deref_mut() {
+            Some(many) => many.observe(&mut self.core, now),
+            None => self.core.observe_congestion(now),
+        }
     }
 
     /// Everything can go.
     pub fn retire(self) {
         let Connection {
             core,
+            many: _,
             parts: _,
             names: _,
             rules: _,

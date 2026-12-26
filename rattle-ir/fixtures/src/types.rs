@@ -1,11 +1,11 @@
 //! Types as a source writes them, in the paths and the lifetimes that the compiler would give them.
 
+use crate::syntax::{self, Argument, Length, Syntax, Trait};
 use crate::{Result, Types};
 use rattle_ir::interface::{
     Access, Bound, DYN, MUT_DYN, MUT_SLICE, OPTION, RESULT, SLICE, STR, STRING, Type, VEC,
 };
 use rattle_ir::syntax::Format;
-use syn::{GenericArgument, PathArguments, PathSegment, ReturnType, TypeParamBound};
 
 /// Where the public types of an interface are.
 #[derive(Default)]
@@ -62,9 +62,9 @@ impl<'p> Reader<'p> {
         if ["a raw pointer", "an address"].contains(&text) {
             return Ok(Type::Other(text.to_owned()));
         }
-        let ty: syn::Type = syn::parse_str(text).map_err(|it| format!("`{text}`: {it}"))?;
         let mut left = paths.iter().filter(|it| ![VEC, STRING].contains(it));
-        let ty = self.ty(&ty, &mut left)?;
+        let ty = syntax::parse(text).and_then(|it| self.ty(&it, &mut left));
+        let ty = ty.map_err(|it| format!("`{text}`: {it}"))?;
         match left.next() {
             None => Ok(ty),
             Some(it) => Err(format!("`{text}` doesn't name {it}")),
@@ -123,7 +123,7 @@ impl<'p> Reader<'p> {
 
     fn boxed<'t>(
         &mut self,
-        ty: &syn::Type,
+        ty: &Syntax,
         paths: &mut impl Iterator<Item = &'t &'t str>,
     ) -> Result<Box<Type>> {
         Ok(Box::new(self.ty(ty, paths)?))
@@ -131,70 +131,64 @@ impl<'p> Reader<'p> {
 
     fn ty<'t>(
         &mut self,
-        ty: &syn::Type,
+        ty: &Syntax,
         paths: &mut impl Iterator<Item = &'t &'t str>,
     ) -> Result<Type> {
         Ok(match ty {
-            syn::Type::Paren(it) => self.ty(&it.elem, paths)?,
-            syn::Type::Never(_) => Type::Never,
-            syn::Type::Tuple(it) if it.elems.is_empty() => Type::Unit,
-            syn::Type::Tuple(it) => {
-                let all = it.elems.iter().map(|it| self.ty(it, paths));
+            Syntax::Never => Type::Never,
+            Syntax::Tuple(all) if all.is_empty() => Type::Unit,
+            Syntax::Tuple(all) => {
+                let all = all.iter().map(|it| self.ty(it, paths));
                 Type::Tuple(all.collect::<Result<_>>()?)
             }
-            syn::Type::Array(it) => {
-                let element = self.boxed(&it.elem, paths)?;
-                let len = match &it.len {
-                    syn::Expr::Lit(syn::ExprLit {
-                        lit: syn::Lit::Int(it),
-                        ..
-                    }) => Type::Number(it.base10_parse().map_err(|it| it.to_string())?),
-                    syn::Expr::Path(it) => match it.path.get_ident() {
-                        Some(it) => Type::Parameter(it.to_string()),
-                        None => return Err("no such length".into()),
-                    },
-                    _ => return Err("no such length".into()),
+            Syntax::Array(element, len) => {
+                let element = self.boxed(element, paths)?;
+                let len = match len {
+                    Length::Number(it) => Type::Number(*it),
+                    Length::Parameter(it) => Type::Parameter(it.clone()),
                 };
                 Type::Array(element, Box::new(len))
             }
-            syn::Type::Ptr(it) => Type::Pointer {
-                is_mutable: matches!(it.mutability, syn::PointerMutability::Mut(_)),
-                target: self.boxed(&it.elem, paths)?,
+            Syntax::Pointer { is_mut, target } => Type::Pointer {
+                is_mutable: *is_mut,
+                target: self.boxed(target, paths)?,
             },
-            syn::Type::FnPtr(_) => Type::Other("a function pointer".into()),
-            syn::Type::Reference(it) => self.reference(it, paths)?,
-            syn::Type::TraitObject(it) => {
-                let all = it.bounds.iter().map(|it| self.bound(it, paths));
+            Syntax::Function => Type::Other("a function pointer".into()),
+            Syntax::Reference {
+                lifetime,
+                is_mut,
+                target,
+            } => {
+                let lifetime = self.lifetime(lifetime.as_deref());
+                self.reference(lifetime, *is_mut, target, paths)?
+            }
+            Syntax::Dyn(all) => {
+                let all = all.iter().map(|it| self.bound(it, paths));
                 Type::Dyn(all.collect::<Result<_>>()?)
             }
-            syn::Type::Path(it) => self.named(&it.path, paths)?,
-            _ => return Err("no rule for such a type".into()),
+            Syntax::Path(it) => self.named(it, paths)?,
+            Syntax::Slice(_) => return Err("a slice is behind no reference".into()),
         })
     }
 
     fn reference<'t>(
         &mut self,
-        it: &syn::TypeReference,
+        lifetime: String,
+        is_mut: bool,
+        target: &Syntax,
         paths: &mut impl Iterator<Item = &'t &'t str>,
     ) -> Result<Type> {
-        let name = it.lifetime.as_ref().map(|it| format!("'{}", it.ident));
-        let lifetime = self.lifetime(name.as_deref());
-        let is_mut = it.mutability.is_some();
-        let mut target = &*it.elem;
-        while let syn::Type::Paren(it) = target {
-            target = &it.elem;
-        }
         // The library has a type for each of these.
         let (path, arguments) = match target {
-            syn::Type::Slice(it) => {
+            Syntax::Slice(element) => {
                 let path = if is_mut { MUT_SLICE } else { SLICE };
-                (path, vec![self.ty(&it.elem, paths)?])
+                (path, vec![self.ty(element, paths)?])
             }
-            syn::Type::TraitObject(_) => {
+            Syntax::Dyn(_) => {
                 let path = if is_mut { MUT_DYN } else { DYN };
                 (path, vec![self.ty(target, paths)?])
             }
-            syn::Type::Path(it) if it.path.is_ident("str") => (STR, Vec::new()),
+            Syntax::Path(it) if it.name == "str" && it.arguments.is_empty() => (STR, Vec::new()),
             _ => {
                 let access = if is_mut {
                     Access::Unique
@@ -219,19 +213,14 @@ impl<'p> Reader<'p> {
     /// Its lifetimes and its types.
     fn arguments<'t>(
         &mut self,
-        it: &PathSegment,
+        path: &syntax::Path,
         paths: &mut impl Iterator<Item = &'t &'t str>,
     ) -> Result<(Vec<String>, Vec<Type>)> {
         let (mut lifetimes, mut types) = (Vec::new(), Vec::new());
-        if let PathArguments::AngleBracketed(all) = &it.arguments {
-            for it in &all.args {
-                match it {
-                    GenericArgument::Lifetime(it) => {
-                        lifetimes.push(self.lifetime(Some(&format!("'{}", it.ident))));
-                    }
-                    GenericArgument::Type(it) => types.push(self.ty(it, paths)?),
-                    _ => return Err("no rule for such an argument".into()),
-                }
+        for it in &path.arguments {
+            match it {
+                Argument::Lifetime(it) => lifetimes.push(self.lifetime(Some(it))),
+                Argument::Type(it) => types.push(self.ty(it, paths)?),
             }
         }
         Ok((lifetimes, types))
@@ -239,20 +228,20 @@ impl<'p> Reader<'p> {
 
     fn named<'t>(
         &mut self,
-        path: &syn::Path,
+        written: &syntax::Path,
         paths: &mut impl Iterator<Item = &'t &'t str>,
     ) -> Result<Type> {
-        let last = path.segments.last().ok_or("a type has no name")?;
-        let text: Vec<String> = path
-            .segments
-            .iter()
-            .map(|it| it.ident.to_string())
-            .collect();
-        let text = text.join("::");
+        let text = written.name.clone();
         let scalar = [
             "bool", "char", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64",
             "i128", "isize",
         ];
+        let is_plain = ["f32", "f64", "Self", "String"].contains(&text.as_str())
+            || scalar.contains(&text.as_str())
+            || self.generics.contains(&text);
+        if is_plain && !written.arguments.is_empty() {
+            return Err(format!("`{text}` has no arguments"));
+        }
         let library = match text.as_str() {
             "f32" => return Ok(Type::Float(Format::F32)),
             "f64" => return Ok(Type::Float(Format::F64)),
@@ -273,7 +262,7 @@ impl<'p> Reader<'p> {
             // The public one, which the compiler's own is only within.
             "MaybeUninit" => "core::mem::maybe_uninit::MaybeUninit",
             "MaybeNan" => {
-                let (_, types) = self.arguments(last, paths)?;
+                let (_, types) = self.arguments(written, paths)?;
                 return match <[Type; 1]>::try_from(types) {
                     Ok([Type::Float(it)]) => Ok(Type::MaybeNan(it)),
                     _ => Err(format!("`{text}` has other arguments")),
@@ -291,7 +280,7 @@ impl<'p> Reader<'p> {
             },
             it => it.to_owned(),
         };
-        let (mut lifetimes, mut arguments) = self.arguments(last, paths)?;
+        let (mut lifetimes, mut arguments) = self.arguments(written, paths)?;
         if [VEC, "alloc::boxed::Box"].contains(&path.as_str()) {
             arguments.push(Type::Named {
                 arguments: Vec::new(),
@@ -312,15 +301,11 @@ impl<'p> Reader<'p> {
 
     fn bound<'t>(
         &mut self,
-        it: &TypeParamBound,
+        it: &Trait,
         paths: &mut impl Iterator<Item = &'t &'t str>,
     ) -> Result<Bound> {
-        let TypeParamBound::Trait(it) = it else {
-            return Err("no rule for such a bound".into());
-        };
-        let last = it.path.segments.last().ok_or("a trait has no name")?;
-        let name = last.ident.to_string();
-        let module = match name.as_str() {
+        let name = it.path.rsplit("::").next().unwrap_or(&it.path);
+        let module = match name {
             "Fn" | "FnMut" | "FnOnce" | "Drop" => "core::ops",
             _ => "core::marker",
         };
@@ -329,9 +314,9 @@ impl<'p> Reader<'p> {
             bindings: Vec::new(),
             path: format!("{module}::{name}"),
         };
-        if let PathArguments::Parenthesized(own) = &last.arguments {
+        if let Some(own) = &it.closure {
             let outer = self.bound.replace(0);
-            let takes = own.inputs.iter().map(|it| self.ty(&it.ty, paths));
+            let takes = own.takes.iter().map(|it| self.ty(it, paths));
             let takes = takes.collect::<Result<Vec<_>>>()?;
             // What it gives has the only one that it takes.
             let given = self.given.take();
@@ -339,9 +324,9 @@ impl<'p> Reader<'p> {
                 self.given = Some("'^0.0".into());
                 self.bound = None;
             }
-            let gives = match &own.output {
-                ReturnType::Default => Type::Unit,
-                ReturnType::Type(_, it) => self.ty(it, paths)?,
+            let gives = match &own.gives {
+                None => Type::Unit,
+                Some(it) => self.ty(it, paths)?,
             };
             (self.bound, self.given) = (outer, given);
             bound.arguments.push(match takes[..] {

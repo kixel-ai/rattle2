@@ -1,0 +1,85 @@
+//! What Rattle's interpreter runs on each line of `mir/cases.txt`. The tests in `generated/aac_bits_spike` compile this same file
+//! as Rust, against the translation, so it has to mean the same in both languages.
+
+use crate::error::Error;
+use crate::adts::parse_adts;
+use crate::config::{Config, Signal, parse_config};
+use crate::huffman::spectral;
+
+fn mixed(hash: u64, value: u64) -> u64 {
+    (hash ^ value).wrapping_mul(0x100000001b3).rotate_left(5)
+}
+
+fn failed(hash: u64, error: Error) -> u64 {
+    mixed(hash, match error {
+        Error::Truncated => 101,
+        Error::Invalid => 102,
+        Error::Unsupported => 103,
+        Error::TooLong => 104,
+        Error::Changed => 105,
+    })
+}
+
+fn signaled(hash: u64, signal: Signal) -> u64 {
+    mixed(hash, match signal {
+        Signal::Absent => 0,
+        Signal::Present => 1,
+        Signal::Possible => 2,
+    })
+}
+
+fn configured(hash: u64, config: Result<Config, Error>) -> u64 {
+    match config {
+        Err(error) => failed(hash, error),
+        Ok(it) => {
+            let mut hash = mixed(mixed(mixed(hash, it.core_rate as u64), it.rate as u64), it.channels as u64);
+            hash = signaled(signaled(hash, it.sbr), it.ps);
+            let layout = it.layout;
+            hash = mixed(mixed(hash, layout.front as u64), layout.side as u64);
+            mixed(mixed(hash, layout.back as u64), layout.lfe as u64)
+        }
+    }
+}
+
+pub fn config_cases(bytes: &[u8]) -> u64 {
+    let first = parse_config(bytes);
+    let mut hash = configured(3, first);
+    // A stream that starts as AAC-LC with two channels at 44.1 kHz, or as this.
+    if let Ok(first) = first && let Ok(other) = parse_config(&[0x12, 0x10]) {
+        for it in [first.accepts(first), other.accepts(first)] {
+            hash = match it {
+                Ok(()) => mixed(hash, 1),
+                Err(error) => failed(hash, error),
+            };
+        }
+    }
+    hash
+}
+
+pub fn adts_cases(bytes: &[u8]) -> u64 {
+    match parse_adts(bytes) {
+        Err(error) => failed(5, error),
+        Ok(it) => {
+            let hash = mixed(mixed(5, it.core_rate as u64), it.channels as u64);
+            let hash = mixed(mixed(hash, it.header_bytes as u64), it.frame_bytes as u64);
+            configured(mixed(hash, it.blocks as u64), it.config())
+        }
+    }
+}
+
+/// The book, how many lines, the first bit, and then the bits.
+pub fn spectral_cases(bytes: &[u8]) -> u64 {
+    if bytes.len() < 3 {
+        return 1;
+    }
+    let mut lines = [0i16; 255];
+    let count = bytes[1] as usize;
+    let mut hash = match spectral(&bytes[3..], bytes[2] as u32, bytes[0], &mut lines[..count]) {
+        Ok(end) => mixed(7, end as u64),
+        Err(error) => failed(7, error),
+    };
+    for it in lines {
+        hash = mixed(hash, it.cast_unsigned() as u64);
+    }
+    hash
+}

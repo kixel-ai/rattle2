@@ -1,5 +1,6 @@
 """What Python may do with the values, borrows and handles of Rust's that no recorded call does, and what it may not:
-`test.py NAME...`, or all of them. A test that waits for good ends after LIMIT seconds with where each thread is."""
+`test.py NAME...`, or all of them. A test, or one round of its threads, that waits for good ends after LIMIT seconds with where each
+thread is."""
 
 import contextlib
 import ctypes
@@ -25,6 +26,11 @@ import waits
 LIMIT = 40
 THREADS = 8
 HAS_GIL = getattr(sys, "_is_gil_enabled", lambda: True)()
+
+
+def watch():
+    """Starts the LIMIT anew. What ran before uses up none of it, so a dump says that this one thing stalled."""
+    faulthandler.dump_traceback_later(LIMIT, exit=True)
 
 
 class Raises:
@@ -468,8 +474,15 @@ def test_drops():
     assert waits.live() == 0
 
 
+def until(ready):
+    """Asks until it is so. Each time, it lets another thread go first, which may be the one that makes it so."""
+    while not ready():
+        time.sleep(0)
+
+
 def together(count, run):
-    """Runs `run(n)` in this many threads, and raises what one of them does."""
+    """Runs `run(n)` in this many threads, and raises what one of them does. Each such round has a LIMIT of its own."""
+    watch()
     failed = []
 
     def guarded(n):
@@ -528,8 +541,7 @@ def test_waits():
             case 3:
                 gate.guest().free()
             case _:
-                while gate.waiting() < 4:
-                    pass
+                until(lambda: gate.waiting() >= 4)
                 gate.open()
 
     together(5, run)
@@ -549,8 +561,7 @@ def test_shares():
         if n < THREADS - 1:
             assert one.left(gate) == 2
             return
-        while gate.waiting() < THREADS - 1:
-            pass
+        until(lambda: gate.waiting() >= THREADS - 1)
         assert one.get_type() == 1 and one.get_items().read().tolist() == [6, 7]
         refuses(HELD, one.next, one.free, own.free, library=waits)
         gate.open()
@@ -595,12 +606,10 @@ def test_not_sync():
         if n == 0:
             assert count.after(gate) == 0
             return
-        while gate.waiting() == 0:
-            pass
+        until(gate.waiting)
         refuses("already borrowed", lambda: count.after(gate), library=waits)
         refused.append(n)
-        while len(refused) < THREADS - 1:
-            pass
+        until(lambda: len(refused) >= THREADS - 1)
         gate.open()
 
     together(THREADS, run)
@@ -712,12 +721,17 @@ def test_imports():
 
 
 if __name__ == "__main__":
-    faulthandler.dump_traceback_later(LIMIT, exit=True)
     tests = {name.removeprefix("test_"): it for name, it in list(globals().items()) if name.startswith("test_")}
+    took = {}
     for name in sys.argv[1:] or tests:
+        watch()
+        start = time.monotonic()
         try:
             tests[name]()
         except Exception:
             print(f"{name} fails", file=sys.stderr)
             raise
-    print(f"Python {sys.version.split()[0]} {'with' if HAS_GIL else 'without'} a GIL passes {len(sys.argv[1:] or tests)} tests")
+        took[name] = time.monotonic() - start
+    slowest = max(took, key=took.get)
+    kind = f"Python {sys.version.split()[0]} {'with' if HAS_GIL else 'without'} a GIL"
+    print(f"{kind} passes {len(took)} tests in {sum(took.values()):.2f} s, of which {slowest} took {took[slowest]:.2f} s")

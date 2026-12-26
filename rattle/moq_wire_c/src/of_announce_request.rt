@@ -17,7 +17,7 @@ pub unsafe fn moq_wire_AnnounceRequest_free(c_self: Option<moq_wire_AnnounceRequ
 {
     let Some(c_self) = c_self else { return };
     let moq_wire_AnnounceRequest { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn moq_wire_AnnounceRequest_debug(c_self: &mut moq_wire_AnnounceRequest_ref, c_status: Option<&mut i32>) -> Option<moq_wire_String>

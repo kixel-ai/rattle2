@@ -17,7 +17,7 @@ pub unsafe fn rattle2_moq_auth_Scope_free(c_self: Option<rattle2_moq_auth_Scope>
 {
     let Some(c_self) = c_self else { return };
     let rattle2_moq_auth_Scope { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn rattle2_moq_auth_Scope_allows(c_self: Option<&rattle2_moq_auth_Scope>, c_claims: Option<&rattle2_moq_auth_Claims>, c_status: Option<&mut i32>) -> bool

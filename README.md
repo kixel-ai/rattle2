@@ -4,11 +4,11 @@ Experiments that take [Rattle](https://github.com/anthropics/rattle)'s proven MI
 
 Rattle proves a program, but only compiles it for x86-64 Linux. Its MIR is small and structured, so [`mir2rs`](mir2rs) translates it to `unsafe` Rust, which `rustc` takes to any platform, and [`snek ffi`](#other-languages-without-rust2) and [rust2](https://github.com/kixel-ai/rust2) to other languages. Around that it writes a safe API, or refuses.
 
-`sum` is proven in Rattle, [translated to Rust](generated/build.rs), and called from Python:
+[`boundary`'s `hash`](rattle/boundary/src/owned.rt) is Rattle, and so is what CPython calls to get to it, with [no Rust between](#python):
 
 ```python
-import spike
-spike.sum_of(spike.Summable.try_from_bytes(spike.Bytes.view(b"rattle").clone()))  # 652
+import boundary
+boundary.hash(boundary.Bytes.view(b"rattle"))  # 9569401199
 ```
 
 **A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). The Rust that we translate it to passes [moq's own tests](#inside-moq) in place of the original. moq's [message codecs](#wire-codecs) and [media parsers](#media-parsers) are ported too: no bytes from a peer make them panic, read out of bounds or run forever. So are [kodecs' H.264, H.265 and RTMP parsers and Opus's range decoder](#kodecs-parsers), and moq's [authorization decisions](#authorization): a token never grants more than its key's scope.
@@ -23,7 +23,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`mirtext`](rattle/mirtext) writes that MIR and what each public item asks of a caller to [one package](#the-package-of-a-crate), [`rattle-ir`](rattle-ir) reads it, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [these inputs](rattle/spike/mir/cases.txt) |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
-| rustc, LLVM, rust2, Node and Python | Trusted. A [test](snek-ffi/python/test.py) calls `sum_of` from Python |
+| rustc, LLVM, rust2, Node and Python | Trusted. A [test](snek-ffi/python/test.py) calls `hash` from Python |
 | [TypeScript and Python](#other-languages) get the same as Rust does from the codecs, the frame cache, the auth decisions and the media parsers | **Tested**, [as below](#other-languages) |
 | [Cryptography that others wrote in Rattle](#cryptography-in-rattle) computes what its definitions say | **Proven** by Rattle, about its MIR and the executables that Rattle itself makes of it, with no axiom. What `mir2rs` makes of it is only tested |
 | Those definitions are what the standards say, and it works with `rustls` | **Tested**, [as below](#what-we-tested). Nothing says how long it takes, or that a secret can't leak that way |
@@ -124,7 +124,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`c_abi`](#a-library-that-c-calls), functions that C calls and that call others in C, never panics, overflows or goes out of bounds, and gives what its contracts say | **Proven** by Rattle, about its MIR, for any C that keeps [six contracts](rattle/c_abi_models/imports.axioms), and if its callers keep each `requires` |
 | `mir2llvm` makes a library of it that C calls as `clang` would, and that shows only the names on a list | **Tested**, [as below](#a-library-that-c-calls), on [each platform](#every-platform) but iPhones and ARM64 Windows |
 | With `--debug`, debuggers and crash reports show the lines of the `.rt` source in it, and the names of parameters | **Tested**, [as below](#lines-for-a-debugger). No proof covers a line |
-| [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR, for a CPython that keeps [four contracts](rattle/cpython_models/imports.axioms) |
+| [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR, for a CPython that keeps [seven contracts](rattle/cpython_models/imports.axioms) |
 | It gives each reference back once, asks for the GIL and handles each failure | Checked by the types of Rattle's compiler, and **tested** in a real CPython, [as below](#cpythons-rules-as-types) |
 | [`ffi_runtime`](#who-may-use-a-handle), rules for values that C has a handle of, gives each value one exclusive user or any number that share it, and refuses a borrow whose value changed, moved or was freed. C, C++ and Go use it | **Proven** by Rattle, about its MIR, for any number of threads, [as below](#who-may-use-a-handle) |
 | A C program gets the right answers of it, and each value is dropped once | **Tested**, [as below](#who-may-use-a-handle) |
@@ -137,7 +137,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`mir2wasmgc`](#straight-to-webassembly-gc), behind `snek js`, translates MIR to WebAssembly that has the engine collect its garbage | **Tested**, [as below](#straight-to-webassembly-gc), against Rattle's interpreter and `mir2rs` |
 
 | [A package for crates.io](#a-proven-crate-on-cratesio) that `snek rs materialize` fills answers as Rattle's interpreter does, and builds without `snek` | **Tested**, [as below](#a-proven-crate-on-cratesio). No proof covers the Rust in it |
-| [`snek ffi`](#other-languages-without-rust2) gives C, C++, [Go](#go) and [Python](#python) the functions of a proven crate, and says which of them [never wait](#leaf-calls) | That C's functions keep the crate's `requires` and add no panic is **proven** by Rattle, about their MIR. All of it is **tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter |
+| [`snek ffi`](#other-languages-without-rust2) gives C, C++, [Go](#go) and [Python](#python) the functions of a proven crate, and says which of them [never wait](#leaf-calls) | That the functions which C and Python call keep the crate's `requires` and add no panic is **proven** by Rattle, about their MIR. All of it is **tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter |
 | [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [46 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
 | Those axioms hold | **Tested**, [as below](#foreign-calls) |
 
@@ -2296,7 +2296,7 @@ A few things differ from moq's code. Nothing reads or writes `bytes::Bytes`: a m
 
 ## Other languages
 
-[`rattle2-moq`](ffi/src/lib.rs) only re-exports what these crates have, and [rust2](https://github.com/kixel-ai/rust2) writes the TypeScript and the Python. C, C++ and Go get [the same crates from `snek ffi`](#a-library-of-several-crates), without that Rust:
+[`rattle2-moq`](ffi/src/lib.rs) only re-exports what these crates have, and [rust2](https://github.com/kixel-ai/rust2) writes the TypeScript. C, C++, Go and Python get [the same crates from `snek ffi`](#a-library-of-several-crates), without that Rust:
 
 - [moq-lite's messages](rattle/moq_wire/src/messages.rt) of `moq_wire`, as plain values. The tests of each language send `GROUP`, `PROBE`, `AUTH_ERROR` and datagrams, and none of the others yet
 - the frame [cache](#slabs) of `slab`
@@ -2311,7 +2311,9 @@ if (answer.ok && answer.value.message.tag === "Datagram") {
 ```
 
 ```python
-rattle2_moq.write(Version.LITE07, Message.Group(Group(subscribe=3, key=70_000, frame_start=0)))
+from rattle2_moq import wire
+group = wire.Group.from_fields(3, 70_000, 0)  # subscribe, key, frame_start
+wire.write(wire.Version.LITE07, wire.Message.new_group(group)).read()  # a memoryview, where the bytes lie
 ```
 
 | Claim | How we know |
@@ -2389,7 +2391,7 @@ It is built with `simd128`, so it needs Chrome 91, Firefox 89 or Safari 16.4. Ea
 
 ## Other languages without rust2
 
-`snek ffi` writes the C, the C++, the [Go](#go), the [Swift](snek-ffi/swift/) or the [Python](#python) of a proven crate from [its package](#the-package-of-a-crate), with no `rustc` and no rust2. **For C, C++, Go and Swift it writes Rattle**, a crate of small functions over the proven one and [its runtime](#who-may-use-a-handle), which Rattle proves too and [LLVM builds](#a-library-that-c-calls). So such a library has no Rust in it. Python's extension is still Rust over [a runtime](snek-std/src/lib.rs) that is only tested, until [its quest](quest/m13/ffi-glue-direct.md). [One library may hold several crates](#a-library-of-several-crates), as `rattle2-moq`'s does for C, C++ and Go. Its Python and TypeScript stay on rust2 until [their quests](quest/m13/README.md).
+`snek ffi` writes the C, the C++, the [Go](#go), the [Swift](snek-ffi/swift/) or the [Python](#python) of a proven crate from [its package](#the-package-of-a-crate), with no `rustc` and no rust2. **What crosses is Rattle too**, a crate of small functions over the proven one and [its runtime](#who-may-use-a-handle), which Rattle proves too and [LLVM builds](#a-library-that-c-calls). So no such library has Rust in it. [One library may hold several crates](#a-library-of-several-crates), as `rattle2-moq`'s does for C, C++, Go and Python. Its TypeScript stays on rust2 until [its quest](quest/m13/README.md).
 
 ```bash
 rattle/snek.sh ffi slab --lang c     # slab.h and snek/std.h in .tmp/ffi/slab, and the functions under them as Rattle in rattle/slab_c
@@ -2427,8 +2429,8 @@ slab_Bytes *copy = slab_Bytes_clone(chunk, &status);
 | A C function calls the crate's only where its `requires` holds, stays in bounds and never overflows. It panics only if the crate may, as `boundary` does. Else it ends the process where C broke a rule that it can see, such as a null handle | **Proven** by Rattle, about the MIR of [each crate that `snek ffi` writes](rattle/slab_c). No contract says what a function gives back |
 | Who may use a value that has a handle, and how long a borrow stands | **Proven** [of the runtime](#who-may-use-a-handle), for any number of threads |
 | No function leaks what it takes, frees it twice or uses it after | **Checked by Rattle's compiler**, by types that are linear. No theorem states it. `unsafe` could get around it, so [a test](snek-ffi/tests/committed.rs) looks for it in all that `snek ffi` writes: no body has any |
-| Each of the 1,474 C functions of `boundary`, `moq_wire`, `slab` and [a small library written by hand](rattle/lent) does what Rattle's interpreter does, through LLVM | **Tested** by [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer in C and in the library: each call that the interpreter recorded. It fails if no test calls a function |
-| Each of the 1,626 C++ functions over them does too, and every value is freed once | **Tested** by the same calls [from C++](snek-ffi/examples/replay/cpp.rs), also with AddressSanitizer |
+| Each of the 1,468 C functions of `boundary`, `moq_wire`, `slab` and [a small library written by hand](rattle/lent) does what Rattle's interpreter does, through LLVM | **Tested** by [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer in C and in the library: each call that the interpreter recorded. It fails if no test calls a function |
+| Each of the 1,620 C++ functions over them does too, and every value is freed once | **Tested** by the same calls [from C++](snek-ffi/examples/replay/cpp.rs), also with AddressSanitizer |
 | A string, a list, a message and bytes go from one call into another with no copy | **Tested** in [C](snek-ffi/replay/handles.c), [C++](snek-ffi/replay/handles.cpp) and [Go](snek-ffi/go/uses_test.go), by counting copies and allocations |
 | A handle that moved, and a borrow whose value was changed, moved or freed since a function lent it, are refused, and not read | **Tested** there too, also from several threads |
 
@@ -2544,7 +2546,6 @@ rattle2_moq_wire_read(version, kind, chunk, &read, &read_error, &status);       
   - two items with one name in one module
   - an export that the crate doesn't have, and a pattern without any
   - a crate with a [stand-in](#stand-ins) or a `#[global_allocator]` of its own
-  - Python, [which isn't there yet](quest/m13/ffi-python-and-kotlin.md) for such a library
 
 | Claim | How we know |
 |---|---|
@@ -2615,12 +2616,13 @@ The first is the median of five rounds. The others are of nine earlier ones on t
 
 ### Python
 
-`--lang python` writes a CPython extension that calls the safe Rust directly, with no C between, and the package around it with its types. One build works on every CPython from 3.11 on, and another, with `--no-default-features --features abi3t`, from 3.15 on also without a GIL.
+`--lang python` writes a CPython extension as Rattle, whose functions CPython calls with no C ABI of ours between, and the package around it with its types. One build works on every CPython from 3.11 on, and another, by `--python abi3t`, from 3.15 on also without a GIL. **Not on Windows yet:** `snek c` refuses that, as it can't say there which file has CPython's functions.
 
 ```bash
-rattle/snek.sh ffi slab --lang python --out FOLDER
-PYO3_NO_PYTHON=1 cargo build --release --manifest-path FOLDER/python/Cargo.toml
-cp FOLDER/python/target/release/libslab_native.so FOLDER/python/slab/_native.abi3.so # .dylib on a Mac
+rattle/snek.sh ffi slab --lang python             # the package and the Rattle extension
+just mir slab_py                                   # prove it. Git has the result, so no later step needs Rattle
+rattle/snek.sh c slab_py --python abi3 --out LIBRARY
+cp LIBRARY/libslab_py.so .tmp/ffi/slab/python/slab/_native.abi3.so # .dylib on a Mac
 ```
 
 ```python
@@ -2634,11 +2636,16 @@ cache.push(group, slab.Bytes.view(b"next"))  # ends the borrow: each later use o
 
 | Claim | How we know |
 |---|---|
-| The crate's MIR has what [its section](#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle, and nothing after that is |
-| Each function of `moq_wire`, `slab` and `boundary` does what Rattle's interpreter does, but for the [eight of `boundary`](snek-ffi/replay/by_language.rs) that Python refuses | **Tested** by [`snek-ffi/python/test.sh`](snek-ffi/python/test.sh) on CPython 3.15: each recorded call, by position and by name, and 1,590 other inputs. CPython 3.11 and 3.15 without a GIL make only `boundary`'s, by position. AddressSanitizer checks the Rust and finds what leaks. It fails if nothing calls a function |
+| The crate's MIR has what [its section](#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle |
+| A function that CPython calls uses the crate's only where its `requires` holds, stays in bounds and never overflows. It panics only if the crate may, as `boundary` does | **Proven** by Rattle, about the MIR of [each crate that `snek ffi` writes](rattle/slab_py), if [these 66 contracts](rattle/slab_py/imports.axioms) hold. No contract says what a function gives back |
+| Who may use a value, and how long a borrow stands | **Proven** [of the runtime](#who-may-use-a-handle), for any number of threads |
+| A `Reader` or `Slip` keeps its lender in use across shared calls, moves and clones | **Proven** in [the glue's MIR](rattle/cpython_glue/src/kept.rt), under the same foreign contracts. Each instance owns a reading. Its shared-call count equals the number of outstanding linear pieces of its own lifetime. A call ends its reading before returning its piece. A move or exclusive call requires a zero count. A clone acquires its own reading. |
+| CPython keeps those 66: 40 are of functions of its stable ABI, and 26 of small ones that [`mir2llvm` writes](mir2llvm/src/python.rs) for what a macro or a table of CPython's has | Assumed, from its documentation. [Calls of each shape](rattle/cpython_cases) are **tested**, and `clang` compares each signature with `Python.h` |
+| No reference to an object is lost or given back twice | **Checked by Rattle's compiler**, as [such a reference is linear](#cpythons-rules-as-types). No theorem states it. No function that `snek ffi` writes has an `unsafe`, which [a test](snek-ffi/tests/committed.rs) looks for |
+| Each function of `moq_wire`, `slab`, `boundary` and [`rattle2-moq`](#a-library-of-several-crates) does what Rattle's interpreter does, but for the [eight of `boundary`](rattle/boundary/snek.toml) that Python refuses | **Tested** by [`snek-ffi/python/test.sh`](snek-ffi/python/test.sh) on CPython 3.15: each recorded call, by position and by name. CPython 3.11 and 3.15 without a GIL make only `boundary`'s, by position. AddressSanitizer checks the extension, and finds what leaks but on 3.11, which leaks by itself. It fails if nothing calls a function |
 | A string, a list, a message and bytes go from one call into another with no copy, and no call allocates without saying so | **Tested** [there](snek-ffi/python/test.py), by [counting](snek-ffi/python/allocations.c) each allocation |
 | Threads may use one value, free it and read what it lent, all at once, and load the extension at once | **Tested** there too, with eight threads. That each use of a class's data names the class that has it, as CPython asks where there is no GIL, is only by reading |
-| A call or a drop that waits for another thread lets that one have the GIL, and a value that isn't `Sync` has one user at a time | **Tested** with [a library written by hand](snek-ffi/waits/src/lib.rs), as no proven crate has either yet |
+| A call or a drop that waits for another thread lets that one have the GIL, and a value that isn't `Sync` has one user at a time | **Tested** with [a crate for it](rattle/waits/src/gate.rt), as no other proven crate has either yet |
 | The types fit | **Tested**: `mypy --strict` checks each recorded call, and `stubtest` the names |
 
 - **Every type is Rust's.** A `T` owns a value, and a `TRef` is a borrow of one. A function that takes a `T` moves the value out and leaves an empty `T`, and one that takes a `TRef` takes a `T` too. A `TRef` keeps the value that lent it.
@@ -2648,26 +2655,28 @@ cache.push(group, slab.Bytes.view(b"next"))  # ends the borrow: each later use o
 - **A `Result` raises** an exception of its error's class, whose `error` has the value. A call that breaks a rule of Rust's borrows raises `BorrowError` and does nothing.
 - **`==`, `hash()` and `repr()`** are Rust's, without a conversion, [where they are there](#other-languages-without-rust2). `==` raises `TypeError` for any other type.
 - **Losing the last reference drops a value**, and so does `free`, which raises `BorrowError` while something borrows it.
-- **It refuses, by name:** what [every language does](#other-languages-without-rust2), callbacks, a `&mut` of a plain value, a tuple of more than four, and an `Option` or a `Result` in another that Python couldn't tell apart.
+- **A library of several crates** is one package with a module for each, as `rattle2_moq.wire`, which has the names of its own crate. What they share, such as `Bytes` and `BorrowError`, is one type.
+- **`BorrowError` doesn't say who** has the value, only how to end that.
+- **It refuses, by name:** what [every language does](#other-languages-without-rust2), callbacks, a `&mut` of a plain value, a tuple of more than four, and an `Option` or a `Result` in another that Python couldn't tell apart. A value that keeps a borrow has to keep one slice of numbers, and a call may only return it by itself, not in an `Option`, a `Result` or a tuple. If its fields are private, its crate needs a `from_parts` and an `into_parts`, named by `parts` in its `snek.toml`.
 
-**A call costs less than before if it passes on what another gave, and more if its arguments start as Python's own values**, as each of those takes a call. `just snek-ffi-python-measure` makes the same calls through both, in turn and in one process. Each starts from Python's `bytes`, `str` and `int` and looks at all that it gets. Before is the `snek ffi` that converted in every call:
+**A call takes 1.2 to 1.5 times as long as when this extension was Rust**, and copies as much. `just snek-ffi-python-measure` makes the same calls through this and through rust2's Python, in turn and in one process. Each starts from Python's `bytes`, `str` and `int` and looks at all that it gets:
 
-| With a payload of 1,200 bytes | Copies of it | Before | By rust2 | `snek ffi` | Before | rust2 | `snek ffi` without a GIL |
+| With a payload of 1,200 bytes | Copies of it | By rust2 | `snek ffi` | In Rust | rust2 | `snek ffi` without a GIL | In Rust |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Read a `GROUP` | | | | 230 ns | 271 ns | 255 ns | 274 ns |
-| Write one | | | | 293 ns | 382 ns | 457 ns | 337 ns |
-| Read one, and write it | | | | 384 ns | 361 ns | 519 ns | 446 ns |
-| Read a datagram | 1 | 1 | 1 | 399 ns | 361 ns | 364 ns | 439 ns |
-| Write a datagram | 2 | 2 | 2 | 466 ns | 454 ns | 551 ns | 513 ns |
-| Read one, and write it again | 2 | 3 | 3 | 452 ns | 631 ns | 737 ns | 485 ns |
-| Put a frame in the cache | 1 | 1 | 1 | 223 ns | 171 ns | 190 ns | 284 ns |
-| Get one | 0 | 0 | 1 | 124 ns | 100 ns | 151 ns | 158 ns |
-| Find the sample of a fragment | 0 | 0 | 0 | 343 ns | 338 ns | 615 ns | 375 ns |
-| Find an Annex B unit | 0 | 0 | 0 | 258 ns | 237 ns | 497 ns | 297 ns |
-| Rescale a timestamp | | | | 60 ns | 59 ns | 317 ns | 82 ns |
-| Authorize a path | | | | 524 ns | 382 ns | 534 ns | 569 ns |
+| Read a `GROUP` | | | 526 ns | 394 ns | 430 ns | 670 ns | 451 ns |
+| Write one | | | 677 ns | 519 ns | 576 ns | 817 ns | 583 ns |
+| Read one, and write it | | | 908 ns | 630 ns | 756 ns | 1,075 ns | 794 ns |
+| Read a datagram | 1 | 1 | 969 ns | 668 ns | 623 ns | 1,121 ns | 788 ns |
+| Write a datagram | 2 | 2 | 1,161 ns | 805 ns | 734 ns | 1,327 ns | 902 ns |
+| Read one, and write it again | 2 | 3 | 1,018 ns | 734 ns | 1,170 ns | 1,106 ns | 861 ns |
+| Put a frame in the cache | 1 | 1 | 466 ns | 388 ns | 369 ns | 572 ns | 462 ns |
+| Get one | 0 | 1 | 299 ns | 220 ns | 260 ns | 388 ns | 308 ns |
+| Find the sample of a fragment | 0 | 0 | 726 ns | 582 ns | 876 ns | 860 ns | 626 ns |
+| Find an Annex B unit | 0 | 0 | 605 ns | 499 ns | 661 ns | 759 ns | 506 ns |
+| Rescale a timestamp | | | 129 ns | 111 ns | 507 ns | 202 ns | 147 ns |
+| Authorize a path | | | 1,399 ns | 908 ns | 915 ns | 1,566 ns | 976 ns |
 
-These are medians of nine rounds of CPU time on a shared Core Ultra 7 270K, with CPython 3.15 and fat LTO for all.
+These are medians of nine rounds of CPU time on a shared and busy host, with CPython 3.15, so only compare them with each other. These measurements predate [the fast path for shared calls](#who-may-use-a-handle).
 
 ### Leaf calls
 
@@ -2680,7 +2689,7 @@ Python's GIL or a garbage collector may wait for a call that never waits itself.
 
 [`rattle-lower`](rattle-lower/src/mono/effects.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind. A function that calls itself again loses only `no_block`, unless it reaches foreign code too.
 
-**These facts are about the crate's code, and not about the glue around it.** C's allocates a handle for each value with memory that a call returns, and takes the locks of the allocator, of its own pools and of each handle that it uses. No thread runs any code of the crate's while it holds one of those, but a getter that lends a field reads that under the handle's lock. A call or a release that ends the last use of a value whose handle C freed meanwhile drops that value too, whatever these facts say, which Go rules out as its `Free` waits for each use. A check of a borrow fails instead of waiting for whoever has the value. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue. [Python's](snek-python/src/lib.rs) allocates and frees while it has the GIL, and lets go of it to drop a value whose type, or that of a part, hides its fields or borrows, as only such a drop may run code of the crate's.
+**These facts are about the crate's code, and not about the glue around it.** C's allocates a handle for each value with memory that a call returns, and takes the locks of the allocator, of its own pools and of each handle that it uses. No thread runs any code of the crate's while it holds one of those, but a getter that lends a field reads that under the handle's lock. A call or a release that ends the last use of a value whose handle C freed meanwhile drops that value too, whatever these facts say, which Go rules out as its `Free` waits for each use. A check of a borrow fails instead of waiting for whoever has the value. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue. [Python's](rattle/cpython_glue/src/lib.rt) allocates and frees while it has the GIL, and lets go of it to drop a value whose type, or that of a part, hides its fields or borrows, as only such a drop may run code of the crate's.
 
 This is **tested**, and not proven. [Its tests](rattle-lower/src/mono/effects/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. 20 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
 
@@ -4400,7 +4409,7 @@ That is a library at `-O3` after stripping, and **all of it is tables for a way 
 
 ### CPython's rules as types
 
-**An import never takes or gives a bare address where the other side has a rule about it.** [`cpython_raw`](rattle/cpython_raw/src/lib.rt) shows that for four functions of CPython's stable ABI. `mir2llvm` calls CPython's own, with no C of ours in between.
+**An import never takes or gives a bare address where the other side has a rule about it.** [`cpython_raw`](rattle/cpython_raw/src/lib.rt) has 41 functions of CPython's stable ABI so, for [each extension](#python). `mir2llvm` calls CPython's own, with no C of ours in between. This section is about [`cpython_bytes`](rattle/cpython_bytes/src/lib.rt), a small one by hand, which needs seven of them.
 
 ```rust
 /// `PyObject *PyBytes_FromStringAndSize(const char *, Py_ssize_t)`: a new object with a copy of these bytes. Null is the `Err`.
@@ -4421,16 +4430,16 @@ pub safe fn PyBytes_FromStringAndSize(python: Python<'_>, bytes: &[u8]) -> Resul
 ```toml
 # rattle/cpython_models/snek.toml
 [c]
-opaque = ["cpython_raw::Object"]
-host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "Py_DecRef"]
+opaque = ["cpython_raw::ModuleDef", "cpython_raw::Object", "cpython_raw::ThreadState"]
+host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "PyEval_RestoreThread", "PyEval_SaveThread", "PyModuleDef_Init", "Py_DecRef"]
 ```
 
-`host` has the names that only the process has which loads the library. Any other that is missing is an error, and so is one on the list that nothing calls.
+`host` has the names that only the process has which loads the library. Any other that is missing is an error, and so is one on the list that nothing calls. For an extension (`snek c --python`), `host` has to have just the names in `[c.imports]`, and a test sees that each is called.
 
 | | How we know |
 |---|---|
 | `cpython_bytes` keeps its contracts, such as that a new object has the right length and `is_kept` is true, as long as CPython keeps its own | **Proven** by Rattle, about its MIR |
-| CPython keeps [those four](rattle/cpython_models/imports.axioms) | Assumed, from its documentation |
+| CPython keeps [those seven](rattle/cpython_models/imports.axioms) | Assumed, from its documentation |
 | `mir2llvm` calls each as CPython's `Python.h` declares it | **Tested**, by what `clang` makes of that header |
 | The library works in CPython 3.14 | **Tested** on x86-64 Linux, ARM64 Linux and ARM64 macOS, at `-O0` with AddressSanitizer and at `-O3`: it answers as Rattle's interpreter does, raises CPython's own `TypeError`, and after 1,000 calls no reference and no object is left or lost. The test sees `Py_IncRef` in the place of `Py_DecRef` |
 
@@ -4438,14 +4447,15 @@ host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "Py_DecRef"]
 
 - **No proof is about CPython's object.** To Rattle, an `Object` is a list of bytes or none, which the models make on Rattle's heap. The contracts speak of that, and the real one is assumed to act alike. `opaque` makes this safe: `mir2llvm` has no layout for the type, so it refuses code that reads, copies, measures or drops one, and only its address goes through.
 - **The GIL is no ghost.** A ghost parameter in Rattle has no lifetime, and may be used again on another thread. So the token is a value without bytes, for which C passes nothing. Whoever calls an export promises to hold the GIL, as `ctypes.PyDLL` does.
-- **`unsafe` can forge** a token, an exception or a reference, and nothing notices. We found no way to have Rattle forbid it. `cpython_bytes` has none, which `just ci` checks, and generated glue has to be the same.
+- **The token is a copy.** [`detached`](rattle/cpython/src/lib.rt) saves the thread state, runs a `Send` closure, then restores it. The compiler refuses a closure that captures the token. The wrapper is trusted to call the unsafe `PyEval_SaveThread` only while attached.
+- **The models have helpers that could forge a token, an exception or a reference.** `mir2llvm` refuses them because they need an opaque layout or call `only_in_models`, which has no C import. `just ci` also checks that `cpython_bytes` has no `unsafe` of its own.
 - **Nothing says that no exception is set** when a function is called. A `Raised` has to be used up at some point, and another call may come first.
 - **Contents hold only where nobody can change them**, as in `bytes`. A callee may let go of the GIL or run Python code, so a clause about a list would be false. A borrowed reference out of a list has no owner that keeps it, so take a function that gives a strong one, as `PyList_GetItemRef`.
 - **Nothing says that a call ends**, as the last `Py_DecRef` of an object may run Python code.
 
 ### Who may use a handle
 
-[`ffi_runtime`](rattle/ffi_runtime) is the runtime of what [`snek ffi`](#other-languages-without-rust2) writes for C, C++ and Go: who may use a value that C has a handle of, how long a borrow of it stands, and when it is dropped. [`ffi_cases`](rattle/ffi_cases) is a small library over it by hand, which [a C program](rattle/ffi_cases/test.c) uses, with the claims about it. Python still has [`snek-std`](snek-std), which has the same rules in Rust.
+[`ffi_runtime`](rattle/ffi_runtime) is the runtime of what [`snek ffi`](#other-languages-without-rust2) writes: who may use a value that C or Python has a handle of, how long a borrow of it stands, and when it is dropped. [`ffi_cases`](rattle/ffi_cases) is a small library over it by hand, which [a C program](rattle/ffi_cases/test.c) uses, with the claims about it. Python's functions are over the same runtime.
 
 ```toml
 # rattle/ffi_cases/snek.toml
@@ -5481,9 +5491,9 @@ mir_url = "https://mir.moq.dev" # public MIR, line maps and stdlib
 - **Public downloads** use `curl` over HTTPS from `mir_url`. `snek fetch`, `snek toolchain` and `snek upload --check` need no GitHub login. Each MIR and line map is named by its SHA-256 before compression. The stdlib pin hashes the compressed archive.
 - **Publishing** checks public availability at `mir_url` with HEAD and creates missing keys in Cloudflare R2 using curl's `--aws-sigv4`. Set `SNEK_R2_ENDPOINT` to the HTTPS S3 endpoint, `SNEK_R2_BUCKET` to the bucket behind the public URL, and supply `SNEK_R2_ACCESS_KEY_ID` and `SNEK_R2_SECRET_ACCESS_KEY` only for writing.
 - **The pinned Rattle** is the one of this `snek`, as `mirtext` compiles with no other. `snek toolchain` gets `stdlib-<sha256>.tar.zst` from `mir_url` and checks each hash. A `[rattle]` in that file takes its place. Either way it is in each `sources.sha256`, so with a `snek` of another pin the MIR that Git has is of other sources, and `prove --check` and `fetch` say so.
-- **`record`** comes with `snek`, for each crate that has it in its `deps`. So do `ffi_runtime` and the `ffi_free`, `ffi_parked` and `history` around it for the C functions of `snek ffi`, and `snek-std` and `snek-python` for Python, which go to `.tmp/snek/runtime`. A repository's own goes first, and so does an `[external.record]`. A crate that you pin by `[external]` and whose repository has no `record` shares yours, or else the one of `snek`. If its repository has one, and yours use that of `snek`, `snek` says what to pin. Those of `snek` for C refuse one of the others that isn't.
+- **`record`** comes with `snek`, for each crate that has it in its `deps`. So do `ffi_runtime` and the `ffi_free`, `ffi_parked` and `history` around it for `snek ffi`, with `cpython`, `cpython_glue`, `cpython_raw` and `cpython_values` for Python, which go to `.tmp/snek/runtime`. A repository's own goes first, and so does an `[external.record]`. A crate that you pin by `[external]` and whose repository has no `record` shares yours, or else the one of `snek`. If its repository has one, and yours use that of `snek`, `snek` says what to pin. Those of `snek` for `snek ffi` refuse one of the others that isn't.
 - **`snek ffi CRATE --lang c`** writes the C functions as Rattle to `rattle/CRATE_c`, as here. `snek prove --write CRATE_c` proves them, with the runtime, and `snek c CRATE_c` makes the library. That needs LLVM's `clang`, `opt` and their like on `PATH`, which no `snek` brings: `nix develop github:kixel-ai/rattle2#llvm` has them.
-- **`snek ffi CRATE --lang python`** also writes the Cargo package with the crate's Rust where no `generated/CRATE` has it, as here. `cargo build` in `.tmp/ffi/CRATE/python` makes the extension.
+- **`snek ffi CRATE --lang python`** writes the extension as Rattle to `rattle/CRATE_py` and `rattle/CRATE_pyraw`, and the package to `.tmp/ffi/CRATE/python`. `snek prove --write CRATE_py` proves it, and `snek c CRATE_py --python abi3` makes the extension.
 - **`mir/cases.txt`** has the inputs that the interpreter runs, with a line `FUNCTION INPUT` for each. `snek record` picks them only in this repository, so write them by hand: `snek prove --write` adds the answers.
 - **Git should ignore `.tmp/`**, where `snek` writes.
 - **`rattle/** -text` in `.gitattributes`** keeps Git for Windows from changing line endings, as `snek` hashes the files as they are. Without it, `fetch` there takes all MIR for that of other sources.

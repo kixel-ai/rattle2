@@ -85,6 +85,23 @@ fn types_that_differ() {
     refuses("_0 = call t::f(_0)", "a call of t::f has other arguments");
 }
 
+#[test]
+fn refuses_a_tag_of_16_bytes() {
+    let mir =
+        "fn t::f(_0: t0) -> u32 { term t0 = t::Tag128 let _1: u32 _1 = variant_of _0 return _1 }
+        type t::Tag128 { variant() variant() discriminants [5, 9] tag u128 }";
+    let request = Request {
+        exports: &["t::f".to_string()],
+        ..Request::default()
+    };
+    let error = kit::translate(mir, &request, &Options::default())
+        .expect_err("16-byte enum tags are unsupported");
+    assert!(
+        error.contains("the type t::Tag128 has a tag of 16 bytes"),
+        "{error}"
+    );
+}
+
 /// Each kind of fact is in the module only if it is on, and never where a rule says that it doesn't hold.
 #[test]
 fn facts_are_off_unless_asked_for() {

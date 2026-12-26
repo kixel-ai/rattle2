@@ -596,3 +596,53 @@ fn bodies_alone_are_those_of_a_proof() {
     }
     assert_eq!(alone.aims()[0].claim, Claim::Unproved);
 }
+
+#[test]
+fn only_the_program_proves_with_its_program_deps() {
+    let root = toml::from_str(include_str!("../../../snek.toml")).unwrap();
+    let entries = [
+        ("record", ""),
+        ("dual", "program-deps = ['record']"),
+        ("consumer", "deps = ['dual']"),
+    ];
+    let entries = entries.map(|(name, text)| (name.to_owned(), toml::from_str(text).unwrap()));
+    let manifest = manifest::Manifest::new(root, entries.into()).unwrap();
+    let mut dual = library("dual");
+    dual.files.insert("src/main.rt".into(), file("main"));
+    dual.of_program.insert("src/main.rt".into());
+    for (root, mode, has_record) in [
+        ("dual", PROVE, true),
+        ("dual", Mode::Tests, false),
+        ("consumer", PROVE, false),
+    ] {
+        let folders = match mode {
+            Mode::Tests => manifest.library_chain(root),
+            _ => manifest.chain(root),
+        }
+        .unwrap();
+        let crates: Vec<_> = folders
+            .iter()
+            .map(|name| match name.as_str() {
+                "dual" => dual.clone(),
+                "consumer" => program(name),
+                _ => library(name),
+            })
+            .collect();
+        let plan = plan(&crates, &mode);
+        for kind in [Kind::Contracts, Kind::Theorem, Kind::Verdict] {
+            let steps = plan
+                .steps()
+                .map(|(_, step)| step)
+                .filter(|it| it.kind == kind);
+            let mut paths = steps
+                .flat_map(|it| it.inputs.keys().chain(&it.outputs))
+                .peekable();
+            assert!(paths.peek().is_some(), "{root} {mode:?} {kind:?}");
+            assert_eq!(
+                paths.any(|path| path.starts_with("/proofs/record.")),
+                has_record,
+                "{root} {mode:?} {kind:?}"
+            );
+        }
+    }
+}

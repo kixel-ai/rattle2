@@ -305,8 +305,9 @@ sed -i 1d "$double"
 # The same files again take that pass and say what it said, until something asks for more, another file is there, or the MIR is gone.
 checked='nothing changed since this host checked all of this'
 again() { "$snek" prove --check "$@" >"$work/log" 2>&1 || fail "--check $* again"; }
+taken() { if [ -n "${SNEK_RUNNER:-}" ]; then silent "$checked"; else says "$checked"; fi; }
 again
-says "$checked"
+taken
 says 'rattle/test_shipped: proven'
 again --recheck
 silent "$checked"
@@ -318,13 +319,13 @@ again --no-cache
 silent "$checked"
 says ', 0 reused'
 again
-says "$checked"
+taken
 rm "$package"
 again
 silent "$checked"
 cmp "$package" "$work/package" || fail "--check left no package"
 again
-says "$checked"
+taken
 echo 'fn wrong() -> u8 ensures { result ≡ 1 } { 0 }' >rattle/test_double/src/wrong.rt
 echo 'mod wrong;' >>"$double"
 if "$snek" prove --check >"$work/log" 2>&1; then fail "--check took the pass of other files"; fi
@@ -332,7 +333,7 @@ silent "$checked"
 rm rattle/test_double/src/wrong.rt
 sed -i '$d' "$double"
 again
-says "$checked"
+taken
 # Of a program that shows nothing, the package is only compared by its hash.
 sed -i '/^shown/d' rattle/test_shipped/snek.toml
 "$snek" prove --write >"$work/log" 2>&1 || fail "--write of what shows nothing"
@@ -349,7 +350,7 @@ cp "$work/snek.toml" rattle/test_shipped/snek.toml
 rm -r "$beside" && cp -r "$work/beside" "$beside"
 cp "$work/lines" "$lines"
 again
-says "$checked"
+taken
 
 # What a step makes decides what runs above it, and not what was edited.
 sed -i '1i // A comment.' "$double"

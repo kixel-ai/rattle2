@@ -1,0 +1,13 @@
+//! Each function here is an axiom of this program. See `snek_runner.verdict.axioms`, and `process.c` for their other half.
+#![dialect(Rattle)]
+
+unsafe extern "C" {
+    /// Starts a program with these words, each of which ends with a NUL, and with these descriptors for its output, its errors and the
+    /// pipe of the cores. Returns the process or a negative `errno`.
+    #[link_name = "snek_runner_spawn"]
+    pub safe fn spawn(words: &[u8], output: i32, errors: i32, cores: i32) -> i32;
+
+    /// Waits until that process ends. Returns its status, or 256 and the signal that ended it, or a negative `errno`.
+    #[link_name = "snek_runner_wait"]
+    pub safe fn wait(process: i32) -> i32;
+}

@@ -2,8 +2,8 @@
 
 use super::attempt::{Tester, tail};
 use super::process::{Environment, Processes, command};
+use crate::unix::Signal;
 use anyhow::{Context, Result, ensure};
-use rustix::process::Signal;
 use snek::testing::targets::{INTERPRETED, Target};
 use snek::testing::verdict::{Ended, of_report};
 use std::collections::BTreeSet;

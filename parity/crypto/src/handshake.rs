@@ -1,7 +1,7 @@
 //! TLS between rattle-cat's engines, in the proven program, and `rustls` with either library, in both directions.
 
 use crate::{
-    driver::{Driver, hex, unhex},
+    driver::{Driver, decode_hex, hex, unhex},
     libraries::{ALL, Library},
 };
 use rustls::{
@@ -25,10 +25,9 @@ const SEED: &str = "4b393e2736ad924f4100c2046911e9afed1af38a724090b01acec2f1a55c
 
 /// The leaf's key, as RFC 9881's PKCS #8 for a seed.
 pub fn key() -> Vec<u8> {
-    hex::decode(format!(
+    decode_hex(&format!(
         "3034020100300b060960864801650304031204228020{SEED}"
     ))
-    .expect("it is hex")
 }
 
 #[derive(Debug)]

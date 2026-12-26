@@ -10,6 +10,30 @@ use std::path::Path;
 
 const SLAB: &str = "../rattle/slab";
 
+/// Encode a zstd frame made only of RFC 8878 §3.1.1 raw blocks. The test data is intentionally not compressed, so these tests do not
+/// need zstd's C build just to create their fixture.
+fn raw_zstd(bytes: &[u8]) -> Vec<u8> {
+    const BLOCK: usize = 128 * 1024;
+    let size = u32::try_from(bytes.len()).expect("the package fits a zstd frame");
+    let mut frame = Vec::with_capacity(9 + bytes.len() + bytes.len() / BLOCK * 3 + 3);
+    frame.extend_from_slice(&[0x28, 0xb5, 0x2f, 0xfd]);
+    // FCS flag 2 (four-byte content size), single-segment, no checksum or dictionary.
+    frame.push(0xa0);
+    frame.extend_from_slice(&size.to_le_bytes());
+    if bytes.is_empty() {
+        frame.extend_from_slice(&1u32.to_le_bytes()[..3]);
+        return frame;
+    }
+    for (index, chunk) in bytes.chunks(BLOCK).enumerate() {
+        let last = index + 1 == bytes.len().div_ceil(BLOCK);
+        let header =
+            (u32::try_from(chunk.len()).expect("the raw block fits") << 3) | u32::from(last);
+        frame.extend_from_slice(&header.to_le_bytes()[..3]);
+        frame.extend_from_slice(chunk);
+    }
+    frame
+}
+
 #[test]
 fn a_proven_crate() {
     let folder = Path::new(SLAB);
@@ -54,14 +78,14 @@ fn another_package_than_the_proofs() {
     };
     let json = proof::json(Path::new(SLAB)).expect("its package");
     let hash = proof::hash_of(&json);
-    let packed = zstd::encode_all(&json[..], 1).expect("it fits");
+    let packed = raw_zstd(&json);
 
     commit(&hash);
     refused(&format!("this host lacks the package {hash}"));
     keep(&hash, &packed);
     assert_eq!(proof::json_from(folder, folder).as_ref(), Ok(&json));
     // Bytes of another package, a part of it, and no compressed file.
-    let other = zstd::encode_all(&b"{}"[..], 1).expect("it fits");
+    let other = raw_zstd(b"{}");
     for damaged in [&other[..], &packed[..packed.len() / 2], &json, b""] {
         keep(&hash, damaged);
         refused("is damaged");

@@ -1,0 +1,16 @@
+this verdict is conditional: the program's MIR keeps `main`'s contract if these axioms hold
+
+axiom snek_runner::foreign::spawn, of the symbol `snek_runner_spawn`
+    // Why: it only reads the words, within their length, frees its copy of their addresses, and keeps no state. `posix_spawnp` returns an errno instead of ending this process. `process_test.c` tries it.
+    // Its type is `fn(core::slice::RefSlice<'0, u8>, i32, i32, i32) -> i32`.
+    #[link_name = "snek_runner_spawn"]
+    pub safe fn spawn(words: &[u8], output: i32, errors: i32, cores: i32) -> i32;
+
+axiom snek_runner::foreign::wait, of the symbol `snek_runner_wait`
+    // Why: it takes no memory of ours, and refuses what is no child of this process. It may wait forever, which its contract allows. `process_test.c` tries it.
+    // Its type is `fn(i32) -> i32`.
+    #[link_name = "snek_runner_wait"]
+    pub safe fn wait(process: i32) -> i32;
+
+Each also says that what it gives is valid at its type, and that it doesn't exit unless it is unconfined.
+No theorem covers the executable. It also trusts the backend, the link, libc and all other code in the image.

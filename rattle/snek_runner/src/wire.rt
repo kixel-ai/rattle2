@@ -1,0 +1,146 @@
+//! What `snek` and this say to each other: numbers of 32 bits, the lowest byte first, and texts and lists after how long they are.
+
+use snek_key::request::{Digest, Entry};
+use std::io::{self, Read, Write};
+
+/// What is left of a message. Each read fails at its end.
+pub struct Reader {
+    bytes: Vec<u8>,
+    at: usize,
+}
+
+impl Reader {
+    pub fn new(bytes: Vec<u8>) -> Reader {
+        Reader { bytes, at: 0 }
+    }
+
+    fn take(&mut self, count: usize) -> Result<&[u8], String> {
+        if count > self.bytes.len() - self.at {
+            return Err(String::from("snek's message ends too early"));
+        }
+        let start = self.at;
+        self.at += count;
+        Ok(&self.bytes[start..start + count])
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.at == self.bytes.len()
+    }
+
+    pub fn byte(&mut self) -> Result<u8, String> {
+        Ok(self.take(1)?[0])
+    }
+
+    pub fn flag(&mut self) -> Result<bool, String> {
+        match self.byte()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            it => Err(format!("{it} is no flag")),
+        }
+    }
+
+    pub fn number(&mut self) -> Result<usize, String> {
+        let it = self.take(4)?;
+        Ok(u32::from_le_bytes([it[0], it[1], it[2], it[3]]) as usize)
+    }
+
+    pub fn bytes(&mut self) -> Result<Vec<u8>, String> {
+        let count = self.number()?;
+        Ok(self.take(count)?.to_vec())
+    }
+
+    pub fn text(&mut self) -> Result<String, String> {
+        String::from_utf8(self.bytes()?).map_err(|_| String::from("a text isn't UTF-8"))
+    }
+
+    pub fn digest(&mut self) -> Result<Digest, String> {
+        let mut digest = [0; 32];
+        digest.copy_from_slice(self.take(32)?);
+        Ok(digest)
+    }
+
+    pub fn list<T>(&mut self, mut one: impl FnMut(&mut Reader) -> Result<T, String>) -> Result<Vec<T>, String> {
+        let count = self.number()?;
+        let mut list = Vec::new();
+        for _ in 0..count {
+            list.push(one(self)?);
+        }
+        Ok(list)
+    }
+
+    pub fn maybe<T>(&mut self, mut one: impl FnMut(&mut Reader) -> Result<T, String>) -> Result<Option<T>, String> {
+        Ok(if self.flag()? { Some(one(self)?) } else { None })
+    }
+
+    pub fn words(&mut self) -> Result<Vec<Vec<u8>>, String> {
+        self.list(|it| it.bytes())
+    }
+}
+
+/// A message on its way.
+pub struct Writer {
+    pub bytes: Vec<u8>,
+}
+
+impl Writer {
+    pub fn new(tag: u8) -> Writer {
+        Writer { bytes: vec![tag] }
+    }
+
+    pub fn flag(&mut self, it: bool) {
+        self.bytes.push(it as u8);
+    }
+
+    pub fn number(&mut self, it: usize) {
+        // Nothing here comes near 4 GB, and a cut number would only make `snek` refuse the message.
+        self.bytes.extend_from_slice(&(it as u32).to_le_bytes());
+    }
+
+    pub fn text(&mut self, it: &[u8]) {
+        self.number(it.len());
+        self.bytes.extend_from_slice(it);
+    }
+
+    pub fn digest(&mut self, it: &Digest) {
+        self.bytes.extend_from_slice(it);
+    }
+
+    pub fn words(&mut self, them: &[Vec<u8>]) {
+        self.number(them.len());
+        for it in them {
+            self.text(it);
+        }
+    }
+
+    pub fn numbers(&mut self, them: &[usize]) {
+        self.number(them.len());
+        for it in them {
+            self.number(*it);
+        }
+    }
+
+    pub fn entries(&mut self, them: &[Entry]) {
+        self.number(them.len());
+        for it in them {
+            self.text(&it.path);
+            self.digest(&it.digest);
+        }
+    }
+
+    /// Sends it, after how long it is.
+    pub fn send(self) -> Result<(), String> {
+        let mut whole = (self.bytes.len() as u32).to_le_bytes().to_vec();
+        whole.extend_from_slice(&self.bytes);
+        let mut out = io::stdout().lock();
+        out.write_all(&whole).and_then(|()| out.flush()).map_err(|it| format!("can't write to snek: {it}"))
+    }
+}
+
+/// The next message of `snek`, or an error once that is gone.
+pub fn receive(from: &mut impl Read) -> Result<Reader, String> {
+    let mut size = [0; 4];
+    from.read_exact(&mut size).map_err(|it| format!("snek is gone: {it}"))?;
+    let mut bytes = vec![0; u32::from_le_bytes(size) as usize];
+    from.read_exact(&mut bytes).map_err(|it| format!("snek is gone: {it}"))?;
+    Ok(Reader::new(bytes))
+}

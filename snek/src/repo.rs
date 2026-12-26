@@ -84,7 +84,7 @@ impl Reader<'_> {
     /// The hash of these bytes, which it just read.
     pub fn add(self, bytes: &[u8]) -> Result<Digest> {
         match self {
-            Reader::Run(store) => store.add_bytes(bytes),
+            Reader::Run(store) => Ok(store.add_lazy(bytes)),
             Reader::Look(_) => Ok(Digest::of(bytes)),
         }
     }
@@ -92,7 +92,7 @@ impl Reader<'_> {
     /// The hash of what is in a file.
     fn file(self, path: &Path) -> Result<Digest> {
         match self {
-            Reader::Run(store) => store.add_bytes(&fs::read(path)?),
+            Reader::Run(store) => store.add_file_lazy(path),
             Reader::Look(seen) => looked(path, seen),
         }
     }

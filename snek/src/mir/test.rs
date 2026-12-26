@@ -209,3 +209,24 @@ fn files_of_two_proofs_are_refused() {
     let refused = committed(folder.path()).unwrap_err().to_string();
     assert!(refused.contains("`just mir`"), "{refused}");
 }
+
+#[test]
+fn renew_rechecks_a_modified_file_and_keeps_touching_the_stat_cache() {
+    let folder = TempDir::new().unwrap();
+    let mirs = Mirs::new(folder.path(), Kind::Lines);
+    let digest = mirs.add(b"the lines").unwrap();
+    assert!(mirs.renew(digest));
+    assert!(mirs.renew(digest));
+
+    let path = mirs.path(digest);
+    let mut bytes = fs::read(&path).unwrap();
+    bytes[0] ^= 1;
+    fs::write(&path, bytes).unwrap();
+    assert!(
+        !mirs.renew(digest),
+        "an in-place edit must invalidate the stat cache"
+    );
+
+    fs::write(&path, b"the lines").unwrap();
+    assert!(mirs.renew(digest));
+}

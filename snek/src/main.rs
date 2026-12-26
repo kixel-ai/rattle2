@@ -66,6 +66,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 use store::{Limits, Store};
 
@@ -469,6 +470,60 @@ impl Host {
         }
     }
 
+    /// A host-local key for the complete unchanged-tree prove pass. Every file is
+    /// hashed by bytes so a stamp can never be shared as a proof result.
+    fn checked_digest(&self) -> Result<snek::Digest> {
+        let mut files = Vec::new();
+        let root = &self.repo.root;
+        stamp_files(root, &root.join("snek.toml"), &mut files)?;
+        stamp_files(root, &root.join("rattle"), &mut files)?;
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut parts = vec![
+            b"snek checked 1".to_vec(),
+            fs::read("/proc/self/exe").context("can't read the running snek binary")?,
+            self.toolchain.compiler.as_bytes().to_vec(),
+            self.toolchain.stdlib.as_bytes().to_vec(),
+            self.toolchain.checkout.as_bytes().to_vec(),
+            self.toolchain.sandbox.as_bytes().to_vec(),
+        ];
+        for (path, digest) in files {
+            parts.push(path.into_bytes());
+            parts.push(digest.as_bytes().to_vec());
+        }
+        Ok(snek::Digest::of_parts(parts.iter().map(Vec::as_slice)))
+    }
+
+    fn checked_marker(&self, digest: snek::Digest) -> Result<PathBuf> {
+        Ok(caches()?
+            .join("snek")
+            .join("checked")
+            .join(digest.to_string()))
+    }
+
+    /// A marker is usable only after the cheap host checks that protect the
+    /// sandbox and the pinned zlib adaptation have passed.
+    fn checked_hit(&self) -> Result<bool> {
+        let digest = self.checked_digest()?;
+        let marker = self.checked_marker(digest)?;
+        if !marker.exists() {
+            return Ok(false);
+        }
+        for script in ["rattle/toolchain.sh", "rattle/zlib/check.sh"] {
+            let status = std::process::Command::new("bash")
+                .arg(script)
+                .current_dir(&self.repo.root)
+                .status()
+                .with_context(|| format!("can't run {script}"))?;
+            ensure!(status.success(), "{script} failed");
+        }
+        Ok(true)
+    }
+
+    fn mark_checked(&self) -> Result<()> {
+        let marker = self.checked_marker(self.checked_digest()?)?;
+        repo::write(&marker, b"passed\n")
+    }
+
     /// This folder in rattle/, after those that it uses.
     fn chain(&self, folder: &str) -> Result<Chain> {
         self.crates().chain(folder)
@@ -842,9 +897,48 @@ impl Host {
             }
         }
         let mut sources = self.repo.sources()?;
+        let mut checked = Vec::with_capacity(befores.len());
         for before in befores {
             let after = sources.of(&self.manifest, &before.folder)?;
-            self.keep_answers(&session, &before, &after, answers, &mut outcome)?;
+            checked.push((before, after));
+        }
+        let slots: Vec<_> = (0..checked.len()).map(|_| Mutex::new(None)).collect();
+        let session_ref = &session;
+        std::thread::scope(|scope| {
+            for ((before, after), slot) in checked.iter().zip(&slots) {
+                scope.spawn(move || {
+                    let mut partial = Outcome {
+                        ok: true,
+                        is_narrow: false,
+                        ran: Vec::new(),
+                        reused: 0,
+                        crates: Vec::new(),
+                        failures: Vec::new(),
+                        notes: Vec::new(),
+                        wrote: Vec::new(),
+                        deleted: Vec::new(),
+                        differs: Vec::new(),
+                        outdated: BTreeSet::new(),
+                    };
+                    let result = self
+                        .keep_answers(session_ref, before, after, answers, &mut partial)
+                        .map(|()| partial);
+                    *slot
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(result);
+                });
+            }
+        });
+        for slot in slots {
+            let result = slot
+                .into_inner()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .context("keep_answers worker didn't report")?;
+            let result = result?;
+            outcome.wrote.extend(result.wrote);
+            outcome.deleted.extend(result.deleted);
+            outcome.differs.extend(result.differs);
+            outcome.outdated.extend(result.outdated);
         }
         outcome.ok &= outcome.differs.is_empty();
         // They are of the MIR that Git has now.
@@ -930,13 +1024,78 @@ impl Host {
         let Some((printed, ran)) = printed.next() else {
             return Ok(());
         };
+        let wanted = repo::wanted(&self.manifest, &before.folder)?;
         let read = |(step, path): &(StepId, String)| -> Result<String> {
             let outputs = session.outputs(*step).and_then(|it| it.get(path));
             let digest = outputs.with_context(|| format!("{path} is gone"))?;
             Ok(fs::read_to_string(self.store.file(*digest)?)?)
         };
+
+        // Most unchanged programs can be checked against the files already beside their
+        // committed MIR. This avoids parsing the package and re-materializing every
+        // output. C interfaces and custom shown/calls outputs still take the complete
+        // path because their contracts need the package contents.
+        if answers == Answers::Check
+            && sources_after == before.sources
+            && self.manifest.c(&before.folder).is_none()
+            && wanted.shown.is_empty()
+            && wanted.calls.is_none()
+        {
+            let place = self.repo.root.join(&folder).join("mir");
+            let package = session
+                .outputs(printed.0)
+                .and_then(|it| it.get(&printed.1))
+                .copied();
+            let valid = package.is_some_and(|package| {
+                self.mirs.renew(package)
+                    && mir::committed(&place).ok() == Some(package)
+                    && fs::read(place.join(repo::SOURCES_FILE)).ok().as_deref()
+                        == Some(before.sources.as_bytes())
+            });
+            if valid {
+                let mut answered = BTreeMap::new();
+                let mut valid = true;
+                for ((function, name), ran) in wanted.ran().zip(ran) {
+                    let Ok(text) = read(ran) else {
+                        valid = false;
+                        break;
+                    };
+                    let Some(digest) = session.outputs(ran.0).and_then(|it| it.get(&ran.1)) else {
+                        valid = false;
+                        break;
+                    };
+                    let path = place.join(&name);
+                    if fs::read(&path).ok().as_deref() != Some(text.as_bytes())
+                        || snek::Digest::of(text.as_bytes()) != *digest
+                    {
+                        valid = false;
+                        break;
+                    }
+                    if wanted.calls.as_ref() != Some(function) {
+                        let short = answers::short(function);
+                        if answered.insert(short.to_owned(), text).is_some() {
+                            valid = false;
+                            break;
+                        }
+                    }
+                }
+                if valid {
+                    let mut cases = before.cases.clone();
+                    valid = cases::answer(&mut cases, &answered).is_ok();
+                    let path = place.join(cases::FILE);
+                    valid &= if cases.is_empty() {
+                        !path.exists()
+                    } else {
+                        fs::read(&path).ok().as_deref() == Some(cases::write(&cases).as_bytes())
+                    };
+                }
+                if valid {
+                    return Ok(());
+                }
+            }
+        }
+
         let json = read(printed)?.into_bytes();
-        let wanted = repo::wanted(&self.manifest, &before.folder)?;
         let package = Package::read(&json).map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
         ensure!(
             sources_after == before.sources,
@@ -1182,6 +1341,26 @@ fn tidy(store: &Store, limits: Limits) {
     }
 }
 
+fn stamp_files(root: &Path, path: &Path, files: &mut Vec<(String, snek::Digest)>) -> Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.is_dir() {
+        let mut children: Vec<_> = fs::read_dir(path)?.collect::<std::io::Result<Vec<_>>>()?;
+        children.sort_by_key(|it| it.file_name());
+        for child in children {
+            stamp_files(root, &child.path(), files)?;
+        }
+    } else if meta.is_file() {
+        let shown = path
+            .strip_prefix(root)
+            .with_context(|| format!("{} isn't below the checkout", path.display()))?
+            .to_str()
+            .with_context(|| format!("{} isn't UTF-8", path.display()))?
+            .to_owned();
+        files.push((shown, snek::Digest::of(&fs::read(path)?)));
+    }
+    Ok(())
+}
+
 fn hash(path: &Path) -> Result<snek::Digest> {
     store::hash(&fs::File::open(path).with_context(|| format!("can't read {}", path.display()))?)
 }
@@ -1349,6 +1528,27 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 (_, true) => Answers::Check,
                 _ => Answers::Skip,
             };
+            let use_checked = chosen.crates.is_empty()
+                && !no_cache
+                && std::env::var_os("RATTLE2_NO_CACHE").is_none()
+                && answers == Answers::Check
+                && matches!(mode, Mode::Prove { executable: None });
+            if use_checked && host.checked_hit()? {
+                let outcome = Outcome {
+                    ok: true,
+                    is_narrow: false,
+                    ran: Vec::new(),
+                    reused: 0,
+                    crates: Vec::new(),
+                    failures: Vec::new(),
+                    notes: Vec::new(),
+                    wrote: Vec::new(),
+                    deleted: Vec::new(),
+                    differs: Vec::new(),
+                    outdated: BTreeSet::new(),
+                };
+                return finish((outcome, BTreeMap::new()), chosen.json, raw);
+            }
             let mut left_out = Vec::new();
             let chains = if chosen.crates.is_empty() {
                 ensure!(mode == Mode::Prove { executable: None }, "say which crate");
@@ -1379,6 +1579,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 Policy::Reuse
             };
             let mut ran = host.run(&chains, &mode, policy, answers);
+            if use_checked && ran.as_ref().is_ok_and(|it| it.0.ok) {
+                host.mark_checked()?;
+            }
             tidy(&host.store, limits);
             if let Ok((outcome, _)) = &mut ran {
                 outcome.notes.extend(left_out);

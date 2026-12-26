@@ -113,6 +113,8 @@ pub struct Store {
     unpacked: Slots<bool>,
     /// What the check of an object said that has no copy.
     checked: Slots<Option<bool>>,
+    /// Bytes hashed while reading a checkout, materialized only if a step needs them.
+    lazy: Mutex<HashMap<Digest, Vec<u8>>>,
     /// The objects that some run wrote or read whole.
     seen: Seen,
 }
@@ -164,6 +166,7 @@ impl Store {
             has_grown: AtomicBool::new(false),
             unpacked: Mutex::default(),
             checked: Mutex::default(),
+            lazy: Mutex::default(),
             seen: Seen::new(root.join("seen")),
         })
     }
@@ -205,6 +208,21 @@ impl Store {
         Ok(path)
     }
 
+    /// Hashes checkout bytes without copying them to the run's scratch directory.
+    ///
+    /// The bytes stay in memory until a sandbox actually asks for this object.
+    pub fn add_lazy(&self, bytes: &[u8]) -> Digest {
+        let digest = Digest::of(bytes);
+        let mut lazy = self.lazy.lock().unwrap_or_else(PoisonError::into_inner);
+        lazy.entry(digest).or_insert_with(|| bytes.to_vec());
+        digest
+    }
+
+    /// Hashes a checkout file without materializing it in the run's scratch directory.
+    pub fn add_file_lazy(&self, path: &Path) -> Result<Digest> {
+        Ok(self.add_lazy(&fs::read(path)?))
+    }
+
     /// The same for bytes.
     pub fn add_bytes(&self, bytes: &[u8]) -> Result<Digest> {
         let digest = Digest::of(bytes);
@@ -224,6 +242,19 @@ impl Store {
     pub fn file(&self, digest: Digest) -> Result<PathBuf> {
         let slot = slot(&self.unpacked, digest);
         let mut is_there = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        if !*is_there {
+            let bytes = self
+                .lazy
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&digest);
+            if let Some(bytes) = bytes {
+                let mut file = self.temporary()?;
+                file.write_all(&bytes)?;
+                self.place(digest, file)?;
+                *is_there = true;
+            }
+        }
         if !*is_there && !self.link(digest)? {
             let packed = self.packed(digest)?;
             // Of the runs that want it at once, one unpacks it, and the others wait for its copy.

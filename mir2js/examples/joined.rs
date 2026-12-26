@@ -1,7 +1,8 @@
 //! Writes TypeScript of functions in a crate's MIR and in more MIR that calls it: `joined CRATE_FOLDER MIR OUT PATH...`. Lines
 //! of the latter that start with `//` are comments.
 
-use rattle_ir::{parse, proof, typed::instead};
+use rattle_ir::{parse, proof};
+use rattle_typed::instead;
 use std::path::Path;
 
 fn main() -> Result<(), String> {

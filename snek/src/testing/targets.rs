@@ -13,8 +13,9 @@ use alloc::{format, vec};
 #[cfg(test)]
 mod test;
 
-/// These have tests that no generated crate is in, which `quest.toml` runs by themselves. `marks` and `rattle-fixtures` have none.
-pub const TOOLS: [&str; 16] = [
+/// These have tests that no generated crate is in, which `quest.toml` runs by themselves. `marks` and `rattle-fixtures`
+/// have none, and those of `mir2js` and `mir2wasmgc` are what tests `rattle-typed`.
+pub const TOOLS: [&str; 18] = [
     "marks",
     "mir2js",
     "mir2llvm",
@@ -24,7 +25,9 @@ pub const TOOLS: [&str; 16] = [
     "parity",
     "rattle-fixtures",
     "rattle-ir",
+    "rattle-lower",
     "rattle-native",
+    "rattle-typed",
     "record",
     "snek",
     "snek-ffi",

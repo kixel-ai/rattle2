@@ -17,7 +17,7 @@ pub unsafe fn sessions_lite_Endpoint_free(c_self: Option<sessions_lite_Endpoint>
 {
     let Some(c_self) = c_self else { return };
     let sessions_lite_Endpoint { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn sessions_lite_Endpoint_accept(c_self: Option<&sessions_lite_Endpoint>, c_is_bidi: bool, c_status: Option<&mut i32>) -> sessions_option_edge_Stream

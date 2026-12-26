@@ -18,7 +18,7 @@ pub unsafe fn boundary_Journal_free(c_self: Option<boundary_Journal>)
 {
     let Some(c_self) = c_self else { return };
     let boundary_Journal { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn boundary_Journal_append(c_self: Option<&boundary_Journal>, c_other: Option<&boundary_Journal>, c_status: Option<&mut i32>)

@@ -1,8 +1,8 @@
 //! `snek inspect wide`: which functions Rattle has proved only for pointers of 64 bits.
 
 use anyhow::{Context, Result, ensure};
-use rattle_ir::mono::effects::Wide;
 use rattle_ir::syntax::Program;
+use rattle_lower::mono::effects::Wide;
 use std::collections::BTreeSet;
 
 /// What `just stdlib32` writes.

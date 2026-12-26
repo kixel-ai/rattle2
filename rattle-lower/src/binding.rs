@@ -1,7 +1,7 @@
 //! The functions that cross between a library and C, and what is taken as given of C.
 
-use crate::interface::Interface;
-use crate::syntax::Program;
+use rattle_ir::interface::Interface;
+use rattle_ir::syntax::Program;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 

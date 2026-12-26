@@ -5,7 +5,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.kuic_base.specs.Sets use All
 from Rattle.kuic_frame.specs.Rooms use Stays
 from Rattle.kuic_frames_out.crate.given use acks-write_newest-given, acks-write_some-given, crypto-unacked-given, crypto-write_again-given,
-  crypto-write_crypto-given, ids-write_given-given, ids-write_retired-given, ids-write_tokens-given, paths-write_responses-given
+  crypto-write_crypto-given, ids-write_given-given, ids-write_retired-given, ids-write_tokens-given, paths-write_responses-given, several-impl-Others-write_acks-given, several-impl-Others-write_frames-given
 from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
 from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
 from RattleGenerated.Prelude use ℕ, length, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ⊤
@@ -52,7 +52,7 @@ ids-write_retired = record {
   retired-measure = λ now. length now.pending.retire_cids;
 }
 
-abbrev pub ids-write_tokens {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ →
+abbrev pub ids-write_tokens {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ →
     (generics : _) → ids-write_tokens-given {𝓁, _} generics
 ids-write_tokens generics = record {
   tokens = λ now. Stays now.end now.args.out.old now.out.old;
@@ -63,4 +63,19 @@ abbrev pub paths-write_responses {𝓁} : paths-write_responses-given {𝓁, _}
 paths-write_responses = record {
   responses = λ now. Stays now.end now.args.out.old now.out.old;
   responses-measure = λ now. now.end - length now.out;
+}
+
+abbrev pub several-impl-Others-write_acks {𝓁} : several-impl-Others-write_acks-given {𝓁, _}
+several-impl-Others-write_acks = record {
+  owed = λ now. Stays now.args.end now.args.out.old now.out.old;
+}
+
+abbrev pub several-impl-Others-write_frames {𝓁} : several-impl-Others-write_frames-given {𝓁, _}
+several-impl-Others-write_frames = record {
+  abandon = λ now. Stays now.args.end now.args.out.old now.out.old;
+  abandon-measure = λ now. length now.self.due.old.abandon;
+  status = λ now. Stays now.args.end now.args.out.old now.out.old;
+  status-measure = λ now. length now.self.due.old.status;
+  blocked = λ now. Stays now.args.end now.args.out.old now.out.old;
+  blocked-measure = λ now. length now.self.due.old.cids_blocked;
 }

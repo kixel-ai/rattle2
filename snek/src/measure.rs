@@ -1,7 +1,7 @@
 //! `snek bench`: how fast Rattle's own x86-64 binary of each program is, against a commit's or against LLVM's.
 
 use crate::repo::Tree;
-use crate::store::Store;
+use crate::store::{Store, Trust};
 use crate::{Host, drive, rs};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
@@ -392,7 +392,7 @@ fn compile(store: &Store, rustc: &str, mir: Digest, entry: &str) -> Result<Diges
     let parts = files.iter().flat_map(|(name, text)| [*name, text.as_str()]);
     let key = parts.chain(FLAGS).chain(["snek rs bench", rustc]);
     let key = Digest::of_parts(key.map(str::as_bytes));
-    if let Found::Whole(it) = store.look(key)
+    if let Found::Whole(it) = store.look(key, Trust::Bytes)
         && let Some(digest) = it.get(PROGRAM)
     {
         return Ok(*digest);

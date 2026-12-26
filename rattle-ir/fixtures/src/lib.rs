@@ -21,6 +21,9 @@
 //!
 //! [`Paths::read`] says what a type can be.
 
+mod syntax;
+#[cfg(test)]
+mod test;
 mod types;
 
 use rattle_ir::interface::{

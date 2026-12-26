@@ -1,5 +1,5 @@
-//! A schedule that looks at every step each time, which is slow and plain: what the one in Rattle has to do, with weights too, as `snek`'s
-//! session has none. `run.rs` also compares it with that session, whose steps all weigh the same.
+//! A schedule that looks at every step each time, which is slow and plain: what the one in Rattle and
+//! `snek`'s session both have to do, so that a mistake which they share shows too.
 
 use crate::plan::{From, Plan, StepId};
 use crate::session::Policy;
@@ -39,7 +39,7 @@ pub struct Scan {
     steps: Vec<Step>,
     pub marks: Vec<u8>,
     policy: Policy,
-    budget: usize,
+    pub budget: usize,
 }
 
 impl Scan {

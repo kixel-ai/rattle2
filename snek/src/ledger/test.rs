@@ -527,3 +527,23 @@ fn it_is_written_as_what_it_is() {
     }
     assert_eq!(written(&Standing::Unproved), "{\"status\":\"unproved\"}");
 }
+
+#[test]
+fn a_library_that_calls_c_for_a_proven_body_is_conditional() {
+    let list = Digest::of(b"list");
+    let axioms = ["raw::f", "raw::g"].map(ToOwned::to_owned).to_vec();
+    let proven = Standing::Proven(Proven { mir: Some(list) });
+    let Standing::Conditional(it) = proven.with_imports(axioms.clone(), list) else {
+        panic!()
+    };
+    assert_eq!(it.foreign(), ["raw"]);
+    assert_eq!((it.axioms(), it.list()), (&axioms[..], Some(list)));
+    // Nothing gets any better by it.
+    let failed = Standing::Failed {
+        steps: Vec::new(),
+        blocked: Vec::new(),
+    };
+    for it in [Standing::Unknown, failed] {
+        assert_eq!(it.clone().with_imports(axioms.clone(), list), it);
+    }
+}

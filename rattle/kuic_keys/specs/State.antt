@@ -298,6 +298,11 @@ Tells opens keys header path highest header_len packet result =
       (Fails (tries opens path number header_len packet) keys (space_of header) (phase_of header)) number result
     × Untried keys header (Fails (tries opens path number header_len packet) keys (space_of header) (phase_of header)) result
 
+-- Whether a packet may be the first of a path: one of the 1-RTT keys opens it, with the number that its header stands for.
+abbrev pub Admits : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (keys : Keys O) → Header → (path : ℕ) (header_len : ℕ) (packet : List ℕ) → Type 0
+Admits opens keys header path header_len packet =
+    (number : ℕ) × Numbers header None number × IsOpened (tries opens path number header_len packet) (OfData keys.one_rtt (phase_of header))
+
 -- ---- Which phase a packet may be of
 
 abbrev pub other_phase : Option (Option EndPacket) → PathId → ℕ → Option ℕ → OtherPhase

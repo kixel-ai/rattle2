@@ -176,6 +176,15 @@ impl CidState {
         }
     }
 
+    /// For a path that isn't open yet, which has one ID at a time until [`Self::allow`] (RFC 10069, section 3.2.1).
+    pub fn reserved(cid_len: usize, lifetime: Option<Duration>) -> CidState
+        requires { cid_len ≤ 20 }
+        ensures { (result.active ≡ []) × (result.issued ≡ 0) × (result.requested ≡ 0) × (result.limit ≡ 1) }
+        ensures same { (result.retire_seq ≡ 0) × (result.lifetime ≡ lifetime) × (result.cid_len ≡ cid_len) }
+    {
+        CidState { batches: Vec::new(), issued: 0, active: Vec::new(), retire_seq: 0, requested: 0, limit: 1, cid_len: cid_len as u8, rotation: Rotation::Idle, lifetime }
+    }
+
     /// The peer allows this many IDs. It never allows fewer than before.
     pub fn allow(&mut self, limit: u16)
         ensures stays_retired { specs.StaysRetired self.old self.new }

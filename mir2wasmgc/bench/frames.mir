@@ -1,0 +1,242 @@
+// What `web.mjs` calls of moq_wire's framing: small functions around those that Rattle proved, which give numbers and no message.
+// Nothing proves these few lines. Both `mir2wasmgc` and `mir2js` translate them, so all variants run the same MIR.
+
+type bench::Head { variant(u64, u64, usize) }
+
+// The timestamp's delta and the size that a frame of moq-lite-07 starts with, and how many bytes both take, or 0 if some lack.
+fn bench::frame(_0: t1) -> t6 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = moq_coding::coding::varint::Form
+    term t3 = u64
+    term t4 = generated_5515cc7a453fbe40<t3, t1>
+    term t5 = core::option::Option<t4>
+    term t6 = bench::Head
+    let _1: t2 let _2: t5 let _3: u32 let _4: u64 let _5: u64 let _6: t1 let _7: t6 let _8: usize let _9: usize let _10: t4
+    _1 = construct t2.1()
+    _2 = call moq_coding::coding::varint::read(_0, _1)
+    _3 = variant_of _2
+    switch _3 {
+        1 => {
+            _10 = extract _2.1.0
+            _4 = extract _10.0.0
+            _6 = extract _10.0.1
+        }
+        otherwise => {
+            _7 = construct t6.0(0:u64, 0:u64, 0:usize)
+            return _7
+        }
+    }
+    _2 = call moq_coding::coding::varint::read(_6, _1)
+    _3 = variant_of _2
+    switch _3 {
+        1 => {
+            _10 = extract _2.1.0
+            _5 = extract _10.0.0
+            _6 = extract _10.0.1
+        }
+        otherwise => {
+            _7 = construct t6.0(0:u64, 0:u64, 0:usize)
+            return _7
+        }
+    }
+    _8 = extract _0.0.1
+    _9 = extract _6.0.1
+    _8 = sub.strict usize _8, _9
+    _7 = construct t6.0(_4, _5, _8)
+    return _7
+}
+
+// The subscription and timestamp of a datagram of moq-lite-07, and where its payload starts, or 0 if it is none.
+fn bench::datagram(_0: t1) -> t2 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = bench::Head
+    term t3 = moq_coding::coding::varint::Form
+    term t4 = moq_coding::coding::decode::Decoder
+    term t5 = moq_lite::datagram::Datagram
+    term t6 = moq_coding::coding::error::DecodeError
+    term t7 = core::result::Result<t5, t6>
+    term t8 = moq_coding::lite::Version
+    let _1: t3 let _2: t4 let _3: non_null let _4: non_null let _5: t8 let _6: t7 let _7: u32 let _8: u64 let _9: u64
+    let _10: usize let _11: usize let _12: t2 let _13: t1 let _14: t5
+    _1 = construct t3.1()
+    _2 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_0, _1)
+    with_storage _3: t4 {
+        store *(_3: t4) = _2
+        _4 = address_of *(_3: t4)
+        _5 = construct t8.6()
+        _6 = call "moq_lite::datagram::impl-Datagram-a::decode"(_4, _5)
+        _7 = variant_of _6
+        switch _7 {
+            0 => {
+                _14 = extract _6.0.0
+                _8 = extract _14.0.0
+                _9 = extract _14.0.2
+                _13 = extract _14.0.3
+                _10 = extract _0.0.1
+                _11 = extract _13.0.1
+                _10 = sub.strict usize _10, _11
+                _12 = construct t2.0(_8, _9, _10)
+            }
+            otherwise => {
+                _12 = construct t2.0(0:u64, 0:u64, 0:usize)
+            }
+        }
+        return _12
+    }
+}
+
+// Copies what fits, which is all or nothing, and gives how much that was.
+fn bench::put(_0: t2, _1: t1) -> usize {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = core::slice::MutSlice<t0>
+    let _2: non_null let _3: non_null let _4: raw_pointer let _5: raw_pointer let _6: usize let _7: usize let _8: bool let _9: unit
+    _6 = extract _0.0.1
+    _7 = extract _1.0.1
+    _8 = gt usize _7, _6
+    cond _8 { return 0:usize }
+    _2 = extract _0.0.0
+    _3 = extract _1.0.0
+    _4 = _2
+    _5 = _3
+    _9 = bulk copy_nonoverlapping(_4, _5, _7)
+    return _7
+}
+
+// Writes what `bench::frame` reads, and then as much of the payload as is lent.
+fn bench::put_frame(_0: t2, _1: u64, _2: u64, _3: t1) -> usize {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = core::slice::MutSlice<t0>
+    term t3 = alloc::alloc::Global
+    term t4 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t5 = alloc::vec::Vec<t0, t3, t4>
+    term t6 = moq_coding::coding::varint::Form
+    term t7 = moq_coding::coding::encode::Encoder
+    term t8 = unit
+    term t9 = moq_coding::coding::error::EncodeError
+    term t10 = core::result::Result<t8, t9>
+    let _4: t5 let _5: t6 let _6: t7 let _7: non_null let _8: non_null let _9: t10 let _10: u32 let _11: unit let _12: usize
+    _4 = call "alloc::vec::impl-Vec-T::new"<t0>()
+    _5 = construct t6.1()
+    _6 = call "moq_coding::coding::encode::impl-Encoder::new"(_4, _5)
+    with_storage _7: t7 {
+        store *(_7: t7) = _6
+        _8 = address_of *(_7: t7)
+        _9 = call "moq_coding::coding::encode::impl-Encoder::varint"(_8, _1)
+        _10 = variant_of _9
+        switch _10 { 0 => {} otherwise => { return 0:usize } }
+        _8 = address_of *(_7: t7)
+        _9 = call "moq_coding::coding::encode::impl-Encoder::varint"(_8, _2)
+        _10 = variant_of _9
+        switch _10 { 0 => {} otherwise => { return 0:usize } }
+        _8 = address_of *(_7: t7)
+        _11 = call "moq_coding::coding::encode::impl-Encoder::slice"(_8, _3)
+        _6 = load *(_7: t7)
+    }
+    _12 = call bench::finished(_0, _6)
+    return _12
+}
+
+fn bench::finished(_0: t2, _1: t6) -> usize {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = core::slice::MutSlice<t0>
+    term t3 = alloc::alloc::Global
+    term t4 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t5 = alloc::vec::Vec<t0, t3, t4>
+    term t6 = moq_coding::coding::encode::Encoder
+    let _2: t5 let _3: non_null let _4: non_null let _5: t1 let _6: usize
+    _2 = call "moq_coding::coding::encode::impl-Encoder::finish"(_1)
+    with_storage _3: t5 {
+        store *(_3: t5) = _2
+        _4 = address_of *(_3: t5)
+        _5 = call "alloc::vec::impl-Vec-T-A::as_slice"<t0, t3, t4>(_4)
+        _6 = call bench::put(_0, _5)
+        return _6
+    }
+}
+
+// Writes what `bench::datagram` reads, and then as much of the payload as is lent.
+fn bench::put_datagram(_0: t2, _1: u64, _2: u64, _3: t1) -> usize {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = core::slice::MutSlice<t0>
+    term t3 = alloc::alloc::Global
+    term t4 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t5 = alloc::vec::Vec<t0, t3, t4>
+    term t6 = moq_coding::coding::varint::Form
+    term t7 = moq_coding::coding::encode::Encoder
+    term t8 = unit
+    term t9 = moq_coding::coding::error::EncodeError
+    term t10 = core::result::Result<t8, t9>
+    term t11 = moq_lite::datagram::Datagram
+    term t12 = u64
+    term t13 = core::option::Option<t12>
+    term t14 = moq_coding::lite::Version
+    let _4: t5 let _5: t6 let _6: t7 let _7: non_null let _8: non_null let _9: t10 let _10: u32 let _11: t13 let _12: t11
+    let _13: non_null let _14: non_null let _15: t14 let _16: usize
+    _4 = call "alloc::vec::impl-Vec-T::new"<t0>()
+    _5 = construct t6.1()
+    _6 = call "moq_coding::coding::encode::impl-Encoder::new"(_4, _5)
+    _11 = construct t13.0()
+    _12 = construct t11.0(_1, _11, _2, _3)
+    with_storage _7: t7 {
+        with_storage _13: t11 {
+            store *(_7: t7) = _6
+            store *(_13: t11) = _12
+            _8 = address_of *(_7: t7)
+            _14 = address_of *(_13: t11)
+            _15 = construct t14.6()
+            _9 = call "moq_lite::datagram::impl-Datagram-a::encode"(_14, _8, _15)
+            _10 = variant_of _9
+            switch _10 { 0 => {} otherwise => { return 0:usize } }
+            _6 = load *(_7: t7)
+        }
+    }
+    _16 = call bench::finished(_0, _6)
+    return _16
+}
+
+type bench::Turn { variant(usize, usize) }
+
+// Reads the message of moq-lite-07 that `kind` says, and writes it again: how many bytes it read and wrote, or twice 0.
+fn bench::turn(_0: t2, _1: u8, _2: t1) -> t6 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = core::slice::MutSlice<t0>
+    term t3 = moq_wire::cases::Decoded
+    term t4 = core::option::Option<t3>
+    term t5 = core::option::Option<t1>
+    term t6 = bench::Turn
+    let _3: t4 let _4: u32 let _5: t3 let _6: non_null let _7: non_null let _8: usize let _9: t5 let _10: t1 let _11: usize let _12: t6
+    _3 = call moq_wire::cases::lite(7:u8, _1, _2)
+    _4 = variant_of _3
+    switch _4 {
+        1 => { _5 = extract _3.1.0 }
+        otherwise => {
+            _12 = construct t6.0(0:usize, 0:usize)
+            return _12
+        }
+    }
+    with_storage _6: t3 {
+        store *(_6: t3) = _5
+        _7 = address_of *(_6: t3)
+        _8 = call "moq_wire::cases::impl-Decoded::consumed"(_7)
+        _7 = address_of *(_6: t3)
+        _9 = call "moq_wire::cases::impl-Decoded::written"(_7)
+        _4 = variant_of _9
+        switch _4 {
+            1 => { _10 = extract _9.1.0 }
+            otherwise => {
+                _12 = construct t6.0(0:usize, 0:usize)
+                return _12
+            }
+        }
+        _11 = call bench::put(_0, _10)
+        _12 = construct t6.0(_8, _11)
+        return _12
+    }
+}

@@ -186,7 +186,6 @@ impl Cases {
                     0..3 if known > 0 => Kind::Defined(random.below(known)),
                     3 => Kind::Optional,
                     12 => owner(random),
-                    4 => Kind::Slice(random.pick(&SCALARS)),
                     _ => Kind::Scalar(random.pick(&SCALARS)),
                 },
                 count: (random.below(8) == 0).then(|| 1 + random.below(3) as u64),
@@ -436,7 +435,7 @@ impl Cases {
             // `transparent` says that it is passed as its only field, and in C it is that.
             Kind::Defined(it) => format!("T{it}"),
             Kind::Optional => "void *".into(),
-            Kind::Slice(it) => format!("Slice_{}", it.1),
+            Kind::Slice(_) => unreachable!("a slice is two parameters, and nothing else"),
             Kind::Opaque(_) => "struct Object *".into(),
             Kind::Token => "void".into(),
         }
@@ -452,13 +451,6 @@ impl Cases {
     fn types_in_c(&self) -> String {
         let mut text =
             "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n".to_string();
-        for it in &SCALARS[..15] {
-            let _ = writeln!(
-                text,
-                "typedef struct {{ {} const *at; uintptr_t len; }} Slice_{};",
-                it.2, it.1
-            );
-        }
         let mir = self.mir();
         let program = parse::parse(&mir).expect("our own MIR");
         let mut types = Types::new(&program);
@@ -542,13 +534,7 @@ impl Cases {
                 };
                 into.push((place.into(), format!("(struct Object *){it}")));
             }
-            Kind::Slice(it) => {
-                into.push((
-                    format!("{place}.at"),
-                    format!("({} const *){}", it.2, address(random)),
-                ));
-                into.push((format!("{place}.len"), format!("{}u", random.below(1000))));
-            }
+            Kind::Slice(_) => unreachable!("a slice is no field"),
             Kind::Defined(it) => {
                 let own = &self.definitions[it];
                 let variant = random.below(own.variants.len());

@@ -157,7 +157,7 @@ impl World {
             2 => Some(Ip::V4([10, 0, 0, 100])),
             _ => Some(Ip::V6([0xfe; 16])),
         };
-        Arrived { remote, local, mark: None, at: self.now, stamp: None }
+        Arrived { path: 0, remote, local, mark: None, at: self.now, stamp: None }
     }
 
     fn id(&self, at: u8) -> Vec<u8> {

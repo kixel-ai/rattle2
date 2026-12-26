@@ -15,6 +15,53 @@ fn joined(axiom: Option<&str>) -> Mode {
     }
 }
 
+/// Runs the step that compares a verdict's axioms with the committed ones, on these files.
+fn compares(committed: Option<&str>, listed: &str) -> Result<(), String> {
+    let plan = plan(&[library("a"), program("b")], &Mode::Linked(foreign()));
+    let step = step(&plan, "b.axioms");
+    let folder = tempfile::tempdir().unwrap();
+    let (ours, theirs) = (folder.path().join("ours"), folder.path().join("theirs"));
+    if let Some(it) = committed {
+        std::fs::write(&ours, it).unwrap();
+    }
+    std::fs::write(&theirs, listed).unwrap();
+    let (program, words) = step.command.split_first().unwrap();
+    let (script, _paths) = words.split_at(words.len() - 2);
+    let mut command = std::process::Command::new(program);
+    let output = command.args(script).args([ours, theirs]).output().unwrap();
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(String::from_utf8(output.stderr).unwrap())
+}
+
+#[test]
+fn only_the_committed_axioms_pass() {
+    let listed = "head\n\naxiom a::f\n    pub fn f();\n";
+    let committed = "head\n\naxiom a::f\n    // Why: it does.\n    pub fn f();\n";
+    // One that has nothing but a reason has no axiom.
+    let reason = "    // Why: it does.\n";
+    for (ours, theirs) in [
+        (committed, listed),
+        (listed, listed),
+        ("", ""),
+        (reason, ""),
+    ] {
+        assert_eq!(compares(Some(ours), theirs), Ok(()));
+    }
+    for (ours, theirs) in [
+        (Some(committed), "head\n"),
+        (Some("head\n"), listed),
+        (None, listed),
+        (None, ""),
+    ] {
+        let said = compares(ours, theirs).unwrap_err();
+        assert!(said.contains("rests on other axioms"), "{said}");
+    }
+    // It says what is new, so that someone can commit that.
+    assert!(compares(None, listed).unwrap_err().contains("> axiom a::f"));
+}
+
 #[test]
 fn a_verdict_takes_only_the_axioms_that_it_was_given() {
     let axioms = |mode: &Mode| {
@@ -485,6 +532,52 @@ fn only_a_count_outlives_its_run() {
             ["/cases/0.txt", "/cases/1.txt", "/programs/0", "/programs/1"]
         );
     }
+}
+
+/// A library that is below many is planned once. The plan is the same as if it were planned for each, also when a crate of the same
+/// name has other files, uses others or is only tried.
+#[test]
+fn what_was_planned_before_is_planned_the_same() {
+    let mut other = library("b");
+    other.files.insert("src/lib.rt".to_owned(), file("other"));
+    let mut foreign = library("a");
+    foreign.is_foreign = true;
+    let trial = Mode::Trial { only: Vec::new() };
+    let chains = [
+        (vec![library("a"), library("b")], &PROVE),
+        (vec![library("b")], &trial),
+        (vec![library("a"), library("b"), program("c")], &PROVE),
+        (vec![library("b"), library("d")], &PROVE),
+        (vec![library("a"), other, library("d")], &PROVE),
+        (vec![library("a"), library("b")], &Mode::Tests),
+        (vec![foreign, library("b"), program("c")], &PROVE),
+        (vec![library("a"), library("b"), library("d")], &trial),
+        (vec![library("a"), library("b")], &PROVE),
+    ];
+    let (mut kept, mut afresh) = (Plan::new(), Plan::new());
+    for (crates, mode) in chains {
+        for plan in [&mut kept, &mut afresh] {
+            let crates = stacked(&crates);
+            plan.add(&crates, mode, &logic(), &tools(), None).unwrap();
+        }
+        afresh.libraries.clear();
+        assert_eq!(kept.steps, afresh.steps);
+        assert_eq!(kept.exports, afresh.exports);
+        assert_eq!(kept.newest, afresh.newest);
+        let aims = |plan: &Plan| -> Vec<_> {
+            let aims = plan.aims.iter();
+            aims.map(|it| (it.folder.clone(), it.claim.clone(), it.needs.clone()))
+                .collect()
+        };
+        assert_eq!(aims(&kept), aims(&afresh));
+    }
+    // With another logic they are other steps.
+    let mut less = logic();
+    less.crates.pop();
+    let before = kept.steps.len();
+    kept.add(&[library("a")], &PROVE, &less, &tools(), None)
+        .unwrap();
+    assert!(kept.steps.len() > before);
 }
 
 /// So the names for a missed `--only` cost nothing where a proof was, and wait for none where there was none.

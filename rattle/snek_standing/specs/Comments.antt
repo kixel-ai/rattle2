@@ -1,0 +1,85 @@
+-- A source without its comments. Each function says what one in `src/comments.rt` does.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
+from Rattle.snek_ledger.specs.Commands use Text
+from Rattle.snek_standing.types use
+    Block, Escaped, Line, Opening, Plain, Quoted, Raw, Second, comments-APOSTROPHE as APOSTROPHE, comments-BACKSLASH as BACKSLASH,
+    comments-FOR_RAW as FOR_RAW, comments-HASH as HASH, comments-Place as Place, comments-QUOTE as QUOTE, comments-STAR as STAR,
+    names-NEWLINE as NEWLINE, words-SLASH as SLASH
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use [], ◌++◌, ◌∷◌
+
+-- Whether the text has this byte there.
+abbrev pub has : Text → ℕ → ℕ → Bool
+has [] _ _ = false
+has (first ∷ _) zero byte = eqb first byte
+has (_ ∷ rest) (suc at) byte = has rest at byte
+
+-- How many `#` the text starts with.
+abbrev pub hashes : Text → ℕ
+hashes [] = 0
+hashes (first ∷ rest) = cond (eqb first HASH) (suc (hashes rest)) 0
+
+-- How many bytes the first letter has in UTF-8.
+abbrev pub letter_len : Text → ℕ
+letter_len [] = 1
+letter_len (first ∷ _) = cond (ltb first 128) 1 (cond (ltb first 224) 2 (cond (ltb first 240) 3 4))
+
+-- Whether what comes after a `'` makes that a character and no lifetime.
+abbrev pub is_character : Text → Bool
+is_character rest = has rest 0 BACKSLASH || has rest (letter_len rest) APOSTROPHE
+
+-- Where the text is after a byte outside of all comments and strings, which the rest comes after.
+abbrev pub begins : ℕ → Text → Place
+begins first rest =
+    cond (eqb first SLASH) (cond (has rest 0 SLASH) Line (cond (has rest 0 STAR) (Second 1) Plain))
+      (cond (eqb first QUOTE) (Quoted QUOTE)
+        (cond (eqb first APOSTROPHE) (cond (is_character rest) (Quoted APOSTROPHE) Plain)
+          (cond (eqb first FOR_RAW) (cond (has rest (hashes rest) QUOTE) (Opening (hashes rest)) Plain) Plain)))
+
+-- The same in so many comments.
+abbrev pub in_block : ℕ → ℕ → Text → Place
+in_block depth first rest =
+    cond (eqb first SLASH && has rest 0 STAR) (Second (depth + 1))
+      (cond (eqb first STAR && has rest 0 SLASH) (Second (depth - 1)) (Block depth))
+
+-- The same anywhere.
+abbrev pub next : Place → ℕ → Text → Place
+next Plain first rest = begins first rest
+next Line first _ = cond (eqb first NEWLINE) Plain Line
+next (Second depth) _ _ = cond (eqb depth 0) Plain (Block depth)
+next (Block depth) first rest = in_block depth first rest
+next (Quoted quote) first _ = cond (eqb first BACKSLASH) (Escaped quote) (cond (eqb first quote) Plain (Quoted quote))
+next (Escaped quote) _ _ = Quoted quote
+next (Opening count) first _ = cond (eqb first QUOTE) (Raw count) (Opening count)
+next (Raw count) first rest = cond (eqb first QUOTE && leb count (hashes rest)) Plain (Raw count)
+
+abbrev pub depth : Place → ℕ
+depth Plain = 0
+depth Line = 0
+depth (Second it) = it
+depth (Block it) = it
+depth (Quoted _) = 0
+depth (Escaped _) = 0
+depth (Opening _) = 0
+depth (Raw _) = 0
+
+-- Whether a byte that leads here is part of a comment.
+abbrev pub is_comment : Place → Bool
+is_comment Plain = false
+is_comment Line = true
+is_comment (Second _) = true
+is_comment (Block _) = true
+is_comment (Quoted _) = false
+is_comment (Escaped _) = false
+is_comment (Opening _) = false
+is_comment (Raw _) = false
+
+abbrev pub code_from : Place → Text → Text
+code_from _ [] = []
+code_from place (first ∷ rest) =
+    cond (is_comment (next place first rest)) [] [ first ] ++ code_from (next place first rest) rest
+
+-- A text without its comments. The end of a line stays, and so does the last byte of a `*/`.
+abbrev pub code : Text → Text
+code text = code_from Plain text

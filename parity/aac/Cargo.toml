@@ -1,0 +1,32 @@
+# Not a member of the root's workspace: it needs oxideav-aac's repository, which `snek upstream parity/aac` gets.
+[workspace]
+
+[package]
+name = "parity-aac"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+aac_bits_spike = { path = "../../generated/aac_bits_spike" }
+aac_dsp_spike = { path = "../../generated/aac_dsp_spike", features = ["sets"] }
+oxideav-aac = { path = "../../.tmp/aac/oxideav" }
+oxideav-core = "0.1"
+rand = "0.10.1"
+
+[dev-dependencies]
+swole = "=0.2.0"
+
+[[bench]]
+name = "filterbanks"
+harness = false
+
+[[bench]]
+name = "spectral"
+harness = false
+
+# So that overflow and `ub_checks` are checked at a speed that is good for many inputs.
+[profile.fuzz]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

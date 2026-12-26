@@ -468,8 +468,6 @@ paths = [
   "rattle/varint/snek.toml",
   "rattle/wire_simd/mir/**",
   "rattle/wire_simd/snek.toml",
-  "rattle/mir2llvm_wide/mir/**",
-  "rattle/mir2llvm_wide/snek.toml",
   "rattle/wire_simd/src/calls.rt",
   "rattle/wire_simd/src/cases.rt",
   "record/**",

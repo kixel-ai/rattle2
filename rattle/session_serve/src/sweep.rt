@@ -204,7 +204,7 @@ impl Publication {
                     has_more = true;
                 }
             }
-            self.name(first, to, self.why_late(engine, limit))?;
+            self.name(first, to, self.why_late(engine, first, limit))?;
             self.look_behind(engine, to);
         }
         self.stale = None;
@@ -269,9 +269,9 @@ impl Publication {
 
     /// Why nobody wants a group any more, if the most patient one who asked for it waits for so long. Only that is named, and no
     /// limit of the publisher's own.
-    pub(crate) fn why_late(&self, engine: &Engine, limit: Limit) -> Cause {
+    pub(crate) fn why_late(&self, engine: &Engine, key: u64, limit: Limit) -> Cause {
         match limit.max_age {
-            Some(max_age) if limit.budget.wall < engine.keeps_for(self.track).wall => Cause::Old(max_age),
+            Some(max_age) if limit.budget.wall < engine.keeps_for(self.track).wall && engine.lag(self.track, key).is_past(limit.budget, engine.now()) => Cause::Old(max_age),
             _ => Cause::Drop,
         }
     }

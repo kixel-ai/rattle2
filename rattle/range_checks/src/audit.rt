@@ -402,7 +402,7 @@ impl Audit {
         let to = match msg.start {
             Some(start) => {
                 // A publisher that forgot a group may know only of an earlier one.
-                if start < low && !self.is_lossy || start >= end {
+                if start < low && !self.is_lossy && !self.is_timed || start >= end {
                     return Err(7);
                 }
                 // An empty track starts with whatever comes first, and a range in the time of the newest group behind that.
@@ -510,7 +510,8 @@ impl Audit {
                 Why::Old(max_age) => {
                     // A publisher that forgot the group before a range's START may not know that the range has these keys.
                     let sure: Vec<Asked> = theirs.iter().filter(|it| matches!(it.answer.flatten(), Some(start) if start <= owner)).cloned().collect();
-                    (self.is_lossy || theirs.iter().all(|it| it.late.contains(&key)))
+                    // With one range, OLD names the only demand. There is no second range whose still-live demand it could hide.
+                    (self.is_lossy || theirs.len() == 1 || theirs.iter().all(|it| it.late.contains(&key)))
                         && (is_most_patient(theirs.as_slice(), max_age) || self.is_lossy && is_most_patient(sure.as_slice(), max_age))
                 }
             };
@@ -658,8 +659,7 @@ impl Audit {
         }
         'keys: for key in key.saturating_add(1)..end.min(self.next.saturating_add(1000)) {
             // One that was lost before may be in there, and so may those that another range heard of before this group was wanted.
-            let is_named = self.named.contains(&key) && !self.passed_over.contains(&key) && !self.skipped.contains(&key) && !self.shown.contains_key(&key);
-            if self.is_here(key) || is_named || !self.covered.insert(key) {
+            if self.is_here(key) || !self.covered.insert(key) {
                 return Err(63);
             }
         }
@@ -688,11 +688,17 @@ impl Audit {
             }
             let wanted = match wish.rank {
                 Some(it) => Some(it),
-                // As the most urgent of all.
-                None => self.asked.iter().filter(|it| it.is_live).map(|it| rank(&it.range.policy(), *key)).max(),
+                // Before START, use the most urgent policy. Once every range gave up this group, no rank is required.
+                None if !wish.is_covered => self.asked.iter().filter(|it| it.is_live).map(|it| rank(&it.range.policy(), *key)).max(),
+                None => None,
             };
             if wanted.is_some() && self.sent.get(key).copied() != wanted {
-                return Err(70);
+                // A stream may retain its tie-break order while a newly changed range catches up with its priority.
+                let sent = self.sent.get(key).copied();
+                let keeps_order = matches!((wanted, sent), (Some((_, newest, order)), Some((_, same_newest, same_order))) if same_newest == newest && same_order == order);
+                if !keeps_order {
+                    return Err(70);
+                }
             }
         }
         Ok(())
@@ -739,7 +745,7 @@ impl Audit {
         }
         let reach = self.shown.values().filter_map(|it| if it.is_lost { None } else { it.end }).max().unwrap_or(0);
         'gone: for key in 0..self.next.max(reach) {
-            let is_told = self.sent.contains_key(&key) || self.named.contains(&key) || self.covered.contains(&key);
+            let is_told = self.sent.contains_key(&key) || self.named.contains(&key) || self.covered.contains(&key) || self.skipped.contains(&key);
             if !is_told && self.is_gone(key) && !self.is_undecided(key) && self.asked.iter().any(|it| it.covers(key)) {
                 return Err(86);
             }

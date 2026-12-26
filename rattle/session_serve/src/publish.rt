@@ -211,9 +211,8 @@ impl Publication {
         let end = told.or(if is_cut { engine.closes(self.track, key) } else { None }).unwrap_or(next).max(next);
         // A name is said once, so this ends before what has one.
         let end = match self.account.missing(next, end - 1) {
-            Some((first, last)) if is_cut => if first == next { last + 1 } else { next },
-            None if is_cut => next,
-            _ => end,
+            Some((first, last)) => if first == next { last + 1 } else { next },
+            None => next,
         };
         self.account.cover(next, end - 1);
         match lost {
@@ -484,7 +483,7 @@ impl Publication {
         let wanted = match self.ranges.stand(key, lag, engine.now()) {
             Stand::Wanted(it) => it,
             Stand::Old(limit) => {
-                self.name_group(engine, key, self.why_late(engine, limit))?;
+                self.name_group(engine, key, self.why_late(engine, key, limit))?;
                 return Ok(Pumped::Again);
             }
             // It was one of theirs a moment ago.
@@ -494,7 +493,7 @@ impl Publication {
         match engine.verdict(self.track, key, u64::MAX, budget) {
             Verdict::Fresh => {}
             Verdict::Late => {
-                self.name_group(engine, key, self.why_late(engine, wanted.limit))?;
+                self.name_group(engine, key, self.why_late(engine, key, wanted.limit))?;
                 return Ok(Pumped::Again);
             }
             Verdict::LateForAll => {

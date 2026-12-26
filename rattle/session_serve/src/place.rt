@@ -44,6 +44,7 @@ fn skip(engine: &Engine, track: Id, key: u64, end: u64) -> u64 {
             continue;
         }
         let Some(hole) = engine.hole(track, at) else { break };
+        if !hole.is_skip { break }
         if hole.from > at {
             break;
         }

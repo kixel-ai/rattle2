@@ -250,16 +250,14 @@ impl<'p> Walk<'_, 'p> {
         }
     }
 
-    /// Whether two places of this size are one or share no byte.
+    /// Whether two places of this size share no byte. For LLVM's `memcpy` MIR never needs them to be one.
     fn are_apart(&mut self, a: T, b: T, size: u64) -> T {
         let size = self.m.terms.number(size);
         let [after, before] = [(a, b), (b, a)].map(|(a, b)| {
             let distance = self.m.terms.sub(a, b);
             self.m.terms.at_most(false, size, distance)
         });
-        let is_apart = self.m.terms.and(after, before);
-        let is_one = self.m.terms.equal(a, b);
-        self.m.terms.or(is_one, is_apart)
+        self.m.terms.and(after, before)
     }
 
     fn filled(&mut self, state: &mut State, arguments: &[Argument], size: u64) -> Step<Rope> {
@@ -522,7 +520,10 @@ impl<'p> Walk<'_, 'p> {
                 arguments,
                 result,
                 is_fast: false,
-            } if name.starts_with("llvm.") || name == "memcmp" => {
+            } if name.starts_with("llvm.")
+                || name == "memcmp"
+                || name == "mir2llvm_compare_bytes" =>
+            {
                 if !self.known_call(state, line, name, arguments, result)? {
                     return Ok(false);
                 }
@@ -912,10 +913,23 @@ impl<'p> Walk<'_, 'p> {
                 self.give(line, it)?;
                 return Ok(true);
             }
-            "memcmp" => {
+            "memcmp" | "mir2llvm_compare_bytes" => {
                 let mut all = vec![self.m.in_space(state.space)];
                 for it in arguments {
                     all.push(self.number(state, &it.value.0, &it.value.1)?);
+                }
+                // C's own takes no null pointer, also for no bytes. We never call it for none.
+                if first == "memcmp" {
+                    for (it, what) in [
+                        (all[1], "`memcmp`'s first pointer isn't null"),
+                        (all[2], "`memcmp`'s second pointer isn't null"),
+                        (all[3], "`memcmp` has bytes to compare"),
+                    ] {
+                        let zero = self.m.terms.number(0);
+                        let is_zero = self.m.terms.equal(it, zero);
+                        let goal = self.m.terms.not(is_zero);
+                        self.must(state, goal, &|| what.into());
+                    }
                 }
                 self.reads_run(state, all[1], all[3])?;
                 self.reads_run(state, all[2], all[3])?;
@@ -1053,7 +1067,7 @@ impl<'p> Walk<'_, 'p> {
                 ("fma", &[a, b, c]) => walk.m.terms.float(Float::MulAdd, vec![a, b, c], width),
                 ("sqrt", &[a]) => walk.m.terms.float(Float::Sqrt, vec![a], width),
                 ("copysign", &[a, b]) => walk.m.terms.copy_sign(a, b),
-                ("trunc" | "floor" | "ceil" | "round" | "rint", &[a]) => {
+                ("trunc" | "floor" | "ceil" | "round" | "roundeven", &[a]) => {
                     let what = walk.m.rounding(first).ok_or("no rule for a rounding")?;
                     walk.m
                         .terms
@@ -1208,12 +1222,9 @@ fn moved(it: Private, more: i64) -> Private {
     }
 }
 
-/// Two places that are one are fine for `memcpy`.
 fn may_overlap(a: &Private, b: &Private, size: u64) -> bool {
     match (a, b) {
-        (Private::At(a, from), Private::At(b, to)) => {
-            a == b && from != to && from.abs_diff(*to) < size
-        }
+        (Private::At(a, from), Private::At(b, to)) => a == b && from.abs_diff(*to) < size,
         (Private::Pick(_, first, second), it) | (it, Private::Pick(_, first, second)) => {
             may_overlap(first, it, size) || may_overlap(second, it, size)
         }

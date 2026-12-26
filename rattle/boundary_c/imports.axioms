@@ -1,4 +1,4 @@
-the proof holds only if C keeps these contracts and none of these functions unwinds, and nothing here is proven of C
+the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C
 
 axiom boundary_raw::calls::boundary_asked_ask_call, of the function that its first argument leads to
     // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.

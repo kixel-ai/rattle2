@@ -541,8 +541,7 @@ impl Runner<'_> {
         let done = thread::scope(|scope| {
             // The threads that look end when this does.
             let asker = asker;
-            let count =
-                thread::available_parallelism().map_or(1, |it| it.get().min(drive::LOOKERS));
+            let count = thread::available_parallelism().map_or(1, |it| it.get());
             for _ in 0..count {
                 scope.spawn(|| {
                     let next = || {

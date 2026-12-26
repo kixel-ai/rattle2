@@ -69,6 +69,7 @@ pub fn read(
         is_total: false,
     };
     reader.file(name, root, folder_of(root), true)?;
+    // The root's mark is also on what its macros make: Rattle asks for a proof that each of those ends.
     reader.file(name, expansion, "", true)?;
     reader.exports = Some(functions.to_vec());
     for (index, (name, root)) in roots.iter().enumerate() {
@@ -279,8 +280,8 @@ impl Reader<'_> {
                     let targets = strings(&expressions(it.arguments())?);
                     self.targets.push(field(module, targets));
                 }
-                // With an argument, it is only for derives.
-                ItemKind::InnerAttribute(it) if reads_imports && it.name().as_str() == "total" && it.arguments().is_empty() => self.is_total = true,
+                // With an argument, it is only for derives. Rattle takes a crate's marks from its root alone, whose path has one part, and refuses them in any other file.
+                ItemKind::InnerAttribute(it) if reads_imports && !module.contains("::") && it.name().as_str() == "total" && it.arguments().is_empty() => self.is_total = true,
                 ItemKind::Function(it) if is_public && self.takes(&format!("{module}::{}", it.name().as_str())) => {
                     let docs = docs::before(text, from, docs::start(it.name().span()), item.attributes())?;
                     self.function(module, item, it, docs)?
@@ -488,8 +489,9 @@ impl Reader<'_> {
             // An export that names it then fails.
             let Some(ty) = checked.find(path) else { return Ok(()) };
             let mut implements = Vec::new();
-            for (module, name) in [("core::clone", "Clone"), ("std::fmt", "Debug"), ("core::cmp", "PartialEq"), ("core::cmp", "Eq")] {
-                if checked.has_impl(ty, module, name) {
+            // A file in dialect Rust has other traits by three of these names, whose impls follow no laws.
+            for (module, name) in [("core::clone", "Clone"), ("std::fmt", "Debug"), ("core::cmp", "PartialEq"), ("core::cmp", "Eq"), ("core::hash", "Hash")] {
+                if checked.has_impl(ty, module, name) || checked.has_impl(ty, "core::lang::rust::traits", &format!("Loose{name}")) {
                     implements.push(String::from(name));
                 }
             }

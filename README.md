@@ -1366,7 +1366,7 @@ match endpoint.handle(&datagram, &arrived, wall, &mut out) {
         if let Ok((begun, first)) = endpoint.accept(id, now, &mut out) {
             let config = Config { max_paths: begun.max_paths, ..config };
             // The TLS session tells the peer of the same limits.
-            let session = session(parameters(&config, &begun.says)?);
+            let session = session(parameters(&config, &begun.says).expect("valid settings"));
             let made = Connection::new(begun.start, &config, session, random, tokens);
             // It receives what the client sent so far. If it can't start or fails at once, the attempt is over.
             if let Ok(it) = endpoint.join(id, made, first, &mut out) { links.insert(id, it); }

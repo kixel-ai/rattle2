@@ -3956,23 +3956,23 @@ The [shared generator](snek-ffi/src/typescript.rs) writes the declarations and t
 
 `just gc-bench` now measures all nine cores in Node (V8), Bun (JavaScriptCore) and headless Chromium (V8), beside the `snek rs` wasm32 baseline. The values below are one run's totals for the recorded cases at `gc V1 -O3`, in milliseconds. They are measurements, not proofs.
 
-| crate | WasmGC Node / Bun / Chromium | `snek rs` Node / Bun / Chromium | WasmGC / Rust in Chromium | status beside `moq/js` |
-|---|---:|---:|---:|---|
-| `moq_wire` | 3.88 / 4.10 / 3.47 | 0.92 / 0.84 / 0.82 | 4.25x | ready after recorded and random parity |
-| `moq_auth` | 1.43 / 1.40 / 1.20 | 0.64 / 0.57 / 0.55 | 2.18x | ready after recorded and random parity |
-| `moq_route` | 82.79 / 85.51 / 70.11 | 11.20 / 10.66 / 10.55 | 6.64x | route scripts tested, `moq/js` has no equivalent oracle |
-| `moq_mux_core` | 0.063 / 0.072 / 0.056 | 0.027 / 0.027 / 0.025 | 2.25x | parser parity tested, no `moq/js` equivalent |
-| `slab` | 0.179 / 0.177 / 0.167 | 0.067 / 0.070 / 0.064 | 2.59x | runtime parity tested, no `moq/js` equivalent |
-| `moq_track` | 155.91 / 110.36 / 104.38 | 10.35 / 10.18 / 10.38 | 10.06x | whole scripts tested, `moq/js` parity remains application-specific |
-| `qmux` | 3.10 / 3.47 / 2.08 | 0.63 / 0.87 / 0.59 | 3.54x | ready after recorded and random scalar parity |
-| `moq_json` | 0.043 / 0.043 / 0.036 | 0.011 / 0.012 / 0.010 | 3.53x | scripts tested, no `moq/js` equivalent |
-| `moq_msf` | 0.106 / 0.103 / 0.083 | 0.044 / 0.044 / 0.041 | 2.03x | scripts tested, no `moq/js` equivalent |
+| crate | WasmGC Node / Bun / Chromium | `snek rs` Node / Bun / Chromium | WasmGC / Rust in Chromium | `moq/js` timing | status beside `moq/js` |
+|---|---:|---:|---:|---|---|
+| `moq_wire` | 3.88 / 4.10 / 3.47 | 0.92 / 0.84 / 0.82 | 4.25x | not measured | not ready: wire parity covers four lite kinds |
+| `moq_auth` | 1.43 / 1.40 / 1.20 | 0.64 / 0.57 / 0.55 | 2.18x | not measured | parity tested, replacement review remains |
+| `moq_route` | 82.79 / 85.51 / 70.11 | 11.20 / 10.66 / 10.55 | 6.64x | not measured | route scripts tested, no direct `moq/js` core oracle |
+| `moq_mux_core` | 0.063 / 0.072 / 0.056 | 0.027 / 0.027 / 0.025 | 2.25x | not measured | fragment parity tested |
+| `slab` | 0.179 / 0.177 / 0.167 | 0.067 / 0.070 / 0.064 | 2.59x | not measured | runtime parity tested |
+| `moq_track` | 155.91 / 110.36 / 104.38 | 10.35 / 10.18 / 10.38 | 10.06x | not measured | `js/net` parity remains a separate application test |
+| `qmux` | 3.10 / 3.47 / 2.08 | 0.63 / 0.87 / 0.59 | 3.54x | not measured | scalar parity tested, full core not ready |
+| `moq_json` | 0.043 / 0.043 / 0.036 | 0.011 / 0.012 / 0.010 | 3.53x | not measured | `parity/json` exists, bridge timing not measured |
+| `moq_msf` | 0.106 / 0.103 / 0.083 | 0.044 / 0.044 / 0.041 | 2.03x | not measured | `parity/msf` exists, bridge timing not measured |
 
-The browser harness runs the same bundled comparison in Node, Bun and Chromium. It checks 33,379 recorded and generated `moq/js` inputs, 21,084 wire reads and 515 QMux integers. Route and track run 1,292 recorded and seeded-random whole scripts and compare every intermediate trace state, not just the final state. The nine crates are covered against Rattle's interpreter and the WasmGC package in all three engines. Where `moq/js` has no corresponding core oracle, readiness is stated as application-specific rather than inferred from the Rust parity test.
+The browser harness runs the same bundled comparison in Node, Bun and Chromium. It checks 6,248 direct `moq/js` auth and mux calls, 21,852 wire reads, 427 wire writes, seeded random wire acceptance cases and 515 QMux integers. Route and track run 1,292 recorded and seeded-random whole scripts and compare every intermediate trace state, not just the final state. The nine crates are covered against Rattle's interpreter and the WasmGC package in all three engines. The `moq/js` comparisons are differential tests, not proof.
 
 In one run of `nix develop --command quest gate just gc-bench` with the pinned MIR and Binaryen 133, the median for `gc V1 -O3` on `moq_wire` was 3.90 ms in Node, 4.02 ms in Bun (JavaScriptCore) and 3.49 ms in Chromium, versus 0.91 ms, 0.84 ms and 0.80 ms for the `mir2rs` Rust baseline. The scalar varint path was 24.4–28.2 ns for WasmGC and 63.3–113.8 ns for `moq/js` in Node, with the same comparison repeated in Bun and Chromium.
 
-The shipped-size check distinguishes a whole crate from one selected export. At `gc V1 -O3`, raw optimized `moq_wire` Wasm is 251,013 gzipped bytes for the recorded export set, 278,342 bytes for all exports, and 48,740 bytes for the selected `moq_wire::messages::read` export, plus 415 bytes of optimized glue. The selected reader still contains every message kind, so it is a measurement of the current entrypoint rather than a clean player-message subset. Issue [#173](https://github.com/kixel-ai/rattle2/issues/173) remains open until the player subset is measured after the planned subtype-enum work. These raw figures do not include an application bundler.
+The shipped-size check distinguishes a whole crate from selected exports. At `gc V1 -O3`, raw optimized `moq_wire` Wasm is 251,013 gzipped bytes for the recorded export set and 278,342 bytes for all exports. A read-only package is 53,311 bytes of Wasm and 62,727 bytes with its three runtime files. A read/write package is 71,464 bytes of Wasm and 81,055 bytes with those files, and its harness exercises `Setup`, `Announce`, `Subscribe`, `Group`, `Datagram`, `Tracks` and `Goaway`. This is above the 40 kB target and still uses the shared all-message reader, so it does not justify closing [#173](https://github.com/kixel-ai/rattle2/issues/173). The planned subtype-enum work must add per-message entrypoints before a clean split can be judged. These raw figures do not include an application bundler.
 
 `just gc-bench` compares it with `mir2rs` and with the handwritten varints of [`moq/js`](https://github.com/moq-dev/moq/tree/main/js/net), and stops if any two answers differ. The tables here are what led to the pick, on an ARM server that others share. [This commit](https://github.com/kixel-ai/rattle2/commit/7fa5952876265cce643dd431fda313fd9f997c3e) measured them, and [this one](https://github.com/kixel-ai/rattle2/commit/86f5a355c811945b57133aef05fe9436be759d47) `moq_auth` and `moq_wire` again, while `mir2js` was still there to compare with. The gzipped bytes are with the JavaScript to load each, of the exports that all kinds have. Those of `mir2rs` have no JavaScript for its objects yet, and those need a `free`.
 

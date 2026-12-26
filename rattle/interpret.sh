@@ -15,9 +15,12 @@ if [ $# = 2 ]; then
 	./interpret "$1" "$2" 5<&-
 	exit
 fi
-work=$(mktemp -d)
 # No case sees another, and some take far longer than others.
-split -n l/32 "$3" "$work/part."
+[ -s "$3" ] || exit 0
+work=$(mktemp -d)
+lines=$(awk 'END { print NR }' "$3")
+per=$(((lines + 31) / 32))
+split -l "$per" "$3" "$work/part."
 # shellcheck disable=SC2016 # The inner Bash expands it.
 printf '%s\0' "$work"/part.?? | xargs -0 -n 1 -P "$(nproc)" bash -euc '
 	read -rN 1 -u 5 _

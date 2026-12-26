@@ -5,6 +5,19 @@
 set -euo pipefail
 
 name=$1 out=$(realpath "$2")
+case $name in
+replay) program=${SNEK_FFI_REPLAY:-} ;;
+bind) program=${SNEK_FFI_BIND:-} ;;
+*) program= ;;
+esac
+if [ -n "$program" ]; then
+	if [ ! -f "$program" ] || [ ! -x "$program" ]; then
+		echo "$name is not an executable file: $program" >&2
+		exit 1
+	fi
+	exec cp "$program" "$out"
+fi
+
 cd "$(dirname "$0")/.."
 mkdir -p .tmp
 exec 9>.tmp/snek-ffi.lock

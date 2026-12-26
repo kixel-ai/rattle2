@@ -11,9 +11,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
-pub use super::environment::{Environment, command, of_signal, which};
 #[cfg(test)]
-pub use super::environment::{inherited, without_cargos};
+pub use super::environment::without_cargos;
+pub use super::environment::{Environment, command, of_signal, which};
 
 pub struct Done {
     pub status: i32,

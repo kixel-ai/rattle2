@@ -5,13 +5,12 @@
 // With a SCRIPT it runs only that, and prints what it gives. `JS_FLAGS` then has flags for V8, whose own lines are printed first.
 // Otherwise each line of the input is `{ id, script, arguments }`, and that of the answer `{ id, said }`, in which `said` is
 // `{ gave }` or `{ failed }`. All paths are absolute. Each script has a worker of its own, so all run at once, and none sees what
-// another one left. They get each file from here, by its path, and TypeScript without its types.
+// another one left. They get each file from here, by its path.
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
-import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -122,14 +121,13 @@ const serve = async (request, response) => {
 			return;
 		}
 		const type = extname(file);
-		const isScript = [".ts", ".js", ".mjs"].includes(type);
-		const body = readFileSync(file);
-		give(isScript ? "text/javascript" : "application/octet-stream", type === ".ts" ? stripTypeScriptTypes(String(body)) : body);
+		const isScript = [".js", ".mjs"].includes(type);
+		give(isScript ? "text/javascript" : "application/octet-stream", readFileSync(file));
 	}
 };
 const server = createServer((request, response) =>
 	serve(request, response).catch((it) => {
-		// Only the script that asked fails, such as for TypeScript that Node can't read. The others go on.
+		// Only the script that asked fails. The others go on.
 		console.error(`${request.url}: ${it?.stack ?? it}`);
 		if (!response.headersSent) response.writeHead(500);
 		response.end();

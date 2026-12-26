@@ -29,8 +29,7 @@ struct Rs {
     exports: Vec<String>,
 }
 
-/// The exports of a crate that has no `[rs]`, as one that is only a test of `mir2js`. Those have names here that this crate gives
-/// them too.
+/// Exports of a web test crate without an `[rs]` section.
 #[derive(Debug, Default, Deserialize)]
 struct Js {
     #[serde(default)]

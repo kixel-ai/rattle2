@@ -1,5 +1,5 @@
 // What `web.mjs` calls of moq_wire's framing: small functions around those that Rattle proved, which give numbers and no message.
-// Nothing proves these few lines. Both `mir2wasmgc` and `mir2js` translate them, so all variants run the same MIR.
+// These wrappers are hand-written MIR. Rattle proves only the functions they call.
 
 type bench::Head { variant(u64, u64, usize) }
 

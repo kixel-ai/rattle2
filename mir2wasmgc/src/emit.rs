@@ -1,7 +1,7 @@
 //! Translates a program's functions and statics, from its exports on, with every generic argument filled in.
 //!
 //! A function has a copy for each thing that its callers want its pointers to lead to, where its types don't say that, and for
-//! each way to be a pointer. It is found in two walks, as in `mir2js`: the first finds what all pointers lead to, and the second
+//! each way to be a pointer. It is found in two walks: the first finds what all pointers lead to, and the second
 //! writes the code.
 
 use crate::body::{Body, Value};

@@ -1,4 +1,4 @@
-//! What a translator to a target whose memory has types needs, as `mir2js` and `mir2wasmgc` do. MIR's pointers have no type.
+//! What a translator to a target whose memory has types needs, as `mir2wasmgc` does. MIR's pointers have no type.
 //!
 //! - [`flow`] gives each unrelated use of a local a variable of its own.
 //! - [`vars`] finds what each pointer leads to.

@@ -1,14 +1,12 @@
 // run.mjs web.mjs JSON
 //
 // Times MoQ's receive and publish loops through real streams and, in Chromium, real WebCodecs objects. JSON is `{ glue, mode, wire,
-// mux, read }`: where the glue is, what to do, and the files of frames.mir, of `next_unit` and of `messages::read`, each by `js`
-// for mir2js and `gc` for mir2wasmgc.
+// mux, read }`: where the glue is, what to do, and the files of frames.mir, of `next_unit` and of `messages::read`.
 //
 // `mode` is `time`, or `heap` for the same work between two full collections, whose `--trace-gc` lines run.py reads. Each workload
 // first has every variant give the bytes that it should, or this throws. The variants of a workload take turns.
 //
 // - `none` has no codec: it knows each header already.
-// - `js` is mir2js, on the bytes as they are.
 // - `whole` lends mir2wasmgc all bytes, `header` only those of a header, and `linear` has each payload in the module's memory.
 // - `+ transfer` gives an `EncodedVideoChunk` each buffer that the loop has made, and `+ byob` reads into one buffer again and again.
 // - `+ reuse` copies each chunk of a stream to one buffer of JavaScript's, in the very loop that `linear` has for the module's memory.

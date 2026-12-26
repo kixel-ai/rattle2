@@ -1,7 +1,7 @@
 //! Random inputs, which the proven programs, `rind` and `aws-lc` have to answer alike.
 
 use crate::{
-    driver::{answers, hex, unhex},
+    driver::{answers, encode_hex, hex, unhex},
     libraries::{ALL, AwsLc, Library},
 };
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
@@ -56,7 +56,7 @@ fn ml_dsa(rng: &mut StdRng, count: usize) {
         format!(
             "sign-seed 65 {} {}  {}",
             hex(&it.0),
-            hex::encode(&it.1),
+            encode_hex(&it.1),
             hex(&it.2)
         )
     };
@@ -83,7 +83,7 @@ fn ml_dsa(rng: &mut StdRng, count: usize) {
                 let ask = format!(
                     "verify 65 {} {}  {}",
                     hex(&public[0]),
-                    hex::encode(message),
+                    encode_hex(message),
                     hex(&theirs)
                 );
                 cases.push((ask, right));

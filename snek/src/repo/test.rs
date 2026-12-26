@@ -3,6 +3,16 @@ use snek::explain::Was;
 use std::os::unix::fs::symlink;
 use tempfile::TempDir;
 
+#[test]
+fn toml_basic_strings_escape_values_toml_cannot_print_literally() {
+    let text = format!("skipped = [{}]", toml_basic_string("cafe\u{301}\n"));
+    let table: toml::Table = toml::from_str(&text).unwrap();
+    assert_eq!(
+        table["skipped"].as_array().unwrap()[0].as_str(),
+        Some("cafe\u{301}\n")
+    );
+}
+
 fn checkout() -> (TempDir, Repo, Store) {
     let folder = TempDir::new().unwrap();
     let root = fs::canonicalize(folder.path()).unwrap();
@@ -604,4 +614,30 @@ fn a_crates_own_manifest_is_no_root() {
     fs::remove_file(repo.root.join("snek.toml")).unwrap();
     let refused = Repo::above(&repo.folder("p")).err().unwrap().to_string();
     assert!(refused.contains("names its `repository`"), "{refused}");
+}
+
+#[test]
+fn only_the_program_hashes_its_program_deps() {
+    let (_folder, repo) = program();
+    let dual = repo.folder("a").join("snek.toml");
+    let own = || {
+        repo.sources()
+            .unwrap()
+            .of(&repo.manifest().unwrap(), "a")
+            .unwrap()
+    };
+    let before = own();
+    let downstream = sources_of_p(&repo);
+    fs::write(&dual, "program-deps = ['record']").unwrap();
+    let after = own();
+    assert_ne!(before.lines().next(), after.lines().next());
+    assert!(after.contains("  rattle/record/src/lib.rt\n"));
+    assert!(!downstream.contains("  rattle/record/"));
+    assert_eq!(sources_of_p(&repo), downstream);
+    fs::remove_file(repo.folder("a").join("src/main.rt")).unwrap();
+    let error = repo.manifest().unwrap_err().to_string();
+    assert!(
+        error.contains("program-deps") && error.contains("src/main.rt"),
+        "{error}"
+    );
 }

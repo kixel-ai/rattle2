@@ -1,7 +1,7 @@
 //! The crates of this checkout, as `snek` reads them.
 
 use crate::plan::Crate;
-use snek::manifest::Manifest;
+use snek::manifest::{self, Manifest};
 use snek::{Digest, modules};
 use std::collections::BTreeMap;
 use std::fs;
@@ -110,7 +110,17 @@ pub fn fill(manifest: &Manifest, crates: &mut [Crate]) {
     for (index, one) in crates.iter_mut().enumerate() {
         let folder = one.folder.strip_prefix("rattle/");
         let folder = folder.filter(|it| index != last && manifest.has(it));
-        one.below = manifest.seen(folder, before.clone());
+        one.below = folder
+            .and_then(|it| manifest.library_below(it))
+            .map(|chain| {
+                chain
+                    .into_iter()
+                    .filter(|it| Some(it.as_str()) != folder)
+                    .map(|it| manifest::name_of(&it).to_owned())
+                    .collect()
+            })
+            .filter(|it: &Vec<String>| it.iter().all(|it| before.contains(it)))
+            .unwrap_or(before.clone());
         before.push(one.name().to_owned());
     }
 }

@@ -4,7 +4,7 @@
 
 Cut proof and MIR rebuild fan-out across the two widest bundled foundation crates in `rattle/` without breaking any generated Rust, FFI, or JS public API: extract `rattle/slab_store` (`store`, zero dependencies) from [`rattle/slab`](/rattle/slab) (`arena` + `cache` + `policy` — cutting `arena`/`cache`/`policy` edit blast radius ~10× from 44 crates / 12 MIR programs to ~2 crates / 1 MIR since all 6 direct Rattle dependents import only `slab::store`), and extract `rattle/kuic_varint` (`varint` + `coding`, zero dependencies) from [`rattle/kuic_base`](/rattle/kuic_base) (`range_set` + `array_range_set` + `store` — removing `rangemap` from 25+ varint/coding-only QUIC and MoQ crates).
 
-Non-goals: changing the generated Rust package names (`generated/slab`, `generated/kuic_base`), breaking any exported Rust/C/C++/Go/Python/TypeScript symbol or signature, adding `program-deps` (owned by [`snek-program-deps`](/quest/m9/dag-and-conflicts/snek-program-deps.md)), or splitting `rattle/moq_session`.
+Non-goals: changing the generated Rust package names (`generated/slab`, `generated/kuic_base`), breaking any exported Rust/C/C++/Go/Python/TypeScript symbol or signature, or splitting `rattle/moq_session`.
 
 ## Plan
 
@@ -16,7 +16,7 @@ Implementation:
 
 - **Extract `rattle/slab_store` from [`rattle/slab`](/rattle/slab):**
   - Move only `store.rt` (which has zero `crate::` imports) and its corresponding `specs/` and `proofs/` files (`Stores.antt`, `Zeroed.antt`, `Readers.antt`, etc.) from `rattle/slab` into new library crate `rattle/slab_store` (`deps = []`, `#![never_panics]`, no `#![targets(..)]` so 32-bit proofs remain valid). Promote `SliceRef::slab(&self) -> u32` from `pub(crate)` to `pub` inside `slab_store` so `slab::cache` can still read it across the crate boundary while keeping it unexported in `rattle/slab/snek.toml` `[rs] exports`.
-  - Keep `arena.rt` (which imports `policy::{Pool, Weight}`), `cache.rt`, and `policy.rt` in `rattle/slab`, have `rattle/slab` depend on `slab_store` (`deps = ["slab_store", ...]` — keeping `record` in `deps` or `program-deps` depending on whether [`snek-program-deps`](/quest/m9/dag-and-conflicts/snek-program-deps.md) has landed), re-export `pub use slab_store::store;` if internal modules expect it, and update `rattle/slab/snek.toml` `[rs] exports` to reference `slab_store::store::impl-SliceRef::len` and `slab_store::store::impl-StreamSlab::*`.
+  - Keep `arena.rt` (which imports `policy::{Pool, Weight}`), `cache.rt`, and `policy.rt` in `rattle/slab`, have `rattle/slab` depend on `slab_store` (`deps = ["slab_store", ...]`), re-export `pub use slab_store::store;` if internal modules expect it, and update `rattle/slab/snek.toml` `[rs] exports` to reference `slab_store::store::impl-SliceRef::len` and `slab_store::store::impl-StreamSlab::*`.
   - Switch all 6 direct Rattle dependents that import only `slab::store` (`rattle/cancellation`, `rattle/kuic_buffer`, `rattle/track_datagrams`, `rattle/track_engine`, `rattle/track_parts`, `rattle/worker`) from `slab` to `slab_store` (updating `use slab::store` -> `use slab_store::store` in `.rt` and `.antt` imports).
   - Update `[oracle.files]` in `rattle/slab_store/snek.toml` and `rattle/slab/snek.toml` so `just drift` tracks each original `moq-net` file under the crate that owns it.
 - **Extract `rattle/kuic_varint` from [`rattle/kuic_base`](/rattle/kuic_base):**
@@ -35,7 +35,3 @@ Implementation:
 
 - linux - requires Rattle on x86-64 Linux to prove new library crates, re-prove dependents, refresh `mir/`, and upload MIR
 - x86_64
-
-## Related
-
-- [Add program-deps to snek.toml and prune redundant Rattle deps](/quest/m9/dag-and-conflicts/snek-program-deps.md) - complementary Rattle DAG cleanup; lands cleanly in either order

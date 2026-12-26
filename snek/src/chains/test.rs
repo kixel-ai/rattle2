@@ -287,3 +287,34 @@ fn crates_in_another_folder_bring_what_they_use_too() {
     let error = it.crates().chain("plain").unwrap_err().to_string();
     assert_eq!(error, "proofs/rt/plain has no snek.toml");
 }
+
+#[test]
+fn tests_use_only_the_library_chain_by_name_or_path() {
+    let mut it = checkout();
+    fs::write(it.repo.folder("left").join("src/main.rt"), "").unwrap();
+    fs::write(
+        it.repo.folder("left").join("snek.toml"),
+        "deps = ['base']\nprogram-deps = ['alone']",
+    )
+    .unwrap();
+    it.manifest = it.repo.manifest().unwrap();
+    let tests = it.chains(&["left"], Folders::Tests);
+    assert_eq!(
+        tests,
+        it.crates()
+            .chains(&["left".into()], Folders::Tests)
+            .unwrap()
+    );
+    assert_eq!(names(&tests), [["base", "left"]]);
+    assert_eq!(
+        names(&it.chains(&["left"], Folders::Each)),
+        [["base", "alone", "left"]]
+    );
+    assert_eq!(
+        names(&it.chains(&["top"], Folders::Each)),
+        [["base", "left", "right", "top"]]
+    );
+    let plan = it.plan(&tests, &Mode::Tests);
+    assert!(plan.steps().all(|(_, step)| step.crate_name != "alone"));
+    assert!(plan.steps().any(|(_, step)| step.kind == Kind::Test));
+}

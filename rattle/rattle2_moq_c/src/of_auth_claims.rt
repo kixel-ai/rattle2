@@ -137,15 +137,13 @@ pub unsafe fn rattle2_moq_auth_Claims_get_root(c_self: &mut rattle2_moq_auth_Cla
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend_text(move |it| it.root.as_str()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend_text(move |it| it.root.as_str());
-    own.end();
     rattle2_moq_String_ref { lent: lent }
 }
 
@@ -154,15 +152,13 @@ pub unsafe fn rattle2_moq_auth_Claims_get_publish(c_self: &mut rattle2_moq_auth_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend(move |it| it.publish.as_slice()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_String_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(move |it| it.publish.as_slice());
-    own.end();
     rattle2_moq_Vec_String_ref { lent: lent }
 }
 
@@ -171,15 +167,13 @@ pub unsafe fn rattle2_moq_auth_Claims_get_subscribe(c_self: &mut rattle2_moq_aut
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend(move |it| it.subscribe.as_slice()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_String_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(move |it| it.subscribe.as_slice());
-    own.end();
     rattle2_moq_Vec_String_ref { lent: lent }
 }
 

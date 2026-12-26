@@ -332,7 +332,7 @@ impl<'a, T: 'static> Owned<'a, T> {
     }
 }
 
-impl<T: Sync> Object<T> {
+impl<T: Sync + 'static> Object<T> {
     /// A direct use begins that shares the value.
     #[inline]
     #[partial]
@@ -346,6 +346,35 @@ impl<T: Sync> Object<T> {
             ensures place { (it : _) → result.1.0 ≡ Ok it → it.lent.at ≡ place_of self.now.at }
         {
             self.begin(gate, since)
+        })
+    }
+
+    /// Lends a part of the value in one step, which others see as one use. `part` runs while the thread has the node's lock, so it has
+    /// to be as quick as reading a field, and may use no handle.
+    #[inline]
+    #[partial]
+    pub fn lend<U: Sync + 'static, F: FnOnce(&T) -> &[U] + Unconditional + Drop>(&self, part: F) -> Result<Ref<U>, Status>
+        ensures {
+            (lent : _) → result ≡ Ok lent → (value : T) × F-FnOnce.post part (record { now = value }) (record { now = lent.part.value })
+        }
+    {
+        self.node.step(move |gate|
+            requires { names gate ≡ self.now.node.now }
+            ensures same { names result.0 ≡ names gate }
+            ensures part {
+                (lent : _) → result.1 ≡ Ok lent
+                    → (value : T) × F-FnOnce.post part (record { now = value }) (record { now = lent.part.value })
+            }
+        {
+            let (gate, (shared, _)) = self.begin(gate, unseen());
+            match shared {
+                Err(status) => (gate, Err(status)),
+                Ok(shared) => {
+                    let (shared, lent) = shared.lend(part);
+                    let Use { lend: _, piece } = shared.into_use();
+                    (gate.leave(piece), Ok(lent))
+                }
+            }
         })
     }
 

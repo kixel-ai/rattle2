@@ -77,15 +77,13 @@ pub unsafe fn moq_wire_DraftSubscribe_get_track_namespace(c_self: &mut moq_wire_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend_text(move |it| it.track_namespace.as_str()) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend_text(move |it| it.track_namespace.as_str());
-    own.end();
     moq_wire_String_ref { lent: lent }
 }
 
@@ -94,15 +92,13 @@ pub unsafe fn moq_wire_DraftSubscribe_get_track_name(c_self: &mut moq_wire_Draft
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend_text(move |it| it.track_name.as_str()) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend_text(move |it| it.track_name.as_str());
-    own.end();
     moq_wire_String_ref { lent: lent }
 }
 
@@ -247,23 +243,21 @@ pub unsafe fn moq_wire_DraftSubscribe_get_authorization_token(c_self: &mut moq_w
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match &it.authorization_token { None => None, Some(it) => Some(it) } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Token_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match &it.authorization_token { None => None, Some(it) => Some(it) } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_Token_ref { lent: Near::none() }; }
     moq_wire_Token_ref { lent: lent.near() }
 }

@@ -50,15 +50,13 @@ pub unsafe fn rattle2_moq_Tuple_String_String_get_0(c_self: &mut rattle2_moq_Tup
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend_text(move |it| it.0.as_str()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend_text(move |it| it.0.as_str());
-    own.end();
     rattle2_moq_String_ref { lent: lent }
 }
 
@@ -67,15 +65,13 @@ pub unsafe fn rattle2_moq_Tuple_String_String_get_1(c_self: &mut rattle2_moq_Tup
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend_text(move |it| it.1.as_str()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend_text(move |it| it.1.as_str());
-    own.end();
     rattle2_moq_String_ref { lent: lent }
 }
 

@@ -84,23 +84,21 @@ pub unsafe fn moq_wire_Announce_get_active_suffix(c_self: &mut moq_wire_Announce
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::Announce::Active { suffix: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_PathRef_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Active { suffix: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_PathRef_ref { lent: Near::none() }; }
     moq_wire_PathRef_ref { lent: lent.near() }
 }
@@ -110,23 +108,21 @@ pub unsafe fn moq_wire_Announce_get_active_hops(c_self: &mut moq_wire_Announce_r
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::Announce::Active { hops: it, .. } => Some(it.as_slice()), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Vec_u64_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Active { hops: it, .. } => Some(it.as_slice()), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_Vec_u64_ref { lent: Borrow::none() }; }
     moq_wire_Vec_u64_ref { lent: lent }
 }
@@ -209,23 +205,21 @@ pub unsafe fn moq_wire_Announce_get_ended_suffix(c_self: &mut moq_wire_Announce_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend_text(move |it| match match it { moq_wire::messages::Announce::Ended { suffix: it, .. } => Some(it.as_str()), _ => None } {
+        None => "",
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend_text(move |it| match match it { moq_wire::messages::Announce::Ended { suffix: it, .. } => Some(it.as_str()), _ => None } {
-        None => "",
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_String_ref { lent: Text::none() }; }
     moq_wire_String_ref { lent: lent }
 }
@@ -235,23 +229,21 @@ pub unsafe fn moq_wire_Announce_get_ended_hops(c_self: &mut moq_wire_Announce_re
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::Announce::Ended { hops: it, .. } => Some(it.as_slice()), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Vec_u64_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Ended { hops: it, .. } => Some(it.as_slice()), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_Vec_u64_ref { lent: Borrow::none() }; }
     moq_wire_Vec_u64_ref { lent: lent }
 }
@@ -368,23 +360,21 @@ pub unsafe fn moq_wire_Announce_get_update_hops(c_self: &mut moq_wire_Announce_r
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::Announce::Update { hops: it, .. } => Some(it.as_slice()), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Vec_u64_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Update { hops: it, .. } => Some(it.as_slice()), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_Vec_u64_ref { lent: Borrow::none() }; }
     moq_wire_Vec_u64_ref { lent: lent }
 }
@@ -477,23 +467,21 @@ pub unsafe fn moq_wire_Announce_get_start_suffix(c_self: &mut moq_wire_Announce_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::Announce::Start { suffix: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_PathRef_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Start { suffix: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_PathRef_ref { lent: Near::none() }; }
     moq_wire_PathRef_ref { lent: lent.near() }
 }
@@ -503,23 +491,21 @@ pub unsafe fn moq_wire_Announce_get_start_identity(c_self: &mut moq_wire_Announc
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::Announce::Start { identity: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Identity_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Start { identity: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_Identity_ref { lent: Near::none() }; }
     moq_wire_Identity_ref { lent: lent.near() }
 }
@@ -529,23 +515,21 @@ pub unsafe fn moq_wire_Announce_get_start_claim(c_self: &mut moq_wire_Announce_r
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::Announce::Start { claim: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Claim_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Start { claim: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_Claim_ref { lent: Near::none() }; }
     moq_wire_Claim_ref { lent: lent.near() }
 }
@@ -619,23 +603,21 @@ pub unsafe fn moq_wire_Announce_get_change_claim(c_self: &mut moq_wire_Announce_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::Announce::Change { claim: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Claim_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Change { claim: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_Claim_ref { lent: Near::none() }; }
     moq_wire_Claim_ref { lent: lent.near() }
 }
@@ -830,23 +812,21 @@ pub unsafe fn moq_wire_Announce_get_request_remove(c_self: &mut moq_wire_Announc
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::Announce::Request { remove: it, .. } => Some(it.as_slice()), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Vec_u64_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Request { remove: it, .. } => Some(it.as_slice()), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_Vec_u64_ref { lent: Borrow::none() }; }
     moq_wire_Vec_u64_ref { lent: lent }
 }
@@ -856,23 +836,21 @@ pub unsafe fn moq_wire_Announce_get_request_add(c_self: &mut moq_wire_Announce_r
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::Announce::Request { add: it, .. } => Some(it.as_slice()), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Vec_Interest_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Request { add: it, .. } => Some(it.as_slice()), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_Vec_Interest_ref { lent: Borrow::none() }; }
     moq_wire_Vec_Interest_ref { lent: lent }
 }
@@ -936,23 +914,21 @@ pub unsafe fn moq_wire_Announce_get_route_offer(c_self: &mut moq_wire_Announce_r
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::Announce::Route { offer: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Offer_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Route { offer: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_Offer_ref { lent: Near::none() }; }
     moq_wire_Offer_ref { lent: lent.near() }
 }

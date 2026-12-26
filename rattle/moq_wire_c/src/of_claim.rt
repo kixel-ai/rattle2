@@ -160,15 +160,13 @@ pub unsafe fn moq_wire_Claim_get_chain(c_self: &mut moq_wire_Claim_ref, c_status
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend(move |it| it.chain.as_slice()) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Vec_u64_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(move |it| it.chain.as_slice());
-    own.end();
     moq_wire_Vec_u64_ref { lent: lent }
 }
 

@@ -58,15 +58,13 @@ pub unsafe fn moq_wire_Read_get_message(c_self: &mut moq_wire_Read_ref, c_status
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend(move |it| from_ref(&it.message)) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Message_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(move |it| from_ref(&it.message));
-    own.end();
     moq_wire_Message_ref { lent: lent.near() }
 }
 

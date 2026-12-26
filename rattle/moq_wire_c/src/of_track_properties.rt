@@ -75,15 +75,13 @@ pub unsafe fn moq_wire_TrackProperties_get_values(c_self: &mut moq_wire_TrackPro
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend(move |it| it.values.as_slice()) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Vec_Property_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(move |it| it.values.as_slice());
-    own.end();
     moq_wire_Vec_Property_ref { lent: lent }
 }
 

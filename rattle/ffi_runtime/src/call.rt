@@ -1,7 +1,7 @@
 //! What each function that C calls does beside its own call: it refuses with a status, or ends the process if C gave nothing where
 //! it had to give something.
 
-use crate::cross::{Borrow, Loan, Nearby, Reading, Single};
+use crate::cross::{Borrow, Loan, Near, Nearby, Reading, Single};
 ghost { use Rattle.core.specs.Unsafe.Slot as slot };
 use crate::gate::{Status, unseen};
 use crate::lend::{Entered, Lend, Use};
@@ -111,14 +111,34 @@ pub fn put_back<T>(owned: Owned<'_, T>) {
     let _ = owned.put_back(unseen());
 }
 
-/// A use of a handle's value begins that shares it.
+/// Lends what a handle's list has, under one lock.
 #[inline]
 #[partial]
-pub fn share<T: Sync + 'static>(handle: &Handle<T>) -> Result<Nearby<T>, Status> {
-    let (shared, _) = handle.object().share(unseen());
-    match shared {
+pub fn lend_whole<T: Sync + 'static, U: Sync + 'static, F: FnOnce(&T) -> &[U] + Unconditional + Drop>(
+    handle: &Handle<T>,
+    part: F,
+) -> Result<Borrow<U>, Status> {
+    match handle.object().lend(part) {
         Err(status) => Err(status),
-        Ok(shared) => Ok(Nearby::Whole(shared)),
+        Ok(lent) => Ok(Borrow::new(lent)),
+    }
+}
+
+/// The same for text.
+#[inline]
+#[partial]
+pub fn lend_whole_text<T: Sync + 'static, F: FnOnce(&T) -> &str + Unconditional + Drop>(
+    handle: &Handle<T>,
+    part: F,
+) -> Result<Text, Status> {
+    let lent = handle.object().lend(move |it|
+        ensures { specs.cross.IsUtf8 result.now }
+    {
+        part(it).as_bytes()
+    });
+    match lent {
+        Err(status) => Err(status),
+        Ok(lent) => Ok(Text { lent: Borrow::new(lent) }),
     }
 }
 
@@ -246,6 +266,28 @@ impl Text {
         match lent.begin() {
             Err(status) => Err(status),
             Ok(held) => Ok(Words { held }),
+        }
+    }
+}
+
+impl<T: Sync + 'static> Near<T> {
+    /// Lends text of the value in one use, as `lend` does.
+    #[inline]
+    #[partial]
+    pub fn lend_text<F: FnOnce(&T) -> &str + Unconditional + Drop>(&mut self, part: F) -> Result<Text, Status>
+        requires { specs.cross.IsThere self.old }
+    {
+        match self {
+            Near::Whole(None) => unreachable!(),
+            Near::Whole(Some(handle)) => lend_whole_text(handle, part),
+            Near::Lent(_) => match self.begin() {
+                Err(status) => Err(status),
+                Ok(own) => {
+                    let (own, lent) = own.lend_text(part);
+                    own.end();
+                    Ok(lent)
+                }
+            },
         }
     }
 }

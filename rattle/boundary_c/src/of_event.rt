@@ -63,23 +63,21 @@ pub unsafe fn boundary_Event_get_data(c_self: &mut boundary_Event_ref, c_status:
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { boundary::crossing::Event::Data { 0: it, .. } => Some(it.as_slice()), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return boundary_Bytes_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { boundary::crossing::Event::Data { 0: it, .. } => Some(it.as_slice()), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return boundary_Bytes_ref { lent: Borrow::none() }; }
     boundary_Bytes_ref { lent: lent }
 }
@@ -123,23 +121,21 @@ pub unsafe fn boundary_Event_get_noted_journal(c_self: &mut boundary_Event_ref, 
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { boundary::crossing::Event::Noted { journal: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return boundary_Journal_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { boundary::crossing::Event::Noted { journal: it, .. } => Some(it), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            from_ref(it)
-        }
-    });
-    own.end();
     if !is_some { return boundary_Journal_ref { lent: Near::none() }; }
     boundary_Journal_ref { lent: lent.near() }
 }

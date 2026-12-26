@@ -387,6 +387,14 @@ impl Writer<'_> {
                 Type::Object(_) => {
                     // A use that lends nothing ends with its call, and takes no lock unless something else has the value.
                     let lends = function.slots().any(|it| it.1 == Some(arg));
+                    if lends && !is_option && matches!(function.access, Access::Get(..)) {
+                        panics.push(format!("(¬ (IsThere {c}.old.lent))"));
+                        let _ = writeln!(checks, "    if {c}.lent.is_none() {{ missing() }}");
+                        return Ok(Pass {
+                            lender: Lender::Field,
+                            ..Pass::plain("it")
+                        });
+                    }
                     let how = if lends { "begin" } else { "pass" };
                     begin(
                         &format!("{c}.lent.{how}()"),
@@ -512,10 +520,11 @@ impl Writer<'_> {
         };
         // What the closure gets has the name of the use, whose place it takes.
         let mut inner = values.clone();
-        let is_shared = passes[at].lender == Lender::Shared;
+        let is_shared = matches!(passes[at].lender, Lender::Shared | Lender::Field);
         inner[at] = match passes[at].lender {
             Lender::No => return Err("it borrows from what can't lend".into()),
             Lender::Shared
+            | Lender::Field
             | Lender::Owned {
                 is_exclusive: false,
             } => "it".into(),
@@ -551,7 +560,15 @@ impl Writer<'_> {
             (true, Mutability::Mut) => return Err("a `&` lends no `&mut`".into()),
             (true, _) => {
                 let how = if is_text { "lend_text" } else { "lend" };
-                let _ = writeln!(out, "    let ({name}, lent) = {name}.{how}({closure});");
+                let _ = match passes[at].lender {
+                    Lender::Field => writeln!(
+                        out,
+                        "    let lent = match {}.lent.{how}({closure}) {{\n        Err(why) => {{\n            refused(c_status, why);\n            return {};\n        }}\n        Ok(it) => it,\n    }};",
+                        raw("self"),
+                        self.nothing(&sig.ret)?
+                    ),
+                    _ => writeln!(out, "    let ({name}, lent) = {name}.{how}({closure});"),
+                };
                 ends(&mut out, None);
                 "lent".to_string()
             }

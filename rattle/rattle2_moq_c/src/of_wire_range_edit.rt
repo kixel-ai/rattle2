@@ -75,23 +75,21 @@ pub unsafe fn rattle2_moq_wire_RangeEdit_get_replace(c_self: &mut rattle2_moq_wi
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::RangeEdit::Replace { 0: it, .. } => Some(it.as_slice()), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_wire_Range_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::RangeEdit::Replace { 0: it, .. } => Some(it.as_slice()), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return rattle2_moq_Vec_wire_Range_ref { lent: Borrow::none() }; }
     rattle2_moq_Vec_wire_Range_ref { lent: lent }
 }
@@ -157,23 +155,21 @@ pub unsafe fn rattle2_moq_wire_RangeEdit_get_edit_remove(c_self: &mut rattle2_mo
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::RangeEdit::Edit { remove: it, .. } => Some(it.as_slice()), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_u64_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::RangeEdit::Edit { remove: it, .. } => Some(it.as_slice()), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return rattle2_moq_Vec_u64_ref { lent: Borrow::none() }; }
     rattle2_moq_Vec_u64_ref { lent: lent }
 }
@@ -183,23 +179,21 @@ pub unsafe fn rattle2_moq_wire_RangeEdit_get_edit_add(c_self: &mut rattle2_moq_w
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::RangeEdit::Edit { add: it, .. } => Some(it.as_slice()), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_wire_Range_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::RangeEdit::Edit { add: it, .. } => Some(it.as_slice()), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return rattle2_moq_Vec_wire_Range_ref { lent: Borrow::none() }; }
     rattle2_moq_Vec_wire_Range_ref { lent: lent }
 }
@@ -209,23 +203,21 @@ pub unsafe fn rattle2_moq_wire_RangeEdit_get_edit_retune(c_self: &mut rattle2_mo
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match it { moq_wire::messages::RangeEdit::Edit { retune: it, .. } => Some(it.as_slice()), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_wire_Retune_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::RangeEdit::Edit { retune: it, .. } => Some(it.as_slice()), _ => None } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return rattle2_moq_Vec_wire_Retune_ref { lent: Borrow::none() }; }
     rattle2_moq_Vec_wire_Retune_ref { lent: lent }
 }

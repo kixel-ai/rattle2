@@ -67,15 +67,13 @@ pub unsafe fn moq_wire_PublishSkipped_get_suffix(c_self: &mut moq_wire_PublishSk
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend_text(move |it| it.suffix.as_str()) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend_text(move |it| it.suffix.as_str());
-    own.end();
     moq_wire_String_ref { lent: lent }
 }
 
@@ -84,15 +82,13 @@ pub unsafe fn moq_wire_PublishSkipped_get_track_name(c_self: &mut moq_wire_Publi
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend_text(move |it| it.track_name.as_str()) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend_text(move |it| it.track_name.as_str());
-    own.end();
     moq_wire_String_ref { lent: lent }
 }
 

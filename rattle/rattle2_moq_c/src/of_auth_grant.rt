@@ -182,15 +182,13 @@ pub unsafe fn rattle2_moq_auth_Grant_get_publish(c_self: &mut rattle2_moq_auth_G
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend(move |it| it.publish.as_slice()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_String_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(move |it| it.publish.as_slice());
-    own.end();
     rattle2_moq_Vec_String_ref { lent: lent }
 }
 
@@ -199,15 +197,13 @@ pub unsafe fn rattle2_moq_auth_Grant_get_subscribe(c_self: &mut rattle2_moq_auth
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend(move |it| it.subscribe.as_slice()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_String_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(move |it| it.subscribe.as_slice());
-    own.end();
     rattle2_moq_Vec_String_ref { lent: lent }
 }
 
@@ -216,15 +212,13 @@ pub unsafe fn rattle2_moq_auth_Grant_get_dial(c_self: &mut rattle2_moq_auth_Gran
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend(move |it| it.dial.as_slice()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_String_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(move |it| it.dial.as_slice());
-    own.end();
     rattle2_moq_Vec_String_ref { lent: lent }
 }
 
@@ -233,15 +227,13 @@ pub unsafe fn rattle2_moq_auth_Grant_get_accept(c_self: &mut rattle2_moq_auth_Gr
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend(move |it| it.accept.as_slice()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_String_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(move |it| it.accept.as_slice());
-    own.end();
     rattle2_moq_Vec_String_ref { lent: lent }
 }
 
@@ -250,23 +242,21 @@ pub unsafe fn rattle2_moq_auth_Grant_get_root(c_self: &mut rattle2_moq_auth_Gran
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend_text(move |it| match match &it.root { None => None, Some(it) => Some(it.as_str()) } {
+        None => "",
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend_text(move |it| match match &it.root { None => None, Some(it) => Some(it.as_str()) } {
-        None => "",
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return rattle2_moq_String_ref { lent: Text::none() }; }
     rattle2_moq_String_ref { lent: lent }
 }
@@ -276,15 +266,13 @@ pub unsafe fn rattle2_moq_auth_Grant_get_mounts(c_self: &mut rattle2_moq_auth_Gr
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend(move |it| it.mounts.as_slice()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_Tuple_String_String_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(move |it| it.mounts.as_slice());
-    own.end();
     rattle2_moq_Vec_Tuple_String_String_ref { lent: lent }
 }
 
@@ -327,23 +315,21 @@ pub unsafe fn rattle2_moq_auth_Grant_get_tier(c_self: &mut rattle2_moq_auth_Gran
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend_text(move |it| match match &it.tier { None => None, Some(it) => Some(it.as_str()) } {
+        None => "",
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend_text(move |it| match match &it.tier { None => None, Some(it) => Some(it.as_str()) } {
-        None => "",
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return rattle2_moq_String_ref { lent: Text::none() }; }
     rattle2_moq_String_ref { lent: lent }
 }
@@ -353,23 +339,21 @@ pub unsafe fn rattle2_moq_auth_Grant_get_label(c_self: &mut rattle2_moq_auth_Gra
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend_text(move |it| match match &it.label { None => None, Some(it) => Some(it.as_str()) } {
+        None => "",
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend_text(move |it| match match &it.label { None => None, Some(it) => Some(it.as_str()) } {
-        None => "",
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return rattle2_moq_String_ref { lent: Text::none() }; }
     rattle2_moq_String_ref { lent: lent }
 }
@@ -379,15 +363,13 @@ pub unsafe fn rattle2_moq_auth_Grant_get_metadata(c_self: &mut rattle2_moq_auth_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend(move |it| it.metadata.as_slice()) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_Vec_Tuple_String_String_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(move |it| it.metadata.as_slice());
-    own.end();
     rattle2_moq_Vec_Tuple_String_String_ref { lent: lent }
 }
 

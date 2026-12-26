@@ -75,15 +75,13 @@ pub unsafe fn rattle2_moq_wire_Property_get_value(c_self: &mut rattle2_moq_wire_
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend(move |it| from_ref(&it.value)) {
         Err(why) => {
             refused(c_status, why);
             return rattle2_moq_wire_Value_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(move |it| from_ref(&it.value));
-    own.end();
     rattle2_moq_wire_Value_ref { lent: lent.near() }
 }
 

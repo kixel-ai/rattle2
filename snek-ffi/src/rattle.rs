@@ -163,6 +163,8 @@ struct Pass {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Lender {
     No,
+    /// A `Near` that no use began of, whose `lend` gets a closure that only reads a field.
+    Field,
     /// `ffi_runtime`'s `Nearby`, whose closure gets a `&T`, or a `Reading`, whose closure gets a `&[T]`.
     Shared,
     /// An `Owned`, whose closure gets a `&mut T`, or a `&mut Exclusive<T>`.
@@ -516,8 +518,8 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
                 }
                 Own::AsRef if object.form.is_sliced() => {
                     let (lend, wrap) = match object.form {
-                        Form::String => ("lend_text(|it| it.as_str())", "lent"),
-                        _ => ("lend(|it| it.as_slice())", "lent"),
+                        Form::String => ("lend_whole_text(&c_self.handle, |it| it.as_str())", "lent"),
+                        _ => ("lend_whole(&c_self.handle, |it| it.as_slice())", "lent"),
                     };
                     let none = match object.form {
                         Form::String => "Text::none()",
@@ -528,9 +530,9 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
                     }
                     self.generics.extend(NEARBY);
                     format!(
-                        "    let Some(c_self) = c_self else {{ missing() }};\n    let own = match call::share(&c_self.handle) {{\n        \
+                        "    let Some(c_self) = c_self else {{ missing() }};\n    let lent = match call::{lend} {{\n        \
                          Err(why) => {{\n            refused(c_status, why);\n            return {borrow} {{ lent: {none} }};\n        }}\n        \
-                         Ok(it) => it,\n    }};\n    let (own, lent) = own.{lend};\n    own.end();\n    {borrow} {{ {wrap} }}\n"
+                         Ok(it) => it,\n    }};\n    {borrow} {{ {wrap} }}\n"
                     )
                 }
                 Own::AsMut => {

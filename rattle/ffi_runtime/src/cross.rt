@@ -269,6 +269,32 @@ impl<T: Sync + 'static> Near<T> {
     }
 }
 
+impl<T: Sync + 'static> Near<T> {
+    /// Lends a part of the value in one use, whose lock is taken once. `part` may only do what reading a field does, as it runs
+    /// meanwhile.
+    #[inline]
+    #[partial]
+    pub fn lend<V: Sync + 'static, F: FnOnce(&T) -> &[V] + Unconditional + Drop>(&mut self, part: F) -> Result<Borrow<V>, Status>
+        requires { specs.cross.IsThere self.old }
+    {
+        match self {
+            Near::Whole(None) => unreachable!(),
+            Near::Whole(Some(handle)) => match handle.object().lend(part) {
+                Err(status) => Err(status),
+                Ok(lent) => Ok(Borrow::new(lent)),
+            },
+            Near::Lent(_) => match self.begin() {
+                Err(status) => Err(status),
+                Ok(own) => {
+                    let (own, lent) = own.lend(part);
+                    own.end();
+                    Ok(lent)
+                }
+            },
+        }
+    }
+}
+
 /// A use of one that ends with its call, and lends nothing.
 pub enum Passed<'a, T: 'static> {
     Whole(Passing<'a, T>),

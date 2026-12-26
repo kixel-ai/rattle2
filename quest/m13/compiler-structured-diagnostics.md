@@ -21,7 +21,7 @@ Implementation:
 - **Eliminate prefix-sniffing and opaque / `Debug`-leaking error sites:**
   - Replace `within()`'s English-prefix sniffing (`error.starts_with("in ") && error.contains(": ") && !error.starts_with("in a call") && !error.starts_with("in what")`) in [`mir2wasmgc/src/emit.rs`](/mir2wasmgc/src/emit.rs) with structured `Diagnostic::in_function(...)` attachment.
   - Upgrade opaque messages to include concrete item names, expected/actual types, counts, lane widths, and field offsets:
-    - [`rattle-ir/src/mono/lower.rs`](/rattle-lower/src/mono/lower.rs) (`"a call of {path} has other arguments"` -> expected parameter types vs actual operand types).
+    - [`rattle-lower/src/mono/lower.rs`](/rattle-lower/src/mono/lower.rs) (`"a call of {path} has other arguments"` -> expected parameter types vs actual operand types).
     - [`rattle-ir/src/types.rs`](/rattle-ir/src/types.rs) (`"another number of generic arguments"` -> item name, expected count, actual count).
     - [`mir2rs/src/body.rs`](/mir2rs/src/body.rs), [`mir2rs/src/ops.rs`](/mir2rs/src/ops.rs), [`mir2llvm/src/body.rs`](/mir2llvm/src/body.rs), [`mir2llvm/src/vector.rs`](/mir2llvm/src/vector.rs), [`mir2llvm/src/intrinsic.rs`](/mir2llvm/src/intrinsic.rs), and [`mir2llvm/src/code.rs`](/mir2llvm/src/code.rs) (replace `{intrinsic:?}`, `Number(Number { ... })`, `Add(AnyNan)`, `"a mask isn't what its kind says"`, `"a shuffle has another number of lanes"`, `"a vector operation's result has another type"` with rendered MIR syntax, lane counts, and expected vs actual types).
     - [`mir2llvm/src/abi.rs`](/mir2llvm/src/abi.rs) (`"eight bytes with nothing that says how C passes them"` -> type name, byte offset, and scalar layout at that offset).

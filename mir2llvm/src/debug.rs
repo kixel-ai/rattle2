@@ -9,10 +9,10 @@ use crate::Options;
 use crate::code::BOOL;
 use crate::emit::Emitter;
 use crate::form::Form;
-use rattle_lower::lines::{Parameter, Written};
 use rattle_ir::marks;
 use rattle_ir::syntax::{Operand, Statement};
 use rattle_ir::types::{Id, Result, Type};
+use rattle_lower::lines::{Parameter, Written};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 

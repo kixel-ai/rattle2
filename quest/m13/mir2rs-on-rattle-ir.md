@@ -8,7 +8,7 @@ Non-goals: changing the public Rust API generated for any crate, relaxing 32-bit
 
 ## Plan
 
-Decided 2026-12-25: ✅ keep `mir2rs` untouched while `m9/graduate` stabilizes `crates.io` materialization, then migrate `mir2rs` onto `rattle-ir::mono` + `ExportSchema` + `EffectTable` and sever `snek-ffi` from `mir2rs` so no second monomorphizer or duplicate API IR survives long-term (rejected: touching `mir2rs` mid-graduation; leaving `mir2rs` permanently on its own middle-end).
+Decided 2026-12-25: ✅ keep `mir2rs` untouched while `m9/graduate` stabilizes `crates.io` materialization, then migrate `mir2rs` onto `rattle-lower::mono` + `ExportSchema` + `EffectTable` and sever `snek-ffi` from `mir2rs` so no second monomorphizer or duplicate API IR survives long-term (rejected: touching `mir2rs` mid-graduation; leaving `mir2rs` permanently on its own middle-end).
 
 - **Consume frozen `&LoweredUnit` in [`mir2rs`](/mir2rs):**
   - Keep `MonoProgram` width-independent (`Usize`, `Isize`, `RawPtr`, `NonNull` preserved) and query `LoweredUnit::layouts` for both `Width::Bits32` and `Width::Bits64` to emit target-generic `const` layout blocks.
@@ -18,7 +18,7 @@ Decided 2026-12-25: ✅ keep `mir2rs` untouched while `m9/graduate` stabilizes `
   - Depend on `rattle-lower` from `mir2rs` (still keeping `rattle-typed` out of `mir2rs`), add `rattle-lower/**` to `[tests.crates]`, `[tests.emit]`, and `[tests.ffi]` in [`quest.toml`](/quest.toml), and (if `packaging-and-rpkg-compat` has already added `SNEK_TRANSLATOR_DIGEST` in `snek/build.rs`) add `../rattle-lower/{Cargo.toml,src}` to its digest walk.
   - Keep three soundness rules and their tests: `rt::{copy_bytes, copy_bytes_nonoverlapping, fill_bytes}` take null for no bytes, a `&` is lent by `__ref_into_mir` without a second owner ([`mir2rs/tests/lent.rs`](/mir2rs/tests/lent.rs)), and a pointer to a function leads to its one `#[inline(never)]` entry in both AVX2 sets and in optimized builds (`Emitter::address`, [`mir2rs/tests/sets.rs`](/mir2rs/tests/sets.rs)).
 - **Sever [`snek-ffi`](/snek-ffi) from `mir2rs`:**
-  - Switch [`snek-ffi/src/collect.rs`](/snek-ffi/src/collect.rs) onto `rattle_ir::ExportSchema` (guaranteed identical to what `mir2rs` emits because both read the same `ExportSchema`), deleting `snek-ffi`'s duplicated `is_exact` helper and its redundant second `rattle_ir::mono::lower()` pass.
+  - Switch [`snek-ffi/src/collect.rs`](/snek-ffi/src/collect.rs) onto `rattle_lower::export::ExportSchema` (guaranteed identical to what `mir2rs` emits because both read the same `ExportSchema`), deleting `snek-ffi`'s duplicated `is_exact` helper and its redundant second `rattle_lower::mono::lower()` pass.
   - If [ffi-glue-direct.md](/quest/m13/ffi-glue-direct.md) has not yet retired what `snek-ffi` still reads by `mir2rs::Library::read` for Python's extension, move that into its sole caller [`snek/src/ffi.rs`](/snek/src/ffi.rs) (which already depends on `mir2rs`), then remove `mir2rs` from `snek-ffi/Cargo.toml` and confirm `cargo tree -p snek-ffi` has zero dependency on `mir2rs`.
 - **Proven vs tested & verification:**
   - **Proven** by Rattle: only the input MIR (64-bit `core`/`alloc`). Everything in `mir2rs` and `snek-ffi` is **tested only**.
@@ -28,10 +28,6 @@ Decided 2026-12-25: ✅ keep `mir2rs` untouched while `m9/graduate` stabilizes `
 ## Required
 
 - [Retire kodecs_h265 and rbsp shadow ports after kodecs graduation](/quest/m9/graduate/retire-kodecs-h265.md) - waits until Slice #1 `m9/graduate` settles `crates.io` materialization before refactoring `mir2rs`
-
-## Related
-
-- Split rattle-ir into core, rattle-typed, and rattle-lower crates - moves `mono/*`, `export`, `binding`, and `lines` into `rattle-lower` (keeping `mir2rs` isolated from `rattle-typed`)
 
 ## Hosts
 

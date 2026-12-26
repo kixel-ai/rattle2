@@ -9,9 +9,9 @@ pub mod replay;
 pub mod tools;
 
 use mir2llvm::{Binding, Module, Options, Request};
-use rattle_lower::lines::{LINES, Lines};
 use rattle_ir::pkg::Package;
 use rattle_ir::{parse, proof};
+use rattle_lower::lines::{LINES, Lines};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 

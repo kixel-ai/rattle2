@@ -9,10 +9,9 @@ use super::{
     CallTarget, ConstantTarget, DispatchArm, DispatchId, FuncKind, MonoFuncId, MonoProgram,
     RuntimeHook, Scope,
 };
-use rattle_ir::syntax::operands;
 use rattle_ir::syntax::{
     Constant, Function, ImplConstant, Int, Intrinsic, Operand, Program, Rvalue, Statement, Term,
-    Ty, Vector,
+    Ty, Vector, operands,
 };
 use rattle_ir::types::{Result, Type};
 use std::collections::BTreeSet;

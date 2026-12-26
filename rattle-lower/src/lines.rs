@@ -105,7 +105,7 @@ impl Lines {
         Ok(lines)
     }
 
-    /// The text that `Lines::parse` reads.
+    /// The text that [`Lines::parse`] reads.
     pub fn text(&self) -> String {
         let mut text = String::new();
         for (path, it) in &self.0 {

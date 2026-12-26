@@ -31,10 +31,6 @@ Implementation:
   - Benchmark `rattle/snek.sh pins` with/without `SNEK_BIN`, `[tests.emit]`, `[tests.format]`, and a full concurrent `just ci` via `quest gate` before and after, verifying zero `target/.cargo-lock` blocking messages, verifying an intentionally unformatted `.sh`/`.rs` file fails `[tests.format]`, verifying an invalid `SNEK_BIN` fails loudly, and confirming `quest test --explain-key` keys stay checkout-independent across two paths.
   - Run `just ci` end-to-end.
 
-## Related
-
-- Split rattle-ir into core, rattle-typed, and rattle-lower crates - adds `rattle-lower/**` and `rattle-typed/**` to `[setup.snek]` `inputs`
-
 ## Hosts
 
 - linux - verifies full gate concurrency, ASan/Go/Python scripts, and `mbx` cross-target-dir sharing

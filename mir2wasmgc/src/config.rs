@@ -15,6 +15,7 @@ use rattle_ir::written::{check, id_of, whole};
 use rattle_typed::instead;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
+use std::fs;
 use std::path::Path;
 
 /// A crate's `snek.toml`. `snek` has the rest of it, and refuses a key that it doesn't know.
@@ -43,6 +44,7 @@ pub struct Source {
     pub package: Package,
     /// The functions that a host can call.
     pub exports: Vec<String>,
+    aliases: BTreeMap<String, String>,
 }
 
 impl Source {
@@ -58,11 +60,22 @@ impl Source {
             (None, Some(js)) if !js.exports.is_empty() => js.exports.into_keys().collect(),
             _ => return Err(failed("it has no exports in an [rs] or a [js]".into())),
         };
+        let name = name.ok_or("a crate's folder has no name")?;
+        let aliases = facade_aliases(folder, name, &exports);
         Ok(Source {
-            name: name.ok_or("a crate's folder has no name")?.into(),
+            name: name.into(),
             exports,
+            aliases,
             package: proof::package(folder)?,
         })
+    }
+
+    /// The paths a web package exposes, including the facade path of re-exports.
+    pub fn public_exports(&self) -> Vec<String> {
+        self.exports
+            .iter()
+            .map(|it| self.aliases.get(it).unwrap_or(it).clone())
+            .collect()
     }
 
     /// Its MIR, whose heap has to be Rattle's own.
@@ -84,8 +97,35 @@ impl Source {
             options,
             Some((&self.package.interface, is_described)),
             false,
+            &self.aliases,
         )
     }
+}
+
+/// Return the public paths of functions re-exported by a crate facade. The MIR keeps the
+/// dependency's path, while a web package must retain the facade path callers already use.
+fn facade_aliases(folder: &Path, name: &str, exports: &[String]) -> BTreeMap<String, String> {
+    let Ok(text) = fs::read_to_string(folder.join("src/lib.rt")) else {
+        return BTreeMap::new();
+    };
+    let mut aliases = BTreeMap::new();
+    for line in text.lines().map(str::trim) {
+        let Some(path) = line
+            .strip_prefix("pub use ")
+            .and_then(|it| it.strip_suffix(';'))
+        else {
+            continue;
+        };
+        let Some(module) = path.rsplit("::").next() else {
+            continue;
+        };
+        let prefix = format!("{path}::");
+        for export in exports.iter().filter(|it| it.starts_with(&prefix)) {
+            let suffix = &export[prefix.len()..];
+            aliases.insert(export.clone(), format!("{name}::{module}::{suffix}"));
+        }
+    }
+    aliases
 }
 
 /// How to write a module.
@@ -128,7 +168,7 @@ pub fn describe(source: &Source, options: Options) -> Result<(Vec<u8>, String)> 
 
 /// Translates the functions at these paths. Tests want this, for MIR of their own.
 pub fn translate(program: &Program, entries: &[&str], options: Options) -> Result<Vec<u8>> {
-    on_a_deep_stack(|| Ok(module_of(program, entries, options, None, false)?.0))
+    on_a_deep_stack(|| Ok(module_of(program, entries, options, None, false, &BTreeMap::new())?.0))
 }
 
 /// The owner of the function at a path, if it is a method, and its name.
@@ -173,6 +213,7 @@ fn module_of(
     options: Options,
     interface: Option<(&Interface, bool)>,
     web: bool,
+    aliases: &BTreeMap<String, String>,
 ) -> Result<(Vec<u8>, Description)> {
     let mut types = Types::new(program);
     let mut emitter = Emitter::new(&mut types, !options.is_pure, options.is_optimized);
@@ -208,7 +249,15 @@ fn module_of(
         }
         entries.push(Entry {
             path: path.to_string(),
-            name: if web { path.to_string() } else { name_of(path) },
+            name: if web {
+                aliases
+                    .get(*path)
+                    .map(String::as_str)
+                    .unwrap_or(path)
+                    .to_string()
+            } else {
+                name_of(path)
+            },
             parameters,
             result,
             vars,
@@ -360,6 +409,7 @@ pub fn web(sources: Vec<Source>) -> Result<(Vec<u8>, String)> {
             all.package.program.join(source.package.program)?;
             all.package.interface.join(source.package.interface)?;
             all.exports.extend(source.exports);
+            all.aliases.extend(source.aliases);
         }
         all.exports.sort();
         all.exports.dedup();
@@ -374,6 +424,7 @@ pub fn web(sources: Vec<Source>) -> Result<(Vec<u8>, String)> {
             options,
             Some((&all.package.interface, true)),
             true,
+            &all.aliases,
         )?;
         let json = serde_json::to_string(&description).map_err(|error| error.to_string())?;
         Ok((module, json))

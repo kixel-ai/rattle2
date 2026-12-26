@@ -53,7 +53,7 @@ fn check(names: &[&str]) {
             .count();
         wanted[name] = json!({"calls": calls.lines().count() - drops, "drops": drops, "cases": scripts.lines().count(),
             "uncalled": uncalled, "wrong": 0, "first": []});
-        crates.push(json!({"name":name,"path":path,"cases":cases,"exports":own.exports}));
+        crates.push(json!({"name":name,"path":path,"cases":cases,"exports":own.public_exports()}));
         sources.push(own);
     }
     package(sources, folder.path()).unwrap();

@@ -14,6 +14,7 @@
 ghost { from RattleIntegers.Integer use negsuc };
 
 use core::marker::{Model, PhantomData};
+use core::num::MaybeNan;
 
 /// An object of Python's. Only CPython knows what is in one, so `mir2llvm` refuses code that looks inside, or needs its size. What
 /// this has there is for the models of the functions below. A clause sees the bytes of a `bytes` object, and `None` of any other.
@@ -93,6 +94,61 @@ impl Length {
     }
 }
 
+/// Zero, or -1 with an exception that is set.
+#[repr(transparent)]
+pub struct Done {
+    number: i32,
+}
+
+impl Done {
+    /// The only way to use one, which tells the two apart.
+    #[total]
+    pub fn finish(self) -> Result<(), Raised> {
+        let Done { number } = self;
+        if number < 0 { Err(Raised { set: () }) } else { Ok(()) }
+    }
+}
+
+/// What CPython has one of for the whole process, and never frees.
+#[repr(i32)]
+#[derive(Clone, Copy, Drop)]
+pub enum Known {
+    None = 0,
+    True = 1,
+    False = 2,
+    NotImplemented = 3,
+    TypeError = 4,
+    OverflowError = 5,
+    IndexError = 6,
+    ImportError = 7,
+}
+
+/// CPython's own struct of a buffer, which the consumer has room for. An exporter fills it in.
+#[repr(C)]
+#[derive(Drop)]
+pub struct Buffer {
+    pub at: *const u8,
+    pub object: *const u8,
+    pub bytes: isize,
+    pub size: isize,
+    pub is_readonly: i32,
+    pub dimensions: i32,
+    pub format: *const u8,
+    pub shape: *const isize,
+    pub strides: *const isize,
+    pub suboffsets: *const isize,
+    pub internal: *const u8,
+}
+
+/// The number of an `int` that isn't negative, unless that has more than 64 bits. For anything else CPython sets an exception.
+pub fn unsigned(python: Python<'_>, object: &Object) -> Result<u64, Raised> {
+    let number = PyLong_AsUnsignedLongLong(python, object);
+    if number == 0xffff_ffff_ffff_ffff && PyErr_Occurred(python).is_some() {
+        return Err(Raised { set: () });
+    }
+    Ok(number)
+}
+
 unsafe extern "Rattle" {
     /// `PyThreadState *PyEval_SaveThread(void)`: detach this thread, which is attached.
     #[never_panics]
@@ -124,6 +180,147 @@ unsafe extern "Rattle" {
     /// `void PyErr_Clear(void)`: drops the exception that is set.
     #[never_panics]
     pub safe fn PyErr_Clear(python: Python<'_>, raised: Raised);
+
+    /// `PyObject *Py_NewRef(PyObject *)`: another strong reference to an object that is alive.
+    #[never_panics]
+    pub safe fn Py_NewRef(python: Python<'_>, object: &Object) -> Owned;
+
+    /// One of CPython's own objects, which are data there and not functions, so `mir2llvm` writes this one.
+    #[never_panics]
+    pub safe fn mir2llvm_py_known(which: Known) -> &'static Object;
+
+    /// `Py_TYPE`, which the stable ABI has as a function only where there may be no GIL. An object keeps its class.
+    #[never_panics]
+    pub safe fn mir2llvm_py_type(object: &Object) -> &Object;
+
+    /// Whether this is the interpreter that the process began with.
+    #[never_panics]
+    pub safe fn mir2llvm_py_is_main(python: Python<'_>) -> bool;
+
+    /// Makes the class with this place in the extension's own tables, whose instances have so many bytes of ours.
+    #[never_panics]
+    pub safe fn mir2llvm_py_class(python: Python<'_>, at: usize, base: Option<&Object>, size: usize) -> Result<Owned, Raised>;
+
+    /// Makes the function with this place in the extension's table of what an enumeration has, for that class.
+    #[never_panics]
+    pub safe fn mir2llvm_py_method(python: Python<'_>, class: &Object, at: usize) -> Result<Owned, Raised>;
+
+    /// `PyUnicode_AsUTF8AndSize`: the text of a `str`, which that keeps for as long as it lives. It raises for any other object, and
+    /// for half of a surrogate pair.
+    #[never_panics]
+    pub safe fn mir2llvm_py_text<'a>(python: Python<'_>, object: &'a Object) -> Option<&'a [u8]>;
+
+    /// `PyBytes_Check`, for a `bytes` and nothing below that.
+    #[never_panics]
+    pub safe fn mir2llvm_py_is_bytes(object: &Object) -> bool;
+
+    #[never_panics]
+    pub safe fn PyErr_SetObject(python: Python<'_>, class: &Object, value: &Object) -> Raised;
+
+    #[never_panics]
+    pub safe fn PyErr_Occurred(python: Python<'_>) -> Option<&Object>;
+
+    #[never_panics]
+    pub safe fn PyType_GetFlags(class: &Object) -> u64;
+
+    #[never_panics]
+    pub safe fn PyType_GetName(python: Python<'_>, class: &Object) -> Result<Owned, Raised>;
+
+    #[never_panics]
+    pub safe fn PyType_IsSubtype(class: &Object, base: &Object) -> i32;
+
+    #[never_panics]
+    pub safe fn PyUnicode_FromStringAndSize(python: Python<'_>, utf8: &[u8]) -> Result<Owned, Raised>;
+
+    #[never_panics]
+    pub safe fn PyLong_FromLongLong(python: Python<'_>, number: i64) -> Result<Owned, Raised>;
+
+    #[never_panics]
+    pub safe fn PyLong_FromUnsignedLongLong(python: Python<'_>, number: u64) -> Result<Owned, Raised>;
+
+    /// Of an `int`. The other number says whether it is too large, as 1, or too small, as -1.
+    #[never_panics]
+    pub safe fn PyLong_AsLongLongAndOverflow(python: Python<'_>, object: &Object, overflow: &mut i32) -> i64;
+
+    #[never_panics]
+    pub safe fn PyLong_AsUnsignedLongLong(python: Python<'_>, object: &Object) -> u64;
+
+    #[never_panics]
+    pub safe fn PyIndex_Check(object: &Object) -> i32;
+
+    #[never_panics]
+    pub safe fn PyNumber_Index(python: Python<'_>, object: &Object) -> Result<Owned, Raised>;
+
+    #[never_panics]
+    pub safe fn PyNumber_Lshift(python: Python<'_>, left: &Object, right: &Object) -> Result<Owned, Raised>;
+
+    #[never_panics]
+    pub safe fn PyNumber_Rshift(python: Python<'_>, left: &Object, right: &Object) -> Result<Owned, Raised>;
+
+    #[never_panics]
+    pub safe fn PyNumber_And(python: Python<'_>, left: &Object, right: &Object) -> Result<Owned, Raised>;
+
+    #[never_panics]
+    pub safe fn PyNumber_Or(python: Python<'_>, left: &Object, right: &Object) -> Result<Owned, Raised>;
+
+    /// Whether it is a `float`, also of a class below that.
+    #[never_panics]
+    pub safe fn mir2llvm_py_is_float(object: &Object) -> bool;
+
+    #[never_panics]
+    pub safe fn PyFloat_FromDouble(python: Python<'_>, number: MaybeNan<f64>) -> Result<Owned, Raised>;
+
+    #[never_panics]
+    pub safe fn PyFloat_AsDouble(python: Python<'_>, object: &Object) -> MaybeNan<f64>;
+
+    #[never_panics]
+    pub safe fn PyTuple_New(python: Python<'_>, len: isize) -> Result<Owned, Raised>;
+
+    /// Takes the item, also if it fails.
+    #[never_panics]
+    pub safe fn PyTuple_SetItem(python: Python<'_>, tuple: &Object, at: isize, item: Owned) -> Done;
+
+    #[never_panics]
+    pub safe fn PyTuple_Size(python: Python<'_>, tuple: &Object) -> Length;
+
+    /// A tuple never changes once others have it, so it keeps each item for as long as it lives.
+    #[never_panics]
+    pub safe fn PyTuple_GetItem<'a>(python: Python<'_>, tuple: &'a Object, at: isize) -> Option<&'a Object>;
+
+    #[never_panics]
+    pub safe fn PyDict_New(python: Python<'_>) -> Result<Owned, Raised>;
+
+    #[never_panics]
+    pub safe fn PyObject_SetItem(python: Python<'_>, object: &Object, key: &Object, value: &Object) -> Done;
+
+    #[never_panics]
+    pub safe fn PyObject_GetItem(python: Python<'_>, object: &Object, key: &Object) -> Result<Owned, Raised>;
+
+    #[never_panics]
+    pub safe fn PyObject_GetAttr(python: Python<'_>, object: &Object, name: &Object) -> Result<Owned, Raised>;
+
+    #[never_panics]
+    pub safe fn PyObject_SetAttr(python: Python<'_>, object: &Object, name: &Object, value: &Object) -> Done;
+
+    #[never_panics]
+    pub safe fn PyObject_CallObject(python: Python<'_>, callable: &Object, arguments: Option<&Object>) -> Result<Owned, Raised>;
+
+    #[never_panics]
+    pub safe fn PyImport_Import(python: Python<'_>, name: &Object) -> Result<Owned, Raised>;
+
+    #[never_panics]
+    pub safe fn PyMemoryView_FromObject(python: Python<'_>, object: &Object) -> Result<Owned, Raised>;
+
+    /// Fills in all but what only an exporter of other items than bytes says.
+    #[never_panics]
+    pub safe fn PyBuffer_FillInfo(
+        buffer: &mut Buffer,
+        object: &Object,
+        at: *const u8,
+        bytes: isize,
+        is_readonly: i32,
+        flags: i32,
+    ) -> Done;
 }
 
 /// What the models of those functions are made of. All of it is `unsafe`, as a crate that calls it can forge what the types stand for:

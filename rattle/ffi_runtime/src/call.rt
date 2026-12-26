@@ -226,6 +226,15 @@ impl Text {
         self.lent.is_none()
     }
 
+    /// Whoever keeps a borrow copies it for each use.
+    #[inline]
+    #[total]
+    pub fn again(&mut self) -> Text
+        ensures { self.new ≡ self.old }
+    {
+        Text { lent: self.lent.again() }
+    }
+
     /// C's own, unless it isn't UTF-8.
     #[partial]
     pub fn view(bytes: &'static [u8]) -> Option<Text> {

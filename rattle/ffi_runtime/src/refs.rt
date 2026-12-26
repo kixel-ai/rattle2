@@ -85,6 +85,15 @@ impl<U: 'static> Using<U> {
         (Using { of: Use { lend, piece }, part: whole }, Ref { lend: by, part })
     }
 
+    #[inline]
+    #[total]
+    pub(crate) fn into_use(self) -> Use
+        ensures { result ≡ self.of }
+    {
+        let Using { of, part: _ } = self;
+        of
+    }
+
     /// It ends, on any thread.
     #[inline]
     #[partial]

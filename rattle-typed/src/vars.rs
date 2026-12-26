@@ -5,8 +5,9 @@
 use rattle_ir::types::Result;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::fmt::{Debug, Write};
+use std::fmt::{self, Debug, Display, Formatter, Write};
 use std::hash::Hash;
+use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Var(usize);
@@ -21,6 +22,50 @@ pub trait Unit: Clone + Debug + Eq + Hash {
     fn starts(&self, other: &Self) -> bool;
     /// For people.
     fn shown(&self) -> String;
+}
+
+/// Where a program says something of a pointer, for errors.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Origin {
+    /// The path of the function.
+    pub function: Rc<str>,
+    pub part: Part,
+}
+
+/// A part of a function that says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// The type of a parameter.
+    Parameter(usize),
+    /// The type of the result.
+    Result,
+    /// The type of a local that isn't a parameter.
+    Local(usize),
+    /// A statement, by its number from [`rattle_ir::marks::numbers`], and the local that it sets, if it sets one.
+    Statement(usize, Option<usize>),
+}
+
+impl Display for Origin {
+    fn fmt(&self, to: &mut Formatter<'_>) -> fmt::Result {
+        match self.part {
+            Part::Parameter(local) => write!(to, "the parameter _{local}")?,
+            Part::Result => to.write_str("the result")?,
+            Part::Local(local) => write!(to, "the local _{local}")?,
+            Part::Statement(number, None) => write!(to, "statement {number}")?,
+            Part::Statement(number, Some(local)) => {
+                write!(to, "statement {number}, which sets _{local},")?;
+            }
+        }
+        write!(to, " of {}", self.function)
+    }
+}
+
+/// What said first where a pointer leads.
+#[derive(Clone, Debug)]
+struct Said {
+    /// It goes up with each one, so the largest is the latest.
+    order: usize,
+    origin: Rc<Origin>,
 }
 
 /// What is where a pointer leads, and what the pointers in there lead to, in the order of its slots.
@@ -39,6 +84,8 @@ struct Node<U> {
     from: Vec<Var>,
     /// The program has one, whoever calls the function that uses it.
     is_static: bool,
+    /// What gave it the target.
+    said: Option<Said>,
 }
 
 #[derive(Clone, Debug)]
@@ -55,6 +102,8 @@ pub struct Vars<U> {
     shapes: HashMap<(usize, Vec<usize>), usize>,
     /// The number of all that each variable that the program has one of leads to, once that is settled.
     settled: HashMap<Var, usize>,
+    /// What says all that comes next.
+    here: Option<Rc<Origin>>,
 }
 
 /// The number of a unit, and the pointers in there.
@@ -70,11 +119,47 @@ impl<U> Default for Vars<U> {
             units: HashMap::new(),
             shapes: HashMap::new(),
             settled: HashMap::new(),
+            here: None,
         }
     }
 }
 
 impl<U: Unit> Vars<U> {
+    /// Has this be what says all that comes next, and gives what did before.
+    pub fn say(&mut self, origin: Option<Rc<Origin>>) -> Option<Rc<Origin>> {
+        std::mem::replace(&mut self.here, origin)
+    }
+
+    /// What says something now.
+    pub fn here(&self) -> Option<&Rc<Origin>> {
+        self.here.as_ref()
+    }
+
+    /// What said last where this, or something that it leads to, leads.
+    pub fn latest(&self, var: Var) -> Option<&Origin> {
+        let (mut seen, mut open) = (HashSet::new(), vec![var]);
+        let mut latest: Option<&Said> = None;
+        while let Some(it) = open.pop() {
+            let root = self.find(it);
+            if !seen.insert(root) {
+                continue;
+            }
+            let node = self.node(root);
+            open.extend(node.target.iter().flat_map(|it| &it.vars));
+            if let Some(said) = &node.said
+                && latest.is_none_or(|it| it.order < said.order)
+            {
+                latest = Some(said);
+            }
+        }
+        latest.map(|it| &*it.origin)
+    }
+
+    /// Whether two pointers have one variable.
+    pub fn are_same(&self, a: Var, b: Var) -> bool {
+        self.find(a) == self.find(b)
+    }
+
     pub fn fresh(&mut self) -> Var {
         self.add(false)
     }
@@ -89,6 +174,7 @@ impl<U: Unit> Vars<U> {
             is_counted: false,
             from: Vec::new(),
             is_static,
+            said: None,
         }));
         Var(self.entries.len() - 1)
     }
@@ -132,32 +218,42 @@ impl<U: Unit> Vars<U> {
             true => from.clone(),
             false => Vec::new(),
         };
-        let (target, pairs) = match (first.target, second.target) {
+        let (target, said, pairs) = match (first.target, second.target) {
             (Some(x), Some(y)) => {
                 // The longer one has all that the other has. What counts by the shorter one would then be wrong.
-                let (long, short, short_counts) = if x.unit.slots() >= y.unit.slots() {
-                    (x, y, second.is_counted)
-                } else {
-                    (y, x, first.is_counted)
-                };
+                let (x, y) = ((x, first.said), (y, second.said));
+                let ((long, said), (short, short_said), short_counts) =
+                    if x.0.unit.slots() >= y.0.unit.slots() {
+                        (x, y, second.is_counted)
+                    } else {
+                        (y, x, first.is_counted)
+                    };
                 let is_equal = long.unit == short.unit;
                 if !is_equal && (short_counts || !short.unit.starts(&long.unit)) {
-                    return Err(format!(
-                        "a pointer leads to two types, {} and {}",
-                        long.unit.shown(),
-                        short.unit.shown()
-                    ));
+                    let (long, short) = (long.unit.shown(), short.unit.shown());
+                    let mut error = format!("a pointer leads to two types, {long} and {short}");
+                    let all = [(long, said), (short, short_said)];
+                    let from = all.into_iter().filter_map(|(it, said)| {
+                        said.map(|said| format!("{it} comes from {}", said.origin))
+                    });
+                    let from: Vec<String> = from.collect();
+                    if !from.is_empty() {
+                        error += &format!(": {}", from.join(", and "));
+                    }
+                    return Err(error);
                 }
                 let pairs: Vec<_> = long.vars.iter().copied().zip(short.vars).collect();
-                (Some(long), pairs)
+                (Some(long), said, pairs)
             }
-            (x, y) => (x.or(y), Vec::new()),
+            (Some(x), None) => (Some(x), first.said, Vec::new()),
+            (None, y) => (y, second.said, Vec::new()),
         };
         self.entries[a.0] = Entry::Root(Node {
             target,
             is_counted,
             from,
             is_static: first.is_static || second.is_static,
+            said,
         });
         bases.into_iter().for_each(|it| self.count(it));
         for (a, b) in pairs {
@@ -169,11 +265,16 @@ impl<U: Unit> Vars<U> {
     /// Says that a pointer leads to this.
     pub fn leads_to(&mut self, var: Var, target: Target<U>) -> Result<()> {
         let other = self.fresh();
+        let said = self.here.clone().map(|origin| Said {
+            order: other.0,
+            origin,
+        });
         self.entries[other.0] = Entry::Root(Node {
             target: Some(target),
             is_counted: false,
             from: Vec::new(),
             is_static: false,
+            said,
         });
         self.unify(var, other)
     }
@@ -278,12 +379,15 @@ impl<U: Unit> Vars<U> {
         self.settled = roots.iter().map(|it| it.0).zip(numbers).collect();
     }
 
-    /// Whether nothing has changed since then.
-    pub fn is_settled(&mut self) -> bool {
+    /// The first variable that has changed since then, if one has.
+    pub fn unsettled(&mut self) -> Option<Var> {
         let before = std::mem::take(&mut self.settled);
         self.settle();
         let now = |it: Var| self.settled.get(&self.find(it));
-        before.iter().all(|(&var, number)| now(var) == Some(number))
+        let changed = before
+            .iter()
+            .filter(|&(&var, number)| now(var) != Some(number));
+        changed.map(|it| *it.0).min_by_key(|it| it.0)
     }
 
     /// The same variables for another call, which may lead to other types where these are still open.
@@ -349,6 +453,17 @@ impl<U: Unit> Vars<U> {
         text
     }
 
+    /// The part of that text for each of them.
+    pub fn keys(&self, vars: &[Var]) -> Vec<String> {
+        let mut seen = HashMap::new();
+        let one = |&var: &Var| {
+            let mut text = String::new();
+            self.write(var, &mut seen, &mut text);
+            text
+        };
+        vars.iter().map(one).collect()
+    }
+
     fn write(&self, var: Var, seen: &mut HashMap<Var, usize>, text: &mut String) {
         let root = self.find(var);
         let next = seen.len();
@@ -378,3 +493,6 @@ impl<U: Unit> Vars<U> {
         }
     }
 }
+
+#[cfg(test)]
+mod test;

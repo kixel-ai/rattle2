@@ -149,6 +149,77 @@ fn no_field_can_be_left_out_or_added() {
     }
 }
 
+/// All that is wrong with a package is in one error. What only a body has waits until something reaches it.
+#[test]
+fn each_damaged_item_is_in_one_error() {
+    let function = |name: &str, change: &dyn Fn(&mut Value)| {
+        let mut own = json!({
+            "body": [{ "return": 0 }],
+            "entry": null,
+            "generics": { "parameters": 0, "terms": [] },
+            "hint": [],
+            "name": name,
+            "parameters": ["u8"],
+            "result": "u8",
+            "variables": [],
+        });
+        change(&mut own);
+        json!({ "function": own })
+    };
+    let definition = |name: &str, tag: &str, orders: Value| {
+        json!({ "type": {
+            "align": 1,
+            "discriminants": [],
+            "generics": { "parameters": 0, "terms": [] },
+            "hides_niche": false,
+            "name": name,
+            "orders": orders,
+            "tag": tag,
+            "valid": null,
+            "variants": [["u8", "u8"]],
+        } })
+    };
+    let good = || function("c::good", &|_| {});
+    let waits = || function("c::waits", &|it| it["variables"] = json!(["u7"]));
+    let program = |items: Vec<Value>| {
+        let json = json!({ "schema_version": SCHEMA_VERSION, "program": items });
+        pkg::program(json.to_string().as_bytes())
+    };
+    let whole = program(vec![
+        good(),
+        waits(),
+        definition("c::T", "u8", json!([[1, 0]])),
+    ]);
+    let whole = whole.expect("nothing is damaged");
+    let body = whole.functions["c::waits"].body.clone();
+    assert_eq!(body, Err("no translation for `u7`".into()));
+
+    let error = program(vec![
+        good(),
+        function("c::parameter", &|it| it["parameters"] = json!(["u7"])),
+        waits(),
+        definition("c::tag", "f32", json!([])),
+        good(),
+        function("c::result", &|it| it["result"] = json!("u9")),
+        definition("c::order", "u8", json!([[0, 0]])),
+        function("c::hint", &|it| it["hint"] = json!(["warm"])),
+    ]);
+    assert_eq!(
+        error
+            .expect_err("six are damaged")
+            .lines()
+            .collect::<Vec<_>>(),
+        [
+            "c::parameter: no translation for `u7`",
+            "c::tag: the tag `f32` isn't an integer",
+            "c::good is there twice",
+            "c::result: no translation for `u9`",
+            "c::order: an order doesn't have each field once",
+            "c::hint: no rule for the hint `warm`",
+        ]
+    );
+}
+
 /// It is only for diagnostics, so an older reader may miss some of it. That goes for nothing else.
 #[test]
 fn only_metadata_has_keys_that_nobody_knows() {
@@ -206,7 +277,9 @@ fn the_text_of_a_package_is_the_same_program() {
         for (path, own) in &from_json.functions {
             let mut other = from_text.functions[path].clone();
             if let (Err(ours), Err(theirs)) = (&own.body, &other.body) {
-                assert!(theirs.ends_with(ours.as_str()), "{path}: {ours}, {theirs}");
+                // The other lines are where it is in the text.
+                let own = theirs.lines().next().expect("a line");
+                assert!(own.ends_with(ours.as_str()), "{path}: {ours}, {theirs}");
                 other.body = Err(ours.clone());
             }
             assert_eq!(&other, own, "{name}: {path}");

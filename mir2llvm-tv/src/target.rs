@@ -1,5 +1,8 @@
 //! What LLVM's instructions do, by its language reference. Those that nothing else can see run here, until one that can be seen comes.
 
+// Whatever a module has, running it gives an error and never a panic.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 use crate::llvm::{
     Argument, Cast, Compare, CompareFloats, Floating, Instruction, Integer, Line, Operand, Ty,
     own_align, stored_bytes,
@@ -14,6 +17,14 @@ const WRITERS: [&str; 3] = [
     "llvm.memmove.p0.p0.i64",
     "llvm.memset.p0.i64",
 ];
+
+/// The first arguments of a call, which can have more.
+fn first_of<'a, A, const N: usize>(name: &str, all: &'a [A]) -> Step<&'a [A; N]> {
+    all.first_chunk().ok_or_else(|| {
+        let found = all.len();
+        Stop::Refused(format!("`{name}` has {found} arguments, and not {N}"))
+    })
+}
 
 /// Something that LLVM writes to the memory that both programs have.
 pub struct Write {
@@ -97,7 +108,12 @@ impl<'p> Walk<'_, 'p> {
 
     fn give(&mut self, line: &Line, it: Reg) -> Step<()> {
         let index = line.result.ok_or("a result without a register")?;
-        self.registers[index] = Some(it);
+        self.set_register(index, it)
+    }
+
+    fn set_register(&mut self, index: usize, it: Reg) -> Step<()> {
+        let own = self.registers.get_mut(index);
+        *own.ok_or("a register that the function doesn't have")? = Some(it);
         Ok(())
     }
 
@@ -122,6 +138,19 @@ impl<'p> Walk<'_, 'p> {
         Ok(match ty.lanes() {
             Some(_) => Reg::Lanes(lanes),
             None => lanes.swap_remove(0),
+        })
+    }
+
+    /// The same, for as many operands as there are.
+    fn each_of<const N: usize>(
+        &mut self,
+        state: &mut State,
+        ty: &Ty,
+        operands: [&Operand; N],
+        does: impl Fn(&mut Self, &mut State, [T; N]) -> Step<T>,
+    ) -> Step<Reg> {
+        self.each(state, ty, &operands, |walk, state, it| {
+            does(walk, state, *first_of("an operator", it)?)
         })
     }
 
@@ -221,8 +250,8 @@ impl<'p> Walk<'_, 'p> {
                 is_fast: false,
                 ..
             } if WRITERS.contains(&name.as_str()) => {
-                let to = self.number(state, &Ty::Pointer, &arguments[0].value.1)?;
-                let size = arguments.get(2).ok_or("a call that writes no bytes")?;
+                let [target, from, size] = first_of(name, arguments)?;
+                let to = self.number(state, &Ty::Pointer, &target.value.1)?;
                 let size = self.number(state, &Ty::Int(64), &size.value.1)?;
                 let Some(size) = self.m.terms.known(size).map(|it| it as u64) else {
                     return failed(
@@ -230,20 +259,19 @@ impl<'p> Walk<'_, 'p> {
                     );
                 };
                 let bytes = if name.starts_with("llvm.memset") {
-                    self.filled(state, arguments, size)?
+                    self.filled(state, from, size)?
                 } else {
-                    self.copied(state, &arguments[1], size)?
+                    self.copied(state, from, size)?
                 };
                 if name.starts_with("llvm.memcpy")
-                    && let Reg::Term(from) =
-                        self.operand(state, &Ty::Pointer, &arguments[1].value.1)?
+                    && let Reg::Term(from) = self.operand(state, &Ty::Pointer, &from.value.1)?
                 {
                     let is_fine = self.are_apart(from, to, size);
                     self.must(state, is_fine, &|| {
                         "`memcpy` between places that don't overlap".into()
                     });
                 }
-                self.reaches(state, to, size, arguments[0].align, true)?;
+                self.reaches(state, to, size, target.align, true)?;
                 Ok(Write { to, bytes })
             }
             _ => failed("LLVM doesn't write where MIR does"),
@@ -260,8 +288,8 @@ impl<'p> Walk<'_, 'p> {
         self.m.terms.and(after, before)
     }
 
-    fn filled(&mut self, state: &mut State, arguments: &[Argument], size: u64) -> Step<Rope> {
-        let (ty, byte) = &arguments[1].value;
+    fn filled(&mut self, state: &mut State, with: &Argument, size: u64) -> Step<Rope> {
+        let (ty, byte) = &with.value;
         let byte = self.number(state, ty, byte)?;
         let mut rope = Rope::new();
         rope.push(size, Piece::Fill(byte));
@@ -388,31 +416,31 @@ impl<'p> Walk<'_, 'p> {
                 self.give(line, it)?;
             }
             Instruction::Binary(op, flags, ty, a, b) => {
-                let it = self.each(state, ty, &[a, b], |walk, state, it| {
+                let it = self.each_of(state, ty, [a, b], |walk, state, it| {
                     Ok(walk.integer_binary(state, *op, *flags, it[0], it[1]))
                 })?;
                 self.give(line, it)?;
             }
             Instruction::BinaryFloats(op, ty, a, b) => {
-                let it = self.each(state, ty, &[a, b], |walk, _, it| {
+                let it = self.each_of(state, ty, [a, b], |walk, _, it| {
                     Ok(walk.float_binary(*op, it[0], it[1]))
                 })?;
                 self.give(line, it)?;
             }
             Instruction::Compare(how, ty, a, b) => {
-                let it = self.each(state, ty, &[a, b], |walk, _, it| {
+                let it = self.each_of(state, ty, [a, b], |walk, _, it| {
                     Ok(walk.compare(*how, it[0], it[1]))
                 })?;
                 self.give(line, it)?;
             }
             Instruction::CompareFloats(how, ty, a, b) => {
-                let it = self.each(state, ty, &[a, b], |walk, _, it| {
+                let it = self.each_of(state, ty, [a, b], |walk, _, it| {
                     Ok(walk.compare_floats(*how, it[0], it[1]))
                 })?;
                 self.give(line, it)?;
             }
             Instruction::Negate(ty, a) => {
-                let it = self.each(state, ty, &[a], |walk, _, it| {
+                let it = self.each_of(state, ty, [a], |walk, _, it| {
                     let width = walk.m.terms.width(it[0]);
                     let sign = walk.m.terms.constant(1 << (width - 1), width);
                     Ok(walk.m.terms.binary(Op::Xor, it[0], sign))
@@ -530,7 +558,7 @@ impl<'p> Walk<'_, 'p> {
             }
             Instruction::Jump(label) => {
                 let index = *self.code.labels.get(label).ok_or("a jump to no block")?;
-                let block = &self.code.blocks[index];
+                let block = self.code.blocks.get(index).ok_or("a jump to no block")?;
                 // Only a loop that fills an array goes back to its own block.
                 let is_fill = matches!(
                     block.first().map(|it| &it.does),
@@ -740,7 +768,7 @@ impl<'p> Walk<'_, 'p> {
             };
         }
         let width = to.lane_bits()?;
-        self.each(state, from, &[a], |walk, state, it| {
+        self.each_of(state, from, [a], |walk, state, it| {
             let a = it[0];
             let own = walk.m.terms.width(a);
             Ok(match how {
@@ -799,7 +827,8 @@ impl<'p> Walk<'_, 'p> {
         let conditions = self.lanes_of(state, how, condition)?;
         let (a, b) = (self.operand(state, ty, a)?, self.operand(state, ty, b)?);
         if how.lanes().is_none() {
-            return self.pick(state, conditions[0], a, b);
+            let [condition] = first_of("select", &conditions)?;
+            return self.pick(state, *condition, a, b);
         }
         let (Reg::Lanes(a), Reg::Lanes(b)) = (a, b) else {
             return Err("picking lanes of no vector".into());
@@ -870,16 +899,16 @@ impl<'p> Walk<'_, 'p> {
         let first = name.split('.').next().unwrap_or(name);
         match first {
             "memcpy" | "memmove" | "memset" => {
-                if self.number(state, &Ty::Int(1), &arguments[3].value.1)?
-                    != self.m.terms.bit(false)
+                let [to_argument, from, size, is_volatile] = first_of(full, arguments)?;
+                if self.number(state, &Ty::Int(1), &is_volatile.value.1)? != self.m.terms.bit(false)
                 {
                     return Err("a volatile copy".into());
                 }
-                let Reg::Private(to) = self.operand(state, &Ty::Pointer, &arguments[0].value.1)?
+                let Reg::Private(to) = self.operand(state, &Ty::Pointer, &to_argument.value.1)?
                 else {
                     return Ok(false);
                 };
-                let size = self.number(state, &Ty::Int(64), &arguments[2].value.1)?;
+                let size = self.number(state, &Ty::Int(64), &size.value.1)?;
                 let size = self
                     .m
                     .terms
@@ -887,43 +916,45 @@ impl<'p> Walk<'_, 'p> {
                     .ok_or("an unknown number of bytes in an `alloca`")?
                     as u64;
                 let bytes = match first {
-                    "memset" => self.filled(state, arguments, size)?,
-                    _ => self.copied(state, &arguments[1], size)?,
+                    "memset" => self.filled(state, from, size)?,
+                    _ => self.copied(state, from, size)?,
                 };
                 if first == "memcpy"
-                    && let Reg::Private(from) =
-                        self.operand(state, &Ty::Pointer, &arguments[1].value.1)?
+                    && let Reg::Private(from) = self.operand(state, &Ty::Pointer, &from.value.1)?
                     && may_overlap(&from, &to, size)
                 {
                     return failed("`memcpy` between places that overlap");
                 }
-                self.write_private(state, &to, bytes, arguments[0].align)?;
+                self.write_private(state, &to, bytes, to_argument.align)?;
                 return Ok(true);
             }
             "lifetime" => return Ok(false),
             // It only says that a loop waits.
             "x86" if name == "x86.sse2.pause" => return Ok(true),
             "assume" => {
-                let it = self.number(state, &Ty::Int(1), &arguments[0].value.1)?;
+                let [it] = first_of(full, arguments)?;
+                let it = self.number(state, &Ty::Int(1), &it.value.1)?;
                 self.must(state, it, &|| "`llvm.assume` of what holds".into());
                 return Ok(true);
             }
             "threadlocal" => {
-                let it = self.operand(state, &Ty::Pointer, &arguments[0].value.1)?;
+                let [it] = first_of(full, arguments)?;
+                let it = self.operand(state, &Ty::Pointer, &it.value.1)?;
                 self.give(line, it)?;
                 return Ok(true);
             }
             "memcmp" | "mir2llvm_compare_bytes" => {
-                let mut all = vec![self.m.in_space(state.space)];
+                let mut given = Vec::new();
                 for it in arguments {
-                    all.push(self.number(state, &it.value.0, &it.value.1)?);
+                    given.push(self.number(state, &it.value.0, &it.value.1)?);
                 }
+                let &[one, other, count] = first_of(full, &given)?;
                 // C's own takes no null pointer, also for no bytes. We never call it for none.
                 if first == "memcmp" {
                     for (it, what) in [
-                        (all[1], "`memcmp`'s first pointer isn't null"),
-                        (all[2], "`memcmp`'s second pointer isn't null"),
-                        (all[3], "`memcmp` has bytes to compare"),
+                        (one, "`memcmp`'s first pointer isn't null"),
+                        (other, "`memcmp`'s second pointer isn't null"),
+                        (count, "`memcmp` has bytes to compare"),
                     ] {
                         let zero = self.m.terms.number(0);
                         let is_zero = self.m.terms.equal(it, zero);
@@ -931,8 +962,10 @@ impl<'p> Walk<'_, 'p> {
                         self.must(state, goal, &|| what.into());
                     }
                 }
-                self.reads_run(state, all[1], all[3])?;
-                self.reads_run(state, all[2], all[3])?;
+                self.reads_run(state, one, count)?;
+                self.reads_run(state, other, count)?;
+                let mut all = vec![self.m.in_space(state.space)];
+                all.extend(given);
                 let it = self
                     .m
                     .terms
@@ -943,14 +976,11 @@ impl<'p> Walk<'_, 'p> {
             _ => {}
         }
         // Every other computes, and mostly in each lane.
-        let ty = &arguments
-            .first()
-            .ok_or("a function without operands")?
-            .value
-            .0;
+        let [one] = first_of(full, arguments)?;
+        let (ty, one) = (&one.value.0, &one.value.1);
         let operands: Vec<&Operand> = arguments.iter().map(|it| &it.value.1).collect();
         if let Some(op) = name.strip_prefix("vector.reduce.") {
-            let lanes = self.lanes_of(state, ty, operands[0])?;
+            let lanes = self.lanes_of(state, ty, one)?;
             let op = op.split('.').next().unwrap_or(op);
             let mut all = lanes.iter().copied();
             let mut found = all.next().ok_or("a vector without lanes")?;
@@ -973,9 +1003,10 @@ impl<'p> Walk<'_, 'p> {
             return Ok(true);
         }
         if name.starts_with("x86.ssse3.pshuf.b.128") {
-            let table = self.lanes_of(state, ty, operands[0])?;
+            let [_, indices] = *first_of(full, &operands)?;
+            let table = self.lanes_of(state, ty, one)?;
             let mut lanes = Vec::new();
-            for index in self.lanes_of(state, ty, operands[1])? {
+            for index in self.lanes_of(state, ty, indices)? {
                 let low = self.m.terms.extract(index, 0, 4);
                 let found = self
                     .m
@@ -990,8 +1021,9 @@ impl<'p> Walk<'_, 'p> {
             return Ok(true);
         }
         if let Some((sign, how)) = overflowing(name) {
-            let a = self.number(state, ty, operands[0])?;
-            let b = self.number(state, ty, operands[1])?;
+            let [_, other] = *first_of(full, &operands)?;
+            let a = self.number(state, ty, one)?;
+            let b = self.number(state, ty, other)?;
             let low = match how {
                 Arithmetic::Add => self.m.terms.add(a, b),
                 Arithmetic::Sub => self.m.terms.sub(a, b),
@@ -1005,21 +1037,18 @@ impl<'p> Walk<'_, 'p> {
             return Ok(true);
         }
         // The last operand of these is a flag, and of one type.
-        let flag = match first {
+        let (own, flag) = match first {
             "abs" | "ctlz" | "cttz" => {
-                let it = self.number(state, &Ty::Int(1), operands[1])?;
-                Some(self.m.terms.known(it) == Some(1))
+                let [_, flag] = *first_of(full, &operands)?;
+                let it = self.number(state, &Ty::Int(1), flag)?;
+                (vec![one], Some(self.m.terms.known(it) == Some(1)))
             }
-            _ => None,
-        };
-        let own = if flag.is_some() {
-            &operands[..1]
-        } else {
-            &operands[..]
+            _ => (operands, None),
         };
         let width = result.lane_bits()?;
-        let it = self.each(state, ty, own, |walk, state, it| {
-            let own = walk.m.terms.width(it[0]);
+        let it = self.each(state, ty, &own, |walk, state, it| {
+            let [one] = *first_of(full, it)?;
+            let own = walk.m.terms.width(one);
             Ok(match (first, it) {
                 ("umin" | "umax" | "smin" | "smax", &[a, b]) => {
                     walk.m
@@ -1118,7 +1147,8 @@ impl<'p> Walk<'_, 'p> {
     /// value.
     fn fill(&mut self, state: &mut State, index: usize, own: &str) -> Step<()> {
         let wrong = || Stop::Refused("a loop of another shape than one that fills an array".into());
-        let [phi, step, middle @ .., add, test, branch] = &self.code.blocks[index][..] else {
+        let block = self.code.blocks.get(index).ok_or_else(wrong)?;
+        let [phi, step, middle @ .., add, test, branch] = &block[..] else {
             return Err(wrong());
         };
         let from = self.code.labels.iter().find(|it| *it.1 == state.at.0);
@@ -1170,7 +1200,8 @@ impl<'p> Walk<'_, 'p> {
             .align
             .min(1 << size.trailing_zeros())
             .min(1 << offset.trailing_zeros().min(63));
-        let owner = std::mem::replace(&mut state.objects[target].owner, crate::walk::Owner::Result);
+        let own = state.objects.get_mut(target).ok_or_else(wrong)?;
+        let owner = std::mem::replace(&mut own.owner, crate::walk::Owner::Result);
         state.objects.push(crate::walk::Object {
             owner: crate::walk::Owner::Own,
             size,
@@ -1180,9 +1211,9 @@ impl<'p> Walk<'_, 'p> {
             narrow: None,
         });
         // The index is only for the address.
-        self.registers[round] = Some(Reg::Poison);
+        self.set_register(round, Reg::Poison)?;
         let at = step.result.ok_or_else(wrong)?;
-        self.registers[at] = Some(Reg::Private(Private::At(scratch, 0)));
+        self.set_register(at, Reg::Private(Private::At(scratch, 0)))?;
         let before = self.filling.replace(scratch);
         // After the `phi` and the step.
         state.at = (index, 2);
@@ -1194,7 +1225,7 @@ impl<'p> Walk<'_, 'p> {
         }
         self.filling = before;
         let one = state.objects.pop().ok_or_else(wrong)?;
-        state.objects[target].owner = owner;
+        state.objects.get_mut(target).ok_or_else(wrong)?.owner = owner;
         let all = (*one.bytes).clone().repeat(&mut self.m.terms, total / size);
         self.write_private(state, &Private::At(target, offset), all, 1)?;
         self.goes_to(state, end)

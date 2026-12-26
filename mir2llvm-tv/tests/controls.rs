@@ -587,3 +587,56 @@ fn a_table_without_its_padding() {
     let found = found.expect("its loads need 8");
     assert!(found.name.starts_with("table."), "{found:?}");
 }
+
+/// Both are read by hand, so neither may take the check down with it.
+#[test]
+fn mir_with_a_local_that_it_lacks_is_refused() {
+    let mir = |statement: &str| {
+        format!(
+            "fn t::f(_0: u32) -> u32 {{ term t0 = simd [u8; 16] let _1: u32 let _2: t0 {statement} return _0 }}"
+        )
+    };
+    let module = translate(&mir("_1 = add.wrapping u32 _0, 1:u32"));
+    walk(&mir("_1 = add.wrapping u32 _0, 1:u32"), &module).expect("both have rules");
+    for statement in [
+        "_9 = add.wrapping u32 _0, 1:u32",
+        "_9 = vector to_bitmask _2",
+        "_9 = call t::f(_0)",
+        "_9 = read_constant t0.t::Step.0",
+        "_1 = _9",
+        "loop { _9 = _0 }",
+    ] {
+        let module = match statement.starts_with("loop") {
+            true => translate(&mir("loop { _1 = _0 }")),
+            false => module.clone(),
+        };
+        let reports = walk(&mir(statement), &module).expect("the other function is fine");
+        let shown = format!("{reports:?}");
+        assert!(
+            shown.contains("there is no local _9") || shown.contains("no such local"),
+            "{statement}: {shown}"
+        );
+    }
+}
+
+#[test]
+fn a_call_that_lacks_arguments_is_refused() {
+    let mir = "fn t::f(_0: non_null, _1: non_null) -> u32 { term t0 = [u64; 32] let _2: t0
+        _2 = load *(_0: t0) store *(_1: t0) = _2 return 0:u32 }";
+    let module = translate(mir);
+    let shown = |module: &str| format!("{:?}", walk(mir, module).expect("the export is fine"));
+    assert!(!shown(&module).contains("Refused"), "{module}");
+    let all = [
+        "ptr align 8 %v1, ptr align 8 %a0, i64 256, i1 false",
+        "ptr align 8 %a1, ptr align 8 %v1, i64 256, i1 false",
+    ];
+    for whole in all {
+        assert_eq!(module.matches(whole).count(), 1, "{module}");
+        let arguments: Vec<&str> = whole.split(", ").collect();
+        for count in 0..arguments.len() {
+            let found = shown(&module.replace(whole, &arguments[..count].join(", ")));
+            let why = format!("`llvm.memcpy.p0.p0.i64` has {count} arguments, and not 4");
+            assert!(found.contains(&why), "{why}: {found}");
+        }
+    }
+}

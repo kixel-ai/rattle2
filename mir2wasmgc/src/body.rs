@@ -3,7 +3,7 @@
 //! The same walk runs twice. The first time finds what each pointer leads to, and writes nothing. The second time knows that from
 //! the start.
 
-use crate::emit::Emitter;
+use crate::emit::{Emitter, Numbers};
 use crate::ir::{Expr, Statement as To, Val};
 use crate::memory::{self, Code, Lead, Place as At};
 use crate::ops;
@@ -12,7 +12,7 @@ use rattle_ir::syntax::*;
 use rattle_ir::types::{Environment, Id, Result, Type, lookup};
 use rattle_typed::facts::{ADDRESS, Facts, Sum};
 use rattle_typed::flow::Flow;
-use rattle_typed::vars::Var;
+use rattle_typed::vars::{Part, Var};
 use std::collections::HashMap;
 use std::rc::Rc;
 use wasm_encoder::{Instruction as I, ValType};
@@ -74,6 +74,9 @@ struct Address {
 
 pub struct Body<'e, 't, 'p> {
     pub emitter: &'e mut Emitter<'t, 'p>,
+    /// The function's, and the number of each of its statements, for errors.
+    pub path: Rc<str>,
+    pub numbers: Rc<Numbers>,
     pub environment: Environment,
     pub locals: Vec<Id>,
     pub flow: Rc<Flow>,
@@ -304,7 +307,24 @@ impl Body<'_, '_, '_> {
 
     // ---- Statements
 
+    /// What says all that this statement does of pointers.
+    fn says(&mut self, statement: &Statement) {
+        let set = match statement {
+            Statement::Assign(local, _)
+            | Statement::Bulk(local, ..)
+            | Statement::Vector(local, _)
+            | Statement::Call(local, ..)
+            | Statement::ReadConstant(local, ..)
+            | Statement::Storage(local, ..) => Some(*local),
+            _ => None,
+        };
+        if let Some(&number) = self.numbers.get(&std::ptr::from_ref(statement)) {
+            self.emitter.says(&self.path, Part::Statement(number, set));
+        }
+    }
+
     fn statement(&mut self, statement: &Statement) -> Result<()> {
+        self.says(statement);
         match statement {
             Statement::Assign(local, rvalue) => {
                 let hint = self.local(*local)?;
@@ -374,7 +394,13 @@ impl Body<'_, '_, '_> {
                     self.plain.insert(*local, value);
                     return self.statements(body);
                 }
-                let value = self.storage(ty, &own, self.target(statement)?[0])?;
+                let to = self.target(statement)?.first().copied();
+                let to = to.ok_or_else(|| {
+                    let found = self.locals.get(*local).map(|it| self.name(*it));
+                    let found = found.unwrap_or_default();
+                    format!("at _{local}: the address of a storage is a {found}, and not a pointer")
+                })?;
+                let value = self.storage(ty, &own, to)?;
                 self.set(statement, *local, value)?;
                 self.statements(body)?;
             }
@@ -818,7 +844,7 @@ impl Body<'_, '_, '_> {
             self.emitter.leads_to(to, at.ty, &at.vars)?;
             self.emitter.is_on(to, Unit::Collected)?;
             if let Some(it) = at.field {
-                self.emitter.taken.insert(it);
+                self.emitter.take(it);
             }
         }
         let mut code = Vec::new();

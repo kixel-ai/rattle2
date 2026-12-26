@@ -1,7 +1,7 @@
 //! Reads a proven crate, and writes its module. The `[rs]` in a crate's `snek.toml` says what a host gets of it.
 
 use crate::describe::{Describer, Description, borrowed};
-use crate::emit::Emitter;
+use crate::emit::{Emitter, first_of};
 use crate::host::{self, Entry, Shared};
 use crate::ir;
 use crate::module::{self, Export};
@@ -13,9 +13,11 @@ use rattle_ir::syntax::Program;
 use rattle_ir::types::{Result, Types};
 use rattle_ir::written::{check, id_of, whole};
 use rattle_typed::instead;
+use rattle_typed::vars::Part;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+use std::rc::Rc;
 
 /// A crate's `snek.toml`. `snek` has the rest of it, and refuses a key that it doesn't know.
 #[derive(Debug, Deserialize)]
@@ -187,6 +189,14 @@ fn surfaces(interface: &Interface, path: &str) -> Result<Vec<Surface>> {
     Ok(all)
 }
 
+/// Which part of a signature this is, where the result comes after so many parameters.
+fn part(index: usize, parameters: usize) -> Part {
+    match index < parameters {
+        true => Part::Parameter(index),
+        false => Part::Result,
+    }
+}
+
 /// The module, and what a test wants to know of it if `is_described`.
 fn module_of(
     program: &Program,
@@ -210,7 +220,7 @@ fn module_of(
         let mut rest = &all[..];
         let mut vars = Vec::new();
         for &ty in parameters.iter().chain([&result]) {
-            let (own, more) = rest.split_at(emitter.form(ty)?.pointers);
+            let (own, more) = first_of(rest, emitter.form(ty)?.pointers)?;
             rest = more;
             vars.push(own.to_vec());
         }
@@ -220,7 +230,9 @@ fn module_of(
             if own.len() != vars.len() {
                 return Err(within("its MIR has other parameters".into()));
             }
-            for ((&ty, vars), surface) in parameters.iter().chain([&result]).zip(&vars).zip(&own) {
+            let given = parameters.iter().chain([&result]).zip(&vars).zip(&own);
+            for (index, ((&ty, vars), surface)) in given.enumerate() {
+                emitter.says(&(*path).into(), part(index, parameters.len()));
                 // A slice by itself can be on either heap.
                 if host::lent(&mut emitter, ty)?.is_none() {
                     let bound = shared.bind(&mut emitter, interface, surface, ty, vars);
@@ -290,13 +302,17 @@ fn module_of(
                 }
             }
         }
-        for (&ty, vars) in it.parameters.iter().chain([&it.result]).zip(&it.vars) {
+        let function: Rc<str> = it.path.as_str().into();
+        let given = it.parameters.iter().chain([&it.result]).zip(&it.vars);
+        for (index, (&ty, vars)) in given.enumerate() {
+            emitter.says(&function, part(index, it.parameters.len()));
             emitter.lead_by_type(ty, vars, &mut known)?;
         }
     }
     for it in &entries {
         it.lend(&mut emitter)?;
     }
+    emitter.vars.say(None);
     emitter.vars.settle();
     let mut functions = Vec::new();
     for it in &entries {

@@ -23,7 +23,7 @@ Decided 2026-12-26:
     - `Item::Static` and `Item::ThreadLocal`: any static or thread-local referenced by `Constant::Static`, `Rvalue::Static`, or `Rvalue::ThreadLocal`, plus their initializer references.
     - `Item::Missing`: preserve `missing <path>` stubs for any referenced external function without a body so the slice stays syntactically complete.
   - Order emitted items canonically (by item kind + path) so identical inputs always produce byte-identical output.
-  - Provide `slice_mir(bytes, entries, header)` (rendering via `text.rs` with an optional `//` provenance header when `parse.rs` accepts `//` comments — adding the 3-line `//` skip in `rattle-ir/src/parse.rs` if [`ir-parser-recovery-and-panic-hardening.md`](/quest/m12/ir-parser-recovery-and-panic-hardening.md) has not landed yet) and `slice_rpkg(bytes, entries)` (emitting a valid `schema_version = 1` JSON package with `program`, filtered `interface.functions`/`interface.types`/`interface.imports`, `targets`, and filtered `metadata` if present).
+  - Provide `slice_mir(bytes, entries, header)` (rendering via `text.rs` with an optional `//` provenance header, which `parse.rs` skips as comments) and `slice_rpkg(bytes, entries)` (emitting a valid `schema_version = 1` JSON package with `program`, filtered `interface.functions`/`interface.types`/`interface.imports`, `targets`, and filtered `metadata` if present).
   - Verify the generated artifact round-trips through `rattle_ir::parse::parse` (`.mir`) or `Package::parse` + `decode::program` (`.rpkg.json`) before returning `Ok`.
 
 ### `snek inspect repro` and backend artifact dumps
@@ -56,7 +56,6 @@ Decided 2026-12-26:
 
 ## Related
 
-- [Eliminate IR indexing panics, add MIR parser recovery, and enrich opaque callback/pointer errors](/quest/m12/ir-parser-recovery-and-panic-hardening.md) - adds `//` line comments and spanned parser errors to `rattle-ir/src/parse.rs`
 - [Upgrade mir2llvm-tv failure traceability, counterexample decoding, and CLI reproducer export](/quest/m12/mir2llvm-tv-diagnostics-and-repro.md) - can reuse `rattle_ir::pkg::slice` inside `mir2llvm-tv --dump-repro`
 - [Add WasmGC debug name sections, source map sidecar, pointer-class dump, and rich web.mjs errors](/quest/m14/wasmgc-debug-names-and-traceability.md) - sibling flags on `snek/src/js.rs` and `mir2wasmgc/src/package.rs`
 

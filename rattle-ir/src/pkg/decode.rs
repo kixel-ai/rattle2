@@ -1,5 +1,8 @@
 //! From a package's own words to the [`syntax`](crate::syntax) of what we can translate.
 
+// Whatever a package has, reading it gives an error and never a panic.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 use super::wire;
 use crate::syntax::*;
 use crate::words;
@@ -23,8 +26,11 @@ fn damaged(what: impl Into<String>) -> Fault {
     Fault::Damaged(what.into())
 }
 
+/// The error has each item that is damaged, there twice, or refused as a whole. Only what is in a function's body waits there, until
+/// something reaches it.
 pub fn program(items: &[wire::Item]) -> std::result::Result<Program, String> {
     let mut program = Program::default();
+    let mut errors = Vec::new();
     for item in items {
         let (name, done) = match item {
             wire::Item::Function(it) => {
@@ -62,11 +68,14 @@ pub fn program(items: &[wire::Item]) -> std::result::Result<Program, String> {
         };
         match done {
             Ok(true) => {}
-            Ok(false) => return Err(format!("{name} is there twice")),
-            Err(Fault::Refused(it) | Fault::Damaged(it)) => return Err(format!("{name}: {it}")),
+            Ok(false) => errors.push(format!("{name} is there twice")),
+            Err(Fault::Refused(it) | Fault::Damaged(it)) => errors.push(format!("{name}: {it}")),
         }
     }
-    Ok(program)
+    match errors.is_empty() {
+        true => Ok(program),
+        false => Err(errors.join("\n")),
+    }
 }
 
 /// Whether there was none of this name.

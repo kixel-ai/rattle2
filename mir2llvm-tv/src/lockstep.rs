@@ -184,7 +184,9 @@ impl<'m, 'p> Walk<'m, 'p> {
 
     /// Gives the parameters their values, and LLVM the registers for them.
     fn enters(&mut self, state: &mut State, count: usize) -> Step<()> {
-        let types: Vec<Id> = self.types[..count].to_vec();
+        let types = self.types.get(..count);
+        let types = types.ok_or("a function has more parameters than locals")?;
+        let types: Vec<Id> = types.to_vec();
         let mut values = Vec::new();
         for (index, ty) in types.iter().enumerate() {
             let value = self.any_value(state, *ty, format!("_{index}"))?;
@@ -295,10 +297,16 @@ impl<'m, 'p> Walk<'m, 'p> {
         Ok(all)
     }
 
+    /// The type of a local.
+    fn local(&self, local: usize) -> Step<Id> {
+        let ty = self.types.get(local).copied();
+        ty.ok_or_else(|| Stop::Refused(format!("there is no local _{local}")))
+    }
+
     pub fn set(&mut self, state: &mut State, local: usize, value: Value) -> Step<()> {
+        let ty = self.local(local)?;
         if self.is_learning {
-            let key = self.keys[local];
-            let ty = self.types[local];
+            let key = *self.keys.get(local).ok_or("a local without a key")?;
             let bytes = self.encode(ty, &value)?;
             self.notes.types.insert(key, ty);
             *self.notes.counts.entry(key).or_default() += 1;
@@ -308,7 +316,10 @@ impl<'m, 'p> Walk<'m, 'p> {
                 _ => sets.push((self.interval, bytes)),
             }
         }
-        state.locals[local] = Some(value);
+        *state
+            .locals
+            .get_mut(local)
+            .ok_or("a local that isn't there any more")? = Some(value);
         Ok(())
     }
 
@@ -360,7 +371,7 @@ impl<'m, 'p> Walk<'m, 'p> {
                 self.set(&mut state, *local, it)?;
             }
             Statement::Vector(local, vector) => {
-                let ty = self.types[*local];
+                let ty = self.local(*local)?;
                 let it = self.vector(&mut state, vector, ty)?;
                 self.set(&mut state, *local, it)?;
             }
@@ -369,12 +380,12 @@ impl<'m, 'p> Walk<'m, 'p> {
                 for it in operands {
                     values.push(self.value(&state, it)?);
                 }
-                let result = self.types[*local];
+                let result = self.local(*local)?;
                 let it = self.call(&mut state, callee, &values, result)?;
                 self.set(&mut state, *local, it)?;
             }
             Statement::ReadConstant(local, witness, trait_name, index) => {
-                let ty = self.types[*local];
+                let ty = self.local(*local)?;
                 let it = match self.generic(&state, witness)? {
                     Witness::Known(it) => self.read_constant(&mut state, it, trait_name, *index)?,
                     Witness::Table(table, part) => {

@@ -46,7 +46,6 @@ Decided 2026-12-26:
 
 ## Related
 
-- [Eliminate IR indexing panics, add MIR parser recovery, and enrich opaque callback/pointer errors](/quest/m12/ir-parser-recovery-and-panic-hardening.md) - sibling bounds-checking hardening in `mir2llvm-tv/src/lockstep.rs` and `target.rs`
 - [Export minimal standalone MIR and rpkg reproducers and preserve failing backend artifacts](/quest/m13/minimal-mir-reproducer-export.md) - provides transitive MIR slicing so `--dump-repro` can shrink multi-crate packages to minimal single-file `.mir` slices
 - [Add .rt item spans in Whole.metadata and monomorphization call chains to diagnostics](/quest/m13/spanned-translator-diagnostics.md) - provides `Whole.metadata.spans` fallback when `lines.sha256` is absent
 

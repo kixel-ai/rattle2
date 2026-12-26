@@ -7,7 +7,7 @@
 //! The loader supplies the attached thread and live arguments. All targets have pointers and a `Py_ssize_t` of 64 bits.
 
 use crate::{Binding, Module};
-use rattle_ir::interface::{Access, Interface, OPTION, RESULT, Type, is_elided};
+use rattle_ir::interface::{Access, Interface, OPTION, RESULT, Signature, Type, is_elided};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -152,6 +152,26 @@ fn shared(ty: &Type, name: &str, permanent: bool) -> bool {
 
 const OBJECT: &str = "cpython_raw::Object";
 
+impl std::fmt::Display for Want {
+    /// As the source of an extension writes it.
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        to.write_str(match self {
+            Want::Python => "Python<'_>",
+            Want::Object => "&Object",
+            Want::MaybeObject => "Option<&Object>",
+            Want::Objects => "&[&Object]",
+            Want::Definition => "&'static ModuleDef",
+            Want::Room => "&mut Slot<T>, where T is a type without arguments",
+            Want::Buffer => "&mut Buffer",
+            Want::I32 => "i32",
+            Want::Isize => "isize",
+            Want::Made => "Result<Owned, Raised>",
+            Want::MaybeStatic => "Option<&'static Object>",
+            Want::Nothing => "()",
+        })
+    }
+}
+
 impl Want {
     fn is(self, ty: &Type) -> bool {
         let of = |name: &str| match ty {
@@ -209,27 +229,60 @@ fn is_name(it: &str) -> bool {
         && it.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }
 
+/// Why CPython can't call a function with these arguments for this result, if it can't.
+fn mismatch(function: &Signature, takes: &[Want], gives: Want) -> Option<String> {
+    if function.is_unsafe {
+        return Some("it is `unsafe`".into());
+    }
+    if let Some(it) = &function.receiver {
+        return Some(format!("it has the receiver `self: {it}`"));
+    }
+    if !function.generics.is_empty() {
+        let all = function.generics.join(", ");
+        return Some(format!("it has the generic parameters <{all}>"));
+    }
+    let own = &function.parameters;
+    if own.len() != takes.len() {
+        let (expected, found) = (takes.len(), own.len());
+        return Some(format!(
+            "expected {expected} parameters, and it has {found}"
+        ));
+    }
+    for (number, (own, want)) in own.iter().zip(takes).enumerate() {
+        if !want.is(&own.ty) {
+            let (name, found) = (&own.name, &own.ty);
+            return Some(format!(
+                "parameter #{number} `{name}`: expected `{want}`, not `{found}`"
+            ));
+        }
+    }
+    if !gives.is(&function.result) {
+        let found = &function.result;
+        return Some(format!("the result: expected `{gives}`, not `{found}`"));
+    }
+    // Each instance has a value from the start, as `mir2llvm_py_store` makes it, until its end. That is all a `requires` can ask.
+    let has_requires = function.clauses.iter().any(|it| it == "requires");
+    if has_requires && !matches!(takes, [_, Want::Room]) {
+        return Some("it has a `requires`, which CPython doesn't keep".into());
+    }
+    None
+}
+
 impl Writer<'_> {
     /// Checks the types of a function before LLVM has only addresses. In particular, one that takes ownership can't be called with a
     /// borrowed argument.
     fn symbol(&self, path: &str, takes: &[Want], gives: Want) -> Result<&str> {
-        let wrong = || format!("unsupported CPython callback signature for {path}");
-        let function = self.interface.functions.get(path).ok_or_else(wrong)?;
-        let own = &function.parameters;
-        let is_right = own.len() == takes.len()
-            && own.iter().zip(takes).all(|(own, it)| it.is(&own.ty))
-            && gives.is(&function.result)
-            && !function.is_unsafe
-            && function.receiver.is_none()
-            && function.generics.is_empty()
-            // Each instance has a value from the start, as `mir2llvm_py_store` makes it, until its end. That is all a `requires` can ask.
-            && (!function.clauses.iter().any(|it| it == "requires")
-                || matches!(takes, [_, Want::Room]));
+        let wrong =
+            |why: String| format!("unsupported CPython callback signature for {path}: {why}");
+        let function = self.interface.functions.get(path);
+        let function = function
+            .ok_or_else(|| wrong("the crate's interface has no such public function".into()))?;
         let symbol = self.binding.exports.get(path);
-        symbol
-            .filter(|_| is_right)
-            .map(String::as_str)
-            .ok_or_else(wrong)
+        let symbol = symbol.ok_or_else(|| wrong("`[c.exports]` has no symbol for it".into()))?;
+        match mismatch(function, takes, gives) {
+            None => Ok(symbol),
+            Some(why) => Err(wrong(why)),
+        }
     }
 
     fn text(&mut self, text: &str) -> Result<String> {
@@ -945,3 +998,6 @@ fn join(module: &mut String, own: &str, host: &mut BTreeSet<String>) {
     all += own;
     *module = all;
 }
+
+#[cfg(test)]
+mod test;

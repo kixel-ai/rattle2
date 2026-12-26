@@ -154,7 +154,10 @@ fn text_that_no_compiler_would_print() {
     refuses("_0 = call g(_0)", "the function g isn't in the input");
     refuses("exit 0", "leaves the function");
     let error = rattle_ir::parse::parse("fn f(_0: usize").expect_err("half a function");
-    assert!(error.contains("the text ends early"), "{error}");
+    assert!(
+        error.contains("line 1:15: unexpected end of input"),
+        "{error}"
+    );
 }
 
 #[test]

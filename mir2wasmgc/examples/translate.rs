@@ -1,8 +1,8 @@
 //! With `player`, restrict the benchmark copy of moq_wire to seven kinds.
 //! With `package`, OUT is a directory with the optimized web binding for the selected exports.
 //! Writes a crate's module: `translate CRATE_FOLDER OUT [pure] [opt] [names] [described] [with=MIR] [only=PATH]...`. `described`
-//! also writes `OUT.json`, and functions for a test to make each value. `with` adds a file of MIR that calls the crate's, whose lines
-//! that start with `//` are comments, and `only` then names functions of any of it.
+//! also writes `OUT.json`, and functions for a test to make each value. `with` adds a file of MIR that calls the crate's,
+//! and `only` then names functions of any of it.
 
 use mir2wasmgc::{Options, Source, describe, generate, translate};
 use rattle_ir::{parse, proof};
@@ -51,8 +51,7 @@ fn main() -> Result<(), String> {
     if let Some(more) = more {
         let mut program = source.package.program;
         let text = proof::read(Path::new(more))?;
-        let lines: Vec<&str> = text.lines().filter(|it| !it.starts_with("//")).collect();
-        program.join(parse::parse(&lines.join("\n"))?)?;
+        program.join(parse::parse(&text)?)?;
         instead::put(&mut program)?;
         let paths: Vec<&str> = only.iter().map(|it| &**it).collect();
         return write(out, translate(&program, &paths, options)?);

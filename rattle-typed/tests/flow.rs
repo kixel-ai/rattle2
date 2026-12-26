@@ -57,3 +57,35 @@ fn an_unknown_operator_on_vectors_is_named() {
     let error = program.functions["c::f"].body.clone().expect_err("no rule");
     assert!(error.contains("vector rotate"), "{error}");
 }
+
+/// Nothing gets to what is after a `return`, but its locals become variables too.
+#[test]
+fn a_local_that_no_function_has() {
+    for ends in [
+        "",
+        "return _0",
+        "abort x",
+        "unreachable",
+        "block { exit 0 }",
+    ] {
+        for statement in [
+            "return _7",
+            "_1 = _7",
+            "_7 = _0",
+            "store *(_7: u32) = _0",
+            "_1 = call c::g(_0, _7)",
+            "_7 = call c::g(_0)",
+            "with_storage _7: u32 { }",
+            "loop { _7 = _0 }",
+            "cond _7 { }",
+        ] {
+            let mir =
+                format!("fn c::f(_0: u32) -> u32 {{ let _1: u32 {ends} {statement} return _0 }}");
+            let program = parse(&mir).unwrap_or_else(|error| panic!("{mir}: {error}"));
+            let function = &program.functions["c::f"];
+            let body = function.body.as_ref().expect("a body");
+            let error = flow(function, body).err();
+            assert_eq!(error.as_deref(), Some("there is no local _7"), "{mir}");
+        }
+    }
+}

@@ -3,6 +3,9 @@
 //! MIR uses one local for many things that have nothing to do with each other, such as pointers to other types. Here, each
 //! set of assignments that some read sees together becomes a variable of its own.
 
+// Whatever a function has, this gives an error and never a panic.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
+
 use rattle_ir::syntax::*;
 use rattle_ir::types::Result;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -55,6 +58,8 @@ impl Flow {
 }
 
 struct Walk {
+    /// How many locals the function has.
+    count: usize,
     /// The local of each assignment. The first ones are each local's value from before the function starts.
     owners: Vec<usize>,
     numbers: HashMap<*const Statement, usize>,
@@ -66,6 +71,7 @@ struct Walk {
 pub fn flow(function: &Function, body: &[Statement]) -> Result<Flow> {
     let count = function.locals.len();
     let mut walk = Walk {
+        count,
         owners: (0..count).collect(),
         numbers: HashMap::new(),
         seen: HashMap::new(),
@@ -74,20 +80,12 @@ pub fn flow(function: &Function, body: &[Statement]) -> Result<Flow> {
     let start = (0..count).map(|it| Rc::new(BTreeSet::from([it]))).collect();
     walk.statements(body, Some(start))?;
 
-    let mut parents: Vec<usize> = (0..walk.owners.len()).collect();
-    fn root(parents: &mut [usize], mut it: usize) -> usize {
-        while parents[it] != it {
-            parents[it] = parents[parents[it]];
-            it = parents[it];
-        }
-        it
-    }
+    let mut groups = Groups((0..walk.owners.len()).collect());
     for set in walk.seen.values() {
         let mut members = set.iter();
         if let Some(&first) = members.next() {
             for &it in members {
-                let (a, b) = (root(&mut parents, first), root(&mut parents, it));
-                parents[a.max(b)] = a.min(b);
+                groups.join(first, it)?;
             }
         }
     }
@@ -97,28 +95,32 @@ pub fn flow(function: &Function, body: &[Statement]) -> Result<Flow> {
     };
     let mut numbers = HashMap::new();
     let mut of_local = vec![0; count];
-    let mut variable = |flow: &mut Flow, parents: &mut Vec<usize>, it: usize| {
-        let root = root(parents, it);
-        *numbers.entry(root).or_insert_with(|| {
-            let local = walk.owners[root];
-            flow.variables.push((local, of_local[local]));
-            of_local[local] += 1;
-            flow.variables.len() - 1
-        })
+    let mut variable = |flow: &mut Flow, groups: &mut Groups, it: usize| -> Result<usize> {
+        let root = groups.root(it)?;
+        if let Some(&known) = numbers.get(&root) {
+            return Ok(known);
+        }
+        let local = *walk.owners.get(root).ok_or_else(|| unknown(root))?;
+        let before = of_local.get_mut(local).ok_or_else(|| no_local(local))?;
+        let number = flow.variables.len();
+        flow.variables.push((local, *before));
+        *before += 1;
+        numbers.insert(root, number);
+        Ok(number)
     };
     for local in 0..function.parameters {
-        let it = variable(&mut flow, &mut parents, local);
+        let it = variable(&mut flow, &mut groups, local)?;
         flow.parameters.push(it);
     }
     let mut writes: Vec<_> = walk.numbers.iter().collect();
     writes.sort_by_key(|it| it.1);
-    let mut members = vec![0; walk.owners.len()];
+    let mut members: HashMap<usize, usize> = HashMap::new();
     for it in 0..walk.owners.len() {
-        members[root(&mut parents, it)] += 1;
+        *members.entry(groups.root(it)?).or_default() += 1;
     }
     for (&statement, &it) in writes {
-        let is_only = members[root(&mut parents, it)] == 1;
-        let it = variable(&mut flow, &mut parents, it);
+        let is_only = members.get(&groups.root(it)?) == Some(&1);
+        let it = variable(&mut flow, &mut groups, it)?;
         flow.writes.insert(statement, it);
         if is_only {
             flow.set_once.insert(it);
@@ -126,11 +128,51 @@ pub fn flow(function: &Function, body: &[Statement]) -> Result<Flow> {
     }
     for (&operand, set) in &walk.seen {
         if let Some(&first) = set.first() {
-            let it = variable(&mut flow, &mut parents, first);
+            let it = variable(&mut flow, &mut groups, first)?;
             flow.reads.insert(operand, it);
         }
     }
     Ok(flow)
+}
+
+fn no_local(local: usize) -> String {
+    format!("there is no local _{local}")
+}
+
+fn unknown(assignment: usize) -> String {
+    format!("there is no assignment {assignment}")
+}
+
+/// Which assignments become one variable. Each leads to an earlier one of its group, and the first to itself.
+struct Groups(Vec<usize>);
+
+impl Groups {
+    fn next(&self, it: usize) -> Result<usize> {
+        self.0.get(it).copied().ok_or_else(|| unknown(it))
+    }
+
+    fn leads(&mut self, it: usize, to: usize) -> Result<()> {
+        *self.0.get_mut(it).ok_or_else(|| unknown(it))? = to;
+        Ok(())
+    }
+
+    fn root(&mut self, mut it: usize) -> Result<usize> {
+        loop {
+            let next = self.next(it)?;
+            if next == it {
+                return Ok(it);
+            }
+            // The next search skips every other step of this one, so none stays long.
+            let after = self.next(next)?;
+            self.leads(it, after)?;
+            it = after;
+        }
+    }
+
+    fn join(&mut self, a: usize, b: usize) -> Result<()> {
+        let (a, b) = (self.root(a)?, self.root(b)?);
+        self.leads(a.max(b), a.min(b))
+    }
 }
 
 /// How something uses a local.
@@ -261,15 +303,21 @@ impl Walk {
         Ok(state)
     }
 
+    /// Refuses a local that the function doesn't have. Also where nothing gets to, as what such code uses becomes a variable too.
+    fn has(&self, local: usize) -> Result<()> {
+        match local < self.count {
+            true => Ok(()),
+            false => Err(no_local(local)),
+        }
+    }
+
     fn sees(&mut self, operand: &Operand, state: &Option<State>) -> Result<()> {
         let Operand::Copy(local) = operand else {
             return Ok(());
         };
+        self.has(*local)?;
         let own = match state {
-            Some(state) => state
-                .get(*local)
-                .ok_or(format!("there is no local _{local}"))?
-                .clone(),
+            Some(state) => state.get(*local).ok_or_else(|| no_local(*local))?.clone(),
             None => Rc::new(BTreeSet::from([*local])),
         };
         let seen = self.seen.entry(operand).or_default();
@@ -293,15 +341,15 @@ impl Walk {
         local: usize,
         state: &mut Option<State>,
     ) -> Result<()> {
+        self.has(local)?;
         let next = self.owners.len();
         let number = *self.numbers.entry(statement).or_insert(next);
         if number == next {
             self.owners.push(local);
         }
         if let Some(state) = state {
-            *state
-                .get_mut(local)
-                .ok_or(format!("there is no local _{local}"))? = Rc::new(BTreeSet::from([number]));
+            let own = state.get_mut(local).ok_or_else(|| no_local(local))?;
+            *own = Rc::new(BTreeSet::from([number]));
         }
         Ok(())
     }

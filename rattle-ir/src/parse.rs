@@ -2,85 +2,67 @@
 //! a proof is a [package](crate::pkg).
 //!
 //! A program can have more functions than its exports reach. So a construct with no translation is remembered in its
-//! function, and only refuses a program that reaches it.
+//! function, and only refuses a program that reaches it. Anything else that is wrong refuses the whole text, and the error has
+//! each item with such a mistake.
+//!
+//! A `//` outside of a quoted name starts a comment, which goes on to the end of its line.
+
+// Whatever the text is, reading it gives an error and never a panic.
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 use crate::syntax::*;
 use crate::words::{binary, bulk, cast, int, intrinsic, primitive, unary};
+use std::collections::BTreeMap;
+use std::fmt::Arguments;
 
 type Result<T> = std::result::Result<T, String>;
 
+/// The words that an item starts with.
+const ITEMS: [&str; 6] = ["fn", "type", "impl", "static", "thread_local", "missing"];
+
+/// How much of a source line an error shows on each side of where it is.
+const SHOWN: usize = 60;
+
 pub fn parse(text: &str) -> Result<Program> {
-    let mut parser = Parser {
-        tokens: lex(text)?,
-        at: 0,
-        refused: None,
-    };
+    let mut parser = Parser::new(text);
     let mut program = Program::default();
     while parser.at < parser.tokens.len() {
-        let word = parser.next()?;
-        // A function with no MIR.
-        if word == "missing" {
-            parser.name()?;
-            continue;
-        }
-        let name = parser.name()?;
-        let is_new = match word.as_str() {
-            "fn" => {
-                let function = parser.function()?;
-                program.functions.insert(name, function).is_none()
-            }
-            "type" => {
-                let definition = parser.definition()?;
-                program.definitions.insert(name, definition).is_none()
-            }
-            "impl" => {
-                let implementation = parser.implementation()?;
-                program.impls.insert(name, implementation).is_none()
-            }
-            "static" => {
-                let item = parser.static_item()?;
-                program.statics.insert(name, item).is_none()
-            }
-            "thread_local" => {
-                let item = parser.thread_local()?;
-                program.thread_locals.insert(name, item).is_none()
-            }
-            _ => return Err(parser.error(&format!("`{word}` isn't an item"))),
-        };
-        if !is_new {
-            return Err(parser.error("this item is defined twice"));
+        let start = parser.at;
+        if let Err(error) = parser.item(&mut program) {
+            parser.errors.push(error);
+            parser.at = parser.next_item(start);
         }
     }
-    Ok(program)
+    match parser.errors.is_empty() {
+        true => Ok(program),
+        false => Err(parser.errors.join("\n")),
+    }
 }
 
 /// The name that this text starts with.
 pub fn name(text: &str) -> Result<String> {
-    let mut parser = Parser {
-        tokens: lex(text)?,
-        at: 0,
-        refused: None,
-    };
-    parser.name()
+    Parser::new(text).name()
 }
 
-struct Token {
-    text: String,
+struct Token<'a> {
+    text: &'a str,
+    /// From 1 on.
     line: usize,
+    /// The bytes before it in its line.
+    before: usize,
 }
 
-/// Words, quoted names, and single characters.
-fn lex(text: &str) -> Result<Vec<Token>> {
+/// Words, quoted names, and single characters. A name without an end goes on to that of its line, and [`Parser::token`] refuses it.
+fn lex<'a>(lines: &[&'a str]) -> Vec<Token<'a>> {
     let mut tokens = Vec::new();
-    for (index, line) in text.lines().enumerate() {
-        let line_number = index + 1;
+    for (index, line) in lines.iter().enumerate() {
         let mut rest = line.trim_start();
         while let Some(first) = rest.chars().next() {
-            let len = if first == '"' {
-                rest[1..]
-                    .find('"')
-                    .ok_or(format!("line {line_number}: a name has no end"))?
-                    + 2
+            if rest.starts_with("//") {
+                break;
+            }
+            let len = if let Some(inner) = rest.strip_prefix('"') {
+                inner.find('"').map_or(rest.len(), |it| it + 2)
             } else if rest.starts_with("->") || rest.starts_with("=>") {
                 2
             } else if is_word(first) {
@@ -88,14 +70,21 @@ fn lex(text: &str) -> Result<Vec<Token>> {
             } else {
                 first.len_utf8()
             };
+            let (own, after) = rest.split_at_checked(len).unwrap_or((rest, ""));
             tokens.push(Token {
-                text: rest[..len].to_string(),
-                line: line_number,
+                text: own,
+                line: index + 1,
+                before: line.len() - rest.len(),
             });
-            rest = rest[len..].trim_start();
+            rest = after.trim_start();
         }
     }
-    Ok(tokens)
+    tokens
+}
+
+/// Whether there was none of this name.
+fn add<T>(all: &mut BTreeMap<String, T>, name: String, item: T) -> bool {
+    all.insert(name, item).is_none()
 }
 
 fn is_word(c: char) -> bool {
@@ -104,31 +93,132 @@ fn is_word(c: char) -> bool {
 
 /// A path's `::` is part of it, unlike the `:` before a type.
 fn word_len(text: &str) -> usize {
-    let mut len = 0;
+    let mut rest = text;
     loop {
-        len += text[len..]
-            .find(|c| !is_word(c))
-            .unwrap_or(text.len() - len);
-        if !text[len..].starts_with("::") {
-            return len;
+        rest = rest.trim_start_matches(is_word);
+        match rest.strip_prefix("::") {
+            Some(it) => rest = it,
+            None => return text.len() - rest.len(),
         }
-        len += 2;
     }
 }
 
-struct Parser {
-    tokens: Vec<Token>,
+struct Parser<'a> {
+    lines: Vec<&'a str>,
+    tokens: Vec<Token<'a>>,
     at: usize,
+    /// The item at hand, such as `fn c::f`, once it has a name.
+    item: Option<String>,
     /// The last error, if it was a construct with no translation and not malformed text.
     refused: Option<String>,
+    /// One for each item with a mistake so far.
+    errors: Vec<String>,
 }
 
-impl Parser {
+impl<'a> Parser<'a> {
+    fn new(text: &'a str) -> Self {
+        let lines: Vec<&str> = text.lines().collect();
+        Parser {
+            tokens: lex(&lines),
+            lines,
+            at: 0,
+            item: None,
+            refused: None,
+            errors: Vec::new(),
+        }
+    }
+
+    /// Reads one item into the program.
+    fn item(&mut self, program: &mut Program) -> Result<()> {
+        // That of the last item, whose signature it refused, says nothing of this one.
+        self.refused = None;
+        self.item = None;
+        let word = self.next()?;
+        if !ITEMS.contains(&word.as_str()) {
+            return Err(self.error(&format!("`{word}` isn't an item")));
+        }
+        let name = self.name()?;
+        self.item = Some(format!("{word} {name}"));
+        let named = self.at;
+        let is_new = match word.as_str() {
+            "fn" => add(&mut program.functions, name, self.function()?),
+            "type" => add(&mut program.definitions, name, self.definition()?),
+            "impl" => add(&mut program.impls, name, self.implementation()?),
+            "static" => add(&mut program.statics, name, self.static_item()?),
+            "thread_local" => add(&mut program.thread_locals, name, self.thread_local()?),
+            // A function with no MIR.
+            _ => true,
+        };
+        if !is_new {
+            // It has been read, so the next one starts after it.
+            let end = std::mem::replace(&mut self.at, named);
+            self.errors.push(self.error("this item is defined twice"));
+            self.at = end;
+        }
+        Ok(())
+    }
+
+    /// Where the next item starts after one with a mistake, which started here.
+    fn next_item(&self, start: usize) -> usize {
+        let mut depth = 0usize;
+        // If a `}` is missing, everything is inside of this item. Then the next one is that which starts a line.
+        let mut in_line = None;
+        let mut last = self.tokens.get(start).map(|it| it.line);
+        for (at, token) in self.tokens.iter().enumerate().skip(start + 1) {
+            let is_first = last.replace(token.line) != Some(token.line);
+            match token.text {
+                "{" => depth += 1,
+                "}" => depth = depth.saturating_sub(1),
+                // An item can have one of these as its own name.
+                word if ITEMS.contains(&word) && self.is_name(at + 1) => {
+                    if depth == 0 {
+                        return at;
+                    }
+                    if is_first {
+                        in_line.get_or_insert(at);
+                    }
+                }
+                _ => {}
+            }
+        }
+        in_line.unwrap_or(self.tokens.len())
+    }
+
+    fn is_name(&self, at: usize) -> bool {
+        let token = self.tokens.get(at);
+        token.is_some_and(|it| it.text.starts_with(|it| it == '"' || is_word(it)))
+    }
+
+    /// An error at the token before this.
     fn error(&self, message: &str) -> String {
-        let line = self.tokens[..self.at.min(self.tokens.len())]
-            .last()
-            .map_or(1, |it| it.line);
-        format!("line {line}: {message}")
+        let token = self.at.checked_sub(1).and_then(|it| self.tokens.get(it));
+        let (line, before) = token.map_or((1, 0), |it| (it.line, it.before));
+        self.error_at(line, before, message)
+    }
+
+    /// An error that the text ends where this should be.
+    fn ends(&self, expected: Option<Arguments>) -> String {
+        let mut lines = self.lines.iter().enumerate().rev();
+        let last = lines.find(|it| !it.1.trim().is_empty());
+        let (line, before) = last.map_or((1, 0), |(at, it)| (at + 1, it.trim_end().len()));
+        let expected = expected.map_or(String::new(), |it| format!(", expected {it}"));
+        self.error_at(line, before, &format!("unexpected end of input{expected}"))
+    }
+
+    /// The first line says it all. The others are the item, and the source with a `^` below the place.
+    fn error_at(&self, line: usize, before: usize, message: &str) -> String {
+        let source = self.lines.get(line - 1).copied().unwrap_or_default();
+        let column = source.get(..before).map_or(0, |it| it.chars().count());
+        let mut error = format!("line {line}:{}: {message}", column + 1);
+        if let Some(item) = &self.item {
+            error += &format!("\n  in {item}");
+        }
+        let skipped = column.saturating_sub(SHOWN);
+        let shown: String = source.chars().skip(skipped).take(2 * SHOWN).collect();
+        // A tab is as wide below as it is above.
+        let blank = |it| if it == '\t' { '\t' } else { ' ' };
+        let blanks: String = shown.chars().take(column - skipped).map(blank).collect();
+        error + &format!("\n  | {}\n  | {blanks}^", shown.trim_end())
     }
 
     fn refuse<T>(&mut self, construct: &str) -> Result<T> {
@@ -137,14 +227,25 @@ impl Parser {
         Err(error)
     }
 
-    fn peek(&self) -> &str {
-        self.tokens.get(self.at).map_or("", |it| &it.text)
+    fn peek(&self) -> &'a str {
+        self.tokens.get(self.at).map_or("", |it| it.text)
     }
 
     fn next(&mut self) -> Result<String> {
-        let token = self.tokens.get(self.at).ok_or("the text ends early")?;
+        self.token(None)
+    }
+
+    /// The next token. If there is none, the error has what was expected.
+    fn token(&mut self, expected: Option<Arguments>) -> Result<String> {
+        let Some(token) = self.tokens.get(self.at) else {
+            return Err(self.ends(expected));
+        };
+        let text = token.text;
         self.at += 1;
-        Ok(token.text.clone())
+        match text.strip_prefix('"') {
+            Some(inner) if !inner.ends_with('"') => Err(self.error("a name has no end")),
+            _ => Ok(text.to_string()),
+        }
     }
 
     fn takes(&mut self, text: &str) -> bool {
@@ -154,7 +255,7 @@ impl Parser {
     }
 
     fn expect(&mut self, text: &str) -> Result<()> {
-        let found = self.next()?;
+        let found = self.token(Some(format_args!("`{text}`")))?;
         if found == text {
             Ok(())
         } else {
@@ -178,20 +279,21 @@ impl Parser {
     }
 
     fn number<T: std::str::FromStr>(&mut self) -> Result<T> {
-        let word = self.next()?;
+        let word = self.token(Some(format_args!("a number")))?;
         word.parse()
             .map_err(|_| self.error(&format!("`{word}` isn't a number that fits")))
     }
 
     /// The number in a name such as `_1` or `t1`.
     fn index(&mut self, prefix: &str) -> Result<usize> {
-        let word = self.next()?;
+        let word = self.token(Some(format_args!("`{prefix}` and a number")))?;
         let number = word.strip_prefix(prefix).and_then(|it| it.parse().ok());
         number.ok_or_else(|| self.error(&format!("expected `{prefix}` and a number, not `{word}`")))
     }
 
     fn name(&mut self) -> Result<String> {
-        Ok(self.next()?.trim_matches('"').to_string())
+        let name = self.token(Some(format_args!("a name")))?;
+        Ok(name.trim_matches('"').to_string())
     }
 
     fn arguments(&mut self) -> Result<Vec<usize>> {
@@ -203,7 +305,7 @@ impl Parser {
     }
 
     fn ty(&mut self) -> Result<Ty> {
-        let word = self.next()?;
+        let word = self.token(Some(format_args!("a type")))?;
         match primitive(&word) {
             Some(ty) => Ok(ty),
             None => self.refuse(&word),
@@ -435,7 +537,8 @@ impl Parser {
                     .collect();
                 match digits {
                     Some(digits) if digits.len() % 2 == 0 => {
-                        let bytes = digits.chunks(2).map(|it| it[0] << 4 | it[1]).collect();
+                        let (pairs, _) = digits.as_chunks::<2>();
+                        let bytes = pairs.iter().map(|[high, low]| high << 4 | low).collect();
                         Constant::Bytes(ty, variant, bytes)
                     }
                     _ => return Err(self.error("the bytes aren't hexadecimal")),

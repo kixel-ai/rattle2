@@ -10,11 +10,12 @@ use crate::memory::{self, Code, Lead, Place, Rep};
 use crate::ops;
 use crate::shape::{At, Class, Form, Info, Leaf, Shape, ShapeId, Shapes, Unit};
 use rattle_ir::layout::{Layout, Width};
+use rattle_ir::marks;
 use rattle_ir::syntax::{self, Callee, Constant, Generic, Int, Term};
 use rattle_ir::types::{Environment, HEAP, Held, Id, Result, Type, Types, lookup};
 use rattle_typed::facts::{Facts, Sum};
 use rattle_typed::flow::{self, Flow};
-use rattle_typed::vars::{Target, Var, Vars};
+use rattle_typed::vars::{Origin, Part, Target, Var, Vars};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use wasm_encoder::{Instruction as I, ValType};
@@ -36,6 +37,25 @@ pub type Instance = (String, Vec<Id>);
 /// The types of a function's parameters and of its result, and all pointers in those.
 pub type Scheme = (Vec<Id>, Id, Vec<Var>);
 
+/// The first pointers of these, as many as a type has, and the rest.
+pub fn first_of(vars: &[Var], count: usize) -> Result<(&[Var], &[Var])> {
+    vars.split_at_checked(count).ok_or_else(|| {
+        let given = vars.len();
+        format!("a type has {count} pointers, and only {given} are left of its value's")
+    })
+}
+
+/// The pointers of a field, by where they start and how many there are.
+pub fn part_of(vars: &[Var], start: usize, count: usize) -> Result<&[Var]> {
+    Ok(first_of(first_of(vars, start)?.1, count)?.0)
+}
+
+/// The number of each statement of a function, as [`marks::numbers`] counts them.
+pub type Numbers = HashMap<*const syntax::Statement, usize>;
+
+/// A field, by the struct, the variant and the number there.
+pub type Field = (ShapeId, usize, usize);
+
 struct Item {
     number: usize,
     instance: Instance,
@@ -54,7 +74,9 @@ pub struct Emitter<'t, 'p> {
     pub vars: Vars<Unit>,
     pub gc: memory::Types,
     /// The fields whose addresses the program takes, by the struct, the variant and the number there.
-    pub taken: HashSet<(ShapeId, usize, usize)>,
+    pub taken: HashSet<Field>,
+    /// Each of them in the order in which they came, and what took it first.
+    takers: Vec<(Field, Option<Rc<Origin>>)>,
     /// Whether the slices that a host gives are in linear memory.
     pub is_hybrid: bool,
     /// A JavaScript caller can write the whole linear memory.
@@ -69,7 +91,7 @@ pub struct Emitter<'t, 'p> {
     /// The first of those that the function at hand gets back to.
     back_to: usize,
     memory: HashMap<Id, Option<Var>>,
-    flows: HashMap<String, Rc<Flow>>,
+    flows: HashMap<String, (Rc<Flow>, Rc<Numbers>)>,
     known: HashMap<(Instance, String), usize>,
     queue: VecDeque<Item>,
     /// The pointer to each static that a program can change, of which there has to be just one.
@@ -99,6 +121,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             vars: Vars::default(),
             gc: memory::Types::default(),
             taken: HashSet::new(),
+            takers: Vec::new(),
             is_hybrid,
             host_memory: false,
             is_optimized,
@@ -260,6 +283,19 @@ impl<'t, 'p> Emitter<'t, 'p> {
         Ok(())
     }
 
+    /// Has this part of a function be where all that comes next is said of pointers.
+    pub fn says(&mut self, function: &Rc<str>, part: Part) {
+        let function = function.clone();
+        self.vars.say(Some(Origin { function, part }.into()));
+    }
+
+    /// Remembers that the program takes the address of a field.
+    pub fn take(&mut self, field: Field) {
+        if self.taken.insert(field) {
+            self.takers.push((field, self.vars.here().cloned()));
+        }
+    }
+
     // ---- Functions
 
     pub fn function_of(&self, path: &str) -> Result<&'p syntax::Function> {
@@ -305,13 +341,14 @@ impl<'t, 'p> Emitter<'t, 'p> {
         }
     }
 
-    fn flow(&mut self, path: &str) -> Result<Rc<Flow>> {
+    fn flow(&mut self, path: &str) -> Result<(Rc<Flow>, Rc<Numbers>)> {
         if let Some(it) = self.flows.get(path) {
             return Ok(it.clone());
         }
         let function = self.function_of(path)?;
         let statements = function.body.as_ref().map_err(Clone::clone)?;
-        let it = Rc::new(flow::flow(function, statements)?);
+        let flow = flow::flow(function, statements)?;
+        let it = (Rc::new(flow), Rc::new(marks::numbers(statements)));
         self.flows.insert(path.to_string(), it.clone());
         Ok(it)
     }
@@ -326,10 +363,16 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 ));
             }
             let (parameters, result) = self.signature(path, arguments)?;
+            let function: Rc<str> = path.into();
+            let outer = self.vars.say(None);
             let mut vars = Vec::new();
-            for &ty in parameters.iter().chain([&result]) {
+            let parts = (0..parameters.len()).map(Part::Parameter);
+            let parts = parts.chain([Part::Result]);
+            for (&ty, part) in parameters.iter().chain([&result]).zip(parts) {
+                self.says(&function, part);
                 vars.extend(self.fresh_of(ty)?);
             }
+            self.vars.say(outer);
             let scheme = (parameters, result, vars.clone());
             self.schemes.insert(instance.clone(), (scheme, false));
             let own = self.open.len();
@@ -541,16 +584,17 @@ impl<'t, 'p> Emitter<'t, 'p> {
     /// Writes all functions that others call, after which the types of memory may change no more.
     pub fn finish(&mut self) -> Result<()> {
         while let Some(item) = self.queue.pop_front() {
-            let before = self.vars.key(&item.vars);
-            let count = self.taken.len();
+            let before = self.vars.keys(&item.vars);
+            let count = self.takers.len();
             self.body(&item.instance, &item.vars, Some(item.number))
                 .map_err(|error| self.within(&item.instance, error))?;
-            if self.vars.key(&item.vars) != before {
-                let error = "its callers don't know what one of its pointers leads to".to_string();
+            let after = self.vars.keys(&item.vars);
+            if let Some(at) = before.iter().zip(&after).position(|(a, b)| a != b) {
+                let error = self.unknown_to_callers(&item, at)?;
                 return Err(self.within(&item.instance, error));
             }
-            if self.taken.len() != count {
-                let error = "it takes an address that nothing knew of".to_string();
+            if let Some(taker) = self.takers.get(count) {
+                let error = self.unknown_address(taker);
                 return Err(self.within(&item.instance, error));
             }
         }
@@ -560,10 +604,71 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 "no translation for a comparison of pointers to {name}, one of which is to a field"
             ));
         }
-        match self.vars.is_settled() {
-            true => Ok(()),
-            false => Err("what some memory holds changed while its functions were written".into()),
+        match self.vars.unsettled() {
+            None => Ok(()),
+            Some(var) => Err(self.changed_memory(var)),
         }
+    }
+
+    /// Who said last where a pointer leads, for the end of an error.
+    fn said_by(&self, var: Var) -> String {
+        let latest = self.vars.latest(var);
+        latest.map_or(String::new(), |it| format!(", as {it} says"))
+    }
+
+    /// The error that writing a function said more of the pointer at this place in its signature.
+    fn unknown_to_callers(&mut self, item: &Item, at: usize) -> Result<String> {
+        let (parameters, _) = self.signature(&item.instance.0, &item.instance.1)?;
+        let (mut end, mut whose) = (0, "its result".to_string());
+        for (index, &ty) in parameters.iter().enumerate() {
+            end += self.form(ty)?.pointers;
+            if at < end {
+                whose = format!("its parameter _{index}");
+                break;
+            }
+        }
+        let said = item.vars.get(at).map(|it| self.said_by(*it));
+        Ok(format!(
+            "its callers don't know what one of its pointers leads to: one of {whose}{}",
+            said.unwrap_or_default()
+        ))
+    }
+
+    /// The error that writing a function took the address of one more field.
+    fn unknown_address(
+        &self,
+        ((shape, variant, number), taker): &(Field, Option<Rc<Origin>>),
+    ) -> String {
+        let name = &self.shapes.info(*shape).name;
+        let taker = taker
+            .as_ref()
+            .map_or(String::new(), |it| format!(", which {it} takes"));
+        format!(
+            "it takes an address that nothing knew of: that of field {variant}.{number} of {name}{taker}"
+        )
+    }
+
+    /// The error that a pointer of the program's own leads to something else than before.
+    fn changed_memory(&self, var: Var) -> String {
+        let is_it = |own: Var| {
+            let inner = self.vars.target(own).map(|it| &it.vars[..]);
+            let mut all = inner.unwrap_or_default().iter().chain([&own]);
+            all.any(|it| self.vars.are_same(*it, var))
+        };
+        let types = self
+            .memory
+            .iter()
+            .filter_map(|(ty, own)| Some((ty, (*own)?)));
+        let types = types.filter(|it| is_it(it.1));
+        let types = types.map(|it| format!("that of {}", self.types.name(*it.0)));
+        let statics = self.statics.iter().filter(|it| is_it(*it.1));
+        let statics = statics.map(|it| format!("the static {}", it.0));
+        let whose = types.chain(statics).min();
+        format!(
+            "what some memory holds changed while its functions were written: {}{}",
+            whose.as_deref().unwrap_or("a pointer in there"),
+            self.said_by(var)
+        )
     }
 
     /// Finds what the pointers of a function lead to, and writes it if it has a number.
@@ -585,22 +690,29 @@ impl<'t, 'p> Emitter<'t, 'p> {
             locals.push(ty);
         }
         let statements = function.body.as_ref().map_err(Clone::clone)?;
-        let flow = self.flow(path)?;
+        let (flow, numbers) = self.flow(path)?;
+        let name: Rc<str> = path.as_str().into();
+        let outer = self.vars.say(None);
         let mut own = Vec::new();
         for &(local, _) in &flow.variables {
+            let part = match local < function.parameters {
+                true => Part::Parameter(local),
+                false => Part::Local(local),
+            };
+            self.says(&name, part);
             own.push(self.fresh_of(locals[local])?);
         }
         let mut given = vars;
         for (index, &variable) in flow.parameters.iter().enumerate() {
             let count = self.form(locals[index])?.pointers;
-            let (first, rest) = given
-                .split_at_checked(count)
-                .ok_or("a parameter has other pointers")?;
+            let (first, rest) = first_of(given, count)?;
             // A parameter is one local, so it is what the caller gives.
             self.unify(&own[variable], first)?;
             given = rest;
         }
         let mut body = Body {
+            path: name,
+            numbers,
             environment,
             locals,
             flow: flow.clone(),
@@ -622,6 +734,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
         body.emitter.is_final = was_final;
         given?;
         let Some(number) = number else {
+            self.vars.say(outer);
             return Ok(());
         };
         body.is_final = true;
@@ -638,6 +751,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
         given?;
         let mut code = std::mem::take(&mut body.code);
         let vars = body.result_vars.clone();
+        self.vars.say(outer);
         let results = self.locals_of(result, &vars)?;
         if !code.statements.last().is_some_and(Statement::ends) {
             code.push(Statement::Unreachable);
@@ -660,7 +774,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
         let (types, result) = self.signature(path, &instance.1)?;
         let mut rest = vars;
         for &ty in &types {
-            let (own, more) = rest.split_at(self.form(ty)?.pointers);
+            let (own, more) = first_of(rest, self.form(ty)?.pointers)?;
             rest = more;
             if number.is_some() {
                 let all = self.locals_of(ty, own)?;
@@ -1448,3 +1562,6 @@ impl<'t, 'p> Emitter<'t, 'p> {
         })
     }
 }
+
+#[cfg(test)]
+mod test;

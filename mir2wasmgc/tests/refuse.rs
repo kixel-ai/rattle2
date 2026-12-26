@@ -235,9 +235,33 @@ fn text_that_no_compiler_would_print() {
         ("exit 0", "leaves the function"),
         ("_4 = construct t0.0(_10)", "another number of fields"),
         ("cond _2 { }", "a condition isn't a `bool`"),
+        (
+            "with_storage _0: u32 { }",
+            "at _0: the address of a storage is a usize, and not a pointer",
+        ),
+        ("return _0 _0 = _19", "there is no local _19"),
+        ("return _0 _19 = _0", "there is no local _19"),
     ]);
     let error = parse("fn f(_0: usize").expect_err("half a function");
-    assert!(error.contains("the text ends early"), "{error}");
+    assert!(
+        error.contains("line 1:15: unexpected end of input"),
+        "{error}"
+    );
+}
+
+/// The two places that say what a pointer leads to can be in two functions, and neither is where they meet.
+#[test]
+fn a_pointer_to_two_types_has_both_places() {
+    let mir = "
+        fn f(_0: non_null) -> u32 { let _1: u32 _1 = load *(_0: u32) _1 = call g(_0) return _1 }
+        fn g(_0: non_null) -> u32 { let _1: f32 _1 = load *(_0: f32) return 0:u32 }";
+    let program = parse(mir).expect("MIR");
+    let error = mir2wasmgc::translate(&program, &["f"], Options::default()).expect_err("two");
+    assert_eq!(
+        error,
+        "in f: in a call of g: a pointer leads to two types, f32 and u32: \
+         f32 comes from statement 0, which sets _1, of g, and u32 comes from statement 0, which sets _1, of f"
+    );
 }
 
 /// Rattle shares one body between all of its types. We would write one for each, and never end.

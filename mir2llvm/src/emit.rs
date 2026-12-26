@@ -718,12 +718,12 @@ impl<'t> Emitter<'t> {
             Constant::Function(path, arguments) => {
                 let arguments = pick(environment, arguments)?;
                 let id = self.unit.program.function(path, &arguments)?;
-                image.pointers.insert(at, self.function(id));
+                image.put_pointer(at, self.function(id))?;
                 pointer
             }
             Constant::Table(term) => {
                 let witness = lookup(environment, *term)?;
-                image.pointers.insert(at, self.table_pointer(witness)?);
+                image.put_pointer(at, self.table_pointer(witness)?)?;
                 pointer
             }
             Constant::Static(path, offset) => {
@@ -732,7 +732,7 @@ impl<'t> Emitter<'t> {
                     0 => name,
                     _ => format!("getelementptr (i8, ptr {name}, i64 {offset})"),
                 };
-                image.pointers.insert(at, text);
+                image.put_pointer(at, text)?;
                 pointer
             }
         })
@@ -800,16 +800,40 @@ impl Parts {
 /// The bytes of a static, and the addresses in it.
 struct Image {
     bytes: Vec<u8>,
+    /// By where each starts. All of them fit, and no two overlap.
     pointers: BTreeMap<u64, String>,
 }
+
+/// The bytes of a pointer.
+const POINTER: u64 = 8;
 
 impl Image {
     fn put(&mut self, at: u64, bytes: &[u8]) -> Result<()> {
         let start = at as usize;
-        let place = self.bytes.get_mut(start..start + bytes.len());
+        let end = start.checked_add(bytes.len());
+        let place = end.and_then(|end| self.bytes.get_mut(start..end));
         place
             .ok_or("a constant doesn't fit in its static")?
             .copy_from_slice(bytes);
+        Ok(())
+    }
+
+    fn put_pointer(&mut self, at: u64, pointer: String) -> Result<()> {
+        let end = at.checked_add(POINTER);
+        let end = end.filter(|&end| end <= self.bytes.len() as u64);
+        let end = end.ok_or_else(|| {
+            let size = self.bytes.len();
+            format!("a pointer at byte {at} doesn't fit in its static of {size} bytes")
+        })?;
+        let mut before = self.pointers.range(..end);
+        if let Some((other, _)) = before.next_back()
+            && other + POINTER > at
+        {
+            return Err(format!(
+                "a pointer at byte {at} of a static overlaps the one at byte {other}"
+            ));
+        }
+        self.pointers.insert(at, pointer);
         Ok(())
     }
 
@@ -846,7 +870,7 @@ impl Image {
         for (at, name) in ends {
             add(&self.bytes[done.min(at)..at]);
             order.push((at > done, Some(name)));
-            done = at + 8;
+            done = at + POINTER as usize;
         }
         add(&self.bytes[done.min(self.bytes.len())..]);
         let mut bytes = types.into_iter().zip(values);
@@ -869,20 +893,5 @@ impl Image {
     }
 }
 
-/// So that the runtime's names here and there can't drift.
 #[cfg(test)]
-mod test {
-    #[test]
-    fn the_runtime_has_what_is_declared() {
-        for line in super::DECLARATIONS.lines() {
-            let Some((_, rest)) = line.split_once("@mir2llvm_") else {
-                continue;
-            };
-            let name = rest.split('(').next().unwrap();
-            assert!(
-                crate::RUNTIME.contains(&format!("mir2llvm_{name}(")),
-                "{name}"
-            );
-        }
-    }
-}
+mod test;

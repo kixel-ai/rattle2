@@ -5,7 +5,7 @@
 //! an array and a length.
 
 use crate::body::Value;
-use crate::emit::Emitter;
+use crate::emit::{Emitter, part_of};
 use crate::ir::{Expr, Function, Statement, Val, reference};
 use crate::memory::{Code, Lead, Place};
 use crate::module::Export;
@@ -200,7 +200,7 @@ impl Shared {
         };
         for it in fields {
             let count = emitter.form(it.ty)?.pointers;
-            let vars = &vars[it.pointer..it.pointer + count];
+            let vars = part_of(vars, it.pointer, count)?;
             self.bind(emitter, interface, &it.surface, it.ty, vars)?;
         }
         Ok(())
@@ -245,7 +245,7 @@ pub fn build(
             let mut values = Vec::new();
             for it in &form.fields[0] {
                 let count = emitter.form(it.ty)?.pointers;
-                let own = &vars[it.pointer..it.pointer + count];
+                let own = part_of(vars, it.pointer, count)?;
                 values.push(build(emitter, it.ty, own, (pointer, length))?);
             }
             emitter.construct(ty, 0, values, vars.to_vec())

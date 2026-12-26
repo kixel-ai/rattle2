@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Compares what `mir2wasmgc` writes with the TypeScript of `mir2js` and the WebAssembly of `mir2rs`: how large each is, gzipped and
-with its glue, and how fast in Node, Bun and headless Chromium. It also says what a copy of bytes into a module costs.
+"""Compares what `mir2wasmgc` writes with the WebAssembly of `mir2rs` and the handwritten JavaScript of `moq/js`: how large each is,
+gzipped with its glue, and how fast in Node, Bun and headless Chromium. It also says what a copy of bytes into a module costs.
 
 With `web`, it instead times MoQ's receive and publish loops through the engines' streams and Chromium's WebCodecs, with each way to
 give `mir2wasmgc` a payload. `web.mjs` has the loops.
@@ -24,7 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 OUT = REPO / ".tmp/gc-bench"
-TESTS = REPO / "mir2js/tests/run"
+TESTS = REPO / "mir2wasmgc/tests/run"
 ENGINES = {
     "Node": ["node", TESTS / "run.mjs"],
     "Bun": ["bun", TESTS / "run.mjs"],
@@ -40,7 +40,7 @@ CASES = {
     ],
 }
 FEATURES = "gc reference-types simd bulk-memory multivalue nontrapping-float-to-int sign-ext mutable-globals".split()
-# Those that `mir2js` and `mir2wasmgc` are timed as. V0 is as translated, V1 has no destructors that only free memory, and V2 went
+# Those that `mir2wasmgc` is timed as. V0 is as translated, V1 has no destructors that only free memory, and V2 went
 # through `wasm-opt` too.
 KINDS = {
     "gc V0": ("hybrid", "v0", None),
@@ -87,16 +87,10 @@ def translate(crate, kind, is_whole=False):
     return path
 
 
-def typescript(crate):
-    """Its package, and the one that all share, as one minified file for each choice of exports."""
-    run(REPO / "rattle/snek.sh", "js", crate, "--out", OUT / crate)
-    found = {}
-    names = ", ".join(CASES.get(crate, []))
-    for kind, text in {"some": f"{{ {names} }}" if names else "*", "whole": "*"}.items():
-        source = OUT / crate / f"{kind}.ts"
-        source.write_text(f'export {text} from "./{crate}/index.ts";\n')
-        found[kind] = OUT / f"{crate}-{kind}.js"
-        run("bun", "build", "--minify", "--format=esm", "--target=browser", f"--outfile={found[kind]}", source)
+def moq_js(name):
+    """Bundles what a benchmark calls of `moq/js`'s handwritten varints."""
+    found = OUT / f"moq-{name}.js"
+    run("bun", "build", "--minify", "--format=esm", "--target=browser", f"--outfile={found}", HERE / f"moq-{name}.ts")
     return found
 
 
@@ -119,34 +113,25 @@ COLLECTION = re.compile(r"\] +(\d+) ms: .*?([\d.]+) \([\d.]+\) -> ([\d.]+) \([\d
 
 
 def web_files():
-    """The modules that `web.mjs` times: both backends' of the same MIR."""
+    """The modules that `web.mjs` times, and `moq/js`'s varints."""
     with_frames = f"with={HERE / 'frames.mir'}"
-    # What has each function, the flags for `translate`, and which of a crate's TypeScript to keep.
+    # What has each function, and the flags for `translate`.
     wanted = {
-        "wire": ("moq_wire", [with_frames, *(f"only={it}" for it in FRAMES)], None),
-        "mux": ("moq_mux_core", ["only=moq_mux_core::annexb::next_unit"], "next_unit"),
-        "read": ("moq_wire", ["only=moq_wire::messages::read"], "read"),
+        "wire": ("moq_wire", [with_frames, *(f"only={it}" for it in FRAMES)]),
+        "mux": ("moq_mux_core", ["only=moq_mux_core::annexb::next_unit"]),
+        "read": ("moq_wire", ["only=moq_wire::messages::read"]),
     }
     examples = REPO / os.environ.get("CARGO_TARGET_DIR", "target") / "release/examples"
 
     def one(name):
-        crate, flags, kept = wanted[name]
-        module, script = OUT / f"web-{name}.wasm", OUT / f"web-{name}.js"
+        crate, flags = wanted[name]
+        module = OUT / f"web-{name}.wasm"
         run(examples / "translate", REPO / "rattle" / crate, module, "hybrid", "opt", *flags)
         optimize(module, "-O3", module)
-        folder = OUT / f"web-{name}"
-        if kept is None:
-            run(examples / "joined", REPO / "rattle" / crate, HERE / "frames.mir", folder, *FRAMES)
-            source = folder / "index.ts"
-        else:
-            run(REPO / "rattle/snek.sh", "js", crate, "--out", folder)
-            source = folder / "some.ts"
-            source.write_text(f'export {{ {kept} }} from "./{crate}/index.ts";\n')
-        run("bun", "build", "--minify", "--format=esm", "--target=browser", f"--outfile={script}", source)
-        return {"js": str(script), "gc": str(module)}
+        return str(module)
 
     with ThreadPoolExecutor() as pool:
-        return dict(zip(wanted, pool.map(one, wanted)))
+        return {"js": str(moq_js("headers")), **dict(zip(wanted, pool.map(one, wanted)))}
 
 
 def heaps(text):
@@ -215,12 +200,12 @@ def web():
                     "size": first["size"],
                     "time": middle([it[variant]["median"] for it in all_]),
                     "p99": middle([it[variant]["p99"] for it in all_]),
-                    "beside js": middle([it[variant]["median"] / it["js"]["median"] for it in all_]),
-                    # Each run's quickest way to receive or publish with mir2js.
-                    "beside best js": middle(
-                        [it[variant]["median"] / min(own["median"] for way, own in it.items() if way.split()[0] == "js") for it in all_]
-                    ),
                 }
+                # `moq/js` has no part in the loops that need more than its varints.
+                if "js" in first["times"]:
+                    # Each run's quickest way with those, as `js + reuse` saves the buffers that `linear` does too.
+                    ways = [it for it in first["times"] if it.split()[0] == "js"]
+                    own[variant]["beside js"] = middle([it[variant]["median"] / min(it[way]["median"] for way in ways) for it in all_])
         found["copies"][engine] = {
             size: {it: middle([one["copies"][size][it] for one in runs]) for it in own} for size, own in runs[0]["copies"].items()
         }
@@ -232,14 +217,13 @@ def web():
 
     print("load average", *loads)
     for engine, loops in found["loops"].items():
-        print(f"{engine}: µs for a frame, its 99th percentile, GB/s, and the time beside mir2js's plain loop and its quickest in {WEB_RUNS} runs")
+        print(f"{engine}: µs for a frame, its 99th percentile, GB/s, and the time beside the quickest way with moq/js's varints in {WEB_RUNS} runs")
         for name, own in loops.items():
             for variant, it in own.items():
-                time, beside = it["time"]["median"], it["beside js"]
+                time = it["time"]["median"]
                 line = f"  {name:16} {variant:17} {time / 1e3:9.2f} {it['p99']['median'] / 1e3:9.1f} {it['size'] / time if time else 0:7.2f}"
-                line += f"   {beside['median']:5.2f} ({beside['least']:.2f} to {beside['most']:.2f})"
-                best = it["beside best js"]
-                line += f"   {best['median']:5.2f} ({best['least']:.2f} to {best['most']:.2f})"
+                if (beside := it.get("beside js")) is not None:
+                    line += f"   {beside['median']:5.2f} ({beside['least']:.2f} to {beside['most']:.2f})"
                 heap_ = found["heap"].get(engine, {}).get(name, {}).get(variant)
                 if heap_ is not None:
                     line += f"   heap {heap_['heap']:7.0f} B, buffers {heap_['buffers']:7.0f} B, collector {heap_['pause'] / 1e3:6.2f} µs"
@@ -262,8 +246,7 @@ def main():
     if sys.argv[1:] not in ([], ["web"]):
         raise SystemExit("run.py [web]")
     OUT.mkdir(parents=True, exist_ok=True)
-    run("cargo", "build", "-q", "--release", "-p", "mir2wasmgc", "-p", "mir2js", "--examples", cwd=REPO)
-    run("cargo", "build", "-q", "-p", "snek", cwd=REPO)
+    run("cargo", "build", "-q", "--release", "-p", "mir2wasmgc", "--examples", cwd=REPO)
     if sys.argv[1:] == ["web"]:
         return web()
     glue = OUT / "glue.js"
@@ -275,15 +258,17 @@ def main():
         ours = {(crate, kind): pool.submit(translate, crate, kind) for crate in crates for kind in KINDS}
         ours |= {("collections", kind): pool.submit(translate, "collections", kind) for kind in TIMED}
         whole = {(crate, kind): pool.submit(translate, crate, kind, True) for crate in crates for kind in KINDS}
-        scripts = {crate: pool.submit(typescript, crate) for crate in [*crates, "collections"]}
+        moq = pool.submit(moq_js, "varint")
         natives = {(crate, it): pool.submit(rust, crate, it) for crate in crates for it in ("release", "small")}
-        ours, whole, scripts, natives = ({key: it.result() for key, it in all.items()} for all in (ours, whole, scripts, natives))
+        ours, whole, natives = ({key: it.result() for key, it in all.items()} for all in (ours, whole, natives))
+        moq = moq.result()
 
-    # With what puts bytes into a module. That of Rust needs the same, and TypeScript nothing.
+    # With what puts bytes into a module. That of Rust needs the same, and JavaScript nothing.
     sizes = {}
     for crate in crates:
         own = sizes[crate] = {}
-        own["mir2js"] = {"same exports": gzipped(scripts[crate]["some"]), "all": gzipped(scripts[crate]["whole"])}
+        if crate == "varint":
+            own["moq/js"] = {"same exports": gzipped(moq), "all": gzipped(moq)}
         for profile, name in (("small", "rust -Oz"), ("release", "rust -O3")):
             own[name] = {"same exports": gzipped(natives[crate, profile], glue)}
         for kind in KINDS:
@@ -297,7 +282,7 @@ def main():
 
     work = {}
     for crate in [*crates, "collections"]:
-        files = {"mir2js": scripts[crate]["some"]}
+        files = {"moq/js": moq} if crate == "varint" else {}
         if crate != "collections":
             files |= {"rust -O3": natives[crate, "release"], "rust -Oz": natives[crate, "small"]}
         files |= {kind: ours[crate, kind] for kind in TIMED}
@@ -312,14 +297,14 @@ def main():
     (OUT / "found.json").write_text(json.dumps({"sizes": sizes, "times": times}, indent=1))
 
     for engine, found in times.items():
-        print(f"{engine}: nanoseconds, and for moq the geometric mean of each function's time beside mir2js's")
+        print(f"{engine}: nanoseconds, and for moq the geometric mean of each function's time beside mir2rs's")
         micro_ = found.pop("micro")
         for crate, functions in found.items():
             if crate.startswith("moq_"):
                 kinds = next(iter(functions.values()))["given"]
                 for kind in kinds:
                     total = sum(it["given"][kind] for it in functions.values()) / 1e6
-                    beside = mean([it["given"][kind] / it["given"]["mir2js"] for it in functions.values()])
+                    beside = mean([it["given"][kind] / it["given"]["rust -O3"] for it in functions.values()])
                     print(f"  {crate:11} {'all cases':16} {kind:12} {total:9.2f} ms {beside:6.2f}x")
                 continue
             for function, ways in functions.items():

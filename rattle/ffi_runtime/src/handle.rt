@@ -36,7 +36,7 @@ pub struct Keep<T> {
 pub enum End<T> {
     /// It is gone. This is its value, unless that had moved out before.
     Gone(Option<T>),
-    /// A use of the value goes on, so nothing happened, and this handle still owns the block.
+    /// A use of the value goes on, so nothing happened, and this handle still owns the block. `ffi_free` frees it after that.
     Busy(Handle<T>, Status),
 }
 
@@ -183,6 +183,15 @@ impl<T> Handle<T> {
         self.shelf.get(&self.piece).get()
     }
 
+    /// What says who uses the value, for as long as the process lasts.
+    #[inline]
+    #[total]
+    pub fn node(&self) -> &'static Node
+        ensures { result.now ≡ names_of self.now.shelf.value }
+    {
+        self.object().node
+    }
+
     /// C gives it up. All that the value lent ends now. The value comes out, unless a `Keep` has it, whose end gives it back.
     #[inline]
     #[partial]
@@ -205,12 +214,6 @@ impl<T> Handle<T> {
         (finish(out), seen)
     }
 
-    /// Never frees it, for whoever can't wait until a use ends that still reads the value.
-    #[inline]
-    #[total]
-    pub fn leak(self) {
-        full(self);
-    }
 }
 
 /// Gives up one of the owners, while the thread has the node's lock. The last one takes the block, unless a use goes on.

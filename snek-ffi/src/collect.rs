@@ -8,12 +8,12 @@ use crate::ir::{
 };
 use crate::name::{join, single, snake};
 use mir2rs::api::{self, Form as Shape, Kind, Named};
-use rattle_ir::export::ExportSchema;
-use rattle_ir::mono::effects::EffectFlags;
-use rattle_ir::mono::{Request, lower};
 use rattle_ir::surface::{Callback, Surface};
 use rattle_ir::syntax::Format;
 use rattle_ir::types::Types;
+use rattle_lower::export::ExportSchema;
+use rattle_lower::mono::effects::EffectFlags;
+use rattle_lower::mono::{Request, lower};
 use std::collections::HashMap;
 
 type Result<T> = std::result::Result<T, String>;
@@ -65,7 +65,7 @@ fn effects<'a>(source: &mir2rs::Library, made: &'a api::Api) -> HashMap<&'a str,
     let mut exports = ExportSchema::new(Vec::new(), None, &stand_ins);
     let mut paths = Vec::new();
     for it in made.functions.iter().filter(|it| it.is_total) {
-        if exports.add(&mut types, &it.path, &[], None).is_ok() {
+        if exports.add(&mut types, &it.path, &[]).is_ok() {
             paths.push(it.path.as_str());
         }
     }

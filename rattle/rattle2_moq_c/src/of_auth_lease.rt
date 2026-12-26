@@ -17,7 +17,7 @@ pub unsafe fn rattle2_moq_auth_Lease_free(c_self: Option<rattle2_moq_auth_Lease>
 {
     let Some(c_self) = c_self else { return };
     let rattle2_moq_auth_Lease { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn rattle2_moq_auth_Lease_close(c_self: Option<&rattle2_moq_auth_Lease>, c_reason: rattle2_moq_String_ref, c_sent: u64, c_received: u64, c_status: Option<&mut i32>) -> Option<rattle2_moq_auth_Closed>

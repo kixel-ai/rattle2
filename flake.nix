@@ -293,7 +293,7 @@
             ++ [
               # Runs and checks the TypeScript that rust2 writes.
               pkgs.nodejs_24
-              # Runs the TypeScript that `mir2js` writes too, and bundles it to measure.
+              # Runs WebAssembly GC tests and bundles benchmark inputs.
               pkgs.bun
               (pkgs.runCommand "chromium-headless" { } ''
                 mkdir -p "$out/bin"

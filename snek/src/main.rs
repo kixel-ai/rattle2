@@ -1060,7 +1060,7 @@ impl Host {
             if valid {
                 let mut answered = BTreeMap::new();
                 let mut valid = true;
-                for ((function, name), ran) in wanted.ran().zip(ran) {
+                for ((function, _), ran) in wanted.ran().zip(ran) {
                     let Ok(text) = read(ran) else {
                         valid = false;
                         break;
@@ -1113,7 +1113,7 @@ impl Host {
         }
         let program = self.mirs.add(&json)?;
         let mut answered = BTreeMap::new();
-        for ((function, name), ran) in wanted.ran().zip(ran) {
+        for ((function, _), ran) in wanted.ran().zip(ran) {
             let text = read(ran)?;
             if wanted.calls.as_ref() == Some(function) {
                 check_calls(&wanted, &folder, &text)?;

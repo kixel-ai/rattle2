@@ -1,0 +1,96 @@
+-- Slots that are all full, as what they have.
+mod Cells where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_same, at_set_other, has_some, same_elements, same_or_not
+from Rattle.core.specs.Lemmas.Lists use at_replicate
+from Rattle.core.specs.Lemmas.Unsafe.Holes use contents_filled, filled_set
+from Rattle.core.specs.Unsafe.Slot use AreFull, contents, filled, vacant
+from native.List use get_elem?, get_elem?-eq-none, length, lengths, replicate, set
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub unsome : {A : Type 0} {x y : A} → some x ≡ some y → x ≡ y
+unsome is = grind only is
+
+mod _ {A : Type 0} where
+  pub is_whole : (slots : List (Option A)) → AreFull slots → slots ≡ filled (contents slots)
+  is_whole [] _ = refl
+  is_whole (none ∷ _) full = absurd (full 0 refl)
+  is_whole (some x ∷ rest) full = ap (λ it. some x ∷ it) (is_whole rest λ i. full (suc i))
+
+  pub filled_full : (list : List A) → AreFull (filled list)
+  filled_full [] _ is = absurd (grind only is)
+  filled_full (_ ∷ _) zero is = absurd (grind only is)
+  filled_full (_ ∷ rest) (suc i) is = filled_full rest i is
+
+  pub whole_is : (slots : List (Option A)) (list : List A) → slots ≡ filled list → contents slots ≡ list
+  whole_is slots list is = ap contents is ∙ contents_filled list
+
+  pub whole_size : (slots : List (Option A)) → AreFull slots → length (contents slots) ≡ length slots
+  whole_size slots full = grind only (lengths, ap length (is_whole slots full))
+
+  pub filled_at_is : (list : List A) (i : ℕ) (x : A) → get_elem? (filled list) i ≡ some (some x) → get_elem? list i ≡ some x
+  filled_at_is [] _ _ is = absurd (grind only is)
+  filled_at_is (_ ∷ _) zero _ is = grind only is
+  filled_at_is (_ ∷ rest) (suc i) x is = filled_at_is rest i x is
+
+  pub is_filled_at : (list : List A) (i : ℕ) (x : A) → get_elem? list i ≡ some x → get_elem? (filled list) i ≡ some (some x)
+  is_filled_at [] _ _ is = absurd (grind only is)
+  is_filled_at (_ ∷ _) zero _ is = grind only is
+  is_filled_at (_ ∷ rest) (suc i) x is = is_filled_at rest i x is
+
+  pub cell_at : (slots : List (Option A)) → AreFull slots → (i : ℕ) (x : A) → get_elem? slots i ≡ some (some x) → get_elem? (contents slots) i ≡ some x
+  cell_at slots full i x is = filled_at_is (contents slots) i x (ap (λ it. get_elem? it i) (sym (is_whole slots full)) ∙ is)
+
+  pub slot_at : (slots : List (Option A)) → AreFull slots → (i : ℕ) (x : A) → get_elem? (contents slots) i ≡ some x → get_elem? slots i ≡ some (some x)
+  slot_at slots full i x is = ap (λ it. get_elem? it i) (is_whole slots full) ∙ is_filled_at (contents slots) i x is
+
+  pub whole_set : (slots : List (Option A)) → AreFull slots → (i : ℕ) (x : A)
+      → AreFull (set slots i (some x)) × (contents (set slots i (some x)) ≡ set (contents slots) i x)
+  whole_set slots full i x =
+      let is : set slots i (some x) ≡ filled (set (contents slots) i x) =
+        ap (λ it. set it i (some x)) (is_whole slots full) ∙ filled_set (contents slots) i x in
+      (subst AreFull (sym is) (filled_full _), whole_is _ _ is)
+
+  -- Slots that all have the same.
+  pub all_have : (slots : List (Option A)) (count : ℕ) (x : A) → length slots ≡ count → ((i : ℕ) → i < count → get_elem? slots i ≡ some (some x))
+      → slots ≡ filled (replicate count x)
+  all_have slots count x size each = same_elements _ _ λ i.
+      let cases : (i < count) ⊎ (count ≤ i) = omega in
+      elim cases [
+        | inl below ↦ each i below ∙ sym (is_filled_at _ i x (at_replicate count i x below))
+        | inr past ↦ grind only (lengths, past, size, get_elem?-eq-none)
+      ]
+
+-- Slots whose entries are taken from the first one on.
+mod _ {E : Type 0} (before slots : List (Option (Option E))) (at : ℕ) where
+  abbrev pub AreTaken : Type 0
+  AreTaken =
+      (length slots ≡ length before) × at ≤ length before
+      × ((i : ℕ) → i < at → get_elem? slots i ≡ some (some none))
+      × ((i : ℕ) → at ≤ i → get_elem? slots i ≡ get_elem? before i)
+
+  pub taken_full : AreFull before → AreTaken → AreFull slots
+  taken_full full (_, _, early, late) i is =
+      let cases : (i < at) ⊎ (at ≤ i) = omega in
+      elim cases [
+        | inl below ↦ absurd (grind only (early i below, is))
+        | inr past ↦ full i (sym (late i past) ∙ is)
+      ]
+
+pub take_next : {E : Type 0} (before slots new : List (Option (Option E))) (at : ℕ) → AreTaken before slots at → at < length slots
+    → new ≡ set slots at (some none) → AreTaken before new (at + 1)
+take_next before slots new at (size, _, early, late) below is =
+    (grind only (lengths, is, size), omega (size, below),
+      λ i early_i. elim (same_or_not i at) [
+        | inl here ↦ ap (λ l. get_elem? l i) is ∙ ap (get_elem? (set slots at (some none))) here ∙ at_set_same slots at (some none) below
+        | inr other ↦ ap (λ l. get_elem? l i) is ∙ at_set_other slots at i (some none) other ∙ early i (omega (early_i, other))
+      ],
+      λ i late_i. ap (λ l. get_elem? l i) is ∙ at_set_other slots at i (some none) (λ e. omega (e, late_i)) ∙ late i (omega late_i))
+
+pub all_taken : {E : Type 0} (before slots : List (Option (Option E))) (at : ℕ) → AreTaken before slots at → length slots ≤ at
+    → slots ≡ filled (vacant (length before))
+all_taken before slots at (size, _, early, _) done = all_have slots (length before) none size λ i below. early i (omega (below, size, done))

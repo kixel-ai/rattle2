@@ -1,0 +1,20 @@
+-- That a mask wraps a position around.
+from RattleGenerated.Prelude use ThisTarget
+mod Round ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
+from Rattle.std.specs.Collections.Ring use position
+use Rattle.fallible_collections.crate.needs as needs
+from native.Bits use bit_and-two-pow-sub-one
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub round-wrap-returns {𝓁} : needs.round-wrap-returns-goal {𝓁}
+round-wrap-returns known =
+    let (exponent, is) = known.requires in
+    ap (λ n. bit_and known.args.at (n - 1)) is ∙ bit_and-two-pow-sub-one exponent known.args.at ∙ ap (λ n. known.args.at % n) (sym is)
+
+pub round-home-returns {𝓁} : needs.round-home-returns-goal {𝓁}
+round-home-returns known =
+    let (exponent, is) = known.requires in
+    ap (λ n. bit_and known.args.hash (n - 1)) is ∙ bit_and-two-pow-sub-one exponent known.args.hash ∙ ap (λ n. known.args.hash % n) (sym is)

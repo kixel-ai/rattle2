@@ -1,0 +1,134 @@
+-- What an open-addressed table keeps true. Each cell has an entry or none, and an entry is as near after its home as it can be.
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use list_eq
+from native.Bool use eqb, leb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- What a user sees: a list of keys and values, in an order that no contract tells
+
+-- Keys are their bytes.
+abbrev pub same : (x y : List ℕ) → Bool
+same x y = list_eq eqb x y
+
+mod _ {K V : Type 0} (bytes : K → List ℕ) where
+  -- The key that is stored, and its value.
+  abbrev pub find : (name : List ℕ) → List (K × V) → Option (K × V)
+  find _ [] = none
+  find name (entry ∷ rest) = cond (same (bytes entry.0) name) (some entry) (find name rest)
+
+  -- No two keys have the same bytes.
+  abbrev pub AreUnique : List (K × V) → Type 0
+  AreUnique [] = Unit
+  AreUnique (entry ∷ rest) = (find (bytes entry.0) rest ≡ none) × AreUnique rest
+
+  -- Only what one name finds changes.
+  abbrev pub Assigns : (name : List ℕ) (value : Option (K × V)) (old new : List (K × V)) → Type 0
+  Assigns name value old new = (other : List ℕ) → find other new ≡ cond (same name other) value (find other old)
+
+  -- Entries may be in another order.
+  abbrev pub AreSame : (old new : List (K × V)) → Type 0
+  AreSame old new = (length new ≡ length old) × ((name : List ℕ) → find name new ≡ find name old)
+
+abbrev pub value : {K V : Type 0} → Option (K × V) → Option V
+value none = none
+value (some entry) = some entry.1
+
+abbrev pub count : {A : Type 0} → Option A → ℕ
+count none = 0
+count (some _) = 1
+
+-- ---- Cells
+
+mod _ {E : Type 0} where
+  abbrev pub entries : {P : Type 0} (pair : E → P) → List (Option E) → List P
+  entries _ [] = []
+  entries pair (none ∷ rest) = entries pair rest
+  entries pair (some entry ∷ rest) = pair entry ∷ entries pair rest
+
+  abbrev pub size : List (Option E) → ℕ
+  size [] = 0
+  size (none ∷ rest) = size rest
+  size (some _ ∷ rest) = suc (size rest)
+
+  abbrev pub Holds : List (Option E) → (at : ℕ) → E → Type 0
+  Holds cells at entry = get_elem? cells at ≡ some (some entry)
+
+  abbrev pub IsFree : List (Option E) → (at : ℕ) → Type 0
+  IsFree cells at = get_elem? cells at ≡ some none
+
+-- Whether a probe from `home` comes by `at` before it comes to `end`.
+abbrev pub Passes : (home at end : ℕ) → Type 0
+Passes home at end = (home ≤ end × home ≤ at × at < end) ⊎ (end < home × (home ≤ at ⊎ at < end))
+
+mod _ {E : Type 0} (name : E → List ℕ) where
+  abbrev pub Lacks : List (Option E) → List ℕ → Type 0
+  Lacks cells wanted = (at : ℕ) (entry : E) → Holds cells at entry → name entry ≢ wanted
+
+  abbrev pub AreApart : List (Option E) → Type 0
+  AreApart cells =
+      (at to : ℕ) (one other : E) → Holds cells at one → Holds cells to other → name one ≡ name other → at ≡ to
+
+mod _ {E : Type 0} (tag : E → ℕ) (name : E → List ℕ) (hash : List ℕ → ℕ) where
+  abbrev pub home : List (Option E) → E → ℕ
+  home cells entry = tag entry % length cells
+
+  -- There may be one hole, where an entry was taken out.
+  abbrev pub AreReached : List (Option E) → (hole : ℕ) → Type 0
+  AreReached cells hole =
+      (at : ℕ) (entry : E) → Holds cells at entry
+      → (before : ℕ) → Passes (home cells entry) before at → before ≢ hole → IsFree cells before → ⊥
+
+  abbrev pub AreTagged : List (Option E) → Type 0
+  AreTagged cells = (at : ℕ) (entry : E) → Holds cells at entry → tag entry ≡ hash (name entry)
+
+  pub record IsTable (cells : List (Option E)) : Type 0 where
+    pub tagged : AreTagged cells
+    pub apart : AreApart name cells
+    -- No cell is at the table's length, so there is no hole.
+    pub reached : AreReached cells (length cells)
+
+  -- The free cell where a probe for a name ends if it finds no entry.
+  abbrev pub EndsAt : List (Option E) → (wanted : List ℕ) (at : ℕ) → Type 0
+  EndsAt cells wanted at =
+      IsFree cells at × Lacks name cells wanted
+      × ((before : ℕ) → Passes (hash wanted % length cells) before at → IsFree cells before → ⊥)
+
+  -- An entry was taken out of the cell at `hole`, so a probe that comes by there may end too soon.
+  pub record IsHoled (cells : List (Option E)) (hole : ℕ) : Type 0 where
+    pub tagged : AreTagged cells
+    pub apart : AreApart name cells
+    pub reached : AreReached cells hole
+    pub free : IsFree cells hole
+
+  -- No entry from `hole` up to `scan` may fill the hole.
+  abbrev pub AreSettled : List (Option E) → (hole scan : ℕ) → Type 0
+  AreSettled cells hole scan =
+      (at : ℕ) → Passes hole at scan → at ≢ hole → at < length cells
+      → (IsFree cells at → ⊥) × ((entry : E) → Holds cells at entry → Passes (home cells entry) hole at → ⊥)
+
+-- The cell after this one.
+abbrev pub step : (capacity at : ℕ) → ℕ
+step capacity at = (at + 1) % capacity
+
+-- How many cells a probe came by.
+abbrev pub steps : (capacity home at : ℕ) → ℕ
+steps capacity home at = cond (leb home at) (at - home) (at + capacity - home)
+
+mod _ {E : Type 0} where
+  -- The same entries, in other cells, of which there may be more.
+  abbrev pub AreMoved : (old new : List (Option E)) → Type 0
+  AreMoved old new =
+      (size new ≡ size old)
+      × ((at : ℕ) (entry : E) → Holds old at entry → (to : ℕ) × Holds new to entry)
+      × ((at : ℕ) (entry : E) → Holds new at entry → (to : ℕ) × Holds old to entry)
+
+  abbrev pub HasOther : List (Option E) → (hole : ℕ) → Type 0
+  HasOther cells hole = (at : ℕ) × IsFree cells at × at ≢ hole
+
+  abbrev pub AllHeld {ℓ} : List (Option E) → (P : E → Type ℓ) → Type ℓ
+  AllHeld cells P = (at : ℕ) (entry : E) → Holds cells at entry → P entry

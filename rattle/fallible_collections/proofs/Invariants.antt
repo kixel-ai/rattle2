@@ -1,0 +1,124 @@
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌%◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Unsafe.Slot.Owning use decode
+from Rattle.fallible_collections.crate.given {𝓁} use
+    cases-deque_cases-given, cases-fold_all-given, cases-map_cases-given, cases-number_cases-given, deque-FallibleDeque-is_parametric-goal, deque-empty-given, map-close-given, map-empty-given, map-free_cells-given, map-grown-given, map-search-given
+from Rattle.fallible_collections.crate.proofs.Cells use AreTaken
+from Rattle.fallible_collections.crate.proofs.Growing use IsGrowing
+from Rattle.fallible_collections.crate.proofs.Probes use IsPast, IsShifting
+from Rattle.fallible_collections.specs.Maps use hash_by, name, tag
+from Rattle.fallible_collections.specs.Rings use AreVacant
+from Rattle.fallible_collections.specs.Tables use AreMoved, steps
+from Rattle.std.specs.Collections.Ring use AreFull, position, slot
+from RattleGenerated.Logic.Types.Forms {𝓁} use read_code
+from RattleOwnership.Ends use Ends
+from RattleOwnership.Model use Model, number, pair
+from native.List use get_elem?, length, lengths
+from std.List use List, [], map, ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ◌≡◌
+
+-- Whether a slot is empty doesn't depend on how its value is read. This is adapted from `Invariants/Ring.antt` of Rattle's `std`.
+mod _ {A B : Type 0} (f : Model → A) (g : Model → B) (π : Ends) where
+  stays_empty : (ms : List Model) (i : ℕ)
+      → get_elem? (map (decode (λ _. g) π) ms) i ≡ some none
+      → get_elem? (map (decode (λ _. f) π) ms) i ≡ some none
+  stays_empty [] _ e = absurd (grind only e)
+  stays_empty (number _ ∷ _) zero _ = refl
+  stays_empty (pair _ _ ∷ _) zero e = absurd (grind only e)
+  stays_empty (_ ∷ rest) (suc i) e = stays_empty rest i e
+
+  stay_full : (ms : List Model) (head start end : ℕ)
+      → AreFull (map (decode (λ _. f) π) ms) head start end
+      → AreFull (map (decode (λ _. g) π) ms) head start end
+  unfolding slot
+  stay_full ms head _ _ full i = grind only (lengths, full i, stays_empty ms (position (length ms) head i))
+
+  stay_vacant : (ms : List Model) (head len : ℕ)
+      → AreVacant (map (decode (λ _. g) π) ms) head len (length (map (decode (λ _. g) π) ms))
+      → AreVacant (map (decode (λ _. f) π) ms) head len (length (map (decode (λ _. f) π) ms))
+  unfolding slot
+  stay_vacant ms head _ vacant i = grind only (lengths, vacant i, stays_empty ms (position (length ms) head i))
+
+pub deque-FallibleDeque-is_parametric : deque-FallibleDeque-is_parametric-goal
+deque-FallibleDeque-is_parametric _ _ π read _ = (
+    λ it. record { lower = record {
+      round = grind only (lengths, it.lower.round);
+      fits = grind only (lengths, it.lower.fits);
+      full = stay_full read_code read π _ _ _ _ it.lower.full;
+      spare = stay_vacant read read_code π _ _ _ it.lower.spare } },
+    λ it. record { lower = record {
+      round = grind only (lengths, it.lower.round);
+      fits = grind only (lengths, it.lower.fits);
+      full = stay_full read read_code π _ _ _ _ it.lower.full;
+      spare = stay_vacant read_code read π _ _ _ it.lower.spare } })
+
+abbrev pub deque-empty : (g : _) → deque-empty-given g
+deque-empty g = record {
+  elements = λ now.
+      let slots = now.slots.old in
+      let before = now.args.slots.old in
+      (length slots ≡ length before)
+      × now.index ≤ now.len
+      × AreVacant slots now.head 0 now.index
+      × ((i : ℕ) → now.index ≤ i → i < length before → slot slots now.head i ≡ slot before now.head i)
+      × ((i : ℕ) (x : g.T.Value) → i < now.index → slot before now.head i ≡ some (some x) → g.T-Drop.dropped x);
+  elements-measure = λ now. now.len - now.index;
+}
+
+abbrev pub map-search : (g : _) → map-search-given g
+map-search g = record {
+  probes = λ now. IsPast tag (name g.K-MapKey.bytes) (hash_by now.seeds) now.cells.now now.name.now now.at;
+  probes-measure = λ now. length now.cells - steps (length now.cells) (now.tag % length now.cells) now.at;
+}
+
+abbrev pub map-close : (g : _) → map-close-given g
+map-close g = record {
+  shifts = λ now.
+      let cells = now.cells.old in
+      let before = now.args.cells.old in
+      (length cells ≡ length before)
+      × IsShifting tag (name g.K-MapKey.bytes) (hash_by now.seeds) cells now.args.hole now.hole now.scan
+      × AreMoved before cells;
+  shifts-measure = λ now. length now.cells - steps (length now.cells) now.args.hole now.scan;
+}
+
+abbrev pub map-free_cells : (g : _) → map-free_cells-given g
+map-free_cells g = record {
+  cells = λ now.
+      (length now.made ≡ now.capacity) × now.at ≤ now.capacity
+      × ((i : ℕ) → i < now.at → get_elem? now.made i ≡ some (some none));
+  cells-measure = λ now. now.capacity - now.at;
+}
+
+abbrev pub map-empty : (g : _) → map-empty-given g
+map-empty g = record {
+  entries = λ now.
+      let slots = now.slots.old in
+      let before = now.args.slots.old in
+      AreTaken before slots now.at
+      × ((i : ℕ) (entry : _) → i < now.at → get_elem? before i ≡ some (some (some entry))
+          → g.K-Drop.dropped entry.key × g.V-Drop.dropped entry.value);
+  entries-measure = λ now. length now.slots - now.at;
+}
+
+abbrev pub map-grown : (g : _) → map-grown-given g
+map-grown g = record {
+  entries = λ now. IsGrowing g.K-MapKey.bytes now.seeds now.args.slots.old now.needed now.len now.slots.old now.made now.at;
+  entries-measure = λ now. length now.slots - now.at;
+}
+
+-- The cases only have to end, and never to panic.
+abbrev pub cases-fold_all : cases-fold_all-given
+cases-fold_all = record { bytes = λ _. ⊤ }
+
+abbrev pub cases-deque_cases : cases-deque_cases-given
+cases-deque_cases = record { steps = λ _. ⊤; left = λ _. ⊤ }
+
+abbrev pub cases-map_cases : cases-map_cases-given
+cases-map_cases = record { steps = λ _. ⊤; turned = λ _. ⊤; keys = λ _. ⊤ }
+
+abbrev pub cases-number_cases : cases-number_cases-given
+cases-number_cases = record { steps = λ _. ⊤ }

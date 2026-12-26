@@ -1,0 +1,135 @@
+-- What the loop that fills a larger table keeps true.
+mod Growing where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, same_or_not
+from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
+from Rattle.core.specs.Unsafe.Slot use AreFull, contents, filled, vacant
+from Rattle.fallible_collections.crate.proofs.Cells use AreTaken, all_taken, cell_at, filled_full, take_next, taken_full, whole_is, whole_set, whole_size
+from Rattle.fallible_collections.crate.proofs.Kept use blank
+from Rattle.fallible_collections.crate.proofs.Probes use filled_cell
+from Rattle.fallible_collections.crate.proofs.Tables use all_free, size_none, size_set
+from Rattle.fallible_collections.specs.Maps use IsAbsent, IsMap, IsOpenAt, IsTableOf, hash_by, name, tag
+from Rattle.fallible_collections.specs.Tables use AreMoved, Holds, count, size
+from Rattle.fallible_collections.types use map-Entry, map-SeededState
+from native.List use get_elem?, length, lengths, set
+from std.List use List
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {K V : Type 0} (bytes : K → List ℕ) (seeds : map-SeededState) where
+  abbrev Slots : Type 0
+  Slots = List (Option (Option (map-Entry K V)))
+
+  -- The new table has what the old one had up to `at`.
+  pub record IsGrowing (before : Slots) (needed len : ℕ) (slots made : Slots) (at : ℕ) : Type 0 where
+    pub taken : AreTaken before slots at
+    pub full : AreFull made
+    pub round : IsPowerOfTwo (length made)
+    pub room : needed < length made
+    pub table : IsTableOf bytes seeds (contents made)
+    pub counts : size (contents made) + size (contents slots) ≡ len
+    pub there : (i : ℕ) (entry : map-Entry K V) → i < at → Holds (contents before) i entry → (to : ℕ) × Holds (contents made) to entry
+    pub back : (to : ℕ) (entry : map-Entry K V) → Holds (contents made) to entry → (i : ℕ) × i < at × Holds (contents before) i entry
+
+  pub grows_from : (before : Slots) (needed len capacity : ℕ) (made : Slots) → IsMap bytes seeds before len → made ≡ filled (vacant capacity)
+      → IsPowerOfTwo capacity → needed < capacity → IsGrowing before needed len before made 0
+  grows_from before needed len capacity made map is round room =
+      let long : length made ≡ capacity = grind only (is, lengths) in
+      let nothing = blank bytes seeds made capacity is (inr round) in
+      record {
+        taken = (refl, omega, λ i below. absurd (omega below), λ i _. refl);
+        full = nothing.full;
+        round = subst IsPowerOfTwo (sym long) round;
+        room = omega (room, long);
+        table = nothing.table;
+        counts = omega (nothing.counts, map.counts);
+        there = λ i entry below. absurd (omega below);
+        back = λ to entry holds. absurd (all_free (contents made) nothing.counts to entry holds);
+      }
+
+  mod _ (before : Slots) (needed len : ℕ) (slots made : Slots) (at : ℕ) (map : IsMap bytes seeds before len) (it : IsGrowing before needed len slots made at)
+      (below : at < length slots) (cell : Option (map-Entry K V)) (was : get_elem? slots at ≡ some (some cell))
+      (rest : Slots) (left : rest ≡ set slots at (some none)) where
+    had : get_elem? (contents before) at ≡ some cell
+    had = cell_at before map.full at cell (sym (it.taken.3 at omega) ∙ was)
+
+    fewer : size (contents rest) + count cell ≡ size (contents slots)
+    fewer =
+        let full = taken_full before slots at map.full it.taken in
+        let (_, whole) = whole_set slots full at none in
+        omega (ap size (ap contents left ∙ whole), size_set (contents slots) at cell none (cell_at slots full at cell was))
+
+    pub grows_past : cell ≡ none → IsGrowing before needed len rest made (at + 1)
+    grows_past empty = record {
+        taken = take_next before slots rest at it.taken below left;
+        full = it.full;
+        round = it.round;
+        room = it.room;
+        table = it.table;
+        counts = omega (it.counts, fewer, ap count empty);
+        there = λ i entry early holds. elim (same_or_not i at) [
+          | inl here ↦ absurd (grind only (had, holds, here, empty))
+          | inr other ↦ it.there i entry (omega (early, other)) holds
+        ];
+        back = λ to entry holds. let (i, early, from) = it.back to entry holds in (i, omega early, from);
+      }
+
+    mod _ (entry : map-Entry K V) (is_entry : cell ≡ some entry) where
+      holds_entry : Holds (contents before) at entry
+      holds_entry = had ∙ ap some is_entry
+
+      pub is_tagged : entry.tag ≡ hash_by seeds (bytes entry.key)
+      is_tagged = map.table.tagged at entry holds_entry
+
+      pub is_new : IsAbsent bytes (bytes entry.key) (contents made)
+      is_new to other holds called =
+          let (i, early, from) = it.back to other holds in
+          omega (early, map.table.apart i at other entry from holds_entry called)
+
+      pub grows_by : (to : ℕ) → IsOpenAt bytes seeds (bytes entry.key) (contents made) to
+          → (new : Slots) → new ≡ filled (set (contents made) to (some entry))
+          → IsGrowing before needed len rest new (at + 1)
+      grows_by to opens new is =
+          let cells = contents made in
+          let next = set cells to (some entry) in
+          let has : contents new ≡ next = whole_is new next is in
+          let long : length new ≡ length made = grind only (is, lengths, whole_size made it.full) in
+          let placed : Holds next to entry = at_set_same cells to (some entry) (at_bound cells to opens.0) in
+          record {
+            taken = take_next before slots rest at it.taken below left;
+            full = subst AreFull (sym is) (filled_full next);
+            round = subst IsPowerOfTwo (sym long) it.round;
+            room = omega (it.room, long);
+            table = subst (IsTableOf bytes seeds) (sym has)
+              (filled_cell tag (name bytes) (hash_by seeds) cells to entry it.table opens is_tagged);
+            counts = omega (it.counts, fewer, ap count is_entry, ap size has, size_set cells to none (some entry) opens.0);
+            there = λ i other early holds. elim (same_or_not i at) [
+              | inl here ↦ (to, ap (λ c. get_elem? c to) has ∙ placed ∙ same_cell i other here holds)
+              | inr beside ↦
+                  let (from, held) = it.there i other (omega (early, beside)) holds in
+                  (from, ap (λ c. get_elem? c from) has ∙ at_set_other cells to from (some entry) (λ e. absurd (grind only (held, opens.0, e))) ∙ held)
+            ];
+            back = λ from other holds. elim (at_set cells to from (some entry) (ap (λ c. get_elem? c from) (sym has) ∙ holds)) [
+              | inl (_, new_one) ↦ (at, omega, holds_entry ∙ ap some (sym new_one))
+              | inr (_, held) ↦ let (i, early, was_there) = it.back from other held in (i, omega early, was_there)
+            ];
+          }
+          where
+          same_cell : (i : ℕ) (other : map-Entry K V) → i ≡ at → Holds (contents before) i other → some (some entry) ≡ some (some other)
+          same_cell i other here holds = sym holds_entry ∙ ap (get_elem? (contents before)) (sym here) ∙ holds
+
+  pub has_grown : (before : Slots) (needed len : ℕ) (slots made : Slots) (at : ℕ) → IsMap bytes seeds before len → len ≤ needed
+      → IsGrowing before needed len slots made at → length slots ≤ at
+      → (size (contents slots) ≡ 0) × IsMap bytes seeds made len × (needed < length made) × AreMoved (contents before) (contents made)
+  has_grown before needed len slots made at map more it done =
+      let none_left : size (contents slots) ≡ 0 =
+        ap size (whole_is slots _ (all_taken before slots at it.taken done)) ∙ size_none (length before) in
+      let counts : size (contents made) ≡ len = omega (it.counts, none_left) in
+      (none_left,
+        record { full = it.full; round = inr it.round; counts = counts; spare = inr (omega (more, it.room)); table = it.table },
+        it.room,
+        (counts ∙ sym map.counts,
+          λ i entry holds. it.there i entry (omega (done, it.taken.0, whole_size before map.full, at_bound (contents before) i holds)) holds,
+          λ to entry holds. let (i, _, from) = it.back to entry holds in (i, from)))

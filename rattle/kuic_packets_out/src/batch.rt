@@ -53,6 +53,8 @@ pub struct Batch {
     pub challenges: bool,
     /// The last one's room was allowed, all of it.
     pub cleared: bool,
+    /// But only for the last packet, a loss probe behind ACKs alone. What joins that one needs room in the window.
+    pub cleared_once: bool,
     /// The window or the pacer held something back.
     pub blocked: bool,
     /// The window did.
@@ -127,6 +129,9 @@ struct Want {
 fn probes_bandwidth<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey, N, R, T>(path: &Path<C>, ring: &Keyring<H, S, O>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, batch: &mut Batch, untracked: u64) -> bool
     ensures { batch.new ≡ record batch.old { blocked = batch.new.blocked; probes = batch.new.probes } }
 {
+    if !sender.sources.carries {
+        return false;
+    }
     let Some(tracked) = path.tracked().packets(SpaceId::Data) else { return false };
     let metrics = path.data.congestion.metrics();
     let view = bandwidth::Path {
@@ -236,6 +241,7 @@ impl Batch {
             pads_all: false,
             challenges: false,
             cleared: false,
+            cleared_once: false,
             blocked: false,
             window_blocked: false,
             rate_blocked: false,
@@ -480,7 +486,7 @@ impl Batch {
         }
         let now = ask.context.now;
         let only_acks = want.space == SpaceId::Data && !want.asks && !want.closing;
-        if only_acks && self.segment < ACKS_SPACE && !acks_fit(path, now, in_1rtt(path, ring, &ask.envelope.dst_cid, self.segment)) {
+        if only_acks && self.segment < ACKS_SPACE && !acks_fit(path, ask.context.path, &sender.sources, now, in_1rtt(path, ring, &ask.envelope.dst_cid, self.segment)) {
             return Err(Step::Stop(held));
         }
         if let Some(held) = held && let Err(rest) = self.end_datagram(path, ring, ask, sender, want, held, out) {
@@ -557,6 +563,7 @@ impl Batch {
             }
         }
         self.cleared = !want.closing && (probe || want.asks || padded);
+        self.cleared_once = false;
         self.start = start;
         self.capacity = start + limit;
         self.datagrams += 1;
@@ -574,7 +581,7 @@ impl Batch {
         }
         let room = in_1rtt(path, ring, &ask.envelope.dst_cid, self.segment);
         let due = if ring.has(SpaceId::Data) { due(path, &mut sender.sources, ask.envelope.local, SpaceId::Data, room) } else { SendableFrames::NONE };
-        !want.held_back && due.other || !want.asks && due.acks && acks_fit(path, ask.context.now, room)
+        !want.held_back && due.other || !want.asks && due.acks && acks_fit(path, ask.context.path, &sender.sources, ask.context.now, room)
     }
 
     /// Finishes the last packet, for another to follow in its datagram.
@@ -595,15 +602,17 @@ impl Batch {
         ensures cleared { elim result [ Ok _ ↦ want.new.asks ≡ true → want.new.closing ≡ false → self.new.cleared ≡ true | Err step ↦ specs.stops step ] }
     {
         // Behind ACKs alone no limit was asked for it yet.
-        if want.asks && !want.closing && !self.cleared {
-            if self.allowance.by_loss_probe(path, want.space, want.untracked, false) || self.allowance.by_window(path, want.untracked) {
+        if want.asks && !want.closing && (!self.cleared || self.cleared_once) {
+            let probe = self.allowance.by_loss_probe(path, want.space, want.untracked, false);
+            if probe || self.allowance.by_window(path, want.untracked) {
                 self.cleared = true;
+                self.cleared_once = probe;
             } else if let Some(skip) = self.window_held(want) {
                 return Err(skip.with(Some(held)));
             }
         }
         let only_acks = want.space == SpaceId::Data && !want.asks && !want.closing;
-        if only_acks && room < ACKS_SPACE && !acks_fit(path, ask.context.now, in_1rtt(path, ring, &ask.envelope.dst_cid, room)) {
+        if only_acks && room < ACKS_SPACE && !acks_fit(path, ask.context.path, &sender.sources, ask.context.now, in_1rtt(path, ring, &ask.envelope.dst_cid, room)) {
             return Err(Step::Stop(Some(held)));
         }
         self.finish(path, ring, ask, sender, held, out);
@@ -683,7 +692,7 @@ impl Batch {
         let room = in_1rtt(path, ring, &ask.envelope.dst_cid, self.segment);
         let mut due = due(path, &mut sender.sources, ask.envelope.local, space, room);
         // An end that only acknowledges needs to hear at times that its ACKs arrive (RFC 9000, section 13.2.4).
-        if space == SpaceId::Data && due.acks && !due.other && closing.is_none() && ask.ping.is_some_and(|it| sender.liveness.wants_proof(now, it)) {
+        if space == SpaceId::Data && sender.sources.carries && due.acks && !due.other && closing.is_none() && ask.ping.is_some_and(|it| sender.liveness.wants_proof(now, it)) {
             path.spaces.data.ping_pending = true;
             due.other = true;
         }
@@ -770,7 +779,7 @@ impl Batch {
         if let Some(closing) = closing {
             let finish_first = if closing.finish_first && space == SpaceId::Handshake { Some(JOIN_SPACE + want.sizes.tag) } else { None };
             let farewell = Farewell { reason: closing.reason, finish_first };
-            write_close(path, sender.sources.packets, space, farewell, ask.context.now, sender.sources.stats, packet.end(), out);
+            write_close(path, ask.context.path, sender.sources.packets, space, farewell, ask.context.now, sender.sources.stats, packet.end(), out);
             self.closed = space == ask.context.highest;
             let held = Some(Held { packet, carried: None });
             return if self.closed { Step::Stop(held) } else { Step::Next(held) };

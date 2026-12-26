@@ -1,4 +1,4 @@
-//! Fills a packet with frames, as `populate_packet` of `kuic::connection` does, on one path.
+//! Fills a packet with frames, as `populate_packet` of `kuic::connection` does.
 //!
 //! There is a module for each kind of frame, and [`fill`] calls them in the order that `kuic` has. Each function adds to a packet whose
 //! frames end at some byte, and is proven to stay within that. A frame that has no room stays due.
@@ -13,10 +13,12 @@ pub mod due;
 pub mod fill;
 pub mod ids;
 pub mod paths;
+pub mod several;
 pub mod signals;
 
 pub use close::{Farewell, write_close};
 pub use crypto::unacked;
 pub use due::{acks_fit, due, has_1rtt};
 pub use fill::{Carried, Plan, Sources, fill};
-pub use ids::Tokens;
+pub use ids::{Named, Tokens};
+pub use several::{Others, Owed, Standing, drop_stale};

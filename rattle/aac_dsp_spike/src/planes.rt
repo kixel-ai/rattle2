@@ -1,0 +1,21 @@
+//! Samples of two channels, one after the other.
+
+use crate::lanes::{load, store, woven};
+use std::simd::prelude::*;
+
+/// Writes the 1024 samples of each of two channels as pairs. It fails, and changes nothing, if a slice has another length.
+pub fn interleave(left: &[f32], right: &[f32], to: &mut [f32]) -> Result<(), ()>
+    ensures { length to.new ≡ length to.old }
+{
+    if left.len() != 1024 || right.len() != 1024 || to.len() != 2048 {
+        return Err(());
+    }
+    let mut at = 0;
+    'samples: while at < 1024 {
+        let (low, high) = woven(load(left, at), load(right, at));
+        store(to, 2 * at, low);
+        store(to, 2 * at + 8, high);
+        at += 8;
+    }
+    Ok(())
+}

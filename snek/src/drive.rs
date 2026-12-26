@@ -3,18 +3,40 @@
 use crate::image;
 use crate::repo::{Repo, place};
 use crate::sandbox::{Done, Sandbox};
-use crate::store::{Store, copy};
+use crate::store::{Store, Trust, copy};
 use anyhow::{Result, bail};
+use snek::Digest;
 use snek::plan::{Kind, Step, StepId};
-use snek::session::{Ended, Found, Order, Outputs, Resolved, Session};
+use snek::session::{Ended, Found, Order, Outputs, Policy, Resolved, Session};
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::sync::mpsc;
+use std::sync::{Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::Instant;
 
-/// How many steps may run at once, as in `rattle/steps.py`. The largest theorems take 8 GB.
+/// How many of the heaviest steps may run at once, as in `rattle/steps.py`. The largest theorems take 8 GB.
 pub const JOBS: usize = 5;
+
+/// How much of [`BUDGET`] a theorem takes.
+const HEAVY: usize = 4;
+
+/// What the steps that run at once may weigh together.
+pub const BUDGET: usize = JOBS * HEAVY;
+
+/// What a step takes of this host, by its largest among those of `moq_session`, `moq_mux_core` and what they use: a theorem 7
+/// cores there, a verdict 4 cores and 3 GB, contracts and types 3 cores and 0.9 GB, and the rest a core and 0.1 GB.
+pub fn weight(step: &Step) -> usize {
+    match step.kind {
+        Kind::Interface | Kind::Bodies | Kind::Expand | Kind::Print | Kind::Answers => 1,
+        Kind::Contracts | Kind::Typing => 2,
+        Kind::Theorem | Kind::Trial | Kind::Verdict => HEAVY,
+        // Nobody measured these, so no more of them run at once than ever did.
+        _ => HEAVY,
+    }
+}
+
+/// How many threads look steps up.
+const LOOKERS: usize = 16;
 
 /// What a plan's steps printed.
 #[derive(Default)]
@@ -38,28 +60,45 @@ pub fn run(
     let mut printed = Printed::default();
     let plan = session.plan();
     let (sender, events) = mpsc::channel();
+    let trust = match session.policy() {
+        Policy::OnlyLook => Trust::Stamps,
+        _ => Trust::Bytes,
+    };
+    let (asker, asked) = mpsc::channel::<(StepId, Digest)>();
+    let asked = Mutex::new(asked);
     thread::scope(|scope| {
+        // The threads that look end when this does.
+        let asker = asker;
+        let lookers = thread::available_parallelism().map_or(1, |it| it.get().min(LOOKERS));
+        for _ in 0..lookers {
+            let (sender, asked) = (sender.clone(), &asked);
+            scope.spawn(move || {
+                let next = || asked.lock().unwrap_or_else(PoisonError::into_inner).recv();
+                while let Ok((id, key)) = next() {
+                    // Nobody listens only if the main thread panicked.
+                    let _ = sender.send(Event::Found(id, store.look(key, trust)));
+                }
+            });
+        }
         let mut busy = 0_usize;
         loop {
             while let Some(order) = session.next() {
                 busy = busy.saturating_add(1);
+                let (id, resolved) = match order {
+                    Order::Look(id, resolved) => {
+                        let _ = asker.send((id, resolved.key));
+                        continue;
+                    }
+                    Order::Run(id, resolved) => (id, resolved),
+                    _ => return,
+                };
                 let sender = sender.clone();
                 scope.spawn(move || {
-                    let event = match order {
-                        Order::Look(id, resolved) => Event::Found(id, store.look(resolved.key)),
-                        Order::Run(id, resolved) => {
-                            let (ended, text) = match plan.step(id) {
-                                Some(step) => {
-                                    execute(step, &resolved, repo, store, sandbox, folders)
-                                }
-                                None => (Ended::Broken("no such step".to_owned()), String::new()),
-                            };
-                            Event::Ended(id, ended, text)
-                        }
-                        _ => return,
+                    let (ended, text) = match plan.step(id) {
+                        Some(step) => execute(step, &resolved, repo, store, sandbox, folders),
+                        None => (Ended::Broken("no such step".to_owned()), String::new()),
                     };
-                    // Nobody listens only if the main thread panicked.
-                    let _ = sender.send(event);
+                    let _ = sender.send(Event::Ended(id, ended, text));
                 });
             }
             if busy == 0 {

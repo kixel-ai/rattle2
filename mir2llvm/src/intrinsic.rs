@@ -247,6 +247,8 @@ impl Body<'_, '_> {
         Ok((self.build(ty, 0, &values.map(Value::one))?, ty))
     }
 
+    /// `select_unpredictable`. The hint is only about speed: LLVM may still make a branch of it, or of what the result is used for. So it
+    /// doesn't make a comparison of secrets take the same time for all of them.
     fn select(&mut self, condition: &str, ty: Id, a: &Value, b: &Value) -> Result<Value> {
         let form = self.emitter.form(ty)?;
         // MIR has it for what no branch can predict.

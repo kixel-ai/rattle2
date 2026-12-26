@@ -139,6 +139,16 @@ fn build(
         let size = size(&path)?;
         println!("wrote {}, of {size} bytes", path.display());
     }
+    // Rattle's verdict is about the bodies that these take the place of.
+    for program in &task.programs {
+        let (folder, c) = of(manifest, program)?;
+        if !c.imports.is_empty() {
+            println!(
+                "conditional: what is proven holds here if C keeps the {} contracts in rattle/{folder}/imports.axioms",
+                c.imports.len()
+            );
+        }
+    }
     Ok(())
 }
 

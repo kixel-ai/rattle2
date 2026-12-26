@@ -77,7 +77,9 @@ pub fn run(task: Task) -> Result<()> {
             Language::C => {
                 write(&out, snek_ffi::files(&library))?;
                 let names = names(&repo, &manifest, &library)?;
-                write(&glue, snek_ffi::crossing(&library, &names))?;
+                let files = snek_ffi::crossing(&library, &names).map_err(|it| anyhow!(it))?;
+                forget(&glue, &library, &files)?;
+                write(&glue, Ok(files))?;
             }
             Language::Cpp => {
                 write(&out, snek_ffi::files(&library))?;
@@ -114,6 +116,27 @@ fn names(repo: &Repo, manifest: &Manifest, library: &Library) -> Result<Names> {
         added.map_err(|it| anyhow!(it))?;
     }
     Ok(names)
+}
+
+/// Deletes the proofs that an earlier run wrote, if the C functions need none now: Rattle refuses one that it didn't ask for.
+fn forget(glue: &Path, library: &Library, files: &Files) -> Result<()> {
+    let own = format!(
+        "{}/proofs/Invariants.antt",
+        snek_ffi::rattle::crate_of(&library.name)
+    );
+    let path = glue.join(&own);
+    if files.iter().any(|it| it.0 == own) || !path.exists() {
+        return Ok(());
+    }
+    let text = fs::read_to_string(&path).with_context(|| path.display().to_string())?;
+    ensure!(
+        text.starts_with("-- Written by `snek ffi`."),
+        "{} isn't of `snek ffi`, which writes none for these functions: move it away",
+        path.display()
+    );
+    fs::remove_file(&path).with_context(|| path.display().to_string())?;
+    println!("deleted {}", path.display());
+    Ok(())
 }
 
 fn write(out: &Path, files: Result<Files, String>) -> Result<()> {

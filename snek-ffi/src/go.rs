@@ -70,6 +70,9 @@ package {package}
 typedef struct {{ uintptr_t at; size_t len; uintptr_t node; uint64_t epoch; }} go_ref;
 typedef struct {{ const uint8_t *own; uintptr_t at; size_t len; uintptr_t node; uint64_t epoch; }} go_span;
 #define GO_REF(it) (go_ref){{(uintptr_t)(it).ptr, (it).len, (uintptr_t)(it).node, (it).epoch}}
+// Where a borrow of Go's own memory leads if it has no items, as its own address may be that of the memory behind, which Go's garbage
+// collector may refuse in a pointer. It is aligned for every item.
+static const uint64_t go_nothing = 0;
 #define GO_SPAN(it) (go_span){{{own}, (uintptr_t)(it).ptr, (it).len, (uintptr_t)(it).node, (it).epoch}}
 
 // Go gets a constant of 64 bits as a negative number from Apple's compiler.
@@ -134,7 +137,7 @@ func lift_i128_(c C.snek_u128) I128 {{
 }}
 
 {out}"#,
-        own = "(it).node ? NULL : (const uint8_t *)(it).ptr",
+        own = "(it).node ? NULL : (it).ptr && !(it).len ? (const uint8_t *)&go_nothing : (const uint8_t *)(it).ptr",
     );
     let runtime = include_str!("go/runtime.go").replace("PACKAGE", &package);
     Ok(vec![
@@ -627,9 +630,11 @@ impl Writer<'_> {
         self.claim(&name, &path)?;
         self.claim(&format!("{name}Ref"), &path)?;
         self.claim(&format!("{name}.Free"), "Free")?;
-        self.shims += &format!(
-            "static inline void go_{c}_free(uintptr_t it) {{ {c}_free(({c} *)it); }}\n#cgo noescape go_{c}_free\n#cgo nocallback go_{c}_free\n"
-        );
+        self.shims +=
+            &format!("static inline void go_{c}_free(uintptr_t it) {{ {c}_free(({c} *)it); }}\n");
+        if abi.api.only_frees(i) {
+            self.shims += &format!("#cgo noescape go_{c}_free\n#cgo nocallback go_{c}_free\n");
+        }
         self.line(format!(
             "{}type {name} struct {{\n\th handle_\n}}\n\n\
              // Free ends it now. A call that uses it meanwhile finishes first, and any later one fails with ErrFreed, as one through a\n\
@@ -997,9 +1002,13 @@ impl Writer<'_> {
             ),
             false => format!("static inline void {shim}({params}) {{\n{call}}}\n"),
         };
-        self.shims += &format!("#cgo nocallback {shim}\n");
-        if !is_kept {
-            self.shims += &format!("#cgo noescape {shim}\n");
+        // Go panics if a call with this calls back.
+        if function.no_foreign_callback {
+            self.shims += &format!("#cgo nocallback {shim}\n");
+            // A call back may move Go's stack, and with it what a pointer that doesn't escape leads to.
+            if !is_kept {
+                self.shims += &format!("#cgo noescape {shim}\n");
+            }
         }
 
         // The Go of it.

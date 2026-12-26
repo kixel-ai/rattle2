@@ -1,19 +1,21 @@
 //! Between the types of [`crate::types`] and those that the connection works with.
 
 use crate::edge::VarInt;
-use crate::types::{self, Address, Congestion, Credit, Event, Fail, Frames, Invalid, Ip, Limits, Lost, Path, Report, Stats, Udp, Wake};
+use crate::types::{self, Address, Change, Congestion, Credit, Event, Fail, Frames, Invalid, Ip, Limits, Lost, Path, PathFail, PathFrames, PathState, Reason, Report, Stats, Udp, Wake};
 use kio::clock::Instant;
 use kuic_base::varint;
 use kuic_conn::Connection;
 use kuic_crypto::{Algorithm, Chance, Control, Controls, Mask, Opener, Seal, Tickets, Tls};
-use kuic_fields::{ConnectionId, StreamId};
+use kuic_fields::{ConnectionId, PathId, StreamId};
 use kuic_frame::{self as frame, TransportError};
+use kuic_multipath::OpenError;
+use kuic_route::{Route, State};
 use kuic_settings::{ConfigError, LimitsError, Rate};
-use kuic_timing::stats::{FrameStats, UdpStats};
+use kuic_timing::stats::{FrameStats, PathCounters, PathFrameStats, UdpStats};
 use qmux_streams::ReadFail;
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
-use std::num::{NonZeroU32, NonZeroU64};
+use std::num::{NonZeroU8, NonZeroU32, NonZeroU64};
 use std::time::Duration;
 
 ghost { use Rattle.kuic_settings.specs as set_specs };
@@ -182,6 +184,13 @@ pub(crate) fn settings(from: &types::Config) -> Result<kuic_settings::Config, In
         None => None,
     };
     it.receive_timestamps = NonZeroU32::new(from.receive_timestamps);
+    it.max_paths = match from.max_paths {
+        Some(paths) => match NonZeroU8::new(paths) {
+            Some(paths) => Some(paths),
+            None => return Err(Invalid::Paths),
+        },
+        None => None,
+    };
     it.address_discovery = match from.address_discovery {
         types::AddressDiscovery::Auto => kuic_settings::AddressDiscovery::Auto,
         types::AddressDiscovery::Off => kuic_settings::AddressDiscovery::Off,
@@ -201,6 +210,17 @@ pub(crate) fn settings(from: &types::Config) -> Result<kuic_settings::Config, In
         Err(ConfigError::IdleTimeout) => Err(Invalid::IdleTimeout),
         Err(ConfigError::MaxAckDelay) => Err(Invalid::MaxAckDelay),
     }
+}
+
+/// The same for an end with this ID, which may lack what several paths need.
+pub(crate) fn settings_of(from: &types::Config, ours: &[u8], is_server: bool) -> Result<kuic_settings::Config, Invalid>
+    ensures { elim result [ Ok config ↦ set_specs.Valid config | Err _ ↦ ⊤ ] }
+{
+    // A client says how many receive times it takes before it knows whether there will be several paths, whose ACKs have none.
+    if from.max_paths.is_some() && (ours.is_empty() || (!is_server && from.receive_timestamps != 0)) {
+        return Err(Invalid::Paths);
+    }
+    settings(from)
 }
 
 /// What `kuic` starts with.
@@ -231,6 +251,7 @@ pub(crate) fn standard() -> types::Config {
         mtu_discovery: it.mtu_discovery,
         max_ack_delay: nanos(it.max_ack_delay),
         ack_frequency: None,
+        max_paths: None,
         receive_timestamps: 0,
         congestion: Congestion::Kbr,
         address_discovery: types::AddressDiscovery::Auto,
@@ -247,13 +268,61 @@ pub(crate) fn standard() -> types::Config {
 
 pub(crate) fn event(from: kuic_conn::Event) -> Event {
     match from {
-        kuic_conn::Event::Route(kuic_route::Event::NeedIds { count, .. }) => Event::NeedIds(count),
-        kuic_conn::Event::Route(kuic_route::Event::Retired { sequence, .. }) => Event::Retired(sequence),
-        kuic_conn::Event::Route(kuic_route::Event::ResetToken { remote, token, .. }) => Event::ResetToken(address(remote), token.0),
+        kuic_conn::Event::Route(kuic_route::Event::NeedIds { path, count }) => Event::NeedIds(path.0, count),
+        kuic_conn::Event::Route(kuic_route::Event::Retired { path, sequence }) => Event::Retired(path.0, sequence),
+        kuic_conn::Event::Route(kuic_route::Event::ResetToken { path, remote, token }) => Event::ResetToken(path.0, address(remote), token.0),
+        kuic_conn::Event::Route(kuic_route::Event::ForgetToken { path }) => Event::ForgetToken(path.0),
+        kuic_conn::Event::Route(kuic_route::Event::Gone { path }) => Event::PathGone(path.0),
         kuic_conn::Event::Token(bytes) => Event::Token(bytes),
         kuic_conn::Event::Report(it) => Event::Report(report(it)),
         kuic_conn::Event::Draining => Event::Draining,
         kuic_conn::Event::Drained => Event::Drained,
+    }
+}
+
+pub(crate) fn state(from: State) -> PathState {
+    match from {
+        State::Validating => PathState::Validating,
+        State::Live => PathState::Live,
+        State::Abandoned(reason) => PathState::Abandoned(match reason {
+            kuic_route::Reason::Local => Reason::Local,
+            kuic_route::Reason::Remote(code) => Reason::Remote(VarInt::from_inner(code)),
+            kuic_route::Reason::TimedOut => Reason::TimedOut,
+            kuic_route::Reason::ValidationFailed => Reason::ValidationFailed,
+        }),
+    }
+}
+
+pub(crate) fn change(path: PathId, state_: State) -> Change {
+    Change { path: path.0, state: state(state_) }
+}
+
+pub(crate) fn path_fail(from: OpenError) -> PathFail {
+    match from {
+        OpenError::Lost => PathFail::ConnectionLost,
+        OpenError::NotClient => PathFail::NotClient,
+        OpenError::NotNegotiated => PathFail::NotNegotiated,
+        OpenError::Forbidden => PathFail::Forbidden,
+        OpenError::Limit => PathFail::Limit,
+        OpenError::Unknown => PathFail::Unknown,
+        OpenError::Last => PathFail::Last,
+    }
+}
+
+pub(crate) fn of_path(result: Result<(), OpenError>) -> Result<(), PathFail> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) => Err(path_fail(error)),
+    }
+}
+
+pub(crate) fn path_frames(it: &PathFrameStats) -> PathFrames {
+    PathFrames {
+        path_abandon: it.path_abandon,
+        path_status: it.path_status,
+        max_path_id: it.max_path_id,
+        paths_blocked: it.paths_blocked,
+        path_cids_blocked: it.path_cids_blocked,
     }
 }
 
@@ -365,38 +434,53 @@ fn frames(it: &FrameStats) -> Frames {
     }
 }
 
+pub(crate) fn path(route: &Route<Control>) -> Path {
+    counted(route, &route.path.counters)
+}
+
+/// How a path is now, with these counters.
+fn counted(route: &Route<Control>, counters: &PathCounters) -> Path {
+    let data = &route.path.data;
+    let metrics = kongest::Controller::metrics(&data.congestion);
+    Path {
+        remote: address(data.remote),
+        rtt: nanos(data.rtt.get()),
+        min_rtt: nanos(data.rtt.min()),
+        window: kongest::Controller::window(&data.congestion),
+        bandwidth: metrics.bandwidth_estimate,
+        mtu: data.current_mtu(),
+        congestion_events: counters.congestion_events,
+        spurious_congestion_events: counters.spurious_congestion_events,
+        lost_packets: counters.lost_packets,
+        lost_bytes: counters.lost_bytes,
+        sent_packets: counters.sent_packets,
+        sent_mtu_probes: counters.sent_plpmtud_probes,
+        lost_mtu_probes: counters.lost_plpmtud_probes,
+        sent_bandwidth_probes: counters.sent_bandwidth_probes,
+        sent_bandwidth_probe_bytes: counters.sent_bandwidth_probe_bytes,
+        black_holes: counters.black_holes_detected,
+        window_blocked: nanos(counters.cwnd_blocked),
+        pacing_blocked: nanos(counters.pacing_blocked),
+    }
+}
+
 pub(crate) fn stats(conn: &Conn) -> Stats {
     let stats = conn.stats();
-    let path = &conn.core().route().path;
-    let (data, counters) = (&path.data, &path.counters);
-    let metrics = kongest::Controller::metrics(&data.congestion);
     let streams = conn.streams();
     let (holds, stalls) = (streams.holds(), streams.stalls());
+    let mut counters = conn.core().route().path.counters;
+    'others: for it in conn.core().others() {
+        counters.add(&it.path.counters);
+    }
+    if let Some(many) = conn.many() {
+        counters.add(many.counted());
+    }
     Stats {
         udp_sent: udp(&stats.sent),
         udp_received: udp(&stats.received),
         frames_sent: frames(&stats.frames_sent),
         frames_received: frames(&stats.frames_received),
-        path: Path {
-            remote: address(data.remote),
-            rtt: nanos(data.rtt.get()),
-            min_rtt: nanos(data.rtt.min()),
-            window: kongest::Controller::window(&data.congestion),
-            bandwidth: metrics.bandwidth_estimate,
-            mtu: data.current_mtu(),
-            congestion_events: counters.congestion_events,
-            spurious_congestion_events: counters.spurious_congestion_events,
-            lost_packets: counters.lost_packets,
-            lost_bytes: counters.lost_bytes,
-            sent_packets: counters.sent_packets,
-            sent_mtu_probes: counters.sent_plpmtud_probes,
-            lost_mtu_probes: counters.lost_plpmtud_probes,
-            sent_bandwidth_probes: counters.sent_bandwidth_probes,
-            sent_bandwidth_probe_bytes: counters.sent_bandwidth_probe_bytes,
-            black_holes: counters.black_holes_detected,
-            window_blocked: nanos(counters.cwnd_blocked),
-            pacing_blocked: nanos(counters.pacing_blocked),
-        },
+        path: counted(conn.core().route(), &counters),
         credit: Credit {
             receive_window: streams.receive_window(),
             stream_receive_window: streams.stream_receive_window(),

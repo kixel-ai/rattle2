@@ -3,13 +3,13 @@
 use kio::clock::Instant;
 use kongest::Controller;
 use kuic_packet::SpaceId;
-use kuic_paths::Path;
+use kuic_paths::{Answering, Path};
 use kuic_sent::SentPacket;
 use kuic_spaces::Spaces;
 use kuic_timing::AckFrequencyState;
 
 use crate::detect::{Shared, detect};
-use crate::timer::{Context, MAX_DATA_BACKOFF, arm, loss_due, peer_validated, probe_due};
+use crate::timer::{Context, MAX_DATA_BACKOFF, arm, loss_due, peer_validated, probe_due, probe_timeout};
 
 ghost { use Rattle.kuic_sent.specs as sent_specs };
 ghost { use Rattle.kuic_spaces.specs as space_specs };
@@ -34,7 +34,7 @@ pub fn on_sent<C: Controller>(path: &mut Path<C>, context: Context, space: Space
     ensures { specs.Sends path.old path.new space number packet result }
     ensures timed { specs.Timed path.new }
     ensures armed { specs.Armed context path.new }
-    ensures rest { path.new ≡ record path.old { spaces = path.new.spaces; tracked = path.new.tracked; timers = path.new.timers; counters = path.new.counters; heard_since_sent = path.new.heard_since_sent } }
+    ensures rest { path.new ≡ record path.old { spaces = path.new.spaces; tracked = path.new.tracked; timers = path.new.timers; counters = path.new.counters; heard_since_sent = path.new.heard_since_sent; several = path.new.several } }
     ensures bytes { path.new.tracked.current.bytes ≤ path.old.tracked.current.bytes + packet.size }
     ensures numbers { space_specs.SameNumbers path.old.spaces path.new.spaces }
     ensures goes { number < space_specs.next_of path.old.spaces space → number < 2 ^ 62 → sent_specs.Under path.old.tracked space number → result ≡ true }
@@ -51,6 +51,9 @@ pub fn on_sent<C: Controller>(path: &mut Path<C>, context: Context, space: Space
         date(&mut path.spaces, space, context.now);
         if space == SpaceId::Data {
             path.heard_since_sent = false;
+            if let Some(several) = path.several.as_deref_mut() {
+                several.on_sent(context.now);
+            }
         }
     }
     // One that only acknowledges changes nothing, or it would put off the probe of a client that has nothing in flight.
@@ -69,9 +72,44 @@ fn owe(spaces: &mut Spaces, space: SpaceId, probes: u32)
     }
 }
 
-/// The timer of loss detection fired. Either packets are lost now, or probes are owed. Returns whether the path carries less than it
-/// did.
-pub fn on_timeout<C: Controller>(path: &mut Path<C>, context: Context, shared: &mut Shared<'_>) -> bool
+/// What the timer of loss detection found.
+#[derive(Copy, Clone, Debug)]
+pub struct Expiry {
+    /// The path carries less than it did.
+    pub black_hole: bool,
+    /// The path went silent, so another is to take over.
+    pub silent: bool,
+}
+
+/// Whether the probe timeout of 1-RTT that was due at `due` finds the path silent, which wasn't before.
+///
+/// The first is none if the peer was heard since the packet that it counts from should have been acknowledged, as when ACKs wait behind the
+/// peer's data. Nor is it if all in flight that asks for an ACK is a probe of the MTU, which a link may drop for its size.
+#[cold]
+fn is_silence<C: Controller>(path: &mut Path<C>, due: Instant, frequency: &AckFrequencyState) -> bool
+    ensures { path.new ≡ record path.old { several = path.new.several; probe_when_heard = path.new.probe_when_heard } }
+{
+    let wait = probe_timeout(path, SpaceId::Data, frequency);
+    let asks = path.tracked().current().ack_eliciting();
+    let probes = path.data.mtud.in_flight_probe(SpaceId::Data).is_some() as u64;
+    let Some(several) = path.several.as_deref_mut() else { return false };
+    let excused = match several.answering {
+        Answering::Live(_) => several.heard >= due.saturating_sub(wait).saturating_add(path.data.rtt.get()) || asks <= probes,
+        Answering::Probing(_) => false,
+        Answering::Silent => return false,
+    };
+    if excused {
+        // The peer that is heard brings no second timeout forward, as the path wasn't down.
+        path.probe_when_heard = false;
+        several.answering = Answering::Probing(None);
+        return false;
+    }
+    several.answering = Answering::Silent;
+    true
+}
+
+/// The timer of loss detection fired. Either packets are lost now, or probes are owed.
+pub fn on_timeout<C: Controller>(path: &mut Path<C>, context: Context, shared: &mut Shared<'_>) -> Expiry
     requires { specs.Timed path.old }
     ensures { specs.Drained path.old path.new }
     ensures armed { specs.Armed context path.new }
@@ -79,9 +117,9 @@ pub fn on_timeout<C: Controller>(path: &mut Path<C>, context: Context, shared: &
     if let Some((_, space)) = loss_due(&path.spaces) {
         let black_hole = detect(path, context.now, space, false, context.path, shared);
         arm(path, context, shared.frequency);
-        return black_hole;
+        return Expiry { black_hole, silent: false };
     }
-    let Some((_, space)) = probe_due(path, context, shared.frequency) else { return false };
+    let Some((due, space)) = probe_due(path, context, shared.frequency) else { return Expiry { black_hole: false, silent: false } };
     // With nothing in flight the server may be held back by its limit, for which one is enough.
     let is_deadlock = path.tracked().current().ack_eliciting() == 0 && !peer_validated(context, &path.spaces);
     let mut owed = if is_deadlock { 1 } else { 2 };
@@ -107,8 +145,10 @@ pub fn on_timeout<C: Controller>(path: &mut Path<C>, context: Context, shared: &
     path.probe_when_heard = space == SpaceId::Data && path.spaces.data.time_of_last_ack_eliciting.is_some() && !path.heard_since_sent;
     path.pto_count = path.pto_count.saturating_add(1);
     path.pto_fired = Some(context.now);
+    // Before the timer, as that decides what the next one counts from.
+    let silent = space == SpaceId::Data && is_silence(path, due, shared.frequency);
     arm(path, context, shared.frequency);
-    false
+    Expiry { black_hole: false, silent }
 }
 
 /// The keys of a space are gone, as those of Initial after a Retry, or once the server has a Handshake packet. What the connection keeps

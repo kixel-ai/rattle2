@@ -102,6 +102,42 @@ pub fn chroma(dst: &mut [u8], src: &[u8], block: Block, across: u8, down: u8, wr
     true
 }
 
+/// `chroma` for the same block of both planes at once, which is faster than one after the other. It is `false`, and writes
+/// nothing, unless `chroma` would take both.
+#[inline]
+pub fn chroma_pair(
+    cb_dst: &mut [u8],
+    cr_dst: &mut [u8],
+    cb: &[u8],
+    cr: &[u8],
+    block: Block,
+    across: u8,
+    down: u8,
+    write: Write,
+) -> bool
+    ensures done_cb {
+        result ≡ true
+        → cb_dst.new ≡ specs.painted (specs.averages write) (specs.eighth across down cb.now block.src_stride) block.width block.dst_stride block.src_stride block.height cb_dst.old 0 block.at
+    }
+    ensures done_cr {
+        result ≡ true
+        → cr_dst.new ≡ specs.painted (specs.averages write) (specs.eighth across down cr.now block.src_stride) block.width block.dst_stride block.src_stride block.height cr_dst.old 0 block.at
+    }
+    ensures refused { result ≡ false → (cb_dst.new ≡ cb_dst.old) × (cr_dst.new ≡ cr_dst.old) }
+    ensures takes { result ≡ true ↔ (specs.TakesChroma cb_dst.old cb.now block across down × specs.TakesChroma cr_dst.old cr.now block across down) }
+{
+    if across > 7 || down > 7 || !fits(cb_dst, cb, &block, 1) || !fits(cr_dst, cr, &block, 1) {
+        return false;
+    }
+    match block.width {
+        2 => chroma::put_both::<2, 4>(cb_dst, cr_dst, cb, cr, block, across, down, write),
+        4 => chroma::put_both::<4, 8>(cb_dst, cr_dst, cb, cr, block, across, down, write),
+        8 => chroma::put_both::<8, 16>(cb_dst, cr_dst, cb, cr, block, across, down, write),
+        _ => return false,
+    }
+    true
+}
+
 /// `luma`, one sample at a time.
 pub fn scalar_luma(dst: &mut [u8], src: &[u8], block: Block, across: u8, down: u8, write: Write) -> bool
     ensures done {

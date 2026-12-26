@@ -20,7 +20,7 @@ use std::boxed::Box;
 pub unsafe fn slab_contract() -> u64
     requires { ⊤ }
 {
-    0x2b69661b2694ea90
+    0xf3472a984d69462e
 }
 
 pub unsafe fn slab_status_message(status: i32) -> *const u8

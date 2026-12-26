@@ -6,6 +6,7 @@
 use crate::abi::{self, Convention, Part, Value, Way};
 use crate::code::{Code, Kind, POINTER, Scalar, U64};
 use crate::emit::Emitter;
+use crate::entering::{aborts_if, clears_none, is_borrow_missing, is_missing};
 use crate::form::{Form, Valid};
 use crate::value::{self, at};
 use rattle_ir::binding::{CALLED, numbers};
@@ -272,6 +273,16 @@ impl<'t> Emitter<'t> {
         Ok(Some(if is_maybe { Lent::Maybe } else { Lent::Pointer }))
     }
 
+    /// Whether C has this value as its struct of a borrow, also as the only field of a `repr(transparent)` one.
+    fn is_borrow(&mut self, ty: Id) -> Result<bool> {
+        let is_listed = |it: &Self, ty| matches!(it.types.get(ty), Type::Named(path, _) if it.is_borrow_path(path));
+        if is_listed(self, ty) {
+            return Ok(true);
+        }
+        let within = self.within(ty)?;
+        Ok(is_listed(self, within))
+    }
+
     fn is_borrow_path(&self, path: &str) -> bool {
         self.unit.exports.exposure(path) == Exposure::Borrow
     }
@@ -438,8 +449,12 @@ impl<'t> Emitter<'t> {
 
     /// Refuses a type that C may lay out in another way, or has none of. Rattle allows these for its own `extern "C"`.
     fn check_c(&mut self, ty: Id, is_inside: bool) -> Result<()> {
-        if let Some(element) = self.slice_of(ty) {
-            return self.check_c(element, true);
+        // A parameter that is a slice never gets here. In a struct, `repr(transparent)` or not, nothing would look for null.
+        if self.slice_of(ty).is_some() {
+            return Err(self.no_type(
+                ty,
+                "a slice is a parameter there, as an address and a length, and no field or element",
+            ));
         }
         match self.types.get(ty).clone() {
             Type::Bool
@@ -588,6 +603,10 @@ impl<'t> Emitter<'t> {
                     (NON_NULL, _) => return Ok(()),
                     (MAYBE_UNINIT | SLOT, [it]) => it,
                     (SLICE | MUT_SLICE, [it]) => {
+                        // Nothing looks for null in memory of C's.
+                        if !std::ptr::eq(ty, written) {
+                            return Err("a slice is a parameter there, as an address and a length, and nothing leads to one".into());
+                        }
                         is_indexed = true;
                         it
                     }
@@ -794,7 +813,10 @@ impl<'t> Emitter<'t> {
         let mut ways = boundary.convention.parameters.iter();
         // Where C's values with an enum are.
         let mut entering: Vec<(Id, String)> = Vec::new();
+        // Whether C gave a length for elements at null, for each slice and borrow.
+        let mut missing: Vec<String> = Vec::new();
         for it in &boundary.parameters {
+            let is_borrow = self.is_borrow(it.ty)?;
             let form = self.form(it.ty)?;
             let first = arguments.len();
             let mut taken = Vec::new();
@@ -804,6 +826,10 @@ impl<'t> Emitter<'t> {
                     let name = format!("%a{}", own.len());
                     own.push(format!("{ty} {name}"));
                     registers.push(name);
+                }
+                if is_borrow || it.lent == Some(Lent::Borrow) {
+                    // Every target passes its 32 bytes by their address.
+                    missing.push(is_borrow_missing(&mut code, &registers[0]));
                 }
                 if it.slice.is_some() {
                     taken.extend(registers);
@@ -830,6 +856,7 @@ impl<'t> Emitter<'t> {
             }
             if let (Some(align), [address, len]) = (it.slice, &taken[..]) {
                 // C may give null for a slice without elements, and Rattle has no such slice.
+                missing.push(is_missing(&mut code, address, len));
                 let is_null = code.value(format_args!("icmp eq ptr {address}, null"));
                 let address = code.value(format_args!(
                     "select i1 {is_null}, ptr inttoptr (i64 {align} to ptr), ptr {address}"
@@ -848,6 +875,10 @@ impl<'t> Emitter<'t> {
                     None => {}
                 }
             }
+        }
+        // Only now, as LLVM wants each `alloca` in the first block.
+        for it in missing {
+            aborts_if(&mut code, &it);
         }
         for (ty, at) in entering {
             self.check_variants(&mut code, ty, &at)?;
@@ -870,6 +901,9 @@ impl<'t> Emitter<'t> {
             Way::Address(_) => {
                 if !signature.is_result_in_memory {
                     value::put(&mut code, &form, &registers, &returned);
+                }
+                if self.is_borrow(result)? {
+                    clears_none(&mut code, &returned);
                 }
                 code.line(format_args!("ret void"));
             }

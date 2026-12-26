@@ -11,7 +11,7 @@ use kit::platforms::{self, Programs};
 use kit::replay::{self, SUBJECTS, Subject};
 use kit::{Crate, Foreign, caller, cases, lines, packaged, tools};
 use mir2llvm::library::{self, Built, Library};
-use mir2llvm::{Facts, Module, Options, Request, Target};
+use mir2llvm::{Binding, Facts, Module, Options, Request, Target};
 use rattle_ir::interface::Interface;
 use rattle_ir::lines::{Lines, Parameter, Written};
 use rattle_ir::pkg::Package;
@@ -341,6 +341,16 @@ fn gate(replays: &[Replay]) -> Vec<Job<'_>> {
             small(&folder.join("debug"), true).map(|_| String::new())
         }),
     }];
+    for variant in [
+        tested(),
+        Variant::new("all", 2, Facts::ALL),
+        Variant::new("all", 3, Facts::ALL),
+    ] {
+        jobs.push(Job {
+            name: format!("stops-{}", variant.name),
+            run: Box::new(move |folder| stops(folder, &variant)),
+        });
+    }
     for level in [0, 3] {
         jobs.push(Job {
             name: format!("pointers-O{level}"),
@@ -878,6 +888,92 @@ fn small(folder: &Path, has_debug: bool) -> Result<()> {
     clang.arg(tools::runtime(folder, options.target, false)?);
     tools::run(clang.arg("-o").arg(&program))?;
     tools::run(&mut Command::new(&program)).map(|_| ())
+}
+
+/// Runs what `stops.c` has to say about `stops.mir`: what C may not pass ends the process, and an allocation that can't work fails.
+fn stops(folder: &Path, variant: &Variant) -> Result<String> {
+    std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
+    let options = &variant.options;
+    let lent = |name: &str, ty: &str| {
+        format!(
+            "public_fn stops::{name} {{\nparameter it \"{ty}\" \"stops::Lent\"\nresult \"usize\"\n}}\n"
+        )
+    };
+    let shift = |name: &str, amount: &str| {
+        format!(
+            "public_fn stops::{name} {{\nparameter high \"u32\"\nparameter low \"u32\"\nparameter amount \"{amount}\"\nresult \"u32\"\n}}\n"
+        )
+    };
+    let room = |name: &str| {
+        format!(
+            "public_fn stops::{name} {{\nparameter heap \"&u8\"\nparameter size \"usize\"\nresult \"bool\"\n}}\n"
+        )
+    };
+    let text = [
+        "public_fn stops::slice {\nparameter it \"&[u32]\"\nresult \"usize\"\n}\n".to_string(),
+        lent("lent", "&Lent"),
+        lent("passed", "Lent"),
+        shift("left", "u64"),
+        shift("right", "i32"),
+        room("has_room"),
+        room("has_zeros"),
+        "public_type stops::Lent {\nfield \"a\" \"u8\" private\n}\n".to_string(),
+    ];
+    let interface = rattle_fixtures::interface("stops", &text.concat())?;
+    let names = [
+        "slice",
+        "lent",
+        "passed",
+        "left",
+        "right",
+        "has_room",
+        "has_zeros",
+    ];
+    let binding = Binding {
+        exports: names
+            .map(|it| (format!("stops::{it}"), it.to_string()))
+            .into(),
+        borrows: ["stops::Lent".to_string()].into(),
+        ..Binding::default()
+    };
+    let request = Request {
+        binding: Some(&binding),
+        interface: Some(&interface),
+        ..Request::default()
+    };
+    let module = folder.join("module.ll");
+    let text = kit::translate(include_str!("stops.mir"), &request, options)?;
+    std::fs::write(&module, text).map_err(|it| it.to_string())?;
+    let (source, program) = (folder.join("stops.c"), folder.join("stops"));
+    std::fs::write(&source, include_str!("stops.c")).map_err(|it| it.to_string())?;
+    let mut clang = tools::clang(options.target);
+    clang.args(["-std=c23", "-Wall", "-Wextra", "-Werror"]);
+    if options.is_sanitized {
+        clang.arg("-fsanitize=address");
+    }
+    clang
+        .arg(&source)
+        .arg(tools::object(&module, variant.level, options)?);
+    clang.arg(tools::runtime(
+        folder,
+        options.target,
+        options.is_sanitized,
+    )?);
+    tools::run(clang.arg("-o").arg(&program))?;
+    tools::run(&mut Command::new(&program))?;
+    let mut cases = vec![("slice", ""), ("lent", ""), ("passed", "")];
+    if options.is_checked {
+        let shifts = ["left", "left-wide", "right", "right-negative"];
+        cases.extend(shifts.map(|it| (it, "a fact doesn't hold")));
+    }
+    for (case, message) in &cases {
+        match tools::run(Command::new(&program).arg(case)) {
+            Ok(_) => return Err(format!("`{case}` goes on")),
+            Err(error) if error.contains("SIGABRT") && error.contains(message) => {}
+            Err(error) => return Err(format!("`{case}` ends in another way: {error}")),
+        }
+    }
+    Ok(format!(" ({} stop)", cases.len()))
 }
 
 /// Compares each atomic on an address with what Rattle's interpreter gave for the same MIR. No source of Rattle makes one, so it was run on

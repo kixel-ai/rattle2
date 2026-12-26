@@ -1,0 +1,163 @@
+//! Which path has the connection's data (RFC 10069, sections 3.3 and 5.7).
+
+use kongest::Controller;
+use kuic_core::Core;
+use kuic_fields::{PathId, PathStatus};
+use kuic_frame::Code;
+use kuic_keys::OpenKey;
+use kuic_packet::{HeaderKey, PacketKey};
+use kuic_route::{Idle, Reason};
+
+use crate::many::{Env, Many, all};
+
+ghost { use Rattle.kuic_core.specs as core_specs };
+ghost { from Rattle.kuic_life.specs use Waits };
+
+/// Whether the path in use still answers.
+fn is_answering<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(core: &Core<C, H, S, O>) -> bool {
+    match core.route().path.several.as_deref() {
+        Some(it) => it.is_answering(),
+        None => true,
+    }
+}
+
+/// Asks the peer for other ACKs, if the path in use has the data and would have them.
+pub(crate) fn check_frequency<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(core: &Core<C, H, S, O>, env: &mut Env<'_, R, F>) {
+    if let Some(limits) = &env.around.limits {
+        core.check_frequency(limits, &mut env.shared);
+    }
+}
+
+impl Many {
+    /// The paths that the peer calls a backup.
+    fn backups(&self) -> Vec<PathId> {
+        let mut backups = Vec::new();
+        'statuses: for (path, _, status) in &self.statuses {
+            if *status == PathStatus::Backup {
+                backups.push(*path);
+            }
+        }
+        backups
+    }
+
+    /// Gives the data to the best path, once what makes it so changed. A path that went silent hands on what it has in flight too.
+    pub(crate) fn rank<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let to = core.best(&self.backups());
+        let from = core.carrier();
+        if to.0 == from.0 {
+            return;
+        }
+        let at = core.route().id;
+        self.give(core, env, to);
+        if self.go(core, from) && !core.route().is_abandoned() && !is_answering(core) {
+            self.resend(core, env);
+        }
+        self.go(core, at);
+    }
+
+    /// Gives the data to a path, and takes it into use.
+    fn give<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, to: PathId)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        core.set_carrier(to);
+        self.go(core, to);
+        check_frequency(core, env);
+        self.shrink(core, env);
+        // It numbers its packets apart from the one before, which the probe counted.
+        env.probe.move_path();
+        // What waited for that one may go now.
+        env.wake();
+    }
+
+    /// The path with the data may take less than before, so datagrams that wait may be too large.
+    pub fn shrink<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let at = core.route().id;
+        self.home(core);
+        if let Some(most) = core.max_datagram(env.shared.config, env.max_datagram) {
+            env.shared.streams.drop_oversized_datagrams(most);
+        }
+        self.go(core, at);
+    }
+
+    /// Sends again on the path with the data what the one in use has in flight, but what already went again. Its own probes go on, so it's
+    /// heard once it's back.
+    fn resend<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        core.resend(&mut env.shared);
+        self.requeue_sent(core);
+        env.wake();
+    }
+
+    /// A probe timeout found the path in use silent.
+    pub(crate) fn on_silent<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let carried = core.carries();
+        self.rank(core, env);
+        // One that had the data handed it on by that.
+        if !core.carries() && !carried {
+            self.resend(core, env);
+        }
+    }
+
+    /// A path is live, has an ID to send to, or answers again. So it may get the data, and those may go that waited for such a path.
+    pub(crate) fn on_path_up<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        self.rank(core, env);
+        self.abandon_expired(core, env);
+    }
+
+    /// Abandons the paths whose idle timeout passed while none could take over, if one can now.
+    pub(crate) fn abandon_expired<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let at = core.route().id;
+        'paths: for path in all(core) {
+            let is_expired = match core.path(path) {
+                Some(it) => match it.more.as_deref() {
+                    Some(more) => more.idle == Idle::Expired && !it.is_abandoned(),
+                    None => false,
+                },
+                None => false,
+            };
+            if is_expired && self.go(core, path) {
+                self.on_idle(core, env);
+            }
+        }
+        self.go(core, at);
+    }
+
+    /// Nothing was heard on the path in use for its idle timeout. It stays if no other can take over, as the connection has its own timeout.
+    pub(crate) fn on_idle<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        if core.can_leave(None) {
+            self.abandon(core, env, Reason::TimedOut, Code::PATH_UNSTABLE_OR_POOR);
+        }
+    }
+
+    /// A packet of the peer's came on the path in use, but the connection is closed. The close goes there, as that path answers.
+    pub fn close_here<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        if !core.carries() && core.sends() {
+            let at = core.route().id;
+            self.give(core, env, at);
+        }
+    }
+}

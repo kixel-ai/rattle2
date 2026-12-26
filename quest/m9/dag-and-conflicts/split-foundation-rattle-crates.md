@@ -39,4 +39,3 @@ Implementation:
 ## Related
 
 - [Add program-deps to snek.toml and prune redundant Rattle deps](/quest/m9/dag-and-conflicts/snek-program-deps.md) - complementary Rattle DAG cleanup; lands cleanly in either order
-- [Several paths, as kuic has them](/quest/m10/kuic-connection.md) - touches `kuic_connection` (verify clean merge if `kuic_connection` updates `kuic_base` imports)

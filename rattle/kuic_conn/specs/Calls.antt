@@ -3,11 +3,18 @@ mod Calls {𝓁} where
 
 from Rattle.kuic_conn.specs.Steps use Acts, Heard
 from Rattle.kuic_conn.types {𝓁} use conn-Connection
+from Rattle.kuic_core.specs.Books {𝓁} use gone
+from Rattle.kuic_core.specs.Calls use Books
+from Rattle.kuic_core.types {𝓁} use core-Core
 from Rattle.kuic_packets_in.types use open-Step
+
+-- Which numbers of each path can't be taken any more.
+abbrev pub books : {C H S O : Type 0} → core-Core C H S O → Books
+books it = gone it.route it.others it.ledger
 
 mod _ {C H S O N R T F : Type 0} where
   abbrev pub Hears : (old new : conn-Connection C H S O N R T F) → Type 0
-  Hears old new = Heard old.core.life new.core.life old.core.route.path.spaces new.core.route.path.spaces old.names.ids.retry new.names.ids.retry
+  Hears old new = Heard old.core.life new.core.life (books old.core) (books new.core) old.names.ids.retry new.names.ids.retry
 
   abbrev pub Does : open-Step → (old new : conn-Connection C H S O N R T F) → Type 0
-  Does step old new = Acts step old.core.life new.core.life old.core.route.path.spaces new.core.route.path.spaces old.names.ids.retry new.names.ids.retry
+  Does step old new = Acts step old.core.life new.core.life (books old.core) (books new.core) old.names.ids.retry new.names.ids.retry

@@ -535,6 +535,7 @@ impl<'o> Code<'o> {
         self.value(format_args!("{name} {ty} {a}, {amount}"))
     }
 
+    /// LLVM's take the amount modulo the width, and MIR has none of the width or more.
     pub fn funnel(
         &mut self,
         is_left: bool,
@@ -542,6 +543,12 @@ impl<'o> Code<'o> {
         [high, low]: [&str; 2],
         (amount, own): (&str, Scalar),
     ) -> String {
+        if self.tests(self.facts().values) {
+            // Before a cast could cut it off to one that fits. A negative one is a large one here.
+            let last = own.number(scalar.bits() - 1);
+            let fits = self.value(format_args!("icmp ule {} {amount}, {last}", own.text()));
+            self.test(&fits, own.lanes);
+        }
         let amount = self.resize(own, scalar, amount);
         let name = if is_left { "fshl" } else { "fshr" };
         self.intrinsic(name, scalar, &[high, low, &amount])

@@ -725,6 +725,7 @@ impl<'e, 't> Body<'e, 't> {
             Bulk::CopyNonoverlapping => code.line(format_args!(
                 "call void @llvm.memcpy.p0.p0.i64(ptr {first}, ptr {second}, i64 {size}, i1 false)"
             )),
+            // It isn't volatile, so LLVM drops it where nobody reads the bytes again. It doesn't wipe a secret.
             Bulk::Fill => code.line(format_args!(
                 "call void @llvm.memset.p0.i64(ptr {first}, i8 {second}, i64 {size}, i1 false)"
             )),

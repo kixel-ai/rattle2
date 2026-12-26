@@ -3,6 +3,7 @@
 //! It starts with the exports and goes on to what they use, with every generic argument filled in. The whole program is known,
 //! so a call through a `dyn` picks one of the functions that its tables can lead to.
 
+use crate::abi;
 use crate::body;
 use crate::code::{Code, Scalar, literal};
 use crate::debug::{Debug, quoted};
@@ -155,13 +156,15 @@ pub fn emit(types: Types, request: &Request, options: &Options) -> Result<Module
     })
 }
 
-/// What `runtime.c` has. Its own attributes are facts about that file. Those of the allocator are what LLVM knows of `malloc`,
-/// and what rustc says of Rust's: a block is new, and may be left out if nothing needs it.
+/// What `runtime.c` has. Its own attributes are facts about that file. Those of the allocator say that a block is new,
+/// and how large and how aligned it is. They leave out `allockind` and `alloc-family`, which `malloc` has: with those, LLVM takes an
+/// allocation that nothing needs as one that worked and drops it, so a size that no system has would be `Ok`, and not the error that
+/// `fallible_allocations` lets a program count on.
 const DECLARATIONS: &str = "
-declare noalias ptr @mir2llvm_allocate(i64, i64 allocalign) nounwind allockind(\"alloc,uninitialized,aligned\") allocsize(0) \"alloc-family\"=\"mir2llvm\"
-declare noalias ptr @mir2llvm_allocate_zeroed(i64, i64 allocalign) nounwind allockind(\"alloc,zeroed,aligned\") allocsize(0) \"alloc-family\"=\"mir2llvm\"
+declare noalias ptr @mir2llvm_allocate(i64, i64 allocalign) nounwind allocsize(0)
+declare noalias ptr @mir2llvm_allocate_zeroed(i64, i64 allocalign) nounwind allocsize(0)
 declare ptr @mir2llvm_reallocate(ptr, i64, i64, i64) nounwind
-declare void @mir2llvm_deallocate(ptr allocptr, i64, i64) nounwind allockind(\"free\") \"alloc-family\"=\"mir2llvm\"
+declare void @mir2llvm_deallocate(ptr, i64, i64) nounwind
 declare void @mir2llvm_abort() noreturn nounwind cold
 declare void @mir2llvm_holds(i1 zeroext) nounwind
 declare void @mir2llvm_wait(ptr, i32, i64, i1 zeroext) nounwind
@@ -477,8 +480,8 @@ impl<'t> Emitter<'t> {
         Ok(self.defined(&head, code))
     }
 
-    /// A type that C passes by value, and how a caller has to extend it.
-    fn by_value(&self, ty: Id) -> Option<(Scalar, &'static str)> {
+    /// A type that C passes by value, and how a caller has to extend it, with a space after that.
+    fn by_value(&self, ty: Id) -> Option<(Scalar, String)> {
         let is_plain = matches!(
             self.types.get(ty),
             Type::Bool
@@ -491,11 +494,9 @@ impl<'t> Emitter<'t> {
                 | Type::NonNull
         );
         let scalar = Scalar::of(self.types, ty).filter(|it| is_plain && it.bits() <= 64)?;
-        let extension = match self.types.get(ty) {
-            Type::Bool => "zeroext ",
-            Type::Int(it) if it.bits() < 32 && it.is_signed() => "signext ",
-            Type::Int(it) if it.bits() < 32 => "zeroext ",
-            _ => "",
+        let extension = match abi::extension(self.options.target, scalar.kind) {
+            "" => String::new(),
+            it => format!("{it} "),
         };
         Some((scalar, extension))
     }

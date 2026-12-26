@@ -45,6 +45,11 @@ static bool fits(const struct entry *it, size_t length) {
 	return it->start <= length && it->len <= length - it->start;
 }
 
+// C has no sum of a null pointer, not even with 0, and `bytes` may be null if there are none.
+static void *place(const uint8_t *bytes, uint32_t start) {
+	return bytes != NULL ? (void *)(bytes + start) : NULL;
+}
+
 static socklen_t write_address(const struct entry *it, bool is_v6, union address *to) {
 	if (is_v6) {
 		to->v6 = (struct sockaddr_in6){.sin6_family = AF_INET6, .sin6_port = htons(it->port)};
@@ -102,7 +107,7 @@ int32_t rattle2_udp_send(int32_t socket, bool is_v6, const struct entry *entries
 		if (!fits(it, length) || it->ecn > ECN) {
 			return -EINVAL;
 		}
-		pieces[i] = (struct iovec){(void *)(bytes + it->start), it->len};
+		pieces[i] = (struct iovec){place(bytes, it->start), it->len};
 		struct msghdr *message = &messages[i].msg_hdr;
 		*message = (struct msghdr){.msg_iov = &pieces[i], .msg_iovlen = 1};
 		if (it->port != 0) {
@@ -111,6 +116,8 @@ int32_t rattle2_udp_send(int32_t socket, bool is_v6, const struct entry *entries
 		}
 		// Linux takes an IPv4 packet's bits from IP_TOS, on an IPv6 socket too.
 		int ecn = (int)it->ecn;
+		// The kernel copies the padding after each value too.
+		memset(&controls[i], 0, sizeof(controls[i]));
 		bool is_v4 = !is_v6 || memcmp(it->address, mapped, 12) == 0;
 		size_t used = is_v4 ? put(&controls[i], 0, IPPROTO_IP, IP_TOS, &ecn, sizeof(ecn))
 				    : put(&controls[i], 0, IPPROTO_IPV6, IPV6_TCLASS, &ecn, sizeof(ecn));
@@ -139,7 +146,7 @@ int32_t rattle2_udp_receive(int32_t socket, struct entry *entries, size_t count,
 			return -EINVAL;
 		}
 		addresses[i] = (union address){0};
-		pieces[i] = (struct iovec){bytes + entries[i].start, entries[i].len};
+		pieces[i] = (struct iovec){place(bytes, entries[i].start), entries[i].len};
 		messages[i].msg_hdr = (struct msghdr){
 		    .msg_name = &addresses[i],
 		    .msg_namelen = sizeof(addresses[i]),

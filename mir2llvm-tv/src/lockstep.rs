@@ -5,14 +5,14 @@
 //! is a new unknown then, and so are the bytes of LLVM's `alloca` for it, after a check that both had one value on each way. That is the
 //! whole of the loop's invariant, and an induction over the times that a program gets there.
 
-use crate::llvm::{Instruction, Line, Operand as Llvm, Order as Ordering, Ty as Type_};
+use crate::llvm::{Instruction, Line, Operand as Llvm, Order as Ordering, Ty as Type_, Update};
 use crate::module::{Module, Purpose, Symbol, Table, Way};
 use crate::rope::{Piece, Rope};
 use crate::source::{Address, Witness};
 use crate::term::T;
 use crate::walk::{
-    Key, Live, Mark, Notes, Object, Obligation, Owner, Part, Private, Reg, State, Step, Stop,
-    Value, Walk, failed,
+    Here, Key, Live, Mark, Notes, Object, Owner, Part, Private, Reg, State, Step, Stop, Value,
+    Walk, failed,
 };
 use rattle_ir::syntax::*;
 use rattle_ir::types::{Environment, Id, Type};
@@ -38,18 +38,13 @@ struct Top {
     live: Vec<Live>,
 }
 
-/// One of the program's functions, and the way that LLVM's is checked against it.
-pub struct Checked {
-    pub obligations: Vec<Obligation>,
-}
-
 /// Checks a function of LLVM's against one of MIR's.
 pub fn check<'p>(
     m: &mut Module<'p>,
     code: &'p crate::llvm::Function,
     path: &str,
     arguments: &[Id],
-) -> Step<Checked> {
+) -> Step<()> {
     let program = m.types.program;
     let function = program.functions.get(path);
     let function = function.ok_or_else(|| format!("the function {path} isn't in the input"))?;
@@ -63,6 +58,11 @@ pub fn check<'p>(
             return Err(format!("the term t{index} has no value: {why}").into());
         }
     }
+    m.here = Here {
+        function: Some(path.into()),
+        numbers: rattle_ir::marks::numbers(body),
+        ..Here::default()
+    };
     // Each pass that learns finds more pairs that are sure, as the values of those that it knows are the same after they join.
     let mut notes = Notes::default();
     let mut is_learning = true;
@@ -85,9 +85,7 @@ pub fn check<'p>(
             return failed("MIR's function ends without a `return`");
         }
         if !is_learning {
-            return Ok(Checked {
-                obligations: walk.obligations,
-            });
+            return Ok(());
         }
         let guesses = walk.finds_pairs()?;
         notes = walk.notes;
@@ -148,13 +146,15 @@ impl<'m, 'p> Walk<'m, 'p> {
         notes: Notes,
     ) -> Step<Walk<'m, 'p>> {
         let result = m.types.resolve(result, &environment)?;
+        m.here.code = Some(code);
+        m.here.statement = None;
+        m.here.at = None;
         Ok(Walk {
             m,
             code,
             is_learning,
             registers: vec![None; code.registers],
             raw: HashSet::new(),
-            obligations: Vec::new(),
             interval: 0,
             notes,
             loops: Vec::new(),
@@ -316,15 +316,20 @@ impl<'m, 'p> Walk<'m, 'p> {
 
     /// Goes through a list. `None` if nothing gets to its end.
     pub fn statements(&mut self, state: State, statements: &'p [Statement]) -> Step<Option<State>> {
-        let mut state = state;
+        let mut state = Some(state);
+        let around = self.m.here.statement;
         for it in statements {
-            match self.statement(state, it) {
-                Ok(Some(next)) => state = next,
-                Ok(None) | Err(Stop::Dead) => return Ok(None),
-                Err(it) => return Err(it),
-            }
+            let Some(before) = state else { break };
+            self.m.here.statement = self.m.here.numbers.get(&std::ptr::from_ref(it)).copied();
+            self.m.here.at = Some(before.at);
+            state = match self.statement(before, it) {
+                Err(Stop::Dead) => None,
+                it => it?,
+            };
         }
-        Ok(Some(state))
+        // What comes next is of the statement around these.
+        self.m.here.statement = around;
+        Ok(state)
     }
 
     fn statement(&mut self, state: State, statement: &'p Statement) -> Step<Option<State>> {
@@ -478,19 +483,21 @@ impl<'m, 'p> Walk<'m, 'p> {
         label: &mut Option<String>,
         ways: &mut Vec<State>,
     ) -> Step<()> {
-        let mut state = state.clone();
+        let mut within = state.clone();
         for &fact in facts {
-            match self.given(&mut state, fact) {
+            match self.given(&mut within, fact) {
                 // Nothing goes there.
                 Err(Stop::Dead) => return Ok(()),
                 it => it?,
             }
         }
-        self.goes_to(&mut state, to)?;
-        if let Some(mut state) = self.statements(state, body)? {
+        self.goes_to(&mut within, to)?;
+        if let Some(mut state) = self.statements(within, body)? {
             self.jumps(&mut state, label)?;
             ways.push(state);
         }
+        // Back to the branch.
+        self.m.here.at = Some(state.at);
         Ok(())
     }
 
@@ -1021,16 +1028,18 @@ impl<'m, 'p> Walk<'m, 'p> {
 
     /// Whether the block only aborts.
     pub fn is_abort(&mut self, state: &State, label: &str) -> Step<()> {
-        let mut state = state.clone();
-        self.goes_to(&mut state, label)?;
-        let line = self.next(&mut state)?;
+        let mut within = state.clone();
+        self.goes_to(&mut within, label)?;
+        let line = self.next(&mut within)?;
         match &line.does {
             Instruction::Call {
                 callee: Llvm::Global(name, 0),
                 ..
-            } if name == "mir2llvm_abort" => Ok(()),
-            _ => self.differs(line, "an abort"),
+            } if name == "mir2llvm_abort" => {}
+            _ => return self.differs(line, "an abort"),
         }
+        self.m.here.at = Some(state.at);
+        Ok(())
     }
 
     // ---- Memory
@@ -1138,9 +1147,7 @@ impl<'m, 'p> Walk<'m, 'p> {
         }
         while !left.is_empty() {
             let line = self.next(state)?;
-            let write = self
-                .write(state, line)
-                .map_err(|it| self.placed(it, &line.text))?;
+            let write = self.write(state, line)?;
             let len = write.bytes.len();
             let offset = self.m.terms.sub(write.to, place.pointer);
             let offset = match self.m.terms.known(offset) {
@@ -1155,8 +1162,8 @@ impl<'m, 'p> Walk<'m, 'p> {
             let end = offset.checked_add(len).filter(|it| *it <= size);
             let Some(end) = end else {
                 return failed(format!(
-                    "LLVM writes {len} bytes at {} of a value of {size}, at `{}`",
-                    offset as i64, line.text
+                    "LLVM writes {len} bytes at {} of a value of {size}",
+                    offset as i64
                 ));
             };
             let own = bytes.part(&mut self.m.terms, offset, len)?;
@@ -1568,7 +1575,7 @@ impl<'m, 'p> Walk<'m, 'p> {
                     ),
                     (Instruction::Update(how, to, (ty, value), own), _) if *ty == register => {
                         let (name, it) = self.update(intrinsic, scalar.is_signed())?;
-                        if how != name {
+                        if *how != name {
                             return self.differs(line, "another atomic");
                         }
                         (
@@ -1624,24 +1631,24 @@ impl<'m, 'p> Walk<'m, 'p> {
         Ok(result.unwrap_or(unit))
     }
 
-    /// LLVM's name for an atomic that changes a number.
-    fn update(&self, intrinsic: &Intrinsic, is_signed: bool) -> Step<(&'static str, Order)> {
+    /// What LLVM does for an atomic that changes a number.
+    fn update(&self, intrinsic: &Intrinsic, is_signed: bool) -> Step<(Update, Order)> {
         let (op, order) = match intrinsic {
-            Intrinsic::Swap(it) => return Ok(("xchg", *it)),
+            Intrinsic::Swap(it) => return Ok((Update::Exchange, *it)),
             Intrinsic::Fetch(op, it) => (op, *it),
             _ => return failed("LLVM changes a number where MIR doesn't"),
         };
         let name = match (op, is_signed) {
-            (Binary::Add(Mode::Wrapping), _) => "add",
-            (Binary::Sub(Mode::Wrapping), _) => "sub",
-            (Binary::BitAnd, _) => "and",
-            (Binary::BitNand, _) => "nand",
-            (Binary::BitOr, _) => "or",
-            (Binary::BitXor, _) => "xor",
-            (Binary::Min, true) => "min",
-            (Binary::Max, true) => "max",
-            (Binary::Min, false) => "umin",
-            (Binary::Max, false) => "umax",
+            (Binary::Add(Mode::Wrapping), _) => Update::Add,
+            (Binary::Sub(Mode::Wrapping), _) => Update::Sub,
+            (Binary::BitAnd, _) => Update::And,
+            (Binary::BitNand, _) => Update::Nand,
+            (Binary::BitOr, _) => Update::Or,
+            (Binary::BitXor, _) => Update::Xor,
+            (Binary::Min, true) => Update::Min,
+            (Binary::Max, true) => Update::Max,
+            (Binary::Min, false) => Update::UMin,
+            (Binary::Max, false) => Update::UMax,
             _ => return Err(format!("no rule for an atomic `{op:?}`").into()),
         };
         Ok((name, order))

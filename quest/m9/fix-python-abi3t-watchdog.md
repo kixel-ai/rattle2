@@ -1,22 +1,24 @@
-# [S] Diagnose and fix free-threaded Python FFI watchdog exhaustion
+# [S] Find the stall of the free-threaded Python FFI suite
 
 ## Goal
 
-`snek-ffi-python` passes reliably under parallel `just ci` load on CPython 3.15t without weakening hang detection or concurrent import coverage, resolving [#437](https://github.com/kixel-ai/rattle2/issues/437).
+The cause of the timeout in [#437](https://github.com/kixel-ai/rattle2/issues/437) is known from a stalled run and fixed, without weaker hang detection or fewer concurrent imports.
 
 ## Plan
 
-- Instrument per-test elapsed timing in [`snek-ffi/python/test.py`](/snek-ffi/python/test.py) under CPython 3.15t (and check against [PR #427](https://github.com/kixel-ai/rattle2/pull/427) if landed) to separate genuine deadlocks/stalls in `test_imports` or earlier tests from slow thread-creation/contention consuming the single whole-suite 40-second watchdog.
-- Fix the root cause: if a lock/race stall exists in extension initialization or handle runtime under free-threaded CPython, fix it directly; if the single shared whole-suite watchdog starved later tests after long earlier suites, scope per-test hang watchdogs (keeping tight dead-man detection on concurrent barrier/import tests) and trim unnecessary serial work without reducing concurrency coverage.
-- **Verification:** run `just snek-ffi-python` and `nix develop --command quest gate just ci` on Linux x86-64 (under normal parallel gate execution, never artificial CPU loading) and verify CPython 3.11, 3.15, and 3.15t all finish well within budget with ASan.
+- Each test of [`snek-ffi/python/test.py`](/snek-ffi/python/test.py) has the 40 seconds to itself since [PR #468](https://github.com/kixel-ai/rattle2/pull/468), so a dump names the test that stalled. Slow tests alone are an unlikely cause: no run took over 5.4 s, on one CPU or beside other builds.
+- Start from the dump of the new stall. Take the native stacks of its threads too, as `faulthandler` has only Python's.
+- The extension in Rust and GCC's AddressSanitizer of that report are gone since [PR #427](https://github.com/kixel-ai/rattle2/pull/427). If the stall never returns, one of those is the likely cause, and the issue can close.
+- CPython 3.15.3 fixes a [deadlock between threads that make classes](https://github.com/python/cpython/issues/158195), which the pinned 3.15.2 has. The trace in #437 doesn't fit it: three threads were still at the barrier before the import, and the main thread was starting another. Rule it out first if a dump shows threads in `exec_module`.
+- Never load the CPU to reproduce it.
+
+## Waiting
+
+- kixel-ai/rattle2: a gate log in which `snek-ffi-python` prints `Timeout (0:00:40)!`, which reports go to [#437](https://github.com/kixel-ai/rattle2/issues/437) for
 
 ## Closes
 
 - [Free-threaded Python FFI suite exhausted its watchdog during thread startup](https://github.com/kixel-ai/rattle2/issues/437)
-
-## Related
-
-- [Write Python's extension in Rattle](https://github.com/kixel-ai/rattle2/pull/427) - migrates the Python extension tested by `snek-ffi/python/test.py`
 
 ## Hosts
 

@@ -415,14 +415,20 @@ fn the_passes_of_quest_toml_name_what_they_depend_on() {
         "tools",
     ];
     assert_eq!(read_all_manifests, expected);
-    // These use more of the flake than the dev shell, which is in every key.
+    // These use more of the flake than the dev shell, which is in every key, or `snek`, which has the flake in it.
     read_the_flake.sort_unstable();
     let expected = [
+        "clippy",
+        "crates",
+        "emit",
         "mir2llvm",
         "mir2llvm-tv",
+        "plans",
+        "plans-standing",
         "snek-ffi-c",
         "snek-ffi-libraries",
         "snek-ffi-python",
+        "tools",
     ];
     assert_eq!(read_the_flake, expected);
     // Each names those of `parity` that it runs, so a new one could be in neither.

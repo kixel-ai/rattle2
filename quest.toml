@@ -1,6 +1,6 @@
 # `just ci` runs the gate tier. A test's `paths` are the files it reads, so `quest test` skips a test no change reaches
 # and reuses its pass for the same files. A test without `paths` reads every file. The dev shell is in each key already, so only a
-# test that uses another output of the flake names `flake.*`.
+# test that uses another output of the flake, or `snek` with the flake that is bundled in it, names `flake.*`.
 # Cargo loads the manifest of every member of the workspace, whichever it builds, so each test that runs it has them all there.
 #
 # Our hosts share these passes, by repository, OS, architecture, dev shell and files. So a test whose result depends on
@@ -244,6 +244,21 @@ paths = [
   "snek-ffi/*/Cargo.toml",
   "snek.toml",
   "snek/**",
+  # What is bundled in `snek`.
+  "flake.*",
+  "rattle/corpus/join/**",
+  "rattle/ffi_runtime/**",
+  "rattle/history/**",
+  "rattle/interpret.sh",
+  "rattle/interpret/**",
+  "rattle/js_std/**",
+  "rattle/lines/**",
+  "rattle/mirtext/**",
+  "rattle/print.sh",
+  "rattle/record/**",
+  "rattle/steps.py",
+  "snek-python/**",
+  "snek-std/**",
 ]
 after = ["mir"]
 run = "cargo test -p parity --lib --bins --test ledger --test plan --test recorded --test scale --test schedule"
@@ -618,7 +633,11 @@ paths = [
   "stand-ins/**",
 ]
 after = ["mir"]
-run = "cargo test -p mir2js"
+# Each file of tests at once, and all tests of one in one process, as they share what they generate and a browser.
+run = """
+cargo test -p mir2js --no-run
+(cd mir2js/tests && printf -- '--test=%s\\n' *.rs) | sed 's/\\.rs$//;1i --lib' | xargs -P 0 -n 1 cargo test --no-fail-fast -p mir2js
+"""
 
 # The WebAssembly of `mir2wasmgc`, in Node, Bun and headless Chromium, against what Rattle's interpreter recorded and what `mir2rs`'s
 # Rust gives, and that it refuses the rest by name.
@@ -649,7 +668,11 @@ paths = [
   "rust-toolchain.toml",
 ]
 after = ["mir"]
-run = "cargo test -p mir2wasmgc"
+# Each file of tests at once, and all tests of one in one process, as they share what they generate and a browser.
+run = """
+cargo test -p mir2wasmgc --no-run
+(cd mir2wasmgc/tests && printf -- '--test=%s\\n' *.rs) | sed 's/\\.rs$//;1i --lib' | xargs -P 0 -n 1 cargo test --no-fail-fast -p mir2wasmgc
+"""
 
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
 [tests.native]

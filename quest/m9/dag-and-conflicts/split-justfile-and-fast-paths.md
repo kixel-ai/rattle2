@@ -45,4 +45,3 @@ Implementation:
 ## Related
 
 - [Break Cargo and snek-ffi lock convoys with prebuilt snek setup and per-task target dirs](/quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md) - complementary CI-level `emit`/`format` speedups
-- [Speed up mir2js and mir2wasmgc test harnesses and fix Chromium timeout](/quest/m9/ci-speedup/mir2js-and-wasmgc-harness.md) - complementary full-matrix JS/WasmGC harness parallelism

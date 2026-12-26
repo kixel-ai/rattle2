@@ -16,7 +16,7 @@ fn rust_agrees() {
     record::replay(CASES, "number_cases", original::number_cases);
 }
 
-/// 100,000 scripts of up to 64 steps. Miri has time for a few.
+/// 100,000 scripts of up to 64 steps in release and AddressSanitizer. Debug takes fewer, and Miri has time for a few.
 fn agree_on_random_scripts(seed: u64, ours: fn(&[u8]) -> u64, rusts: fn(&[u8]) -> u64) {
     let mut state = seed;
     let mut random = || {
@@ -25,7 +25,13 @@ fn agree_on_random_scripts(seed: u64, ours: fn(&[u8]) -> u64, rusts: fn(&[u8]) -
         state ^= state << 17;
         state
     };
-    let rounds = if cfg!(miri) { 20 } else { 100_000 };
+    let rounds = if cfg!(miri) {
+        20
+    } else if option_env!("SNEK_SMOKE").is_some() {
+        1000
+    } else {
+        100_000
+    };
     let mut answers = HashSet::new();
     for round in 0..rounds {
         let length = random() % 65;
@@ -39,11 +45,7 @@ fn agree_on_random_scripts(seed: u64, ours: fn(&[u8]) -> u64, rusts: fn(&[u8]) -
 
 #[test]
 fn deque_agrees_on_random_scripts() {
-    agree_on_random_scripts(
-        1,
-        fallible_collections::deque_cases,
-        original::deque_cases,
-    );
+    agree_on_random_scripts(1, fallible_collections::deque_cases, original::deque_cases);
 }
 
 #[test]

@@ -162,7 +162,10 @@ fn deque_script() {
                 }
             }
         }
-        assert_eq!((ours.len(), ours.is_empty()), (rusts.len(), rusts.is_empty()));
+        assert_eq!(
+            (ours.len(), ours.is_empty()),
+            (rusts.len(), rusts.is_empty())
+        );
     }
     // Half is taken out, and dropping the rest is up to the deque.
     for _ in 0..rusts.len() / 2 {
@@ -202,7 +205,10 @@ fn map_script() {
                 assert_eq!(is_there, !refused);
             }
         }
-        assert_eq!((ours.len(), ours.is_empty()), (rusts.len(), rusts.is_empty()));
+        assert_eq!(
+            (ours.len(), ours.is_empty()),
+            (rusts.len(), rusts.is_empty())
+        );
         // Miri takes milliseconds for a lookup.
         if cfg!(miri) && step % 8 != 7 {
             continue;
@@ -244,7 +250,9 @@ fn reserved_room_is_there() {
         REFUSE.set(Refuse::From(0));
         COUNTS.set(true);
         let all = items.into_iter().all(|it| deque.try_push_back(it).is_ok())
-            & copies.into_iter().all(|it| map.try_insert(it, Vec::new()).is_ok());
+            & copies
+                .into_iter()
+                .all(|it| map.try_insert(it, Vec::new()).is_ok());
         COUNTS.set(false);
         REFUSE.set(Refuse::Nothing);
         assert!(all, "{count} more");
@@ -262,7 +270,10 @@ fn too_many_is_an_error() {
         assert!(!deque.try_reserve(usize::MAX >> shift));
         assert!(!map.try_reserve(usize::MAX >> shift));
     }
-    assert_eq!((deque.front(), map.get(&[1])), (Some(&[1][..]), Some(&[2][..])));
+    assert_eq!(
+        (deque.front(), map.get(&[1])),
+        (Some(&[1][..]), Some(&[2][..]))
+    );
 }
 
 /// Entries that move back over the end of the table stay found, however many come and go. No removal takes memory.

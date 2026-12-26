@@ -22,10 +22,13 @@ type test::Tag128 {
     discriminants [5]
     tag u128
 }
-// mir2llvm-tv:             Err("test::Tag128 has a tag of 16 bytes")
-// rattle-ir (debug build): panic (attempt to shift left with overflow: 1u128 << 128)
-// rattle-ir (release):     silently assigns tag 0 instead of 5 (affects mir2rs, mir2llvm, mir2wasmgc)
 ```
+
+Expected results are listed outside the MIR so the fixture remains parseable.
+
+- `mir2llvm-tv`: `Err("test::Tag128 has a tag of 16 bytes")`
+- `rattle-ir` in a debug build: panic (`attempt to shift left with overflow: 1u128 << 128`)
+- `rattle-ir` in a release build: silently assigns tag `0` instead of `5` (affects `mir2rs`, `mir2llvm`, and `mir2wasmgc`)
 
 ### Implementation
 

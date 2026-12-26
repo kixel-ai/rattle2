@@ -35,10 +35,10 @@ Non-goals: introducing a flat linear-memory representation for GC structs or cha
    // mir2wasmgc:                      (9, 9)
    ```
 
-3. **`Intrinsic::Distance` drops GC array references, never refuses field-pointer cells, and scales dangling `WithAddr` byte addresses by element size:**
+3. **`Intrinsic::Distance` drops GC array references, never refuses field-pointer cells, and mishandles dangling `WithAddr` pointers:**
    - [`mir2wasmgc/src/body.rs`](/mir2wasmgc/src/body.rs) (lines 1935–1959) discards each pointer's GC array reference (`codes.into_iter().next_back()`) and returns `(idx_a - idx_b) * bytes` with neither an `I::RefEq` check nor an `alone` / `compared` refusal (compare `is_same` at [`mir2wasmgc/src/body.rs`](/mir2wasmgc/src/body.rs) lines 1647–1654 and [`mir2wasmgc/src/emit.rs`](/mir2wasmgc/src/emit.rs) lines 557–562).
    - Because `taken` struct fields are stored in separate 1-element GC arrays or struct cells ([`mir2wasmgc/src/memory.rs`](/mir2wasmgc/src/memory.rs), lines 446–455; [`mir2wasmgc/src/body.rs`](/mir2wasmgc/src/body.rs), lines 835–844), both `&p.a` and `&p.b` have index `0` in distinct GC arrays. Meanwhile `Intrinsic::WithAddr` ([`mir2wasmgc/src/body.rs`](/mir2wasmgc/src/body.rs), lines 1971–1993) stores raw byte alignment addresses in the `index` slot of `[null, address]`.
-   - [`mir2llvm/src/intrinsic.rs`](/mir2llvm/src/intrinsic.rs) (lines 129–132), [`mir2rs/src/body.rs`](/mir2rs/src/body.rs) (lines 1466–1469), and [`mir2llvm-tv/src/source.rs`](/mir2llvm-tv/src/source.rs) (lines 1304–1307) compute exact byte differences `(to.addr() - from.addr()) as isize`.
+   - [`mir2llvm/src/intrinsic.rs`](/mir2llvm/src/intrinsic.rs) (lines 129–132), [`mir2rs/src/body.rs`](/mir2rs/src/body.rs) (lines 1466–1469), and [`mir2llvm-tv/src/source.rs`](/mir2llvm-tv/src/source.rs) (lines 1304–1307) compute exact byte differences `(to.addr() - from.addr()) as isize`. WasmGC cannot recover that byte provenance from a null block, so differing null-block indices must trap instead of being scaled or returned as a guessed distance.
 
    ```rust
    struct Pair { a: u32, b: u32 }
@@ -50,19 +50,13 @@ Non-goals: introducing a flat linear-memory representation for GC structs or cha
    // mir2wasmgc:                                    0
    ```
 
-   And for dangling pointers `p = WithAddr(null, 8)` on `*const u32`: `Distance(WithAddr(null, 8), WithAddr(null, 4))` returns `4` in `mir2rs` / `mir2llvm` / `mir2llvm-tv`, while `mir2wasmgc` returns `(8 - 4) * 4 = 16`. Furthermore, `q = Offset(p, 4)` goes through `Body::go_on` ([`mir2wasmgc/src/body.rs`](/mir2wasmgc/src/body.rs), line 2089), which adds element count `1` to raw byte address `8` (`[null, 9]`), mixing byte addresses and element indices on dangling pointers.
+   For dangling pointers `p = WithAddr(null, 8)` and `q = WithAddr(null, 4)`, the current WasmGC representation cannot establish whether the indices are bytes or elements. `Distance(q, p)` must therefore trap instead of returning the bogus scaled result `(8 - 4) * 4 = 16`. `Body::go_on` likewise keeps its existing element-index behavior. This plan does not promise support for nonzero `Offset` from a dangling `WithAddr` pointer.
 
 ### Implementation
 
 - **Fix `Emitter::count_of` ([`mir2wasmgc/src/emit.rs`](/mir2wasmgc/src/emit.rs), lines 1385–1428):**
-  - Partition `bytes.terms` into exact-multiple terms (`times % own == 0`, keeping the fast `i32` multiply/add path) and remainder terms (`times % own != 0`).
-  - If there are no remainder terms, keep the static refusal when `bytes.more % own != 0`.
-  - If there are remainder terms, accumulate `sum(it * times)` in `i64` plus `bytes.more % own` (while adding `(bytes.more / own) as i32` to the exact part), hold the remainder byte sum in an `i64` local, emit a runtime divisibility check `if (rem_sum % own) != 0 { unreachable }` (so misaligned mid-element byte steps never silently truncate), and emit a single `I64DivS(rem_sum, own)` wrapped to `i32` and added to `all`. (If `count_of` needs to emit an `If` statement, pass `&mut Code` into `count_of`.)
-- **Keep dangling-pointer offsets in bytes throughout `Body::go_on` ([`mir2wasmgc/src/body.rs`](/mir2wasmgc/src/body.rs), lines 2070–2097):**
-  - For `Lead::Elements` with element byte size `own > 1`, hold `[block, index]` in locals and branch on `RefIsNull(block)`:
-    - When `block` is null (a dangling `WithAddr(null, addr)` pointer whose `index` stores a raw byte address), add the exact `i32` byte sum of `sum` directly to `index` (without dividing by `own` or requiring `sum % own == 0`), so `Offset(WithAddr(null, 8), 4)` yields `[null, 12]` rather than `[null, 9]`.
-    - When `block` is non-null, run `count_of` (with the divisibility check above) and add the element count to `index`.
-  - When `own == 1`, element indices and byte offsets coincide so no runtime branch is needed.
+  - Partition `bytes.terms` into exact-multiple terms (`times % own == 0`, keeping the fast `i32` multiply/add path) and remainder terms (`times % own != 0`). Fold every product as an exact quotient/remainder pair in a two-limb signed accumulator, or an equivalent widened representation, so no raw sum of `it * times` can overflow before divisibility is checked. The final remainder must be zero before the quotient is wrapped to the target index width. A checked `i64` accumulator alone is insufficient.
+  - Keep the static refusal for a non-divisible constant `bytes.more` on an element pointer. Do not add a null-block branch to `Body::go_on`: the representation does not establish byte units for dangling offsets, so a nonzero misaligned `Offset` remains refused rather than paying a runtime branch on every pointer step.
 - **Fix `Body::bulk` and `Body::copy` ([`mir2wasmgc/src/body.rs`](/mir2wasmgc/src/body.rs), lines 1026–1041 and 1112–1115):**
   - In `Body::bulk`, short-circuit constant-zero copies (`sum.terms.is_empty() && sum.more == 0`) directly without forcing `vars.count` or emitting a copy.
   - Compute `is_one` against `self.emitter.cell(var)`'s actual byte size (`bytes > 0 && sum.terms.is_empty() && sum.more == bytes as i64`) rather than `layout(sum.of).size`.
@@ -71,10 +65,10 @@ Non-goals: introducing a flat linear-memory representation for GC structs or cha
   - Insert the pointed-to `ShapeId` into `self.emitter.compared` (or an equivalent set checked against `alone` in `Emitter::finish`) so `Distance` on `alone` object-field pointers is refused statically like `is_same`.
   - For `Lead::Elements`, hold `[block_a, idx_a]` and `[block_b, idx_b]` in locals:
     - Trap with `To::Unreachable` when `!RefEq(block_a, block_b)` (catches distinct primitive struct-field arrays `&p.b` vs `&p.a` and unrelated allocations instead of silently returning `0` or bogus differences). Decided: ✅ runtime `RefEq` trap + static `alone` refusal (rejected: refusing all `Distance` where static same-allocation cannot be proven, which breaks valid `Vec`/`slice` pointer differences; rejected: carrying flat allocation metadata across GC structs, which conflicts with WasmGC's managed struct layout).
-    - Compute `diff = I64ExtendI32S(I32Sub(idx_a, idx_b))`. When `bytes > 1`, select `diff` if `RefIsNull(block_a)` (both pointers are null dangling pointers whose `idx` is kept in bytes by both `WithAddr` and `go_on`) and `I64Mul(diff, bytes)` otherwise.
+    - Compute `diff = I64ExtendI32S(I32Sub(idx_a, idx_b))`. If both blocks are null and the indices differ, trap before scaling because their units are unknown. Otherwise multiply `diff` by `bytes` for element arrays. This also prevents `Body::further` from silently mixing byte and element indices on dangling pointers.
 - **Tests:**
-  - Add differential parity tests in [`mir2wasmgc/tests/programs.rs`](/mir2wasmgc/tests/programs.rs) for multi-term `Offset`/`WithAddr`/`Bulk::Copy` sums (`a + b = 8`, `12 + 4 = 16`, `-4 + -4 = -8` on `*mut u64`), zero-byte `size_of::<()>()` copy on a `Lead::Object` struct, `Distance` on same-array slices, dangling `WithAddr(null, 8)` vs `WithAddr(null, 4)`, and the combined `p = WithAddr(null, 8); q = Offset(p, 4); Distance(q, p) == 4` case on `*const u32`.
-  - Add refusal/trap tests in [`mir2wasmgc/tests/refuse.rs`](/mir2wasmgc/tests/refuse.rs) and [`mir2wasmgc/tests/programs.rs`](/mir2wasmgc/tests/programs.rs) for partial `size_of::<u32>()` copy and oversized `size_of::<Quad>()` copy on `Lead::Object(Pair)`, misaligned runtime `Offset(p, 4)` on non-null `*mut u64`, and `Distance(&p.b, &p.a)` on struct fields and distinct allocations.
+  - Add differential parity tests in [`mir2wasmgc/tests/programs.rs`](/mir2wasmgc/tests/programs.rs) for multi-term `Offset`/`WithAddr`/`Bulk::Copy` sums (`a + b = 8`, `12 + 4 = 16`, `-4 + -4 = -8` on `*mut u64`), zero-byte `size_of::<()>()` copy on a `Lead::Object` struct, and `Distance` on same-array slices.
+  - Add refusal/trap tests in [`mir2wasmgc/tests/refuse.rs`](/mir2wasmgc/tests/refuse.rs) and [`mir2wasmgc/tests/programs.rs`](/mir2wasmgc/tests/programs.rs) for partial `size_of::<u32>()` copy and oversized `size_of::<Quad>()` copy on `Lead::Object(Pair)`, misaligned `Offset` from a non-null `*mut u64`, nonzero `Offset` from a dangling `WithAddr` pointer, differing null-block `Distance` indices, and `Distance(&p.b, &p.a)` on struct fields and distinct allocations.
 - **Proven vs tested:** Rattle proves 64-bit MIR; `mir2wasmgc`, `mir2rs`, and JS/Wasm engines are tested only. Run `just ci` on `linux` or `macos`.
 
 ## Related

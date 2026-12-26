@@ -13,6 +13,8 @@ Non-goals: adding `char` export support (currently excluded before description g
 - [`mir2wasmgc/src/describe.rs`](/mir2wasmgc/src/describe.rs) (lines 393–403) collapses `Surface::MaybeNan` into the same `Is::Single` / `Is::Double` tags as proven non-NaN `Surface::Float`. (Note that real crates already export `MaybeNan`: [`rattle/comb/src/main.rt`](/rattle/comb/src/main.rt) line 63 exports `MaybeNan<f32>`.)
 - [`mir2wasmgc/web.mjs`](/mir2wasmgc/web.mjs) (line 127) enforces `!Number.isNaN(value)` on every `"single"` and `"double"` argument, throwing `TypeError("invalid scalar")` when JS passes `NaN` to a `MaybeNan` export — even though [`mir2wasmgc/src/shape.rs`](/mir2wasmgc/src/shape.rs) (line 36), [`mir2wasmgc/src/body.rs`](/mir2wasmgc/src/body.rs) (line 1368), `mir2rs`, `mir2llvm`, and the interpreter explicitly allow `NaN` for `MaybeNan`.
 
+The guard remains correct for plain `Surface::Float` exports because Rattle requires every plain `f32`/`f64` result to carry a non-NaN proof ([`rattle/GUIDE.md`](/rattle/GUIDE.md) line 189). `MaybeNan` is the boundary type for values that may be NaN, so it receives separate descriptor tags instead of weakening the plain-float guard.
+
 Minimal Rattle reproducer:
 
 ```rust

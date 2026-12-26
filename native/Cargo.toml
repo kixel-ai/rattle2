@@ -12,9 +12,11 @@ doctest = false
 [dependencies]
 # rind for all of its cryptography, so without rustls's default provider.
 rcgen = { workspace = true }
+rind = { version = "0.5", default-features = false }
 rind-rcgen = { workspace = true }
 rind-rustls = { workspace = true }
 rustls = { workspace = true }
+
 [build-dependencies]
 cc = "1"
 

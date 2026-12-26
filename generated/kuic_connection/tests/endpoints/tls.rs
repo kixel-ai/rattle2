@@ -1,12 +1,12 @@
 //! Two connections with TLS 1.3 by `rustls` on `rind`, as `stand_ins::provider` takes it from any TLS.
 
-use std::sync::Arc;
+use rattle_native::tls::Identity;
 
 use kuic_connection::{Connection, Invalid, Lost, Open, VarInt, defaults};
 use stand_ins::provider;
 
 use crate::net::{Datagram, End, LATENCY, MILLI, SERVER_AT, START, Setup, start};
-use crate::session::{configs, session, source};
+use crate::session::{session, source};
 
 /// Both ends of a connection.
 fn ends(trusts: bool) -> [End; 2] {
@@ -14,16 +14,18 @@ fn ends(trusts: bool) -> [End; 2] {
 }
 
 fn try_ends(trusts: bool, max_paths: Option<u8>, multipath: bool) -> [Result<End, Invalid>; 2] {
-    let provider = Arc::new(rind_rustls::default_provider());
-    let (client, server) = configs(&provider, trusts);
+    let identity = if trusts {
+        Identity::new()
+    } else {
+        Identity::untrusted()
+    };
     let mut setup = Setup::new();
     setup.config = defaults();
     setup.config.max_paths = max_paths;
     [false, true].map(|is_server| {
         let (from, says) = start(START, is_server, &setup);
-        let peers = if is_server { Err(&server) } else { Ok(&client) };
-        let session = session(&provider, peers, says, multipath);
-        let random = source(&provider);
+        let session = session(&identity, is_server, &says, multipath);
+        let random = source();
         let tokens = provider::add_tokens(|_, _| None);
         let conn = Connection::new(from, &setup.config, session, random, tokens);
         conn.map(|it| End::new(it, is_server))

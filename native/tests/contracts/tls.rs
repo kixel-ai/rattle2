@@ -16,6 +16,8 @@ pub const TRIED: &[&str] = &[
     "native_crypto::foreign::flight",
     "native_crypto::foreign::is_done",
     "native_crypto::foreign::peer_params",
+    "native_crypto::foreign::take_keys",
+    "native_crypto::foreign::impl-Drop-for-Level::drop",
     "native_crypto::foreign::seal_key",
     "native_crypto::foreign::open_key",
     "native_crypto::foreign::hide_key",
@@ -79,7 +81,7 @@ fn pass(from: &mut Session, keys: &mut u8, to: &mut Session) -> bool {
     }
 }
 
-fn shake(identity: &Identity) -> (Session, Session) {
+fn shake(identity: &Identity) -> (rattle_native::tls::Level, rattle_native::tls::Level) {
     let (mut client, mut server) = (
         Session::client(identity, b"client"),
         Session::server(identity, b"server"),
@@ -96,7 +98,7 @@ fn shake(identity: &Identity) -> (Session, Session) {
         (client.peer_params(), server.peer_params()),
         (&b"server"[..], &b"client"[..])
     );
-    (client, server)
+    (client.take_keys(), server.take_keys())
 }
 
 /// Opens a copy of the payload, and notes what the contract is about.
@@ -177,6 +179,25 @@ fn contracts_hold() {
     }
 }
 
+#[test]
+fn a_confirmed_server_rejects_later_reads() {
+    let identity = Identity::new();
+    let (mut client, mut server) = (
+        Session::client(&identity, b"client"),
+        Session::server(&identity, b"server"),
+    );
+    let mut keys = (SAME_KEYS, SAME_KEYS);
+    for _ in 0..3 {
+        assert!(pass(&mut client, &mut keys.0, &mut server));
+        assert!(pass(&mut server, &mut keys.1, &mut client));
+    }
+    assert!(server.is_done());
+    assert!(server.confirm());
+    assert!(server.live());
+    assert_eq!(server.read_hs(DATA_KEYS, &[]), 0x10a);
+    assert!(!server.live());
+}
+
 /// What can't be sealed is wiped, and never sent in the clear.
 #[test]
 fn seal_refuses_bad_lengths() {
@@ -251,6 +272,7 @@ fn a_session_fails_for_good() {
         assert!(
             session.flight().is_empty() && session.peer_params().is_empty() && !session.is_done()
         );
+        let mut session = session.take_keys();
         assert_eq!(
             (session.seal_key().tag_len(), session.open_key().tag_len()),
             (0, 0)

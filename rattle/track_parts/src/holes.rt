@@ -10,7 +10,7 @@ pub const RUNS_MAX: usize = 64;
 /// How many changes it remembers.
 pub const CHANGES_MAX: usize = 16;
 
-/// Some keys that changed: they have no group for good, or got one after a later one had come.
+/// Some keys that changed: they have no group for good, are in the time of one that ended, or got one after a later one had come.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Change {
     pub from: u64,
@@ -103,6 +103,13 @@ impl Holes {
     #[total]
     pub fn came(&mut self, key: u64) {
         self.change(Change { from: key, to: key, came: true });
+    }
+
+    /// A group ended behind these keys, up to the last one, so none starts there. That is only a change and no run, as each group
+    /// may have such keys, and whoever has the group knows where it ends.
+    #[total]
+    pub fn close(&mut self, from: u64, to: u64) {
+        self.change(Change { from, to: to.max(from), came: false });
     }
 
     /// These keys, up to the last one, get no group any more. Too many runs of them become fewer, with what is between them.

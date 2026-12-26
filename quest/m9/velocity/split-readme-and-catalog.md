@@ -12,7 +12,7 @@ Decided 2026-12-25: ✅ per-crate `rattle/<crate>/README.md` plus `docs/*.md` fo
 
 - **Per-crate and topic split:**
   - Move each crate's section from root [`README.md`](/README.md) into `rattle/<crate>/README.md` so parallel PRs never collide on one god-file and crate docs travel cleanly with the folder during graduation ([`graduate`](/quest/m9/graduate/README.md)).
-  - Move cross-cutting architecture, translator, FFI, and development sections (`mir2rs`, `mir2js`, `mir2llvm`, `snek ffi`, testing, development workflow) into focused `docs/*.md` files.
+  - Move cross-cutting architecture, translator, FFI, and development sections (`mir2rs`, `mir2wasmgc`, `mir2llvm`, `snek ffi`, testing, development workflow) into focused `docs/*.md` files.
   - Keep root [`README.md`](/README.md) to the overview, quickstart, link index, and the generated "What is proven, and what is only tested" table.
 - **Generated and checked proven/tested table (host-independent):**
   - Define a lightweight marker block (e.g., `<!-- proven -->` ... `<!-- /proven -->` markdown table rows) inside each `rattle/<crate>/README.md` and relevant `docs/*.md` so `snek.toml` stays prose-free.

@@ -5,13 +5,13 @@ mod kit;
 
 use mir2llvm::library::check_axioms;
 use mir2llvm::{AXIOMS, Binding, Facts, Options, Request, Target};
-use rattle_ir::export::{ExportSchema, Module};
 use rattle_ir::interface::Interface;
-use rattle_ir::lines::{Lines, Written};
 use rattle_ir::parse::parse;
 use rattle_ir::pkg::Package;
 use rattle_ir::proof;
 use rattle_ir::types::Types;
+use rattle_lower::export::{ExportSchema, Module};
+use rattle_lower::lines::{Lines, Written};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -172,7 +172,7 @@ fn what_only_a_safe_surface_refuses() {
             interface: &interface,
         };
         let mut schema = ExportSchema::new(vec![module], Some(&binding), &[]);
-        let id = schema.add(&mut types, "t::f", &[], None).expect("t::f");
+        let id = schema.add(&mut types, "t::f", &[]).expect("t::f");
         let error = schema.check_safe(id).expect_err(message);
         assert!(error.contains(message), "{error}");
 

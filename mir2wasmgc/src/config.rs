@@ -10,9 +10,9 @@ use rattle_ir::pkg::Package;
 use rattle_ir::proof::{self, read};
 use rattle_ir::surface::Surface;
 use rattle_ir::syntax::Program;
-use rattle_ir::typed::instead;
-use rattle_ir::typed::written::{check, whole};
 use rattle_ir::types::{Result, Types};
+use rattle_ir::written::{check, whole};
+use rattle_typed::instead;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -29,8 +29,7 @@ struct Rs {
     exports: Vec<String>,
 }
 
-/// The exports of a crate that has no `[rs]`, as one that is only a test of `mir2js`. Those have names here that this crate gives
-/// them too.
+/// Exports of a web test crate without an `[rs]` section.
 #[derive(Debug, Default, Deserialize)]
 struct Js {
     #[serde(default)]

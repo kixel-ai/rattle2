@@ -165,8 +165,12 @@ impl Checked {
 
     /// Whether some value of the type has this trait, by a derive or by any other impl.
     pub fn has_impl(&self, ty: &Item, module: &str, name: &str) -> bool {
-        let (crate_name, module) = module.split_once("::").unwrap_or((module, ""));
-        self.has_any_impl(ty, ItemId::root(crate_name).child(module).child(name))
+        let mut parts = module.split("::");
+        let mut of = ItemId::root(parts.next().unwrap_or_default());
+        for part in parts {
+            of = of.child(part);
+        }
+        self.has_any_impl(ty, of.child(name))
     }
 
     /// Whether every value of the type has the marker, whatever its lifetimes are.

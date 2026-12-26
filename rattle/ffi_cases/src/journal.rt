@@ -28,7 +28,7 @@ pub unsafe fn new() -> Journal
     Journal { handle }
 }
 
-/// Drops the bytes, or lets a reader do that which still has them. If C holds them itself, they are never freed.
+/// Drops the bytes, or lets whoever still has them do that: a reader, or C's last hold.
 pub unsafe fn free(journal: Journal) -> u32
     requires { ⊤ }
 {
@@ -37,12 +37,14 @@ pub unsafe fn free(journal: Journal) -> u32
     ended(end)
 }
 
-pub(crate) fn ended<T: Drop>(end: Option<End<T>>) -> u32 {
+pub(crate) fn ended<T: Send + Sync + Drop + 'static>(end: Option<End<T>>) -> u32
+    requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+{
     match end {
         None => 0,
         Some(End::Gone(_value)) => 0,
         Some(End::Busy(handle, status)) => {
-            handle.leak();
+            ffi_free::free(handle);
             code(status)
         }
     }
@@ -251,14 +253,18 @@ pub unsafe fn reader_free(reader: Reader) -> u32
     match end {
         None => 0,
         Some(End::Gone(None)) => 0,
-        Some(End::Gone(Some(reading))) => {
-            let Reading { keep, next: _ } = reading;
-            let (end, _) = keep.end(unseen());
-            ended(end)
-        }
+        Some(End::Gone(Some(reading))) => reading_ended(reading),
         Some(End::Busy(handle, status)) => {
-            handle.leak();
+            ffi_free::free_with(handle, |reading| {
+                let _ = reading_ended(reading);
+            });
             code(status)
         }
     }
+}
+
+fn reading_ended(reading: Reading) -> u32 {
+    let Reading { keep, next: _ } = reading;
+    let (end, _) = keep.end(unseen());
+    ended(end)
 }

@@ -36,17 +36,6 @@ interpreted = [
   "moq_msf::values_cases",
 ]
 
-[js]
-# These make a float of its bits, but for `fits`, which nothing that the interpreter ran calls. The tests of `mir2js` make the calls
-# of `tracks_cases` and `values_cases` themselves.
-refused = [
-  "moq_msf::run_tracks",
-  "moq_msf::run_values",
-  "moq_msf::tracks::fits",
-  "moq_msf::tracks_cases",
-  "moq_msf::values_cases",
-]
-
 # What `snek rs bench` compares it with.
 [[rs.benches]]
 package = "parity/msf"

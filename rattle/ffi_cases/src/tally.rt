@@ -98,7 +98,7 @@ pub unsafe fn free(tally: Tally) -> u32
             0
         }
         Some(End::Busy(handle, status)) => {
-            handle.leak();
+            ffi_free::free_alone(handle);
             code(status)
         }
     }

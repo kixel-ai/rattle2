@@ -464,7 +464,7 @@ impl Sources<'_> {
                 "cases.py",
                 "LICENSE",
                 mir2llvm::AXIOMS,
-                rattle_ir::lines::LINES,
+                rattle_lower::lines::LINES,
             ]
             .contains(&part)
                 || [".md", ".c"].iter().any(|it| part.ends_with(it));

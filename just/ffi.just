@@ -24,10 +24,15 @@ ffi-test *languages:
 [group('ffi')]
 ffi-js:
     rattle/snek.sh upstream parity/auth
-    parity/npm.sh auth zod
+    parity/npm.sh auth zod pako
     mkdir -p .tmp/js
+    rattle/snek.sh upstream parity/net
+    quest gate cargo run -q --profile cache --manifest-path parity/net/Cargo.toml -- web >.tmp/js/traces.txt
+    cp rattle/qmux/mir/calls.txt .tmp/js/qmux.txt
     cargo run -q --release -p rattle2-moq --example vectors -- rattle/moq_wire/mir/cases.txt >.tmp/js/vectors.jsonl
-    quest gate node --disable-warning=ExperimentalWarning parity/js/compare.ts .tmp/js/vectors.jsonl .tmp/auth/moq/js
+    quest gate rattle/snek.sh js moq_wire moq_auth moq_route moq_mux_core slab moq_track qmux moq_json moq_msf --out .tmp/js/core
+    quest gate bun build --target=browser --format=esm parity/js/compare.ts --outfile=.tmp/js/compare.mjs
+    quest gate node ffi/browser.mjs --cores .tmp/js
 
 # Measure the TypeScript and Python of rattle2-moq: the size of the .wasm, calls and copies across the boundary, and times.
 [group('bench')]

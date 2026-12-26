@@ -18,6 +18,9 @@ use words::Work;
 /// many random ones of that kind. With `trace NAME`, gives what the real crates answer to each line of the input.
 pub fn run() {
     let words: Vec<_> = std::env::args().skip(1).collect();
+    if words == ["web"] {
+        return scripts::web();
+    }
     if run::again(
         &words,
         &[

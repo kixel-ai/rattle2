@@ -5,10 +5,10 @@ use crate::describe::{Describer, Description, Function};
 use crate::element::{Element, Elements};
 use crate::emit::{Emitter, Scheme};
 use crate::shell::{self, Parameter, Shell};
-use rattle_ir::export::{Crossing, ExportId, ExportSchema};
 use rattle_ir::interface::Interface;
 use rattle_ir::surface::Surface;
 use rattle_ir::types::{Result, Type, Types};
+use rattle_lower::export::{Crossing, ExportId, ExportSchema};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The exports of a package, in order.

@@ -16,6 +16,8 @@ members = [
   "priority",
   "rattle-ir",
   "rattle-ir/fixtures",
+  "rattle-lower",
+  "rattle-typed",
   "record",
   "record/marks",
   "slab",
@@ -55,6 +57,8 @@ mir2llvm = { path = "mir2llvm" }
 mir2rs = { path = "mir2rs" }
 rattle-fixtures = { path = "rattle-ir/fixtures" }
 rattle-ir = { path = "rattle-ir" }
+rattle-lower = { path = "rattle-lower" }
+rattle-typed = { path = "rattle-typed" }
 record = { path = "record" }
 serde = { version = "1", features = ["derive"] }
 sha1 = { version = "0.11", default-features = false }
@@ -94,6 +98,12 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.rattle-ir]
+opt-level = 3
+
+[profile.dev.package.rattle-lower]
+opt-level = 3
+
+[profile.dev.package.rattle-typed]
 opt-level = 3
 
 # Each `just check` and `just status` plans every crate with it.

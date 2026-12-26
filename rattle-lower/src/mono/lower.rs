@@ -7,13 +7,13 @@ use super::{
     MonoStatic, Purpose, Request, Scope, StaticId, ThreadLocalId, VTable, VTableId, kind_of,
     no_static, table,
 };
-use crate::arms::{self, Instance};
 use crate::export::ExportSchema;
-use crate::layout::Width;
-use crate::syntax::{
+use rattle_ir::arms::{self, Instance};
+use rattle_ir::layout::Width;
+use rattle_ir::syntax::{
     Callee, Constant, Function, Generic, Opened, Operand, Rvalue, Statement, Term, Vector,
 };
-use crate::types::{Environment, Held, Id, Result, Type, Types, lookup, pick};
+use rattle_ir::types::{Environment, Held, Id, Result, Type, Types, lookup, pick};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Lowers a program from its exports and the entries of the request on. `types` are those that the exports were made with, and know
@@ -248,7 +248,12 @@ impl<'p> Lowerer<'_, 'p> {
         self.queue.push_back(Item::ThreadLocal(id));
     }
 
-    fn memory(&mut self, path: &'p str, terms: &[Term], ty: crate::syntax::Ty) -> MonoStatic<'p> {
+    fn memory(
+        &mut self,
+        path: &'p str,
+        terms: &[Term],
+        ty: rattle_ir::syntax::Ty,
+    ) -> MonoStatic<'p> {
         let mut environment = Vec::new();
         self.types.add_terms(terms, &mut environment, 0);
         MonoStatic {

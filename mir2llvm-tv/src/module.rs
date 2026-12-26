@@ -15,9 +15,9 @@ use crate::walk::{
     failed,
 };
 use rattle_ir::arms;
-use rattle_ir::lines::Lines;
 use rattle_ir::syntax::{Constant, Opened, Ty};
 use rattle_ir::types::{Environment, HEAP, Id, Result, Type, Types, lookup, pick};
+use rattle_lower::lines::Lines;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 

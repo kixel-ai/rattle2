@@ -1,9 +1,9 @@
 //! The types of a program and their layouts, once nothing adds another.
 
 use super::MonoTypeId;
-use crate::layout::{Layout, Width};
-use crate::syntax::{Format, Int, Ty};
-use crate::types::{Environment, Id, Result, Type, Types, lookup};
+use rattle_ir::layout::{Layout, Width};
+use rattle_ir::syntax::{Format, Int, Ty};
+use rattle_ir::types::{Environment, Id, Result, Type, Types, lookup};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -135,13 +135,13 @@ impl TypeTable {
 
     fn name_of(&self, ty: &Type) -> String {
         let mut text = String::new();
-        crate::types::write_name(&self.types, ty, &mut text);
+        rattle_ir::types::write_name(&self.types, ty, &mut text);
         text
     }
 
     pub fn names(&self, arguments: &[MonoTypeId]) -> String {
         let mut text = String::new();
-        crate::types::write_names(&self.types, arguments, &mut text);
+        rattle_ir::types::write_names(&self.types, arguments, &mut text);
         text
     }
 

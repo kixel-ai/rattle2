@@ -3,7 +3,7 @@
 //! Only tests check this. It refuses what it has no rule for, and names it.
 //!
 //! - [`form`] says which JavaScript variables hold a value, and which slots of a block of memory.
-//! - [`rattle_ir::typed`] finds what each pointer leads to, for all targets whose memory has types.
+//! - [`rattle_typed`] finds what each pointer leads to, for all targets whose memory has types.
 //! - [`bounds`] finds which wide integers are always plain numbers, from what [`range`] says of each operator.
 //! - [`body`] writes a function, [`ops`] an operator, and [`emit`] all that the exports need.
 //! - [`config`] reads what a crate exports, [`module`] finds each of those, and [`describe`] says what they take and give.

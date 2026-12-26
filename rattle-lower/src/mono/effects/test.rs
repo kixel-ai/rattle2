@@ -51,6 +51,21 @@ fn arithmetic() {
     assert_eq!(effects(CALL, &other("c::g", "_1 = _0")), NONE);
 }
 
+/// It is one instruction of FMA, for which a backend may have a second copy, as for a vector.
+#[test]
+fn a_mul_add_is_as_a_vector() {
+    let fused = "_1 = mul_add.any_nan f64 _1, _1, _1";
+    let more = "fn c::g(_0: u32) -> u32 { let _1: f64 FUSED return _0 }".replace("FUSED", fused);
+    assert_eq!(
+        effects_at(
+            "c::g",
+            &format!("{}{more}", other("c::f", "_1 = call c::g(_0)"))
+        ),
+        EffectFlags::USES_SIMD
+    );
+    assert_eq!(effects(CALL, &more), EffectFlags::USES_SIMD);
+}
+
 #[test]
 fn a_loop() {
     assert_eq!(effects("block { loop { exit 1 } }", ""), LOOPS);

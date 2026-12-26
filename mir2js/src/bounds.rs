@@ -21,10 +21,11 @@
 use crate::emit::Emitter;
 use crate::form::{Form, Leaf, Part};
 use crate::range::{self, Range, SAFE};
-use rattle_ir::mono::{ConstantTarget, FuncKind, MonoFuncId, Scope};
+use rattle_ir::syntax::in_vector;
 use rattle_ir::syntax::*;
-use rattle_ir::typed::flow::{Flow, in_vector};
 use rattle_ir::types::{Id, Result, Type, lookup};
+use rattle_lower::mono::{ConstantTarget, FuncKind, MonoFuncId, Scope};
+use rattle_typed::flow::Flow;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::Rc;
 

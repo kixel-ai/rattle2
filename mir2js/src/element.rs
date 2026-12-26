@@ -3,14 +3,14 @@
 use crate::config::OfVec;
 use crate::emit::array_type;
 use crate::form::Leaf;
-use rattle_ir::export::{
-    ExportSchema, ExportedField, ExportedType, ExportedTypeId, Structure, differs,
-};
 use rattle_ir::interface::Interface;
 use rattle_ir::surface::{STRING, Surface};
 use rattle_ir::syntax::Format;
-use rattle_ir::typed::written::id_of;
 use rattle_ir::types::{Id, Result, Type, Types};
+use rattle_ir::written::id_of;
+use rattle_lower::export::{
+    ExportSchema, ExportedField, ExportedType, ExportedTypeId, Structure, differs,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// The witnesses that a generic function gets for its `T: Copy`, after `T`.

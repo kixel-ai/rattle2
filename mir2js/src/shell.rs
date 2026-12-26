@@ -4,10 +4,10 @@
 use crate::bounds::Known;
 use crate::element::{is_held, variants};
 use crate::emit::Emitter;
-use rattle_ir::export::{ExportedTypeId, Structure, differs};
 use rattle_ir::surface::Surface;
-use rattle_ir::typed::vars::{Target, Var};
 use rattle_ir::types::{Id, Result};
+use rattle_lower::export::{ExportedTypeId, Structure, differs};
+use rattle_typed::vars::{Target, Var};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fmt::Write;

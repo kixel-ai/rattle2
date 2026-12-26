@@ -3,7 +3,8 @@
 //! that start with `//` are comments, and `only` then names functions of any of it.
 
 use mir2wasmgc::{Options, Source, describe, generate, translate};
-use rattle_ir::{parse, proof, typed::instead};
+use rattle_ir::{parse, proof};
+use rattle_typed::instead;
 use std::path::Path;
 
 fn main() -> Result<(), String> {

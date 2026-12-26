@@ -4,7 +4,6 @@
 //! - [`vars`] finds what each pointer leads to.
 //! - [`facts`] knows how a number of bytes came about.
 //! - [`instead`] has MIR in place of what mixes types in one block of memory.
-//! - [`written`] finds the types that signatures name.
 //! - [`fold`] finds the functions that do the same.
 
 pub mod facts;
@@ -12,4 +11,3 @@ pub mod flow;
 pub mod fold;
 pub mod instead;
 pub mod vars;
-pub mod written;

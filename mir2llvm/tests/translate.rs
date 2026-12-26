@@ -1488,9 +1488,9 @@ fn the_ways_of_a_dyn_share_no_register() {
     }
 }
 
-/// A library has `wide.c` only for what LLVM can call of it.
+/// A library has `mir2llvm_wide` only for what LLVM can call of it.
 #[test]
-fn only_some_of_128_bits_calls_c() {
+fn only_some_of_128_bits_calls_wide() {
     let needs = |ty: &str, statement: &str| {
         let mir = format!(
             "fn t::f(_0: non_null) -> u32 {{ let _1: {ty} let _2: f64 let _3: u64

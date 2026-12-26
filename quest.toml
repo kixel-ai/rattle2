@@ -525,6 +525,8 @@ paths = [
   "rattle/moq_wire/snek.toml",
   "rattle/spike/mir/**",
   "rattle/spike/snek.toml",
+  "rattle/mir2llvm_wide/mir/**",
+  "rattle/mir2llvm_wide/snek.toml",
   "rattle/varint/mir/**",
   "rattle/varint/snek.toml",
   "rattle/wire_simd/mir/**",

@@ -2,6 +2,7 @@ from Prim.Native.Nat use log2, suc
 from RattleLanguage.Target use Target
 from RattleGenerated.Prelude use ThisTarget
 from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Numbers.Integers.Signed use signed
 from Rattle.core.specs.Numbers.Bits use LeadingZeros
 from Rattle.mir2llvm_wide.crate.contracts {𝓁} use bit-ensures-as-written
 from Rattle.mir2llvm_wide.crate.needs {𝓁} use split-cast-result-goal, split-cast-result-2-goal,
@@ -24,13 +25,18 @@ from Rattle.mir2llvm_wide.crate.needs {𝓁} use split-cast-result-goal, split-c
     power64-overflow_sub-shifted-goal, power32-overflow_sub-shifted-goal,
     __floatuntidf-start-top-requires-goal, __floatuntidf-power64-requires-goal,
     __floatuntisf-start-top-requires-goal, __floatuntisf-power32-requires-goal,
-    __floatuntisf-cast-result-goal,
+    __floatuntisf-cast-result-goal,    __udivti3-returns-goal, __umodti3-returns-goal, magnitude-returns-goal, __divti3-returns-goal, __modti3-returns-goal,
+    interpreter_cases-in_bounds-_bytes-goal, interpreter_cases-cast-unsigned-goal, interpreter_cases-overflow_add-unsigned-goal,
+    interpreter_cases-cast-by-goal, interpreter_cases-overflow_add-by-goal, interpreter_cases-cast-signed-goal,
+    interpreter_cases-overflow_add-signed-goal, interpreter_cases-overflow_neg-signed-goal, interpreter_cases-cast-signed_by-goal,
+    interpreter_cases-overflow_rem-signed_by-goal, interpreter_cases-overflow_add-signed_by-goal, interpreter_cases-overflow_mul-failures-goal,
+    interpreter_cases-overflow_add-failures-goal, interpreter_cases-overflow_mul-failures-2-goal, interpreter_cases-overflow_add-failures-2-goal,
 from RattleGenerated.Prelude use bit_and, bit_or, cond, eqb, false, ℕ, inl, inr, ◌-◌, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.mir2llvm_wide.specs use loop, wide
+from Rattle.mir2llvm_wide.specs use loop, wide, magnitude, signed_quotient, signed_remainder
 from native.Bits use test_bit, bit_and-le_right, bit_and-two-pow, bit_or-div-two-pow, bit_or-mod-two-pow, bit_or-lt-two-pow, bit_or-eq-add, mul-two-pow-bit_or, bit_and-two-pow-sub-one, test_bit_def, two-pow-le-two-pow, two-pow-pos, lt-log2_self
 from native.Nat use add-mul-div_left, div-add-mod, div-div-eq-div-mul, div-lt_iff_lt-mul,
     div-eq_of_lt, mod-eq_of_lt, mod-lt, mul-add-mod_self_right, mul-le-mul_right, mul-add-div_right,
-    mul-add, add-mul, mul_assoc, mul_comm, pow-add, pow-succ'
+    mul-add, add-mul, mul_assoc, mul_comm, pow-add, pow-succ', lt-div-mul-add
 from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
 
@@ -389,3 +395,47 @@ divrem-returns-then-hi-eq0 known = grind_qf
 pub divrem-less-2-requires : divrem-less-2-requires-goal
 divrem-less-2-requires known = grind_qf
 
+
+
+pub __udivti3-returns : __udivti3-returns-goal
+__udivti3-returns known = grind (known.divrem.ensures.value, div-add-mod, lt-div-mul-add)
+pub __umodti3-returns : __umodti3-returns-goal
+__umodti3-returns known = grind (known.divrem.ensures.value, div-add-mod, lt-div-mul-add)
+pub magnitude-returns : magnitude-returns-goal
+magnitude-returns known = grind_qf
+pub __divti3-returns : __divti3-returns-goal
+unfolding signed_quotient
+__divti3-returns known = grind (signed, known.divrem-quotient.ensures.value, div-add-mod, lt-div-mul-add)
+pub __modti3-returns : __modti3-returns-goal
+unfolding signed_remainder
+__modti3-returns known = grind (signed, known.divrem-rest.ensures.value, div-add-mod, lt-div-mul-add)
+pub interpreter_cases-in_bounds-_bytes : interpreter_cases-in_bounds-_bytes-goal
+interpreter_cases-in_bounds-_bytes known = grind_qf
+pub interpreter_cases-cast-unsigned : interpreter_cases-cast-unsigned-goal
+interpreter_cases-cast-unsigned known = grind_qf
+pub interpreter_cases-overflow_add-unsigned : interpreter_cases-overflow_add-unsigned-goal
+interpreter_cases-overflow_add-unsigned known = grind_qf
+pub interpreter_cases-cast-by : interpreter_cases-cast-by-goal
+interpreter_cases-cast-by known = grind_qf
+pub interpreter_cases-overflow_add-by : interpreter_cases-overflow_add-by-goal
+interpreter_cases-overflow_add-by known = grind_qf
+pub interpreter_cases-cast-signed : interpreter_cases-cast-signed-goal
+interpreter_cases-cast-signed known = grind_qf
+pub interpreter_cases-overflow_add-signed : interpreter_cases-overflow_add-signed-goal
+interpreter_cases-overflow_add-signed known = grind_qf
+pub interpreter_cases-overflow_neg-signed : interpreter_cases-overflow_neg-signed-goal
+interpreter_cases-overflow_neg-signed known = grind_qf
+pub interpreter_cases-cast-signed_by : interpreter_cases-cast-signed_by-goal
+interpreter_cases-cast-signed_by known = grind_qf
+pub interpreter_cases-overflow_rem-signed_by : interpreter_cases-overflow_rem-signed_by-goal
+interpreter_cases-overflow_rem-signed_by known = grind_qf
+pub interpreter_cases-overflow_add-signed_by : interpreter_cases-overflow_add-signed_by-goal
+interpreter_cases-overflow_add-signed_by known = grind_qf
+pub interpreter_cases-overflow_mul-failures : interpreter_cases-overflow_mul-failures-goal
+interpreter_cases-overflow_mul-failures known = grind_qf
+pub interpreter_cases-overflow_add-failures : interpreter_cases-overflow_add-failures-goal
+interpreter_cases-overflow_add-failures known = grind_qf
+pub interpreter_cases-overflow_mul-failures-2 : interpreter_cases-overflow_mul-failures-2-goal
+interpreter_cases-overflow_mul-failures-2 known = grind_qf
+pub interpreter_cases-overflow_add-failures-2 : interpreter_cases-overflow_add-failures-2-goal
+interpreter_cases-overflow_add-failures-2 known = grind_qf

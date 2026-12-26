@@ -271,6 +271,12 @@ pub fn wide(options: &Options) -> Result<Module, String> {
     // Rattle's C ABI uses pointer returns for values wider than 64 bits. LLVM's
     // builtins use the native i128 calling convention, so expose thin wrappers
     // with that exact ABI and keep the generated C-ABI wrappers out of the way.
+    let windows_x64 = options.target == Target::WindowsX64;
+    let wrapper_linkage = if options.target.is_windows() {
+        "hidden"
+    } else {
+        "linkonce_odr hidden"
+    };
     let wide = [
         ("__udivti3", "i128", "i128, i128"),
         ("__umodti3", "i128", "i128, i128"),
@@ -309,24 +315,56 @@ pub fn wide(options: &Options) -> Result<Module, String> {
         module.text = module
             .text
             .replace(&format!("@{name}("), &format!("@mir2llvm_wide_abi_{name}("));
-        let args = if arguments.contains(",") {
-            "i128 %a0, i128 %a1"
+        let (args, passed, unpack, result) = if windows_x64 {
+            let args = if arguments.contains(",") {
+                "ptr %a0, ptr %a1"
+            } else {
+                "ptr %a0"
+            };
+            let passed = if arguments.contains(",") {
+                "i128 %v0, i128 %v1"
+            } else {
+                "i128 %v0"
+            };
+            let unpack = if arguments.contains(",") {
+                "  %v0 = load i128, ptr %a0\n  %v1 = load i128, ptr %a1\n"
+            } else {
+                "  %v0 = load i128, ptr %a0\n"
+            };
+            let result = if result == "i128" {
+                "<2 x i64>"
+            } else {
+                result
+            };
+            (args, passed, unpack, result)
         } else {
-            "i128 %a0"
+            let args = if arguments.contains(",") {
+                "i128 %a0, i128 %a1"
+            } else {
+                "i128 %a0"
+            };
+            let passed = if arguments.contains(",") {
+                "i128 %a0, i128 %a1"
+            } else {
+                "i128 %a0"
+            };
+            (args, passed, "", result)
         };
-        let passed = if arguments.contains(",") {
-            "i128 %a0, i128 %a1"
+        let call_result = if windows_x64 && result == "<2 x i64>" {
+            format!(
+                "  %wide = call fastcc i128 {callee}({passed})\n  %result = bitcast i128 %wide to <2 x i64>\n"
+            )
         } else {
-            "i128 %a0"
+            format!("  %result = call fastcc {result} {callee}({passed})\n")
         };
         module.text.push_str(&format!(
-            "\ndefine hidden {result} @{name}({args}) {{ %result = call fastcc {result} {callee}({passed})\n  ret {result} %result\n}}\n"
+            "\ndefine {wrapper_linkage} {result} @{name}({args}) {{\n{unpack}{call_result}  ret {result} %result\n}}\n"
         ));
     }
     for (name, result) in [("roundeven", "double"), ("roundevenf", "float")] {
         module.text = module.text.replace(
             &format!("define {result} @{name}("),
-            &format!("define hidden {result} @{name}("),
+            &format!("define {wrapper_linkage} {result} @{name}("),
         );
     }
     module.text.push_str(

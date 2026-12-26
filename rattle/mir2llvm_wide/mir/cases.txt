@@ -1,1 +1,4 @@
 interpreter_cases  0
+interpreter_cases 01 0
+interpreter_cases 7f 0
+interpreter_cases ff 0

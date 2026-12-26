@@ -107,26 +107,34 @@ fn divrem(of: u128, by: u128) -> (u128, u128)
     (join(quotient), join(rest))
 }
 
-pub fn __udivti3(of: u128, by: u128) -> u128 {
+pub fn __udivti3(of: u128, by: u128) -> u128
+    ensures { 0 < by → result ≡ of / by }
+{
     divrem(of, by).0
 }
 
-pub fn __umodti3(of: u128, by: u128) -> u128 {
+pub fn __umodti3(of: u128, by: u128) -> u128
+    ensures { 0 < by → result ≡ of % by }
+{
     divrem(of, by).1
 }
 
-fn magnitude(value: i128) -> u128 {
+fn magnitude(value: i128) -> u128
+    ensures { result ≡ specs.magnitude value }
+{
     let bits = value.cast_unsigned();
     if value < 0 { (!bits).wrapping_add(1) } else { bits }
 }
 
 pub fn __divti3(of: i128, by: i128) -> i128
+    ensures { by ≢ pos 0 → result ≡ specs.signed_quotient of by }
 {
     let quotient = divrem(magnitude(of), magnitude(by)).0;
     if (of < 0) != (by < 0) { quotient.wrapping_neg().cast_signed() } else { quotient.cast_signed() }
 }
 
 pub fn __modti3(of: i128, by: i128) -> i128
+    ensures { by ≢ pos 0 → result ≡ specs.signed_remainder of by }
 {
     let rest = divrem(magnitude(of), magnitude(by)).1;
     if of < 0 { rest.wrapping_neg().cast_signed() } else { rest.cast_signed() }
@@ -225,19 +233,28 @@ pub fn roundevenf(value: f32) -> f32 {
 }
 
 /// A deterministic interpreter run that exercises every helper exported to LLVM.
-pub fn interpreter_cases(_bytes: &[u8]) -> u64 {
-    let unsigned = 12345u128;
-    let signed = -(12345i128);
-    let unsigned_called = __udivti3(unsigned, 97) == __umodti3(unsigned, 97);
-    let signed_called = __divti3(signed, 97) == __modti3(signed, 97);
-    let double_called = __floatuntidf(unsigned).to_bits() == __floattidf(signed).to_bits();
-    let float_called = __floatuntisf(unsigned).to_bits() == __floattisf(signed).to_bits();
-    let rounds_called = roundeven(3.5).to_bits() == 0 && roundevenf(-2.5).to_bits() == 0;
-    (unsigned_called as u64)
-        ^ (signed_called as u64)
-        ^ (double_called as u64)
-        ^ (float_called as u64)
-        ^ (rounds_called as u64)
+pub fn interpreter_cases(_bytes: &[u8]) -> u64
+    requires { 0 < length _bytes.now }
+{
+    let seed = if _bytes.len() == 0 { 0 } else { _bytes[0] };
+    let unsigned = 12345u128 + seed as u128;
+    let by = 97u128 + (seed as u128 % 31);
+    let signed = -(12345i128 + seed as i128);
+    let signed_by = 97i128 + (seed as i128 % 31);
+    let quotient = __udivti3(unsigned, by);
+    let rest = __umodti3(unsigned, by);
+    let signed_quotient = __divti3(signed, signed_by);
+    let signed_rest = __modti3(signed, signed_by);
+    let mut failures = 0u64;
+    failures |= (quotient * by + rest != unsigned) as u64;
+    failures |= (rest >= by) as u64;
+    failures |= (signed_quotient * signed_by + signed_rest != signed) as u64;
+    failures |= ((signed_rest < 0) != (signed < 0)) as u64;
+    failures |= ((-__floatuntidf(unsigned)).to_bits() != __floattidf(signed).to_bits()) as u64;
+    failures |= ((-__floatuntisf(unsigned)).to_bits() != __floattisf(signed).to_bits()) as u64;
+    failures |= (roundeven(3.5) != 4.0) as u64;
+    failures |= (roundevenf(-2.5) != -2.0) as u64;
+    failures
 }
 
 fn main() {}

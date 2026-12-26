@@ -84,7 +84,8 @@ pub fn write_retired(ids: &[Named<'_>], pending: &mut Retransmits, sent: &mut Th
 /// Makes the tokens that validate an address in a later connection.
 pub trait Tokens {
     /// One for this address, or `None` if there is no key for it, as for a client.
-    fn issue(&mut self, remote: SocketAddr) -> Option<Vec<u8>>;
+    /// A provider with pre-sealed tokens uses the same index on every attempt.
+    fn issue(&mut self, remote: SocketAddr, index: usize) -> Option<Vec<u8>>;
 }
 
 /// A longer token fits no packet.
@@ -105,21 +106,21 @@ pub fn is_reached(address: SocketAddr, remote: SocketAddr, others: Option<&Other
 pub fn write_tokens<T: Tokens>(tokens: &mut T, remote: SocketAddr, others: Option<&Others<'_>>, pending: &mut Retransmits, sent: &mut ThinRetransmits, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
     ensures { specs.Stays end out.old out.new }
 {
-    'tokens: while let Some(address) = pending.new_tokens.pop() {
+    'tokens: while let Some((address, index)) = pending.new_tokens.pop() {
         if !is_reached(address, remote, others) {
             continue;
         }
-        let Some(token) = tokens.issue(address) else { break };
+        let Some(token) = tokens.issue(address, index) else { break };
         if token.len() >= LONGEST {
             break;
         }
         let frame = NewToken { token: &token };
         if end.saturating_sub(out.len()) <= frame.size() {
-            pending.new_tokens.push(address);
+            pending.new_tokens.push((address, index));
             break;
         }
         frame.write(out);
-        sent.get_or_create().new_tokens.push(address);
+        sent.get_or_create().new_tokens.push((address, index));
         stats.new_token = stats.new_token.saturating_add(1);
     }
 }

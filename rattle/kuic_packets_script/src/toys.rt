@@ -234,7 +234,7 @@ impl Random for Draw {
 pub struct Tickets(pub u8);
 
 impl Tokens for Tickets {
-    fn issue(&mut self, remote: SocketAddr) -> Option<Vec<u8>> {
+    fn issue(&mut self, remote: SocketAddr, _index: usize) -> Option<Vec<u8>> {
         self.0 = self.0.checked_sub(1)?;
         Some([self.0; 60].to_vec())
     }

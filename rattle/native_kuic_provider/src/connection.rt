@@ -18,7 +18,6 @@ use kuic_params::TransportParameters;
 use kuic_tokens::{Issued, Payload};
 use kuic_varint::varint::VarInt;
 use native_crypto::{HidingKey, Identity, Keys, OpeningKey, SealingKey, foreign};
-use std::collections::VecDeque;
 use std::net::{IpAddr, SocketAddr};
 use std::slot::{self, Slot};
 
@@ -149,17 +148,13 @@ impl Random for Entropy {
 #[derive(Drop)]
 struct Tickets {
     ip: IpAddr,
-    sealed: VecDeque<Vec<u8>>,
+    sealed: Vec<Vec<u8>>,
 }
 
 impl Tokens for Tickets {
-    fn issue(&mut self, remote: SocketAddr) -> Option<Vec<u8>> {
+    fn issue(&mut self, remote: SocketAddr, index: usize) -> Option<Vec<u8>> {
         if self.ip != remote.ip() { return None; }
-        // The core asks again if the frame did not fit or its packet was
-        // lost. Cycle the sealed bytes. Redemption still checks each nonce.
-        let token = self.sealed.pop_front()?;
-        self.sealed.push_back(token.clone());
-        Some(token)
+        self.sealed.get(index).cloned()
     }
 }
 
@@ -174,9 +169,9 @@ impl Connection {
         let start = begun.start;
         let params = parameters(config, &begun.says).ok()?;
         let ip = kuic_connection::edge::remote_ip(start.remote);
-        let mut sealed = VecDeque::new();
+        let mut sealed = Vec::new();
         'tokens: for _ in 0..start.tokens {
-            sealed.push_back(keeper.seal_token(Payload::Validation { ip, issued: Issued::at(Wall::from_nanos(wall)) })?);
+            sealed.push(keeper.seal_token(Payload::Validation { ip, issued: Issued::at(Wall::from_nanos(wall)) })?);
         }
         let session = Session::new(identity, start.is_server, &params)?;
         let side = if start.is_server { Side::Server } else { Side::Client };

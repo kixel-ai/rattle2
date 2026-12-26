@@ -105,7 +105,7 @@ fn stir(end: &mut End, draw: &mut Draw, read: &mut [Vec<u64>; 3], streams: &mut 
                     pending.new_cids.push(IssuedCid { path: PathId(0), sequence, id: ConnectionId::new(&[3; 8]), reset_token: ResetToken([4; 16]) });
                 }
                 let _ = pending.retire_range(PathId(0), 0..draw.below(5), 1);
-                pending.new_tokens.push(end.path.data.remote);
+                pending.new_tokens.push((end.path.data.remote, 0));
                 pending.handshake_done = end.side == Side::Server;
             }
         }

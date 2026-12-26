@@ -1020,7 +1020,10 @@ key.retire();                                                     // Without thi
 [`kuic_keys`](rattle/kuic_keys) holds every key of a connection in one linear [`Keyring`](rattle/kuic_keys/src/keyring.rt), from the first Initial to the last key update. It ports `packet_crypto.rs` and the functions of `connection/mod.rs` that change keys, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic).
 
 ```rust
-keys.install(space, level_keys, &mut session);                    // The handshake gave the keys of a level.
+if !keys.install(space, level_keys, &mut session) {               // Data needs the next packet keys too.
+    keys.retire();
+    return None;
+}
 let room = keys.prepare(space, &mut session);                     // Starts a key phase in time, and says if a packet has room.
 keys.seal(space, path, number, skipped, header, packet);          // Owes that `number` is above all that `path` used with this key.
 let opened = keys.open(&read, packet, &arrival, &mut session)?;   // Follows the peer into its next key phase.

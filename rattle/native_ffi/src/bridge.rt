@@ -15,6 +15,8 @@ use native_kuic_provider::endpoint::Endpoint;
 
 const WALL: u64 = 1_000_000_000;
 const MS: u64 = 1_000_000;
+// The 16-byte nonce and 16-byte tag alone force this batch across the initial MTU.
+const TICKETS: u32 = 1200 / 32 + 1;
 
 #[total]
 fn from(server: bool, at: u64) -> Arrived {
@@ -25,9 +27,13 @@ fn from(server: bool, at: u64) -> Arrived {
 #[total]
 fn host(server: bool) -> Option<Endpoint> {
     let mut config = settings(Ids::Random { len: 8, shard: None });
-    if server { config.server = Some(server_settings()); }
+    if server {
+        let mut settings = server_settings();
+        settings.tokens = TICKETS;
+        config.server = Some(settings);
+    }
     let byte = if server { 1 } else { 2 };
-    let keeper = Keeper::new(&[byte; 64], &[byte; 32], 2)?;
+    let keeper = Keeper::new(&[byte; 64], &[byte; 32], TICKETS as usize + 1)?;
     Endpoint::new(keeper, config)
 }
 
@@ -77,11 +83,17 @@ fn deliver(sender: &mut Connection, endpoint: &mut Endpoint, id: u64, receiver: 
 }
 
 #[total]
-fn talk(client: &mut Endpoint, cid: u64, a: &mut Connection, server: &mut Endpoint, sid: u64, b: &mut Connection) -> u8 {
+fn talk(client: &mut Endpoint, cid: u64, a: &mut Connection, server: &mut Endpoint, sid: u64, b: &mut Connection, stale: &mut [u8]) -> u8 {
     // Return a protected reply so the first phase is acknowledged before the update.
     'turns: for step in 3..150u64 {
         if step == 50 {
             if !a.confirmed() || !b.confirmed() { return 20; }
+            // The post-Retry Initial still routes, but its keys have been retired.
+            let arrived = from(false, step * MS);
+            let mut out = Vec::new();
+            if server.router.handle(&mut server.keeper, stale, &arrived, WALL, &mut out) != Taken::Connection(sid, 0) { return 46; }
+            let crypto = b.stats().frames_received.crypto;
+            if !b.receive(stale, arrived) || b.stats().frames_received.crypto != crypto || b.is_closed() { return 47; }
             if !a.send(b"before".to_vec()) { return 21; }
         }
         if step == 60 {
@@ -102,7 +114,7 @@ fn talk(client: &mut Endpoint, cid: u64, a: &mut Connection, server: &mut Endpoi
     }
     let Some(bytes) = b.read() else { return 27 };
     if bytes != b"after" { return 28; }
-    if b.stats().frames_sent.new_token <= 2 { return 41; }
+    if b.stats().frames_sent.new_token <= TICKETS as u64 { return 41; }
     let now = 150 * MS;
     if !a.close(now, VarInt::from(7u32), b"done".to_vec()) || !a.is_closed() { return 42; }
     if !deliver(a, server, sid, b, from(false, now)) || !b.is_closed() { return 43; }
@@ -135,7 +147,7 @@ fn retry(identity: &Identity, client: &mut Endpoint, cid: u64, a: &mut Connectio
     if !begun.start.is_validated || begun.says.retry.is_none() { return 18; }
     let Some(mut b) = Connection::new(identity, &server.keeper, begun, config, WALL) else { return 19 };
     let status = if b.receive(&mut first.bytes, first.arrived) && server.router.confirm(sid).is_some() {
-        talk(client, cid, a, server, sid, &mut b)
+        talk(client, cid, a, server, sid, &mut b, &mut packet)
     } else { 29 };
     b.end();
     if !server.router.end(sid) { return 30; }
@@ -149,11 +161,11 @@ fn run(identity: &Identity, client: &mut Endpoint, server: &mut Endpoint) -> u8 
     config.datagram_receive_buffer = Some(65536);
     let Some((id, mut a)) = dial(identity, client, &config, Vec::new()) else { return 9 };
     let status = retry(identity, client, id, &mut a, server, &config);
-    let mut ticket = None;
-    // A single path has a reset token, a request for more IDs, and two tickets.
-    'events: for _ in 0..4u32 {
+    let mut tickets = Vec::new();
+    // A single path also has a reset token and a request for more IDs.
+    'events: for _ in 0..TICKETS + 2 {
         match a.next_event() {
-            Some(Event::Token(bytes)) => { ticket = Some(bytes); break; }
+            Some(Event::Token(bytes)) => tickets.push(bytes),
             None => break,
             _ => {}
         }
@@ -161,9 +173,13 @@ fn run(identity: &Identity, client: &mut Endpoint, server: &mut Endpoint) -> u8 
     a.end();
     if !client.router.end(id) { return 31; }
     if status != 0 { return status; }
-    let Some(token) = ticket else { return 32 };
+    if tickets.len() != TICKETS as usize { return 32; }
+    let Some(token) = tickets.pop() else { return 32 };
     if !redeem(identity, client, server, &config, token.clone(), true) { return 33; }
     if !redeem(identity, client, server, &config, token, false) { return 34; }
+    'redeem: for other in tickets {
+        if !redeem(identity, client, server, &config, other, true) { return 48; }
+    }
     if client.router.sizes().owners != 0 || server.router.sizes().owners != 0 { return 35; }
     0
 }

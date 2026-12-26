@@ -19,6 +19,16 @@ shell = [
   "flake.nix",
   "nix/shells/default.nix",
   "nix/fmt.nix",
+  "nix/pythons.nix",
+  "nix/rattle-root.nix",
+  "nix/shells/android.nix",
+  "nix/shells/bench.nix",
+  "nix/shells/go.nix",
+  "nix/shells/llvm.nix",
+  "nix/shells/nightly.nix",
+  "nix/shells/platforms.nix",
+  "nix/shells/third-party.nix",
+  "nix/shells/tv.nix",
 ]
 
 # Only tasks that run these programs depend on their sources. Independent Cargo tasks keep their own target

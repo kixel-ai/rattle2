@@ -4128,10 +4128,13 @@ Node and Bun have no WebCodecs, so a `slice` stands in for making a chunk, and a
 | They stay inside their memory and leak none, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which also looks for leaks, and in a build that checks each fact where it is used. The [runtime](mir2llvm/src/runtime.c), 238 lines of C for allocation, `abort`, a wait on an address, output and [a call by address](#a-library-that-c-calls), also runs with UndefinedBehaviorSanitizer |
 | They work on x86-64 macOS under Rosetta, the iOS simulator, Android on both processors and x86-64 Windows | **Tested**, on [fewer calls](#every-platform) |
 | They work on an iPhone and on ARM64 Windows | **Not tested.** They are only compiled, and `clang` has the same data layout for each |
+| An atomic on a raw pointer changes its address by bytes | **Tested**, on [48 answers](mir2llvm/tests/pointers.txt) of Rattle's interpreter for [MIR that we wrote](mir2llvm/tests/pointers.mir), as no source gives such MIR. `mir2llvm-tv` has no rule for it |
 | It refuses what it has no rule for | **Tested**, by [name](mir2llvm/tests/translate.rs). That includes what `boundary` takes from Rust: its stand-ins, and four exports that call a closure |
 | `mirtext`, `rattle-ir`, `opt`, `llc` and `clang` | Trusted |
 
 **`noalias` on two equal pointers** goes unseen in every translated crate, as no recorded call passes one address twice. Only [a function that we wrote for it](mir2llvm/tests/small.mir) has two such pointers.
+
+**`snek c --simd-report` lists each vector operation that goes lane by lane**, by its function and statement in the MIR, with the reason, and with the line for a crate that has a `lines.sha256`. For another processor, take `cargo run -p mir2llvm --example emit -- rattle/CRATE --simd-report --cpu haswell`, or `--features +ssse3`.
 
 ### Each function against its MIR
 
@@ -4146,7 +4149,7 @@ Node and Bun have no WebCodecs, so a `slice` stands in for making a chunk, and a
 | It sees a mistake | **Tested** on [18 small modules](mir2llvm-tv/tests/controls.rs) with one thing wrong each: `<=` for `<`, an element past the end, another field, a swapped lane, `nsw` where it wraps, `exact` where there is a rest, a `!range` without the last tag, `noalias` on equal pointers, a loop that starts or steps wrong, a lost store, a lost `align 1`, a tag that is aligned to less than its size, a `memcpy` between places that may overlap, a table without its padding, a call of another function for a copy, and `noalias` on what a `memcmp` reads. The solvers have to give numbers for which it goes wrong |
 | Its own terms and layouts are right | **Tested**, on [random terms](mir2llvm-tv/tests/terms.rs) by both solvers, and on [random types](mir2llvm-tv/tests/layouts.rs) beside `rattle-ir`'s layouts, which share no code with these |
 
-**It validates all 19,895 functions, statics and tables that anything reaches** in `spike`, `varint`, `h264_transform`, `wire_simd`, `boundary`, `kuic_wire`, `moq_auth`, `moq_track`, `moq_wire` and three [files of MIR](mir2llvm/tests), with none refused and none that a solver gives up on. [`coverage.toml`](mir2llvm-tv/coverage.toml) lists the rest, and the gate fails on whatever is missing there or no longer true:
+**It validates all 19,905 functions, statics and tables that anything reaches** in `spike`, `varint`, `h264_transform`, `wire_simd`, `boundary`, `kuic_wire`, `moq_auth`, `moq_track`, `moq_wire` and three [files of MIR](mir2llvm/tests), with none refused and none that a solver gives up on. [`coverage.toml`](mir2llvm-tv/coverage.toml) lists the rest, and the gate fails on whatever is missing there or no longer true:
 
 - **Nine exports of `boundary` have no LLVM**, as `mir2llvm` refuses them: they take a closure from C or use one of Rust's stand-ins.
 - **141 functions and statics are never reached.** Nothing that was validated calls or names them where MIR lets it get to, mostly in a branch that a generic's arguments rule out. So nothing is said of what is in them.

@@ -9,8 +9,11 @@ mkdir "$out/c" "$out/cpp"
 export NIX_HARDENING_ENABLE=
 export ASAN_OPTIONS=detect_leaks=1
 flags=(-I snek-ffi/replay -D_GNU_SOURCE -Wall -Wextra -Werror "-fsanitize=address,undefined")
-cargo build -q -p snek
-snek=${CARGO_TARGET_DIR:-target}/debug/snek
+snek=rattle/snek.sh
+if [ -z "${SNEK_BIN:-}" ]; then
+	cargo build -q -p snek
+	snek=${CARGO_TARGET_DIR:-target}/debug/snek
+fi
 writer=$out/writer
 snek-ffi/example.sh replay "$writer"
 # A trap needs no runtime.
@@ -133,8 +136,10 @@ go_agrees() {
 		cd "$out/go"
 		export RATTLE=$OLDPWD/rattle GOEXPERIMENT=cgocheck2 GOTOOLCHAIN=local GOPROXY=off
 		export CGO_LDFLAGS="${linked[*]} -Wl,-rpath,$beside"
-		nix develop "$OLDPWD#go" --command go test "${sanitize[@]}" -count=1 -timeout 60s -coverpkg=./go/... -coverprofile=covered .
-		nix develop "$OLDPWD#go" --command go tool cover -func=covered >functions
+		nix develop "$OLDPWD#go" --command bash -ec '
+			go test "$@" -count=1 -timeout 60s -coverpkg=./go/... -coverprofile=covered .
+			go tool cover -func=covered >functions
+		' _ "${sanitize[@]}"
 		# Every function that a caller sees, but for those that only make text. The runtime is the same in each package, so there
 		# one that calls it is enough.
 		if awk '$2 ~ /^[A-Z]/ && $2 !~ /^(Error|String)$/ { sub(/.*\/snek\.go/, "snek.go"); if ($3 == "0.0%") all[$1 " " $2]; else called[$1 " " $2] }

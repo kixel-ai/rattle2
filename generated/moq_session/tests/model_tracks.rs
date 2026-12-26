@@ -2,10 +2,6 @@
 //!
 //! Only in release builds, as it takes 7 times as long in debug.
 #![cfg(all(not(debug_assertions), not(miri), target_pointer_width = "64"))]
-#![expect(
-    clippy::result_large_err,
-    reason = "an error has the trace that a failure prints"
-)]
 
 #[expect(dead_code, reason = "the other programs use the rest")]
 mod model;

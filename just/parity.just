@@ -32,6 +32,12 @@ relay-test:
 comb mode:
     quest gate generated/comb/kodecs.sh {{ mode }}
 
+# Decode conformance streams of AAC, which it downloads, with oxideav-aac's own kernels and with ours in it, and with FFmpeg.
+[group('parity')]
+aac-vectors:
+    rattle/snek.sh upstream parity/aac
+    quest gate parity/aac/vectors.sh
+
 # Test the translated CABAC engine inside kodecs-h264, also on all of its conformance streams (debug, release or asan).
 [group('parity')]
 h264-cabac mode:

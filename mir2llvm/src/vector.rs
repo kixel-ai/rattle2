@@ -1,5 +1,6 @@
 //! Operations on whole vectors. LLVM has a type for them, so the operators on their lanes are the scalars' own.
 
+use crate::Scalarized;
 use crate::body::Body;
 use crate::code::{Code, Kind, Scalar, U8, U32};
 use crate::form::Leaf;
@@ -39,6 +40,26 @@ impl Body<'_, '_> {
         Ok(value)
     }
 
+    /// Notes that the operation goes lane by lane, for who asked for that.
+    fn goes_by_lane(&mut self, operation: String, lane: Id, count: u64, why: String) {
+        if !self.code.options.has_simd_report {
+            return;
+        }
+        let line = self.number.and_then(|it| {
+            let written = self.written?;
+            Some((written.file.clone(), (*written.statements.get(it)?)?))
+        });
+        self.emitter.scalarized.insert(Scalarized {
+            function: self.path.clone(),
+            statement: self.number,
+            line,
+            operation,
+            lane: self.emitter.types.name(lane),
+            count,
+            why,
+        });
+    }
+
     /// The caller sets a local of the type `own`.
     pub fn vector(&mut self, vector: &Vector, own: Id) -> Result<Value> {
         let own_type = self.emitter.types.get(own).clone();
@@ -63,6 +84,8 @@ impl Body<'_, '_> {
                 self.same(ty, array)?;
                 match value {
                     Value::Leaves(lanes) => {
+                        let why = "the array is in registers, one for each element";
+                        self.goes_by_lane("from_array".into(), lane, count, why.into());
                         let lanes: Vec<Value> = lanes.into_iter().map(Value::one).collect();
                         return self.build(own, 0, &lanes);
                     }
@@ -81,6 +104,8 @@ impl Body<'_, '_> {
                 }
                 let form = self.emitter.form(own)?;
                 if form.leaves.is_some() {
+                    let why = "the array is in registers, one for each element";
+                    self.goes_by_lane("to_array".into(), lane, count, why.into());
                     let lanes = (0..count).map(|it| self.lane(scalar, &value, it));
                     return Ok(Value::Leaves(lanes.collect()));
                 }
@@ -165,6 +190,11 @@ impl Body<'_, '_> {
                         self.code.binary(*op, one, one, &result, &all)?
                     }
                     None => {
+                        let count = scalar.lanes.unwrap_or(0);
+                        let why = format!(
+                            "no reduction of LLVM's is sure to give what `{op:?}` does in this order"
+                        );
+                        self.goes_by_lane(format!("fold {op:?}"), own, count, why);
                         for index in 0..scalar.lanes.unwrap_or(0) {
                             let lane = self.lane(scalar, &vector, index);
                             result = self.code.binary(*op, one, one, &result, &lane)?;
@@ -194,6 +224,8 @@ impl Body<'_, '_> {
                         picked.join(", ")
                     ))
                 } else {
+                    let why = format!("the vectors have {left} and {right} lanes");
+                    self.goes_by_lane("shuffle".into(), lane, count, why);
                     let mut lanes = Vec::new();
                     for index in picked.collect::<Vec<u64>>() {
                         lanes.push(Value::one(match index < left {
@@ -241,13 +273,13 @@ impl Body<'_, '_> {
         let (size, count) = (from.lanes.unwrap_or(0), own.lanes.unwrap_or(0));
         let ty = own.text();
         let options = self.code.options;
-        if size == 16 && options.target.is_arm() && matches!(count, 8 | 16) {
+        let is_arm = options.target.is_arm();
+        if size == 16 && is_arm && matches!(count, 8 | 16) {
             return Ok(self.code.value(format_args!(
                 "call {ty} @llvm.aarch64.neon.tbl1.v{count}i8(<16 x i8> {table}, {ty} {indices})"
             )));
         }
-        let has_shuffle = !options.target.is_arm() && options.cpu.starts_with("x86-64-v");
-        if size == 16 && count == 16 && has_shuffle {
+        if size == 16 && count == 16 && options.has_ssse3() {
             // It gives 0 for an index with its top bit set, and else reads the low four.
             let indices = self.code.value(format_args!(
                 "call {ty} @llvm.uadd.sat.v16i8({ty} {indices}, {ty} {})",
@@ -257,6 +289,17 @@ impl Body<'_, '_> {
                 "call {ty} @llvm.x86.ssse3.pshuf.b.128({ty} {table}, {ty} {indices})"
             )));
         }
+        let why = match (is_arm, size, count) {
+            (true, ..) => {
+                format!("Arm looks up 8 or 16 bytes in 16, and these are {count} in {size}")
+            }
+            (false, 16, 16) => "the processor may lack `ssse3`, whose `pshufb` does it".into(),
+            (false, ..) => {
+                format!("`pshufb` looks up 16 bytes in 16, and these are {count} in {size}")
+            }
+        };
+        let byte = self.emitter.types.known.u8;
+        self.goes_by_lane("swizzle".into(), byte, count, why);
         let mut lanes = "poison".to_string();
         for lane in 0..count {
             let index = self.lane(own, indices, lane);

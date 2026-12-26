@@ -1,0 +1,22 @@
+//! The transforms of an AAC codec on `f32` and `Simd`, from ISO/IEC 14496-3: the filterbank of AAC-LC both ways (4.6.11), and the
+//! two complex filterbanks around spectral band replication (4.6.18.4). It is a spike, with no codec around it.
+//!
+//! Every index is proved to be in bounds and every function to end. What the numbers come out as is only tested. No product is
+//! fused with a sum, so every target gives the same bits.
+
+#![never_panics]
+#![total]
+
+mod cases;
+mod dct;
+mod fft;
+pub mod filterbank;
+mod lanes;
+pub mod planes;
+pub mod qmf;
+mod tables;
+
+/// Reaches all of it, since a verdict keeps only what `main` uses.
+fn main() -> u8 {
+    if cases::filterbank_cases(&[1, 2, 3, 4]) != 0 && cases::qmf_cases(&[1, 2, 3, 4]) != 0 { 0 } else { 1 }
+}

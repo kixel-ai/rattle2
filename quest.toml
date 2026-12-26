@@ -1,5 +1,6 @@
 # `just ci` runs the gate tier. A test's `paths` are the files it reads, so `quest test` skips a test no change reaches
-# and reuses its pass for the same files. A test without `paths` reads every file.
+# and reuses its pass for the same files. A test without `paths` reads every file. The dev shell is in each key already, so only a
+# test that uses another output of the flake names `flake.*`.
 # Cargo loads the manifest of every member of the workspace, whichever it builds, so each test that runs it has them all there.
 #
 # Our hosts share these passes, by repository, OS, architecture, dev shell and files. So a test whose result depends on
@@ -136,6 +137,9 @@ paths = [
   "parity/*",
   "parity/*/Cargo.toml",
   "parity/*/run.sh",
+  # A test of `snek` checks that a test in `quest.toml` runs each of these.
+  "parity/tests/*",
+  "parity/tests/*/main.rs",
   # Whose paths a test of `snek` checks.
   "quest.toml",
   "rattle-ir/**",
@@ -158,8 +162,8 @@ paths = [
   "snek/**",
 ]
 after = ["mir"]
-# `plans` has those of `parity`.
-run = "cargo test -p mir2rs -p rattle-ir -p record -p snek"
+# `plans` and `plans-standing` have those of `parity`.
+run = "cargo test -p mir2rs -p rattle-fixtures -p rattle-ir -p record -p snek"
 
 # What `just migrate` runs, which has a workspace of its own, so that nothing else builds its parser of Rust.
 [tests.migrate]
@@ -170,9 +174,41 @@ cargo clippy --manifest-path migrate/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path migrate/Cargo.toml
 """
 
-# That the kernel of `snek` in Rattle says the same as `snek`: of each crate here, of made-up ones, and of plans that lie. It hashes the
-# files of all crates, so it runs after an edit of any.
+# That the ledger, the plan and the schedule of `snek` in Rattle say the same as `snek`, of made-up crates. It reads no crate but theirs.
 [tests.plans]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "generated/build.rs",
+  "generated/lib.rs",
+  "mir2llvm/src/**",
+  "mir2rs/**",
+  "parity/*",
+  "parity/*/Cargo.toml",
+  "parity/src/**",
+  "parity/tests/**",
+  "rattle-ir/**",
+  "rattle/snek_ledger/mir/**",
+  "rattle/snek_ledger/snek.toml",
+  "rattle/snek_plan/mir/**",
+  "rattle/snek_plan/snek.toml",
+  "rattle/snek_schedule/mir/**",
+  "rattle/snek_schedule/snek.toml",
+  "rattle/snek_standing/mir/**",
+  "rattle/snek_standing/snek.toml",
+  "rust-toolchain.toml",
+  "snek-ffi/*/Cargo.toml",
+  "snek.toml",
+  "snek/**",
+]
+after = ["mir"]
+run = "cargo test -p parity --lib --bins --test ledger --test plan --test recorded --test scale --test schedule"
+
+# That what the Rattle says is proven is what `snek` does: of each crate here, of made-up ones, and of plans that lie. It hashes the
+# files of all crates, so it runs after an edit of any.
+[tests.plans-standing]
 tier = "gate"
 paths = [
   "*/Cargo.toml",
@@ -192,6 +228,7 @@ paths = [
   "rattle/**/snek.toml",
   "rattle/**/specs/**",
   "rattle/**/src/**",
+  "rattle/native_ffi/native_ffi.verdict.axioms",
   "rattle/snek_ledger/mir/**",
   "rattle/snek_plan/mir/**",
   "rattle/snek_schedule/mir/**",
@@ -202,7 +239,7 @@ paths = [
   "snek/**",
 ]
 after = ["mir"]
-run = "cargo test -p parity"
+run = "cargo test -p parity --test standing"
 
 # That LLVM's objects of `mir2llvm` compute what Rattle's interpreter recorded, keep to their memory and every fact, that C
 # calls a library of `c_abi` as `clang` would and CPython one of `cpython_bytes`, that C uses `ffi_runtime` as `ffi_cases` lends it, that
@@ -321,7 +358,6 @@ paths = [
   "Cargo.*",
   "ffi/api.json",
   "ffi/library.toml",
-  "flake.*",
   "generated/*/Cargo.toml",
   "mir2rs/**",
   "rattle-ir/**",
@@ -440,30 +476,44 @@ tier = "gate"
 paths = [
   "*/Cargo.toml",
   "Cargo.*",
-  "flake.*",
   "generated/*/Cargo.toml",
   "generated/build.rs",
   "generated/lib.rs",
   "mir2js/**",
   "mir2rs/**",
   "rattle-ir/**",
-  "rattle/**/snek.toml",
   "rattle/boundary/mir/**",
+  "rattle/boundary/snek.toml",
   "rattle/collections/mir/**",
+  "rattle/collections/snek.toml",
   "rattle/comb/mir/**",
+  "rattle/comb/snek.toml",
   "rattle/js_std/mir/**",
+  "rattle/js_std/snek.toml",
   "rattle/kuic_base/mir/**",
+  "rattle/kuic_base/snek.toml",
   "rattle/moq_auth/mir/**",
+  "rattle/moq_auth/snek.toml",
   "rattle/moq_json/mir/**",
+  "rattle/moq_json/snek.toml",
   "rattle/moq_msf/mir/**",
+  "rattle/moq_msf/snek.toml",
   "rattle/moq_mux_core/mir/**",
+  "rattle/moq_mux_core/snek.toml",
   "rattle/moq_route/mir/**",
+  "rattle/moq_route/snek.toml",
   "rattle/moq_track/mir/**",
+  "rattle/moq_track/snek.toml",
   "rattle/moq_wire/mir/**",
+  "rattle/moq_wire/snek.toml",
   "rattle/qmux/mir/**",
+  "rattle/qmux/snek.toml",
   "rattle/slab/mir/**",
+  "rattle/slab/snek.toml",
   "rattle/spike/mir/**",
+  "rattle/spike/snek.toml",
   "rattle/varint/mir/**",
+  "rattle/varint/snek.toml",
   "rattle/record/src/calls.rt",
   "record/**",
   "rust-toolchain.toml",
@@ -480,20 +530,25 @@ tier = "gate"
 paths = [
   "*/Cargo.toml",
   "Cargo.*",
-  "flake.*",
   "generated/*/Cargo.toml",
   "mir2js/tests/run/**",
   "mir2rs/**",
   "mir2wasmgc/**",
   "rattle-ir/**",
-  "rattle/**/snek.toml",
   "rattle/collections/mir/**",
+  "rattle/collections/snek.toml",
   "rattle/comb/mir/**",
+  "rattle/comb/snek.toml",
   "rattle/moq_auth/mir/**",
+  "rattle/moq_auth/snek.toml",
   "rattle/moq_model/mir/**",
+  "rattle/moq_model/snek.toml",
   "rattle/moq_mux_core/mir/**",
+  "rattle/moq_mux_core/snek.toml",
   "rattle/moq_wire/mir/**",
+  "rattle/moq_wire/snek.toml",
   "rattle/varint/mir/**",
+  "rattle/varint/snek.toml",
   "rust-toolchain.toml",
 ]
 after = ["mir"]
@@ -599,7 +654,6 @@ paths = [
   "*/Cargo.toml",
   "Cargo.*",
   "ffi/**",
-  "flake.*",
   "generated/*/Cargo.toml",
   "generated/build.rs",
   "generated/lib.rs",
@@ -611,14 +665,17 @@ paths = [
   "parity/auth/src/inputs.rs",
   "parity/mux/src/inputs.rs",
   "rattle-ir/**",
-  "rattle/**/snek.toml",
   "rattle/moq_auth/mir/**",
+  "rattle/moq_auth/snek.toml",
   "rattle/moq_auth/src/cases.rt",
   "rattle/moq_auth/src/leases.rt",
   "rattle/moq_mux_core/mir/**",
+  "rattle/moq_mux_core/snek.toml",
   "rattle/moq_mux_core/src/cases.rt",
   "rattle/moq_wire/mir/**",
+  "rattle/moq_wire/snek.toml",
   "rattle/slab/mir/**",
+  "rattle/slab/snek.toml",
   "record/**",
   "rust-toolchain.toml",
   "snek-ffi/*/Cargo.toml",

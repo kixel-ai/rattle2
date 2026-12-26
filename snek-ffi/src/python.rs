@@ -108,12 +108,12 @@ pub fn files_without(library: &Library, paths: &Paths, left_out: &[&str]) -> Res
                     api: &api,
                     package: "",
                 }
-                .name(&function, owner.as_ref());
+                .name(function, owner.as_ref());
                 let local = Python {
                     api: &api,
                     package: "",
                 }
-                .local_name(&function, owner.as_ref());
+                .local_name(function, owner.as_ref());
                 if exported == local {
                     continue;
                 }

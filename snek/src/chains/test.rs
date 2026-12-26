@@ -1,8 +1,8 @@
 use super::*;
 use crate::store::Store;
 use snek::Digest;
-use snek::ledger::{Standing, settle};
-use snek::plan::{From, Kind, Logic, Mode, Plan, Tools};
+use snek::ledger::{Standing, settle as settle_result};
+use snek::plan::{Aim, From, Kind, Logic, Mode, Plan, Tools};
 use snek::session::{Ended, Order, Outputs, Policy, Session, Toolchain};
 use std::time::SystemTime;
 use tempfile::TempDir;
@@ -16,6 +16,10 @@ commit = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
 compiler = "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0"
 stdlib = { release = "stdlib", sha256 = "ed0eff63bc4401008137d0b09a4d79fef21ee8188d606429ac89f46112bdb6aa" }
 "#;
+
+fn settle(session: &Session<'_>, aim: &Aim) -> Standing {
+    settle_result(session, aim).expect("valid simulated ledger")
+}
 
 struct Checkout {
     _folder: TempDir,

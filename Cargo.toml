@@ -7,6 +7,7 @@ members = [
   "mir2llvm",
   "mir2llvm-tv",
   "mir2rs",
+  "mir2rs-rt",
   "mir2wasmgc",
   "model",
   "mux",

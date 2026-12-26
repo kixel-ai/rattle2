@@ -26,6 +26,7 @@ inputs = [
   "mir2rs/**",
   "mir2wasmgc/src/**",
   "mir2wasmgc/*.mjs",
+  "mir2rs-rt/**"
   "rattle-ir/**",
   "rattle-lower/**",
   "rattle-typed/**",
@@ -45,6 +46,12 @@ run = '''
 cargo build -q --target-dir .tmp/targets/setup -p snek --bin snek
 .tmp/targets/setup/debug/snek fetch
 '''
+
+[tests.remote-sync]
+tier = "gate"
+phase = "fast"
+paths = ["rattle/on.sh", "rattle/test_on.sh"]
+run = "rattle/test_on.sh"
 
 [tests.lint]
 tier = "gate"
@@ -200,6 +207,7 @@ paths = [
   "mir2rs/**",
   "mir2wasmgc/src/**",
   "mir2wasmgc/*.mjs",
+  "mir2rs-rt/**"
   "parity/*",
   "parity/*/Cargo.toml",
   "parity/*/run.sh",
@@ -246,7 +254,7 @@ paths = [
 ]
 after = ["mir"]
 # `plans` and `plans-standing` have those of `parity`.
-run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/tools" cargo test -p mir2rs -p rattle-fixtures -p rattle-ir -p rattle-lower -p rattle-typed -p record -p snek'
+run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/tools" cargo test -p mir2rs -p mir2rs-rt -p rattle-fixtures -p rattle-ir -p rattle-lower -p rattle-typed -p record -p snek'
 
 # What `just migrate` runs, which has a workspace of its own, so that nothing else builds its parser of Rust.
 [tests.migrate]
@@ -268,6 +276,7 @@ paths = [
   "generated/lib.rs",
   "mir2llvm/src/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "parity/*",
   "parity/*/Cargo.toml",
   "parity/src/**",
@@ -318,6 +327,7 @@ paths = [
   "generated/lib.rs",
   "mir2llvm/src/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "parity/*",
   "parity/*/Cargo.toml",
   "parity/src/**",
@@ -379,6 +389,7 @@ paths = [
   "mir2llvm/src/**",
   "mir2llvm/tests/**",
   "mir2rs/src/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle-lower/**",
   "rattle/boundary/mir/**",
@@ -480,6 +491,7 @@ paths = [
   "ffi/library.toml",
   "generated/*/Cargo.toml",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle-lower/**",
   "rattle/**/api.json",
@@ -506,6 +518,7 @@ paths = [
   "flake.*",
   "mir2llvm/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle-lower/**",
   "rattle/**/snek.toml",
@@ -559,6 +572,7 @@ paths = [
   "flake.*",
   "mir2llvm/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle-lower/**",
   "rattle/**/snek.toml",
@@ -608,6 +622,7 @@ paths = [
   "Cargo.*",
   "generated/*/Cargo.toml",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle/**/mir/**",
   "rattle/**/snek.toml",
@@ -651,6 +666,7 @@ paths = [
   "Cargo.*",
   "generated/*/Cargo.toml",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "mir2wasmgc/**",
   "rattle-ir/**",
   "rattle-typed/**",
@@ -729,6 +745,7 @@ paths = [
   "json/**",
   "kuic_buffer/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "model/**",
   "mux/**",
   "priority/**",
@@ -785,6 +802,7 @@ paths = [
   "generated/slab/**",
   "generated/spike/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle-lower/**",
   "rattle/**/snek.toml",
@@ -837,6 +855,7 @@ paths = [
   "generated/moq_wire/**",
   "generated/slab/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "parity/auth/src/inputs.rs",
   "parity/mux/src/inputs.rs",
   "rattle-ir/**",

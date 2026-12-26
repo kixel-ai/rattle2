@@ -243,7 +243,10 @@ fn a_clamp_to_bytes_and_a_mean_of_bytes_are_an_instruction_each() {
     let functions = instructions("h264_mc_spike");
     let has = |name: &str| {
         let mut all = functions.iter().flat_map(|(_, own)| own);
-        all.any(|it| it.split_whitespace().next() == Some(name))
+        all.any(|it| {
+            let mnemonic = it.split_whitespace().next().expect("an instruction");
+            mnemonic.split_once('.').map_or(mnemonic, |it| it.0) == name
+        })
     };
     let (expected, replaced) = if cfg!(target_arch = "x86_64") {
         (

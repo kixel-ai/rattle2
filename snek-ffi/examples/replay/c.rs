@@ -210,6 +210,9 @@ impl Language for C<'_> {
         let name = text.fresh("kept");
         text.globals += &format!("static {};\n", self.declare(&c, &name));
         text.line(format!("{name} = {value};"));
+        // A kept value may have no later call that reads it. Keep the generated
+        // harness warning-clean on Clang's unused-but-set-global check.
+        text.line(format!("(void){name};"));
         name
     }
 

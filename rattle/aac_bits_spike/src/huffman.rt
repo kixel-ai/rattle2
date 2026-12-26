@@ -1,0 +1,202 @@
+//! The Huffman codes of spectral lines, with their signs and escapes.
+
+use core::slice::copy_chunk_at;
+
+use crate::error::Error;
+use crate::tables::{FAST, LONG, SYMBOLS};
+
+/// We read no longer frame, so that the position of a bit always fits in 32 bits.
+const MAX_BYTES: usize = 0x1000_0000;
+
+/// The bits from `position` on, highest first. At least 57 are there, and zeros stand for those after the last byte.
+#[inline(always)]
+fn ahead(data: &[u8], position: u32) -> u64
+    requires { position ≤ 8 * length data.now }
+{
+    let at = (position / 8) as usize;
+    let word = if data.len() - at >= 8 { u64::from_be_bytes(copy_chunk_at(data, at)) } else { last_word(data, at) };
+    word << (position % 8)
+}
+
+#[cold]
+#[inline(never)]
+fn last_word(data: &[u8], at: usize) -> u64
+    requires { at ≤ length data.now }
+{
+    let mut word: u64 = 0;
+    'bytes: for i in 0..8_usize {
+        word = word << 8 | if i < data.len() - at { data[at + i] as u64 } else { 0 };
+    }
+    word
+}
+
+/// The numbers of the codeword that `word` starts with, with how many signs follow above them, and how long it is.
+#[inline(always)]
+fn codeword(index: usize, word: u64) -> (u16, u32)
+    requires { index < 11 }
+    ensures { result.1 ≤ 16 }
+{
+    let entry = FAST[index][(word >> 55) as usize];
+    let length = (entry & 15) as u32;
+    if length != 0 { (entry >> 4, length) } else { long_codeword(index, word) }
+}
+
+#[inline(never)]
+fn long_codeword(index: usize, word: u64) -> (u16, u32)
+    requires { index < 11 }
+    ensures { result.1 ≤ 16 }
+{
+    let mut length: u32 = 10;
+    'lengths: for &(first, count, start) in &LONG[index] {
+        let after = ((word >> 48) as u32 >> (16 - length)).wrapping_sub(first as u32);
+        if after < count as u32 {
+            let at = start as usize + after as usize;
+            return (if at < SYMBOLS.len() { SYMBOLS[at] } else { 0 }, length);
+        }
+        if length == 16 {
+            break;
+        }
+        length += 1;
+    }
+    // The codes are complete, so nothing gets here.
+    (0, 16)
+}
+
+/// Gives a number that isn't zero the sign at the front of the word, and takes that.
+#[inline(always)]
+fn signed(magnitude: i16, word: &mut u64) -> i16 {
+    let has_sign = (magnitude != 0) as u32;
+    let mask = -(((*word >> 63) as u32 & has_sign) as i16);
+    *word <<= has_sign;
+    (magnitude ^ mask).wrapping_sub(mask)
+}
+
+/// The number that a 16 of book 11 stands for: as many ones as it has bits more than 4, a zero, and those bits.
+#[inline(always)]
+fn escaped(value: i16, word: &mut u64, used: &mut u32) -> Result<i16, Error>
+    requires { used.old < 100 }
+    ensures { (used.old ≤ used.new) × (used.new ≤ used.old + 21) }
+{
+    if value != 16 && value != -16 {
+        return Ok(value);
+    }
+    let ones = (*word).leading_ones();
+    if ones > 8 {
+        return Err(Error::Invalid);
+    }
+    let count = ones + 4;
+    let rest = *word << (ones + 1);
+    let magnitude = (1i16 << count) | (rest >> 52 >> (12 - count)) as i16;
+    *word = rest << count;
+    *used += ones + 1 + count;
+    Ok(if value < 0 { -magnitude } else { magnitude })
+}
+
+#[inline]
+fn quads(data: &[u8], position: u32, index: usize, is_signed: bool, lines: &mut [i16]) -> Result<u32, Error>
+    requires { (index < 11) × (length data.now ≤ 0x10000000) × (position ≤ 8 * length data.now) }
+    ensures same { length lines.new ≡ length lines.old }
+    ensures inside { (end : _) → result ≡ Ok end → (position ≤ end) × (end ≤ 8 * length data.now) }
+{
+    let end = 8 * data.len() as u32;
+    let mut position = position;
+    let mut at = 0;
+    'groups: while lines.len() - at >= 4 {
+        let word = ahead(data, position);
+        let (numbers, length) = codeword(index, word);
+        let (a, b, c, d) = (numbers & 3, numbers >> 2 & 3, numbers >> 4 & 3, numbers >> 6 & 3);
+        let (a, b, c, d) = (a as i16, b as i16, c as i16, d as i16);
+        // From the table and not from the signs one by one, so that the next codeword doesn't wait for those.
+        let used = if is_signed { length } else { length + (numbers >> 8 & 7) as u32 };
+        let group = if is_signed {
+            [a - 1, b - 1, c - 1, d - 1]
+        } else {
+            let mut word = word << length;
+            let a = signed(a, &mut word);
+            let b = signed(b, &mut word);
+            let c = signed(c, &mut word);
+            [a, b, c, signed(d, &mut word)]
+        };
+        if used > end - position {
+            return Err(Error::Truncated);
+        }
+        position += used;
+        *core::slice::chunk_at_mut(lines, at) = group;
+        at += 4;
+    }
+    Ok(position)
+}
+
+/// How the numbers of a book of pairs are written.
+#[derive(Clone, Copy)]
+enum Pairs {
+    /// From -4 on.
+    Signed,
+    /// With a sign after them.
+    Plain,
+    /// And 16 stands for a larger one.
+    Escaped,
+}
+
+#[inline]
+fn pairs(data: &[u8], position: u32, index: usize, kind: Pairs, lines: &mut [i16]) -> Result<u32, Error>
+    requires { (index < 11) × (length data.now ≤ 0x10000000) × (position ≤ 8 * length data.now) }
+    ensures same { length lines.new ≡ length lines.old }
+    ensures inside { (end : _) → result ≡ Ok end → (position ≤ end) × (end ≤ 8 * length data.now) }
+{
+    let end = 8 * data.len() as u32;
+    let mut position = position;
+    let mut at = 0;
+    'groups: while lines.len() - at >= 2 {
+        let word = ahead(data, position);
+        let (numbers, length) = codeword(index, word);
+        let (a, b) = ((numbers & 31) as i16, (numbers >> 5 & 31) as i16);
+        let mut used = if let Pairs::Signed = kind { length } else { length + (numbers >> 10 & 3) as u32 };
+        let group = if let Pairs::Signed = kind {
+            [a - 4, b - 4]
+        } else {
+            let mut word = word << length;
+            let a = signed(a, &mut word);
+            let b = signed(b, &mut word);
+            if let Pairs::Escaped = kind {
+                let a = escaped(a, &mut word, &mut used)?;
+                [a, escaped(b, &mut word, &mut used)?]
+            } else {
+                [a, b]
+            }
+        };
+        if used > end - position {
+            return Err(Error::Truncated);
+        }
+        position += used;
+        *core::slice::chunk_at_mut(lines, at) = group;
+        at += 2;
+    }
+    Ok(position)
+}
+
+/// Reads quantized lines of a section, from the bit at `position` on, and gives the position after them. `book` is 1 to 11, and
+/// there have to be as many lines as groups of the book have: a multiple of 4 for books 1 to 4, and of 2 for the others. After
+/// an error, some lines may be written.
+pub fn spectral(data: &[u8], position: u32, book: u8, lines: &mut [i16]) -> Result<u32, Error>
+    ensures same { length lines.new ≡ length lines.old }
+    ensures inside { (end : _) → result ≡ Ok end → (position ≤ end) × (end ≤ 8 * length data.now) }
+{
+    if data.len() > MAX_BYTES {
+        return Err(Error::TooLong);
+    }
+    if position > 8 * data.len() as u32 {
+        return Err(Error::Truncated);
+    }
+    if book == 0 || book > 11 || lines.len() % (if book <= 4 { 4 } else { 2 }) != 0 {
+        return Err(Error::Invalid);
+    }
+    let index = (book - 1) as usize;
+    match book {
+        1 | 2 => quads(data, position, index, true, lines),
+        3 | 4 => quads(data, position, index, false, lines),
+        5 | 6 => pairs(data, position, index, Pairs::Signed, lines),
+        11 => pairs(data, position, index, Pairs::Escaped, lines),
+        _ => pairs(data, position, index, Pairs::Plain, lines),
+    }
+}

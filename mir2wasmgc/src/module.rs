@@ -3,8 +3,8 @@
 use crate::emit::{Emitter, Global};
 use crate::ir::{self, Encoder, Expr, Function, Statement};
 use crate::memory::Defined;
-use rattle_ir::typed::fold;
 use rattle_ir::types::Result;
+use rattle_typed::fold;
 use std::collections::{BTreeSet, HashMap};
 use wasm_encoder::{
     ArrayType, CodeSection, CompositeInnerType, CompositeType, ConstExpr, DataSection, Encode,

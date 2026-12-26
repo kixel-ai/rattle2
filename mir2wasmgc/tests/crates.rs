@@ -3,6 +3,7 @@
 mod run;
 
 use mir2wasmgc::Source;
+use run::engines::at_once;
 use run::{KINDS, source};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -46,14 +47,16 @@ fn agrees_with_the_interpreter(name: &str, refused: &[(&str, u64)], lost: u64) {
         .retain(|it| !refused.iter().any(|(name, _)| called(it) == *name));
     let cases = cases(name, &own, refused);
     let folder = tempfile::tempdir().expect("a folder");
-    let mut given = Vec::new();
-    for (at, options) in KINDS.into_iter().enumerate() {
+    let write = |(at, options)| {
         let (module, description) = mir2wasmgc::describe(&own, options).expect("a module");
         let file = folder.path().join(format!("{at}.wasm"));
         std::fs::write(&file, module).expect("a file");
         std::fs::write(file.with_extension("wasm.json"), description).expect("a file");
-        given.push(json!({ "module": file, "crate": source(name), "cases": cases }));
-    }
+        json!({ "module": file, "crate": source(name), "cases": cases })
+    };
+    let write = &write;
+    let kinds = KINDS.into_iter().enumerate();
+    let given = at_once(kinds.map(|it| move || write(it)).collect());
     let lines = |file: &str| {
         let text = std::fs::read_to_string(source(name).join("mir").join(file));
         text.map_or(0, |it| {
@@ -68,7 +71,7 @@ fn agrees_with_the_interpreter(name: &str, refused: &[(&str, u64)], lost: u64) {
         "calls": lines("calls.txt") as u64 - skips - lost, "lost": lost, "cases": rows.lines().filter(is_ours).count(), "skipped": skipped,
         "uncalled": [], "wrong": 0, "first": [],
     });
-    for (engine, seen) in run::ENGINES
+    for (engine, seen) in run::Engine::ALL
         .iter()
         .zip(run::everywhere("replay.mjs", &json!(given).to_string()))
     {

@@ -11,6 +11,13 @@ fn translate(mir: &str, entries: &[String]) -> Result<String, String> {
 /// Builds this MIR's functions and `main` with rustc's checks for undefined behavior, and gives what it prints.
 #[track_caller]
 fn run(mir: &str, entries: &[&str], main: &str) -> String {
+    let (folder, program) = build(mir, entries, main);
+    succeeds(&mut Command::new(program), folder.path())
+}
+
+/// The program of [`run`], in a folder that lasts as long as the first of these.
+#[track_caller]
+fn build(mir: &str, entries: &[&str], main: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     let entries: Vec<String> = entries.iter().map(|it| it.to_string()).collect();
     let translated = translate(mir, &entries).expect("a translation");
     let folder = tempfile::tempdir().expect("a folder");
@@ -34,7 +41,64 @@ fn run(mir: &str, entries: &[&str], main: &str) -> String {
             .args([&program, &folder.path().join("main.rs")]),
         folder.path(),
     );
-    succeeds(&mut Command::new(program), folder.path())
+    (folder, program)
+}
+
+/// Rattle proves that none of these happens, and a debug build stops where one does. A cast that doesn't fit is undefined in
+/// Rust, and an amount of 2^64 would be 0 if it were cut to 64 bits.
+#[test]
+fn a_debug_build_stops_at_what_the_proof_excludes() {
+    let mir = "
+        fn shl(_0: u128, _1: u128) -> u128 { let _2: u128 _2 = shl.strict u128 _0, _1 return _2 }
+        fn shr(_0: u32, _1: i128) -> u32 { let _2: u32 _2 = shr.strict u32 _0, _1 return _2 }
+        fn funnel(_0: u32, _1: u128) -> u32 { let _2: u32 _2 = intrinsic funnel_shl<u32>(_0, _0, _1) return _2 }
+        fn signed(_0: f64) -> i32 { let _1: i32 _1 = cast f64 -> i32 _0 return _1 }
+        fn unsigned(_0: f32) -> u8 { let _1: u8 _1 = cast f32 -> u8 _0 return _1 }
+        fn word(_0: f64) -> usize { let _1: usize _1 = cast f64 -> usize _0 return _1 }";
+    let entries = ["shl", "shr", "funnel", "signed", "unsigned", "word"];
+    let fits = [
+        ("shl(1, 127)", "170141183460469231731687303715884105728"),
+        ("shr(8, 3)", "1"),
+        ("funnel(3, 31)", "2147483649"),
+        ("signed(-7.9)", "-7"),
+        ("unsigned(255.5)", "255"),
+        ("word(4294967295.5)", "4294967295"),
+    ];
+    let stops = [
+        "shl(1, 128)",
+        "shl(1, 1 << 64)",
+        "shr(8, 1 << 64)",
+        "shr(8, -1)",
+        "funnel(3, 32)",
+        "funnel(3, 1 << 64)",
+        "signed(f64::NAN)",
+        "signed(1e30)",
+        "signed(2147483648.0)",
+        "signed(f64::NEG_INFINITY)",
+        "unsigned(-1.0)",
+        "unsigned(256.0)",
+        "word(f64::NAN)",
+        "word(-1.0)",
+    ];
+    let calls = fits.iter().map(|it| it.0).chain(stops);
+    let arms: String = calls
+        .map(|it| format!("{it:?} => println!(\"{{}}\", mir::{it}),"))
+        .collect();
+    let main = format!(
+        "match std::env::args().nth(1).unwrap().as_str() {{ {arms} it => panic!(\"{{it}}\") }}"
+    );
+    let (folder, program) = build(mir, &entries, &main);
+    for (call, result) in fits {
+        let printed = succeeds(Command::new(&program).arg(call), folder.path());
+        assert_eq!(printed.trim(), result, "{call}");
+    }
+    for call in stops {
+        let output = Command::new(&program).arg(call).output();
+        let output = output.expect("it starts");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{call} gives {output:?}");
+        assert!(errors.contains("unsafe precondition"), "{call}: {errors}");
+    }
 }
 
 #[track_caller]
@@ -450,5 +514,247 @@ fn a_long_name_ends_early() {
         text.len() < 100_000,
         "the names are too long: {}",
         text.len()
+    );
+}
+
+/// What does one step on eight lanes, or more or less than one, under names that say nothing.
+const STEPS: &str = "
+    fn s::a(_0: i16) -> t0 { term t0 = simd [i16; 8] let _1: t0 _1 = vector each_lane _0 return _1 }
+    fn s::b(_0: u16) -> t0 { term t0 = simd [u16; 8] let _1: t0 _1 = vector each_lane _0 return _1 }
+    fn s::c(_0: t0, _1: t0) -> t0 { term t0 = simd [i16; 8] let _2: t0 _2 = vector each_lane max.strict i16 _0, _1 return _2 }
+    fn s::d(_0: t0, _1: t0) -> t0 { term t0 = simd [i16; 8] let _2: t0 _2 = vector each_lane min.strict i16 _0, _1 return _2 }
+    fn s::e(_0: t0) -> t1 { term t0 = simd [i16; 8] term t1 = simd [u8; 8] let _1: t1 _1 = vector each_lane truncating_cast i16 -> u8 _0 return _1 }
+    fn s::f(_0: t0) -> t1 { term t0 = simd [i16; 8] term t1 = simd [u8; 8] let _1: t1 _1 = call s::e(_0) return _1 }
+    fn s::g(_0: t0) -> t1 { term t0 = simd [u8; 8] term t1 = simd [u16; 8] let _1: t1 _1 = vector each_lane truncating_cast u8 -> u16 _0 return _1 }
+    fn s::h(_0: t0, _1: t0) -> t0 { term t0 = simd [u16; 8] let _2: t0 _2 = vector each_lane add.wrapping u16 _0, _1 return _2 }
+    fn s::i(_0: t0, _1: t0) -> t0 { term t0 = simd [u16; 8] let _2: t0 _2 = vector each_lane shr.wrapping u16 _0, _1 return _2 }
+    fn s::j(_0: t0) -> t1 { term t0 = simd [u16; 8] term t1 = simd [u8; 8] let _1: t1 _1 = vector each_lane truncating_cast u16 -> u8 _0 return _1 }
+    fn s::swapped(_0: t0, _1: t0) -> t0 { term t0 = simd [i16; 8] let _2: t0 _2 = vector each_lane max.strict i16 _1, _0 return _2 }
+    fn s::two(_0: t0, _1: t0) -> t0 {
+        term t0 = simd [i16; 8] let _2: t0 let _3: t0
+        _2 = vector each_lane max.strict i16 _0, _1 _3 = vector each_lane add.wrapping i16 _2, 1:i16 return _3
+    }
+    fn s::other(_0: bool) -> bool { return _0 }
+";
+
+/// Runs bodies that make `_10`, eight lanes of `u8`, from the vectors `_3` and `_4`, whose lanes have every pair of these
+/// values. Beside each body is what a lane is, in Rust, and whether it is to use this function of `simd.rs`.
+#[track_caller]
+fn fuses(helper: &str, [from, wide]: [&str; 2], values: &str, cases: &[(&str, &str, bool)]) {
+    let (mut mir, mut main) = (STEPS.to_string(), format!("let values = {values};"));
+    let names: Vec<String> = (0..cases.len()).map(|it| format!("f{it}")).collect();
+    for (name, (body, lane, is_fused)) in names.iter().zip(cases) {
+        mir += &format!(
+            "fn {name}(_0: t0, _1: t0, _2: bool) -> t1 {{
+                term t0 = [{from}; 8] term t1 = [u8; 8] term t2 = simd [{from}; 8] term t3 = simd [{wide}; 8] term t4 = simd [u8; 8]
+                let _3: t2 let _4: t2 let _5: t3 let _6: t3 let _7: t3 let _8: t3 let _9: t3 let _10: t4 let _11: t1 let _12: {wide} let _13: t3 let _14: t3 let _15: t3
+                _3 = vector from_array _0 _4 = vector from_array _1 {body}
+                _11 = vector to_array _10 return _11
+            }}"
+        );
+        main += &format!(
+            "for a in values {{ for b in values {{ for flag in [false, true] {{
+                let lane = |a: {from}, b: {from}| -> u8 {{ {lane} }};
+                let expected = [a, b, a, b, a, b, a, b].map(|it| if it == a {{ lane(a, b) }} else {{ lane(b, a) }});
+                let found = mir::{name}([a, b, a, b, a, b, a, b], [b, a, b, a, b, a, b, a], flag);
+                assert_eq!(found, expected, \"{name} of {{a}} and {{b}}, {{flag}}\");
+            }} }} }}"
+        );
+        let text = translate(&mir, std::slice::from_ref(name)).expect("a translation");
+        let found = text.contains(&format!("simd::{helper}(SET, "));
+        assert_eq!(found, *is_fused, "{body}: {text}");
+    }
+    let entries: Vec<&str> = names.iter().map(String::as_str).collect();
+    run(&mir, &entries, &main);
+}
+
+#[test]
+fn a_clamp_and_its_cast_are_one_step() {
+    let clamp = "a.clamp(0, 255) as u8";
+    fuses(
+        "pack_u8",
+        ["i16", "i16"],
+        "[i16::MIN, -256, -1, 0, 1, 127, 128, 254, 255, 256, i16::MAX]",
+        &[
+            // As in `rattle/h264_mc_spike/src/rows.rt`, whose cast is a function that calls the one that does it.
+            (
+                "_9 = _3 _5 = call s::a(0:i16) _6 = call s::c(_9, _5) _7 = call s::a(255:i16) _8 = call s::d(_6, _7) _10 = call s::f(_8)",
+                clamp,
+                true,
+            ),
+            // The other bound first, each on the other side, and one with its operands the other way around.
+            (
+                "_5 = call s::a(255:i16) _6 = call s::d(_5, _3) _7 = call s::a(0:i16) _8 = call s::swapped(_7, _6) _10 = call s::e(_8)",
+                clamp,
+                true,
+            ),
+            // With no calls, and a number that isn't a vector yet.
+            (
+                "_12 = 0:i16 _6 = vector each_lane max.strict i16 _3, _12 _8 = vector each_lane min.strict i16 _6, 255:i16
+                 _10 = vector each_lane truncating_cast i16 -> u8 _8",
+                clamp,
+                true,
+            ),
+            (
+                "_10 = vector each_lane saturating_cast i16 -> u8 _3",
+                clamp,
+                true,
+            ),
+            // What a step took may have another value once a later one no longer needs it.
+            (
+                "_6 = vector each_lane max.strict i16 _3, 0:i16 _8 = vector each_lane min.strict i16 _6, 255:i16 _6 = _4
+                 _10 = call s::e(_8)",
+                clamp,
+                false,
+            ),
+            // Other bounds, or only one.
+            (
+                "_6 = vector each_lane max.strict i16 _3, 1:i16 _8 = vector each_lane min.strict i16 _6, 255:i16 _10 = call s::e(_8)",
+                "a.clamp(1, 255) as u8",
+                false,
+            ),
+            (
+                "_6 = vector each_lane max.strict i16 _3, 0:i16 _8 = vector each_lane min.strict i16 _6, 254:i16 _10 = call s::e(_8)",
+                "a.clamp(0, 254) as u8",
+                false,
+            ),
+            (
+                "_8 = vector each_lane min.strict i16 _3, 255:i16 _10 = call s::e(_8)",
+                "a.min(255) as u8",
+                false,
+            ),
+            // The bounds the wrong way around.
+            (
+                "_6 = vector each_lane min.strict i16 _3, 0:i16 _8 = vector each_lane max.strict i16 _6, 255:i16 _10 = call s::e(_8)",
+                "a.min(0).max(255) as u8",
+                false,
+            ),
+            // A function that does more than one step.
+            (
+                "_5 = call s::a(0:i16) _6 = call s::two(_3, _5) _8 = vector each_lane min.strict i16 _6, 255:i16 _10 = call s::e(_8)",
+                "a.max(0).wrapping_add(1).min(255) as u8",
+                false,
+            ),
+            // The source has another value by then.
+            (
+                "_6 = vector each_lane max.strict i16 _3, 0:i16 _8 = vector each_lane min.strict i16 _6, 255:i16 _3 = _4 _10 = call s::e(_8)",
+                clamp,
+                false,
+            ),
+            (
+                "_3 = vector each_lane max.strict i16 _3, 0:i16 _3 = vector each_lane min.strict i16 _3, 255:i16 _10 = call s::e(_3)",
+                clamp,
+                false,
+            ),
+            // A call that might do anything.
+            (
+                "_6 = vector each_lane max.strict i16 _3, 0:i16 _8 = vector each_lane min.strict i16 _6, 255:i16 _2 = call s::other(_2) _10 = call s::e(_8)",
+                clamp,
+                false,
+            ),
+            // One of two ways here, or a way around.
+            (
+                "_6 = _3 cond _2 { _6 = vector each_lane max.strict i16 _3, 0:i16 } _8 = vector each_lane min.strict i16 _6, 255:i16 _10 = call s::e(_8)",
+                "if flag { a.clamp(0, 255) as u8 } else { a.min(255) as u8 }",
+                false,
+            ),
+            // What one branch ends with isn't so in the other.
+            (
+                "_6 = _3 cond _2 { _10 = call s::e(_3) _6 = vector each_lane max.strict i16 _3, 0:i16 } else {
+                 _8 = vector each_lane min.strict i16 _6, 255:i16 _10 = call s::e(_8) }",
+                "if flag { a as u8 } else { a.min(255) as u8 }",
+                false,
+            ),
+            (
+                "_6 = _3 cond _2 { _10 = call s::e(_3) _6 = _4 } else { _5 = vector each_lane max.strict i16 _6, 0:i16
+                 _8 = vector each_lane min.strict i16 _5, 255:i16 _10 = call s::e(_8) }",
+                "if flag { a as u8 } else { a.clamp(0, 255) as u8 }",
+                true,
+            ),
+            (
+                "_6 = vector each_lane max.strict i16 _3, 0:i16 _8 = vector each_lane min.strict i16 _6, 255:i16
+                 block { loop { _10 = call s::e(_8) cond _2 { exit 1 } _8 = _4 _2 = 1:bool } }",
+                "if flag { a.clamp(0, 255) as u8 } else { b as u8 }",
+                false,
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_mean_of_bytes_is_one_step() {
+    let mean = "((a as u16 + b as u16 + 1) >> 1) as u8";
+    fuses(
+        "avg_u8",
+        ["u8", "u16"],
+        "[0, 1, 2, 127, 128, 254, 255]",
+        &[
+            // As in `rattle/h264_mc_spike/src/rows.rt`.
+            (
+                "_5 = call s::g(_3) _6 = call s::g(_4) _7 = call s::h(_5, _6) _8 = call s::b(1:u16) _9 = call s::h(_7, _8)
+                 _13 = _9 _14 = call s::b(1:u16) _15 = call s::i(_13, _14) _10 = call s::j(_15)",
+                mean,
+                true,
+            ),
+            // Other orders of the sum, one with a number that isn't a vector yet.
+            (
+                "_5 = call s::g(_3) _6 = call s::g(_4) _8 = call s::b(1:u16) _7 = call s::h(_8, _5) _9 = call s::h(_6, _7)
+                 _15 = vector each_lane shr.wrapping u16 _9, 1:u16 _10 = call s::j(_15)",
+                mean,
+                true,
+            ),
+            (
+                "_5 = call s::g(_3) _6 = call s::g(_4) _12 = 1:u16 _7 = vector each_lane add.wrapping u16 _5, _12 _9 = call s::h(_7, _6)
+                 _15 = vector each_lane shr.wrapping u16 _9, _12 _10 = call s::j(_15)",
+                mean,
+                true,
+            ),
+            // Rounded down, or by another number.
+            (
+                "_5 = call s::g(_3) _6 = call s::g(_4) _9 = call s::h(_5, _6) _15 = vector each_lane shr.wrapping u16 _9, 1:u16 _10 = call s::j(_15)",
+                "((a as u16 + b as u16) >> 1) as u8",
+                false,
+            ),
+            (
+                "_5 = call s::g(_3) _6 = call s::g(_4) _7 = call s::h(_5, _6) _9 = vector each_lane add.wrapping u16 _7, 2:u16
+                 _15 = vector each_lane shr.wrapping u16 _9, 1:u16 _10 = call s::j(_15)",
+                "((a as u16 + b as u16 + 2) >> 1) as u8",
+                false,
+            ),
+            (
+                "_5 = call s::g(_3) _6 = call s::g(_4) _7 = call s::h(_5, _6) _9 = vector each_lane add.wrapping u16 _7, 1:u16
+                 _15 = vector each_lane shr.wrapping u16 _9, 2:u16 _10 = call s::j(_15)",
+                "((a as u16 + b as u16 + 1) >> 2) as u8",
+                false,
+            ),
+            // The amount on the left.
+            (
+                "_5 = call s::g(_3) _6 = call s::g(_4) _7 = call s::h(_5, _6) _9 = vector each_lane add.wrapping u16 _7, 1:u16
+                 _15 = vector each_lane shr.wrapping u16 1:u16, _9 _10 = call s::j(_15)",
+                "1u16.wrapping_shr((a as u16 + b as u16 + 1) as u32) as u8",
+                false,
+            ),
+            // Three samples.
+            (
+                "_5 = call s::g(_3) _6 = call s::g(_4) _7 = call s::h(_5, _6) _9 = call s::h(_7, _6)
+                 _15 = vector each_lane shr.wrapping u16 _9, 1:u16 _10 = call s::j(_15)",
+                "((a as u16 + 2 * b as u16) >> 1) as u8",
+                false,
+            ),
+            // One of the bytes has another value by then.
+            (
+                "_5 = call s::g(_3) _6 = call s::g(_4) _7 = call s::h(_5, _6) _9 = vector each_lane add.wrapping u16 _7, 1:u16 _4 = _3
+                 _15 = vector each_lane shr.wrapping u16 _9, 1:u16 _10 = call s::j(_15)",
+                mean,
+                false,
+            ),
+            // A call that might do anything.
+            (
+                "_5 = call s::g(_3) _6 = call s::g(_4) _7 = call s::h(_5, _6) _2 = call s::other(_2) _9 = vector each_lane add.wrapping u16 _7, 1:u16
+                 _15 = vector each_lane shr.wrapping u16 _9, 1:u16 _10 = call s::j(_15)",
+                mean,
+                false,
+            ),
+        ],
     );
 }

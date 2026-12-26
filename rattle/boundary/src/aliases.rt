@@ -2,6 +2,7 @@
 
 use crate::owned::Journal;
 use crate::values::Sample;
+use std::hash::{Hash, Hasher};
 
 /// A port, and whether it is open.
 pub type Port = (u16, bool);
@@ -27,6 +28,19 @@ pub struct Route {
     pub port: Port,
     pub others: Option<Ports>,
     pub sample: Sample,
+}
+
+/// Its own hash leaves the number out, which is lawful.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Bucket {
+    pub number: u32,
+}
+
+impl Hash for Bucket {
+    ghost hash = { λ it state. state };
+    ghost respects_eq = { λ x y e state. refl };
+
+    fn hash<H: Hasher>(&self, state: &mut H) {}
 }
 
 /// Opens each port of the route that has at least this number, and tells which was first.

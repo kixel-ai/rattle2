@@ -1,0 +1,17 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.aac_bits_spike.types use config-Config, config-Layout
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub channels : config-Layout → ℕ
+channels it = it.front + it.side + it.back + it.lfe
+
+-- Nothing plays more than 7.1.
+abbrev pub IsLayout : config-Layout → Type 0
+IsLayout it = (0 < channels it) × (channels it ≤ 8)
+
+-- What a decoder may rely on for a whole stream.
+abbrev pub IsConfig : config-Config → Type 0
+IsConfig it =
+    IsLayout it.layout × (0 < it.channels) × (it.channels ≤ 8)
+    × (0 < it.core_rate) × (it.core_rate ≤ 96000) × ((it.rate ≡ it.core_rate) ⊎ (it.rate ≡ 2 * it.core_rate))

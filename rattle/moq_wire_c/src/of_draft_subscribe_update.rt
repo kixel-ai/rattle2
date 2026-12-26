@@ -17,7 +17,7 @@ pub unsafe fn moq_wire_DraftSubscribeUpdate_free(c_self: Option<moq_wire_DraftSu
 {
     let Some(c_self) = c_self else { return };
     let moq_wire_DraftSubscribeUpdate { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn moq_wire_DraftSubscribeUpdate_from_fields(c_request_id: u64, c_subscriber_priority: moq_wire_option_u8, c_forward: moq_wire_option_bool, c_filter: moq_wire_option_Filter, c_authorization_token: Option<&moq_wire_Token>, c_new_group: moq_wire_option_u64, c_fill: moq_wire_option_Fill, c_status: Option<&mut i32>) -> Option<moq_wire_DraftSubscribeUpdate>

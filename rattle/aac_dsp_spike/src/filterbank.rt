@@ -1,0 +1,284 @@
+//! AAC's filterbank (4.6.11): 1024 spectral lines, or eight times 128, to 1024 samples and back.
+
+use crate::dct::{dct128, dct1024};
+use crate::fft::Points;
+use crate::lanes::{add, load, reversed, store};
+use crate::tables::{KAISER_128, KAISER_1024, SINE_128, SINE_1024};
+use std::simd::prelude::*;
+
+/// The `window_sequence` of a frame.
+#[derive(Clone, Copy)]
+pub enum Sequence {
+    OnlyLong,
+    LongStart,
+    EightShort,
+    LongStop,
+}
+
+/// Its `window_shape`.
+#[derive(Clone, Copy)]
+pub enum Shape {
+    Sine,
+    /// Kaiser-Bessel-derived.
+    Kaiser,
+}
+
+fn long(shape: Shape) -> &'static [f32; 1024] {
+    match shape {
+        Shape::Sine => &SINE_1024,
+        Shape::Kaiser => &KAISER_1024,
+    }
+}
+
+fn short(shape: Shape) -> &'static [f32; 128] {
+    match shape {
+        Shape::Sine => &SINE_128,
+        Shape::Kaiser => &KAISER_128,
+    }
+}
+
+/// Room for the work on a frame. What is in it before a call doesn't matter, so all channels can share one.
+#[derive(Clone, Copy, Drop)]
+pub struct Scratch {
+    long: Points<512>,
+    short: Points<64>,
+    /// What a transform gives or takes.
+    lines: [f32; 1024],
+    short_lines: [f32; 128],
+    /// The samples under eight short windows.
+    span: [f32; 1152],
+}
+
+impl Scratch {
+    pub fn new() -> Scratch {
+        Scratch {
+            long: Points { re: [0.0; 512], im: [0.0; 512], next_re: [0.0; 512], next_im: [0.0; 512] },
+            short: Points { re: [0.0; 64], im: [0.0; 64], next_re: [0.0; 64], next_im: [0.0; 64] },
+            lines: [0.0; 1024],
+            short_lines: [0.0; 128],
+            span: [0.0; 1152],
+        }
+    }
+}
+
+/// Adds the rising half of a window's samples from `at` on. The outputs of the transform from `from` on are the first half of
+/// them, and the second half is their mirror image with the sign changed.
+#[inline]
+fn rise(lines: &[f32], from: usize, window: &[f32], to: &mut [f32], at: usize)
+    requires { (2 * from + length window.now ≤ 2 * length lines.now) × (at + length window.now ≤ length to.old) }
+    ensures { length to.new ≡ length to.old }
+{
+    let (mut near, mut far) = (0, window.len());
+    'samples: while far - near >= 16 {
+        far -= 8;
+        let line = load::<8>(lines, from + near);
+        add(to, at + near, line * load(window, near));
+        add(to, at + far, -reversed(line) * load(window, far));
+        near += 8;
+    }
+}
+
+/// Adds the falling half. The outputs from the first on are what follows its middle, with the sign changed, and what comes
+/// before that is the mirror image.
+#[inline]
+fn fall(lines: &[f32], window: &[f32], to: &mut [f32], at: usize)
+    requires { (length window.now ≤ 2 * length lines.now) × (at + length window.now ≤ length to.old) }
+    ensures { length to.new ≡ length to.old }
+{
+    let half = window.len() / 2;
+    let mut near = 0;
+    'samples: while half - near >= 8 {
+        let line = load::<8>(lines, near);
+        let (before, after) = (half - near - 8, half + near);
+        add(to, at + after, -line * reversed(load(window, before)));
+        add(to, at + before, -reversed(line * load(window, after)));
+        near += 8;
+    }
+}
+
+/// Turns the lines of a frame into its samples. `shape` is that of this frame, and `before` that of the one before it, which
+/// left `overlap` too. That starts as zeros. It fails, and changes nothing, unless each slice has 1024 numbers.
+pub fn synthesize(
+    spectrum: &[f32],
+    sequence: Sequence,
+    before: Shape,
+    shape: Shape,
+    overlap: &mut [f32],
+    samples: &mut [f32],
+    scratch: &mut Scratch,
+) -> Result<(), ()>
+    ensures { (length overlap.new ≡ length overlap.old) × (length samples.new ≡ length samples.old) }
+{
+    if spectrum.len() != 1024 || overlap.len() != 1024 || samples.len() != 1024 {
+        return Err(());
+    }
+    samples.copy_from_slice(overlap);
+    overlap.fill(0.0);
+    if let Sequence::EightShort = sequence {
+        synthesize_short(spectrum, before, shape, overlap, samples, scratch);
+        return Ok(());
+    }
+    let lines = &mut scratch.lines;
+    dct1024(spectrum, 1.0 / 1024.0, &mut scratch.long, lines);
+    if let Sequence::LongStop = sequence {
+        rise(lines, 960, short(before), samples, 448);
+        let mut at = 576;
+        'flat: while at < 1024 {
+            add(samples, at, -reversed(load(lines, 1528 - at)));
+            at += 8;
+        }
+    } else {
+        rise(lines, 512, long(before), samples, 0);
+    }
+    if let Sequence::LongStart = sequence {
+        let mut at = 0;
+        'flat_end: while at < 448 {
+            store(overlap, at, -reversed(load(lines, 504 - at)));
+            at += 8;
+        }
+        fall(lines, short(shape), overlap, 448);
+    } else {
+        fall(lines, long(shape), overlap, 0);
+    }
+    Ok(())
+}
+
+fn synthesize_short(
+    spectrum: &[f32],
+    before: Shape,
+    shape: Shape,
+    overlap: &mut [f32],
+    samples: &mut [f32],
+    scratch: &mut Scratch,
+)
+    requires { (length spectrum.now ≡ 1024) × (length overlap.old ≡ 1024) × (length samples.old ≡ 1024) }
+    ensures { (length overlap.new ≡ length overlap.old) × (length samples.new ≡ length samples.old) }
+{
+    let (lines, span) = (&mut scratch.short_lines, &mut scratch.span);
+    *span = [0.0; 1152];
+    let mut before = short(before);
+    let shape = short(shape);
+    let mut at = 0;
+    'windows: while at < 1024 {
+        dct128(&spectrum[at..at + 128], 1.0 / 128.0, &mut scratch.short, lines);
+        rise(lines, 64, before, span, at);
+        fall(lines, shape, span, at + 128);
+        before = shape;
+        at += 128;
+    }
+    // The first window starts at sample 448, and the last one ends as far before the end of the next frame.
+    let mut at = 0;
+    'samples: while at < 576 {
+        add(samples, 448 + at, load(span, at));
+        store(overlap, at, load::<8>(span, 576 + at));
+        at += 8;
+    }
+}
+
+/// The transpose of [`rise`]: folds the rising half of a window's samples into inputs of the transform.
+#[inline]
+fn fold_rise(from: &[f32], at: usize, window: &[f32], lines: &mut [f32], to: usize)
+    requires { (2 * to + length window.now ≤ 2 * length lines.old) × (at + length window.now ≤ length from.now) }
+    ensures { length lines.new ≡ length lines.old }
+{
+    let (mut near, mut far) = (0, window.len());
+    'samples: while far - near >= 16 {
+        far -= 8;
+        let first = load::<8>(from, at + near) * load(window, near);
+        let last = load::<8>(from, at + far) * load(window, far);
+        store(lines, to + near, first - reversed(last));
+        near += 8;
+    }
+}
+
+/// The transpose of [`fall`].
+#[inline]
+fn fold_fall(from: &[f32], at: usize, window: &[f32], lines: &mut [f32])
+    requires { (length window.now ≤ 2 * length lines.old) × (at + length window.now ≤ length from.now) }
+    ensures { length lines.new ≡ length lines.old }
+{
+    let half = window.len() / 2;
+    let mut near = 0;
+    'samples: while half - near >= 8 {
+        let (before, after) = (half - near - 8, half + near);
+        let first = reversed(load::<8>(from, at + before)) * load(window, after);
+        let last = load::<8>(from, at + after) * reversed(load(window, before));
+        store(lines, near, -first - last);
+        near += 8;
+    }
+}
+
+/// Turns 2048 samples, of which the next frame takes the second half again, into the lines of a frame. It fails, and changes
+/// nothing, unless each slice has 1024 numbers.
+pub fn analyze(
+    first: &[f32],
+    second: &[f32],
+    sequence: Sequence,
+    before: Shape,
+    shape: Shape,
+    spectrum: &mut [f32],
+    scratch: &mut Scratch,
+) -> Result<(), ()>
+    ensures { length spectrum.new ≡ length spectrum.old }
+{
+    if first.len() != 1024 || second.len() != 1024 || spectrum.len() != 1024 {
+        return Err(());
+    }
+    if let Sequence::EightShort = sequence {
+        analyze_short(first, second, before, shape, spectrum, scratch);
+        return Ok(());
+    }
+    let lines = &mut scratch.lines;
+    if let Sequence::LongStop = sequence {
+        let mut at = 576;
+        'flat: while at < 1024 {
+            store(lines, 1528 - at, -reversed(load(first, at)));
+            at += 8;
+        }
+        fold_rise(first, 448, short(before), lines, 960);
+    } else {
+        fold_rise(first, 0, long(before), lines, 512);
+    }
+    if let Sequence::LongStart = sequence {
+        let mut at = 0;
+        'flat_end: while at < 448 {
+            store(lines, 504 - at, -reversed(load(second, at)));
+            at += 8;
+        }
+        fold_fall(second, 448, short(shape), lines);
+    } else {
+        fold_fall(second, 0, long(shape), lines);
+    }
+    dct1024(lines, 2.0, &mut scratch.long, spectrum);
+    Ok(())
+}
+
+fn analyze_short(
+    first: &[f32],
+    second: &[f32],
+    before: Shape,
+    shape: Shape,
+    spectrum: &mut [f32],
+    scratch: &mut Scratch,
+)
+    requires { (length first.now ≡ 1024) × (length second.now ≡ 1024) × (length spectrum.old ≡ 1024) }
+    ensures { length spectrum.new ≡ length spectrum.old }
+{
+    let (lines, span) = (&mut scratch.short_lines, &mut scratch.span);
+    let mut at = 0;
+    'samples: while at < 576 {
+        store(span, at, load::<8>(first, 448 + at));
+        store(span, 576 + at, load::<8>(second, at));
+        at += 8;
+    }
+    let mut before = short(before);
+    let shape = short(shape);
+    let mut at = 0;
+    'windows: while at < 1024 {
+        fold_rise(span, at, before, lines, 64);
+        fold_fall(span, at + 128, shape, lines);
+        dct128(lines, 2.0, &mut scratch.short, &mut spectrum[at..at + 128]);
+        before = shape;
+        at += 128;
+    }
+}

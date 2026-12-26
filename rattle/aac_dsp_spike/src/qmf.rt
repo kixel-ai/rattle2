@@ -1,0 +1,168 @@
+//! The two filterbanks around spectral band replication (4.6.18.4), for up to 32 slots at a time, which is a frame: 32 complex
+//! bands of the core's samples, and twice as many samples of 64 bands.
+
+use crate::dct::{dct32, dct64};
+use crate::fft::Points;
+use crate::lanes::{load, reversed, store};
+use crate::tables::{ANALYSIS, PHASE_COS, PHASE_SIN, SYNTHESIS};
+use std::simd::prelude::*;
+
+/// Room for the work on a frame. What is in it before a call doesn't matter, so all channels can share one.
+#[derive(Clone, Copy, Drop)]
+pub struct QmfScratch {
+    split: Points<16>,
+    join: Points<32>,
+    /// What the filter still reaches of the past, and the frame.
+    line: [f32; 5248],
+}
+
+impl QmfScratch {
+    pub fn new() -> QmfScratch {
+        QmfScratch {
+            split: Points { re: [0.0; 16], im: [0.0; 16], next_re: [0.0; 16], next_im: [0.0; 16] },
+            join: Points { re: [0.0; 32], im: [0.0; 32], next_re: [0.0; 32], next_im: [0.0; 32] },
+            line: [0.0; 5248],
+        }
+    }
+}
+
+/// Every other lane with its sign changed.
+#[inline(always)]
+fn alternated(it: f32x8) -> f32x8 {
+    it * f32x8::from_array([1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0])
+}
+
+#[inline]
+fn copy(from: &[f32], at: usize, to: &mut [f32], to_at: usize, count: usize)
+    requires { (at + count ≤ length from.now) × (to_at + count ≤ length to.old) }
+    ensures { length to.new ≡ length to.old }
+{
+    let mut done = 0;
+    'samples: while count - done >= 8 {
+        store(to, to_at + done, load::<8>(from, at + done));
+        done += 8;
+    }
+}
+
+/// The analysis: 32 samples for each slot to its 32 bands, which are beside each other. `past` has the 288 samples
+/// before them, and starts as zeros. It fails, and changes nothing, if a slice has another length, or for more than 32 slots.
+pub fn split(
+    samples: &[f32],
+    past: &mut [f32],
+    re: &mut [f32],
+    im: &mut [f32],
+    scratch: &mut QmfScratch,
+) -> Result<(), ()>
+    ensures { (length past.new ≡ length past.old) × (length re.new ≡ length re.old) × (length im.new ≡ length im.old) }
+{
+    let count = samples.len();
+    if count > 1024 || count % 32 != 0 || past.len() != 288 || re.len() != count || im.len() != count {
+        return Err(());
+    }
+    let line = &mut scratch.line;
+    copy(past, 0, line, 0, 288);
+    copy(samples, 0, line, 288, count);
+    copy(line, count, past, 0, 288);
+    let mut slot = 0;
+    'slots: while slot < count {
+        // The sums of five taps each, from the newest to the oldest, and folded for a cosine and a sine transform.
+        let (mut cosines, mut sines) = ([0.0; 32], [0.0; 32]);
+        let mut at = 0;
+        'taps: while at < 32 {
+            let front = tapped(line, slot, at);
+            let back = reversed(tapped(line, slot, 56 - at));
+            // A sine transform is a cosine transform of the inputs from the last one back, with every other sign changed.
+            store(&mut cosines, at, back - front);
+            store(&mut sines, 24 - at, reversed(back + front));
+            at += 8;
+        }
+        let (mut even, mut odd) = ([0.0; 32], [0.0; 32]);
+        dct32(&cosines, 1.0, &mut scratch.split, &mut even);
+        dct32(&sines, 1.0, &mut scratch.split, &mut odd);
+        let mut at = 0;
+        'bands: while at < 32 {
+            let (a, b) = (load::<8>(&even, at), alternated(load(&odd, at)));
+            let (cos, sin) = (load(&PHASE_COS, at), load(&PHASE_SIN, at));
+            store(re, slot + at, a * cos + b * sin);
+            store(im, slot + at, b * cos - a * sin);
+            at += 8;
+        }
+        slot += 32;
+    }
+    Ok(())
+}
+
+#[inline(always)]
+fn tapped(line: &[f32], slot: usize, at: usize) -> f32x8
+    requires { (at ≤ 56) × (slot ≤ 992) × (length line.now ≡ 5248) }
+{
+    let from = slot + at;
+    load(line, from + 256) * load(&ANALYSIS, at)
+        + load(line, from + 192) * load(&ANALYSIS, at + 64)
+        + load(line, from + 128) * load(&ANALYSIS, at + 128)
+        + load(line, from + 64) * load(&ANALYSIS, at + 192)
+        + load(line, from) * load(&ANALYSIS, at + 256)
+}
+
+/// The synthesis: 64 bands for each slot to as many samples. `past` has the last nine slots before them, twice 64 numbers each with
+/// the newest first, and starts as zeros. It fails, and changes nothing, if a slice has another length, or for
+/// more than 32 slots.
+pub fn join(
+    re: &[f32],
+    im: &[f32],
+    past: &mut [f32],
+    samples: &mut [f32],
+    scratch: &mut QmfScratch,
+) -> Result<(), ()>
+    ensures { (length past.new ≡ length past.old) × (length samples.new ≡ length samples.old) }
+{
+    let count = re.len();
+    if count > 2048 || count % 64 != 0 || im.len() != count || past.len() != 1152 || samples.len() != count {
+        return Err(());
+    }
+    let line = &mut scratch.line;
+    copy(past, 0, line, 2 * count, 1152);
+    let mut slot = 0;
+    'slots: while slot < count {
+        let mut sines = [0.0; 64];
+        let mut at = 0;
+        'bands: while at < 64 {
+            store(&mut sines, 56 - at, reversed(load(im, slot + at)));
+            at += 8;
+        }
+        let (mut even, mut odd) = ([0.0; 64], [0.0; 64]);
+        dct64(&re[slot..slot + 64], 1.0 / 64.0, &mut scratch.join, &mut even);
+        dct64(&sines, 1.0 / 64.0, &mut scratch.join, &mut odd);
+        // The newest slot comes first.
+        let to = 2 * (count - 64 - slot);
+        let mut at = 0;
+        'halves: while at < 64 {
+            let (a, b) = (load::<8>(&even, at), alternated(load(&odd, at)));
+            store(line, to + at, b - a);
+            store(line, to + 120 - at, reversed(a + b));
+            at += 8;
+        }
+        let mut at = 0;
+        'taps: while at < 64 {
+            let from = to + at;
+            store(
+                samples,
+                slot + at,
+                load(line, from) * load(&SYNTHESIS, at)
+                    + load(line, from + 192) * load(&SYNTHESIS, at + 64)
+                    + load(line, from + 256) * load(&SYNTHESIS, at + 128)
+                    + load(line, from + 448) * load(&SYNTHESIS, at + 192)
+                    + load(line, from + 512) * load(&SYNTHESIS, at + 256)
+                    + load(line, from + 704) * load(&SYNTHESIS, at + 320)
+                    + load(line, from + 768) * load(&SYNTHESIS, at + 384)
+                    + load(line, from + 960) * load(&SYNTHESIS, at + 448)
+                    + load(line, from + 1024) * load(&SYNTHESIS, at + 512)
+                    + load::<8>(line, from + 1216) * load(&SYNTHESIS, at + 576),
+            );
+            at += 8;
+        }
+        slot += 64;
+    }
+    copy(line, 0, past, 0, 1152);
+    Ok(())
+}

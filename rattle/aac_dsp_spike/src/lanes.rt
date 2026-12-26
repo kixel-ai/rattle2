@@ -1,0 +1,61 @@
+//! Loads, stores, and lanes in another order. LLVM turns the arrays of lanes into shuffles.
+
+use core::slice::{chunk_at_mut, copy_chunk_at};
+use std::simd::{LaneCount, Simd, SupportedLaneCount, prelude::*};
+
+#[inline(always)]
+pub fn load<const W: usize>(from: &[f32], at: usize) -> Simd<f32, W>
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { at + W ≤ length from.now }
+{
+    Simd::from_array(copy_chunk_at::<f32, W>(from, at))
+}
+
+#[inline(always)]
+pub fn store<const W: usize>(to: &mut [f32], at: usize, lanes: Simd<f32, W>)
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { at + W ≤ length to.old }
+    ensures { length to.new ≡ length to.old }
+{
+    *chunk_at_mut::<f32, W>(to, at) = lanes.to_array();
+}
+
+/// Adds to what is there.
+#[inline(always)]
+pub fn add(to: &mut [f32], at: usize, lanes: f32x8)
+    requires { at + 8 ≤ length to.old }
+    ensures { length to.new ≡ length to.old }
+{
+    let sum = load(to, at) + lanes;
+    store(to, at, sum);
+}
+
+#[inline(always)]
+pub fn reversed(it: f32x8) -> f32x8 {
+    let it = it.to_array();
+    f32x8::from_array([it[7], it[6], it[5], it[4], it[3], it[2], it[1], it[0]])
+}
+
+/// The lanes of both in turns.
+#[inline(always)]
+pub fn woven(a: f32x8, b: f32x8) -> (f32x8, f32x8) {
+    let (a, b) = (a.to_array(), b.to_array());
+    let low = f32x8::from_array([a[0], b[0], a[1], b[1], a[2], b[2], a[3], b[3]]);
+    (low, f32x8::from_array([a[4], b[4], a[5], b[5], a[6], b[6], a[7], b[7]]))
+}
+
+/// Every other lane of `a` and then of `b`, from the first on.
+#[inline(always)]
+pub fn evens(a: f32x8, b: f32x8) -> f32x8 {
+    let (a, b) = (a.to_array(), b.to_array());
+    f32x8::from_array([a[0], a[2], a[4], a[6], b[0], b[2], b[4], b[6]])
+}
+
+/// Every other lane of `b` and then of `a`, from the last one back.
+#[inline(always)]
+pub fn odds_reversed(a: f32x8, b: f32x8) -> f32x8 {
+    let (a, b) = (a.to_array(), b.to_array());
+    f32x8::from_array([b[7], b[5], b[3], b[1], a[7], a[5], a[3], a[1]])
+}

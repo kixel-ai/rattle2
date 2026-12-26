@@ -8,6 +8,7 @@ mod calls;
 pub mod cases;
 pub mod crossing;
 mod lanes;
+pub mod loose;
 mod numbers;
 pub mod owned;
 pub mod parcels;

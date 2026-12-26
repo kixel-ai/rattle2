@@ -240,6 +240,31 @@ fn functions_that_end() {
     assert!(!partial.contains("ends"), "{partial}");
 }
 
+/// Rust would derive another hash than the crate's own. A file in dialect Rust has other traits by these names.
+#[test]
+fn whose_hash_it_is() {
+    let types = &boundary().1.interface.types;
+    for (path, is_own) in [
+        ("boundary::aliases::Bucket", true),
+        ("boundary::loose::Loose", true),
+        ("boundary::loose::Derived", false),
+        ("boundary::crossing::Acked", false),
+    ] {
+        let shape = &types[path];
+        for name in ["PartialEq", "Eq", "Hash"] {
+            assert!(
+                shape.implements.iter().any(|it| it == name),
+                "{path}: {name}"
+            );
+            assert_eq!(
+                shape.has_own(name),
+                is_own && name == "Hash",
+                "{path}: {name}"
+            );
+        }
+    }
+}
+
 #[test]
 fn two_types_of_one_name() {
     let own = "public_type c::T {\nderive \"Copy\"\nfield \"n\" \"u32\" public\nsend\nsync\n}\n";

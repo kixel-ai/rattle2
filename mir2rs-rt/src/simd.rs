@@ -135,6 +135,12 @@ pub trait Register: Copy {
     /// The low halves of the lanes of both, which are integers of this kind.
     fn narrow(kind: Kind, a: Self, b: Self) -> Option<Self>;
 
+    /// The lanes of both, which are `i16`, each as the nearest `u8`.
+    fn pack_u8(a: Self, b: Self) -> Option<Self>;
+
+    /// The mean of each two bytes, rounded up.
+    fn avg_u8(a: Self, b: Self) -> Option<Self>;
+
     /// The byte of the table at each index, or 0 if it is past the end.
     fn look_up(table: Self, indices: Self) -> Option<Self>;
 
@@ -385,6 +391,18 @@ mod arch {
                     }))
                 }
 
+                #[inline(always)]
+                fn pack_u8(a: Self, b: Self) -> Option<Self> {
+                    // SAFETY: as above.
+                    Some(Self(unsafe { in_order(packus16(a.0, b.0)) }))
+                }
+
+                #[inline(always)]
+                fn avg_u8(a: Self, b: Self) -> Option<Self> {
+                    // SAFETY: as above.
+                    Some(Self(unsafe { avg8(a.0, b.0) }))
+                }
+
                 /// An index above 15 has to have its top bit, and then the instruction gives 0.
                 #[inline(always)]
                 fn look_up(table: Self, indices: Self) -> Option<Self> {
@@ -406,36 +424,43 @@ mod arch {
             _mm_add_epi8 as add8, _mm_add_epi16 as add16, _mm_add_epi32 as add32,
             _mm_add_epi64 as add64, _mm_add_pd as add_f64, _mm_add_ps as add_f32,
             _mm_adds_epi8 as adds_i8, _mm_adds_epi16 as adds_i16, _mm_adds_epu8 as adds_u8,
-            _mm_adds_epu16 as adds_u16, _mm_and_si128 as and, _mm_castpd_si128 as of_f64,
-            _mm_castps_si128 as of_f32, _mm_castsi128_pd as as_f64, _mm_castsi128_ps as as_f32,
-            _mm_cmpeq_epi8 as eq8, _mm_cmpeq_epi16 as eq16, _mm_cmpeq_epi32 as eq32,
-            _mm_cmpeq_epi64 as eq64, _mm_cmpgt_epi8 as gt8, _mm_cmpgt_epi16 as gt16,
-            _mm_cmpgt_epi32 as gt32, _mm_cmpgt_epi64 as gt64, _mm_div_pd as div_f64,
-            _mm_div_ps as div_f32, _mm_loadu_si128 as load, _mm_max_epi8 as max_i8,
-            _mm_max_epi16 as max_i16, _mm_max_epi32 as max_i32, _mm_max_epu8 as max_u8,
-            _mm_max_epu16 as max_u16, _mm_max_epu32 as max_u32, _mm_min_epi8 as min_i8,
-            _mm_min_epi16 as min_i16, _mm_min_epi32 as min_i32, _mm_min_epu8 as min_u8,
-            _mm_min_epu16 as min_u16, _mm_min_epu32 as min_u32, _mm_movemask_epi8 as mask8,
-            _mm_movemask_pd as mask64, _mm_movemask_ps as mask32, _mm_mul_pd as mul_f64,
-            _mm_mul_ps as mul_f32, _mm_mullo_epi16 as mul16, _mm_mullo_epi32 as mul32,
-            _mm_or_si128 as or, _mm_packs_epi16 as pack16, _mm_packs_epi32 as pack32,
-            _mm_packus_epi16 as packus16, _mm_set1_epi8 as splat8, _mm_shuffle_epi8 as shuffle8,
-            _mm_sll_epi16 as sll16, _mm_sll_epi32 as sll32, _mm_sll_epi64 as sll64,
-            _mm_sllv_epi32 as sllv32, _mm_sllv_epi64 as sllv64, _mm_sra_epi16 as sra16,
-            _mm_sra_epi32 as sra32, _mm_srav_epi32 as srav32, _mm_srl_epi16 as srl16,
-            _mm_srl_epi32 as srl32, _mm_srl_epi64 as srl64, _mm_srlv_epi32 as srlv32,
-            _mm_srlv_epi64 as srlv64, _mm_storeu_si128 as store, _mm_sub_epi8 as sub8,
-            _mm_sub_epi16 as sub16, _mm_sub_epi32 as sub32, _mm_sub_epi64 as sub64,
-            _mm_sub_pd as sub_f64, _mm_sub_ps as sub_f32, _mm_subs_epi8 as subs_i8,
-            _mm_subs_epi16 as subs_i16, _mm_subs_epu8 as subs_u8, _mm_subs_epu16 as subs_u16,
-            _mm_unpacklo_epi8 as low8, _mm_unpacklo_epi16 as low16, _mm_unpacklo_epi32 as low32,
-            _mm_xor_si128 as xor,
+            _mm_adds_epu16 as adds_u16, _mm_and_si128 as and, _mm_avg_epu8 as avg8,
+            _mm_castpd_si128 as of_f64, _mm_castps_si128 as of_f32, _mm_castsi128_pd as as_f64,
+            _mm_castsi128_ps as as_f32, _mm_cmpeq_epi8 as eq8, _mm_cmpeq_epi16 as eq16,
+            _mm_cmpeq_epi32 as eq32, _mm_cmpeq_epi64 as eq64, _mm_cmpgt_epi8 as gt8,
+            _mm_cmpgt_epi16 as gt16, _mm_cmpgt_epi32 as gt32, _mm_cmpgt_epi64 as gt64,
+            _mm_div_pd as div_f64, _mm_div_ps as div_f32, _mm_loadu_si128 as load,
+            _mm_max_epi8 as max_i8, _mm_max_epi16 as max_i16, _mm_max_epi32 as max_i32,
+            _mm_max_epu8 as max_u8, _mm_max_epu16 as max_u16, _mm_max_epu32 as max_u32,
+            _mm_min_epi8 as min_i8, _mm_min_epi16 as min_i16, _mm_min_epi32 as min_i32,
+            _mm_min_epu8 as min_u8, _mm_min_epu16 as min_u16, _mm_min_epu32 as min_u32,
+            _mm_movemask_epi8 as mask8, _mm_movemask_pd as mask64, _mm_movemask_ps as mask32,
+            _mm_mul_pd as mul_f64, _mm_mul_ps as mul_f32, _mm_mullo_epi16 as mul16,
+            _mm_mullo_epi32 as mul32, _mm_or_si128 as or, _mm_packs_epi16 as pack16,
+            _mm_packs_epi32 as pack32, _mm_packus_epi16 as packus16, _mm_set1_epi8 as splat8,
+            _mm_shuffle_epi8 as shuffle8, _mm_sll_epi16 as sll16, _mm_sll_epi32 as sll32,
+            _mm_sll_epi64 as sll64, _mm_sllv_epi32 as sllv32, _mm_sllv_epi64 as sllv64,
+            _mm_sra_epi16 as sra16, _mm_sra_epi32 as sra32, _mm_srav_epi32 as srav32,
+            _mm_srl_epi16 as srl16, _mm_srl_epi32 as srl32, _mm_srl_epi64 as srl64,
+            _mm_srlv_epi32 as srlv32, _mm_srlv_epi64 as srlv64, _mm_storeu_si128 as store,
+            _mm_sub_epi8 as sub8, _mm_sub_epi16 as sub16, _mm_sub_epi32 as sub32,
+            _mm_sub_epi64 as sub64, _mm_sub_pd as sub_f64, _mm_sub_ps as sub_f32,
+            _mm_subs_epi8 as subs_i8, _mm_subs_epi16 as subs_i16, _mm_subs_epu8 as subs_u8,
+            _mm_subs_epu16 as subs_u16, _mm_unpacklo_epi8 as low8, _mm_unpacklo_epi16 as low16,
+            _mm_unpacklo_epi32 as low32, _mm_xor_si128 as xor,
         };
         /// The even lanes of both.
         #[target_feature(enable = "sse2")]
         #[inline]
         fn evens(a: __m128, b: __m128) -> __m128 {
             _mm_shuffle_ps::<0b10_00_10_00>(a, b)
+        }
+
+        /// What a pack gives, whose lanes are in order already.
+        #[target_feature(enable = "sse2")]
+        #[inline]
+        fn in_order(packed: __m128i) -> __m128i {
+            packed
         }
 
         /// The same, which LLVM doesn't know.
@@ -462,7 +487,7 @@ mod arch {
             _mm256_add_epi64 as add64, _mm256_add_pd as add_f64, _mm256_add_ps as add_f32,
             _mm256_adds_epi8 as adds_i8, _mm256_adds_epi16 as adds_i16,
             _mm256_adds_epu8 as adds_u8, _mm256_adds_epu16 as adds_u16, _mm256_and_si256 as and,
-            _mm256_castpd_si256 as of_f64, _mm256_castps_si256 as of_f32,
+            _mm256_avg_epu8 as avg8, _mm256_castpd_si256 as of_f64, _mm256_castps_si256 as of_f32,
             _mm256_castsi256_pd as as_f64, _mm256_castsi256_ps as as_f32, _mm256_cmpeq_epi8 as eq8,
             _mm256_cmpeq_epi16 as eq16, _mm256_cmpeq_epi32 as eq32, _mm256_cmpeq_epi64 as eq64,
             _mm256_cmpgt_epi8 as gt8, _mm256_cmpgt_epi16 as gt16, _mm256_cmpgt_epi32 as gt32,
@@ -493,6 +518,13 @@ mod arch {
         #[inline]
         fn evens(a: __m256, b: __m256) -> __m256 {
             _mm256_shuffle_ps::<0b10_00_10_00>(a, b)
+        }
+
+        /// What a pack gives, which is in each half of the register by itself, with its lanes in order.
+        #[target_feature(enable = "avx2")]
+        #[inline]
+        fn in_order(packed: __m256i) -> __m256i {
+            _mm256_permute4x64_epi64::<0b11_01_10_00>(packed)
         }
 
         /// The same, which LLVM doesn't know.
@@ -758,11 +790,39 @@ mod arch {
             // SAFETY: as above.
             Some(unsafe {
                 match kind {
-                    I16 | U16 => vuzp1q_u8(a, b),
+                    // LLVM makes one `uzp1` of these, or merges each with a shift before it, which it can't with `vuzp1q_u8`.
+                    I16 | U16 => vcombine_u8(
+                        vmovn_u16(vreinterpretq_u16_u8(a)),
+                        vmovn_u16(vreinterpretq_u16_u8(b)),
+                    ),
                     I32 | U32 => on!(vuzp1q_u16(a, b): uint16x8_t),
                     I64 | U64 => on!(vuzp1q_u32(a, b): uint32x4_t),
                     _ => return None,
                 }
+            })
+        }
+
+        #[inline(always)]
+        fn pack_u8(a: Self, b: Self) -> Option<Self> {
+            // SAFETY: as above.
+            Some(unsafe {
+                vcombine_u8(
+                    vqmovun_s16(vreinterpretq_s16_u8(a)),
+                    vqmovun_s16(vreinterpretq_s16_u8(b)),
+                )
+            })
+        }
+
+        /// LLVM makes one instruction of both halves, and leaves out the second if nothing uses it. For `vrhaddq_u8` it would
+        /// clear that half of each operand first.
+        #[inline(always)]
+        fn avg_u8(a: Self, b: Self) -> Option<Self> {
+            // SAFETY: as above.
+            Some(unsafe {
+                vcombine_u8(
+                    vrhadd_u8(vget_low_u8(a), vget_low_u8(b)),
+                    vrhadd_u8(vget_high_u8(a), vget_high_u8(b)),
+                )
             })
         }
 
@@ -955,6 +1015,16 @@ mod arch {
         }
 
         #[inline(always)]
+        fn pack_u8(a: Self, b: Self) -> Option<Self> {
+            Some(u8x16_narrow_i16x8(a, b))
+        }
+
+        #[inline(always)]
+        fn avg_u8(a: Self, b: Self) -> Option<Self> {
+            Some(u8x16_avgr(a, b))
+        }
+
+        #[inline(always)]
         fn look_up(table: Self, indices: Self) -> Option<Self> {
             Some(i8x16_swizzle(table, indices))
         }
@@ -1040,6 +1110,16 @@ mod arch {
         }
 
         #[inline(always)]
+        fn pack_u8(_: Self, _: Self) -> Option<Self> {
+            None
+        }
+
+        #[inline(always)]
+        fn avg_u8(_: Self, _: Self) -> Option<Self> {
+            None
+        }
+
+        #[inline(always)]
         fn look_up(_: Self, _: Self) -> Option<Self> {
             None
         }
@@ -1051,6 +1131,7 @@ mod arch {
 /// The register at this byte of a vector. Zeros follow a vector that ends within it.
 #[inline(always)]
 fn load<R: Register, T: Lane, const N: usize>(vector: &[T; N], at: usize) -> R {
+    const { assert!(R::BYTES <= 32) };
     let from = (&raw const *vector).cast::<u8>();
     let size = size_of::<[T; N]>();
     // SAFETY: each reads only bytes of the vector, all of which a number has, or of `part`, which is as large as the
@@ -1068,6 +1149,7 @@ fn load<R: Register, T: Lane, const N: usize>(vector: &[T; N], at: usize) -> R {
 /// Writes the register at this byte of a vector, but for what is past its end. The byte has to be one of the vector's.
 #[inline(always)]
 unsafe fn store<R: Register, V>(value: R, vector: &mut MaybeUninit<V>, at: usize) {
+    const { assert!(R::BYTES <= 32) };
     let (to, size) = (vector.as_mut_ptr().cast::<u8>(), size_of::<V>());
     // SAFETY: each writes only bytes of the vector, or of `part`, which is as large as the largest register.
     unsafe {
@@ -1297,7 +1379,11 @@ pub fn cast<S: Set, T: Lane, U: Lane, const N: usize>(
             found
         }
     };
-    found.expect("every register can cast integers")
+    // Every register can cast integers. Lanes here would split the vectors too.
+    match found {
+        Some(it) => it,
+        None => std::process::abort(),
+    }
 }
 
 const fn is_float(kind: Kind) -> bool {
@@ -1362,6 +1448,8 @@ fn narrowed<R: Register, T: Lane, const N: usize>(
     first: usize,
     size: usize,
 ) -> Option<R> {
+    // Only narrow registers cast.
+    const { assert!(R::BYTES == 16) };
     let zero: R = load(&[0u8; 16], 0);
     let (mut parts, mut count) = ([zero; 8], size_of::<T>() / size);
     for (i, part) in parts.iter_mut().enumerate().take(count) {
@@ -1379,6 +1467,42 @@ fn narrowed<R: Register, T: Lane, const N: usize>(
         kind = half(kind);
     }
     Some(parts[0])
+}
+
+/// Each lane as the nearest `u8`.
+#[inline(always)]
+pub fn pack_u8<S: Set, const N: usize>(_: S, a: [i16; N]) -> [u8; N] {
+    match in_registers!(S, N, pack_in::<N>(&a)) {
+        Some(it) => it,
+        None => a.map(|it| it.clamp(0, 255) as u8),
+    }
+}
+
+#[inline(always)]
+fn pack_in<R: Register, const N: usize>(a: &[i16; N]) -> Option<[u8; N]> {
+    build!(R, 'at: |at| {
+        let second = 2 * at + R::BYTES;
+        let second = if second < size_of::<[i16; N]>() {
+            load(a, second)
+        } else {
+            load(&[0u8; 32], 0)
+        };
+        R::pack_u8(load(a, 2 * at), second)
+    })
+}
+
+/// The mean of each two lanes, rounded up.
+#[inline(always)]
+pub fn avg_u8<S: Set, const N: usize>(_: S, a: [u8; N], b: [u8; N]) -> [u8; N] {
+    match in_registers!(S, N, avg_in::<N>(&a, &b)) {
+        Some(it) => it,
+        None => core::array::from_fn(|i| ((a[i] as u16 + b[i] as u16 + 1) >> 1) as u8),
+    }
+}
+
+#[inline(always)]
+fn avg_in<R: Register, const N: usize>(a: &[u8; N], b: &[u8; N]) -> Option<[u8; N]> {
+    build!(R, 'at: |at| R::avg_u8(load(a, at), load(b, at)))
 }
 
 /// Whether this set has any instructions.
@@ -1489,6 +1613,7 @@ fn halved<R: Register, const LEFT: usize>(op: Op, kind: Kind, all: R) -> Option<
 /// The register's bytes from this one on, and then those before it.
 #[inline(always)]
 fn moved_down<R: Register, const FROM: usize>(all: R) -> R {
+    const { assert!(R::BYTES == 16) };
     let mut bytes = [0u8; 16];
     // SAFETY: the arrays are as large as the registers.
     unsafe {
@@ -1563,8 +1688,8 @@ pub fn kept<S: Set, T: Lane, const N: usize>(_: S, lanes: [T; N]) -> [T; N] {
     } {
         return lanes;
     }
-    in_registers!(S, size_of::<[T; N]>(), kept_in::<T, N>(&lanes))
-        .expect("every register can be kept")
+    // Every register can be kept, and the lanes are the same if not.
+    in_registers!(S, size_of::<[T; N]>(), kept_in::<T, N>(&lanes)).unwrap_or(lanes)
 }
 
 #[inline(always)]
@@ -1604,8 +1729,9 @@ fn bits_in<R: Register, T: Lane, const N: usize>(lanes: &[T; N]) -> Option<u64> 
     // NEON needs seven instructions for it. In a general register, a multiplication moves the top bits of eight bytes
     // next to each other.
     if cfg!(target_arch = "aarch64") && R::EXISTS && size_of::<T>() == 1 && N <= 8 {
+        const { assert!(!cfg!(target_arch = "aarch64") || R::BYTES == 16) };
         let mut bytes = [0; 16];
-        // SAFETY: it is as large as this register, which is the only one here.
+        // SAFETY: it is as large as this register.
         unsafe { load::<R, T, N>(lanes, 0).store(bytes.as_mut_ptr()) };
         let half = u128::from_le_bytes(bytes) as u64;
         return Some((half & 0x8080_8080_8080_8080).wrapping_mul(0x0002_0408_1020_4081) >> 56);

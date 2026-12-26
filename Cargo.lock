@@ -632,12 +632,8 @@ version = "0.0.0"
 dependencies = [
  "klaw",
  "mir2rs",
- "rcgen",
+ "rattle-native",
  "record",
- "rind",
- "rind-rcgen",
- "rind-rustls",
- "rustls",
  "stand-ins",
 ]
 
@@ -646,12 +642,8 @@ name = "kuic_endpoint"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
- "rcgen",
+ "rattle-native",
  "record",
- "rind",
- "rind-rcgen",
- "rind-rustls",
- "rustls",
  "stand-ins",
 ]
 
@@ -1272,6 +1264,7 @@ dependencies = [
  "cc",
  "libc",
  "rcgen",
+ "rind",
  "rind-rcgen",
  "rind-rustls",
  "rustls",

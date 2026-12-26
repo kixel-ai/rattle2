@@ -6,6 +6,7 @@
 
 mod axioms;
 mod guarded;
+mod provider;
 mod tls;
 #[cfg(target_os = "linux")]
 mod udp;
@@ -60,7 +61,10 @@ where
 
 #[test]
 fn every_axiom_is_tried() {
-    let tried: BTreeSet<&str> = [tls::TRIED, udp::TRIED].concat().into_iter().collect();
+    let tried: BTreeSet<&str> = [tls::TRIED, provider::TRIED, udp::TRIED]
+        .concat()
+        .into_iter()
+        .collect();
     let listed = axioms::names();
     assert_eq!(
         listed.iter().map(String::as_str).collect::<BTreeSet<_>>(),

@@ -16,6 +16,8 @@ pub const TRIED: &[&str] = &[
     "native_crypto::foreign::flight",
     "native_crypto::foreign::is_done",
     "native_crypto::foreign::peer_params",
+    "native_crypto::foreign::take_keys",
+    "native_crypto::foreign::impl-Drop-for-Level::drop",
     "native_crypto::foreign::seal_key",
     "native_crypto::foreign::open_key",
     "native_crypto::foreign::hide_key",
@@ -79,7 +81,7 @@ fn pass(from: &mut Session, keys: &mut u8, to: &mut Session) -> bool {
     }
 }
 
-fn shake(identity: &Identity) -> (Session, Session) {
+fn shake(identity: &Identity) -> (rattle_native::tls::Level, rattle_native::tls::Level) {
     let (mut client, mut server) = (
         Session::client(identity, b"client"),
         Session::server(identity, b"server"),
@@ -96,7 +98,7 @@ fn shake(identity: &Identity) -> (Session, Session) {
         (client.peer_params(), server.peer_params()),
         (&b"server"[..], &b"client"[..])
     );
-    (client, server)
+    (client.take_keys(), server.take_keys())
 }
 
 /// Opens a copy of the payload, and notes what the contract is about.
@@ -251,6 +253,7 @@ fn a_session_fails_for_good() {
         assert!(
             session.flight().is_empty() && session.peer_params().is_empty() && !session.is_done()
         );
+        let mut session = session.take_keys();
         assert_eq!(
             (session.seal_key().tag_len(), session.open_key().tag_len()),
             (0, 0)

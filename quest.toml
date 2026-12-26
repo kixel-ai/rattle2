@@ -711,6 +711,8 @@ paths = [
   "mir2rs/**",
   "model/**",
   "mux/**",
+  "native/build.rs",
+  "native/src/**",
   "priority/**",
   "rattle-ir/**",
   "rattle/**/calls.rt",

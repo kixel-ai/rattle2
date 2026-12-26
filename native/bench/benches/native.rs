@@ -103,6 +103,7 @@ fn alone() -> Alone {
         pass(&mut server, &mut keys[1], &mut client);
     }
     assert!(client.is_done() && server.is_done());
+    let (mut client, mut server) = (client.take_keys(), server.take_keys());
     Alone {
         seal: client.seal_key(),
         hide: client.hide_key(),

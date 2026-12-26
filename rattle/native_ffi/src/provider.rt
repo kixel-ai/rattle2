@@ -1,0 +1,85 @@
+//! Exercise the checked, table-free boundary in the actual foreign image.
+
+use kio::clock::Wall;
+use kuic_tokens::{Issued, Payload};
+use native_crypto::{Identity, Keys, foreign};
+use native_crypto::packet::{open, seal};
+use native_kuic_provider::{Keeper, Session};
+use std::net::{IpAddr, Ipv4Addr};
+
+fn tokens(keeper: &mut Keeper, client: &Session) -> Option<()> {
+    let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let now = Wall::from_nanos(1_000_000_000);
+    let mut token = keeper.seal_token(Payload::Validation { ip, issued: Issued::at(now) })?;
+    let mut retry = b"retry".to_vec();
+    let tag = keeper.retry_tag(b"original", &retry)?;
+    retry.extend_from_copies(&tag);
+    if !client.is_retry(b"original", &retry) || client.is_retry(b"changed", &retry) {
+        return None;
+    }
+    let a = keeper.sign(b"cid")?;
+    let b = keeper.sign(b"cid")?;
+    if !foreign::is_same(&a[..16], &b[..16]) { return None; }
+    let it = keeper.open_token(&mut token)?;
+    let Payload::Validation { ip: bound, issued } = it.payload else { return None };
+    let start = issued.to_wall().to_nanos();
+    if bound != ip || start != now.to_nanos() || !keeper.is_fresh(it.nonce, start, 1, start) || keeper.is_fresh(it.nonce, start, 1, start) {
+        return None;
+    }
+    Some(())
+}
+
+fn round_trip(mut send: Keys, receive: Keys) -> Option<()>
+    requires { send.seal.sent ≡ [] }
+{
+    let mut bytes = Vec::new();
+    if !seal(&mut bytes, &mut send, 0, b"authenticated") { return None; }
+    let (number, plain) = open(&mut bytes, &receive, 0)?;
+    if number == 0 && plain == b"authenticated" { Some(()) } else { None }
+}
+
+fn pass(from: &mut Session, to: &mut Session, level: &mut u8, data: &mut Option<Keys>) -> Option<()> {
+    'levels: for _ in 0..4u32 {
+        let flight = from.write()?;
+        if !flight.bytes.is_empty() {
+            to.read(*level, &flight.bytes).ok()?;
+        }
+        if flight.level == 0 { return Some(()); }
+        *level = flight.level;
+        if *level == 2 { *data = flight.keys; }
+    }
+    None
+}
+
+fn run(keeper: &mut Keeper, client: &mut Session, server: &mut Session) -> Option<()> {
+    tokens(keeper, client)?;
+    round_trip(client.initial_keys(b"original")?, keeper.server_keys(b"original")?)?;
+    let (mut a, mut b) = (0, 0);
+    let (mut send, mut receive) = (None, None);
+    'rounds: for _ in 0..3u32 {
+        pass(client, server, &mut a, &mut send)?;
+        pass(server, client, &mut b, &mut receive)?;
+    }
+    if client.is_handshaking() || server.is_handshaking() || client.params()? != b"server" || server.params()? != b"client" {
+        return None;
+    }
+    if !client.confirmed() || !server.confirmed() { return None; }
+    let c = client.next_keys()?;
+    let s = server.next_keys()?;
+    let mut client_keys = send?;
+    let mut server_keys = receive?;
+    client_keys.seal = c.seal;
+    server_keys.open = s.open;
+    round_trip(client_keys, server_keys)
+}
+
+pub fn check(identity: &Identity) -> bool {
+    let Some(mut keeper) = Keeper::new(&[1; 64], &[2; 32], 1) else { return false };
+    let Some(mut client) = Session::new(identity, false, b"client") else { keeper.end(); return false };
+    let Some(mut server) = Session::new(identity, true, b"server") else { keeper.end(); client.end(); return false };
+    let ok = run(&mut keeper, &mut client, &mut server).is_some();
+    client.end();
+    server.end();
+    keeper.end();
+    ok
+}

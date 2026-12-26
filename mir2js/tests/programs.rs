@@ -21,7 +21,7 @@ fn compare(mir: &str, entries: &[&str], main: &str) {
             &mir2js::translate(&program, entries, is_debug).expect("TypeScript"),
         );
         run::check_types(&module, "index.ts");
-        for engine in run::ENGINES {
+        for engine in run::engines() {
             let printed = run::script(engine, "compare.mjs", &[&module, &answers]);
             assert!(
                 printed.trim().parse::<usize>().is_ok_and(|it| it > 0),
@@ -353,7 +353,7 @@ fn wide_integers_at_their_edges() {
             &module,
             &mir2js::translate(&program, &["f"], is_debug).expect("TypeScript"),
         );
-        for engine in run::ENGINES {
+        for engine in run::engines() {
             let printed = run::script(engine, "wide.mjs", &[&module]);
             assert!(
                 printed.trim().parse::<usize>().is_ok_and(|it| it > 100_000),

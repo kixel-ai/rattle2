@@ -9,11 +9,20 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// How each engine runs a script's `main`: V8, JavaScriptCore, and V8 with a page around it.
-pub const ENGINES: [[&str; 2]; 3] = [
+pub static ENGINES: [[&str; 2]; 3] = [
     ["node", "run.mjs"],
     ["bun", "run.mjs"],
     ["node", "browser.mjs"],
 ];
+
+/// All of them, or just Node where `MIR2WASMGC_FAST=1` asks for that, which is no full test. The gate unsets it.
+pub fn engines() -> &'static [[&'static str; 2]] {
+    match std::env::var_os("MIR2WASMGC_FAST") {
+        None => &ENGINES,
+        Some(it) if it == "1" => &ENGINES[..1],
+        Some(it) => panic!("MIR2WASMGC_FAST can only be `1`, not {it:?}"),
+    }
+}
 
 /// Both kinds of a module, and each with the destructors left out that only free memory.
 pub const KINDS: [Options; 4] = [
@@ -68,8 +77,11 @@ pub fn everywhere(script: &str, given: &str) -> Vec<serde_json::Value> {
         serde_json::from_str(&succeeds(command.args(files).arg(given))).expect("JSON")
     };
     std::thread::scope(|scope| {
-        let all = ENGINES.map(|it| scope.spawn(move || run(it)));
-        all.map(|it| it.join().expect("it runs")).into()
+        let all = engines().iter().map(|&it| scope.spawn(move || run(it)));
+        // All start before it waits for one.
+        let all: Vec<_> = all.collect();
+        let ends = all.into_iter().map(|it| it.join().expect("it runs"));
+        ends.collect()
     })
 }
 

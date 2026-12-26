@@ -12,10 +12,19 @@ use std::sync::OnceLock;
 pub const LIBRARY: &str = "js_std";
 
 /// What each output has to run in.
-pub const ENGINES: [&[&str]; 2] = [
+pub static ENGINES: [&[&str]; 2] = [
     &["node", "--disable-warning=ExperimentalWarning"],
     &["bun", "run"],
 ];
+
+/// All of them, or just Node where `MIR2JS_ENGINE=node` asks for that, which is no full test. The gate unsets it.
+pub fn engines() -> &'static [&'static [&'static str]] {
+    match std::env::var_os("MIR2JS_ENGINE") {
+        None => &ENGINES,
+        Some(it) if it == "node" => &ENGINES[..1],
+        Some(it) => panic!("MIR2JS_ENGINE can only be `node`, not {it:?}"),
+    }
+}
 
 /// The folder that this file's crate is in.
 pub fn here() -> PathBuf {

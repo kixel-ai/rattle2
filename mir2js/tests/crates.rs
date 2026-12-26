@@ -51,7 +51,11 @@ fn replays(own: &Source, crate_: &Path, cases: &[String], check: impl Fn(&Path, 
         let output = run::packages(Some(own), is_debug, &folder);
         let module = folder.join(&own.name);
         check(&module, &output);
-        let engines = &run::ENGINES[..if is_debug { 1 } else { 2 }];
+        let engines = if is_debug {
+            &run::ENGINES[..1]
+        } else {
+            run::engines()
+        };
         left = run::replays(&module, crate_, cases, engines);
     }
     left

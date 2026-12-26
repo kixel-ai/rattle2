@@ -49,7 +49,7 @@ fn agrees_with_the_interpreter() {
         let module = folder.join(run::LIBRARY);
         run::check_types(&module, "index.ts");
         run::refuse_casts(&output.packages[0].files);
-        let left = run::replays(&module, &run::source(run::LIBRARY), &[], &run::ENGINES);
+        let left = run::replays(&module, &run::source(run::LIBRARY), &[], run::engines());
         assert_eq!(left, run::Left::default());
     }
 }
@@ -61,7 +61,7 @@ fn between_packages() {
         let folder = tempfile::tempdir().expect("a folder");
         bundled(folder.path(), is_debug);
         run::check_types(folder.path(), "packages.ts");
-        for engine in run::ENGINES {
+        for engine in run::engines() {
             let mut command = Command::new(engine[0]);
             // Bun has no use for the word that has it run a file.
             command.args(engine[1..].iter().filter(|it| **it != "run"));
@@ -79,7 +79,10 @@ fn text_keeps_no_memory() {
     let folder = tempfile::tempdir().expect("a folder");
     run::packages(None, false, folder.path());
     let node: &[&str] = &[run::ENGINES[0], &["--expose-gc"]].concat();
-    for engine in [node, run::ENGINES[1]] {
+    for engine in [node, run::ENGINES[1]]
+        .into_iter()
+        .take(run::engines().len())
+    {
         run::script(engine, "text.mjs", &[folder.path()]);
     }
 }
@@ -87,6 +90,10 @@ fn text_keeps_no_memory() {
 /// All of the above and each crate's calls once more, in headless Chromium.
 #[test]
 fn in_chromium() {
+    if run::engines().len() < run::ENGINES.len() {
+        eprintln!("not run, as MIR2JS_ENGINE asks for Node alone");
+        return;
+    }
     let folder = tempfile::tempdir().expect("a folder");
     let names = [
         "js_std",
@@ -177,7 +184,7 @@ fn a_function_with_a_caller_elsewhere() {
     .collect();
     let crate_ = folder.path().join("crate");
     run::write(&crate_, &[("mir/calls.txt".into(), calls)]);
-    let left = run::replays(&folder.path().join("c"), &crate_, &[], &run::ENGINES);
+    let left = run::replays(&folder.path().join("c"), &crate_, &[], run::engines());
     assert_eq!(left, run::Left::default());
 }
 
@@ -256,7 +263,7 @@ fn a_vec_of_anything() {
     std::fs::write(folder.path().join("own.ts"), OF_ANYTHING).expect("a file");
     run::check_types(folder.path(), "own.ts");
     let program = folder.path().join("own.ts");
-    for engine in run::ENGINES {
+    for engine in run::engines() {
         let printed = run::script(engine, program.to_str().expect("UTF-8"), &[]);
         assert_eq!(printed, "[8,[1,2,1],[1,7],[1,1,[5,6]],\"function\"]\n");
     }
@@ -368,7 +375,7 @@ fn no_call_borrows_a_value_twice() {
         let program = folder.path().join("own.ts");
         std::fs::write(&program, BORROWS).expect("a file");
         run::check_types(folder.path(), "own.ts");
-        for engine in run::ENGINES {
+        for engine in run::engines() {
             let printed = run::script(engine, program.to_str().expect("UTF-8"), &[]);
             assert_eq!(printed, wanted);
         }

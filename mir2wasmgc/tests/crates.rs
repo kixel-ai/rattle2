@@ -68,7 +68,7 @@ fn agrees_with_the_interpreter(name: &str, refused: &[(&str, u64)], lost: u64) {
         "calls": lines("calls.txt") as u64 - skips - lost, "lost": lost, "cases": rows.lines().filter(is_ours).count(), "skipped": skipped,
         "uncalled": [], "wrong": 0, "first": [],
     });
-    for (engine, seen) in run::ENGINES
+    for (engine, seen) in run::engines()
         .iter()
         .zip(run::everywhere("replay.mjs", &json!(given).to_string()))
     {

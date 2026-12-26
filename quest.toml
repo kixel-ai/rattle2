@@ -470,7 +470,8 @@ paths = [
   "stand-ins/**",
 ]
 after = ["mir"]
-run = "cargo test -p mir2js"
+# Without what has it leave engines out, as other hosts take its pass.
+run = "env -u MIR2JS_ENGINE cargo test -p mir2js"
 
 # The WebAssembly of `mir2wasmgc`, in Node, Bun and headless Chromium, against what Rattle's interpreter recorded and what `mir2rs`'s
 # Rust gives, and that it refuses the rest by name.
@@ -496,7 +497,8 @@ paths = [
   "rust-toolchain.toml",
 ]
 after = ["mir"]
-run = "cargo test -p mir2wasmgc"
+# Without what has it leave engines out, as other hosts take its pass.
+run = "env -u MIR2WASMGC_FAST cargo test -p mir2wasmgc"
 
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
 [tests.native]

@@ -24,7 +24,7 @@ fn compare(mir: &str, entries: &[&str], calls: &str, own: &[&str]) {
         modules.push(file);
     }
     let given = json!({ "modules": modules, "answers": answers }).to_string();
-    for (engine, seen) in run::ENGINES
+    for (engine, seen) in run::engines()
         .iter()
         .zip(run::everywhere("compare.mjs", &given))
     {

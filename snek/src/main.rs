@@ -38,9 +38,9 @@ mod store;
 mod test;
 #[cfg(unix)]
 mod tester;
+mod toolchain;
 #[cfg(unix)]
 mod unix;
-mod toolchain;
 mod upstream;
 mod wide;
 

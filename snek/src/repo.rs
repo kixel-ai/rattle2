@@ -477,7 +477,17 @@ impl Tree {
             && let Some(skipped) =
                 read_toml::<toml::Table>(&repo.root.join("snek.toml"))?.get("skipped")
         {
-            let text = format!("skipped = {skipped}\n{}", fs::read_to_string(&file)?);
+            let skipped = skipped
+                .as_array()
+                .context("the root skipped setting isn't an array")?
+                .iter()
+                .map(|it| {
+                    it.as_str()
+                        .map(str::to_owned)
+                        .context("the root skipped setting contains a non-string")
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let text = format!("skipped = {skipped:?}\n{}", fs::read_to_string(&file)?);
             fs::write(&file, text)?;
         }
         Ok(Tree { commit, folder })

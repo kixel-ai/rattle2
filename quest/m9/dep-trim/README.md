@@ -1,4 +1,4 @@
-# Trim bloated, duplicate, and replaceable dependencies
+# [M] Trim bloated, duplicate, and replaceable dependencies
 
 ## Goal
 

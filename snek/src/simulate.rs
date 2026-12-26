@@ -246,7 +246,12 @@ impl World {
     pub fn standings(&mut self, plan: &Plan, policy: Policy) -> BTreeMap<String, Standing> {
         let session = self.run(plan, policy, 3, &mut Random(1));
         let aims = plan.aims().iter();
-        aims.map(|it| (it.folder.clone(), ledger::settle(&session, it)))
-            .collect()
+        aims.map(|it| {
+            (
+                it.folder.clone(),
+                ledger::settle(&session, it).expect("valid simulated ledger"),
+            )
+        })
+        .collect()
     }
 }

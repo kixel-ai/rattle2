@@ -88,6 +88,26 @@ fn a_whole_crate_shows_only_its_first_goals_in_full() {
     assert!(facts(&broad).iter().all(|it| *it < 300));
     assert!(facts(&narrow).iter().any(|it| *it > 300));
     assert!(!broad.contains("known.this-call") && narrow.contains("known.this-call"));
+    assert!(
+        broad.contains("open goals hidden by BROAD output:"),
+        "{broad}"
+    );
+    assert!(broad.contains("run: just check it --only"), "{broad}");
+}
+
+#[test]
+fn an_empty_step_failure_names_its_status_and_command() {
+    let mut outcome = outcome("", true);
+    outcome.failures[0].report.unparsed.push(
+        "it.trial exited with status 17; sandbox command: /stdlib/rattle trial --output /proofs/out"
+            .to_owned(),
+    );
+    let text = outcome.text(&BTreeMap::new());
+    assert!(text.contains("status 17"), "{text}");
+    assert!(
+        text.contains("sandbox command: /stdlib/rattle trial"),
+        "{text}"
+    );
 }
 
 #[test]

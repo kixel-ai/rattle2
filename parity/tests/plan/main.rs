@@ -138,7 +138,10 @@ fn compare(plan: &Plan, world: &mut World, asked: &[Asked], random: &mut Random,
         assert_eq!(answers.byte(), 1);
     }
     for it in asked {
-        let standing = settle(&session, &it.aim);
+        let standing = settle(&session, &it.aim).unwrap_or(Standing::Failed {
+            steps: Vec::new(),
+            blocked: Vec::new(),
+        });
         let is_proven = matches!(standing, Standing::Proven(_));
         let is_refused = is_proven && made_again(plan, &it.aim, &it.of, &proving(&it.of)).is_none();
         let names_file = matches!(

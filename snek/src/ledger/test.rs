@@ -5,9 +5,159 @@ use crate::session::{Policy, State};
 use crate::simulate::{
     Random, World, file, foreign, library, logic, plan, printing, program, stacked, tools,
 };
+use alloc::collections::BTreeSet;
 use alloc::string::ToString;
 
 const PROVE: Mode = Mode::Prove { executable: None };
+
+fn settled(session: &Session<'_>, aim: &Aim) -> Standing {
+    super::settle(session, aim).unwrap_or(Standing::Failed {
+        steps: Vec::new(),
+        blocked: Vec::new(),
+    })
+}
+
+fn known(session: &Session<'_>, aim: &Aim, record: Option<&Record>) -> Standing {
+    super::standing(session, aim, record).unwrap_or(Standing::Failed {
+        steps: Vec::new(),
+        blocked: Vec::new(),
+    })
+}
+
+#[test]
+fn proof_flag_lists_match_the_rattle_ledger() {
+    const COMMAND: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../rattle/snek_ledger/src/command.rt"
+    ));
+    let mut found = BTreeSet::new();
+    for line in COMMAND.lines() {
+        let Some((name, rest)) = line
+            .strip_prefix("pub const AN_")
+            .and_then(|it| it.split_once(':'))
+        else {
+            continue;
+        };
+        let Some(bytes) = rest
+            .split_once("*b\"")
+            .and_then(|(_, it)| it.split_once('"'))
+        else {
+            continue;
+        };
+        found.insert((name.to_owned(), bytes.0.to_owned()));
+    }
+    let expected = |names: &[&str]| -> BTreeSet<_> {
+        found
+            .iter()
+            .filter(|(name, _)| names.contains(&name.as_str()))
+            .map(|(_, value)| value.clone())
+            .collect()
+    };
+    let options: BTreeSet<_> = OPTIONS.iter().map(|it| (*it).to_owned()).collect();
+    let assuming: BTreeSet<_> = ASSUMING.iter().map(|it| (*it).to_owned()).collect();
+    let names = [
+        "OUTPUT",
+        "CHECKED_LOGIC",
+        "LOGIC_HASHES",
+        "LOGIC",
+        "INTERFACE",
+        "CODEGEN_INTERFACE",
+        "CODEGEN_OUTPUT",
+        "EXPORT_OUTPUT",
+        "CONTRACTS",
+        "ANTT",
+        "SPEC",
+        "BODIES",
+        "THREADS",
+        "CRATE_NAME",
+        "LIBRARY_CRATES",
+        "TESTS",
+        "UNTRACKED",
+        "MIR",
+        "O3",
+        "WHOLE_PROGRAM",
+    ];
+    assert_eq!(options, expected(&names));
+    assert_eq!(assuming, expected(&["IMAGE", "FOREIGN_STACK", "AXIOM"]));
+}
+
+#[test]
+fn malformed_claims_name_their_ledger_rejection() {
+    let whole = plan(&[library("a"), program("c")], &PROVE);
+    let mut world = World::default();
+    let session = world.run(&whole, Policy::Reuse, 3, &mut Random(1));
+    let aim = whole.aims().last().unwrap();
+
+    let mut empty = aim.clone();
+    empty.needs.clear();
+    assert!(matches!(
+        super::settle(&session, &empty),
+        Err(LedgerRejection::EmptyNeeds { .. })
+    ));
+
+    let kept = aim.clone();
+    let kept_id = kept.needs[0];
+    let mut kept_step = whole.step(kept_id).unwrap().clone();
+    kept_step.kept = Some("/proofs/cache".to_owned());
+    let kept_plan = whole.replaced(kept_id, kept_step);
+    let kept_session = world.run(&kept_plan, Policy::Reuse, 3, &mut Random(1));
+    assert!(matches!(
+        super::settle(&kept_session, &kept),
+        Err(LedgerRejection::Kept { .. })
+    ));
+
+    let theorem = aim
+        .needs
+        .iter()
+        .copied()
+        .find(|id| whole.step(*id).unwrap().kind == Kind::Theorem)
+        .unwrap();
+    let mut unknown_step = whole.step(theorem).unwrap().clone();
+    unknown_step.command.push("--not-a-proof-option".to_owned());
+    let unknown_plan = whole.replaced(theorem, unknown_step);
+    let unknown_session = world.run(&unknown_plan, Policy::Reuse, 3, &mut Random(1));
+    assert!(matches!(
+        super::settle(&unknown_session, aim),
+        Err(LedgerRejection::UnknownOption { flag, .. }) if flag == "--not-a-proof-option"
+    ));
+
+    let bodies = aim
+        .needs
+        .iter()
+        .copied()
+        .find(|id| whole.step(*id).unwrap().kind == Kind::Bodies)
+        .unwrap();
+    let mut no_bodies = aim.clone();
+    no_bodies.needs.retain(|id| *id != bodies);
+    assert!(matches!(
+        super::settle(&session, &no_bodies),
+        Err(LedgerRejection::MissingStep { kind: "Bodies", .. })
+    ));
+
+    let mut unclosed = aim.clone();
+    let dependency = unclosed
+        .needs
+        .iter()
+        .copied()
+        .find(|id| whole.step(*id).unwrap().kind == Kind::Interface)
+        .unwrap();
+    unclosed.needs.retain(|id| *id != dependency);
+    assert!(matches!(
+        super::settle(&session, &unclosed),
+        Err(LedgerRejection::UnclosedInput { .. })
+    ));
+
+    let mut missing = aim.clone();
+    if let Claim::Proven { mir } = &mut missing.claim {
+        *mir = Some((theorem, "/proofs/missing.mir".to_owned()));
+    } else {
+        panic!("program proof claim");
+    }
+    assert!(matches!(
+        super::settle(&session, &missing),
+        Err(LedgerRejection::MissingOutput { output, .. }) if output == "/proofs/missing.mir"
+    ));
+}
 
 fn trial(only: &[&str]) -> Mode {
     Mode::Trial {
@@ -172,9 +322,9 @@ fn a_proof_whose_foreign_code_or_axioms_fail_shows_nothing() {
     let mut world = World::default();
     let session = world.run(&plan, Policy::Reuse, 3, &mut Random(1));
     let mut lying = plan.aims().last().unwrap().clone();
-    assert!(settle(&session, &lying).is_good());
+    assert!(settled(&session, &lying).is_good());
     lying.claim = Claim::Proven { mir: None };
-    assert!(!settle(&session, &lying).is_good());
+    assert!(!settled(&session, &lying).is_good());
 }
 
 #[test]
@@ -208,18 +358,18 @@ fn nothing_but_whole_proofs_makes_a_claim_proven() {
     let aim = whole.aims().last().unwrap();
     let mut world = World::default();
     let session = world.run(&whole, Policy::Reuse, 3, &mut Random(1));
-    assert!(matches!(settle(&session, aim), Standing::Proven(_)));
+    assert!(matches!(settled(&session, aim), Standing::Proven(_)));
     // Without any one of its steps, or with none. Only printing reads a program's own interface.
     for index in 0..aim.needs.len() {
         let name = whole.step(aim.needs[index]).unwrap().name();
         let mut lacking = aim.clone();
         lacking.needs.remove(index);
-        let is_good = settle(&session, &lacking).is_good();
+        let is_good = settled(&session, &lacking).is_good();
         assert_eq!(is_good, name == "c.interface", "{name}");
     }
     let mut empty = aim.clone();
     empty.needs.clear();
-    assert!(!settle(&session, &empty).is_good());
+    assert!(!settled(&session, &empty).is_good());
 
     // A plan that claims a proof from steps of another kind.
     for mode in [trial(&[]), trial(&["f", "g"]), Mode::Tests, Mode::Unproved] {
@@ -231,9 +381,9 @@ fn nothing_but_whole_proofs_makes_a_claim_proven() {
         let other = plan(&[library("a"), last], &mode);
         let session = world.run(&other, Policy::Reuse, 3, &mut Random(1));
         let mut lying = other.aims().last().unwrap().clone();
-        assert!(settle(&session, &lying).is_good());
+        assert!(settled(&session, &lying).is_good());
         lying.claim = Claim::Proven { mir: None };
-        assert!(!settle(&session, &lying).is_good(), "{mode:?}");
+        assert!(!settled(&session, &lying).is_good(), "{mode:?}");
     }
 }
 
@@ -243,13 +393,13 @@ fn a_library_needs_each_step_of_its_own_and_no_foreign_one() {
     let mut world = World::default();
     let session = world.run(&libraries, Policy::Reuse, 3, &mut Random(1));
     let aim = libraries.aims().last().unwrap();
-    assert!(settle(&session, aim).is_good());
+    assert!(settled(&session, aim).is_good());
     for name in ["b.bodies", "b.contracts", "b.theorem", "b.typing"] {
         let mut lacking = aim.clone();
         let is_other = |id: &StepId| libraries.step(*id).unwrap().name() != name;
         lacking.needs.retain(is_other);
         assert_eq!(lacking.needs.len() + 1, aim.needs.len());
-        assert!(!settle(&session, &lacking).is_good(), "{name}");
+        assert!(!settled(&session, &lacking).is_good(), "{name}");
     }
 
     // The shims of a crate read no more than its proof does.
@@ -261,12 +411,12 @@ fn a_library_needs_each_step_of_its_own_and_no_foreign_one() {
     let foreign = Vec::new();
     let axioms = None;
     lying.claim = Claim::Conditional { foreign, axioms };
-    assert!(settle(&session, &lying).is_good());
+    assert!(settled(&session, &lying).is_good());
     lying.claim = Claim::Proven { mir: None };
-    assert!(!settle(&session, &lying).is_good());
+    assert!(!settled(&session, &lying).is_good());
     let is_shims = |id: &StepId| calling.step(*id).unwrap().kind == Kind::Shims;
     lying.needs.retain(|id| !is_shims(id));
-    assert!(settle(&session, &lying).is_good());
+    assert!(settled(&session, &lying).is_good());
 }
 
 #[test]
@@ -344,7 +494,7 @@ fn no_step_of_a_proof_starts_from_what_an_earlier_run_left() {
             let other = whole.replaced(*id, step);
             let mut world = World::default();
             let session = world.run(&other, Policy::Reuse, 3, &mut Random(1));
-            let standing = settle(&session, other.aims().last().unwrap());
+            let standing = settled(&session, other.aims().last().unwrap());
             assert!(!standing.is_good(), "{standing:?}");
         }
     }
@@ -359,9 +509,9 @@ fn a_claim_names_a_file_of_its_own_steps() {
         panic!()
     };
     let mut lying = below.clone();
-    assert!(settle(&session, &lying).is_good());
+    assert!(settled(&session, &lying).is_good());
     lying.claim = program.claim.clone();
-    assert!(!settle(&session, &lying).is_good());
+    assert!(!settled(&session, &lying).is_good());
 }
 
 #[test]
@@ -403,7 +553,7 @@ fn after(world: &mut World, mode: &Mode, before: &[Crate], new: &Mode, now: &[Cr
     let ran = plan(before, mode);
     let session = world.run(&ran, Policy::Reuse, 3, &mut Random(1));
     let aim = ran.aims().last().unwrap();
-    let was = settle(&session, aim).was().unwrap();
+    let was = settled(&session, aim).was().unwrap();
     let only = match mode {
         Mode::Trial { only } => only.clone(),
         _ => Vec::new(),
@@ -411,7 +561,7 @@ fn after(world: &mut World, mode: &Mode, before: &[Crate], new: &Mode, now: &[Cr
     let record = record(&session, aim, was, only, None, false);
     let plan = plan(now, new);
     let session = world.run(&plan, Policy::OnlyLook, 3, &mut Random(1));
-    standing(&session, plan.aims().last().unwrap(), Some(&record))
+    known(&session, plan.aims().last().unwrap(), Some(&record))
 }
 
 #[test]
@@ -452,7 +602,7 @@ fn a_status_without_a_run_here_is_what_the_cache_shows() {
     let mut world = World::default();
     let look = |world: &mut World| {
         let session = world.run(&plan, Policy::OnlyLook, 1, &mut Random(1));
-        standing(&session, &plan.aims()[0], None)
+        known(&session, &plan.aims()[0], None)
     };
     assert_eq!(look(&mut world), Standing::Unknown);
     world.standings(&plan, Policy::Reuse);
@@ -466,7 +616,7 @@ fn a_status_without_a_run_here_is_what_the_cache_shows() {
     };
     let session = world.run(&plan, Policy::OnlyLook, 1, &mut Random(1));
     assert!(matches!(
-        standing(&session, &plan.aims()[0], Some(&record)),
+        known(&session, &plan.aims()[0], Some(&record)),
         Standing::Stale(_)
     ));
 }
@@ -483,12 +633,12 @@ fn answers_need_the_proof() {
     let [.., proven, answered] = plan.aims() else {
         panic!()
     };
-    assert!(matches!(settle(&session, proven), Standing::Proven(_)));
-    assert_eq!(settle(&session, answered), Standing::Answered);
+    assert!(matches!(settled(&session, proven), Standing::Proven(_)));
+    assert_eq!(settled(&session, answered), Standing::Answered);
     let mut world = World::default();
     world.failing.insert("a.typing".to_owned());
     let session = world.run(&plan, Policy::Reuse, 3, &mut Random(1));
-    assert!(!settle(&session, answered).is_good());
+    assert!(!settled(&session, answered).is_good());
     let is_step = |it: &Step| it.name() == "c.f_cases.answers";
     let id = plan.steps().find(|it| is_step(it.1)).unwrap();
     assert_eq!(*session.state(id.0), State::Blocked);

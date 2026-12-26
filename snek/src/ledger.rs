@@ -6,6 +6,7 @@ use crate::plan::{Aim, Claim, Kind, RATTLE, Step, StepId};
 use crate::session::{Session, State};
 use alloc::borrow::ToOwned;
 use alloc::collections::BTreeSet;
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -131,6 +132,55 @@ impl fmt::Display for NotItsList {
 }
 
 impl core::error::Error for NotItsList {}
+
+/// Why a claim cannot be supported by the steps that it names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub enum LedgerRejection {
+    /// The claim names a step that was not in the plan.
+    UnknownStep { id: usize },
+    /// A step reads another step outside the claim.
+    UnclosedInput { step: String, dependency: String },
+    /// A proof command contains an option that this ledger does not recognize.
+    UnknownOption { step: String, flag: String },
+    /// A proof step starts with files left by an earlier run.
+    Kept { step: String, path: String },
+    /// A crate is missing a step required by a proof.
+    MissingStep {
+        crate_name: String,
+        kind: &'static str,
+    },
+    /// A claim names an output that its step did not write.
+    MissingOutput { step: String, output: String },
+    /// No steps can support an empty claim.
+    EmptyNeeds { folder: String },
+}
+
+impl fmt::Display for LedgerRejection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownStep { id } => write!(f, "the claim names unknown step {id}"),
+            Self::UnclosedInput { step, dependency } => write!(
+                f,
+                "{step} reads step {dependency}, which is outside the claim"
+            ),
+            Self::UnknownOption { step, flag } => {
+                write!(f, "{step} uses unknown proof option `{flag}`")
+            }
+            Self::Kept { step, path } => {
+                write!(f, "{step} starts with non-empty kept directory `{path}`")
+            }
+            Self::MissingStep { crate_name, kind } => {
+                write!(f, "crate {crate_name} has no {kind} step")
+            }
+            Self::MissingOutput { step, output } => {
+                write!(f, "{step} did not write claimed output `{output}`")
+            }
+            Self::EmptyNeeds { folder } => write!(f, "claim for {folder} has no steps"),
+        }
+    }
+}
+
+impl core::error::Error for LedgerRejection {}
 
 /// The names in a verdict's list of axioms, each of whose lines ends with just a newline.
 fn names_in(list: &str) -> Vec<String> {
@@ -292,7 +342,12 @@ pub fn target_of(claim: &Claim) -> Option<Target> {
 }
 
 /// What a session shows for one of its plan's aims, now that it is over.
-pub fn settle(session: &Session<'_>, aim: &Aim) -> Standing {
+pub fn settle(session: &Session<'_>, aim: &Aim) -> Result<Standing, LedgerRejection> {
+    if aim.needs.is_empty() {
+        return Err(LedgerRejection::EmptyNeeds {
+            folder: aim.folder.clone(),
+        });
+    }
     let (mut failed, mut blocked, mut is_missing) = (Vec::new(), Vec::new(), false);
     for id in &aim.needs {
         let name = || session.plan().step(*id).map(Step::name).unwrap_or_default();
@@ -304,32 +359,51 @@ pub fn settle(session: &Session<'_>, aim: &Aim) -> Standing {
         }
     }
     if is_missing {
-        return Standing::Unknown;
+        return Ok(Standing::Unknown);
     }
     if !failed.is_empty() || !blocked.is_empty() || aim.needs.is_empty() {
-        return Standing::Failed {
+        return Ok(Standing::Failed {
             steps: failed,
             blocked,
-        };
+        });
     }
     let output = |(id, path): &(StepId, String)| session.outputs(*id)?.get(path).copied();
     // A proof only shows what its own steps wrote.
     let proven = |it: &(StepId, String)| output(it).filter(|_| aim.needs.contains(&it.0));
     let standing = match &aim.claim {
         Claim::Proven { mir } => {
-            let mir = mir.as_ref().map(proven);
-            (rests_on_proofs(session, aim) && mir != Some(None))
-                .then(|| Standing::Proven(Proven { mir: mir.flatten() }))
+            rests_on_proofs(session, aim)?;
+            let mir = mir.as_ref().map(|it| {
+                proven(it).ok_or_else(|| LedgerRejection::MissingOutput {
+                    step: session
+                        .plan()
+                        .step(it.0)
+                        .map(Step::name)
+                        .unwrap_or_else(|| "proof".to_owned()),
+                    output: it.1.clone(),
+                })
+            });
+            Some(Standing::Proven(Proven {
+                mir: mir.transpose()?,
+            }))
         }
         Claim::Conditional { foreign, axioms } => {
-            let list = axioms.as_ref().map(proven);
-            (rests_on_proofs(session, aim) && list != Some(None)).then(|| {
-                Standing::Conditional(Conditional {
-                    foreign: foreign.clone(),
-                    axioms: Vec::new(),
-                    list: list.flatten(),
+            rests_on_proofs(session, aim)?;
+            let list = axioms.as_ref().map(|it| {
+                proven(it).ok_or_else(|| LedgerRejection::MissingOutput {
+                    step: session
+                        .plan()
+                        .step(it.0)
+                        .map(Step::name)
+                        .unwrap_or_else(|| "proof".to_owned()),
+                    output: it.1.clone(),
                 })
-            })
+            });
+            Some(Standing::Conditional(Conditional {
+                foreign: foreign.clone(),
+                axioms: Vec::new(),
+                list: list.transpose()?,
+            }))
         }
         Claim::Tested { report } => {
             output(report).map(|report| Standing::Tested(Tested { report }))
@@ -339,10 +413,10 @@ pub fn settle(session: &Session<'_>, aim: &Aim) -> Standing {
         Claim::Answered { .. } => Some(Standing::Answered),
     };
     // A claim that its steps can't show is a mistake in the plan, and never a proof.
-    standing.unwrap_or(Standing::Failed {
+    Ok(standing.unwrap_or(Standing::Failed {
         steps: Vec::new(),
         blocked: Vec::new(),
-    })
+    }))
 }
 
 /// The options that a step of a proof can have. A trial is the command of a proof with one more, so what a step is called
@@ -387,50 +461,102 @@ fn is_proof(step: &Step, may_assume: bool) -> bool {
 
 /// Whether the steps are only those of a proof, with the last ones of each crate, and with all that those read. One that takes
 /// axioms may have those of its foreign code too.
-fn rests_on_proofs(session: &Session<'_>, aim: &Aim) -> bool {
+fn rests_on_proofs(session: &Session<'_>, aim: &Aim) -> Result<(), LedgerRejection> {
     let needs: BTreeSet<_> = aim.needs.iter().copied().collect();
-    let steps: Vec<_> = needs
-        .iter()
-        .filter_map(|id| session.plan().step(*id))
-        .collect();
-    let reads = steps.iter().flat_map(|it| it.inputs.values());
-    let is_closed = reads.into_iter().all(|it| match it {
-        crate::plan::From::Step(id) => needs.contains(id),
-        crate::plan::From::File(_) => true,
-    });
+    let mut steps = Vec::with_capacity(needs.len());
+    for id in &needs {
+        let Some(step) = session.plan().step(*id) else {
+            return Err(LedgerRejection::UnknownStep { id: id.0 });
+        };
+        steps.push(step);
+    }
     let crates: BTreeSet<_> = steps.iter().map(|it| &it.crate_name).collect();
     let has = |name: &String, kind| {
         steps
             .iter()
             .any(|it| it.crate_name == *name && it.kind == kind)
     };
-    is_closed
-        && steps.len() == needs.len()
-        && steps.iter().all(|it| {
-            let is_conditional = matches!(aim.claim, Claim::Conditional { .. });
-            // What is in a folder that an earlier run left is in no key.
-            it.kept.is_none()
-                && (is_proof(it, is_conditional) || is_conditional && it.kind.serves_foreign())
-        })
-        && crates.into_iter().all(|it| {
-            // Either of the last two reads the theorem.
-            has(it, Kind::Bodies) && (has(it, Kind::Typing) || has(it, Kind::Verdict))
-        })
+    let is_conditional = matches!(aim.claim, Claim::Conditional { .. });
+    for step in &steps {
+        if let Some(path) = &step.kept {
+            return Err(LedgerRejection::Kept {
+                step: step.name(),
+                path: path.clone(),
+            });
+        }
+        if !is_proof(step, is_conditional) && !(is_conditional && step.kind.serves_foreign()) {
+            let flag = step
+                .command
+                .iter()
+                .find(|it| {
+                    it.starts_with('-')
+                        && !OPTIONS.contains(&it.as_str())
+                        && !(is_conditional && ASSUMING.contains(&it.as_str()))
+                })
+                .cloned()
+                .unwrap_or_else(|| step.command.first().cloned().unwrap_or_default());
+            return Err(LedgerRejection::UnknownOption {
+                step: step.name(),
+                flag,
+            });
+        }
+    }
+    if steps.len() != needs.len() {
+        return Err(LedgerRejection::UnknownStep {
+            id: aim.needs.get(steps.len()).map_or(usize::MAX, |id| id.0),
+        });
+    }
+    for crate_name in crates {
+        if !has(crate_name, Kind::Bodies) {
+            return Err(LedgerRejection::MissingStep {
+                crate_name: crate_name.clone(),
+                kind: "Bodies",
+            });
+        }
+        if !has(crate_name, Kind::Typing) && !has(crate_name, Kind::Verdict) {
+            return Err(LedgerRejection::MissingStep {
+                crate_name: crate_name.clone(),
+                kind: "Typing or Verdict",
+            });
+        }
+    }
+    for step in &steps {
+        for input in step.inputs.values() {
+            if let crate::plan::From::Step(id) = input
+                && !needs.contains(id)
+            {
+                let dependency = session
+                    .plan()
+                    .step(*id)
+                    .map(Step::name)
+                    .unwrap_or_else(|| format!("step {:?}", id));
+                return Err(LedgerRejection::UnclosedInput {
+                    step: step.name(),
+                    dependency,
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// What is known of an aim if nothing runs: what the cache still shows, or what the last run here showed of other inputs.
-pub fn standing(session: &Session<'_>, aim: &Aim, record: Option<&Record>) -> Standing {
-    let now = settle(session, aim);
+pub fn standing(
+    session: &Session<'_>,
+    aim: &Aim,
+    record: Option<&Record>,
+) -> Result<Standing, LedgerRejection> {
+    let now = settle(session, aim)?;
     let Some(record) = record else {
         // Without a record, a crate below that isn't proven yet says nothing of this one.
         return if now.is_good() {
-            now
+            Ok(now)
         } else {
-            Standing::Unknown
+            Ok(Standing::Unknown)
         };
     };
     if now.is_good() {
-        return now;
+        return Ok(now);
     }
     // The first step whose inputs are known, and that has no outputs.
     let open = aim
@@ -447,13 +573,13 @@ pub fn standing(session: &Session<'_>, aim: &Aim, record: Option<&Record>) -> St
         if let Some(before) = before.filter(|it| it.key == resolved.key) {
             match (&aim.claim, record.was) {
                 (Claim::Trial { only }, Was::Trial) if step.kind == Kind::Trial => {
-                    return Standing::Trial(Trial { only: only.clone() });
+                    return Ok(Standing::Trial(Trial { only: only.clone() }));
                 }
                 (_, Was::Failed) if before.has_failed => {
-                    return Standing::Failed {
+                    return Ok(Standing::Failed {
                         steps: [name].into(),
                         blocked: Vec::new(),
-                    };
+                    });
                 }
                 _ => {}
             }
@@ -464,11 +590,11 @@ pub fn standing(session: &Session<'_>, aim: &Aim, record: Option<&Record>) -> St
         }
     }
     match changed_at {
-        Some((step, changed)) => Standing::Stale(Stale {
+        Some((step, changed)) => Ok(Standing::Stale(Stale {
             was: record.was,
             step,
             changed,
-        }),
-        None => Standing::Unknown,
+        })),
+        None => Ok(Standing::Unknown),
     }
 }

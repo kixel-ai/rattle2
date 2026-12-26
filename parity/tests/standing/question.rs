@@ -78,12 +78,18 @@ impl<'a> Question<'a> {
 
     /// What `snek` shows of a claim.
     pub fn settled(&self, aim: &Aim) -> Standing {
-        settle(&self.run.session, aim)
+        settle(&self.run.session, aim).unwrap_or(Standing::Failed {
+            steps: Vec::new(),
+            blocked: Vec::new(),
+        })
     }
 
     /// What `snek` knows of a claim with this record.
     pub fn known(&self, aim: &Aim, last: Option<&Record>) -> Standing {
-        standing(&self.run.session, aim, last)
+        standing(&self.run.session, aim, last).unwrap_or(Standing::Failed {
+            steps: Vec::new(),
+            blocked: Vec::new(),
+        })
     }
 
     fn claim(&mut self, tag: u8, aim: &Aim, of: &Subject, role: Option<&Mode>) {

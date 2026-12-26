@@ -42,11 +42,13 @@ const LOOKERS: usize = 16;
 #[derive(Default)]
 pub struct Printed {
     pub texts: BTreeMap<StepId, String>,
+    /// Exit status of every step that ran and refused.
+    pub statuses: BTreeMap<StepId, u8>,
 }
 
 enum Event {
     Found(StepId, Found),
-    Ended(StepId, Ended, String),
+    Ended(StepId, Ended, String, u8),
 }
 
 /// Runs all that the session wants. Each step's progress goes to stderr.
@@ -94,11 +96,15 @@ pub fn run(
                 };
                 let sender = sender.clone();
                 scope.spawn(move || {
-                    let (ended, text) = match plan.step(id) {
+                    let (ended, text, status) = match plan.step(id) {
                         Some(step) => execute(step, &resolved, repo, store, sandbox, folders),
-                        None => (Ended::Broken("no such step".to_owned()), String::new()),
+                        None => (
+                            Ended::Broken("no such step".to_owned()),
+                            String::new(),
+                            u8::MAX,
+                        ),
                     };
-                    let _ = sender.send(Event::Ended(id, ended, text));
+                    let _ = sender.send(Event::Ended(id, ended, text, status));
                 });
             }
             if busy == 0 {
@@ -108,8 +114,9 @@ pub fn run(
             busy = busy.saturating_sub(1);
             match event {
                 Event::Found(id, found) => session.found(id, found),
-                Event::Ended(id, ended, text) => {
+                Event::Ended(id, ended, text, status) => {
                     printed.texts.insert(id, text);
+                    printed.statuses.insert(id, status);
                     session.ended(id, ended);
                 }
             }
@@ -125,20 +132,27 @@ fn execute(
     store: &Store,
     sandbox: &Sandbox,
     folders: &BTreeMap<String, String>,
-) -> (Ended, String) {
+) -> (Ended, String, u8) {
     let start = Instant::now();
     let done = try_execute(step, resolved, repo, store, sandbox, folders);
-    let (word, ended, text) = match done {
-        Ok((0, outputs, text)) => ("passed", Ended::Passed(outputs), text),
-        Ok((_, _, text)) => ("FAILED", Ended::Refused, text),
-        Err(error) => ("BROKEN", Ended::Broken(format!("{error:#}")), String::new()),
+    let (word, ended, text, status) = match done {
+        Ok((status, outputs, text)) if status == 0 => {
+            ("passed", Ended::Passed(outputs), text, status)
+        }
+        Ok((status, _, text)) => ("FAILED", Ended::Refused, text, status),
+        Err(error) => (
+            "BROKEN",
+            Ended::Broken(format!("{error:#}")),
+            String::new(),
+            u8::MAX,
+        ),
     };
     eprintln!(
         "{word} {:6.1} s  {}",
         start.elapsed().as_secs_f64(),
         step.name()
     );
-    (ended, text)
+    (ended, text, status)
 }
 
 fn try_execute(

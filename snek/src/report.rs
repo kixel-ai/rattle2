@@ -41,6 +41,8 @@ pub struct Line {
     pub target: Option<Target>,
     #[serde(flatten)]
     pub standing: Standing,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rejection: Option<String>,
 }
 
 /// A step that failed, with what it printed.
@@ -192,12 +194,44 @@ fn starts_answer(line: &str) -> bool {
     line.ends_with("like this:")
 }
 
+fn goal_name(goal: &Goal, problem: &Problem) -> Option<String> {
+    let function = goal.function.as_ref().or(problem.function.as_ref())?;
+    let name = format!("{function}-{}", goal.goal);
+    name.bytes()
+        .all(|it| it.is_ascii_alphanumeric() || matches!(it, b'_' | b'-' | b':'))
+        .then_some(name)
+}
+
+fn crate_name(goal: &Goal) -> Option<&str> {
+    let file = goal.file.as_deref()?;
+    let file = file
+        .strip_prefix("/crates/")
+        .or_else(|| file.strip_prefix("rattle/"))?;
+    file.split('/').next().filter(|it| !it.is_empty())
+}
+
+fn goal_stub(goal: &Goal, problem: &Problem) -> Option<String> {
+    let name = goal_name(goal, problem)?;
+    let crate_name = crate_name(goal)?;
+    Some(format!(
+        "from Rattle.{crate_name}.crate.needs use {name}-goal\npub {name} {{𝓁}} : {name}-goal {{𝓁}}"
+    ))
+}
+
+fn is_goal_stub_line(line: &str) -> bool {
+    let line = line.trim();
+    (line.starts_with("from Rattle.") && line.contains(" use ") && line.ends_with("-goal"))
+        || (line.starts_with("pub ") && line.contains(" : ") && line.ends_with("-goal {𝓁}"))
+}
+
 /// How Rattle says to answer the goals. It shows that for one of them, so the others that have their facts here follow.
 fn answers(text: &mut String, it: &Problem, shown: &[Goal]) {
     let advice = it.details.iter().skip_while(|it| !starts_answer(it));
     let advice: Vec<_> = advice.map(|it| it.trim_end()).collect();
     for line in &advice {
-        let _ = writeln!(text, "  {line}");
+        if !is_goal_stub_line(line) {
+            let _ = writeln!(text, "  {line}");
+        }
     }
     let Some(function) = &it.function else { return };
     let name = |goal: &Goal| format!("{function}-{}", goal.goal);
@@ -209,21 +243,35 @@ fn answers(text: &mut String, it: &Problem, shown: &[Goal]) {
     let model = shown
         .iter()
         .find(|goal| advice.iter().any(|line| is_of(line, goal)));
-    let Some(model) = model else { return };
-    // A fact of nobody's own proof has another form, which Rattle shows for it.
-    let others = shown
-        .iter()
-        .filter(|it| it.goal != model.goal && !it.hypotheses.is_empty());
-    for goal in others {
-        let lines = advice.iter().filter(|line| is_of(line, model));
-        for line in lines {
-            let _ = writeln!(text, "  {}", line.replace(&name(model), &name(goal)));
+    let Some(model) = model else {
+        for goal in shown {
+            if let Some(stub) = goal_stub(goal, it) {
+                for line in stub.lines() {
+                    let _ = writeln!(text, "  {line}");
+                }
+            }
+        }
+        return;
+    };
+    let mut rendered = BTreeSet::new();
+    for goal in shown {
+        if let Some(stub) = goal_stub(goal, it) {
+            rendered.insert(goal.goal.clone());
+            for line in stub.lines() {
+                let _ = writeln!(text, "  {line}");
+            }
+        }
+    }
+    // A goal with a form that is new to snek keeps Rattle's own advice.
+    if shown.iter().any(|goal| !rendered.contains(&goal.goal)) {
+        for line in advice.iter().filter(|line| is_of(line, model)) {
+            let _ = writeln!(text, "  {line}");
         }
     }
 }
 
 /// Prints an error, and what each of its goals may use while there is room for more goals.
-fn problem(text: &mut String, it: &Problem, room: &mut Room) {
+fn problem(text: &mut String, it: &Problem, room: &mut Room, hidden: &mut BTreeMap<String, usize>) {
     let place = it
         .place
         .as_ref()
@@ -257,6 +305,12 @@ fn problem(text: &mut String, it: &Problem, room: &mut Room) {
         answers(text, it, shown);
     }
     if !rest.is_empty() {
+        let function = it
+            .function
+            .clone()
+            .unwrap_or_else(|| "<unknown>".to_owned());
+        let count = hidden.entry(function).or_default();
+        *count = count.saturating_add(rest.len());
         let _ = writeln!(
             text,
             "  the log has what {} of these goals may use",
@@ -277,6 +331,7 @@ impl Outcome {
         // Two steps may refuse the same line. Two crates may lack the same prefix, and then have other names.
         let mut said = BTreeSet::new();
         let mut room = if self.is_narrow { NARROW } else { BROAD };
+        let mut hidden = BTreeMap::new();
         for failure in &self.failures {
             if let Some(why) = &failure.broken {
                 let _ = writeln!(
@@ -287,7 +342,7 @@ impl Outcome {
             }
             for it in &failure.report.problems {
                 if said.insert((&it.text, &it.details)) {
-                    problem(&mut text, it, &mut room);
+                    problem(&mut text, it, &mut room, &mut hidden);
                 }
             }
             if failure.report.omitted > 0 {
@@ -319,18 +374,49 @@ impl Outcome {
                 );
             }
         }
+        if !self.is_narrow && !hidden.is_empty() {
+            let _ = writeln!(text, "open goals hidden by BROAD output:");
+            for (function, count) in &hidden {
+                let _ = writeln!(text, "  {function}: {count}");
+            }
+            let crate_name = self
+                .failures
+                .iter()
+                .find_map(|it| {
+                    it.step
+                        .strip_suffix(".trial")
+                        .or_else(|| it.step.strip_suffix(".theorem"))
+                })
+                .unwrap_or("<crate>");
+            let functions = hidden
+                .keys()
+                .filter(|it| *it != "<unknown>")
+                .cloned()
+                .collect::<Vec<_>>();
+            if !functions.is_empty() {
+                let _ = writeln!(
+                    text,
+                    "run: just check {crate_name} --only {}",
+                    functions.join(",")
+                );
+            }
+        }
         for note in &self.notes {
             let _ = writeln!(text, "{} printed: {}", note.step, note.text.trim_end());
         }
         let (good, bad): (Vec<_>, Vec<_>) =
             self.crates.iter().partition(|it| it.standing.is_good());
         for line in bad.into_iter().chain(good) {
-            let _ = writeln!(
-                text,
-                "{}: {}",
-                line.folder,
-                describe(&line.standing, folders)
-            );
+            if let Some(reason) = &line.rejection {
+                let _ = writeln!(text, "{}: REJECTED, {reason}", line.folder);
+            } else {
+                let _ = writeln!(
+                    text,
+                    "{}: {}",
+                    line.folder,
+                    describe(&line.standing, folders)
+                );
+            }
         }
         for file in &self.differs {
             let _ = writeln!(text, "DIFFERS {file} isn't what was proved");

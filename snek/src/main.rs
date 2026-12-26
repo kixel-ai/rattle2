@@ -626,20 +626,43 @@ impl Host {
         let mut lines = Vec::new();
         for (folder, target, aim) in wanted {
             let aim = plan.aims().get(aim).context("every plan has an aim")?;
-            let mut standing = ledger::standing(&session, aim, None);
+            let mut rejection = None;
+            let mut standing = match ledger::standing(&session, aim, None) {
+                Ok(it) => it,
+                Err(error) => {
+                    rejection = Some(error.to_string());
+                    Standing::Failed {
+                        steps: Vec::new(),
+                        blocked: Vec::new(),
+                    }
+                }
+            };
             // What the last run showed says nothing more of one that holds, and takes a while to read.
-            if !standing.is_good()
+            if rejection.is_none()
+                && !standing.is_good()
                 && let Some(record) = self.repo.record(&folder, target)?
             {
-                standing = ledger::standing(&session, aim, Some(&record));
+                standing = match ledger::standing(&session, aim, Some(&record)) {
+                    Ok(it) => it,
+                    Err(error) => {
+                        rejection = Some(error.to_string());
+                        Standing::Failed {
+                            steps: Vec::new(),
+                            blocked: Vec::new(),
+                        }
+                    }
+                };
             }
-            let standing = self.named(&folder, standing)?;
+            if rejection.is_none() {
+                standing = self.named(&folder, standing)?;
+            }
             // Nobody tested most crates.
-            if standing != Standing::Unknown || target == Target::Mir {
+            if standing != Standing::Unknown || target == Target::Mir || rejection.is_some() {
                 lines.push(Line {
                     folder,
                     target: Some(target),
                     standing,
+                    rejection,
                 });
             }
         }
@@ -778,10 +801,13 @@ impl Host {
                 Kind::Test => goals::of_tests(&text),
                 _ => goals::parse(&text),
             };
-            if broken.is_none() && report.problems.is_empty() && report.unparsed.is_empty() {
-                report
-                    .unparsed
-                    .push("it failed and printed nothing".to_owned());
+            if broken.is_none() && report.problems.is_empty() {
+                let status = printed.statuses.get(&id).copied().unwrap_or(1);
+                report.unparsed.push(format!(
+                    "{} exited with status {status}; sandbox command: {}",
+                    step.name(),
+                    step.command.join(" ")
+                ));
             }
             report::move_outside(&mut report, &folders);
             let log = report::log(&self.repo, &step.name(), &text)?;
@@ -797,7 +823,16 @@ impl Host {
         let mut recorded = BTreeMap::new();
         for aim in plan.aims() {
             let target = ledger::target_of(&aim.claim);
-            let standing = self.named(&aim.folder, ledger::settle(&session, aim))?;
+            let (standing, rejection) = match ledger::settle(&session, aim) {
+                Ok(standing) => (self.named(&aim.folder, standing)?, None),
+                Err(error) => (
+                    Standing::Failed {
+                        steps: Vec::new(),
+                        blocked: Vec::new(),
+                    },
+                    Some(error.to_string()),
+                ),
+            };
             // A sandbox that didn't work says nothing about the crate.
             let is_clear = !aim
                 .needs
@@ -822,11 +857,12 @@ impl Host {
                     }
                 }
             }
-            outcome.ok &= standing.is_good();
+            outcome.ok &= standing.is_good() && rejection.is_none();
             outcome.crates.push(Line {
                 folder: aim.folder.clone(),
                 target,
                 standing,
+                rejection,
             });
         }
         for ((_, target), (_, aim, was)) in recorded {
@@ -921,13 +957,16 @@ impl Host {
             .aims()
             .iter()
             .filter(|it| it.folder == folder);
-        let mut printed = aims.filter_map(|it| match &it.claim {
-            Claim::Answered { printed, ran } => {
-                (ledger::settle(session, it) == Standing::Answered).then_some((printed, ran))
+        let mut found = None;
+        for it in aims {
+            if let Claim::Answered { printed, ran } = &it.claim
+                && ledger::settle(session, it)? == Standing::Answered
+            {
+                found = Some((printed, ran));
+                break;
             }
-            _ => None,
-        });
-        let Some((printed, ran)) = printed.next() else {
+        }
+        let Some((printed, ran)) = found else {
             return Ok(());
         };
         let read = |(step, path): &(StepId, String)| -> Result<String> {

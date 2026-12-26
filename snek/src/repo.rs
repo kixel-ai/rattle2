@@ -84,7 +84,7 @@ impl Reader<'_> {
     /// The hash of these bytes, which it just read.
     pub fn add(self, bytes: &[u8]) -> Result<Digest> {
         match self {
-            Reader::Run(store) => Ok(store.add_lazy(bytes)),
+            Reader::Run(store) => Ok(store.add_lazy(bytes.to_vec())),
             Reader::Look(_) => Ok(Digest::of(bytes)),
         }
     }
@@ -92,7 +92,7 @@ impl Reader<'_> {
     /// The hash of what is in a file.
     fn file(self, path: &Path) -> Result<Digest> {
         match self {
-            Reader::Run(store) => store.add_file_lazy(path),
+            Reader::Run(store) => Ok(store.add_lazy(fs::read(path)?)),
             Reader::Look(seen) => looked(path, seen),
         }
     }
@@ -258,7 +258,7 @@ impl Repo {
     }
 
     /// The files below this path that Git knows or would add. It still knows one that was just deleted, which isn't here.
-    fn listed(&self, path: &str) -> Result<BTreeSet<String>> {
+    pub fn listed(&self, path: &str) -> Result<BTreeSet<String>> {
         let listed = output(
             Command::new("git")
                 .args(["--literal-pathspecs", "ls-files", "-coz"])
@@ -295,6 +295,7 @@ impl Repo {
         Ok(Sources {
             repo: self,
             files: self.listed("rattle")?,
+            owned: None,
             hashes: BTreeMap::new(),
             of_programs: BTreeMap::new(),
         })
@@ -404,10 +405,12 @@ impl Tree {
     }
 }
 
-/// The files behind each program, each hashed once.
+/// The files behind each program of one manifest, each hashed once.
 pub struct Sources<'a> {
     repo: &'a Repo,
     files: BTreeSet<String>,
+    /// The same by the crate whose folder has them, once `of` was asked. Those in no crate are under None.
+    owned: Option<BTreeMap<Option<String>, Vec<String>>>,
     hashes: BTreeMap<String, Digest>,
     /// What only the program of a crate has, by the crate's folder.
     of_programs: BTreeMap<String, BTreeSet<String>>,
@@ -418,28 +421,28 @@ impl Sources<'_> {
     /// the files of other repositories, if `manifest` has them.
     pub fn of(&mut self, manifest: &Manifest, folder: &str) -> Result<String> {
         let chain = manifest.declared(folder).context("it has no snek.toml")?;
-        // A crate inside of another one's folder is no part of it.
-        let owner = |file: &str| {
-            let owners = manifest.crates().filter(|it| is_below(file, it));
-            owners.max_by_key(|it| it.len())
-        };
         for it in chain.iter().filter(|it| manifest.outside(it).is_none()) {
             if !self.of_programs.contains_key(it) {
                 let found = self.of_program(it)?;
                 self.of_programs.insert(it.clone(), found);
             }
         }
-        let is_source = |file: &str| {
-            let inside = file.strip_prefix("rattle/").unwrap_or(file);
-            if PRINTING
-                .iter()
-                .any(|it| inside == *it || is_below(inside, it))
-            {
-                return true;
+        let files = &self.files;
+        let owned = self.owned.get_or_insert_with(|| {
+            let mut owned = BTreeMap::<_, Vec<_>>::new();
+            for file in files {
+                // A crate inside of another one's folder is no part of it.
+                let folders = Path::new(inside(file)).ancestors().skip(1);
+                let mut folders = folders.filter_map(Path::to_str);
+                let owner = folders.find(|it| manifest.has(it)).map(str::to_owned);
+                // Every program comes from those.
+                let owner = owner.filter(|_| !is_printing(file));
+                owned.entry(owner).or_default().push(file.clone());
             }
-            let Some(own) = owner(inside).filter(|it| chain.iter().any(|used| used == it)) else {
-                return false;
-            };
+            owned
+        });
+        let is_source = |own: &str, file: &str| {
+            let inside = inside(file);
             let part = inside
                 .strip_prefix(own)
                 .unwrap_or(inside)
@@ -467,12 +470,12 @@ impl Sources<'_> {
                 || [".md", ".c"].iter().any(|it| part.ends_with(it));
             !is_other && !is_below(part, "mir")
         };
-        let files: Vec<_> = self
-            .files
-            .iter()
-            .filter(|it| is_source(it))
-            .cloned()
-            .collect();
+        let shared = owned.get(&None).into_iter().flatten();
+        let mut files: BTreeSet<_> = shared.filter(|it| is_printing(it)).cloned().collect();
+        for own in &chain {
+            let theirs = owned.get(&Some(own.clone())).into_iter().flatten();
+            files.extend(theirs.filter(|it| is_source(own, it)).cloned());
+        }
         let mut text = format!("{}  snek.toml\n", settings(manifest, &chain, folder));
         for file in files {
             let digest = match self.hashes.get(&file) {
@@ -506,6 +509,18 @@ impl Sources<'_> {
         }
         Ok(of_program(&sources))
     }
+}
+
+/// A file's path in rattle/.
+fn inside(file: &str) -> &str {
+    file.strip_prefix("rattle/").unwrap_or(file)
+}
+
+/// Whether every program is printed or run with it.
+fn is_printing(file: &str) -> bool {
+    let inside = inside(file);
+    let mut ours = PRINTING.iter();
+    ours.any(|it| inside == *it || is_below(inside, it))
 }
 
 fn is_below(file: &str, folder: &str) -> bool {
@@ -670,7 +685,11 @@ fn read_into(
 }
 
 /// Gives each file at or below this path, with where it is.
-fn walk(root: &Path, path: &str, each: &mut impl FnMut(&str, &Path) -> Result<()>) -> Result<()> {
+pub fn walk(
+    root: &Path,
+    path: &str,
+    each: &mut impl FnMut(&str, &Path) -> Result<()>,
+) -> Result<()> {
     let whole = root.join(path);
     let failed = || format!("can't read {}", whole.display());
     let kind = fs::symlink_metadata(&whole)

@@ -5,6 +5,7 @@
 //! the rest of the cache.
 
 use crate::repo::place;
+use crate::seen::{Reading, Seen, Stamp};
 use crate::store::copy;
 use anyhow::{Context, Result, bail, ensure};
 use rattle_ir::proof::PACKAGE;
@@ -17,10 +18,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
-use std::time::SystemTime;
-
-#[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
+use std::time::{Duration, SystemTime};
 
 #[cfg(test)]
 mod test;
@@ -137,10 +135,22 @@ impl Kind {
     }
 }
 
+/// How long ago a use may be that is noted. Nobody prunes what was used in the last hour.
+const RENEWED: Duration = Duration::from_secs(60 * 60);
+
 /// All of one kind on this host.
 pub struct Mirs {
     folder: PathBuf,
     kind: Kind,
+    /// Those that a run read whole.
+    seen: Seen,
+}
+
+impl Drop for Mirs {
+    fn drop(&mut self) {
+        // Without it, the next run reads them again.
+        let _ = self.seen.save(|it| self.path(it).exists());
+    }
 }
 
 impl Mirs {
@@ -149,17 +159,13 @@ impl Mirs {
         Mirs {
             folder: cache.join("mir"),
             kind,
+            seen: Seen::new(cache.join("mir").join(format!("seen{}", kind.suffix()))),
         }
     }
 
     /// Where the one with this hash is, if it is there.
     pub fn path(&self, digest: Digest) -> PathBuf {
         self.folder.join(format!("{digest}{}", self.kind.suffix()))
-    }
-
-    fn stat_path(&self, digest: Digest) -> PathBuf {
-        self.folder
-            .join(format!("{digest}{}.verified", self.kind.suffix()))
     }
 
     /// What is in it, if all of that is there.
@@ -173,40 +179,41 @@ impl Mirs {
 
     /// Whether it is here. If so, `snek cache prune` takes it for used now.
     ///
-    /// A verified package gets a host-local metadata record. It is only a fast path for
-    /// the same inode, size, timestamps and mode. Any change falls back to the full
-    /// decompression and SHA-256 check in [`Self::read`].
+    /// One that nothing wrote to since this host read it whole isn't read again, by [`Seen`]. Who uses what is in it still
+    /// checks its bytes, with [`Self::read`].
     pub fn renew(&self, digest: Digest) -> bool {
-        let path = self.path(digest);
-        let Some(before) = file_stat(&path) else {
+        let is_there = self.is_seen(digest) || self.is_whole(digest);
+        if is_there && let Ok(file) = fs::File::options().write(true).open(self.path(digest)) {
+            let used = file.metadata().and_then(|it| it.modified());
+            let is_recent = used.is_ok_and(|it| it.elapsed().is_ok_and(|it| it < RENEWED));
+            if !is_recent {
+                // Without it, the file is only deleted earlier. This changes its stamp, so the next call reads it once more: a new
+                // stamp noted here could hide a write that came between.
+                let _ = file.set_modified(SystemTime::now());
+            }
+        }
+        is_there
+    }
+
+    fn is_seen(&self, digest: Digest) -> bool {
+        let stamp = fs::metadata(self.path(digest)).ok();
+        let stamp = stamp.and_then(|it| Stamp::of(&it));
+        self.seen.get(digest, stamp).is_some()
+    }
+
+    /// Reads all of it, and notes that if its hash is right.
+    fn is_whole(&self, digest: Digest) -> bool {
+        let Ok(file) = fs::File::open(self.path(digest)) else {
             return false;
         };
-        if read_stat(&self.stat_path(digest)).is_some_and(|it| it == before) {
-            let Ok(file) = fs::File::options().write(true).open(&path) else {
-                return false;
-            };
-            if file.set_modified(SystemTime::now()).is_err() {
-                return false;
-            }
-            if let Some(after) = file_stat(&path) {
-                let _ = write_stat(&self.stat_path(digest), after);
-            }
-            return true;
-        }
+        let reading = Reading::start(&file, SystemTime::now());
         if self.read(digest).is_none() {
-            let _ = fs::remove_file(self.stat_path(digest));
+            self.seen.forget(digest);
             return false;
         }
-        // Without it, the file is only deleted earlier.
-        let file = fs::File::options().write(true).open(&path);
-        if file
-            .and_then(|it| it.set_modified(SystemTime::now()))
-            .is_err()
-        {
-            return false;
-        }
-        if let Some(after) = file_stat(&path) {
-            let _ = write_stat(&self.stat_path(digest), after);
+        // If another file took its place meanwhile, this is the stamp of the old one, which the new one hasn't.
+        if let Ok(stamp) = reading.and_then(|it| it.end(&file)) {
+            self.seen.note(digest, stamp, digest);
         }
         true
     }
@@ -220,9 +227,6 @@ impl Mirs {
                 Kind::Lines => bytes,
             };
             place(&self.path(digest), |file| Ok(file.write_all(packed)?))?;
-            if let Some(stat) = file_stat(&self.path(digest)) {
-                write_stat(&self.stat_path(digest), stat)?;
-            }
         }
         Ok(digest)
     }
@@ -259,72 +263,6 @@ impl<'a> Releases<'a> {
 fn release_of(digest: Digest) -> String {
     let name = digest.to_string();
     format!("mir-{}", name.get(..1).unwrap_or_default())
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct FileStat {
-    dev: u64,
-    ino: u64,
-    size: u64,
-    mtime: i128,
-    ctime: i128,
-    mode: u32,
-}
-
-#[cfg(unix)]
-fn file_stat(path: &Path) -> Option<FileStat> {
-    let meta = fs::metadata(path).ok()?;
-    let nanos = |seconds: i64, rest: i64| {
-        i128::from(seconds)
-            .checked_mul(1_000_000_000)?
-            .checked_add(i128::from(rest))
-    };
-    Some(FileStat {
-        dev: meta.dev(),
-        ino: meta.ino(),
-        size: meta.size(),
-        mtime: nanos(meta.mtime(), meta.mtime_nsec())?,
-        ctime: nanos(meta.ctime(), meta.ctime_nsec())?,
-        mode: meta.mode(),
-    })
-}
-
-#[cfg(not(unix))]
-fn file_stat(_: &Path) -> Option<FileStat> {
-    None
-}
-
-fn read_stat(path: &Path) -> Option<FileStat> {
-    let text = fs::read_to_string(path).ok()?;
-    let [dev, ino, size, mtime, ctime, mode] = text
-        .split_whitespace()
-        .map(str::parse::<u128>)
-        .collect::<Result<Vec<_>, _>>()
-        .ok()?
-        .try_into()
-        .ok()?;
-    Some(FileStat {
-        dev: u64::try_from(dev).ok()?,
-        ino: u64::try_from(ino).ok()?,
-        size: u64::try_from(size).ok()?,
-        mtime: i128::try_from(mtime).ok()?,
-        ctime: i128::try_from(ctime).ok()?,
-        mode: u32::try_from(mode).ok()?,
-    })
-}
-
-fn write_stat(path: &Path, stat: FileStat) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(
-        path,
-        format!(
-            "{} {} {} {} {} {}\n",
-            stat.dev, stat.ino, stat.size, stat.mtime, stat.ctime, stat.mode
-        ),
-    )?;
-    Ok(())
 }
 
 fn unpack(packed: &[u8], digest: Digest) -> Result<Vec<u8>> {

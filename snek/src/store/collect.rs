@@ -135,6 +135,15 @@ pub fn collect(root: &Path, limits: Limits, now: SystemTime, is_dry: bool) -> Re
             fs::remove_file(root.join("roots").join(flake.to_string()))?;
         }
     }
+    let checked = root.join(crate::checked::FOLDER);
+    // An older snek makes none.
+    if checked.exists() {
+        for (tree, meta) in files(&checked, "")? {
+            if is_old(meta.modified()?, limits, now) {
+                fs::remove_file(checked.join(tree.to_string()))?;
+            }
+        }
+    }
     // Whoever needs such a file again makes or fetches it.
     let mirs = root.join("mir");
     let kinds = Kind::ALL.map(Kind::suffix).into_iter().chain([OLD_MIR]);
@@ -142,7 +151,6 @@ pub fn collect(root: &Path, limits: Limits, now: SystemTime, is_dry: bool) -> Re
         for (digest, meta) in files(&mirs, suffix)? {
             if is_old(meta.modified()?, limits, now) {
                 fs::remove_file(mirs.join(format!("{digest}{suffix}")))?;
-                let _ = fs::remove_file(mirs.join(format!("{digest}{suffix}.verified")));
             }
         }
     }

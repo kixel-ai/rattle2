@@ -211,22 +211,44 @@ fn files_of_two_proofs_are_refused() {
 }
 
 #[test]
-fn renew_rechecks_a_modified_file_and_keeps_touching_the_stat_cache() {
+fn a_file_is_read_again_only_after_a_write() {
     let folder = TempDir::new().unwrap();
-    let mirs = Mirs::new(folder.path(), Kind::Lines);
-    let digest = mirs.add(b"the lines").unwrap();
-    assert!(mirs.renew(digest));
-    assert!(mirs.renew(digest));
+    for (kind, digest) in Kind::ALL.map(|it| {
+        let digest = Mirs::new(folder.path(), it).add(b"the bytes").unwrap();
+        (it, digest)
+    }) {
+        // Each is another run.
+        let open = || Mirs::new(folder.path(), kind);
+        let path = open().path(digest);
+        crate::seen::test::settle(&path);
+        assert!(!open().is_seen(digest));
+        assert!(open().renew(digest));
+        assert!(open().is_seen(digest), "a run noted that it read it");
+        assert!(open().renew(digest));
+        assert!(open().is_seen(digest), "a renewal keeps that");
 
-    let path = mirs.path(digest);
-    let mut bytes = fs::read(&path).unwrap();
-    bytes[0] ^= 1;
-    fs::write(&path, bytes).unwrap();
-    assert!(
-        !mirs.renew(digest),
-        "an in-place edit must invalidate the stat cache"
-    );
+        // After an hour, a use is noted, and it is read once more.
+        let old = SystemTime::now() - RENEWED * 2;
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(old).unwrap();
+        crate::seen::test::settle(&path);
+        assert!(open().renew(digest));
+        let used = fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(used > old);
+        crate::seen::test::settle(&path);
+        assert!(open().renew(digest));
+        assert!(open().is_seen(digest));
 
-    fs::write(&path, b"the lines").unwrap();
-    assert!(mirs.renew(digest));
+        // In place, of the same size, and with the old time.
+        let whole = fs::read(&path).unwrap();
+        let mut bytes = whole.clone();
+        *bytes.last_mut().unwrap() ^= 1;
+        fs::write(&path, bytes).unwrap();
+        file.set_modified(used).unwrap();
+        assert!(!open().renew(digest), "another byte");
+        fs::write(&path, whole).unwrap();
+        assert!(open().renew(digest));
+        fs::remove_file(&path).unwrap();
+        assert!(!open().renew(digest));
+    }
 }

@@ -113,7 +113,7 @@ pub struct Store {
     unpacked: Slots<bool>,
     /// What the check of an object said that has no copy.
     checked: Slots<Option<bool>>,
-    /// Bytes hashed while reading a checkout, materialized only if a step needs them.
+    /// What `add_lazy` got, and nothing asked for yet.
     lazy: Mutex<HashMap<Digest, Vec<u8>>>,
     /// The objects that some run wrote or read whole.
     seen: Seen,
@@ -208,19 +208,12 @@ impl Store {
         Ok(path)
     }
 
-    /// Hashes checkout bytes without copying them to the run's scratch directory.
-    ///
-    /// The bytes stay in memory until a sandbox actually asks for this object.
-    pub fn add_lazy(&self, bytes: &[u8]) -> Digest {
-        let digest = Digest::of(bytes);
+    /// The same for bytes that no step may need. They stay in memory until something asks for their file.
+    pub fn add_lazy(&self, bytes: Vec<u8>) -> Digest {
+        let digest = Digest::of(&bytes);
         let mut lazy = self.lazy.lock().unwrap_or_else(PoisonError::into_inner);
-        lazy.entry(digest).or_insert_with(|| bytes.to_vec());
+        lazy.entry(digest).or_insert(bytes);
         digest
-    }
-
-    /// Hashes a checkout file without materializing it in the run's scratch directory.
-    pub fn add_file_lazy(&self, path: &Path) -> Result<Digest> {
-        Ok(self.add_lazy(&fs::read(path)?))
     }
 
     /// The same for bytes.

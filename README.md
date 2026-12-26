@@ -133,7 +133,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`rbsp`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
-| [`mir2wasmgc`](#straight-to-webassembly-gc), a prototype, translates MIR to WebAssembly that has the engine collect its garbage | **Tested**, [as below](#straight-to-webassembly-gc), against Rattle's interpreter and `mir2rs` |
+| [`mir2wasmgc`](#straight-to-webassembly-gc), behind `snek js`, translates MIR to WebAssembly that has the engine collect its garbage | **Tested**, [as below](#straight-to-webassembly-gc), against Rattle's interpreter and `mir2rs` |
 
 | [A package for crates.io](#a-proven-crate-on-cratesio) that `snek rs materialize` fills answers as Rattle's interpreter does, and builds without `snek` | **Tested**, [as below](#a-proven-crate-on-cratesio). No proof covers the Rust in it |
 | [`snek ffi`](#other-languages-without-rust2) gives C, C++, [Go](#go) and [Python](#python) the functions of a proven crate, and says which of them [never wait](#leaf-calls) | That C's functions keep the crate's `requires` and add no panic is **proven** by Rattle, about their MIR. All of it is **tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter |
@@ -1361,11 +1361,15 @@ It has no benchmark yet, so we don't know how fast it is beside `kuic`.
 match endpoint.handle(&datagram, &arrived, wall, &mut out) {
     Taken::Nothing => {}
     Taken::Answer => socket.send(arrived.remote, &out),
-    Taken::Connection(id) => links[id].receive(&mut datagram, arrived),
+    // The path that the ID was given for, or that the reset token is of.
+    Taken::Connection(id, path) => links[id].receive(&mut datagram, Arrived { path, ..arrived }),
     Taken::Attempt(id) => {
         // Or `retry`, `refuse` or `ignore` it. `accept` says what the TLS session has to say, too.
         if let Ok((begun, first)) = endpoint.accept(id, now, &mut out) {
-            let made = Connection::new(begun.start, &config, session(&begun.says), random, tokens);
+            let config = Config { max_paths: begun.max_paths, ..config };
+            // The TLS session tells the peer of the same limits.
+            let session = session(parameters(&config, &begun.says).expect("valid settings"));
+            let made = Connection::new(begun.start, &config, session, random, tokens);
             // It receives what the client sent so far. If it can't start or fails at once, the attempt is over.
             if let Ok(it) = endpoint.join(id, made, first, &mut out) { links.insert(id, it); }
         }
@@ -1377,6 +1381,8 @@ match endpoint.handle(&datagram, &arrived, wall, &mut out) {
 while let Some(event) = endpoint.next_event(id, &mut links[id], now) { … }
 ```
 
+**Several paths:** set `max_paths` in the endpoint's `Settings`, and give each connection that of its `Begun`. Every path has IDs and a reset token of its own, so its ID alone says which path a datagram is for. The sockets are the caller's: what `transmit` gives leaves by its `socket`, which is the one that `open_path` named. That is [compared with `kuic`](#how-the-two-are-compared), and not proven.
+
 | Crate | |
 |---|---|
 | [`kuic_tables`](rattle/kuic_tables) | Which owner a name leads to, what waits for attempts that nobody accepted, and the tokens that a client keeps |
@@ -1386,14 +1392,14 @@ while let Some(event) = endpoint.next_event(id, &mut links[id], now) { … }
 | | |
 |---|---|
 | **No panic, overflow or index out of bounds** on any datagram or call, and each call ends, for a 32-bit and a 64-bit `usize` | **Proven,** up to `mir2rs` and [the table in Rust](stand-ins/src/provider.rs) |
-| **A connection ID leads to at most one connection,** and so does each other name: where a client's first packets went, the addresses of a peer without IDs, and a reset token ([`Valid`](rattle/kuic_tables/specs/Routes.antt)). `handle` gives a datagram to a connection only by a name that leads there | **Proven** |
-| **An ID that was retired leads to nobody,** unless the endpoint gives it out again, and nothing leads to a connection that ended. No number of a connection is used twice, so what comes late for an old one does nothing | **Proven** for `retire` and `end` |
-| **Strangers can't fill a table:** the attempts, and what each and all of them keep, stay within the settings' limits ([`Bounded`](rattle/kuic_tables/specs/Attempts.antt)). An owner has 32 names at most, the token cache as many servers as it may, and the addresses that got a reset 256 slots. There are exactly as many owners as attempts and connections, so only the attempts that the caller accepts and the connections that it dials can add more ([`Split`](rattle/kuic_tables/specs/Members.antt)) | **Proven** |
+| **A connection ID leads to at most one path of one connection,** and so does each other name: where a client's first packets went, the addresses of a peer without IDs, and a reset token ([`Valid`](rattle/kuic_tables/specs/Routes.antt)). `handle` gives a datagram to a connection with a path only by a name that leads to that path | **Proven** |
+| **An ID that was retired leads to nobody,** unless the endpoint gives it out again, and nothing leads to a connection that ended, by any path. Nor does anything lead to a path beside path 0 that is gone. Path 0 has no ID and no reset token left then, but keeps what led there in the handshake until its connection ends. No path outlives its connection in the tables, and no number of a connection is used twice, so what comes late for an old one does nothing | **Proven** for `retire`, `forget_reset_token`, `end_path` and `end` |
+| **Strangers can't fill a table:** the attempts, and what each and all of them keep, stay within the settings' limits ([`Bounded`](rattle/kuic_tables/specs/Attempts.antt)). An owner has 32 names at most, the token cache as many servers as it may, and the addresses that got a reset 256 slots. There are exactly as many owners as attempts, connections and their other paths, of which a connection has 255 at most, so only the attempts that the caller accepts and the connections that it dials can add more ([`Split`](rattle/kuic_tables/specs/Members.antt)) | **Proven** |
 | **A source has at most an eighth of a queue,** so it takes eight to fill it, and a queue has at most as many items and sources as its capacity, since each item costs something ([`Shared`](rattle/kuic_demux/specs/Queues.antt)) | **Proven** |
 | **No peer can pick keys that collide:** each table by a peer's key hashes with SipHash-2-4 and a random key. The keys of the unseeded tables are our own numbers, each below the count of those that we gave out | **Proven,** but for that the endpoint draws the seeds, which only the code says |
-| It does what `kuic` and `kuic-sock` do: whom each datagram goes to, each byte that the endpoint sends, what a connection starts with, and what is kept | **Tested** by `just parity kuic_endpoint` on 300,000 random scripts each of the endpoint, the token cache, the demux and the listener's end. They have Retries and tokens that are old, forged, damaged or used twice, resets, IDs that run out, and limits that are reached |
-| The Rust answers as Rattle's interpreter and those two | **Tested** on [146 recorded scripts](rattle/kuic_endpoint/mir/cases.txt) in debug, release and AddressSanitizer, for wasm32 and armv7, and on 65 of them in Miri |
-| Several connections of two endpoints get their streams across, with every kind of ID, a Retry and tokens, over a network with noise in it. A server that restarts resets its old connections | **Tested** [with toys](generated/kuic_endpoint/tests/endpoints/main.rs), in Miri too, and [with `rustls`](generated/kuic_endpoint/tests/endpoints/tls.rs) on 64-bit hosts |
+| It does what `kuic` and `kuic-sock` do: whom each datagram goes to, each byte that the endpoint sends, what a connection starts with, and what is kept | **Tested** by `just parity kuic_endpoint` on 300,000 random scripts each of the endpoint, the token cache, the demux and the listener's end. They have Retries and tokens that are old, forged, damaged or used twice, resets, IDs that run out, limits that are reached, and connections whose paths get, lose and share IDs and reset tokens |
+| The Rust answers as Rattle's interpreter and those two | **Tested** on [146 recorded scripts](rattle/kuic_endpoint/mir/cases.txt) in debug, release and AddressSanitizer, for wasm32 and armv7, and on 67 of them in Miri |
+| Several connections of two endpoints get their streams across, with every kind of ID, a Retry and tokens, over a network with noise in it. A server that restarts resets its old connections. With several paths, each leaves by its own socket, one that dies or is abandoned hands on to another, and one that is gone leaves nothing | **Tested** [with toys](generated/kuic_endpoint/tests/endpoints/main.rs), in Miri too, and [with `rustls`](generated/kuic_endpoint/tests/endpoints/tls.rs) on 64-bit hosts |
 
 **What stays in Rust** is an entry of the table, a [`Keeper`](stand-ins/src/provider.rs): the keys of Initial packets and of tokens, HMAC-SHA-256 for the reset tokens, and the log of the tokens that were used, for which moq has `fastbloom`. Nothing is proven of those, of how long they take, or of the random numbers. The caller derives the keys from its secret.
 
@@ -1401,12 +1407,13 @@ while let Some(event) = endpoint.next_event(id, &mut links[id], now) { … }
 
 - **A connection without IDs that ends leaves the next one of its address alone.** In `kuic`, [the next one is never reached again](https://github.com/moq-dev/moq/issues/13967). [A test](generated/kuic_endpoint/tests/endpoints/main.rs) shows ours, and the comparison patches `kuic`.
 - **`handle` costs a copy** of each datagram that starts an attempt or waits for one, since the caller's buffer isn't taken. A datagram for a connection isn't copied. A client's first packet is decrypted twice, once in a copy to see whether it is real, and once by its connection.
-- **A connection has 32 names at most,** and `new_ids` gives fewer at that limit. `kuic` counts on what the peer may ask for.
+- **A path has 32 names at most,** and `new_ids` gives fewer at that limit. `kuic` counts on what the peer may ask for.
 - **The caller accepts in two steps,** `accept` and `join`, so the endpoint is free while TLS starts.
 - **No ID of ours is one that another client's first packets go to.** `kuic` may give out such an ID if its IDs are short, since after a Retry a client's packets go to an ID that it made up, and those would then reach the wrong connection. The comparison patches it.
+- **An endpoint refuses `max_paths` without IDs** as it starts. `kuic` does so for a server, and for a client once it dials.
 - **A queue refuses an item that costs nothing,** since it could hold any number of them. `kuic-sock` takes it.
 
-A connection has one path here, and is refused if its `max_paths` allows several, [until the endpoint has them too](quest/m10/kuic-endpoint-multipath.md). There is no `qlog`, and no benchmark yet. The sockets, timers and tasks are the caller's.
+There is no `qlog`, and no benchmark yet. The sockets, timers and tasks are the caller's.
 
 ## QMux
 
@@ -3842,14 +3849,14 @@ So the question of whether a compiler in Rattle can be proven right is answered:
 
 ## Straight to TypeScript
 
-**We had this and deleted it**, for [WebAssembly GC](#straight-to-webassembly-gc). [`mir2js`](https://github.com/kixel-ai/rattle2/tree/264951c51/mir2js) translated a crate's MIR to strict TypeScript, with no WebAssembly, and all of [MoQ's cores](#moqs-cores-in-typescript). Its output was only tested, against Rattle's interpreter and `mir2rs`, and nothing shipped it. No command here writes a web package until [`snek js` is back on `mir2wasmgc`](quest/m14/mir2wasmgc-backend.md), and until then `moq_json` and `moq_msf` have no translation for the web.
+**We had this and deleted it**, for [WebAssembly GC](#straight-to-webassembly-gc). [`mir2js`](https://github.com/kixel-ai/rattle2/tree/264951c51/mir2js) translated a crate's MIR to strict TypeScript, with no WebAssembly, and all of [MoQ's cores](#moqs-cores-in-typescript). Its output was only tested, against Rattle's interpreter and `mir2rs`, and nothing shipped it.
 
 **Why it went:** it was good for small code and bad for MoQ's cores.
 
 - **Small code was small, and fast enough.** `varint` and `comb` took 37% and 18% of the bytes of `mir2rs`'s WebAssembly. Reading a varint was no slower than handwritten JavaScript, though three times slower than WebAssembly.
 - **Large crates were neither.** `moq_wire` and `moq_auth` were twice as large as from `mir2wasmgc` or more, and took 17 times as long or more, [as measured](#sizes-and-times). `moq_route` was [14.7 MB of TypeScript](https://github.com/kixel-ai/rattle2/issues/390) before a bundler had it.
 - **Loops over samples were far off:** `comb` took 5 times as long as WebAssembly in V8, and [a filterbank of AAC](#on-the-web) 240 times.
-- **Its boundary had holes.** An export trusted what it got: [a slice could overlap a `&mut`, and a `&str` could be no UTF-8](https://github.com/kixel-ai/rattle2/issues/370). The proof takes both for granted. `mir2wasmgc` [has to close them too](quest/m14/mir2wasmgc-backend.md).
+- **Its boundary had holes.** An export trusted what it got: [a slice could overlap a `&mut`, and a `&str` could be no UTF-8](https://github.com/kixel-ai/rattle2/issues/370). The proof takes both for granted. The [WasmGC binding](#straight-to-webassembly-gc) checks both.
 
 **What it taught us**, for whoever writes a backend for memory with types:
 
@@ -3877,27 +3884,40 @@ Rattle's own `BTreeMap` was 3 to 18 times slower there than the B-tree that rust
 
 ## Straight to WebAssembly GC
 
-[`mir2wasmgc`](mir2wasmgc/src/lib.rs) is a prototype that writes WebAssembly whose structs and arrays the engine's own garbage collector frees, from the same MIR and with the same [frontend](rattle-typed) as `mir2js`. **Nothing ships it.** It was made to pick what the web gets of MoQ's cores.
+[`snek js`](snek/src/js.rs) compiles one or more proven crates into one package. [`mir2wasmgc`](mir2wasmgc/src/lib.rs) joins their MIR and interfaces before inferring pointer types. That gives the app a single standard library, one linear memory and one GC heap. A `Vec<String>` returned by one crate can move into another without copying its contents. Separate instances reject each other's handles.
+
+```sh
+just fetch moq_auth moq_route
+just js moq_auth moq_route --out .tmp/web
+```
+
+Keep the three files together as trusted code. Import `instantiate` from [`index.mjs`](mir2wasmgc/web.mjs) and pass it the bytes of `index.wasm` and the **text** of `index.json`. The JSON describes each export by full MIR path, its parameters and result by type number, and the fields and variants of each type. This is the low-level binding. The raw Wasm exports include unchecked constructors for its own use.
+
+- `call(path, ...args)` takes numbers, bigints for 64 and 128 bits, booleans, `null` for unit, and handles. `make(type, tag, ...fields)` takes fields in declaration order, with an empty tag for a struct. `split(handle)` consumes a value and gives its tag and fields. Only the crate can construct a type with private fields or an invariant.
+- An argument by value consumes the handle. `duplicate` makes another only for a `Copy` type. Conflicting uses of an object or byte range in one call throw before entering the crate. Using the owner again in a way that ends a loan invalidates the borrowed result. A trap retires the instance.
+- `region(offset, length)` gives a byte range in host memory. Get its `.bytes` again after growing that memory. Pass the region to lend bytes or text. The binding checks UTF-8 for text. Static data and returned slices stay on the GC heap. `copyIn(type, items)` and `copyOut(handle)` convert lists, including UTF-8 bytes for strings. `copyInto(handle, bytes)` writes a returned mutable byte slice.
 
 **Why it won:** beside `mir2js`, MoQ's two cores take half of the bytes or less and a tenth of the time or less, also in Bun, whose JavaScriptCore is Safari's. [Through streams and WebCodecs](#through-streams-and-webcodecs) in Chromium it receives frames as fast as `mir2js` to within 3%, and is faster on every other loop, if no payload is copied only to lend it. What `mir2js` was ahead at is a call that does next to nothing: reading one varint out of a `Uint8Array` costs 75 to 112 ns, and took 41 to 51 in TypeScript, as the bytes are copied first.
 
 | | How we know |
 |---|---|
 | The MIR does what its contracts say | **Proven** by Rattle |
-| The module does what the MIR says | **Tested**, in Node, Bun and headless Chromium: each export of `varint`, `comb`, `moq_auth`, `moq_wire`, of `collections` but two and of `moq_mux_core` but four, gives what Rattle's interpreter gave on every call and input that it recorded. It also gives what `mir2rs`'s Rust gives on random inputs, for [every operator with every type](mir2wasmgc/tests/programs.rs) and [programs about memory](mir2wasmgc/tests/run/memory.mir) |
-| So does a module that a host only gives arrays, and one without the destructors that only free memory | **Tested**, on the same |
-| `instead.mir` does what Rattle's own functions do, and `wasm-opt` changes nothing | **Tested**, the latter only [as it is timed](mir2wasmgc/bench/run.py), on the answers of what it times |
+| Each [package](mir2wasmgc/src/package.rs) gives the interpreter's recorded answers after `wasm-opt -O3` (Binaryen 133, pinned by `flake.lock`) | **Tested** in Node, Bun and headless Chromium, [separately and together](mir2wasmgc/tests/web.rs). `moq_wire`, `moq_auth`, `moq_route`, `moq_mux_core`, `slab` and `moq_track` have single calls and scripts. `qmux`, `moq_json` and `moq_msf` have scripts only, so individual exports lack direct coverage there |
+| The [binding](mir2wasmgc/web.mjs) checks borrows, moves, and UTF-8 | **Tested** in the same engines, including [refusals and cross-crate calls](mir2wasmgc/tests/web.mjs). Rattle's proof ends at MIR. The translator, glue, optimizer and engines are only tested |
+| Hybrid and pure modules with and without redundant destructors agree with the interpreter | **Tested** on the [recordings](mir2wasmgc/tests/crates.rs) of `varint`, `comb`, `collections`, `moq_auth`, `moq_wire` and `moq_mux_core`. Random [operator and memory tests](mir2wasmgc/tests/programs.rs) compare with `mir2rs` |
 | It refuses what it can't translate | **Tested**, [each construct by its name](mir2wasmgc/tests/refuse.rs) |
 | `mirtext` and the engine | Trusted |
 
-- **`moq_mux_core` showed a mistake** that the other crates didn't: a struct whose one field is an enum without fields always got the first variant. It is fixed, and [a test](mir2wasmgc/tests/run/memory.mir) has it. The four exports that are refused, `Edit::decode`, `Offset::shift`, `times` and `times_cases`, do arithmetic on `i128`.
+- **`moq_mux_core` showed a mistake** that the other crates didn't: a struct whose one field is an enum without fields always got the first variant. It is fixed, and [a test](mir2wasmgc/tests/run/memory.mir) has it. Signed 128-bit arithmetic now covers all four time and edit exports.
 - **Two memories:** all that a program allocates is the garbage collector's, so there is no allocator to ship and nothing to free by hand. Only a slice of numbers that a host lends for a call is in a linear memory, where [`Lender`](mir2wasmgc/glue.mjs) copies it, or where a host has reserved room and wrote it in place. A `pure` module takes an array of the garbage collector's there, and has no linear memory.
 - **A slice is on one of the two.** A function that has one from the host and one of its own in the same place, as `moq_wire` does with `ietf`'s, gets a copy of the host's, and copies a `&mut` one back.
 - **Lengths:** Rattle proves an index less than a length of 64 bits, and WebAssembly's arrays count in 32. So a longer allocation than 2^31 - 1 fails, as Rattle lets one, and a longer slice from a host traps.
 - **A NaN loses the bits that say which it is,** once a program looks at them.
-- **It refuses** `HashMap`, whose table has two types in one block, `CompareExchange` and with it `Arc::get_mut`, `Wait` and `Wake`, addresses as numbers, comparisons and fills of anything but bytes, `dyn`, pointers to functions, thread locals, arithmetic on `i128` and some of it on `u128`, a float's remainder, `mul_add`, and vectors of any size but 16 to 64 bytes.
+- **It refuses** `HashMap`, whose table has two types in one block, `Wait` and `Wake`, addresses as numbers, comparisons and fills of anything but bytes, `dyn`, pointers to functions, thread locals, some operations on `i128` and `u128`, a float's remainder, `mul_add`, and vectors of any size but 16 to 64 bytes.
 
 ### Sizes and times
+
+`just js moq_wire moq_auth moq_route moq_mux_core slab moq_track qmux moq_json moq_msf` builds the [nine-crate test](mir2wasmgc/tests/web.rs) with all exports. At this revision the module is 3,277,984 bytes. The three files together take 1,339,257 bytes with `gzip -9n` on each.
 
 `just gc-bench` compares it with `mir2rs` and with the handwritten varints of [`moq/js`](https://github.com/moq-dev/moq/tree/main/js/net), and stops if any two answers differ. The tables here are what led to the pick, on an ARM server that others share. [This commit](https://github.com/kixel-ai/rattle2/commit/7fa5952876265cce643dd431fda313fd9f997c3e) measured them, and [this one](https://github.com/kixel-ai/rattle2/commit/86f5a355c811945b57133aef05fe9436be759d47) `moq_auth` and `moq_wire` again, while `mir2js` was still there to compare with. The gzipped bytes are with the JavaScript to load each, of the exports that all kinds have. Those of `mir2rs` have no JavaScript for its objects yet, and those need a `free`.
 
@@ -5447,6 +5467,7 @@ just hls-export-tests           # run moq-hls's own tests and random broadcasts 
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just rs spike                   # write the Rust that a crate's build makes to .tmp/generated/spike, to read it
+just js moq_auth moq_route      # compile one web package in .tmp/js
 just gc-bench                   # compare the WebAssembly GC of mir2wasmgc with mir2rs's and with moq/js (web: MoQ's loops through streams and WebCodecs)
 just mir2wasm                   # prove the compiler to WebAssembly, and rewrite and test its modules
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM

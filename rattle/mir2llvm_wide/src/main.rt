@@ -225,7 +225,7 @@ pub fn roundevenf(value: f32) -> f32 {
 }
 
 /// A deterministic interpreter run that exercises every helper exported to LLVM.
-pub fn interpreter_cases() -> u64 {
+pub fn interpreter_cases(_bytes: &[u8]) -> u64 {
     let unsigned = 12345u128;
     let signed = -(12345i128);
     let unsigned_called = __udivti3(unsigned, 97) == __umodti3(unsigned, 97);

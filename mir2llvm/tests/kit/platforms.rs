@@ -418,10 +418,7 @@ impl Programs {
             "int main(void) {{\n{main}  return failures == 0 ? 0 : 3;\n}}"
         );
         let programs = format!("-I{}", root.join("mir2llvm/tests/programs").display());
-        let wide = tools::save(
-            self.work.join("wide.ll"),
-            &mir2llvm::wide(&options)?.text,
-        )?;
+        let wide = tools::save(self.work.join("wide.ll"), &mir2llvm::wide(&options)?.text)?;
         let mut inputs = vec![
             self.text("cases", &text, &["-O1", &programs])?,
             tools::object(&module, level, &options)?,

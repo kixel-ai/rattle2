@@ -94,8 +94,16 @@ impl Library<'_> {
             modules.push(crate::target::wide(options)?);
             exports.extend(
                 [
-                    "__udivti3", "__umodti3", "__divti3", "__modti3", "__floatuntidf",
-                    "__floatuntisf", "__floattidf", "__floattisf", "roundeven", "roundevenf",
+                    "__udivti3",
+                    "__umodti3",
+                    "__divti3",
+                    "__modti3",
+                    "__floatuntidf",
+                    "__floatuntisf",
+                    "__floattidf",
+                    "__floattisf",
+                    "roundeven",
+                    "roundevenf",
                 ]
                 .map(String::from),
             );

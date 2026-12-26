@@ -1,6 +1,5 @@
 """What Python may do with the values, borrows and handles of Rust's that no recorded call does, and what it may not:
-`test.py NAME...`, or all of them. A test, or one round of its threads, that waits for good ends after LIMIT seconds with where each
-thread is."""
+`test.py NAME...`, or all of them. A test that waits for good ends after LIMIT seconds with where each thread is."""
 
 import contextlib
 import ctypes
@@ -26,11 +25,6 @@ import waits
 LIMIT = 40
 THREADS = 8
 HAS_GIL = getattr(sys, "_is_gil_enabled", lambda: True)()
-
-
-def watch():
-    """Starts the LIMIT anew. What ran before uses up none of it, so a dump says that this one thing stalled."""
-    faulthandler.dump_traceback_later(LIMIT, exit=True)
 
 
 class Raises:
@@ -481,8 +475,7 @@ def until(ready):
 
 
 def together(count, run):
-    """Runs `run(n)` in this many threads, and raises what one of them does. Each such round has a LIMIT of its own."""
-    watch()
+    """Runs `run(n)` in this many threads, and raises what one of them does."""
     failed = []
 
     def guarded(n):
@@ -724,7 +717,8 @@ if __name__ == "__main__":
     tests = {name.removeprefix("test_"): it for name, it in list(globals().items()) if name.startswith("test_")}
     took = {}
     for name in sys.argv[1:] or tests:
-        watch()
+        # It starts anew for each, so that none ends for the time that others took.
+        faulthandler.dump_traceback_later(LIMIT, exit=True)
         start = time.monotonic()
         try:
             tests[name]()

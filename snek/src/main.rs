@@ -19,7 +19,6 @@ mod drive;
 mod external;
 mod ffi;
 mod image;
-mod js;
 mod lines;
 mod lookup;
 mod measure;
@@ -294,11 +293,6 @@ enum Task {
         #[command(subcommand)]
         task: rs::Task,
     },
-    /// Write the TypeScript that `mir2js` makes of a program's MIR
-    ///
-    /// It is tested, and no proof covers it. Its exports are for wrappers to call: they may change, and check nothing that a
-    /// caller gives.
-    Js(js::Emit),
     /// Write bindings that call the Rust that `mir2rs` makes of a proven crate from another language
     ///
     /// They are tested, and no proof covers them.
@@ -1032,7 +1026,7 @@ fn programs(manifest: &Manifest, words: &[String]) -> Result<Vec<String>> {
     picked(manifest, manifest.programs(), words, "no [rs]")
 }
 
-/// Those of the programs whose MIR we keep, for Rust, LLVM or TypeScript.
+/// Those of the programs whose MIR we keep, for Rust, LLVM or WebAssembly GC.
 fn kept(manifest: &Manifest, words: &[String]) -> Result<Vec<String>> {
     let lack = format!("no {}", repo::TRANSLATED);
     picked(manifest, manifest.kept(), words, &lack)
@@ -1595,7 +1589,6 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Task::Rs { task } => rs::run(task, limits).map(|()| ExitCode::SUCCESS),
         Task::C(task) => c::run(task).map(|()| ExitCode::SUCCESS),
-        Task::Js(it) => js::run(it).map(|()| ExitCode::SUCCESS),
         Task::Ffi(task) => ffi::run(task).map(|()| ExitCode::SUCCESS),
     }
 }

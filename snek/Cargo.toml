@@ -21,8 +21,6 @@ clap = { version = "4", default-features = false, features = [
 ] }
 # Only for `snek c`, and for what a program takes as given of C.
 mir2llvm = { workspace = true }
-# Only for `snek js`.
-mir2js = { workspace = true }
 # Only for `snek rs`.
 mir2rs = { workspace = true }
 rattle-ir = { workspace = true }

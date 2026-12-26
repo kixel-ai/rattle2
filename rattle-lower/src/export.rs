@@ -274,25 +274,15 @@ impl<'p> ExportSchema<'p> {
 
     // ---- Filling it, before the program is lowered
 
-    /// Adds a function. A generic one is of a `Vec`, and `element` is how the source writes the first of its arguments, which its
-    /// signature calls `T`.
-    pub fn add(
-        &mut self,
-        types: &mut Types,
-        path: &str,
-        arguments: &[Id],
-        element: Option<&Surface>,
-    ) -> Result<ExportId> {
+    /// Adds a function.
+    pub fn add(&mut self, types: &mut Types, path: &str, arguments: &[Id]) -> Result<ExportId> {
         let (ids, result) = types.signature(path, arguments)?;
         let signature = self.signature(path);
         let nothing = "nothing says what the source has here";
         let mut values = Vec::new();
         if let Some(it) = signature {
             let owner = it.owner.as_ref().map(|it| &it.ty);
-            let read = |ty: &interface::Type| match element {
-                Some(it) => filled(ty, it),
-                None => whole(ty, |it| Surface::read(it, owner)),
-            };
+            let read = |ty: &interface::Type| whole(ty, |it| Surface::read(it, owner));
             if let Some(it) = &it.receiver {
                 values.push(("self", Some(it), Surface::read(it, owner)));
             }
@@ -631,12 +621,6 @@ impl<'p> ExportSchema<'p> {
         }
     }
 
-    /// The destructor of each type here that has one.
-    pub fn destructors(&self) -> BTreeSet<&'p str> {
-        let own = self.types.iter().filter_map(|it| it.shape?.drop.as_deref());
-        own.collect()
-    }
-
     /// What to lower for these exports.
     pub(crate) fn instances(&self) -> Vec<Instance> {
         let all = self.functions.iter();
@@ -730,46 +714,4 @@ impl<'p> ExportSchema<'p> {
         }
         Ok(())
     }
-}
-
-/// The parameter of each function of a `Vec`, until its element takes its place. No crate has a type at this path.
-const ELEMENT: &str = "T";
-
-/// A type in the signature of a function of a `Vec`, with this element for its `T`.
-fn filled(ty: &interface::Type, element: &Surface) -> Result<Surface> {
-    fn named(ty: &interface::Type) -> interface::Type {
-        let mut ty = ty.clone();
-        match &mut ty {
-            interface::Type::Parameter(name) if name == ELEMENT => {
-                ty = interface::Type::Named {
-                    arguments: Vec::new(),
-                    lifetimes: Vec::new(),
-                    path: ELEMENT.into(),
-                };
-            }
-            interface::Type::Named { arguments, .. } => {
-                arguments.iter_mut().for_each(|it| *it = named(it));
-            }
-            interface::Type::Reference { target, .. } => **target = named(target),
-            _ => {}
-        }
-        ty
-    }
-    fn fill(surface: &mut Surface, element: &Surface) -> Result<()> {
-        match surface {
-            Surface::Named { path, .. } if path == ELEMENT => *surface = element.clone(),
-            Surface::Named { path, .. } => {
-                return Err(format!("no rule for the type {path} in what a `Vec` has"));
-            }
-            Surface::Vec(it)
-            | Surface::Option(it)
-            | Surface::Slice { element: it, .. }
-            | Surface::Reference { target: it, .. } => fill(it, element)?,
-            _ => {}
-        }
-        Ok(())
-    }
-    let mut surface = whole(&named(ty), |it| Surface::read(it, None))?;
-    fill(&mut surface, element)?;
-    Ok(surface)
 }

@@ -420,9 +420,14 @@ fn the_passes_of_quest_toml_name_what_they_depend_on() {
     ];
     assert_eq!(read_the_flake, expected);
     // Each names those of `parity` that it runs, so a new one could be in neither.
-    let words = [run("plans"), run("plans-standing")].map(|it| it.split(' '));
+    let words = [run("plans"), run("plans-standing")].map(|it| {
+        it.split_once("cargo test -p parity ")
+            .unwrap()
+            .1
+            .split_whitespace()
+    });
     let mut ran: Vec<_> = words.into_iter().flatten().collect();
-    ran.retain(|it| !["cargo", "test", "-p", "parity", "--test", "--lib", "--bins"].contains(it));
+    ran.retain(|it| !["--test", "--lib", "--bins"].contains(it));
     ran.sort_unstable();
     let mut binaries = Vec::new();
     for it in fs::read_dir(root.join("parity/tests")).unwrap() {

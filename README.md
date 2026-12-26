@@ -5270,7 +5270,7 @@ path = "rattle/rbsp"
 
 **`snek rs` is the Rust/LLVM backend for bootstrapping**, beside Rattle's own compiler, whose binaries `just prove --executable` makes. `snek rs emit` writes the Rust that a build makes, which only tests check. Both call the [`mir2rs`](mir2rs/src/lib.rs) library, and nothing that proves does. So an edit to the translator makes tests run again, and never a proof. Another translator starts from [`rattle-ir`](rattle-ir/src/lib.rs), the library that reads [a crate's package](#the-package-of-a-crate) for `mir2rs`: it gives the syntax, the types with nothing generic left, their layouts, and the types in each signature. It writes no code.
 
-**[`rattle_ir::mono`](rattle-ir/src/mono.rs) lowers a whole program once, and `mir2llvm` writes what it has.** It fills in every generic argument, finds which functions each table of a `dyn` leads to, and says where each function comes from: its MIR, the target's heap, the backend's runtime, C or a stand-in. Beside that are [what each function may do](rattle-ir/src/mono/effects.rs), such as wait, allocate or loop, and [what the crate exports](rattle-ir/src/export.rs). `snek ffi` and `snek inspect wide` read the first of those. Only a backend whose callers prove nothing asks which exports are safe for them: `mir2js` does, and `mir2llvm` doesn't. `mir2rs` still has all of this on its own. Rattle proves only the MIR that this starts from, and the lowering is **tested**.
+**[`rattle_ir::mono`](rattle-ir/src/mono.rs) lowers a whole program once, and `mir2llvm` writes what it has.** It fills in every generic argument, finds which functions each table of a `dyn` leads to, and says where each function comes from: its MIR, the target's heap, the backend's runtime, C or a stand-in. Beside that are [what each function may do](rattle-ir/src/mono/effects.rs), such as wait, allocate or loop, and [what the crate exports](rattle-ir/src/export.rs). `snek ffi` and `snek inspect wide` read the first of those. It can also say which exports are safe for callers that prove nothing, but no backend asks that today, only tests. `mir2rs` still has all of this on its own. Rattle proves only the MIR that this starts from, and the lowering is **tested**.
 
 ### The package of a crate
 
@@ -5405,7 +5405,7 @@ just hls-export-tests           # run moq-hls's own tests and random broadcasts 
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just rs spike                   # write the Rust that a crate's build makes to .tmp/generated/spike, to read it
-just js-bench                   # compare that with the WebAssembly of mir2rs and with moq's own JavaScript
+just gc-bench                   # compare the WebAssembly GC of mir2wasmgc with mir2rs's and with moq/js (web: MoQ's loops through streams and WebCodecs)
 just mir2wasm                   # prove the compiler to WebAssembly, and rewrite and test its modules
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just llvm                       # compare the objects of mir2llvm with Rattle's interpreter

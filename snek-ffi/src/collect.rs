@@ -65,7 +65,7 @@ fn effects<'a>(source: &mir2rs::Library, made: &'a api::Api) -> HashMap<&'a str,
     let mut exports = ExportSchema::new(Vec::new(), None, &stand_ins);
     let mut paths = Vec::new();
     for it in made.functions.iter().filter(|it| it.is_total) {
-        if exports.add(&mut types, &it.path, &[], None).is_ok() {
+        if exports.add(&mut types, &it.path, &[]).is_ok() {
             paths.push(it.path.as_str());
         }
     }

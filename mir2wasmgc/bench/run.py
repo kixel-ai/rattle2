@@ -247,7 +247,6 @@ def main():
         raise SystemExit("run.py [web]")
     OUT.mkdir(parents=True, exist_ok=True)
     run("cargo", "build", "-q", "--release", "-p", "mir2wasmgc", "--examples", cwd=REPO)
-    run("cargo", "build", "-q", "-p", "snek", cwd=REPO)
     if sys.argv[1:] == ["web"]:
         return web()
     glue = OUT / "glue.js"

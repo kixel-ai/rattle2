@@ -8,7 +8,7 @@ Not in scope: publishing npm packages, replacing packages in `moq-dev/moq`.
 
 ## Plan
 
-[`snek js`](/README.md#straight-to-webassembly-gc) translates every crate. [PR #443](https://github.com/kixel-ai/rattle2/pull/443) adds the shared `snek-ffi` TypeScript declarations and dispatch table, typed wrappers, payload reservations and recorded QMux calls. It tests the WasmGC package against recordings in Node, Bun and Chromium. The separate `ffi/browser.mjs` harness exercises the rust2 binding. Finish the following work on the WasmGC package.
+[`snek js`](/README.md#straight-to-webassembly-gc) translates every crate. [PR #443](https://github.com/kixel-ai/rattle2/pull/443) adds the shared `snek-ffi` TypeScript declarations and dispatch table, typed wrappers, payload reservations and recorded QMux calls. It tests the WasmGC package against recordings in Node, Bun and Chromium. The separate `ffi/browser.mjs` harness exercises the rust2 binding. The [Node and React Native quest](/quest/m13/ffi-node-and-react-native.md) still needs to adapt `snek_ffi::ir::Api` to the shared generator. Only the WasmGC adapter exists today.
 
 - **Differential `moq/js` and Chromium parity:** extend [`compare.ts`](/parity/js/compare.ts) and [`browser.mjs`](/ffi/browser.mjs) to compare against `moq/js` at a pinned commit on recorded and random inputs in Node, Bun, and Chromium.
 - **Whole-script stepping:** run whole scripts through `moq_track` and `moq_route`, checking state after each step so aliasing bugs on copied MIR values show up.

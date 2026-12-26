@@ -3922,7 +3922,7 @@ The [shared generator](snek-ffi/src/typescript.rs) writes the declarations and t
 
 ### Sizes and times
 
-`just js moq_wire moq_auth moq_route moq_mux_core slab moq_track qmux moq_json moq_msf` builds the [nine-crate test](mir2wasmgc/tests/web.rs) with all exports. The Wasm is 3,277,984 bytes, or 1,311,435 bytes with `gzip -9n`. With `index.json` and `index.mjs`, the three runtime files total 1,348,028 bytes compressed separately. The two identical declaration files add 29,966 bytes each. The table uses the same compression for the Wasm of each crate built separately.
+`just js moq_wire moq_auth moq_route moq_mux_core slab moq_track qmux moq_json moq_msf` builds the [nine-crate test](mir2wasmgc/tests/web.rs) with all exports. The Wasm is 3,277,984 bytes, or 1,311,435 bytes with `gzip -9n`. With `index.json` and `index.mjs`, the three runtime files total 1,347,901 bytes compressed separately. The two identical declaration files add 29,986 bytes each. The table uses the same compression for the Wasm of each crate built separately.
 
 | crate | gzipped Wasm bytes |
 |---|---:|

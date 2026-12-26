@@ -152,6 +152,19 @@ fn parts(full: &str) -> (&str, &str) {
     }
 }
 
+fn qualified(full: &str) -> String {
+    let path = full
+        .replace("()", "unit")
+        .replace('(', "Tuple_")
+        .replace('[', "Slice_");
+    let words = path
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("_");
+    identifier(&words)
+}
+
 fn root(name: &str) -> Result<String, String> {
     let name = identifier(name);
     if matches!(
@@ -229,6 +242,22 @@ pub fn generate<'a>(
         ]
         .map(String::from),
     );
+    // Qualify every colliding brand, regardless of the order in which exports
+    // first reach the types. Method namespaces are already scoped by crate.
+    let mut brands = BTreeMap::new();
+    let mut owners = BTreeMap::new();
+    let mut method_owners = BTreeMap::new();
+    for (ty, full) in types.iter().zip(names) {
+        if matches!(
+            ty,
+            Type::Struct(..) | Type::Enum(..) | Type::List { .. } | Type::Hidden
+        ) {
+            let (namespace, base) = parts(full);
+            *brands.entry(base).or_insert(0) += 1;
+            *owners.entry((namespace, base)).or_insert(0) += 1;
+        }
+    }
+    let mut layouts = BTreeMap::new();
     for (i, (ty, full)) in types.iter().zip(names).enumerate() {
         let scalar = match ty {
             Type::Unit => "null",
@@ -249,22 +278,33 @@ pub fn generate<'a>(
         }
 
         let (namespace, base) = parts(full);
-        let namespace = root(namespace)?;
-        let mut name = identifier(base);
+        let mut name = if brands[base] > 1 || used.contains(base) {
+            qualified(full)
+        } else {
+            identifier(base)
+        };
+        // The same source type can have distinct storage layouts. Only those
+        // need a suffix, independent of intervening unrelated types.
+        let count = layouts.entry(full).or_insert(0);
+        *count += 1;
+        if *count > 1 {
+            name.push_str(&format!("_{count}"));
+        }
         if !used.insert(name.clone()) {
-            name = identifier(&full.replace("::", "_"))
-                .trim_end_matches('_')
-                .to_owned();
-            if name.is_empty() || !used.insert(name.clone()) {
-                name = format!("{}_{i}", identifier(base));
-                if !used.insert(name.clone()) {
-                    return Err(format!("duplicate TypeScript name {name} for {full}"));
-                }
-            }
+            return Err(format!("duplicate TypeScript name {name} for {full}"));
+        }
+        let owner = if owners[&(namespace, base)] > 1 {
+            &name
+        } else {
+            base
+        };
+        let namespace = root(namespace)?;
+        if full.contains("::") && !full.contains(['<', '(', '[']) {
+            method_owners.insert(full.clone(), owner.to_owned());
         }
         out.push_str(&format!("export interface {name} extends Owned {{ readonly __type{i}: unique symbol }}\nexport type T{i} = {name};\n"));
-        let make = [namespace.as_str(), &name, "make"];
-        let split = [namespace.as_str(), &name, "split"];
+        let make = [namespace.as_str(), owner, "make"];
+        let split = [namespace.as_str(), owner, "split"];
         match ty {
             Type::Struct(v, can_make) => {
                 if *can_make {
@@ -372,7 +412,22 @@ pub fn generate<'a>(
             .join(", ");
         let signature = format!("({params}): T{}", function.result);
         let mut path = vec![namespace];
-        path.extend(function.call.split("::").map(identifier));
+        if let Some((owner, method)) = function.call.split_once("::") {
+            let (module, _) = function
+                .export
+                .rsplit_once("::impl-")
+                .ok_or("method without owner")?;
+            let full = format!("{module}::{owner}");
+            path.push(
+                method_owners
+                    .get(&full)
+                    .cloned()
+                    .unwrap_or_else(|| identifier(owner)),
+            );
+            path.push(identifier(method));
+        } else {
+            path.push(identifier(function.call));
+        }
         let path: Vec<_> = path.iter().map(String::as_str).collect();
         bindings.add(&path, "call", i, vec![signature])?;
     }

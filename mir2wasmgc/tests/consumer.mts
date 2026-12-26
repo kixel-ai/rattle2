@@ -2,12 +2,16 @@
 import type { Api, U53, U64 } from "./index.mjs";
 
 export function exercise(api: Api, names: string[]) {
-	const reserved = api.reserve(4);
-	const copied = api.copy(new Uint8Array([1, 2]));
-	reserved.bytes.set(copied.bytes);
+	const { String: text, Vec_String: Vec, Vec_u8, Tuple_String_String: Tuple,
+		Option_u64: Option, Result_unit_moq_auth_decide_Refused: Result } = api.types;
+	const reserved = api.reserve(3);
+	const encoder = new TextEncoder();
+	reserved.bytes.set(encoder.encode("b/c"));
+	const copied = api.copy(encoder.encode("a"));
+	const joined = api.types.Result_String_kixel_net_path_Error.split(api.moq_wire.join_paths(copied, reserved));
 	api.end();
-	if (reserved.bytes[1] !== 2) throw new Error("reserved bytes");
-	const { String: text, Vec, Vec_u8, Tuple, Option, Result } = api.types;
+	if (joined.tag !== "Ok" || text.split(joined.fields._0) !== "a/b/c") throw new Error("lent paths");
+	if (reserved.bytes[0] !== 98) throw new Error("reserved bytes");
 	const strings = Vec.split(Vec.make([text.make("démo")]));
 	const first: string = text.split(strings[0]);
 	if (first !== "démo") throw new Error("Vec<String>");
@@ -46,11 +50,11 @@ function invalid(api: Api) {
 	// @ts-expect-error String requires text
 	api.types.String.make([65]);
 	// @ts-expect-error Vec<String> requires String handles
-	api.types.Vec.make([42]);
+	api.types.Vec_String.make([42]);
 	// @ts-expect-error Vec<u8> cannot substitute for Vec<String>
-	api.types.Vec.split(api.types.Vec_u8.make([]));
+	api.types.Vec_String.split(api.types.Vec_u8.make([]));
 	// @ts-expect-error the Option payload is a bigint
-	api.types.Option.make("Some", { _0: 1 });
+	api.types.Option_u64.make("Some", { _0: 1 });
 	// @ts-expect-error Defaults is opaque
 	api.moq_mux_core.Defaults.make({});
 	// @ts-expect-error a low-level scalar field may have no disposal method

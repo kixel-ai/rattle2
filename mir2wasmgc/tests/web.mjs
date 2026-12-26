@@ -6,13 +6,20 @@ class Web extends Values {
 	constructor(api, description) {
 		super(api, description);
 		this.copy = new Set(description.copy);
-		// Find the public path independently of the generated dispatch table.
-		this.calls = new Map(description.functions.map((fn) => {
-			const root = api[fn.export.split("::")[0]];
-			const method = fn.call.split("::").reduce((owner, part) => owner[part], root);
-			assert(typeof method === "function", fn.export);
-			return [fn.export, method];
-		}));
+		// Exercise the typed method for each recorded call, including methods
+		// whose owner has a qualified name in a joined package.
+		this.calls = new Map();
+		const visit = (entries, parent) => {
+			for (const [name, entry] of Object.entries(entries)) {
+				if (!Array.isArray(entry)) visit(entry, parent[name]);
+				else {
+					assert(typeof parent[name] === "function", name);
+					if (entry[0] === "call") this.calls.set(description.functions[entry[1]].export, parent[name]);
+				}
+			}
+		};
+		visit(description.bindings, api);
+		assert(this.calls.size === description.functions.length, "missing export");
 		this.build = new Map();
 		this.types.forEach((t, of) => {
 			for (const v of t.enum ?? (t.struct ? [t.struct] : [])) this.build.set(v.make, { of, tag: v.name });
@@ -208,9 +215,9 @@ function shared(api, description) {
 	const typedParts = api.moq_auth.Claims.split(typed);
 	assert(typedParts.tag === "" && typedParts.fields.root, "typed aggregate namespace");
 	assert(!("make" in api.moq_mux_core.Defaults), "opaque constructor");
-	const strings = api.types.Vec.make([]);
+	const strings = api.types.Vec_String.make([]);
 	refuses(() => api.types.Vec_u8.split(strings), "wrong handle type");
-	assert(api.types.Vec.split(strings).length === 0, "refusal left the list intact");
+	assert(api.types.Vec_String.split(strings).length === 0, "refusal left the list intact");
 	const validate = description.functions.find((it) => it.call === "Claims::validate");
 	assert(api.split(api.call(validate.export, arg)).tag === "Ok", "authorization of moved paths");
 }

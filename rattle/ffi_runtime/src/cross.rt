@@ -455,6 +455,8 @@ pub enum Loan {
     Lent(Place),
 }
 
+unsafe impl Send for Loan {}
+
 /// A loan, and where C finds its bytes. A use goes by the loan alone.
 #[repr(C)]
 #[derive(Drop)]

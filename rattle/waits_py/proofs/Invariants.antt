@@ -1,7 +1,7 @@
 -- Written by `snek ffi`. The runtime's invariants speak of lifetimes and lengths, and so mean the same whatever the values are.
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.waits_py.crate.given use ffi_runtime-cross-Packed-is_parametric-goal, ffi_runtime-cross-Single-is_parametric-goal, ffi_runtime-object-Shared-is_parametric-goal
+from Rattle.waits_py.crate.given use ffi_runtime-cross-Packed-is_parametric-goal, ffi_runtime-cross-Single-is_parametric-goal, ffi_runtime-object-Shared-is_parametric-goal, cpython_glue-kept-Parts-is_parametric-goal
 from Rattle.std.contracts use sync-keyed_mutex-KeyedMutex-read-Hidden
 from Rattle.history.contracts use Ledger-read-Hidden, Seen-read-Hidden
 from native.List use length-map
@@ -17,3 +17,8 @@ ffi_runtime-cross-Single-is_parametric = grind length-map
 pub ffi_runtime-object-Shared-is_parametric {𝓁} :
   ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → ffi_runtime-object-Shared-is_parametric-goal {𝓁}
 ffi_runtime-object-Shared-is_parametric = grind
+
+
+pub cpython_glue-kept-Parts-is_parametric {𝓁} :
+  ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → cpython_glue-kept-Parts-is_parametric-goal {𝓁}
+cpython_glue-kept-Parts-is_parametric = grind length-map

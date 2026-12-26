@@ -10,7 +10,7 @@ use std::path::Path;
 use std::{env, fs, io};
 
 /// Files and folders, by their paths in this repository.
-const BUNDLED: [&str; 22] = [
+const BUNDLED: [&str; 17] = [
     // A step of a proof sees these, or what they compile.
     "rattle/corpus/join",
     "rattle/interpret",
@@ -25,12 +25,6 @@ const BUNDLED: [&str; 22] = [
     "rattle/ffi_runtime",
     "rattle/history",
     "rattle/record",
-    // What the bindings of `snek ffi` are built with.
-    "snek-python/Cargo.toml",
-    "snek-python/src",
-    "snek-std/Cargo.toml",
-    "snek-std/include",
-    "snek-std/src",
     // The pins, and what Nix makes the sandbox's /usr of.
     "flake.lock",
     "flake.nix",

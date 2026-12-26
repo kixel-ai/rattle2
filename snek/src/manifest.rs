@@ -326,7 +326,11 @@ pub struct C {
     pub host: BTreeSet<String>,
     /// The tables of an extension of CPython's, whose functions are among the exports. `snek c --python ABI` makes it, and finds by
     /// itself what is CPython's.
+    #[cfg(feature = "llvm")]
     pub python: Option<mir2llvm::python::Extension>,
+    /// Keep accepting the same manifest when the LLVM backend is not built.
+    #[cfg(not(feature = "llvm"))]
+    pub python: Option<toml::Value>,
     /// The functions that Rattle's interpreter runs, for the tests to compare.
     #[serde(default)]
     pub interpreted: Vec<String>,

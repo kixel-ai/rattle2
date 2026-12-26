@@ -66,4 +66,3 @@ Implementation:
 ## Related
 
 - Eliminate snek test translation, cross-compile, and cache-bust overhead - complementary `snek test` caching, `no-avx2`/`no-fma` build sharing, and `mir2rs-rt` extraction
-- [Decouple snek registries, backend builds, and flake.nix modules](/quest/m9/dag-and-conflicts/decouple-snek-and-flake-hotspots.md) - moves `shell.packages` to `nix/shells/default.nix` and `RUN_ON_32_BITS` to per-crate `snek.toml`

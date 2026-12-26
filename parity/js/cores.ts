@@ -1,4 +1,4 @@
-import { Reader } from "../../.tmp/auth/moq/js/net/src/stream.ts";
+import { Reader, Writer } from "../../.tmp/auth/moq/js/net/src/stream.ts";
 import { Version } from "../../.tmp/auth/moq/js/net/src/lite/version.ts";
 import { Datagram } from "../../.tmp/auth/moq/js/net/src/lite/datagram.ts";
 import { Group } from "../../.tmp/auth/moq/js/net/src/lite/group.ts";
@@ -12,14 +12,71 @@ export const canonical = (it: unknown) => JSON.stringify(it, (_, v) =>
 
 const optional = (value: unknown) => value === undefined ? null : String(value);
 const decoders = { Group, Probe, Datagram, AuthError };
+function fields(kind, it) {
+	switch (kind) {
+		case "Group": return { subscribe: String(it.subscribe), key: String(it.key), frame_start: String(it.frameStart) };
+		case "Datagram": return {
+			subscribe: String(it.subscribe), sequence: optional(it.sequence), timestamp: String(it.timestamp), payload: hexOf(it.payload),
+		};
+		case "Probe": return { bitrate: optional(it.bitrate), rtt: optional(it.rtt) };
+		case "AuthError": return { code: String(it.code), reason: it.reason };
+		default: throw new Error(kind);
+	}
+}
+
+// moq/js uses a u32 for the error code and JS numbers for some varints.
+function wide(it) {
+	return Number(it.code) > 0xffffffff ||
+		[it.bitrate, it.rtt, it.frame_start].some((v) => Number(v) > Number.MAX_SAFE_INTEGER);
+}
+
+async function encode(draft, kind, it) {
+	const number = (v) => v === null ? undefined : Number(v);
+	if (kind === "Datagram") {
+		const sequence = it.sequence === null ? undefined : BigInt(it.sequence);
+		return new Datagram(BigInt(it.subscribe), sequence, BigInt(it.timestamp), bytesOf(it.payload)).encode(draft);
+	}
+	const msg = kind === "Group" ? new Group({ subscribe: BigInt(it.subscribe), key: BigInt(it.key), frameStart: Number(it.frame_start) }) :
+		kind === "Probe" ? new Probe({ bitrate: number(it.bitrate), rtt: number(it.rtt) }) : new AuthError(Number(it.code), it.reason);
+	const bytes = await Writer.collect(draft, (writer) => msg.encode(writer, draft));
+	// js/net includes the reply type. moq_wire gets the kind out of band.
+	if (kind !== "AuthError") return bytes;
+	if (bytes[0] !== AuthError.id) throw new TypeError("wrong AUTH_ERROR tag");
+	return bytes.subarray(1);
+}
+
 export function checksForWeb(api, web) {
-	let reads = 0, accepted = 0, wide = 0;
+	let reads = 0, accepted = 0, writes = 0, wider = 0, skipped = 0;
 	return {
-		async read({version, kind, bytes, answer}) {
+		async write({ version, message, answer }) {
+			const { kind, ...body } = message;
+			const result = web.invoke("moq_wire", "write", [version, { [kind]: body }]);
+			const ours = "Ok" in result ? { bytes: result.Ok } : { error: [result.Err] };
+			if (canonical(ours) !== canonical(answer)) throw new Error(JSON.stringify({ version, kind, result, answer }).slice(0, 500));
 			if (version === "Kixel") return;
 			const draft = Version["DRAFT_" + version.slice(-2)];
 			if (!draft || !(kind in decoders)) throw new Error(version + " " + kind);
+			if (wide(body)) { skipped++; return; }
+			let theirs;
+			try {
+				theirs = hexOf(await encode(draft, kind, body));
+			} catch (error) {
+				if (error instanceof TypeError || error instanceof ReferenceError) throw error;
+			}
+			writes++;
+			if (theirs !== answer.bytes) throw new Error(JSON.stringify({ version, kind, answer, theirs, body }).slice(0, 350));
+		},
+		async read({ version, kind, bytes, answer }) {
 			const result = web.invoke("moq_wire", "read", [version, kind, bytes]);
+			if (answer) {
+				const expected = answer.error ?
+					{ Err: answer.error.length === 2 ? { TooLarge: { max: answer.error[1] } } : answer.error[0] } :
+					{ Ok: { consumed: answer.consumed, message: { [kind]: withoutKind(answer.message, kind) } } };
+				if (canonical(result) !== canonical(expected)) throw new Error(JSON.stringify({ version, kind, bytes, result, answer }).slice(0, 500));
+			}
+			if (version === "Kixel") return;
+			const draft = Version["DRAFT_" + version.slice(-2)];
+			if (!draft || !(kind in decoders)) throw new Error(version + " " + kind);
 			const data = bytesOf(bytes);
 			let got;
 			try {
@@ -28,25 +85,34 @@ export function checksForWeb(api, web) {
 			} catch (error) {
 				if (error instanceof TypeError || error instanceof ReferenceError) throw error;
 			}
-			const msg = !got ? null : kind === "Group" ? {subscribe: String(got.subscribe), key: String(got.key), frame_start: String(got.frameStart)} :
-				kind === "Datagram" ? {subscribe: String(got.subscribe), sequence: optional(got.sequence), timestamp: String(got.timestamp), payload: hexOf(got.payload)} :
-				kind === "Probe" ? {bitrate: optional(got.bitrate), rtt: optional(got.rtt)} : {code: String(got.code), reason: got.reason};
 			reads++;
 			if (result.Ok) accepted++;
-			const expected = answer.message && { ...answer.message };
-			if (expected) delete expected.kind;
-			if (result.Ok?.consumed !== answer.consumed || canonical(result.Ok?.message[kind]) !== canonical(expected))
-				throw new Error(JSON.stringify({ version, kind, bytes, result, answer }).slice(0, 500));
-			if (result.Ok && !got && Object.entries(result.Ok.message[kind]).some(([k,v]) =>
-				k === "code" ? Number(v) > 0xffffffff : ["bitrate","rtt","frame_start"].includes(k) && Number(v) > Number.MAX_SAFE_INTEGER)) { wide++; return; }
-			if (canonical(result.Ok?.message[kind] ?? null) !== canonical(msg))
-				throw new Error(JSON.stringify({version,kind,bytes,result,msg,answer}).slice(0,500));
+			const ours = result.Ok?.message[kind];
+			if (ours && !got && wide(ours)) { wider++; return; }
+			if (canonical(ours) !== canonical(got && fields(kind, got)))
+				throw new Error(JSON.stringify({ version, kind, bytes, result, got: got && fields(kind, got) }).slice(0, 500));
 		},
 		async finish(folder, host) {
-			if (!reads || !accepted) throw new Error("missing wire corpus");
-			return "wire " + reads + " accepted " + accepted + " wide " + wide + ", " + await qmux(api, folder, host) + ", " + await traces(api, folder, host);
+			if (!reads || !accepted || !writes) throw new Error("missing wire corpus");
+			let state = 1;
+			const next = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) >>> 24;
+			for (const version of ["Lite03", "Lite05", "Lite07"]) {
+				for (const kind of Object.keys(decoders)) {
+					for (let n = 0; n < 64; n++) {
+						const bytes = hexOf(Uint8Array.from({ length: 1 + next() % 48 }, next));
+						await this.read({ version, kind, bytes, answer: undefined });
+					}
+				}
+			}
+			return `wire ${reads} reads (${accepted} accepted, ${wider} wide), ${writes} writes (${skipped} wide excluded), ` +
+				await qmux(api, folder, host) + ", " + await traces(api, folder, host);
 		},
 	};
+}
+
+function withoutKind({ kind, ...body }, expected) {
+	if (kind !== expected) throw new Error(kind + " instead of " + expected);
+	return body;
 }
 
 // Each trace holds the replies and state written by the script as it runs.

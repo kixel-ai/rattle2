@@ -249,14 +249,15 @@ export async function main([folder]: string[], host: Json) {
 		const it = JSON.parse(line);
 		if (it.op) {
 			if (it.op === "read") await more.read(it);
+		else if (it.op === "write") await more.write(it);
 			continue;
 		}
-		corpus++;
 		const args = Object.fromEntries(Object.entries(it.args).map(([name, it]) => [name, plain(it)]));
 		if (it.gives) given.set(it.gives, args);
 		if (it.call.startsWith("mux.")) mux(web, it);
 		const run = functions[it.call];
 		if (!run) continue;
+		corpus++;
 		if (it.call.startsWith("auth.")) auth(web, it.call, args, it.answer);
 		refusal = "";
 		const theirs = run(args);

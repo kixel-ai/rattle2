@@ -16,6 +16,7 @@ pub fn is_peer(request: u64, is_client: bool) -> bool {
 pub struct Ids {
     next: u64,
     is_client: bool,
+    ghost parity: { next < types.request-REQUESTS_END → elim is_client [ true ↦ next % 2 ≡ 0 | false ↦ next % 2 ≡ 1 ] },
 }
 
 impl Ids {

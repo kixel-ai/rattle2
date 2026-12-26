@@ -53,6 +53,6 @@ fn any_peer_is_survived() {
 
 #[test]
 fn request_limits_are_preserved() {
+    assert_eq!(moq_ietf_session::request_cases(&[]), 100);
     assert_eq!(moq_ietf_session::request_cases(&[0]), 100);
-    assert_eq!(moq_ietf_session::request_cases(&[1]), 100);
 }

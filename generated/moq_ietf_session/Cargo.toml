@@ -19,3 +19,10 @@ record = { workspace = true }
 
 [lints]
 workspace = true
+
+[package.metadata.snek]
+inputs = [
+  "generated/session_endpoints.rs",
+  "generated/session_model.rs",
+  "generated/session_scenes.rs",
+]

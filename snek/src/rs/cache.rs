@@ -9,17 +9,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-#[cfg(test)]
-mod test;
-
 /// Names and texts.
 pub type Files = Vec<(String, String)>;
 
 /// The file with the hash and the name of each other one, which is new whenever the entry is used.
-const SUMS: &str = "sums";
+pub(crate) const SUMS: &str = "sums";
 
 /// The part of the cache's size that this can have. A crate has a few megabytes, and takes a fraction of a second to make again.
-const SHARE: u64 = 10;
+pub(crate) const SHARE: u64 = 10;
 
 /// What a collection did, or would.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -30,7 +27,7 @@ pub struct Collected {
 }
 
 pub struct Cache {
-    root: PathBuf,
+    pub(crate) root: PathBuf,
 }
 
 impl Cache {
@@ -114,7 +111,7 @@ impl Cache {
 }
 
 /// When an entry was last used, or what a killed run left was made. Also its size and how many files it has.
-fn measure(folder: &Path) -> std::io::Result<(SystemTime, u64, usize)> {
+pub(crate) fn measure(folder: &Path) -> std::io::Result<(SystemTime, u64, usize)> {
     let used = fs::metadata(folder.join(SUMS)).or_else(|_| fs::metadata(folder))?;
     let (mut size, mut files) = (0_u64, 0_usize);
     for entry in fs::read_dir(folder)? {

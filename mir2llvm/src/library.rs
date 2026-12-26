@@ -5,8 +5,7 @@
 
 use crate::system::{Part, linker, stand_ins};
 use crate::tools::{self, run_within, save};
-use crate::{AXIOMS, Binding, Module, Options, RUNTIME, Request, Target, WIDE, WINDOWS, translate};
-use rattle_ir::interface::Interface;
+use crate::{Binding, Module, Options, RUNTIME, Request, Target, WIDE, WINDOWS, translate};
 use rattle_ir::proof;
 use rattle_lower::lines::{LINES, Lines};
 use std::collections::BTreeSet;
@@ -58,28 +57,7 @@ pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<Mod
     translate(&package.program, &request, options)
 }
 
-/// Compares [`AXIOMS`] in this folder with this interface. A crate that calls nothing in C has no such file.
-pub fn check_axioms(folder: &Path, binding: &Binding, interface: &Interface) -> Result<()> {
-    let path = folder.join(AXIOMS);
-    let is_there = path.exists();
-    if binding.imports.is_empty() {
-        return match is_there {
-            true => Err(format!(
-                "{} is of no use, as nothing is called in C",
-                path.display()
-            )),
-            false => Ok(()),
-        };
-    }
-    let committed = if is_there {
-        proof::read(&path)?
-    } else {
-        String::new()
-    };
-    binding
-        .check_axioms(interface, &committed)
-        .map_err(|it| format!("{}: {it}", path.display()))
-}
+pub use rattle_lower::binding::{AXIOMS, check_axioms};
 
 /// The files that [`Library::build`] made.
 #[derive(Clone, Debug)]

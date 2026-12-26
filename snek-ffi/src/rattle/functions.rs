@@ -37,6 +37,7 @@ pub(super) fn inside(out: &mut String, passes: &[Pass], at: usize) -> Result<Vec
         } => "it".into(),
         Lender::Owned { is_exclusive: true } => "it.get_mut()".into(),
         Lender::Kept { value } => value.clone(),
+        Lender::Field => "it".into(),
     };
     for (n, value) in inner.iter_mut().enumerate() {
         if n != at && value.contains(['.', '&', ' ']) {

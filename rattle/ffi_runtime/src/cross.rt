@@ -9,7 +9,7 @@ ghost { from native.List use length };
 
 use crate::gate::{Status, unseen};
 use crate::handle::Handle;
-use crate::lend::{Entered, Lend};
+use crate::lend::{Entered, Lend, Use};
 use crate::object::{Object, Passing, Shared};
 use crate::part::Part;
 use crate::refs::{Ref, Using};
@@ -47,10 +47,27 @@ impl<U: 'static> Packed<U> {
 
     #[inline]
     #[total]
-    fn again(&mut self) -> Packed<U>
-        ensures { self.new ≡ self.old }
+    pub fn again(&mut self) -> Packed<U>
+        ensures same { self.new ≡ self.old }
+        ensures copied { result ≡ self.old }
     {
         Packed { part: self.part, lend: self.lend.again() }
+    }
+}
+
+impl<T: Sync + 'static> Packed<T> {
+    /// A use begins of the one value that this leads to.
+    #[inline]
+    #[partial]
+    pub fn begin(self) -> Result<Nearby<T>, Status> {
+        let (held, _) = self.open().hold(unseen());
+        match held {
+            Err(status) => Err(status),
+            Ok(held) => match single(held) {
+                Err(status) => Err(status),
+                Ok(single) => Ok(Nearby::Lent(single)),
+            },
+        }
     }
 }
 
@@ -84,6 +101,28 @@ impl<U: 'static> Borrow<U> {
         match self {
             Borrow::View(_) => Near::none(),
             Borrow::Lent(lent) => Near::Lent(lent),
+        }
+    }
+
+    /// Whoever keeps a borrow copies it for each use.
+    #[inline]
+    #[total]
+    pub fn again(&mut self) -> Borrow<U>
+        ensures same { self.new ≡ self.old }
+        ensures copied { result ≡ self.old }
+    {
+        match self {
+            Borrow::View(items) => Borrow::View(*items),
+            Borrow::Lent(lent) => Borrow::Lent(lent.again()),
+        }
+    }
+
+    #[inline]
+    #[total]
+    pub fn packed(self) -> Option<Packed<U>> {
+        match self {
+            Borrow::View(_) => None,
+            Borrow::Lent(lent) => Some(lent),
         }
     }
 
@@ -432,6 +471,16 @@ pub enum Writing {
 }
 
 impl Loan {
+    /// Whoever keeps a loan copies it for each use.
+    #[inline]
+    #[total]
+    pub fn again(&mut self) -> Loan {
+        match self {
+            Loan::View(_) => Loan::View(None),
+            Loan::Lent(place) => Loan::Lent(Place { at: place.at, len: place.len, lend: place.lend.again() }),
+        }
+    }
+
     #[inline]
     #[total]
     pub fn new(at: *mut u8, len: usize, lend: Lend) -> Loan {
@@ -497,6 +546,59 @@ impl Writing {
             Writing::Lent(held) => {
                 held.end(unseen());
             }
+        }
+    }
+}
+
+
+/// A use that goes on after its call, without the type of what it is of.
+pub enum Hold {
+    None,
+    Shared(Use),
+    Alone(Entered),
+}
+
+impl Hold {
+    #[inline]
+    #[partial]
+    pub fn end(self) {
+        match self {
+            Hold::None => {}
+            Hold::Shared(held) => { held.end(unseen()); }
+            Hold::Alone(held) => { held.end(unseen()); }
+        }
+    }
+}
+
+impl<U: 'static> Reading<U> {
+    #[inline]
+    #[total]
+    pub fn hold(self) -> Hold {
+        match self {
+            Reading::View(_) => Hold::None,
+            Reading::Lent(held) => Hold::Shared(held.into_use()),
+        }
+    }
+}
+
+impl<T: 'static> Nearby<T> {
+    #[inline]
+    #[total]
+    pub fn hold(self) -> Hold {
+        match self {
+            Nearby::Whole(shared) => Hold::Shared(shared.into_use()),
+            Nearby::Lent(Single { held }) => Hold::Shared(held.into_use()),
+        }
+    }
+}
+
+impl Writing {
+    #[inline]
+    #[total]
+    pub fn hold(self) -> Hold {
+        match self {
+            Writing::View(_) => Hold::None,
+            Writing::Lent(held) => Hold::Alone(held),
         }
     }
 }

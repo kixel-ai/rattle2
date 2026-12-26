@@ -2,6 +2,8 @@
 //! instance has is the borrow, as a use of what lent it that goes on, and beside that the rest of the value. Each call makes the value
 //! of the two. What `ffi_runtime` proves of a use holds for the items: they stay as they were lent until it ends.
 
+ghost { from Rattle.ffi_runtime.specs.Cross use IsSome };
+
 use cpython_raw::{Object, Owned, Python};
 use ffi_runtime::cross::{Borrow, Reading};
 use ffi_runtime::gate::Status;
@@ -14,6 +16,8 @@ pub struct Parts<U: 'static, R> {
     pub items: Reading<U>,
     /// By which each call that shares the value has a use of its own.
     borrow: Borrow<U>,
+    /// The active use is exactly the part retained by this value. Every clone and call preserves this relation.
+    ghost reads: { IsSome borrow },
 }
 
 enum State<U: 'static, R> {
@@ -45,7 +49,8 @@ pub struct Keeping<'a, U: 'static, R> {
 
 impl<U: Send + Sync + Drop + 'static, R: Send + Clone + Drop> Kept<U, R> {
     /// `lender` is what has the items.
-    pub fn new(parts: Parts<U, R>, lender: Option<Owned>) -> Kept<U, R> {
+    pub fn new(parts: Parts<U, R>, lender: Option<Owned>) -> Kept<U, R>
+    {
         Kept { state: Mutex::new(State::Here(parts, 0)), lender }
     }
 
@@ -58,7 +63,9 @@ impl<U: Send + Sync + Drop + 'static, R: Send + Clone + Drop> Kept<U, R> {
     }
 
     /// For a call that only reads it.
-    pub fn share(&self) -> Result<Sharing<'_, U, R>, Status> {
+    pub fn share(&self) -> Result<Sharing<'_, U, R>, Status>
+        ensures { (sharing : _) → result ≡ Ok sharing → IsSome sharing.parts.borrow }
+    {
         let mut state = self.state.lock();
         let shared = match &mut *state {
             State::Here(parts, users) => match users.checked_add(1) {
@@ -82,7 +89,9 @@ impl<U: Send + Sync + Drop + 'static, R: Send + Clone + Drop> Kept<U, R> {
     }
 
     /// For a call that changes or takes it.
-    pub fn take(&self) -> Result<Keeping<'_, U, R>, Status> {
+    pub fn take(&self) -> Result<Keeping<'_, U, R>, Status>
+        ensures { (keeping : _) → result ≡ Ok keeping → IsSome keeping.parts.borrow }
+    {
         let mut state = self.state.lock();
         let (after, taken) = match std::mem::replace(&mut *state, State::Used) {
             State::Here(parts, 0) => (State::Used, Ok(parts)),
@@ -143,7 +152,9 @@ impl<'a, U: Send + Sync + Drop + 'static, R: Send + Clone + Drop> Sharing<'a, U,
     }
 
     /// Lends items that `body` finds in the value, for as long as what lent it stays as it is.
-    pub fn lend<V: Sync + Drop + 'static, F: for<'b> FnOnce(R, &'b [U]) -> &'b [V] + Unconditional + Drop>(self, body: F) -> (Sharing<'a, U, R>, Borrow<V>) {
+    pub fn lend<V: Sync + Drop + 'static, F: for<'b> FnOnce(R, &'b [U]) -> &'b [V] + Unconditional + Drop>(self, body: F) -> (Sharing<'a, U, R>, Borrow<V>)
+        ensures { IsSome result.0.parts.borrow }
+    {
         let Sharing { of, parts: Parts { rest, items, borrow } } = self;
         let own = rest.clone();
         let (items, lent) = items.lend(move |all| body(own, all));
@@ -169,7 +180,9 @@ impl<'a, U: Send + Sync + Drop + 'static, R: Send + Clone + Drop> Keeping<'a, U,
 
     /// Has `body` make the value of the items and the rest, use it, and give the items that it has then. The use of the new ones begins
     /// before that of the old ones ends, so nothing changes what lent them in between.
-    pub fn change<F: for<'b, 'c> FnOnce(R, &'b [U], &'c mut Option<R>) -> &'b [U] + Unconditional + Drop>(self, body: F) -> Result<Keeping<'a, U, R>, Status> {
+    pub fn change<F: for<'b, 'c> FnOnce(R, &'b [U], &'c mut Option<R>) -> &'b [U] + Unconditional + Drop>(self, body: F) -> Result<Keeping<'a, U, R>, Status>
+        ensures { (keeping : _) → result ≡ Ok keeping → IsSome keeping.parts.borrow }
+    {
         let Keeping { of, parts: Parts { rest, items, borrow: _ } } = self;
         let mut after = None;
         let place = &mut after;
@@ -194,7 +207,9 @@ fn lost<U: Send + Sync + Drop + 'static, R: Send + Clone + Drop>(of: &Kept<U, R>
 }
 
 /// The parts of a new value that `body` borrowed of `lent`.
-pub fn parts<U: Sync + Drop + 'static, R: Drop>(lent: Borrow<U>, rest: Option<R>) -> Result<Parts<U, R>, Status> {
+pub fn parts<U: Sync + Drop + 'static, R: Drop>(lent: Borrow<U>, rest: Option<R>) -> Result<Parts<U, R>, Status>
+    ensures { (parts : _) → result ≡ Ok parts → IsSome parts.borrow }
+{
     let Some(rest) = rest else { return Err(Status::Outlived) };
     let mut borrow = lent;
     let own = borrow.again();

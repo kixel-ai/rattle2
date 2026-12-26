@@ -142,6 +142,17 @@ pub fn lend_whole_text<T: Sync + 'static, F: FnOnce(&T) -> &str + Unconditional 
     }
 }
 
+/// A use of a handle's value begins that shares it.
+#[inline]
+#[partial]
+pub fn share<T: Sync + 'static>(handle: &Handle<T>) -> Result<Nearby<T>, Status> {
+    let (shared, _) = handle.object().share(unseen());
+    match shared {
+        Err(status) => Err(status),
+        Ok(shared) => Ok(Nearby::Whole(shared)),
+    }
+}
+
 /// A use of a value that it may have changed ends, and lends a part of it to read.
 #[inline]
 #[partial]

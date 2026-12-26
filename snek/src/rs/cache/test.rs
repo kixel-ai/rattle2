@@ -1,5 +1,9 @@
-use super::*;
+use super::cache::*;
+use crate::store::Limits;
+use snek::Digest;
+use std::fs;
 use std::time::Duration;
+use std::time::SystemTime;
 use tempfile::TempDir;
 
 fn files(text: &str) -> Files {

@@ -1,4 +1,4 @@
-# Split monolithic module DAGs and decouple parallel-PR conflict magnets
+# [M] Split monolithic module DAGs and decouple parallel-PR conflict magnets
 
 ## Goal
 

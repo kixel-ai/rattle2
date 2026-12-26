@@ -11,3 +11,5 @@ doctest = false
 
 [lints]
 workspace = true
+[package.metadata.snek]
+role = "tool"

@@ -4,10 +4,7 @@ use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail};
 use clap::Args;
 use mir2llvm::library::{self, Library};
-use mir2llvm::python::Abi;
-use mir2llvm::{Binding, Facts, Options, Target};
-use rattle_ir::interface::Interface;
-use rattle_ir::proof;
+use mir2llvm::{Facts, Options, Target};
 use snek::manifest::{C, Manifest};
 use std::collections::BTreeSet;
 use std::fs;
@@ -40,10 +37,6 @@ pub struct Task {
     /// Say which vector operations go lane by lane, and why, with their lines for a crate that has a lines.sha256
     #[arg(long)]
     simd_report: bool,
-    /// Make the extension of CPython that the crate has a [c.python] for, for each CPython from 3.11 on with a GIL, or as `abi3t` for
-    /// each from 3.15 on. It exports only what CPython looks for
-    #[arg(long, value_name = "ABI")]
-    python: Option<Abi>,
     /// Have AddressSanitizer look at each access, for tests on this host
     #[arg(long, conflicts_with = "targets")]
     sanitize: bool,
@@ -110,16 +103,15 @@ fn build(
         sources: Vec::new(),
         exports: BTreeSet::new(),
         host: BTreeSet::new(),
-        may_take: BTreeSet::new(),
         level: task.level,
         limit: LIMIT,
     };
     for program in &task.programs {
         let (folder, c) = of(manifest, program)?;
         let folder = repo.folder(folder);
-        let binding = binding(c);
+        let binding = crate::binding::of(c);
         let module = library::module(&folder, &binding, &options);
-        let mut module = module.map_err(|it| anyhow!("{program}: {it}"))?;
+        let module = module.map_err(|it| anyhow!("{program}: {it}"))?;
         if task.simd_report {
             let count = module.scalarized.len();
             println!(
@@ -127,17 +119,6 @@ fn build(
                 target.name()
             );
             module.scalarized.iter().for_each(|it| println!("  {it}"));
-        }
-        if let Some(abi) = task.python {
-            let tables = c.python.as_ref();
-            let tables = tables.with_context(|| format!("{program} has no [c.python]"))?;
-            let package = proof::package(&folder).map_err(|it| anyhow!(it))?;
-            let entry = tables.add(&mut module, &binding, &package.interface, &c.host, abi);
-            let entry = entry.map_err(|it| anyhow!("{program}: {it}"))?;
-            library.may_take.extend(entry.host);
-            library.exports.insert(entry.export);
-            library.modules.push(module);
-            continue;
         }
         library.modules.push(module);
         library
@@ -187,21 +168,4 @@ fn of<'t>(manifest: &'t Manifest, program: &str) -> Result<(&'t str, &'t C)> {
     let c = manifest.c(folder);
     let c = c.with_context(|| format!("{}/snek.toml has no [c]", manifest.path(folder)))?;
     Ok((folder, c))
-}
-
-fn binding(c: &C) -> Binding {
-    Binding {
-        exports: c.exports.clone(),
-        imports: c.imports.clone(),
-        opaque: c.opaque.clone(),
-        handles: c.handles.clone(),
-        pointers: c.pointers.clone(),
-        borrows: c.borrows.clone(),
-        values: c.values.clone(),
-    }
-}
-
-/// Compares what a new proof takes as given of C, which this interface has, with the file in the crate's folder.
-pub fn check(folder: &Path, c: &C, interface: &Interface) -> Result<()> {
-    library::check_axioms(folder, &binding(c), interface).map_err(|it| anyhow!(it))
 }

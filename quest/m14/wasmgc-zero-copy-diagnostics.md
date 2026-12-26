@@ -23,6 +23,10 @@ Implementation:
   - **Proven:** only 64-bit Rattle MIR of any touched Rattle crates. **Tested only:** `mir2wasmgc` copy diagnostics, zero-copy hot-path lowering, `RegionPool`, and Chromium/Node/Bun parity.
   - Add regression tests verifying `--fail-on-copy` rejects a mixed-memory `&[u8]` export, verifying `qmux::edge::Endpoint::handle_record` and `moq_wire::messages::read` emit zero host→GC copies, and running `just gc-bench web` + `just ci`.
 
+## Required
+
+- [Wrap and verify MoQ's proven cores for the web](/quest/m14/web-cores.md) - lands the typed `snek js` wrapper that `RegionPool` and default export filtering extend
+
 ## Related
 
 - [Lower WasmGC enums to subtype structs and U53 crossings](/quest/m14/wasmgc-subtype-enums.md) - follow-up size and speed optimization on the filtered web bundle

@@ -10,12 +10,8 @@
 
 // Miri would take hours for all schedules.
 #![cfg(all(target_pointer_width = "64", not(miri)))]
-#![expect(
-    clippy::result_large_err,
-    reason = "an error has the trace that a failure prints"
-)]
 
-use klaw::{Checker, Disabled, Error, Explore, Fair, Machine, Property, Stats};
+use klaw::{Checker, Disabled, Error, Fair, Fairness, Machine, Property, Stats, Trace};
 use qmux::{Cause, Config, End, Endpoint, Fail, VarInt, Version, Wake};
 use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
@@ -513,13 +509,8 @@ impl World {
                 .iter()
                 .all(|it| it.is_ended && it.task == Task::Done)
     }
-}
 
-impl Machine for World {
-    type Event = Event;
-    type Output = ();
-
-    fn step(&mut self, event: Event, _: &mut Vec<()>) -> Result<(), Disabled> {
+    fn apply(&mut self, event: Event) -> Result<(), Disabled> {
         match event {
             Event::Drive(side) => self.drive(side),
             Event::Run(side) => self.run(side),
@@ -533,6 +524,17 @@ impl Machine for World {
                 Ok(())
             }
         }
+    }
+}
+
+impl Machine for World {
+    type Event = Event;
+
+    fn step(&self, event: Event, cx: &mut klaw::Step<'_, Self>) -> Result<(), Disabled> {
+        let mut next = self.clone();
+        next.apply(event)?;
+        cx.replace(next);
+        Ok(())
     }
 
     fn invariant(&self) -> Result<(), &'static str> {
@@ -555,9 +557,7 @@ impl Machine for World {
         }
         Ok(())
     }
-}
 
-impl Explore for World {
     fn events(&self, out: &mut Vec<Event>) {
         for side in [CLIENT, SERVER] {
             out.extend([Event::Drive(side), Event::Run(side), Event::Arrive(side)]);
@@ -583,33 +583,37 @@ impl Fair for World {
     type Class = Event;
 
     /// All goes on that can, but the server doesn't have to give up.
-    fn fairness(&self, event: &Event) -> Option<Event> {
-        (*event != Event::GiveUp).then_some(*event)
-    }
-
-    fn strong(_: &Event) -> bool {
-        false
+    fn fairness(&self, event: &Event, _: &Self, out: &mut Vec<Fairness<Event>>) {
+        if *event != Event::GiveUp {
+            out.push(Fairness::Weak(*event));
+        }
     }
 }
 
-fn check(world: World) -> Result<Stats, Error<World>> {
-    klaw::checker(world).check()
+fn check(world: World) -> Result<Stats, Error<Trace<World>>> {
+    klaw::checker(world)
+        .fingerprint()
+        .check()
+        .map(|report| report.stats)
 }
 
-fn live(checker: Checker<World>) -> Result<Stats, Error<World>> {
-    checker.live(&[
-        Property::leads_to(
-            "a blocked writer gets credit",
-            World::is_blocked,
-            |it: &World| !it.is_blocked(),
-        ),
-        Property::leads_to(
-            "the reason of a close arrives",
-            |it: &World| it.sides.iter().any(|it| it.cause.is_some()),
-            |it: &World| it.is_closed() && it.is_told(),
-        ),
-        Property::settles("both sides come to rest", World::is_at_rest),
-    ])
+fn live(checker: Checker<World>) -> Result<Stats, Error<Trace<World>>> {
+    checker
+        .fingerprint()
+        .live(&[
+            Property::leads_to(
+                "a blocked writer gets credit",
+                World::is_blocked,
+                |it: &World| !it.is_blocked(),
+            ),
+            Property::leads_to(
+                "the reason of a close arrives",
+                |it: &World| it.sides.iter().any(|it| it.cause.is_some()),
+                |it: &World| it.is_closed() && it.is_told(),
+            ),
+            Property::settles("both sides come to rest", World::is_at_rest),
+        ])
+        .map(|report| report.stats)
 }
 
 const TIGHT: Bounds = Bounds {
@@ -663,7 +667,7 @@ fn crossing_closes_come_to_rest() {
 #[test]
 fn the_races_are_reached() {
     let reaches = |bounds, goal: fn(&World) -> bool| {
-        let found = klaw::checker(World::new(bounds, Bug::None)).find(|it, _| goal(it));
+        let found = klaw::checker(World::new(bounds, Bug::None)).find(goal);
         assert!(found.expect("no bound").is_some());
     };
     reaches(TIGHT, World::is_blocked);
@@ -694,7 +698,7 @@ fn successors(world: &World) -> Vec<Option<World>> {
     world.events(&mut events);
     let next = |event| {
         let mut next = world.clone();
-        next.step(event, &mut Vec::new()).ok().map(|()| next)
+        next.apply(event).ok().map(|()| next)
     };
     events.into_iter().map(next).collect()
 }
@@ -726,7 +730,7 @@ fn states_that_are_the_same_go_on_alike() {
 }
 
 #[track_caller]
-fn assert_rule(found: Result<Stats, Error<World>>, rule: &str) {
+fn assert_rule(found: Result<Stats, Error<Trace<World>>>, rule: &str) {
     match found {
         Ok(stats) => panic!("the bug passes: {stats:?}"),
         Err(error) => assert_eq!(error.rule(), Some(rule), "{error}"),

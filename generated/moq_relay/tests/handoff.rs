@@ -1,12 +1,11 @@
+#![cfg(target_pointer_width = "64")]
+
 //! Checks every schedule of two relays that hand sockets over, with `klaw`. The states hold the translated relays themselves. Between
 //! them is a stream socket: what one sent arrives in order, also if it exited since, and then the other sees the end.
 
-#![expect(
-    clippy::result_large_err,
-    reason = "an error has the trace that a failure prints"
-)]
+#![cfg(target_pointer_width = "64")]
 
-use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
+use klaw::{Disabled, Error, Fair, Fairness, Machine, Property, Stats, Trace};
 use moq_relay::{Act, New, Old};
 use std::collections::VecDeque;
 use std::hash::{Hash, Hasher};
@@ -404,10 +403,12 @@ impl World {
 
 impl Machine for World {
     type Event = Event;
-    type Output = ();
 
-    fn step(&mut self, event: Event, _: &mut Vec<()>) -> Result<(), Disabled> {
-        self.go(event).ok_or(Disabled)
+    fn step(&self, event: Event, cx: &mut klaw::Step<'_, Self>) -> Result<(), Disabled> {
+        let mut next = self.clone();
+        next.go(event).ok_or(Disabled)?;
+        cx.replace(next);
+        Ok(())
     }
 
     fn invariant(&self) -> Result<(), &'static str> {
@@ -425,9 +426,7 @@ impl Machine for World {
         }
         Ok(())
     }
-}
 
-impl Explore for World {
     fn events(&self, out: &mut Vec<Event>) {
         out.extend(EVENTS);
     }
@@ -444,21 +443,21 @@ impl Fair for World {
     type Class = Event;
 
     /// Whatever a relay can do, it does at some time. Nobody has to be killed, stopped or slow.
-    fn fairness(&self, event: &Event) -> Option<Event> {
-        (!matches!(
+    fn fairness(&self, event: &Event, _: &Self, out: &mut Vec<Fairness<Event>>) {
+        if !matches!(
             event,
             Event::KillOld | Event::KillNew | Event::Leave | Event::Wait | Event::Stop
-        ))
-        .then_some(*event)
-    }
-
-    fn strong(_: &Event) -> bool {
-        false
+        ) {
+            out.push(Fairness::Weak(*event));
+        }
     }
 }
 
-fn check(world: World) -> Result<Stats, Error<World>> {
-    klaw::checker(world).check()
+fn check(world: World) -> Result<Stats, Error<Trace<World>>> {
+    klaw::checker(world)
+        .fingerprint()
+        .check()
+        .map(|report| report.stats)
 }
 
 #[test]
@@ -469,7 +468,7 @@ fn every_socket_has_an_owner() {
         let stats = check(world.clone()).unwrap_or_else(|error| panic!("{error}"));
         println!("{starts} new relays, {kills} killed: {stats:?}");
         // The handoff does happen, and also after a new relay was killed.
-        let handed = klaw::checker(world).find(|it, _| it.is_handed && it.kills == 0);
+        let handed = klaw::checker(world).find(|it| it.is_handed && it.kills == 0);
         assert!(handed.expect("no bound").is_some(), "{starts} {kills}");
     }
 }
@@ -490,7 +489,6 @@ fn the_handoff_ends() {
 fn the_model_is_sound() {
     klaw::checker(World::new(1, 1, true, Bug::None))
         .audit()
-        .exact()
         .check()
         .unwrap_or_else(|error| panic!("{error}"));
 }

@@ -3,6 +3,16 @@ use snek::explain::Was;
 use std::os::unix::fs::symlink;
 use tempfile::TempDir;
 
+#[test]
+fn toml_basic_strings_escape_values_toml_cannot_print_literally() {
+    let text = format!("skipped = [{}]", toml_basic_string("cafe\u{301}\n"));
+    let table: toml::Table = toml::from_str(&text).unwrap();
+    assert_eq!(
+        table["skipped"].as_array().unwrap()[0].as_str(),
+        Some("cafe\u{301}\n")
+    );
+}
+
 fn checkout() -> (TempDir, Repo, Store) {
     let folder = TempDir::new().unwrap();
     let root = fs::canonicalize(folder.path()).unwrap();

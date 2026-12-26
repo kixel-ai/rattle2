@@ -23,11 +23,10 @@ pub fn status(chosen: &Chosen, target: Option<Target>) -> Result<()> {
         folders = named.collect::<Result<_>>()?;
     }
     let is_asked = target.is_none_or(|it| it == Target::Mir);
-    let lines = folders.iter().filter(|_| is_asked).map(|it| Line {
-        folder: repo.path(it),
-        target: Some(Target::Mir),
-        standing: Standing::Unknown,
-    });
+    let lines = folders
+        .iter()
+        .filter(|_| is_asked)
+        .map(|it| Line::new(repo.path(it), Some(Target::Mir), Ok(Standing::Unknown)));
     let lines: Vec<_> = lines.collect();
     if chosen.json {
         println!("{}", json(&lines)?);

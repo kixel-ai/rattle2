@@ -28,7 +28,7 @@ for name; do
 done
 
 cargo build -q -p snek
-cp mir2rs/src/{rt,simd}.rs "$work"
+cp mir2rs-rt/src/{rt,simd}.rs "$work"
 export work snek=${CARGO_TARGET_DIR:-target}/debug/snek RUSTC_BOOTSTRAP=1
 build() {
 	set -euo pipefail

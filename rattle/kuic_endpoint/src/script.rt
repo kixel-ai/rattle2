@@ -23,7 +23,7 @@ const WALL: u64 = 1_700_000_000 * SECOND;
 
 /// The most of each kind that a script keeps, to use again.
 const KEPT: usize = 24;
-/// The most IDs that it asks for a connection, which leaves room for its other names.
+/// The most IDs that it asks for a path, which leaves room for its other names.
 const MOST_IDS: usize = 20;
 
 #[derive(Drop)]
@@ -38,9 +38,27 @@ struct Try {
 struct Live {
     id: u64,
     remote: Address,
-    /// The next ID's number, and how many the peer didn't retire.
+    paths: [Path; 4],
+}
+
+/// The number of a path's next ID, and how many the peer didn't retire.
+#[derive(Copy, Clone)]
+struct Path {
     next: u64,
     held: usize,
+}
+
+/// The paths that a script uses. Most of what it does is on path 0.
+const PATHS: [u32; 4] = [0, 1, 2, 1 << 31];
+
+fn path_of(c: u8) -> u32 {
+    PATHS[(c % 8).saturating_sub(4) as usize % 4]
+}
+
+/// One whose handshake gave path 0 so many IDs.
+fn live(id: u64, remote: Address, ids: usize) -> Live {
+    let none = Path { next: 0, held: 0 };
+    Live { id, remote, paths: [Path { next: ids as u64, held: ids }, none, none, none] }
 }
 
 /// A token, and where a Retry said to send it.
@@ -114,6 +132,11 @@ fn config(a: u8, b: u8, c: u8, d: u8) -> Settings {
     if a / 16 % 4 == 3 {
         it.id_lifetime = Some(DAY);
     }
+    it.max_paths = match c / 8 % 4 {
+        0 => None,
+        1 => Some(c % 5),
+        _ => Some(4),
+    };
     if a < 224 {
         it.server = Some(server(c, d));
     }
@@ -197,9 +220,10 @@ impl World {
         let taken = self.end.handle(datagram, &arrived, self.wall, &mut self.out);
         match taken {
             Taken::Nothing => self.hash.word(10),
-            Taken::Connection(id) => {
+            Taken::Connection(id, path) => {
                 self.hash.word(11);
                 self.hash.word(id);
+                self.hash.word(path as u64);
             }
             Taken::Attempt(id) => {
                 self.hash.word(12);
@@ -305,6 +329,10 @@ impl World {
     fn begun(&mut self, it: &Begun) {
         let hash = &mut self.hash;
         hash.word(it.id);
+        match it.max_paths {
+            Some(most) => hash.word(most as u64),
+            None => hash.word(1 << 32),
+        }
         let start = &it.start;
         hash.word(start.now);
         hash.flag(start.is_server);
@@ -401,7 +429,7 @@ impl World {
         for it in &self.tries {
             if it.id == id {
                 if let Some(ids) = it.ids {
-                    new = Some(Live { id, remote: it.remote, next: ids as u64, held: ids });
+                    new = Some(live(id, it.remote, ids));
                 }
             }
         }
@@ -464,7 +492,7 @@ impl World {
             Ok(begun) => {
                 self.hash.word(30);
                 self.begun(&begun);
-                self.live.push(Live { id: begun.id, remote, next: 1, held: 1 });
+                self.live.push(live(begun.id, remote, 1));
                 keep(&mut self.ids, begun.start.ours);
             }
             Err(NoDial::NoIds) => self.hash.word(31),
@@ -472,15 +500,16 @@ impl World {
         }
     }
 
-    fn new_ids(&mut self, at: u8, count: u8) {
+    fn new_ids(&mut self, at: u8, count: u8, c: u8) {
         let id = self.live_at(at);
+        let (which, path) = ((c % 8).saturating_sub(4) as usize % 4, path_of(c));
         let mut room = 1;
         for it in &self.live {
             if it.id == id {
-                room = MOST_IDS.saturating_sub(it.held);
+                room = MOST_IDS.saturating_sub(it.paths[which].held);
             }
         }
-        let list = self.end.new_ids(id, (count as usize % 8).min(room) as u32);
+        let list = self.end.new_ids(id, path, (count as usize % 8).min(room) as u32);
         self.hash.word(list.len() as u64);
         for it in &list {
             self.hash.word(it.number);
@@ -489,8 +518,9 @@ impl World {
         }
         for it in &mut self.live {
             if it.id == id {
-                it.next = it.next.saturating_add(list.len() as u64);
-                it.held = it.held.saturating_add(list.len());
+                let path = &mut it.paths[which];
+                path.next = path.next.saturating_add(list.len() as u64);
+                path.held = path.held.saturating_add(list.len());
             }
         }
         for it in list {
@@ -498,26 +528,27 @@ impl World {
         }
     }
 
-    fn retire(&mut self, at: u8, number: u8) {
+    fn retire(&mut self, at: u8, number: u8, c: u8) {
         let id = self.live_at(at);
+        let (which, path) = ((c % 8).saturating_sub(4) as usize % 4, path_of(c));
         let mut end = 2;
         for it in &self.live {
             if it.id == id {
-                end = it.next.saturating_add(1);
+                end = it.paths[which].next.saturating_add(1);
             }
         }
-        let done = self.end.retire(id, number as u64 % end.max(1));
+        let done = self.end.retire(id, path, number as u64 % end.max(1));
         self.hash.flag(done);
         if done {
             for it in &mut self.live {
                 if it.id == id {
-                    it.held = it.held.saturating_sub(1);
+                    it.paths[which].held = it.paths[which].held.saturating_sub(1);
                 }
             }
         }
     }
 
-    fn set_reset_token(&mut self, a: u8, b: u8) {
+    fn set_reset_token(&mut self, a: u8, b: u8, c: u8) {
         let id = self.live_at(a);
         let mut remote = place(b);
         for it in &self.live {
@@ -526,8 +557,21 @@ impl World {
             }
         }
         let token = [b % 4; 16];
-        self.end.set_reset_token(id, remote, token);
+        self.end.set_reset_token(id, path_of(c), remote, token);
         keep(&mut self.resets, (remote, token));
+    }
+
+    fn end_path(&mut self, at: u8, c: u8) {
+        let id = self.live_at(at);
+        let (which, path) = ((c % 8).saturating_sub(4) as usize % 4, path_of(c));
+        self.end.end_path(id, path);
+        for it in &mut self.live {
+            if it.id == id {
+                // Path 0 goes on with its numbers.
+                let next = if which == 0 { it.paths[which].next } else { 0 };
+                it.paths[which] = Path { next, held: 0 };
+            }
+        }
     }
 
     fn finish(&mut self, at: u8) {
@@ -545,7 +589,7 @@ impl World {
 
     fn sizes(&mut self) {
         let it = self.end.sizes();
-        for word in [it.connections as u64, it.attempts as u64, it.owners as u64, it.buffered] {
+        for word in [it.connections as u64, it.attempts as u64, it.paths as u64, it.owners as u64, it.buffered] {
             self.hash.word(word);
         }
         self.hash.flag(it.names.div_ceil(32) <= it.owners);
@@ -569,7 +613,7 @@ impl World {
         for i in 0..connections {
             self.dial(i, 0);
             for _ in 0..3 {
-                self.new_ids(i, 7);
+                self.new_ids(i, 7, 0);
             }
         }
     }
@@ -604,10 +648,15 @@ impl World {
                 self.drop_try(id);
             }
             25 => self.dial(a, b),
-            26 | 27 => self.new_ids(a, b),
-            28 => self.retire(a, b),
-            29 => self.set_reset_token(a, b),
-            30 => self.finish(a),
+            26 | 27 => self.new_ids(a, b, c),
+            28 => self.retire(a, b, c),
+            29 if way < 6 => self.set_reset_token(a, b, c),
+            29 => {
+                let id = self.live_at(a);
+                self.end.forget_reset_token(id, path_of(c));
+            }
+            30 if way < 4 => self.finish(a),
+            30 => self.end_path(a, c),
             _ => {
                 let time = pick(&[MILLI, 10 * MILLI, 20 * MILLI, 500 * MILLI, SECOND, 5 * SECOND, 16 * SECOND, 15 * DAY], a);
                 self.now = self.now.saturating_add(time);
@@ -626,6 +675,7 @@ pub fn endpoint_cases(bytes: &[u8]) -> u64 {
     let end = match Endpoint::insecure(&config, seed) {
         Ok(it) => it,
         Err(Refused::MaxUdpPayload) => return 1,
+        Err(Refused::MaxPaths) => return 3,
         Err(_) => return 2,
     };
     let mut world = World {

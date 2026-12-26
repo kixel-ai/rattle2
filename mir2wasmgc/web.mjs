@@ -1,0 +1,242 @@
+// Low-level binding. Load the Wasm and JSON from the same trusted build as this file.
+// No raw exports, Wasm values or mutable descriptions escape the instance.
+export async function instantiate(wasm, json) {
+	if (typeof json !== "string") throw new TypeError("expected index.json as text");
+	const { functions, types, memories, opaque, copy, borrowed, writable } = JSON.parse(json);
+	const { instance } = await WebAssembly.instantiate(wasm);
+	const own = instance.exports;
+	const exports = new Map();
+	for (const fn of functions) {
+		fn.scalars = fn.parameters.every(({ of }) => types[of].integer || ["unit", "boolean", "single", "double"].includes(types[of]));
+		fn.overlap = fn.parameters.length > 1 && fn.parameters.some((p) => p.lent !== null && p.is_changed);
+		exports.set(fn.export, fn);
+	}
+	const handles = new WeakMap();
+	const regions = new WeakMap();
+	const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+	const base = own.heap.value >>> 0;
+	let trapped = false;
+
+	// Offsets are relative to the host heap. Reacquire .bytes after growing the memory.
+	function region(offset, length) {
+		if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(length) || length < 0 || length > 0x7fff_ffff)
+			throw new RangeError("invalid byte range");
+		const at = base + offset;
+		const end = at + length;
+		if (at >= 2 ** 32 || end > 2 ** 32) throw new RangeError("byte range past 4 GiB");
+		const more = end - own.memory.buffer.byteLength;
+		if (more > 0) own.memory.grow(Math.ceil(more / 65536));
+		const token = Object.freeze({
+			get bytes() { return new Uint8Array(own.memory.buffer, at, length); },
+		});
+		regions.set(token, { at, end, length });
+		return token;
+	}
+
+	function invoke(name, ...args) {
+		if (trapped) throw new Error("instance trapped");
+		try {
+			const result = own[name](...args);
+			return result === undefined ? [] : Array.isArray(result) ? result : [result];
+		} catch (error) {
+			// A trap could leave a mutable argument halfway through a change.
+			trapped = true;
+			throw error;
+		}
+	}
+
+	function wrap(of, values, loans, readOnly = false) {
+		const t = types[of];
+		if (t === "unit") return null;
+		if (t === "boolean") return values[0] !== 0;
+		if (t === "single" || t === "double") return values[0];
+		if (t.integer) {
+			const [bits, signed] = t.integer;
+			if (bits <= 32) return signed ? values[0] : values[0] >>> 0;
+			const n = bits === 64 ? values[0] : BigInt.asUintN(64, values[0]) | (values[1] << 64n);
+			return signed ? BigInt.asIntN(bits, n) : BigInt.asUintN(bits, n);
+		}
+		const token = Object.freeze(Object.create(null));
+		handles.set(token, { of, values, loans: borrowed.includes(of) ? loans : [], readOnly });
+		return token;
+	}
+
+	function get(token) {
+		const item = handles.get(token);
+		if (!item) throw new TypeError("foreign or moved handle");
+		if (item.loans.some((loan) => loan.ended)) throw new TypeError("expired borrow");
+		return item;
+	}
+
+	function duplicate(token) {
+		const item = get(token);
+		if (!copy.includes(item.of)) throw new TypeError("type is not Copy");
+		return wrap(item.of, item.values, item.loans, item.readOnly);
+	}
+
+	function scalar(t, value) {
+		if (t === "unit" && value === null) return [];
+		if (t === "boolean" && typeof value === "boolean") return [Number(value)];
+		if ((t === "single" || t === "double") && typeof value === "number" && !Number.isNaN(value)) return [value];
+		if (t.integer) {
+			const [bits, signed] = t.integer;
+			if (bits <= 32) {
+				const top = 2 ** (signed ? bits - 1 : bits);
+				if (!Number.isInteger(value) || value < (signed ? -top : 0) || value >= top) throw new RangeError("integer out of range");
+				return [value];
+			}
+			const wrap = signed ? BigInt.asIntN : BigInt.asUintN;
+			if (typeof value !== "bigint" || value !== wrap(bits, value)) throw new RangeError("bigint out of range");
+			return bits === 64 ? [value] : [BigInt.asIntN(64, value), value >> 64n];
+		}
+		if (typeof t === "string" && t !== "hidden") throw new TypeError("invalid scalar");
+	}
+
+	// Validate all uses before committing a move. No argument coercions or callbacks
+	// between validation and the call, including for numbers and byte ranges.
+	function inputs(overlap = false) {
+		const uses = new Map();
+		const loans = new Set();
+		const ranges = overlap ? [] : null;
+		const pointers = new Map();
+		function take(of, value, access = "move") {
+			const t = types[of];
+			const plain = scalar(t, value);
+			if (plain) return plain;
+			const item = get(value);
+			if (item.readOnly || item.of !== of) throw new TypeError("wrong handle type");
+			const prior = uses.get(value);
+			if (prior && (access !== "shared" || prior !== "shared")) throw new TypeError("overlapping object borrows");
+			uses.set(value, access);
+			for (const loan of item.loans) loans.add(loan);
+			return item.values;
+		}
+
+		function argument({ of, lent, is_changed }, value) {
+			const t = types[of];
+			if (lent !== null) {
+				const range = regions.get(value);
+				if (!range) throw new TypeError("expected a region from this instance");
+				const { at, end, length } = range;
+				if (ranges && length) {
+					for (const prior of ranges) {
+						if ((is_changed || prior.changed) && at < prior.end && prior.at < end) throw new TypeError("overlapping slice borrows");
+					}
+					ranges.push({ at, end, changed: is_changed });
+				}
+				if (t.text) utf8.decode(value.bytes);
+				return [at, length];
+			}
+			if (t.reference === undefined) return take(of, value);
+			const memory = memories[t.reference];
+			const values = take(memory.of, value, is_changed ? "unique" : "shared");
+			if (pointers.has(value)) return pointers.get(value);
+			const pointer = invoke(memory.new, 1);
+			pointers.set(value, pointer);
+			invoke(memory.store, ...pointer, 0, ...values);
+			return pointer;
+		}
+
+		function commit() {
+			for (const [token, access] of uses) {
+				const item = get(token);
+				if ((access !== "shared" || item.loan?.unique) && loans.has(item.loan)) throw new TypeError("object is also borrowed");
+			}
+			for (const [token, access] of uses) {
+				const item = handles.get(token);
+				if (item.loan && (access !== "shared" || item.loan.unique)) item.loan.ended = true;
+				if (access === "move") handles.delete(token);
+				else {
+					if (!item.loan || item.loan.ended) item.loan = { ended: false, unique: access === "unique" };
+					loans.add(item.loan);
+				}
+			}
+			return [...loans];
+		}
+		return { argument, take, commit };
+	}
+
+	function call(path, ...args) {
+		const fn = exports.get(path);
+		if (!fn || args.length !== fn.parameters.length) throw new TypeError("unknown export or wrong arity");
+		if (fn.scalars) {
+			const given = fn.parameters.flatMap((p, i) => scalar(types[p.of], args[i]));
+			return wrap(fn.result, invoke(fn.export, ...given), []);
+		}
+		const input = inputs(fn.overlap);
+		const given = fn.parameters.map((p, i) => input.argument(p, args[i]));
+		const loans = input.commit();
+		const result = invoke(fn.export, ...given.flat());
+		fn.parameters.forEach((p, i) => {
+			const ref = types[p.of].reference;
+			if (p.is_changed && ref !== undefined) handles.get(args[i]).values = invoke(memories[ref].load, ...given[i], 0);
+		});
+		return wrap(fn.result, result, loans);
+	}
+
+	function make(of, tag, ...fields) {
+		if (!Number.isInteger(of) || opaque.includes(of)) throw new TypeError("opaque type");
+		const t = types[of];
+		const variant = t?.enum?.find((v) => v.name === tag) ?? (tag === "" && t?.struct);
+		if (!variant || variant.members.length !== fields.length) throw new TypeError("wrong variant or arity");
+		const input = inputs();
+		const values = variant.members.flatMap((member, i) => input.take(member.of, fields[i]));
+		return wrap(of, invoke(variant.make, ...values), input.commit());
+	}
+
+	// Destructuring consumes the parent, so there is never a second owner of a field.
+	function split(token) {
+		const item = get(token);
+		const t = types[item.of];
+		const variant = t.struct ?? t.enum?.[item.values[0]];
+		if (!variant) throw new TypeError("no fields");
+		handles.delete(token);
+		if (item.loan) item.loan.ended = true;
+		const readOnly = item.readOnly || opaque.includes(item.of);
+		const fields = variant.members.map(({ of, get }) => wrap(of, invoke(get, ...item.values), item.loans, readOnly));
+		return { tag: variant.name, fields };
+	}
+
+	function copyIn(of, source) {
+		if (!Number.isInteger(of)) throw new TypeError("expected a type number");
+		const t = types[of];
+		const list = t.vec ?? t.string ?? t.slice ?? t.text;
+		const memory = memories[list.memory];
+		if (memory.linear !== null) throw new TypeError("use a region for a direct loan");
+		const items = Array.from(source);
+		if (items.length > 0x7fff_ffff) throw new RangeError("array too long");
+		const input = inputs();
+		const pointer = invoke(memory.new, items.length);
+		items.forEach((it, i) => invoke(memory.store, ...pointer, i, ...input.take(memory.of, it)));
+		if (t.string || t.text) utf8.decode(Uint8Array.from(items));
+		return wrap(of, invoke(list.make, ...pointer, BigInt(items.length)), input.commit());
+	}
+
+	function copyOut(token) {
+		const item = get(token);
+		const t = types[item.of];
+		const list = t.vec ?? t.string ?? t.slice ?? t.text;
+		const memory = memories[list.memory];
+		const pointer = invoke(list.split, ...item.values);
+		const length = Number(pointer.pop());
+		handles.delete(token);
+		if (item.loan) item.loan.ended = true;
+		return Array.from({ length }, (_, i) => wrap(memory.of, invoke(memory.load, ...pointer, i), item.loans, item.readOnly || !!t.slice));
+	}
+
+	// A returned &mut [u8] (e.g. StreamSlab::tail) lives in GC memory. No view
+	// of it can escape to the caller and outlive the loan.
+	function copyInto(token, source) {
+		const bytes = Array.from(source);
+		const item = get(token);
+		if (item.readOnly || !writable.includes(item.of)) throw new TypeError("not a mutable byte slice");
+		const list = types[item.of].slice;
+		const memory = memories[list.memory];
+		const pointer = invoke(list.split, ...item.values);
+		if (bytes.length > pointer.pop()) throw new RangeError("too many bytes");
+		for (const byte of bytes) scalar(types[memory.of], byte);
+		bytes.forEach((byte, i) => invoke(memory.store, ...pointer, i, byte));
+	}
+
+	return { region, call, make, split, duplicate, copyIn, copyOut, copyInto };
+}

@@ -146,11 +146,11 @@ impl Target {
         match self {
             Target::LinuxX64 => "x86_64-unknown-linux-gnu",
             Target::LinuxArm64 => "aarch64-unknown-linux-gnu",
-            // The first with a futex that is public.
-            Target::MacX64 => "x86_64-apple-macosx14.4.0",
-            Target::MacArm64 => "arm64-apple-macosx14.4.0",
-            Target::IosArm64 => "arm64-apple-ios17.4.0",
-            Target::IosSimulatorArm64 => "arm64-apple-ios17.4.0-simulator",
+            // The oldest systems that moq's Swift package supports.
+            Target::MacX64 => "x86_64-apple-macosx12.3.0",
+            Target::MacArm64 => "arm64-apple-macosx12.3.0",
+            Target::IosArm64 => "arm64-apple-ios16.0.0",
+            Target::IosSimulatorArm64 => "arm64-apple-ios16.0.0-simulator",
             Target::AndroidX64 => "x86_64-unknown-linux-android24",
             Target::AndroidArm64 => "aarch64-unknown-linux-android24",
             Target::WindowsX64 => "x86_64-pc-windows-msvc",
@@ -219,9 +219,9 @@ impl Target {
     /// What Apple's linkers call the system, and the oldest version of it that has all that the runtime calls.
     pub fn apple_version(self) -> (&'static str, &'static str) {
         match self {
-            Target::IosArm64 => ("ios", "17.4"),
-            Target::IosSimulatorArm64 => ("ios-simulator", "17.4"),
-            _ => ("macos", "14.4"),
+            Target::IosArm64 => ("ios", "16.0"),
+            Target::IosSimulatorArm64 => ("ios-simulator", "16.0"),
+            _ => ("macos", "12.3"),
         }
     }
 }

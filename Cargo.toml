@@ -7,6 +7,7 @@ members = [
   "mir2llvm",
   "mir2llvm-tv",
   "mir2rs",
+  "mir2rs-rt",
   "mir2wasmgc",
   "model",
   "mux",
@@ -49,23 +50,44 @@ unexpected_cfgs = { level = "warn", check-cfg = [
 undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
+bytes = "1"
 getrandom = "0.4"
+klaw = "0.7"
+loom = "0.7"
+rand = { version = "0.10.5", default-features = false }
+rand_pcg = "0.10.3"
 kio = "0.7.3"
 mir2llvm = { path = "mir2llvm" }
 mir2rs = { path = "mir2rs" }
+mir2wasmgc = { path = "mir2wasmgc" }
 rattle-fixtures = { path = "rattle-ir/fixtures" }
 rattle-ir = { path = "rattle-ir" }
 rattle-lower = { path = "rattle-lower" }
 rattle-typed = { path = "rattle-typed" }
 record = { path = "record" }
+rcgen = { version = "0.14", default-features = false }
+rind-rcgen = { version = "0.14.5", default-features = false }
+rind-rustls = { version = "0.23.5", default-features = false, features = [
+  "std",
+] }
+rustls = { version = "0.23.49", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = [
+  "float_roundtrip",
+  "unbounded_depth",
+] }
 sha1 = { version = "0.11", default-features = false }
 sha2 = { version = "0.11", default-features = false }
 siphasher = "1"
 snek-ffi = { path = "snek-ffi" }
 stand-ins = { path = "stand-ins" }
+swole = "=0.2.0"
 tempfile = "3"
-toml = "1"
+toml = { version = "1", default-features = false, features = [
+  "std",
+  "serde",
+  "parse",
+] }
 
 # `snek` hashes and unpacks hundreds of megabytes on each run, which takes minutes without optimizations.
 [profile.dev.package.sha2]

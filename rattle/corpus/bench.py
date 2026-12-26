@@ -46,7 +46,7 @@ def translated():
     rust = subprocess.run(["/mir2rs/snek", "rs", "emit", "--entries", "bench::run"], input=mir, stdout=subprocess.PIPE, check=True).stdout
     (folder / "mir.rs").write_bytes(rust)
     for file in ("rt.rs", "simd.rs"):
-        (folder / file).write_bytes(Path("/mir2rs/src", file).read_bytes())
+        (folder / file).write_bytes(Path("/mir2rs-rt/src", file).read_bytes())
     (folder / "main.rs").write_text(MAIN)
     subprocess.run([*RUSTC, "-o", folder / "bench", folder / "main.rs"], env=os.environ | {"RUSTC_BOOTSTRAP": "1"}, check=True)
     return folder / "bench"

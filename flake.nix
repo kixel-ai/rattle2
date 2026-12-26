@@ -15,9 +15,17 @@
     rust2 = {
       url = "github:kixel-ai/rust2/23b1338a7c8dbd3648b9ee6bea9a92f4d5d10273";
       inputs.quest.follows = "quest";
+      inputs.flake-utils.follows = "quest/flake-utils";
+      inputs.rust-overlay.follows = "quest/rust-overlay";
+      inputs.swole.follows = "swole";
     };
-    # The release of the `swole` that wait/Cargo.toml has, which has to match. It keeps its own nixpkgs, for Valgrind.
-    swole.url = "github:kixel-ai/swole/59ad9a247c05bc5c10a766123898c0309d977a58";
+    # The release of the `swole` that root Cargo.toml has, which has to match. Its Valgrind assertion follows quest/nixpkgs.
+    swole = {
+      url = "github:kixel-ai/swole/59ad9a247c05bc5c10a766123898c0309d977a58";
+      inputs.quest.follows = "quest";
+      inputs.flake-utils.follows = "quest/flake-utils";
+      inputs.rust-overlay.follows = "quest/rust-overlay";
+    };
   };
 
   outputs =
@@ -180,6 +188,7 @@
           };
           # What `snek ffi --lang go` writes is tested in this shell.
           devShells.go = pkgs.mkShell { packages = [ pkgs.go ]; };
+          devShells.swift = pkgs.mkShell { packages = [ pkgs.swift ]; };
           # `mir2llvm` writes text for just this LLVM, which has the version of rustc's own. `just llvm` and `just llvm-bench` use this shell.
           devShells.llvm =
             let
@@ -298,6 +307,8 @@
             ++ [
               # Runs and checks the TypeScript that rust2 writes.
               pkgs.nodejs_24
+              # snek js uses the wasm-opt pinned by flake.lock.
+              pkgs.binaryen
               # Runs WebAssembly GC tests and bundles benchmark inputs.
               pkgs.bun
               (pkgs.runCommand "chromium-headless" { } ''
@@ -309,6 +320,7 @@
                 chmod +x "$out/bin/chromium-headless"
               '')
               pkgs.python3
+              pkgs.rsync
               pkgs.typescript
               pkgs.wasmtime
               rust2.packages.${system}.ffi

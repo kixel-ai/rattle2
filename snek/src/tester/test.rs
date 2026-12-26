@@ -1,5 +1,6 @@
 use super::passes::{DECIDING, cargo_configs, settings};
 use super::*;
+use crate::unix::{Signal, kill_process};
 use snek::testing::cargo::{Built, Message};
 use std::fs;
 use std::io::Read;
@@ -19,12 +20,13 @@ fn checkout() -> (TempDir, PathBuf) {
          [rattle.stdlib]\nrelease = \"r\"\nsha256 = \"{zeros}\"\n[upstream]\n",
         "0".repeat(40)
     );
-    let lock = "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.0.0\"\ndependencies = [\"low\"]\n\
-                [[package]]\nname = \"low\"\nversion = \"0.0.0\"\n";
+    let lock = "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.0.0\"\ndependencies = [\"low\", \"serde\"]\n\
+                [[package]]\nname = \"low\"\nversion = \"0.0.0\"\n\
+                [[package]]\nname = \"serde\"\nversion = \"0.0.0\"\n";
     for (path, text) in [
         (
             "Cargo.toml",
-            "[workspace]\nmembers = [\"app\", \"generated/low\"]\nexclude = [\".tmp\"]\nresolver = \"3\"\n[workspace.dependencies]\n",
+            "[workspace]\nmembers = [\"app\", \"generated/low\"]\nexclude = [\".tmp\", \"external\"]\nresolver = \"3\"\n[workspace.dependencies]\n",
         ),
         ("Cargo.lock", lock),
         ("snek.toml", &snek),
@@ -32,7 +34,7 @@ fn checkout() -> (TempDir, PathBuf) {
             "app/Cargo.toml",
             &package(
                 "app",
-                "[dependencies]\nlow = { path = \"../generated/low\" }\n",
+                "[dependencies]\nlow = { path = \"../generated/low\" }\nserde = { path = \"../external/serde\" }\n",
             ),
         ),
         ("app/src/lib.rs", ""),
@@ -41,6 +43,8 @@ fn checkout() -> (TempDir, PathBuf) {
         ("generated/lib.rs", ""),
         ("generated/low/Cargo.toml", &package("low", "")),
         ("generated/low/src/lib.rs", ""),
+        ("external/serde/Cargo.toml", &package("serde", "")),
+        ("external/serde/src/lib.rs", ""),
         ("mir2rs/Cargo.toml", ""),
         ("mir2rs/src/config.rs", ""),
         ("mir2rs/src/lib.rs", ""),
@@ -318,7 +322,7 @@ fn what_rustc_read_has_to_be_in_the_key() {
 #[test]
 fn the_text_of_what_decides_is_in_each_key() {
     let source = Repo::find().unwrap().root.join("snek/src");
-    let mut files = ["digest.rs", "testing.rs", "tester.rs"]
+    let mut files = ["digest.rs", "testing.rs", "tester.rs", "unix.rs"]
         .map(str::to_owned)
         .to_vec();
     for folder in ["testing", "tester"] {
@@ -542,7 +546,7 @@ fn a_test_ends_as_it_says() {
     assert_eq!(process::of_signal(-6), "\nsignal: 6, SIGABRT\n");
     // `ulimit` gives the limit in seconds.
     assert_eq!(run("ulimit -S -t; ulimit -c", false).output, "200\n0\n");
-    let limit = process::of_signal(-rustix::process::Signal::XCPU.as_raw());
+    let limit = process::of_signal(-Signal::XCPU.as_raw());
     assert!(limit.contains("200 seconds of CPU"), "{limit}");
 }
 
@@ -616,12 +620,67 @@ fn what_it_started_ends_with_it() {
     };
     wait(&|| mark.exists());
     let started = fs::read_to_string(&mark).unwrap();
-    let started = rustix::process::Pid::from_raw(started.trim().parse().unwrap()).unwrap();
-    let own = rustix::process::Pid::from_child(&child);
-    rustix::process::kill_process(own, rustix::process::Signal::TERM).unwrap();
+    let started: i32 = started.trim().parse().unwrap();
+    let own = i32::try_from(child.id()).unwrap();
+    kill_process(own, Signal::TERM).unwrap();
     let child = std::cell::RefCell::new(child);
     let ended = || child.borrow_mut().try_wait().unwrap();
     wait(&|| ended().is_some());
     assert_eq!(ended().unwrap().code(), Some(143));
-    wait(&|| rustix::process::test_kill_process(started).is_err());
+    wait(&|| kill_process(started, Signal::ZERO).is_err());
+}
+
+#[test]
+fn profile_keys_only_include_relevant_packages() {
+    let (folder, root) = checkout();
+    let keys = Keys {
+        processes: processes(&[]),
+        root: root.clone(),
+        home: folder.path().join("home"),
+        rustc: "rustc 1",
+        rust: "",
+        target: target("debug"),
+    };
+    let original = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.other]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_eq!(keys.of("app"), original, "an unrelated package profile");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.low]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(keys.of("app"), original, "a dependency package profile");
+    let changed = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.serde]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(
+        keys.of("app"),
+        changed,
+        "an external dependency package profile"
+    );
+    let changed = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap()
+            + "\n[profile.dev.package.\"https://github.com/rust-lang/crates.io-index#serde@0.0.0\"]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(keys.of("app"), changed, "a URL package profile");
+    let changed = keys.of("app");
+    fs::write(
+        root.join("Cargo.toml"),
+        fs::read_to_string(root.join("Cargo.toml")).unwrap() + "\n[profile.dev]\nopt-level = 1\n",
+    )
+    .unwrap();
+    assert_ne!(keys.of("app"), changed, "a global profile");
 }

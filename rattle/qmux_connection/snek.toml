@@ -1,6 +1,6 @@
 deps = [
   "kio",
-  "kuic_base",
+  "kuic_varint",
   "kuic_fields",
   "kuic_frame",
   "qmux_half",

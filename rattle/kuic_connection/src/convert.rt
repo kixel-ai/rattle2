@@ -3,7 +3,6 @@
 use crate::edge::VarInt;
 use crate::types::{self, Address, Change, Congestion, Credit, Event, Fail, Frames, Invalid, Ip, Limits, Lost, Path, PathFail, PathFrames, PathState, Reason, Report, Stats, Udp, Wake};
 use kio::clock::Instant;
-use kuic_base::varint;
 use kuic_conn::Connection;
 use kuic_crypto::{Algorithm, Chance, Control, Controls, Mask, Opener, Seal, Tickets, Tls};
 use kuic_fields::{ConnectionId, PathId, StreamId};
@@ -12,6 +11,7 @@ use kuic_multipath::OpenError;
 use kuic_route::{Route, State};
 use kuic_settings::{ConfigError, LimitsError, Rate};
 use kuic_timing::stats::{FrameStats, PathCounters, PathFrameStats, UdpStats};
+use kuic_varint::varint;
 use qmux_streams::ReadFail;
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};

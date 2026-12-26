@@ -1,8 +1,8 @@
 //! Reading and writing fields.
 
 use crate::Error;
-use kuic_base::coding::{Codec, Reader};
-use kuic_base::varint::VarInt;
+use kuic_varint::coding::{Codec, Reader};
+use kuic_varint::varint::VarInt;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// A part of what QUIC sends. It may borrow the bytes that it was read from.
@@ -68,7 +68,7 @@ impl<'a> Field<'a> for &'a [u8] {
     }
 
     fn write(&self, out: &mut Vec<u8>) {
-        kuic_base::coding::write_var(out, self.len() as u64);
+        kuic_varint::coding::write_var(out, self.len() as u64);
         out.extend_from_copies(*self);
     }
 }

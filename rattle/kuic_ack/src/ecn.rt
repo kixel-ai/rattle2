@@ -1,8 +1,8 @@
 //! How many packets arrived with each mark of congestion.
 
-use kuic_base::coding::Reader;
-use kuic_base::varint::VarInt;
 use kuic_fields::{Error, Field};
+use kuic_varint::coding::Reader;
+use kuic_varint::varint::VarInt;
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct EcnCounts {

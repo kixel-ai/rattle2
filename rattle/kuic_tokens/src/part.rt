@@ -1,7 +1,7 @@
 //! What the text of a token is made of.
 
-use kuic_base::coding::{Codec, Reader};
 use kuic_fields::{ConnectionId, MAX_CID_SIZE, take};
+use kuic_varint::coding::{Codec, Reader};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 /// A part of a token. Only the bytes that it is written as are read as it.

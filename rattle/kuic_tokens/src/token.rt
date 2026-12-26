@@ -3,8 +3,8 @@
 use crate::crypto::{HandshakeTokenKey, HmacKey};
 use crate::part::{Part, tag};
 use kio::clock::Wall;
-use kuic_base::coding::Reader;
 use kuic_fields::{ConnectionId, RESET_TOKEN_SIZE, ResetToken};
+use kuic_varint::coding::Reader;
 use std::net::IpAddr;
 use std::time::Duration;
 

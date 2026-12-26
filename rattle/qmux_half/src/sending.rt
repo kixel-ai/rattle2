@@ -2,7 +2,7 @@
 
 use crate::outbox::Writes;
 use crate::outgoing::Outgoing;
-use kuic_base::varint::VarInt;
+use kuic_varint::varint::VarInt;
 use qmux_order::Slot;
 
 /// Why a call on a stream that we send on fails.

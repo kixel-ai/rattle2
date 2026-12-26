@@ -1,7 +1,7 @@
 //! What the peer sent on a stream, against what we let it.
 
-use kuic_base::varint::VarInt;
 use kuic_frame::{Code, TransportError};
+use kuic_varint::varint::VarInt;
 
 #[derive(Copy, Clone)]
 pub struct Incoming {

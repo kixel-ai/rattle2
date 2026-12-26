@@ -2,8 +2,8 @@
 
 use crate::field::{Field, take};
 use crate::Error;
-use kuic_base::coding::Reader;
-use kuic_base::varint::VarInt;
+use kuic_varint::coding::Reader;
+use kuic_varint::varint::VarInt;
 use std::marker::Model;
 
 /// The most bytes of a connection ID.

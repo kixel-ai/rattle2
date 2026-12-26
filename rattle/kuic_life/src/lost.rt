@@ -1,7 +1,7 @@
 //! Why a connection ended.
 
-use kuic_base::varint::VarInt;
 use kuic_frame::{ApplicationClose, Close, Code, ConnectionClose, FrameType, TransportError};
+use kuic_varint::varint::VarInt;
 
 #[derive(Drop)]
 pub enum Lost {

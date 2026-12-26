@@ -1,7 +1,7 @@
 //! Stretches of a stream's bytes, each in one piece of a slab. What they are is a list of an offset and bytes: only this
 //! file knows of slabs.
 
-use slab::store::{SliceRef, StreamSlab};
+use slab_store::store::{SliceRef, StreamSlab};
 use std::collections::VecDeque;
 use std::marker::Model;
 

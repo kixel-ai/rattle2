@@ -1,6 +1,6 @@
 -- What is written is one parameter after another, and reading each leaves those that are still to come.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_varint.specs.Varints use varint
 from Rattle.kuic_fields.specs.Fields use prefixed
 from Rattle.kuic_params.specs.Params use
     Distinct, Extra, Holds, Meaningless, Permutes, Small, at, default, discovery, entry, has, id, is_default,

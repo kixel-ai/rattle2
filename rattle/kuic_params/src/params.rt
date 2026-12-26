@@ -4,9 +4,9 @@ use crate::order::Order;
 use crate::slot::{COUNT, Slot};
 use crate::value::Value;
 use crate::Error;
-use kuic_base::coding::{Codec, Reader, write_var};
-use kuic_base::varint::VarInt;
 use kuic_fields::{Field, Side};
+use kuic_varint::coding::{Codec, Reader, write_var};
+use kuic_varint::varint::VarInt;
 
 ghost { from native.List use get_or, set };
 

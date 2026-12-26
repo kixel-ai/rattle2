@@ -1,0 +1,11 @@
+-- The reader's goal that splits a list.
+from RattleGenerated.Prelude use ThisTarget
+mod Rest ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_varint.crate.needs use coding-impl-Reader-a-array-returns-goal
+from native.List use take-append-drop
+
+pub coding-impl-Reader-a-array-returns {𝓁} : coding-impl-Reader-a-array-returns-goal {𝓁}
+coding-impl-Reader-a-array-returns generics known =
+    let whole = take-append-drop generics.N known.args.self.old.rest.now in
+    grind_qf (whole, known.ranges-bytes.bytes-length)

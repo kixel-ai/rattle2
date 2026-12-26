@@ -11,7 +11,7 @@ from Rattle.cancellation.crate.proofs.Pieces use
     after, begins, ended, follows, goes_on, nothing, released, still, stopped, took
 from Rattle.cancellation.specs use Emptied, Holds, LetGo, Slabs, closed
 from Rattle.cancellation.types use stream-End, stream-Stream
-from Rattle.slab.types use store-SliceRef
+from Rattle.slab_store.types use store-SliceRef
 from RattleGenerated.Prelude use None, Option, [], inl, inr, length, take, ◌+◌, ◌≡◌, ◌≤◌
 from std.Path use ap, refl, subst, sym, ◌∙◌
 

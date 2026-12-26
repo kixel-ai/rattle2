@@ -1,6 +1,6 @@
 -- When packets arrived. Each time is told by how far it is before the last one.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.kuic_base.specs.Varints use ReadsVarint, varint
+from Rattle.kuic_varint.specs.Varints use ReadsVarint, varint
 from native.List use length
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some

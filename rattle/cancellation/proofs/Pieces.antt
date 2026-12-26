@@ -4,8 +4,8 @@ mod Pieces ⦃this_target : ThisTarget⦄ where
 
 from Rattle.cancellation.specs use Emptied, Ends, Going, Holds, LetGo, Reads, Received, Slabs, closed
 from Rattle.cancellation.types use stream-End, stream-Stream
-from Rattle.slab.specs use Accounts, Follows, Held, Unmoved, content
-from Rattle.slab.types use store-SliceRef
+from Rattle.slab_store.specs use Accounts, Follows, Held, Unmoved, content
+from Rattle.slab_store.types use store-SliceRef
 from RattleGenerated.Prelude use
     List, None, Option, Some, [], drop, length, min, take, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
 from RattleOwnership.References use RefValue

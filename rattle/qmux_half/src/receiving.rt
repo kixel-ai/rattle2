@@ -5,7 +5,7 @@
 
 use crate::inbox::Reads;
 use crate::incoming::Incoming;
-use kuic_base::varint::VarInt;
+use kuic_varint::varint::VarInt;
 
 /// Whether the application still reads a stream.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]

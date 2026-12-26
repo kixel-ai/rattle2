@@ -4,7 +4,7 @@ mod Shelves ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound
 from Rattle.core.specs.Sequences.Slice use GetsOr, IsKept, LendsAt
-from Rattle.slab.types use store-Slab, store-SliceRef, store-StreamSlab
+from Rattle.slab_store.types use store-Slab, store-SliceRef, store-StreamSlab
 from Rattle.worker.crate.needs use
     shelf-impl-Shelf-clear-in_bounds-value-goal, shelf-impl-Shelf-clear-invariant_of-self-2-goal,
     shelf-impl-Shelf-clear-invariant_of-self-else-block-goal, shelf-impl-Shelf-clear-invariant_of-self-then-cells-gt0-goal,
@@ -29,7 +29,7 @@ from Rattle.worker.crate.proofs.Blocks use
     Grown, Replaced, all_moved, all_still, at_it, carried, cell_if, given_back, is_it, is_there, joined, larger_on, left, live_most, moved_most_of, none_out, of_block, others_read, reads_grown, room_for_one, same_place,
     shared_by, sound_cells, still_counted, stored
 from Rattle.worker.crate.proofs.Lending use Changed, at_new, beyond, indexed, kept, lent
-from Rattle.slab.specs use All, Follows, Held, content
+from Rattle.slab_store.specs use All, Follows, Held, content
 from Rattle.worker.specs use
     AllOut, LargerThan, Moves, Releases, SameBounds, Sound, bytes_in, cells_of, heap_of, held, nothing, read_block, read_cell, reads, size_of, tagged
 from Rattle.worker.types use Empty, Heap, Slab, shelf-Block, shelf-Cell, shelf-Place, shelf-Shelf

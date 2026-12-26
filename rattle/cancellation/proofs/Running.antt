@@ -7,7 +7,7 @@ from Rattle.cancellation.crate.needs use
     task-receive_for-returns-goal, task-receive_for-run_for-allowed-goal, task-run_for-poll-allowed-goal
 from Rattle.cancellation.specs use Outcome, as_poll
 from RattleDescriptions.Calls use panic
-from Rattle.slab.types use store-SliceRef
+from Rattle.slab_store.types use store-SliceRef
 from RattleGenerated.Prelude use None, Option, Some, inl, inr
 from std.Bool use false≢true
 from std.Path use sym

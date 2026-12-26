@@ -1,8 +1,8 @@
 //! What a path keeps once its connection may have several (RFC 10069).
 
 use kio::clock::Instant;
-use kuic_base::varint::VarInt;
 use kuic_fields::PathStatus;
+use kuic_varint::varint::VarInt;
 
 /// Why a path was abandoned.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

@@ -1,8 +1,8 @@
 //! Connection IDs for a server to give out.
 
 use crate::siphash::siphash24;
-use kuic_base::coding::Reader;
 use kuic_fields::{ConnectionId, MAX_CID_SIZE};
+use kuic_varint::coding::Reader;
 use std::time::Duration;
 
 /// One endpoint of a group that shares a port, which its connection IDs name.

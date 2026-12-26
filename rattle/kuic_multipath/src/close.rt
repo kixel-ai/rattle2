@@ -1,7 +1,6 @@
 //! How a path ends (RFC 10069, section 3.4).
 
 use kongest::Controller;
-use kuic_base::varint::VarInt;
 use kuic_core::Core;
 use kuic_fields::{PathId, PathStatus};
 use kuic_frame::Code;
@@ -9,6 +8,7 @@ use kuic_keys::OpenKey;
 use kuic_packet::{HeaderKey, PacketKey};
 use kuic_route::{Event, Idle, Reason};
 use kuic_timing::Timer;
+use kuic_varint::varint::VarInt;
 
 use crate::many::{Env, Many, has};
 use crate::open::OpenError;

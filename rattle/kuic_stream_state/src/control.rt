@@ -1,11 +1,11 @@
 //! Writes the frames of all streams into a packet.
 
 use crate::state::{StreamsState, index};
-use kuic_base::varint::VarInt;
 use kuic_fields::{Dir, StreamId};
 use kuic_frame::kind::{self, put};
 use kuic_frame::{ResetStream, StopSending, StreamMeta};
 use kuic_resend::{Retransmits, Streams, ThinRetransmits};
+use kuic_varint::varint::VarInt;
 
 /// The most bytes of each frame.
 const RESET_SIZE: usize = 33;

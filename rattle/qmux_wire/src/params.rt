@@ -4,11 +4,11 @@
 //! reader, so a check that QMux has no use for never refuses a peer.
 
 use crate::version::Version;
-use kuic_base::coding::{Codec, Reader, get_var, write_var};
-use kuic_base::varint::VarInt;
 use kuic_fields::{Side, take};
 use kuic_frame::{Code, TransportError};
 use kuic_params::TransportParameters;
+use kuic_varint::coding::{Codec, Reader, get_var, write_var};
+use kuic_varint::varint::VarInt;
 
 const MAX_IDLE_TIMEOUT: u64 = 0x01;
 const INITIAL_MAX_DATA: u64 = 0x04;

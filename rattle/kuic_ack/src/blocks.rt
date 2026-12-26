@@ -1,8 +1,8 @@
 //! The ranges of packets that an ACK is for.
 
 use kuic_base::array_range_set::ArrayRangeSet;
-use kuic_base::coding::{Reader, get_var, write_var};
 use kuic_fields::Error;
+use kuic_varint::coding::{Reader, get_var, write_var};
 
 /// Ranges of packets on the wire, the newest first.
 #[derive(Copy, Clone)]

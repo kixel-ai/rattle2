@@ -114,7 +114,7 @@ def run(records, snek):
     if any(not it.is_relative_to("/nix/store") for it in tools):
         sys.exit("error: rustc and cc have to be the dev shell's: nix develop --command just ...")
     path = ":".join([*(str(it.parent) for it in tools), "/usr/bin"])
-    folders = ["--read-proofs", "--ro-bind", snek, "/mir2rs/snek", "--ro-bind", REPO / "mir2rs/src", "/mir2rs/src"]
+    folders = ["--read-proofs", "--ro-bind", snek, "/mir2rs/snek", "--ro-bind", REPO / "mir2rs-rt/src", "/mir2rs-rt/src"]
     command = [*SANDBOX, *folders, "/usr/bin/env", f"PATH={path}", "/usr/bin/python3", "-I", "/ours/corpus/run.py", str(JOBS)]
     process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     with ThreadPoolExecutor(1) as pool:

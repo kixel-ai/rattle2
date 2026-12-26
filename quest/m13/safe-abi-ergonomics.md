@@ -27,7 +27,3 @@ Implementation:
 ## Required
 
 - [Migrate mir2rs onto rattle-ir's shared middle-end and sever snek-ffi from mir2rs](/quest/m13/mir2rs-on-rattle-ir.md) - consolidates `mir2rs` onto `rattle-ir::ExportSchema` first
-
-## Related
-
-- [Add .rt item spans in Whole.metadata and monomorphization call chains to diagnostics](/quest/m13/spanned-translator-diagnostics.md) - complementary `rattle-ir`/`mir2rs` diagnostics ergonomics

@@ -31,7 +31,6 @@ Steps once [kixel-ai/klaw#156](https://github.com/kixel-ai/klaw/issues/156) land
 
 ## Related
 
-- [Lock klaw witness traces into mir/cases.txt](/quest/m16/klaw-witness-cases.md) - unblocked Rust-side witness-locking companion
 - [Build an experimental native x86-64 Rattle QUIC relay](/quest/m16/native-quic-relay.md) - primary beneficiary of native-only `.rt` model checking
 
 ## Hosts

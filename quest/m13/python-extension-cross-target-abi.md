@@ -47,15 +47,13 @@ Non-goals: shipping Windows CPython wheels in `snek ffi` packaging (owned by [`f
   - Allow `Library` to carry an explicit Windows DLL import map (e.g. `dll_imports: BTreeMap<String, BTreeSet<String>>`, mapping `"python3.dll"` / `"python315t.dll"` to the imported CPython symbols, keeping the fail-closed check in `library.rs` for unattributed `host`/`may_take` symbols) and generate the matching `.lib` via `llvm-dlltool` in `system::stand_ins`, emitting `<name>.pyd` (or copying `<name>.dll` -> `_native.pyd` in `snek-ffi/python/build.sh` and updating extension discovery in `snek-ffi/python/test.py`).
 - **Cross-target verification ([`mir2llvm/tests/check.rs`](/mir2llvm/tests/check.rs)):**
   - Add a test iterating `Target::ALL` over a Python extension module and verifying via `opt -passes=verify` (and direct declaration/definition matching without excluding `mir2llvm_py_*`) that every `mir2llvm_py_*` call site emitted by `crossing.rs` matches its definition emitted by `python.rs` in signature, parameter attributes, and return attributes.
-  - Extend `header()` to cross-check every `HOST` and `cpython_raw` declaration against `Python.h` under both LP64 (`x86_64-unknown-linux-gnu`) and Windows LLP64 (`x86_64-pc-windows-msvc` / `aarch64-pc-windows-msvc`) clang targets (verifying `unsigned long` mismatches fail loudly).
-  - Run `snek-ffi/python/test.py` on `aarch64` Linux/macOS and (when available) Windows x64/ARM64.
+  - Assert in the `Target::ALL` LLVM IR test that `mir2llvm_py_type_flags` calls `i32 @PyType_GetFlags(ptr)` + `zext i32 to i64` on `WindowsX64`/`WindowsArm64` and `i64 @PyType_GetFlags(ptr)` on LP64 targets (keeping `header()` checking against the host's native `Python.h` rather than feeding Linux `pyconfig.h` to a Windows clang target).
+  - Run `snek-ffi/python/test.py` on `aarch64` Linux/macOS and (when available) Windows x64.
 - **Proven vs tested:** Rattle proves 64-bit MIR for `cpython_raw`, `cpython_values`, and generated `_py` crates; `mir2llvm/src/python.rs`, `crossing.rs`, PE/COFF `.pyd` linking, and CPython header/runtime checks are **tested** only.
 
 ## Related
 
-- [Run and verify mir2llvm libraries on real iOS ARM64 and Windows ARM64 hardware](/quest/m13/mir2llvm-ios-win-arm64-runs.md) - runs `mir2llvm` test suites on real Windows ARM64 hardware
 - [Pack the bindings for every registry, reproducibly](/quest/m13/ffi-release.md) - packages Python wheels across Linux, macOS, and Windows
-- [Support Windows hosts in mir2llvm and fail closed on unsupported target TLS](/quest/m13/mir2llvm-windows-host-and-tls-refusal.md) - complementary Windows host support in `mir2llvm`
 - [Give each test and round of the Python suite its own watchdog](/quest/m9/fix-python-abi3t-watchdog.md) - complementary `abi3t` test harness fix
 
 ## Hosts

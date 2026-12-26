@@ -341,8 +341,7 @@ fn published(path: &Path, make: impl FnOnce() -> Result<Vec<u8>>) -> Result<Vec<
 /// The user and group that a step has, as this process does.
 #[cfg(unix)]
 fn user() -> Result<(u32, u32)> {
-    use rustix::process::{getegid, geteuid};
-    Ok((geteuid().as_raw(), getegid().as_raw()))
+    Ok((crate::unix::geteuid(), crate::unix::getegid()))
 }
 
 #[cfg(not(unix))]

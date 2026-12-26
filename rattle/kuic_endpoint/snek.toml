@@ -12,7 +12,6 @@ deps = [
   "kuic_provider",
   "kuic_tables",
   "kuic_tokens",
-  "moq_data",
   "moq_dial",
 ]
 

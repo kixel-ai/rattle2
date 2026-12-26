@@ -251,7 +251,7 @@ unsafe extern "Rattle" {
     pub safe fn PyBuffer_Release(python: Python<'_>, buffer: &mut Buffer);
 
     #[never_panics]
-    pub safe fn PyBuffer_IsContiguous(buffer: &Buffer, order: u8) -> i32;
+    pub safe fn PyBuffer_IsContiguous(buffer: &Buffer, order: i8) -> i32;
 
     /// The one letter that says which numbers a buffer has, as the `struct` module has it, or 0 for any other format.
     #[never_panics]
@@ -311,9 +311,6 @@ unsafe extern "Rattle" {
 
     #[never_panics]
     pub safe fn PyType_GetName(python: Python<'_>, class: &Object) -> Result<Owned, Raised>;
-
-    #[never_panics]
-    pub safe fn PyType_IsSubtype(class: &Object, base: &Object) -> i32;
 
     #[never_panics]
     pub safe fn PyUnicode_FromStringAndSize(python: Python<'_>, utf8: &[u8]) -> Result<Owned, Raised>;
@@ -379,9 +376,6 @@ unsafe extern "Rattle" {
 
     #[never_panics]
     pub safe fn PyObject_SetItem(python: Python<'_>, object: &Object, key: &Object, value: &Object) -> Done;
-
-    #[never_panics]
-    pub safe fn PyObject_GetItem(python: Python<'_>, object: &Object, key: &Object) -> Result<Owned, Raised>;
 
     #[never_panics]
     pub safe fn PyObject_GetAttr(python: Python<'_>, object: &Object, name: &Object) -> Result<Owned, Raised>;

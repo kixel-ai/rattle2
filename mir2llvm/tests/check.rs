@@ -435,8 +435,8 @@ fn foreign<'t>(root: &'t Path, runtimes: &'t Runtimes) -> Vec<Job<'t>> {
             }
         }),
     });
-    // `cpython_cases` has every import of an extension that `snek ffi` writes.
-    for program in ["cpython_models", "cpython_cases"] {
+    // `boundary_py` calls every import of an extension that `snek ffi` writes.
+    for program in ["cpython_models", "boundary_py"] {
         jobs.push(Job {
             name: format!("cpython-header-{program}"),
             run: Box::new(move |folder| header(root, program, folder, |_| ())),
@@ -627,6 +627,11 @@ fn library(
         let entry = tables.add(&mut module, &foreign.binding, &interface, Abi::Abi3)?;
         exports.insert(entry.export);
         may_take = entry.host;
+        // Of these, the crate lists what the host has.
+        if !foreign.host.is_empty() {
+            let all: BTreeSet<_> = foreign.binding.imports.values().collect();
+            may_take.retain(|it| !all.contains(it));
+        }
     }
     let library = Library {
         name,
@@ -747,16 +752,25 @@ fn header(
     clang.arg(include.trim()).arg(&source);
     let theirs = cases::signatures(&tools::run(&mut clang)?, |it| names.contains(it));
     let ours = cases::signatures(&module.text, |it| names.contains(it));
+    let mut uncalled = Vec::new();
     for it in &names {
-        let (Some(own), Some(header)) = (ours.get(*it), theirs.get(*it)) else {
-            return Err(format!("{it} isn't declared in both"));
+        let Some(header) = theirs.get(*it) else {
+            return Err(format!("CPython's header has no {it}"));
+        };
+        let Some(own) = ours.get(*it) else {
+            uncalled.push(*it);
+            continue;
         };
         if !cases::are_same(options.target, own, header) {
             let (own, header) = (own.join(", "), header.join(", "));
             return Err(format!("CPython's {it} is `{header}`, and not `{own}`"));
         }
     }
-    Ok(format!(" ({} functions)", names.len()))
+    // What nothing calls has a contract for nothing.
+    match uncalled.is_empty() {
+        true => Ok(format!(" ({} functions)", names.len())),
+        false => Err(format!("{program} never calls {}", uncalled.join(", "))),
+    }
 }
 
 /// Loads AddressSanitizer before a program that wasn't built with it.

@@ -23,16 +23,6 @@ fn PyBytes_FromStringAndSize(_python: Python<'_>, bytes: &[u8]) -> Result<Owned,
     unsafe { Ok(model::object(Some(bytes.to_vec()))) }
 }
 
-#[unsafe(defines(cpython_raw::PyBytes_Size))]
-fn PyBytes_Size(_python: Python<'_>, object: &Object) -> Length {
-    unsafe {
-        match model::bytes(object) {
-            Some(bytes) => model::length(bytes.len() as isize),
-            None => model::length(-1),
-        }
-    }
-}
-
 #[unsafe(defines(cpython_raw::PyModuleDef_Init))]
 fn PyModuleDef_Init(_python: Python<'_>, definition: &'static ModuleDef) -> Option<&'static Object> {
     Some(unsafe { model::initialized(definition) })
@@ -112,7 +102,7 @@ fn PyObject_GetBuffer(_python: Python<'_>, _object: &Object, _buffer: &mut Buffe
 fn PyBuffer_Release(_python: Python<'_>, _buffer: &mut Buffer) {}
 
 #[unsafe(defines(cpython_raw::PyBuffer_IsContiguous))]
-fn PyBuffer_IsContiguous(_buffer: &Buffer, _order: u8) -> i32 {
+fn PyBuffer_IsContiguous(_buffer: &Buffer, _order: i8) -> i32 {
     0
 }
 
@@ -189,11 +179,6 @@ fn PyType_GetFlags(_class: &Object) -> u64 {
 #[unsafe(defines(cpython_raw::PyType_GetName))]
 fn PyType_GetName(_python: Python<'_>, _class: &Object) -> Result<Owned, Raised> {
     unsafe { Ok(model::object(None)) }
-}
-
-#[unsafe(defines(cpython_raw::PyType_IsSubtype))]
-fn PyType_IsSubtype(_class: &Object, _base: &Object) -> i32 {
-    0
 }
 
 #[unsafe(defines(cpython_raw::PyUnicode_FromStringAndSize))]
@@ -297,11 +282,6 @@ fn PyDict_New(_python: Python<'_>) -> Result<Owned, Raised> {
 #[unsafe(defines(cpython_raw::PyObject_SetItem))]
 fn PyObject_SetItem(_python: Python<'_>, _object: &Object, _key: &Object, _value: &Object) -> Done {
     unsafe { model::done(0) }
-}
-
-#[unsafe(defines(cpython_raw::PyObject_GetItem))]
-fn PyObject_GetItem(_python: Python<'_>, object: &Object, _key: &Object) -> Result<Owned, Raised> {
-    unsafe { Ok(model::object(None)) }
 }
 
 #[unsafe(defines(cpython_raw::PyObject_GetAttr))]

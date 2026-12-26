@@ -15,7 +15,7 @@ axiom cpython_raw::PyBuffer_FillInfo, of the symbol `PyBuffer_FillInfo`
 axiom cpython_raw::PyBuffer_IsContiguous, of the symbol `PyBuffer_IsContiguous`
     // Why: it only reads the buffer, which `PyObject_GetBuffer` filled in, and gives 0 or 1.
     #[never_panics]
-    pub safe fn PyBuffer_IsContiguous(buffer: &Buffer, order: u8) -> i32;
+    pub safe fn PyBuffer_IsContiguous(buffer: &Buffer, order: i8) -> i32;
 
 axiom cpython_raw::PyBuffer_Release, of the symbol `PyBuffer_Release`
     // Why: it gives back what the buffer has of its exporter, once, and does nothing for one that has nothing.
@@ -27,12 +27,6 @@ axiom cpython_raw::PyBytes_FromStringAndSize, of the symbol `PyBytes_FromStringA
     #[never_panics]
     pub safe fn PyBytes_FromStringAndSize(python: Python<'_>, bytes: &[u8]) -> Result<Owned, Raised>
         ensures { elim result [ Ok object ↦ object ≡ Some bytes.now | Err _ ↦ ⊤ ] };
-
-axiom cpython_raw::PyBytes_Size, of the symbol `PyBytes_Size`
-    // Why: it gives the length of a `bytes` object, also of a subclass. For any other object it sets a `TypeError` and gives -1. It keeps no reference.
-    #[never_panics]
-    pub safe fn PyBytes_Size(python: Python<'_>, object: &Object) -> Length
-        ensures { result.number ≡ specs.size_of object.now };
 
 axiom cpython_raw::PyDict_New, of the symbol `PyDict_New`
     // Why: it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
@@ -160,11 +154,6 @@ axiom cpython_raw::PyObject_GetBuffer, of the symbol `PyObject_GetBuffer`
     #[never_panics]
     pub safe fn PyObject_GetBuffer(python: Python<'_>, object: &Object, buffer: &mut Buffer, flags: i32) -> Done;
 
-axiom cpython_raw::PyObject_GetItem, of the symbol `PyObject_GetItem`
-    // Why: it may run code of Python's. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
-    #[never_panics]
-    pub safe fn PyObject_GetItem(python: Python<'_>, object: &Object, key: &Object) -> Result<Owned, Raised>;
-
 axiom cpython_raw::PyObject_SetAttr, of the symbol `PyObject_SetAttr`
     // Why: it gives 0, or -1 with an exception that is set. It keeps no borrowed argument but as a reference of its own.
     #[never_panics]
@@ -205,11 +194,6 @@ axiom cpython_raw::PyType_GetName, of the symbol `PyType_GetName`
     // Why: it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
     #[never_panics]
     pub safe fn PyType_GetName(python: Python<'_>, class: &Object) -> Result<Owned, Raised>;
-
-axiom cpython_raw::PyType_IsSubtype, of the symbol `PyType_IsSubtype`
-    // Why: it only reads the bases of two classes, and gives 0 or 1.
-    #[never_panics]
-    pub safe fn PyType_IsSubtype(class: &Object, base: &Object) -> i32;
 
 axiom cpython_raw::PyUnicode_FromStringAndSize, of the symbol `PyUnicode_FromStringAndSize`
     // Why: it copies the bytes, which have to be UTF-8, and otherwise raises. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.

@@ -53,6 +53,11 @@ struct Stop {
     was_finished: bool,
 }
 
+/// The most patient one says for how long it waited, and none waits still.
+fn is_most_patient(ranges: &[Asked], max_age: Duration) -> bool {
+    ranges.iter().all(|it| it.max_age().is_some()) && ranges.iter().map(|it| it.max_age()).max() == Some(Some(max_age))
+}
+
 /// All that a peer asked for, all that the publisher did, and all that the peer was told. Each number that a call fails with is
 /// a rule that was broken.
 #[derive(Clone, Drop)]
@@ -493,7 +498,8 @@ impl Audit {
                 continue;
             }
             let owner = if owner >= groups.start { owner } else { key };
-            let theirs: Vec<Asked> = self.asked.iter().filter(|it| it.covers(key) || it.covers(owner)).cloned().collect();
+            // The reason is then the group's, so the ranges that have it judge that, and not others that only have some of its time.
+            let theirs: Vec<Asked> = self.asked.iter().filter(|it| it.covers(owner)).cloned().collect();
             if theirs.is_empty() {
                 return Err(34);
             }
@@ -502,9 +508,10 @@ impl Audit {
                 Why::Skip => self.skipped.contains(&key) || self.is_inside(key),
                 Why::Drop => self.is_lossy || !is_kept || !self.is_here(key) && (self.shown.contains_key(&key) || owner != key || self.is_over && !self.skipped.contains(&key)),
                 Why::Old(max_age) => {
-                    // The most patient one says for how long it waited, and none waits still.
-                    let most = theirs.iter().map(|it| it.max_age()).max();
-                    (self.is_lossy || theirs.iter().all(|it| it.late.contains(&key))) && theirs.iter().all(|it| it.max_age().is_some()) && most == Some(Some(max_age))
+                    // A publisher that forgot the group before a range's START may not know that the range has these keys.
+                    let sure: Vec<Asked> = theirs.iter().filter(|it| matches!(it.answer.flatten(), Some(start) if start <= owner)).cloned().collect();
+                    (self.is_lossy || theirs.iter().all(|it| it.late.contains(&key)))
+                        && (is_most_patient(theirs.as_slice(), max_age) || self.is_lossy && is_most_patient(sure.as_slice(), max_age))
                 }
             };
             if !is_right {

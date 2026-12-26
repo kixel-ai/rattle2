@@ -84,8 +84,12 @@ fn unit<T>(
         interface: &interface,
     }];
     let mut schema = ExportSchema::new(modules, None, &[]);
-    let id = schema.add(&mut types, "c::f", &[]).expect("c::f");
-    let entries = [("c::impl-Drop-for-Buffer::drop".into(), Vec::new())];
+    let id = schema.add(&mut types, "c::f", &[], None).expect("c::f");
+    let entries: Vec<_> = schema
+        .destructors()
+        .into_iter()
+        .map(|it| (it.into(), Vec::new()))
+        .collect();
     let request = Request {
         entries: &entries,
         ..Request::default()
@@ -167,6 +171,8 @@ fn what_threads_and_callers_can_do() {
         // Its destructor wakes a thread.
         assert_eq!(described(unit, id, 2).only_frees, Some(false));
         assert_eq!(described(unit, id, 0).only_frees, None);
+        let own = unit.exports.destructors().into_iter().collect::<Vec<_>>();
+        assert_eq!(own, ["c::impl-Drop-for-Buffer::drop"]);
     });
 }
 
@@ -221,6 +227,40 @@ fn which_module_has_an_item() {
     // Nothing lists its crate, so a library has to say.
     assert_eq!(homes("other::Late"), ["one", "two", "three"]);
     assert!(homes("other::Early").is_empty());
+}
+
+/// The signature of a function of a `Vec` has only a `T`, and what that is says who has to drop it.
+#[test]
+fn an_element_that_somebody_drops() {
+    let mir = r#"fn c::push<t0>(_0: non_null, _1: t0) -> unit { return 0:unit }
+        type alloc::string::String { variant(raw_pointer, usize) }"#;
+    let text = "public_fn c::push {\ngeneric \"T\"\nparameter all \"&mut Vec<T>\"\nparameter it \"T\"\nresult \"()\"\n}\n";
+    let program = parse(mir).expect("MIR");
+    let interface = rattle_fixtures::interface("c", text).expect("an interface");
+    let modules = vec![Module {
+        name: None,
+        of: "c",
+        interface: &interface,
+    }];
+    let mut types = Types::new(&program);
+    let mut schema = ExportSchema::new(modules, None, &[]);
+    let string = Type::Named("alloc::string::String".into(), Vec::new());
+    for (element, ty, own) in [
+        (Surface::String, string, Crossing::Handle),
+        (
+            Surface::Scalar("u32".into()),
+            Type::Int(Int::U32),
+            Crossing::Plain,
+        ),
+    ] {
+        let ty = types.intern(ty);
+        let id = schema
+            .add(&mut types, "c::push", &[ty], Some(&element))
+            .expect("c::push");
+        let found = schema.function(id).parameters.iter().map(|it| it.crossing);
+        let found: Vec<_> = found.collect();
+        assert_eq!(found, [Crossing::Borrow { is_mut: true }, own]);
+    }
 }
 
 fn checked(parameters: &[(&str, &str)], lines: &str) -> Result<(), String> {
@@ -319,7 +359,7 @@ fn a_proven_crate() {
     assert!(paths.len() > 20, "{paths:?}");
     let mut ids = Vec::new();
     for path in &paths {
-        ids.push(schema.add(&mut types, path, &[]).expect(path));
+        ids.push(schema.add(&mut types, path, &[], None).expect(path));
     }
     let unit = lower(types, schema, &Request::default());
     for (id, path) in ids.into_iter().zip(paths) {

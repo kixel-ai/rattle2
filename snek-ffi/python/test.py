@@ -117,17 +117,24 @@ class Allocations:
     def __init__(self):
         self.library = ctypes.CDLL(os.environ["ALLOCATIONS"])
         self.library.start.argtypes = [ctypes.c_size_t]
+        self.library.start.restype = self.library.stop.restype = None
+        self.library.count.argtypes = [ctypes.c_int]
+        self.library.count.restype = ctypes.c_size_t
         # Where Python has objects of its own `malloc`ed, only the large ones say anything.
         self.is_noisy = os.environ.get("PYTHONMALLOC") == "malloc"
         self.runs = []
 
     @contextlib.contextmanager
-    def __call__(self, count, larges=0):
+    def __call__(self, count=None, larges=0):
         self.library.start(LARGE)
-        yield
-        got = self.library.count(0), self.library.count(1)
-        assert got[1] == larges, f"{got[1]} of these were large, not {larges}"
-        self.runs[-1].append((got[0], count))
+        try:
+            yield
+        finally:
+            self.library.stop()
+        got = self.library.count(1)
+        assert got == larges, f"got {got} large allocations, expected {larges}"
+        if count is not None:
+            self.runs[-1].append((self.library.count(0), count))
 
     def check(self):
         """Python's own allocator needs another block now and then, but not at the same step of each run."""
@@ -189,9 +196,23 @@ def stays(allocates):
     written = moq_wire.write(lite, moq_wire.Message.new_datagram(datagram))
     message, _ = moq_wire.read(lite, moq_wire.Kind.DATAGRAM, written).into_fields()
     assert len(message.get_datagram().get_payload()) == LARGE
-    allocates.library.start(LARGE)
-    again = moq_wire.write(lite, message)
-    assert allocates.library.count(1) == 1 and again == written
+    with allocates(larges=1):
+        again = moq_wire.write(lite, message)
+    assert again == written
+
+
+def test_counts_own_thread():
+    """A clone on another thread counts only there, even while this thread is counting."""
+    allocates, data = Allocations(), bytes(LARGE)
+
+    def worker(_):
+        with allocates(larges=1):
+            moq_wire.Bytes.view(data).clone()
+
+    with allocates(larges=0):
+        together(1, worker)
+    with allocates(larges=1):
+        moq_wire.Bytes.view(data).clone()
 
 
 def test_holds():

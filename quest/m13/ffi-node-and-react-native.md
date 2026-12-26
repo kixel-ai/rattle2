@@ -8,7 +8,7 @@
 
 - **Node:** port `ffi/node`, which has no C ABI in between, as an addon in Rattle that imports Node-API.
 - **React Native:** rust2 [dropped it](https://github.com/kixel-ai/rust2/pull/1597). Take `ffi/src/jsi.rs`, `ffi/runtime/rt.jsi.hpp`, `ffi/runtime/rt.rn.ts` and the host in `ffi/tests/rn_host.cpp` from [`54aca9e5`](https://github.com/kixel-ai/rust2/tree/54aca9e513c75d4eb2a312d1981ba06377789cd5/ffi), and bring them up to the core's `Api`.
-- **One API:** share one `.d.ts` generator from the `Api` in `snek-ffi` across Node, React Native, and the web backend (`snek js` / WasmGC): whichever of this quest or [Wrap and verify MoQ's proven cores for the web](/quest/m14/web-cores.md) lands first builds the shared module in `snek-ffi` and the other consumes it directly. Values proven `<= 2^53 - 1` (via `Repr::valid`, such as bounded lengths and offsets) are branded `U53` (`number`, crossed via `f64`/`i32` with zero `BigInt`); general `usize`/`isize` (64-bit in Rattle) and `u64`/`i64`/`u128`/`i128` use branded native `bigint`, never `Limbs`.
+- **One API:** share one `.d.ts` generator from the `Api` in `snek-ffi` across Node, React Native, and the web backend (`snek js` / WasmGC). The existing shared generator is consumed by each target. Values proven `<= 2^53 - 1` (via `Repr::valid`, such as bounded lengths and offsets) are branded `U53` (`number`, crossed via `f64`/`i32` with zero `BigInt`); general `usize`/`isize` (64-bit in Rattle) and `u64`/`i64`/`u128`/`i128` use branded native `bigint`, never `Limbs`.
 - **No silent conversion:** by [the rule in m13](/quest/m13/README.md), a `String` or a `Vec` is a type of the shared runtime (on the web, [one WasmGC module per app](/README.md#straight-to-webassembly-gc)), with zero-copy `Uint8Array` input for `&[u8]` and explicit `.view()` / `.intoUint8Array()` / `.copy()` / `fromString()` conversions.
 - **Unified disposal:** owned handles implement `[Symbol.dispose]()` across all three targets (closing native handles in Node/React Native, and a zero-cost no-op in release / use-after-dispose guard in debug on `snek js`) so `using` code switches between native and the web by changing only its import.
 
@@ -29,10 +29,6 @@
 ## Required
 
 - [Python's extension in Rattle](/quest/m13/ffi-glue-direct.md) - is the pattern for a module that a runtime loads
-
-## Related
-
-- [MoQ's cores for the web](/quest/m14/web-cores.md) - shares the TypeScript API
 
 ## Hosts
 

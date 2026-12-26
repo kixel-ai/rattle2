@@ -1462,6 +1462,36 @@ fn we_answer_as_they_do_with_times() {
                 Fin,
             ],
         ),
+        (
+            "a range in the time of an open group",
+            vec![Span(0, 100), Begin(140)],
+            vec![Asked::groups(150, 160)],
+            vec![Span(140, 160), Wait(2000), Span(200, 300), End, Fin],
+        ),
+        (
+            "a range that starts in the time of an open group and goes on",
+            vec![Span(0, 100), Begin(140)],
+            vec![Asked::groups(150, 1000)],
+            vec![Span(140, 160), Wait(2000), Span(200, 300), End, Fin],
+        ),
+        (
+            "a range that ends in the time of an open group",
+            vec![Span(0, 100), Begin(140)],
+            vec![Asked::groups(150, 155)],
+            vec![Span(140, 160), Wait(2000), Span(200, 300), End, Fin],
+        ),
+        (
+            "a range from where an open group ends",
+            vec![Span(0, 100), Begin(140)],
+            vec![Asked::groups(160, 1000)],
+            vec![Span(140, 160), Wait(2000), Span(200, 300), End, Fin],
+        ),
+        (
+            "a range in the time of a group that ended before",
+            vec![Span(0, 100), Span(140, 160)],
+            vec![Asked::groups(150, 160), Asked::groups(155, 1000)],
+            vec![Wait(2000), Span(200, 300), End, Fin],
+        ),
     ];
     let mut wrong = Vec::new();
     for (name, before, ranges, after) in cases {
@@ -1474,6 +1504,64 @@ fn we_answer_as_they_do_with_times() {
         wrong.extend(case.differs().map(|it| format!("{name}: {it}")));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A range that starts in the time of a group hears where it starts, and that no group starts before that, as soon as this group ends.
+/// `we_answer_as_they_do` lets one publisher say so later than the other, or not at all, so here both have to say just this.
+#[test]
+fn a_range_in_the_time_of_a_group_is_answered_once_that_ends() {
+    use Step::*;
+    let open = || vec![Span(0, 100), Begin(140)];
+    let ended = || vec![Span(0, 100), Span(140, 160)];
+    // From where on each range has groups, and which keys are skipped, once group 140 ended and nothing came after it.
+    let cases: Vec<(
+        Vec<Step>,
+        Vec<Asked>,
+        Vec<Option<u64>>,
+        std::ops::Range<u64>,
+    )> = vec![
+        (open(), vec![Asked::groups(150, 160)], vec![None], 150..160),
+        (
+            open(),
+            vec![Asked::groups(150, 1000)],
+            vec![Some(160)],
+            150..160,
+        ),
+        (open(), vec![Asked::groups(150, 155)], vec![None], 150..155),
+        (
+            ended(),
+            vec![Asked::groups(150, 160), Asked::groups(155, 1000)],
+            vec![None, Some(160)],
+            150..160,
+        ),
+    ];
+    for (before, ranges, starts, skipped) in cases {
+        let is_open = matches!(before.last(), Some(Begin(_)));
+        let first = if is_open { Span(140, 160) } else { Wait(PAUSE) };
+        let case = Case {
+            is_timed: true,
+            before,
+            ranges,
+            after: vec![first, Wait(2000), Span(200, 300), End, Fin],
+        };
+        let edge = Edge::Largest(140, 0, true);
+        let starts = (0..).zip(starts.into_iter().map(|it| (it, edge)));
+        let starts = BTreeMap::from_iter(starts);
+        for (name, all) in ["theirs", "ours"].into_iter().zip(both(&case)) {
+            let what = |at: usize| format!("{name} after {at}: {case:?}\n{}", show(&all[at]));
+            assert_eq!(all[0].starts.is_empty(), is_open, "{}", what(0));
+            for (at, said) in all.iter().enumerate().take(3).skip(1) {
+                let lost = BTreeMap::from_iter(skipped.clone().map(|key| (key, Why::Skip)));
+                assert_eq!(said.starts, starts, "{}", what(at));
+                assert_eq!(said.lost, lost, "{}", what(at));
+                assert!(said.streams.is_empty(), "{}", what(at));
+            }
+            let last = all.last().unwrap();
+            assert_eq!(last.starts, starts, "{}", what(all.len() - 1));
+            assert_eq!(last.over, Some(Over::Fin), "{}", what(all.len() - 1));
+            assert_eq!((&last.broken, &last.repeats), (&None, &None));
+        }
+    }
 }
 
 struct Dice(u64);

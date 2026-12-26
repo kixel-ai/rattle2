@@ -170,8 +170,14 @@ impl Body<'_, '_> {
                 let &[ty] = &named[..] else {
                     return Err(wrong());
                 };
+                // An address changes by a `usize`, and stays one of the same memory.
+                let is_address = *self.emitter.types.get(ty) == Type::RawPointer;
+                let operand = match intrinsic {
+                    Intrinsic::Fetch(..) if is_address => usize,
+                    _ => ty,
+                };
                 for &own in &found[1..] {
-                    self.same(own, ty)?;
+                    self.same(own, operand)?;
                 }
                 return match self.atomic(intrinsic, ty, at, given)? {
                     Some(value) => Ok((Value::one(value), ty)),
@@ -417,11 +423,16 @@ impl Body<'_, '_> {
                     .value(format_args!("extractvalue {{ {own}, i1 }} {both}, 0"))
             }
             (Intrinsic::Fetch(op, order), [value]) => {
-                let sign = match scalar.kind {
+                // LLVM has these only for numbers, as an address is while it changes.
+                let number = match self.emitter.types.get(ty) {
+                    Type::RawPointer => U64,
+                    _ => scalar,
+                };
+                let sign = match number.kind {
                     Kind::Int { is_signed, .. } => Some(is_signed),
                     _ => None,
                 };
-                let how = match (op, scalar.kind, sign) {
+                let how = match (op, number.kind, sign) {
                     (Binary::Add(Mode::Wrapping), _, Some(_)) => "add",
                     (Binary::Sub(Mode::Wrapping), _, Some(_)) => "sub",
                     (Binary::BitNand, _, Some(_)) => "nand",
@@ -435,9 +446,14 @@ impl Body<'_, '_> {
                     _ => return Err(format!("no translation for an atomic `{op:?}` on {name}")),
                 };
                 let order = ordering(*order, "acq_rel");
-                self.code.value(format_args!(
+                let own = number.stored().text();
+                let old = self.code.value(format_args!(
                     "atomicrmw {how} ptr {at}, {own} {value} {order}"
-                ))
+                ));
+                match number == scalar {
+                    true => old,
+                    false => self.code.value(format_args!("inttoptr {own} {old} to ptr")),
+                }
             }
             _ => return Err(format!("{intrinsic:?} has other operands")),
         };

@@ -272,7 +272,9 @@ impl Workspace {
     pub fn inputs(&self, name: &str) -> Result<BTreeSet<String>, Error> {
         let mut found = BTreeSet::new();
         for it in self.closure(name)?.own {
-            found.extend(self.metadata_inputs(&it).iter().cloned());
+            if it == name {
+                found.extend(self.metadata_inputs(&it).iter().cloned());
+            }
             let folder = self.folder(&it)?;
             let is_input = |file: &&String| {
                 let Some(inside) = below(file, folder) else {

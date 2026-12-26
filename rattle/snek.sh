@@ -16,8 +16,9 @@ if [ -n "${SNEK_BIN:-}" ]; then
 fi
 
 repo=$(realpath "$(dirname "$0")/..")
-core=(prove check status explain fetch upload lookup list pins cache)
+core=(prove check status explain fetch upload lookup list pins toolchain)
 if [ "$#" -gt 0 ] && [[ " ${core[*]} " == *" ${1} "* ]]; then
-	exec cargo run -q --manifest-path "$repo/Cargo.toml" -p snek --no-default-features --target-dir "$repo/.tmp/targets/snek-core" -- "$@"
+	target_dir="${CARGO_TARGET_DIR:-$repo/.tmp/targets}/snek-core"
+	exec cargo run -q --manifest-path "$repo/Cargo.toml" -p snek --no-default-features --target-dir "$target_dir" -- "$@"
 fi
 exec cargo run -q --manifest-path "$repo/Cargo.toml" -p snek -- "$@"

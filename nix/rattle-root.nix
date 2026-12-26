@@ -1,3 +1,4 @@
+# Keep this root limited to the runtime libraries seen by the sandbox. Do not add curl, git or Cargo here.
 {
   pkgs,
   lib,

@@ -3,15 +3,20 @@ use clap::Subcommand;
 
 #[derive(Subcommand)]
 pub enum Cache {
-    /// Delete old cache entries.
+    /// Delete what is older than --cache-days or over --cache-gb, but nothing that a run uses right now.
+    ///
+    /// A deleted step runs again when something needs it. Runs that add to the cache do the same at their end.
     Prune {
+        /// Only say what it would delete.
         #[arg(long)]
         dry_run: bool,
+        /// Print everything as JSON.
         #[arg(long)]
         json: bool,
     },
-    /// Verify cache contents.
+    /// Read all that the cache has, and fail if some of it is damaged.
     Verify {
+        /// Print everything as JSON.
         #[arg(long)]
         json: bool,
     },

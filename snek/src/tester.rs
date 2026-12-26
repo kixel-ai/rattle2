@@ -196,16 +196,13 @@ fn parts(
     let crates = target.crates_with_tools(&checkout.manifest, &members, &tools, &without)?;
     let run: BTreeSet<_> = matches!(target.name, "wasm32" | "armv7")
         .then(|| {
-            members
-                .iter()
-                .filter(|it| {
-                    checkout
-                        .workspace
-                        .folder(it)
-                        .ok()
-                        .is_some_and(|folder| checkout.manifest.test_32bit(folder))
+            checkout
+                .manifest
+                .programs()
+                .filter(|(package, folder)| {
+                    members.contains(*package) && checkout.manifest.test_32bit(folder)
                 })
-                .cloned()
+                .map(|(package, _)| package.to_owned())
                 .collect()
         })
         .unwrap_or_default();

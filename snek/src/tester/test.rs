@@ -324,24 +324,53 @@ fn the_text_of_what_decides_is_in_each_key() {
     let source = Repo::find().unwrap().root.join("snek/src");
     let mut known: Vec<_> = DECIDING.iter().map(|it| it.0).collect();
     // Target settings and this accounting test are in every target key. CLI, output and process plumbing are deliberately excluded.
-    known.extend(["tester/test.rs", "testing/targets.rs"]);
+    known.extend([
+        "tester/test.rs",
+        "testing/targets.rs",
+        "testing/cargo/test.rs",
+        "testing/targets/test.rs",
+        "testing/verdict/test.rs",
+        "testing/workspace/test.rs",
+    ]);
     known.sort_unstable();
-    assert_eq!(
-        known,
-        [
-            "digest.rs",
-            "tester/attempt.rs",
-            "tester/checkout.rs",
-            "tester/miri.rs",
-            "tester/passes.rs",
-            "tester/test.rs",
-            "testing.rs",
-            "testing/cargo.rs",
-            "testing/targets.rs",
-            "testing/verdict.rs",
-            "testing/workspace.rs",
-        ]
+    fn files(root: &Path, folder: &str, found: &mut Vec<String>) {
+        for entry in fs::read_dir(root.join(folder)).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if path.is_dir() {
+                files(root, &name, found);
+            } else if path.extension().is_some_and(|it| it == "rs") {
+                found.push(name);
+            }
+        }
+    }
+    let mut all = vec![
+        "digest.rs".to_owned(),
+        "testing.rs".to_owned(),
+        "tester.rs".to_owned(),
+        "unix.rs".to_owned(),
+    ];
+    files(&source, "tester", &mut all);
+    files(&source, "testing", &mut all);
+    let excluded = [
+        "tester/test.rs",
+        "testing/targets.rs",
+        "testing/cargo/test.rs",
+        "testing/targets/test.rs",
+        "testing/verdict/test.rs",
+        "testing/workspace/test.rs",
+    ];
+    assert!(
+        excluded
+            .iter()
+            .all(|name| !DECIDING.iter().any(|it| it.0 == *name))
     );
+    all.sort_unstable();
+    assert_eq!(known, all);
     for (name, text) in DECIDING {
         assert_eq!(
             fs::read_to_string(source.join(name)).unwrap(),

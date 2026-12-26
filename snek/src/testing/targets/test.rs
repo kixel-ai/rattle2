@@ -71,7 +71,7 @@ fn crates(name: &str) -> Vec<String> {
         .map(ToString::to_string)
         .collect();
     let all_members = members(&[]);
-    let without: BTreeSet<_> = if ["wasm32", "armv7", "web"].contains(&target.name) {
+    let without: BTreeSet<_> = if ["wasm32", "armv7"].contains(&target.name) {
         ["stand-ins"].into_iter().map(ToString::to_string).collect()
     } else {
         BTreeSet::new()
@@ -106,7 +106,7 @@ fn a_crate_is_tested_where_its_file_says_and_one_without_a_file_everywhere() {
     assert_eq!(crates("wasm32"), without(&narrow));
     assert_eq!(crates("armv7"), without(&narrow));
     // What only has to build has the crates by hand around the others too.
-    let built = ["shared", "spike", "stand-ins"];
+    let built = ["shared", "spike"];
     assert_eq!(crates("web"), without(&built));
     // These are only for the crates that ask.
     assert_eq!(crates("tsan"), ["shared"]);

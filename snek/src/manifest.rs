@@ -186,9 +186,6 @@ pub struct Entry {
     /// that those use.
     #[serde(default)]
     pub deps: Vec<String>,
-    /// Whether its hand-written/generated tests also run on 32-bit targets.
-    #[serde(default, rename = "test-32bit")]
-    pub test_32bit: bool,
     /// Crates used only when this crate is the root program. They are not part of its library.
     #[serde(default, rename = "program-deps")]
     pub program_deps: Vec<String>,
@@ -1075,9 +1072,9 @@ impl Manifest {
 
     /// Whether this crate's tests run on 32-bit targets.
     pub fn test_32bit(&self, folder: &str) -> bool {
-        self.crates.get(folder).is_some_and(|entry| {
-            entry.test_32bit || entry.rs.as_ref().is_some_and(|rs| rs.test_32bit)
-        })
+        self.crates
+            .get(folder)
+            .is_some_and(|entry| entry.rs.as_ref().is_some_and(|rs| rs.test_32bit))
     }
 
     /// The library that C calls of this folder's crate, if there is one.

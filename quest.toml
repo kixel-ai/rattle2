@@ -17,18 +17,8 @@ shell = [
   "rust-toolchain.toml",
   "flake.lock",
   "flake.nix",
-  "nix/fmt.nix",
-  "nix/pythons.nix",
-  "nix/rattle-root.nix",
   "nix/shells/default.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
+  "nix/fmt.nix",
 ]
 
 # Only tasks that run these programs depend on their sources. Independent Cargo tasks keep their own target
@@ -95,7 +85,7 @@ run = '''
 mkdir -p .tmp
 copy=$(mktemp -d .tmp/format.XXXXXX)
 trap 'rm -rf "$copy"' EXIT
-# Match the formatters in flake.nix, including the three Rattle files that Rust shares.
+# Match the formatters in nix/fmt.nix, including the three Rattle files that Rust shares.
 git ls-files -z -co --exclude-standard -- '*.nix' '*.rs' '*.toml' '*.sh' '*.bash' '*.envrc' '*.envrc.*' '.githooks/*' \
   '*/.editorconfig' .editorconfig flake.lock rattle/moq_auth/src/{cases,leases}.rt rattle/moq_mux_core/src/cases.rt |
   while IFS= read -r -d '' it; do if [ -f "$it" ]; then printf '%s\0' "$it"; fi; done | xargs -0 cp -P --parents -t "$copy"
@@ -126,21 +116,8 @@ paths = [
   "Cargo.*",
   "nix/rattle-root.nix",
   "flake.lock",
-  "flake.nix",
-  "nix/fmt.nix",
-  "nix/pythons.nix",
-  "nix/shells/default.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
   "generated/*/Cargo.toml",
   # What compares an `imports.axioms`.
-  "mir2llvm/src/library.rs",
   # The foreign code of `rattle/native_ffi`.
   "native/**",
   # What reads a package, writes its MIR as text, and finds the lines of a program again.
@@ -209,18 +186,7 @@ paths = [
   # What is bundled in `snek`.
   "nix/rattle-root.nix",
   "flake.lock",
-  "flake.nix",
-  "nix/fmt.nix",
   "nix/pythons.nix",
-  "nix/shells/default.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
   "rattle/corpus/join/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
@@ -240,7 +206,7 @@ paths = [
 after = ["mir"]
 run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/clippy" cargo clippy --workspace --all-targets -- -D warnings'
 
-# The crates that no generated one is below, with `native`. `TOOLS` in snek/src/testing/targets.rs names them, and `crates` tests all others.
+# The crates that no generated one is below, with `role = "tool"` in package metadata, and `crates` tests all others.
 [tests.tools]
 tier = "gate"
 paths = [
@@ -286,18 +252,7 @@ paths = [
   # What is bundled in `snek`.
   "nix/rattle-root.nix",
   "flake.lock",
-  "flake.nix",
-  "nix/fmt.nix",
   "nix/pythons.nix",
-  "nix/shells/default.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
   "rattle/corpus/join/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
@@ -359,18 +314,7 @@ paths = [
   # What is bundled in `snek`.
   "nix/rattle-root.nix",
   "flake.lock",
-  "flake.nix",
-  "nix/fmt.nix",
   "nix/pythons.nix",
-  "nix/shells/default.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
   "rattle/corpus/join/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
@@ -425,18 +369,7 @@ paths = [
   # What is bundled in `snek`.
   "nix/rattle-root.nix",
   "flake.lock",
-  "flake.nix",
-  "nix/fmt.nix",
   "nix/pythons.nix",
-  "nix/shells/default.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
   "rattle/corpus/join/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
@@ -604,8 +537,6 @@ tier = "gate"
 paths = [
   "*/Cargo.toml",
   "Cargo.*",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
   "flake.lock",
   "mir2llvm/**",
   "mir2rs/**",
@@ -642,17 +573,8 @@ paths = [
   "rattle/record/**",
   "rattle/steps.py",
   "snek-python/**",
-  "flake.nix",
-  "nix/fmt.nix",
   "nix/pythons.nix",
   "nix/rattle-root.nix",
-  "nix/shells/default.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
 ]
 after = ["snek", "mir"]
 run = '''
@@ -672,8 +594,6 @@ paths = [
   "ffi/library_test.go",
   "ffi/test.c",
   "ffi/test.cpp",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
   "flake.lock",
   "mir2llvm/**",
   "mir2rs/**",
@@ -710,17 +630,8 @@ paths = [
   "rattle/record/**",
   "rattle/steps.py",
   "snek-python/**",
-  "flake.nix",
-  "nix/fmt.nix",
   "nix/pythons.nix",
   "nix/rattle-root.nix",
-  "nix/shells/default.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
 ]
 after = ["snek", "mir"]
 run = '''
@@ -750,18 +661,6 @@ paths = [
   # What is bundled in `snek`.
   "nix/rattle-root.nix",
   "flake.lock",
-  "flake.nix",
-  "nix/fmt.nix",
-  "nix/pythons.nix",
-  "nix/shells/default.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
   "rattle/corpus/join/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
@@ -902,18 +801,7 @@ paths = [
   # What is bundled in `snek`.
   "nix/rattle-root.nix",
   "flake.lock",
-  "flake.nix",
-  "nix/fmt.nix",
   "nix/pythons.nix",
-  "nix/shells/default.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
   "rattle/corpus/join/**",
   "rattle/ffi_free/**",
   "rattle/ffi_parked/**",
@@ -961,18 +849,7 @@ paths = [
   "rust-toolchain.toml",
   "snek-ffi/**",
   "snek-python/**",
-  "flake.nix",
-  "nix/fmt.nix",
   "nix/rattle-root.nix",
-  "nix/shells/default.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
-  "nix/shells/go.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
   "snek-std/**",
   "snek.toml",
   "snek/**",

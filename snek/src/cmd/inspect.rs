@@ -11,8 +11,12 @@ pub enum Inspect {
         #[arg(value_name = "FUNCTION")]
         functions: Vec<String>,
     },
-    /// List functions whose proof needs 64-bit pointers
+    /// List the functions in the MIR of these crates, or of all, that Rattle has proved only for pointers of 64 bits.
+    ///
+    /// Those are the ones with a `usize` or `isize` constant that a word of 32 bits cannot hold as it stands, or with an atomic of
+    /// 64 bits. It fails if those of the standard library are not the ones that the catalog lists for it.
     Wide {
+        /// What `just stdlib32` found of the library, in place of what this repository has.
         #[arg(long, value_name = "FILE")]
         catalog: Option<PathBuf>,
         #[arg(value_name = "CRATE")]

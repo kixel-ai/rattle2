@@ -1,3 +1,4 @@
+# Python versions used by the generated bindings and their type checks.
 { pkgs }:
 pkgs.linkFarm "pythons" {
   oldest = pkgs.python311;

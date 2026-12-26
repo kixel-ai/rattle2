@@ -5,6 +5,7 @@ deps = ["snek_standing"]
 image = "rattle/snek_runner/image.sh"
 sources = [
   "flake.lock",
+  "nix/rattle-root.nix",
   "flake.nix",
   "rattle/sandbox.sh",
   "rattle/snek_runner/process.c",

@@ -1,5 +1,6 @@
 //! `snek bench`: how fast Rattle's own x86-64 binary of each program is, against a commit's or against LLVM's.
 
+use crate::measure_core::go;
 use crate::repo::Tree;
 #[cfg(feature = "rs")]
 use crate::rs;
@@ -14,7 +15,7 @@ use snek::bench::{self, Cost, Measured, Programs};
 use snek::cases;
 use snek::manifest::name_of;
 use snek::plan::{Kind, MEASURED, Mode, Plan, StepId};
-use snek::session::{Found, Outputs, Policy, Session, State};
+use snek::session::Found;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::fs;
@@ -272,36 +273,6 @@ fn build(host: &Host, wanted: &Wanted, has_mir: bool) -> Result<Vec<Built>> {
     built
         .collect::<Option<_>>()
         .context("a step that passed has an output")
-}
-
-/// Runs all steps, and gives what each made, or fails with what the first that failed says.
-pub fn go(
-    host: &Host,
-    plan: &Plan,
-    jobs: usize,
-    folders: &BTreeMap<String, String>,
-) -> Result<BTreeMap<StepId, Outputs>> {
-    let mut session = Session::new(plan, host.toolchain.clone(), Policy::Reuse, jobs);
-    let printed = host.drive_here(&mut session, folders)?;
-    let mut made = BTreeMap::new();
-    for (id, step) in plan.steps() {
-        match session.state(id) {
-            State::Reused(it) | State::Passed(it) => {
-                made.insert(id, it.clone());
-            }
-            State::Refused => {
-                let text = printed
-                    .texts
-                    .get(&id)
-                    .map(String::as_str)
-                    .unwrap_or_default();
-                bail!("{} failed:\n{}", step.name(), text.trim_end());
-            }
-            State::Broken(why) => bail!("{} didn't run: {why}", step.name()),
-            _ => {}
-        }
-    }
-    Ok(made)
 }
 
 /// Compiles the programs that the commit has too, with its own sources and its own Rattle.

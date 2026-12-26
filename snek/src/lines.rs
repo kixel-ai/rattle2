@@ -4,7 +4,7 @@
 //! releases have the lines of the programs whose libraries other hosts make with debug information, and Git their hashes. No proof
 //! covers them.
 
-use crate::measure::go;
+use crate::measure_core::go;
 use crate::repo::{self, Repo};
 use crate::report::Outcome;
 use crate::{Answers, Host, kept};

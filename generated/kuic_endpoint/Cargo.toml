@@ -16,11 +16,8 @@ mir2rs = { workspace = true }
 
 # A real TLS, as `native` has it. `rind` doesn't compile for Miri.
 [target.'cfg(all(target_pointer_width = "64", not(miri)))'.dev-dependencies]
-rcgen = { workspace = true }
-rind = "0.5"
-rind-rcgen = { workspace = true }
-rind-rustls = { workspace = true }
-rustls = { workspace = true }
+rattle-native = { path = "../../native" }
+
 [dev-dependencies]
 record = { workspace = true }
 

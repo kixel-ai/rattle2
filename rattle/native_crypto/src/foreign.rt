@@ -8,6 +8,9 @@ unsafe extern "Rust" {
     #[rust_name = "Session"]
     pub type Session: Send + Sync;
 
+    #[rust_name = "Level"]
+    pub type Level: Send + Sync;
+
     #[rust_name = "PacketKey"]
     pub type PacketKey: Send + Sync;
 
@@ -47,20 +50,56 @@ unsafe extern "Rust" {
     pub safe fn peer_params(session: &Session) -> &[u8];
 
     #[total]
-    #[rust_name = "Session::seal_key"]
-    pub safe fn seal_key(session: &mut Session) -> PacketKey;
+    #[rust_name = "Session::read_hs"]
+    pub safe fn read_hs(session: &mut Session, keys: u8, bytes: &[u8]) -> u64;
 
     #[total]
-    #[rust_name = "Session::open_key"]
-    pub safe fn open_key(session: &mut Session) -> PacketKey;
+    #[rust_name = "Session::live"]
+    pub safe fn live(session: &Session) -> bool;
 
     #[total]
-    #[rust_name = "Session::hide_key"]
-    pub safe fn hide_key(session: &mut Session) -> HeaderKey;
+    #[rust_name = "Session::has_params"]
+    pub safe fn has_params(session: &Session) -> bool;
 
     #[total]
-    #[rust_name = "Session::show_key"]
-    pub safe fn show_key(session: &mut Session) -> HeaderKey;
+    #[rust_name = "Session::confirm"]
+    pub safe fn confirm(session: &mut Session) -> bool;
+
+    #[total]
+    #[rust_name = "Session::take_keys"]
+    pub safe fn take_keys(session: &mut Session) -> Level;
+
+    #[total]
+    #[rust_name = "Session::next_keys"]
+    pub safe fn next_keys(session: &mut Session) -> Level;
+
+    #[total]
+    #[rust_name = "Level::initial"]
+    pub safe fn initial(dst: &[u8], server: bool) -> Level;
+
+    #[total]
+    #[rust_name = "Level::seal_key"]
+    pub safe fn seal_key(level: &mut Level) -> PacketKey;
+
+    #[total]
+    #[rust_name = "Level::open_key"]
+    pub safe fn open_key(level: &mut Level) -> PacketKey;
+
+    #[total]
+    #[rust_name = "Level::hide_key"]
+    pub safe fn hide_key(level: &mut Level) -> HeaderKey;
+
+    #[total]
+    #[rust_name = "Level::show_key"]
+    pub safe fn show_key(level: &mut Level) -> HeaderKey;
+
+    #[total]
+    #[rust_name = "PacketKey::confidentiality_limit"]
+    pub safe fn seals(key: &PacketKey) -> u64;
+
+    #[total]
+    #[rust_name = "PacketKey::integrity_limit"]
+    pub safe fn failures(key: &PacketKey) -> u64;
 
     #[total]
     #[rust_name = "PacketKey::tag_len"]
@@ -104,6 +143,59 @@ unsafe impl Drop for PacketKey {
 }
 
 unsafe impl Drop for HeaderKey {
+    #[total]
+    fn drop(&mut self);
+}
+
+unsafe impl Drop for Level {
+    #[total]
+    fn drop(&mut self);
+}
+
+#[rust_path = "rattle_native::provider"]
+unsafe extern "Rust" {
+    #[rust_name = "Keeper"]
+    pub type Keeper: Send + Sync;
+
+    #[total]
+    #[rust_name = "Keeper::new"]
+    pub safe fn keeper(master: &[u8], reset: &[u8], capacity: usize) -> Keeper;
+
+    #[total]
+    #[rust_name = "Keeper::ready"]
+    pub safe fn ready(keeper: &Keeper) -> bool;
+
+    #[total]
+    #[rust_name = "Keeper::sign"]
+    pub safe fn sign(keeper: &Keeper, text: &[u8], out: &mut [u8]) -> bool;
+
+    #[total]
+    #[rust_name = "Keeper::seal_token"]
+    pub safe fn seal_token(keeper: &Keeper, nonce: &[u8], bytes: &mut [u8]) -> bool;
+
+    #[total]
+    #[rust_name = "Keeper::open_token"]
+    pub safe fn open_token(keeper: &Keeper, nonce: &[u8], bytes: &mut [u8]) -> bool;
+
+    #[total]
+    #[rust_name = "Keeper::is_fresh"]
+    pub safe fn is_fresh(keeper: &mut Keeper, nonce: u128, issued: u64, lifetime: u64, now: u64) -> bool;
+
+    #[total]
+    pub safe fn retry_tag(dst: &[u8], packet: &[u8], out: &mut [u8]) -> bool;
+
+    #[total]
+    pub safe fn is_retry(dst: &[u8], packet: &[u8]) -> bool;
+
+    #[total]
+    pub safe fn is_same(a: &[u8], b: &[u8]) -> bool;
+
+    #[total]
+    pub safe fn random(high: u64, out: &mut u64) -> bool
+        ensures { result ≡ true → out.new ≤ high };
+}
+
+unsafe impl Drop for Keeper {
     #[total]
     fn drop(&mut self);
 }

@@ -88,6 +88,10 @@ fn divrem(of: u128, by: u128) -> (u128, u128)
     if by == 0 { return (0, 0); }
     let input = split(of);
     let divisor = split(by);
+    if less(input, divisor) { return (0, of); }
+    if input.hi == 0 && divisor.hi == 0 {
+        return ((input.lo / divisor.lo) as u128, (input.lo % divisor.lo) as u128);
+    }
     let mut quotient = Limbs { hi: 0, lo: 0 };
     let mut rest = Limbs { hi: 0, lo: 0 };
     let mut at = 128u32;
@@ -116,12 +120,14 @@ fn magnitude(value: i128) -> u128 {
     if value < 0 { (!bits).wrapping_add(1) } else { bits }
 }
 
-pub fn __divti3(of: i128, by: i128) -> i128 {
+pub fn __divti3(of: i128, by: i128) -> i128
+{
     let quotient = divrem(magnitude(of), magnitude(by)).0;
     if (of < 0) != (by < 0) { quotient.wrapping_neg().cast_signed() } else { quotient.cast_signed() }
 }
 
-pub fn __modti3(of: i128, by: i128) -> i128 {
+pub fn __modti3(of: i128, by: i128) -> i128
+{
     let rest = divrem(magnitude(of), magnitude(by)).1;
     if of < 0 { rest.wrapping_neg().cast_signed() } else { rest.cast_signed() }
 }
@@ -216,6 +222,22 @@ pub fn roundevenf(value: f32) -> f32 {
         size.wrapping_add(1u32.wrapping_shl(more.wrapping_sub(1))).wrapping_sub(1).wrapping_add(odd) >> more << more
     };
     f32::from_bits(sign | size)
+}
+
+/// A deterministic interpreter run that exercises every helper exported to LLVM.
+pub fn interpreter_cases() -> u64 {
+    let unsigned = 12345u128;
+    let signed = -(12345i128);
+    let unsigned_called = __udivti3(unsigned, 97) == __umodti3(unsigned, 97);
+    let signed_called = __divti3(signed, 97) == __modti3(signed, 97);
+    let double_called = __floatuntidf(unsigned).to_bits() == __floattidf(signed).to_bits();
+    let float_called = __floatuntisf(unsigned).to_bits() == __floattisf(signed).to_bits();
+    let rounds_called = roundeven(3.5).to_bits() == 0 && roundevenf(-2.5).to_bits() == 0;
+    (unsigned_called as u64)
+        ^ (signed_called as u64)
+        ^ (double_called as u64)
+        ^ (float_called as u64)
+        ^ (rounds_called as u64)
 }
 
 fn main() {}

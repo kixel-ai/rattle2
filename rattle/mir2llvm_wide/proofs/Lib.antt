@@ -13,7 +13,10 @@ from Rattle.mir2llvm_wide.crate.needs {𝓁} use split-cast-result-goal, split-c
     divrem-shift_left-quotient-requires-goal, divrem-loop-at-preserved-goal, divrem-loop-at-smaller-goal, divrem-join-requires-goal,
     divrem-join-2-requires-goal, divrem-returns-goal,
     __udivti3-divrem-requires-goal, __umodti3-divrem-requires-goal,
-    __divti3-divrem-quotient-requires-goal, __modti3-divrem-rest-requires-goal, bit-overflow_sub-result-goal, bit-returns-goal,
+    __divti3-divrem-quotient-requires-goal, __modti3-divrem-rest-requires-goal, divrem-returns-then-less-goal,
+    divrem-nonzero_div-result-goal, divrem-cast-result-goal, divrem-nonzero_rem-result-goal,
+    divrem-cast-result-then-hi-eq0-goal, divrem-returns-then-hi-eq0-goal, divrem-less-2-requires-goal,
+    bit-overflow_sub-result-goal, bit-returns-goal,
     shift_left-returns-goal, subtract-returns-goal, less-returns-goal,
     set_bit-overflow_sub-result-goal, set_bit-returns-goal,
     start-returns-goal, start-cast-high-goal, start-overflow_sub-more-goal, start-overflow_shr-top-goal,
@@ -371,4 +374,18 @@ pub __divti3-divrem-quotient-requires : __divti3-divrem-quotient-requires-goal
 __divti3-divrem-quotient-requires known = grind_qf
 pub __modti3-divrem-rest-requires : __modti3-divrem-rest-requires-goal
 __modti3-divrem-rest-requires known = grind_qf
+pub divrem-returns-then-less : divrem-returns-then-less-goal
+divrem-returns-then-less known = grind_qf
+pub divrem-nonzero_div-result : divrem-nonzero_div-result-goal
+divrem-nonzero_div-result known = grind_qf
+pub divrem-cast-result : divrem-cast-result-goal
+divrem-cast-result known = grind_qf
+pub divrem-nonzero_rem-result : divrem-nonzero_rem-result-goal
+divrem-nonzero_rem-result known = grind_qf
+pub divrem-cast-result-then-hi-eq0 : divrem-cast-result-then-hi-eq0-goal
+divrem-cast-result-then-hi-eq0 known = grind_qf
+pub divrem-returns-then-hi-eq0 : divrem-returns-then-hi-eq0-goal
+divrem-returns-then-hi-eq0 known = grind_qf
+pub divrem-less-2-requires : divrem-less-2-requires-goal
+divrem-less-2-requires known = grind_qf
 

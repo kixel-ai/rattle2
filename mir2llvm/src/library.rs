@@ -89,19 +89,11 @@ impl Library<'_> {
         let mut modules = self.modules.clone();
         let mut exports = self.exports.clone();
         if modules.iter().any(|it| it.needs_wide) {
-            modules.push(crate::target::wide(self.root, options)?);
+            modules.push(crate::target::wide(options)?);
             exports.extend(
                 [
-                    "__udivti3",
-                    "__umodti3",
-                    "__divti3",
-                    "__modti3",
-                    "__floatuntidf",
-                    "__floatuntisf",
-                    "__floattidf",
-                    "__floattisf",
-                    "roundeven",
-                    "roundevenf",
+                    "__udivti3", "__umodti3", "__divti3", "__modti3", "__floatuntidf",
+                    "__floatuntisf", "__floattidf", "__floattisf", "roundeven", "roundevenf",
                 ]
                 .map(String::from),
             );

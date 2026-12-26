@@ -14,3 +14,4 @@ exports = [
   "mir2llvm_wide::roundeven",
   "mir2llvm_wide::roundevenf",
 ]
+interpreted = ["mir2llvm_wide::interpreter_cases"]

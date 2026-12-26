@@ -8,7 +8,7 @@ use super::tools::{self, LIMIT, run};
 use super::{Crate, caller, cases, foreign, lines};
 use mir2llvm::library::{self, Built, Library};
 use mir2llvm::system::{self, Part};
-use mir2llvm::{Facts, Module, Options, Request, Target, WINDOWS};
+use mir2llvm::{Facts, Options, Request, Target, WINDOWS};
 use rattle_ir::proof;
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -257,7 +257,7 @@ impl Programs {
         let options = self.options(1);
         let wide = tools::save(
             self.work.join("runtime-wide.ll"),
-            &wide_module(root, &options)?.text,
+            &mir2llvm::wide(&options)?.text,
         )?;
         let wide = tools::object(&wide, 1, &options)?;
         let mut inputs = vec![self.c(&source, &["-O1"])?];
@@ -420,7 +420,7 @@ impl Programs {
         let programs = format!("-I{}", root.join("mir2llvm/tests/programs").display());
         let wide = tools::save(
             self.work.join("wide.ll"),
-            &wide_module(root, &options)?.text,
+            &mir2llvm::wide(&options)?.text,
         )?;
         let mut inputs = vec![
             self.text("cases", &text, &["-O1", &programs])?,
@@ -562,100 +562,6 @@ impl Programs {
             _ => None,
         })
     }
-}
-
-/// Translates the proven LLVM helper module used by tests that call wide operations.
-fn wide_module(root: &Path, options: &Options) -> Result<Module> {
-    let folder = root.join("rattle/mir2llvm_wide");
-    let package = proof::package(&folder)?;
-    let exports = [
-        "mir2llvm_wide::__udivti3",
-        "mir2llvm_wide::__umodti3",
-        "mir2llvm_wide::__divti3",
-        "mir2llvm_wide::__modti3",
-        "mir2llvm_wide::__floatuntidf",
-        "mir2llvm_wide::__floatuntisf",
-        "mir2llvm_wide::__floattidf",
-        "mir2llvm_wide::__floattisf",
-        "mir2llvm_wide::roundeven",
-        "mir2llvm_wide::roundevenf",
-    ]
-    .map(String::from);
-    let request = Request {
-        exports: &exports,
-        interface: Some(&package.interface),
-        ..Request::default()
-    };
-    let mut module = mir2llvm::translate(&package.program, &request, options)?;
-    for name in [
-        "__udivti3",
-        "__umodti3",
-        "__divti3",
-        "__modti3",
-        "__floatuntidf",
-        "__floatuntisf",
-        "__floattidf",
-        "__floattisf",
-        "roundeven",
-        "roundevenf",
-    ] {
-        module.text = module
-            .text
-            .replace(&format!("@mir2llvm_wide_{name}"), &format!("@{name}"));
-    }
-    let wide = [
-        ("__udivti3", "i128"),
-        ("__umodti3", "i128"),
-        ("__divti3", "i128"),
-        ("__modti3", "i128"),
-        ("__floatuntidf", "double"),
-        ("__floatuntisf", "float"),
-        ("__floattidf", "double"),
-        ("__floattisf", "float"),
-    ];
-    for (name, result) in wide {
-        let marker = format!("; mir2llvm_wide::{name}");
-        let start = module
-            .text
-            .find(&marker)
-            .ok_or_else(|| format!("wide helper {name} is missing"))?;
-        let define = module.text[start..]
-            .lines()
-            .find(|line| line.starts_with("define internal fastcc "))
-            .ok_or_else(|| format!("wide helper {name} has no body"))?;
-        let at = define
-            .find('@')
-            .ok_or_else(|| format!("wide helper {name} has no symbol"))?;
-        let symbol_end = if define[at + 1..].starts_with('"') {
-            at + 2 + define[at + 2..].find('"').unwrap() + 1
-        } else {
-            at + define[at..].find('(').unwrap()
-        };
-        let callee = define[at..symbol_end].to_owned();
-        module.text = module
-            .text
-            .replace(&format!("@{name}("), &format!("@mir2llvm_wide_abi_{name}("));
-        let (args, passed) = match name {
-            "__udivti3" | "__umodti3" | "__divti3" | "__modti3" => {
-                ("i128 %a0, i128 %a1", "i128 %a0, i128 %a1")
-            }
-            _ => ("i128 %a0", "i128 %a0"),
-        };
-        module.text.push_str(&format!(
-            "\ndefine hidden {result} @{name}({args}) {{ %result = call fastcc {result} {callee}({passed})\n  ret {result} %result\n}}\n"
-        ));
-    }
-    for (name, result) in [("roundeven", "double"), ("roundevenf", "float")] {
-        module.text = module.text.replace(
-            &format!("define {result} @{name}("),
-            &format!("define hidden {result} @{name}("),
-        );
-    }
-    module.text.push_str(
-        "\n@llvm.used = appending global [10 x ptr] [ptr @__udivti3, ptr @__umodti3, ptr @__divti3, ptr @__modti3, ptr @__floatuntidf, ptr @__floatuntisf, ptr @__floattidf, ptr @__floattisf, ptr @roundeven, ptr @roundevenf]\n",
-    );
-    module.needs_wide = false;
-    Ok(module)
 }
 
 /// Makes a library of `c_abi`, and of `wide.mir` and `local.mir` for what LLVM calls by itself. The names are all that it exports.

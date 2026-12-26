@@ -1,8 +1,7 @@
 //! The targets that a module can be for. Each has 64 bits, as Rattle proves its library for no other.
 
 use crate::{Module, Options, Request, translate};
-use rattle_ir::proof;
-use std::path::Path;
+use rattle_ir::pkg::Package;
 
 /// The x86-64 processors of LLVM's without `ssse3`, which no new one lacks. What `llc -mcpu=help` lists and this doesn't has it, or can't
 /// run 64 bits.
@@ -231,9 +230,9 @@ impl Target {
 /// Translates the proven arithmetic helpers that LLVM calls for wide operations.
 /// Their public wrappers are renamed to the ABI symbols LLVM emits. Library
 /// internalization makes them hidden when they are linked into a caller.
-pub(crate) fn wide(root: &Path, options: &Options) -> Result<Module, String> {
-    let folder = root.join("rattle/mir2llvm_wide");
-    let package = proof::package(&folder)?;
+#[doc(hidden)]
+pub fn wide(options: &Options) -> Result<Module, String> {
+    let package = Package::read(include_bytes!("mir2llvm_wide.rpkg.json"))?;
     let exports = [
         "mir2llvm_wide::__udivti3",
         "mir2llvm_wide::__umodti3",

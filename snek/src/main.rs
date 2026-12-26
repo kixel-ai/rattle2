@@ -688,13 +688,14 @@ impl Host {
             {
                 settled = ledger::standing(&session, aim, Some(&record));
             }
+            // Compare the MIR verdict before adding the conditions of a C library's imports.
+            if let (Some(it), Ok(standing)) = (&verdicts, &settled) {
+                it.agree(&plan, at, standing)?;
+            }
             let settled = match settled {
                 Ok(it) => Ok(self.named(&folder, it)?),
                 Err(why) => Err(why),
             };
-            if let (Some(it), Ok(standing)) = (&verdicts, &settled) {
-                it.agree(&plan, at, standing)?;
-            }
             // Nobody tested most crates.
             if settled != Ok(Standing::Unknown) || target == Target::Mir {
                 lines.push(Line::new(folder, Some(target), settled));

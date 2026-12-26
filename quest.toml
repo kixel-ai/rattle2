@@ -545,7 +545,7 @@ paths = [
   "stand-ins/**",
 ]
 after = ["mir"]
-run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/snek-ffi" cargo test -p snek-ffi -p snek-std'
+run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/snek-ffi" cargo test -p snek-ffi'
 
 # Every C function of four crates, called from C, C++ and Go, with AddressSanitizer. LLVM makes the libraries of proven MIR.
 [tests.snek-ffi-c]

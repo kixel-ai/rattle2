@@ -188,7 +188,7 @@ impl GroupIn {
                 self.had.frames -= 1;
             }
         } else {
-            let count = len.min(usize::try_from(self.had.bytes).unwrap_or(usize::MAX));
+            let count = usize::try_from(self.had.bytes).map_or(len, |had| had.min(len));
             // The engine says if this frame is shorter than what it has.
             self.had.bytes = self.had.bytes.saturating_sub(count as u64);
             if count < len || left == 0 {

@@ -149,6 +149,47 @@ fn no_field_can_be_left_out_or_added() {
     }
 }
 
+/// It is only for diagnostics, so an older reader may miss some of it. That goes for nothing else.
+#[test]
+fn only_metadata_has_keys_that_nobody_knows() {
+    let plain = value_of("spike");
+    let read = |it: &Value| Package::read(it.to_string().as_bytes());
+    let before = read(&plain).expect("a package without any");
+    let mut items = plain["program"].as_array().expect("its items").iter();
+    let index = items.position(|it| it.get("function").is_some());
+    let function = format!("/program/{}/function", index.expect("a function"));
+    for metadata in [
+        json!({}),
+        json!({ "unheard_of": { "spike::f": [1, null, { "deeper": true }] } }),
+    ] {
+        let mut whole = plain.clone();
+        whole["metadata"] = metadata;
+        let own = read(&whole).expect("a package with some");
+        assert_eq!(format!("{own:?}"), format!("{before:?}"));
+        let program = pkg::program(whole.to_string().as_bytes()).expect("its MIR");
+        assert_eq!(format!("{program:?}"), format!("{:?}", before.program));
+
+        whole["schema_version"] = json!(2);
+        refused(&whole, "this package has the schema version 2");
+        whole["schema_version"] = json!(1);
+        for path in ["", "/interface", &function] {
+            let mut more = whole.clone();
+            let at = more.pointer_mut(path).expect("an object");
+            at["unheard_of"] = json!(true);
+            refused(&more, "unknown field `unheard_of`");
+        }
+    }
+    for wrong in [json!(null), json!([]), json!("text")] {
+        let mut whole = plain.clone();
+        whole["metadata"] = wrong;
+        refused(&whole, "isn't a package");
+    }
+    // Only there: not on what is in the interface or the MIR.
+    let mut inside = plain.clone();
+    inside["interface"]["metadata"] = json!({});
+    refused(&inside, "unknown field `metadata`");
+}
+
 /// What `snek inspect mir` prints is what a translator has.
 #[test]
 fn the_text_of_a_package_is_the_same_program() {

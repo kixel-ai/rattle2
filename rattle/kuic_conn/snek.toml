@@ -11,6 +11,7 @@ deps = [
   "kuic_keys",
   "kuic_life",
   "kuic_loss",
+  "kuic_multipath",
   "kuic_numbers",
   "kuic_packet",
   "kuic_packets_in",
@@ -34,3 +35,4 @@ deps = [
 # What it is a port of.
 [oracle.files."moq.quic-recovery"]
 "rs/kuic/src/connection/mod.rs" = "16b1115993d604d773c552e9f31b2b932f8feefc"
+"rs/kuic/src/connection/multipath.rs" = "6ac3a0931b74bf73db9b42a06be5424794edf87c"

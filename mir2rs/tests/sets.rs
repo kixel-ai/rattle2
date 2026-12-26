@@ -91,8 +91,95 @@ fn a_copy_that_would_change_nothing_is_refused() {
     assert!(error.contains(message), "{error}");
 }
 
-/// Each function that rustc makes of a crate at full speed, with its instructions, for any x86-64.
+/// A program may compare a pointer that a copy made with one of the plain functions'.
 #[cfg(target_arch = "x86_64")]
+#[test]
+fn a_function_has_one_address_in_both_sets() {
+    let mir = r#"
+        fn c::f(_0: f64) -> f64 {
+            let _1: f64 let _2: raw_pointer
+            _1 = mul_add.any_nan f64 _0, _0, _0
+            _2 = call c::direct() _2 = call c::opened() _2 = call c::stored()
+            return _1
+        }
+        fn c::direct() -> raw_pointer { let _0: raw_pointer _0 = function_pointer c::g return _0 }
+        fn c::opened() -> raw_pointer {
+            term t0 = u32 term t1 = impl "c::one" let _0: raw_pointer let _1: non_null
+            _1 = table_pointer t1
+            with_witness _1: c::Named as t2 { _0 = function_pointer method t2.c::Named.0 }
+            return _0
+        }
+        fn c::stored() -> raw_pointer {
+            let _0: raw_pointer let _1: non_null
+            _1 = static_pointer c::S _0 = load *(_1: raw_pointer) return _0
+        }
+        fn c::g(_0: f64) -> f64 { hint inline_always let _1: f64 _1 = mul_add.any_nan f64 _0, _0, 1:f64 return _1 }
+        static c::S: raw_pointer { initial function c::g }
+        impl "c::one" { trait c::Named term t0 = u32 part t0 method c::g }
+    "#;
+    let files = crate_of(FLOATS, mir, true).expect("a translation");
+    let (own, copy) = file(&files, "mir.rs")
+        .split_once("pub mod avx2 {")
+        .expect("two copies");
+    // The number that the one with this name has.
+    let named = |name: &str| {
+        let end = format!("_{name}(");
+        let mut functions = own
+            .lines()
+            .filter_map(|it| it.strip_prefix("pub unsafe fn "));
+        let name = functions.find(|it| it.contains(&end)).expect(name);
+        name.split('(').next().expect("a name").to_owned()
+    };
+    assert!(
+        !copy.contains("_g("),
+        "a function that is only pointed to needs no copy"
+    );
+    let mut checks = String::new();
+    for name in ["direct", "opened", "stored"].map(named) {
+        assert!(copy.contains(&format!(" fn {name}(")), "{name}: {copy}");
+        checks += &format!("(mir::{name}(), mir::avx2::{name}()),");
+    }
+    let folder = tempfile::tempdir().expect("a folder");
+    for (name, text) in &files {
+        let main = match *name {
+            // Whoever has no AVX2 may not call a copy.
+            "lib.rs" => format!(
+                "\nfn main() {{ if simd::choice::has_avx2() {{ unsafe {{\n\
+                 let all = [{checks}];\n\
+                 for (own, copy) in all {{ assert_eq!((own, copy), (all[0].0, all[0].0)); }}\n}} }} }}\n"
+            ),
+            _ => String::new(),
+        };
+        std::fs::write(folder.path().join(name), text.clone() + &main).expect("a file");
+    }
+    // Only optimizing copies a function to each part of the crate that uses it, and it may also merge two that do the same.
+    let program = folder.path().join("main");
+    for level in ["-Copt-level=0", "-Copt-level=3"] {
+        for command in [
+            std::process::Command::new("rustc")
+                .args([
+                    "--edition",
+                    "2024",
+                    "-Cdebug-assertions=on",
+                    "-Ccodegen-units=16",
+                    level,
+                    "-o",
+                ])
+                .args([&program, &folder.path().join("lib.rs")]),
+            &mut std::process::Command::new(&program),
+        ] {
+            let output = command
+                .current_dir(folder.path())
+                .output()
+                .expect("it starts");
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{level}: {errors}");
+        }
+    }
+}
+
+/// Each function that rustc makes of a crate at full speed, with its instructions, for any CPU of this kind.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn instructions(name: &str) -> Vec<(String, Vec<String>)> {
     let folder = tempfile::tempdir().expect("a folder");
     let crate_folder = std::path::Path::new("../rattle").join(name);
@@ -146,5 +233,34 @@ fn only_the_copies_have_instructions_of_avx2_and_fma() {
         }
         assert!(count > 0, "no copy of {name} has {expected}");
         assert!(has_own, "{name} has code for every CPU");
+    }
+}
+
+/// Its answers would be the same with the steps one by one, only later.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn a_clamp_to_bytes_and_a_mean_of_bytes_are_an_instruction_each() {
+    let functions = instructions("h264_mc_spike");
+    let has = |name: &str| {
+        let mut all = functions.iter().flat_map(|(_, own)| own);
+        all.any(|it| it.split_whitespace().next() == Some(name))
+    };
+    let (expected, replaced) = if cfg!(target_arch = "x86_64") {
+        (
+            ["packuswb", "vpackuswb", "pavgb", "vpavgb"].as_slice(),
+            ["pmaxsw", "vpmaxsw", "pminsw", "vpminsw"].as_slice(),
+        )
+    } else {
+        (
+            ["sqshrun", "urhadd"].as_slice(),
+            ["smax", "smin"].as_slice(),
+        )
+    };
+    for it in expected {
+        assert!(has(it), "no {it}");
+    }
+    // Nothing else there has a least or a greatest lane.
+    for it in replaced {
+        assert!(!has(it), "it still has {it}");
     }
 }

@@ -209,10 +209,18 @@ What each gave through `mir2rs`, in instructions on SSE2, beside the plainest Ra
 | `get_disjoint_mut` | **For its proof, not for speed:** 27% more than `split_at_mut` for two items |
 | `NonZero<T>` | For the size of an `Option`. A proven divisor has no check to save |
 | `are_bytes` | For a proof that needs `< 256`. It runs nothing |
-| `select_unpredictable` | **No:** the same instructions as an `if` in the loop that we tried. `mir2rs` makes Rust's own of it, and Rattle's compiler an ordinary `if` for now |
+| `select_unpredictable` | **No:** the same instructions as an `if` in the loop that we tried. `mir2rs` makes Rust's own of it, and Rattle's compiler an ordinary `if` for now. **Never for a secret:** [it is a hint](#secrets-stay-foreign) |
 | `asm fn` | **No, unless `Simd` can't say it.** The same loop was no faster by hand, needs a proof of its own, doesn't translate, and can't be in a program whose MIR we write. That rules out BMI2 and AVX-512 for our crates too, so we didn't time those |
 
 MIR also has `carryless_mul`, `bit_deposit`, `sha256_*`, `gather` and `masked_load`, which `core` doesn't expose. Nothing here waits for them: AES-GCM and SHA-256 are foreign, and no loop of ours reads from scattered places.
+
+### Secrets stay foreign
+
+MIR can't say that code takes the same time for all inputs, or that a write has to happen. No contract sees either, so a proof holds without them.
+
+- **`select_unpredictable` isn't constant-time.** It becomes LLVM's `select` with `!unpredictable`, a hint about branch prediction, and LLVM may make a branch of it. Compare tags and tokens in Rust that is made for that, as [`is_same`](../stand-ins/src/provider.rs) is, and look at its machine code.
+- **`[T]::fill` doesn't wipe.** `Bulk::Fill` becomes a `memset` that isn't volatile, so LLVM drops it if nobody reads the bytes again. Wipe in Rust, with `write_volatile` and a `compiler_fence`, as [`PacketKey::seal`](../native/src/tls.rs) does.
+- **`Vec::truncate` and `clear` leave the bytes in the spare capacity.** Check what can fail before you copy a secret, as [`seal`](native_crypto/src/packet.rt) does.
 
 ### Memory
 
@@ -376,6 +384,7 @@ Seven of our ports ran their interpreter's cases in a loop, on a busy host. CPU 
 | `Some LIMIT ↦ ⊤` in a clause | `LIMIT` is a fresh variable that matches anything. Write `result ≡ Some types.LIMIT`. |
 | `a - b` on `ℕ` | It stops at 0, so state `b ≤ a` as well. |
 | `a+b`, `[1, 2]` in AnTT | `a+b` is one name. Write `a + b` and `[ 1, 2 ]`. |
+| `Box<dyn Trait>` in a crate with `#![never_panics]` | A call or drop through it may panic, unless the trait's method has a `spec` with `panics_only_if (Lift ⊥)`. No impl of that may be in such a crate, so put the trait in a crate below and the impl in one above, as [`ffi_parked`](ffi_parked/src/lib.rt) and [`ffi_free`](ffi_free/src/lib.rt) do. Such a type isn't `Hidden` any more, and its `impl Model` needs `ghost reads_ends = { true };`. |
 | `#[never_panics]` on a generic function | It assumes that every method of its bounds never panics, and each caller owes that. If it calls none, write `panics_only_if { ⊥ }`. |
 | `xs.iter().map(\|x\| v.push(*x))` | A captured `&mut` is lost to the proof. Use a `for` loop. |
 | An index loop where `for x in xs` would do | `now.x-iterator` is the list that is left, which `auto` handles by itself. |

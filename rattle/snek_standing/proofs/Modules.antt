@@ -8,8 +8,9 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use
 from Rattle.snek_ledger.specs.Commands use Text, is_same
 use Rattle.snek_standing.crate.needs as needs
 from Rattle.snek_standing.specs.Lemmas.Modules use IsSearch, ended, fewer, no_program, started, step
+from Rattle.snek_standing.specs.Comments use code
 from Rattle.snek_standing.specs.Modules use
-    AreFollowed, AreOfProgram, HasBoth, code, code_from, declares, find_from, first_mark, followed, hides, is_source, lefts, module_of, mentions, mentions_from, mentions_here, opens
+    AreFollowed, AreOfProgram, HasBoth, declares, find_from, first_mark, followed, is_source, lefts, module_of, mentions, mentions_from, mentions_here
 from Rattle.snek_standing.specs.Names use starts
 from Rattle.snek_standing.specs.Words use is_letter, name_of
 from Rattle.snek_standing.types use Done, Left, Open, Other, modules-Mark as Mark, modules-Read as Read, words-SLASH as SLASH
@@ -167,79 +168,11 @@ modules-follow-returns known =
       ap (λ marks. get_elem? marks at) known.end-marks ∙ known.files.invariant.2 at it mark there old
         ∙ ap (λ is. Some (cond is (followed code it mark) mark)) is)
 
--- ---- code
-
-opens_next : (first : ℕ) (rest : Text) (next : ℕ) → get_elem? rest 0 ≡ Some next → opens first rest ≡ eqb first SLASH && eqb next SLASH
-opens_next _ [] _ never = absurd (grind_qf only never)
-opens_next first (next ∷ _) other is = ap (λ it. eqb first SLASH && eqb it SLASH) (same_some refl is)
-
-opens_none : (first : ℕ) (rest : Text) → get_elem? rest 0 ≡ None → opens first rest ≡ false
-opens_none _ [] _ = refl
-opens_none _ (_ ∷ _) never = absurd (grind_qf only never)
-
-opens_not : (first : ℕ) (rest : Text) → ¬ (first ≡ 47) → opens first rest ≡ false
-opens_not _ [] _ = refl
-opens_not first (next ∷ _) isnt = let no : eqb first SLASH ≡ false = grind only isnt in ap (λ it. it && eqb next SLASH) no
-
-or-true : (it : Bool) → it || true ≡ true
-or-true true = refl
-or-true false = refl
-
-or-false : (it : Bool) → it || false ≡ it
-or-false true = refl
-or-false false = refl
+-- ---- names
 
 and-false : (it : Bool) → it && false ≡ false
 and-false true = refl
 and-false false = refl
-
-pub modules-code-bytes-preserved {𝓁} : needs.modules-code-bytes-preserved-goal {𝓁}
-modules-code-bytes-preserved known =
-    let text = known.args.text.now in let i = known.bytes.i in let one = known.element-text.value in let rest = drop (i + 1) text in
-    let was = known.bytes.is_comment in let now = known.if-it-eq10.is_comment in
-    let is : hides was one rest ≡ now = elim known.if-it-eq10.branch [
-      | inl way ↦
-        let line : eqb one 10 ≡ true = grind only way.if-it-eq10.is in
-        ap (λ it. cond it false (was || opens one rest)) line ∙ sym way.is_comment-is
-      | inr way ↦
-        let same : eqb one 10 ≡ false = grind only way.if-it-eq10.is in
-        ap (λ it. cond it false (was || opens one rest)) same
-          ∙ (elim way.after-if-it-eq47.branch [
-            | inl more ↦
-              let first : eqb one SLASH ≡ true = grind only more.if-it-eq47.is in
-              let second : eqb more.element-text-2.value SLASH ≡ true = grind only more.if-text-eq47.is in
-              ap (λ it. was || it)
-                  (opens_next one rest more.element-text-2.value (at_drop text (i + 1) ∙ more.element-text-2.is)
-                    ∙ ap (λ it. it && eqb more.element-text-2.value SLASH) first ∙ second)
-                ∙ or-true was ∙ sym more.is_comment-is
-            | inr more ↦
-              let none : opens one rest ≡ false = elim more.not-then-it-eq47.branch [
-                | inl isnt ↦ opens_not one rest isnt.if-it-eq47.is
-                | inr (inl isnt) ↦
-                  let short : length text ≤ i + 1 = omega (isnt.if-i-len.is) in
-                  opens_none one rest (at_drop text (i + 1) ∙ get_elem?-eq-none text short)
-                | inr (inr isnt) ↦
-                  let second : eqb isnt.element-text-2.value SLASH ≡ false = grind only isnt.if-text-eq47.is in
-                  opens_next one rest isnt.element-text-2.value (at_drop text (i + 1) ∙ isnt.element-text-2.is)
-                    ∙ ap (λ it. eqb one SLASH && it) second ∙ and-false (eqb one SLASH)
-              ] in
-              ap (λ it. was || it) none ∙ or-false was ∙ sym more.is_comment-is
-          ])
-        ∙ sym way.is_comment-is
-    ] in
-    let out : known.if-not-is_comment.out ≡ known.bytes.out ++ cond now [] [ one ] = elim known.if-not-is_comment.branch [
-      | inl way ↦
-        way.out-is ∙ way.push.ensures.value ∙ ap (λ it. known.bytes.out ++ cond it [] [ one ]) (sym way.if-not-is_comment.is)
-      | inr way ↦
-        way.out-is ∙ sym (append-nil known.bytes.out) ∙ ap (λ it. known.bytes.out ++ cond it [] [ one ]) (sym way.if-not-is_comment.is)
-    ] in
-    rw known.i.is
-      (known.bytes.invariant.0 ∙ ap (λ it. known.bytes.out ++ code_from was it) (drop_next text i known.element-text.is)
-        ∙ ap (λ it. known.bytes.out ++ (cond it [] [ one ] ++ code_from it rest)) is
-        ∙ sym (append_assoc known.bytes.out (cond now [] [ one ]) (code_from now rest)) ∙ ap (λ it. it ++ code_from now rest) (sym out),
-        omega)
-
--- ---- names
 
 pub modules-mentions-bytes-preserved {𝓁} : needs.modules-mentions-bytes-preserved-goal {𝓁}
 modules-mentions-bytes-preserved known =

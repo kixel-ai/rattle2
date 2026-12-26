@@ -1,0 +1,54 @@
+-- What each call does to when the connection ends for its silence: only a packet of the peer's puts that off.
+from RattleGenerated.Prelude use ThisTarget
+mod Waits ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_core.crate.needs as needs
+from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden, string-String-read-Hidden
+from Rattle.rangemap.contracts use runs-Runs-read-Hidden
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.kuic_keys.contracts use keyring-Keyring-kept_invariants-Hidden, keyring-Keyring-read-Hidden
+from Rattle.kuic_life.specs use Waits
+from Rattle.kuic_life.specs.Lemmas.Life use waits, waits_refl, waits_stale, waits_then
+from Rattle.kuic_life.types use life-Life
+from Rattle.kuic_timing.specs use rank
+from RattleGenerated.Prelude use inl, inr, refl, ◌≡◌, ◌≤◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+waits_heard : (old new : life-Life) → new ≡ record old { state = new.state } → (1 ≤ rank old.state.phase → new ≡ old) → Waits old new
+waits_heard old new same over =
+    waits old new (inl (ap (λ it. it.idle) same)) (λ is. sym (ap (λ it. it.may_restart) same) ∙ is) (λ closed. inl (ap (λ it. it.state) (over (omega closed))))
+
+pub hear-impl-Core-C-H-S-O-on_ack-returns-in-Err-clause-waits {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ 
+    → needs.hear-impl-Core-C-H-S-O-on_ack-returns-in-Err-clause-waits-goal {𝓁}
+hear-impl-Core-C-H-S-O-on_ack-returns-in-Err-clause-waits generics known =
+    subst (λ core. Waits known.args.self.old.life core.life) (sym known.end-self) (waits_refl known.args.self.old.life)
+
+pub hear-impl-Core-C-H-S-O-on_ack-returns-clause-waits {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ 
+    → needs.hear-impl-Core-C-H-S-O-on_ack-returns-clause-waits-goal {𝓁}
+hear-impl-Core-C-H-S-O-on_ack-returns-clause-waits generics known =
+    let old = known.args.self.old.life in
+    let still : Waits old known.if-ack_heard.self-life = elim known.if-ack_heard.branch [
+        inl way ↦ subst (λ life. Waits old life) (sym way.self-life-is) (waits_heard old way.borrow-handshake_mut.new way.handshake_mut.ensures.rest way.handshake_mut.ensures.over)
+        | inr way ↦ subst (λ life. Waits old life) (sym way.self-life-is) (waits_refl old)
+      ] in
+    subst (λ core. Waits old core.life) (sym known.end-self) still
+
+pub hear-impl-Core-C-H-S-O-on_progress-returns-clause-waits {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ 
+    → needs.hear-impl-Core-C-H-S-O-on_progress-returns-clause-waits-goal {𝓁}
+hear-impl-Core-C-H-S-O-on_progress-returns-clause-waits generics known =
+    let old = known.args.self.old.life in
+    let core = known.borrow-arm_keep_alive.new in
+    let same : core.life ≡ record known.borrow-on_ack.new { stale = core.life.stale } = grind only (known.arm_keep_alive.ensures.rest) in
+    subst (λ core. Waits old core.life) (sym known.end-self) (waits_then old known.borrow-on_ack.new core.life known.on_ack-is_live.ensures.waits (waits_stale known.borrow-on_ack.new core.life same))
+
+pub paths-impl-Core-C-H-S-O-start_path-returns-then-not-sends-clause-waits {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ 
+    → needs.paths-impl-Core-C-H-S-O-start_path-returns-then-not-sends-clause-waits-goal {𝓁}
+paths-impl-Core-C-H-S-O-start_path-returns-then-not-sends-clause-waits generics known =
+    subst (λ core. Waits known.args.self.old.life core.life) (sym known.end-self) (waits_refl known.args.self.old.life)
+
+pub paths-impl-Core-C-H-S-O-start_path-returns-clause-waits {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ 
+    → needs.paths-impl-Core-C-H-S-O-start_path-returns-clause-waits-goal {𝓁}
+paths-impl-Core-C-H-S-O-start_path-returns-clause-waits generics known =
+    let same : known.args.self.new.life ≡ record known.args.self.old.life { stale = known.args.self.new.life.stale } =
+      grind only (known.arm_keep_alive.ensures.rest, known.on_path_heard.ensures.life, known.ask_again.ensures.life) in
+    waits_stale known.args.self.old.life known.args.self.new.life same

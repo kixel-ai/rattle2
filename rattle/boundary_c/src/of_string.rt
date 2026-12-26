@@ -18,7 +18,7 @@ pub unsafe fn boundary_String_free(c_self: Option<boundary_String>)
 {
     let Some(c_self) = c_self else { return };
     let boundary_String { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn boundary_String_as_ref(c_self: Option<&boundary_String>, c_status: Option<&mut i32>) -> boundary_String_ref

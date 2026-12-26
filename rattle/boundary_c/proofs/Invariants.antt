@@ -2,18 +2,18 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.boundary_c.crate.given use ffi_runtime-cross-Packed-is_parametric-goal, ffi_runtime-cross-Single-is_parametric-goal, ffi_runtime-object-Shared-is_parametric-goal
-from Rattle.ffi_runtime.contracts use node-Node-read-Hidden
-from Rattle.history.contracts use Seen-read-Hidden
+from Rattle.std.contracts use sync-keyed_mutex-KeyedMutex-read-Hidden
+from Rattle.history.contracts use Ledger-read-Hidden, Seen-read-Hidden
 from native.List use length-map
 
 pub ffi_runtime-cross-Packed-is_parametric {𝓁} :
-  ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → ⦃the-node-Node-read : node-Node-read-Hidden {𝓁}⦄ → ffi_runtime-cross-Packed-is_parametric-goal {𝓁}
+  ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → ffi_runtime-cross-Packed-is_parametric-goal {𝓁}
 ffi_runtime-cross-Packed-is_parametric = grind
 
 pub ffi_runtime-cross-Single-is_parametric {𝓁} :
-  ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → ⦃the-node-Node-read : node-Node-read-Hidden {𝓁}⦄ → ffi_runtime-cross-Single-is_parametric-goal {𝓁}
+  ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → ffi_runtime-cross-Single-is_parametric-goal {𝓁}
 ffi_runtime-cross-Single-is_parametric = grind length-map
 
 pub ffi_runtime-object-Shared-is_parametric {𝓁} :
-  ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → ⦃the-node-Node-read : node-Node-read-Hidden {𝓁}⦄ → ffi_runtime-object-Shared-is_parametric-goal {𝓁}
+  ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → ffi_runtime-object-Shared-is_parametric-goal {𝓁}
 ffi_runtime-object-Shared-is_parametric = grind

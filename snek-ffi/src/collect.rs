@@ -530,9 +530,8 @@ impl<'a> Collector<'a> {
         // Its MIR says nothing of what the glue drops around it.
         let is_dropping = self.is_dropping(owner, &function);
         let effects = effects.filter(|_| !is_dropping);
-        // The committed surfaces promise nothing of a function that recurses, though its effects say whether it calls back.
-        let unsure = EffectFlags::MAY_CALLBACK | EffectFlags::RECURSES;
-        function.no_foreign_callback = effects.is_some_and(|it| !it.intersects(unsure));
+        function.no_foreign_callback =
+            effects.is_some_and(|it| !it.intersects(EffectFlags::MAY_CALLBACK));
         function.no_block = effects.is_some_and(EffectFlags::is_leaf);
         match owner {
             Some(owner) => self.methods(owner).push(function),

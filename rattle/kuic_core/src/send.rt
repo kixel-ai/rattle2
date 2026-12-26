@@ -2,19 +2,21 @@
 
 use kio::clock::Instant;
 use kongest::Controller;
-use kuic_fields::ConnectionId;
+use kuic_fields::{ConnectionId, PathId};
 use kuic_frame::Close;
-use kuic_frames_out::{Sources, Tokens};
+use kuic_frames_out::{Named, Others, Owed, Sources, Standing, Tokens};
 use kuic_keys::{NextKeys, OpenKey};
 use kuic_loss::Shared;
 use kuic_numbers::{Arrivals, Random};
 use kuic_packet::{HeaderKey, PacketKey, SpaceId};
 use kuic_packets_out::{Ask, Envelope, Outcome, Sender, transmit};
 use kuic_probe::BandwidthProbe;
+use kuic_resend::PathFrames;
+use kuic_route::{Ids, Reason, Route};
 use kuic_settings::Bucket;
-use kuic_timing::TimerTable;
+use kuic_timing::{Timer, TimerTable};
 use kuic_timing::ack_frequency::Limits;
-use kuic_timing::stats::{FrameStats, UdpStats};
+use kuic_timing::stats::{FrameStats, PathFrameStats, UdpStats};
 
 use crate::core::Core;
 
@@ -50,6 +52,51 @@ pub struct Lent<'a, N, R, T> {
     /// The most to send, whatever the path carries.
     pub rate: Option<&'a mut Bucket>,
     pub udp: &'a mut UdpStats,
+    /// What the paths have in common, if there may be several.
+    pub common: Option<Common<'a>>,
+}
+
+/// What a connection keeps about its paths besides them.
+#[derive(Drop)]
+pub struct Common<'a> {
+    /// The frames about paths that are due.
+    pub due: &'a mut PathFrames,
+    /// The paths whose PATH_ABANDON the peer hasn't acknowledged.
+    pub unanswered: &'a [PathId],
+    /// The last path number that the peer lets us use.
+    pub remote_max: PathId,
+    pub stats: &'a mut PathFrameStats,
+    /// The IDs of the path numbers that nobody opened yet.
+    pub spare: &'a [Ids],
+    /// Gets the abandoned paths whose ACKs went out. Tell them with [`Core::on_acks_told`].
+    pub told: &'a mut Vec<PathId>,
+}
+
+/// The lists that sending on one of several paths goes by.
+#[derive(Drop)]
+struct Lists<'a> {
+    ids: Vec<Named<'a>>,
+    open: Vec<Standing>,
+    owed: Vec<Owed<'a>>,
+}
+
+impl<'a> Lists<'a> {
+    fn add<C: Controller>(&mut self, it: &'a Route<C>) {
+        if !it.is_abandoned() {
+            self.ids.push(Named { path: it.id, ours: it.ids.ours(), has_theirs: it.ids.can_send() });
+            if let Some(more) = it.more.as_deref() {
+                self.open.push(Standing { path: it.id, remote: it.path.data.remote, status: more.status, sequence: more.sequence });
+            }
+            return;
+        }
+        // One whose address never answered acknowledges nothing.
+        if let Some((Reason::ValidationFailed, _)) = it.abandoned {
+            return;
+        }
+        let numbers = &it.path.spaces.data;
+        let marks = if it.path.receiving_ecn { Some(numbers.ecn_counters) } else { None };
+        self.owed.push(Owed { path: it.id, acks: &numbers.acks, marks });
+    }
 }
 
 impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Core<C, H, S, O> {
@@ -66,20 +113,25 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     ) -> Outcome
         ensures lasts { specs.Continues self.old self.new }
         ensures sends {
-            specs.Moves (specs.context now self.old.route.id self.old.side self.old.life.state.phase self.old.confirmed self.old.highest)
+            (role : _) × specs.Moves (specs.context now self.old.route.id (specs.is_left self.old.route.abandoned) self.old.side self.old.life.state.phase self.old.confirmed self.old.highest role)
               (specs.sends self.old.route.path self.old.ring None) (specs.sends self.new.route.path self.new.ring None)
         }
         ensures fits { elim result.transmit [ Some it ↦ (it.size ≡ length out.new) × specs.Goes self.old.route.path self.new.route.path it | None ↦ length out.new ≡ 0 ] }
     {
         let context = self.context(now);
-        let Lent { shared, limits, probe, arrivals, tokens, frames, session, random, timers, rate, udp } = lent;
+        // A path without an ID of the peer's waits for one.
+        let Some(dst_cid) = self.route.ids.active() else {
+            out.clear();
+            return Outcome::NOTHING;
+        };
+        let Lent { shared, limits, probe, arrivals, tokens, frames, session, random, timers, rate, udp, common } = lent;
         let Shared { config, packets, streams, frequency } = shared;
-        let slow = self.probe_timeout(SpaceId::Data, frequency);
+        let slow = self.slowest(SpaceId::Data, frequency);
         let ping = self.life.ask_interval(slow);
         let established = self.life.state().is_established();
         let is_draining = self.life.state().is_draining();
         let envelope = Envelope {
-            dst_cid: self.route.ids.active(),
+            dst_cid,
             src_cid: header.src_cid,
             token: header.token,
             version: header.version,
@@ -94,17 +146,76 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
             _ => None,
         };
         let ask = Ask { context, envelope, datagrams, established, reason: reason.as_ref(), is_full, ping };
-        let sources = Sources { config, packets, streams, frequency, limits, probe, arrivals, ids: self.route.ids.ours(), tokens, stats: frames };
+        let one = [Named { path: self.route.id, ours: self.route.ids.ours(), has_theirs: true }];
+        let mut lists = Lists { ids: Vec::new(), open: Vec::new(), owed: Vec::new() };
+        let others = match common {
+            Some(Common { due, unanswered, remote_max, stats, spare, told }) => {
+                if let Some(more) = self.route.more.as_deref() {
+                    let (status, sequence) = (more.status, more.sequence);
+                    lists.open.push(Standing { path: self.route.id, remote: self.route.path.data.remote, status, sequence });
+                }
+                'others: for it in &self.others {
+                    lists.add(it);
+                }
+                lists.ids.push(one[0]);
+                'spare: for it in spare {
+                    lists.ids.push(Named { path: it.path(), ours: it.ours(), has_theirs: it.can_send() });
+                }
+                if context.role.carries {
+                    let local_max = self.ledger.through();
+                    Some(Others { due, unanswered, open: &lists.open, owed: &lists.owed, told, local_max, remote_max, stats })
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
+        let is_alone = lists.ids.is_empty();
+        let ids: &[Named<'_>] = if is_alone { &one } else { &lists.ids };
+        // Each of several paths has its own pacer, for which the timer stands in while it sends.
+        let held = timers.get(Timer::KeepAliveProbe);
+        if let Some(more) = self.route.more.as_deref() {
+            lend(timers, Timer::Pacing, more.pacing);
+        }
+        let sources = Sources { config, packets, streams, frequency, limits, probe, arrivals, carries: context.role.carries, ids, others, tokens, stats: frames };
         let mut sender = Sender { sources, session, random, timers, liveness, rate, udp };
         let outcome = transmit(&mut self.route.path, &mut self.ring, &ask, &mut sender, out);
+        if let Some(more) = self.route.more.as_deref_mut() {
+            more.pacing = timers.get(Timer::Pacing);
+            timers.stop(Timer::Pacing);
+            // The rate may still hold back the probe of another path.
+            if timers.get(Timer::KeepAliveProbe).is_none() && self.has_probe() {
+                lend(timers, Timer::KeepAliveProbe, held);
+            }
+        }
         if let Some(space) = outcome.asked {
             // What just went out may let the peer wait longer with its ACK.
-            let pto = self.probe_timeout(space, frequency);
+            let pto = self.slowest(space, frequency);
             self.life.on_asked(now, pto);
         }
         if outcome.closed {
             self.life.on_close_sent();
         }
         outcome
+    }
+
+    /// Whether some path is to ask the peer whether it's there.
+    pub fn has_probe(&self) -> bool {
+        if self.route.path.keep_alive_probe {
+            return true;
+        }
+        'others: for it in &self.others {
+            if it.path.keep_alive_probe {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+fn lend(timers: &mut TimerTable, timer: Timer, at: Option<Instant>) {
+    match at {
+        Some(at) => timers.set(timer, at),
+        None => timers.stop(timer),
     }
 }

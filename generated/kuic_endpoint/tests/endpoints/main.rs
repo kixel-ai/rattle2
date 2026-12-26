@@ -235,6 +235,22 @@ fn a_failed_dial_is_over() {
     assert!(is_empty(&host.endpoint));
 }
 
+/// The endpoint tells its connections apart by the IDs of path 0 alone, so it takes none that may open others.
+#[test]
+fn several_paths_are_refused() {
+    let host = &mut pair(keyed(), keyed()).hosts[0];
+    host.config.max_paths = Some(2);
+    let begun = host.endpoint.dial(SERVER, 0).expect("a connection");
+    let id = begun.id;
+    let made = toys(begun, &host.config);
+    assert!(made.is_ok());
+    assert!(matches!(
+        host.endpoint.dialed(id, made),
+        Err(Invalid::Paths)
+    ));
+    assert!(is_empty(&host.endpoint));
+}
+
 /// A server that restarts with the same keys tells the clients of the one before that it knows nothing of them.
 #[test]
 fn a_restarted_server_resets() {

@@ -142,7 +142,7 @@ impl Lines {
     pub fn read_from(store: &Path, folder: &Path) -> Result<Lines> {
         let hash = committed(folder)?;
         let path = store.join(format!("{hash}.lines"));
-        let help = "`just fetch` gets them";
+        let help = "`snek fetch` gets them";
         let text = std::fs::read_to_string(&path).map_err(|_| {
             let folder = folder.display();
             format!("this host lacks the lines {hash} of {folder}; {help}")

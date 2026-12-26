@@ -1,7 +1,7 @@
 //! A peer of plain bytes asks moq-net's publisher and ours for the same ranges of the same track, and changes them. Both have to say
 //! the same of each group, at the same time. Time is tokio's, and passes at once when nobody has anything to do.
 
-use super::common::{during, origin};
+use super::common::during;
 use super::driver::Driver;
 use super::port::VERSION;
 use super::session_wire::{
@@ -11,7 +11,7 @@ use moq_net::frame::Frame;
 use moq_net::transport::Error as _;
 use moq_net::transport::memory;
 use moq_net::transport::poll::{RecvStream as _, SendOptions, SendStream as _, Session as _};
-use moq_net::{Server, Session, Timescale, Timestamp, Version, group, origin, track};
+use moq_net::{Server, Session, Timescale, Timestamp, Version, cache, group, origin, track};
 use moq_session::{
     Config, Endpoint, Group, Identity, Info, Limits, Origin, Probing, RangeLimits, Rights, Track,
 };
@@ -268,6 +268,7 @@ impl Said {
     /// Takes our word for what the two judge differently: with `joins`, whether a group that was too old where a live range starts
     /// before the newest group is lost for good, and what comes of the `late` groups, which weren't there after an update, when there was a newer one.
     /// With `changes`, there were updates of several ranges, and whether that makes a group too old that is under way.
+    /// Each is still needed with moq at e5e2533b. Those without an issue beside them aren't reported.
     fn agree(
         &mut self,
         ours: &Said,
@@ -276,7 +277,7 @@ impl Said {
         late: &BTreeSet<u64>,
     ) {
         for (key, (_, over)) in &self.streams {
-            // At the end they name some groups that they sent, too.
+            // At the end they name some groups that they sent, too: https://github.com/moq-dev/moq/issues/13861
             if *over == Some(Over::Fin) {
                 self.lost.remove(key);
             }
@@ -284,7 +285,7 @@ impl Said {
         for (key, its) in &ours.streams {
             let is_cut = |it: &(Slice, Option<Over>)| it.0.end.is_none() && it.1 == Some(Over::Fin);
             // Of several ranges, they may end one where a range ends that has no group, or go on behind the end of the only one that
-            // has it.
+            // has it: https://github.com/moq-dev/moq/issues/13864
             let is_other = self.streams.get(key).is_some_and(|their| {
                 ends.len() > 1
                     && (is_cut(their) && its.0.frames.starts_with(&their.0.frames)
@@ -295,21 +296,21 @@ impl Said {
             }
         }
         for (key, its) in ours.streams.iter().filter(|_| changes) {
-            if matches!(self.lost.get(key), Some(Why::Old(_))) {
-                self.lost.remove(key);
-                self.streams.insert(*key, its.clone());
-            }
             let is_old = |it: Option<&(Slice, Option<Over>)>| {
                 it.is_some_and(|(_, over)| *over == Some(Over::Reset(OLD)))
             };
             if is_old(Some(its)) || is_old(self.streams.get(key)) {
                 self.streams.insert(*key, its.clone());
+                // The name goes with the stream: they may name a group that they reset, which we may send whole.
+                self.lost.remove(key);
                 if let Some(why) = ours.lost.get(key) {
                     self.lost.insert(*key, *why);
                 }
             }
         }
         for (key, why) in &ours.lost {
+            // A joined range starts behind these and doesn't name them, https://github.com/moq-dev/moq/issues/13863, so that another
+            // range may have them sent, or named for another reason once the track ends.
             let is_old = joins && matches!(why, Why::Old(_)) && !ours.streams.contains_key(key);
             if is_old {
                 self.streams.remove(key);
@@ -317,12 +318,6 @@ impl Said {
             }
         }
         for key in late {
-            // If the group that made this one too old was aborted later, theirs may still send it.
-            if let Some(why @ Why::Old(_)) = ours.lost.get(key)
-                && self.streams.remove(key).is_some()
-            {
-                self.lost.insert(*key, *why);
-            }
             // After a mere retune they say nothing of one, unless an update or the end has them look again.
             if ours.streams.contains_key(key)
                 && matches!(self.lost.get(key), Some(Why::Drop | Why::Old(_)))
@@ -338,9 +333,9 @@ impl Said {
         let has_ended = self.end.is_some() && ours.end.is_some();
         let is_cut = |it: &Said| matches!(it.over, Some(Over::Reset(_)));
         let is_empty = self.starts.values().any(|(start, _)| start.is_none());
-        if (joins || is_empty || !late.is_empty()) && !has_ended && !is_cut(self) && !is_cut(ours) {
-            // They don't wait for those, and we do. But they wait on once one asks again for a group that they sent, and once a
-            // range has no group.
+        if (is_empty || !late.is_empty()) && !has_ended && !is_cut(self) && !is_cut(ours) {
+            // They don't wait for late groups, and we do. But they wait on once a range has no group:
+            // https://github.com/moq-dev/moq/issues/13865
             (self.end, self.over) = (ours.end, ours.over);
         }
     }
@@ -373,7 +368,8 @@ impl Said {
             let (first, their) = (self.first(id, ends, made), other.first(id, ends, made));
             match both {
                 (Some((start, edge)), Some((other_start, other))) => {
-                    // The first of them had no group there yet, or they said it only with the track's next change.
+                    // The first of them had no group there yet, or they said it only once that group came, as nobody answers what
+                    // they ask for.
                     let is_early = first.is_none_or(|it| edge.group() < Some(it))
                         || other.group() <= edge.group();
                     let is_same = first == their || !is_last && start == other_start;
@@ -414,6 +410,8 @@ enum Side {
         next: u64,
         /// What readers miss. Nobody else has it.
         misses: Vec<track::FillGroups>,
+        /// The last poll's. `kio` wakes nobody whose waiter is gone.
+        waiter: kio::Waiter,
         is_timed: bool,
         _origin: (origin::Producer, origin::Route, Session),
     },
@@ -440,20 +438,13 @@ fn frame(key: u64, is_timed: bool) -> Frame {
     Frame::new(time, payload(key))
 }
 
-/// moq-net says nothing more of a group that is open for so many milliseconds.
-const MINUTE: u64 = 60_000;
-
-fn waits(steps: &[Step]) -> u64 {
-    let time = |it: &Step| match it {
-        Step::Wait(time) => *time,
-        _ => 0,
-    };
-    steps.iter().map(time).sum()
-}
-
 impl Side {
     async fn theirs(is_timed: bool) -> (Side, memory::Session) {
-        let origin = origin();
+        // By default its cache gives up an open group that nobody touched for 30 s, and asks for the rest of it again. Our tracks keep theirs.
+        let mut config = origin::Config::default();
+        config.pool = cache::Pool::new(cache::Config::default());
+        let (origin, driver) = origin::Producer::new(config);
+        tokio::spawn(moq_net::clock::run(driver));
         let route = origin.route("a", origin::RouteOptions::hidden()).unwrap();
         let mut info = track::Info::default().with_max_age(None);
         if is_timed {
@@ -479,6 +470,7 @@ impl Side {
             known: BTreeSet::new(),
             next: 0,
             misses: Vec::new(),
+            waiter: kio::Waiter::noop(),
             is_timed,
             _origin: (origin, route, session),
         };
@@ -669,15 +661,19 @@ impl Side {
         let sleep = tokio::time::sleep(Duration::from_millis(time));
         match self {
             Side::Theirs {
-                requests, misses, ..
+                requests,
+                misses,
+                waiter,
+                ..
             } => {
                 let mut sleep = std::pin::pin!(sleep);
                 loop {
                     let miss = poll_fn(|cx| {
-                        let waiter = kio::Waiter::new(cx.waker().clone());
-                        if let Some(Poll::Ready(Ok(Some(it)))) =
-                            requests.as_ref().map(|it| it.poll_requested_fill(&waiter))
-                        {
+                        let next = kio::Waiter::new(cx.waker().clone());
+                        let fill = requests.as_ref().map(|it| it.poll_requested_fill(&next));
+                        // Only now may the one before go.
+                        *waiter = next;
+                        if let Some(Poll::Ready(Ok(Some(it)))) = fill {
                             return Poll::Ready(Some(it));
                         }
                         sleep.as_mut().poll(cx).map(|()| None)
@@ -881,8 +877,7 @@ impl Case {
                 }
                 Step::Wait(_) | Step::End | Step::Fin => true,
             });
-        let time = waits(&self.before) + waits(&self.after);
-        is_fair && open.is_empty() && time < MINUTE
+        is_fair && open.is_empty()
     }
 
     /// The first step after which the two publishers said something else, and what.
@@ -1282,6 +1277,58 @@ fn we_answer_as_they_do() {
             vec![Asked::groups(3, 4)],
             vec![edit(&[], &[Asked::groups(0, 6)]), End, Fin],
         ),
+        (
+            "a joined range of nothing but gaps, beside another",
+            puts([5, 6]),
+            vec![
+                within(Anchor::Joined(0, 0, None), Anchor::At(5, 0)),
+                Asked::groups(6, 7),
+            ],
+            vec![Fin, Wait(6000), Put(7), End],
+        ),
+        (
+            // moq-net's cache would give group 5 up by default.
+            "an open group that nobody touches for longer than a cache keeps it",
+            vec![],
+            vec![Asked::ALL],
+            vec![
+                Begin(5),
+                Wait(12_000),
+                Put(11),
+                Wait(36_000),
+                edit(&[], &[from(Anchor::At(2, 1))]),
+                Put(14),
+                Finish(5),
+            ],
+        ),
+        (
+            // moq-net resets group 2 as too old, and names it at the end.
+            "a group that gets too old while the ranges change",
+            vec![Begin(2), Put(4)],
+            vec![
+                from(Anchor::Live(Some(10_850), None)),
+                from(Anchor::Joined(0, 0, Some(0))),
+                Asked::ALL,
+            ],
+            vec![
+                edit(&[1], &[]),
+                edit(
+                    &[0],
+                    &[within(Anchor::Joined(4, 0, None), Anchor::At(3, 0))],
+                ),
+                Wait(12_000),
+                edit(&[2], &[]),
+                edit(
+                    &[],
+                    &[live(0, Some(10_850)), from(Anchor::Joined(0, 0, None))],
+                ),
+                edit(&[5], &[]),
+                edit(&[], &[from(Anchor::At(2, 1))]),
+                Finish(2),
+                Fin,
+                End,
+            ],
+        ),
     ];
     for (name, before, ranges, after) in cases {
         let case = Case {
@@ -1362,6 +1409,13 @@ fn we_answer_as_they_do_with_times() {
             vec![Span(400, 500), End, Fin],
         ),
         (
+            // moq-net asks whether a group starts in there, and has to wake up for the answer.
+            "a time in a gap that nobody declared",
+            vec![Put(0), Put(200)],
+            vec![within(Anchor::Time(150), Anchor::None)],
+            vec![Wait(5000), Put(300)],
+        ),
+        (
             "a live join at the newest group",
             spans(0..5),
             vec![live(0, None)],
@@ -1408,6 +1462,36 @@ fn we_answer_as_they_do_with_times() {
                 Fin,
             ],
         ),
+        (
+            "a range in the time of an open group",
+            vec![Span(0, 100), Begin(140)],
+            vec![Asked::groups(150, 160)],
+            vec![Span(140, 160), Wait(2000), Span(200, 300), End, Fin],
+        ),
+        (
+            "a range that starts in the time of an open group and goes on",
+            vec![Span(0, 100), Begin(140)],
+            vec![Asked::groups(150, 1000)],
+            vec![Span(140, 160), Wait(2000), Span(200, 300), End, Fin],
+        ),
+        (
+            "a range that ends in the time of an open group",
+            vec![Span(0, 100), Begin(140)],
+            vec![Asked::groups(150, 155)],
+            vec![Span(140, 160), Wait(2000), Span(200, 300), End, Fin],
+        ),
+        (
+            "a range from where an open group ends",
+            vec![Span(0, 100), Begin(140)],
+            vec![Asked::groups(160, 1000)],
+            vec![Span(140, 160), Wait(2000), Span(200, 300), End, Fin],
+        ),
+        (
+            "a range in the time of a group that ended before",
+            vec![Span(0, 100), Span(140, 160)],
+            vec![Asked::groups(150, 160), Asked::groups(155, 1000)],
+            vec![Wait(2000), Span(200, 300), End, Fin],
+        ),
     ];
     let mut wrong = Vec::new();
     for (name, before, ranges, after) in cases {
@@ -1420,6 +1504,64 @@ fn we_answer_as_they_do_with_times() {
         wrong.extend(case.differs().map(|it| format!("{name}: {it}")));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A range that starts in the time of a group hears where it starts, and that no group starts before that, as soon as this group ends.
+/// `we_answer_as_they_do` lets one publisher say so later than the other, or not at all, so here both have to say just this.
+#[test]
+fn a_range_in_the_time_of_a_group_is_answered_once_that_ends() {
+    use Step::*;
+    let open = || vec![Span(0, 100), Begin(140)];
+    let ended = || vec![Span(0, 100), Span(140, 160)];
+    // From where on each range has groups, and which keys are skipped, once group 140 ended and nothing came after it.
+    let cases: Vec<(
+        Vec<Step>,
+        Vec<Asked>,
+        Vec<Option<u64>>,
+        std::ops::Range<u64>,
+    )> = vec![
+        (open(), vec![Asked::groups(150, 160)], vec![None], 150..160),
+        (
+            open(),
+            vec![Asked::groups(150, 1000)],
+            vec![Some(160)],
+            150..160,
+        ),
+        (open(), vec![Asked::groups(150, 155)], vec![None], 150..155),
+        (
+            ended(),
+            vec![Asked::groups(150, 160), Asked::groups(155, 1000)],
+            vec![None, Some(160)],
+            150..160,
+        ),
+    ];
+    for (before, ranges, starts, skipped) in cases {
+        let is_open = matches!(before.last(), Some(Begin(_)));
+        let first = if is_open { Span(140, 160) } else { Wait(PAUSE) };
+        let case = Case {
+            is_timed: true,
+            before,
+            ranges,
+            after: vec![first, Wait(2000), Span(200, 300), End, Fin],
+        };
+        let edge = Edge::Largest(140, 0, true);
+        let starts = (0..).zip(starts.into_iter().map(|it| (it, edge)));
+        let starts = BTreeMap::from_iter(starts);
+        for (name, all) in ["theirs", "ours"].into_iter().zip(both(&case)) {
+            let what = |at: usize| format!("{name} after {at}: {case:?}\n{}", show(&all[at]));
+            assert_eq!(all[0].starts.is_empty(), is_open, "{}", what(0));
+            for (at, said) in all.iter().enumerate().take(3).skip(1) {
+                let lost = BTreeMap::from_iter(skipped.clone().map(|key| (key, Why::Skip)));
+                assert_eq!(said.starts, starts, "{}", what(at));
+                assert_eq!(said.lost, lost, "{}", what(at));
+                assert!(said.streams.is_empty(), "{}", what(at));
+            }
+            let last = all.last().unwrap();
+            assert_eq!(last.starts, starts, "{}", what(all.len() - 1));
+            assert_eq!(last.over, Some(Over::Fin), "{}", what(all.len() - 1));
+            assert_eq!((&last.broken, &last.repeats), (&None, &None));
+        }
+    }
 }
 
 struct Dice(u64);
@@ -1443,7 +1585,7 @@ impl Dice {
         self.pick(&[None, Some(0), Some(1350), Some(10_850)])
     }
 
-    /// A join starts at the newest group at the latest, and one with a max age has no end: the two judge differently which newer group makes one old that no range has.
+    /// A join starts at the newest group at the latest, and one with a max age has no end: the two judge differently which newer group makes one old that no range has, https://github.com/moq-dev/moq/issues/13862.
     fn range(&mut self, newest: u64) -> Asked {
         let key = self.below(12);
         let frame = self.pick(&[0, 0, 0, 1, 2]);
@@ -1519,12 +1661,7 @@ impl Dice {
                         });
                     }
                 }
-                6 => {
-                    let time = self.pick(&[500, 2000, 12_000]);
-                    if waits(&steps) + time < MINUTE {
-                        steps.push(Step::Wait(time));
-                    }
-                }
+                6 => steps.push(Step::Wait(self.pick(&[500, 2000, 12_000]))),
                 7 => {
                     let end = key + 1 + self.below(3);
                     if (key..end).all(|it| !known.contains(&it)) {

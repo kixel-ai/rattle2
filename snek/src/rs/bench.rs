@@ -5,7 +5,7 @@
 use crate::measure::{Unit, change, clock, columns, mean_ratio, row, shown};
 use crate::mir::{Kind, Mirs, Releases};
 use crate::repo::{Repo, Tree, output};
-use crate::store::Store;
+use crate::store::{Store, Trust};
 use crate::upstream;
 use anyhow::{Context, Result, ensure};
 use clap::Args;
@@ -229,7 +229,7 @@ impl<'a> Base<'a> {
         let key = Digest::of_parts(parts.map(str::as_bytes));
         // A time is of the host's load too, so it is never kept.
         if !self.by_clock
-            && let Found::Whole(it) = self.store.look(key)
+            && let Found::Whole(it) = self.store.look(key, Trust::Bytes)
             && let Some(digest) = it.get(COSTS)
         {
             return Ok(serde_json::from_slice(&fs::read(

@@ -4,6 +4,7 @@
 
 #include <pthread.h>
 #include <sched.h>
+#include <signal.h>
 #include <stdalign.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -11,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 enum { OK, MOVED, EXCLUSIVE, BORROWED, OUTLIVED = 6 };
 
@@ -273,6 +276,51 @@ static void keeps(void) {
 	is_over(&lent, OUTLIVED);
 }
 
+// What C frees during a hold goes when the last one ends. LeakSanitizer sees that it does.
+static void parks(void) {
+	Journal *journal = journal_of("\7\10");
+	uint32_t status = OK;
+	BytesRef lent, rest;
+	Hold hold, other;
+	hold_empty(&hold), hold_empty(&other);
+	SAYS(journal_as_ref(journal, &lent), OK);
+	SAYS(bytes_ref_hold(&lent, &hold), OK);
+	SAYS(bytes_ref_hold(&lent, &other), OK);
+	SAYS(journal_free(journal), BORROWED);
+	is_over(&lent, OUTLIVED);
+	hold_release(&hold);
+	hold_release(&other);
+
+	// A reader is one more owner. The last use goes on after both are freed.
+	journal = journal_of("\7\10");
+	Reader *reader = journal_reader(journal, &status);
+	SAYS(journal_as_ref(journal, &lent), OK);
+	SAYS(bytes_ref_hold(&lent, &hold), OK);
+	SAYS(journal_free(journal), OK);
+	SAYS(reader_free(reader), BORROWED);
+	hold_release(&hold);
+
+	// What the hold ends is the reader, whose end frees the journal.
+	journal = journal_of("\7\10");
+	reader = journal_reader(journal, &status);
+	SAYS(reader_rest(reader, &rest), OK);
+	SAYS(bytes_ref_hold(&rest, &hold), OK);
+	SAYS(journal_free(journal), OK);
+	SAYS(reader_free(reader), BORROWED);
+	hold_release(&hold);
+	is_over(&rest, OUTLIVED);
+
+	// One that isn't Sync, and a hold that has a loan alone.
+	uint64_t sum = NONE;
+	Tally *counts = tally_new();
+	BytesMut loan;
+	SAYS(tally_add(counts, 5, &sum), OK);
+	SAYS(tally_as_mut(counts, &loan), OK);
+	SAYS(bytes_mut_enter(&loan, &hold), OK);
+	SAYS(tally_free(counts), BORROWED);
+	hold_release(&hold);
+}
+
 static void borrows(void) {
 	Journal *journal = journal_of("\7\10");
 	BytesRef lent, copy, rest;
@@ -514,6 +562,27 @@ static void threads(void) {
 	for (int n = 0; n < THREADS; n++) CHECK(pthread_join(all[n], NULL) == 0);
 }
 
+// No borrow has elements at null without a lender. Ours would take one as none, and say that it was moved.
+static void bytes_missing(void) {
+	uint32_t why = 0;
+	(void)bytes_total((Lent){NULL, 4, NULL, 0}, &why);
+}
+static void journal_missing(void) {
+	uint32_t why = 0;
+	(void)journal_bytes((JournalRef){NULL, 4, NULL, 0}, &why);
+}
+static void aborts(void (*call)(void)) {
+	const pid_t child = fork();
+	CHECK(child >= 0);
+	if (child == 0) {
+		call();
+		_Exit(0);
+	}
+	int status;
+	CHECK(waitpid(child, &status, 0) == child);
+	CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+}
+
 // A borrow is a struct of C's own.
 static void passes(void) {
 	uint32_t why = 0;
@@ -531,6 +600,12 @@ static void passes(void) {
 	CHECK(bytes_total((Lent){NULL, 0, NULL, 0}, &why) == 0 && why == MOVED);
 	(void)journal_bytes((JournalRef){NULL, 0, NULL, 0}, &why);
 	CHECK(why == MOVED);
+	aborts(bytes_missing), aborts(journal_missing);
+	// None from here is none again, whatever the stack had where its length goes.
+	const Lent none = journal_bytes((JournalRef){NULL, 0, NULL, 0}, &why);
+	CHECK(!none.ptr && none.len == 0 && !none.node && none.epoch == 0);
+	why = 0;
+	CHECK(bytes_total(none, &why) == 0 && why == MOVED);
 
 	why = 0;
 	Room room = journal_room(journal, &why);
@@ -563,6 +638,7 @@ int main(void) {
 	at = "moves", moves();
 	at = "closes", closes();
 	at = "keeps", keeps();
+	at = "parks", parks();
 	at = "borrows", borrows();
 	at = "loans", loans();
 	at = "views", views();

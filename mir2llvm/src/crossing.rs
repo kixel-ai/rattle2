@@ -6,6 +6,7 @@
 use crate::abi::{self, Convention, Part, Value, Way};
 use crate::code::{Code, Kind, POINTER, Scalar, U64};
 use crate::emit::Emitter;
+use crate::entering::{aborts_if, clears_none, is_borrow_missing, is_missing};
 use crate::form::{Form, Valid};
 use crate::value::{self, at};
 use rattle_ir::binding::{CALLED, numbers};
@@ -272,6 +273,16 @@ impl<'t> Emitter<'t> {
         Ok(Some(if is_maybe { Lent::Maybe } else { Lent::Pointer }))
     }
 
+    /// Whether C has this value as its struct of a borrow, also as the only field of a `repr(transparent)` one.
+    fn is_borrow(&mut self, ty: Id) -> Result<bool> {
+        let is_listed = |it: &Self, ty| matches!(it.types.get(ty), Type::Named(path, _) if it.is_borrow_path(path));
+        if is_listed(self, ty) {
+            return Ok(true);
+        }
+        let within = self.within(ty)?;
+        Ok(is_listed(self, within))
+    }
+
     fn is_borrow_path(&self, path: &str) -> bool {
         self.unit.exports.exposure(path) == Exposure::Borrow
     }
@@ -438,8 +449,12 @@ impl<'t> Emitter<'t> {
 
     /// Refuses a type that C may lay out in another way, or has none of. Rattle allows these for its own `extern "C"`.
     fn check_c(&mut self, ty: Id, is_inside: bool) -> Result<()> {
-        if let Some(element) = self.slice_of(ty) {
-            return self.check_c(element, true);
+        // A parameter that is a slice never gets here. In a struct, `repr(transparent)` or not, nothing would look for null.
+        if self.slice_of(ty).is_some() {
+            return Err(self.no_type(
+                ty,
+                "a slice is a parameter there, as an address and a length, and no field or element",
+            ));
         }
         match self.types.get(ty).clone() {
             Type::Bool
@@ -588,6 +603,10 @@ impl<'t> Emitter<'t> {
                     (NON_NULL, _) => return Ok(()),
                     (MAYBE_UNINIT | SLOT, [it]) => it,
                     (SLICE | MUT_SLICE, [it]) => {
+                        // Nothing looks for null in memory of C's.
+                        if !std::ptr::eq(ty, written) {
+                            return Err("a slice is a parameter there, as an address and a length, and nothing leads to one".into());
+                        }
                         is_indexed = true;
                         it
                     }
@@ -776,7 +795,7 @@ impl<'t> Emitter<'t> {
         let signature = self.signature(&parameters, result)?;
         let name = self.function(id);
         let form = self.form(result)?;
-        let mut code = Code::new(self.options);
+        let mut code = self.code(symbol, symbol, None);
         let (mut own, mut arguments) = (Vec::new(), Vec::new());
         let returned = match &boundary.convention.result {
             Way::Address(attributes) => {
@@ -794,7 +813,10 @@ impl<'t> Emitter<'t> {
         let mut ways = boundary.convention.parameters.iter();
         // Where C's values with an enum are.
         let mut entering: Vec<(Id, String)> = Vec::new();
+        // Whether C gave a length for elements at null, for each slice and borrow.
+        let mut missing: Vec<String> = Vec::new();
         for it in &boundary.parameters {
+            let is_borrow = self.is_borrow(it.ty)?;
             let form = self.form(it.ty)?;
             let first = arguments.len();
             let mut taken = Vec::new();
@@ -805,17 +827,21 @@ impl<'t> Emitter<'t> {
                     own.push(format!("{ty} {name}"));
                     registers.push(name);
                 }
+                if is_borrow || it.lent == Some(Lent::Borrow) {
+                    // Every target passes its 32 bytes by their address.
+                    missing.push(is_borrow_missing(&mut code, &registers[0]));
+                }
                 if it.slice.is_some() {
                     taken.extend(registers);
                 } else if it.lent == Some(Lent::Pointer) {
-                    let room = code.value(format_args!("alloca ptr, align 8"));
+                    let room = code.alloca("ptr", 8);
                     code.line(format_args!(
                         "store ptr {}, ptr {room}, align 8",
                         registers[0]
                     ));
                     arguments.push(format!("ptr {room}"));
                 } else if it.lent == Some(Lent::Maybe) {
-                    let room = code.value(format_args!("alloca ptr, align 8"));
+                    let room = code.alloca("ptr", 8);
                     let own = &registers[0];
                     code.line(format_args!("store ptr {own}, ptr {room}, align 8"));
                     let is_none = code.value(format_args!("icmp eq ptr {own}, null"));
@@ -830,6 +856,7 @@ impl<'t> Emitter<'t> {
             }
             if let (Some(align), [address, len]) = (it.slice, &taken[..]) {
                 // C may give null for a slice without elements, and Rattle has no such slice.
+                missing.push(is_missing(&mut code, address, len));
                 let is_null = code.value(format_args!("icmp eq ptr {address}, null"));
                 let address = code.value(format_args!(
                     "select i1 {is_null}, ptr inttoptr (i64 {align} to ptr), ptr {address}"
@@ -848,6 +875,10 @@ impl<'t> Emitter<'t> {
                     None => {}
                 }
             }
+        }
+        // Only now, as LLVM wants each `alloca` in the first block.
+        for it in missing {
+            aborts_if(&mut code, &it);
         }
         for (ty, at) in entering {
             self.check_variants(&mut code, ty, &at)?;
@@ -871,6 +902,9 @@ impl<'t> Emitter<'t> {
                 if !signature.is_result_in_memory {
                     value::put(&mut code, &form, &registers, &returned);
                 }
+                if self.is_borrow(result)? {
+                    clears_none(&mut code, &returned);
+                }
                 code.line(format_args!("ret void"));
             }
             Way::Parts(parts) => {
@@ -889,13 +923,12 @@ impl<'t> Emitter<'t> {
                 value::returns(&mut code, &typed);
             }
         }
-        let text = format!(
-            "\n; {path}\ndefine {} @{symbol}({}) #0 {{\nentry:\n{}}}\n",
+        let head = format!(
+            "\n; {path}\ndefine {} @{symbol}({}) #0",
             result_text(way),
-            own.join(", "),
-            code.text
+            own.join(", ")
         );
-        Ok(self.defined(None, symbol, symbol, text))
+        Ok(self.defined(&head, code))
     }
 
     // ---- We call C
@@ -903,11 +936,12 @@ impl<'t> Emitter<'t> {
     /// The body of a function that a crate only declares: it calls C's, in the place of the program's model.
     pub fn import_text(
         &mut self,
+        mut code: Code<'t>,
         path: &str,
         symbol: &str,
         parameters: &[Id],
         result: Id,
-    ) -> Result<String> {
+    ) -> Result<Code<'t>> {
         let source = self.unit.exports.import(path);
         let source = source.ok_or("its interface lacks it")?;
         // C's function is one of its arguments, and doesn't get itself.
@@ -932,7 +966,6 @@ impl<'t> Emitter<'t> {
         }
         let signature = self.signature(parameters, result)?;
         let form = self.form(result)?;
-        let mut code = Code::new(self.options);
         let (mut declared, mut given) = (Vec::new(), Vec::new());
         let returned = match (&boundary.convention.result, signature.is_result_in_memory) {
             (_, true) => "%a0".to_string(),
@@ -1020,7 +1053,7 @@ impl<'t> Emitter<'t> {
                 declared.join(", ")
             ));
         }
-        Ok(code.text)
+        Ok(code)
     }
 
     fn check_written(&mut self, code: &mut Code, written: Vec<(Id, String)>) -> Result<()> {
@@ -1180,11 +1213,8 @@ fn end(parts: &[Part]) -> u64 {
 
 /// New memory for a value, with at least this size and alignment.
 fn room(code: &mut Code, layout: &Layout, bytes: u64, align: u64) -> String {
-    code.value(format_args!(
-        "alloca [{} x i8], align {}",
-        layout.size.max(bytes),
-        layout.align.max(align)
-    ))
+    let size = layout.size.max(bytes);
+    code.alloca(&format!("[{size} x i8]"), layout.align.max(align))
 }
 
 /// Where a value is that ours has in these registers, or at the address in the only one.

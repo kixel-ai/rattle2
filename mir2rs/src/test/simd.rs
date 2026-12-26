@@ -273,6 +273,55 @@ fn casts() {
     });
 }
 
+fn pack<S: Set, const N: usize>(set: S) {
+    const ENDS: [i16; 11] = [i16::MIN, -256, -1, 0, 1, 127, 128, 254, 255, 256, i16::MAX];
+    let mut random = Random(41);
+    for start in 0..ENDS.len() {
+        let ends = core::array::from_fn(|i| ENDS[(start + i) % ENDS.len()]);
+        let any = i16::vector::<N>(&mut random);
+        for a in [ends, any, any.map(|it| it >> 6)] {
+            let expected = a.map(|it| u8::try_from(it.max(0)).unwrap_or(u8::MAX));
+            assert_eq!(simd::pack_u8(set, a), expected, "{a:?}");
+        }
+    }
+}
+
+/// The nearest byte of each, in the order of the lanes, also where a pack has two halves.
+#[test]
+fn packs_of_bytes() {
+    each_set!(|set| {
+        each_length!(pack(set));
+        pack::<_, 4>(set);
+        pack::<_, 16>(set);
+        pack::<_, 64>(set);
+    });
+}
+
+fn average<S: Set, const N: usize>(set: S) {
+    // Each pair of bytes.
+    for first in (0..=u8::MAX).step_by(if cfg!(miri) { 51 } else { 1 }) {
+        for start in (0..256).step_by(N) {
+            let (a, b) = ([first; N], core::array::from_fn(|i| (start + i) as u8));
+            let expected = b.map(|b| (first as u32 + b as u32).div_ceil(2) as u8);
+            assert_eq!(simd::avg_u8(set, a, b), expected, "{a:?} {b:?}");
+            assert_eq!(simd::avg_u8(set, b, a), expected, "{b:?} {a:?}");
+            if cfg!(miri) {
+                break;
+            }
+        }
+    }
+}
+
+#[test]
+fn averages_of_bytes() {
+    each_set!(|set| {
+        each_length!(average(set));
+        average::<_, 4>(set);
+        average::<_, 16>(set);
+        average::<_, 64>(set);
+    });
+}
+
 /// So the tests of those are of `isize` and `usize` too.
 #[test]
 fn a_size_is_the_integer_of_its_width() {

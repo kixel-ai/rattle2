@@ -62,7 +62,7 @@ impl Writer<'_> {
                     "it.into_inner()"
                 };
                 let it = format!(
-                    "{{ let {object} {{ handle }} = it; match call::free(handle) {{ None => missing(), Some(it) => {inner} }} }}"
+                    "{{ let {object} {{ handle }} = it; match call::into_value(handle) {{ None => missing(), Some(it) => {inner} }} }}"
                 );
                 match some == ty {
                     true => format!("match {value} {{ None => missing(), Some(it) => {it} }}"),

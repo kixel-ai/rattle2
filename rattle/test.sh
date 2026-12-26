@@ -4,6 +4,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+here=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cargo build -q -p snek
@@ -112,7 +113,7 @@ sandboxes() {
 }
 sandboxes "without a root" 1
 sandboxes "with a root" 1
-ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/rattle2/roots/flake-*[0-9a-f]
+ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/rattle2/roots/rattle-root-*[0-9a-f]
 sandboxes "whose root is gone" 2
 echo '# A comment.' >>flake.nix
 sandboxes "of another flake" 3
@@ -399,6 +400,9 @@ for object in "${objects[@]}"; do
 done
 rm "$mir"
 none_proven
+if "$snek" cache verify >"$work/log" 2>&1; then fail "a damaged cache was verified"; fi
+says 'damaged objects/'
+says 'damaged unpacked/'
 prove || fail "after its cache was damaged"
 says ', 0 reused'
 cmp <("$snek" status rattle/test_program --target mir) <(echo "rattle/test_program mir: proven (Rattle's MIR, $(sha256sum "$mir" | head -c 12))") ||
@@ -423,6 +427,8 @@ none_proven
 prove || fail "after its cache was deleted"
 says ', 0 reused'
 cmp "$mir" "$work/before" || fail "it has other bytes after its cache was deleted"
+"$snek" cache verify >"$work/log" 2>&1 || fail "a whole cache wasn't verified"
+silent 'damaged'
 # A run that adds to the cache deletes what is over its limit, and nothing that it uses itself.
 sed -i '1i // One more comment.' "$double"
 SNEK_CACHE_GB=0 prove || fail "a run with no room for what it doesn't use"
@@ -457,6 +463,22 @@ sed -i 's/^    1$/    2/' "$double"
 if above; then fail "a test ran with an old body of a crate below"; fi
 says '0 passed, 1 failed'
 
+# A crate that is given beside a program on it keeps its own dependencies, in any order.
+mkdir -p rattle/test_top/{src,proofs}
+echo 'deps = ["test_above"]' >rattle/test_top/snek.toml
+cp rattle/test_double/proofs/Lib.antt rattle/test_top/proofs
+printf 'pub fn four() -> u64 {\n    test_double::double(2)\n}\n' >>rattle/test_above/src/lib.rt
+printf 'fn main() -> u8 {\n    let _ = test_above::four();\n    0\n}\n' >rattle/test_top/src/main.rt
+for crates in 'rattle/test_above rattle/test_top' 'rattle/test_top rattle/test_above'; do
+	for command in check prove; do
+		# shellcheck disable=SC2086 # They are words.
+		"$snek" "$command" $crates >"$work/log" 2>&1 || fail "$command $crates"
+		says 'rattle/test_above: '
+		says 'rattle/test_top: '
+	done
+done
+rm -r rattle/test_top
+
 # A crate that is a program and also a library of another one has one record, of the program.
 printf 'fn main() -> u8 {\n    0\n}\n' >rattle/test_double/src/main.rt
 "$snek" prove >"$work/log" 2>&1 || fail "two programs, one of which uses the other as a library"
@@ -472,5 +494,63 @@ for words in 'prove no_such' 'prove test_program ./rattle' 'status --target wasm
 	# shellcheck disable=SC2086 # They are words.
 	if "$snek" $words >"$work/log" 2>&1; then fail "snek $words passed"; fi
 done
+
+# The C functions of a crate are proven too, whichever of the runtime's types they use: Rattle asks for a proof of those, and refuses
+# one of any other.
+cp -r "$here"/rattle/{ffi_free,ffi_parked,ffi_runtime,history} rattle/
+goals() { sed -n 's/^pub ffi_runtime-\(.*\)-is_parametric .*/\1/p' "rattle/$1_c/proofs/Invariants.antt" 2>/dev/null | paste -sd' '; }
+exported() {
+	mkdir -p "rattle/$1"/{src,proofs}
+	cp rattle/test_double/proofs/Lib.antt "rattle/$1/proofs"
+	printf '[rs]\nexports = [%s]\n' "$2" >"rattle/$1/snek.toml"
+	{ printf '#![total]\n' && cat; } >"rattle/$1/src/lib.rt"
+	{ cat "rattle/$1/src/lib.rt" && printf '\nfn main() {}\n'; } >"rattle/$1/src/main.rt"
+}
+exported ffi_plain '"ffi_plain::double"' <<'RATTLE'
+pub fn double(x: u32) -> u64 { x as u64 * 2 }
+RATTLE
+exported ffi_handle '"ffi_handle::impl-Counter::new", "ffi_handle::impl-Counter::set"' <<'RATTLE'
+#[derive(Drop)]
+pub struct Counter { count: u32 }
+impl Counter {
+    pub fn new(count: u32) -> Counter { Counter { count } }
+    pub fn set(&mut self, count: u32) { self.count = count; }
+}
+RATTLE
+exported ffi_part '"ffi_part::impl-Pair::new", "ffi_part::impl-Pair::first"' <<'RATTLE'
+#[derive(Drop)]
+pub struct Counter { count: u32 }
+#[derive(Drop)]
+pub struct Pair { one: Counter }
+impl Pair {
+    pub fn new(count: u32) -> Pair { Pair { one: Counter { count } } }
+    pub fn first(&mut self) -> &Counter { &self.one }
+}
+RATTLE
+exported ffi_text '"ffi_text::size"' <<'RATTLE'
+pub fn size(text: &str) -> usize { text.len() }
+RATTLE
+exported ffi_bytes '"ffi_bytes::size"' <<'RATTLE'
+pub fn size(bytes: &[u8]) -> usize { bytes.len() }
+RATTLE
+crates=(ffi_plain ffi_handle ffi_part ffi_text ffi_bytes)
+"$snek" prove --write "${crates[@]}" >"$work/log" 2>&1 || fail "the crates to write C functions for"
+for crate in "${crates[@]}"; do
+	"$snek" ffi "$crate" --lang c >"$work/log" 2>&1 || fail "the C functions of $crate"
+done
+# What an earlier run wrote for more functions goes, unless it is someone's own.
+stale=rattle/ffi_plain_c/proofs/Invariants.antt
+echo '-- By hand.' >"$stale"
+if "$snek" ffi ffi_plain --lang c >"$work/log" 2>&1; then fail "a proof by hand was taken for ours"; fi
+[ -e "$stale" ] || fail "a proof by hand was deleted"
+cp rattle/ffi_bytes_c/proofs/Invariants.antt "$stale"
+"$snek" ffi ffi_plain --lang c >"$work/log" 2>&1 || fail "the C functions of ffi_plain again"
+[ ! -e rattle/ffi_plain_c/proofs/Invariants.antt ] || fail "a proof about the runtime's types for plain values"
+[ ! -e rattle/ffi_handle_c/proofs/Invariants.antt ] || fail "a proof about the runtime's types for a handle alone"
+[ "$(goals ffi_part)" = cross-Packed ] || fail "ffi_part has the proofs of $(goals ffi_part)"
+[ "$(goals ffi_text)" = 'cross-Single object-Shared' ] || fail "ffi_text has the proofs of $(goals ffi_text)"
+[ "$(goals ffi_bytes)" = 'cross-Packed cross-Single object-Shared' ] || fail "ffi_bytes has the proofs of $(goals ffi_bytes)"
+"$snek" prove "${crates[@]/%/_c}" >"$work/log" 2>&1 || fail "the C functions"
+for crate in "${crates[@]}"; do says "rattle/${crate}_c: proven"; done
 
 echo "snek passes"

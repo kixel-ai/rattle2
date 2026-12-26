@@ -1,0 +1,194 @@
+//! What happens on each path alike, and what the connection asks before and after it sends.
+
+use kongest::Controller;
+use kio::clock::Instant;
+use kuic_core::Core;
+use kuic_fields::PathId;
+use kuic_frame::AckFrequency;
+use kuic_keys::OpenKey;
+use kuic_numbers::Random;
+use kuic_packet::{HeaderKey, PacketKey};
+use kuic_resend::Retransmits;
+use kuic_route::moves::Controllers;
+use kuic_timing::AckFrequencyState;
+use std::time::Duration;
+
+use crate::many::{Env, Many, all, has};
+
+ghost { use Rattle.kuic_core.specs as core_specs };
+ghost { from Rattle.kuic_life.specs use Waits };
+
+impl Many {
+    /// The handshake is confirmed, so the paths may send which are open already.
+    pub fn on_confirmed<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        // Path 0 answers again, as its backoff ended, and others may have the data from now on.
+        self.on_path_up(core, env);
+        let at = core.route().id;
+        let mut is_several = false;
+        'paths: for path in all(core) {
+            if path.0 != 0 && self.go(core, path) {
+                core.start_path(env.now, env.shared.frequency);
+                is_several = true;
+            }
+        }
+        self.go(core, at);
+        if is_several {
+            env.wake();
+        }
+    }
+
+    /// Tells the paths in what phase of the keys a packet with this number came on the one in use. `was` is the phase of now before it.
+    pub fn on_phase<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>, number: u64, phase: bool, was: bool)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+        ensures life { core.new.life ≡ core.old.life }
+    {
+        if core.phase() != was {
+            // The packet started the phase, which the keys know already.
+            self.forget_phases(core);
+        } else {
+            core.note_phase(number, phase == was);
+        }
+    }
+
+    /// The keys changed, of whose phase no path has a packet yet.
+    pub fn forget_phases<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+        ensures life { core.new.life ≡ core.old.life }
+    {
+        let at = core.route().id;
+        'paths: for path in all(core) {
+            self.go(core, path);
+            if let Some(more) = core.more_mut() {
+                more.phase_start = None;
+            }
+        }
+        self.go(core, at);
+    }
+
+    /// The peer asks for ACKs less or more often, on whichever path.
+    pub fn on_ack_frequency<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>, frame: &AckFrequency, max_ack_delay: Duration)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let at = core.route().id;
+        'paths: for path in all(core) {
+            self.go(core, path);
+            core.on_ack_frequency(frame, max_ack_delay);
+        }
+        self.go(core, at);
+    }
+
+    /// Hands the address of each path to a new controller.
+    pub fn set_congestion<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R: Random, F: Controllers<C>>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let at = core.route().id;
+        'paths: for path in all(core) {
+            self.go(core, path);
+            core.set_congestion(env.now, env.shared.frequency, env.around.random, env.around.controllers);
+        }
+        self.go(core, at);
+    }
+
+    /// Counts until now what held back each path.
+    pub fn observe<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>, now: Instant)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+        ensures life { core.new.life ≡ core.old.life }
+    {
+        let at = core.route().id;
+        'paths: for path in all(core) {
+            self.go(core, path);
+            core.observe_congestion(now);
+        }
+        self.go(core, at);
+    }
+
+    /// Sets when to ask the peer on each path whether it's there.
+    pub fn arm_keep_alive<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>, frequency: &AckFrequencyState)
+        ensures lasts { core_specs.Continues core.old core.new }
+    {
+        let at = core.route().id;
+        'paths: for path in all(core) {
+            self.go(core, path);
+            core.arm_keep_alive(frequency);
+        }
+        self.go(core, at);
+    }
+
+    /// The paths, and the numbers that have IDs before anyone opened them, the lowest first.
+    fn numbers<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&self, core: &Core<C, H, S, O>) -> Vec<PathId> {
+        let mut numbers = all(core);
+        'spare: for it in &self.spare {
+            numbers.push(it.path());
+        }
+        numbers.sort_unstable_by_key(|it| it.0);
+        numbers
+    }
+
+    /// Our oldest IDs are to be replaced, on some path.
+    pub fn on_ids_expired<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let at = core.route().id;
+        self.collect(core);
+        'paths: for path in self.numbers(core) {
+            if self.go(core, path) {
+                if !core.route().is_abandoned() {
+                    core.ids_mut().on_ids_expired(env.now, env.timers);
+                }
+                self.collect(core);
+            } else if let Some(i) = self.spare_at(path) {
+                self.spare[i].on_ids_expired(env.now, env.timers);
+                let events = self.spare[i].take_events();
+                self.take(events);
+            }
+        }
+        self.go(core, at);
+        self.arm_ids(core, env.timers);
+    }
+
+    // ---- Sending
+
+    /// Drops the frames for IDs of ours that the peer retired by now.
+    pub fn forget_retired<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&self, core: &Core<C, H, S, O>, pending: &mut Retransmits) {
+        if pending.new_cids.is_empty() {
+            return;
+        }
+        pending.new_cids.retain(|it| match core.path(it.path) {
+            Some(route) => route.ids.ours().is_active(it.sequence),
+            None => match self.spare_at(it.path) {
+                Some(at) => self.spare[at].ours().is_active(it.sequence),
+                None => false,
+            },
+        });
+    }
+
+    /// Some path sent, after the frequency that the last ACK_FREQUENCY asks for was `before`.
+    pub fn on_sent<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>, frequency: &AckFrequencyState, before: Option<u64>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let at = core.route().id;
+        'told: for path in std::mem::replace(&mut self.told, Vec::new()) {
+            if self.go(core, path) {
+                core.on_acks_told();
+            }
+        }
+        if frequency.sequence() != before {
+            'paths: for path in all(core) {
+                if path.0 != at.0 && self.go(core, path) {
+                    core.follow_frequency(frequency);
+                }
+            }
+        }
+        self.go(core, at);
+    }
+}

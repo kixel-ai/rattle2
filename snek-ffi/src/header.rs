@@ -157,8 +157,9 @@ void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t 
 
 /* A `T *` is a handle: the caller owns it, and frees it once with T_free, whatever became of its value. A function that takes a
  * `T *` where Rattle takes a `T` moves the value out, and leaves the handle empty. Every later use of it fails with
- * SNEK_STATUS_MOVED. Any thread may use a handle, but none while another frees it. End each {library}_hold of a value before you free
- * its handle: one that is still held then is never freed.
+ * SNEK_STATUS_MOVED. Any thread may use a handle, but none while another frees it. A value that a
+ * {library}_hold or a call still uses when you free its handle stays until the last use ends. T_free then allocates one small
+ * block, and drops nothing: the thread that ends the last use does, or either one if both happen at once.
  *
  * A `T_ref` is a borrow, `&T`: a value with nothing to free, of which a copy is the same borrow. T_as_ref makes one of a handle,
  * and functions lend them. Each use checks it, and fails with SNEK_STATUS_OUTLIVED once what lent it was changed, moved out or
@@ -345,13 +346,13 @@ void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t 
             Own::View => (
                 format!(
                     "A borrow of the caller's own, which nothing checks: it has to stay as it is for as long as anything borrows from it. Copies \
-                     and allocates nothing. {name}_clone makes a handle of its own."
+                     and allocates nothing. {name}_clone makes a handle of its own. A null ptr is an empty one if len is 0, and else a null one."
                 ),
-                Some(format!("{{ ptr ? ptr : (const {item} *)(const void *)\"\", len, NULL, 0 }}")),
+                Some(view(&format!("const {item}"), &item)),
             ),
             Own::ViewMut => (
                 format!("As {name}_view, for a function to change. Nothing else may use the bytes meanwhile."),
-                Some(format!("{{ ptr ? ptr : ({item} *)(void *)\"\", len, NULL, 0 }}")),
+                Some(view(&item, &item)),
             ),
             Own::ViewText => (
                 format!(
@@ -410,6 +411,14 @@ void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t 
             matches!(sig.ret, Ty::Handle { .. }) || sig.ret == Ty::Bool && function.err.is_some();
         self.line(prototype(&sig, is_kept.then_some(&*abi.prefix), abi) + "\n");
     }
+}
+
+/// The borrow of C's own `ptr` and `len`, to which `pointee` is what `ptr` points at. An empty one gets an address that isn't null and is
+/// aligned, as Rattle's slices need. Any other null stays null, so that a call that needs it aborts.
+fn view(pointee: &str, item: &str) -> String {
+    format!(
+        "{{ ptr ? ptr : (len == 0 ? ({pointee} *)(uintptr_t)SNEK_ALIGNOF({item}) : NULL), len, NULL, 0 }}"
+    )
 }
 
 /// The declaration of a function, whose result a caller must use if it gives the library's name.

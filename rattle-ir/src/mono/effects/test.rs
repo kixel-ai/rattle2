@@ -77,9 +77,8 @@ fn a_loop() {
 /// Every function of a cycle does what any of them does, and so does whoever calls one. What a cycle calls isn't in it.
 #[test]
 fn calls_that_come_back() {
-    let recurses = LOOPS | EffectFlags::RECURSES;
     let itself = "fn c::f(_0: u32) -> u32 { let _1: u32 _1 = call c::f(_0) return _1 }";
-    assert_eq!(effects_at("c::f", itself), recurses);
+    assert_eq!(effects_at("c::f", itself), LOOPS);
 
     let calls = |path: &str, first: &str, second: &str| {
         other(
@@ -96,16 +95,48 @@ fn calls_that_come_back() {
     ];
     let quiet = mir.join("\n");
     for path in ["c::f", "c::a", "c::b"] {
-        assert_eq!(effects_at(path, &quiet), recurses, "{path}");
+        assert_eq!(effects_at(path, &quiet), LOOPS, "{path}");
     }
     assert_eq!(effects_at("c::wakes", &quiet), NONE);
     let waits = "fn c::wakes(_0: u32) -> u32 { let _1: non_null let _2: u32 _2 = intrinsic wake(_1) return _0 }";
     let mir = [&mir[0], &mir[1], &mir[2], waits, &mir[4]].join("\n");
     for path in ["c::f", "c::a", "c::b"] {
-        assert_eq!(effects_at(path, &mir), recurses | BLOCKS, "{path}");
+        assert_eq!(effects_at(path, &mir), LOOPS | BLOCKS, "{path}");
     }
     assert_eq!(effects_at("c::wakes", &mir), BLOCKS);
     assert_eq!(effects_at("c::leaf", &mir), NONE);
+}
+
+/// A cycle runs foreign code if any function of it does, by each way out of the program, and only then.
+#[test]
+fn a_cycle_that_calls_back() {
+    let named = r#"impl "c::other" { trait c::Named term t0 = u32 part t0 method c::leaf }"#;
+    let leaf = other("c::leaf", "_1 = _0");
+    for (terms, step, calls_back) in [
+        ("", "_1 = call c::leaf(_0)", false),
+        ("", "_1 = call indirect _2(_0)", true),
+        ("", "_1 = call clock::now(_0)", true),
+        (
+            r#"term t0 = impl "c::other""#,
+            "_3 = table_pointer t0 _1 = call method table(_3).c::Named.0(_0)",
+            true,
+        ),
+    ] {
+        let g = format!(
+            "fn c::g(_0: u32) -> u32 {{ {terms} let _1: u32 let _2: non_null let _3: raw_pointer
+             {step} _1 = call c::f(_0) return _1 }}"
+        );
+        for back in ["c::g", "c::f"] {
+            let f = other("c::f", &format!("_1 = call {back}(_0) _1 = call c::g(_0)"));
+            let mir = [f.as_str(), &g, &leaf, named].join("\n");
+            for path in ["c::f", "c::g"] {
+                let own = effects_at(path, &mir);
+                assert!(own.contains(LOOPS) && !own.is_leaf(), "{path} {step}");
+                let found = own.contains(EffectFlags::MAY_CALLBACK);
+                assert_eq!(found, calls_back, "{path} {step}: {own:?}");
+            }
+        }
+    }
 }
 
 /// The stack of the walk is its own, however long a chain of calls is.

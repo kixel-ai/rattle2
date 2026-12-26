@@ -17,7 +17,7 @@ pub unsafe fn rattle2_moq_auth_Grant_free(c_self: Option<rattle2_moq_auth_Grant>
 {
     let Some(c_self) = c_self else { return };
     let rattle2_moq_auth_Grant { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn rattle2_moq_auth_Grant_validate(c_self: Option<&rattle2_moq_auth_Grant>, c_wall: u64, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool

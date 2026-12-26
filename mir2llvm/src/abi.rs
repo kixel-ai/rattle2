@@ -139,7 +139,17 @@ fn scalar(target: Target, value: &Value) -> Result<Part, String> {
     let [(0, scalar)] = value.scalars[..] else {
         return Err("a scalar has other parts".into());
     };
-    let (is_bool, is_small, is_signed) = match scalar.kind {
+    Ok(Part {
+        offset: 0,
+        ty: scalar.text(),
+        bytes: scalar.bytes(),
+        attribute: extension(target, scalar.kind),
+    })
+}
+
+/// How whoever passes or returns a scalar has to fill up its register, or nothing where the other side can't rely on that.
+pub fn extension(target: Target, kind: Kind) -> &'static str {
+    let (is_bool, is_small, is_signed) = match kind {
         Kind::Bool => (true, true, false),
         Kind::Int { bits, is_signed } => (false, bits < 32, is_signed),
         Kind::Float(_) | Kind::Pointer => (false, false, false),
@@ -149,16 +159,11 @@ fn scalar(target: Target, value: &Value) -> Result<Part, String> {
         Target::WindowsX64 => is_bool,
         _ => is_small,
     };
-    Ok(Part {
-        offset: 0,
-        ty: scalar.text(),
-        bytes: scalar.bytes(),
-        attribute: match (extends, is_signed) {
-            (false, _) => "",
-            (true, false) => "zeroext",
-            (true, true) => "signext",
-        },
-    })
+    match (extends, is_signed) {
+        (false, _) => "",
+        (true, false) => "zeroext",
+        (true, true) => "signext",
+    }
 }
 
 /// This many bytes there as a number.

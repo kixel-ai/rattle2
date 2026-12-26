@@ -1,6 +1,7 @@
 //! What Rust gives, by `mir2rs`, for random inputs of functions in MIR of our own. `mir2wasmgc`'s tests have it too.
 
-use super::{succeeds, write};
+use super::engines::succeeds;
+use super::write;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -359,7 +360,7 @@ impl Value for f64 {
 
 /// Functions of loads, stores and control flow, and Rust that calls each and prints a line of what went in and came out.
 pub const MEMORY: &str = include_str!("memory.mir");
-pub const IN_MEMORY: [&str; 12] = [
+pub const IN_MEMORY: [&str; 13] = [
     "moved",
     "copied",
     "swept",
@@ -372,6 +373,7 @@ pub const IN_MEMORY: [&str; 12] = [
     "placed",
     "rows",
     "alike",
+    "wrapped",
 ];
 pub const CALLS_OF_MEMORY: &str = r#"
         for _ in 0..COUNT * 4 {
@@ -381,6 +383,7 @@ pub const CALLS_OF_MEMORY: &str = r#"
             println!("left {} {}", a.shown(), mir::left(a).shown());
             println!("alike {} {}", a.shown(), mir::alike(a).shown());
             let tag = random.next() as u32 % 3;
+            println!("wrapped {} {}", tag.shown(), mir::wrapped(tag).shown());
             println!("chosen {} {} {}", tag.shown(), b.shown(), mir::chosen(tag, b).shown());
             let count = random.next() as usize % 16;
             let [to, from] = [0; 2].map(|_| random.next() as usize % (17 - count));

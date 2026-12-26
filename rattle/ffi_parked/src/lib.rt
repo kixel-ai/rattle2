@@ -1,0 +1,24 @@
+//! What waits for the last use of a value to end, such as a handle that C gave up meanwhile.
+//!
+//! It has a crate of its own: a trait's `spec` can say that its method never panics, but no crate marked `#![never_panics]` can
+//! implement that.
+
+use std::boxed::Box;
+
+/// Its type is hidden, since a use doesn't know the value's. It is linear, so whoever has it owes the end.
+pub trait Parked: Send {
+    /// No use goes on any more.
+    fn end(self: Box<Self>)
+        spec { λ run. partial (λ _ _. panics_only_if (Lift ⊥)) (λ _ _. ⊤) run (λ _ _ _. ⊤) };
+}
+
+/// Two that wait for the same use.
+pub struct Two(pub Box<dyn Parked>, pub Box<dyn Parked>);
+
+impl Parked for Two {
+    fn end(self: Box<Self>) {
+        let Two(one, other) = *self;
+        one.end();
+        other.end();
+    }
+}

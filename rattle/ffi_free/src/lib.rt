@@ -1,0 +1,73 @@
+//! Frees a handle, whatever still uses its value. If a use goes on, the last one to end does it.
+//!
+//! It has a crate of its own for the reason that `ffi_parked` has. Each function here is marked instead.
+
+use ffi_parked::Parked;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use ffi_runtime::handle::{End, Handle};
+use std::boxed::Box;
+use std::marker::Unconditional;
+
+/// A handle that was given up during a use, and what drops its value.
+struct Later<T, F: FnOnce(T) + Unconditional> {
+    handle: Handle<T>,
+    drop: F,
+    ghost never_panics: { (call : _) (drop : F) (it : T) → F-FnOnce.call_once-allows call drop it panic → ⊥ },
+}
+
+impl<T: Send + Sync + 'static, F: FnOnce(T) + Unconditional + Copy + Send + 'static> Parked for Later<T, F> {
+    fn end(self: Box<Self>) {
+        let Later { handle, drop } = *self;
+        free_with(handle, drop);
+    }
+}
+
+/// If a use goes on, this returns at once, and the end of the last use gives the value to `drop`, on its thread. Only then this
+/// allocates, one block. If a `Keep` has the value, its end gives that instead.
+#[partial]
+pub fn free_with<T: Send + Sync + 'static, F: FnOnce(T) + Unconditional + Copy + Send + 'static>(handle: Handle<T>, drop: F)
+    requires never_panics { (call : _) (drop : F) (it : T) → F-FnOnce.call_once-allows call drop it panic → ⊥ }
+    panics_only_if { ⊥ }
+{
+    let mut handle = handle;
+    loop {
+        let node = handle.node();
+        let (end, _) = handle.free(unseen());
+        let busy = match end {
+            None => return,
+            Some(End::Gone(None)) => return,
+            Some(End::Gone(Some(value))) => return drop(value),
+            Some(End::Busy(busy, _)) => busy,
+        };
+        // The use may be over by now.
+        let Some(later) = node.park(Box::new(Later { handle: busy, drop })) else { return };
+        Later { handle, drop: _ } = *later;
+    }
+}
+
+/// C gives a handle up, which drops what is left of its value, or lets the last use that goes on do that.
+#[partial]
+pub fn free<T: Send + Sync + Drop + 'static>(handle: Handle<T>)
+    requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    panics_only_if { ⊥ }
+{
+    free_with(handle, |value|
+        panics_only_if { T-Drop.drop-allows this-call value panic }
+    {
+        let _ = value;
+    });
+}
+
+/// The same for a value that isn't `Sync`.
+#[partial]
+pub fn free_alone<T: Send + Drop + 'static>(handle: Handle<Exclusive<T>>)
+    requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    panics_only_if { ⊥ }
+{
+    free_with(handle, |value|
+        panics_only_if { T-Drop.drop-allows this-call value panic }
+    {
+        let _ = value.into_inner();
+    });
+}

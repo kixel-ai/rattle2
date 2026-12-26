@@ -53,6 +53,8 @@ pub struct Dispatch {
 
 enum Item {
     Function(usize, Instance),
+    /// What a pointer to a function leads to.
+    Addressed(usize, Instance),
     Dispatch(usize, Dispatch),
     Static(String),
     ThreadLocal(String),
@@ -85,6 +87,8 @@ pub struct Emitter<'t, 'p> {
     /// The Rust module that takes the place of each of these crates.
     pub stand_ins: &'t BTreeMap<String, String>,
     pub modules: Modules<'t>,
+    /// The types of which MIR gets a value while Rust still has its own, behind a `&`.
+    pub shared: Vec<Id>,
     /// The impls in the interface that have become Rust.
     pub converted: BTreeSet<usize>,
     /// The library's items so far.
@@ -94,6 +98,7 @@ pub struct Emitter<'t, 'p> {
     /// The functions that keep their names, for unsafe Rust to call.
     entries: &'t [String],
     functions: Names<Instance>,
+    addressed: Names<Instance>,
     dispatches: Names<Dispatch>,
     named: Names<Id>,
     /// What `has_pointer` found.
@@ -152,11 +157,13 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
             interface: request.interface,
             stand_ins: request.stand_ins,
             modules: Modules::new(request.modules),
+            shared: Vec::new(),
             converted: BTreeSet::new(),
             api: Api::default(),
             kinds: HashMap::new(),
             entries: request.entries,
             functions: Names(HashMap::new()),
+            addressed: Names(HashMap::new()),
             dispatches: Names(HashMap::new()),
             named: Names(HashMap::new()),
             pointers: HashMap::new(),
@@ -230,6 +237,7 @@ impl Emitter<'_, '_> {
                     },
                 }
             }
+            Item::Addressed(number, instance) => self.addressed_text(number, &instance)?,
             Item::Dispatch(number, dispatch) => self.dispatch_text(number, &dispatch)?,
             Item::Static(path) => self
                 .static_text(&path)
@@ -285,6 +293,44 @@ impl Emitter<'_, '_> {
             self.queue.push_back(Item::Function(number, key));
         }
         Ok(self.function_name(number, path))
+    }
+
+    /// A pointer to this function, which MIR may compare with another. rustc can give a function that it may inline another
+    /// address in each part of the crate, so this leads to one that it never inlines, and that only calls the function.
+    pub fn address(&mut self, path: &str, arguments: &[Id]) -> Result<String> {
+        self.function(path, arguments)?;
+        let key = (path.to_string(), arguments.to_vec());
+        let (number, is_new) = self.addressed.number(&key);
+        if is_new {
+            self.queue.push_back(Item::Addressed(number, key));
+        }
+        Ok(fold::pointer(&fold::name(&format!("ptr{number}"))))
+    }
+
+    fn addressed_text(&mut self, number: usize, (path, own): &Instance) -> Result<Written> {
+        let function = self.function(path, own)?;
+        let (types, result) = self.signature(path, own)?;
+        let (mut parameters, mut arguments) = (Vec::new(), Vec::new());
+        for (index, ty) in types.into_iter().enumerate() {
+            parameters.push(format!("a{index}: {}", self.ty(ty)?));
+            arguments.push(format!("a{index}"));
+        }
+        let name = fold::name(&format!("ptr{number}"));
+        Ok(Written {
+            text: format!(
+                "#[inline(never)]\npub unsafe fn {name}({}) -> {} {{\n    {function}({})\n}}\n",
+                parameters.join(", "),
+                self.ty(result)?,
+                arguments.join(", ")
+            ),
+            name: Some(name),
+            doc: format!(
+                "/// What each pointer to `{path}{}` leads to\n",
+                self.types.names(own)
+            ),
+            path: None,
+            kind: fold::Kind::Function { has_vectors: false },
+        })
     }
 
     pub fn signature(&mut self, path: &str, arguments: &[Id]) -> Result<(Vec<Id>, Id)> {
@@ -455,8 +501,7 @@ impl Emitter<'_, '_> {
                     )?;
                     let (parameters, result) = self.signature(&path, &arguments)?;
                     if let Purpose::Pointer(_) = dispatch.purpose {
-                        let name = self.function(&path, &arguments)?;
-                        format!("{name} as *const () as *mut u8")
+                        self.address(&path, &arguments)?
                     } else {
                         let own = [&parameters[..], &[result]].concat();
                         let asked = [&method.parameters[..], &[method.result]].concat();
@@ -657,8 +702,7 @@ impl Emitter<'_, '_> {
             }
             Constant::Function(path, arguments) => {
                 let arguments = pick(environment, arguments)?;
-                let name = self.function(path, &arguments)?;
-                format!("{name} as *const () as *mut u8")
+                self.address(path, &arguments)?
             }
             Constant::Table(term) => {
                 let witness = crate::types::lookup(environment, *term)?;

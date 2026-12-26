@@ -9,6 +9,7 @@ pub mod Chroma
 pub mod Lanes
 pub mod Luma
 pub mod Painted
+pub mod Pair
 pub mod Rows
 pub mod Scalar
 pub mod Weights

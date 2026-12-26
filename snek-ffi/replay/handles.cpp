@@ -36,6 +36,23 @@ static_assert(std::is_trivially_copyable_v<Journal_ref> && !std::is_convertible_
 static_assert(!std::is_convertible_v<Bytes_ref, Bytes> && !std::is_constructible_v<Bytes, Bytes_ref>);
 static_assert(!std::is_constructible_v<String, const char *> && !std::is_constructible_v<String, std::string>);
 
+// That a call aborts, in a process of its own.
+template <typename F>
+static void aborts(F call) {
+	fflush(nullptr);
+	const pid_t child = fork();
+	CHECK(child >= 0);
+	if (child == 0) {
+		std::signal(SIGABRT, SIG_DFL);
+		CHECK(freopen("/dev/null", "w", stderr));
+		call();
+		_exit(0);
+	}
+	int how;
+	CHECK(waitpid(child, &how, 0) == child);
+	CHECK(WIFSIGNALED(how) && WTERMSIG(how) == SIGABRT);
+}
+
 static Journal journal_of(uint8_t byte) {
 	Journal journal = Journal::new_();
 	journal.push(byte);
@@ -72,6 +89,17 @@ static void moves() {
 			CHECK(std::string_view(it.what()).starts_with("boundary::Journal::push: "));
 		}
 		boundary_release(none.node, none.epoch, false, held);
+	}
+	{
+		// What is held outlives the object that owned it. LeakSanitizer sees that the release frees it.
+		std::optional<Journal> held_one = journal_of(5);
+		const Bytes_ref lent = held_one->as_ref().bytes();
+		const uintptr_t held = boundary_hold(lent.node, lent.epoch, false, &status);
+		CHECK(status == 0);
+		held_one.reset();
+		CHECK(SAYS(lent, "\5"));
+		boundary_release(lent.node, lent.epoch, false, held);
+		THROWS(boundary::hash(lent), SNEK_STATUS_OUTLIVED);
 	}
 	other.push(7);
 	one.append(std::move(other));
@@ -276,18 +304,19 @@ static void callbacks() {
 	});
 	CHECK(kept->as_ref().len > 0 && given.as_ref().len > 0);
 
-	fflush(nullptr);
-	const pid_t child = fork();
-	CHECK(child >= 0);
-	if (child == 0) {
-		std::signal(SIGABRT, SIG_DFL);
-		CHECK(freopen("/dev/null", "w", stderr));
-		(void)boundary::count_if(BYTES(boundary, "\1"), [](uint8_t) -> bool { throw std::runtime_error("no"); });
-		_exit(0);
-	}
-	int how;
-	CHECK(waitpid(child, &how, 0) == child);
-	CHECK(WIFSIGNALED(how) && WTERMSIG(how) == SIGABRT);
+	aborts([] { (void)boundary::count_if(BYTES(boundary, "\1"), [](uint8_t) -> bool { throw std::runtime_error("no"); }); });
+}
+
+// C++ has no address for an empty span either.
+static void views() {
+	const boundary::Vec_u32_ref none = boundary::Vec_u32::view({});
+	CHECK(none.ptr && (uintptr_t)none.ptr % alignof(uint32_t) == 0 && none.len == 0);
+	CHECK(none.clone().as_ref() == none);
+	const boundary::Bytes_mut nothing = Bytes::view_mut({});
+	CHECK(nothing.ptr && nothing.len == 0);
+	boundary::reverse(nothing);
+	aborts([] { (void)boundary::Vec_u32_ref(boundary_Vec_u32_view(nullptr, 4)).clone(); });
+	aborts([] { boundary::reverse(boundary::Bytes_mut(boundary_Bytes_view_mut(nullptr, 4))); });
 }
 
 static void threads() {
@@ -305,5 +334,6 @@ int main(void) {
 	at = "alone", alone();
 	at = "values", values();
 	at = "callbacks", callbacks();
+	at = "views", views();
 	at = "threads", threads();
 }

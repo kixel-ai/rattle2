@@ -5,6 +5,7 @@ mod run;
 use mir2wasmgc::{Options, Source};
 use rattle_ir::parse::parse;
 use run::KINDS;
+use run::engines::at_once;
 use run::oracle::{CALLS_OF_MEMORY, Case, IN_MEMORY, MEMORY, answers, caller, operators};
 use serde_json::json;
 
@@ -17,14 +18,16 @@ fn translate(mir: &str, entries: &[&str], options: Options) -> Result<Vec<u8>, S
 fn compare(mir: &str, entries: &[&str], calls: &str, own: &[&str]) {
     let folder = tempfile::tempdir().expect("a folder");
     let answers = answers(mir, entries, calls, folder.path());
-    let mut modules = Vec::new();
-    for (at, options) in KINDS.into_iter().enumerate() {
+    let write = |(at, options)| {
         let file = folder.path().join(format!("{at}.wasm"));
         std::fs::write(&file, translate(mir, own, options).expect("a module")).expect("a file");
-        modules.push(file);
-    }
+        file
+    };
+    let write = &write;
+    let kinds = KINDS.into_iter().enumerate();
+    let modules = at_once(kinds.map(|it| move || write(it)).collect());
     let given = json!({ "modules": modules, "answers": answers }).to_string();
-    for (engine, seen) in run::ENGINES
+    for (engine, seen) in run::Engine::ALL
         .iter()
         .zip(run::everywhere("compare.mjs", &given))
     {
@@ -134,7 +137,7 @@ fn no_length_is_cut_short() {
     }
 }
 
-/// Where `Lender` puts bytes from 2 GiB on, and that one that fails lends nothing.
+/// Where `Lender` puts bytes from 2 GiB on, that one that fails lends nothing, and that it never lends what a host has reserved.
 #[test]
 fn what_a_host_lends() {
     for seen in run::everywhere("lender.mjs", "") {
@@ -143,6 +146,7 @@ fn what_a_host_lends() {
             "negative": 2147483664u32,
             "full": { "failed": ["RangeError", "RangeError"], "next": [65520, 65520], "pages": 1, "then": 65520 },
             "past": { "failed": ["RangeError", "RangeError"], "next": 4294967264u32, "pages": 1 },
+            "reserved": { "at": [1024, 1136], "late": "Error", "gone": 0, "length": 100, "read": [0, 1, 2, 3], "other": [1136, 3, 66672] },
         });
         assert_eq!(seen, wanted);
     }

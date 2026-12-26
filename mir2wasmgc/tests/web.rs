@@ -100,6 +100,33 @@ fn slab_metadata_keeps_store_facade_names() {
 }
 
 #[test]
+fn kuic_base_metadata_keeps_varint_facade_names() {
+    let mut source = Source::read(&source("kuic_base")).unwrap();
+    source.exports.retain(|path| {
+        matches!(
+            path.rsplit("::").next(),
+            Some("varint_size" | "read_varint" | "write_varint")
+        )
+    });
+    let (_, json) = mir2wasmgc::describe(&source, Default::default()).unwrap();
+    let description: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let names = description["names"].as_array().unwrap();
+    for expected in [
+        "kuic_base::coding::UnexpectedEnd",
+        "kuic_base::varint::VarIntBoundsExceeded",
+    ] {
+        assert!(
+            names.iter().any(|name| name == expected),
+            "missing {expected}"
+        );
+    }
+    assert!(!names.iter().any(|name| {
+        name.as_str().unwrap().starts_with("kuic_varint::coding::")
+            || name.as_str().unwrap().starts_with("kuic_varint::varint::")
+    }));
+}
+
+#[test]
 fn refuses_shared_mutable_reference() {
     let path = source("boundary");
     let mut counter = Source::read(&path).unwrap();

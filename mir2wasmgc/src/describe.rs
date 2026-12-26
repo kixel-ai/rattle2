@@ -126,9 +126,11 @@ fn differs(surface: &Surface) -> String {
     )
 }
 
-/// Keep the historical facade path in metadata for types re-exported by `slab`.
+/// Keep historical facade paths in metadata for types re-exported by foundation crates.
 fn public_name(name: String) -> String {
     name.replace("slab_store::store::", "slab::store::")
+        .replace("kuic_varint::coding::", "kuic_base::coding::")
+        .replace("kuic_varint::varint::", "kuic_base::varint::")
 }
 
 pub fn borrowed(surface: &Surface) -> bool {

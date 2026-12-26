@@ -142,6 +142,7 @@ pub fn collect(root: &Path, limits: Limits, now: SystemTime, is_dry: bool) -> Re
         for (digest, meta) in files(&mirs, suffix)? {
             if is_old(meta.modified()?, limits, now) {
                 fs::remove_file(mirs.join(format!("{digest}{suffix}")))?;
+                let _ = fs::remove_file(mirs.join(format!("{digest}{suffix}.verified")));
             }
         }
     }

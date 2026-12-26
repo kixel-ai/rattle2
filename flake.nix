@@ -60,8 +60,12 @@
           inherit (pkgs.stdenv.hostPlatform) isLinux;
         in
         {
-          # The /usr that rattle/sandbox.sh shows to Rattle, which expects an ordinary Linux.
           packages = {
+            # `snek` for any repository, which on x86-64 Linux comes with the /usr that Rattle runs on.
+            snek = pkgs.callPackage ./snek/package.nix {
+              version = self.shortRev or self.dirtyShortRev or "unknown";
+              rattle-root = if system == "x86_64-linux" then self.packages.${system}.rattle-root else null;
+            };
             # What `snek-ffi/python/test.sh` tests an extension with, apart from the dev shell, so that no change to them builds that
             # anew: the oldest CPython that `abi3` is for, the newest, the one without a GIL, and what checks a stub.
             pythons = pkgs.linkFarm "pythons" {
@@ -72,7 +76,49 @@
             };
           }
           // lib.optionalAttrs isLinux {
+            # The /usr that Rattle's sandboxes show, as Rattle expects an ordinary Linux. The key of each proof has its path, so it
+            # has only what steps run, and nothing whose own build takes `curl`, `git` or Cargo: an update of those would make
+            # every proof stale. That rules out `buildFHSEnv`, whose builder is in Rust, and which adds `shadow`, and the
+            # full `util-linux`. `snek` has this flake in it, to have Nix build that.
             rattle-root =
+              let
+                usr = pkgs.buildEnv {
+                  name = "rattle-usr";
+                  paths = with pkgs; [
+                    bash
+                    coreutils
+                    diffutils
+                    findutils
+                    gawk
+                    gcc
+                    glibc.bin
+                    glibc.out
+                    gnugrep
+                    gnused
+                    gnutar
+                    gzip
+                    python3
+                    stdenv.cc.cc.lib
+                    util-linuxMinimal
+                    util-linuxMinimal.lib
+                    which
+                    zlib
+                  ];
+                  pathsToLink = [
+                    "/bin"
+                    "/include"
+                    "/lib"
+                    "/libexec"
+                  ];
+                };
+              in
+              pkgs.runCommandLocal "rattle-root" { } ''
+                mkdir -p "$out/usr"
+                ln -s ${usr}/{bin,include,lib,libexec} "$out/usr"
+                ln -s lib "$out/usr/lib64"
+              '';
+            # What `rattle/sandbox.sh --build` shows instead, with what it takes to download Rattle's dependencies and build it.
+            rattle-bootstrap-root =
               (pkgs.buildFHSEnv {
                 name = "rattle";
                 targetPkgs =
@@ -253,7 +299,7 @@
             ++ [
               # Runs and checks the TypeScript that rust2 writes.
               pkgs.nodejs_24
-              # Runs the TypeScript that `mir2js` writes too, and bundles it to measure.
+              # Runs WebAssembly GC tests and bundles benchmark inputs.
               pkgs.bun
               (pkgs.runCommand "chromium-headless" { } ''
                 mkdir -p "$out/bin"
@@ -264,6 +310,7 @@
                 chmod +x "$out/bin/chromium-headless"
               '')
               pkgs.python3
+              pkgs.rsync
               pkgs.typescript
               pkgs.wasmtime
               rust2.packages.${system}.ffi

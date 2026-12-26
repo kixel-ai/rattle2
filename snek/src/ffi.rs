@@ -1,13 +1,14 @@
 //! `snek ffi`: bindings that `snek-ffi` writes for a proven crate, or for a library of several. Only this module uses `snek-ffi`, so no edit to it makes a
 //! proof stale.
 
+use crate::bundle;
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Args, ValueEnum};
 use snek::manifest::{Manifest, name_of};
 use snek_ffi::lock::Lock;
 use snek_ffi::rattle::names::Names;
-use snek_ffi::{Caller, Files, Library};
+use snek_ffi::{Caller, Files, Goal, Library};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -44,6 +45,9 @@ pub struct Task {
     /// Let it break them
     #[arg(long, requires = "lock")]
     breaking: bool,
+    /// Have the Rust under Python's extension be for size, if no folder of generated/ has it and this writes it
+    #[arg(long)]
+    size: bool,
 }
 
 pub fn run(task: Task) -> Result<()> {
@@ -58,22 +62,32 @@ pub fn run(task: Task) -> Result<()> {
     let folder = match (is_several, manifest.folder(&task.program)) {
         (true, Ok(_)) => bail!("both a crate and a library are called {}", task.program),
         (true, Err(_)) => several,
-        (false, it) => repo.root.join("rattle").join(it?),
+        (false, it) => repo.folder(it?),
     };
     // Git has the C functions, as `snek prove` needs them there.
     let glue = match &task.out {
-        Some(out) => out.join("rattle"),
-        None => repo.root.join("rattle"),
+        Some(out) => out.join(&repo.crates_dir),
+        None => repo.root.join(&repo.crates_dir),
     };
     let out = (task.out).unwrap_or_else(|| repo.root.join(".tmp/ffi").join(&task.program));
     let read = |caller| snek_ffi::read(&folder, caller).map_err(|it| anyhow!(it));
     let library = read(Caller::C)?;
-    locked(
-        &folder.join(snek_ffi::lock::FILE),
-        &library,
-        task.lock,
-        task.breaking,
-    )?;
+    // The package of the crate's Rust, which a repository can have, as ours does, and which this writes otherwise.
+    let packages = repo.root.join("generated");
+    let has_own = packages.join(&library.name).join("Cargo.toml").exists();
+    ensure!(
+        !task.size || task.lang.contains(&Language::Python),
+        "only Python's extension has Rust under it, which --size is for"
+    );
+    ensure!(
+        !task.size || !has_own,
+        "generated/{} has the Rust of this crate, so none is written here: `snek rs emit --size` does that",
+        library.name
+    );
+    let lock = folder.join(snek_ffi::lock::FILE);
+    if !task.breaking {
+        check(&lock, &library)?;
+    }
     for lang in task.lang {
         match lang {
             Language::C => {
@@ -97,14 +111,31 @@ pub fn run(task: Task) -> Result<()> {
                 write(&out, Ok(swift))?;
             }
             Language::Python => {
-                let paths = snek_ffi::python::Paths {
-                    runtime: repo.root.join("snek-python").display().to_string(),
-                    crates: repo.root.join("generated").display().to_string(),
+                let out = out.join("python");
+                let crates = match has_own {
+                    true => packages.display().to_string(),
+                    false => {
+                        let own = out.join("crates").join(&library.name);
+                        let goal = if task.size { Goal::Size } else { Goal::Speed };
+                        write(&own, snek_ffi::plain(&folder, goal))?;
+                        "crates".to_owned()
+                    }
                 };
-                let files = snek_ffi::python::files(&read(Caller::Rust)?, &paths);
-                write(&out.join("python"), files)?;
+                let paths = snek_ffi::python::Paths {
+                    runtime: bundle::runtime(&repo.root, "snek-python")?
+                        .display()
+                        .to_string(),
+                    crates,
+                };
+                write(&out, snek_ffi::python::files(&read(Caller::Rust)?, &paths))?;
             }
         }
+    }
+    // Last, so that a run that fails leaves it as it was.
+    if task.lock {
+        let text = library.lock().text().map_err(|it| anyhow!(it))?;
+        fs::write(&lock, text).with_context(|| lock.display().to_string())?;
+        println!("wrote {}", lock.display());
     }
     Ok(())
 }
@@ -117,8 +148,12 @@ fn names(repo: &Repo, manifest: &Manifest, library: &Library) -> Result<Names> {
         let chain = manifest.chain(manifest.folder(name)?);
         folders.extend(chain.with_context(|| format!("no crate is named {name}"))?);
     }
+    let brought = tempfile::tempdir()?;
     for it in folders {
-        let folder = repo.root.join("rattle").join(&it);
+        let folder = match manifest.is_brought(&it) {
+            true => bundle::unpack_crate(&it, brought.path())?,
+            false => repo.folder(&it),
+        };
         let added = names.add(name_of(&it), &folder);
         added.map_err(|it| anyhow!(it))?;
     }
@@ -158,24 +193,19 @@ fn write(out: &Path, files: Result<Files, String>) -> Result<()> {
     Ok(())
 }
 
-/// Compares the library with the lock that Git has of it, if any, and writes that anew if asked to.
-fn locked(path: &Path, library: &Library, writes: bool, is_breaking: bool) -> Result<()> {
-    let now = library.lock();
-    if path.exists() && !is_breaking {
-        let old = fs::read_to_string(path).with_context(|| path.display().to_string())?;
-        let old = Lock::read(&old).map_err(|it| anyhow!(it))?;
-        let breaks = old.breaks(&now).map_err(|it| anyhow!(it))?;
-        ensure!(
-            breaks.is_empty(),
-            "this breaks callers of what {} has. Run it with --lock --breaking if it has to:\n{}",
-            path.display(),
-            breaks.join("\n")
-        );
+/// Compares the library with the lock that Git has of it, if any.
+fn check(path: &Path, library: &Library) -> Result<()> {
+    if !path.exists() {
+        return Ok(());
     }
-    if writes {
-        fs::write(path, now.text().map_err(|it| anyhow!(it))?)
-            .with_context(|| path.display().to_string())?;
-        println!("wrote {}", path.display());
-    }
+    let old = fs::read_to_string(path).with_context(|| path.display().to_string())?;
+    let old = Lock::read(&old).map_err(|it| anyhow!(it))?;
+    let breaks = old.breaks(&library.lock()).map_err(|it| anyhow!(it))?;
+    ensure!(
+        breaks.is_empty(),
+        "this breaks callers of what {} has. Run it with --lock --breaking if it has to:\n{}",
+        path.display(),
+        breaks.join("\n")
+    );
     Ok(())
 }

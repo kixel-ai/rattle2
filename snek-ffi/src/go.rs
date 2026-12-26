@@ -56,7 +56,7 @@ pub fn files_without(library: &crate::Library, left_out: &[&str]) -> Result<crat
 // returns ErrFreed, ErrExclusive, ErrBorrowed or ErrOutlived, and does nothing. Any goroutine may use all of them.
 //
 // Every other type is a plain value, which Go copies as it copies any. Go's `==` only compiles where it is Rattle's too: other
-// types that Rattle compares have Equal and Hash.
+// types that Rattle compares have Equal, and Hash unless their crate has its own.
 //
 // Nothing here converts or copies unless you call it: Bytes_View and String_View borrow Go's own memory, which has to stay as it
 // is for as long as anything borrows from it, Clone copies to a value of the library's, and Copy to one of Go's. Read looks at text and

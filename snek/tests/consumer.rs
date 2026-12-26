@@ -3,7 +3,6 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::TempDir;
@@ -37,11 +36,6 @@ fn answers() {
 struct Consumer {
     folder: TempDir,
     name: &'static str,
-}
-
-/// The `snek` that this tests, by the path that it has itself.
-fn snek() -> PathBuf {
-    fs::canonicalize(env!("CARGO_BIN_EXE_snek")).unwrap()
 }
 
 fn copy(from: &Path, to: &Path) {
@@ -93,13 +87,11 @@ impl Consumer {
         fs::create_dir(package.join("tests")).unwrap();
         let test = ANSWERS.replace("FUNCTIONS", &functions);
         fs::write(package.join("tests/answers.rs"), test).unwrap();
-        // The only `snek` there is.
+        // The only `snek` there is, and a copy: another check that builds the workspace replaces the one in `target/`, for which Cargo
+        // builds the crate again. `cp` writes it, as this process may fork while it has the file open, and then nobody can run that.
         fs::create_dir(it.folder.path().join("bin")).unwrap();
-        symlink(
-            env!("CARGO_BIN_EXE_snek"),
-            it.folder.path().join("bin/snek"),
-        )
-        .unwrap();
+        let snek = env!("CARGO_BIN_EXE_snek");
+        it.run(Command::new("cp").arg(snek).arg(it.snek_path()), true);
         it.run(Command::new("git").args(["init", "-q", "../.."]), true);
         it.run(Command::new("git").args(["add", "../.."]), true);
         it
@@ -111,6 +103,10 @@ impl Consumer {
 
     fn package(&self) -> PathBuf {
         self.root().join("rattle").join(self.name)
+    }
+
+    fn snek_path(&self) -> PathBuf {
+        self.folder.path().join("bin/snek")
     }
 
     /// Runs this in the package, and returns all that it says.
@@ -185,7 +181,7 @@ impl Consumer {
         let mut names = Vec::new();
         let said = self.run(Command::new("snek").args(["rs", "translator-digest"]), true);
         let (translator, path) = said.trim_end().split_once('\n').unwrap();
-        assert_eq!(Path::new(path), snek());
+        assert_eq!(Path::new(path), fs::canonicalize(self.snek_path()).unwrap());
         let of = format!(
             "// snek-rpkg-sha256: {}\n// snek-translator-sha256: {translator}\n",
             &committed[..64]

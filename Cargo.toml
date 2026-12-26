@@ -4,10 +4,10 @@ members = [
   "generated/*",
   "json",
   "kuic_buffer",
-  "mir2js",
   "mir2llvm",
   "mir2llvm-tv",
   "mir2rs",
+  "mir2rs-rt",
   "mir2wasmgc",
   "model",
   "mux",
@@ -16,6 +16,8 @@ members = [
   "priority",
   "rattle-ir",
   "rattle-ir/fixtures",
+  "rattle-lower",
+  "rattle-typed",
   "record",
   "record/marks",
   "slab",
@@ -50,18 +52,18 @@ undocumented_unsafe_blocks = "deny"
 [workspace.dependencies]
 getrandom = "0.4"
 kio = "0.7.3"
-mir2js = { path = "mir2js" }
 mir2llvm = { path = "mir2llvm" }
 mir2rs = { path = "mir2rs" }
 rattle-fixtures = { path = "rattle-ir/fixtures" }
 rattle-ir = { path = "rattle-ir" }
+rattle-lower = { path = "rattle-lower" }
+rattle-typed = { path = "rattle-typed" }
 record = { path = "record" }
 serde = { version = "1", features = ["derive"] }
 sha1 = { version = "0.11", default-features = false }
 sha2 = { version = "0.11", default-features = false }
 siphasher = "1"
 snek-ffi = { path = "snek-ffi" }
-spike = { path = "generated/spike" }
 stand-ins = { path = "stand-ins" }
 tempfile = "3"
 toml = "1"
@@ -77,10 +79,7 @@ opt-level = 3
 opt-level = 3
 
 # The build of each generated crate translates its MIR, for each target of `snek test`, and `snek test` does it for the keys of its
-# passes. The tests of `mir2js` and `mir2wasmgc` translate the largest crates. All that takes ten times as long without optimizations.
-[profile.dev.package.mir2js]
-opt-level = 3
-
+# passes. The tests of `mir2wasmgc` translate the largest crates. All that takes ten times as long without optimizations.
 [profile.dev.package.mir2llvm]
 opt-level = 3
 
@@ -94,6 +93,12 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.rattle-ir]
+opt-level = 3
+
+[profile.dev.package.rattle-lower]
+opt-level = 3
+
+[profile.dev.package.rattle-typed]
 opt-level = 3
 
 # Each `just check` and `just status` plans every crate with it.

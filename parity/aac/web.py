@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Compares what AAC's kernels are for a page: the TypeScript of `mir2js` and the WebAssembly of `mir2rs`, with and without
-`simd128`, and for the parsers that of `mir2wasmgc`. It prints how large each is, and how long a call takes in Node and Bun. The least time of a call has none of the noise
-of a shared host, but still its clock.
+"""Compare AAC kernels in WebAssembly from `mir2rs` with and without SIMD, and the parsers from `mir2wasmgc`.
+Report sizes and the least time per call in Node and Bun.
 
     just aac-web
 """
@@ -18,7 +17,6 @@ REPO = HERE.parents[1]
 OUT = REPO / ".tmp/aac/web"
 # Not all that wasm-opt knows, since an engine may lack what it would write then.
 FEATURES = "gc reference-types simd bulk-memory multivalue nontrapping-float-to-int sign-ext mutable-globals".split()
-CRATES = {"dsp": "aac_dsp_spike", "bits": "aac_bits_spike"}
 
 
 def run(*command, **options):
@@ -27,14 +25,6 @@ def run(*command, **options):
 
 def optimize(level, source, path):
     run("wasm-opt", *(f"--enable-{it}" for it in FEATURES), level, source, "-o", path)
-
-
-def script(names):
-    source = OUT / f"{'-'.join(names)}.ts"
-    source.write_text("".join(f'export * from "./{CRATES[it]}/index.ts";\n' for it in names))
-    path = source.with_suffix(".js")
-    run("bun", "build", "--minify", "--format=esm", "--target=browser", f"--outfile={path}", source)
-    return path
 
 
 def module(names, has_vectors, profile):
@@ -63,8 +53,6 @@ def collected():
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    for crate in CRATES.values():
-        run(REPO / "rattle/snek.sh", "js", crate, "--out", OUT)
     choices = [["dsp"], ["bits"], ["dsp", "bits"]]
     kinds = [(vectors, profile) for vectors in (False, True) for profile in ("release", "small")]
     with ThreadPoolExecutor(4) as pool:
@@ -73,18 +61,17 @@ def main():
     gc = collected()
     print("bytes, and gzipped")
     for names in choices:
-        files = {"mir2js": script(names)}
+        files = {}
         if names == ["bits"]:
             files["mir2wasmgc"] = gc
         files |= {f"mir2rs, {'simd128' if v else 'scalar'}, {p}": modules[(*names, v, p)] for v, p in kinds}
         for kind, path in files.items():
             data = path.read_bytes()
             print(f"  {' and '.join(names):12} {kind:24} {len(data):7} {len(gzip.compress(data, 9)):7}")
-    both = OUT / "dsp-bits.js"
     timed = [modules["dsp", "bits", vectors, "release"] for vectors in (False, True)]
     for engine in ("node", "bun"):
-        found = json.loads(run(engine, HERE / "web.mjs", both, gc, *timed))
-        print(f"{engine}: nanoseconds of mir2js, of mir2wasmgc, and of mir2rs without and with simd128")
+        found = json.loads(run(engine, HERE / "web.mjs", *timed, gc))
+        print(f"{engine}: nanoseconds of mir2rs without and with simd128, then mir2wasmgc")
         for name, times in found.items():
             print(f"  {name:14}", *(f"{'-' if it is None else round(it):>9}" for it in times))
 

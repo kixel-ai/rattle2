@@ -1,0 +1,19 @@
+[package]
+name = "rattle-lower"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+rattle-ir = { workspace = true }
+
+[dev-dependencies]
+rattle-fixtures = { workspace = true }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -237,7 +237,7 @@ fn padded(payload: &[u8]) -> Vec<u8> {
 #[cfg(all(not(debug_assertions), not(miri), target_pointer_width = "64"))]
 mod model {
     use super::{DATA, FORGED, Keys, MANY};
-    use klaw::{Disabled, Explore, Machine};
+    use klaw::{Disabled, Machine};
     use std::collections::BTreeMap;
 
     /// What came of a packet that wasn't opened, as it starts a key phase that the peer may not start.
@@ -349,8 +349,8 @@ mod model {
             }
         }
 
-        fn deliver(&mut self, name: Name) -> Result<(), Disabled> {
-            let packet = self.wire.get_mut(&name).ok_or(Disabled)?;
+        fn deliver(&mut self, name: Name) {
+            let packet = self.wire.get_mut(&name).expect("the packet is in flight");
             let Packet { bytes, phase, .. } = packet.clone();
             packet.copies -= 1;
             if packet.copies == 0 {
@@ -381,25 +381,24 @@ mod model {
             }
             let now = end.keys.now();
             (end.phase, end.timer) = (now.phase, now.timer);
-            Ok(())
         }
     }
 
     impl Machine for World {
         type Event = Act;
-        type Output = ();
 
-        fn step(&mut self, act: Act, _: &mut Vec<()>) -> Result<(), Disabled> {
+        fn step(&self, act: Act, cx: &mut klaw::Step<'_, Self>) -> Result<(), Disabled> {
             if self.broken.is_some() {
                 return Err(Disabled);
             }
             let scene = self.scene;
             match act {
                 Act::Send(side, path) => {
-                    let end = &mut self.ends[side];
-                    if end.sent.iter().sum::<u8>() == scene.packets[side] {
+                    if self.ends[side].sent.iter().sum::<u8>() == scene.packets[side] {
                         return Err(Disabled);
                     }
+                    let next = cx.mutate();
+                    let end = &mut next.ends[side];
                     let payload = end.opened.map(|it| it.map_or(0, |it| it + 1));
                     let (_, bytes) = end.keys.seal(DATA, path, &payload);
                     let sent = &mut end.sent[usize::from(path)];
@@ -408,12 +407,17 @@ mod model {
                         phase: end.phase,
                         copies: scene.copies,
                     };
-                    self.wire.insert((side, path, *sent), packet);
+                    next.wire.insert((side, path, *sent), packet);
                     *sent += 1;
                 }
-                Act::Deliver(name) => self.deliver(name)?,
+                Act::Deliver(name) => {
+                    if !self.wire.contains_key(&name) {
+                        return Err(Disabled);
+                    }
+                    cx.mutate().deliver(name);
+                }
                 Act::Update(side) => {
-                    let end = &mut self.ends[side];
+                    let end = &self.ends[side];
                     if end.updates == scene.updates[side] {
                         return Err(Disabled);
                     }
@@ -424,16 +428,18 @@ mod model {
                     if !keys.update() {
                         return Err(Disabled);
                     }
+                    let end = &mut cx.mutate().ends[side];
                     end.updates += 1;
                     end.phase = keys.now().phase;
                     end.keys = keys;
                 }
                 Act::Tick(side) => {
-                    let end = &mut self.ends[side];
-                    let due = end.timer.ok_or(Disabled)?;
+                    let due = self.ends[side].timer.ok_or(Disabled)?;
+                    let next = cx.mutate();
+                    let end = &mut next.ends[side];
                     // Both sides sent those of older phases before that.
                     if !scene.is_slow && scene.bug != Bug::EarlyForget {
-                        self.wire.retain(|_, it| it.phase >= end.phase);
+                        next.wire.retain(|_, it| it.phase >= end.phase);
                     }
                     end.now = due;
                     end.keys.advance(due);
@@ -455,9 +461,7 @@ mod model {
             }
             Ok(())
         }
-    }
 
-    impl Explore for World {
         fn events(&self, out: &mut Vec<Act>) {
             for side in 0..2 {
                 out.extend((0..self.scene.paths).map(|path| Act::Send(side, path)));
@@ -473,13 +477,14 @@ mod model {
 
     fn holds(scene: Scene) {
         let covered = klaw::checker(World::new(scene))
-            .cover("a packet of the phase before is read", |it, _| {
+            .fingerprint()
+            .cover("a packet of the phase before is read", |it| {
                 it.ends.iter().any(|it| it.has_read_older)
             })
-            .cover("both start the same phase", |it, _| {
+            .cover("both start the same phase", |it| {
                 it.ends.iter().all(|it| it.updates == 1 && it.phase == 1)
             })
-            .cover("a side starts all that it may", |it, _| {
+            .cover("a side starts all that it may", |it| {
                 it.ends[0].updates == scene.updates[0]
             })
             .check()

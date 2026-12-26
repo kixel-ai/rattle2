@@ -10,7 +10,7 @@ const SAMPLES = 7;
 const SAMPLE_MS = 4;
 const LENGTHS = [10, 200, 3800, 65536];
 
-const plain = (it) => BigInt.asUintN(64, typeof it === "object" ? (BigInt(it.hi) << 32n) + BigInt(it.lo) : BigInt(it));
+const plain = (it) => BigInt.asUintN(64, BigInt(it));
 
 const spin = (call, count) => {
 	const start = performance.now();
@@ -39,9 +39,9 @@ function timed(runs) {
 
 /** A module of one kind, and how to call a function of it with bytes that JavaScript has. */
 async function opened(kind, file, host, Lender) {
-	if (kind === "mir2js") {
+	if (kind === "moq/js") {
 		const own = await host.load(file);
-		return { own, call: (name, bytes) => own[name](bytes, 0, bytes.length) };
+		return { own, call: (name, bytes) => own[name](bytes) };
 	}
 	const module = await WebAssembly.compile(await host.bytes(file));
 	// Rust's standard library asks for WASI, which nothing here calls.
@@ -81,6 +81,7 @@ async function varint(all) {
 		const inputs = texts.map((it) => Uint8Array.from(it.match(/../g).slice(0, 10), (it) => Number.parseInt(it, 16)));
 		const [there, given] = [{}, {}];
 		for (const [kind, { own, lend, call }] of Object.entries(all)) {
+			if (kind === "moq/js" && name === "written") continue;
 			let next = 0;
 			given[kind] = () => call(name, inputs[next++ & 3]);
 			if (lend === undefined) {
@@ -111,11 +112,7 @@ async function comb(all, host, files) {
 	const [runs, checks] = [{}, []];
 	for (const [kind, { own }] of Object.entries(all)) {
 		let samples = new Float32Array(START + COUNT);
-		if (kind === "mir2js") {
-			const [old, next] = [own.filter(100, 0.5, 0), own.filter(150, 0.25, 1)];
-			const made = own.comb(...own.fade(...old, ...next, 1, weights, 0, 120), START, COUNT);
-			runs[kind] = () => own.filter_in_place(samples, 0, START + COUNT, ...made.slice(1));
-		} else if (own.run !== undefined) {
+		if (own.run !== undefined) {
 			const at = own.memory.grow(1) * 0x10000;
 			samples = new Float32Array(own.memory.buffer, at, START + COUNT);
 			new Float32Array(own.memory.buffer, at + 4 * samples.length, 120).set(weights);
@@ -232,13 +229,6 @@ async function collections(all, host, files) {
 	for (const name of ["Numbers", "Pairs", "Names"]) {
 		const makes = {};
 		for (const [kind, { own }] of Object.entries(all)) {
-			if (kind === "mir2js") {
-				makes[kind] = () => {
-					const block = [own[`${name}_new`]()].flat();
-					return (step) => own[`${name}_${step}`](block, 0, ...args(step));
-				};
-				continue;
-			}
 			const description = JSON.parse(await host.text(`${files[kind]}.json`));
 			const values = new Values(own, description);
 			const { result } = description.functions.find((it) => it.export === `${name}_new`);

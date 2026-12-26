@@ -21,7 +21,3 @@ Decided 2026-12-25: ✅ fetch committed-hash `.rpkg.zst` MIR+interface bundles a
 - **Verification:**
   - Add unit and integration tests against a local stub HTTP server exercising parallel fetch, `HEAD` check, SigV4 `PUT` upload, SHA-256 mismatch refusal, 404 failure, and offline cache hit (zero network calls when `~/.cache/snek/mir` already holds the hash).
   - Verify `just ci` passes without `gh auth` on a read-only fetch path.
-
-## Required
-
-- [Package snek as a standalone multi-repo toolchain](/quest/m9/graduate/snek-standalone.md) - introduces the `snek toolchain` subcommand that this quest switches to unauthenticated HTTPS

@@ -18,7 +18,7 @@ pub unsafe fn boundary_Vault_free(c_self: Option<boundary_Vault>)
 {
     let Some(c_self) = c_self else { return };
     let boundary_Vault { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn boundary_Vault_deposit(c_self: &mut boundary_Vault_ref, c_amount: u64, c_status: Option<&mut i32>) -> u64

@@ -12,14 +12,15 @@
 )]
 
 mod affected;
+mod bundle;
 mod c;
 mod chains;
 mod cores;
 mod drive;
+mod elsewhere;
 mod external;
 mod ffi;
 mod image;
-mod js;
 mod lines;
 mod lookup;
 mod measure;
@@ -37,6 +38,7 @@ mod store;
 mod test;
 #[cfg(unix)]
 mod tester;
+mod toolchain;
 mod upstream;
 mod wide;
 
@@ -69,16 +71,25 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 use store::{Limits, Store};
 
+/// The release, or what Nix built it of.
+const VERSION: &str = match option_env!("SNEK_VERSION") {
+    Some(it) => it,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// Checks and proves crates of Rattle.
 ///
-/// A CRATE is the name of one with a snek.toml in rattle/, which brings the crates that it uses. Or it is a folder with a `/`
+/// A repository has a snek.toml at its root, which names its `repository` on GitHub, and its crates in rattle/ or in the folder
+/// that is the `crates_dir` there.
+///
+/// A CRATE is the name of one with a snek.toml in that folder, which brings the crates that it uses. Or it is a path with a `/`
 /// in it. Folders that all have a snek.toml each bring their own crates too. If one has none, or if the command is only about the
 /// last crate, as `prove --tests` is, then each can use those before it, and the last is what they are for.
 ///
 /// `proven` is only ever Rattle's proof of its own MIR, never a trial, a translation or a benchmark. Exits with 0 if all that
 /// was asked for holds, with 1 if not, and with 2 if it can't tell.
 #[derive(Parser)]
-#[command(version, max_term_width = 120)]
+#[command(version = VERSION, max_term_width = 120)]
 struct Cli {
     #[command(flatten)]
     keep: Keep,
@@ -229,7 +240,7 @@ enum Task {
     },
     /// Find where each statement of a program is written, for `snek c --debug`, and write the hash of that to its lines.sha256. This proves nothing
     ///
-    /// Needs its MIR as `just mir` wrote it. From then on `prove` with --write or --check does the same for it.
+    /// Needs its MIR as `snek prove --write` wrote it. From then on `prove` with --write or --check does the same for it.
     Lines {
         #[arg(value_name = "CRATE", required = true)]
         crates: Vec<String>,
@@ -266,6 +277,14 @@ enum Task {
         #[arg(value_name = "FOLDER")]
         harness: String,
     },
+    /// Get the pinned Rattle and its proven standard library to ~/.cache/rattle2, unless they are there
+    ///
+    /// That is 450 MB, from GitHub after `gh auth login`. Only x86-64 Linux runs them.
+    Toolchain {
+        /// Print where Nix's store has the /usr that they run on instead, and have Nix build that if it isn't there
+        #[arg(long)]
+        root: bool,
+    },
     /// Print the pins of Rattle for a shell to evaluate, or the commit of one, such as moq.wire
     Pins { name: Option<String> },
     /// Test the Rust of our crates, and those that use it, on this host, on others that it can be, and with sanitizers
@@ -292,11 +311,6 @@ enum Task {
         #[command(subcommand)]
         task: rs::Task,
     },
-    /// Write the TypeScript that `mir2js` makes of a program's MIR
-    ///
-    /// It is tested, and no proof covers it. Its exports are for wrappers to call: they may change, and check nothing that a
-    /// caller gives.
-    Js(js::Emit),
     /// Write bindings that call the Rust that `mir2rs` makes of a proven crate from another language
     ///
     /// They are tested, and no proof covers them.
@@ -327,7 +341,7 @@ enum Inspect {
     /// 64 bits. It fails if those of the standard library aren't the ones that the catalog lists for it, which only a new Rattle
     /// changes. It writes no file.
     Wide {
-        /// What `just stdlib32` found of the library
+        /// What `just stdlib32` found of the library, in place of what this repository has
         #[arg(long, value_name = "FILE")]
         catalog: Option<PathBuf>,
         #[arg(value_name = "CRATE")]
@@ -416,19 +430,19 @@ impl Host {
     /// The same for steps with this policy. With `OnlyLook`, none can run.
     fn with(repo: Repo, policy: Policy) -> Result<Self> {
         ensure!(
-            cfg!(all(target_os = "linux", target_arch = "x86_64")),
+            can_prove(),
             "Rattle runs only on x86-64 Linux, so nothing can be proven here"
         );
         let manifest = repo.manifest()?;
         let caches = caches()?;
         let pins = Repo::pins(manifest.root(), &caches)?;
         ensure!(
-            pins.stdlib.exists() && pins.checkout.exists(),
-            "the pinned Rattle isn't here; run `just toolchain`"
+            toolchain::is_here(&pins),
+            "the pinned Rattle isn't here; run `snek toolchain`"
         );
         let (manifest, externals) = external::resolve(manifest, &caches.join("snek"), &[])?;
         let store = Store::open(&caches.join("snek"), SystemTime::now())?;
-        let sandbox = Sandbox::new(&repo.root, &caches, &pins, &store)?;
+        let sandbox = Sandbox::new(&caches, &pins, &store)?;
         let (seen, compiler) = (repo.seen(), pins.stdlib.join("rattle"));
         let compiler = match policy {
             Policy::OnlyLook => repo::looked(&compiler, &seen)?,
@@ -451,7 +465,7 @@ impl Host {
             mirs: Mirs::new(&caches.join("snek"), mir::Kind::Mir),
             lines: Mirs::new(&caches.join("snek"), mir::Kind::Lines),
             logic: repo::logic(&pins)?,
-            tools: repo::tools(&repo, &pins, &store)?,
+            tools: repo::tools(&pins, &store)?,
             out: repo.root.join(".tmp/proofs"),
             repo,
             store,
@@ -502,7 +516,7 @@ impl Host {
     /// The same standing of this folder with the names of its axioms, if it has a list of them, or if C has functions in the place of
     /// proven bodies. `keep_answers` compares the contracts of those with their list.
     fn named(&self, folder: &str, standing: Standing) -> Result<Standing> {
-        let ours = folder.strip_prefix("rattle/");
+        let ours = self.repo.inside(folder);
         let c = ours.and_then(|it| self.manifest.c(it));
         if let (Standing::Proven(it), Some(c)) = (&standing, c)
             && it.mir().is_some()
@@ -669,7 +683,8 @@ impl Host {
                         // Before a crate's first MIR, nothing can pick any.
                         ensure!(
                             !own.is_empty() || answers == Answers::Write,
-                            "rattle/{folder}/{} has no input of {function}. Run `just record {}`",
+                            "{}/{} has no input of {function}. Give it a line `{short} INPUT`, or run `snek record {}`",
+                            self.repo.path(folder),
                             cases::PATH,
                             name_of(folder)
                         );
@@ -859,7 +874,7 @@ impl Host {
 
     /// Whether an aim's crate is proved with just those that its name brings.
     fn is_usual(&self, plan: &Plan, aim: &Aim) -> bool {
-        let folder = aim.folder.strip_prefix("rattle/").unwrap_or(&aim.folder);
+        let folder = self.repo.inside(&aim.folder).unwrap_or(&aim.folder);
         let Some(below) = self.manifest.below(folder) else {
             return false;
         };
@@ -915,7 +930,7 @@ impl Host {
         answers: Answers,
         outcome: &mut Outcome,
     ) -> Result<()> {
-        let folder = format!("rattle/{}", before.folder);
+        let folder = self.repo.path(&before.folder);
         let aims = session
             .plan()
             .aims()
@@ -1015,6 +1030,11 @@ impl Host {
     }
 }
 
+/// Whether Rattle runs on this host.
+const fn can_prove() -> bool {
+    cfg!(all(target_os = "linux", target_arch = "x86_64"))
+}
+
 /// The folder of this user's caches, which all checkouts share.
 fn caches() -> Result<PathBuf> {
     let set = std::env::var_os("XDG_CACHE_HOME")
@@ -1030,7 +1050,7 @@ fn programs(manifest: &Manifest, words: &[String]) -> Result<Vec<String>> {
     picked(manifest, manifest.programs(), words, "no [rs]")
 }
 
-/// Those of the programs whose MIR we keep, for Rust, LLVM or TypeScript.
+/// Those of the programs whose MIR we keep, for Rust, LLVM or WebAssembly GC.
 fn kept(manifest: &Manifest, words: &[String]) -> Result<Vec<String>> {
     let lack = format!("no {}", repo::TRANSLATED);
     picked(manifest, manifest.kept(), words, &lack)
@@ -1067,7 +1087,7 @@ fn committed(
     let hash = |folder: &String| {
         let name = manifest.kept_in(folder).context("it is a program")?;
         let digest = match kind {
-            mir::Kind::Mir => mir::committed(&repo.root.join("rattle").join(folder))?,
+            mir::Kind::Mir => mir::committed(&repo.folder(folder))?,
             mir::Kind::Lines => lines::committed(repo, folder)?,
         };
         Ok((name.to_owned(), digest))
@@ -1097,9 +1117,16 @@ fn fetch(words: &[String]) -> Result<()> {
         }
     }
     let stale = stale.join(" ");
+    let endings = match cfg!(windows) {
+        true => format!(
+            ". If nobody edited them, Git may have changed their line endings, which `{}/** -text` in .gitattributes prevents",
+            repo.crates_dir
+        ),
+        false => String::new(),
+    };
     ensure!(
         stale.is_empty(),
-        "the MIR that Git has of {stale} is of other sources than these. On x86-64 Linux, `just mir {stale}` proves them, and `just upload {stale}` uploads it"
+        "the MIR that Git has of {stale} is of other sources than these. On x86-64 Linux, `snek prove --write {stale}` proves them, and `snek upload {stale}` uploads it{endings}"
     );
     let releases = Releases::of(&manifest.root().repository);
     for kind in mir::Kind::ALL {
@@ -1391,6 +1418,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(done)
         }
         Task::Lookup(it) => lookup::run(&it),
+        Task::Status { chosen, target } if !can_prove() => {
+            elsewhere::status(&chosen, target)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Task::Status { chosen, target } => {
             let host = Host::with(Repo::find()?, Policy::OnlyLook)?;
             let (lines, folders) = host.standings(&chosen.crates, target)?;
@@ -1443,7 +1474,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Explain { chosen, target } => {
             let repo = Repo::find()?;
             let manifest = repo.manifest()?;
-            let folders = manifest.crates().map(|it| format!("rattle/{it}"));
+            let folders = manifest.crates().map(|it| repo.path(it));
             let folders: BTreeMap<_, _> = folders.map(|it| (name_of(&it).to_owned(), it)).collect();
             let mut asked = Vec::new();
             for word in &chosen.crates {
@@ -1455,7 +1486,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         .context("only crates of this checkout have records")?;
                     folder.display().to_string()
                 } else {
-                    format!("rattle/{}", manifest.folder(word)?)
+                    repo.path(manifest.folder(word)?)
                 });
             }
             let is_all = asked.is_empty();
@@ -1538,6 +1569,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
             println!("{}", lines.join("\n"));
             Ok(ExitCode::SUCCESS)
         }
+        Task::Toolchain { root } => {
+            if root {
+                println!("{}", toolchain::root(&caches()?)?);
+            } else {
+                let manifest = Repo::find()?.manifest()?;
+                toolchain::fetch(&Repo::pins(manifest.root(), &caches()?)?)?;
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Task::Pins { name } => {
             let manifest = Repo::find()?.manifest()?;
             match name {
@@ -1557,7 +1597,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if words.is_only_interpreted() {
                 return Ok(interpreted);
             }
-            let tested = tester::run(&words, &caches()?)?;
+            let tested = tester::run(&words, &caches()?, limits)?;
             Ok(if interpreted == ExitCode::SUCCESS {
                 tested
             } else {
@@ -1593,14 +1633,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Task::Rs { task } => rs::run(task, limits).map(|()| ExitCode::SUCCESS),
         Task::C(task) => c::run(task).map(|()| ExitCode::SUCCESS),
-        Task::Js(it) => js::run(it).map(|()| ExitCode::SUCCESS),
         Task::Ffi(task) => ffi::run(task).map(|()| ExitCode::SUCCESS),
     }
 }
 
 /// The JSON of a crate's MIR, which this host has to have.
 fn mir_of(repo: &Repo, manifest: &Manifest, name: &str) -> Result<Vec<u8>> {
-    let folder = repo.root.join("rattle").join(manifest.folder(name)?);
+    let folder = repo.folder(manifest.folder(name)?);
     let bytes = Mirs::new(&cache()?, mir::Kind::Mir).read(mir::committed(&folder)?);
     bytes.with_context(|| {
         format!("this host lacks the MIR of {name}, which `snek fetch {name}` gets")

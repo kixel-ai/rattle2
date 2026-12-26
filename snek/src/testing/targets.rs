@@ -13,18 +13,20 @@ use alloc::{format, vec};
 #[cfg(test)]
 mod test;
 
-/// These have tests that no generated crate is in, which `quest.toml` runs by themselves. `marks` and `rattle-fixtures` have none.
-pub const TOOLS: [&str; 16] = [
+/// These have their own tests in `quest.toml`, or no tests. No generated crate is in them.
+pub const TOOLS: [&str; 18] = [
     "marks",
-    "mir2js",
     "mir2llvm",
     "mir2llvm-tv",
     "mir2rs",
+    "mir2rs-rt",
     "mir2wasmgc",
     "parity",
     "rattle-fixtures",
     "rattle-ir",
+    "rattle-lower",
     "rattle-native",
+    "rattle-typed",
     "record",
     "snek",
     "snek-ffi",
@@ -200,6 +202,14 @@ impl Target {
         )
     }
 
+    /// The Cargo target directory. The two QEMU SIMD checks share one compilation.
+    pub fn cargo_dir_name(&self) -> &'static str {
+        match self.name {
+            "no-avx2" | "no-fma" => "no-avx2-fma",
+            name => name,
+        }
+    }
+
     /// Whether `mir2rs` writes for size there, as its build does for this level.
     pub fn is_for_size(&self) -> bool {
         let level = self.environment.get("CARGO_PROFILE_DEV_OPT_LEVEL");
@@ -275,7 +285,7 @@ pub fn all(host: &Host) -> Vec<Target> {
             .optimized("2")
             .built_for(&host.triple)
     };
-    // Each set of vector registers that `mir2rs/src/simd.rs` has. `debug` has SSE2 on x86-64, and NEON on aarch64.
+    // Each set of vector registers that `mir2rs-rt/src/simd.rs` has. `debug` has SSE2 on x86-64, and NEON on aarch64.
     let vectors = |name, flags: &str| {
         let it = Target {
             is_chosen: true,

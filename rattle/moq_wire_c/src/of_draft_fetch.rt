@@ -17,7 +17,7 @@ pub unsafe fn moq_wire_DraftFetch_free(c_self: Option<moq_wire_DraftFetch>)
 {
     let Some(c_self) = c_self else { return };
     let moq_wire_DraftFetch { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn moq_wire_DraftFetch_from_fields(c_authorization_token: Option<&moq_wire_Token>, c_request_id: u64, c_subscriber_priority: u8, c_group_order: moq_wire_GroupOrder, c_fetch_type: Option<&moq_wire_FetchType>, c_range_filters: bool, c_fill_timeout: bool, c_properties_wanted: bool, c_status: Option<&mut i32>) -> Option<moq_wire_DraftFetch>

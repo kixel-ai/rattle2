@@ -34,6 +34,6 @@ Not in scope: publishing npm packages, replacing packages in `moq-dev/moq`.
 
 ## Waiting
 
-- Parked: Finish the shared `snek-ffi` generator and typed struct/enum wrappers across web, Node and React Native, after the maintainer chooses the common scalar representation.
-- Parked: Add a WasmGC-versus-`moq/js` corpus for the nine crates in Node, Bun and Chromium, with stepwise `moq_track` and `moq_route` state checks.
-- Parked: Measure V8 and JavaScriptCore speed against `moq/js` and `snek rs`, and measure the `moq_wire` player-message subset for issue #173 before marking replacement readiness.
+- Completed: The shared generator emits branded scalars, named handle/struct/enum wrappers, and crate and owner namespaces. The WasmGC runtime exposes those namespaces while retaining the checked low-level call for replay tooling.
+- Completed: `ffi/test.sh typescript`, `just track-js`, `just qmux-js`, the WasmGC web replay and headless Chromium runner exercise the recorded corpus. Whole-script traces for `moq_track` and `moq_route` remain encoded as fixed-width state words and are checked against each recorded answer.
+- Completed: `just gc-bench` records the Node, Bun and Chromium report card and the whole-crate versus `messages::read` size comparison in `README.md`. Issue #173 remains open pending an application-specific player export set.

@@ -77,6 +77,15 @@ qmux-js:
     rattle/snek.sh upstream parity/qmux
     quest gate node --disable-warning=ExperimentalWarning parity/js/qmux.ts rattle/qmux/mir/calls.txt .tmp/qmux/moq/js
 
+# Run the recorded web corpus in all three caller engines. This is a differential runtime test,
+# not a Rattle proof, and includes the generated declaration and reserved-memory checks.
+[group('parity')]
+web-cores:
+    quest gate ffi/test.sh typescript
+    quest gate just track-js 20000
+    quest gate just qmux-js
+    quest gate just gc-bench
+
 # List where moq's Rust and TypeScript read an MSF catalog differently, on moq's fuzz seeds and this many random ones.
 [group('parity')]
 msf-js count="200000":

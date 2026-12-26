@@ -148,6 +148,7 @@ async function aliases(api, description, motion, host) {
 }
 
 function shared(api, description) {
+	assert(typeof api.moq_auth?.Claims?.validate === "function", "caller-facing namespace");
 	const slab = (method, ...args) => api.call("slab::store::impl-StreamSlab::" + method, ...args);
 	const store = slab("new", 8, 2);
 	const tail = api.split(slab("tail", store, 2)).fields[0];

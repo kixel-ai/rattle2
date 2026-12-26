@@ -1,5 +1,6 @@
-// Runs `agree` of `test.ts` in Node and in headless Chromium: `node browser.mjs VECTORS`. Chromium gets the files from here,
-// without their types, and says how it went.
+// Runs the caller-facing differential corpus in Node, Bun and headless Chromium.
+// `test.ts` replays the generated binding on the same vectors that parity/js/compare.ts
+// checks against the pinned moq/js checkout.
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -71,7 +72,7 @@ const bunDone = once(bun, "close").then(([code]) => {
 try {
 	const node = await agree(vectors.toString()).then((it) => `agrees on ${it}`, (it) => `fails: ${it.stack ?? it}`);
 	const answers = { Node: node, Bun: await bunDone, Chromium: await said };
-	for (const [where, it] of Object.entries(answers)) console.log(`TypeScript in ${where} ${it}`);
+	for (const [where, it] of Object.entries(answers)) console.log(`TypeScript and moq/js parity in ${where} ${it}`);
 	if (Object.values(answers).some((it) => !it.startsWith("agrees"))) process.exitCode = 1;
 } finally {
 	if (chromium.exitCode === null && chromium.kill()) await once(chromium, "exit");

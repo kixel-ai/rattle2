@@ -44,12 +44,12 @@ pub fn package(sources: Vec<Source>, out: &Path) -> Result<(), String> {
     fs::write(out.join("index.json"), description).map_err(io)?;
     fs::write(
         out.join("index.d.ts"),
-        crate::typescript::generate(&declarations),
+        crate::typescript::generate(&declarations).map_err(|error| error.to_string())?,
     )
     .map_err(io)?;
     fs::write(
         out.join("index.d.mts"),
-        crate::typescript::generate(&declarations),
+        crate::typescript::generate(&declarations).map_err(|error| error.to_string())?,
     )
     .map_err(io)?;
     fs::write(out.join("index.mjs"), include_str!("../web.mjs")).map_err(io)?;

@@ -284,9 +284,26 @@ export async function instantiate(wasm, json) {
 	}
 
 	const api = { region, reserve, copy, end, call, make, split, duplicate, copyIn, copyOut, copyInto };
+	const namespaces = new Map();
+	const method = (fn) => {
+		const parts = fn.call.split("::").filter(Boolean);
+		const name = parts.at(-1) ?? fn.export.split("::").at(-1);
+		const owner = parts.at(-2)?.replace(/^impl-/, "");
+		return { owner, name };
+	};
 	for (const fn of functions) {
 		const name = `fn_${fn.call.replaceAll(/[^A-Za-z0-9_]/g, "_")}`;
 		api[name] = (...args) => call(fn.export, ...args);
+		const crate = fn.export.split("::")[0] ?? "crate";
+		const root = namespaces.get(crate) ?? {};
+		const { owner, name: methodName } = method(fn);
+		const target = owner ? (root[owner] ??= {}) : root;
+		target[methodName] = (...args) => call(fn.export, ...args);
+		namespaces.set(crate, root);
+	}
+	for (const [name, value] of namespaces) {
+		for (const child of Object.values(value)) if (child && typeof child === "object") Object.freeze(child);
+		api[name] = Object.freeze(value);
 	}
 	return api;
 }

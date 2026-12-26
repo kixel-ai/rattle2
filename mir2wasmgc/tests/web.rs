@@ -26,6 +26,7 @@ fn package_writes_typescript_declarations() {
     let declarations = fs::read_to_string(folder.path().join("index.d.ts")).unwrap();
     assert!(declarations.contains("U53") && declarations.contains("U128"));
     assert!(declarations.contains("[Symbol.dispose]") && declarations.contains("reserve"));
+    assert!(declarations.contains("readonly moq_auth") && declarations.contains("readonly Claims"));
     assert!(folder.path().join("index.d.mts").exists());
 }
 

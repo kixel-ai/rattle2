@@ -41,6 +41,8 @@ mod test;
 #[cfg(unix)]
 mod tester;
 mod toolchain;
+#[cfg(unix)]
+mod unix;
 mod upstream;
 mod wide;
 

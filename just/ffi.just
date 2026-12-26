@@ -1,6 +1,6 @@
 # What other languages call.
 
-# Call what `snek ffi` writes for C, C++ and Go, or only run these: boundary, moq_wire, slab, handles, messages, go.
+# Call what `snek ffi` writes for C, C++, Go and Swift, or only run these: boundary, moq_wire, slab, handles, messages, go, swift.
 [group('ffi')]
 snek-ffi-c *names:
     quest gate snek-ffi/test.sh {{ names }}

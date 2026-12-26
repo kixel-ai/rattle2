@@ -31,3 +31,5 @@ path = "tests/check.rs"
 
 [lints]
 workspace = true
+[package.metadata.snek]
+role = "tool"

@@ -9,6 +9,13 @@ publish.workspace = true
 # It has none, and rustdoc reads what was built after cargo let go of its lock, while another task may write it again.
 doctest = false
 
+[features]
+default = ["rs", "llvm", "ffi", "wasmgc"]
+rs = ["dep:mir2rs"]
+llvm = ["dep:mir2llvm"]
+ffi = ["dep:snek-ffi"]
+wasmgc = ["dep:mir2wasmgc"]
+
 [dependencies]
 anyhow = "1"
 clap = { version = "4", default-features = false, features = [
@@ -20,16 +27,16 @@ clap = { version = "4", default-features = false, features = [
   "error-context",
 ] }
 # Only for `snek c`, and for what a program takes as given of C.
-mir2llvm = { workspace = true }
-# Only for `snek rs`.
-mir2rs = { workspace = true }
-mir2wasmgc = { workspace = true }
+mir2llvm = { workspace = true, optional = true }
+### Only for `snek rs`.
+mir2rs = { workspace = true, optional = true }
+mir2wasmgc = { workspace = true, optional = true }
 rattle-ir = { workspace = true }
 rattle-lower = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # Only for `snek ffi`.
-snek-ffi = { workspace = true }
+snek-ffi = { workspace = true, optional = true }
 # Only for the names that Git gives the files of other repositories.
 sha1 = { workspace = true }
 sha2 = { workspace = true }
@@ -47,3 +54,5 @@ signal-hook = "0.4"
 
 [lints]
 workspace = true
+[package.metadata.snek]
+role = "tool"

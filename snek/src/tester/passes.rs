@@ -2,7 +2,8 @@
 //! share.
 
 use super::checkout::{Checkout, Written};
-use super::process::{Environment, Processes, which};
+use super::environment::{Environment, which};
+use super::process::Processes;
 use anyhow::{Context, Result};
 use snek::Digest;
 use snek::testing::key;
@@ -14,9 +15,8 @@ use std::time::{Duration, SystemTime};
 
 /// The text of all that builds, runs, judges and makes these keys, as it is in this program. So an edit there makes every host test
 /// all crates again, and no pass outlives a key that lacked something. The targets aren't here, whose settings are in the keys.
-pub const DECIDING: [(&str, &str); 13] = [
+pub const DECIDING: [(&str, &str); 11] = [
     ("digest.rs", include_str!("../digest.rs")),
-    ("tester.rs", include_str!("../tester.rs")),
     ("testing.rs", include_str!("../testing.rs")),
     ("testing/cargo.rs", include_str!("../testing/cargo.rs")),
     ("testing/verdict.rs", include_str!("../testing/verdict.rs")),
@@ -28,9 +28,8 @@ pub const DECIDING: [(&str, &str); 13] = [
     ("tester/checkout.rs", include_str!("checkout.rs")),
     ("tester/miri.rs", include_str!("miri.rs")),
     ("tester/passes.rs", include_str!("passes.rs")),
-    ("tester/process.rs", include_str!("process.rs")),
-    ("tester/scratch.rs", include_str!("scratch.rs")),
-    ("unix.rs", include_str!("../unix.rs")),
+    ("tester/deciding.rs", include_str!("deciding.rs")),
+    ("tester/environment.rs", include_str!("environment.rs")),
 ];
 
 const UNUSED_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);

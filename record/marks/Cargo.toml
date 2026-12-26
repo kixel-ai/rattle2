@@ -10,3 +10,5 @@ proc-macro = true
 
 [lints]
 workspace = true
+[package.metadata.snek]
+role = "tool"

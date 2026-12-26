@@ -2,7 +2,7 @@
 
 ## Goal
 
-Fix [`mir2wasmgc/src/ops.rs`](/mir2wasmgc/src/ops.rs) (lines 621–634) so `Binary::Min` / `Binary::Max` break `-0.0` vs `+0.0` ties in favor of the first operand and `Binary::Minimum` / `Binary::Maximum` canonicalize NaN outputs, matching `mir2rs`, `mir2llvm`, `mir2llvm-tv`, and Rattle's MIR interpreter on both `f32` and `f64`.
+Fix [`mir2wasmgc/src/ops.rs`](/mir2wasmgc/src/ops.rs) (lines 621–634) so `Binary::Min` / `Binary::Max` break `-0.0` vs `+0.0` ties in favor of the first operand (matching `mir2rs`, `mir2llvm`, `mir2llvm-tv`, and Rattle's MIR interpreter) and `Binary::Minimum` / `Binary::Maximum` canonicalize NaN outputs (matching `mir2rs`, `mir2llvm`, and Rattle's MIR interpreter) on both `f32` and `f64`.
 
 Non-goals: changing float arithmetic modes outside `float_binary`, or altering `mir2rs` / `mir2llvm`.
 

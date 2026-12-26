@@ -183,6 +183,9 @@ function shared(api, description) {
 	refuses(() => api.copyOut(before), "moved handle");
 	const claims = description.names.indexOf("moq_auth::decide::Claims");
 	const arg = api.make(claims, "", text("demo"), moved.fields[0], api.copyIn(vector, []));
+	const typed = api.moq_auth.Claims.make({ root: text("demo"), publish: api.copyIn(vector, []), subscribe: api.copyIn(vector, []) });
+	const typedParts = api.moq_auth.Claims.split(typed);
+	assert(typedParts.tag === "" && typedParts.fields.root, "typed aggregate namespace");
 	const validate = description.functions.find((it) => it.call === "Claims::validate");
 	assert(api.split(api.call(validate.export, arg)).tag === "Ok", "authorization of moved paths");
 }

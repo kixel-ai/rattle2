@@ -82,6 +82,7 @@ qmux-js:
 [group('parity')]
 web-cores:
     quest gate ffi/test.sh typescript
+    quest gate just ffi-js
     quest gate just track-js 20000
     quest gate just qmux-js
     quest gate just gc-bench

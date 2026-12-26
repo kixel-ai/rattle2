@@ -5,6 +5,7 @@ use mir2wasmgc::{Source, package};
 use run::{Engine, everywhere, source};
 use serde_json::json;
 use std::fs;
+use std::process::Command;
 
 const WEB: [&str; 9] = [
     "moq_wire",
@@ -22,12 +23,41 @@ const WEB: [&str; 9] = [
 fn package_writes_typescript_declarations() {
     let folder = tempfile::tempdir().unwrap();
     let own = Source::read(&source("moq_auth")).unwrap();
-    mir2wasmgc::package(vec![own], folder.path()).unwrap();
+    let mux = Source::read(&source("moq_mux_core")).unwrap();
+    mir2wasmgc::package(vec![own, mux], folder.path()).unwrap();
     let declarations = fs::read_to_string(folder.path().join("index.d.ts")).unwrap();
     assert!(declarations.contains("U53") && declarations.contains("U128"));
     assert!(declarations.contains("[Symbol.dispose]") && declarations.contains("reserve"));
     assert!(declarations.contains("readonly moq_auth") && declarations.contains("readonly Claims"));
     assert!(folder.path().join("index.d.mts").exists());
+    fs::write(
+        folder.path().join("consumer.ts"),
+        r#"import type { Api, ClaimsFields } from "./index.d.mts";
+declare const api: Api;
+const reserved = api.reserve(4);
+const copied = api.copy(new Uint8Array([1, 2]));
+reserved.bytes; copied.bytes;
+api.end();
+const claims = api.moq_auth.Claims.make({} as ClaimsFields);
+claims[Symbol.dispose]();
+const newMethod = api.moq_mux_core.Edit["new"];
+api.moq_auth.claims(reserved);
+api.moq_auth["check_rate"](1n);
+"#,
+    )
+    .unwrap();
+    let status = Command::new("tsc")
+        .args([
+            "--strict",
+            "--lib",
+            "esnext,esnext.disposable,dom",
+            "--noEmit",
+            "consumer.ts",
+        ])
+        .current_dir(folder.path())
+        .status()
+        .unwrap();
+    assert!(status.success(), "generated declarations do not type-check");
 }
 
 fn check(names: &[&str]) {
@@ -63,6 +93,15 @@ fn check(names: &[&str]) {
             .lines()
             .filter(|line| line.starts_with("{\"drop\":"))
             .count();
+        if matches!(name, "moq_route" | "moq_track") {
+            // `replay` compares every calls.txt answer, so this is a stepwise
+            // trace check rather than a single final hash.
+            let steps = calls.lines().filter(|line| !line.starts_with("{\"drop\":"));
+            assert!(
+                steps.count() > 0,
+                "{name} must record state after each script step"
+            );
+        }
         wanted[name] = json!({"calls": calls.lines().count() - drops, "drops": drops, "cases": scripts.lines().count(),
             "uncalled": uncalled, "wrong": 0, "first": []});
         crates.push(json!({"name":name,"path":path,"cases":cases,"exports":own.exports}));

@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set
-from Rattle.slab.crate.proofs.Lending use Changed
+from Rattle.slab_store.specs.Lemmas.Lending use Changed
 from Rattle.slab.specs use MayChange, Tallied, Timed, nothing, total, weighs, weight
 from Rattle.slab.types use arena-Group, arena-Meta, policy-Pool, policy-Weight
 from RattleGenerated.Prelude use

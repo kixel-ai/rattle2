@@ -85,7 +85,12 @@ fn check(names: &[&str]) {
         }
         wanted[name] = json!({"calls": calls.lines().count() - drops, "drops": drops, "cases": scripts.lines().count(),
             "uncalled": uncalled, "wrong": 0, "first": []});
-        crates.push(json!({"name":name,"path":path,"cases":cases,"exports":own.exports}));
+        let exports = if name == "slab" {
+            own.public_exports()
+        } else {
+            own.exports.clone()
+        };
+        crates.push(json!({"name":name,"path":path,"cases":cases,"exports":exports}));
         sources.push(own);
     }
     package(sources, folder.path()).unwrap();
@@ -111,6 +116,49 @@ fn separate() {
     for name in WEB {
         check(&[name]);
     }
+}
+
+#[test]
+fn slab_metadata_keeps_store_facade_names() {
+    let folder = tempfile::tempdir().unwrap();
+    mir2wasmgc::package(vec![Source::read(&source("slab")).unwrap()], folder.path()).unwrap();
+    let description: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(folder.path().join("index.json")).unwrap())
+            .unwrap();
+    let names = description["names"].as_array().unwrap();
+    assert!(names.iter().any(|name| name == "slab::store::StreamSlab"));
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.as_str().unwrap().starts_with("slab_store::store::"))
+    );
+}
+
+#[test]
+fn kuic_base_metadata_keeps_varint_facade_names() {
+    let mut source = Source::read(&source("kuic_base")).unwrap();
+    source.exports.retain(|path| {
+        matches!(
+            path.rsplit("::").next(),
+            Some("varint_size" | "read_varint" | "write_varint")
+        )
+    });
+    let (_, json) = mir2wasmgc::describe(&source, Default::default()).unwrap();
+    let description: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let names = description["names"].as_array().unwrap();
+    for expected in [
+        "kuic_base::coding::UnexpectedEnd",
+        "kuic_base::varint::VarIntBoundsExceeded",
+    ] {
+        assert!(
+            names.iter().any(|name| name == expected),
+            "missing {expected}"
+        );
+    }
+    assert!(!names.iter().any(|name| {
+        name.as_str().unwrap().starts_with("kuic_varint::coding::")
+            || name.as_str().unwrap().starts_with("kuic_varint::varint::")
+    }));
 }
 
 #[test]

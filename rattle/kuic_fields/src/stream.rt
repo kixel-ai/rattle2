@@ -2,8 +2,8 @@
 
 use crate::field::Field;
 use crate::Error;
-use kuic_base::coding::Reader;
-use kuic_base::varint::VarInt;
+use kuic_varint::coding::Reader;
+use kuic_varint::varint::VarInt;
 
 /// Which end of a connection.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]

@@ -1,6 +1,6 @@
 //! What a stream that we send on is up to, besides its bytes.
 
-use kuic_base::varint::VarInt;
+use kuic_varint::varint::VarInt;
 use qmux_half::{End, Fail, Outgoing, Writes};
 use qmux_order::Slot;
 

@@ -4,11 +4,11 @@
 
 use crate::log::{note_flag, note_some};
 use kio::clock::Instant;
-use kuic_base::varint::VarInt;
 use kuic_cids::{CidQueue, CidState, Inserted, Retirement};
 use kuic_fields::{ConnectionId, ResetToken};
 use kuic_frame::NewConnectionId;
 use kuic_tokens::{HashedConnectionIdGenerator, RandomConnectionIdGenerator};
+use kuic_varint::varint::VarInt;
 use std::ops::Range;
 use std::time::Duration;
 

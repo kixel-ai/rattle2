@@ -1,7 +1,7 @@
 //! Why a connection ends, and how the peer hears of it.
 
-use kuic_base::varint::VarInt;
 use kuic_frame::{ApplicationClose, Close, Code, ConnectionClose, FrameType, TransportError};
+use kuic_varint::varint::VarInt;
 use qmux_wire::MAX_FRAME_SIZE;
 
 #[derive(Drop)]

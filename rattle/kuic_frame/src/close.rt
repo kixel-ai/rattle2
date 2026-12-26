@@ -3,9 +3,9 @@
 use crate::error::Code;
 use crate::kind::{self, FrameType, put};
 use kuic_ack::timestamps::size;
-use kuic_base::coding::Reader;
-use kuic_base::varint::VarInt;
 use kuic_fields::{Error, Field};
+use kuic_varint::coding::Reader;
+use kuic_varint::varint::VarInt;
 
 /// The transport closed the connection.
 #[derive(Copy, Clone)]

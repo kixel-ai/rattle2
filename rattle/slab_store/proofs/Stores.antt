@@ -3,7 +3,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Stores ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_set_same
-from Rattle.slab.crate.needs use
+from Rattle.slab_store.crate.needs use
     store-impl-Slab-write-returns-clause-bytes-goal,
     store-impl-StreamSlab-append-write-requires-goal,
     store-impl-StreamSlab-append-returns-goal,
@@ -55,13 +55,13 @@ from Rattle.slab.crate.needs use
     store-impl-StreamSlab-vacant-returns-in_err-ok-clause-keeps-goal,
     store-impl-StreamSlab-vacant-returns-clause-keeps-goal,
     store-impl-StreamSlab-vacant-returns-clause-ready-goal
-from Rattle.slab.crate.proofs.Lending use Changed, indexed, kept, lent, missed
-from Rattle.slab.crate.proofs.Steps use
+from Rattle.slab_store.specs.Lemmas.Lending use Changed, indexed, kept, lent, missed
+from Rattle.slab_store.specs.Lemmas.Steps use
     added, changed, follows_then, front_cut, front_stays, grown, pushed, released,
     some_reader, still, unmoved, unmoved_then, write_back, write_front, write_joined
 from Rattle.core.specs.Sequences.Slice use Gets, GetsOr
-from Rattle.slab.specs use Accounts, Follows, Held, Ready, Unmoved, content, cut, readers_of
-from Rattle.slab.types use store-Slab, store-SliceRef, store-StreamSlab
+from Rattle.slab_store.specs use Accounts, Follows, Held, Ready, Unmoved, content, cut, readers_of
+from Rattle.slab_store.types use store-Slab, store-SliceRef, store-StreamSlab
 from RattleGenerated.Prelude use
     List, None, Option, Some, [], drop, inl, inr, length, min, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌
 from RattleLanguage.Target use address_space

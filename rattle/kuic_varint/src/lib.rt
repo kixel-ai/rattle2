@@ -1,0 +1,5 @@
+//! QUIC varints and their byte codec, as a dependency of the QUIC stack.
+#![never_panics]
+
+pub mod coding;
+pub mod varint;

@@ -1,7 +1,7 @@
 //! Frames about the paths of a connection that has several (RFC 10069).
 
-use kuic_base::varint::VarInt;
 use kuic_fields::PathId;
+use kuic_varint::varint::VarInt;
 
 /// Those to send, each at most once, or those that a packet carried.
 ///

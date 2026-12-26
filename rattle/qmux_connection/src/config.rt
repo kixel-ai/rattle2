@@ -1,6 +1,6 @@
 //! What an endpoint is set up with.
 
-use kuic_base::varint::VarInt;
+use kuic_varint::varint::VarInt;
 use qmux_streams::MAX_STREAMS;
 use qmux_wire::{DEFAULT_MAX_RECORD_SIZE, Version};
 use std::time::Duration;

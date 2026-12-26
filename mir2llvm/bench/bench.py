@@ -119,24 +119,28 @@ def text_of(path):
     return sum(int(it.split()[1]) for it in lines if it.startswith((".text", "__text")))
 
 
-def crates_below(crate):
+def crates_below(crate, program_deps=False):
     """The folders of a crate and all that it uses, those first."""
     folders = {it.parent.name: it.parent for it in ROOT.glob("rattle/**/snek.toml")}
     seen = []
 
-    def visit(name):
+    def visit(name, include_program_deps=False):
         if name not in seen:
-            for it in tomllib.loads((folders[name] / "snek.toml").read_text()).get("deps", []):
+            manifest = tomllib.loads((folders[name] / "snek.toml").read_text())
+            for it in manifest.get("deps", []):
                 visit(it)
+            if include_program_deps:
+                for it in manifest.get("program-deps", []):
+                    visit(it)
             seen.append(name)
 
-    visit(crate)
+    visit(crate, program_deps)
     return [folders[it] for it in seen]
 
 
 def sources(crate):
     """The folders that Rattle's own compiler gets. The benchmark uses a program as a library."""
-    folders = crates_below(crate)
+    folders = crates_below(crate, program_deps=True)
     if (folders[-1] / "src/main.rt").exists():
         copy = OUT / "library" / crate
         shutil.rmtree(copy, ignore_errors=True)
@@ -156,7 +160,7 @@ def with_rattle(crate, folder):
         words.append(",".join([f"{name}=/stdlib/crates/{name}.rti", *below]))
     for it in folders:
         root = "main" if it == folders[-1] else "lib"
-        below = [name.name for name in crates_below(it.name)[:-1]] if it != folders[-1] else [i.name for i in folders[:-1]]
+        below = [name.name for name in crates_below(it.name, program_deps=it.name == crate)[:-1]] if it != folders[-1] else [i.name for i in folders[:-1]]
         binds += ["--ro-bind", it, f"/crates/{it.name}"]
         words.append(",".join([f"{it.name}=/crates/{it.name}/src/{root}.rt", "core", "std", *below]))
     build = ["/stdlib/rattle", "build", "--output", "/proofs/rattle", "--unproved", "-O3", "--crate-name", folders[-1].name]

@@ -45,6 +45,8 @@ pub enum Folders {
     Each,
     /// Only the last is, and it can use those before it.
     Chain,
+    /// Like Chain, with only library dependencies for a manifest's tests.
+    Tests,
 }
 
 /// The crates of a checkout.
@@ -59,7 +61,10 @@ pub struct Crates<'a> {
 impl<'a> Crates<'a> {
     /// This folder in rattle/, after those that it uses.
     pub fn chain(&self, folder: &str) -> Result<Chain> {
-        let chain = self.manifest.chain(folder);
+        self.chain_with(folder, self.manifest.chain(folder))
+    }
+
+    fn chain_with(&self, folder: &str, chain: Option<Vec<String>>) -> Result<Chain> {
         let chain =
             chain.with_context(|| format!("{} has no snek.toml", self.repo.path(folder)))?;
         let place = |it: &String| match self.externals.place(it) {
@@ -72,10 +77,19 @@ impl<'a> Crates<'a> {
         })
     }
 
+    /// What a library's tests are proved with.
+    pub fn library_chain(&self, folder: &str) -> Result<Chain> {
+        self.chain_with(folder, self.manifest.library_chain(folder))
+    }
+
     /// Finds the crates that these words name.
     pub fn chains(&self, words: &[String], folders: Folders) -> Result<Vec<Chain>> {
+        let resolve = |folder: &str| match folders {
+            Folders::Tests => self.library_chain(folder),
+            _ => self.chain(folder),
+        };
         if !words.iter().any(|it| it.contains('/')) {
-            let chain = |it: &String| self.chain(self.manifest.folder(it)?);
+            let chain = |it: &String| resolve(self.manifest.folder(it)?);
             return words.iter().map(chain).collect();
         }
         let paths = words.iter().map(|it| {
@@ -89,7 +103,7 @@ impl<'a> Crates<'a> {
         if folders == Folders::Each || paths.len() == 1 {
             let ours: Option<Vec<_>> = paths.iter().map(|it| self.ours(it)).collect();
             if let Some(ours) = ours {
-                return ours.into_iter().map(|it| self.chain(it)).collect();
+                return ours.into_iter().map(resolve).collect();
             }
         }
         Ok([Chain {

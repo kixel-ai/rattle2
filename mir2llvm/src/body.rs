@@ -1,12 +1,13 @@
 //! Writes a function's body. `logic/semantics/denotation/src` in Rattle says what each statement does.
 
 use crate::code::{BOOL, Code, Kind, POINTER, Scalar, U8, U32, U64, literal};
-use crate::debug::{self, Scope as Written};
+use crate::debug;
 use crate::emit::Emitter;
 use crate::form::Form;
 use crate::once;
 use crate::value::{self, Value};
 use rattle_ir::layout::Layout;
+use rattle_ir::lines::Written;
 use rattle_ir::marks;
 use rattle_ir::syntax::*;
 use rattle_ir::types::{Id, Result, Type, lookup};
@@ -38,8 +39,6 @@ struct Local {
 pub struct Body<'e, 't> {
     pub emitter: &'e mut Emitter<'t>,
     pub code: Code<'t>,
-    /// They go first in the entry block, so that LLVM makes room for each only once.
-    allocas: String,
     /// What the generic parts are here.
     known: &'t mono::Scope,
     locals: Vec<Local>,
@@ -53,8 +52,13 @@ pub struct Body<'e, 't> {
     pub lanes: Option<u64>,
     /// The local that the statement sets, if its memory is free for the result.
     goal: Option<usize>,
-    /// The function for debuggers, and the number of each statement in it.
-    written: Option<(Written<'t>, HashMap<*const Statement, usize>)>,
+    /// Its path, and where it is written, if that is known.
+    pub path: String,
+    pub written: Option<&'t Written>,
+    /// The number of each statement, if someone asked where one is.
+    numbers: HashMap<*const Statement, usize>,
+    /// That of the statement that is being written.
+    pub number: Option<usize>,
 }
 
 /// A place in memory.
@@ -66,15 +70,25 @@ pub struct Address {
 
 pub fn text<'t>(
     emitter: &mut Emitter<'t>,
+    code: Code<'t>,
     function: &'t MonoFunc,
+    written: Option<&'t Written>,
     parameters: &[Id],
     result: Id,
-    written: Option<Written<'t>>,
-) -> Result<String> {
+) -> Result<Code<'t>> {
+    let path = format!(
+        "{}{}",
+        function.path,
+        emitter.types.names(&function.arguments)
+    );
+    let is_numbered = code.scope.is_some() || emitter.options.has_simd_report;
     let (own, function) = (&function.scope, function.source);
     let statements = function.body.as_ref().map_err(Clone::clone)?;
-    let mut body = Body::new(emitter, own, result);
-    body.written = written.map(|it| (it, marks::numbers(statements)));
+    let mut body = Body::new(emitter, code, own, result);
+    (body.path, body.written) = (path, written);
+    if is_numbered {
+        body.numbers = marks::numbers(statements);
+    }
     own.check_terms()?;
     let count = function.locals.len();
     let once = once::find(statements, 0..count, function.parameters);
@@ -115,27 +129,26 @@ pub fn text<'t>(
         };
         body.set(index, value);
     }
-    if let Some(written) = written {
-        body.names(written, statements, parameters)?;
+    if let Some(scope) = body.code.scope {
+        body.names(scope, statements, parameters)?;
     }
     body.statements(statements)?;
     if body.is_live {
         // Rattle proved that every way through the body returns.
         body.code.never();
     }
-    Ok(body.allocas + &body.code.text)
+    Ok(body.code)
 }
 
 /// What the allocator gives for a size, as its own `Result`.
 pub fn allocated<'t>(
     emitter: &mut Emitter<'t>,
+    code: Code<'t>,
     known: &'t mono::Scope,
-    size: &str,
-    align: &str,
-    call: &str,
+    [size, align, call]: [&str; 3],
     result: Id,
-) -> Result<String> {
-    let mut body = Body::new(emitter, known, result);
+) -> Result<Code<'t>> {
+    let mut body = Body::new(emitter, code, known, result);
     let [empty, some, works, fails] = ["empty", "some", "works", "fails"].map(|it| body.label(it));
     let is_empty = body.code.value(format_args!("icmp eq i64 {size}, 0"));
     let line = format!("br i1 {is_empty}, label %{empty}, label %{some}");
@@ -162,16 +175,19 @@ pub fn allocated<'t>(
         let value = body.build(result, variant, &[value])?;
         value::give(&mut body.code, &form, &value);
     }
-    Ok(body.allocas + &body.code.text)
+    Ok(body.code)
 }
 
 impl<'e, 't> Body<'e, 't> {
-    fn new(emitter: &'e mut Emitter<'t>, known: &'t mono::Scope, result: Id) -> Self {
-        let options = emitter.options;
+    fn new(
+        emitter: &'e mut Emitter<'t>,
+        code: Code<'t>,
+        known: &'t mono::Scope,
+        result: Id,
+    ) -> Self {
         Body {
             emitter,
-            code: Code::new(options),
-            allocas: String::new(),
+            code,
             known,
             locals: Vec::new(),
             result,
@@ -180,14 +196,17 @@ impl<'e, 't> Body<'e, 't> {
             is_live: true,
             lanes: None,
             goal: None,
+            path: String::new(),
             written: None,
+            numbers: HashMap::new(),
+            number: None,
         }
     }
 
     /// Tells debuggers what the parameters are called, and where the value of each is.
-    fn names(&mut self, written: Written, body: &[Statement], types: &[Id]) -> Result<()> {
+    fn names(&mut self, scope: debug::Scope, body: &[Statement], types: &[Id]) -> Result<()> {
         let mut all = Vec::new();
-        let known = written.parameters(types.len());
+        let known = scope.parameters(types.len());
         for (index, it) in known.iter().enumerate() {
             let name = &it.name;
             if name == "_" {
@@ -199,14 +218,13 @@ impl<'e, 't> Body<'e, 't> {
             let Some(own) = &mut self.emitter.debug else {
                 continue;
             };
-            let variable = own.variable(written, index, name, ty);
-            let place = own.location(written, None);
+            let variable = own.variable(scope, index, name, ty);
             all.push(variable);
             let mut tells = |what: &str, value: &str, how: &str| {
-                let _ = writeln!(
-                    self.code.text,
-                    "  #dbg_{what}({value}, !{variable}, {how}, !{place})"
-                );
+                self.code.record(format_args!(
+                    "#dbg_{what}({value}, !{variable}, {how}, !{})",
+                    scope.nowhere
+                ));
             };
             let local = &self.locals[index];
             match &local.held {
@@ -236,7 +254,7 @@ impl<'e, 't> Body<'e, 't> {
             }
         }
         if let Some(own) = &mut self.emitter.debug {
-            own.keep(written, &all);
+            own.keep(scope, &all);
         }
         Ok(())
     }
@@ -282,15 +300,10 @@ impl<'e, 't> Body<'e, 't> {
 
     // ---- Memory of the function's own
 
-    fn alloca(&mut self, what: &str, align: u64) -> String {
-        let name = format!("%v{}", self.code.number());
-        let _ = writeln!(self.allocas, "  {name} = alloca {what}, align {align}");
-        name
-    }
-
     /// Memory that nothing else uses.
     pub fn fresh(&mut self, layout: &Layout) -> String {
-        self.alloca(&format!("[{} x i8]", layout.size), layout.align)
+        self.code
+            .alloca(&format!("[{} x i8]", layout.size), layout.align)
     }
 
     /// The memory of a local whose form is in memory.
@@ -363,7 +376,9 @@ impl<'e, 't> Body<'e, 't> {
         let leaves = form.leaves.as_deref().unwrap_or_default();
         if self.locals[local].rooms.len() < leaves.len() {
             for leaf in leaves {
-                let room = self.alloca(&leaf.scalar.text(), leaf.scalar.bytes().max(1));
+                let room = self
+                    .code
+                    .alloca(&leaf.scalar.text(), leaf.scalar.bytes().max(1));
                 self.locals[local].rooms.push(room);
             }
         }
@@ -450,10 +465,9 @@ impl<'e, 't> Body<'e, 't> {
                 }
                 _ => None,
             };
-            if let (Some((scope, numbers)), Some(debug)) = (&self.written, &mut self.emitter.debug)
-            {
-                let number = numbers.get(&std::ptr::from_ref(statement)).copied();
-                self.code.place = Some(debug.location(*scope, number));
+            self.number = self.numbers.get(&std::ptr::from_ref(statement)).copied();
+            if let (Some(scope), Some(debug)) = (self.code.scope, &mut self.emitter.debug) {
+                self.code.place = Some(debug.location(scope, self.number));
             }
             self.statement(statement)?;
         }

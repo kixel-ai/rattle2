@@ -88,7 +88,7 @@ impl Subject {
             facts: Facts::ALL,
             ..Options::default()
         };
-        mir2llvm::translate(&self.program, &request, &options)
+        mir2llvm::translate(&self.program, &request, &options).map(|it| it.text)
     }
 
     /// Translates it, and goes through all of both.

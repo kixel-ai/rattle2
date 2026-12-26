@@ -1,8 +1,10 @@
 //! Runs LLVM.
 
 use mir2llvm::{Options, RUNTIME, Target, tools};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 pub use mir2llvm::tools::{clang, plain_clang, run_within, save};
@@ -49,12 +51,39 @@ pub fn object(module: &Path, level: u32, options: &Options) -> Result<PathBuf, S
     Ok(output)
 }
 
-/// Compiles the runtime.
-pub fn runtime(folder: &Path, target: Target, is_sanitized: bool) -> Result<PathBuf, String> {
-    let source = tools::save(folder.join("runtime.c"), RUNTIME)?;
-    let output = folder.join("runtime.o");
-    run(&mut tools::compile(&source, target, is_sanitized, &output))?;
-    Ok(output)
+/// The objects of the runtime, each of which the first job that wants it compiles, while others that do wait.
+pub struct Runtimes {
+    folder: PathBuf,
+    all: Mutex<BTreeMap<(&'static str, bool), Arc<Compiled>>>,
+}
+
+type Compiled = OnceLock<Result<PathBuf, String>>;
+
+impl Runtimes {
+    /// They go into this folder. This never takes what an earlier process left there.
+    pub fn new(folder: PathBuf) -> Self {
+        Runtimes {
+            folder,
+            all: Mutex::default(),
+        }
+    }
+
+    pub fn get(&self, target: Target, is_sanitized: bool) -> Result<PathBuf, String> {
+        let key = (target.name(), is_sanitized);
+        let mut all = self.all.lock().map_err(|it| it.to_string())?;
+        let own = Arc::clone(all.entry(key).or_default());
+        drop(all);
+        own.get_or_init(|| {
+            let kind = if is_sanitized { "sanitized" } else { "plain" };
+            let folder = self.folder.join(format!("{}-{kind}", target.name()));
+            std::fs::create_dir_all(&folder).map_err(|it| it.to_string())?;
+            let source = tools::save(folder.join("runtime.c"), RUNTIME)?;
+            let output = folder.join("runtime.o");
+            run(&mut tools::compile(&source, target, is_sanitized, &output))?;
+            Ok(output)
+        })
+        .clone()
+    }
 }
 
 pub const LIBRARY: &str = if cfg!(target_os = "macos") {

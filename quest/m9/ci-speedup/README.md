@@ -8,7 +8,7 @@ Non-goals: duplicating `flake.nix` `.follows` or Cargo dependency trims (owned b
 
 ## Plan
 
-All seven child quests are independently landable in parallel with zero cross-child blockers. Shared verification rules:
+The child quests are independently landable in parallel with zero cross-child blockers. Shared verification rules:
 
 - Run before/after local timings through `quest gate` on the target host and report exact wall and CPU deltas (naming the profiled limiter) in each PR body.
 - Run `just ci` before pushing.

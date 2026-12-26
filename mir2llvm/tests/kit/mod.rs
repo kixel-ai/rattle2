@@ -8,10 +8,10 @@ pub mod platforms;
 pub mod replay;
 pub mod tools;
 
-use mir2llvm::{Binding, Options, Request};
+use mir2llvm::{Binding, Module, Options, Request};
+use rattle_lower::lines::{LINES, Lines};
 use rattle_ir::pkg::Package;
 use rattle_ir::{parse, proof};
-use rattle_lower::lines::Lines;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -58,6 +58,11 @@ pub fn foreign(folder: &Path) -> Result<Foreign, String> {
 
 /// Translates a text of our own.
 pub fn translate(mir: &str, request: &Request, options: &Options) -> Result<String, String> {
+    module(mir, request, options).map(|it| it.text)
+}
+
+/// The same, with what else a library has to know of it.
+pub fn module(mir: &str, request: &Request, options: &Options) -> Result<Module, String> {
     mir2llvm::translate(&parse::parse(mir)?, request, options)
 }
 
@@ -113,7 +118,12 @@ impl Crate {
     }
 
     pub fn translate(&self, exports: &[String], options: &Options) -> Result<String, String> {
-        let lines = options.has_debug.then(|| Lines::read(&self.folder));
+        self.module(exports, options).map(|it| it.text)
+    }
+
+    pub fn module(&self, exports: &[String], options: &Options) -> Result<Module, String> {
+        let has_lines = options.has_simd_report && self.folder.join(LINES).exists();
+        let lines = (options.has_debug || has_lines).then(|| Lines::read(&self.folder));
         let lines = lines.transpose()?;
         let request = Request {
             exports,

@@ -39,6 +39,7 @@ use rattle_ir::syntax::Program;
 use rattle_ir::types::Types;
 use rattle_lower::lines::Lines;
 use std::collections::BTreeSet;
+use std::fmt;
 
 pub use rattle_lower::binding::{AXIOMS, Binding};
 pub use target::Target;
@@ -78,6 +79,8 @@ pub struct Options {
     pub target: Target,
     /// What LLVM calls the processor, such as `x86-64-v3`. It is the least of the target if this is empty.
     pub cpu: String,
+    /// What the processor has besides, or lacks, as LLVM writes it: `+ssse3,-avx`.
+    pub features: String,
     pub facts: Facts,
     /// Has the program test each fact that is on, and stop at one that doesn't hold, in place of telling LLVM.
     pub is_checked: bool,
@@ -86,6 +89,53 @@ pub struct Options {
     /// Writes what debuggers and crash reports ask for, and the tables that go up the stack where a system needs them. The code is the
     /// same.
     pub has_debug: bool,
+    /// Lists in [`Module::scalarized`] each vector operation that goes lane by lane. The code is the same.
+    pub has_simd_report: bool,
+}
+
+/// What [`translate`] writes.
+#[derive(Clone, Debug)]
+pub struct Module {
+    /// LLVM's IR.
+    pub text: String,
+    /// Whether LLVM may call a function of [`WIDE`] for it.
+    pub needs_wide: bool,
+    /// For `has_simd_report`, what goes lane by lane, by function and statement.
+    pub scalarized: Vec<Scalarized>,
+}
+
+/// A vector operation of MIR that became an instruction for each lane. What LLVM itself splits later isn't known here.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Scalarized {
+    /// The function's path in MIR, with its generic arguments.
+    pub function: String,
+    /// The statement's number there, as [`rattle_ir::marks::numbers`] counts them.
+    pub statement: Option<usize>,
+    /// The file and the line of the source, if [`Request::lines`] has them.
+    pub line: Option<(String, usize)>,
+    /// What MIR calls it, with its operator and mode.
+    pub operation: String,
+    /// The type of a lane, and how many there are.
+    pub lane: String,
+    pub count: u64,
+    pub why: String,
+}
+
+impl fmt::Display for Scalarized {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}", self.function)?;
+        if let Some(it) = self.statement {
+            write!(f, " statement {it}")?;
+        }
+        if let Some((file, line)) = &self.line {
+            write!(f, " ({file}:{line})")?;
+        }
+        write!(
+            f,
+            ": {} of {} x {}: {}",
+            self.operation, self.count, self.lane, self.why
+        )
+    }
 }
 
 /// What to translate.
@@ -100,7 +150,7 @@ pub struct Request<'t> {
     pub interface: Option<&'t Interface>,
     /// The crates that Rust's modules stand in for. There is no Rust here, so what reaches one is refused.
     pub stand_ins: &'t [String],
-    /// Where the functions are written, for `has_debug`. Without it, a debugger sees only their names.
+    /// Where the functions are written, for `has_debug` and `has_simd_report`. Without it, a debugger sees only their names.
     pub lines: Option<&'t Lines>,
 }
 
@@ -119,7 +169,8 @@ pub fn translate(
     program: &Program,
     request: &Request,
     options: &Options,
-) -> Result<String, String> {
+) -> Result<Module, String> {
+    options.check()?;
     let mut symbols = BTreeSet::new();
     for path in request.exports {
         if !symbols.insert(symbol(path)) {

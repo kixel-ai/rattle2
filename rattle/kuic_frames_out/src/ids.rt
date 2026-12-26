@@ -1,11 +1,11 @@
 //! Connection IDs, given and retired, and tokens for later connections.
 
-use kuic_base::varint::VarInt;
 use kuic_cids::CidState;
 use kuic_fields::PathId;
 use kuic_frame::{NewConnectionId, NewToken, RetireConnectionId};
 use kuic_resend::{IssuedCid, Retransmits, ThinRetransmits};
 use kuic_timing::stats::FrameStats;
+use kuic_varint::varint::VarInt;
 use std::net::SocketAddr;
 
 use crate::several::Others;

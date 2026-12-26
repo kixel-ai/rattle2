@@ -1,9 +1,9 @@
 //! What safe Rust calls: [`qmux_connection`] with types of this crate, which `mir2rs` can pass. Times are in nanoseconds.
 
 use kio::clock::Instant;
-use kuic_base::varint;
 use kuic_fields::{Dir, Side, StreamId};
 use kuic_frame::{Code, TransportError};
+use kuic_varint::varint;
 use qmux_connection::{Connection, SendFail};
 use qmux_streams::{ReadFail, Written};
 use qmux_wire::Jitter;

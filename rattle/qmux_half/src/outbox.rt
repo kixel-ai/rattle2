@@ -1,9 +1,9 @@
 //! All streams that we send on, and the credit that they spend together.
 
 use crate::outgoing::Outgoing;
-use kuic_base::varint::VarInt;
 use kuic_fields::StreamId;
 use kuic_frame::StreamMeta;
+use kuic_varint::varint::VarInt;
 use std::collections::BTreeMap;
 
 /// What a transport keeps of a stream's writer, besides the bytes.

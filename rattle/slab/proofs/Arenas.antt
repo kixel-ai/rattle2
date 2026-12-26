@@ -15,7 +15,7 @@ from Rattle.slab.crate.needs use
     arena-impl-Arena-take-returns-then-is_kept-goal, arena-impl-Arena-take-change-requires-goal,
     arena-impl-Arena-take-invariant_of-self-then-not-change-goal, arena-impl-Arena-take-returns-then-not-change-goal,
     arena-impl-Arena-take-invariant_of-self-2-goal, arena-impl-Arena-take-returns-goal
-from Rattle.slab.crate.proofs.Lending use kept, lent, missed
+from Rattle.slab_store.specs.Lemmas.Lending use kept, lent, missed
 from Rattle.slab.crate.proofs.Totals use
     Light, Moved, few_set, may_change, may_push, tallied_push, tallied_set, tallied_still, timed_push, timed_set, weight_light
 from Rattle.slab.specs use Tallied, Timed, nothing, weighs

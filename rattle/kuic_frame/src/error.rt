@@ -1,7 +1,7 @@
 //! Why a transport ends a connection.
 
 use crate::kind::FrameType;
-use kuic_base::varint::VarInt;
+use kuic_varint::varint::VarInt;
 use std::fmt;
 
 /// The code of an error, as it is in a CONNECTION_CLOSE.

@@ -2,7 +2,6 @@
 
 use kongest::Controller;
 use kuic_ack::EcnCounts;
-use kuic_base::varint::VarInt;
 use kuic_fields::Side;
 use kuic_frame::{Frame, Frames, TransportError};
 use kuic_loss::Context;
@@ -11,6 +10,7 @@ use kuic_packet::{Header, SpaceId};
 use kuic_paths::Path;
 use kuic_timing::stats::FrameStats;
 use kuic_timing::PathTimer;
+use kuic_varint::varint::VarInt;
 use std::time::Duration;
 
 ghost { use Rattle.kuic_packet.types as packet_types };

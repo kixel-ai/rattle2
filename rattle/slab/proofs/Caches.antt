@@ -34,11 +34,12 @@ from Rattle.slab.crate.needs use
 from Rattle.slab.crate.proofs.Groups use
     adds_grown, adds_none, adds_piece, adds_still, begun, edges_still, edges_stepped, edges_then, out_added, out_frames, out_released, out_same, out_taken, remet, spares_still,
     out_moved, spares_moved, spares_taken, spares_then
-from Rattle.slab.crate.proofs.Lending use lent
-from Rattle.slab.crate.proofs.Steps use unmoved
-from Rattle.slab.specs use
-    Accounts, Adds, AllOut, Follows, IsAt, LendsFrames, Remet, Spares, SparesEdges, TakenFrom, Unmoved, content, pieces_of
-from Rattle.slab.types use arena-Arena, arena-Frames, arena-Group, arena-Taken, cache-Cache, store-Slab, store-SliceRef
+from Rattle.slab_store.specs.Lemmas.Lending use lent
+from Rattle.slab_store.specs.Lemmas.Steps use unmoved
+from Rattle.slab.specs use Adds, AllOut, IsAt, LendsFrames, Remet, Spares, SparesEdges, TakenFrom, pieces_of
+from Rattle.slab_store.specs use Accounts, Follows, Unmoved, content
+from Rattle.slab.types use arena-Arena, arena-Frames, arena-Group, arena-Taken, cache-Cache
+from Rattle.slab_store.types use store-Slab, store-SliceRef
 from RattleGenerated.Prelude use
     List, None, Option, Some, [], inl, inr, length, min, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌, ◌∷◌
 from RattleOwnership.References use MutValue

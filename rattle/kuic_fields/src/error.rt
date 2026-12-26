@@ -1,6 +1,6 @@
 //! Why a field can't be read.
 
-use kuic_base::coding::UnexpectedEnd;
+use kuic_varint::coding::UnexpectedEnd;
 
 /// Why bytes aren't what they should be.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Drop)]

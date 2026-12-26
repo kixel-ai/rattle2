@@ -4,9 +4,9 @@ use crate::log::{note_flag, note_some, var};
 use crate::script::Ack;
 use kio::clock::Instant;
 use kuic_ack::{Blocks, EcnCounts};
-use kuic_base::coding::Reader;
 use kuic_spaces::marks::EcnError;
 use kuic_spaces::{LostPacket, LostPackets, Marks};
+use kuic_varint::coding::Reader;
 use std::time::Duration;
 
 /// An ACK as the peer sent it. None if it acknowledges a packet below 0, which no script makes.

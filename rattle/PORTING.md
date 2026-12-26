@@ -116,7 +116,7 @@ Inside `moq-net`'s `model/` (94 `Bytes` / 4 `BytesMut` / 3 `Buf` references), `b
 
 **Settled decision for `model/`:** **Do not port or wrap `bytes::Bytes` into Rattle `model/`.** Instead, implement the split append-only **`StreamSlab` + 12-byte `SliceRef { slab: u32, offset: u32, len: u32 }`** design from [moq-dev/moq#13170](https://github.com/moq-dev/moq/issues/13170) natively in Rattle:
 - Rattle's separation-logic borrows and ghost prefix tokens prove the logical split at `published` (shared immutable `[0..published)` vs exclusive mutable `[published..cap)`) directly — replacing both `frame/segment.rs`'s `unsafe` + Verus external axioms and `frame/safe.rs`'s copy fallback with one zero-`unsafe`, Rattle-proved slab implementation.
-- **Done:** [`rattle/slab`](/README.md#slabs) is that store. `published` is proved with exact counts of readers in contracts, not with tokens, and a `SliceRef` is `Drop` and not linear, since `mir2rs` can't give safe Rust a linear type.
+- **Done:** [`rattle/slab_store`](/README.md#slabs) is that store. `published` is proved with exact counts of readers in contracts, not with tokens, and a `SliceRef` is `Drop` and not linear, since `mir2rs` can't give safe Rust a linear type.
 - Convert `SliceRef` ↔ `bytes::Bytes` only at the outer Rust API / transport boundary (until `kuic` and `moq-uring` adopt shared slabs directly).
 
 ---

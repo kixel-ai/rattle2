@@ -2,7 +2,7 @@
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Traits.Cmp use nat_cmp
 from Rattle.kuic_base.specs.Sets use Intervals, covers
-from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_varint.specs.Varints use varint
 from Rattle.kuic_buffer.specs.Bytes use Spans, byte_at, end_of, look, or_else
 from Rattle.kuic_buffer.types use assembler-Assembler, page-Page, send_buffer-Frame, send_buffer-SendBuffer
 from Rattle.std.specs.Collections.BTree use Ascends, lookup

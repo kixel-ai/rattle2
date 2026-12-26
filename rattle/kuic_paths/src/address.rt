@@ -2,11 +2,11 @@
 
 use kio::clock::Instant;
 use kongest::{Controller, Delivery, Init};
-use kuic_base::varint::VarInt;
 use kuic_packet::SpaceId;
 use kuic_probe::MtuDiscovery;
 use kuic_timing::RttEstimator;
 use kuic_timing::ack_frequency::Flow;
+use kuic_varint::varint::VarInt;
 use std::net::SocketAddr;
 use std::time::Duration;
 

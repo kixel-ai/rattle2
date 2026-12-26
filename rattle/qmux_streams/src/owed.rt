@@ -1,6 +1,6 @@
 //! The control frames that wait to be written.
 
-use kuic_base::varint::VarInt;
+use kuic_varint::varint::VarInt;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Drop)]

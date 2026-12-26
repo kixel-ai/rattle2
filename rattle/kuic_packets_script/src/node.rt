@@ -3,7 +3,6 @@
 use crate::tls::{Toy, params};
 use crate::toys::{Draw, Mask, Opener, Seal, Steadies, Steady, Tickets, check, fail, tag};
 use kio::clock::Instant;
-use kuic_base::varint::VarInt;
 use kuic_conn::{Connection, Event, Start};
 use kuic_fields::{ConnectionId, Dir, PathId, ResetToken, Side, StreamId};
 use kuic_keys::Limits;
@@ -12,6 +11,7 @@ use kuic_packets_in::{Arrived, Mark};
 use kuic_packets_out::Transmit;
 use kuic_resend::IssuedCid;
 use kuic_settings::Config;
+use kuic_varint::varint::VarInt;
 use qmux_order::Wake;
 use qmux_streams::Written;
 use std::net::SocketAddr;

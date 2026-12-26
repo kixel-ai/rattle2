@@ -4,7 +4,7 @@
 //! and only for as long as it is fresh. So a track has no groups, no cache and nothing to fetch.
 
 use crate::held::{End, Held, Limits};
-use slab::store::{SliceRef, StreamSlab};
+use slab_store::store::{SliceRef, StreamSlab};
 use track_ledger::table::{Id, Table};
 use track_parts::owed::Ticket;
 

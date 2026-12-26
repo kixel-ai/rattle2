@@ -126,6 +126,13 @@ fn differs(surface: &Surface) -> String {
     )
 }
 
+/// Keep historical facade paths in metadata for types re-exported by foundation crates.
+fn public_name(name: String) -> String {
+    name.replace("slab_store::store::", "slab::store::")
+        .replace("kuic_varint::coding::", "kuic_base::coding::")
+        .replace("kuic_varint::varint::", "kuic_base::varint::")
+}
+
 pub fn borrowed(surface: &Surface) -> bool {
     match surface {
         Surface::Named { lifetimes, .. } => !lifetimes.is_empty(),
@@ -344,7 +351,7 @@ impl<'i> Describer<'i> {
         let number = self.description.types.len();
         self.types.insert(own, number);
         self.description.types.push(Is::Hidden);
-        self.description.names.push(host::key(surface));
+        self.description.names.push(public_name(host::key(surface)));
         if let Surface::Named { path, .. } = surface {
             let shape = self.interface.types.get(path);
             if emitter.host_memory && shape.is_some_and(|it| it.is_linear()) {

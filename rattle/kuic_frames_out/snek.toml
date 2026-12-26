@@ -3,6 +3,7 @@ deps = [
   "kongest",
   "kuic_ack",
   "kuic_base",
+  "kuic_varint",
   "kuic_cids",
   "kuic_fields",
   "kuic_frame",

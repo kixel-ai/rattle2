@@ -2,7 +2,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.kuic_frame.specs.Frames use
     AckReads, ApplicationFits, CloseFits, CryptoFits, Reads, StreamReads, application, bit, close, crypto, stream_type
-from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_varint.specs.Varints use varint
 from Rattle.kuic_fields.types use stream-StreamId as StreamId
 from Rattle.kuic_frame.types use
     Application, Connection, ack-Ack as Ack, close-ApplicationClose as ApplicationClose,

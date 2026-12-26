@@ -2,7 +2,6 @@
 
 use kio::clock::Instant;
 use kongest::Controller;
-use kuic_base::varint::VarInt;
 use kuic_core::{Header, Lent};
 use kuic_fields::{Dir, PathId, PathStatus};
 use kuic_frame::TransportError;
@@ -20,6 +19,7 @@ use kuic_route::moves::Controllers;
 use kuic_settings::{Bucket, Limits, LimitsError, Rate};
 use kuic_stream_state::StreamsState;
 use kuic_timing::{PathTimer, Timer, earlier};
+use kuic_varint::varint::VarInt;
 use qmux_order::Wake;
 
 use crate::conn::{Connection, Event, env};

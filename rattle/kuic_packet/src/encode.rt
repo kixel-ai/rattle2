@@ -3,8 +3,8 @@
 use crate::crypto::{HeaderKey, PacketKey};
 use crate::number::PacketNumber;
 use crate::{FIXED_BIT, KEY_PHASE_BIT, LONG_HEADER_FORM, SPIN_BIT, SpaceId};
-use kuic_base::coding::write_var;
 use kuic_fields::{ConnectionId, Field, PathId};
+use kuic_varint::coding::write_var;
 
 /// All that a header says.
 #[derive(Copy, Clone)]

@@ -12,7 +12,7 @@ mod steps;
 mod stream;
 mod task;
 
-use slab::store::StreamSlab;
+use slab_store::store::StreamSlab;
 use std::ffi::OsString;
 use stream::{End, Stream};
 

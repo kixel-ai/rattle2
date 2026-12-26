@@ -1,9 +1,9 @@
 //! Reading and writing the frames of a record.
 
-use kuic_base::coding::{Codec, Reader, get_var, write_var};
-use kuic_base::varint::VarInt;
 use kuic_fields::Field;
 use kuic_frame::{Code, Frames, Stream, TransportError};
+use kuic_varint::coding::{Codec, Reader, get_var, write_var};
+use kuic_varint::varint::VarInt;
 
 /// `\xffQMX\r\n\r\n` on the wire, which no HTTP/1.1 or HTTP/2 connection starts with.
 pub const TRANSPORT_PARAMETERS: u64 = 0x3f5153300d0a0d0a;

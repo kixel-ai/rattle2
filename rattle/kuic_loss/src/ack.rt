@@ -3,7 +3,6 @@
 use kio::clock::Instant;
 use kongest::{Ack as Acks, Acked, Ce, Controller};
 use kuic_base::array_range_set::ArrayRangeSet;
-use kuic_base::varint::VarInt;
 use kuic_fields::{PathId, StreamId};
 use kuic_frame::{Ack, Code, TransportError};
 use kuic_packet::SpaceId;
@@ -13,6 +12,7 @@ use kuic_sent::SentPacket;
 use kuic_settings::Config;
 use kuic_timing::AckFrequencyState;
 use kuic_timing::ack_frequency::Limits;
+use kuic_varint::varint::VarInt;
 use std::time::Duration;
 
 use crate::detect::{Shared, detect};

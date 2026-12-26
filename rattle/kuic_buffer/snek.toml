@@ -1,4 +1,4 @@
-deps = ["slab", "kuic_base"]
+deps = ["slab_store", "kuic_base", "kuic_varint"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]

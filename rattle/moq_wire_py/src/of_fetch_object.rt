@@ -1,0 +1,285 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f934_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchObject(python, this, "FetchObject.__repr__", "FetchObject.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f935_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchObject(python, this, "FetchObject.which", "FetchObject.which() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchObject::Object { .. } => 0, moq_wire::drafts::FetchObject::EndOfRange { .. } => 1, moq_wire::drafts::FetchObject::EndOfGroup { .. } => 2, };
+        own.end();
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::FetchObject_Kind_members, given)
+}
+
+pub fn f936_new_object(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3, o4] = arguments(python, "FetchObject.new_object", &["subgroup", "group", "object", "priority", "properties"], given, names)?;
+    let a0 = take_FetchSubgroup(python, o0, "FetchObject.new_object() argument 'subgroup'")?;
+    let a1 = if is_none(o1) { None } else { Some(take_u64(python, o1, "FetchObject.new_object() argument 'group'")?) };
+    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "FetchObject.new_object() argument 'object'")?) };
+    let a3 = if is_none(o3) { None } else { Some(take_u8(python, o3, "FetchObject.new_object() argument 'priority'")?) };
+    let a4 = match if is_none(o4) { Ok(None) } else { match taken_Bytes(python, o4, "FetchObject.new_object", "FetchObject.new_object() argument 'properties'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a4 = match a4 { None => None, Some(it) => Some(it.into_value()) };
+        let given = moq_wire::drafts::FetchObject::Object { subgroup: a0, group: a1, object: a2, priority: a3, properties: a4 };
+        given
+    };
+    give_FetchObject(python, given)
+}
+
+pub fn f937_get_object_subgroup(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchObject(python, this, "FetchObject.get_object_subgroup", "FetchObject.get_object_subgroup() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchObject::Object { subgroup: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_FetchSubgroup(python, it) }
+}
+
+pub fn f938_get_object_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchObject(python, this, "FetchObject.get_object_group", "FetchObject.get_object_group() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchObject::Object { group: it, .. } => it.clone(), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f939_get_object_object(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchObject(python, this, "FetchObject.get_object_object", "FetchObject.get_object_object() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchObject::Object { object: it, .. } => it.clone(), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f940_get_object_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchObject(python, this, "FetchObject.get_object_priority", "FetchObject.get_object_priority() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchObject::Object { priority: it, .. } => it.clone(), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u8(python, it) }
+}
+
+pub fn f941_get_object_properties(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchObject(python, this, "FetchObject.get_object_properties", "FetchObject.get_object_properties() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::FetchObject::Object { properties: it, .. } => match it { None => None, Some(it) => Some(it.as_slice()) }, _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_BytesRef(python, given, keeper(python, this))
+}
+
+pub fn f942_into_object(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_FetchObject(python, this, "FetchObject.into_object", "FetchObject.into_object() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::FetchObject::Object { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::FetchObject::Object { subgroup: f0, group: f1, object: f2, priority: f3, properties: f4 } => Some((f0, f1, f2, f3, f4,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0, r1, r2, r3, r4,)) => { let it = tuple(python, 5)?; let it = put(python, it, 0, give_FetchSubgroup(python, r0))?; let it = put(python, it, 1, match r1 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 3, match r3 { None => Ok(known(python, Known::None)), Some(it) => give_u8(python, it) })?; let it = put(python, it, 4, match r4 { None => Ok(known(python, Known::None)), Some(it) => give_Bytes(python, it) })?; Ok(it) },
+    }
+}
+
+pub fn f943_new_end_of_range(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "FetchObject.new_end_of_range", &["reason", "group", "object"], given, names)?;
+    let a0 = take_u64(python, o0, "FetchObject.new_end_of_range() argument 'reason'")?;
+    let a1 = take_u64(python, o1, "FetchObject.new_end_of_range() argument 'group'")?;
+    let a2 = take_u64(python, o2, "FetchObject.new_end_of_range() argument 'object'")?;
+    let given = {
+        let given = moq_wire::drafts::FetchObject::EndOfRange { reason: a0, group: a1, object: a2 };
+        given
+    };
+    give_FetchObject(python, given)
+}
+
+pub fn f944_get_end_of_range_reason(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchObject(python, this, "FetchObject.get_end_of_range_reason", "FetchObject.get_end_of_range_reason() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchObject::EndOfRange { reason: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f945_get_end_of_range_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchObject(python, this, "FetchObject.get_end_of_range_group", "FetchObject.get_end_of_range_group() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchObject::EndOfRange { group: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f946_get_end_of_range_object(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchObject(python, this, "FetchObject.get_end_of_range_object", "FetchObject.get_end_of_range_object() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchObject::EndOfRange { object: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f947_into_end_of_range(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_FetchObject(python, this, "FetchObject.into_end_of_range", "FetchObject.into_end_of_range() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::FetchObject::EndOfRange { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::FetchObject::EndOfRange { reason: f0, group: f1, object: f2 } => Some((f0, f1, f2,)), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_tuple_3(python, it) }
+}
+
+pub fn f948_new_end_of_group(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "FetchObject.new_end_of_group", &["track"], given, names)?;
+    let a0 = take_bool(python, o0, "FetchObject.new_end_of_group() argument 'track'")?;
+    let given = {
+        let given = moq_wire::drafts::FetchObject::EndOfGroup { track: a0 };
+        given
+    };
+    give_FetchObject(python, given)
+}
+
+pub fn f949_get_end_of_group_track(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchObject(python, this, "FetchObject.get_end_of_group_track", "FetchObject.get_end_of_group_track() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchObject::EndOfGroup { track: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_bool(python, it) }
+}
+
+pub fn f950_into_end_of_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_FetchObject(python, this, "FetchObject.into_end_of_group", "FetchObject.into_end_of_group() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::FetchObject::EndOfGroup { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::FetchObject::EndOfGroup { track: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_bool(python, it) }
+}
+
+pub fn f951_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchObject(python, this, "FetchObject.clone", "FetchObject.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_FetchObject(python, given)
+}
+
+pub fn f952_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_FetchObject(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_FetchObject(python, this, "FetchObject.__eq__", "FetchObject.__eq__() argument 'self'")?;
+    let a0 = match read_FetchObject(python, o0, "FetchObject.__eq__", "FetchObject.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f953_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_FetchObject(python, this, "FetchObject.__hash__", "FetchObject.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f953_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f953_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_FetchObject(python, this, "FetchObject.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "FetchObject.free", status)),
+    }
+    give_unit(python, ())
+}
+

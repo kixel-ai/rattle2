@@ -1,0 +1,267 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f775_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3, o4, o5, o6, o7, o8, o9, o10, o11, o12] = arguments(python, "DraftSubscribe.from_fields", &["request_id", "track_namespace", "track_name", "subscriber_priority", "group_order", "filter", "fill", "properties_wanted", "forward", "rendezvous", "range_filters", "authorization_token", "new_group"], given, names)?;
+    let a0 = take_u64(python, o0, "DraftSubscribe.from_fields() argument 'request_id'")?;
+    let a3 = take_u8(python, o3, "DraftSubscribe.from_fields() argument 'subscriber_priority'")?;
+    let a4 = take_GroupOrder(python, o4, "DraftSubscribe.from_fields() argument 'group_order'")?;
+    let a5 = take_Filter(python, o5, "DraftSubscribe.from_fields() argument 'filter'")?;
+    let a6 = if is_none(o6) { None } else { Some(take_Fill(python, o6, "DraftSubscribe.from_fields() argument 'fill'")?) };
+    let a7 = take_bool(python, o7, "DraftSubscribe.from_fields() argument 'properties_wanted'")?;
+    let a8 = take_bool(python, o8, "DraftSubscribe.from_fields() argument 'forward'")?;
+    let a9 = take_bool(python, o9, "DraftSubscribe.from_fields() argument 'rendezvous'")?;
+    let a10 = take_bool(python, o10, "DraftSubscribe.from_fields() argument 'range_filters'")?;
+    let a12 = if is_none(o12) { None } else { Some(take_u64(python, o12, "DraftSubscribe.from_fields() argument 'new_group'")?) };
+    let a1 = taken_String(python, o1, "DraftSubscribe.from_fields", "DraftSubscribe.from_fields() argument 'track_namespace'")?;
+    let a2 = match taken_String(python, o2, "DraftSubscribe.from_fields", "DraftSubscribe.from_fields() argument 'track_name'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a1.undo();
+            return Err(raised);
+        }
+    };
+    let a11 = match if is_none(o11) { Ok(None) } else { match taken_Token(python, o11, "DraftSubscribe.from_fields", "DraftSubscribe.from_fields() argument 'authorization_token'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            a2.undo();
+            a1.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a1 = a1.into_value();
+        let a2 = a2.into_value();
+        let a11 = match a11 { None => None, Some(it) => Some(it.into_value()) };
+        let given = moq_wire::drafts::DraftSubscribe { request_id: a0, track_namespace: a1, track_name: a2, subscriber_priority: a3, group_order: a4, filter: a5, fill: a6, properties_wanted: a7, forward: a8, rendezvous: a9, range_filters: a10, authorization_token: a11, new_group: a12 };
+        given
+    };
+    give_DraftSubscribe(python, given)
+}
+
+pub fn f776_get_request_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.get_request_id", "DraftSubscribe.get_request_id() argument 'self'")?;
+    let given = {
+        let given = own.get().request_id.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f777_get_track_namespace(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.get_track_namespace", "DraftSubscribe.get_track_namespace() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend_text(move |it| it.track_namespace.as_str());
+        own.end();
+        lent
+    };
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f778_get_track_name(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.get_track_name", "DraftSubscribe.get_track_name() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend_text(move |it| it.track_name.as_str());
+        own.end();
+        lent
+    };
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f779_get_subscriber_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.get_subscriber_priority", "DraftSubscribe.get_subscriber_priority() argument 'self'")?;
+    let given = {
+        let given = own.get().subscriber_priority.clone();
+        own.end();
+        given
+    };
+    give_u8(python, given)
+}
+
+pub fn f780_get_group_order(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.get_group_order", "DraftSubscribe.get_group_order() argument 'self'")?;
+    let given = {
+        let given = own.get().group_order.clone();
+        own.end();
+        given
+    };
+    give_GroupOrder(python, given)
+}
+
+pub fn f781_get_filter(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.get_filter", "DraftSubscribe.get_filter() argument 'self'")?;
+    let given = {
+        let given = own.get().filter.clone();
+        own.end();
+        given
+    };
+    give_Filter(python, given)
+}
+
+pub fn f782_get_fill(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.get_fill", "DraftSubscribe.get_fill() argument 'self'")?;
+    let given = {
+        let given = own.get().fill.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Fill(python, it) }
+}
+
+pub fn f783_get_properties_wanted(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.get_properties_wanted", "DraftSubscribe.get_properties_wanted() argument 'self'")?;
+    let given = {
+        let given = own.get().properties_wanted.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f784_get_forward(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.get_forward", "DraftSubscribe.get_forward() argument 'self'")?;
+    let given = {
+        let given = own.get().forward.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f785_get_rendezvous(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.get_rendezvous", "DraftSubscribe.get_rendezvous() argument 'self'")?;
+    let given = {
+        let given = own.get().rendezvous.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f786_get_range_filters(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.get_range_filters", "DraftSubscribe.get_range_filters() argument 'self'")?;
+    let given = {
+        let given = own.get().range_filters.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f787_get_authorization_token(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.get_authorization_token", "DraftSubscribe.get_authorization_token() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match &it.authorization_token { None => None, Some(it) => Some(it) } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftSubscribe.get_authorization_token", Status::Outlived));
+    };
+    give_TokenRef(python, given, keeper(python, this))
+}
+
+pub fn f788_get_new_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.get_new_group", "DraftSubscribe.get_new_group() argument 'self'")?;
+    let given = {
+        let given = own.get().new_group.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f789_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftSubscribe(python, this, "DraftSubscribe.into_fields", "DraftSubscribe.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::drafts::DraftSubscribe { request_id: f0, track_namespace: f1, track_name: f2, subscriber_priority: f3, group_order: f4, filter: f5, fill: f6, properties_wanted: f7, forward: f8, rendezvous: f9, range_filters: f10, authorization_token: f11, new_group: f12 } = own; (f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12,) };
+        given
+    };
+    let (r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12,) = given;
+    { let it = tuple(python, 13)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_String(python, r1))?; let it = put(python, it, 2, give_String(python, r2))?; let it = put(python, it, 3, give_u8(python, r3))?; let it = put(python, it, 4, give_GroupOrder(python, r4))?; let it = put(python, it, 5, give_Filter(python, r5))?; let it = put(python, it, 6, match r6 { None => Ok(known(python, Known::None)), Some(it) => give_Fill(python, it) })?; let it = put(python, it, 7, give_bool(python, r7))?; let it = put(python, it, 8, give_bool(python, r8))?; let it = put(python, it, 9, give_bool(python, r9))?; let it = put(python, it, 10, give_bool(python, r10))?; let it = put(python, it, 11, match r11 { None => Ok(known(python, Known::None)), Some(it) => give_Token(python, it) })?; let it = put(python, it, 12, match r12 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; Ok(it) }
+}
+
+pub fn f790_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.clone", "DraftSubscribe.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_DraftSubscribe(python, given)
+}
+
+pub fn f791_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_DraftSubscribe(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.__eq__", "DraftSubscribe.__eq__() argument 'self'")?;
+    let a0 = match read_DraftSubscribe(python, o0, "DraftSubscribe.__eq__", "DraftSubscribe.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f792_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_DraftSubscribe(python, this, "DraftSubscribe.__hash__", "DraftSubscribe.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f792_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f792_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_DraftSubscribe(python, this, "DraftSubscribe.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "DraftSubscribe.free", status)),
+    }
+    give_unit(python, ())
+}
+

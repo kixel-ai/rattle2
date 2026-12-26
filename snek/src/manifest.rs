@@ -412,6 +412,9 @@ pub struct Ffi {
     /// Those that C, C++ and Go don't get either, as Rattle has no way to write their C function.
     #[serde(default)]
     pub refused_by_c: Vec<String>,
+    /// Those that Python doesn't get either, as it has no value for one of their arguments.
+    #[serde(default)]
+    pub refused_by_python: Vec<String>,
     /// Whether some export may panic. If not, the proof of the C functions shows that none does.
     #[serde(default)]
     pub may_panic: bool,

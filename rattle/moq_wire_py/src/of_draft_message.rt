@@ -1,0 +1,1288 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f404_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.which", "DraftMessage.which() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::DraftMessage::Setup { .. } => 0, moq_wire::drafts::DraftMessage::Goaway { .. } => 1, moq_wire::drafts::DraftMessage::RequestOk { .. } => 2, moq_wire::drafts::DraftMessage::RequestError { .. } => 3, moq_wire::drafts::DraftMessage::Subscribe { .. } => 4, moq_wire::drafts::DraftMessage::SubscribeOk { .. } => 5, moq_wire::drafts::DraftMessage::SubscribeUpdate { .. } => 6, moq_wire::drafts::DraftMessage::Publish { .. } => 7, moq_wire::drafts::DraftMessage::PublishOk { .. } => 8, moq_wire::drafts::DraftMessage::PublishDone { .. } => 9, moq_wire::drafts::DraftMessage::Fetch { .. } => 10, moq_wire::drafts::DraftMessage::FetchOk { .. } => 11, moq_wire::drafts::DraftMessage::TrackStatus { .. } => 12, moq_wire::drafts::DraftMessage::TrackStatusOk { .. } => 13, moq_wire::drafts::DraftMessage::PublishNamespace { .. } => 14, moq_wire::drafts::DraftMessage::PublishNamespaceUpdate { .. } => 15, moq_wire::drafts::DraftMessage::SubscribeNamespace { .. } => 16, moq_wire::drafts::DraftMessage::Namespace { .. } => 17, moq_wire::drafts::DraftMessage::NamespaceDone { .. } => 18, moq_wire::drafts::DraftMessage::SubscribeTracks { .. } => 19, moq_wire::drafts::DraftMessage::PublishSkipped { .. } => 20, moq_wire::drafts::DraftMessage::GroupHeader { .. } => 21, moq_wire::drafts::DraftMessage::FetchHeader { .. } => 22, moq_wire::drafts::DraftMessage::FetchObject { .. } => 23, moq_wire::drafts::DraftMessage::Datagram { .. } => 24, };
+        own.end();
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::DraftMessage_Kind_members, given)
+}
+
+pub fn f405_new_setup(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_setup", &["value"], given, names)?;
+    let a0 = taken_Vec_Property(python, o0, "DraftMessage.new_setup", "DraftMessage.new_setup() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::Setup { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f406_get_setup(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_setup", "DraftMessage.get_setup() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Setup { 0: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_Vec_PropertyRef(python, given, keeper(python, this))
+}
+
+pub fn f407_into_setup(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_setup", "DraftMessage.into_setup() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::Setup { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::Setup { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Vec_Property(python, it) }
+}
+
+pub fn f408_new_goaway(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_goaway", &["value"], given, names)?;
+    let a0 = taken_DraftGoaway(python, o0, "DraftMessage.new_goaway", "DraftMessage.new_goaway() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::Goaway { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f409_get_goaway(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_goaway", "DraftMessage.get_goaway() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Goaway { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_goaway", Status::Outlived));
+    };
+    give_DraftGoawayRef(python, given, keeper(python, this))
+}
+
+pub fn f410_into_goaway(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_goaway", "DraftMessage.into_goaway() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::Goaway { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::Goaway { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_DraftGoaway(python, it) }
+}
+
+pub fn f411_new_request_ok(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_request_ok", &["value"], given, names)?;
+    let a0 = take_RequestOk(python, o0, "DraftMessage.new_request_ok() argument 'value'")?;
+    let given = {
+        let given = moq_wire::drafts::DraftMessage::RequestOk { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f412_get_request_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_request_ok", "DraftMessage.get_request_ok() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::DraftMessage::RequestOk { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_RequestOk(python, it) }
+}
+
+pub fn f413_into_request_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_request_ok", "DraftMessage.into_request_ok() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::RequestOk { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::RequestOk { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_RequestOk(python, it) }
+}
+
+pub fn f414_new_request_error(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_request_error", &["value"], given, names)?;
+    let a0 = taken_RequestError(python, o0, "DraftMessage.new_request_error", "DraftMessage.new_request_error() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::RequestError { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f415_get_request_error(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_request_error", "DraftMessage.get_request_error() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::RequestError { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_request_error", Status::Outlived));
+    };
+    give_RequestErrorRef(python, given, keeper(python, this))
+}
+
+pub fn f416_into_request_error(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_request_error", "DraftMessage.into_request_error() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::RequestError { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::RequestError { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_RequestError(python, it) }
+}
+
+pub fn f417_new_subscribe(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_subscribe", &["value"], given, names)?;
+    let a0 = taken_DraftSubscribe(python, o0, "DraftMessage.new_subscribe", "DraftMessage.new_subscribe() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::Subscribe { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f418_get_subscribe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_subscribe", "DraftMessage.get_subscribe() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Subscribe { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_subscribe", Status::Outlived));
+    };
+    give_DraftSubscribeRef(python, given, keeper(python, this))
+}
+
+pub fn f419_into_subscribe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_subscribe", "DraftMessage.into_subscribe() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::Subscribe { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::Subscribe { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_DraftSubscribe(python, it) }
+}
+
+pub fn f420_new_subscribe_ok(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_subscribe_ok", &["value"], given, names)?;
+    let a0 = taken_DraftSubscribeOk(python, o0, "DraftMessage.new_subscribe_ok", "DraftMessage.new_subscribe_ok() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::SubscribeOk { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f421_get_subscribe_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_subscribe_ok", "DraftMessage.get_subscribe_ok() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::SubscribeOk { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_subscribe_ok", Status::Outlived));
+    };
+    give_DraftSubscribeOkRef(python, given, keeper(python, this))
+}
+
+pub fn f422_into_subscribe_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_subscribe_ok", "DraftMessage.into_subscribe_ok() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::SubscribeOk { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::SubscribeOk { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_DraftSubscribeOk(python, it) }
+}
+
+pub fn f423_new_subscribe_update(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_subscribe_update", &["value"], given, names)?;
+    let a0 = taken_DraftSubscribeUpdate(python, o0, "DraftMessage.new_subscribe_update", "DraftMessage.new_subscribe_update() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::SubscribeUpdate { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f424_get_subscribe_update(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_subscribe_update", "DraftMessage.get_subscribe_update() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::SubscribeUpdate { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_subscribe_update", Status::Outlived));
+    };
+    give_DraftSubscribeUpdateRef(python, given, keeper(python, this))
+}
+
+pub fn f425_into_subscribe_update(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_subscribe_update", "DraftMessage.into_subscribe_update() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::SubscribeUpdate { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::SubscribeUpdate { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_DraftSubscribeUpdate(python, it) }
+}
+
+pub fn f426_new_publish(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_publish", &["value"], given, names)?;
+    let a0 = taken_Publish(python, o0, "DraftMessage.new_publish", "DraftMessage.new_publish() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::Publish { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f427_get_publish(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_publish", "DraftMessage.get_publish() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Publish { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_publish", Status::Outlived));
+    };
+    give_PublishRef(python, given, keeper(python, this))
+}
+
+pub fn f428_into_publish(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_publish", "DraftMessage.into_publish() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::Publish { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::Publish { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Publish(python, it) }
+}
+
+pub fn f429_new_publish_ok(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_publish_ok", &["value"], given, names)?;
+    let a0 = take_PublishOk(python, o0, "DraftMessage.new_publish_ok() argument 'value'")?;
+    let given = {
+        let given = moq_wire::drafts::DraftMessage::PublishOk { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f430_get_publish_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_publish_ok", "DraftMessage.get_publish_ok() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::DraftMessage::PublishOk { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_PublishOk(python, it) }
+}
+
+pub fn f431_into_publish_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_publish_ok", "DraftMessage.into_publish_ok() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::PublishOk { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::PublishOk { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_PublishOk(python, it) }
+}
+
+pub fn f432_new_publish_done(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_publish_done", &["value"], given, names)?;
+    let a0 = taken_PublishDone(python, o0, "DraftMessage.new_publish_done", "DraftMessage.new_publish_done() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::PublishDone { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f433_get_publish_done(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_publish_done", "DraftMessage.get_publish_done() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::PublishDone { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_publish_done", Status::Outlived));
+    };
+    give_PublishDoneRef(python, given, keeper(python, this))
+}
+
+pub fn f434_into_publish_done(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_publish_done", "DraftMessage.into_publish_done() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::PublishDone { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::PublishDone { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_PublishDone(python, it) }
+}
+
+pub fn f435_new_fetch(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_fetch", &["value"], given, names)?;
+    let a0 = taken_DraftFetch(python, o0, "DraftMessage.new_fetch", "DraftMessage.new_fetch() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::Fetch { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f436_get_fetch(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_fetch", "DraftMessage.get_fetch() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Fetch { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_fetch", Status::Outlived));
+    };
+    give_DraftFetchRef(python, given, keeper(python, this))
+}
+
+pub fn f437_into_fetch(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_fetch", "DraftMessage.into_fetch() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::Fetch { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::Fetch { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_DraftFetch(python, it) }
+}
+
+pub fn f438_new_fetch_ok(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_fetch_ok", &["value"], given, names)?;
+    let a0 = taken_FetchOk(python, o0, "DraftMessage.new_fetch_ok", "DraftMessage.new_fetch_ok() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::FetchOk { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f439_get_fetch_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_fetch_ok", "DraftMessage.get_fetch_ok() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::FetchOk { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_fetch_ok", Status::Outlived));
+    };
+    give_FetchOkRef(python, given, keeper(python, this))
+}
+
+pub fn f440_into_fetch_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_fetch_ok", "DraftMessage.into_fetch_ok() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::FetchOk { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::FetchOk { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_FetchOk(python, it) }
+}
+
+pub fn f441_new_track_status(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_track_status", &["value"], given, names)?;
+    let a0 = taken_TrackStatus(python, o0, "DraftMessage.new_track_status", "DraftMessage.new_track_status() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::TrackStatus { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f442_get_track_status(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_track_status", "DraftMessage.get_track_status() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::TrackStatus { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_track_status", Status::Outlived));
+    };
+    give_TrackStatusRef(python, given, keeper(python, this))
+}
+
+pub fn f443_into_track_status(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_track_status", "DraftMessage.into_track_status() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::TrackStatus { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::TrackStatus { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_TrackStatus(python, it) }
+}
+
+pub fn f444_new_track_status_ok(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_track_status_ok", &["value"], given, names)?;
+    let a0 = taken_TrackStatusOk(python, o0, "DraftMessage.new_track_status_ok", "DraftMessage.new_track_status_ok() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::TrackStatusOk { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f445_get_track_status_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_track_status_ok", "DraftMessage.get_track_status_ok() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::TrackStatusOk { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_track_status_ok", Status::Outlived));
+    };
+    give_TrackStatusOkRef(python, given, keeper(python, this))
+}
+
+pub fn f446_into_track_status_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_track_status_ok", "DraftMessage.into_track_status_ok() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::TrackStatusOk { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::TrackStatusOk { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_TrackStatusOk(python, it) }
+}
+
+pub fn f447_new_publish_namespace(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_publish_namespace", &["value"], given, names)?;
+    let a0 = taken_PublishNamespace(python, o0, "DraftMessage.new_publish_namespace", "DraftMessage.new_publish_namespace() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::PublishNamespace { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f448_get_publish_namespace(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_publish_namespace", "DraftMessage.get_publish_namespace() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::PublishNamespace { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_publish_namespace", Status::Outlived));
+    };
+    give_PublishNamespaceRef(python, given, keeper(python, this))
+}
+
+pub fn f449_into_publish_namespace(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_publish_namespace", "DraftMessage.into_publish_namespace() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::PublishNamespace { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::PublishNamespace { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_PublishNamespace(python, it) }
+}
+
+pub fn f450_new_publish_namespace_update(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_publish_namespace_update", &["value"], given, names)?;
+    let a0 = taken_PublishNamespaceUpdate(python, o0, "DraftMessage.new_publish_namespace_update", "DraftMessage.new_publish_namespace_update() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::PublishNamespaceUpdate { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f451_get_publish_namespace_update(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_publish_namespace_update", "DraftMessage.get_publish_namespace_update() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::PublishNamespaceUpdate { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_publish_namespace_update", Status::Outlived));
+    };
+    give_PublishNamespaceUpdateRef(python, given, keeper(python, this))
+}
+
+pub fn f452_into_publish_namespace_update(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_publish_namespace_update", "DraftMessage.into_publish_namespace_update() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::PublishNamespaceUpdate { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::PublishNamespaceUpdate { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_PublishNamespaceUpdate(python, it) }
+}
+
+pub fn f453_new_subscribe_namespace(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_subscribe_namespace", &["value"], given, names)?;
+    let a0 = taken_SubscribeNamespace(python, o0, "DraftMessage.new_subscribe_namespace", "DraftMessage.new_subscribe_namespace() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::SubscribeNamespace { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f454_get_subscribe_namespace(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_subscribe_namespace", "DraftMessage.get_subscribe_namespace() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::SubscribeNamespace { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_subscribe_namespace", Status::Outlived));
+    };
+    give_SubscribeNamespaceRef(python, given, keeper(python, this))
+}
+
+pub fn f455_into_subscribe_namespace(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_subscribe_namespace", "DraftMessage.into_subscribe_namespace() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::SubscribeNamespace { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::SubscribeNamespace { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_SubscribeNamespace(python, it) }
+}
+
+pub fn f456_new_namespace(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_namespace", &["value"], given, names)?;
+    let a0 = taken_Namespace(python, o0, "DraftMessage.new_namespace", "DraftMessage.new_namespace() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::Namespace { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f457_get_namespace(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_namespace", "DraftMessage.get_namespace() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Namespace { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_namespace", Status::Outlived));
+    };
+    give_NamespaceRef(python, given, keeper(python, this))
+}
+
+pub fn f458_into_namespace(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_namespace", "DraftMessage.into_namespace() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::Namespace { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::Namespace { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Namespace(python, it) }
+}
+
+pub fn f459_new_namespace_done(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_namespace_done", &["value"], given, names)?;
+    let a0 = taken_String(python, o0, "DraftMessage.new_namespace_done", "DraftMessage.new_namespace_done() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::NamespaceDone { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f460_get_namespace_done(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_namespace_done", "DraftMessage.get_namespace_done() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend_text(move |it| match match it { moq_wire::drafts::DraftMessage::NamespaceDone { 0: it, .. } => Some(it.as_str()), _ => None } {
+            None => "",
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f461_into_namespace_done(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_namespace_done", "DraftMessage.into_namespace_done() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::NamespaceDone { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::NamespaceDone { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_String(python, it) }
+}
+
+pub fn f462_new_subscribe_tracks(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_subscribe_tracks", &["value"], given, names)?;
+    let a0 = taken_SubscribeTracks(python, o0, "DraftMessage.new_subscribe_tracks", "DraftMessage.new_subscribe_tracks() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::SubscribeTracks { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f463_get_subscribe_tracks(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_subscribe_tracks", "DraftMessage.get_subscribe_tracks() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::SubscribeTracks { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_subscribe_tracks", Status::Outlived));
+    };
+    give_SubscribeTracksRef(python, given, keeper(python, this))
+}
+
+pub fn f464_into_subscribe_tracks(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_subscribe_tracks", "DraftMessage.into_subscribe_tracks() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::SubscribeTracks { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::SubscribeTracks { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_SubscribeTracks(python, it) }
+}
+
+pub fn f465_new_publish_skipped(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_publish_skipped", &["value"], given, names)?;
+    let a0 = taken_PublishSkipped(python, o0, "DraftMessage.new_publish_skipped", "DraftMessage.new_publish_skipped() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::PublishSkipped { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f466_get_publish_skipped(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_publish_skipped", "DraftMessage.get_publish_skipped() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::PublishSkipped { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_publish_skipped", Status::Outlived));
+    };
+    give_PublishSkippedRef(python, given, keeper(python, this))
+}
+
+pub fn f467_into_publish_skipped(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_publish_skipped", "DraftMessage.into_publish_skipped() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::PublishSkipped { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::PublishSkipped { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_PublishSkipped(python, it) }
+}
+
+pub fn f468_new_group_header(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_group_header", &["value"], given, names)?;
+    let a0 = take_GroupHeader(python, o0, "DraftMessage.new_group_header() argument 'value'")?;
+    let given = {
+        let given = moq_wire::drafts::DraftMessage::GroupHeader { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f469_get_group_header(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_group_header", "DraftMessage.get_group_header() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::DraftMessage::GroupHeader { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_GroupHeader(python, it) }
+}
+
+pub fn f470_into_group_header(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_group_header", "DraftMessage.into_group_header() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::GroupHeader { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::GroupHeader { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_GroupHeader(python, it) }
+}
+
+pub fn f471_new_fetch_header(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_fetch_header", &["value"], given, names)?;
+    let a0 = take_u64(python, o0, "DraftMessage.new_fetch_header() argument 'value'")?;
+    let given = {
+        let given = moq_wire::drafts::DraftMessage::FetchHeader { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f472_get_fetch_header(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_fetch_header", "DraftMessage.get_fetch_header() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::DraftMessage::FetchHeader { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f473_into_fetch_header(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_fetch_header", "DraftMessage.into_fetch_header() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::FetchHeader { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::FetchHeader { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f474_new_fetch_object(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_fetch_object", &["value"], given, names)?;
+    let a0 = taken_FetchObject(python, o0, "DraftMessage.new_fetch_object", "DraftMessage.new_fetch_object() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::FetchObject { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f475_get_fetch_object(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_fetch_object", "DraftMessage.get_fetch_object() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::FetchObject { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_fetch_object", Status::Outlived));
+    };
+    give_FetchObjectRef(python, given, keeper(python, this))
+}
+
+pub fn f476_into_fetch_object(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_fetch_object", "DraftMessage.into_fetch_object() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::FetchObject { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::FetchObject { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_FetchObject(python, it) }
+}
+
+pub fn f477_new_datagram(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DraftMessage.new_datagram", &["value"], given, names)?;
+    let a0 = taken_DraftDatagram(python, o0, "DraftMessage.new_datagram", "DraftMessage.new_datagram() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::drafts::DraftMessage::Datagram { 0: a0 };
+        given
+    };
+    give_DraftMessage(python, given)
+}
+
+pub fn f478_get_datagram(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.get_datagram", "DraftMessage.get_datagram() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::drafts::DraftMessage::Datagram { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "DraftMessage.get_datagram", Status::Outlived));
+    };
+    give_DraftDatagramRef(python, given, keeper(python, this))
+}
+
+pub fn f479_into_datagram(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftMessage(python, this, "DraftMessage.into_datagram", "DraftMessage.into_datagram() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::DraftMessage::Datagram { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::DraftMessage::Datagram { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_DraftDatagram(python, it) }
+}
+
+pub fn f480_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.clone", "DraftMessage.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_DraftMessage(python, given)
+}
+
+pub fn f481_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_DraftMessage(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_DraftMessage(python, this, "DraftMessage.__eq__", "DraftMessage.__eq__() argument 'self'")?;
+    let a0 = match read_DraftMessage(python, o0, "DraftMessage.__eq__", "DraftMessage.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f482_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_DraftMessage(python, this, "DraftMessage.__hash__", "DraftMessage.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f482_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f482_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_DraftMessage(python, this, "DraftMessage.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "DraftMessage.free", status)),
+    }
+    give_unit(python, ())
+}
+

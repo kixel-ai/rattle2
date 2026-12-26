@@ -371,6 +371,10 @@ pub struct Place {
     lend: Lend,
 }
 
+// SAFETY: it leads to bytes that any thread may write, and only whoever begins a use of the loan does, which is one at a time. The
+// address by itself is only for C to read.
+unsafe impl Send for Place {}
+
 /// A use of one.
 pub enum Writing {
     View(&'static mut [u8]),

@@ -29,7 +29,7 @@ pub fn unsigned(python: Python<'_>, object: &Object) -> Result<u64, Raised> {
 /// is none, and an exception is set.
 #[inline]
 pub fn text<'a>(_python: Python<'_>, object: &'a Object) -> Option<&'a [u8]> {
-    // SAFETY: the token says that this thread is attached.
+    // SAFETY: the token says that this thread is attached, and the slice has the lifetime of the object.
     unsafe { mir2llvm_py_text(object) }
 }
 

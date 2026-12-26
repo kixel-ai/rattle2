@@ -1,0 +1,148 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f484_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Datagram(python, this, "Datagram.__repr__", "Datagram.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f485_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3] = arguments(python, "Datagram.from_fields", &["subscribe", "sequence", "timestamp", "payload"], given, names)?;
+    let a0 = take_u64(python, o0, "Datagram.from_fields() argument 'subscribe'")?;
+    let a1 = if is_none(o1) { None } else { Some(take_u64(python, o1, "Datagram.from_fields() argument 'sequence'")?) };
+    let a2 = take_u64(python, o2, "Datagram.from_fields() argument 'timestamp'")?;
+    let a3 = taken_Bytes(python, o3, "Datagram.from_fields", "Datagram.from_fields() argument 'payload'")?;
+    let given = {
+        let a3 = a3.into_value();
+        let given = moq_wire::messages::Datagram { subscribe: a0, sequence: a1, timestamp: a2, payload: a3 };
+        given
+    };
+    give_Datagram(python, given)
+}
+
+pub fn f486_get_subscribe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Datagram(python, this, "Datagram.get_subscribe", "Datagram.get_subscribe() argument 'self'")?;
+    let given = {
+        let given = own.get().subscribe.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f487_get_sequence(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Datagram(python, this, "Datagram.get_sequence", "Datagram.get_sequence() argument 'self'")?;
+    let given = {
+        let given = own.get().sequence.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f488_get_timestamp(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Datagram(python, this, "Datagram.get_timestamp", "Datagram.get_timestamp() argument 'self'")?;
+    let given = {
+        let given = own.get().timestamp.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f489_get_payload(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Datagram(python, this, "Datagram.get_payload", "Datagram.get_payload() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| it.payload.as_slice());
+        own.end();
+        lent
+    };
+    give_BytesRef(python, given, keeper(python, this))
+}
+
+pub fn f490_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Datagram(python, this, "Datagram.into_fields", "Datagram.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::messages::Datagram { subscribe: f0, sequence: f1, timestamp: f2, payload: f3 } = own; (f0, f1, f2, f3,) };
+        given
+    };
+    let (r0, r1, r2, r3,) = given;
+    { let it = tuple(python, 4)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, match r1 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 2, give_u64(python, r2))?; let it = put(python, it, 3, give_Bytes(python, r3))?; Ok(it) }
+}
+
+pub fn f491_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Datagram(python, this, "Datagram.clone", "Datagram.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_Datagram(python, given)
+}
+
+pub fn f492_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Datagram(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_Datagram(python, this, "Datagram.__eq__", "Datagram.__eq__() argument 'self'")?;
+    let a0 = match read_Datagram(python, o0, "Datagram.__eq__", "Datagram.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f493_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_Datagram(python, this, "Datagram.__hash__", "Datagram.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f493_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f493_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Datagram(python, this, "Datagram.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Datagram.free", status)),
+    }
+    give_unit(python, ())
+}
+

@@ -1,0 +1,159 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f687_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Tracks(python, this, "Tracks.__repr__", "Tracks.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f688_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "Tracks.from_fields", &["broadcast", "identity", "node"], given, names)?;
+    let a2 = if is_none(o2) { None } else { Some(take_NodeName(python, o2, "Tracks.from_fields() argument 'node'")?) };
+    let a0 = taken_String(python, o0, "Tracks.from_fields", "Tracks.from_fields() argument 'broadcast'")?;
+    let a1 = match if is_none(o1) { Ok(None) } else { match taken_Identity(python, o1, "Tracks.from_fields", "Tracks.from_fields() argument 'identity'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a0 = a0.into_value();
+        let a1 = match a1 { None => None, Some(it) => Some(it.into_value()) };
+        let given = moq_wire::messages::Tracks { broadcast: a0, identity: a1, node: a2 };
+        given
+    };
+    give_Tracks(python, given)
+}
+
+pub fn f689_get_broadcast(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Tracks(python, this, "Tracks.get_broadcast", "Tracks.get_broadcast() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend_text(move |it| it.broadcast.as_str());
+        own.end();
+        lent
+    };
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f690_get_identity(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Tracks(python, this, "Tracks.get_identity", "Tracks.get_identity() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match &it.identity { None => None, Some(it) => Some(it) } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Tracks.get_identity", Status::Outlived));
+    };
+    give_IdentityRef(python, given, keeper(python, this))
+}
+
+pub fn f691_get_node(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Tracks(python, this, "Tracks.get_node", "Tracks.get_node() argument 'self'")?;
+    let given = {
+        let given = own.get().node.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_NodeName(python, it) }
+}
+
+pub fn f692_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Tracks(python, this, "Tracks.into_fields", "Tracks.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::messages::Tracks { broadcast: f0, identity: f1, node: f2 } = own; (f0, f1, f2,) };
+        given
+    };
+    let (r0, r1, r2,) = given;
+    { let it = tuple(python, 3)?; let it = put(python, it, 0, give_String(python, r0))?; let it = put(python, it, 1, match r1 { None => Ok(known(python, Known::None)), Some(it) => give_Identity(python, it) })?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_NodeName(python, it) })?; Ok(it) }
+}
+
+pub fn f693_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Tracks(python, this, "Tracks.clone", "Tracks.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_Tracks(python, given)
+}
+
+pub fn f694_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Tracks(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_Tracks(python, this, "Tracks.__eq__", "Tracks.__eq__() argument 'self'")?;
+    let a0 = match read_Tracks(python, o0, "Tracks.__eq__", "Tracks.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f695_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_Tracks(python, this, "Tracks.__hash__", "Tracks.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f695_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f695_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Tracks(python, this, "Tracks.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Tracks.free", status)),
+    }
+    give_unit(python, ())
+}
+

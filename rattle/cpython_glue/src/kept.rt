@@ -1,0 +1,156 @@
+//! Values that keep a borrow for as long as they live. Rattle has no value that borrows from another one of its own type, so what an
+//! instance has is the borrow, as a use of what lent it that goes on, and beside that the rest of the value. Each call makes the value
+//! of the two and takes it apart again.
+
+use cpython_raw::{Object, Owned, Python};
+use ffi_runtime::cross::{Borrow, Reading};
+use ffi_runtime::gate::Status;
+use std::marker::Unconditional;
+use std::sync::Mutex;
+
+/// The two parts of a value: `rest` is all of it but the borrow.
+pub struct Parts<U: 'static, R> {
+    pub rest: R,
+    pub items: Reading<U>,
+}
+
+enum State<U: 'static, R> {
+    Here(Parts<U, R>),
+    /// A call has it.
+    Used,
+    /// A call took it.
+    Moved,
+}
+
+/// What an instance has. One call at a time uses it, also if that only reads.
+pub struct Kept<U: 'static, R> {
+    state: Mutex<State<U, R>>,
+    lender: Option<Owned>,
+}
+
+/// A use of one.
+pub struct Keeping<'a, U: 'static, R> {
+    of: &'a Kept<U, R>,
+    pub parts: Parts<U, R>,
+}
+
+impl<U: Send + Sync + Drop + 'static, R: Send + Drop> Kept<U, R> {
+    /// `lender` is what has the items.
+    pub fn new(parts: Parts<U, R>, lender: Option<Owned>) -> Kept<U, R> {
+        Kept { state: Mutex::new(State::Here(parts)), lender }
+    }
+
+    #[inline]
+    pub fn lender(&self) -> Option<&Object> {
+        match &self.lender {
+            None => None,
+            Some(it) => Some(it.as_object()),
+        }
+    }
+
+    pub fn begin(&self) -> Result<Keeping<'_, U, R>, Status> {
+        let mut state = self.state.lock();
+        match std::mem::replace(&mut *state, State::Used) {
+            State::Here(parts) => {
+                state.unlock();
+                Ok(Keeping { of: self, parts })
+            }
+            State::Used => {
+                state.unlock();
+                Err(Status::Borrowed)
+            }
+            State::Moved => {
+                set(&mut *state, State::Moved);
+                state.unlock();
+                Err(Status::Moved)
+            }
+        }
+    }
+
+    /// The instance goes, and with it the borrow.
+    pub fn end(self, python: Python<'_>) {
+        let Kept { state, lender } = self;
+        state.into_inner().end();
+        crate::lent::end(python, lender);
+    }
+}
+
+impl<U: 'static, R: Drop> State<U, R> {
+    fn end(self) {
+        match self {
+            State::Here(Parts { rest: _, items }) => items.end(),
+            State::Used => {}
+            State::Moved => {}
+        }
+    }
+}
+
+/// Puts a state where a use left `Used`.
+fn set<U: 'static, R: Drop>(at: &mut State<U, R>, state: State<U, R>) {
+    std::mem::replace(at, state).end();
+}
+
+impl<'a, U: Send + Sync + Drop + 'static, R: Send + Drop> Keeping<'a, U, R> {
+    /// The call didn't take the value, which it may have changed.
+    pub fn put_back(self) {
+        let Keeping { of, parts } = self;
+        let mut state = of.state.lock();
+        set(&mut *state, State::Here(parts));
+        state.unlock();
+    }
+
+    /// The call took the value, and what lent it is free.
+    pub fn finish(self) {
+        let Keeping { of, parts: Parts { rest: _, items } } = self;
+        let mut state = of.state.lock();
+        set(&mut *state, State::Moved);
+        state.unlock();
+        items.end();
+    }
+
+    /// Lends items that `body` finds in the value, for as long as what lent it stays as it is.
+    pub fn lend<V: Sync + Drop + 'static, F: for<'b> FnOnce(R, &'b [U]) -> &'b [V] + Unconditional + Drop>(self, body: F) -> (Keeping<'a, U, R>, Borrow<V>)
+    where
+        R: Clone,
+    {
+        let Keeping { of, parts: Parts { rest, items } } = self;
+        let own = rest.clone();
+        let (items, lent) = items.lend(move |all| body(own, all));
+        (Keeping { of, parts: Parts { rest, items } }, lent)
+    }
+
+    /// Has `body` make the value of the items and the rest, use it, and give the items that it has then.
+    pub fn change<F: for<'b, 'c> FnOnce(R, &'b [U], &'c mut Option<R>) -> &'b [U] + Unconditional + Drop>(self, body: F) -> Result<Keeping<'a, U, R>, Status> {
+        let Keeping { of, parts: Parts { rest, items } } = self;
+        let mut after = None;
+        let place = &mut after;
+        let (items, lent) = items.lend(move |all| body(rest, all, place));
+        items.end();
+        match self::parts(lent, after) {
+            Ok(parts) => Ok(Keeping { of, parts }),
+            Err(status) => {
+                lost(of);
+                Err(status)
+            }
+        }
+    }
+}
+
+/// Nothing is left of a value.
+fn lost<U: Send + Sync + Drop + 'static, R: Send + Drop>(of: &Kept<U, R>) {
+    let mut state = of.state.lock();
+    set(&mut *state, State::Moved);
+    state.unlock();
+}
+
+/// The parts of a new value that `body` borrowed of `lent`.
+pub fn parts<U: Sync + Drop + 'static, R: Drop>(lent: Borrow<U>, rest: Option<R>) -> Result<Parts<U, R>, Status> {
+    let Some(rest) = rest else { return Err(Status::Outlived) };
+    if lent.is_none() {
+        return Err(Status::Outlived);
+    }
+    match lent.begin() {
+        Ok(items) => Ok(Parts { rest, items }),
+        Err(status) => Err(status),
+    }
+}

@@ -190,7 +190,7 @@ pub fn rest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
 pub fn memory(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
     let own = read(python, this, "Numbers.read", "Numbers.read() argument 'self'")?;
     let items = Items::of(own.get());
-    let it = Exporter::new(items, false, own.hold(), keeper(python, this));
+    let it = Exporter::new(items, false, own.hold(), Some(keeper(python, this)));
     let it = made(python, &EXPORTER, Value::Exporter(it))?;
     let view = PyMemoryView_FromObject(python, it.as_object());
     Py_DecRef(python, it);

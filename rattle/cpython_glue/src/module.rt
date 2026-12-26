@@ -92,6 +92,20 @@ pub fn class(python: Python<'_>, cell: &Cell, at: usize, base: Option<&Cell>, si
     Ok(())
 }
 
+/// Makes a class, and adds it to the module by the name that it has there.
+pub fn add(
+    python: Python<'_>,
+    module: &Object,
+    cell: &Cell,
+    name: &str,
+    at: usize,
+    base: Option<&Cell>,
+    size: usize,
+) -> Result<(), Raised> {
+    class(python, cell, at, base, size)?;
+    set(python, module, name, cell.get(python)?)
+}
+
 /// The attribute of an object.
 fn get(python: Python<'_>, object: &Object, name: &str) -> Result<Owned, Raised> {
     let name = str(python, name)?;

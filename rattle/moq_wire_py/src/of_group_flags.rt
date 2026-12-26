@@ -1,0 +1,123 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f143_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_GroupFlags(python, this, "GroupFlags.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f144_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_GroupFlags(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_GroupFlags(python, this, "GroupFlags.__eq__() argument 'self'")?;
+    let a0 = take_GroupFlags(python, o0, "GroupFlags.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f145_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = take_GroupFlags(python, this, "GroupFlags.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(&own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f145_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f145_hash_of(python, this))
+}
+
+pub fn f146_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3, o4, o5] = arguments(python, "GroupFlags.from_fields", &["has_extensions", "has_subgroup", "has_subgroup_object", "has_end", "has_priority", "first_object"], given, names)?;
+    let a0 = take_bool(python, o0, "GroupFlags.from_fields() argument 'has_extensions'")?;
+    let a1 = take_bool(python, o1, "GroupFlags.from_fields() argument 'has_subgroup'")?;
+    let a2 = take_bool(python, o2, "GroupFlags.from_fields() argument 'has_subgroup_object'")?;
+    let a3 = take_bool(python, o3, "GroupFlags.from_fields() argument 'has_end'")?;
+    let a4 = take_bool(python, o4, "GroupFlags.from_fields() argument 'has_priority'")?;
+    let a5 = take_bool(python, o5, "GroupFlags.from_fields() argument 'first_object'")?;
+    let given = {
+        let given = moq_ietf::GroupFlags { has_extensions: a0, has_subgroup: a1, has_subgroup_object: a2, has_end: a3, has_priority: a4, first_object: a5 };
+        given
+    };
+    give_GroupFlags(python, given)
+}
+
+pub fn f147_get_has_extensions(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_GroupFlags(python, this, "GroupFlags.get_has_extensions() argument 'self'")?;
+    let given = {
+        let given = &own.has_extensions.clone();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f148_get_has_subgroup(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_GroupFlags(python, this, "GroupFlags.get_has_subgroup() argument 'self'")?;
+    let given = {
+        let given = &own.has_subgroup.clone();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f149_get_has_subgroup_object(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_GroupFlags(python, this, "GroupFlags.get_has_subgroup_object() argument 'self'")?;
+    let given = {
+        let given = &own.has_subgroup_object.clone();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f150_get_has_end(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_GroupFlags(python, this, "GroupFlags.get_has_end() argument 'self'")?;
+    let given = {
+        let given = &own.has_end.clone();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f151_get_has_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_GroupFlags(python, this, "GroupFlags.get_has_priority() argument 'self'")?;
+    let given = {
+        let given = &own.has_priority.clone();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f152_get_first_object(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_GroupFlags(python, this, "GroupFlags.get_first_object() argument 'self'")?;
+    let given = {
+        let given = &own.first_object.clone();
+        given
+    };
+    give_bool(python, given)
+}
+

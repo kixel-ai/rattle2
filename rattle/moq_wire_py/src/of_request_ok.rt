@@ -1,0 +1,83 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f44_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_RequestOk(python, this, "RequestOk.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f45_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_RequestOk(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_RequestOk(python, this, "RequestOk.__eq__() argument 'self'")?;
+    let a0 = take_RequestOk(python, o0, "RequestOk.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f46_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = take_RequestOk(python, this, "RequestOk.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(&own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f46_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f46_hash_of(python, this))
+}
+
+pub fn f47_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "RequestOk.from_fields", &["active", "largest"], given, names)?;
+    let a0 = if is_none(o0) { None } else { Some(take_u64(python, o0, "RequestOk.from_fields() argument 'active'")?) };
+    let a1 = if is_none(o1) { None } else { Some(take_Location(python, o1, "RequestOk.from_fields() argument 'largest'")?) };
+    let given = {
+        let given = moq_ietf::RequestOk { active: a0, largest: a1 };
+        given
+    };
+    give_RequestOk(python, given)
+}
+
+pub fn f48_get_active(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_RequestOk(python, this, "RequestOk.get_active() argument 'self'")?;
+    let given = {
+        let given = &own.active.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f49_get_largest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_RequestOk(python, this, "RequestOk.get_largest() argument 'self'")?;
+    let given = {
+        let given = &own.largest.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Location(python, it) }
+}
+

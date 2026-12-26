@@ -230,10 +230,10 @@ unsafe extern "Rattle" {
     #[never_panics]
     pub safe fn mir2llvm_py_method(python: Python<'_>, class: &Object, at: usize) -> Result<Owned, Raised>;
 
-    /// `PyUnicode_AsUTF8AndSize`: the text of a `str`, which that keeps for as long as it lives. It raises for any other object, and
-    /// for half of a surrogate pair.
+    /// `PyUnicode_AsUTF8AndSize`: the text of a `str`, which that keeps for as long as it lives. So whoever calls this keeps the object
+    /// for as long as it has the slice. It raises for any other object, and for half of a surrogate pair.
     #[never_panics]
-    pub fn mir2llvm_py_text(object: &Object) -> Option<&[u8]>
+    pub fn mir2llvm_py_text(object: &Object) -> Option<&'static [u8]>
         requires { ⊤ };
 
     /// `PyBytes_Check`, for a `bytes` and nothing below that.

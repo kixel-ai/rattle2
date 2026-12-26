@@ -1,0 +1,965 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f542_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.__repr__", "Announce.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f543_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.which", "Announce.which() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::Active { .. } => 0, moq_wire::messages::Announce::Ended { .. } => 1, moq_wire::messages::Announce::EndedId { .. } => 2, moq_wire::messages::Announce::Update { .. } => 3, moq_wire::messages::Announce::Start { .. } => 4, moq_wire::messages::Announce::Change { .. } => 5, moq_wire::messages::Announce::End { .. } => 6, moq_wire::messages::Announce::Skipped => 7, moq_wire::messages::Announce::Synced { .. } => 8, moq_wire::messages::Announce::Request { .. } => 9, moq_wire::messages::Announce::Ok => 10, moq_wire::messages::Announce::Route { .. } => 11, moq_wire::messages::Announce::RouteEnd { .. } => 12, moq_wire::messages::Announce::Dead { .. } => 13, moq_wire::messages::Announce::Drain { .. } => 14, moq_wire::messages::Announce::Floor { .. } => 15, };
+        own.end();
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::Announce_Kind_members, given)
+}
+
+pub fn f544_new_active(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "Announce.new_active", &["suffix", "hops", "cost"], given, names)?;
+    let a2 = take_u64(python, o2, "Announce.new_active() argument 'cost'")?;
+    let a0 = taken_PathRef(python, o0, "Announce.new_active", "Announce.new_active() argument 'suffix'")?;
+    let a1 = match taken_Vec_u64(python, o1, "Announce.new_active", "Announce.new_active() argument 'hops'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a0 = a0.into_value();
+        let a1 = a1.into_value();
+        let given = moq_wire::messages::Announce::Active { suffix: a0, hops: a1, cost: a2 };
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f545_get_active_suffix(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_active_suffix", "Announce.get_active_suffix() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Active { suffix: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Announce.get_active_suffix", Status::Outlived));
+    };
+    give_PathRefRef(python, given, keeper(python, this))
+}
+
+pub fn f546_get_active_hops(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_active_hops", "Announce.get_active_hops() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Active { hops: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_Vec_u64Ref(python, given, keeper(python, this))
+}
+
+pub fn f547_get_active_cost(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_active_cost", "Announce.get_active_cost() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::Active { cost: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f548_into_active(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Announce(python, this, "Announce.into_active", "Announce.into_active() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Announce::Active { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Announce::Active { suffix: f0, hops: f1, cost: f2 } => Some((f0, f1, f2,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0, r1, r2,)) => { let it = tuple(python, 3)?; let it = put(python, it, 0, give_PathRef(python, r0))?; let it = put(python, it, 1, give_Vec_u64(python, r1))?; let it = put(python, it, 2, give_u64(python, r2))?; Ok(it) },
+    }
+}
+
+pub fn f549_new_ended(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Announce.new_ended", &["suffix", "hops"], given, names)?;
+    let a0 = taken_String(python, o0, "Announce.new_ended", "Announce.new_ended() argument 'suffix'")?;
+    let a1 = match taken_Vec_u64(python, o1, "Announce.new_ended", "Announce.new_ended() argument 'hops'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a0 = a0.into_value();
+        let a1 = a1.into_value();
+        let given = moq_wire::messages::Announce::Ended { suffix: a0, hops: a1 };
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f550_get_ended_suffix(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_ended_suffix", "Announce.get_ended_suffix() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend_text(move |it| match match it { moq_wire::messages::Announce::Ended { suffix: it, .. } => Some(it.as_str()), _ => None } {
+            None => "",
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f551_get_ended_hops(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_ended_hops", "Announce.get_ended_hops() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Ended { hops: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_Vec_u64Ref(python, given, keeper(python, this))
+}
+
+pub fn f552_into_ended(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Announce(python, this, "Announce.into_ended", "Announce.into_ended() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Announce::Ended { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Announce::Ended { suffix: f0, hops: f1 } => Some((f0, f1,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0, r1,)) => { let it = tuple(python, 2)?; let it = put(python, it, 0, give_String(python, r0))?; let it = put(python, it, 1, give_Vec_u64(python, r1))?; Ok(it) },
+    }
+}
+
+pub fn f553_new_ended_id(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Announce.new_ended_id", &["id"], given, names)?;
+    let a0 = take_u64(python, o0, "Announce.new_ended_id() argument 'id'")?;
+    let given = {
+        let given = moq_wire::messages::Announce::EndedId { id: a0 };
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f554_get_ended_id_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_ended_id_id", "Announce.get_ended_id_id() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::EndedId { id: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f555_into_ended_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Announce(python, this, "Announce.into_ended_id", "Announce.into_ended_id() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Announce::EndedId { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Announce::EndedId { id: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f556_new_update(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "Announce.new_update", &["id", "hops", "cost"], given, names)?;
+    let a0 = take_u64(python, o0, "Announce.new_update() argument 'id'")?;
+    let a2 = take_u64(python, o2, "Announce.new_update() argument 'cost'")?;
+    let a1 = taken_Vec_u64(python, o1, "Announce.new_update", "Announce.new_update() argument 'hops'")?;
+    let given = {
+        let a1 = a1.into_value();
+        let given = moq_wire::messages::Announce::Update { id: a0, hops: a1, cost: a2 };
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f557_get_update_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_update_id", "Announce.get_update_id() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::Update { id: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f558_get_update_hops(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_update_hops", "Announce.get_update_hops() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Update { hops: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_Vec_u64Ref(python, given, keeper(python, this))
+}
+
+pub fn f559_get_update_cost(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_update_cost", "Announce.get_update_cost() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::Update { cost: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f560_into_update(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Announce(python, this, "Announce.into_update", "Announce.into_update() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Announce::Update { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Announce::Update { id: f0, hops: f1, cost: f2 } => Some((f0, f1, f2,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0, r1, r2,)) => { let it = tuple(python, 3)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_Vec_u64(python, r1))?; let it = put(python, it, 2, give_u64(python, r2))?; Ok(it) },
+    }
+}
+
+pub fn f561_new_start(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "Announce.new_start", &["suffix", "identity", "claim"], given, names)?;
+    let a0 = taken_PathRef(python, o0, "Announce.new_start", "Announce.new_start() argument 'suffix'")?;
+    let a1 = match taken_Identity(python, o1, "Announce.new_start", "Announce.new_start() argument 'identity'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let a2 = match taken_Claim(python, o2, "Announce.new_start", "Announce.new_start() argument 'claim'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a1.undo();
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a0 = a0.into_value();
+        let a1 = a1.into_value();
+        let a2 = a2.into_value();
+        let given = moq_wire::messages::Announce::Start { suffix: a0, identity: a1, claim: a2 };
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f562_get_start_suffix(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_start_suffix", "Announce.get_start_suffix() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Start { suffix: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Announce.get_start_suffix", Status::Outlived));
+    };
+    give_PathRefRef(python, given, keeper(python, this))
+}
+
+pub fn f563_get_start_identity(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_start_identity", "Announce.get_start_identity() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Start { identity: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Announce.get_start_identity", Status::Outlived));
+    };
+    give_IdentityRef(python, given, keeper(python, this))
+}
+
+pub fn f564_get_start_claim(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_start_claim", "Announce.get_start_claim() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Start { claim: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Announce.get_start_claim", Status::Outlived));
+    };
+    give_ClaimRef(python, given, keeper(python, this))
+}
+
+pub fn f565_into_start(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Announce(python, this, "Announce.into_start", "Announce.into_start() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Announce::Start { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Announce::Start { suffix: f0, identity: f1, claim: f2 } => Some((f0, f1, f2,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0, r1, r2,)) => { let it = tuple(python, 3)?; let it = put(python, it, 0, give_PathRef(python, r0))?; let it = put(python, it, 1, give_Identity(python, r1))?; let it = put(python, it, 2, give_Claim(python, r2))?; Ok(it) },
+    }
+}
+
+pub fn f566_new_change(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Announce.new_change", &["id", "claim"], given, names)?;
+    let a0 = take_u64(python, o0, "Announce.new_change() argument 'id'")?;
+    let a1 = taken_Claim(python, o1, "Announce.new_change", "Announce.new_change() argument 'claim'")?;
+    let given = {
+        let a1 = a1.into_value();
+        let given = moq_wire::messages::Announce::Change { id: a0, claim: a1 };
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f567_get_change_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_change_id", "Announce.get_change_id() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::Change { id: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f568_get_change_claim(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_change_claim", "Announce.get_change_claim() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Change { claim: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Announce.get_change_claim", Status::Outlived));
+    };
+    give_ClaimRef(python, given, keeper(python, this))
+}
+
+pub fn f569_into_change(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Announce(python, this, "Announce.into_change", "Announce.into_change() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Announce::Change { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Announce::Change { id: f0, claim: f1 } => Some((f0, f1,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0, r1,)) => { let it = tuple(python, 2)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_Claim(python, r1))?; Ok(it) },
+    }
+}
+
+pub fn f570_new_end(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Announce.new_end", &["id", "lost"], given, names)?;
+    let a0 = take_u64(python, o0, "Announce.new_end() argument 'id'")?;
+    let a1 = take_bool(python, o1, "Announce.new_end() argument 'lost'")?;
+    let given = {
+        let given = moq_wire::messages::Announce::End { id: a0, lost: a1 };
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f571_get_end_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_end_id", "Announce.get_end_id() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::End { id: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f572_get_end_lost(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_end_lost", "Announce.get_end_lost() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::End { lost: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_bool(python, it) }
+}
+
+pub fn f573_into_end(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Announce(python, this, "Announce.into_end", "Announce.into_end() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Announce::End { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Announce::End { id: f0, lost: f1 } => Some((f0, f1,)), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_tuple_0(python, it) }
+}
+
+pub fn f574_new_skipped(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_wire::messages::Announce::Skipped;
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f575_new_synced(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Announce.new_synced", &["prefix"], given, names)?;
+    let a0 = take_u64(python, o0, "Announce.new_synced() argument 'prefix'")?;
+    let given = {
+        let given = moq_wire::messages::Announce::Synced { prefix: a0 };
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f576_get_synced_prefix(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_synced_prefix", "Announce.get_synced_prefix() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::Synced { prefix: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f577_into_synced(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Announce(python, this, "Announce.into_synced", "Announce.into_synced() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Announce::Synced { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Announce::Synced { prefix: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f578_new_request(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "Announce.new_request", &["more", "remove", "add"], given, names)?;
+    let a0 = take_bool(python, o0, "Announce.new_request() argument 'more'")?;
+    let a1 = taken_Vec_u64(python, o1, "Announce.new_request", "Announce.new_request() argument 'remove'")?;
+    let a2 = match taken_Vec_Interest(python, o2, "Announce.new_request", "Announce.new_request() argument 'add'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a1.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a1 = a1.into_value();
+        let a2 = a2.into_value();
+        let given = moq_wire::messages::Announce::Request { more: a0, remove: a1, add: a2 };
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f579_get_request_more(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_request_more", "Announce.get_request_more() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::Request { more: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_bool(python, it) }
+}
+
+pub fn f580_get_request_remove(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_request_remove", "Announce.get_request_remove() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Request { remove: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_Vec_u64Ref(python, given, keeper(python, this))
+}
+
+pub fn f581_get_request_add(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_request_add", "Announce.get_request_add() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Request { add: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_Vec_InterestRef(python, given, keeper(python, this))
+}
+
+pub fn f582_into_request(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Announce(python, this, "Announce.into_request", "Announce.into_request() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Announce::Request { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Announce::Request { more: f0, remove: f1, add: f2 } => Some((f0, f1, f2,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0, r1, r2,)) => { let it = tuple(python, 3)?; let it = put(python, it, 0, give_bool(python, r0))?; let it = put(python, it, 1, give_Vec_u64(python, r1))?; let it = put(python, it, 2, give_Vec_Interest(python, r2))?; Ok(it) },
+    }
+}
+
+pub fn f583_new_ok(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_wire::messages::Announce::Ok;
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f584_new_route(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Announce.new_route", &["offer"], given, names)?;
+    let a0 = taken_Offer(python, o0, "Announce.new_route", "Announce.new_route() argument 'offer'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Announce::Route { offer: a0 };
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f585_get_route_offer(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_route_offer", "Announce.get_route_offer() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Announce::Route { offer: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Announce.get_route_offer", Status::Outlived));
+    };
+    give_OfferRef(python, given, keeper(python, this))
+}
+
+pub fn f586_into_route(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Announce(python, this, "Announce.into_route", "Announce.into_route() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Announce::Route { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Announce::Route { offer: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Offer(python, it) }
+}
+
+pub fn f587_new_route_end(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Announce.new_route_end", &["id"], given, names)?;
+    let a0 = take_u64(python, o0, "Announce.new_route_end() argument 'id'")?;
+    let given = {
+        let given = moq_wire::messages::Announce::RouteEnd { id: a0 };
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f588_get_route_end_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_route_end_id", "Announce.get_route_end_id() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::RouteEnd { id: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f589_into_route_end(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Announce(python, this, "Announce.into_route_end", "Announce.into_route_end() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Announce::RouteEnd { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Announce::RouteEnd { id: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f590_new_dead(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Announce.new_dead", &["hop", "far"], given, names)?;
+    let a0 = take_RouteHop(python, o0, "Announce.new_dead() argument 'hop'")?;
+    let a1 = take_NodeName(python, o1, "Announce.new_dead() argument 'far'")?;
+    let given = {
+        let given = moq_wire::messages::Announce::Dead { hop: a0, far: a1 };
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f591_get_dead_hop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_dead_hop", "Announce.get_dead_hop() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::Dead { hop: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_RouteHop(python, it) }
+}
+
+pub fn f592_get_dead_far(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_dead_far", "Announce.get_dead_far() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::Dead { far: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_NodeName(python, it) }
+}
+
+pub fn f593_into_dead(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Announce(python, this, "Announce.into_dead", "Announce.into_dead() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Announce::Dead { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Announce::Dead { hop: f0, far: f1 } => Some((f0, f1,)), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_tuple_1(python, it) }
+}
+
+pub fn f594_new_drain(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Announce.new_drain", &["node"], given, names)?;
+    let a0 = take_NodeName(python, o0, "Announce.new_drain() argument 'node'")?;
+    let given = {
+        let given = moq_wire::messages::Announce::Drain { node: a0 };
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f595_get_drain_node(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_drain_node", "Announce.get_drain_node() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::Drain { node: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_NodeName(python, it) }
+}
+
+pub fn f596_into_drain(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Announce(python, this, "Announce.into_drain", "Announce.into_drain() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Announce::Drain { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Announce::Drain { node: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_NodeName(python, it) }
+}
+
+pub fn f597_new_floor(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Announce.new_floor", &["id", "revision"], given, names)?;
+    let a0 = take_u64(python, o0, "Announce.new_floor() argument 'id'")?;
+    let a1 = take_u64(python, o1, "Announce.new_floor() argument 'revision'")?;
+    let given = {
+        let given = moq_wire::messages::Announce::Floor { id: a0, revision: a1 };
+        given
+    };
+    give_Announce(python, given)
+}
+
+pub fn f598_get_floor_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_floor_id", "Announce.get_floor_id() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::Floor { id: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f599_get_floor_revision(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.get_floor_revision", "Announce.get_floor_revision() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Announce::Floor { revision: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f600_into_floor(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Announce(python, this, "Announce.into_floor", "Announce.into_floor() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Announce::Floor { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Announce::Floor { id: f0, revision: f1 } => Some((f0, f1,)), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_tuple_2(python, it) }
+}
+
+pub fn f601_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Announce(python, this, "Announce.clone", "Announce.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_Announce(python, given)
+}
+
+pub fn f602_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Announce(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_Announce(python, this, "Announce.__eq__", "Announce.__eq__() argument 'self'")?;
+    let a0 = match read_Announce(python, o0, "Announce.__eq__", "Announce.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f603_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_Announce(python, this, "Announce.__hash__", "Announce.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f603_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f603_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Announce(python, this, "Announce.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Announce.free", status)),
+    }
+    give_unit(python, ())
+}
+

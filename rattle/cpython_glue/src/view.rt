@@ -3,12 +3,15 @@
 
 use core::num::MaybeNan;
 use cpython::error::{raise_known, str, unexpected};
+use cpython::number::{not_utf8, utf8};
 use cpython_raw::{
     Buffer, Known, Object, Owned, PyBuffer_FillInfo, PyBuffer_IsContiguous, PyBuffer_Release, PyObject_GetAttr, PyObject_GetBuffer,
-    Py_DecRef, Py_NewRef, Python, Raised, mir2llvm_py_format, mir2llvm_py_is_bytes, mir2llvm_py_is_view, mir2llvm_py_items_f32,
+    PyMemoryView_FromObject, Py_DecRef, Py_NewRef, Python, Raised, mir2llvm_py_format, mir2llvm_py_is_bytes, mir2llvm_py_is_view, mir2llvm_py_items_f32,
     mir2llvm_py_items_f64, mir2llvm_py_items_i8, mir2llvm_py_items_i16, mir2llvm_py_items_i32, mir2llvm_py_items_i64,
     mir2llvm_py_items_u8, mir2llvm_py_items_u16, mir2llvm_py_items_u32, mir2llvm_py_items_u64,
+    mir2llvm_py_text,
 };
+use ffi_runtime::call::Text;
 use ffi_runtime::cross::Hold;
 
 /// What a `memoryview` reads: the one object that holds the borrow. CPython drops it with the last `memoryview` of it, also of a part
@@ -22,7 +25,7 @@ pub struct Exporter {
     format: *const u8,
     is_mut: bool,
     hold: Hold,
-    lender: Owned,
+    lender: Option<Owned>,
 }
 
 /// A number that Python can read in place, as the `struct` module has it.
@@ -75,9 +78,18 @@ impl Items {
     }
 }
 
+impl Items {
+    /// For a consumer that writes to them.
+    #[inline]
+    pub fn of_mut<T: Number>(items: &mut [T]) -> Items {
+        let (len, size) = (items.len().cast_signed(), size_of::<T>().cast_signed());
+        Items { at: items.as_mut_ptr() as *const u8, bytes: len.wrapping_mul(size), len, size, format: T::format().as_ptr() }
+    }
+}
+
 impl Exporter {
     /// `hold` keeps the items where they are, and `lender` the value that they are of.
-    pub fn new(items: Items, is_mut: bool, hold: Hold, lender: Owned) -> Exporter {
+    pub fn new(items: Items, is_mut: bool, hold: Hold, lender: Option<Owned>) -> Exporter {
         let Items { at, bytes, len, size, format } = items;
         Exporter { at, bytes, len, size, format, is_mut, hold, lender }
     }
@@ -112,7 +124,7 @@ impl Exporter {
     pub fn end(self, python: Python<'_>) {
         let Exporter { at: _, bytes: _, len: _, size: _, format: _, is_mut: _, hold, lender } = self;
         hold.end();
-        Py_DecRef(python, lender);
+        crate::lent::end(python, lender);
     }
 }
 
@@ -133,6 +145,27 @@ fn empty() -> Buffer {
         suboffsets: std::ptr::null(),
         internal: std::ptr::null(),
     }
+}
+
+/// The text of a `str`, which that keeps for as long as it lives, and the `str`. This looks at all of it once, and copies nothing.
+pub fn view_text(python: Python<'_>, object: &Object, at: &str) -> Result<(Text, Owned), Raised> {
+    let _ = utf8(python, object, at)?;
+    // SAFETY: whoever has the text gives the object back only after the last use of that.
+    let text = match unsafe { mir2llvm_py_text(object) } {
+        None => None,
+        Some(bytes) => Text::view(bytes),
+    };
+    match text {
+        Some(it) => Ok((it, Py_NewRef(python, object))),
+        None => Err(not_utf8(python)),
+    }
+}
+
+/// Python's own `memoryview` of an instance that has an [`Exporter`], which then has the only reference to it.
+pub fn memory(python: Python<'_>, exporter: Owned) -> Result<Owned, Raised> {
+    let view = PyMemoryView_FromObject(python, exporter.as_object());
+    Py_DecRef(python, exporter);
+    view
 }
 
 /// Whose memory a `bytes` or a `memoryview` shows.

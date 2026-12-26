@@ -6,7 +6,6 @@
 //! leaks, or is used after it ends. It refuses by name what the runtime has no way to do.
 
 use crate::abi::{Abi, Own, Sig, Ty};
-use crate::call::ident;
 use crate::collect::Sources;
 use crate::ir::{Access, Arg, Closure, Field, Form, Function, Mutability, Type, Variant};
 use crate::name::{escape, join, parameter, snake};
@@ -17,6 +16,7 @@ use std::fmt::Write;
 
 mod functions;
 pub mod names;
+pub mod python;
 #[cfg(test)]
 mod test;
 mod types;
@@ -44,21 +44,7 @@ pub fn files(
     contract: u64,
     may_panic: bool,
 ) -> Result<Files> {
-    let mut writer = Writer {
-        never_panics: !may_panic,
-        abi,
-        sources,
-        names,
-        crates: RefCell::default(),
-        callbacks: BTreeMap::new(),
-        types: String::new(),
-        modules: BTreeMap::new(),
-        exports: BTreeMap::new(),
-        pointers: BTreeSet::new(),
-        borrows: BTreeSet::new(),
-        values: BTreeMap::new(),
-        generics: BTreeSet::new(),
-    };
+    let mut writer = Writer::new(abi, sources, names, may_panic);
     writer.library(contract);
     writer.plain()?;
     let mut refused = Vec::new();
@@ -113,6 +99,8 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 ";
 
 struct Writer<'a> {
+    /// Whether it writes what Python calls, and not C.
+    for_python: bool,
     /// Whether no function of the crates panics. If one may, no contract here says when a function of ours does.
     never_panics: bool,
     abi: &'a Abi<'a>,
@@ -159,7 +147,7 @@ struct Pass {
     lender: Lender,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum Lender {
     No,
     /// `ffi_runtime`'s `Nearby`, whose closure gets a `&T`, or a `Reading`, whose closure gets a `&[T]`.
@@ -167,6 +155,10 @@ enum Lender {
     /// An `Owned`, whose closure gets a `&mut T`, or a `&mut Exclusive<T>`.
     Owned {
         is_exclusive: bool,
+    },
+    /// `cpython_glue`'s `Keeping`, whose closure gets the rest of the value and its items. What the call gets is made of the two.
+    Kept {
+        value: String,
     },
 }
 
@@ -178,6 +170,27 @@ impl Pass {
             end: None,
             ready: None,
             lender: Lender::No,
+        }
+    }
+}
+
+impl<'a> Writer<'a> {
+    fn new(abi: &'a Abi<'a>, sources: &'a Sources, names: &'a Names, may_panic: bool) -> Self {
+        Self {
+            for_python: false,
+            never_panics: !may_panic,
+            abi,
+            sources,
+            names,
+            crates: RefCell::default(),
+            callbacks: BTreeMap::new(),
+            types: String::new(),
+            modules: BTreeMap::new(),
+            exports: BTreeMap::new(),
+            pointers: BTreeSet::new(),
+            borrows: BTreeSet::new(),
+            values: BTreeMap::new(),
+            generics: BTreeSet::new(),
         }
     }
 }
@@ -615,4 +628,15 @@ fn invariants(name: &str, generics: &BTreeSet<&str>) -> String {
         );
     }
     text
+}
+
+/// An identifier of Rattle's, raw where it is a keyword.
+fn ident(name: &str) -> String {
+    const WORDS: &str = " abstract as async await become box break const continue do dyn else enum extern false final fn for gen \
+        if impl in let loop macro match mod move mut override priv pub ref return static struct trait true try type typeof unsafe \
+        unsized use virtual where while yield ";
+    match WORDS.contains(&format!(" {name} ")) {
+        true => format!("r#{name}"),
+        false => name.into(),
+    }
 }

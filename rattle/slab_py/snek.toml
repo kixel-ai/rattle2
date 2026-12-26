@@ -1,0 +1,534 @@
+# Written by `snek ffi`. Do not edit.
+deps = [
+  "cpython",
+  "cpython_glue",
+  "cpython_raw",
+  "ffi_free",
+  "ffi_runtime",
+  "history",
+  "slab",
+  "slab_pyraw",
+]
+
+[c]
+handles = ["slab_pyraw::Value"]
+opaque = [
+  "cpython_raw::ModuleDef",
+  "cpython_raw::Object",
+  "cpython_raw::ThreadState",
+]
+
+[c.python]
+name = "_native"
+docs = "The extension of slab, whose functions its package has."
+execute = "slab_py::module::execute"
+end = "slab_py::module::dropped"
+buffer = "slab_py::module::buffer"
+
+[[c.python.exceptions]]
+name = "slab.BorrowError"
+docs = "Rust's borrow checker would refuse this call, which did nothing."
+
+[[c.python.exceptions]]
+name = "slab.RustError"
+docs = "A call returned an `Err`, whose value is `error`. A type of error with a name has a class below this."
+
+[[c.python.classes]]
+name = "slab.Exporter"
+docs = "What a memoryview reads."
+has_buffer = true
+
+[[c.python.classes]]
+name = "slab.GroupId"
+docs = "One group, until it is evicted. No later group has the same one."
+compare = "slab_py::of_group_id::f0_eq"
+hash = "slab_py::of_group_id::f1_hash"
+
+[[c.python.classes]]
+name = "slab.TrackId"
+docs = "A track, until it is closed. No later track has the same one."
+compare = "slab_py::of_track_id::f2_eq"
+hash = "slab_py::of_track_id::f3_hash"
+
+[[c.python.classes]]
+name = "slab.Frame"
+docs = "The chunks of one frame, by their numbers in the group."
+compare = "slab_py::of_frame::f7_eq"
+hash = "slab_py::of_frame::f8_hash"
+
+[[c.python.classes.methods]]
+name = "end"
+passes = "alone"
+path = "slab_py::of_frame::f4_end"
+docs = "end($self, /)\n--\n\nThe number behind that of its last chunk.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "first"
+passes = "alone"
+path = "slab_py::of_frame::f5_first"
+docs = "first($self, /)\n--\n\nThe number of its first chunk.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "is_finished"
+passes = "alone"
+path = "slab_py::of_frame::f6_is_finished"
+docs = "is_finished($self, /)\n--\n\nWhether it has all of its chunks.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "slab.CacheRef"
+docs = "`&Cache`: a borrow of a `Cache`, or one itself."
+is_base = true
+compare = "slab_py::of_cache::incomparable_CacheRef"
+
+[[c.python.classes.methods]]
+name = "allocated"
+passes = "alone"
+path = "slab_py::of_cache::f10_allocated"
+docs = "allocated($self, /)\n--\n\nBytes of slabs on the heap.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "chunk"
+passes = "fast"
+path = "slab_py::of_cache::f13_chunk"
+docs = "chunk($self, /, id, index)\n--\n\nThe bytes of a chunk.\n\nWhat it lends is not a copy."
+
+[[c.python.classes.methods]]
+name = "contains"
+passes = "fast"
+path = "slab_py::of_cache::f15_contains"
+docs = "contains($self, /, id)\n--\n\nWhether the group is still here.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "frame"
+passes = "fast"
+path = "slab_py::of_cache::f18_frame"
+docs = "frame($self, /, id, index)\n--\n\nThe chunks of a frame, which may still grow if it isn't finished. `None` if it has none yet.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "kept"
+passes = "alone"
+path = "slab_py::of_cache::f19_kept"
+docs = "kept($self, /)\n--\n\nWhat the groups cost that eviction spares: each track's newest one, and those with a pin.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "used"
+passes = "alone"
+path = "slab_py::of_cache::f28_used"
+docs = "used($self, /)\n--\n\nWhat all groups cost: their bytes and their bookkeeping.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "slab.Cache"
+docs = "It owns its value."
+
+[[c.python.classes.methods]]
+name = "advance"
+passes = "fast"
+path = "slab_py::of_cache::f9_advance"
+docs = "advance($self, /, tick)\n--\n\nThe time, in ticks of the caller. It never goes back.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "append"
+passes = "fast"
+path = "slab_py::of_cache::f11_append"
+docs = "append($self, /, id, bytes)\n--\n\nAdds to the frame at a group's end, and returns how many of the bytes it took. It is less than all of them at the\nend of a slab, and 0 only if the group is gone. If as many slabs as may be have readers, it evicts for one.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "begin"
+passes = "fast"
+path = "slab_py::of_cache::f12_begin"
+docs = "begin($self, /, track)\n--\n\nStarts a track's next group. The one before it may be evicted from now on.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "close"
+passes = "fast"
+path = "slab_py::of_cache::f14_close"
+docs = "close($self, /, track)\n--\n\nEvicts all of a track, also what has a pin.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "expire"
+passes = "fast"
+path = "slab_py::of_cache::f16_expire"
+docs = "expire($self, /, since, scan)\n--\n\nLooks at the next `scan` groups, and evicts those that nobody used since `since`, also with a pin. It spares\neach track's newest one. Returns how many went.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "finish"
+passes = "fast"
+path = "slab_py::of_cache::f17_finish"
+docs = "finish($self, /, id)\n--\n\nEnds the frame that `append` added to.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "fast"
+path = "slab_py::of_cache::f20_new"
+docs = "new(slab_size, slabs, capacity)\n--\n\nGroups are evicted to keep what they cost near `capacity`, and their bytes in at most `slabs` slabs of `slab_size`.\nWhat eviction spares may take more of both. The slabs should have room for more than `capacity`: when they run\nout, a write looks at all groups, though not each does.\n\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "open"
+passes = "alone"
+path = "slab_py::of_cache::f21_open"
+docs = "open($self, /)\n--\n\nA new track. `None` if 2^32 are open.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "pin"
+passes = "fast"
+path = "slab_py::of_cache::f22_pin"
+docs = "pin($self, /, id)\n--\n\nKeeps a group when the cache is too full, until as many `unpin`. It still goes when it expires or its track closes,\nso that whoever stalls with a pin doesn't keep it forever.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "push"
+passes = "fast"
+path = "slab_py::of_cache::f23_push"
+docs = "push($self, /, id, bytes)\n--\n\nAdds a whole frame, in one piece, and evicts as `append` does. False if the group is gone, or if the frame is\nlarger than a slab.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "resize"
+passes = "fast"
+path = "slab_py::of_cache::f24_resize"
+docs = "resize($self, /, capacity)\n--\n\nChanges the capacity, and evicts down to it at once, for no later write may come.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "touch"
+passes = "fast"
+path = "slab_py::of_cache::f25_touch"
+docs = "touch($self, /, id)\n--\n\nSomeone read the group, so it is evicted later.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "trim"
+passes = "alone"
+path = "slab_py::of_cache::f26_trim"
+docs = "trim($self, /)\n--\n\nFrees the slabs that no group is in, such as after `expire`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "unpin"
+passes = "fast"
+path = "slab_py::of_cache::f27_unpin"
+docs = "unpin($self, /, id)\n--\n\nUndoes one `pin`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "slab_py::of_cache::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "slab.SliceRefRef"
+docs = "`&SliceRef`: a borrow of a `SliceRef`, or one itself."
+is_base = true
+compare = "slab_py::of_slice_ref::incomparable_SliceRefRef"
+
+[[c.python.classes.methods]]
+name = "len"
+passes = "alone"
+path = "slab_py::of_slice_ref::f29_len"
+docs = "len($self, /)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "slab.SliceRef"
+docs = "Some bytes of a slab. It can't be copied, so none is given back twice. A lost one only keeps its slab from being used\nagain, and the contracts count those.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "slab_py::of_slice_ref::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "slab.StreamSlabRef"
+docs = "`&StreamSlab`: a borrow of a `StreamSlab`, or one itself."
+is_base = true
+compare = "slab_py::of_stream_slab::incomparable_StreamSlabRef"
+
+[[c.python.classes.methods]]
+name = "allocated"
+passes = "alone"
+path = "slab_py::of_stream_slab::f30_allocated"
+docs = "allocated($self, /)\n--\n\nBytes on the heap for payload: the slabs.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get"
+passes = "fast"
+path = "slab_py::of_stream_slab::f34_get"
+docs = "get($self, /, piece)\n--\n\nThe bytes. `None` only for a piece of another store.\n\nWhat it lends is not a copy."
+
+[[c.python.classes]]
+name = "slab.StreamSlab"
+docs = "The slabs. What is only for speed, such as `free`, is a guess: `writable` looks at the slab itself before it uses it.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "append"
+passes = "fast"
+path = "slab_py::of_stream_slab::f31_append"
+docs = "append($self, /, bytes)\n--\n\nPublishes the front of `bytes`, as much as fits in one slab. `None` if there is no room for a single byte.\n\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "append_whole"
+passes = "fast"
+path = "slab_py::of_stream_slab::f32_append_whole"
+docs = "append_whole($self, /, bytes)\n--\n\nPublishes all of `bytes` in one piece. `None` if they are more than a slab, or if there is no room.\n\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "extend"
+passes = "fast"
+path = "slab_py::of_stream_slab::f33_extend"
+docs = "extend($self, /, piece, bytes)\n--\n\nPublishes more bytes right behind a piece, which grows by them. Returns how many: 0 if something else is there by\nnow, or the slab is full.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "fast"
+path = "slab_py::of_stream_slab::f35_new"
+docs = "new(size, limit)\n--\n\nSlabs of `size` bytes, of which at most `limit` have readers. It allocates none until it is written to.\n\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "publish"
+passes = "fast"
+path = "slab_py::of_stream_slab::f36_publish"
+docs = "publish($self, /, count)\n--\n\nPublishes the first `count` bytes of what `tail` lent, once.\n\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "release"
+passes = "fast"
+path = "slab_py::of_stream_slab::f37_release"
+docs = "release($self, /, piece)\n--\n\nGives a piece back. The slab's last one makes all of it writable again.\n\nMoves piece into the call, with no copy."
+
+[[c.python.classes.methods]]
+name = "slice"
+passes = "fast"
+path = "slab_py::of_stream_slab::f38_slice"
+docs = "slice($self, /, piece, start, len)\n--\n\nOne more reader of a part of a piece. `None` if the piece has no such part, or if there are 2^32 readers.\n\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "tail"
+passes = "fast"
+path = "slab_py::of_stream_slab::f39_tail"
+docs = "tail($self, /, least)\n--\n\nThe writable rest of a slab, of at least `least` bytes, to receive into with no copy. `publish` then makes its\nfront readable, if nothing else was written there and the slab wasn't emptied in between.\n\nWhat it lends is not a copy.\nAny use of `self` ends what it lends."
+
+[[c.python.classes.methods]]
+name = "trim"
+passes = "alone"
+path = "slab_py::of_stream_slab::f40_trim"
+docs = "trim($self, /)\n--\n\nFrees the bytes of each slab that nobody reads. It also finds those that `free` had no memory for.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "slab_py::of_stream_slab::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "slab.BytesRef"
+docs = "`&Bytes`: a borrow of a `Bytes`, or one itself."
+is_base = true
+compare = "slab_py::of_bytes::f43_eq"
+hash = "slab_py::of_bytes::f44_hash"
+len = "slab_py::of_bytes::len"
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "slab_py::of_bytes::f42_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "read"
+passes = "alone"
+path = "slab_py::of_bytes::read"
+docs = "read($self, /)\n--\n\nA `memoryview` of the numbers where they lie, with no copy. Until it is released, a call that would change, move or free them raises `BorrowError`."
+
+[[c.python.classes.methods]]
+name = "copy"
+passes = "alone"
+path = "slab_py::of_bytes::copy"
+docs = "copy($self, /)\n--\n\nPython's own bytes: a copy, with an allocation."
+
+[[c.python.classes]]
+name = "slab.Bytes"
+docs = "Bytes: a `Vec<u8>`.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "zeroed"
+passes = "fast"
+path = "slab_py::of_bytes::f41_zeroed"
+docs = "zeroed(len)\n--\n\nOne of `len` zeros.\n\nAllocates the room.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "slab_py::of_bytes::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes.methods]]
+name = "view"
+passes = "one"
+path = "slab_py::of_bytes::view"
+docs = "view(object, /)\n--\n\nA borrow of Python's own numbers, with no copy: a `bytes`, or a `memoryview` of one or of what `read` gave. Of memory that may change, copy it first."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "as_mut"
+passes = "alone"
+path = "slab_py::of_bytes::as_mut"
+docs = "as_mut($self, /)\n--\n\n`&mut` of all bytes, for a function that changes them. Any other use of `self` ends it."
+
+[[c.python.classes]]
+name = "slab.BytesMut"
+docs = "`&mut [u8]`: a borrow of bytes that nothing else uses meanwhile."
+compare = "slab_py::of_bytes::incomparable_BytesMut"
+len = "slab_py::of_bytes::len_mut"
+
+[[c.python.classes.methods]]
+name = "write"
+passes = "alone"
+path = "slab_py::of_bytes::write"
+docs = "write($self, /)\n--\n\nA `memoryview` that writes to the bytes where they lie. Until it is released, any other use of them raises `BorrowError`."
+
+[[c.python.functions]]
+name = "cache_cases"
+passes = "fast"
+path = "slab_py::functions::f45_cache_cases"
+docs = "cache_cases(bytes)\n--\n\nDoes what the bytes say to a cache of 4 slabs of 64 bytes, and 3 tracks. A track that is closed is followed by another.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "store_cases"
+passes = "fast"
+path = "slab_py::functions::f46_store_cases"
+docs = "store_cases(bytes)\n--\n\nDoes what the bytes say to a store of 4 slabs of 64 bytes. `generated/slab/tests/interpreter.rs` does the same from\nsafe Rust, and has to get the same.\n\nPassing its values copies and allocates nothing."
+
+[c.exports]
+"cpython::init" = "cpython_init"
+"slab_py::functions::f45_cache_cases" = "slab_py_functions_f45_cache_cases"
+"slab_py::functions::f46_store_cases" = "slab_py_functions_f46_store_cases"
+"slab_py::module::buffer" = "slab_py_module_buffer"
+"slab_py::module::dropped" = "slab_py_module_dropped"
+"slab_py::module::execute" = "slab_py_module_execute"
+"slab_py::of_bytes::as_mut" = "slab_py_of_bytes_as_mut"
+"slab_py::of_bytes::copy" = "slab_py_of_bytes_copy"
+"slab_py::of_bytes::f41_zeroed" = "slab_py_of_bytes_f41_zeroed"
+"slab_py::of_bytes::f42_clone" = "slab_py_of_bytes_f42_clone"
+"slab_py::of_bytes::f43_eq" = "slab_py_of_bytes_f43_eq"
+"slab_py::of_bytes::f44_hash" = "slab_py_of_bytes_f44_hash"
+"slab_py::of_bytes::free" = "slab_py_of_bytes_free"
+"slab_py::of_bytes::incomparable_BytesMut" = "slab_py_of_bytes_incomparable_BytesMut"
+"slab_py::of_bytes::len" = "slab_py_of_bytes_len"
+"slab_py::of_bytes::len_mut" = "slab_py_of_bytes_len_mut"
+"slab_py::of_bytes::read" = "slab_py_of_bytes_read"
+"slab_py::of_bytes::view" = "slab_py_of_bytes_view"
+"slab_py::of_bytes::write" = "slab_py_of_bytes_write"
+"slab_py::of_cache::f10_allocated" = "slab_py_of_cache_f10_allocated"
+"slab_py::of_cache::f11_append" = "slab_py_of_cache_f11_append"
+"slab_py::of_cache::f12_begin" = "slab_py_of_cache_f12_begin"
+"slab_py::of_cache::f13_chunk" = "slab_py_of_cache_f13_chunk"
+"slab_py::of_cache::f14_close" = "slab_py_of_cache_f14_close"
+"slab_py::of_cache::f15_contains" = "slab_py_of_cache_f15_contains"
+"slab_py::of_cache::f16_expire" = "slab_py_of_cache_f16_expire"
+"slab_py::of_cache::f17_finish" = "slab_py_of_cache_f17_finish"
+"slab_py::of_cache::f18_frame" = "slab_py_of_cache_f18_frame"
+"slab_py::of_cache::f19_kept" = "slab_py_of_cache_f19_kept"
+"slab_py::of_cache::f20_new" = "slab_py_of_cache_f20_new"
+"slab_py::of_cache::f21_open" = "slab_py_of_cache_f21_open"
+"slab_py::of_cache::f22_pin" = "slab_py_of_cache_f22_pin"
+"slab_py::of_cache::f23_push" = "slab_py_of_cache_f23_push"
+"slab_py::of_cache::f24_resize" = "slab_py_of_cache_f24_resize"
+"slab_py::of_cache::f25_touch" = "slab_py_of_cache_f25_touch"
+"slab_py::of_cache::f26_trim" = "slab_py_of_cache_f26_trim"
+"slab_py::of_cache::f27_unpin" = "slab_py_of_cache_f27_unpin"
+"slab_py::of_cache::f28_used" = "slab_py_of_cache_f28_used"
+"slab_py::of_cache::f9_advance" = "slab_py_of_cache_f9_advance"
+"slab_py::of_cache::free" = "slab_py_of_cache_free"
+"slab_py::of_cache::incomparable_CacheRef" = "slab_py_of_cache_incomparable_CacheRef"
+"slab_py::of_frame::f4_end" = "slab_py_of_frame_f4_end"
+"slab_py::of_frame::f5_first" = "slab_py_of_frame_f5_first"
+"slab_py::of_frame::f6_is_finished" = "slab_py_of_frame_f6_is_finished"
+"slab_py::of_frame::f7_eq" = "slab_py_of_frame_f7_eq"
+"slab_py::of_frame::f8_hash" = "slab_py_of_frame_f8_hash"
+"slab_py::of_group_id::f0_eq" = "slab_py_of_group_id_f0_eq"
+"slab_py::of_group_id::f1_hash" = "slab_py_of_group_id_f1_hash"
+"slab_py::of_slice_ref::f29_len" = "slab_py_of_slice_ref_f29_len"
+"slab_py::of_slice_ref::free" = "slab_py_of_slice_ref_free"
+"slab_py::of_slice_ref::incomparable_SliceRefRef" = "slab_py_of_slice_ref_incomparable_SliceRefRef"
+"slab_py::of_stream_slab::f30_allocated" = "slab_py_of_stream_slab_f30_allocated"
+"slab_py::of_stream_slab::f31_append" = "slab_py_of_stream_slab_f31_append"
+"slab_py::of_stream_slab::f32_append_whole" = "slab_py_of_stream_slab_f32_append_whole"
+"slab_py::of_stream_slab::f33_extend" = "slab_py_of_stream_slab_f33_extend"
+"slab_py::of_stream_slab::f34_get" = "slab_py_of_stream_slab_f34_get"
+"slab_py::of_stream_slab::f35_new" = "slab_py_of_stream_slab_f35_new"
+"slab_py::of_stream_slab::f36_publish" = "slab_py_of_stream_slab_f36_publish"
+"slab_py::of_stream_slab::f37_release" = "slab_py_of_stream_slab_f37_release"
+"slab_py::of_stream_slab::f38_slice" = "slab_py_of_stream_slab_f38_slice"
+"slab_py::of_stream_slab::f39_tail" = "slab_py_of_stream_slab_f39_tail"
+"slab_py::of_stream_slab::f40_trim" = "slab_py_of_stream_slab_f40_trim"
+"slab_py::of_stream_slab::free" = "slab_py_of_stream_slab_free"
+"slab_py::of_stream_slab::incomparable_StreamSlabRef" = "slab_py_of_stream_slab_incomparable_StreamSlabRef"
+"slab_py::of_track_id::f2_eq" = "slab_py_of_track_id_f2_eq"
+"slab_py::of_track_id::f3_hash" = "slab_py_of_track_id_f3_hash"
+
+[c.imports]
+"slab_pyraw::store" = "mir2llvm_py_store"
+"slab_pyraw::value" = "mir2llvm_py_value"
+"cpython_raw::PyBuffer_FillInfo" = "PyBuffer_FillInfo"
+"cpython_raw::PyBuffer_IsContiguous" = "PyBuffer_IsContiguous"
+"cpython_raw::PyBuffer_Release" = "PyBuffer_Release"
+"cpython_raw::PyBytes_FromStringAndSize" = "PyBytes_FromStringAndSize"
+"cpython_raw::PyBytes_Size" = "PyBytes_Size"
+"cpython_raw::PyDict_New" = "PyDict_New"
+"cpython_raw::PyErr_Clear" = "PyErr_Clear"
+"cpython_raw::PyErr_Occurred" = "PyErr_Occurred"
+"cpython_raw::PyErr_SetObject" = "PyErr_SetObject"
+"cpython_raw::PyEval_RestoreThread" = "PyEval_RestoreThread"
+"cpython_raw::PyEval_SaveThread" = "PyEval_SaveThread"
+"cpython_raw::PyFloat_AsDouble" = "PyFloat_AsDouble"
+"cpython_raw::PyFloat_FromDouble" = "PyFloat_FromDouble"
+"cpython_raw::PyImport_Import" = "PyImport_Import"
+"cpython_raw::PyIndex_Check" = "PyIndex_Check"
+"cpython_raw::PyLong_AsLongLongAndOverflow" = "PyLong_AsLongLongAndOverflow"
+"cpython_raw::PyLong_AsUnsignedLongLong" = "PyLong_AsUnsignedLongLong"
+"cpython_raw::PyLong_FromLongLong" = "PyLong_FromLongLong"
+"cpython_raw::PyLong_FromUnsignedLongLong" = "PyLong_FromUnsignedLongLong"
+"cpython_raw::PyMemoryView_FromObject" = "PyMemoryView_FromObject"
+"cpython_raw::PyModuleDef_Init" = "PyModuleDef_Init"
+"cpython_raw::PyNumber_And" = "PyNumber_And"
+"cpython_raw::PyNumber_Index" = "PyNumber_Index"
+"cpython_raw::PyNumber_Lshift" = "PyNumber_Lshift"
+"cpython_raw::PyNumber_Or" = "PyNumber_Or"
+"cpython_raw::PyNumber_Rshift" = "PyNumber_Rshift"
+"cpython_raw::PyObject_Call" = "PyObject_Call"
+"cpython_raw::PyObject_CallObject" = "PyObject_CallObject"
+"cpython_raw::PyObject_GetAttr" = "PyObject_GetAttr"
+"cpython_raw::PyObject_GetBuffer" = "PyObject_GetBuffer"
+"cpython_raw::PyObject_GetItem" = "PyObject_GetItem"
+"cpython_raw::PyObject_SetAttr" = "PyObject_SetAttr"
+"cpython_raw::PyObject_SetItem" = "PyObject_SetItem"
+"cpython_raw::PyTuple_GetItem" = "PyTuple_GetItem"
+"cpython_raw::PyTuple_New" = "PyTuple_New"
+"cpython_raw::PyTuple_SetItem" = "PyTuple_SetItem"
+"cpython_raw::PyTuple_Size" = "PyTuple_Size"
+"cpython_raw::PyType_GetFlags" = "PyType_GetFlags"
+"cpython_raw::PyType_GetName" = "PyType_GetName"
+"cpython_raw::PyType_IsSubtype" = "PyType_IsSubtype"
+"cpython_raw::PyUnicode_FromStringAndSize" = "PyUnicode_FromStringAndSize"
+"cpython_raw::Py_DecRef" = "Py_DecRef"
+"cpython_raw::Py_NewRef" = "Py_NewRef"
+"cpython_raw::mir2llvm_py_class" = "mir2llvm_py_class"
+"cpython_raw::mir2llvm_py_exception" = "mir2llvm_py_exception"
+"cpython_raw::mir2llvm_py_format" = "mir2llvm_py_format"
+"cpython_raw::mir2llvm_py_is" = "mir2llvm_py_is"
+"cpython_raw::mir2llvm_py_is_bytes" = "mir2llvm_py_is_bytes"
+"cpython_raw::mir2llvm_py_is_float" = "mir2llvm_py_is_float"
+"cpython_raw::mir2llvm_py_is_main" = "mir2llvm_py_is_main"
+"cpython_raw::mir2llvm_py_is_view" = "mir2llvm_py_is_view"
+"cpython_raw::mir2llvm_py_items_f32" = "mir2llvm_py_items_f32"
+"cpython_raw::mir2llvm_py_items_f64" = "mir2llvm_py_items_f64"
+"cpython_raw::mir2llvm_py_items_i16" = "mir2llvm_py_items_i16"
+"cpython_raw::mir2llvm_py_items_i32" = "mir2llvm_py_items_i32"
+"cpython_raw::mir2llvm_py_items_i64" = "mir2llvm_py_items_i64"
+"cpython_raw::mir2llvm_py_items_i8" = "mir2llvm_py_items_i8"
+"cpython_raw::mir2llvm_py_items_u16" = "mir2llvm_py_items_u16"
+"cpython_raw::mir2llvm_py_items_u32" = "mir2llvm_py_items_u32"
+"cpython_raw::mir2llvm_py_items_u64" = "mir2llvm_py_items_u64"
+"cpython_raw::mir2llvm_py_items_u8" = "mir2llvm_py_items_u8"
+"cpython_raw::mir2llvm_py_known" = "mir2llvm_py_known"
+"cpython_raw::mir2llvm_py_method" = "mir2llvm_py_method"
+"cpython_raw::mir2llvm_py_text" = "mir2llvm_py_text"
+"cpython_raw::mir2llvm_py_type" = "mir2llvm_py_type"

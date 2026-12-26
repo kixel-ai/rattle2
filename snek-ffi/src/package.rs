@@ -6,7 +6,6 @@ use crate::ir::Api;
 use crate::lock::Lock;
 use crate::rattle::names::Names;
 use crate::{header, rattle};
-use mir2rs::Goal;
 use serde::Deserialize;
 use std::path::Path;
 
@@ -26,8 +25,8 @@ pub struct Library {
 pub enum Caller {
     /// C, C++ and Go, through the C functions that Rattle proves.
     C,
-    /// Python, whose extension calls the Rust of the crate.
-    Rust,
+    /// Python, whose extension calls the crate with no C function between.
+    Python,
 }
 
 /// What a crate's `snek.toml` says of its bindings. `snek` has the rest of it, and refuses a key that it doesn't know.
@@ -44,6 +43,8 @@ struct Ffi {
     refused: Vec<String>,
     #[serde(default)]
     refused_by_c: Vec<String>,
+    #[serde(default)]
+    refused_by_python: Vec<String>,
     #[serde(default)]
     may_panic: bool,
 }
@@ -69,9 +70,10 @@ fn manifest(folder: &Path) -> Result<Ffi> {
 /// The exports that this crate's `snek.toml` says the caller doesn't get.
 pub fn refused(folder: &Path, caller: Caller) -> Result<Vec<String>> {
     let mut all = manifest(folder)?;
-    if caller == Caller::C {
-        all.refused.extend(all.refused_by_c);
-    }
+    all.refused.extend(match caller {
+        Caller::C => all.refused_by_c,
+        Caller::Python => all.refused_by_python,
+    });
     Ok(all.refused)
 }
 
@@ -90,9 +92,7 @@ pub fn read_with(folder: &Path, caller: Caller, put_back: Option<&str>) -> Resul
             found.ok_or(format!("it doesn't export {path}, which is to be left out"))?;
         }
         let (mut api, sources) = collect(&source)?;
-        if caller == Caller::C {
-            api.of_rattle();
-        }
+        api.of_rattle();
         Ok(Library {
             name: source.name.clone(),
             api,
@@ -138,40 +138,4 @@ pub fn crossing(library: &Library, names: &Names) -> Result<Files> {
         header::header(&abi).contract,
         library.may_panic,
     )
-}
-
-/// The Cargo package with the Rust that `mir2rs` makes of a crate, for one that no folder of `generated/` has. Python's extension
-/// depends on it.
-pub fn plain(folder: &Path, goal: Goal) -> Result<Files> {
-    let source = mir2rs::Library::read(folder)?;
-    if let Some((name, module)) = source.stand_ins.first_key_value() {
-        return Err(format!(
-            "no package of {} is written here, as the Rust module {module} stands in for its crate {name}: a package in generated/ has to depend on that",
-            source.name
-        ));
-    }
-    let manifest = format!(
-        r#"# Written by `snek ffi`. Do not edit.
-[package]
-name = "{}"
-version = "0.0.0"
-edition = "2024"
-publish = false
-
-[features]
-# Only for tests of what mir2rs writes.
-sets = []
-
-[lints.rust]
-unexpected_cfgs = {{ level = "warn", check-cfg = ["cfg(mir2rs_scalar)"] }}
-"#,
-        source.name
-    );
-    let mut all = vec![("Cargo.toml".to_string(), manifest)];
-    for (file, text) in source.files(goal)? {
-        if file != mir2rs::MAP {
-            all.push((format!("src/{file}"), text));
-        }
-    }
-    Ok(all)
 }

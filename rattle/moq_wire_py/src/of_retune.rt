@@ -1,0 +1,93 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f153_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Retune(python, this, "Retune.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f154_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Retune(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_Retune(python, this, "Retune.__eq__() argument 'self'")?;
+    let a0 = take_Retune(python, o0, "Retune.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f155_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = take_Retune(python, this, "Retune.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(&own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f155_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f155_hash_of(python, this))
+}
+
+pub fn f156_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "Retune.from_fields", &["id", "policy", "max"], given, names)?;
+    let a0 = take_u64(python, o0, "Retune.from_fields() argument 'id'")?;
+    let a1 = take_Policy(python, o1, "Retune.from_fields() argument 'policy'")?;
+    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "Retune.from_fields() argument 'max'")?) };
+    let given = {
+        let given = moq_wire::messages::Retune { id: a0, policy: a1, max: a2 };
+        given
+    };
+    give_Retune(python, given)
+}
+
+pub fn f157_get_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Retune(python, this, "Retune.get_id() argument 'self'")?;
+    let given = {
+        let given = &own.id.clone();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f158_get_policy(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Retune(python, this, "Retune.get_policy() argument 'self'")?;
+    let given = {
+        let given = &own.policy.clone();
+        given
+    };
+    give_Policy(python, given)
+}
+
+pub fn f159_get_max(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Retune(python, this, "Retune.get_max() argument 'self'")?;
+    let given = {
+        let given = &own.max.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+

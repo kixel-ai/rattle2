@@ -1,0 +1,176 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f1039_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Value(python, this, "Value.__repr__", "Value.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f1040_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Value(python, this, "Value.which", "Value.which() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_coding::object::Value::Int { .. } => 0, moq_coding::object::Value::Bytes { .. } => 1, };
+        own.end();
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::Value_Kind_members, given)
+}
+
+pub fn f1041_new_int(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Value.new_int", &["value"], given, names)?;
+    let a0 = take_u64(python, o0, "Value.new_int() argument 'value'")?;
+    let given = {
+        let given = moq_coding::object::Value::Int { 0: a0 };
+        given
+    };
+    give_Value(python, given)
+}
+
+pub fn f1042_get_int(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Value(python, this, "Value.get_int", "Value.get_int() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_coding::object::Value::Int { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f1043_into_int(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Value(python, this, "Value.into_int", "Value.into_int() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_coding::object::Value::Int { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_coding::object::Value::Int { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f1044_new_bytes(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Value.new_bytes", &["value"], given, names)?;
+    let a0 = taken_Bytes(python, o0, "Value.new_bytes", "Value.new_bytes() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_coding::object::Value::Bytes { 0: a0 };
+        given
+    };
+    give_Value(python, given)
+}
+
+pub fn f1045_get_bytes(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Value(python, this, "Value.get_bytes", "Value.get_bytes() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_coding::object::Value::Bytes { 0: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_BytesRef(python, given, keeper(python, this))
+}
+
+pub fn f1046_into_bytes(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Value(python, this, "Value.into_bytes", "Value.into_bytes() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_coding::object::Value::Bytes { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_coding::object::Value::Bytes { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Bytes(python, it) }
+}
+
+pub fn f1047_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Value(python, this, "Value.clone", "Value.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_Value(python, given)
+}
+
+pub fn f1048_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Value(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_Value(python, this, "Value.__eq__", "Value.__eq__() argument 'self'")?;
+    let a0 = match read_Value(python, o0, "Value.__eq__", "Value.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f1049_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_Value(python, this, "Value.__hash__", "Value.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f1049_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f1049_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Value(python, this, "Value.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Value.free", status)),
+    }
+    give_unit(python, ())
+}
+

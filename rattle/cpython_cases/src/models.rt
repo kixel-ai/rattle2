@@ -88,7 +88,7 @@ fn mir2llvm_py_method(_python: Python<'_>, _class: &Object, _at: usize) -> Resul
 }
 
 #[unsafe(defines(cpython_raw::mir2llvm_py_text))]
-unsafe fn mir2llvm_py_text(_object: &Object) -> Option<&[u8]> {
+unsafe fn mir2llvm_py_text(_object: &Object) -> Option<&'static [u8]> {
     None
 }
 

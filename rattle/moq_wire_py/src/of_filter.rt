@@ -1,0 +1,127 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f249_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Filter(python, this, "Filter.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f250_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Filter(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_Filter(python, this, "Filter.__eq__() argument 'self'")?;
+    let a0 = take_Filter(python, o0, "Filter.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f251_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = take_Filter(python, this, "Filter.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(&own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f251_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f251_hash_of(python, this))
+}
+
+pub fn f252_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Filter(python, this, "Filter.which() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_ietf::Filter::Unfiltered => 0, moq_ietf::Filter::NextObject => 1, moq_ietf::Filter::Relative { .. } => 2, moq_ietf::Filter::Absolute { .. } => 3, };
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::Filter_Kind_members, given)
+}
+
+pub fn f253_new_unfiltered(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_ietf::Filter::Unfiltered;
+        given
+    };
+    give_Filter(python, given)
+}
+
+pub fn f254_new_next_object(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_ietf::Filter::NextObject;
+        given
+    };
+    give_Filter(python, given)
+}
+
+pub fn f255_new_relative(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Filter.new_relative", &["value"], given, names)?;
+    let a0 = take_u64(python, o0, "Filter.new_relative() argument 'value'")?;
+    let given = {
+        let given = moq_ietf::Filter::Relative { 0: a0 };
+        given
+    };
+    give_Filter(python, given)
+}
+
+pub fn f256_get_relative(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Filter(python, this, "Filter.get_relative() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_ietf::Filter::Relative { 0: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f257_new_absolute(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Filter.new_absolute", &["start", "end"], given, names)?;
+    let a0 = take_Location(python, o0, "Filter.new_absolute() argument 'start'")?;
+    let a1 = if is_none(o1) { None } else { Some(take_EndLocation(python, o1, "Filter.new_absolute() argument 'end'")?) };
+    let given = {
+        let given = moq_ietf::Filter::Absolute { start: a0, end: a1 };
+        given
+    };
+    give_Filter(python, given)
+}
+
+pub fn f258_get_absolute_start(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Filter(python, this, "Filter.get_absolute_start() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_ietf::Filter::Absolute { start: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Location(python, it) }
+}
+
+pub fn f259_get_absolute_end(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Filter(python, this, "Filter.get_absolute_end() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_ietf::Filter::Absolute { end: it, .. } => it.clone(), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_EndLocation(python, it) }
+}
+

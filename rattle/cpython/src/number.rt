@@ -56,22 +56,33 @@ pub fn take_bool(python: Python<'_>, object: &Object, at: &str) -> Result<bool, 
     }
 }
 
-/// The text of a `str`, which that keeps as UTF-8 for as long as it lives. One with half of a surrogate pair has none.
-pub fn text<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a str, Raised> {
+/// The bytes of the text of a `str`, which that keeps as UTF-8 for as long as it lives. One with half of a surrogate pair has none.
+pub fn utf8<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a [u8], Raised> {
     if !has(object, TEXT) {
         return Err(unexpected(python, at, "str", object));
     }
     match typed::text(python, object) {
+        Some(bytes) => Ok(bytes),
         None => match typed::raised(python) {
             Some(raised) => Err(raised),
             None => Err(raise_known(python, Known::TypeError, "a str has no text")),
         },
-        Some(bytes) => match std::str::from_utf8(bytes) {
-            Ok(it) => Ok(it),
-            // CPython never gives this.
-            Err(_) => Err(raise_known(python, Known::TypeError, "a str has other text than UTF-8")),
-        },
     }
+}
+
+/// The same as text, which looks at all of it.
+pub fn text<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a str, Raised> {
+    match std::str::from_utf8(utf8(python, object, at)?) {
+        Ok(it) => Ok(it),
+        // CPython never gives this.
+        Err(_) => Err(not_utf8(python)),
+    }
+}
+
+/// Raises for bytes of CPython's that it says are UTF-8.
+#[cold]
+pub fn not_utf8(python: Python<'_>) -> Raised {
+    raise_known(python, Known::TypeError, "a str has other text than UTF-8")
 }
 
 #[cold]

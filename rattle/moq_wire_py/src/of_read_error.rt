@@ -1,0 +1,106 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f196_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_ReadError(python, this, "ReadError.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f197_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_ReadError(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_ReadError(python, this, "ReadError.__eq__() argument 'self'")?;
+    let a0 = take_ReadError(python, o0, "ReadError.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f198_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = take_ReadError(python, this, "ReadError.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(&own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f198_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f198_hash_of(python, this))
+}
+
+pub fn f199_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_ReadError(python, this, "ReadError.which() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_wire::messages::ReadError::Short => 0, moq_wire::messages::ReadError::Version => 1, moq_wire::messages::ReadError::TooLarge { .. } => 2, moq_wire::messages::ReadError::Invalid => 3, };
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::ReadError_Kind_members, given)
+}
+
+pub fn f200_new_short(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_wire::messages::ReadError::Short;
+        given
+    };
+    give_ReadError(python, given)
+}
+
+pub fn f201_new_version(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_wire::messages::ReadError::Version;
+        given
+    };
+    give_ReadError(python, given)
+}
+
+pub fn f202_new_too_large(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "ReadError.new_too_large", &["max"], given, names)?;
+    let a0 = take_u64(python, o0, "ReadError.new_too_large() argument 'max'")?;
+    let given = {
+        let given = moq_wire::messages::ReadError::TooLarge { max: a0 };
+        given
+    };
+    give_ReadError(python, given)
+}
+
+pub fn f203_get_too_large_max(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_ReadError(python, this, "ReadError.get_too_large_max() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_wire::messages::ReadError::TooLarge { max: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f204_new_invalid(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_wire::messages::ReadError::Invalid;
+        given
+    };
+    give_ReadError(python, given)
+}
+

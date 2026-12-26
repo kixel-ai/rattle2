@@ -1,0 +1,126 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f534_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_AnnounceRequest(python, this, "AnnounceRequest.__repr__", "AnnounceRequest.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f535_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "AnnounceRequest.from_fields", &["prefix", "exclude_hop"], given, names)?;
+    let a1 = take_u64(python, o1, "AnnounceRequest.from_fields() argument 'exclude_hop'")?;
+    let a0 = taken_String(python, o0, "AnnounceRequest.from_fields", "AnnounceRequest.from_fields() argument 'prefix'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::AnnounceRequest { prefix: a0, exclude_hop: a1 };
+        given
+    };
+    give_AnnounceRequest(python, given)
+}
+
+pub fn f536_get_prefix(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_AnnounceRequest(python, this, "AnnounceRequest.get_prefix", "AnnounceRequest.get_prefix() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend_text(move |it| it.prefix.as_str());
+        own.end();
+        lent
+    };
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f537_get_exclude_hop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_AnnounceRequest(python, this, "AnnounceRequest.get_exclude_hop", "AnnounceRequest.get_exclude_hop() argument 'self'")?;
+    let given = {
+        let given = own.get().exclude_hop.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f538_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_AnnounceRequest(python, this, "AnnounceRequest.into_fields", "AnnounceRequest.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::messages::AnnounceRequest { prefix: f0, exclude_hop: f1 } = own; (f0, f1,) };
+        given
+    };
+    let (r0, r1,) = given;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_String(python, r0))?; let it = put(python, it, 1, give_u64(python, r1))?; Ok(it) }
+}
+
+pub fn f539_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_AnnounceRequest(python, this, "AnnounceRequest.clone", "AnnounceRequest.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_AnnounceRequest(python, given)
+}
+
+pub fn f540_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_AnnounceRequest(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_AnnounceRequest(python, this, "AnnounceRequest.__eq__", "AnnounceRequest.__eq__() argument 'self'")?;
+    let a0 = match read_AnnounceRequest(python, o0, "AnnounceRequest.__eq__", "AnnounceRequest.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f541_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_AnnounceRequest(python, this, "AnnounceRequest.__hash__", "AnnounceRequest.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f541_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f541_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_AnnounceRequest(python, this, "AnnounceRequest.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "AnnounceRequest.free", status)),
+    }
+    give_unit(python, ())
+}
+

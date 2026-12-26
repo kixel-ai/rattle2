@@ -1,0 +1,141 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f1123_zeroed(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Bytes.zeroed", &["len"], given, names)?;
+    let a0 = take_usize(python, o0, "Bytes.zeroed() argument 'len'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::zeroed(a0, 0);
+        given
+    });
+    give_Bytes(python, given)
+}
+
+pub fn f1124_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Bytes(python, this, "Bytes.clone", "Bytes.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().to_vec();
+        own.end();
+        given
+    });
+    give_Bytes(python, given)
+}
+
+pub fn f1125_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Bytes(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_Bytes(python, this, "Bytes.__eq__", "Bytes.__eq__() argument 'self'")?;
+    let a0 = match read_Bytes(python, o0, "Bytes.__eq__", "Bytes.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f1126_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_Bytes(python, this, "Bytes.__hash__", "Bytes.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(&own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f1126_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f1126_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Bytes(python, this, "Bytes.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Bytes.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn view(python: Python<'_>, object: &Object) -> Result<Owned, Raised> {
+    let (lent, lender) = cpython_glue::view::view_u8(python, object, "view() argument", is_frozen)?;
+    give_BytesRef(python, Borrow::View(Some(lent)), Some(lender))
+}
+
+pub fn read(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Bytes(python, this, "Bytes.read", "Bytes.read() argument 'self'")?;
+    let items = Items::of(own.get());
+    let it = Exporter::new(items, false, own.hold(), keeper(python, this));
+    exported(python, it)
+}
+
+pub fn copy(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Bytes(python, this, "Bytes.copy", "Bytes.copy() argument 'self'")?;
+    let made = PyBytes_FromStringAndSize(python, own.get());
+    own.end();
+    made
+}
+
+pub fn as_mut(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Bytes(python, this, "Bytes.as_mut", "Bytes.as_mut() argument 'self'")?;
+    let lent = call::lend_mut(own.own(), |it| it.as_mut_slice());
+    give_BytesMut(python, lent, keeper(python, this))
+}
+
+pub fn write(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let mut own = write_Bytes(python, this, "BytesMut.write", "BytesMut.write() argument 'self'")?;
+    let items = Items::of_mut(own.get_mut());
+    let it = Exporter::new(items, true, own.hold(), keeper(python, this));
+    exported(python, it)
+}
+
+pub fn len_mut(python: Python<'_>, this: &Object) -> isize {
+    match write_Bytes(python, this, "BytesMut.__len__", "self") {
+        Err(raised) => raised.leave() as isize,
+        Ok(mut own) => {
+            let len = own.get_mut().len();
+            own.end();
+            len.cast_signed()
+        }
+    }
+}
+
+pub fn len(python: Python<'_>, this: &Object) -> isize {
+    match read_Bytes(python, this, "Bytes.__len__", "self") {
+        Err(raised) => raised.leave() as isize,
+        Ok(own) => {
+            let len = own.get().len();
+            own.end();
+            len.cast_signed()
+        }
+    }
+}
+
+pub fn incomparable_BytesMut(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_BytesMut(other), operation)
+}
+

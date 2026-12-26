@@ -1,0 +1,162 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f620_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_SubscribeUpdate(python, this, "SubscribeUpdate.__repr__", "SubscribeUpdate.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f621_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3, o4] = arguments(python, "SubscribeUpdate.from_fields", &["wanted_group", "priority", "max_delay", "ranges", "order"], given, names)?;
+    let a0 = if is_none(o0) { None } else { Some(take_u64(python, o0, "SubscribeUpdate.from_fields() argument 'wanted_group'")?) };
+    let a1 = take_i8(python, o1, "SubscribeUpdate.from_fields() argument 'priority'")?;
+    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "SubscribeUpdate.from_fields() argument 'max_delay'")?) };
+    let a4 = take_Order(python, o4, "SubscribeUpdate.from_fields() argument 'order'")?;
+    let a3 = taken_RangeEdit(python, o3, "SubscribeUpdate.from_fields", "SubscribeUpdate.from_fields() argument 'ranges'")?;
+    let given = {
+        let a3 = a3.into_value();
+        let given = moq_wire::messages::SubscribeUpdate { wanted_group: a0, priority: a1, max_delay: a2, ranges: a3, order: a4 };
+        given
+    };
+    give_SubscribeUpdate(python, given)
+}
+
+pub fn f622_get_wanted_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_SubscribeUpdate(python, this, "SubscribeUpdate.get_wanted_group", "SubscribeUpdate.get_wanted_group() argument 'self'")?;
+    let given = {
+        let given = own.get().wanted_group.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f623_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_SubscribeUpdate(python, this, "SubscribeUpdate.get_priority", "SubscribeUpdate.get_priority() argument 'self'")?;
+    let given = {
+        let given = own.get().priority.clone();
+        own.end();
+        given
+    };
+    give_i8(python, given)
+}
+
+pub fn f624_get_max_delay(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_SubscribeUpdate(python, this, "SubscribeUpdate.get_max_delay", "SubscribeUpdate.get_max_delay() argument 'self'")?;
+    let given = {
+        let given = own.get().max_delay.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f625_get_ranges(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_SubscribeUpdate(python, this, "SubscribeUpdate.get_ranges", "SubscribeUpdate.get_ranges() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| from_ref(&it.ranges));
+        own.end();
+        lent.packed()
+    };
+    let Some(given) = given else {
+        return Err(refused(python, "SubscribeUpdate.get_ranges", Status::Outlived));
+    };
+    give_RangeEditRef(python, given, keeper(python, this))
+}
+
+pub fn f626_get_order(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_SubscribeUpdate(python, this, "SubscribeUpdate.get_order", "SubscribeUpdate.get_order() argument 'self'")?;
+    let given = {
+        let given = own.get().order.clone();
+        own.end();
+        given
+    };
+    give_Order(python, given)
+}
+
+pub fn f627_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_SubscribeUpdate(python, this, "SubscribeUpdate.into_fields", "SubscribeUpdate.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::messages::SubscribeUpdate { wanted_group: f0, priority: f1, max_delay: f2, ranges: f3, order: f4 } = own; (f0, f1, f2, f3, f4,) };
+        given
+    };
+    let (r0, r1, r2, r3, r4,) = given;
+    { let it = tuple(python, 5)?; let it = put(python, it, 0, match r0 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 1, give_i8(python, r1))?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 3, give_RangeEdit(python, r3))?; let it = put(python, it, 4, give_Order(python, r4))?; Ok(it) }
+}
+
+pub fn f628_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_SubscribeUpdate(python, this, "SubscribeUpdate.clone", "SubscribeUpdate.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_SubscribeUpdate(python, given)
+}
+
+pub fn f629_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_SubscribeUpdate(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_SubscribeUpdate(python, this, "SubscribeUpdate.__eq__", "SubscribeUpdate.__eq__() argument 'self'")?;
+    let a0 = match read_SubscribeUpdate(python, o0, "SubscribeUpdate.__eq__", "SubscribeUpdate.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f630_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_SubscribeUpdate(python, this, "SubscribeUpdate.__hash__", "SubscribeUpdate.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f630_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f630_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_SubscribeUpdate(python, this, "SubscribeUpdate.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "SubscribeUpdate.free", status)),
+    }
+    give_unit(python, ())
+}
+

@@ -1,0 +1,129 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f749_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Property(python, this, "Property.__repr__", "Property.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f750_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Property.from_fields", &["id", "value"], given, names)?;
+    let a0 = take_u64(python, o0, "Property.from_fields() argument 'id'")?;
+    let a1 = taken_Value(python, o1, "Property.from_fields", "Property.from_fields() argument 'value'")?;
+    let given = {
+        let a1 = a1.into_value();
+        let given = moq_coding::object::Property { id: a0, value: a1 };
+        given
+    };
+    give_Property(python, given)
+}
+
+pub fn f751_get_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Property(python, this, "Property.get_id", "Property.get_id() argument 'self'")?;
+    let given = {
+        let given = own.get().id.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f752_get_value(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Property(python, this, "Property.get_value", "Property.get_value() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| from_ref(&it.value));
+        own.end();
+        lent.packed()
+    };
+    let Some(given) = given else {
+        return Err(refused(python, "Property.get_value", Status::Outlived));
+    };
+    give_ValueRef(python, given, keeper(python, this))
+}
+
+pub fn f753_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Property(python, this, "Property.into_fields", "Property.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_coding::object::Property { id: f0, value: f1 } = own; (f0, f1,) };
+        given
+    };
+    let (r0, r1,) = given;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_Value(python, r1))?; Ok(it) }
+}
+
+pub fn f754_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Property(python, this, "Property.clone", "Property.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_Property(python, given)
+}
+
+pub fn f755_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Property(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_Property(python, this, "Property.__eq__", "Property.__eq__() argument 'self'")?;
+    let a0 = match read_Property(python, o0, "Property.__eq__", "Property.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f756_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_Property(python, this, "Property.__hash__", "Property.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f756_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f756_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Property(python, this, "Property.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Property.free", status)),
+    }
+    give_unit(python, ())
+}
+

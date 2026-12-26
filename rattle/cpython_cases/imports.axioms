@@ -350,7 +350,7 @@ axiom cpython_raw::mir2llvm_py_method, of the symbol `mir2llvm_py_method`
 axiom cpython_raw::mir2llvm_py_text, of the symbol `mir2llvm_py_text`
     // Why: `PyUnicode_AsUTF8AndSize` gives the address of the UTF-8 that a `str` keeps, and its length, or null with an exception that is set.
     #[never_panics]
-    pub fn mir2llvm_py_text(object: &Object) -> Option<&[u8]>
+    pub fn mir2llvm_py_text(object: &Object) -> Option<&'static [u8]>
         requires { ⊤ };
 
 axiom cpython_raw::mir2llvm_py_type, of the symbol `mir2llvm_py_type`

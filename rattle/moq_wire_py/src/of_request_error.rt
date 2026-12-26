@@ -1,0 +1,137 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f766_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_RequestError(python, this, "RequestError.__repr__", "RequestError.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f767_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "RequestError.from_fields", &["error_code", "reason_phrase", "retry_interval"], given, names)?;
+    let a0 = take_u64(python, o0, "RequestError.from_fields() argument 'error_code'")?;
+    let a2 = take_u64(python, o2, "RequestError.from_fields() argument 'retry_interval'")?;
+    let a1 = taken_String(python, o1, "RequestError.from_fields", "RequestError.from_fields() argument 'reason_phrase'")?;
+    let given = {
+        let a1 = a1.into_value();
+        let given = moq_wire::drafts::RequestError { error_code: a0, reason_phrase: a1, retry_interval: a2 };
+        given
+    };
+    give_RequestError(python, given)
+}
+
+pub fn f768_get_error_code(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_RequestError(python, this, "RequestError.get_error_code", "RequestError.get_error_code() argument 'self'")?;
+    let given = {
+        let given = own.get().error_code.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f769_get_reason_phrase(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_RequestError(python, this, "RequestError.get_reason_phrase", "RequestError.get_reason_phrase() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend_text(move |it| it.reason_phrase.as_str());
+        own.end();
+        lent
+    };
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f770_get_retry_interval(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_RequestError(python, this, "RequestError.get_retry_interval", "RequestError.get_retry_interval() argument 'self'")?;
+    let given = {
+        let given = own.get().retry_interval.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f771_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_RequestError(python, this, "RequestError.into_fields", "RequestError.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::drafts::RequestError { error_code: f0, reason_phrase: f1, retry_interval: f2 } = own; (f0, f1, f2,) };
+        given
+    };
+    let (r0, r1, r2,) = given;
+    { let it = tuple(python, 3)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_String(python, r1))?; let it = put(python, it, 2, give_u64(python, r2))?; Ok(it) }
+}
+
+pub fn f772_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_RequestError(python, this, "RequestError.clone", "RequestError.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_RequestError(python, given)
+}
+
+pub fn f773_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_RequestError(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_RequestError(python, this, "RequestError.__eq__", "RequestError.__eq__() argument 'self'")?;
+    let a0 = match read_RequestError(python, o0, "RequestError.__eq__", "RequestError.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f774_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_RequestError(python, this, "RequestError.__hash__", "RequestError.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f774_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f774_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_RequestError(python, this, "RequestError.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "RequestError.free", status)),
+    }
+    give_unit(python, ())
+}
+

@@ -1,0 +1,159 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f270_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Anchor(python, this, "Anchor.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f271_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Anchor(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_Anchor(python, this, "Anchor.__eq__() argument 'self'")?;
+    let a0 = take_Anchor(python, o0, "Anchor.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f272_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = take_Anchor(python, this, "Anchor.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(&own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f272_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f272_hash_of(python, this))
+}
+
+pub fn f273_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Anchor(python, this, "Anchor.which() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_wire::messages::Anchor::Absolute { .. } => 0, moq_wire::messages::Anchor::Time { .. } => 1, moq_wire::messages::Anchor::Live { .. } => 2, moq_wire::messages::Anchor::Joined { .. } => 3, };
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::Anchor_Kind_members, given)
+}
+
+pub fn f274_new_absolute(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Anchor.new_absolute", &["value"], given, names)?;
+    let a0 = take_Position(python, o0, "Anchor.new_absolute() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::Anchor::Absolute { 0: a0 };
+        given
+    };
+    give_Anchor(python, given)
+}
+
+pub fn f275_get_absolute(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Anchor(python, this, "Anchor.get_absolute() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_wire::messages::Anchor::Absolute { 0: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Position(python, it) }
+}
+
+pub fn f276_new_time(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Anchor.new_time", &["value"], given, names)?;
+    let a0 = take_u64(python, o0, "Anchor.new_time() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::Anchor::Time { 0: a0 };
+        given
+    };
+    give_Anchor(python, given)
+}
+
+pub fn f277_get_time(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Anchor(python, this, "Anchor.get_time() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_wire::messages::Anchor::Time { 0: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f278_new_live(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Anchor.new_live", &["min", "max"], given, names)?;
+    let a0 = if is_none(o0) { None } else { Some(take_u64(python, o0, "Anchor.new_live() argument 'min'")?) };
+    let a1 = if is_none(o1) { None } else { Some(take_u64(python, o1, "Anchor.new_live() argument 'max'")?) };
+    let given = {
+        let given = moq_wire::messages::Anchor::Live { min: a0, max: a1 };
+        given
+    };
+    give_Anchor(python, given)
+}
+
+pub fn f279_get_live_min(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Anchor(python, this, "Anchor.get_live_min() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_wire::messages::Anchor::Live { min: it, .. } => it.clone(), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f280_get_live_max(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Anchor(python, this, "Anchor.get_live_max() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_wire::messages::Anchor::Live { max: it, .. } => it.clone(), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f281_new_joined(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Anchor.new_joined", &["at", "max"], given, names)?;
+    let a0 = take_Position(python, o0, "Anchor.new_joined() argument 'at'")?;
+    let a1 = if is_none(o1) { None } else { Some(take_u64(python, o1, "Anchor.new_joined() argument 'max'")?) };
+    let given = {
+        let given = moq_wire::messages::Anchor::Joined { at: a0, max: a1 };
+        given
+    };
+    give_Anchor(python, given)
+}
+
+pub fn f282_get_joined_at(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Anchor(python, this, "Anchor.get_joined_at() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_wire::messages::Anchor::Joined { at: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Position(python, it) }
+}
+
+pub fn f283_get_joined_max(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Anchor(python, this, "Anchor.get_joined_max() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_wire::messages::Anchor::Joined { max: it, .. } => it.clone(), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+

@@ -1,0 +1,380 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f1070_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchType(python, this, "FetchType.__repr__", "FetchType.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f1071_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchType(python, this, "FetchType.which", "FetchType.which() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchType::Standalone { .. } => 0, moq_wire::drafts::FetchType::RelativeJoining { .. } => 1, moq_wire::drafts::FetchType::AbsoluteJoining { .. } => 2, moq_wire::drafts::FetchType::Filtered { .. } => 3, };
+        own.end();
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::FetchType_Kind_members, given)
+}
+
+pub fn f1072_new_standalone(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3] = arguments(python, "FetchType.new_standalone", &["namespace", "track", "start", "end"], given, names)?;
+    let a2 = take_Location(python, o2, "FetchType.new_standalone() argument 'start'")?;
+    let a3 = take_Location(python, o3, "FetchType.new_standalone() argument 'end'")?;
+    let a0 = taken_String(python, o0, "FetchType.new_standalone", "FetchType.new_standalone() argument 'namespace'")?;
+    let a1 = match taken_String(python, o1, "FetchType.new_standalone", "FetchType.new_standalone() argument 'track'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a0 = a0.into_value();
+        let a1 = a1.into_value();
+        let given = moq_wire::drafts::FetchType::Standalone { namespace: a0, track: a1, start: a2, end: a3 };
+        given
+    };
+    give_FetchType(python, given)
+}
+
+pub fn f1073_get_standalone_namespace(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchType(python, this, "FetchType.get_standalone_namespace", "FetchType.get_standalone_namespace() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend_text(move |it| match match it { moq_wire::drafts::FetchType::Standalone { namespace: it, .. } => Some(it.as_str()), _ => None } {
+            None => "",
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f1074_get_standalone_track(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchType(python, this, "FetchType.get_standalone_track", "FetchType.get_standalone_track() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend_text(move |it| match match it { moq_wire::drafts::FetchType::Standalone { track: it, .. } => Some(it.as_str()), _ => None } {
+            None => "",
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f1075_get_standalone_start(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchType(python, this, "FetchType.get_standalone_start", "FetchType.get_standalone_start() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchType::Standalone { start: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Location(python, it) }
+}
+
+pub fn f1076_get_standalone_end(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchType(python, this, "FetchType.get_standalone_end", "FetchType.get_standalone_end() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchType::Standalone { end: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Location(python, it) }
+}
+
+pub fn f1077_into_standalone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_FetchType(python, this, "FetchType.into_standalone", "FetchType.into_standalone() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::FetchType::Standalone { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::FetchType::Standalone { namespace: f0, track: f1, start: f2, end: f3 } => Some((f0, f1, f2, f3,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0, r1, r2, r3,)) => { let it = tuple(python, 4)?; let it = put(python, it, 0, give_String(python, r0))?; let it = put(python, it, 1, give_String(python, r1))?; let it = put(python, it, 2, give_Location(python, r2))?; let it = put(python, it, 3, give_Location(python, r3))?; Ok(it) },
+    }
+}
+
+pub fn f1078_new_relative_joining(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "FetchType.new_relative_joining", &["subscriber_request_id", "group_offset"], given, names)?;
+    let a0 = take_u64(python, o0, "FetchType.new_relative_joining() argument 'subscriber_request_id'")?;
+    let a1 = take_u64(python, o1, "FetchType.new_relative_joining() argument 'group_offset'")?;
+    let given = {
+        let given = moq_wire::drafts::FetchType::RelativeJoining { subscriber_request_id: a0, group_offset: a1 };
+        given
+    };
+    give_FetchType(python, given)
+}
+
+pub fn f1079_get_relative_joining_subscriber_request_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchType(python, this, "FetchType.get_relative_joining_subscriber_request_id", "FetchType.get_relative_joining_subscriber_request_id() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchType::RelativeJoining { subscriber_request_id: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f1080_get_relative_joining_group_offset(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchType(python, this, "FetchType.get_relative_joining_group_offset", "FetchType.get_relative_joining_group_offset() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchType::RelativeJoining { group_offset: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f1081_into_relative_joining(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_FetchType(python, this, "FetchType.into_relative_joining", "FetchType.into_relative_joining() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::FetchType::RelativeJoining { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::FetchType::RelativeJoining { subscriber_request_id: f0, group_offset: f1 } => Some((f0, f1,)), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_tuple_2(python, it) }
+}
+
+pub fn f1082_new_absolute_joining(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "FetchType.new_absolute_joining", &["subscriber_request_id", "group_id"], given, names)?;
+    let a0 = take_u64(python, o0, "FetchType.new_absolute_joining() argument 'subscriber_request_id'")?;
+    let a1 = take_u64(python, o1, "FetchType.new_absolute_joining() argument 'group_id'")?;
+    let given = {
+        let given = moq_wire::drafts::FetchType::AbsoluteJoining { subscriber_request_id: a0, group_id: a1 };
+        given
+    };
+    give_FetchType(python, given)
+}
+
+pub fn f1083_get_absolute_joining_subscriber_request_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchType(python, this, "FetchType.get_absolute_joining_subscriber_request_id", "FetchType.get_absolute_joining_subscriber_request_id() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchType::AbsoluteJoining { subscriber_request_id: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f1084_get_absolute_joining_group_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchType(python, this, "FetchType.get_absolute_joining_group_id", "FetchType.get_absolute_joining_group_id() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchType::AbsoluteJoining { group_id: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f1085_into_absolute_joining(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_FetchType(python, this, "FetchType.into_absolute_joining", "FetchType.into_absolute_joining() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::FetchType::AbsoluteJoining { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::FetchType::AbsoluteJoining { subscriber_request_id: f0, group_id: f1 } => Some((f0, f1,)), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_tuple_2(python, it) }
+}
+
+pub fn f1086_new_filtered(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "FetchType.new_filtered", &["namespace", "track", "filter"], given, names)?;
+    let a2 = take_Filter(python, o2, "FetchType.new_filtered() argument 'filter'")?;
+    let a0 = taken_String(python, o0, "FetchType.new_filtered", "FetchType.new_filtered() argument 'namespace'")?;
+    let a1 = match taken_String(python, o1, "FetchType.new_filtered", "FetchType.new_filtered() argument 'track'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a0 = a0.into_value();
+        let a1 = a1.into_value();
+        let given = moq_wire::drafts::FetchType::Filtered { namespace: a0, track: a1, filter: a2 };
+        given
+    };
+    give_FetchType(python, given)
+}
+
+pub fn f1087_get_filtered_namespace(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchType(python, this, "FetchType.get_filtered_namespace", "FetchType.get_filtered_namespace() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend_text(move |it| match match it { moq_wire::drafts::FetchType::Filtered { namespace: it, .. } => Some(it.as_str()), _ => None } {
+            None => "",
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f1088_get_filtered_track(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchType(python, this, "FetchType.get_filtered_track", "FetchType.get_filtered_track() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend_text(move |it| match match it { moq_wire::drafts::FetchType::Filtered { track: it, .. } => Some(it.as_str()), _ => None } {
+            None => "",
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f1089_get_filtered_filter(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchType(python, this, "FetchType.get_filtered_filter", "FetchType.get_filtered_filter() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::drafts::FetchType::Filtered { filter: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Filter(python, it) }
+}
+
+pub fn f1090_into_filtered(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_FetchType(python, this, "FetchType.into_filtered", "FetchType.into_filtered() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::drafts::FetchType::Filtered { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::drafts::FetchType::Filtered { namespace: f0, track: f1, filter: f2 } => Some((f0, f1, f2,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0, r1, r2,)) => { let it = tuple(python, 3)?; let it = put(python, it, 0, give_String(python, r0))?; let it = put(python, it, 1, give_String(python, r1))?; let it = put(python, it, 2, give_Filter(python, r2))?; Ok(it) },
+    }
+}
+
+pub fn f1091_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_FetchType(python, this, "FetchType.clone", "FetchType.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_FetchType(python, given)
+}
+
+pub fn f1092_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_FetchType(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_FetchType(python, this, "FetchType.__eq__", "FetchType.__eq__() argument 'self'")?;
+    let a0 = match read_FetchType(python, o0, "FetchType.__eq__", "FetchType.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f1093_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_FetchType(python, this, "FetchType.__hash__", "FetchType.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f1093_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f1093_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_FetchType(python, this, "FetchType.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "FetchType.free", status)),
+    }
+    give_unit(python, ())
+}
+

@@ -1,0 +1,68 @@
+//! What Python's own protocols ask of a value: its `==` and its hash, and the members of an enumeration.
+
+use crate::module::Cell;
+use cpython::error::{kind, raise_known, unexpected};
+use cpython::number::{known, take_i64};
+use cpython_raw::{Known, Object, Owned, Py_NewRef, Python, Raised, mir2llvm_py_is, mir2llvm_py_type};
+
+/// The numbers that CPython has for `==` and `!=`.
+const EQ: i32 = 2;
+const NE: i32 = 3;
+
+/// Whether two values are to be compared, where `is_same` says whether they are of one type.
+#[inline]
+pub fn compares(is_same: bool, operation: i32) -> bool {
+    is_same && (operation == EQ || operation == NE)
+}
+
+/// Whether a comparison of two values holds, if `is_equal` says whether they are equal.
+#[inline]
+pub fn holds(is_equal: bool, operation: i32) -> bool {
+    is_equal == (operation == EQ)
+}
+
+/// The `==` of a value whose type has none. CPython would say that two never are equal, unless they are one instance.
+pub fn incomparable(python: Python<'_>, this: &Object, is_same: bool, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_same, operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let kind = kind(python, this);
+    let message = format!("two of {kind} can't be compared, as Rust has no `==` for them that Python could use");
+    Err(raise_known(python, Known::TypeError, &message))
+}
+
+/// A hash as CPython has it, for which -1 says that there is none.
+#[inline]
+pub fn hashed(hash: Result<u64, Raised>) -> isize {
+    match hash {
+        Err(raised) => raised.leave() as isize,
+        Ok(it) => match it.cast_signed() as isize {
+            -1 => -2,
+            it => it,
+        },
+    }
+}
+
+/// A member of an enumeration.
+#[inline]
+pub fn member<const N: usize>(python: Python<'_>, members: &[Cell; N], at: usize) -> Result<Owned, Raised> {
+    match members.get(at) {
+        Some(it) => Ok(Py_NewRef(python, it.get(python)?)),
+        None => Err(raise_known(python, Known::IndexError, "an enumeration has no such member")),
+    }
+}
+
+/// The number of a member of this enumeration, and of no other.
+pub fn chosen(python: Python<'_>, object: &Object, class: &Cell, name: &str, at: &str) -> Result<i64, Raised> {
+    if mir2llvm_py_is(mir2llvm_py_type(object), class.get(python)?) {
+        take_i64(python, object, at)
+    } else {
+        Err(unexpected(python, at, name, object))
+    }
+}
+
+/// Raises for an item that a list doesn't have.
+#[cold]
+pub fn outside(python: Python<'_>, at: &str) -> Raised {
+    raise_known(python, Known::IndexError, &format!("{at} is outside of the list"))
+}

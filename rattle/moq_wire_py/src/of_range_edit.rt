@@ -1,0 +1,253 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f1017_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_RangeEdit(python, this, "RangeEdit.__repr__", "RangeEdit.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f1018_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_RangeEdit(python, this, "RangeEdit.which", "RangeEdit.which() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::RangeEdit::Replace { .. } => 0, moq_wire::messages::RangeEdit::Edit { .. } => 1, };
+        own.end();
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::RangeEdit_Kind_members, given)
+}
+
+pub fn f1019_new_replace(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "RangeEdit.new_replace", &["value"], given, names)?;
+    let a0 = taken_Vec_Range(python, o0, "RangeEdit.new_replace", "RangeEdit.new_replace() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::RangeEdit::Replace { 0: a0 };
+        given
+    };
+    give_RangeEdit(python, given)
+}
+
+pub fn f1020_get_replace(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_RangeEdit(python, this, "RangeEdit.get_replace", "RangeEdit.get_replace() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::RangeEdit::Replace { 0: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_Vec_RangeRef(python, given, keeper(python, this))
+}
+
+pub fn f1021_into_replace(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_RangeEdit(python, this, "RangeEdit.into_replace", "RangeEdit.into_replace() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::RangeEdit::Replace { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::RangeEdit::Replace { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Vec_Range(python, it) }
+}
+
+pub fn f1022_new_edit(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "RangeEdit.new_edit", &["remove", "add", "retune"], given, names)?;
+    let a0 = taken_Vec_u64(python, o0, "RangeEdit.new_edit", "RangeEdit.new_edit() argument 'remove'")?;
+    let a1 = match taken_Vec_Range(python, o1, "RangeEdit.new_edit", "RangeEdit.new_edit() argument 'add'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let a2 = match taken_Vec_Retune(python, o2, "RangeEdit.new_edit", "RangeEdit.new_edit() argument 'retune'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a1.undo();
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a0 = a0.into_value();
+        let a1 = a1.into_value();
+        let a2 = a2.into_value();
+        let given = moq_wire::messages::RangeEdit::Edit { remove: a0, add: a1, retune: a2 };
+        given
+    };
+    give_RangeEdit(python, given)
+}
+
+pub fn f1023_get_edit_remove(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_RangeEdit(python, this, "RangeEdit.get_edit_remove", "RangeEdit.get_edit_remove() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::RangeEdit::Edit { remove: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_Vec_u64Ref(python, given, keeper(python, this))
+}
+
+pub fn f1024_get_edit_add(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_RangeEdit(python, this, "RangeEdit.get_edit_add", "RangeEdit.get_edit_add() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::RangeEdit::Edit { add: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_Vec_RangeRef(python, given, keeper(python, this))
+}
+
+pub fn f1025_get_edit_retune(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_RangeEdit(python, this, "RangeEdit.get_edit_retune", "RangeEdit.get_edit_retune() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::RangeEdit::Edit { retune: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_Vec_RetuneRef(python, given, keeper(python, this))
+}
+
+pub fn f1026_into_edit(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_RangeEdit(python, this, "RangeEdit.into_edit", "RangeEdit.into_edit() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::RangeEdit::Edit { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::RangeEdit::Edit { remove: f0, add: f1, retune: f2 } => Some((f0, f1, f2,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0, r1, r2,)) => { let it = tuple(python, 3)?; let it = put(python, it, 0, give_Vec_u64(python, r0))?; let it = put(python, it, 1, give_Vec_Range(python, r1))?; let it = put(python, it, 2, give_Vec_Retune(python, r2))?; Ok(it) },
+    }
+}
+
+pub fn f1027_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_RangeEdit(python, this, "RangeEdit.clone", "RangeEdit.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_RangeEdit(python, given)
+}
+
+pub fn f1028_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_RangeEdit(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_RangeEdit(python, this, "RangeEdit.__eq__", "RangeEdit.__eq__() argument 'self'")?;
+    let a0 = match read_RangeEdit(python, o0, "RangeEdit.__eq__", "RangeEdit.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f1029_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_RangeEdit(python, this, "RangeEdit.__hash__", "RangeEdit.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f1029_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f1029_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_RangeEdit(python, this, "RangeEdit.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "RangeEdit.free", status)),
+    }
+    give_unit(python, ())
+}
+

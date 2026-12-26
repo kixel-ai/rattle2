@@ -1,0 +1,133 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython::arguments::arguments;
+use cpython::error::{fail, raise_known, str, unexpected};
+use cpython::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f926_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_PublishSkipped(python, this, "PublishSkipped.__repr__", "PublishSkipped.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f927_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "PublishSkipped.from_fields", &["suffix", "track_name"], given, names)?;
+    let a0 = taken_String(python, o0, "PublishSkipped.from_fields", "PublishSkipped.from_fields() argument 'suffix'")?;
+    let a1 = match taken_String(python, o1, "PublishSkipped.from_fields", "PublishSkipped.from_fields() argument 'track_name'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a0 = a0.into_value();
+        let a1 = a1.into_value();
+        let given = moq_wire::drafts::PublishSkipped { suffix: a0, track_name: a1 };
+        given
+    };
+    give_PublishSkipped(python, given)
+}
+
+pub fn f928_get_suffix(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_PublishSkipped(python, this, "PublishSkipped.get_suffix", "PublishSkipped.get_suffix() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend_text(move |it| it.suffix.as_str());
+        own.end();
+        lent
+    };
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f929_get_track_name(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_PublishSkipped(python, this, "PublishSkipped.get_track_name", "PublishSkipped.get_track_name() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend_text(move |it| it.track_name.as_str());
+        own.end();
+        lent
+    };
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f930_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_PublishSkipped(python, this, "PublishSkipped.into_fields", "PublishSkipped.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::drafts::PublishSkipped { suffix: f0, track_name: f1 } = own; (f0, f1,) };
+        given
+    };
+    let (r0, r1,) = given;
+    { let it = tuple(python, 2)?; let it = put(python, it, 0, give_String(python, r0))?; let it = put(python, it, 1, give_String(python, r1))?; Ok(it) }
+}
+
+pub fn f931_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_PublishSkipped(python, this, "PublishSkipped.clone", "PublishSkipped.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_PublishSkipped(python, given)
+}
+
+pub fn f932_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_PublishSkipped(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_PublishSkipped(python, this, "PublishSkipped.__eq__", "PublishSkipped.__eq__() argument 'self'")?;
+    let a0 = match read_PublishSkipped(python, o0, "PublishSkipped.__eq__", "PublishSkipped.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f933_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let own = read_PublishSkipped(python, this, "PublishSkipped.__hash__", "PublishSkipped.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = std::hash::hash_one(own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f933_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f933_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_PublishSkipped(python, this, "PublishSkipped.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "PublishSkipped.free", status)),
+    }
+    give_unit(python, ())
+}
+

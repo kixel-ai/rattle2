@@ -1,16 +1,18 @@
 //! The packages of our programs, each with its MIR and its interface, and the lines of some, which Git has only by their hashes:
-//! `~/.cache/snek/mir` has them for all checkouts of this host, and releases of this repository for others.
+//! `~/.cache/snek/mir` has them for all checkouts of this host, and a public HTTPS store has them for others.
 //!
 //! What is here has the bytes that some host proved. It never makes anything `proven` on this one, whose own proofs are in
 //! the rest of the cache.
 
+use crate::http;
 use crate::repo::place;
 use crate::seen::{Reading, Seen, Stamp};
-use crate::store::copy;
+use crate::store::{Hashing, copy};
 use anyhow::{Context, Result, bail, ensure};
 use rattle_ir::proof::PACKAGE;
 use serde::Deserialize;
 use snek::Digest;
+use snek::manifest::Root;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
@@ -249,18 +251,34 @@ struct Asset {
     digest: Option<String>,
 }
 
-/// The releases with the MIR.
+/// Public reads always use HTTPS. Only the legacy GitHub publisher uses gh.
 pub struct Releases<'a> {
-    pub repository: &'a str,
-    /// GitHub's command line, which has the user's login.
-    pub gh: Vec<OsString>,
+    repository: &'a str,
+    base: Option<&'a str>,
+    gh: Vec<OsString>,
 }
 
 impl<'a> Releases<'a> {
-    pub fn of(repository: &'a str) -> Self {
+    pub fn of(root: &'a Root) -> Self {
         Releases {
-            repository,
-            gh: ["gh".into()].into(),
+            repository: &root.repository,
+            base: root.mir_url.as_deref().map(|url| url.trim_end_matches('/')),
+            gh: vec!["gh".into()],
+        }
+    }
+
+    fn github(&self, digest: Digest, key: &str) -> String {
+        format!(
+            "https://github.com/{}/releases/download/{}/{key}",
+            self.repository,
+            release_of(digest)
+        )
+    }
+
+    fn url(&self, digest: Digest, key: &str) -> String {
+        match self.base {
+            Some(base) => format!("{base}/{key}"),
+            None => self.github(digest, key),
         }
     }
 }
@@ -311,13 +329,47 @@ fn each_release<T: Send>(
     })
 }
 
-/// Which of these programs have a hash that is none of those.
-fn lacking(wanted: &Named, has: impl Fn(Digest) -> bool) -> Vec<&str> {
-    wanted
+/// Keep the concurrency of the sixteen release downloads, even for a repository with many more programs.
+/// A digest shared by multiple names needs only one transfer.
+fn each_object(wanted: &Named, run: impl Fn(Digest) -> Result<bool> + Sync) -> Result<Vec<String>> {
+    let unique = wanted.values().copied().collect::<BTreeSet<_>>();
+    let mut selected = BTreeSet::new();
+    let objects = Vec::from_iter(unique);
+    for batch in objects.chunks(16) {
+        thread::scope(|scope| -> Result<()> {
+            let mut jobs = Vec::new();
+            for &digest in batch {
+                let run = &run;
+                jobs.push((digest, scope.spawn(move || run(digest))));
+            }
+            for (digest, job) in jobs {
+                if job
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("an HTTP worker panicked"))??
+                {
+                    selected.insert(digest);
+                }
+            }
+            Ok(())
+        })?;
+    }
+    Ok(wanted
         .iter()
-        .filter(|it| !has(*it.1))
-        .map(|it| it.0.as_str())
-        .collect()
+        .filter(|(_, it)| selected.contains(it))
+        .map(|(name, _)| name.clone())
+        .collect())
+}
+
+/// Stream through EOF so a truncated frame fails even if its decoded prefix has the expected digest.
+fn verify(path: &Path, digest: Digest, out: impl Write) -> Result<()> {
+    let mut hashing = Hashing::new(out);
+    copy(
+        &mut zstd::Decoder::new(fs::File::open(path)?)?,
+        &mut hashing,
+    )?;
+    let found = hashing.digest();
+    ensure!(found == digest, "expected SHA-256 {digest}, got {found}");
+    Ok(())
 }
 
 impl Releases<'_> {
@@ -328,7 +380,7 @@ impl Releases<'_> {
             .args(first)
             .args(words)
             .output()
-            .context("can't start `gh`, which gets the MIR from GitHub")?;
+            .context("can't start `gh`, which publishes the MIR to GitHub")?;
         ensure!(
             done.status.success(),
             "`gh {}` failed: {}",
@@ -360,86 +412,92 @@ impl Releases<'_> {
         ))
     }
 
-    /// Gets what isn't on this host, and gives the names of what it got.
+    /// Check the digest before the atomic rename. MIR stays compressed, line maps stay plain.
     pub fn fetch(&self, wanted: &Named, mirs: &Mirs) -> Result<Vec<String>> {
-        let missing: Named = wanted
-            .iter()
-            .filter(|it| !mirs.renew(*it.1))
-            .map(|(name, it)| (name.clone(), *it))
-            .collect();
-        if missing.is_empty() {
-            return Ok(Vec::new());
-        }
-        let errors = each_release(&missing, |release, digests| {
-            let folder = tempfile::tempdir()?;
-            let to = folder
-                .path()
-                .to_str()
-                .context("the temporary folder isn't UTF-8")?;
-            let names: Vec<_> = digests.iter().map(|it| mirs.kind.asset(*it)).collect();
-            let mut words = vec![
-                "release",
-                "download",
-                release,
-                "--repo",
-                self.repository,
-                "--dir",
-                to,
-            ];
-            words.extend(names.iter().flat_map(|it| ["--pattern", it]));
-            // It passes if it finds any of them, so what is there decides.
-            let said = self
-                .gh(&words)
-                .err()
-                .map(|it| format!("{it:#}\n"))
-                .unwrap_or_default();
-            for (digest, name) in digests.iter().zip(&names) {
-                let Ok(packed) = fs::read(folder.path().join(name)) else {
-                    continue;
-                };
-                let bytes = unpack(&packed, *digest)
-                    .with_context(|| format!("{name} of the release {release} is damaged"))?;
-                mirs.add(&bytes)?;
+        each_object(wanted, |digest| {
+            if mirs.renew(digest) {
+                return Ok(false);
             }
-            Ok(said)
-        })?;
-        let lacking = lacking(&missing, |it| mirs.path(it).exists());
-        if !lacking.is_empty() {
-            let names = lacking.join(" ");
-            bail!(
-                "{}no release of {} has the {} of {names}. On x86-64 Linux, `snek {} {names}` makes that, and `snek upload {names}` uploads it",
-                errors.concat(),
-                self.repository,
-                mirs.kind.shown(),
-                mirs.kind.maker(),
-            );
-        }
-        Ok(missing.into_keys().collect())
+            let key = mirs.kind.asset(digest);
+            let url = self.url(digest, &key);
+            place(&mirs.path(digest), |file| {
+                let lines = match mirs.kind {
+                    Kind::Mir => None,
+                    Kind::Lines => Some(tempfile::NamedTempFile::new()?),
+                };
+                let packed = lines.as_ref().unwrap_or(file).path();
+                http::get(&url, packed).with_context(|| {
+                    let names = wanted.iter()
+                        .filter(|(_, d)| **d == digest)
+                        .map(|(name, _)| name.as_str())
+                        .collect::<Vec<_>>().join(" ");
+                    format!("can't get the {} of {names}. On x86-64 Linux, `snek {} {names}` makes that, and `snek upload {names}` uploads it", mirs.kind.shown(), mirs.kind.maker())
+                })?;
+                match lines {
+                    None => verify(file.path(), digest, std::io::sink()),
+                    Some(tmp) => verify(tmp.path(), digest, file),
+                }
+                .with_context(|| format!("{key} is damaged"))
+            })?;
+            Ok(true)
+        })
     }
 
-    /// Fails if a release lacks any of these.
     pub fn check(&self, wanted: &Named, kind: Kind) -> Result<()> {
-        let found = each_release(wanted, |release, _| self.assets(release))?;
-        let there: BTreeSet<_> = found
-            .into_iter()
-            .flatten()
-            .flat_map(Assets::into_values)
-            .filter(|it| it.state == "uploaded")
-            .map(|it| it.name)
-            .collect();
-        let lacking = lacking(wanted, |it| there.contains(&kind.asset(it)));
+        let missing = each_object(wanted, |digest| {
+            Ok(!http::has(&self.url(digest, &kind.asset(digest)))?)
+        })?
+        .join(" ");
         ensure!(
-            lacking.is_empty(),
-            "no release of {} has the {} of {names}, which other hosts need; `snek upload {names}` uploads it",
-            self.repository,
-            kind.shown(),
-            names = lacking.join(" ")
+            missing.is_empty(),
+            "no public object has the {} of {missing} (HTTP 404), which other hosts need. `snek upload {missing}` uploads it",
+            kind.shown()
         );
         Ok(())
     }
 
-    /// Uploads what no release has, and gives the names of what it uploaded. It never replaces anything.
+    /// Backfill reads the original release bytes even on a host without a cache or proofs.
+    pub fn backfill(&self, wanted: &Named, kind: Kind) -> Result<Vec<String>> {
+        self.r2(wanted, kind, |digest, path| {
+            let key = kind.asset(digest);
+            http::get(&self.github(digest, &key), path)?;
+            verify(path, digest, std::io::sink()).with_context(|| format!("{key} is damaged"))
+        })
+    }
+
+    fn r2(
+        &self,
+        wanted: &Named,
+        kind: Kind,
+        prepare: impl Fn(Digest, &Path) -> Result<()> + Sync,
+    ) -> Result<Vec<String>> {
+        ensure!(
+            self.base.is_some(),
+            "R2 upload requires mir_url in snek.toml"
+        );
+        each_object(wanted, |digest| {
+            let key = kind.asset(digest);
+            if http::has(&self.url(digest, &key))? {
+                return Ok(false);
+            }
+            let work = tempfile::tempdir()?;
+            let path = work.path().join(&key);
+            prepare(digest, &path)?;
+            http::put(&key, &path)
+        })
+    }
+
+    /// Uploads only missing objects, and gives the names of their programs.
     pub fn upload(&self, wanted: &Named, mirs: &Mirs) -> Result<Vec<String>> {
+        if self.base.is_some() {
+            return self.r2(wanted, mirs.kind, |digest, path| {
+                let bytes = mirs.read(digest).with_context(|| {
+                    format!("this host lacks the {} {digest}", mirs.kind.shown())
+                })?;
+                zstd::stream::copy_encode(&bytes[..], fs::File::create(path)?, RELEASE_LEVEL)?;
+                Ok(())
+            });
+        }
         let uploaded = each_release(wanted, |release, digests| {
             let there = self.assets(release)?;
             // GitHub refuses the name of an upload that was cut off, which someone has to delete there.

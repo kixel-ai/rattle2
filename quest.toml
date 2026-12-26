@@ -254,9 +254,11 @@ paths = [
   "rattle/moq_jitter/mir/**",
   "rattle/native_ffi/native_ffi.verdict.axioms",
   "rattle/rbsp/mir/**",
-  "rattle/slab/mir/**",
+  # The artifact transfer test copies programs and checks their source hashes.
+  "rattle/slab/**",
+  "rattle/slab_store/**",
   "rattle/snek_runner/src/step.sh",
-  "rattle/spike/mir/**",
+  "rattle/spike/**",
   "record/**",
   "rust-toolchain.toml",
   "snek-ffi/*/Cargo.toml",

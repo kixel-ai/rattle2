@@ -186,7 +186,7 @@ pub fn binary(op: Binary, left: Scalar, right: Scalar, a: &str, b: &str) -> Resu
         return Ok(format!("{a} {comparison} {b}"));
     }
     match left {
-        Scalar::Number(it) => number_binary(op, it, a, b),
+        Scalar::Number(it) => number_binary(op, it, right, a, b),
         Scalar::Float(format) => float_binary(op, format, a, b),
         Scalar::Bool => Ok(match op {
             Binary::BitAnd => format!("{a} & {b}"),
@@ -200,7 +200,18 @@ pub fn binary(op: Binary, left: Scalar, right: Scalar, a: &str, b: &str) -> Resu
     }
 }
 
-fn number_binary(op: Binary, it: Number, a: &str, b: &str) -> Result<String> {
+/// How far a strict shift moves, as a `u64`. Each number that a `u64` can't hold is one that no type has the bits for, so a
+/// negative one becomes a large one, and what is larger than all becomes the largest.
+fn amount(ty: Scalar, text: &str) -> String {
+    match ty {
+        Scalar::Number(it) if it.bits() == Some(128) => {
+            format!("u64::try_from({text}).unwrap_or(u64::MAX)")
+        }
+        _ => format!("{text} as u64"),
+    }
+}
+
+fn number_binary(op: Binary, it: Number, right: Scalar, a: &str, b: &str) -> Result<String> {
     let by_mode = |name: &str, mode: Mode| -> Result<String> {
         match mode {
             Mode::Strict => Ok(format!("rt::Int::{name}({a}, {b})")),
@@ -231,9 +242,8 @@ fn number_binary(op: Binary, it: Number, a: &str, b: &str) -> Result<String> {
         Binary::BitOr => format!("{a} | {b}"),
         Binary::BitXor => format!("{a} ^ {b}"),
         Binary::BitNand => format!("!({a} & {b})"),
-        // A negative amount is too large as a `u64`.
-        Binary::Shl(Mode::Strict) => format!("rt::Int::shl({a}, {b} as u64)"),
-        Binary::Shr(Mode::Strict) => format!("rt::Int::shr({a}, {b} as u64)"),
+        Binary::Shl(Mode::Strict) => format!("rt::Int::shl({a}, {})", amount(right, b)),
+        Binary::Shr(Mode::Strict) => format!("rt::Int::shr({a}, {})", amount(right, b)),
         // Rust takes the amount modulo the width too, which divides 2^32.
         Binary::Shl(Mode::Wrapping) => format!("{a}.wrapping_shl({b} as u32)"),
         Binary::Shr(Mode::Wrapping) => format!("{a}.wrapping_shr({b} as u32)"),
@@ -274,13 +284,9 @@ pub fn cast(kind: Cast, from: Scalar, to: Scalar, a: &str) -> Result<String> {
         (Cast::Exact | Cast::Truncating, Scalar::Number(_), Scalar::Number(_)) => {
             format!("{a} as {ty}")
         }
-        // What is left without the fraction has to fit. A pointer's width isn't the one that Rattle knew.
-        (Cast::Exact | Cast::Truncating, Scalar::Float(_), Scalar::Number(to)) if to.is_word() => {
-            let wide = if to.is_signed { "i64" } else { "u64" };
-            format!("rt::exact!({a}.to_int_unchecked::<{wide}>(), {wide}, {ty})")
-        }
+        // What is left without the fraction has to fit.
         (Cast::Exact | Cast::Truncating, Scalar::Float(_), Scalar::Number(_)) => {
-            format!("{a}.to_int_unchecked::<{ty}>()")
+            format!("rt::float_to_int!({a}, {}, {ty})", from.rust())
         }
         (Cast::Saturating, Scalar::Number(from), Scalar::Number(_)) => {
             format!("rt::saturate!({a}, {}, {ty})", from.rust())
@@ -337,15 +343,16 @@ pub fn widening(it: Number, a: &str, b: &str, more: &[String]) -> Result<String>
     ))
 }
 
-pub fn funnel(is_left: bool, it: Number, high: &str, low: &str, amount: &str) -> String {
+pub fn funnel(is_left: bool, it: Number, high: &str, low: &str, by: (Number, &str)) -> String {
     let (ty, unsigned) = (it.rust(), it.unsigned());
+    let amount = amount(Scalar::Number(by.0), by.1);
     let result = if is_left {
         "high << amount | low >> 1 >> (last - amount)"
     } else {
         "low >> amount | high << 1 << (last - amount)"
     };
     format!(
-        "{{ let (high, low, amount, last) = ({high} as {unsigned}, {low} as {unsigned}, {amount} as u64, {ty}::BITS as u64 - 1); \
+        "{{ let (high, low, amount, last) = ({high} as {unsigned}, {low} as {unsigned}, {amount}, {ty}::BITS as u64 - 1); \
          rt::must(amount <= last); ({result}) as {ty} }}"
     )
 }

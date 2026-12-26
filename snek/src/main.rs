@@ -475,8 +475,8 @@ impl Host {
     fn checked_digest(&self) -> Result<snek::Digest> {
         let mut files = Vec::new();
         let root = &self.repo.root;
-        stamp_files(root, &root.join("snek.toml"), &mut files)?;
-        stamp_files(root, &root.join("rattle"), &mut files)?;
+        stamp_files(root, &root.join("snek.toml"), &mut files, &self.seen)?;
+        stamp_files(root, &root.join("rattle"), &mut files, &self.seen)?;
         files.sort_by(|a, b| a.0.cmp(&b.0));
         let mut parts = vec![
             b"snek checked 1".to_vec(),
@@ -506,17 +506,22 @@ impl Host {
         let digest = self.checked_digest()?;
         let marker = self.checked_marker(digest)?;
         if !marker.exists() {
+            let _ = self.seen.save(|_| true);
             return Ok(false);
         }
-        for script in ["rattle/toolchain.sh", "rattle/zlib/check.sh"] {
-            let status = std::process::Command::new("bash")
-                .arg(script)
-                .current_dir(&self.repo.root)
-                .status()
-                .with_context(|| format!("can't run {script}"))?;
-            ensure!(status.success(), "{script} failed");
-        }
-        Ok(true)
+        let hit = (|| -> Result<bool> {
+            for script in ["rattle/toolchain.sh", "rattle/zlib/check.sh"] {
+                let status = std::process::Command::new("bash")
+                    .arg(script)
+                    .current_dir(&self.repo.root)
+                    .status()
+                    .with_context(|| format!("can't run {script}"))?;
+                ensure!(status.success(), "{script} failed");
+            }
+            Ok(true)
+        })()?;
+        let _ = self.seen.save(|_| true);
+        Ok(hit)
     }
 
     fn mark_checked(&self) -> Result<()> {
@@ -1060,13 +1065,10 @@ impl Host {
                         valid = false;
                         break;
                     };
-                    let Some(digest) = session.outputs(ran.0).and_then(|it| it.get(&ran.1)) else {
-                        valid = false;
-                        break;
-                    };
-                    let path = place.join(&name);
-                    if fs::read(&path).ok().as_deref() != Some(text.as_bytes())
-                        || snek::Digest::of(text.as_bytes()) != *digest
+                    if session
+                        .outputs(ran.0)
+                        .and_then(|it| it.get(&ran.1))
+                        .is_none()
                     {
                         valid = false;
                         break;
@@ -1341,13 +1343,18 @@ fn tidy(store: &Store, limits: Limits) {
     }
 }
 
-fn stamp_files(root: &Path, path: &Path, files: &mut Vec<(String, snek::Digest)>) -> Result<()> {
+fn stamp_files(
+    root: &Path,
+    path: &Path,
+    files: &mut Vec<(String, snek::Digest)>,
+    seen: &Seen,
+) -> Result<()> {
     let meta = fs::symlink_metadata(path)?;
     if meta.is_dir() {
         let mut children: Vec<_> = fs::read_dir(path)?.collect::<std::io::Result<Vec<_>>>()?;
         children.sort_by_key(|it| it.file_name());
         for child in children {
-            stamp_files(root, &child.path(), files)?;
+            stamp_files(root, &child.path(), files, seen)?;
         }
     } else if meta.is_file() {
         let shown = path
@@ -1356,7 +1363,7 @@ fn stamp_files(root: &Path, path: &Path, files: &mut Vec<(String, snek::Digest)>
             .to_str()
             .with_context(|| format!("{} isn't UTF-8", path.display()))?
             .to_owned();
-        files.push((shown, snek::Digest::of(&fs::read(path)?)));
+        files.push((shown, repo::looked(path, seen)?));
     }
     Ok(())
 }

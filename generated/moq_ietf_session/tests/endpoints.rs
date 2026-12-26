@@ -587,7 +587,7 @@ fn a_connection_has_rules() {
         (&[&setup[..], &setup[..]], false, Some("0x3")),
         (&[&setup[..]], true, Some("0x3")),
         // Only a client says a path.
-        (&[&[0xaf, 0, 4, 1, 2, b'/', b'a']], false, Some("0x3")),
+        (&[&[0xaf, 0, 4, 1, 2, b'/', b'a']], false, Some("0x8")),
         // A GOAWAY, and then something else.
         (&[&[0xaf, 0, 0, 0x10, 2, 0, 0]], false, None),
         (&[&[0xaf, 0, 0, 0x03, 0]], false, Some("0x3")),

@@ -480,6 +480,30 @@ impl Session {
         }
     }
 
+    /// Claims a fresh request ID for a REQUEST_UPDATE. One ID per stream is retained so peer tracking stays bounded.
+    fn claim_update(&mut self, request: u64, id: Id) -> Result<(), SessionError> {
+        if !is_peer(request, self.is_client) {
+            return Err(code::INVALID_REQUEST_ID);
+        }
+        if let Some(other) = self.peer_requests.get(&request) {
+            if *other != id {
+                return Err(code::INVALID_REQUEST_ID);
+            }
+        }
+        let mut old = None;
+        'requests: for (number, stream) in self.peer_requests.iter() {
+            if *stream == id {
+                old = Some(*number);
+                break 'requests;
+            }
+        }
+        if let Some(number) = old {
+            self.peer_requests.remove(&number);
+        }
+        self.peer_requests.insert(request, id);
+        Ok(())
+    }
+
     fn hear_request(&mut self, engine: &mut Engine, id: Id, kind: u64, start: usize) -> Result<Heard, SessionError> {
         match kind {
             Subscribe::ID => {}
@@ -580,7 +604,7 @@ impl Session {
             Ok(it) => it,
             Err(error) => return wrong(error),
         };
-        self.check_peer(msg.request_id.0, id)?;
+        self.claim_update(msg.request_id.0, id)?;
         let Some(stream) = self.streams.get_mut(id) else { return Ok(Heard::Enough) };
         stream.inbox.skip(start.saturating_add(count));
         let Role::Publication(it) = &mut stream.role else { return Ok(Heard::Enough) };

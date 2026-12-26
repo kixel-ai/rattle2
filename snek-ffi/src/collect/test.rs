@@ -21,6 +21,7 @@ fn opaque(name: &str, marks: &str) -> Named {
         is_send: !has("unsent"),
         is_sync: !has("unsent") && !has("unsync"),
         is_eq: has("eq"),
+        is_hash: has("eq") && !has("unhashed"),
         room: has("copy").then_some((8, 4)),
     }
 }
@@ -33,6 +34,7 @@ fn types() -> Vec<Named> {
         opaque("Word", "borrows copy"),
         opaque("Mark", "copy"),
         opaque("Id", "copy eq"),
+        opaque("Own", "copy eq unhashed"),
     ]
 }
 
@@ -47,6 +49,7 @@ fn a_struct_without_fields() {
             debug: true,
             partial_eq: true,
             eq: true,
+            hash: true,
         },
     }));
     let made = api::Api {
@@ -264,7 +267,7 @@ fn the_lone_field_of_a_variant() {
     assert_eq!(taken(page.clone()), some(Type::Tuple(vec![some(page)])));
 }
 
-/// `==` and a hash only where Rattle derives them, and never of a float.
+/// `==` and a hash only where Rattle derives them, and never of a float. A hash of the crate's own leaves the `==`.
 #[test]
 fn what_is_compared() {
     let has = |param: &str, name: &str| {
@@ -277,6 +280,10 @@ fn what_is_compared() {
     assert!(has("Vec<Id>", "Vec_Id") && !has("Vec<Mark>", "Vec_Mark"));
     assert!(has("Vec<u8>", "Bytes") && has("String", "String"));
     assert!(!has("Vec<f32>", "Vec_f32"));
+    for (param, name) in [("Own", "Own"), ("Vec<Own>", "Vec_Own")] {
+        let all = added(param, name);
+        assert!(all.contains(&"eq".into()) && !all.contains(&"hash".into()));
+    }
 }
 
 /// Rattle aligns 128 bits to 16 bytes, and Rust to only 8 on some targets, so a list of these moves its items to a new block.

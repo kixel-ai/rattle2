@@ -47,6 +47,25 @@ fn a_copy_has_all_that_it_calls() {
     }
 }
 
+/// The copies have other attributes than what they are copies of, and their lines are from the same statements.
+#[test]
+fn a_copy_has_its_own_lines() {
+    let files = crate_of(FLOATS, REACHES, true).expect("a translation");
+    let map = mir2rs::Map::parse(file(&files, mir2rs::MAP)).expect("mir2rs wrote it");
+    for (part, path, number) in [
+        ("mul_add", "c::g", Some(0)),
+        ("fn f1_g(", "c::g", None),
+        ("fn f0_f(", "c::f", None),
+    ] {
+        let lines = file(&files, "mir.rs").lines().enumerate();
+        let own: Vec<_> = lines.filter(|it| it.1.contains(part)).collect();
+        assert_eq!(own.len(), 2, "{part}: {own:?}");
+        for (index, line) in own {
+            assert_eq!(map.at(index + 1), [(path, number)], "{line}");
+        }
+    }
+}
+
 #[test]
 fn a_crate_that_does_not_ask_has_one_copy() {
     let files = crate_of(FLOATS, REACHES, false).expect("a translation");

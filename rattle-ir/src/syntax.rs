@@ -463,8 +463,8 @@ pub fn operands(statement: &Statement) -> Vec<&Operand> {
             read.push(it);
         }
         Statement::WithWitness(opened) => read.push(&opened.table),
-        Statement::ReadConstant(..)
-        | Statement::Storage(..)
+        Statement::ReadConstant(_, witness, ..) => in_generic(witness, &mut read),
+        Statement::Storage(..)
         | Statement::Block(_)
         | Statement::Loop(_)
         | Statement::Exit(_)
@@ -484,8 +484,20 @@ pub fn in_place<'a>(place: &'a Place, read: &mut Vec<&'a Operand>) {
 }
 
 pub fn in_callee<'a>(callee: &'a Callee, read: &mut Vec<&'a Operand>) {
-    if let Callee::Indirect(it) = callee {
-        read.push(it);
+    match callee {
+        Callee::Function(_, arguments) => arguments.iter().for_each(|it| in_generic(it, read)),
+        Callee::Method(witness, _, _, arguments) => {
+            in_generic(witness, read);
+            arguments.iter().for_each(|it| in_generic(it, read));
+        }
+        Callee::Indirect(it) => read.push(it),
+    }
+}
+
+pub fn in_generic<'a>(generic: &'a Generic, read: &mut Vec<&'a Operand>) {
+    match generic {
+        Generic::Known(_) => {}
+        Generic::Table(it) | Generic::TablePart(it, _) => read.push(it),
     }
 }
 
@@ -514,12 +526,13 @@ pub fn in_rvalue<'a>(rvalue: &'a Rvalue, read: &mut Vec<&'a Operand>) {
         Rvalue::Construct(_, _, it) | Rvalue::Intrinsic(_, _, it) => read.extend(it),
         Rvalue::Load(it) | Rvalue::AddressOf(it) | Rvalue::VariantAt(it) => in_place(it, read),
         Rvalue::FunctionPointer(it) => in_callee(it, read),
-        Rvalue::SizeOf(_)
-        | Rvalue::AlignOf(_)
-        | Rvalue::SizeFrom(_)
-        | Rvalue::AlignFrom(_)
-        | Rvalue::ConstValue(_)
-        | Rvalue::IsSame(..)
+        Rvalue::SizeOf(_) | Rvalue::AlignOf(_) => {}
+        Rvalue::SizeFrom(it) | Rvalue::AlignFrom(it) => in_generic(it, read),
+        Rvalue::IsSame(left, right) => {
+            in_generic(left, read);
+            in_generic(right, read);
+        }
+        Rvalue::ConstValue(_)
         | Rvalue::TablePointer(_)
         | Rvalue::StaticPointer(_)
         | Rvalue::ThreadLocalPointer(_) => {}

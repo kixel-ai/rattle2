@@ -872,6 +872,9 @@ impl<'p> Module<'p> {
     }
 
     /// The register for a type that C passes by value, and how its caller extends it.
+    ///
+    /// This is x86-64 Linux's rule alone, as `llvm.rs` refuses a module with any other triple than `x86_64-unknown-linux-gnu`. Others
+    /// extend less or nothing, as `mir2llvm`'s `abi::extension` says, so a second target needs its own rule here.
     fn by_value(&self, ty: Id) -> Option<(Type_, Option<&'static str>)> {
         let scalar = self.scalar(ty).filter(|it| it.bytes <= 8)?;
         let is_narrow = scalar.bytes < 4 && !scalar.is_float();

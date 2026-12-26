@@ -57,11 +57,11 @@ func TestMoves(t *testing.T) {
 
 	// A call that is refused takes nothing.
 	one, other := boundary.NewJournal(), boundary.NewJournal()
-	reader := must(one.Reader())
-	fails(t, one.Append(other), boundary.ErrBorrowed)
+	fails(t, must(one.AsRef().Bytes()).Read(func([]byte) {
+		fails(t, one.Append(other), boundary.ErrBorrowed)
+	}), nil)
 	fails(t, other.Append(other), boundary.ErrBorrowed)
 	fails(t, other.Push(7), nil)
-	reader.Free()
 	fails(t, one.Append(other), nil)
 	fails(t, other.Push(7), boundary.ErrFreed)
 	one.Free()
@@ -114,7 +114,7 @@ func TestCopiedHandle(t *testing.T) {
 	fails(t, ok(boundary.Operators(boundary.BytesRef{})), boundary.ErrFreed)
 	// What was copied isn't harmed.
 	fails(t, journal.Push(8), nil)
-	// A zero value of one that only Rust makes is refused at once.
+	// A zero value of one that only the library makes is refused at once.
 	func() {
 		defer func() { check(recover() != nil, "a made up value is refused") }()
 		boundary.Acked{}.Packet()
@@ -142,7 +142,7 @@ func at(got any) (out unsafe.Pointer) {
 	return out
 }
 
-// costs says that Rust and Go allocated this often in `run`, and `larges` of Rust's and `copied` bytes or more of Go's were large.
+// costs says that the library and Go allocated this often in `run`, and `larges` of the library's and `copied` bytes or more of Go's were large.
 func costs(t *testing.T, rust, larges, in_go, copied int, run func()) {
 	t.Helper()
 	var before, after runtime.MemStats
@@ -150,7 +150,7 @@ func costs(t *testing.T, rust, larges, in_go, copied int, run func()) {
 	all, all_large, is_counted := heap.Count(large, run)
 	runtime.ReadMemStats(&after)
 	if is_counted && (all != rust || all_large != larges) {
-		t.Fatalf("Rust allocated %d times, not %d, and %d of these were large, not %d", all, rust, all_large, larges)
+		t.Fatalf("the library allocated %d times, not %d, and %d of these were large, not %d", all, rust, all_large, larges)
 	}
 	if got := int(after.Mallocs - before.Mallocs); got != in_go {
 		t.Fatalf("Go allocated %d times, not %d", got, in_go)
@@ -160,7 +160,7 @@ func costs(t *testing.T, rust, larges, in_go, copied int, run func()) {
 	}
 }
 
-// Finalizers free Rust's values on another thread, at any time, and what that allocates isn't the caller's.
+// Finalizers free the library's values on another thread, at any time, and what that allocates isn't the caller's.
 func TestCountsOwnThread(t *testing.T) {
 	// So the other goroutine is on another thread.
 	runtime.LockOSThread()
@@ -185,23 +185,15 @@ func TestCountsOwnThread(t *testing.T) {
 	same(t, "this thread's large allocations", larges, 1)
 }
 
-// What goes from one call into another stays where it is, and costs a handle in Rust and one in Go for each that a call gives.
+// What goes from one call into another stays where it is, and costs a handle in C and one in Go for each that a call gives.
 func TestStays(t *testing.T) {
-	// The collector allocates too, and Rust keeps what handles share for each thread.
+	// The collector allocates too, and what it frees would count too.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
 	own := strings.Repeat("x", large)
 	numbers := make([]uint32, large)
 	numbers[large-1] = 9
-	// Enough of them are ready after this.
-	var ready []*boundary.Journal
-	for range 64 {
-		ready = append(ready, boundary.NewJournal())
-	}
-	for _, it := range ready {
-		it.Free()
-	}
 	view, view_numbers := boundary.String_View(own).Value, boundary.VecU32_View(numbers)
 	check(at(view) == unsafe.Pointer(unsafe.StringData(own)), "a view is no copy")
 	costs(t, 0, 0, 0, 0, func() { must(view.Hash()) })
@@ -211,8 +203,9 @@ func TestStays(t *testing.T) {
 	var levels *boundary.VecU32
 	costs(t, 2, 1, 1, 0, func() { name = must(view.Clone()) })
 	costs(t, 2, 1, 1, 0, func() { levels = must(view_numbers.Clone()) })
-	costs(t, 0, 0, 1, large, func() { own = must(must(name.AsRef()).Copy()) })
-	costs(t, 0, 0, 1, 4*large, func() { numbers = must(must(levels.AsRef()).Copy()) })
+	// The library has a small block for as long as Go reads.
+	costs(t, 1, 0, 1, large, func() { own = must(must(name.AsRef()).Copy()) })
+	costs(t, 1, 0, 1, 4*large, func() { numbers = must(must(levels.AsRef()).Copy()) })
 	body := bytes_of(own)
 	at_name, at_body, at_levels := at(must(name.AsRef())), at(must(body.AsRef())), at(must(levels.AsRef()))
 
@@ -282,10 +275,10 @@ func TestBorrows(t *testing.T) {
 	fails(t, boundary.Reverse(place), nil)
 	same(t, "what was written", string(must(must(journal.AsRef().Bytes()).Copy())), "xw")
 	fails(t, boundary.Reverse(place), boundary.ErrOutlived)
-	// Rust changes bytes of Go's too.
+	// The library changes bytes of Go's too.
 	own := []byte("abc")
 	fails(t, boundary.Reverse(boundary.Bytes_ViewMut(own)), nil)
-	same(t, "what Rust wrote", string(own), "cba")
+	same(t, "what the library wrote", string(own), "cba")
 
 	// One of a part lasts as long as the whole.
 	shelf := must(boundary.Shelf_FromFields(journal_of(5), boundary.Column_TryFromU32(3).Value))
@@ -297,13 +290,6 @@ func TestBorrows(t *testing.T) {
 	inside = must(must(must(must(shelves.AsRef()).Get(0)).GetJournal()).Bytes())
 	same(t, "what is in a list", string(must(inside.Copy())), "\x05")
 	shelves.Free()
-
-	// A reader keeps its journal borrowed, and what it is of alive.
-	reader := must(journal.Reader())
-	fails(t, journal.Push(9), boundary.ErrBorrowed)
-	journal.Free()
-	same(t, "a byte", must(reader.Next()), boundary.Option[uint8]{Some: true, Value: 'x'})
-	reader.Free()
 }
 
 // A goroutine frees everything while another reads the bytes. That neither waits nor takes them away.
@@ -412,7 +398,6 @@ func TestGarbage(t *testing.T) {
 	}()
 	made := heap.Used() - before
 	check(made > 100*64, "nothing is freed too early")
-	// Rust keeps a little of each handle for the next one.
 	is_free := func() bool { return heap.Used()-before < made/4 }
 	collect(t, is_free)
 
@@ -467,7 +452,7 @@ func deep(n int) (sum byte) {
 	return sum + all[n%1024]
 }
 
-// Nothing at all and what is empty differ, and no address that Rust has for either stops Go.
+// Nothing at all and what is empty differ, and no address that Rattle has for either stops Go.
 func TestEmpty(t *testing.T) {
 	journal := boundary.NewJournal()
 	defer journal.Free()
@@ -496,7 +481,7 @@ func TestValues(t *testing.T) {
 	check(boundary.String_View("caf\xc3\xa9").Some && !boundary.String_View("caf\xc3").Some, "text is UTF-8")
 	// Those that hide their fields, and have six bytes of padding.
 	one, again, other := boundary.NewAcked(5, 9).Value, boundary.NewAcked(5, 9).Value, boundary.NewAcked(5, 8).Value
-	check(one.Equal(again) && one.Hash() == again.Hash() && !one.Equal(other), "values compare as in Rust")
+	check(one.Equal(again) && one.Hash() == again.Hash() && !one.Equal(other), "values compare as in Rattle")
 	// Those that show them compare in Go.
 	check(boundary.Stamp{IsPaid: true, Day: 4} == boundary.Stamp{IsPaid: true, Day: 4}, "stamps compare")
 	for _, it := range []any{one, boundary.Sample{}, boundary.Signal{}, boundary.BytesRef{}} {
@@ -514,7 +499,7 @@ func TestValues(t *testing.T) {
 	same(t, "the number that Rattle gives it", int(boundary.Refused_Unknown), 7)
 }
 
-// Writes a message, reads it back, and has Rust compare the two. The bytes stay Rust's.
+// Writes a message, reads it back, and has the library compare the two. The bytes stay the library's.
 func TestMessages(t *testing.T) {
 	text := func(it string) *moqwire.String { return must(moqwire.String_View(it).Value.Clone()) }
 	payload := must(moqwire.Bytes_View([]byte("payload")).Clone())

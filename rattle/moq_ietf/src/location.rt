@@ -5,7 +5,7 @@ ghost { use Rattle.moq_coding.specs as coding };
 use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
 
 /// The group and object that a location names.
-#[derive(Default, Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub struct Location {
     pub group: u64,
     pub object: u64,

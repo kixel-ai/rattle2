@@ -4,13 +4,11 @@ use super::*;
 use crate::ir::{Api, Int, Param};
 use std::process::Command;
 
-/// The C++ header of the library written by hand once `change` has changed its API, and once a compiler took it.
+/// The C++ header of `rattle/lent` once `change` has changed its API, and once a compiler took it.
 fn text(test: &str, change: impl FnOnce(&mut Api)) -> String {
-    let mut api: Api =
-        serde_json::from_str(include_str!("../../replay/lent.json")).expect("an API");
-    change(&mut api);
-    let name = "lent".into();
-    let library = Library { name, api };
+    let folder = std::path::Path::new("../rattle/lent");
+    let mut library = crate::read(folder, crate::Caller::C).expect("a library");
+    change(&mut library.api);
     let folder = std::env::temp_dir().join(format!("snek-ffi-{}-{test}", std::process::id()));
     let all = crate::files(&library).expect("C").into_iter();
     for (path, text) in all.chain(files(&library).expect("C++")) {

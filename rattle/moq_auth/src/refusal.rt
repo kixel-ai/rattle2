@@ -8,7 +8,7 @@ use crate::path;
 use crate::tier;
 
 /// Why the server refused.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Reason {
     /// The credential is good, but does not grant this.
     Forbidden,

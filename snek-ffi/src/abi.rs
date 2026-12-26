@@ -1,5 +1,5 @@
 //! The C ABI that an [`Api`] becomes: every C name, and every function's C signature, decided once so that the header and
-//! the glue agree.
+//! the Rattle under it agree.
 //!
 //! Names follow one rule: the library's name, then the item's path from its crate's root, each segment as Rattle spells it,
 //! joined by `_`. A method's path goes through its type's. Two items that would share a name are refused.

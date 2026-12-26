@@ -1,0 +1,133 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use boundary_raw::calls::*;
+use boundary_raw::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn boundary_Journal_free(c_self: Option<boundary_Journal>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let boundary_Journal { handle } = c_self;
+    let _ = call::free(handle);
+}
+
+pub unsafe fn boundary_Journal_append(c_self: Option<&boundary_Journal>, c_other: Option<&boundary_Journal>, c_status: Option<&mut i32>)
+    requires { ⊤ }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = match c_other { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            own.undo();
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let a0 = a0.into_value();
+    let given = boundary::owned::Journal::append(own.get_mut(), a0);
+    call::put_back(own);
+    given
+}
+
+pub unsafe fn boundary_Journal_bytes(c_self: &mut boundary_Journal_ref, c_status: Option<&mut i32>) -> boundary_Bytes_ref
+    requires { ⊤ }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Bytes_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    let (own, lent) = own.lend(move |it| boundary::owned::Journal::bytes(it));
+    own.end();
+    boundary_Bytes_ref { lent: lent }
+}
+
+pub unsafe fn boundary_Journal_bytes_mut(c_self: Option<&boundary_Journal>, c_status: Option<&mut i32>) -> boundary_Bytes_mut
+    requires { ⊤ }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return boundary_Bytes_mut { lent: Loan::none() };
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let lent = call::lend_mut(own, move |it| boundary::owned::Journal::bytes_mut(it));
+    boundary_Bytes_mut { lent: lent }
+}
+
+pub unsafe fn boundary_Journal_finish(c_self: Option<&boundary_Journal>, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    } };
+    let own = own.into_value();
+    let given = boundary::owned::Journal::finish(own);
+    given
+}
+
+pub unsafe fn boundary_Journal_new() -> Option<boundary_Journal>
+    requires { ⊤ }
+{
+    let given = boundary::owned::Journal::new();
+    Some(boundary_Journal { handle: call::handle(given) })
+}
+
+pub unsafe fn boundary_Journal_push(c_self: Option<&boundary_Journal>, c_byte: u8, c_status: Option<&mut i32>)
+    requires { ⊤ }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = boundary::owned::Journal::push(own.get_mut(), c_byte);
+    call::put_back(own);
+    given
+}
+
+pub unsafe fn boundary_Journal_take(c_self: Option<&boundary_Journal>, c_status: Option<&mut i32>) -> Option<boundary_Journal>
+    requires { ⊤ }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let given = boundary::owned::Journal::take(own.get_mut());
+    call::put_back(own);
+    match given { None => None, Some(it) => Some(boundary_Journal { handle: call::handle(it) }) }
+}
+

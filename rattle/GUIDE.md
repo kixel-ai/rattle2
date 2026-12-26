@@ -209,10 +209,18 @@ What each gave through `mir2rs`, in instructions on SSE2, beside the plainest Ra
 | `get_disjoint_mut` | **For its proof, not for speed:** 27% more than `split_at_mut` for two items |
 | `NonZero<T>` | For the size of an `Option`. A proven divisor has no check to save |
 | `are_bytes` | For a proof that needs `< 256`. It runs nothing |
-| `select_unpredictable` | **No:** the same instructions as an `if` in the loop that we tried. `mir2rs` makes Rust's own of it, and Rattle's compiler an ordinary `if` for now |
+| `select_unpredictable` | **No:** the same instructions as an `if` in the loop that we tried. `mir2rs` makes Rust's own of it, and Rattle's compiler an ordinary `if` for now. **Never for a secret:** [it is a hint](#secrets-stay-foreign) |
 | `asm fn` | **No, unless `Simd` can't say it.** The same loop was no faster by hand, needs a proof of its own, doesn't translate, and can't be in a program whose MIR we write. That rules out BMI2 and AVX-512 for our crates too, so we didn't time those |
 
 MIR also has `carryless_mul`, `bit_deposit`, `sha256_*`, `gather` and `masked_load`, which `core` doesn't expose. Nothing here waits for them: AES-GCM and SHA-256 are foreign, and no loop of ours reads from scattered places.
+
+### Secrets stay foreign
+
+MIR can't say that code takes the same time for all inputs, or that a write has to happen. No contract sees either, so a proof holds without them.
+
+- **`select_unpredictable` isn't constant-time.** It becomes LLVM's `select` with `!unpredictable`, a hint about branch prediction, and LLVM may make a branch of it. Compare tags and tokens in Rust that is made for that, as [`is_same`](../stand-ins/src/provider.rs) is, and look at its machine code.
+- **`[T]::fill` doesn't wipe.** `Bulk::Fill` becomes a `memset` that isn't volatile, so LLVM drops it if nobody reads the bytes again. Wipe in Rust, with `write_volatile` and a `compiler_fence`, as [`PacketKey::seal`](../native/src/tls.rs) does.
+- **`Vec::truncate` and `clear` leave the bytes in the spare capacity.** Check what can fail before you copy a secret, as [`seal`](native_crypto/src/packet.rt) does.
 
 ### Memory
 
@@ -266,7 +274,7 @@ pub fn run(files: Files, mail: &Mail) -> &'static str
 
 ### Foreign calls
 
-**For a library that C calls,** declare each function in an `unsafe extern "Rattle"` block, give it a model in the program, and name C's in `[c]`: [the proof then needs no axiom](../README.md#a-library-that-c-calls). Types that such a function takes go beside its declaration, in a crate below the one that calls it, or nothing links. A program that Rattle's own compiler makes gets its C as follows.
+**For a library that C calls,** declare each function in an `unsafe extern "Rattle"` block, give it a model in the program, and name C's in `[c]`: [the proof then needs no axiom](../README.md#a-library-that-c-calls). Types that such a function takes go beside its declaration, in a crate below the one that calls it, or nothing links. **Don't write what `snek ffi` can:** `rattle/snek.sh ffi CRATE --lang c` writes `CRATE_c`, all of a crate's C functions over [`ffi_runtime`](ffi_runtime), and `CRATE_raw` for its callbacks. If Git has a `CRATE_c`, run that again after each change of what `CRATE` exports or of its docs, then `just mir --upload CRATE_c`. A test compares them. A program that Rattle's own compiler makes gets its C as follows.
 
 What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. The `[foreign]` of [`native_ffi`'s `snek.toml`](native_ffi/snek.toml) names the code and the list of axioms, `just prove` does the rest, and the [README](../README.md#foreign-calls) has what calls cost. For a new program, start with an empty list: the error has what belongs there.
 

@@ -11,6 +11,9 @@ from Rattle.ffi_runtime.crate.given use
     object-Content-is_parametric-goal, object-Inner-is_parametric-goal, object-relink-given
 from Rattle.ffi_runtime.specs.Objects use At, Inner, IsContent, Spots, code_by, code_of, place_of, places_if
 from Rattle.ffi_runtime.contracts use object-Inner-read, object-Place-read
+from Rattle.ffi_runtime.crate.given use cross-Packed-is_parametric-goal, cross-Single-is_parametric-goal
+from Rattle.history.contracts use Ledger-read-Hidden, Seen-read-Hidden
+from Rattle.std.contracts use sync-keyed_mutex-KeyedMutex-read-Hidden
 from RattleLanguage.Value use Pointer
 from RattleDescriptions.Reader use Reader
 from RattleGenerated.Logic.Types.Forms use read_code
@@ -18,6 +21,7 @@ from RattleOwnership.Ends use Ends
 from RattleLanguage.Types use Declarations
 from RattleOwnership.Model use Model, left_of, number, pair, right_of
 from Prim.Native.Nat use suc, zero, ℕ
+from native.List use length-map
 from std.List use []
 from std.Bool use false
 from std.Option use Option, none, some
@@ -141,3 +145,14 @@ object-Content-is_parametric D _ ends read m =
     let instance declarations = D in
     (λ it. record { lower = record { says = same_content (same_places {𝓁} D {ends = ends} (read_code {𝓁}) read (left_of (right_of m))) refl it.lower.says } },
       λ it. record { lower = record { says = same_content (same_places {𝓁} D {ends = ends} read (read_code {𝓁}) (left_of (right_of m))) refl it.lower.says } })
+
+
+pub cross-Packed-is_parametric {𝓁} :
+  ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄
+  → ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → cross-Packed-is_parametric-goal {𝓁}
+cross-Packed-is_parametric = grind
+
+pub cross-Single-is_parametric {𝓁} :
+  ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄
+  → ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → cross-Single-is_parametric-goal {𝓁}
+cross-Single-is_parametric = grind length-map

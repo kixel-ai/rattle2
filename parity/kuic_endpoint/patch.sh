@@ -75,6 +75,7 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	done
 	# No ID of ours is one that a client's first packets go to, which find our IDs first. With IDs of a byte, that happens after a Retry.
 	replace endpoint.rs $'\t\tif self.path_cids.contains_key(&cid) {' $'\t\tif self.path_cids.contains_key(&cid) || self.connection_ids_initial.contains_key(&cid) {'
+	replace endpoint.rs $'\t\tif self.connection_ids.contains_key(&cid) {' $'\t\tif self.connection_ids.contains_key(&cid) || self.connection_ids_initial.contains_key(&cid) {'
 	# Only for its own tests.
 	replace cid_generator.rs $'\tfn from_sip_key(' $'\tpub(crate) fn from_sip_key('
 

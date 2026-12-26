@@ -6,6 +6,7 @@ pub mod Caching
 pub mod Charging
 pub mod Joining
 pub mod Kept
+pub mod Linking
 pub mod Routing
 
 from Rattle.std.specs.Lemmas.Lookups use with_maps

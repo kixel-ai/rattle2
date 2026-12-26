@@ -11,7 +11,7 @@ exports = ["local::next"]
 exports = ["small::exclusive", "small::steps", "small::through"]
 
 ["mir2llvm/tests/wide.mir"]
-exports = ["wide::floats", "wide::signed", "wide::unsigned"]
+exports = ["wide::floats", "wide::rounds", "wide::signed", "wide::unsigned"]
 
 ["rattle/boundary"]
 untranslated = [

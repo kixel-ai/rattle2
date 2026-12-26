@@ -2,9 +2,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.kuic_tables.crate.given use routes-unlist-given, routes-impl-Routes-count-given, routes-impl-Routes-name-given, routes-impl-Routes-end-given
-from Rattle.kuic_tables.specs.Routes use at, first_in, lists, without
-from RattleGenerated.Prelude use List, None, cond, false, length, take, ℕ, ◌-◌, ◌≡◌, ◌≤◌
+from Rattle.kuic_tables.crate.given use routes-unlist-given, routes-impl-Routes-count-given, routes-impl-Routes-name-given, routes-impl-Routes-end-given,
+    routes-impl-Routes-role_before-given, routes-impl-Routes-clear-given, members-side_in-given, members-unlink-given,
+    members-impl-Members-T-close-given, members-impl-Members-T-end-given
+from Rattle.kuic_tables.specs.Members use SameKeys, linked, side_in, unlinked
+from Rattle.kuic_tables.specs.Routes use at, first_in, held_by, lists, owner_of, role_before, without
+from Rattle.std.contracts use collections-hash_map-map-HashMap-kept_invariants-Hidden, collections-hash_map-map-HashMap-read-Hidden
+from RattleGenerated.Prelude use List, None, cond, false, length, take, ℕ, ⊤, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
 
 abbrev pub routes-unlist {𝓁} : routes-unlist-given {𝓁, _}
 routes-unlist = record {
@@ -28,3 +32,39 @@ routes-impl-Routes-end = record {
 
 abbrev pub routes-impl-Routes-count {𝓁} : routes-impl-Routes-count-given {𝓁, _}
 routes-impl-Routes-count = record { loop-i = λ now. now.count ≤ now.i }
+
+abbrev pub routes-impl-Routes-role_before {𝓁} : routes-impl-Routes-role_before-given {𝓁, _}
+routes-impl-Routes-role_before = record {
+  loop-it = λ now. role_before now.end now.held.now ≡ role_before now.end now.it-iterator;
+}
+
+abbrev pub routes-impl-Routes-clear {𝓁} : routes-impl-Routes-clear-given {𝓁, _}
+routes-impl-Routes-clear = record {
+  roles = λ now. SameKeys now.args.self.old.owners now.self.old.owners;
+  roles-measure = λ now. length (held_by now.self.owners now.id);
+}
+
+abbrev pub members-side_in {𝓁} : members-side_in-given {𝓁, _}
+members-side_in = record {
+  loop-it = λ now. side_in now.path now.paths.now ≡ side_in now.path now.it-iterator;
+}
+
+abbrev pub members-unlink {𝓁} : members-unlink-given {𝓁, _}
+members-unlink = record {
+  loop-it = λ now. now.left ++ unlinked now.owner now.it-iterator ≡ unlinked now.owner now.args.paths.old;
+}
+
+mod _ {𝓁} ⦃the-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}⦄
+    ⦃the-kept : collections-hash_map-map-HashMap-kept_invariants-Hidden {𝓁}⦄ where
+  -- A `Members` keeps its own invariant from turn to turn, so there is no more to say.
+  abbrev pub members-impl-Members-T-end : (generics : _) → members-impl-Members-T-end-given {𝓁, _} generics
+  members-impl-Members-T-end generics = record {
+    sides = λ _. ⊤;
+    sides-measure = λ now. length (linked (owner_of now.self.connections now.id));
+  }
+
+  abbrev pub members-impl-Members-T-close : (generics : _) → members-impl-Members-T-close-given {𝓁, _} generics
+  members-impl-Members-T-close generics = record {
+    sides = λ _. ⊤;
+    sides-measure = λ now. length (linked (owner_of now.self.connections now.id));
+  }

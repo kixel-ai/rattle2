@@ -358,7 +358,7 @@ fn an_oracle_that_makes_no_sense_is_refused() {
         &(HARNESS.to_owned() + "checkout = \"moq.wire\"\nported = [\"moq.wire\"]"),
     ] {
         let error = refused(text);
-        assert!(error.starts_with("the [oracle] of rattle/a"), "{error}");
+        assert!(error.starts_with("the [oracle] of `a`"), "{error}");
     }
     assert!(refused(&(HARNESS.to_owned() + "checkout = \"moq.no\"")).contains("moq.no"));
     assert!(refused(&port("../a.rs", "")).contains("../a.rs"));
@@ -456,7 +456,7 @@ fn a_crate_of_another_repository_is_none_of_ours() {
     };
     let resolve = |all: Vec<_>| {
         let manifest = Manifest::new(root(), ours()).unwrap();
-        manifest.resolve(all.into_iter().collect())
+        manifest.resolve(all.into_iter().collect(), Vec::new())
     };
     let whole = resolve([outside("rbsp", &["bits"]), outside("bits", &[])].into()).unwrap();
     assert_eq!(

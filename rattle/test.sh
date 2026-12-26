@@ -2,13 +2,17 @@
 # Tests `snek` with the pinned Rattle, on small crates in a checkout and a cache of their own: what holds is proven, once for
 # all checkouts, and what doesn't leaves nothing proven. It needs the toolchain.
 set -euo pipefail
+# `just ci --no-cache` sets it.
+unset RATTLE2_NO_CACHE
 
 cd "$(dirname "$0")/.."
 here=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cargo build -q -p snek
-snek=$(realpath "${CARGO_TARGET_DIR:-target}")/debug/snek
+# A build beside this one can replace that file, and `snek` takes no pass of another one.
+snek=$work/snek
+cp "${CARGO_TARGET_DIR:-target}/debug/snek" "$snek"
 
 fail() {
 	echo "FAIL: $*" >&2
@@ -22,8 +26,9 @@ fail() {
 mkdir -p "$work/cache" "$work/one/rattle"
 ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/rattle2" "$work/cache/rattle2"
 export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/one
-cp flake.nix flake.lock rust-toolchain.toml snek.toml "$work/one"
-cp -r rattle/{sandbox.sh,print.sh,interpret.sh,steps.py,cases.py,mirtext,interpret,lines} "$work/one/rattle"
+cp snek.toml "$work/one"
+# Only the scripts of this test need it.
+cp rattle/sandbox.sh "$work/one/rattle"
 printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$snek" >"$work/one/rattle/snek.sh"
 # Its releases are folders.
 mkdir "$work/github"
@@ -69,7 +74,6 @@ RATTLE
 double=rattle/test_double/src/lib.rt program=rattle/test_program/src/main.rt
 mir=.tmp/proofs/test_program.mir
 
-# Nix takes a flake only from files that Git knows.
 git init -q .
 git add .
 
@@ -88,7 +92,7 @@ runs() {
 	[ "$status" = 6 ] || fail "$1 exits with $status"
 }
 
-# The sandbox asks Nix for its root once, also when many start together, and again when the flake changes or the root is gone.
+# The sandbox asks Nix for its root once, also when many start together, and again when the root is gone.
 pins=$(rattle/snek.sh pins)
 eval "$pins"
 new=$work/new/rattle2/$RATTLE_COMMIT
@@ -115,9 +119,6 @@ sandboxes "without a root" 1
 sandboxes "with a root" 1
 ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/rattle2/roots/rattle-root-*[0-9a-f]
 sandboxes "whose root is gone" 2
-echo '# A comment.' >>flake.nix
-sandboxes "of another flake" 3
-git checkout -q flake.nix
 
 # Those of `snek` and of our scripts that start together on a host without the loader's cache share one, which none replaces.
 mkdir "$work/new/snek"
@@ -151,11 +152,7 @@ prove --executable || fail "the same again"
 says '0 steps ran'
 inodes | diff "$work/inodes" - >"$work/log" || fail "the same again wrote files"
 
-# What only starts a sandbox is in no key, and what a step sees there is.
-echo '# An edit.' >>rattle/sandbox.sh
-prove || fail "with another sandbox.sh"
-says '0 steps ran'
-git checkout -q rattle/sandbox.sh
+# What a step sees of this host is in its key.
 rm -r "$work/new/snek"
 ln -s "$work/cache/snek" "$work/new/snek"
 cold_status() { XDG_CACHE_HOME=$work/new "$snek" status rattle/test_program --target mir >"$work/log" 2>&1 || true; }
@@ -180,7 +177,7 @@ says 'wrote rattle/test_shipped/mir/rpkg.sha256'
 silent 'DIFFERS'
 if "$snek" upload --check >"$work/log" 2>&1; then fail "a release has what nobody uploaded"; fi
 # shellcheck disable=SC2016 # They quote a command.
-says '`just upload shipped` uploads it'
+says '`snek upload shipped` uploads it'
 "$snek" upload >"$work/log" 2>&1 || fail "an upload"
 says 'uploaded the MIR of shipped'
 "$snek" upload --check >"$work/log" 2>&1 || fail "a release lacks what was uploaded"
@@ -234,7 +231,7 @@ sha256sum </dev/null | sed 's/-$/rpkg.json/' >"$beside/rpkg.sha256"
 if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed a wrong hash"; fi
 says 'DIFFERS rattle/test_shipped/mir/rpkg.sha256'
 # shellcheck disable=SC2016 # They quote a command.
-says '`just mir shipped` writes'
+says '`snek prove --write shipped` writes'
 if elsewhere fetch; then fail "a fetch found a wrong hash"; fi
 rm -r "$beside" && cp -r "$work/beside" "$beside"
 # Lines that nobody found, and those of another proof.
@@ -304,6 +301,55 @@ cp "$work/lines" "$lines"
 sed -i 1d "$double"
 "$snek" prove --check >"$work/log" 2>&1 || fail "--check of the old sources again"
 
+# The same files again take that pass and say what it said, until something asks for more, another file is there, or the MIR is gone.
+checked='nothing changed since this host checked all of this'
+again() { "$snek" prove --check "$@" >"$work/log" 2>&1 || fail "--check $* again"; }
+again
+says "$checked"
+says 'rattle/test_shipped: proven'
+again --recheck
+silent "$checked"
+RATTLE2_NO_CACHE=1 again
+silent "$checked"
+again --json
+silent "$checked"
+again --no-cache
+silent "$checked"
+says ', 0 reused'
+again
+says "$checked"
+rm "$package"
+again
+silent "$checked"
+cmp "$package" "$work/package" || fail "--check left no package"
+again
+says "$checked"
+echo 'fn wrong() -> u8 ensures { result ≡ 1 } { 0 }' >rattle/test_double/src/wrong.rt
+echo 'mod wrong;' >>"$double"
+if "$snek" prove --check >"$work/log" 2>&1; then fail "--check took the pass of other files"; fi
+silent "$checked"
+rm rattle/test_double/src/wrong.rt
+sed -i '$d' "$double"
+again
+says "$checked"
+# Of a program that shows nothing, the package is only compared by its hash.
+sed -i '/^shown/d' rattle/test_shipped/snek.toml
+"$snek" prove --write >"$work/log" 2>&1 || fail "--write of what shows nothing"
+again
+silent "$checked"
+for file in rpkg.sha256 sources.sha256; do
+	cp "$beside/$file" "$work/$file"
+	sed -i '1s/^[0-9a-f]*/'"$(printf '0%.0s' {1..64})"'/' "$beside/$file"
+	if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed another $file"; fi
+	says "DIFFERS rattle/test_shipped/mir/$file"
+	cp "$work/$file" "$beside/$file"
+done
+cp "$work/snek.toml" rattle/test_shipped/snek.toml
+rm -r "$beside" && cp -r "$work/beside" "$beside"
+cp "$work/lines" "$lines"
+again
+says "$checked"
+
 # What a step makes decides what runs above it, and not what was edited.
 sed -i '1i // A comment.' "$double"
 prove || fail "a comment"
@@ -352,7 +398,7 @@ echo 'deps = ["test_double"]' >rattle/test_double/wrapper/snek.toml
 cp rattle/test_program/proofs/Lib.antt rattle/test_double/wrapper/proofs
 printf 'fn main() -> u8 {\n    0\n}\n' >rattle/test_double/wrapper/src/main.rt
 if "$snek" check rattle/test_double/wrapper --only double >"$work/log" 2>&1; then fail "a wrapper has what it wraps"; fi
-says 'just check rattle/test_double --only double'
+says 'snek check rattle/test_double --only double'
 rm -r rattle/test_double/wrapper
 
 # AnTT takes each import that `lookup` can print: every module has one of these letters in its path.

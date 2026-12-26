@@ -5,9 +5,7 @@ use tempfile::TempDir;
 /// Runs this script in a checkout with one source, beside one file that Rattle wrote.
 fn linked(script: &str) -> Result<String> {
     let folder = TempDir::new()?;
-    let repo = Repo {
-        root: folder.path().join("checkout"),
-    };
+    let repo = Repo::at(folder.path().join("checkout"))?;
     fs::create_dir(&repo.root)?;
     fs::write(repo.root.join("code.c"), "code ")?;
     fs::write(repo.root.join("image.sh"), script)?;

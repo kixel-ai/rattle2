@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use klaw::{Disabled, Explore, Machine};
+use klaw::{Disabled, Machine};
 use kuic_connection::{Address, Open, PathState, defaults};
 
 use crate::net::{Datagram, End, LATENCY, MILLI, SERVER_AT, START, Setup};
@@ -56,8 +56,8 @@ const DEATH: Scene = Scene {
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct World {
-    scene: Scene,
+struct World<'a> {
+    scene: &'a Scene,
     fates: Vec<Fate>,
     end: Outcome,
 }
@@ -82,7 +82,7 @@ const NOT_CLOSED: &str = "a connection isn't over";
 /// More than ten probe timeouts, one after the other.
 const PATIENCE: u64 = 60_000 * MILLI;
 
-fn run(scene: Scene, fates: &[Fate]) -> Outcome {
+fn run(scene: &Scene, fates: &[Fate]) -> Outcome {
     let mut setup = Setup::new();
     setup.config = defaults();
     setup.config.max_paths = scene.dies.then_some(2);
@@ -203,8 +203,8 @@ fn run(scene: Scene, fates: &[Fate]) -> Outcome {
     }
 }
 
-impl World {
-    fn new(scene: Scene) -> World {
+impl<'a> World<'a> {
+    fn new(scene: &'a Scene) -> Self {
         World {
             scene,
             fates: Vec::new(),
@@ -228,11 +228,10 @@ impl World {
     }
 }
 
-impl Machine for World {
+impl Machine for World<'_> {
     type Event = Fate;
-    type Output = ();
 
-    fn step(&mut self, fate: Fate, _: &mut Vec<()>) -> Result<(), Disabled> {
+    fn step(&self, fate: Fate, cx: &mut klaw::Step<'_, Self>) -> Result<(), Disabled> {
         let may = match fate {
             Fate::Arrives => true,
             Fate::Dies => self.may_die(),
@@ -241,10 +240,11 @@ impl Machine for World {
         if self.is_over() || !may {
             return Err(Disabled);
         }
-        self.fates.push(fate);
+        let next = cx.mutate();
+        next.fates.push(fate);
         // That one more arrives is what the last run had already.
         if fate != Fate::Arrives {
-            self.end = run(self.scene, &self.fates);
+            next.end = run(self.scene, &next.fates);
         }
         Ok(())
     }
@@ -252,9 +252,7 @@ impl Machine for World {
     fn invariant(&self) -> Result<(), &'static str> {
         self.end.broken.map_or(Ok(()), Err)
     }
-}
 
-impl Explore for World {
     fn events(&self, out: &mut Vec<Fate>) {
         out.extend([
             Fate::Arrives,
@@ -273,15 +271,16 @@ impl Explore for World {
 
 #[test]
 fn all_arrives_whatever_is_lost() {
-    let undisturbed = run(SCENE, &[]).took;
-    let covered = klaw::checker(World::new(SCENE))
-        .cover("the network decides on all that it may", |it, _| {
+    let undisturbed = run(&SCENE, &[]).took;
+    let covered = klaw::checker(World::new(&SCENE))
+        .fingerprint()
+        .parallel()
+        .cover("the network decides on all that it may", |it| {
             it.fates.len() == SCENE.decides
         })
-        .cover("it took much longer", move |it, _| {
+        .cover("it took much longer", move |it| {
             it.end.took > undisturbed + 500 * MILLI
         })
-        .parallel()
         .check()
         .unwrap_or_else(|error| panic!("{error}"));
     println!("{:?}", covered.stats);
@@ -290,15 +289,16 @@ fn all_arrives_whatever_is_lost() {
 /// Either path may die, with all that is under way later on it, as long as the other one stays.
 #[test]
 fn all_arrives_whichever_path_dies() {
-    let covered = klaw::checker(World::new(DEATH))
-        .cover("the path with the data dies", |it, _| {
+    let covered = klaw::checker(World::new(&DEATH))
+        .fingerprint()
+        .parallel()
+        .cover("the path with the data dies", |it| {
             it.end.had_data == Some(true)
         })
-        .cover("the other one does", |it, _| it.end.had_data == Some(false))
-        .cover("one dies, and the network harms more", |it, _| {
+        .cover("the other one does", |it| it.end.had_data == Some(false))
+        .cover("one dies, and the network harms more", |it| {
             it.end.had_data.is_some() && it.harms() == DEATH.harms
         })
-        .parallel()
         .check()
         .unwrap_or_else(|error| panic!("{error}"));
     println!("{:?}", covered.stats);
@@ -312,7 +312,7 @@ fn a_dead_path_is_found_by_probes() {
         harms: 0,
         ..DEATH
     };
-    match klaw::checker(World::new(scene)).check() {
+    match klaw::checker(World::new(&scene)).check() {
         Err(klaw::Error::Violation(it)) => assert_eq!(it.rule, NOT_ALL, "{it}"),
         other => panic!("{other:?}"),
     }
@@ -325,7 +325,7 @@ fn probes_that_are_lost_are_found() {
         forgets_probes: true,
         ..SCENE
     };
-    match klaw::checker(World::new(scene)).check() {
+    match klaw::checker(World::new(&scene)).check() {
         Err(klaw::Error::Violation(it)) => assert_eq!(it.rule, NO_HANDSHAKE, "{it}"),
         other => panic!("{other:?}"),
     }
@@ -338,5 +338,5 @@ fn a_server_hello_is_sent_until_it_arrives() {
     for at in [3, 7, 15] {
         fates[at] = Fate::Lost;
     }
-    assert_eq!(run(SCENE, &fates).broken, None);
+    assert_eq!(run(&SCENE, &fates).broken, None);
 }

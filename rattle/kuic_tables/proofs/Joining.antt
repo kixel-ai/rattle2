@@ -26,7 +26,7 @@ nothing none _ = refl
 nothing (some _) e = absurd (grind only e)
 
 -- An owner's value changed, and no more.
-lent_same : {V : Type 0} {hash : ℕ → ℕ → Type 0} (id : ℕ) (got : MutValue V) (old new : List (ℕ × V)) (result : Option (MutValue V))
+pub lent_same : {V : Type 0} {hash : ℕ → ℕ → Type 0} (id : ℕ) (got : MutValue V) (old new : List (ℕ × V)) (result : Option (MutValue V))
     → Lends same_id hash (λ key. same_id id key) old new result → result ≡ some got → SameKeys old new
 lent_same id got old new result step is =
     let lends = lent _ got step is in
@@ -52,10 +52,15 @@ routes-impl-Routes-lead-returns-clause-counts known =
 mod _ {𝓁} ⦃the-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}⦄
     ⦃the-kept : collections-hash_map-map-HashMap-kept_invariants-Hidden {𝓁}⦄ where
   pub members-impl-Members-T-new-invariant_of-result : needs.members-impl-Members-T-new-invariant_of-result-goal {𝓁}
-  members-impl-Members-T-new-invariant_of-result _ known = record { valid = record {
-    each = λ id. grind only (nothing (owner_of known.new-2.result.attempts id) (known.new-2.ensures.value.1 id), known.new.ensures.owners id, known.new-3.ensures.value);
-    all = grind only (known.new.ensures.nobody, known.new-2.ensures.nobody, known.new-3.ensures.value);
-  } }
+  members-impl-Members-T-new-invariant_of-result _ known =
+      let nobody = known.new-3.ensures.value in
+      let nothing_there = known.new-4.ensures.value in
+      record { valid = record {
+        each = λ id. grind only (nothing (owner_of known.new-2.result.attempts id) (known.new-2.ensures.value.1 id), known.new.ensures.owners id, nobody, nothing_there);
+        all = grind only (known.new.ensures.nobody, known.new-2.ensures.nobody, nobody, nothing_there);
+        belongs = λ owner it there. absurd (grind only (nothing_there, there));
+        few = λ id. grind only (nobody);
+      } }
 
   pub members-impl-Members-T-retire-returns-clause-gone : needs.members-impl-Members-T-retire-returns-clause-gone-goal {𝓁}
   members-impl-Members-T-retire-returns-clause-gone _ known yes_ name is =

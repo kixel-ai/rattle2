@@ -76,7 +76,7 @@ pub enum Refused {
     /// No byte can say which shard it is, or the generations don't split them evenly.
     Shard,
     MaxUdpPayload,
-    /// No path at all, or several with IDs of no bytes, which can't tell them apart.
+    /// `max_paths` is 0, or it is there at all with IDs of no bytes, which can't tell paths apart. Such an endpoint takes None.
     MaxPaths,
 }
 

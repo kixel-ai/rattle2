@@ -84,6 +84,10 @@ fn a_connection_moves_between_its_paths() {
     // Nothing goes by the first socket any more.
     net.dead = vec![CLIENT];
     talk(&mut net);
+    if cfg!(miri) {
+        // What follows takes Miri many minutes.
+        return;
+    }
     net.dead.clear();
     abandon(&mut net, id, 0);
     talk(&mut net);

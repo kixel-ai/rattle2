@@ -314,12 +314,14 @@ impl<T: Drop> Members<T> {
     /// Makes all names lead nowhere that an owner has in the roles before this one.
     pub fn clear(&mut self, owner: u64, end: u64)
         ensures gone { (role : ℕ) → role < end → specs.first_in role (specs.held_by self.new.routes.owners owner) ≡ None }
+        ensures connections { self.new.connections ≡ self.old.connections }
     {
         self.routes.clear(owner, end);
     }
 
     /// Makes the name lead nowhere that an owner has in this role. False if it has none.
     pub fn retire(&mut self, id: u64, role: u64) -> bool
+        ensures { result ≡ specs.is_some (specs.first_in role (specs.held_by self.old.routes.owners id)) }
         ensures gone {
             result ≡ true → (name : _) → specs.first_in role (specs.held_by self.old.routes.owners id) ≡ Some name
             → specs.at self.new.routes.names name ≡ None

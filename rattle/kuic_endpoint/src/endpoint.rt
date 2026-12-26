@@ -555,7 +555,7 @@ impl Endpoint {
 
     /// Ends an attempt without a word. False, if there is no such attempt.
     pub fn ignore(&mut self, id: u64) -> bool {
-        let held = self.members.count(id, names::FIRST) as u64;
+        let held = self.members.count(id, names::RESET) as u64;
         if !self.members.ignore(id) {
             return false;
         }
@@ -683,7 +683,7 @@ impl Endpoint {
             let Some(it) = self.new_id(id, path, number) else { break };
             out.push(Id { number, id: it.as_slice().to_vec(), reset_token: reset_token(&self.keeper.secret, &it).0 });
             // Below 2^62, where the other names are.
-            if number >= names::FIRST - 1 {
+            if number >= names::RESET - 1 {
                 break;
             }
             number += 1;
@@ -701,7 +701,7 @@ impl Endpoint {
             result ≡ true → (name : List ℕ) → specs.name_of self.old.members id path number ≡ Some name → specs.to self.new.members.routes name ≡ None
         }
     {
-        if number >= names::FIRST {
+        if number >= names::RESET {
             return false;
         }
         let Some(owner) = self.members.owner(id, path) else { return false };
@@ -722,32 +722,41 @@ impl Endpoint {
     }
 
     /// The path was abandoned, so its reset token leads nowhere. Its IDs still lead there.
-    pub fn forget_reset_token(&mut self, id: u64, path: u32) {
+    pub fn forget_reset_token(&mut self, id: u64, path: u32)
+        ensures gone {
+            (name : List ℕ) → specs.name_of self.old.members id path types.names-RESET ≡ Some name → specs.to self.new.members.routes name ≡ None
+        }
+    {
         if let Some(owner) = self.members.owner(id, path) {
             self.members.retire(owner, names::RESET);
         }
     }
 
-    /// The path is gone, and nothing leads to it from now on. Only path 0 keeps what led there in the handshake, until its connection ends.
+    /// The path is gone, and nothing leads to it from now on. Only path 0 keeps what led there in the handshake, until its connection ends, but no
+    /// ID and no reset token.
     pub fn end_path(&mut self, id: u64, path: u32)
         ensures gone { path ≢ 0 → specs.Leads self.new.members id path → ⊥ }
+        ensures first { path ≡ 0 → (role : ℕ) → role < types.names-FIRST → specs.name_of self.new.members id 0 role ≡ None }
     {
-        if let Some(owner) = self.members.owner(id, path) {
-            let held = self.members.count(owner, names::FIRST) as u64;
+        let owner = self.members.owner(id, path);
+        if let Some(owner) = owner {
+            let held = self.members.count(owner, names::RESET) as u64;
             self.held = self.held.saturating_sub(held);
-            if path == 0 {
-                self.members.clear(owner, names::FIRST);
-                self.members.retire(owner, names::RESET);
-            }
         }
-        self.members.close(id, path);
+        if path != 0 {
+            self.members.close(id, path);
+            return;
+        }
+        if let Some(owner) = owner {
+            self.members.clear(owner, names::FIRST);
+        }
     }
 
     /// The connection is over, and nothing leads to any of its paths from now on. False, if there is none.
     pub fn end(&mut self, id: u64) -> bool
         ensures gone { result ≡ true → (path : ℕ) → specs.Leads self.new.members id path → ⊥ }
     {
-        let held = self.members.count_all(id, names::FIRST) as u64;
+        let held = self.members.count_all(id, names::RESET) as u64;
         if !self.members.end(id) {
             return false;
         }

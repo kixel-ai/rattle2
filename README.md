@@ -1365,7 +1365,9 @@ match endpoint.handle(&datagram, &arrived, wall, &mut out) {
         // Or `retry`, `refuse` or `ignore` it. `accept` says what the TLS session has to say, too.
         if let Ok((begun, first)) = endpoint.accept(id, now, &mut out) {
             let config = Config { max_paths: begun.max_paths, ..config };
-            let made = Connection::new(begun.start, &config, session(&begun.says), random, tokens);
+            // The TLS session tells the peer of the same limits.
+            let session = session(parameters(&config, &begun.says)?);
+            let made = Connection::new(begun.start, &config, session, random, tokens);
             // It receives what the client sent so far. If it can't start or fails at once, the attempt is over.
             if let Ok(it) = endpoint.join(id, made, first, &mut out) { links.insert(id, it); }
         }
@@ -1377,7 +1379,7 @@ match endpoint.handle(&datagram, &arrived, wall, &mut out) {
 while let Some(event) = endpoint.next_event(id, &mut links[id], now) { … }
 ```
 
-**Several paths:** set `max_paths` in the endpoint's `Settings`, and give each connection that of its `Begun`. Every path has IDs and a reset token of its own, so its ID alone says which path a datagram is for. The sockets are the caller's: what `transmit` gives leaves by its `socket`, which is the one that `open_path` named.
+**Several paths:** set `max_paths` in the endpoint's `Settings`, and give each connection that of its `Begun`. Every path has IDs and a reset token of its own, so its ID alone says which path a datagram is for. The sockets are the caller's: what `transmit` gives leaves by its `socket`, which is the one that `open_path` named. That is [compared with `kuic`](#how-the-two-are-compared), and not proven.
 
 | Crate | |
 |---|---|
@@ -1389,7 +1391,7 @@ while let Some(event) = endpoint.next_event(id, &mut links[id], now) { … }
 |---|---|
 | **No panic, overflow or index out of bounds** on any datagram or call, and each call ends, for a 32-bit and a 64-bit `usize` | **Proven,** up to `mir2rs` and [the table in Rust](stand-ins/src/provider.rs) |
 | **A connection ID leads to at most one path of one connection,** and so does each other name: where a client's first packets went, the addresses of a peer without IDs, and a reset token ([`Valid`](rattle/kuic_tables/specs/Routes.antt)). `handle` gives a datagram to a connection with a path only by a name that leads to that path | **Proven** |
-| **An ID that was retired leads to nobody,** unless the endpoint gives it out again, and nothing leads to a connection that ended, by any path. Nor does anything lead to a path beside path 0 that is gone. Path 0 has no ID left then, but keeps what led there in the handshake until its connection ends. No path outlives its connection in the tables, and no number of a connection is used twice, so what comes late for an old one does nothing | **Proven** for `retire`, `end_path` and `end`, but that path 0 loses its IDs is proven only [below it](rattle/kuic_tables/src/members.rt) |
+| **An ID that was retired leads to nobody,** unless the endpoint gives it out again, and nothing leads to a connection that ended, by any path. Nor does anything lead to a path beside path 0 that is gone. Path 0 has no ID and no reset token left then, but keeps what led there in the handshake until its connection ends. No path outlives its connection in the tables, and no number of a connection is used twice, so what comes late for an old one does nothing | **Proven** for `retire`, `forget_reset_token`, `end_path` and `end` |
 | **Strangers can't fill a table:** the attempts, and what each and all of them keep, stay within the settings' limits ([`Bounded`](rattle/kuic_tables/specs/Attempts.antt)). An owner has 32 names at most, the token cache as many servers as it may, and the addresses that got a reset 256 slots. There are exactly as many owners as attempts, connections and their other paths, of which a connection has 255 at most, so only the attempts that the caller accepts and the connections that it dials can add more ([`Split`](rattle/kuic_tables/specs/Members.antt)) | **Proven** |
 | **A source has at most an eighth of a queue,** so it takes eight to fill it, and a queue has at most as many items and sources as its capacity, since each item costs something ([`Shared`](rattle/kuic_demux/specs/Queues.antt)) | **Proven** |
 | **No peer can pick keys that collide:** each table by a peer's key hashes with SipHash-2-4 and a random key. The keys of the unseeded tables are our own numbers, each below the count of those that we gave out | **Proven,** but for that the endpoint draws the seeds, which only the code says |

@@ -179,6 +179,25 @@ fn contracts_hold() {
     }
 }
 
+#[test]
+fn a_confirmed_server_rejects_later_reads() {
+    let identity = Identity::new();
+    let (mut client, mut server) = (
+        Session::client(&identity, b"client"),
+        Session::server(&identity, b"server"),
+    );
+    let mut keys = (SAME_KEYS, SAME_KEYS);
+    for _ in 0..3 {
+        assert!(pass(&mut client, &mut keys.0, &mut server));
+        assert!(pass(&mut server, &mut keys.1, &mut client));
+    }
+    assert!(server.is_done());
+    assert!(server.confirm());
+    assert!(server.live());
+    assert_eq!(server.read_hs(DATA_KEYS, &[]), 0x10a);
+    assert!(!server.live());
+}
+
 /// What can't be sealed is wiped, and never sent in the clear.
 #[test]
 fn seal_refuses_bad_lengths() {

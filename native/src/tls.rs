@@ -126,7 +126,7 @@ impl Session {
     /// 0 for more, 1 when negotiation first becomes known, otherwise a QUIC transport error.
     pub fn read_hs(&mut self, keys: u8, bytes: &[u8]) -> u64 {
         let Some(tls) = &mut self.tls else {
-            return 0x10a;
+            return self.fail(0x10a);
         };
         // rustls checks message alignment. The first bytes are in Initial
         // and later flights cannot go backwards. Read and write advance

@@ -51,10 +51,10 @@ pub fn malformed(calls: &str) -> Option<&str> {
     calls.lines().find(|it| !is_json(it))
 }
 
-/// The function that a line of `calls.txt` calls, without the types that `push<u8>` has.
+/// The function that a line of `calls.txt` calls.
 fn called(line: &str) -> Option<&str> {
     let (name, _) = line.strip_prefix("{\"call\":\"")?.split_once('"')?;
-    name.split('<').next()
+    Some(name)
 }
 
 /// `Reader::next` for `boundary::owned::impl-Reader-a::next`, and `cut` for `boundary::crossing::cut`.

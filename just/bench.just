@@ -54,7 +54,7 @@ worker-measure *args:
     rattle/snek.sh upstream parity/wire
     cd parity/worker && nix develop ../..#bench --command quest gate cargo run -q --release -- {{ args }}
 
-# Weigh and time AAC's kernels as TypeScript and as WebAssembly, in Node and Bun.
+# Weigh and time AAC kernels in WebAssembly with Node and Bun.
 [group('bench')]
 aac-web:
     nix shell --inputs-from . nixpkgs#binaryen --command quest gate parity/aac/web.py

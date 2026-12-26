@@ -172,7 +172,7 @@ fn what_only_a_safe_surface_refuses() {
             interface: &interface,
         };
         let mut schema = ExportSchema::new(vec![module], Some(&binding), &[]);
-        let id = schema.add(&mut types, "t::f", &[], None).expect("t::f");
+        let id = schema.add(&mut types, "t::f", &[]).expect("t::f");
         let error = schema.check_safe(id).expect_err(message);
         assert!(error.contains(message), "{error}");
 

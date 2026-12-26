@@ -210,7 +210,10 @@ fn find_uses<'a>(body: &'a [Statement], uses: &mut HashMap<usize, Uses<'a>>) {
                 set = Some(*local);
                 in_vector(vector, &mut read);
             }
-            Statement::ReadConstant(local, ..) => set = Some(*local),
+            Statement::ReadConstant(local, witness, ..) => {
+                set = Some(*local);
+                in_generic(witness, &mut read);
+            }
             Statement::WithWitness(_)
             | Statement::Exit(_)
             | Statement::Abort
@@ -336,7 +339,11 @@ impl Walk {
                 self.sees_all(read, &state)?;
                 self.sets(statement, *local, &mut state)?;
             }
-            Statement::ReadConstant(local, ..) => self.sets(statement, *local, &mut state)?,
+            Statement::ReadConstant(local, witness, ..) => {
+                in_generic(witness, &mut read);
+                self.sees_all(read, &state)?;
+                self.sets(statement, *local, &mut state)?;
+            }
             Statement::Storage(local, _, body) => {
                 self.sets(statement, *local, &mut state)?;
                 state = self.statements(body, state)?;

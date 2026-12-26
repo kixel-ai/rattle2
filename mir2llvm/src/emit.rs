@@ -64,7 +64,7 @@ fn lowered<'t>(mut types: Types<'t>, request: &Request<'t>) -> Result<LoweredUni
     let named = request.binding.iter().flat_map(|it| it.exports.keys());
     for path in request.exports.iter().chain(named) {
         check_callbacks(&exports, path)
-            .and_then(|()| exports.add(&mut types, path, &[], None))
+            .and_then(|()| exports.add(&mut types, path, &[]))
             .map_err(|error| format!("can't export {path}: {error}"))?;
     }
     let own = mono::Request {

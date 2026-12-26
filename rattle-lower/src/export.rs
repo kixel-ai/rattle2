@@ -274,25 +274,15 @@ impl<'p> ExportSchema<'p> {
 
     // ---- Filling it, before the program is lowered
 
-    /// Adds a function. A generic one is of a `Vec`, and `element` is how the source writes the first of its arguments, which its
-    /// signature calls `T`.
-    pub fn add(
-        &mut self,
-        types: &mut Types,
-        path: &str,
-        arguments: &[Id],
-        element: Option<&Surface>,
-    ) -> Result<ExportId> {
+    /// Adds a function.
+    pub fn add(&mut self, types: &mut Types, path: &str, arguments: &[Id]) -> Result<ExportId> {
         let (ids, result) = types.signature(path, arguments)?;
         let signature = self.signature(path);
         let nothing = "nothing says what the source has here";
         let mut values = Vec::new();
         if let Some(it) = signature {
             let owner = it.owner.as_ref().map(|it| &it.ty);
-            let read = |ty: &interface::Type| match element {
-                Some(it) => filled(ty, it),
-                None => whole(ty, |it| Surface::read(it, owner)),
-            };
+            let read = |ty: &interface::Type| whole(ty, |it| Surface::read(it, owner));
             if let Some(it) = &it.receiver {
                 values.push(("self", Some(it), Surface::read(it, owner)));
             }
@@ -631,12 +621,6 @@ impl<'p> ExportSchema<'p> {
         }
     }
 
-    /// The destructor of each type here that has one.
-    pub fn destructors(&self) -> BTreeSet<&'p str> {
-        let own = self.types.iter().filter_map(|it| it.shape?.drop.as_deref());
-        own.collect()
-    }
-
     /// What to lower for these exports.
     pub(crate) fn instances(&self) -> Vec<Instance> {
         let all = self.functions.iter();
@@ -701,14 +685,14 @@ impl<'p> ExportSchema<'p> {
         check(signature, !own.arguments.is_empty())?;
         let mut open = Vec::new();
         for it in own.parameters.iter().chain([&own.result]) {
-            open.push(it.described.clone()?);
+            open.push((it.described.clone()?, false));
         }
         let mut seen = BTreeSet::new();
-        while let Some(it) = open.pop() {
-            if !seen.insert(it) {
+        while let Some((id, is_private)) = open.pop() {
+            if !seen.insert((id, is_private)) {
                 continue;
             }
-            let it = self.ty(it);
+            let it = self.ty(id);
             if it.is_linear() {
                 return Err(format!(
                     "no translation for its `{}`: {LINEAR}",
@@ -716,60 +700,32 @@ impl<'p> ExportSchema<'p> {
                 ));
             }
             match it.structure.clone()? {
+                // Its crate would say if it is linear. The interface has no private types, which only a private field can have,
+                // and whoever has that field drops what is in it.
+                Structure::Hidden if it.shape.is_none() && !is_private => {
+                    return Err(format!(
+                        "no translation for its `{}`: nothing says what it is",
+                        it.written.rust()
+                    ));
+                }
                 Structure::Slice(it)
                 | Structure::Vec(it)
                 | Structure::Array(it, _)
-                | Structure::Reference(it) => open.push(it),
-                Structure::Struct(fields) => open.extend(fields.iter().map(|it| it.of)),
+                | Structure::Reference(it) => open.push((it, is_private)),
+                Structure::Struct(fields) => {
+                    let source = it.shape.map_or(&[][..], |it| &it.fields);
+                    open.extend(fields.iter().enumerate().map(|(at, field)| {
+                        let is_hidden = source.get(at).is_some_and(|it| !it.is_public);
+                        (field.of, is_private || is_hidden)
+                    }));
+                }
                 Structure::Enum(variants) => {
                     let fields = variants.iter().flat_map(|it| &it.fields);
-                    open.extend(fields.map(|it| it.of));
+                    open.extend(fields.map(|it| (it.of, is_private)));
                 }
                 _ => {}
             }
         }
         Ok(())
     }
-}
-
-/// The parameter of each function of a `Vec`, until its element takes its place. No crate has a type at this path.
-const ELEMENT: &str = "T";
-
-/// A type in the signature of a function of a `Vec`, with this element for its `T`.
-fn filled(ty: &interface::Type, element: &Surface) -> Result<Surface> {
-    fn named(ty: &interface::Type) -> interface::Type {
-        let mut ty = ty.clone();
-        match &mut ty {
-            interface::Type::Parameter(name) if name == ELEMENT => {
-                ty = interface::Type::Named {
-                    arguments: Vec::new(),
-                    lifetimes: Vec::new(),
-                    path: ELEMENT.into(),
-                };
-            }
-            interface::Type::Named { arguments, .. } => {
-                arguments.iter_mut().for_each(|it| *it = named(it));
-            }
-            interface::Type::Reference { target, .. } => **target = named(target),
-            _ => {}
-        }
-        ty
-    }
-    fn fill(surface: &mut Surface, element: &Surface) -> Result<()> {
-        match surface {
-            Surface::Named { path, .. } if path == ELEMENT => *surface = element.clone(),
-            Surface::Named { path, .. } => {
-                return Err(format!("no rule for the type {path} in what a `Vec` has"));
-            }
-            Surface::Vec(it)
-            | Surface::Option(it)
-            | Surface::Slice { element: it, .. }
-            | Surface::Reference { target: it, .. } => fill(it, element)?,
-            _ => {}
-        }
-        Ok(())
-    }
-    let mut surface = whole(&named(ty), |it| Surface::read(it, None))?;
-    fill(&mut surface, element)?;
-    Ok(surface)
 }

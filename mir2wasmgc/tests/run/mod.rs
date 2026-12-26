@@ -1,9 +1,7 @@
 //! Runs what `mir2wasmgc` writes, in each engine.
 #![allow(dead_code, reason = "no test uses all of it")]
 
-#[path = "../../../mir2js/tests/run/engines.rs"]
 pub mod engines;
-#[path = "../../../mir2js/tests/run/oracle.rs"]
 pub mod oracle;
 
 use engines::{Engine, at_once};

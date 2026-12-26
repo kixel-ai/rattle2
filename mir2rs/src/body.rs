@@ -1424,9 +1424,9 @@ impl Body<'_, '_, '_> {
                 if found[0] == found[1] =>
             {
                 let it = number_of(found.first())?;
-                number_of(found.get(2))?;
+                let by = number_of(found.get(2))?;
                 let is_left = *intrinsic == Intrinsic::FunnelShl;
-                (ops::funnel(is_left, it, high, low, amount), found[0])
+                (ops::funnel(is_left, it, high, low, (by, amount)), found[0])
             }
             (Intrinsic::Select, [condition, a, b]) if named.len() == 1 => {
                 self.same(found[1], named[0])?;

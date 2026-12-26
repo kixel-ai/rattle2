@@ -34,29 +34,22 @@ impl EffectFlags {
     pub const USES_SIMD: EffectFlags = EffectFlags(1 << 3);
     /// Rattle proves it only for pointers of 64 bits. See [`Wide`].
     pub const NEEDS_64BIT: EffectFlags = EffectFlags(1 << 4);
-    /// Nothing here bounds its steps.
+    /// Nothing here bounds its steps: it has a loop, or can get back to a function that is still running.
     pub const LOOPS_OR_RECURSES: EffectFlags = EffectFlags(1 << 5);
-    /// It can get back to a function that is still running. Each that has this has `LOOPS_OR_RECURSES` too.
-    pub const RECURSES: EffectFlags = EffectFlags(1 << 6);
-    pub const ALL: EffectFlags = EffectFlags((1 << 7) - 1);
+    pub const ALL: EffectFlags = EffectFlags((1 << 6) - 1);
 
     /// All that code which isn't the program's can do. What is in that code isn't in the program.
     const FOREIGN: EffectFlags = EffectFlags(
-        Self::MAY_BLOCK.0
-            | Self::MAY_ALLOC.0
-            | Self::MAY_CALLBACK.0
-            | Self::LOOPS_OR_RECURSES.0
-            | Self::RECURSES.0,
+        Self::MAY_BLOCK.0 | Self::MAY_ALLOC.0 | Self::MAY_CALLBACK.0 | Self::LOOPS_OR_RECURSES.0,
     );
 
-    const NAMES: [(EffectFlags, &str); 7] = [
+    const NAMES: [(EffectFlags, &str); 6] = [
         (Self::MAY_BLOCK, "MAY_BLOCK"),
         (Self::MAY_ALLOC, "MAY_ALLOC"),
         (Self::MAY_CALLBACK, "MAY_CALLBACK"),
         (Self::USES_SIMD, "USES_SIMD"),
         (Self::NEEDS_64BIT, "NEEDS_64BIT"),
         (Self::LOOPS_OR_RECURSES, "LOOPS_OR_RECURSES"),
-        (Self::RECURSES, "RECURSES"),
     ];
 
     pub fn contains(self, all: EffectFlags) -> bool {
@@ -215,7 +208,7 @@ fn settle(nodes: &[Node]) -> Vec<EffectFlags> {
                 }
             }
             if own.len() > 1 || nodes[node].calls.contains(&node) {
-                all |= EffectFlags::LOOPS_OR_RECURSES | EffectFlags::RECURSES;
+                all |= EffectFlags::LOOPS_OR_RECURSES;
             }
             for it in own {
                 flags[it] = all;

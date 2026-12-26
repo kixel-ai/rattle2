@@ -4,7 +4,7 @@
 
 Fix the publisher range-serving bug where a subscription range starting inside an open group never learns that no group starts at the keys covered when that group later ends past the range's start: signal a bounded `holes` change in the track engine when an open group ends past its start, teach [`rattle/session_serve/src/sweep.rt`](/rattle/session_serve/src/sweep.rt) to emit `SKIP` via `span_over` and wake waiting `START` ranges, tighten the model in [`rattle/range_checks`](/rattle/range_checks), prove all contracts in AnTT, and lock in both reproducers in [`parity/wire/tests/session/ranges.rs`](/parity/wire/tests/session/ranges.rs).
 
-Non-goals: implementing subscriber-side range asking (owned by [`ranges-asked`](/quest/m11/moq-lite-session/ranges-asked.md)) or fixing `Side::wait`'s `kio::Waiter` drop in `parity/wire` (owned by [`parity-wire-ranges-waiter`](/quest/m9/parity-wire-ranges-waiter.md)).
+Non-goals: implementing subscriber-side range asking (owned by [`ranges-asked`](/quest/m11/moq-lite-session/ranges-asked.md)).
 
 ## Plan
 
@@ -35,7 +35,6 @@ Implementation:
 ## Related
 
 - [Ask for what readers want, as it changes](/quest/m11/moq-lite-session/ranges-asked.md) - subscriber-side range asking (PR #269); coordinate if both touch `moq_session`
-- [Keep kio::Waiter alive in parity/wire ranges test and prune stale exceptions](/quest/m9/parity-wire-ranges-waiter.md) - also edits `parity/wire/tests/session/ranges.rs`
 
 ## Hosts
 

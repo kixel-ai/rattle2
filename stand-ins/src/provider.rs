@@ -8,7 +8,8 @@
 //! Each call takes one of 64 locks for as long as it takes to copy an `Arc`, and a session is locked for the length of a call.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::hint::black_box;
+use std::sync::atomic::{AtomicU64, Ordering, compiler_fence};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
 
 /// The connection's end of a TLS session, as RFC 9001 uses it.
@@ -247,11 +248,20 @@ pub fn mask(key: u64, number_at: usize, packet: &mut [u8], hides: bool) {
     }
 }
 
+/// Overwrites the bytes with zeros, also where the compiler sees that nobody reads them again, which lets it leave out a `fill`.
+fn wipe(bytes: &mut [u8]) {
+    for byte in bytes {
+        // SAFETY: a reference may be written through.
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    compiler_fence(Ordering::SeqCst);
+}
+
 pub fn seal(key: u64, path: u32, number: u64, packet: &mut [u8], header_len: usize) {
     match get(key) {
         Some(Entry::Packet(it)) => it.seal(path, number, packet, header_len),
         // Nothing may leave that no key protects.
-        _ => packet.fill(0),
+        _ => wipe(packet),
     }
 }
 
@@ -270,9 +280,15 @@ pub fn open(
     (header_len.checked_add(len)? <= packet.len()).then_some(len)
 }
 
+/// Looks at all bytes, whichever differ. `black_box` hides each step from the compiler, which could stop early if it saw that the sum
+/// is never 0 again. Rust promises none of that, so look at the machine code after a change here.
+#[inline(never)]
 pub fn is_same(a: [u8; 16], b: [u8; 16]) -> bool {
-    let differ = a.iter().zip(b).fold(0, |sum, (a, b)| sum | (a ^ b));
-    std::hint::black_box(differ) == 0
+    let differ = a
+        .iter()
+        .zip(b)
+        .fold(0, |sum, (a, b)| black_box(sum | (a ^ b)));
+    differ == 0
 }
 
 pub fn random(source: u64, high: u64) -> u64 {

@@ -20,6 +20,7 @@ Not in scope: publishing npm packages, replacing packages in `moq-dev/moq`, or r
 
 - Decided 2026-12-25: ✅ hold the pick until [the benchmark on real web APIs](/README.md#through-streams-and-webcodecs) reports, as JavaScript might be faster where payloads cross them (rejected: picking from the first spike alone).
 - Decided 2026-12-25: ✅ pause web-wrapper/parity completion behind [the `mir2wasmgc` spike](/README.md#straight-to-webassembly-gc) and the maintainer web-backend pick, drop the pre-planned contingent `mir2js/` fallback epic (re-planning only measured optimizations if `mir2js` is picked), keep [#173](https://github.com/kixel-ai/rattle2/issues/173) open until measured on the chosen backend, and rescope this quest from `[L]` to `[M]` covering the picked backend's caller-facing `Api`/`.d.ts` wrapper plus remaining parity/reporting (rejected: keeping 5 contingent `mir2js/` quests open before the spike reports; closing `#173` before measuring; blocking web graduation on the native addon chain).
+- Decided 2026-12-25: ✅ defer [#390](https://github.com/kixel-ai/rattle2/issues/390) (`mir2js` emitting `14.02 MiB` / `10,402` functions for `moq_route`, filed in PR #371) behind the web-backend pick here rather than starting a `mir2js` optimization quest before the pick settles (rejected: planning a `mir2js` `RawMap` consolidation or emitter-only dedup quest now; closing `#390` prematurely). Measured on `moq_route/index.ts` (`14.02 MiB`, `10,402` emitted functions after `12,871` folded): `9,809` (`94.3%`) are distinct monomorphized `MonoFuncId`s (`vars.key` adds only `593` extra copies across `17` functions, mostly allocator wrappers); normalizing `rs.Wide`/`number` and block kinds removes only `317` additional functions (`3.0%`); normalizing all callee names caps at `4,797` functions / `7.97 MiB` (`2.2×` functions, `1.75×` bytes); `moq_route` calls `Arc::strong_count` and even eliding all `1,047` non-export `impl-Drop` functions plus DCE and `fold` caps at `8,647` functions / `12.12 MiB` (`1.2×`). The dominant driver is `std::collections::btree_map` + `btree_set` (`6,339` functions, `60.9%`, `9.02 MiB`, `64.6%` across ~80–112 `<K, V>` instantiations whose flattened parameter arities and slot strides prevent folding). Re-plan a `RawMap` B-tree consolidation (and optional drop/callee dedup) only if `mir2js` stays after the pick.
 
 ## Waiting
 
@@ -31,6 +32,7 @@ Not in scope: publishing npm packages, replacing packages in `moq-dev/moq`, or r
 
 - [Node and React Native](/quest/m13/ffi-node-and-react-native.md) - shares the `snek-ffi` `.d.ts` generator contract
 - [moq_wire: one read and write for all messages can't be tree-shaken](https://github.com/kixel-ai/rattle2/issues/173) - measure on the chosen web backend before splitting `moq_wire::read`
+- [mir2js: moq_route becomes 14.7 MB of TypeScript, with 1,053 copies of a drop](https://github.com/kixel-ai/rattle2/issues/390) - measured `6,339` functions (`60.9%`) / `9.02 MiB` (`64.6%`) in `btree_map`/`btree_set`; re-plan a `RawMap` consolidation only if `mir2js` stays after the web-backend pick
 
 ## Hosts
 

@@ -103,6 +103,7 @@ paths = [
   "mir2llvm/tests/*.mir",
   "mir2llvm/tests/programs/**",
   "mir2llvm/tests/small.*",
+  "mir2llvm/tests/stops.*",
   "native/src/udp.c",
   "parity/*.txt",
   "rattle/**/calls.rt",

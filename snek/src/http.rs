@@ -6,6 +6,8 @@ use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const ENDPOINT: &str = "SNEK_R2_ENDPOINT";
 const BUCKET: &str = "SNEK_R2_BUCKET";
@@ -60,7 +62,18 @@ fn read(url: &str, to: Option<&Path>) -> Result<u16> {
 const NULL: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
 pub fn has(url: &str) -> Result<bool> {
-    match read(url, None)? {
+    // A CDN may cache a negative response. Keep probes out of that cache so a newly uploaded
+    // object is visible to the next check even when the plain URL was previously missing.
+    static PROBE: AtomicU64 = AtomicU64::new(0);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |it| it.as_nanos());
+    let url = format!(
+        "{url}?snek_probe={now}-{}-{}",
+        std::process::id(),
+        PROBE.fetch_add(1, Ordering::Relaxed)
+    );
+    match read(&url, None)? {
         200 => Ok(true),
         404 => Ok(false),
         status => bail!("HEAD {url} returned HTTP {status}"),

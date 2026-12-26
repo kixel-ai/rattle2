@@ -13,6 +13,7 @@ import tarfile
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
 
 
 def sha(data):
@@ -43,13 +44,16 @@ class Stub(BaseHTTPRequestHandler):
         pass
 
     def handle_one(self):
-        calls.append((self.command, self.path))
+        path = urlsplit(self.path).path
+        if self.command == "HEAD":
+            assert "snek_probe=" in urlsplit(self.path).query
+        calls.append((self.command, path))
         assert self.headers["User-Agent"] == agent
         if self.command == "PUT":
             data = self.rfile.read(int(self.headers["Content-Length"]))
             check_signature(self, data)
-            assert self.path.startswith("/bucket/")
-            target = self.path.replace("/bucket/", "/public/")
+            assert path.startswith("/bucket/")
+            target = path.replace("/bucket/", "/public/")
             if target in objects:
                 code = 412
             else:
@@ -57,11 +61,11 @@ class Stub(BaseHTTPRequestHandler):
                 code = 200
         else:
             assert "Authorization" not in self.headers
-            if parallel and self.command == "GET" and self.path.endswith(".rpkg.zst"):
+            if parallel and self.command == "GET" and path.endswith(".rpkg.zst"):
                 # Neither response can start until both requests arrive.
                 both.wait()
-            code = errors.get(self.path, 200 if self.path in objects else 404)
-        body = objects.get(self.path, b"")
+            code = errors.get(path, 200 if path in objects else 404)
+        body = objects.get(path, b"")
         self.send_response(code)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

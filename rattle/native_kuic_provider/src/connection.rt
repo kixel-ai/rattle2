@@ -18,6 +18,7 @@ use kuic_params::TransportParameters;
 use kuic_tokens::{Issued, Payload};
 use kuic_varint::varint::VarInt;
 use native_crypto::{HidingKey, Identity, Keys, OpeningKey, SealingKey, foreign};
+use std::collections::VecDeque;
 use std::net::{IpAddr, SocketAddr};
 use std::slot::{self, Slot};
 
@@ -148,12 +149,17 @@ impl Random for Entropy {
 #[derive(Drop)]
 struct Tickets {
     ip: IpAddr,
-    sealed: Vec<Vec<u8>>,
+    sealed: VecDeque<Vec<u8>>,
 }
 
 impl Tokens for Tickets {
     fn issue(&mut self, remote: SocketAddr) -> Option<Vec<u8>> {
-        if self.ip == remote.ip() { self.sealed.pop() } else { None }
+        if self.ip != remote.ip() { return None; }
+        // The core asks again if the frame did not fit or its packet was
+        // lost. Cycle the sealed bytes. Redemption still checks each nonce.
+        let token = self.sealed.pop_front()?;
+        self.sealed.push_back(token.clone());
+        Some(token)
     }
 }
 
@@ -168,9 +174,9 @@ impl Connection {
         let start = begun.start;
         let params = parameters(config, &begun.says).ok()?;
         let ip = kuic_connection::edge::remote_ip(start.remote);
-        let mut sealed = Vec::new();
+        let mut sealed = VecDeque::new();
         'tokens: for _ in 0..start.tokens {
-            sealed.push(keeper.seal_token(Payload::Validation { ip, issued: Issued::at(Wall::from_nanos(wall)) })?);
+            sealed.push_back(keeper.seal_token(Payload::Validation { ip, issued: Issued::at(Wall::from_nanos(wall)) })?);
         }
         let session = Session::new(identity, start.is_server, &params)?;
         let side = if start.is_server { Side::Server } else { Side::Client };
@@ -182,54 +188,83 @@ impl Connection {
             Err(_) => return None,
         };
         let it = Connection { core };
-        if it.live() { Some(it) } else { it.end(); None }
+        if it.provider_ok() && !it.is_closed() { Some(it) } else { it.end(); None }
     }
 
-    fn live(&self) -> bool {
-        !self.core.random().failed && !self.core.session().failed && !self.core.core().is_closed()
+    fn provider_ok(&self) -> bool {
+        !self.core.random().failed && !self.core.session().failed
     }
 
     pub fn receive(&mut self, packet: &mut [u8], arrived: Arrived) -> bool {
-        if !self.live() { return false; }
+        if !self.provider_ok() { return false; }
         self.core.on_datagram(PathId(arrived.path), packet, arrival(arrived));
-        self.live()
+        self.provider_ok()
     }
 
-    pub fn transmit(&mut self, now: u64, out: &mut Vec<u8>) -> Result<bool, ()> {
+    pub fn transmit(&mut self, now: u64, out: &mut Vec<u8>) -> Result<Option<kuic_conn::Sent>, ()> {
         out.clear();
-        if !self.live() { return Err(()); }
-        let sent = self.core.transmit(Instant::from_nanos(now), 1, out).is_some();
-        if !self.live() { out.clear(); return Err(()); }
+        if !self.provider_ok() { return Err(()); }
+        let sent = self.core.transmit(Instant::from_nanos(now), 1, out);
+        if !self.provider_ok() { out.clear(); return Err(()); }
         Ok(sent)
     }
 
+    pub fn is_closed(&self) -> bool {
+        self.core.core().is_closed()
+    }
+
+    pub fn lost(&self) -> Option<&kuic_life::Lost> {
+        self.core.lost()
+    }
+
+    pub fn close(&mut self, now: u64, code: VarInt, reason: Vec<u8>) -> bool {
+        if !self.provider_ok() { return false; }
+        self.core.close(Instant::from_nanos(now), code, reason);
+        self.provider_ok()
+    }
+
+    pub fn on_new_ids(&mut self, path: PathId, asked: u32, ids: &[kuic_resend::IssuedCid], now: u64) -> bool {
+        if !self.provider_ok() { return false; }
+        self.core.on_new_ids(path, asked, ids, Instant::from_nanos(now));
+        self.provider_ok()
+    }
+
+    pub fn stats(&self) -> &kuic_conn::Stats {
+        self.core.stats()
+    }
+
+    pub fn next_timeout(&self) -> Option<u64> {
+        if !self.provider_ok() { return None; }
+        Some(self.core.next_timeout()?.to_nanos())
+    }
+
     pub fn tick(&mut self, now: u64) -> bool {
-        if !self.live() { return false; }
-        if let Some(due) = self.core.next_timeout() {
-            if due.to_nanos() <= now { self.core.on_timeout(Instant::from_nanos(now)); }
+        if !self.provider_ok() { return false; }
+        if let Some(due) = self.next_timeout() {
+            if due <= now { self.core.on_timeout(Instant::from_nanos(now)); }
         }
-        self.live()
+        self.provider_ok()
     }
 
     pub fn confirmed(&self) -> bool {
-        self.live() && self.core.core().is_confirmed()
+        self.provider_ok() && self.core.core().is_confirmed()
     }
 
     pub fn update(&mut self) -> bool {
-        self.live() && self.core.update_keys() && self.live()
+        self.provider_ok() && self.core.update_keys() && self.provider_ok()
     }
 
     pub fn send(&mut self, bytes: Vec<u8>) -> bool {
-        self.live() && self.core.send_datagram(bytes, None, 0) == Some(true)
+        self.provider_ok() && self.core.send_datagram(bytes, None, 0) == Some(true)
     }
 
     pub fn read(&mut self) -> Option<Vec<u8>> {
-        if !self.live() { return None; }
+        if !self.provider_ok() { return None; }
         self.core.streams_mut().0.receive_datagram().ok()?
     }
 
     pub fn next_event(&mut self) -> Option<kuic_conn::Event> {
-        if !self.live() { return None; }
+        if !self.provider_ok() { return None; }
         self.core.next_event()
     }
 

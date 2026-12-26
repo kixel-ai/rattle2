@@ -6,6 +6,8 @@ use kuic_connection::edge::defaults;
 use kuic_connection::types::{Address, Arrived, Config, Ip};
 use kuic_endpoint::endpoint::{server_settings, settings};
 use kuic_endpoint::types::{Ids, Taken};
+use kuic_life::Lost;
+use kuic_varint::varint::VarInt;
 use native_crypto::Identity;
 use native_kuic_provider::Keeper;
 use native_kuic_provider::connection::Connection;
@@ -48,7 +50,7 @@ fn redeem(identity: &Identity, client: &mut Endpoint, server: &mut Endpoint, con
     let mut packet = Vec::new();
     let sent = conn.transmit(0, &mut packet);
     conn.end();
-    if !client.router.end(id) || sent != Ok(true) { return false; }
+    if !client.router.end(id) || !matches!(sent, Ok(Some(_))) { return false; }
     let mut out = Vec::new();
     let Taken::Attempt(id) = server.router.handle(&mut server.keeper, &packet, &from(false, MS), WALL, &mut out) else { return false };
     let Some(attempt) = server.router.attempt(id) else { return false };
@@ -59,10 +61,14 @@ fn redeem(identity: &Identity, client: &mut Endpoint, server: &mut Endpoint, con
 fn deliver(sender: &mut Connection, endpoint: &mut Endpoint, id: u64, receiver: &mut Connection, arrived: Arrived) -> bool {
     let mut packet = Vec::new();
     if !sender.tick(arrived.at) { return false; }
+    let before = sender.stats().frames_sent.new_token;
     match sender.transmit(arrived.at, &mut packet) {
         Err(_) => false,
-        Ok(false) => true,
-        Ok(true) => {
+        Ok(None) => true,
+        Ok(Some(_)) => {
+            // Lose the first packet with NEW_TOKEN. It must be possible to
+            // issue the frames again when loss recovery asks for them.
+            if before == 0 && sender.stats().frames_sent.new_token != 0 { return true; }
             let mut out = Vec::new();
             let route = endpoint.router.handle(&mut endpoint.keeper, &packet, &arrived, WALL, &mut out);
             route == Taken::Connection(id, 0) && receiver.receive(&mut packet, arrived)
@@ -96,6 +102,12 @@ fn talk(client: &mut Endpoint, cid: u64, a: &mut Connection, server: &mut Endpoi
     }
     let Some(bytes) = b.read() else { return 27 };
     if bytes != b"after" { return 28; }
+    if b.stats().frames_sent.new_token <= 2 { return 41; }
+    let now = 150 * MS;
+    if !a.close(now, VarInt::from(7u32), b"done".to_vec()) || !a.is_closed() { return 42; }
+    if !deliver(a, server, sid, b, from(false, now)) || !b.is_closed() { return 43; }
+    let Some(Lost::ApplicationClosed { code, reason }) = b.lost() else { return 44 };
+    if *code != VarInt::from(7u32) || reason.as_slice() != b"done" { return 45; }
     0
 }
 
@@ -103,7 +115,7 @@ fn talk(client: &mut Endpoint, cid: u64, a: &mut Connection, server: &mut Endpoi
 fn retry(identity: &Identity, client: &mut Endpoint, cid: u64, a: &mut Connection, server: &mut Endpoint, config: &Config) -> u8 {
     let mut packet = Vec::new();
     let mut out = Vec::new();
-    if a.transmit(0, &mut packet) != Ok(true) { return 10; }
+    if !matches!(a.transmit(0, &mut packet), Ok(Some(_))) { return 10; }
     let mut bad = packet.clone();
     let Some(last) = bad.last_mut() else { return 11 };
     *last ^= 1;
@@ -117,7 +129,7 @@ fn retry(identity: &Identity, client: &mut Endpoint, cid: u64, a: &mut Connectio
     let Some((_, tail)) = forged.split_last_chunk_mut::<17>() else { return 14 };
     tail[0] ^= 1;
     if !a.receive(&mut forged, from(true, MS)) || !a.receive(&mut out, from(true, MS)) { return 14; }
-    if !a.tick(2 * MS) || a.transmit(2 * MS, &mut packet) != Ok(true) { return 15; }
+    if !a.tick(2 * MS) || !matches!(a.transmit(2 * MS, &mut packet), Ok(Some(_))) { return 15; }
     let Taken::Attempt(sid) = server.router.handle(&mut server.keeper, &packet, &from(false, 2 * MS), WALL, &mut out) else { return 16 };
     let Ok((begun, mut first)) = server.router.accept(&mut server.keeper, sid, 2 * MS, &mut out) else { return 17 };
     if !begun.start.is_validated || begun.says.retry.is_none() { return 18; }

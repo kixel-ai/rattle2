@@ -484,14 +484,14 @@ impl Router {
         // RFC 9000, section 7.2. After a Retry, it's an ID of ours.
         if dst_cid.len() < 8 && (token_len == 0 || dst_cid.len() != self.ids.len()) {
             self.close(provider, out, &dst_cid, src_cid, Code::PROTOCOL_VIOLATION, None, "invalid destination CID length");
-            return Taken::Answer;
+            return if out.is_empty() { Taken::Nothing } else { Taken::Answer };
         }
         let Some(token) = datagram.get(at + token_at..at + token_at + token_len) else { return Taken::Nothing };
         let checked = match provider.check(server, dst_cid, token, socket(arrived.remote), Wall::from_nanos(wall)) {
             Ok(it) => it,
             Err(_) => {
                 self.close(provider, out, &dst_cid, src_cid, Code::INVALID_TOKEN, None, "");
-                return Taken::Answer;
+                return if out.is_empty() { Taken::Nothing } else { Taken::Answer };
             }
         };
         let Some(id) = self.members.attempt() else { return Taken::Nothing };
@@ -531,7 +531,7 @@ impl Router {
 
     /// Issues what a connection needs that this attempt becomes, and gives the client's first datagram.
     ///
-    /// Make the TLS session and the connection, and give that to [`join`](Self::join), or [`refuse`](Self::refuse) the attempt if there is no
+    /// Make the TLS session and the connection, and give that to [`join`](Endpoint::join), or [`refuse`](Self::refuse) the attempt if there is no
     /// session. Until then, the endpoint keeps what comes for it, so it may do other things meanwhile.
     ///
     /// If it gives an error, what is in `out` is for the address, if anything is.
@@ -660,13 +660,12 @@ impl Router {
     }
 
     /// Has the client of an attempt show that its address is its own, by what it writes for that. False, if it did already, or if there is no
-    /// such attempt.
+    /// such attempt, or if the provider could not produce the packet. Failure keeps the attempt.
     pub fn retry<P: Provider>(&mut self, provider: &mut P, id: u64, wall: u64, out: &mut Vec<u8>) -> bool {
         let Some((first, arrived)) = self.first(id) else { return false };
         if first.is_accepted || first.checked.retry_src_cid.is_some() {
             return false;
         }
-        self.ignore(id);
         // It leads nowhere until the client uses it. If it's another connection's by then, only this attempt fails.
         let Some(ours) = self.ids.generate(provider) else { return false };
         let payload = Payload::Retry {
@@ -676,7 +675,8 @@ impl Router {
             issued: Issued::at(Wall::from_nanos(wall)),
         };
         let Some(token) = provider.seal(payload) else { return false };
-        packets::retry(out, provider, first.theirs, ours, &first.initial, &token)
+        if !packets::retry(out, provider, first.theirs, ours, &first.initial, &token) { return false; }
+        self.ignore(id)
     }
 
     /// Ends an attempt without a word. False, if there is no such attempt.

@@ -26,7 +26,7 @@ inputs = [
   "mir2rs/**",
   "mir2wasmgc/src/**",
   "mir2wasmgc/*.mjs",
-  "mir2rs-rt/**"
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle-lower/**",
   "rattle-typed/**",
@@ -207,7 +207,7 @@ paths = [
   "mir2rs/**",
   "mir2wasmgc/src/**",
   "mir2wasmgc/*.mjs",
-  "mir2rs-rt/**"
+  "mir2rs-rt/**",
   "parity/*",
   "parity/*/Cargo.toml",
   "parity/*/run.sh",

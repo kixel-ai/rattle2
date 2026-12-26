@@ -1,20 +1,11 @@
--- Whether a source declares code that isn't Rattle's.
+-- Whether a source declares functions that nothing in its crate proves.
 from Rattle.snek_ledger.specs.Commands use Text
-from Rattle.snek_standing.specs.Names use starts
-from Rattle.snek_standing.specs.Words use goes_on, trimmed
-from Rattle.snek_standing.types use foreign-EXTERN as EXTERN, foreign-OURS as OURS
-from native.List use drop, length
-from std.Bool use Bool, false, not, ◌&&◌, ◌||◌
+from Rattle.snek_standing.specs.Words use has_word
+from Rattle.snek_standing.types use foreign-EXTERN as EXTERN
+from std.Bool use Bool, false, ◌||◌
 from std.List use [], ◌∷◌
 
--- Whether what comes after `extern` can make it that of another language.
-abbrev pub is_foreign : Text → Bool
-is_foreign after = not (goes_on after) && not (starts (trimmed after) OURS)
-
--- Whether the text starts with such an `extern`.
-abbrev pub is_here : Text → Bool
-is_here text = starts text EXTERN && is_foreign (drop (length EXTERN) text)
-
+-- Whether the text has the word `extern` somewhere, or a longer one that ends in it.
 abbrev pub declares_foreign : Text → Bool
 declares_foreign [] = false
-declares_foreign (first ∷ rest) = is_here (first ∷ rest) || declares_foreign rest
+declares_foreign (first ∷ rest) = has_word (first ∷ rest) EXTERN || declares_foreign rest

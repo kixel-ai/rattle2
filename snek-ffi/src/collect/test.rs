@@ -76,6 +76,11 @@ fn read(text: &str) -> Surface {
 
 /// The API of one function, `on TYPE RECEIVER; NAME: TYPE, ...; RESULT`, whose MIR never waits.
 fn api_of(receiver: &str, params: &[&str], result: &str) -> Result<Api> {
+    api_with(receiver, params, result, EffectFlags::NONE)
+}
+
+/// The same, of one whose MIR may do this.
+fn api_with(receiver: &str, params: &[&str], result: &str, effects: EffectFlags) -> Result<Api> {
     let receiver = (!receiver.is_empty()).then(|| read(receiver));
     let owner = receiver.as_ref().map(|it| match it {
         Surface::Reference { target, .. } => (**target).clone(),
@@ -98,7 +103,7 @@ fn api_of(receiver: &str, params: &[&str], result: &str) -> Result<Api> {
         types: types(),
         conversions: Vec::new(),
     };
-    convert("c", &made, &HashMap::from([("c::f", EffectFlags::NONE)]))
+    convert("c", &made, &HashMap::from([("c::f", effects)]))
 }
 
 fn collected(receiver: &str, params: &[&str], result: &str) -> Result<Function> {
@@ -274,6 +279,20 @@ fn what_is_compared() {
     assert!(!has("Vec<f32>", "Vec_f32"));
 }
 
+/// Rattle aligns 128 bits to 16 bytes, and Rust to only 8 on some targets, so a list of these moves its items to a new block.
+#[test]
+fn a_list_that_is_rebuilt() {
+    let rebuilds = |params: &[&str], result: &str| {
+        let it = collected("", params, result).unwrap_or_else(|error| panic!("{error}"));
+        it.rebuilds
+    };
+    for (item, is_rebuilt) in [("u64", false), ("u128", true), ("i128", true)] {
+        let list = format!("Vec<{item}>");
+        assert_eq!(rebuilds(&[&list], "()"), is_rebuilt, "taking {list}");
+        assert_eq!(rebuilds(&[], &list), is_rebuilt, "giving {list}");
+    }
+}
+
 #[test]
 fn what_every_list_has() {
     assert_eq!(added("Vec<f32>", "Vec_f32"), ["zeroed", "clone"]);
@@ -353,6 +372,22 @@ fn what_the_glue_drops() {
     assert!(!facts("Tail<'_>", &[], "()"));
     assert!(!facts("", &["Tail<'_>"], "()"));
     assert!(!facts("", &["Word<'_>"], "()"));
+}
+
+/// One that calls itself again may run for long, and runs foreign code only if its cycle does.
+#[test]
+fn a_function_that_recurses() {
+    let facts = |effects: EffectFlags| {
+        let api = api_with("", &["u32"], "u32", effects).unwrap_or_else(|error| panic!("{error}"));
+        let it = &api.functions[0];
+        (it.no_foreign_callback, it.no_block)
+    };
+    let recurses = EffectFlags::LOOPS_OR_RECURSES;
+    assert_eq!(facts(EffectFlags::NONE), (true, true));
+    assert_eq!(facts(recurses), (true, false));
+    assert_eq!(facts(recurses | EffectFlags::MAY_ALLOC), (true, false));
+    assert_eq!(facts(recurses | EffectFlags::MAY_CALLBACK), (false, false));
+    assert_eq!(facts(EffectFlags::ALL), (false, false));
 }
 
 #[test]

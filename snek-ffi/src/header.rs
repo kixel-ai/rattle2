@@ -1,7 +1,7 @@
 //! The C header of an [`Abi`].
 
 use crate::abi::{Abi, Own, Sig, Ty};
-use crate::ir::{Field, Form, Function, Int, Type};
+use crate::ir::{Field, Form, Function, Int, Object, Type};
 use crate::name::{escape, join, member, parameter};
 use std::collections::BTreeSet;
 
@@ -30,7 +30,8 @@ pub fn header(abi: &Abi) -> Header {
     let text = format!(
         r#"/* Written by `snek ffi`: the C ABI of {crates}. Do not edit.
  *
- * Rattle proved the MIR of {crates}. The Rust made of it, this header and the glue under it are only tested. */
+ * Rattle proved the MIR of {crates} and of the C functions here, if C keeps to what this header asks. What LLVM makes of that MIR, and
+ * that this header says the same, are only tested. */
 
 #ifndef {upper}_H
 #define {upper}_H
@@ -106,6 +107,16 @@ pub fn outline(abi: &Abi) -> String {
     out.trim_end().to_string() + "\n"
 }
 
+/// What there is to say of a type that isn't `Sync`.
+pub fn alone(it: &Object) -> &'static str {
+    match it.sync {
+        true => "",
+        false => {
+            "One use of the value goes at a time, and each ends what the value lent before, also one that changes nothing."
+        }
+    }
+}
+
 /// FNV-1a, which is the same on every host.
 fn fnv(text: &str) -> u64 {
     (text.bytes()).fold(0xcbf2_9ce4_8422_2325, |hash, it| {
@@ -140,19 +151,21 @@ const char *{library}_status_holder(void);
 
 /** Hold what lent a borrow of text or of a list of numbers, whose node and epoch these are, to read it in place, whatever other
  * threads do: until {library}_release gets what this returns, a call that would end the borrow fails. With is_mut, of a T_mut, the
- * holder may write, and is the only one. */
+ * holder may write, and is the only one. It allocates one small block, which {library}_release frees. */
 uintptr_t {library}_hold(const void *node, uint64_t epoch, bool is_mut, snek_status *status);
 void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t held);
 
 /* A `T *` is a handle: the caller owns it, and frees it once with T_free, whatever became of its value. A function that takes a
- * `T *` where Rust takes a `T` moves the value out, and leaves the handle empty. Every later use of it fails with
- * SNEK_STATUS_MOVED. Any thread may use a handle, but none while another frees it.
+ * `T *` where Rattle takes a `T` moves the value out, and leaves the handle empty. Every later use of it fails with
+ * SNEK_STATUS_MOVED. Any thread may use a handle, but none while another frees it. End each {library}_hold of a value before you free
+ * its handle: one that is still held then is never freed.
  *
  * A `T_ref` is a borrow, `&T`: a value with nothing to free, of which a copy is the same borrow. T_as_ref makes one of a handle,
  * and functions lend them. Each use checks it, and fails with SNEK_STATUS_OUTLIVED once what lent it was changed, moved out or
  * freed. Only text and lists of numbers can be read in place, through ptr and len, which nothing checks: only until then, or
- * while {library}_hold holds it. Of any other, len is how many items it has, and only Rust follows ptr. Nobody but Rust fills in node and epoch. Where a function
- * takes or gives an `Option`, a null handle or a null ptr is none.
+ * while {library}_hold holds it. Of any other, len is how many items it has, and only the functions here follow ptr. Take node and epoch
+ * as they are: a null node says that nothing checks ptr. Where a function takes or gives an `Option`, a null handle or a null ptr is
+ * none. Anywhere else a null one ends the program, as a number does that no variant of an enum has.
  *
  * Every other struct is a plain value, which is copied as C copies it.
  *
@@ -173,6 +186,7 @@ void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t 
                     "typedef struct {name} {{\n\t{ptr} *ptr;\n\tsize_t len;\n\tconst void *node;\n\tuint64_t epoch;\n}} {name};\n"
                 )
             };
+            self.out += &comment(alone(object), "");
             self.line(borrow(join(&name, "ref"), format!("const {item}")));
             if form.is_bytes() {
                 self.line("/** `&mut [u8]`: a borrow whose bytes the caller may change, until it uses what lent it. */");
@@ -251,7 +265,8 @@ void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t 
                 let record = &abi.api.records[*i];
                 let fields = match &record.opaque {
                     Some(it) => format!(
-                        "\t/** Its bytes, which only Rust reads: copy it, but never make, change or compare one. */\n\tuint{}_t opaque[{}];\n",
+                        "\t/** Its bytes, which only {} reads: copy it, but never make, change or compare one. */\n\tuint{}_t opaque[{}];\n",
+                        abi.prefix,
                         8 * it.unit(),
                         it.units()
                     ),
@@ -330,18 +345,18 @@ void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t 
             Own::View => (
                 format!(
                     "A borrow of the caller's own, which nothing checks: it has to stay as it is for as long as anything borrows from it. Copies \
-                     and allocates nothing. {name}_clone makes one that Rust owns."
+                     and allocates nothing. {name}_clone makes a handle of its own. A null ptr is an empty one if len is 0, and else a null one."
                 ),
-                Some(format!("{{ ptr ? ptr : (const {item} *)(const void *)\"\", len, (const void *)1, 0 }}")),
+                Some(view(&format!("const {item}"), &item)),
             ),
             Own::ViewMut => (
                 format!("As {name}_view, for a function to change. Nothing else may use the bytes meanwhile."),
-                Some(format!("{{ ptr ? ptr : ({item} *)(void *)\"\", len, (const void *)1, 0 }}")),
+                Some(view(&item, &item)),
             ),
             Own::ViewText => (
                 format!(
                     "Borrow the caller's own text, and give whether it is UTF-8. Nothing checks after that: it has to stay as it is for as long as \
-                     anything borrows from it. Copies and allocates nothing. {name}_clone makes one that Rust owns."
+                     anything borrows from it. Copies and allocates nothing. {name}_clone makes a handle of its own."
                 ),
                 None,
             ),
@@ -376,7 +391,7 @@ void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t 
         for it in &function.params {
             if let Type::Closure(closure) = it.ty.base() {
                 let (name, data) = (parameter(&it.name), Abi::data(it));
-                docs += &format!("\n\nRust calls `{name}` with `{data}` during the call only.");
+                docs += &format!("\n\nIt calls `{name}` with `{data}` during the call only.");
                 let has_handles = (closure
                     .params
                     .iter()
@@ -384,7 +399,7 @@ void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t 
                     .chain(&closure.err))
                 .any(|it| it.some().is_object());
                 if has_handles {
-                    docs += " It gets handles of its own, to free, and gives Rust the ones that it returns.";
+                    docs += " That gets handles of its own, to free, and gives up the ones that it returns.";
                 }
             }
         }
@@ -395,6 +410,14 @@ void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t 
             matches!(sig.ret, Ty::Handle { .. }) || sig.ret == Ty::Bool && function.err.is_some();
         self.line(prototype(&sig, is_kept.then_some(&*abi.prefix), abi) + "\n");
     }
+}
+
+/// The borrow of C's own `ptr` and `len`, to which `pointee` is what `ptr` points at. An empty one gets an address that isn't null and is
+/// aligned, as Rattle's slices need. Any other null stays null, so that a call that needs it aborts.
+fn view(pointee: &str, item: &str) -> String {
+    format!(
+        "{{ ptr ? ptr : (len == 0 ? ({pointee} *)(uintptr_t)SNEK_ALIGNOF({item}) : NULL), len, NULL, 0 }}"
+    )
 }
 
 /// The declaration of a function, whose result a caller must use if it gives the library's name.

@@ -1,24 +1,15 @@
--- What a text without foreign code looks like, written without the functions that look for it.
+-- What a text that declares no function looks like, written without the function that looks for one.
 from Rattle.snek_ledger.specs.Commands use Text
-from Rattle.snek_standing.specs.Foreign use declares_foreign, is_foreign, is_here
+from Rattle.snek_standing.specs.Foreign use declares_foreign
 from Rattle.snek_standing.specs.Lemmas.Words use starts_is, starts_itself
 from Rattle.snek_standing.specs.Names use starts
-from Rattle.snek_standing.specs.Words use goes_on, is_space, trimmed
-from Rattle.snek_standing.types use foreign-EXTERN as EXTERN, foreign-OURS as OURS
-from RattleGenerated.Prelude use ⊤
+from Rattle.snek_standing.specs.Words use goes_on, has_word
+from Rattle.snek_standing.types use foreign-EXTERN as EXTERN
 from native.List use drop, drop_left, length
-from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
 from std.List use [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
-
-abbrev pub AllSpace : Text → Type 0
-AllSpace [] = ⊤
-AllSpace (first ∷ rest) = (is_space first ≡ true) × AllSpace rest
-
--- What may stand after an `extern` that isn't foreign: the rest of a longer word, or only spaces before `"Rattle"`.
-abbrev pub IsOurs : Text → Type 0
-IsOurs after = (goes_on after ≡ true) ⊎ ((spaces rest : Text) × (after ≡ spaces ++ (OURS ++ rest)) × AllSpace spaces)
 
 split : (is : Bool) → (is ≡ true) ⊎ (is ≡ false)
 split true = inl refl
@@ -32,72 +23,39 @@ neither : (one other : Bool) → one || other ≡ false → (one ≡ false) × (
 neither true _ never = absurd (grind only never)
 neither false _ is = (refl, is)
 
--- ---- After an `extern`
+goes : (it : Bool) → not it ≡ false → it ≡ true
+goes true _ = refl
+goes false never = absurd (grind only never)
 
-before_word : (text : Text) → (spaces : Text) × (text ≡ spaces ++ trimmed text) × AllSpace spaces
-before_word [] = ([], refl, tt)
-before_word (first ∷ rest) = by (split (is_space first)) (before_word rest)
-  where
-    by : (is_space first ≡ true) ⊎ (is_space first ≡ false) → (spaces : Text) × (rest ≡ spaces ++ trimmed rest) × AllSpace spaces
-        → (spaces : Text) × (first ∷ rest ≡ spaces ++ trimmed (first ∷ rest)) × AllSpace spaces
-    by (inl is) (spaces, more, all) =
-        (first ∷ spaces, ap (λ it. first ∷ it) more ∙ ap (λ it. first ∷ (spaces ++ cond it (trimmed rest) (first ∷ rest))) (sym is), (is, all))
-    by (inr isnt) _ = ([], ap (λ it. cond it (trimmed rest) (first ∷ rest)) (sym isnt), tt)
-
-skips : (spaces rest : Text) → AllSpace spaces → trimmed (spaces ++ rest) ≡ trimmed rest
-skips [] _ _ = refl
-skips (first ∷ spaces) rest (is, all) = ap (λ it. cond it (trimmed (spaces ++ rest)) (first ∷ (spaces ++ rest))) is ∙ skips spaces rest all
-
-pub not_foreign : (after : Text) → is_foreign after ≡ false ↔ IsOurs after
-not_foreign after = (λ isnt. elim (split (goes_on after)) [
-  | inl goes ↦ inl goes
-  | inr stops ↦
-    let is : starts (trimmed after) OURS ≡ true =
-      grind only (sym isnt ∙ ap (λ it. not it && not (starts (trimmed after) OURS)) stops) in
-    let (spaces, whole, all) = before_word after in
-    inr (spaces, drop (length OURS) (trimmed after), whole ∙ ap (λ it. spaces ++ it) (starts_is (trimmed after) OURS is), all)
-], λ ours. elim ours [
-  | inl goes ↦ ap (λ it. not it && not (starts (trimmed after) OURS)) goes
-  | inr there ↦
-    let (spaces, rest, is, all) = there in
-    let begins : starts (trimmed after) OURS ≡ true =
-      ap (λ it. starts (trimmed it) OURS) is ∙ ap (λ it. starts it OURS) (skips spaces (OURS ++ rest) all) ∙ starts_itself OURS rest in
-    ap (λ it. not (goes_on after) && not it) begins ∙ and-false (not (goes_on after))
-])
-  where
-    and-false : (it : Bool) → it && false ≡ false
-    and-false true = refl
-    and-false false = refl
-
-here_is : (after : Text) → is_here (EXTERN ++ after) ≡ is_foreign after
+here_is : (after : Text) → has_word (EXTERN ++ after) EXTERN ≡ not (goes_on after)
 here_is after =
-    ap (λ it. it && is_foreign (drop (length EXTERN) (EXTERN ++ after))) (starts_itself EXTERN after) ∙ ap is_foreign (drop_left EXTERN after)
+    ap (λ it. it && not (goes_on (drop (length EXTERN) (EXTERN ++ after)))) (starts_itself EXTERN after)
+      ∙ ap (λ it. not (goes_on it)) (drop_left EXTERN after)
 
-each_ours : (text before after : Text) → declares_foreign text ≡ false → text ≡ before ++ (EXTERN ++ after) → is_foreign after ≡ false
-each_ours [] [] _ _ never = absurd (grind only (ap length never))
-each_ours [] (_ ∷ _) _ _ never = absurd (grind only (ap length never))
-each_ours (first ∷ rest) [] after none is =
-    sym (here_is after) ∙ ap is_here (sym is) ∙ (neither (is_here (first ∷ rest)) (declares_foreign rest) none).0
-each_ours (first ∷ rest) (_ ∷ before) after none is =
-    each_ours rest before after (neither (is_here (first ∷ rest)) (declares_foreign rest) none).1 (ap (drop 1) is)
+each_goes_on : (text before after : Text) → declares_foreign text ≡ false → text ≡ before ++ (EXTERN ++ after) → goes_on after ≡ true
+each_goes_on [] [] _ _ never = absurd (grind only (ap length never))
+each_goes_on [] (_ ∷ _) _ _ never = absurd (grind only (ap length never))
+each_goes_on (first ∷ rest) [] after none is =
+    goes (goes_on after)
+      (sym (here_is after) ∙ ap (λ it. has_word it EXTERN) (sym is) ∙ (neither (has_word (first ∷ rest) EXTERN) (declares_foreign rest) none).0)
+each_goes_on (first ∷ rest) (_ ∷ before) after none is =
+    each_goes_on rest before after (neither (has_word (first ∷ rest) EXTERN) (declares_foreign rest) none).1 (ap (drop 1) is)
 
-all_ours : (text : Text) → ((before after : Text) → text ≡ before ++ (EXTERN ++ after) → is_foreign after ≡ false)
-    → declares_foreign text ≡ false
-all_ours [] _ = refl
-all_ours (first ∷ rest) each =
-    ap (λ it. is_here (first ∷ rest) || it) (all_ours rest λ before after is. each (first ∷ before) after (ap (λ it. first ∷ it) is))
-      ∙ by (split (is_here (first ∷ rest)))
+all_go_on : (text : Text) → ((before after : Text) → text ≡ before ++ (EXTERN ++ after) → goes_on after ≡ true) → declares_foreign text ≡ false
+all_go_on [] _ = refl
+all_go_on (first ∷ rest) each =
+    ap (λ it. has_word (first ∷ rest) EXTERN || it) (all_go_on rest λ before after is. each (first ∷ before) after (ap (λ it. first ∷ it) is))
+      ∙ by (split (has_word (first ∷ rest) EXTERN))
   where
-    by : (is_here (first ∷ rest) ≡ true) ⊎ (is_here (first ∷ rest) ≡ false) → is_here (first ∷ rest) || false ≡ false
+    by : (has_word (first ∷ rest) EXTERN ≡ true) ⊎ (has_word (first ∷ rest) EXTERN ≡ false) → has_word (first ∷ rest) EXTERN || false ≡ false
     by (inl is) =
         let after = drop (length EXTERN) (first ∷ rest) in
-        let (starts_so, foreign) = parts (starts (first ∷ rest) EXTERN) (is_foreign after) is in
-        absurd (grind only (foreign, each [] after (starts_is (first ∷ rest) EXTERN starts_so)))
+        let (starts_so, ends) = parts (starts (first ∷ rest) EXTERN) (not (goes_on after)) is in
+        absurd (grind only (ends, each [] after (starts_is (first ∷ rest) EXTERN starts_so)))
     by (inr isnt) = ap (λ it. it || false) isnt
 
--- A text declares no foreign code exactly if every `extern` in it, wherever it stands, is ours.
+-- A text declares no function exactly if every `extern` in it, wherever it stands, only starts a longer word. So one for Rattle's own
+-- functions counts too.
 pub none_declared : (text : Text)
-    → declares_foreign text ≡ false ↔ ((before after : Text) → text ≡ before ++ (EXTERN ++ after) → IsOurs after)
-none_declared text =
-    (λ none before after is. (not_foreign after).0 (each_ours text before after none is),
-      λ each. all_ours text λ before after is. (not_foreign after).1 (each before after is))
+    → declares_foreign text ≡ false ↔ ((before after : Text) → text ≡ before ++ (EXTERN ++ after) → goes_on after ≡ true)
+none_declared text = (λ none before after is. each_goes_on text before after none is, all_go_on text)

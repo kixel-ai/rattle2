@@ -3,6 +3,7 @@
 
 import * as boundary from "./boundary/index.ts";
 import * as std from "./js_std/index.ts";
+import { toTyped, viewTyped } from "./js_std/rs.ts";
 
 const fail = (what: string): never => {
 	throw new Error(what);
@@ -164,6 +165,21 @@ const CHECKS: Record<string, () => void> = {
 		same(std.RattleString_len(std.RattleString_from_js("🎈é")), 6);
 	},
 
+	"no view of a String"() {
+		const text = std.RattleString_from_js("né");
+		const words = std.Vec_RattleString_new();
+		std.Vec_RattleString_push(words, std.RattleString_from_js("né"));
+		const part = std.Vec_RattleString_at(words, 0)[1] ?? fail("there is no word");
+		for (const it of [text, part]) {
+			throws(() => viewTyped(Uint8Array, it as never), "a view of a String");
+			const copy = toTyped(Uint8Array, it);
+			same(Array.from(copy), [110, 195, 169]);
+			copy[0] = 255;
+			same(std.RattleString_to_js(it), "né");
+		}
+		same(Array.from(viewTyped(Uint8Array, bytes(1, 2))), [1, 2]);
+	},
+
 	"wide integers"() {
 		const cases: [(value: bigint) => std.Wide, (value: std.Wide) => bigint, bigint, bigint][] = [
 			[std.u64_from_js, std.u64_to_js, 0n, 2n ** 64n - 1n],
@@ -231,6 +247,10 @@ export function mistakes(all: std.Vec<"u8">, one: std.VecRef<"u8">, mut: std.Vec
 	std.RattleString_len("text");
 	// @ts-expect-error a String for a Vec
 	std.Vec_u8_len(text);
+	// @ts-expect-error a view of a String
+	viewTyped(Uint8Array, text);
+	// @ts-expect-error a view of a borrowed String
+	viewTyped(Uint8Array, part);
 	// @ts-expect-error a bigint for a number
 	std.Vec_u64_push(std.Vec_u64_new(), 5n);
 }

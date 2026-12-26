@@ -1,0 +1,76 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn rattle2_moq_mux_Timestamp_exact_ticks(c_self: moq_mux_core::time::Timestamp, c_to: moq_mux_core::time::Timescale, c_out: &mut Slot<u32>, c_err: &mut Slot<rattle2_moq_mux_DurationError>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+{
+    let given = moq_mux_core::time::Timestamp::exact_ticks(c_self, c_to);
+    match given {
+        Ok(r0) => {
+            c_out.put(r0);
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_rattle2_moq_mux_DurationError(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_mux_Timestamp_new(c_value: u64, c_scale: moq_mux_core::time::Timescale) -> rattle2_moq_option_mux_Timestamp
+    requires { ⊤ }
+{
+    let given = moq_mux_core::time::Timestamp::new(c_value, c_scale);
+    lower_rattle2_moq_option_mux_Timestamp(given)
+}
+
+pub unsafe fn rattle2_moq_mux_Timestamp_scale(c_self: moq_mux_core::time::Timestamp) -> moq_mux_core::time::Timescale
+    requires { ⊤ }
+{
+    let given = moq_mux_core::time::Timestamp::scale(c_self);
+    given
+}
+
+pub unsafe fn rattle2_moq_mux_Timestamp_ticks(c_self: moq_mux_core::time::Timestamp, c_to: moq_mux_core::time::Timescale) -> rattle2_moq_option_u64
+    requires { ⊤ }
+{
+    let given = moq_mux_core::time::Timestamp::ticks(c_self, c_to);
+    lower_rattle2_moq_option_u64(given)
+}
+
+pub unsafe fn rattle2_moq_mux_Timestamp_value(c_self: moq_mux_core::time::Timestamp) -> u64
+    requires { ⊤ }
+{
+    let given = moq_mux_core::time::Timestamp::value(c_self);
+    given
+}
+
+pub unsafe fn rattle2_moq_mux_Timestamp_eq(c_self: moq_mux_core::time::Timestamp, c_other: moq_mux_core::time::Timestamp) -> bool
+    requires { ⊤ }
+{
+    let own = c_self;
+    let a0 = c_other;
+    let given = &own == &a0;
+    given
+}
+
+pub unsafe fn rattle2_moq_mux_Timestamp_hash(c_self: moq_mux_core::time::Timestamp) -> u64
+    requires { ⊤ }
+{
+    let own = c_self;
+    let given = std::hash::hash_one(&own);
+    given
+}
+

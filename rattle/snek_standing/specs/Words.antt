@@ -24,14 +24,6 @@ abbrev pub from_word : Text → Text
 from_word [] = []
 from_word (first ∷ rest) = cond (is_letter first) (first ∷ rest) (from_word rest)
 
-abbrev pub is_space : ℕ → Bool
-is_space byte = eqb byte 32 || eqb byte 9 || eqb byte 10 || eqb byte 13 || eqb byte 12
-
--- The text from its first byte that is no space.
-abbrev pub trimmed : Text → Text
-trimmed [] = []
-trimmed (first ∷ rest) = cond (is_space first) (trimmed rest) (first ∷ rest)
-
 abbrev pub has_slash : Text → Bool
 has_slash [] = false
 has_slash (first ∷ rest) = eqb first SLASH || has_slash rest

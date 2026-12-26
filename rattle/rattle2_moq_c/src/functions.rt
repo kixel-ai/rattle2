@@ -1,0 +1,584 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn rattle2_moq_wire_read(c_version: rattle2_moq_wire_Version, c_kind: rattle2_moq_wire_Kind, c_bytes: rattle2_moq_Bytes_ref, c_out: &mut Slot<Option<rattle2_moq_wire_Read>>, c_err: &mut Slot<rattle2_moq_wire_ReadError>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_bytes.lent)) }
+{
+    if c_bytes.lent.is_none() { missing() }
+    let a2 = match c_bytes.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_wire::messages::read(lift_rattle2_moq_wire_Version(c_version), lift_rattle2_moq_wire_Kind(c_kind), a2.get());
+    a2.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(rattle2_moq_wire_Read { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_rattle2_moq_wire_ReadError(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_wire_write(c_version: rattle2_moq_wire_Version, c_message: Option<&rattle2_moq_wire_Message>, c_out: &mut Slot<Option<rattle2_moq_Bytes>>, c_err: &mut Slot<rattle2_moq_wire_EncodeError>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_message ≡ None) }
+{
+    let a1 = match c_message { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    } };
+    let a1 = a1.into_value();
+    let given = moq_wire::messages::write(lift_rattle2_moq_wire_Version(c_version), a1);
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(rattle2_moq_Bytes { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_rattle2_moq_wire_EncodeError(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_auth_cadence_seconds(c_cadence: u64) -> u64
+    requires { ⊤ }
+{
+    let given = moq_auth::decide::cadence_seconds(c_cadence);
+    given
+}
+
+pub unsafe fn rattle2_moq_auth_check_detail(c_detail: rattle2_moq_String_ref, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_detail.lent.lent)) }
+{
+    if c_detail.lent.is_none() { missing() }
+    let a0 = match c_detail.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_auth::decide::check_detail(a0.get());
+    a0.end();
+    match given {
+        Ok(r0) => {
+            true
+        }
+        Err(it) => {
+            c_err.put(Some(rattle2_moq_auth_Refused { handle: call::handle(it) }));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_auth_check_prefix(c_prefix: rattle2_moq_String_ref, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_prefix.lent.lent)) }
+{
+    if c_prefix.lent.is_none() { missing() }
+    let a0 = match c_prefix.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_auth::decide::check_prefix(a0.get());
+    a0.end();
+    match given {
+        Ok(r0) => {
+            true
+        }
+        Err(it) => {
+            c_err.put(Some(rattle2_moq_auth_Refused { handle: call::handle(it) }));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_auth_check_rate(c_bits_per_second: u64, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>) -> bool
+    requires { c_err.old ≡ None }
+{
+    let given = moq_auth::decide::check_rate(c_bits_per_second);
+    match given {
+        Ok(r0) => {
+            true
+        }
+        Err(it) => {
+            c_err.put(Some(rattle2_moq_auth_Refused { handle: call::handle(it) }));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_auth_check_root(c_root: rattle2_moq_String_ref, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_root.lent.lent)) }
+{
+    if c_root.lent.is_none() { missing() }
+    let a0 = match c_root.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_auth::decide::check_root(a0.get());
+    a0.end();
+    match given {
+        Ok(r0) => {
+            true
+        }
+        Err(it) => {
+            c_err.put(Some(rattle2_moq_auth_Refused { handle: call::handle(it) }));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_auth_check_signable(c_root: rattle2_moq_String_ref, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_root.lent.lent)) }
+{
+    if c_root.lent.is_none() { missing() }
+    let a0 = match c_root.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_auth::decide::check_signable(a0.get());
+    a0.end();
+    match given {
+        Ok(r0) => {
+            true
+        }
+        Err(it) => {
+            c_err.put(Some(rattle2_moq_auth_Refused { handle: call::handle(it) }));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_auth_check_tier(c_tier: rattle2_moq_String_ref, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_tier.lent.lent)) }
+{
+    if c_tier.lent.is_none() { missing() }
+    let a0 = match c_tier.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_auth::decide::check_tier(a0.get());
+    a0.end();
+    match given {
+        Ok(r0) => {
+            true
+        }
+        Err(it) => {
+            c_err.put(Some(rattle2_moq_auth_Refused { handle: call::handle(it) }));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_auth_check_token_id(c_id: rattle2_moq_String_ref, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_id.lent.lent)) }
+{
+    if c_id.lent.is_none() { missing() }
+    let a0 = match c_id.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_auth::decide::check_token_id(a0.get());
+    a0.end();
+    match given {
+        Ok(r0) => {
+            true
+        }
+        Err(it) => {
+            c_err.put(Some(rattle2_moq_auth_Refused { handle: call::handle(it) }));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_auth_expiry_seconds(c_expires: u64) -> u64
+    requires { ⊤ }
+{
+    let given = moq_auth::decide::expiry_seconds(c_expires);
+    given
+}
+
+pub unsafe fn rattle2_moq_auth_from_seconds(c_seconds: u64) -> rattle2_moq_option_u64
+    requires { ⊤ }
+{
+    let given = moq_auth::decide::from_seconds(c_seconds);
+    lower_rattle2_moq_option_u64(given)
+}
+
+pub unsafe fn rattle2_moq_auth_not_before_seconds(c_not_before: u64) -> u64
+    requires { ⊤ }
+{
+    let given = moq_auth::decide::not_before_seconds(c_not_before);
+    given
+}
+
+pub unsafe fn rattle2_moq_auth_parse_link(c_link: rattle2_moq_String_ref, c_out: &mut Slot<rattle2_moq_auth_Link>, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_link.lent.lent)) }
+{
+    if c_link.lent.is_none() { missing() }
+    let a0 = match c_link.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_auth::decide::parse_link(a0.get());
+    a0.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(lower_rattle2_moq_auth_Link(r0));
+            true
+        }
+        Err(it) => {
+            c_err.put(Some(rattle2_moq_auth_Refused { handle: call::handle(it) }));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_auth_read_link(c_link: rattle2_moq_option_auth_Link, c_peer: rattle2_moq_option_bool, c_out: &mut Slot<rattle2_moq_option_auth_Link>, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+{
+    let given = moq_auth::decide::read_link(lift_rattle2_moq_option_auth_Link(c_link), lift_rattle2_moq_option_bool(c_peer));
+    match given {
+        Ok(r0) => {
+            c_out.put(lower_rattle2_moq_option_auth_Link(r0));
+            true
+        }
+        Err(it) => {
+            c_err.put(Some(rattle2_moq_auth_Refused { handle: call::handle(it) }));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_auth_read_pattern(c_pattern: rattle2_moq_String_ref, c_out: &mut Slot<Option<rattle2_moq_String>>, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_pattern.lent.lent)) }
+{
+    if c_pattern.lent.is_none() { missing() }
+    let a0 = match c_pattern.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_auth::decide::read_pattern(a0.get());
+    a0.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(rattle2_moq_String { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(Some(rattle2_moq_auth_Refused { handle: call::handle(it) }));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_auth_refused_root(c_root: rattle2_moq_String_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_String>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_root.lent.lent)) }
+{
+    if c_root.lent.is_none() { missing() }
+    let a0 = match c_root.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_auth::decide::refused_root(a0.get());
+    a0.end();
+    match given { None => None, Some(it) => Some(rattle2_moq_String { handle: call::handle(it) }) }
+}
+
+pub unsafe fn rattle2_moq_auth_write_pattern(c_prefix: rattle2_moq_String_ref, c_out: &mut Slot<Option<rattle2_moq_String>>, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_prefix.lent.lent)) }
+{
+    if c_prefix.lent.is_none() { missing() }
+    let a0 = match c_prefix.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_auth::decide::write_pattern(a0.get());
+    a0.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(rattle2_moq_String { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(Some(rattle2_moq_auth_Refused { handle: call::handle(it) }));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_mux_from_length_prefixed(c_data_: rattle2_moq_Bytes_ref, c_size: usize, c_prefix: rattle2_moq_Bytes_ref, c_out: &mut Slot<Option<rattle2_moq_Bytes>>, c_err: &mut Slot<rattle2_moq_mux_NalError>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_data_.lent)) }
+{
+    if c_data_.lent.is_none() { missing() }
+    let a0 = match c_data_.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let a2 = if c_prefix.lent.is_none() { None } else { Some(match c_prefix.lent.begin() {
+        Err(why) => {
+            a0.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    }) };
+    let given = moq_mux_core::annexb::from_length_prefixed(a0.get(), c_size, match &a2 { None => None, Some(it) => Some(it.get()) });
+    a0.end();
+    if let Some(it) = a2 { it.end(); }
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(rattle2_moq_Bytes { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_rattle2_moq_mux_NalError(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_mux_is_config_record(c_data_: rattle2_moq_Bytes_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_data_.lent)) }
+{
+    if c_data_.lent.is_none() { missing() }
+    let a0 = match c_data_.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_mux_core::annexb::is_config_record(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_mux_rbsp(c_unit: rattle2_moq_Bytes_ref, c_header: usize, c_status: Option<&mut i32>) -> Option<rattle2_moq_Bytes>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_unit.lent)) }
+{
+    if c_unit.lent.is_none() { missing() }
+    let a0 = match c_unit.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_mux_core::annexb::rbsp(a0.get(), c_header);
+    a0.end();
+    match given { None => None, Some(it) => Some(rattle2_moq_Bytes { handle: call::handle(it) }) }
+}
+
+pub unsafe fn rattle2_moq_mux_to_length_prefixed(c_data_: rattle2_moq_Bytes_ref, c_out: &mut Slot<Option<rattle2_moq_Bytes>>, c_err: &mut Slot<rattle2_moq_mux_NalError>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_data_.lent)) }
+{
+    if c_data_.lent.is_none() { missing() }
+    let a0 = match c_data_.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_mux_core::annexb::to_length_prefixed(a0.get());
+    a0.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(rattle2_moq_Bytes { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_rattle2_moq_mux_NalError(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_mux_is_av1c(c_data_: rattle2_moq_Bytes_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_data_.lent)) }
+{
+    if c_data_.lent.is_none() { missing() }
+    let a0 = match c_data_.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_mux_core::av1::is_av1c(a0.get());
+    a0.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_mux_annexb_units(c_data_: rattle2_moq_Bytes_ref, c_is_whole: bool, c_status: Option<&mut i32>) -> Option<rattle2_moq_mux_Units>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_data_.lent)) }
+{
+    if c_data_.lent.is_none() { missing() }
+    let a0 = match c_data_.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_mux_core::whole::annexb_units(a0.get(), c_is_whole);
+    a0.end();
+    Some(rattle2_moq_mux_Units { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_mux_fragment_frames(c_data_: rattle2_moq_Bytes_ref, c_shown: rattle2_moq_option_mux_Timestamp, c_track: moq_mux_core::fmp4::Track, c_out: &mut Slot<Option<rattle2_moq_Vec_mux_Frame>>, c_err: &mut Slot<rattle2_moq_mux_FragmentError>, c_status: Option<&mut i32>) -> bool
+    requires { c_err.old ≡ None }
+    requires { c_out.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_data_.lent)) }
+{
+    if c_data_.lent.is_none() { missing() }
+    let a0 = match c_data_.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_mux_core::whole::fragment_frames(a0.get(), lift_rattle2_moq_option_mux_Timestamp(c_shown), c_track);
+    a0.end();
+    match given {
+        Ok(r0) => {
+            c_out.put(Some(rattle2_moq_Vec_mux_Frame { handle: call::handle(r0) }));
+            true
+        }
+        Err(it) => {
+            c_err.put(lower_rattle2_moq_mux_FragmentError(it));
+            false
+        }
+    }
+}
+
+pub unsafe fn rattle2_moq_mux_prefixed_units(c_data_: rattle2_moq_Bytes_ref, c_size: usize, c_status: Option<&mut i32>) -> Option<rattle2_moq_mux_Units>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_data_.lent)) }
+{
+    if c_data_.lent.is_none() { missing() }
+    let a0 = match c_data_.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_mux_core::whole::prefixed_units(a0.get(), c_size);
+    a0.end();
+    Some(rattle2_moq_mux_Units { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_mux_sei_messages(c_rbsp: rattle2_moq_Bytes_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_Vec_mux_Sei>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_rbsp.lent)) }
+{
+    if c_rbsp.lent.is_none() { missing() }
+    let a0 = match c_rbsp.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_mux_core::whole::sei_messages(a0.get());
+    a0.end();
+    Some(rattle2_moq_Vec_mux_Sei { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_mux_sequence_header(c_data_: rattle2_moq_Bytes_ref, c_status: Option<&mut i32>) -> rattle2_moq_option_mux_Range
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_data_.lent)) }
+{
+    if c_data_.lent.is_none() { missing() }
+    let a0 = match c_data_.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_option_mux_Range::None;
+        }
+        Ok(it) => it,
+    };
+    let given = moq_mux_core::whole::sequence_header(a0.get());
+    a0.end();
+    lower_rattle2_moq_option_mux_Range(given)
+}
+

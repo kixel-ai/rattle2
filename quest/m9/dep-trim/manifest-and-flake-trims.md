@@ -21,8 +21,7 @@ Implementation:
 - **Trim `zstd` C `-O3` code and delete `rattle-ir`'s `zstd` dev-dep ([`snek/Cargo.toml`](/snek/Cargo.toml), [`rattle-ir/Cargo.toml`](/rattle-ir/Cargo.toml), [`rattle-ir/tests/reads.rs`](/rattle-ir/tests/reads.rs)):**
   - In `snek/Cargo.toml`, set `zstd = { version = "0.14", default-features = false }` (drops `legacy` [7 C files / 25.9k LOC] and `zdict_builder` [4 C files / 5.4k LOC], 40.7% of `zstd-sys` compiled at `-O3`).
   - Delete `zstd = "0.14"` from `rattle-ir/Cargo.toml` `[dev-dependencies]` and replace the two `zstd::encode_all` calls in `rattle-ir/tests/reads.rs` with a small helper emitting valid RFC 8878 §3.1.1 uncompressed `Raw_Block` zstd frames (4-byte magic `0xFD2FB528`, 1-byte FHD, 3-byte block headers chunked to ≤128 KiB) so `cargo test -p rattle-ir` needs no C compiler.
-- **Trim `clap`, `toml`, `wasm-encoder`, and dead `snek-ffi` `toml` dep:**
-  - Delete unused `toml = { workspace = true }` from [`snek-ffi/Cargo.toml`](/snek-ffi/Cargo.toml).
+- **Trim `clap`, `toml`, and `wasm-encoder`:**
   - In root [`Cargo.toml`](/Cargo.toml), set `toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }` (drops `toml_writer` across all 8 crates and all 54 `generated/*/build.rs`).
   - In [`snek/Cargo.toml`](/snek/Cargo.toml), set `clap = { version = "4", default-features = false, features = ["std", "derive", "env", "help", "usage", "error-context"] }` (drops `color` and `suggestions`: 8 crates — `anstream`, `anstyle-parse`, `anstyle-query`, `anstyle-wincon`, `colorchoice`, `is_terminal_polyfill`, `utf8parse`, `strsim`).
   - In [`mir2wasmgc/Cargo.toml`](/mir2wasmgc/Cargo.toml), set `wasm-encoder = { version = "0.264", default-features = false, features = ["std"] }` (drops 3.4k LOC / 18.2% unused `component-model` code).

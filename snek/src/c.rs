@@ -35,6 +35,9 @@ pub struct Task {
     /// Write beside it what a debugger and a crash report need, by the lines that `snek fetch` gets of each crate
     #[arg(long)]
     debug: bool,
+    /// Have AddressSanitizer look at each access, for tests on this host
+    #[arg(long, conflicts_with = "targets")]
+    sanitize: bool,
 }
 
 #[derive(Clone)]
@@ -87,6 +90,7 @@ fn build(
         target,
         facts: Facts::ALL,
         has_debug: task.debug,
+        is_sanitized: task.sanitize,
         ..Options::default()
     };
     let mut library = Library {
@@ -124,6 +128,16 @@ fn build(
         let size = size(&path)?;
         println!("wrote {}, of {size} bytes", path.display());
     }
+    // Rattle's verdict is about the bodies that these take the place of.
+    for program in &task.programs {
+        let (folder, c) = of(manifest, program)?;
+        if !c.imports.is_empty() {
+            println!(
+                "conditional: what is proven holds here if C keeps the {} contracts in rattle/{folder}/imports.axioms",
+                c.imports.len()
+            );
+        }
+    }
     Ok(())
 }
 
@@ -152,6 +166,8 @@ fn binding(c: &C) -> Binding {
         opaque: c.opaque.clone(),
         handles: c.handles.clone(),
         pointers: c.pointers.clone(),
+        borrows: c.borrows.clone(),
+        values: c.values.clone(),
     }
 }
 

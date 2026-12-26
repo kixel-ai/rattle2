@@ -20,7 +20,7 @@ use std::boxed::Box;
 pub unsafe fn rattle2_moq_contract() -> u64
     requires { ⊤ }
 {
-    0x405643ceb987bcc7
+    0x5c6db626dc5d6875
 }
 
 pub unsafe fn rattle2_moq_status_message(status: i32) -> *const u8

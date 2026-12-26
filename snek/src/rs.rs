@@ -23,16 +23,19 @@ mod package;
 #[cfg(test)]
 mod test;
 
+/// The hash of all that decides the Rust besides a crate's MIR and `snek.toml`, which `build.rs` computes.
+const TRANSLATOR: &str = env!("SNEK_TRANSLATOR_DIGEST");
+
 #[derive(Subcommand)]
 pub enum Task {
     /// Write the Rust that the build of a program for speed makes of its MIR
     ///
-    /// It keeps what it wrote in ~/.cache/snek/rs, and takes it from there while the MIR, the snek.toml and snek are the same.
+    /// It keeps what it wrote in ~/.cache/snek/rs, and takes it from there while the MIR, the snek.toml and the translator are the same.
     Emit(Emit),
     /// Write a crate's Rust into src/generated of its package, for `cargo publish`
     ///
     /// The package is the crate's own folder, with a Cargo.toml. What is published then builds without snek. Git should ignore
-    /// src/generated. Delete it after, since a build takes it as it is while it is there.
+    /// src/generated. Delete it after, since a build takes it while it is there, and fails once it is stale.
     Materialize {
         #[arg(value_name = "CRATE")]
         program: String,
@@ -42,6 +45,10 @@ pub enum Task {
         #[arg(value_name = "CRATE")]
         program: String,
     },
+    /// Print the hash of the translator to Rust in this snek, and then the path of this snek
+    ///
+    /// The build of a package compares it with that in src/generated. It reads no MIR.
+    TranslatorDigest,
     /// Measure ports through rustc and LLVM beside what they were ported from, with swole
     ///
     /// What is fast here needn't be in Rattle's own binaries, which `snek bench` measures. A speed is measured, and never
@@ -97,7 +104,7 @@ pub fn run(task: Task, limits: Limits) -> Result<()> {
                 let folder = folder(&repo, &manifest, &program)?;
                 let out = it.out;
                 let out = out.unwrap_or_else(|| repo.root.join(".tmp/generated").join(&program));
-                let (files, _) = rust(&folder, &program, goal, exports, limits)?;
+                let files = rust(&folder, &program, goal, exports, limits)?.files;
                 fs::create_dir_all(&out)?;
                 for (name, text) in files {
                     let path = out.join(name);
@@ -117,19 +124,23 @@ pub fn run(task: Task, limits: Limits) -> Result<()> {
         Task::Materialize { program } => {
             let (manifest, repo) = open()?;
             let folder = folder(&repo, &manifest, &program)?;
-            let (files, mir) = rust(&folder, &program, Goal::Speed, None, limits)?;
-            let out = package::materialize(&folder, &package::packaged(files, mir))?;
+            let made = rust(&folder, &program, Goal::Speed, None, limits)?;
+            let out = package::materialize(&folder, &package::packaged(made, TRANSLATOR))?;
             println!("wrote {}", shown(&out, &repo.root));
             Ok(())
         }
         Task::VerifyPackage { program } => {
             let (manifest, repo) = open()?;
             let folder = folder(&repo, &manifest, &program)?;
-            let (files, mir) = rust(&folder, &program, Goal::Speed, None, limits)?;
-            let size = package::verify(&folder, &package::packaged(files, mir))?;
+            let made = rust(&folder, &program, Goal::Speed, None, limits)?;
+            let size = package::verify(&folder, &package::packaged(made, TRANSLATOR))?;
             println!(
                 "tested the package of {program}, which has {size} bytes, without snek. This proves nothing"
             );
+            Ok(())
+        }
+        Task::TranslatorDigest => {
+            println!("{TRANSLATOR}\n{}", std::env::current_exe()?.display());
             Ok(())
         }
         Task::Bench(words) => {
@@ -188,33 +199,48 @@ fn folder(repo: &Repo, manifest: &Manifest, program: &str) -> Result<PathBuf> {
     Ok(repo.folder(manifest.folder(program)?))
 }
 
-/// The files that `mir2rs` writes for the crate in this folder, from the cache if they are there, and the hash of its MIR.
+/// The files that `mir2rs` writes for a crate, and what they are of.
+struct Made {
+    files: cache::Files,
+    /// The hash of its MIR.
+    mir: Digest,
+    /// The text of its `snek.toml`.
+    manifest: String,
+}
+
+/// What `mir2rs` writes for the crate in this folder, from the cache if it is there.
 fn rust(
     folder: &Path,
     program: &str,
     goal: Goal,
     exports: Option<&[String]>,
     limits: Limits,
-) -> Result<(cache::Files, Digest)> {
+) -> Result<Made> {
     let mir = mir::committed(folder)?;
-    // Any other build of `snek` may translate otherwise.
-    let snek = Digest::of(&own_bytes()?);
-    let key = || -> Result<Digest> {
-        let manifest = folder.join("snek.toml");
-        let manifest =
-            fs::read(&manifest).with_context(|| format!("can't read {}", manifest.display()))?;
-        let goal: &[u8] = match goal {
-            Goal::Speed => b"speed",
-            Goal::Size => b"size",
-        };
-        let parts = [mir.as_bytes(), snek.as_bytes(), &manifest, goal];
-        let exports = exports.unwrap_or_default().iter().map(|it| it.as_bytes());
-        Ok(Digest::of_parts(parts.into_iter().chain(exports)))
+    let path = folder.join("snek.toml");
+    let read =
+        || fs::read_to_string(&path).with_context(|| format!("can't read {}", path.display()));
+    let manifest = read()?;
+    let word: &[u8] = match goal {
+        Goal::Speed => b"speed",
+        Goal::Size => b"size",
     };
+    let parts = [
+        mir.as_bytes(),
+        TRANSLATOR.as_bytes(),
+        manifest.as_bytes(),
+        word,
+    ];
+    let words = exports.unwrap_or_default().iter().map(|it| it.as_bytes());
+    let key = Digest::of_parts(parts.into_iter().chain(words));
     let own = crate::cache()?;
-    let (cache, before) = (cache::Cache::new(&own), key()?);
-    if let Some(files) = cache.get(before) {
-        return Ok((files, mir));
+    let cache = cache::Cache::new(&own);
+    if let Some(files) = cache.get(key) {
+        return Ok(Made {
+            files,
+            mir,
+            manifest,
+        });
     }
     ensure!(
         Mirs::new(&own, Kind::Mir).path(mir).exists(),
@@ -226,24 +252,17 @@ fn rust(
     let files = files.map(|(name, text)| (name.to_owned(), text)).to_vec();
     // An edit meanwhile leaves it open which files these are of.
     ensure!(
-        key()? == before && mir::committed(folder)? == mir,
+        read()? == manifest && mir::committed(folder)? == mir,
         "{} changed meanwhile",
         folder.display()
     );
-    cache.put(before, &files)?;
+    cache.put(key, &files)?;
     cache.collect(limits, SystemTime::now(), false)?;
-    Ok((files, mir))
-}
-
-/// The bytes of the program that runs. A build may have put another in its place since it started, or none yet, so on Linux it is
-/// the kernel that knows it.
-fn own_bytes() -> Result<Vec<u8>> {
-    let path = if cfg!(target_os = "linux") {
-        PathBuf::from("/proc/self/exe")
-    } else {
-        std::env::current_exe()?
-    };
-    fs::read(&path).with_context(|| format!("can't read {}", path.display()))
+    Ok(Made {
+        files,
+        mir,
+        manifest,
+    })
 }
 
 fn shown(path: &Path, root: &Path) -> String {

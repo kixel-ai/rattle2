@@ -1,6 +1,8 @@
 use super::*;
 use crate::affected::is_stale;
+use crate::chains::{Crates, Folders};
 use crate::repo::{Repo, SOURCES_FILE, write};
+use crate::store::Store;
 use std::collections::BTreeSet;
 use std::process::Command;
 use std::time::SystemTime;
@@ -177,7 +179,9 @@ fn a_crate_brings_what_it_uses_in_its_own_repository_and_in_others() {
     let store = Store::open(&world.path("store"), SystemTime::now()).unwrap();
     let place = externals.place("external/rbsp").unwrap();
     assert_eq!(externals.at(place), Some("external/rbsp"));
-    let rbsp = externals.read("external/rbsp", &store).unwrap();
+    let rbsp = externals
+        .read("external/rbsp", Reader::Run(&store))
+        .unwrap();
     assert_eq!((&*rbsp.folder, rbsp.name()), ("external/rbsp", "rbsp"));
     let files: Vec<_> = rbsp.files.iter().map(|it| (it.0.as_str(), *it.1)).collect();
     let expected = [
@@ -185,6 +189,27 @@ fn a_crate_brings_what_it_uses_in_its_own_repository_and_in_others() {
         ("src/lib.rt", Digest::of(b"// $Id$\n")),
     ];
     assert_eq!(files, expected);
+
+    // A command finds it below ours, and a look reads the same as a run.
+    let crates = Crates {
+        repo: &repo,
+        manifest: &manifest,
+        externals: &externals,
+    };
+    let asked = [repo.root.join("rattle/p").to_str().unwrap().to_owned()];
+    let chains = crates.chains(&asked, Folders::Each).unwrap();
+    assert_eq!(chains, [crates.chain("p").unwrap()]);
+    assert_eq!(crates.ours(place), Some("external/rbsp"));
+    let seen = repo.seen();
+    let [run, look] = [Reader::Run(&store), Reader::Look(&seen)].map(|reader| {
+        let mut known = crates.read_all(&chains, reader).unwrap();
+        assert_eq!(known.len(), all.len());
+        crates.read(&chains[0], &mut known, reader).unwrap()
+    });
+    assert_eq!(run, look);
+    let folders: Vec<_> = run.iter().map(|it| it.folder.as_str()).collect();
+    assert_eq!(folders[..4], all[..4]);
+    assert_eq!(run[3].files, rbsp.files);
 
     let sources = repo.sources().unwrap().of(&manifest, "p").unwrap();
     let names = sources.lines().filter(|it| is_outside(it));
@@ -254,7 +279,11 @@ fn an_edited_or_missing_file_in_the_cache_is_refused() {
     }
     // Also between when a run looked at it first and when it reads the crate.
     fs::write(tree.join("rattle/rbsp/src/lib.rt"), "// other").unwrap();
-    assert!(externals.read("external/rbsp", &store).is_err());
+    assert!(
+        externals
+            .read("external/rbsp", Reader::Run(&store))
+            .is_err()
+    );
 }
 
 #[test]

@@ -44,12 +44,12 @@ fn suggest(host: &Host, chain: &Chain, prefix: &str) -> Result<Vec<String>> {
     let near = names::near(&functions(host, chain)?, prefix);
     let mut lines = Vec::new();
     // A program that wraps a library for others uses it and is below it, and has the library's name for `snek`.
-    let folder = chain.folders.last().and_then(|it| host.ours(it));
+    let folder = chain.folders.last().and_then(|it| host.crates().ours(it));
     if let Some((library, _)) = folder.and_then(|it| it.rsplit_once('/'))
         && chain
             .folders
             .iter()
-            .any(|it| host.ours(it) == Some(library))
+            .any(|it| host.crates().ours(it) == Some(library))
     {
         let found = functions(host, &host.chain(library)?)?;
         let is_there = found.iter().any(|it| it.starts_with(prefix));

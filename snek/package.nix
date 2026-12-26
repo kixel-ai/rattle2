@@ -38,6 +38,8 @@ in
         ../mir2js
         ../mir2llvm
         ../mir2rs
+        # Its hash is in `snek`, once there.
+        (lib.fileset.maybeMissing ../mir2rs-rt)
         ../rattle-ir
         ../rattle/corpus/join
         ../rattle/ffi_runtime

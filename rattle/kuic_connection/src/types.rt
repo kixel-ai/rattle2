@@ -71,7 +71,7 @@ pub struct Limits {
     pub ping_interval: Option<u64>,
 }
 
-/// What `kuic::transport::Config` has, but for the paths, the log, and the time threshold of loss, which is 9/8 of the RTT.
+/// What `kuic::transport::Config` has, but for the log, and the time threshold of loss, which is 9/8 of the RTT.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     pub limits: Limits,
@@ -96,7 +96,10 @@ pub struct Config {
     /// How long an ACK may wait.
     pub max_ack_delay: u64,
     pub ack_frequency: Option<AckFrequency>,
-    /// The most receive times in an ACK, or 0 for none.
+    /// How many paths there may be at once, if the peer allows several too (RFC 10069). None is always one. Several need IDs of ours that
+    /// aren't empty, a client that asks for no receive times, and TLS keys that take the path into the nonce.
+    pub max_paths: Option<u8>,
+    /// The most receive times in an ACK, or 0 for none. With several paths there are none.
     pub receive_timestamps: u32,
     pub congestion: Congestion,
     pub address_discovery: AddressDiscovery,
@@ -129,6 +132,8 @@ pub enum Invalid {
     MaxAckDelay,
     /// An ID of more than 20 bytes.
     ConnectionId,
+    /// None at all, or several without what they need.
+    Paths,
     /// No number that QUIC writes.
     Number,
 }
@@ -222,6 +227,9 @@ pub enum Mark {
 /// Where and when a datagram came.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Arrived {
+    /// The path that the ID of ours was given for, which is 0 if there is only one. A datagram with no ID of ours that ends in a token of
+    /// [`Event::ResetToken`] may be a stateless reset, and comes with the path of that token. It ends nothing on any other.
+    pub path: u32,
     pub remote: Address,
     /// The address of ours that it came to, if that is known.
     pub local: Option<Ip>,
@@ -235,6 +243,9 @@ pub struct Arrived {
 /// Datagrams to send, one behind the other.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Transmit {
+    pub path: u32,
+    /// What [`Open`] called the socket to send from. None is where the connection began, or where the peer opened the path.
+    pub socket: Option<u32>,
     pub remote: Address,
     pub local: Option<Ip>,
     /// How many bytes there are.
@@ -251,12 +262,17 @@ pub struct Transmit {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[derive(Drop)]
 pub enum Event {
-    /// Give so many of our IDs, with [`Connection::add_ids`](crate::edge::Connection::add_ids).
-    NeedIds(u32),
-    /// The peer retired this one, so route no more to it.
-    Retired(u64),
-    /// End the connection if this token comes from this address.
-    ResetToken(Address, [u8; 16]),
+    /// Give this path so many of our IDs, with [`Connection::add_ids`](crate::edge::Connection::add_ids).
+    NeedIds(u32, u32),
+    /// The peer retired this one of a path, so route no more to it.
+    Retired(u32, u64),
+    /// End the connection if this token comes from this address, by handing it the datagram with this path. It takes the place of the path's
+    /// last one.
+    ResetToken(u32, Address, [u8; 16]),
+    /// The path was abandoned, so its token ends nothing any more. Its IDs stay.
+    ForgetToken(u32),
+    /// The path is gone, and its number isn't used again. Route nothing more to its IDs.
+    PathGone(u32),
     /// A client keeps this for a later connection.
     Token(Vec<u8>),
     /// What became of a stream that someone observes.
@@ -274,6 +290,65 @@ pub struct Id {
     pub number: u64,
     pub id: Vec<u8>,
     pub reset_token: [u8; 16],
+}
+
+/// A path for a client to open.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Open {
+    /// The caller's name for the socket that it leaves from.
+    pub socket: Option<u32>,
+    /// The server's address, or another that it named.
+    pub remote: Address,
+    /// It has data only while no other path answers. The peer hears that.
+    pub is_backup: bool,
+}
+
+/// Where a path stands.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum PathState {
+    /// Its address has to answer first.
+    Validating,
+    Live,
+    /// Nothing more is sent on it.
+    Abandoned(Reason),
+}
+
+/// Why a path was abandoned.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// The application did it.
+    Local,
+    /// The peer did, with this error code.
+    Remote(VarInt),
+    /// The peer wasn't heard on it for the idle timeout.
+    TimedOut,
+    /// Its address never answered.
+    ValidationFailed,
+}
+
+/// A path whose state changed.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub path: u32,
+    pub state: PathState,
+}
+
+/// Why a call about a path does nothing.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum PathFail {
+    ConnectionLost,
+    /// Some end allows only one path, or the handshake isn't complete.
+    NotNegotiated,
+    /// Only a client opens paths.
+    NotClient,
+    /// The server wants no other path to this address.
+    Forbidden,
+    /// No number is left that both ends allow. One comes back once an abandoned path is gone.
+    Limit,
+    /// There is no such open path.
+    Unknown,
+    /// No other path could take over. Close the connection instead.
+    Last,
 }
 
 /// Who to call again. Each number is a stream's ID, and each flag says whether it is about streams that go one way.
@@ -415,7 +490,17 @@ pub struct Frames {
     pub stream: u64,
 }
 
-/// The path that the connection is on.
+/// The frames about paths in one direction. All others are in [`Frames`].
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct PathFrames {
+    pub path_abandon: u64,
+    pub path_status: u64,
+    pub max_path_id: u64,
+    pub paths_blocked: u64,
+    pub path_cids_blocked: u64,
+}
+
+/// A path, with what it counted.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Path {
     pub remote: Address,
@@ -468,6 +553,7 @@ pub struct Stats {
     pub udp_received: Udp,
     pub frames_sent: Frames,
     pub frames_received: Frames,
+    /// The path that has the data. What it counted is of all paths, gone ones too: see `path_stats` for each one's own.
     pub path: Path,
     pub credit: Credit,
 }

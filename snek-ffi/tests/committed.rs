@@ -162,7 +162,10 @@ fn glue() {
                 path.display(),
                 snek_ffi::rattle::crate_of(&library.name)
             );
-            if path.extension().is_some_and(|it| it == "rt") {
+            if path
+                .extension()
+                .is_some_and(|it| it == "rt" || it == "antt")
+            {
                 folders.insert(path.parent().expect("a folder").to_path_buf());
             }
         }

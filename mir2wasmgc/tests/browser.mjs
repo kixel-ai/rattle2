@@ -1,7 +1,7 @@
 // browser.mjs SCRIPT ARGUMENT...
 //
 // Runs a script's `main` in headless Chromium, as `run.mjs` does in Node and Bun. All paths in the arguments are absolute. A page
-// gets each file from here, by its path, and says how it went.
+// gets each file from here, by its path, and says how it went. `JS_FLAGS` has flags for V8, whose own lines are then printed first.
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -35,6 +35,9 @@ const { promise: said, resolve: say, reject: fail } = Promise.withResolvers();
 const patience = setTimeout(() => fail(new Error(`Chromium said nothing:\n${noise}`)), 240_000);
 const server = createServer(async (request, response) => {
 	const { pathname } = new URL(request.url, "http://localhost");
+	// A page that no other can look into gets a clock of 5 µs, and not of 100.
+	response.setHeader("cross-origin-opener-policy", "same-origin");
+	response.setHeader("cross-origin-embedder-policy", "require-corp");
 	if (pathname === `/${key}`) {
 		response.setHeader("content-type", "text/html").end(PAGE);
 		return;
@@ -60,7 +63,10 @@ await once(server, "listening");
 const profile = mkdtempSync(join(tmpdir(), "chromium-"));
 // It opens only the page above, and its own sandbox needs user namespaces, which not every host allows.
 const flags = ["--no-sandbox", "--disable-gpu", "--disable-background-networking", `--user-data-dir=${profile}`, "--remote-debugging-port=0"];
-const chromium = spawn("chromium-headless", [...flags, `http://127.0.0.1:${server.address().port}/${key}`], { stdio: ["ignore", "ignore", "pipe"] });
+const { JS_FLAGS } = process.env;
+if (JS_FLAGS !== undefined) flags.push(`--js-flags=${JS_FLAGS}`);
+const stdio = ["ignore", JS_FLAGS === undefined ? "ignore" : "inherit", "pipe"];
+const chromium = spawn("chromium-headless", [...flags, `http://127.0.0.1:${server.address().port}/${key}`], { stdio });
 chromium.stderr.on("data", (it) => (noise += it));
 chromium.on("error", fail);
 chromium.on("exit", (code) => fail(new Error(`Chromium ended with ${code}:\n${noise}`)));

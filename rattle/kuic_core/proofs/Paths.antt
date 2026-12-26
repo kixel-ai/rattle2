@@ -1,0 +1,158 @@
+-- What stays of the paths when one is taken into use, and when all of them stop.
+from RattleGenerated.Prelude use ThisTarget
+mod Paths ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_core.crate.needs as needs
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_core.specs use AllAlike, AllHold, Apart, Fresh, Holds, Until, Watched
+from Rattle.kuic_core.specs.Lemmas.Books use alike_id, alike_set, all_at, all_closed, all_set, apart_alike, apart_same, apart_swap, quiet
+from Rattle.kuic_core.specs.Lemmas.Ledger use above_set, below_set, under_length
+from Rattle.kuic_core.specs.Lemmas.Numbers use counted_keeps, fresh_numbers, stays_numbers
+from Rattle.kuic_core.specs.Lemmas.Watched use watches_by
+from Rattle.kuic_keys.contracts use keyring-Keyring-kept_invariants-Hidden, keyring-Keyring-read-Hidden
+from Rattle.kuic_keys.specs use Keys
+from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_route.specs use Armed, Keeps, is_left
+from Rattle.kuic_route.specs.Lemmas.Moves use stays_dated
+from Rattle.kuic_timing.specs use IsFirst, at as at_, earlier, path_timer, rank
+from Rattle.kuic_timing.types use state-Phase, timer-PathTimer
+from Rattle.rangemap.contracts use runs-Runs-read-Hidden
+from Rattle.kuic_route.types use route-Route
+from Rattle.std.contracts use
+    collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden,
+    string-String-read-Hidden
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, leb, ltb, refl, true, ◌||◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?, set
+from std.Path use subst, sym
+
+pub core-impl-Core-C-H-S-O-silence-invariant_of-self {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    needs.core-impl-Core-C-H-S-O-silence-invariant_of-self-goal {𝓁}
+core-impl-Core-C-H-S-O-silence-invariant_of-self generics known =
+    let self = known.args.self.old in
+    let holds = known.ranges.self-invariant in
+    let closed : leb 2 (rank self.life.state.phase) ≡ true = grind only (known.requires) in
+    let alike = known.stop.ensures.value in
+    let all = known.stop_all.ensures.value in
+    let (timed, watched, fresh, counted) =
+      quiet self.life.state.phase self.confirmed self.ring self.route _ holds.timed holds.watched holds.fresh holds.counted alike closed in
+    record {
+      timed = timed; watched = watched; fresh = fresh; counted = counted;
+      others_hold = all_closed self.life.state.phase self.life.state.phase self.confirmed self.ring self.others _ holds.others_hold all closed;
+      apart = apart_alike self.ledger self.route _ self.others _ holds.apart (alike_id self.route _ alike) all; unopened = holds.unopened
+    }
+
+-- The two paths change places.
+pub paths-impl-Core-C-H-S-O-focus-invariant_of-self {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    needs.paths-impl-Core-C-H-S-O-focus-invariant_of-self-goal {𝓁}
+paths-impl-Core-C-H-S-O-focus-invariant_of-self generics known =
+    let self = known.args.self.old in
+    let holds = known.ranges.self-invariant in
+    let it = known.element-value.value in
+    let at : get_elem? self.others known.in-Some.field-0 ≡ Some it = grind_qf in
+    let (timed, watched, fresh, counted) = all_at self.life.state.phase self.confirmed self.ring self.others known.in-Some.field-0 it holds.others_hold at in
+    let route : known.borrow-swap.new ≡ it = grind_qf in
+    let others : known.borrow-deref_mut.new ≡ set self.others known.in-Some.field-0 self.route = grind_qf in
+    record {
+      timed = grind only (route, timed); watched = grind only (route, watched); fresh = grind only (route, fresh); counted = grind only (route, counted);
+      others_hold = subst (λ others. AllHold self.life.state.phase self.confirmed self.ring others) (sym others)
+        (all_set self.life.state.phase self.confirmed self.ring self.others known.in-Some.field-0 self.route holds.others_hold holds.timed holds.watched holds.fresh holds.counted);
+      apart = subst (λ others. Apart self.ledger known.borrow-swap.new others) (sym others)
+        (subst (λ it. Apart self.ledger it (set self.others known.in-Some.field-0 self.route)) (sym route) (apart_swap self.ledger self.route it self.others known.in-Some.field-0 at holds.apart));
+      unopened = holds.unopened
+    }
+
+-- Where a path is.
+pub paths-index-returns-then-id-path {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ →
+    needs.paths-index-returns-then-id-path-goal {𝓁}
+paths-index-returns-then-id-path generics known =
+    (known.element-routes.value, known.element-routes.is, known.if-id-path.is, grind only (known.routes-test.is, known.len.ensures.value))
+
+pub all-stop_all-routes-preserved {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ →
+    needs.all-stop_all-routes-preserved-goal {𝓁}
+all-stop_all-routes-preserved generics known =
+    let it = known.element-value.value in
+    let new = known.borrow-stop.new in
+    let at : get_elem? known.routes.routes known.routes.i ≡ Some it = grind_qf in
+    let routes : known.borrow-deref_mut.new ≡ set known.routes.routes known.routes.i new = grind_qf in
+    let (alike, stops) = known.routes.invariant in
+    (subst (λ all. AllAlike known.args.routes.old all) (sym routes) (alike_set known.args.routes.old known.routes.routes known.routes.i it new alike at known.stop.ensures.value),
+     λ j x under is timer.
+       below_set (λ (route : route-Route generics.C.Value). (timer : timer-PathTimer) → at_ route.path.timers.table.deadlines (path_timer timer) ≡ None) known.routes.routes known.routes.i new stops known.stop.ensures.stops
+         j x (omega (under, known.i.is)) (grind only (is, routes)) timer)
+
+pub all-stop_all-returns-clause-stops {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ →
+    needs.all-stop_all-returns-clause-stops-goal {𝓁}
+all-stop_all-returns-clause-stops generics known i it is timer =
+    let there : get_elem? known.routes.routes i ≡ Some it = grind only (is, known.end-routes) in
+    known.routes.invariant.1 i it (omega (under_length known.routes.routes i it there, known.routes-test.is, known.len.ensures.value)) there timer
+
+pub all-confirm_all-confirm_one-requires-clause-holds {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    needs.all-confirm_all-confirm_one-requires-clause-holds-goal {𝓁}
+all-confirm_all-confirm_one-requires-clause-holds generics known =
+    known.routes.invariant.2 known.routes.i known.element-value.value omega (grind_qf)
+
+pub all-confirm_all-routes-preserved {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    needs.all-confirm_all-routes-preserved-goal {𝓁}
+all-confirm_all-routes-preserved generics known =
+    let it = known.element-value.value in
+    let new = known.borrow-confirm_one.new in
+    let at : get_elem? known.routes.routes known.routes.i ≡ Some it = grind_qf in
+    let routes : known.borrow-deref_mut.new ≡ set known.routes.routes known.routes.i new = grind_qf in
+    let (alike, before, after) = known.routes.invariant in
+    let phase = known.args.life.now.state.phase in
+    let ring = known.args.ring.now in
+    (subst (λ all. AllAlike known.args.routes.old all) (sym routes) (alike_set known.args.routes.old known.routes.routes known.routes.i it new alike at known.confirm_one.ensures.value),
+     λ j x under is.
+       below_set (λ (route : route-Route generics.C.Value). Holds phase true ring route) known.routes.routes known.routes.i new before known.confirm_one.ensures.holds
+         j x (omega (under, known.i.is)) (grind only (is, routes)),
+     λ j x over is.
+       above_set (λ (route : route-Route generics.C.Value). Holds phase false ring route) known.routes.routes known.routes.i new after
+         j x (omega (over, known.i.is)) (grind only (is, routes)))
+
+resend_watched {𝓁} : {C : Type 0} (phase : state-Phase Unit) (confirmed : Bool) (old new : route-Route {𝓁} C) → Watched phase confirmed (is_left old.abandoned) old.path → new.abandoned ≡ old.abandoned
+      → ((context : timer-Context) → Armed context old.path → Armed context new.path) → Watched phase confirmed (is_left new.abandoned) new.path
+resend_watched phase confirmed old new watched left armed =
+      subst (λ abandoned. Watched phase confirmed (is_left abandoned) new.path) (sym left)
+        (watches_by (leb 2 (rank phase) || is_left old.abandoned) confirmed _ _ old.path.«data».validated new.path.«data».validated old.path.«data».total_recvd new.path.«data».total_recvd
+          old.path.«data».total_sent new.path.«data».total_sent old.path.tracked new.path.tracked watched armed)
+
+resend_fresh {𝓁} : {C O : Type 0} (keys : Keys O) (old new : route-Route {𝓁} C) → Fresh old.id.field-0 keys old.path.spaces → new.id ≡ old.id → Keeps old.path new.path
+      → Fresh new.id.field-0 keys new.path.spaces
+resend_fresh keys old new fresh same keeps =
+      subst (λ id. Fresh id.field-0 keys new.path.spaces) (sym same) (fresh_numbers {𝓁} old.id.field-0 keys old.path.spaces new.path.spaces fresh (stays_numbers _ _ _ _ keeps))
+
+pub paths-impl-Core-C-H-S-O-resend-invariant_of-self {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ 
+    → needs.paths-impl-Core-C-H-S-O-resend-invariant_of-self-goal {𝓁}
+paths-impl-Core-C-H-S-O-resend-invariant_of-self generics known =
+    let self = known.args.self.old in
+    let holds = known.ranges.self-invariant in
+    let new = known.borrow-resend-2.new in
+    let value = known.resend.ensures.value in
+    let same = known.resend.ensures.id in
+    let armed = known.resend.ensures.armed in
+    record {
+      timed = stays_dated self.route.path.tracked new.path.tracked self.route.path.spaces new.path.spaces holds.timed value;
+      watched = resend_watched self.life.state.phase self.confirmed self.route new holds.watched same.1 armed;
+      fresh = resend_fresh self.ring self.route new holds.fresh same.0 value;
+      counted = counted_keeps self.route.path.tracked new.path.tracked self.route.path.spaces new.path.spaces holds.counted value;
+      others_hold = holds.others_hold; apart = apart_same self.ledger self.route new self.others holds.apart same.0; unopened = holds.unopened
+    }
+
+-- Taking the earlier of two waits for no more than either.
+until_right : (a b first : Option clock-Instant) → Until b first → Until (earlier a b) first
+until_right a b None until = tt
+until_right None b (Some first) until = until
+until_right (Some a) None (Some first) until = elim until [ ]
+until_right (Some a) (Some b) (Some first) until = by (ltb b.nanos a.nanos) refl
+  where
+    by : (is : Bool) → ltb b.nanos a.nanos ≡ is → Until (cond is (Some b) (Some a)) (Some first)
+    by true is = until
+    by false is = grind only (is, until)
+
+pub core-impl-Core-C-H-S-O-next_timeout-returns-clause-others {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ 
+    → needs.core-impl-Core-C-H-S-O-next_timeout-returns-clause-others-goal {𝓁}
+core-impl-Core-C-H-S-O-next_timeout-returns-clause-others generics known i it is =
+    let under = under_length known.args.self.now.others i it is in
+    let (first, is_first, until) = known.others.invariant.1 i it (omega (under, known.others-test.is, known.len.ensures.value)) is in
+    (first, is_first, subst (λ result. Until result first) (sym known.earlier-3.ensures.value) (until_right known.earlier-2.result known.others.rest first until))

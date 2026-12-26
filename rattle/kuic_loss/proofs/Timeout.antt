@@ -14,7 +14,7 @@ from RattleGenerated.Prelude use inl, inr
 pub timeout-on_timeout-returns-else-probe_due-clause-armed {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄
     → needs.timeout-on_timeout-returns-else-probe_due-clause-armed-goal {𝓁}
 unfolding Arms
-timeout-on_timeout-returns-else-probe_due-clause-armed generics known = grind only (known.probe_due-space.ensures.value, known.in-None-probe_due.is, known.end-path)
+timeout-on_timeout-returns-else-probe_due-clause-armed generics known = grind only (known.probe_due-due.ensures.value, known.in-None-probe_due.is, known.end-path)
 
 pub timeout-discard-arm-requires {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄
     → needs.timeout-discard-arm-requires-goal {𝓁}

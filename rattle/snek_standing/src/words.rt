@@ -34,23 +34,6 @@ pub fn from_word<'a>(text: &'a [u8]) -> &'a [u8]
     &text[i..]
 }
 
-fn is_space(byte: u8) -> bool
-    ensures { result ≡ specs.is_space byte }
-{
-    byte == b' ' || byte == b'\t' || byte == b'\n' || byte == b'\r' || byte == 12
-}
-
-/// The text without the spaces that it starts with.
-pub fn trimmed<'a>(text: &'a [u8]) -> &'a [u8]
-    ensures { result.now ≡ specs.trimmed text.now }
-{
-    let mut i = 0;
-    'spaces: while i < text.len() && is_space(text[i]) {
-        i += 1;
-    }
-    &text[i..]
-}
-
 /// The last part of a path.
 pub fn name_of<'a>(path: &'a [u8]) -> &'a [u8]
     ensures { result.now ≡ specs.name_of path.now }

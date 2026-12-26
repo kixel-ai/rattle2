@@ -258,6 +258,30 @@ fn a_borrowed_value_keeps_its_blocks() {
     assert_eq!((parts.0.as_ptr(), parts.1.as_ptr()), (name, body));
 }
 
+/// For the call, MIR has a value of its own that shares each block with Rust's. Miri sees whether that ends what else reads them.
+#[test]
+fn a_borrowed_value_can_have_other_readers() {
+    let mut it = message();
+    let levels = Kind::Levels {
+        levels: vec![5, 6],
+        pair: (1, true),
+    };
+    for kind in [levels, Kind::Tagged("tag".into()), Kind::Plain] {
+        it.kind = kind;
+        let (whole, name, body, sample) = (&it, it.name.as_str(), &it.body[..], &it.samples[0]);
+        let inner = match &it.kind {
+            Kind::Levels { levels, .. } => levels.last().copied(),
+            Kind::Tagged(tag) => tag.chars().last().map(u32::from),
+            Kind::Plain => None,
+        };
+        let number = whole.number();
+        assert_eq!((name, body), ("né", &b"rattle"[..]));
+        assert_eq!(*sample, Sample::new(7, -1));
+        assert_eq!(whole.number(), number);
+        assert_eq!(inner.is_none(), it.kind == Kind::Plain);
+    }
+}
+
 #[test]
 fn either_side_grows_and_frees_each_block() {
     let mut samples = Vec::new();

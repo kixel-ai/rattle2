@@ -33,6 +33,10 @@ echo 'repository = "kixel-ai/rattle2"' >snek.toml
 run fetch spike
 run rs emit spike --out "$work/rust"
 grep -q 'pub fn sum_of' "$work/rust/api.rs" || fail "the Rust has no sum_of"
+# What a package's build.rs compares, which needs no repository.
+(cd "$work" && run rs translator-digest)
+[ "$(head -n 1 "$work/log" | grep -cE '^[0-9a-f]{64}$')" = 1 ] || fail "it has no hash of its translator"
+[ "$(sed -n 2p "$work/log")" -ef "$snek" ] || [ "$(head -c 4 "$snek" | tail -c 3)" != ELF ] || fail "it names another snek"
 run js spike --out "$work/js"
 [ -d "$work/js/js_std" ] && [ -d "$work/js/spike" ] || fail "no TypeScript"
 # The C functions are as we have them, over the runtime in this `snek`, so our proof is of these sources too.
@@ -65,6 +69,10 @@ fi
 run toolchain
 run prove --check slab_c
 says 'rattle/slab_c: proven'
+# Folders each bring what they use, also what only this `snek` has.
+run prove rattle/slab_c rattle/slab
+says 'rattle/slab_c: proven'
+says 'rattle/slab: proven'
 rm -r rattle/{slab,slab_c,spike}
 mkdir -p rattle/doubled/{src,proofs}
 echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >rattle/doubled/proofs/Lib.antt

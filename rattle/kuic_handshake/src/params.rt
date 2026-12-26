@@ -1,6 +1,6 @@
 //! The peer's transport parameters: whether they are of this connection, and what is kept of them.
 
-use kuic_fields::{ConnectionId, ResetToken, Side};
+use kuic_fields::{ConnectionId, PathId, ResetToken, Side};
 use kuic_frame::{Code, TransportError};
 use kuic_params::{AddressDiscovery, TransportParameters};
 use kuic_timing::ack_frequency::Limits;
@@ -36,6 +36,10 @@ pub struct Peer {
     pub max_datagram: Option<u64>,
     /// How many of our IDs it wants at once.
     pub most_ids: u64,
+    /// The highest path number that it lets us use, if it wants several paths (RFC 10069).
+    pub max_path_id: Option<PathId>,
+    /// A server wants no client to move, nor another path to the address of the handshake.
+    pub is_fixed: bool,
     /// Our packets may leave out the fixed bit (RFC 9287).
     pub grease: bool,
     /// It wants to hear its address.
@@ -86,6 +90,8 @@ impl Peer {
                 None => None,
             },
             most_ids: params.active_connection_id_limit().into_inner().clamp(2, MOST_IDS),
+            max_path_id: params.initial_max_path_id(),
+            is_fixed: params.disable_active_migration(),
             grease: params.grease_quic_bit(),
             takes_address: matches!(params.address_discovery(), Some(AddressDiscovery::Receive | AddressDiscovery::Both)),
         }

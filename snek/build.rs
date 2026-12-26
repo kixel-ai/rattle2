@@ -1,4 +1,9 @@
 //! Puts all that `snek` needs of this repository into it, so that it runs in any other. `src/bundle.rs` says what each is for.
+//!
+//! It also tells `snek rs` which translator it has, so that only an edit of that makes the Rust that it keeps stale.
+
+#[path = "build/translator.rs"]
+mod translator;
 
 use std::fmt::Write;
 use std::path::Path;
@@ -42,7 +47,16 @@ fn main() -> io::Result<()> {
     println!("cargo::rerun-if-env-changed=SNEK_VERSION");
     table.push_str("]\n");
     let out = env::var_os("OUT_DIR").expect("Cargo sets it");
-    fs::write(Path::new(&out).join("bundle.rs"), table)
+    fs::write(Path::new(&out).join("bundle.rs"), table)?;
+
+    let (digest, read) = translator::digest(root)?;
+    for path in read {
+        println!("cargo::rerun-if-changed={}", path.display());
+    }
+    println!("cargo::rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-changed=build");
+    println!("cargo::rustc-env=SNEK_TRANSLATOR_DIGEST={digest}");
+    Ok(())
 }
 
 /// Adds this file, or all below this folder, in the order of their names.

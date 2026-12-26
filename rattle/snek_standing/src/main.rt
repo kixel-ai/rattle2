@@ -4,6 +4,7 @@
 #![total]
 
 pub mod assumes;
+pub mod comments;
 pub mod foreign;
 pub mod modules;
 pub mod names;

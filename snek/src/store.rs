@@ -415,15 +415,37 @@ impl Store {
         let _ = file.set_modified(self.now);
     }
 
+    /// This run's own folder.
+    pub fn scratch(&self) -> &Path {
+        self.scratch.path()
+    }
+
+    /// The folder with the entry of each key.
+    pub fn steps(&self) -> PathBuf {
+        self.root.join("steps")
+    }
+
     /// Keeps what a step made, all of which is in this run's folder.
     pub fn keep(&self, key: Digest, step: &str, outputs: &Outputs) -> Result<()> {
+        let digests: Vec<_> = outputs.values().copied().collect();
+        self.pack(key, &digests)?;
+        let entry = serde_json::to_string(&Entry {
+            key,
+            step: step.to_owned(),
+            outputs: outputs.clone(),
+        })?;
+        self.seal(&self.entry(key), &entry)
+    }
+
+    /// Keeps these files, for an entry with this key that comes next.
+    pub fn pack(&self, key: Digest, digests: &[Digest]) -> Result<()> {
         let gate = gate(&self.root)?;
         gate.lock_shared()?;
         // Nothing names the objects until their entry is there.
-        self.pin(&gate, outputs.values().copied().chain([key]))?;
+        self.pin(&gate, digests.iter().copied().chain([key]))?;
         drop(gate);
         self.has_grown.store(true, Ordering::Relaxed);
-        for digest in outputs.values() {
+        for digest in digests {
             let mut packed = self.temporary()?;
             let mut encoder = zstd::Encoder::new(&mut packed, 1)?;
             copy(&mut File::open(self.file(*digest)?)?, &mut encoder)?;
@@ -436,12 +458,7 @@ impl Store {
             let slot = slot(&self.checked, *digest);
             *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(true);
         }
-        let entry = serde_json::to_string(&Entry {
-            key,
-            step: step.to_owned(),
-            outputs: outputs.clone(),
-        })?;
-        self.seal(&self.entry(key), &entry)
+        Ok(())
     }
 
     /// Writes a text with its own hash.

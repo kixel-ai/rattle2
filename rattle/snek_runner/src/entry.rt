@@ -1,0 +1,113 @@
+//! The receipts of earlier runs, as `Entry` in `snek/src/store.rs` writes them: a hash of the rest, and then JSON with no spaces.
+
+use sha256::sha256;
+use snek_key::request::{Digest, Entry};
+
+pub fn hex(digest: &Digest) -> String {
+    let mut text = String::new();
+    for byte in digest {
+        for it in [byte >> 4, byte & 15] {
+            text.push(if it < 10 { (b'0' + it) as char } else { (b'a' + it - 10) as char });
+        }
+    }
+    text
+}
+
+fn unhex(text: &str) -> Option<Digest> {
+    let text = text.as_bytes();
+    if text.len() != 64 {
+        return None;
+    }
+    let mut digest = [0; 32];
+    for (i, it) in text.iter().enumerate() {
+        let digit = match it {
+            b'0'..=b'9' => it - b'0',
+            b'a'..=b'f' => it - b'a' + 10,
+            _ => return None,
+        };
+        digest[i / 2] = digest[i / 2] * 16 + digit;
+    }
+    Some(digest)
+}
+
+/// What is left of a receipt.
+struct Text<'a>(&'a str);
+
+impl<'a> Text<'a> {
+    fn skip(&mut self, word: &str) -> Option<()> {
+        self.0 = self.0.strip_prefix(word)?;
+        Some(())
+    }
+
+    /// A string. `snek` escapes nothing in one, as no path or name of a step has such letters, so one with an escape is refused.
+    fn string(&mut self) -> Option<&'a str> {
+        self.skip("\"")?;
+        let (it, rest) = self.0.split_once('"')?;
+        self.0 = rest;
+        if is_plain(it) { Some(it) } else { None }
+    }
+
+    fn digest(&mut self) -> Option<Digest> {
+        unhex(self.string()?)
+    }
+}
+
+fn is_plain(text: &str) -> bool {
+    text.bytes().all(|it| it >= 32 && it != b'"' && it != b'\\')
+}
+
+/// The outputs that a run with this key wrote, or why this isn't a receipt of one.
+pub fn read(key: &Digest, bytes: Vec<u8>) -> Result<Vec<Entry>, String> {
+    let text = String::from_utf8(bytes).map_err(|_| String::from("its entry isn't UTF-8"))?;
+    let Some((seal, rest)) = text.split_once('\n') else { return Err(String::from("its entry was cut off")) };
+    if unhex(seal) != Some(sha256(rest.as_bytes().to_vec())) {
+        return Err(String::from("its entry has other bytes than it had"));
+    }
+    let Some((own, outputs)) = parse(&mut Text(rest)) else { return Err(String::from("its entry isn't what snek writes")) };
+    if own != *key {
+        return Err(String::from("its entry is another step's"));
+    }
+    Ok(outputs)
+}
+
+fn parse(text: &mut Text<'_>) -> Option<(Digest, Vec<Entry>)> {
+    text.skip("{\"key\":")?;
+    let key = text.digest()?;
+    text.skip(",\"step\":")?;
+    text.string()?;
+    text.skip(",\"outputs\":{")?;
+    let mut outputs = Vec::new();
+    while !text.0.starts_with('}') {
+        if !outputs.is_empty() {
+            text.skip(",")?;
+        }
+        let path = text.string()?.as_bytes().to_vec();
+        text.skip(":")?;
+        outputs.push(Entry { path, digest: text.digest()? });
+    }
+    text.skip("}}")?;
+    if text.0.is_empty() { Some((key, outputs)) } else { None }
+}
+
+/// The receipt for this run. It is an error if a path has a letter that `read` refuses.
+pub fn write(key: &Digest, step: &str, outputs: &[Entry]) -> Result<String, String> {
+    let mut text = format!("{{\"key\":\"{}\",\"step\":\"{step}\",\"outputs\":{{", hex(key));
+    let mut is_known = is_plain(step);
+    let mut paths = Vec::new();
+    for it in outputs {
+        let path = String::from_utf8(it.path.clone()).map_err(|_| String::from("an output's path isn't UTF-8"))?;
+        is_known = is_known && is_plain(&path);
+        paths.push((path, hex(&it.digest)));
+    }
+    if !is_known {
+        return Err(format!("the cache can't have the names of {step}"));
+    }
+    // As a map of Rust's has them.
+    paths.sort();
+    for (i, (path, digest)) in paths.iter().enumerate() {
+        let comma = if i > 0 { "," } else { "" };
+        text.push_str(&format!("{comma}\"{path}\":\"{digest}\""));
+    }
+    text.push_str("}}");
+    Ok(format!("{}\n{text}", hex(&sha256(text.as_bytes().to_vec()))))
+}

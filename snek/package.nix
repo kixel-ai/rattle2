@@ -55,6 +55,7 @@ in
         ../rattle/mirtext
         ../rattle/print.sh
         ../rattle/record
+        ../rattle/snek_runner/src/step.sh
         ../rattle/steps.py
         ../snek
         ../snek-ffi

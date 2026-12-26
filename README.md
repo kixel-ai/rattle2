@@ -122,7 +122,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`c_abi`](#a-library-that-c-calls), functions that C calls and that call others in C, never panics, overflows or goes out of bounds, and gives what its contracts say | **Proven** by Rattle, about its MIR, for any C that keeps [six contracts](rattle/c_abi_models/imports.axioms), and if its callers keep each `requires` |
 | `mir2llvm` makes a library of it that C calls as `clang` would, and that shows only the names on a list | **Tested**, [as below](#a-library-that-c-calls), on [each platform](#every-platform) but iPhones and ARM64 Windows |
 | With `--debug`, debuggers and crash reports show the lines of the `.rt` source in it, and the names of parameters | **Tested**, [as below](#lines-for-a-debugger). No proof covers a line |
-| [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR, for a CPython that keeps [six contracts](rattle/cpython_models/imports.axioms) |
+| [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR, for a CPython that keeps [seven contracts](rattle/cpython_models/imports.axioms) |
 | It gives each reference back once, asks for the GIL and handles each failure | Checked by the types of Rattle's compiler, and **tested** in a real CPython, [as below](#cpythons-rules-as-types) |
 | [`ffi_runtime`](#who-may-use-a-handle), rules for values that C has a handle of, gives each value one exclusive user or any number that share it, and refuses a borrow whose value changed, moved or was freed. C, C++ and Go use it | **Proven** by Rattle, about its MIR, for any number of threads, [as below](#who-may-use-a-handle) |
 | A C program gets the right answers of it, and each value is dropped once | **Tested**, [as below](#who-may-use-a-handle) |
@@ -4357,8 +4357,8 @@ pub safe fn PyBytes_FromStringAndSize(python: Python<'_>, bytes: &[u8]) -> Resul
 ```toml
 # rattle/cpython_models/snek.toml
 [c]
-opaque = ["cpython_raw::Object", "cpython_raw::ThreadState"]
-host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "PyEval_RestoreThread", "PyEval_SaveThread", "Py_DecRef"]
+opaque = ["cpython_raw::ModuleDef", "cpython_raw::Object", "cpython_raw::ThreadState"]
+host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "PyEval_RestoreThread", "PyEval_SaveThread", "PyModuleDef_Init", "Py_DecRef"]
 ```
 
 `host` has the names that only the process has which loads the library. Any other that is missing is an error, and so is one on the list that nothing calls.
@@ -4366,7 +4366,7 @@ host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "PyEval_Rest
 | | How we know |
 |---|---|
 | `cpython_bytes` keeps its contracts, such as that a new object has the right length and `is_kept` is true, as long as CPython keeps its own | **Proven** by Rattle, about its MIR |
-| CPython keeps [those six](rattle/cpython_models/imports.axioms) | Assumed, from its documentation |
+| CPython keeps [those seven](rattle/cpython_models/imports.axioms) | Assumed, from its documentation |
 | `mir2llvm` calls each as CPython's `Python.h` declares it | **Tested**, by what `clang` makes of that header |
 | The library works in CPython 3.14 | **Tested** on x86-64 Linux, ARM64 Linux and ARM64 macOS, at `-O0` with AddressSanitizer and at `-O3`: it answers as Rattle's interpreter does, raises CPython's own `TypeError`, and after 1,000 calls no reference and no object is left or lost. The test sees `Py_IncRef` in the place of `Py_DecRef` |
 

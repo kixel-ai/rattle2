@@ -136,6 +136,16 @@ impl<T> Place<T> {
 }
 
 impl<T> Shared<T> {
+    /// Reborrow a projection only for the duration of this shared use.
+    #[inline]
+    #[total]
+    pub(crate) fn read<U: 'static>(&self, part: Part<U>) -> &[U]
+        requires { part.atom ≡ self.now.of.piece.atom }
+        ensures { result.now ≡ part.value }
+    {
+        part.get(&self.of.piece)
+    }
+
     #[inline]
     #[total]
     pub fn get(&self) -> &T

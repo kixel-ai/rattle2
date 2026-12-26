@@ -596,13 +596,24 @@ fn library(
     changes: impl Fn(&mut Foreign),
 ) -> Result<(Built, Interface, Foreign)> {
     let options = &variant.options;
-    let (module, interface, foreign) = bound(own, options, changes)?;
+    let (mut module, interface, foreign) = bound(own, options, changes)?;
+    let mut exports: BTreeSet<_> = foreign.binding.exports.values().cloned().collect();
+    if name == "cpython_bytes" {
+        let methods = [mir2llvm::python::Method {
+            name: "measured",
+            path: "cpython_bytes::measured",
+            docs: "measured(object, /)\n--\n\nLength in little-endian bytes.",
+        }];
+        let entries =
+            mir2llvm::python::extension(&mut module, &foreign.binding, &interface, name, &methods)?;
+        exports.extend([entries.abi3, entries.abi3t]);
+    }
     let library = Library {
         name,
         root: root_of(own),
         modules: vec![module],
         sources: foreign.sources.clone(),
-        exports: foreign.binding.exports.values().cloned().collect(),
+        exports,
         host: foreign.host.clone(),
         level: variant.level,
         limit: tools::LIMIT,

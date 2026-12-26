@@ -6,7 +6,7 @@
 
 #![targets("x86_64-linux")]
 
-use cpython_raw::{Length, Object, Owned, Python, Raised, ThreadState, model};
+use cpython_raw::{Length, ModuleDef, Object, Owned, Python, Raised, ThreadState, model};
 
 mod calls;
 
@@ -36,6 +36,11 @@ fn size(_python: Python<'_>, object: &Object) -> Length {
             None => model::length(-1),
         }
     }
+}
+
+#[unsafe(defines(cpython_raw::PyModuleDef_Init))]
+fn init(_python: Python<'_>, definition: &'static ModuleDef) -> Option<&'static Object> {
+    Some(unsafe { model::initialized(definition) })
 }
 
 #[unsafe(defines(cpython_raw::Py_DecRef))]

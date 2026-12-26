@@ -2,7 +2,12 @@
 
 #![targets("x86_64-linux")]
 
-use cpython_raw::{PyEval_RestoreThread, PyEval_SaveThread, Python};
+use cpython_raw::{ModuleDef, Object, PyEval_RestoreThread, PyEval_SaveThread, PyModuleDef_Init, Python};
+
+/// CPython calls this with the extension's static definition at import time.
+pub fn init(python: Python<'_>, definition: &'static ModuleDef) -> Option<&'static Object> {
+    PyModuleDef_Init(python, definition)
+}
 
 /// Run a call that may wait for another Python thread. `Send` keeps both the GIL token and references to it out of the closure.
 /// A Rattle panic aborts the process. Every normal return reattaches this thread before handing the result back.

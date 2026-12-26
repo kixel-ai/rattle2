@@ -54,6 +54,7 @@ uint32_t journal_finish(const Journal *, uint64_t *);
 uint32_t journal_as_ref(const Journal *, BytesRef *);
 uint32_t journal_as_mut(const Journal *, BytesMut *);
 Reader *journal_reader(const Journal *, uint32_t *);
+Reader *reader_clone(const Reader *, uint32_t *);
 uint32_t reader_next(const Reader *, int32_t *);
 uint32_t reader_rest(const Reader *, BytesRef *);
 uint32_t reader_free(Reader *);
@@ -247,7 +248,11 @@ static void keeps(void) {
 	SAYS(journal_finish(journal, &sum), BORROWED);
 	SAYS(journal_close(journal), BORROWED);
 	CHECK(sum == NONE && sum_of(journal) == 15);
+	Reader *clone = reader_clone(reader, &status);
+	CHECK(clone && status == OK);
 	SAYS(reader_free(reader), OK);
+	SAYS(journal_push(journal, 9), BORROWED);
+	SAYS(reader_free(clone), OK);
 	SAYS(journal_push(journal, 9), OK);
 
 	reader = journal_reader(journal, &status);
@@ -256,6 +261,8 @@ static void keeps(void) {
 	SAYS(journal_as_ref(journal, &lent), OK);
 	SAYS(journal_free(journal), OK);
 	int32_t next = 0;
+	clone = reader_clone(reader, &status);
+	CHECK(clone && status == OK);
 	SAYS(reader_next(reader, &next), OK);
 	CHECK(next == 7);
 	SAYS(reader_free(reader), OK);
@@ -273,6 +280,9 @@ static void keeps(void) {
 	CHECK(lent_sum(&rest) == 0);
 	SAYS(reader_free(other), OK);
 	is_over(&rest, OUTLIVED);
+	SAYS(reader_next(clone, &next), OK);
+	CHECK(next == 7);
+	SAYS(reader_free(clone), OK);
 	is_over(&lent, OUTLIVED);
 }
 

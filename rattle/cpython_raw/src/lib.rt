@@ -27,6 +27,13 @@ impl Model for Object {
     ghost Object = { λ bytes. bytes };
 }
 
+/// Static storage for a multi-phase extension. Only CPython initializes its header.
+/// Its model contains the object that CPython returns without transferring ownership.
+#[derive(Drop)]
+pub struct ModuleDef {
+    object: Object,
+}
+
 /// A strong reference. [`Py_DecRef`] takes it back, or a function that gives it to Python does.
 #[repr(transparent)]
 pub struct Owned {
@@ -106,6 +113,10 @@ unsafe extern "Rattle" {
     pub safe fn PyBytes_Size(python: Python<'_>, object: &Object) -> Length
         ensures { result.number ≡ specs.size_of object.now };
 
+    /// The initialized definition or null. This never gives the caller a strong reference.
+    #[never_panics]
+    pub safe fn PyModuleDef_Init(python: Python<'_>, definition: &'static ModuleDef) -> Option<&'static Object>;
+
     /// `void Py_DecRef(PyObject *)`: gives a reference back.
     #[never_panics]
     pub safe fn Py_DecRef(python: Python<'_>, object: Owned);
@@ -119,7 +130,7 @@ unsafe extern "Rattle" {
 /// that it holds the GIL, or that an exception is set. Only the interpreter may use these functions. The object helpers need the
 /// layout of an opaque type. The rest call a declaration that has no entry in the library's imports, even if the helper is inlined.
 pub mod model {
-    use super::{Length, Object, Owned, Python, Raised, ThreadState};
+    use super::{Length, ModuleDef, Object, Owned, Python, Raised, ThreadState};
     use core::marker::PhantomData;
 
     unsafe extern "Rattle" {
@@ -155,6 +166,16 @@ pub mod model {
     pub unsafe fn restore(state: Box<ThreadState>) {
         only_in_models();
         let ThreadState { here: _ } = Box::into_inner(state);
+    }
+
+    pub unsafe fn definition() -> &'static ModuleDef {
+        only_in_models();
+        Box::leak(Box::new(ModuleDef { object: Object { bytes: None } }))
+    }
+
+    pub unsafe fn initialized(definition: &'static ModuleDef) -> &'static Object {
+        only_in_models();
+        &definition.object
     }
 
     pub unsafe fn object(bytes: Option<Vec<u8>>) -> Owned

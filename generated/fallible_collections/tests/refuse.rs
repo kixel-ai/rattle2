@@ -295,7 +295,8 @@ fn too_many_is_an_error() {
 #[test]
 fn churn_takes_no_memory() {
     let mut map = ByteMap::new(7, 8);
-    assert!(map.try_reserve(12));
+    // Twelve stay, and the next one comes before the oldest goes.
+    assert!(map.try_reserve(13));
     let rounds: u32 = if cfg!(miri) { 200 } else { 20_000 };
     ASKED.set(0);
     for round in 0..rounds {

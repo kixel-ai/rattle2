@@ -1,0 +1,88 @@
+use std::alloc::AllocError;
+use std::slot::Slots;
+
+pub struct FallibleDeque<T: Drop> {
+    slots: Slots<T>,
+    head: usize,
+    len: usize,
+}
+
+impl<T: Drop> FallibleDeque<T> {
+    pub fn try_with_capacity(capacity: usize) -> Result<FallibleDeque<T>, AllocError> {
+        let capacity = capacity.max(1).checked_next_power_of_two().ok_or(AllocError)?;
+        let slots = Slots::try_with_capacity(capacity)?;
+        Ok(FallibleDeque { slots, head: 0, len: 0 })
+    }
+
+    pub fn len(&self) -> usize { self.len }
+    pub fn is_empty(&self) -> bool { self.len == 0 }
+
+    fn position(&self, offset: usize) -> usize {
+        (self.head + offset) & (self.slots.capacity() - 1)
+    }
+
+    pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocError> {
+        let needed = self.len.checked_add(additional).ok_or(AllocError)?;
+        if needed <= self.slots.capacity() { return Ok(()); }
+        let capacity = needed.checked_next_power_of_two().ok_or(AllocError)?;
+        let mut fresh = Slots::try_with_capacity(capacity)?;
+        let mut i = 0;
+        while i < self.len {
+            let old = self.position(i);
+            let value = self.slots.take(old);
+            fresh.put(i, value);
+            i += 1;
+        }
+        self.slots = fresh;
+        self.head = 0;
+        Ok(())
+    }
+
+    pub fn try_push_back(&mut self, value: T) -> Result<(), T> {
+        if self.try_reserve(1).is_err() { return Err(value); }
+        let index = self.position(self.len);
+        self.slots.put(index, value);
+        self.len += 1;
+        Ok(())
+    }
+
+    pub fn try_push_front(&mut self, value: T) -> Result<(), T> {
+        if self.try_reserve(1).is_err() { return Err(value); }
+        self.head = (self.head + self.slots.capacity() - 1) & (self.slots.capacity() - 1);
+        self.slots.put(self.head, value);
+        self.len += 1;
+        Ok(())
+    }
+
+    pub fn pop_front(&mut self) -> Option<T> {
+        if self.len == 0 { return None; }
+        let value = self.slots.take(self.head);
+        self.head = (self.head + 1) & (self.slots.capacity() - 1);
+        self.len -= 1;
+        Some(value)
+    }
+
+    pub fn pop_back(&mut self) -> Option<T> {
+        if self.len == 0 { return None; }
+        let index = self.position(self.len - 1);
+        let value = self.slots.take(index);
+        self.len -= 1;
+        Some(value)
+    }
+
+    pub fn front(&self) -> Option<&T> {
+        if self.len == 0 { None } else { Some(self.slots.at(self.head)) }
+    }
+
+    pub fn back(&self) -> Option<&T> {
+        if self.len == 0 { None } else { Some(self.slots.at(self.position(self.len - 1))) }
+    }
+}
+
+impl<T: Drop> Drop for FallibleDeque<T> {
+    fn drop(&mut self) {
+        while self.len > 0 {
+            let _ = self.pop_front();
+        }
+    }
+}

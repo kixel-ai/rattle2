@@ -1,0 +1,231 @@
+-- What each change of a map's slots does to what its user sees.
+mod Kept where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, same_or_not
+from Rattle.core.specs.Unsafe.Slot use AreFull, contents, filled, vacant
+from Rattle.alloc.specs.Vec use All
+from Rattle.fallible_collections.specs.Rings use IsRound
+from Rattle.fallible_collections.crate.proofs.Cells use cell_at, filled_full, is_whole, unsome, whole_is, whole_set, whole_size
+from Rattle.fallible_collections.crate.proofs.Probes use changed_cell, emptied_cell, filled_cell
+from Rattle.fallible_collections.crate.proofs.Tables use all_free, are_unique, assigns, finds, finds_none, found_in, has_free, length_entries, size_none, size_set
+from Rattle.fallible_collections.specs.Maps use IsAbsent, IsAt, IsHoledAt, IsMap, IsOpenAt, IsTableOf, Stores, hash_by, name, pair, pairs, tag
+from Rattle.fallible_collections.specs.Tables use AllHeld, AreMoved, AreSame, AreUnique, Assigns, HasOther, Holds, find, same, size, value
+from Rattle.fallible_collections.types use map-Entry, map-SeededState
+from native.List use get_elem?, length, lengths, set
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {K V : Type 0} (bytes : K → List ℕ) (seeds : map-SeededState) where
+  abbrev Slots : Type 0
+  Slots = List (Option (Option (map-Entry K V)))
+
+  abbrev Cells : Type 0
+  Cells = List (Option (map-Entry K V))
+
+  -- ---- What it has
+
+  pub map_len : (slots : Slots) (len : ℕ) → IsMap bytes seeds slots len → length (pairs (contents slots)) ≡ len
+  map_len slots len map = length_entries pair (contents slots) ∙ map.counts
+
+  pub map_unique : (slots : Slots) (len : ℕ) → IsMap bytes seeds slots len → AreUnique bytes (pairs (contents slots))
+  map_unique slots len map = are_unique pair bytes (contents slots) map.table.apart
+
+  pub absent : (cells : Cells) (wanted : List ℕ) → IsAbsent bytes wanted cells → find bytes wanted (pairs cells) ≡ none
+  absent cells wanted lacks = finds_none pair bytes cells wanted lacks
+
+  pub present : (cells : Cells) → IsTableOf bytes seeds cells → (at : ℕ) (entry : map-Entry K V) → Holds cells at entry
+      → find bytes (bytes entry.key) (pairs cells) ≡ some (entry.key, entry.value)
+  present cells table at entry holds = finds pair bytes cells table.apart at entry holds
+
+  pub found_at : (cells : Cells) → IsTableOf bytes seeds cells → (at : ℕ) (wanted : List ℕ) → IsAt bytes wanted cells at
+      → (it : map-Entry K V) → Holds cells at it → (bytes it.key ≡ wanted) × (find bytes wanted (pairs cells) ≡ some (it.key, it.value))
+  found_at cells table at wanted (entry, holds, called) it held =
+      let same_entry : entry ≡ it = grind only (holds, held) in
+      let is : bytes it.key ≡ wanted = ap (λ e. bytes e.key) (sym same_entry) ∙ called in
+      (is, ap (λ n. find bytes n (pairs cells)) (sym is) ∙ present cells table at it held)
+
+  -- ---- Another value
+
+  pub replaced : (slots : Slots) (len : ℕ) → IsMap bytes seeds slots len
+      → (at : ℕ) (old new : map-Entry K V) → get_elem? slots at ≡ some (some (some old)) → new.tag ≡ old.tag → new.key ≡ old.key
+      → (after : Slots) → after ≡ set slots at (some (some new))
+      → IsMap bytes seeds after len
+        × Assigns bytes (bytes old.key) (some (new.key, new.value)) (pairs (contents slots)) (pairs (contents after))
+  replaced slots len map at old new was same_tag same_key after is =
+      let cells = contents slots in
+      let next = set cells at (some new) in
+      let holds : Holds cells at old = cell_at slots map.full at (some old) was in
+      let (full, whole) = whole_set slots map.full at (some new) in
+      let has : contents after ≡ next = ap contents is ∙ whole in
+      let long : length after ≡ length slots = grind only (is, lengths) in
+      let table = changed_cell tag (name bytes) (hash_by seeds) cells at old new map.table holds same_tag (ap bytes same_key) in
+      let there : Holds next at new = at_set_same cells at (some new) (at_bound cells at holds) in
+      let counts : size next ≡ size cells = omega (size_set cells at (some old) (some new) holds) in
+      (record {
+          full = subst AreFull (sym is) full;
+          round = grind only (long, map.round);
+          counts = ap size has ∙ counts ∙ map.counts;
+          spare = grind only (long, map.spare);
+          table = subst (IsTableOf bytes seeds) (sym has) table;
+        },
+        subst (λ c. Assigns bytes (bytes old.key) (some (new.key, new.value)) (pairs cells) (pairs c)) (sym has)
+          (assigns pair bytes cells next map.table.apart table.apart (bytes old.key) (some new)
+            (λ i it held other. elim (same_or_not i at) [
+              | inl here ↦ absurd (other (ap (λ e. bytes e.key) (one_there cells at it old (ap (get_elem? cells) (sym here) ∙ held) holds)))
+              | inr beside ↦ (i, at_set_other cells at i (some new) beside ∙ held)
+            ])
+            (λ i it held other. elim (at_set cells at i (some new) held) [
+              | inl (_, is_new) ↦ absurd (other (grind only (is_new, same_key)))
+              | inr (_, had) ↦ (i, had)
+            ])
+            (ap (λ n. find bytes n (pairs next)) (ap bytes (sym same_key)) ∙ present next table at new there)))
+      where
+      one_there : (cells : Cells) (at : ℕ) (one other : map-Entry K V) → Holds cells at one → Holds cells at other → one ≡ other
+      one_there cells at one other a b = grind only (a, b)
+
+  -- ---- A new key
+
+  pub inserted : (slots : Slots) (len : ℕ) → IsMap bytes seeds slots len → len + 1 < length slots
+      → (at : ℕ) (entry : map-Entry K V) → IsOpenAt bytes seeds (bytes entry.key) (contents slots) at → entry.tag ≡ hash_by seeds (bytes entry.key)
+      → (after : Slots) → after ≡ filled (set (contents slots) at (some entry))
+      → IsMap bytes seeds after (len + 1)
+        × Assigns bytes (bytes entry.key) (some (entry.key, entry.value)) (pairs (contents slots)) (pairs (contents after))
+  inserted slots len map room at entry opens is_tag after is =
+      let cells = contents slots in
+      let next = set cells at (some entry) in
+      let has : contents after ≡ next = whole_is after next is in
+      let long : length after ≡ length slots = grind only (is, lengths, whole_size slots map.full) in
+      let table = filled_cell tag (name bytes) (hash_by seeds) cells at entry map.table opens is_tag in
+      let there : Holds next at entry = at_set_same cells at (some entry) (at_bound cells at opens.0) in
+      let counts : size next ≡ size cells + 1 = omega (size_set cells at none (some entry) opens.0) in
+      (record {
+          full = subst AreFull (sym is) (filled_full next);
+          round = grind only (long, map.round);
+          counts = ap size has ∙ counts ∙ ap (λ n. n + 1) map.counts;
+          spare = inr (omega (room, long));
+          table = subst (IsTableOf bytes seeds) (sym has) table;
+        },
+        subst (λ c. Assigns bytes (bytes entry.key) (some (entry.key, entry.value)) (pairs cells) (pairs c)) (sym has)
+          (assigns pair bytes cells next map.table.apart table.apart (bytes entry.key) (some entry)
+            (λ i it held _. (i, at_set_other cells at i (some entry) (λ here. absurd (grind only (held, opens.0, here))) ∙ held))
+            (λ i it held other. elim (at_set cells at i (some entry) held) [
+              | inl (_, is_new) ↦ absurd (other (grind only is_new))
+              | inr (_, had) ↦ (i, had)
+            ])
+            (present next table at entry there)))
+
+  -- ---- A key less
+
+  pub holed : (slots : Slots) (len : ℕ) → IsMap bytes seeds slots len
+      → (at : ℕ) (entry : map-Entry K V) → Holds (contents slots) at entry
+      → IsHoledAt bytes seeds (set (contents slots) at none) at × HasOther (set (contents slots) at none) at × (0 < len)
+  holed slots len map at entry holds =
+      let cells = contents slots in
+      let counts = size_set cells at (some entry) none holds in
+      let positive : 0 < len = omega (counts, map.counts) in
+      let less : size cells < length cells = grind only (map.spare, map.counts, whole_size slots map.full, positive) in
+      let (free, is_free) = has_free cells less in
+      let beside : free ≢ at = λ here. absurd (grind only (holds, is_free, here)) in
+      (emptied_cell tag (name bytes) (hash_by seeds) cells at entry map.table holds,
+        (free, at_set_other cells at free none beside ∙ is_free, beside), positive)
+
+  pub removed : (slots : Slots) (len : ℕ) → IsMap bytes seeds slots len
+      → (at : ℕ) (entry : map-Entry K V) → Holds (contents slots) at entry
+      → (next : Cells) → length next ≡ length (set (contents slots) at none) → IsTableOf bytes seeds next → AreMoved (set (contents slots) at none) next
+      → (after : Slots) → after ≡ filled next
+      → IsMap bytes seeds after (len - 1)
+        × Assigns bytes (bytes entry.key) none (pairs (contents slots)) (pairs (contents after))
+  removed slots len map at entry holds next next_size table (counts, there, back) after is =
+      let cells = contents slots in
+      let mid = set cells at none in
+      let has : contents after ≡ next = whole_is after next is in
+      let long : length after ≡ length slots = grind only (is, lengths, next_size, whole_size slots map.full) in
+      let less : size cells ≡ size next + 1 = omega (counts, size_set cells at (some entry) none holds) in
+      let spare : (len - 1 ≡ 0) ⊎ (len - 1 < length after) = grind only (map.spare, long) in
+      (record {
+          full = subst AreFull (sym is) (filled_full next);
+          round = grind only (long, map.round);
+          counts = ap size has ∙ omega (less, map.counts);
+          spare = spare;
+          table = subst (IsTableOf bytes seeds) (sym has) table;
+        },
+        subst (λ c. Assigns bytes (bytes entry.key) none (pairs cells) (pairs c)) (sym has)
+          (assigns pair bytes cells next map.table.apart table.apart (bytes entry.key) none
+            (λ i it held other. there i it (at_set_other cells at i none (λ here. other (ap (λ e. bytes e.key) (one_here cells at i it entry held holds here))) ∙ held))
+            (λ i it held _. let (from, had) = back i it held in elim (at_set cells at from none had) [
+              | inl (_, is_none) ↦ absurd (grind only is_none)
+              | inr (_, was) ↦ (from, was)
+            ])
+            (absent next (bytes entry.key) λ i it held called.
+              let (from, had) = back i it held in
+              elim (at_set cells at from none had) [
+                | inl (_, is_none) ↦ absurd (grind only is_none)
+                | inr (beside, was) ↦ beside (map.table.apart from at it entry was holds called)
+              ])))
+      where
+      one_here : (cells : Cells) (at i : ℕ) (one other : map-Entry K V) → Holds cells i one → Holds cells at other → i ≡ at → one ≡ other
+      one_here cells at i one other a b here = grind only (a, b, here)
+
+  -- ---- The same entries
+
+  pub moved : (old new : Cells) → IsTableOf bytes seeds old → IsTableOf bytes seeds new → AreMoved old new
+      → (wanted : List ℕ) → find bytes wanted (pairs new) ≡ find bytes wanted (pairs old)
+  moved old new was is (_, there, back) wanted = by_old (find bytes wanted (pairs old)) refl where
+    by_old : (it : Option (K × V)) → find bytes wanted (pairs old) ≡ it → find bytes wanted (pairs new) ≡ find bytes wanted (pairs old)
+    by_old (some it) had =
+        let (at, entry, holds, is_it, called) = found_in pair bytes old wanted it had in
+        let (to, held) = there at entry holds in
+        ap (λ n. find bytes n (pairs new)) (sym called) ∙ present new is to entry held ∙ ap some is_it ∙ sym had
+    by_old none had =
+        absent new wanted (λ at entry holds called.
+          let (to, held) = back at entry holds in
+          absurd (grind only (had, ap (λ n. find bytes n (pairs old)) (sym called) ∙ present old was to entry held))) ∙ sym had
+
+  -- ---- No entries
+
+  pub blank : (slots : Slots) (count : ℕ) → slots ≡ filled (vacant count) → IsRound count → IsMap bytes seeds slots 0
+  blank slots count is round =
+      let none_there : (at : ℕ) (entry : map-Entry K V) → Holds (contents slots) at entry → ⊥ =
+        all_free (contents slots) (ap size (whole_is slots _ is) ∙ size_none count) in
+      record {
+        full = subst AreFull (sym is) (filled_full _);
+        round = grind only (is, lengths, round);
+        counts = ap size (whole_is slots _ is) ∙ size_none count;
+        spare = inl refl;
+        table = record {
+          tagged = λ at entry holds. absurd (none_there at entry holds);
+          apart = λ at _ one _ holds _ _. absurd (none_there at one holds);
+          reached = λ at entry holds _ _ _ _. none_there at entry holds;
+        };
+      }
+
+  in_cells : (cells : Cells) (index : ℕ) (it : K × V) → get_elem? (pairs cells) index ≡ some it
+      → (at : ℕ) × (entry : map-Entry K V) × Holds cells at entry × ((entry.key, entry.value) ≡ it)
+  in_cells [] _ _ is = absurd (grind only is)
+  in_cells (none ∷ rest) index it is = let (at, entry, holds, same_pair) = in_cells rest index it is in (suc at, entry, holds, same_pair)
+  in_cells (some entry ∷ _) zero _ is = (0, entry, refl, unsome is)
+  in_cells (some _ ∷ rest) (suc index) it is = let (at, entry, holds, same_pair) = in_cells rest index it is in (suc at, entry, holds, same_pair)
+
+  pub all_pairs {ℓ} : (P : K × V → Type ℓ) (cells : Cells) → AllHeld cells (λ entry. P (entry.key, entry.value)) → All (pairs cells) P
+  all_pairs P cells all index it is =
+      let (at, entry, holds, same_pair) = in_cells cells index it is in subst P same_pair (all at entry holds)
+
+  -- The same said of equal lists.
+  pub restate : (one name : List ℕ) (it : Option (K × V)) (old new was is : List (K × V)) → one ≡ name → was ≡ old → is ≡ new
+      → Assigns bytes one it old new → Assigns bytes name it was is
+  restate one name it old new was is same_name same_old same_new assigns =
+      subst (λ n. Assigns bytes n it was is) same_name (subst (λ o. Assigns bytes one it o is) (sym same_old)
+        (subst (Assigns bytes one it old) (sym same_new) assigns))
+
+  -- `Stores`, by what the key found before.
+  pub stores : (key : K) (it : V) (had : Option V) (old new : List (K × V)) (before : Option (K × V)) → find bytes (bytes key) old ≡ before → value before ≡ had
+      → Assigns bytes (bytes key) (some (elim before [ none ↦ key | some stored ↦ stored.0 ], it)) old new
+      → length new ≡ elim had [ none ↦ length old + 1 | some _ ↦ length old ]
+      → Stores bytes key it had old new
+  stores key it had old new before found is_had assigns long =
+      (ap value found ∙ is_had,
+        subst (λ b. Assigns bytes (bytes key) (some (elim b [ none ↦ key | some stored ↦ stored.0 ], it)) old new) (sym found) assigns, long)

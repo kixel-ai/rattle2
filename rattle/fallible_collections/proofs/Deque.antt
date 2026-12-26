@@ -1,0 +1,123 @@
+-- The goals that the default tactic leaves of the queue.
+from RattleGenerated.Prelude use ThisTarget
+mod Deque ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌, ◌*◌, ◌%◌, ℕ
+use Rattle.fallible_collections.crate.needs as needs
+from Rattle.fallible_collections.crate.proofs.Elements use all_vacant, counts, determines, gathered, is_vacant, on_rings, pushed_front, settled
+from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
+use Rattle.std.specs.Collections.Ring as ring
+from Rattle.std.specs.Collections.Ring use elements
+from native.List use drop, length, lengths, take
+from std.List use ◌++◌
+from std.Logic use inl, inr
+from native.Bits use two-pow-le-two-pow
+from native.Nat use pow-suc
+from RattleGenerated.Prelude use usize_bits
+from Rattle.core.specs.Unsafe.Slot use filled, vacant
+from std.Logic use ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub deque-impl-FallibleDeque-T-try_with_capacity-invariant_of-result {𝓁} : needs.deque-impl-FallibleDeque-T-try_with_capacity-invariant_of-result-goal {𝓁}
+deque-impl-FallibleDeque-T-try_with_capacity-invariant_of-result _ known =
+    let slots = known.in_ok-slots.field-0 in
+    let empty = is_vacant slots _ (known.try_with_capacity-slots.ensures.value slots known.in_ok-slots.is) 0 in
+    let size : length slots ≡ known.in_ok-round_up.field-0 = grind (on_rings) in
+    record { round = grind; fits = grind; full = λ i _ below. absurd omega; spare = λ i _ below. empty i grind grind }
+
+pub deque-impl-FallibleDeque-T-try_push_back-returns {𝓁} : needs.deque-impl-FallibleDeque-T-try_push_back-returns-goal {𝓁}
+deque-impl-FallibleDeque-T-try_push_back-returns _ known =
+    inl (refl, known.end-self ∙ (determines _ _ _ _ (grind on_rings) λ i below. grind on_rings))
+
+pub deque-impl-FallibleDeque-T-try_push_front-returns {𝓁} : needs.deque-impl-FallibleDeque-T-try_push_front-returns-goal {𝓁}
+deque-impl-FallibleDeque-T-try_push_front-returns _ known =
+    let room = known.make_room.ensures in
+    inl (refl, grind (on_rings, pushed_front _ _ known.fields_of-self.len known.args.value grind room.full))
+
+pub deque-impl-FallibleDeque-T-pop_front-returns-clause-rest {𝓁} : needs.deque-impl-FallibleDeque-T-pop_front-returns-clause-rest-goal {𝓁}
+deque-impl-FallibleDeque-T-pop_front-returns-clause-rest _ known =
+    known.end-self ∙ (determines _ _ _ _ (grind on_rings) λ i below. grind on_rings)
+
+pub deque-impl-FallibleDeque-T-pop_back-returns-clause-rest {𝓁} : needs.deque-impl-FallibleDeque-T-pop_back-returns-clause-rest-goal {𝓁}
+deque-impl-FallibleDeque-T-pop_back-returns-clause-rest _ known =
+    known.end-self ∙ (determines _ _ _ _ (grind on_rings) λ i below. grind on_rings)
+
+pub deque-empty-returns-clause-vacant {𝓁} : needs.deque-empty-returns-clause-vacant-goal {𝓁}
+deque-empty-returns-clause-vacant _ known =
+    let slots = known.elements.slots in
+    let size : length slots ≡ length known.args.slots.old = known.elements.invariant.0 in
+    known.end-slots ∙ all_vacant slots known.args.head (grind on_rings) (λ i _ below. grind on_rings) ∙ ap vacant size
+
+pub deque-impl-Drop-for-FallibleDeque-T-drop-invariant_of-self {𝓁} : needs.deque-impl-Drop-for-FallibleDeque-T-drop-invariant_of-self-goal {𝓁}
+deque-impl-Drop-for-FallibleDeque-T-drop-invariant_of-self _ known =
+    let old = known.fields_of-self in
+    let slots = known.borrow-empty.new in
+    let was = known.invariant_of-self in
+    let size : length slots ≡ length old.slots = grind on_rings in
+    let empty = is_vacant slots _ known.empty.ensures.vacant old.head in
+    record { round = grind; fits = grind; full = λ i _ below. absurd omega; spare = λ i _ below. empty i grind grind }
+
+-- Twice a power of two that fits a word does too.
+doubled : (k w : ℕ) → 2 ^ k < 2 ^ w → 2 ^ k + 2 ^ k ≤ 2 ^ w
+doubled k w fits =
+    let cases : (k < w) ⊎ (w ≤ k) = omega in
+    elim cases [
+      | inl below ↦ omega (pow-suc 2 k, two-pow-le-two-pow (suc k) w below)
+      | inr above ↦ absurd (omega (two-pow-le-two-pow w k above))
+    ]
+
+pub deque-position-overflow_add-result {𝓁} : needs.deque-position-overflow_add-result-goal {𝓁}
+deque-position-overflow_add-result known =
+    let (exponent, is) = known.requires.0 in
+    grind (doubled exponent usize_bits)
+
+pub deque-position-returns {𝓁} : needs.deque-position-returns-goal {𝓁}
+unfolding ring.position
+deque-position-returns known = grind
+
+pub deque-make_room-returns-clause-full {𝓁} : needs.deque-make_room-returns-clause-full-goal {𝓁}
+deque-make_room-returns-clause-full _ known =
+    let slots = known.in_ok-slots.field-0 in
+    let made = known.grown-slots.ensures.grows slots known.in_ok-slots.is in
+    let all = settled _ slots _ _ known.requires.fits known.requires.full (omega made.1) made.2 in
+    grind (known.end-head, known.end-slots, all.1)
+
+pub deque-make_room-returns-clause-spare {𝓁} : needs.deque-make_room-returns-clause-spare-goal {𝓁}
+deque-make_room-returns-clause-spare _ known =
+    let slots = known.in_ok-slots.field-0 in
+    let made = known.grown-slots.ensures.grows slots known.in_ok-slots.is in
+    let all = settled _ slots _ _ known.requires.fits known.requires.full (omega made.1) made.2 in
+    grind (known.end-head, known.end-slots, all.2)
+
+pub deque-make_room-returns-clause-same {𝓁} : needs.deque-make_room-returns-clause-same-goal {𝓁}
+deque-make_room-returns-clause-same _ known =
+    let slots = known.in_ok-slots.field-0 in
+    let made = known.grown-slots.ensures.grows slots known.in_ok-slots.is in
+    let all = settled _ slots _ _ known.requires.fits known.requires.full (omega made.1) made.2 in
+    grind (known.end-head, known.end-slots, all.3)
+
+pub deque-grown-returns-clause-grows {𝓁} : needs.deque-grown-returns-clause-grows-goal {𝓁}
+deque-grown-returns-clause-grows _ known made is =
+    let it = known.args in
+    let room = known.in_ok-round_up.field-0 in
+    let power : IsPowerOfTwo room × (known.in_ok-needed.field-0 ≤ room) × (0 < room) = grind only (known.round_up.ensures.value, known.in_ok-round_up.is) in
+    let empty : known.in_ok-made.field-0 ≡ vacant room = known.try_with_capacity-made.ensures.value _ known.in_ok-made.is in
+    let first = known.borrow-part.new in
+    let second = known.borrow-part-2.new in
+    let new = known.borrow-part-3.new in
+    let count = known.min-front.result in
+    let first_is : first ≡ take count (drop it.head it.slots.old) ++ drop count (vacant room) =
+      grind only (known.part.ensures.after, known.end-value-2, known.move_from.ensures.gains, known.part-2.ensures.before, empty) in
+    let taken : length known.part-2.result.old ≡ count =
+      grind only (lengths, known.part-2.ensures.before, known.min-front.ensures.value, known.capacity.ensures.value, known.requires.fits) in
+    let second_is : second ≡ take it.head it.slots.old ++ (vacant count ++ drop count (drop it.head it.slots.old)) =
+      grind only (known.part-2.ensures.after, known.end-value, known.move_from.ensures.empties, taken) in
+    let new_is : new ≡ take count first ++ (take (it.len - count) second ++ drop (it.len - count) (drop count first)) =
+      grind only (known.part-3.ensures.after, known.end-value-4, known.move_from-2.ensures.gains, known.part-4.ensures.before) in
+    let same : made ≡ new = grind only is in
+    let all : made ≡ filled (elements it.slots.old it.head it.len) ++ vacant (room - it.len) =
+      same ∙ gathered it.slots.old it.head it.len count room grind grind known.requires.fits known.requires.full first second new
+        first_is second_is new_is in
+    let enough : it.len + it.additional ≤ room = grind in
+    let size : length made ≡ room = grind only (lengths, all, enough, counts it.slots.old it.head it.len known.requires.fits known.requires.full) in
+    grind only (power, size, enough, all)

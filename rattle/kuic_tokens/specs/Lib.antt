@@ -1,4 +1,5 @@
 -- The names that the crate's clauses use.
+pub mod Allows
 pub mod Generators
 pub mod Hashes
 pub mod Tokens

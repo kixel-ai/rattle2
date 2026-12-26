@@ -1024,15 +1024,33 @@ impl Body<'_, '_, '_> {
         let var = to.vars[0];
         match bulk {
             Bulk::Copy | Bulk::CopyNonoverlapping => {
+                if sum.terms.is_empty() && sum.more == 0 {
+                    return self.emitter.nothing(unit);
+                }
                 self.sum_for(var, &sum)?;
                 self.sum_for(second.vars[0], &sum)?;
                 self.emitter.same_cells(var, second.vars[0])?;
-                let is_one = match sum.of {
-                    Some(ty) if sum.terms.is_empty() => {
-                        sum.more == self.emitter.layout(ty)?.size as i64
-                    }
-                    _ => false,
+                let object = |it| {
+                    self.emitter.cell(it).is_some_and(|(shape, _, _)| {
+                        !self.emitter.is_linear(it)
+                            && !self.emitter.vars.is_counted(it)
+                            && !matches!(
+                                self.emitter.shapes.info(shape).shape,
+                                Shape::Leaf(_) | Shape::Simd(_)
+                            )
+                    })
                 };
+                if (object(var) || object(second.vars[0])) && sum.terms.is_empty() {
+                    let Some((_, bytes, _)) = self.emitter.cell(var) else {
+                        return Err("no translation for a part of a value in memory".into());
+                    };
+                    if bytes == 0 || sum.more % bytes as i64 != 0 {
+                        return Err("no translation for a part of a value in memory".into());
+                    }
+                }
+                let is_one = self.emitter.cell(var).is_some_and(|(_, bytes, _)| {
+                    bytes > 0 && sum.terms.is_empty() && sum.more == bytes as i64
+                });
                 if !is_one {
                     self.emitter.vars.count(var);
                     self.emitter.vars.count(second.vars[0]);
@@ -1093,7 +1111,7 @@ impl Body<'_, '_, '_> {
     /// Copies what one pointer leads to.
     fn copy(&mut self, to: &Value, from: &Value, sum: &Sum) -> Result<()> {
         let (var, other) = (to.vars[0], from.vars[0]);
-        let Some((shape, _, vars)) = self.emitter.cell(var) else {
+        let Some((shape, cell_bytes, vars)) = self.emitter.cell(var) else {
             // Nothing says what is there, so nothing that runs gets here, or it has no size.
             return match sum.terms.is_empty() && sum.more == 0 {
                 true => Ok(()),
@@ -1110,6 +1128,12 @@ impl Body<'_, '_, '_> {
         let leads = (self.emitter.lead(var)?, self.emitter.lead(other)?);
         let [to, from] = <[At; 2]>::try_from(places).map_err(|_| "a copy is of two places")?;
         if let (Lead::Object(_), _) | (_, Lead::Object(_)) = leads {
+            if sum.terms.is_empty() && sum.more == 0 {
+                return Ok(());
+            }
+            if !sum.terms.is_empty() || sum.more != cell_bytes as i64 {
+                return Err("no translation for a part of a value in memory".into());
+            }
             let value = self.emitter.load(&mut self.code, &from, shape, &vars)?;
             return self.emitter.store(&mut self.code, &to, shape, &vars, value);
         }
@@ -1938,23 +1962,60 @@ impl Body<'_, '_, '_> {
                     self.emitter.vars.count(it.vars[0]);
                 }
                 self.made(isize, |own| {
+                    if let Some((shape, _, _)) = own.emitter.cell(a.vars[0]) {
+                        own.emitter.compared.insert(shape);
+                    }
                     let Some((_, bytes, _)) = own.emitter.cell(a.vars[0]) else {
                         return Err(
                             "no translation for a distance in memory of an unknown type".into()
                         );
                     };
-                    let mut ends = Vec::new();
-                    for it in [a, b] {
-                        let codes = own.emitter.codes(it, &it.vars)?.concat();
-                        ends.extend(codes.into_iter().next_back());
-                    }
-                    let count = Expr::op(I::I64ExtendI32S, [Expr::Op(I::I32Sub, ends)]);
-                    Ok(match own.emitter.lead(a.vars[0])? {
-                        Lead::Elements(_) if bytes > 1 => {
-                            Expr::op(I::I64Mul, [count, Expr::I64(bytes as i64)])
+                    let lead = own.emitter.lead(a.vars[0])?;
+                    let [a, b] =
+                        [a, b].map(|it| own.emitter.codes(it, &it.vars).map(|it| it.concat()));
+                    let [a, b] = [a?, b?];
+                    match lead {
+                        Lead::Elements(_) => {
+                            let [block_a, index_a] =
+                                a.try_into().map_err(|_| "a pointer has other locals")?;
+                            let [block_b, index_b] =
+                                b.try_into().map_err(|_| "a pointer has other locals")?;
+                            let same_block = Expr::op(I::RefEq, [block_a.clone(), block_b.clone()]);
+                            own.code.push(To::If(
+                                Expr::op(I::I32Eqz, [same_block]),
+                                vec![To::Unreachable],
+                                vec![],
+                            ));
+                            let both_null = Expr::op(
+                                I::I32And,
+                                [
+                                    Expr::op(I::RefIsNull, [block_a]),
+                                    Expr::op(I::RefIsNull, [block_b]),
+                                ],
+                            );
+                            let different_index =
+                                Expr::op(I::I32Ne, [index_a.clone(), index_b.clone()]);
+                            own.code.push(To::If(
+                                Expr::op(I::I32And, [both_null, different_index]),
+                                vec![To::Unreachable],
+                                vec![],
+                            ));
+                            let count = Expr::op(
+                                I::I64ExtendI32S,
+                                [Expr::op(I::I32Sub, [index_a, index_b])],
+                            );
+                            Ok(if bytes > 1 {
+                                Expr::op(I::I64Mul, [count, Expr::I64(bytes as i64)])
+                            } else {
+                                count
+                            })
                         }
-                        _ => count,
-                    })
+                        _ => {
+                            let a = a.into_iter().next().ok_or("a pointer has no code")?;
+                            let b = b.into_iter().next().ok_or("a pointer has no code")?;
+                            Ok(Expr::op(I::I64ExtendI32S, [Expr::op(I::I32Sub, [a, b])]))
+                        }
+                    }
                 })?
             }
             (Intrinsic::Addr, [at]) if self.is_pointer(at.ty) => {

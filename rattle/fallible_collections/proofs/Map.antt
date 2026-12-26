@@ -1,0 +1,254 @@
+-- The goals that the default tactic leaves of the map.
+from RattleGenerated.Prelude use ThisTarget
+mod Map ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌
+use Rattle.fallible_collections.crate.needs as needs
+from Rattle.fallible_collections.crate.proofs.Probes use IsPast, IsShifting, closed, goes_on, same_entries, shifted, shifts_further, shifts_move, shifts_start, shifts_stay, steps_most, still_same, then_same
+from Rattle.fallible_collections.crate.proofs.Tables use all_free, same_is, same_itself
+from Rattle.fallible_collections.specs.Maps use IsAbsent, IsAt, hash_by, name, tag
+from Rattle.fallible_collections.specs.Tables use AreMoved, Holds, IsFree, IsTable, Passes, home, size, step, steps
+from Rattle.fallible_collections.types use map-Entry
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, same_or_not
+from Rattle.core.specs.Unsafe.Slot use contents, filled, vacant
+from Rattle.fallible_collections.crate.proofs.Cells use AreTaken, all_have, all_taken, cell_at, slot_at, take_next, taken_full, unsome, whole_is, whole_set, whole_size
+from native.List use get_elem?, length, lengths, set
+from std.List use List
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Bool use Bool, false, true
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Looking for a name
+
+pub map-search-returns-then-is_named-clause-there {𝓁} : needs.map-search-returns-then-is_named-clause-there-goal {𝓁}
+map-search-returns-then-is_named-clause-there _ known _ =
+    (known.in-Some.field-0, known.element-cells.is ∙ ap some known.in-Some.is,
+      same_is _ _ (sym known.is_named.ensures.value ∙ known.if-is_named.is))
+
+mod _ {𝓁} (g : _) (known : needs.map-search-known-13 {𝓁} g) where
+  abbrev cells : List (Option (map-Entry g.K.Value g.V.Value))
+  cells = known.args.cells.now
+
+  abbrev bytes : g.K.Value → List ℕ
+  bytes = g.K-MapKey.bytes
+
+  -- This entry's name is another one.
+  not_this : name bytes known.in-Some.field-0 ≢ known.args.name.now
+  not_this called = elim known.not-then-tag-tag.branch [
+      | inl way ↦ way.if-tag-tag.is (known.requires.table.tagged _ _ (known.element-cells.is ∙ ap some known.in-Some.is)
+          ∙ ap (hash_by known.args.seeds) called ∙ sym known.requires.tag)
+      | inr way ↦ absurd (grind only (way.is_named.ensures.value, way.if-is_named.is, called, same_itself known.args.name.now))
+    ]
+
+  nexts : known.wrap-at.result ≡ step (length cells) known.probes.at
+  nexts = known.wrap-at.ensures.value ∙ ap (λ n. (known.probes.at + 1) % n) known.len-2.ensures.value
+
+  searched : IsPast tag (name bytes) (hash_by known.args.seeds) cells known.args.name.now (step (length cells) known.probes.at)
+      × (let first = hash_by known.args.seeds known.args.name.now % length cells in
+        steps (length cells) first known.probes.at < steps (length cells) first (step (length cells) known.probes.at))
+  searched = goes_on tag (name bytes) (hash_by known.args.seeds) cells known.args.name.now known.requires.spare
+      known.probes.at known.in-Some.field-0 known.probes.invariant (known.element-cells.is ∙ ap some known.in-Some.is) not_this
+
+pub map-search-probes-preserved {𝓁} : needs.map-search-probes-preserved-goal {𝓁}
+map-search-probes-preserved g known =
+    subst (IsPast tag (name g.K-MapKey.bytes) (hash_by known.args.seeds) known.args.cells.now known.args.name.now) (sym (nexts g known)) (searched g known).0
+
+pub map-search-probes-smaller {𝓁} : needs.map-search-probes-smaller-goal {𝓁}
+map-search-probes-smaller g known =
+    let more = (searched g known).1 in
+    let size = length known.args.cells.now in
+    let most = steps_most size (known.args.tag % size) known.wrap-at.result
+      (grind only (known.home-at.ensures.inside, known.home-at.ensures.value, known.len.ensures.value)) (grind only (known.wrap-at.ensures.inside, known.len-2.ensures.value)) in
+    omega (most, subst (λ n. steps size (known.args.tag % size) known.probes.at < steps size (known.args.tag % size) n) (sym (nexts g known))
+      (subst (λ h. steps size (h % size) known.probes.at < steps size (h % size) (step size known.probes.at)) (sym known.requires.tag) more))
+
+pub map-find-returns-then-len-eq0 {𝓁} : needs.map-find-returns-then-len-eq0-goal {𝓁}
+map-find-returns-then-len-eq0 _ known at entry holds _ =
+    all_free (contents known.args.slots.now) (known.requires.is_map.counts ∙ known.if-len-eq0.is) at entry holds
+
+-- What `values` lends is what the slots have.
+pub map-find-search-probe-requires-clause-spare {𝓁} : needs.map-find-search-probe-requires-clause-spare-goal {𝓁}
+map-find-search-probe-requires-clause-spare _ known =
+    let slots = known.args.slots.now in
+    let map = known.requires.is_map in
+    let is : contents slots ≡ known.values.result.now = whole_is slots _ (sym known.as_slice.ensures.value ∙ known.values.ensures.value) in
+    let long = ap length (sym is) ∙ whole_size slots map.full in
+    let less : known.args.len < length slots = grind only (map.spare, known.if-len-eq0.is) in
+    omega (less, long, ap size (sym is) ∙ map.counts)
+
+pub map-find-search-probe-requires-clause-table {𝓁} : needs.map-find-search-probe-requires-clause-table-goal {𝓁}
+map-find-search-probe-requires-clause-table g known =
+    subst (IsTable tag (name g.K-MapKey.bytes) (hash_by known.args.seeds))
+      (whole_is known.args.slots.now _ (sym known.as_slice.ensures.value ∙ known.values.ensures.value)) known.requires.is_map.table
+
+pub map-find-returns {𝓁} : needs.map-find-returns-goal {𝓁}
+map-find-returns g known =
+    let bytes = g.K-MapKey.bytes in
+    let slots = known.args.slots.now in
+    let is : known.values.result.now ≡ contents slots = sym (whole_is slots _ (sym known.as_slice.ensures.value ∙ known.values.ensures.value)) in
+    let wanted = known.args.name.now in
+    let Good : Option ℕ → Type 0 = λ result. elim result [ some at ↦ IsAt bytes wanted (contents slots) at | none ↦ IsAbsent bytes wanted (contents slots) ] in
+    elim known.if-is_there.branch [
+      | inl way ↦ subst Good (sym way.value-is)
+          (subst (λ cells. IsAt bytes wanted cells known.search-probe.result.at) is (known.search-probe.ensures.there way.if-is_there.is))
+      | inr way ↦ subst Good (sym way.value-is)
+          (subst (IsAbsent bytes wanted) is (known.search-probe.ensures.opens way.if-is_there.is).1)
+    ]
+
+pub map-settle-in_bounds-cells {𝓁} : needs.map-settle-in_bounds-cells-goal {𝓁}
+map-settle-in_bounds-cells g known =
+    by_answer known.search-probe.result.is_there refl where
+    by_answer : (answer : Bool) → known.search-probe.result.is_there ≡ answer → known.search-probe.result.at < length known.args.cells.old
+    by_answer true is =
+        let (_, holds, _) = known.search-probe.ensures.there is in at_bound known.args.cells.old known.search-probe.result.at holds
+    by_answer false is = at_bound known.args.cells.old known.search-probe.result.at (known.search-probe.ensures.opens is).0
+
+-- ---- Cells without entries
+
+pub map-free_cells-cells-preserved {𝓁} : needs.map-free_cells-cells-preserved-goal {𝓁}
+map-free_cells-cells-preserved _ known =
+    let (size, _, each) = known.cells.invariant in
+    let is = known.put.ensures.value in
+    let below : known.cells.at < length known.cells.made = grind only (size, known.cells-test.is) in
+    (grind only (lengths, is, size), grind only (known.at.is, known.cells-test.is),
+      λ i under. ap (λ l. get_elem? l i) is ∙ elim (same_or_not i known.cells.at) [
+        | inl here ↦ ap (get_elem? (set known.cells.made known.cells.at (some none))) here ∙ at_set_same known.cells.made known.cells.at (some none) below
+        | inr other ↦ at_set_other known.cells.made known.cells.at i (some none) other ∙ each i (omega (under, known.at.is, other))
+      ])
+
+pub map-free_cells-returns {𝓁} : needs.map-free_cells-returns-goal {𝓁}
+map-free_cells-returns _ known =
+    let (size, _, each) = known.cells.invariant in
+    all_have known.cells.made known.args.capacity none size λ i below. each i (omega (below, known.cells-test.is))
+
+-- ---- Dropping all entries
+
+pub map-empty-entries-preserved {𝓁} : needs.map-empty-entries-preserved-goal {𝓁}
+map-empty-entries-preserved g known =
+    let (taken, dropped) = known.entries.invariant in
+    let before = known.args.slots.old in
+    let is : known.borrow-at_mut.new ≡ set known.entries.slots known.entries.at (some none) =
+      known.at_mut.ensures.writes_back ∙ ap (λ x. set known.entries.slots known.entries.at (some x)) known.take.ensures.unnamed-2 in
+    let below : known.entries.at < length known.entries.slots = grind only (known.entries-test.is, known.capacity.ensures.value) in
+    let next = take_next before _ _ known.entries.at taken below is in
+    (subst (AreTaken before known.borrow-at_mut.new) (sym known.at.is) next, λ i entry early was. elim (same_or_not i known.entries.at) [
+      | inr other ↦ dropped i entry (omega (early, known.at.is, other)) was
+      | inl here ↦
+          let cell : known.at_mut.result.old ≡ some entry =
+            unsome (unsome (sym known.at_mut.ensures.value ∙ taken.3 known.entries.at omega ∙ ap (get_elem? before) (sym here) ∙ was)) in
+          elim known.after-match-take.branch [
+            | inl way ↦
+                let is_it : way.in-Some.field-0 ≡ entry = unsome (sym way.in-Some.is ∙ known.take.ensures.value ∙ cell) in
+                (subst (λ e. g.K-Drop.dropped e.key) is_it way.drop.ensures.value, subst (λ e. g.V-Drop.dropped e.value) is_it way.drop-in-Some.ensures.value)
+            | inr way ↦ absurd (grind only (way.in-None.is, known.take.ensures.value, cell))
+          ]
+    ])
+
+pub map-empty-returns-clause-vacant {𝓁} : needs.map-empty-returns-clause-vacant-goal {𝓁}
+map-empty-returns-clause-vacant _ known =
+    known.end-slots ∙ all_taken _ _ known.entries.at known.entries.invariant.0 (grind only (known.entries-test.is, known.capacity.ensures.value))
+
+pub map-empty-returns-clause-drops {𝓁} : needs.map-empty-returns-clause-drops-goal {𝓁}
+map-empty-returns-clause-drops _ known at entry holds =
+    let before = known.args.slots.old in
+    let is = slot_at before known.requires at (some entry) holds in
+    let taken = known.entries.invariant.0 in
+    known.entries.invariant.1 at entry (omega (at_bound before at is, taken.0, known.entries-test.is, known.capacity.ensures.value)) is
+
+-- ---- Closing a hole
+
+-- A free cell elsewhere means there are two, so the next number fits too.
+pub map-close-overflow_add-scan {𝓁} : needs.map-close-overflow_add-scan-goal {𝓁}
+map-close-overflow_add-scan _ known =
+    omega (at_bound known.args.cells.old known.args.hole known.requires.holed.free, known.ranges.cells-length, known.requires.ends.2,
+      at_bound known.args.cells.old known.requires.ends.0 known.requires.ends.1)
+
+pub map-close-shifts-init {𝓁} : needs.map-close-shifts-init-goal {𝓁}
+map-close-shifts-init g known =
+    let cells = known.args.cells.old in
+    let name = name g.K-MapKey.bytes in
+    let hash = hash_by known.args.seeds in
+    let nexts : known.wrap-scan.result ≡ step (length cells) known.args.hole =
+      known.wrap-scan.ensures.value ∙ ap (λ n. (known.args.hole + 1) % n) known.len.ensures.value in
+    (refl, subst (IsShifting tag name hash cells known.args.hole known.args.hole) (sym nexts)
+        (shifts_start tag name hash cells known.args.hole known.requires.holed known.requires.ends), still_same cells)
+
+pub map-close-returns-else-cells-clause-table {𝓁} : needs.map-close-returns-else-cells-clause-table-goal {𝓁}
+map-close-returns-else-cells-clause-table g known =
+    let it = known.shifts.invariant.1 in
+    let name = name g.K-MapKey.bytes in
+    let hash = hash_by known.args.seeds in
+    subst (IsTable tag name hash) (sym known.end-cells)
+      (closed tag name hash known.shifts.cells known.shifts.hole known.shifts.scan it.holed
+        (known.element-cells.is ∙ ap some known.in-None.is) it.beside it.settled)
+
+pub map-close-swap-allowed {𝓁} : needs.map-close-swap-allowed-goal {𝓁}
+map-close-swap-allowed _ known out =
+    let it = known.shifts.invariant.1 in
+    absurd (omega (out, it.inside, at_bound known.shifts.cells known.shifts.hole it.holed.free))
+
+mod _ {𝓁} (g : _) (known : needs.map-close-known-17 {𝓁} g) where
+  abbrev name_of : map-Entry g.K.Value g.V.Value → List ℕ
+  name_of = name g.K-MapKey.bytes
+
+  abbrev hash_of : List ℕ → ℕ
+  hash_of = hash_by known.args.seeds
+
+  scans : known.wrap-scan-2.result ≡ step (length known.shifts.cells) known.shifts.scan
+  scans = known.wrap-scan-2.ensures.value ∙ ap (λ n. (known.shifts.scan + 1) % n) (known.len-3.ensures.value ∙ known.if-passes.cells-keeps_length)
+
+  held : Holds known.shifts.cells known.shifts.scan known.in-Some.field-0
+  held = known.element-cells.is ∙ ap some known.in-Some.is
+
+  from_home : known.home.result ≡ home tag name_of hash_of known.shifts.cells known.in-Some.field-0
+  from_home = known.home.ensures.value ∙ ap (λ n. known.in-Some.field-0.tag % n) known.len-2.ensures.value
+
+  abbrev Kept : List (Option (map-Entry g.K.Value g.V.Value)) → (hole scan : ℕ) → Type 0
+  Kept cells hole scan =
+      (length cells ≡ length known.args.cells.old)
+      × IsShifting tag name_of hash_of cells known.args.hole hole scan
+      × AreMoved known.args.cells.old cells
+
+  kept : Kept known.if-passes.cells known.if-passes.hole (step (length known.shifts.cells) known.shifts.scan)
+  kept =
+      let cells = known.shifts.cells in
+      let hole = known.shifts.hole in
+      let scan = known.shifts.scan in
+      let entry = known.in-Some.field-0 in
+      let next = step (length cells) scan in
+      let (long, it, moved) = known.shifts.invariant in
+      elim known.if-passes.branch [
+        | inl way ↦
+            let comes_by : Passes (home tag name_of hash_of cells entry) hole scan =
+              subst (λ from. Passes from hole scan) from_home (known.passes.ensures.yes way.if-passes.is) in
+            let (x, y, at_hole, at_scan, new) = way.swap.ensures.value in
+            let is_x : x ≡ none = unsome (sym at_hole ∙ it.holed.free) in
+            let is_y : y ≡ some entry = unsome (sym at_scan ∙ held) in
+            let is : known.if-passes.cells ≡ shifted tag name_of hash_of cells hole scan entry =
+              way.cells-is ∙ new ∙ (λ i. set (set cells hole (is_y i)) scan (is_x i)) in
+            let done : Kept (shifted tag name_of hash_of cells hole scan entry) scan next =
+              (grind only (lengths, long), shifts_move tag name_of hash_of cells known.args.hole hole scan it entry held comes_by,
+                then_same _ _ _ moved (same_entries tag name_of hash_of cells hole scan entry it.holed.free held)) in
+            subst (λ c. Kept c known.if-passes.hole next) (sym is) (subst (λ h. Kept (shifted tag name_of hash_of cells hole scan entry) h next) (sym way.hole-is) done)
+        | inr way ↦
+            let stays = shifts_stay tag name_of hash_of cells known.args.hole hole scan it entry held
+              λ passes. known.passes.ensures.no way.if-passes.is (subst (λ from. Passes from hole scan) (sym from_home) passes) in
+            subst (λ c. Kept c known.if-passes.hole next) (sym way.cells-is) (subst (λ h. Kept cells h next) (sym way.hole-is) (long, stays, moved))
+      ]
+
+pub map-close-shifts-preserved {𝓁} : needs.map-close-shifts-preserved-goal {𝓁}
+map-close-shifts-preserved g known = subst (Kept g known known.if-passes.cells known.if-passes.hole) (sym (scans g known)) (kept g known)
+
+pub map-close-shifts-smaller {𝓁} : needs.map-close-shifts-smaller-goal {𝓁}
+map-close-shifts-smaller g known =
+    let cells = known.shifts.cells in
+    let start = known.args.hole in
+    let it = known.shifts.invariant.1 in
+    let more = shifts_further tag (name_of g known) (hash_of g known) cells start known.shifts.hole known.shifts.scan it known.in-Some.field-0 (held g known) in
+    let long = known.if-passes.cells-keeps_length in
+    let next = known.wrap-scan-2.result in
+    let more : steps (length cells) start known.shifts.scan < steps (length cells) start next =
+      subst (λ n. steps (length cells) start known.shifts.scan < steps (length cells) start n) (sym (scans g known)) more in
+    let most = steps_most (length cells) start next it.near (omega (known.wrap-scan-2.ensures.inside, known.len-3.ensures.value, long)) in
+    subst (λ n. n - steps n start next < length cells - steps (length cells) start known.shifts.scan) (sym long) (omega (more, most))

@@ -1,10 +1,10 @@
-# [M] Add leaf-outlined AVX2 dispatch, SSSE3/SSE4.1 register ops, and SIMD scalarization diagnostics
+# [M] Add leaf-outlined AVX2 dispatch and SSSE3/SSE4.1 register ops
 
 ## Goal
 
-Let parser crates that call SIMD leaves (such as `kodecs_h264`, `kodecs_h265`, and `moq_mux_core` calling `rbsp::start_code::find`) opt into runtime AVX2+FMA dispatch without cloning cold non-vector parser code, add compile-time SSSE3/SSE4.1 register lowering and native 256-bit AVX2 widen where measured faster, and add a `snek rs inspect --scalar-fallbacks` diagnostic reporting every MIR vector op falling back to scalar loops on a target.
+Let parser crates that call SIMD leaves (such as `kodecs_h264`, `kodecs_h265`, and `moq_mux_core` calling `rbsp::start_code::find`) opt into runtime AVX2+FMA dispatch without cloning cold non-vector parser code, and add compile-time SSSE3/SSE4.1 register lowering plus native 256-bit AVX2 widen where measured faster.
 
-Non-goals: changing default whole-export behavior for existing `avx2 = true` SIMD kernels (`h264_transform`, `h264_mc_spike`, `wire_simd`, `rbsp`, `loudness`), adding AVX-512 dispatch (previously retired), or changing Rattle's MIR semantics.
+Non-goals: changing default whole-export behavior for existing `avx2 = true` SIMD kernels (`h264_transform`, `h264_mc_spike`, `wire_simd`, `rbsp`, `loudness`), adding CLI scalarization-report plumbing (`--scalar-fallbacks` / `--fail-on-scalar`), adding AVX-512 dispatch (previously retired), or changing Rattle's MIR semantics.
 
 ## Plan
 
@@ -12,6 +12,7 @@ Decided 2026-12-25:
 - ✅ Build leaf-outlined SIMD dispatch on a dedicated **non-transitive** `has_direct_simd(id: MonoFuncId) -> bool` record in [`rattle-lower/src/mono/effects.rs`](/rattle-lower/src/mono/effects.rs) after [`mir2rs-on-rattle-ir`](/quest/m13/mir2rs-on-rattle-ir.md) lands—set strictly by a function's own `Type::Simd` locals, `Statement::Vector` statements, or `Rvalue::MulAdd` ops and never by conservative `EffectFlags::ALL` seeds—because `EffectFlags::USES_SIMD` is both transitive across callers and included in `EffectFlags::ALL` for stand-ins/indirect calls (rejected: dispatching at transitive `USES_SIMD` boundaries or raw pre-`settle` seed flags, which still clone cold parser callers or stand-in/indirect callers; rejected: hacking per-function cloning into `mir2rs/src/fold.rs` right before `mir2rs-on-rattle-ir` deletes it).
 - ✅ Keep `avx2 = true` as whole-export dispatch (preserving zero regression on tight vector kernels like `h264_transform`/`h264_mc_spike`) and add opt-in leaf-outlined dispatch (`avx2 = "leaves"`, plus optional `avx2_roots = [...]` for explicit dispatch boundaries) that clones only `has_direct_simd` functions (plus their transitive callees) while leaving cold non-SIMD callers compiled once (rejected: replacing `avx2 = true` globally, which risks moving runtime dispatch checks inside hot loops of tight SIMD kernels).
 - ✅ Keep SSSE3/SSE4.1 as compile-time `target_feature`-gated tiers inside `mir2rs-rt`/`simd.rs` (accelerating `x86-64-v2`+ builds without multiplying runtime dispatch copies), reserving runtime multiversioning for `AVX2+FMA` (rejected: emitting 4 runtime x86-64 dispatch copies per function, which bloats binaries).
+- Decided 2026-12-26: ✅ drop `snek rs inspect --scalar-fallbacks` / `--fail-on-scalar` CLI plumbing as speculative diagnostic ceremony; assembly tests in `mir2rs/tests/sets.rs` and `just rs-bench` already verify vector codegen directly.
 
 Implementation:
 
@@ -24,10 +25,8 @@ Implementation:
 - **Missing x86-64 register ops in [`mir2rs/src/simd.rs`](/mir2rs-rt/src/simd.rs) (or `mir2rs-rt/src/simd.rs`):**
   - When `target_feature = "ssse3"` / `"sse4.1"` is enabled at compile time (and in `Avx2`), lower `look_up` (`_mm_shuffle_epi8`), `Mul` on `I32 | U32` (`_mm_mullo_epi32`), `Min`/`Max` on `I8 | U16 | I32 | U32`, and `Eq` on `I64 | U64` (`_mm_cmpeq_epi64`) instead of falling back to scalar loops.
   - Implement native 256-bit AVX2 `widen` (`_mm256_cvtepu8_epi16`, `_mm256_cvtepi8_epi16`, `_mm256_cvtepu16_epi32`, `_mm256_cvtepi16_epi32`) where benchmarked faster than 128-bit split + `kept()` `asm!` barriers on `h264_transform`, `h264_mc_spike`, and `wire_simd` (keep only changes that win on `just rs-bench`).
-- **Loud SIMD scalarization diagnostics ([`mir2rs/src/body.rs`](/mir2rs/src/body.rs), [`snek/src/rs/inspect.rs`](/snek/src/rs/inspect.rs)):**
-  - Record each MIR vector op that lowers to a scalar `core::array::from_fn` fallback (function name, MIR op, lane type, lane count, target register set) and expose it via `snek rs inspect --scalar-fallbacks CRATE` (plus an optional `--fail-on-scalar` flag for kernel tests/benchmarks) so authors see immediately when a SIMD op silently scalarizes.
 - **Verification (proven vs tested):**
-  - **Proven:** only input 64-bit Rattle MIR. **Tested only:** `rattle-ir` direct-SIMD tracking, `mir2rs` leaf-outlined dispatch, SSSE3/SSE4.1/AVX2 intrinsics, and scalarization diagnostics.
+  - **Proven:** only input 64-bit Rattle MIR. **Tested only:** `rattle-ir` direct-SIMD tracking, `mir2rs` leaf-outlined dispatch, and SSSE3/SSE4.1/AVX2 intrinsics.
   - Verify bit-exact parity with Rattle's interpreter across debug, release, ASan, QEMU `no-avx2`/`no-fma`, `x86-64-v2` (SSE4.1), AVX2+FMA, NEON, `simd128`, and `--cfg mir2rs_scalar`.
   - Verify via assembly tests ([`mir2rs/tests/sets.rs`](/mir2rs/tests/sets.rs)) that `avx2 = "leaves"` parser crates emit `%ymm` inside `rbsp::start_code::find` while keeping cold parser functions (and stand-in/indirect-call callers) single-copy, and benchmark `moq_mux_core`, `h264_transform`, `h264_mc_spike`, `wire_simd`, `rbsp`, and `kodecs_h264` with `just rs-bench` and `just size`.
   - Run `just ci`.

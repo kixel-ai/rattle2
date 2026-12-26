@@ -1,12 +1,16 @@
-# [M] Fix C/C++/Go/Swift FFI enum width and align-16 opaque struct ABI
+# [S] Fix C/C++/Go/Swift FFI enum width and align-16 opaque struct ABI
 
 ## Goal
 
 Guarantee a fixed 32-bit signed ABI for exported C enums and data-enum tags regardless of compiler flags (`-fshort-enums`, MSVC vs GCC/Clang signedness), eliminate the silent `align.clamp(1, 8)` layout corruption for `Copy` opaque types aligned past 8 bytes across `snek-ffi`, and fix the missing `_MSVC_LANG` check in generated C headers so MSVC C++ callers get `[[nodiscard]]`.
 
-Non-goals: adding `align > 8` pass-by-value aggregates to `mir2llvm`'s C ABI (which intentionally caps C value alignment at 8 in [`mir2llvm/src/abi.rs`](/mir2llvm/src/abi.rs), line 10), changing `snek_u128` wire alignment (already verified 8-byte aligned on both C and Rattle sides), or modifying `Kept` borrow lowering (owned by [`ffi-kept-borrows-c-family.md`](/quest/m13/ffi-kept-borrows-c-family.md)).
+Non-goals: adding `align > 8` pass-by-value aggregates to `mir2llvm`'s C ABI (which intentionally caps C value alignment at 8 in [`mir2llvm/src/abi.rs`](/mir2llvm/src/abi.rs), line 10), silently heap-allocating `Copy` opaque types behind handles, changing `snek_u128` wire alignment (already verified 8-byte aligned on both C and Rattle sides), or modifying `Kept` borrow lowering (owned by [`ffi-kept-borrows-c-family.md`](/quest/m13/ffi-kept-borrows-c-family.md)).
 
 ## Plan
+
+Decided 2026-12-26:
+- ✅ Enforce 32-bit enum width unconditionally via `typedef int32_t NAME; enum { ... };` across all C/C++ standards (matching `snek_status` in [`snek-ffi/include/snek/std.h`](/snek-ffi/include/snek/std.h)) with `_Static_assert` / `static_assert(sizeof(NAME) == 4, ...)`: zero preprocessor branching between C11/C23/Clang/GCC/MSVC and identical strict 4-byte signed ABI matching Rattle's `#[repr(i32)]` everywhere, including under `-fshort-enums` (rejected: compiler-sniffing `#if` macros emitting `enum NAME : int32_t` on C++/C23/Clang and a different `typedef int32_t` fallback on C11 GCC).
+- ✅ Refuse `Copy` opaque types with `align > 8` in [`snek-ffi/src/collect.rs`](/snek-ffi/src/collect.rs) with a named diagnostic, and fail closed in [`snek-ffi/src/ir.rs`](/snek-ffi/src/ir.rs) (`Opaque::unit`) by deleting `.clamp(1, 8)`: obeys `AGENTS.md`'s fail-loud and explicit-cost rules without silently heap-allocating a `Copy` type behind a handle (crate authors who want a handle drop `Copy` or wrap it explicitly; rejected: silently promoting `align > 8` `Copy` opaque types to heap handles in `is_object`).
 
 ### Verified defects
 
@@ -25,34 +29,19 @@ Non-goals: adding `align > 8` pass-by-value aggregates to `mir2llvm`'s C ABI (wh
 
 ### Implementation
 
-Do not implement the two ABI/ownership policy changes below until both `## Waiting` choices are resolved by the maintainer; implement the chosen branch for each:
-
 - **Fixed-width 32-bit C enums across C, C++, Go, and Swift ([`snek-ffi/src/header.rs`](/snek-ffi/src/header.rs), [`snek-ffi/src/cpp.rs`](/snek-ffi/src/cpp.rs), [`snek-ffi/src/go.rs`](/snek-ffi/src/go.rs), [`snek-ffi/src/swift.rs`](/snek-ffi/src/swift.rs)):**
-  - Conditional on the first `## Waiting` decision:
-    - If **typed `enum NAME : int32_t` with C11 fallback** is chosen: emit `typedef enum NAME : int32_t { ... } NAME;` when C++ / C23 / Clang fixed-underlying-type support is available, and `typedef int32_t NAME; enum { ... };` in C11 fallback.
-    - If **unconditional `typedef int32_t NAME; enum { ... };`** is chosen: emit that form across all C standards (matching `snek_status` in `std.h`).
-  - In either case, emit `_Static_assert(sizeof(NAME) == 4, ...)` (C11+) / `static_assert` (C++), and update C++ (`cpp.rs`), cgo (`go.rs`), and Swift Clang-importer (`swift.rs`) type conversions against the chosen header typedefs (adjusting any `C.enum_foo` vs `C.foo` cgo references if needed).
+  - Emit `typedef int32_t NAME; enum { ... };` (and `typedef int32_t NAME_tag; enum { ... };`) unconditionally across all C/C++ standards, matching `snek_status` in `std.h`, plus `_Static_assert(sizeof(NAME) == 4, ...)` (C11+) / `static_assert` (C++).
+  - Update C++ (`cpp.rs`), cgo (`go.rs`), and Swift Clang-importer (`swift.rs`, casting imported anonymous enum constants to `NAME` / `Int32` inside the `fileprivate` `_raw` bridge while keeping the public Swift `enum` unchanged) against the `int32_t` typedefs.
 - **Eliminate silent `align > 8` opaque clamping ([`snek-ffi/src/collect.rs`](/snek-ffi/src/collect.rs), [`snek-ffi/src/ir.rs`](/snek-ffi/src/ir.rs)):**
-  - Conditional on the second `## Waiting` decision:
-    - If **promote to heap handles** is chosen: update `collect.rs::is_object` so opaque `Copy` types with `align > 8` are treated as heap handles (keeping `mir2llvm/src/abi.rs`'s max-align-8 C ABI invariant intact).
-    - If **refuse** is chosen: return a clear diagnostic naming the type and alignment in `collect.rs` when an opaque `Copy` type has `align > 8`.
-  - In either case, remove `.clamp(1, 8)` in [`snek-ffi/src/ir.rs`](/snek-ffi/src/ir.rs) (line 271) and fail closed (`Result` / explicit refusal) if any `Opaque` with `align > 8` or non-power-of-two alignment ever reaches `Opaque::unit`.
+  - Refuse `Copy` opaque types with `align > 8` in `snek-ffi/src/collect.rs` with a clear diagnostic naming the type, its alignment, and the fix (remove `Copy` or wrap behind a handle).
+  - Remove `.clamp(1, 8)` in [`snek-ffi/src/ir.rs`](/snek-ffi/src/ir.rs) (line 271) and fail closed (`Result` / explicit refusal) if any `Opaque` with `align > 8` or non-power-of-two alignment ever reaches `Opaque::unit`.
 - **MSVC `[[nodiscard]]` macro ([`snek-ffi/src/header.rs`](/snek-ffi/src/header.rs), line 46):**
   - Update the preprocessor guard to check `(defined(_MSVC_LANG) && _MSVC_LANG >= 201703L)` alongside `__cplusplus >= 201703L` and `__STDC_VERSION__ >= 202311L`.
 - **Tests:**
-  - Add a C/C++ compile-and-run test compiling generated headers with `-fshort-enums` (and `-std=c11`, `-std=c23`, `-std=c++23`), verifying `sizeof(enum)` == 4 and struct/data-enum round-trip parity against Rattle's interpreter.
-  - Add a `snek-ffi` unit test with an opaque `Copy` struct containing `u128` / `#[repr(align(16))]` verifying no silent `.clamp(1, 8)` occurs (either promoted cleanly to handle or refused with a named error, and `mir2llvm` crossing checks pass).
+  - Add a C/C++ compile-and-run test compiling generated headers with `-fshort-enums` (and `-std=c11`, `-std=c23`, `-std=c++23`), verifying `sizeof(enum) == 4` and struct/data-enum round-trip parity against Rattle's interpreter.
+  - Add a `snek-ffi` refusal test with an opaque `Copy` struct containing `u128` / `#[repr(align(16))]` verifying no silent `.clamp(1, 8)` occurs and the named diagnostic is returned.
   - Add a header unit test asserting `_MSVC_LANG >= 201703L` appears in the generated nodiscard guard.
 - **Proven vs tested:** Rattle proves 64-bit MIR; `snek-ffi` header/wrapper generators, `mir2llvm` crossing checks, and C/C++/Go/Swift compilers are **tested** only.
-
-## Waiting
-
-- Maintainer: How should generated C headers enforce 32-bit width on exported enums and data-enum tags?
-  - Typed `enum NAME : int32_t` in C++/C23/Clang with `typedef int32_t NAME; enum { ... };` fallback in C11 (Recommended) - preserves C23/C++/Clang `-Wswitch` diagnostics while keeping strict 4-byte ABI under GCC `-fshort-enums` in C11
-  - Unconditional `typedef int32_t NAME; enum { ... };` across all C standards - matches `snek_status` in `std.h` with zero preprocessor branching, but loses C23/Clang enum type checking for C callers
-- Maintainer: How should `snek-ffi` handle `Copy` opaque types with alignment > 8 bytes (e.g., wrapping `u128` or `Simd`)?
-  - Promote them to heap handles in `snek-ffi/src/collect.rs::is_object` and refuse `align > 8` in `Opaque::unit` (Recommended) - keeps such types exportable without relaxing `mir2llvm`'s max-align-8 C ABI invariant
-  - Refuse `Copy` opaque types with `align > 8` in `snek-ffi/src/collect.rs` with a diagnostic - forces crate authors to remove `Copy` or wrap them, making heap allocation explicit at the Rattle API surface
 
 ## Related
 

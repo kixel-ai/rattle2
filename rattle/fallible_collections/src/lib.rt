@@ -1,0 +1,17 @@
+//! A queue and a map that give an error when there is no memory, and never abort for it.
+//!
+//! `specs/Allows.antt` has Rattle prove that. A peer can't choose keys that collide in the map, as the host gives it a secret seed.
+
+#![never_panics]
+#![total]
+
+pub mod cases;
+pub mod deque;
+pub mod exported;
+pub mod key;
+pub mod map;
+mod round;
+
+pub use deque::FallibleDeque;
+pub use key::MapKey;
+pub use map::{FallibleMap, SeededState};

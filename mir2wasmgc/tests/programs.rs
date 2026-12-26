@@ -196,6 +196,241 @@ fn no_length_is_cut_short() {
     }
 }
 
+#[test]
+fn pointer_arithmetic_and_bulk_copy_parity() {
+    let mir = r#"
+        fn offset_terms(_0: u64, _1: u64, _2: isize, _3: isize) -> u64 {
+            term t0 = [u64; 2]
+            let _4: non_null let _5: raw_pointer let _6: raw_pointer
+            let _7: isize let _8: isize let _9: isize let _10: u64
+            with_storage _4: t0 {
+                store *(_4: t0)[0:usize] = _0
+                store *(_4: t0)[1:usize] = _1
+                _5 = address_of *(_4: t0)[0:usize]
+                _7 = _2
+                _8 = _3
+                _9 = add.strict isize _7, _8
+                _6 = intrinsic offset(_5, _9)
+                _10 = load *(_6: u64)
+                return _10
+            }
+        }
+        fn with_addr_terms(_0: u64, _1: u64, _2: usize, _3: usize) -> u64 {
+            term t0 = [u64; 2]
+            let _4: non_null let _5: raw_pointer let _6: usize
+            let _7: usize let _8: raw_pointer let _9: u64
+            with_storage _4: t0 {
+                store *(_4: t0)[0:usize] = _0
+                store *(_4: t0)[1:usize] = _1
+                _5 = address_of *(_4: t0)[0:usize]
+                _6 = intrinsic addr(_5)
+                _7 = add.strict usize _2, _3
+                _6 = add.strict usize _6, _7
+                _8 = intrinsic with_addr(_5, _6)
+                _9 = load *(_8: u64)
+                return _9
+            }
+        }
+        fn copy_terms(_0: u64, _1: u64, _2: usize, _3: usize) -> u64 {
+            term t0 = [u64; 2]
+            let _4: non_null let _5: non_null let _6: raw_pointer let _7: raw_pointer
+            let _8: usize let _9: unit let _10: u64
+            with_storage _4: t0 {
+                with_storage _5: t0 {
+                    store *(_4: t0)[0:usize] = _0
+                    store *(_4: t0)[1:usize] = _0
+                    store *(_5: t0)[0:usize] = _1
+                    _6 = address_of *(_4: t0)[0:usize]
+                    _7 = address_of *(_5: t0)[0:usize]
+                    _8 = add.strict usize _2, _3
+                    _9 = bulk copy_nonoverlapping(_7, _6, _8)
+                    _10 = load *(_5: t0)[1:usize]
+                    return _10
+                }
+            }
+        }
+        fn negative_terms(_0: u64, _1: u64, _2: isize, _3: isize) -> u64 {
+            term t0 = [u64; 3]
+            let _4: non_null let _5: raw_pointer let _6: raw_pointer
+            let _7: isize let _8: isize let _9: isize let _10: u64
+            with_storage _4: t0 {
+                store *(_4: t0)[0:usize] = _0
+                store *(_4: t0)[1:usize] = _1
+                _5 = address_of *(_4: t0)[1:usize]
+                _7 = sub.strict isize 0:isize, _2
+                _8 = sub.strict isize 0:isize, _3
+                _9 = add.strict isize _7, _8
+                _6 = intrinsic offset(_5, _9)
+                _10 = load *(_6: u64)
+                return _10
+            }
+        }
+        fn zero_object_copy() -> u32 {
+            term t0 = Pair
+            let _0: non_null let _1: non_null let _2: t0 let _3: t0
+            let _4: usize let _5: unit let _6: u32 let _7: u32
+            with_storage _0: t0 {
+                with_storage _1: t0 {
+                    _2 = construct t0.0(1:u32, 2:u32)
+                    _3 = construct t0.0(9:u32, 9:u32)
+                    store *(_0: t0) = _2
+                    store *(_1: t0) = _3
+                    _4 = size_of unit
+                    _5 = bulk copy_nonoverlapping(_0, _1, _4)
+                    _6 = load *(_0: t0).0.0
+                    _7 = load *(_0: t0).0.1
+                    _6 = mul.wrapping u32 _6, 10:u32
+                    _6 = add.wrapping u32 _6, _7
+                    return _6
+                }
+            }
+        }
+        fn distance_same_array() -> isize {
+            term t0 = [u64; 3]
+            let _0: non_null let _1: raw_pointer let _2: raw_pointer let _3: isize
+            with_storage _0: t0 {
+                _1 = address_of *(_0: t0)[2:usize]
+                _2 = address_of *(_0: t0)[0:usize]
+                _3 = intrinsic distance(_1, _2)
+                return _3
+            }
+        }
+        type Pair { variant(u32, u32) }
+    "#;
+    let calls = r#"
+        println!("offset_terms {} {} {} {} {}", 11u64.shown(), 22u64.shown(), 4isize.shown(), 4isize.shown(), mir::offset_terms(11, 22, 4, 4).shown());
+        println!("with_addr_terms {} {} {} {} {}", 33u64.shown(), 44u64.shown(), 4usize.shown(), 4usize.shown(), mir::with_addr_terms(33, 44, 4, 4).shown());
+        println!("copy_terms {} {} {} {} {}", 55u64.shown(), 66u64.shown(), 12usize.shown(), 4usize.shown(), mir::copy_terms(55, 66, 12, 4).shown());
+        println!("negative_terms {} {} {} {} {}", 77u64.shown(), 88u64.shown(), 4isize.shown(), 4isize.shown(), mir::negative_terms(77, 88, 4, 4).shown());
+        println!("zero_object_copy {}", mir::zero_object_copy().shown());
+        println!("distance_same_array {}", mir::distance_same_array().shown());
+    "#;
+    compare(
+        mir,
+        &[
+            "offset_terms",
+            "with_addr_terms",
+            "copy_terms",
+            "negative_terms",
+            "zero_object_copy",
+            "distance_same_array",
+        ],
+        calls,
+        &[
+            "offset_terms",
+            "with_addr_terms",
+            "copy_terms",
+            "negative_terms",
+            "zero_object_copy",
+            "distance_same_array",
+        ],
+    );
+}
+
+#[test]
+fn pointer_distance_traps_when_provenance_is_unknown() {
+    let mir = r#"
+        fn distance_dangling() -> isize {
+            term t0 = [u64; 1]
+            let _0: non_null let _1: raw_pointer let _2: raw_pointer
+            let _3: raw_pointer let _4: raw_pointer let _5: raw_pointer let _6: raw_pointer
+            let _7: isize let _8: usize
+            with_storage _0: t0 {
+                _1 = address_of *(_0: t0)[0:usize]
+                _2 = address_of *(_0: t0)[0:usize]
+                _8 = 8:usize
+                _3 = intrinsic with_addr(0:raw_pointer, _8)
+                _8 = 4:usize
+                _4 = intrinsic with_addr(0:raw_pointer, _8)
+                _5 = intrinsic select<raw_pointer>(0:bool, _1, _3)
+                _6 = intrinsic select<raw_pointer>(0:bool, _2, _4)
+                _7 = intrinsic distance(_5, _6)
+                return _7
+            }
+        }
+        fn distance_distinct() -> isize {
+            term t0 = [u64; 1]
+            let _0: non_null let _1: non_null let _2: raw_pointer let _3: raw_pointer let _4: isize
+            with_storage _0: t0 {
+                with_storage _1: t0 {
+                    _2 = address_of *(_0: t0)[0:usize]
+                    _3 = address_of *(_1: t0)[0:usize]
+                    _4 = intrinsic distance(_2, _3)
+                    return _4
+                }
+            }
+        }
+        fn offset_misaligned(_0: u64, _1: isize) -> u64 {
+            term t0 = [u64; 1]
+            let _2: non_null let _3: raw_pointer let _4: raw_pointer let _5: u64
+            with_storage _2: t0 {
+                store *(_2: t0)[0:usize] = _0
+                _3 = address_of *(_2: t0)[0:usize]
+                _4 = intrinsic offset(_3, _1)
+                _5 = load *(_4: u64)
+                return _5
+            }
+        }
+        fn distance_field() -> isize {
+            term t0 = Pair
+            let _0: non_null let _1: raw_pointer let _2: raw_pointer let _3: isize
+            with_storage _0: t0 {
+                _1 = address_of *(_0: t0).0.0
+                _2 = address_of *(_0: t0).0.1
+                _3 = intrinsic distance(_2, _1)
+                return _3
+            }
+        }
+        fn oversized_object_copy() -> unit {
+            term t0 = Pair term t1 = Quad
+            let _0: non_null let _1: usize let _2: unit
+            with_storage _0: t0 {
+                _1 = size_of t1
+                _2 = bulk copy_bytes(_0, _0, _1)
+                return _2
+            }
+        }
+        type Pair { variant(u32, u32) }
+        type Quad { variant(u32, u32, u32, u32) }
+    "#;
+    let folder = tempfile::tempdir().expect("a folder");
+    let files: Vec<_> = KINDS
+        .into_iter()
+        .enumerate()
+        .map(|(at, options)| {
+            let file = folder.path().join(format!("trap{at}.wasm"));
+            std::fs::write(
+                &file,
+                translate(
+                    mir,
+                    &[
+                        "distance_dangling",
+                        "distance_distinct",
+                        "distance_field",
+                        "offset_misaligned",
+                        "oversized_object_copy",
+                    ],
+                    options,
+                )
+                .expect("a module"),
+            )
+            .expect("a file");
+            file.to_string_lossy().into_owned()
+        })
+        .collect();
+    for seen in run::everywhere("traps.mjs", &json!(files).to_string()) {
+        assert_eq!(
+            seen,
+            json!([
+                { "dangling": "unreachable", "distinct": "unreachable", "field": "unreachable", "misaligned": "trap", "oversized": "trap" },
+                { "dangling": "unreachable", "distinct": "unreachable", "field": "unreachable", "misaligned": "trap", "oversized": "trap" },
+                { "dangling": "unreachable", "distinct": "unreachable", "field": "unreachable", "misaligned": "trap", "oversized": "trap" },
+                { "dangling": "unreachable", "distinct": "unreachable", "field": "unreachable", "misaligned": "trap", "oversized": "trap" },
+            ])
+        );
+    }
+}
+
 /// Where `Lender` puts bytes from 2 GiB on, that one that fails lends nothing, and that it never lends what a host has reserved.
 #[test]
 fn what_a_host_lends() {

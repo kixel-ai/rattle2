@@ -1,0 +1,150 @@
+-- Why a table's changes keep it one, and what a user sees of them.
+mod Tables where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, has_some, same_or_not
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.fallible_collections.specs.Tables use
+    AreApart, AreReached, AreSame, AreTagged, AreUnique, Assigns, EndsAt, Holds, IsFree, IsTable, Lacks, Passes, count, entries, find, home, same, size
+from native.Bool use eqb
+from native.List use get_elem?, length, lengths, replicate, set
+from native.Nat use mod-lt
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, map, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Names
+
+pub same_is : (x y : List ℕ) → same x y ≡ true → x ≡ y
+same_is [] [] _ = refl
+same_is [] (_ ∷ _) is = absurd (grind only is)
+same_is (_ ∷ _) [] is = absurd (grind only is)
+same_is (a ∷ x) (b ∷ y) is = grind (same_is x y)
+
+pub same_itself : (x : List ℕ) → same x x ≡ true
+same_itself [] = refl
+same_itself (_ ∷ x) = grind (same_itself x)
+
+pub same_or_other : (x y : List ℕ) → ((same x y ≡ true) × (x ≡ y)) ⊎ ((same x y ≡ false) × (x ≢ y))
+same_or_other x y = by_answer (same x y) refl where
+  by_answer : (answer : Bool) → same x y ≡ answer → ((same x y ≡ true) × (x ≡ y)) ⊎ ((same x y ≡ false) × (x ≢ y))
+  by_answer true is = inl (is, same_is x y is)
+  by_answer false is = inr (is, λ e. absurd (grind only (is, same_itself x, ap (same x) e)))
+
+-- ---- Counting
+
+mod _ {E : Type 0} where
+  pub size_set : (cells : List (Option E)) (at : ℕ) (old new : Option E) → get_elem? cells at ≡ some old
+      → size (set cells at new) + count old ≡ size cells + count new
+  size_set [] _ _ _ is = absurd (grind only is)
+  size_set (none ∷ _) zero none none _ = refl
+  size_set (none ∷ rest) zero none (some _) _ = omega
+  size_set (some _ ∷ rest) zero (some _) none _ = omega
+  size_set (some _ ∷ rest) zero (some _) (some _) _ = refl
+  size_set (none ∷ _) zero (some _) _ is = absurd (grind only is)
+  size_set (some _ ∷ _) zero none _ is = absurd (grind only is)
+  size_set (none ∷ rest) (suc at) old new is = size_set rest at old new is
+  size_set (some _ ∷ rest) (suc at) old new is = omega (size_set rest at old new is)
+
+  pub size_most : (cells : List (Option E)) → size cells ≤ length cells
+  size_most [] = omega
+  size_most (none ∷ rest) = omega (size_most rest)
+  size_most (some _ ∷ rest) = omega (size_most rest)
+
+  pub has_free : (cells : List (Option E)) → size cells < length cells → (at : ℕ) × IsFree cells at
+  has_free [] less = absurd (omega less)
+  has_free (none ∷ _) _ = (0, refl)
+  has_free (some _ ∷ rest) less = let (at, is) = has_free rest (omega less) in (suc at, is)
+
+  pub size_none : (n : ℕ) → (let empty : Option E = none in size (replicate n empty)) ≡ 0
+  unfolding replicate
+  size_none zero = refl
+  size_none (suc n) = size_none n
+
+  pub all_free : (cells : List (Option E)) → size cells ≡ 0 → (at : ℕ) (entry : E) → Holds cells at entry → ⊥
+  all_free [] _ _ _ is = absurd (grind only is)
+  all_free (none ∷ _) _ zero _ is = absurd (grind only is)
+  all_free (some _ ∷ _) none_there _ _ _ = absurd (omega none_there)
+  all_free (none ∷ rest) none_there (suc at) entry is = all_free rest none_there at entry is
+
+  pub length_entries : {P : Type 0} (pair : E → P) (cells : List (Option E)) → length (entries pair cells) ≡ size cells
+  length_entries _ [] = refl
+  length_entries pair (none ∷ rest) = length_entries pair rest
+  length_entries pair (some _ ∷ rest) = ap suc (length_entries pair rest)
+
+-- ---- What a name finds
+
+mod _ {E K V : Type 0} (pair : E → K × V) (bytes : K → List ℕ) where
+  abbrev named : E → List ℕ
+  named entry = bytes (pair entry).0
+
+  -- What is found is in a cell.
+  pub found_in : (cells : List (Option E)) (name : List ℕ) (it : K × V) → find bytes name (entries pair cells) ≡ some it
+      → (at : ℕ) × (entry : E) × Holds cells at entry × (pair entry ≡ it) × (named entry ≡ name)
+  found_in [] _ _ is = absurd (grind only is)
+  found_in (none ∷ rest) name it is =
+      let (at, entry, holds, is_it, called) = found_in rest name it is in (suc at, entry, holds, is_it, called)
+  found_in (some entry ∷ rest) name it is = elim (same_or_other (named entry) name) [
+      | inl (is_same, equal) ↦ (0, entry, refl, grind only (is, is_same), equal)
+      | inr (isnt, _) ↦
+          let (at, entry, holds, is_it, called) = found_in rest name it (grind only (is, isnt)) in (suc at, entry, holds, is_it, called)
+    ]
+
+  pub finds_none : (cells : List (Option E)) (name : List ℕ) → Lacks named cells name
+      → find bytes name (entries pair cells) ≡ none
+  finds_none [] _ _ = refl
+  finds_none (none ∷ rest) name lacks = finds_none rest name λ at. lacks (suc at)
+  finds_none (some entry ∷ rest) name lacks = elim (same_or_other (named entry) name) [
+      | inl (_, equal) ↦ absurd (lacks 0 entry refl equal)
+      | inr (isnt, _) ↦ grind only (isnt, finds_none rest name λ at. lacks (suc at))
+    ]
+
+  -- With one entry for each name, that is the one that is found.
+  pub finds : (cells : List (Option E)) → AreApart named cells
+      → (at : ℕ) (entry : E) → Holds cells at entry → find bytes (named entry) (entries pair cells) ≡ some (pair entry)
+  finds [] _ _ _ holds = absurd (grind only holds)
+  finds (none ∷ _) _ zero _ holds = absurd (grind only holds)
+  finds (none ∷ rest) apart (suc at) entry holds =
+      finds rest (λ i j a b one other equal. omega (apart (suc i) (suc j) a b one other equal)) at entry holds
+  finds (some first ∷ _) _ zero entry holds =
+      let equal : first ≡ entry = grind only holds in
+      grind only (equal, same_itself (named entry))
+  finds (some first ∷ rest) apart (suc at) entry holds = elim (same_or_other (named first) (named entry)) [
+      | inl (_, equal) ↦ absurd (omega (apart 0 (suc at) first entry refl holds equal))
+      | inr (isnt, _) ↦ grind only (isnt,
+          finds rest (λ i j a b one other equal. omega (apart (suc i) (suc j) a b one other equal)) at entry holds)
+    ]
+
+  pub are_unique : (cells : List (Option E)) → AreApart named cells → AreUnique bytes (entries pair cells)
+  are_unique [] _ = tt
+  are_unique (none ∷ rest) apart = are_unique rest λ i j a b one other equal. omega (apart (suc i) (suc j) a b one other equal)
+  are_unique (some first ∷ rest) apart =
+      (finds_none rest (named first) λ at entry holds equal. omega (apart (suc at) 0 entry first holds refl equal),
+        are_unique rest λ i j a b one other equal. omega (apart (suc i) (suc j) a b one other equal))
+
+  -- From what each cell holds to what each name finds.
+  pub assigns : (old new : List (Option E)) → AreApart named old → AreApart named new
+      → (name : List ℕ) (value : Option E)
+      → ((at : ℕ) (entry : E) → Holds old at entry → named entry ≢ name → (to : ℕ) × Holds new to entry)
+      → ((at : ℕ) (entry : E) → Holds new at entry → named entry ≢ name → (to : ℕ) × Holds old to entry)
+      → find bytes name (entries pair new) ≡ map pair value
+      → Assigns bytes name (map pair value) (entries pair old) (entries pair new)
+  assigns old new old_apart new_apart name value stays came is other = elim (same_or_other name other) [
+      | inl (is_same, equal) ↦ grind only (is_same, is, equal)
+      | inr (isnt, differ) ↦ by_old (find bytes other (entries pair old)) refl isnt differ
+    ] where
+    by_old : (was : Option (K × V)) → find bytes other (entries pair old) ≡ was → same name other ≡ false → name ≢ other
+        → find bytes other (entries pair new) ≡ cond (same name other) (map pair value) (find bytes other (entries pair old))
+    by_old (some it) was isnt differ =
+        let (at, entry, holds, is_it, called) = found_in old other it was in
+        let (to, there) = stays at entry holds λ e. differ (sym e ∙ called) in
+        let found = finds new new_apart to entry there in
+        grind only (isnt, was, is_it, found, called)
+    by_old none was isnt differ =
+        let lacks = finds_none new other λ at entry holds called.
+          let (to, there) = came at entry holds λ e. differ (sym e ∙ called) in
+          let found = finds old old_apart to entry there in
+          absurd (grind only (was, found, called)) in
+        grind only (isnt, was, lacks)

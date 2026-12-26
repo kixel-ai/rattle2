@@ -281,6 +281,37 @@ fn hints_become_attributes() {
     assert!(error.contains("a hint has no rule"), "{error}");
 }
 
+#[test]
+fn only_build_removes_stale_files() {
+    if std::env::var_os("MIR2RS_TEST_BUILD").is_some() {
+        assert_eq!(mir2rs::build(), std::process::ExitCode::SUCCESS);
+        return;
+    }
+
+    let out = tempfile::tempdir().unwrap();
+    let other = out.path().join("other.rs");
+    std::fs::write(&other, "mine").unwrap();
+    let folder = Path::new("../rattle/slab");
+    mir2rs::write(folder, out.path(), mir2rs::Goal::Speed, None).unwrap();
+    assert_eq!(std::fs::read_to_string(&other).unwrap(), "mine");
+
+    let lib = out.path().join("lib.rs");
+    let generated = std::fs::read(&lib).unwrap();
+    std::fs::remove_file(&lib).unwrap();
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "only_build_removes_stale_files"])
+        .env("MIR2RS_TEST_BUILD", "1")
+        .env("CARGO_MANIFEST_DIR", "../generated/slab")
+        .env("CARGO_PKG_NAME", "slab")
+        .env("OPT_LEVEL", "0")
+        .env("OUT_DIR", out.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert!(!other.try_exists().unwrap());
+    assert_eq!(std::fs::read(&lib).unwrap(), generated);
+}
+
 /// A crate that is built for size has the same functions, but rustc may refuse to inline them.
 #[test]
 fn a_small_crate_always_inlines_nothing() {

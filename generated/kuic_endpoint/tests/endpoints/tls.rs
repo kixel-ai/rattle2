@@ -5,7 +5,7 @@ use rattle_native::{provider as crypto, tls};
 use stand_ins::provider::{self, Keeper, Level};
 use std::sync::{Arc, Mutex};
 
-use crate::net::{CLIENT, Host, Net, Policy, SECOND, SERVER, WALL, client, keyed, server};
+use crate::net::{CLIENT, Host, Net, Policy, SECOND, SERVER, WALL, client, keyed, place, server};
 use crate::session::{level, session, source};
 
 struct Keys {
@@ -54,11 +54,12 @@ impl Keeper for Keys {
 fn host(identity: &Arc<tls::Identity>, is_server: bool, now: u64) -> Host {
     let identity = identity.clone();
     let random = source();
-    let settings = if is_server {
+    let mut settings = if is_server {
         server(keyed())
     } else {
         client(keyed())
     };
+    settings.max_paths = Some(2);
     let capacity = settings.server.map_or(0, |s| s.max_attempts);
     let keys = crypto::Keeper::new(&[is_server as u8; 64], &[2; 32], capacity);
     assert!(keys.ready());
@@ -140,6 +141,17 @@ fn a_real_tls_works() {
 
     let last = dial(&mut net, tokens[1].clone());
     assert!(net.hosts[1].links.values().all(|it| it.is_validated));
+
+    // It goes on by another path, whose packets have a nonce of their own.
+    net.hosts[0].sockets = vec![place(10)];
+    crate::paths::open(&mut net, last, 0);
+    net.dead = vec![CLIENT];
+    let link = net.hosts[0].links.get_mut(&last).expect("a link");
+    link.say(vec![6; 100_000]);
+    net.run(5 * SECOND);
+    let mut links = net.hosts[1].links.values();
+    assert!(links.any(|it| it.heard() == [[6; 100_000]]));
+    net.dead.clear();
     let now = net.now;
     let link = net.hosts[0].links.get_mut(&last).expect("a link");
     link.conn.close(now, VarInt::from_u32(7), b"bye".to_vec());

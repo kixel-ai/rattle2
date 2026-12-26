@@ -16,6 +16,7 @@ clap = { version = "4", features = ["derive", "env"] }
 mir2llvm = { workspace = true }
 # Only for `snek rs`.
 mir2rs = { workspace = true }
+mir2wasmgc = { workspace = true }
 rattle-ir = { workspace = true }
 rattle-lower = { workspace = true }
 serde = { workspace = true }

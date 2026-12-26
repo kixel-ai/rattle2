@@ -1,4 +1,4 @@
-the proof holds only if C keeps these contracts and none of these functions unwinds, and nothing here is proven of C
+the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C
 
 axiom c_abi_raw::call, of the symbol `mir2llvm_call`
     // Why: it calls what a test passed with its own context, which adds to a counter and returns. A crate that takes a function from a stranger can't know this.
@@ -32,7 +32,7 @@ axiom c_abi_raw::shifted, of the symbol `c_abi_shifted`
         ensures { (result.start ≡ span.start + by) × (result.end ≡ span.end + by) };
 
 axiom c_abi_raw::swapped, of the symbol `c_abi_swapped`
-    // Why: it copies two floats, so neither becomes a NaN.
+    // Why: it copies each of the two floats to the other's place, with all its bits.
     // Each call of it ends.
     pub safe fn swapped(point: Point) -> Point
         ensures { (result.x ≡ point.y) × (result.y ≡ point.x) };

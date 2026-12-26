@@ -57,6 +57,8 @@ pub struct Emitter<'t, 'p> {
     pub taken: HashSet<(ShapeId, usize, usize)>,
     /// Whether the slices that a host gives are in linear memory.
     pub is_hybrid: bool,
+    /// A JavaScript caller can write the whole linear memory.
+    pub host_memory: bool,
     /// Whether to leave out what `drops` finds.
     pub is_optimized: bool,
     /// Which destructors that is.
@@ -98,6 +100,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             gc: memory::Types::default(),
             taken: HashSet::new(),
             is_hybrid,
+            host_memory: false,
             is_optimized,
             frees: HashMap::new(),
             schemes: HashMap::new(),
@@ -876,7 +879,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
     }
 
     /// Whether a program can change a value of this type that others see.
-    fn can_change(&mut self, ty: Id) -> bool {
+    pub fn can_change(&mut self, ty: Id) -> bool {
         let (mut seen, mut open) = (HashSet::from([ty]), vec![ty]);
         while let Some(it) = open.pop() {
             let more = match self.types.get(it).clone() {
@@ -912,6 +915,9 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 }
             };
             let var = self.pointer(can_change)?;
+            if self.host_memory {
+                self.is_on(var, Unit::Collected)?;
+            }
             self.leads_to(var, ty, &vars)?;
             if can_change {
                 self.statics.insert(path.to_string(), var);

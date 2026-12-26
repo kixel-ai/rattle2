@@ -33,6 +33,8 @@ pub const DECIDING: [(&str, &str); 12] = [
 ];
 
 const UNUSED_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const FORGET_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+const FORGET_STAMP: &str = ".forget-stamp";
 
 /// The tools that build and run the tests.
 const TOOLS: [&str; 6] = ["rustc", "cc", "ld", "wasmtime", "qemu-arm", "qemu-aarch64"];
@@ -44,6 +46,7 @@ pub struct Passes {
     host: Digest,
     /// Miri's version and what else says how it runs the tests, where a target needs it.
     miri: Vec<Vec<u8>>,
+    profiles: std::collections::BTreeMap<String, Vec<u8>>,
 }
 
 impl Passes {
@@ -71,6 +74,8 @@ impl Passes {
         for it in cargo_configs(&home, &checkout.root) {
             configs.push(fs::read(it)?);
         }
+        let cargo = fs::read_to_string(checkout.root.join("Cargo.toml"))?;
+        let profiles = package_profiles(&cargo)?;
         let host = key(&[
             [std::env::consts::ARCH, rustc]
                 .map(|it| it.as_bytes().to_vec())
@@ -78,10 +83,7 @@ impl Passes {
             tools.into(),
             settings(environment, &checkout.root),
             configs,
-            [manifest(&fs::read_to_string(
-                checkout.root.join("Cargo.toml"),
-            )?)?]
-            .into(),
+            [manifest(&cargo)?].into(),
             DECIDING.map(|it| it.1.as_bytes().to_vec()).into(),
         ]);
         Ok(Passes {
@@ -89,6 +91,7 @@ impl Passes {
             is_off,
             host,
             miri,
+            profiles,
         })
     }
 
@@ -126,9 +129,24 @@ impl Passes {
             }
         }
         let what = [name].into_iter().chain(what.iter().copied());
+        let other_names: Vec<_> = closure
+            .others
+            .iter()
+            .map(|it| {
+                checkout
+                    .workspace
+                    .dependency_name(it)
+                    .with_context(|| format!("Cargo metadata has no package for dependency `{it}`"))
+            })
+            .collect::<Result<_>>()?;
+        let profiles = self.profile_parts(
+            closure.own.iter().map(String::as_str),
+            other_names.iter().copied(),
+        );
         let others = closure.others.into_iter();
         Ok(self.key(&[
             what.map(|it| it.as_bytes().to_vec()).collect(),
+            profiles,
             how.to_vec(),
             others.map(String::into_bytes).collect(),
             files,
@@ -139,11 +157,39 @@ impl Passes {
     /// The key for the runtime's own tests.
     pub fn of_runtime(&self, checkout: &Checkout, how: &[Vec<u8>]) -> Result<Digest> {
         let mut files = Vec::new();
-        for file in checkout.runtime()? {
+        for file in checkout.runtime() {
             files.push(checkout.hash(file)?.as_bytes().to_vec());
             files.push(file.as_bytes().to_vec());
         }
-        Ok(self.key(&[[b"the runtime".to_vec()].into(), how.to_vec(), files]))
+        let profiles = self.profile_parts(["mir2rs-rt"].into_iter(), [].into_iter());
+        Ok(self.key(&[
+            [b"the runtime".to_vec()].into(),
+            profiles,
+            how.to_vec(),
+            files,
+        ]))
+    }
+
+    fn profile_parts<'a>(
+        &self,
+        own: impl Iterator<Item = &'a str>,
+        others: impl Iterator<Item = &'a str>,
+    ) -> Vec<Vec<u8>> {
+        let mut packages: std::collections::BTreeSet<_> = own.collect();
+        packages.extend(others);
+        self.profiles
+            .iter()
+            .filter(|(name, _)| {
+                *name == "*"
+                    || name.contains("://")
+                    || packages.contains(name.as_str())
+                    || packages.iter().any(|package| {
+                        name.strip_prefix(package)
+                            .is_some_and(|rest| rest.starts_with('@') || rest.starts_with(' '))
+                    })
+            })
+            .map(|(name, settings)| [name.as_bytes(), b"\0", settings.as_slice()].concat())
+            .collect()
     }
 
     fn key(&self, lists: &[Vec<Vec<u8>>]) -> Digest {
@@ -179,13 +225,24 @@ impl Passes {
         Ok(fs::write(self.path(key), format!("{what}\n"))?)
     }
 
-    /// Removes what nobody asked for in a month.
+    /// Removes what nobody asked for in a month, at most once a day.
     pub fn forget(&self) {
+        let stamp = self.folder.join(FORGET_STAMP);
+        let recent = fs::metadata(&stamp)
+            .and_then(|it| it.modified())
+            .ok()
+            .and_then(|it| it.elapsed().ok())
+            .is_some_and(|it| it < FORGET_EVERY);
+        if recent || fs::create_dir_all(&self.folder).is_err() || fs::write(&stamp, []).is_err() {
+            return;
+        }
         for entry in fs::read_dir(&self.folder).into_iter().flatten().flatten() {
+            if entry.file_name() == FORGET_STAMP {
+                continue;
+            }
             let used = entry.metadata().and_then(|it| it.modified());
             let age = used.ok().and_then(|it| it.elapsed().ok());
             if age.is_some_and(|it| it > UNUSED_FOR) {
-                // Another run may do the same.
                 let _ = fs::remove_file(entry.path());
             }
         }
@@ -265,5 +322,47 @@ fn manifest(text: &str) -> Result<Vec<u8>> {
         let list = workspace.remove(list);
         list.context("the root's Cargo.toml lacks members, exclude or dependencies")?;
     }
+    if let Some(profiles) = found.get_mut("profile").and_then(toml::Value::as_table_mut) {
+        for (_, profile) in profiles.iter_mut() {
+            if let Some(table) = profile.as_table_mut() {
+                table.remove("package");
+            }
+        }
+        profiles.retain(|_, profile| profile.as_table().is_some_and(|it| !it.is_empty()));
+    }
+    if found
+        .get("profile")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|it| it.is_empty())
+    {
+        found.remove("profile");
+    }
     Ok(serde_json::to_vec(&found)?)
+}
+
+fn package_profiles(text: &str) -> Result<std::collections::BTreeMap<String, Vec<u8>>> {
+    let found: toml::Table = toml::from_str(text)?;
+    let mut packages: std::collections::BTreeMap<String, toml::Table> =
+        std::collections::BTreeMap::new();
+    let Some(profiles) = found.get("profile").and_then(toml::Value::as_table) else {
+        return Ok(packages
+            .into_iter()
+            .map(|(name, table)| (name, serde_json::to_vec(&table).unwrap_or_default()))
+            .collect());
+    };
+    for (profile, value) in profiles {
+        let Some(entries) = value.get("package").and_then(toml::Value::as_table) else {
+            continue;
+        };
+        for (name, settings) in entries {
+            packages
+                .entry(name.clone())
+                .or_default()
+                .insert(profile.clone(), settings.clone());
+        }
+    }
+    packages
+        .into_iter()
+        .map(|(name, table)| Ok((name, serde_json::to_vec(&table)?)))
+        .collect()
 }

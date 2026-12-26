@@ -29,6 +29,8 @@ pub struct Shard {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub ids: Ids,
+    /// How many paths a connection may have at once (RFC 10069), as `kuic_connection` has it in its `Config`. None is always one.
+    pub max_paths: Option<u8>,
     /// How long an ID is used, if not for as long as its connection.
     pub id_lifetime: Option<u64>,
     /// The longest datagram that the endpoint takes, from 1200 to 65527 bytes.
@@ -74,6 +76,8 @@ pub enum Refused {
     /// No byte can say which shard it is, or the generations don't split them evenly.
     Shard,
     MaxUdpPayload,
+    /// `max_paths` is 0, or it is there at all with IDs of no bytes, which can't tell paths apart. Such an endpoint takes None.
+    MaxPaths,
 }
 
 /// What became of a datagram.
@@ -81,8 +85,8 @@ pub enum Refused {
 pub enum Taken {
     /// It's dropped, or kept for an attempt.
     Nothing,
-    /// Give it to this connection.
-    Connection(u64),
+    /// Give it to this connection, with this path as that of [`Arrived`].
+    Connection(u64, u32),
     /// Someone wants to connect. Accept, retry, refuse or ignore it.
     Attempt(u64),
     /// Send what is in `out` back to where it came from.
@@ -106,6 +110,9 @@ pub struct Attempt {
 #[derive(Drop)]
 pub struct Begun {
     pub id: u64,
+    /// For the `Config` of [`parameters`](kuic_connection::edge::parameters) and `Connection::new`: the settings' own, or None if the client
+    /// has no ID to tell paths apart by.
+    pub max_paths: Option<u8>,
     /// For `Connection::new`.
     pub start: Start,
     /// For [`parameters`](kuic_connection::edge::parameters), which its TLS session needs.
@@ -166,7 +173,9 @@ pub struct Fault {
 pub struct Sizes {
     pub connections: usize,
     pub attempts: usize,
-    /// Both.
+    /// Those of all connections beside path 0.
+    pub paths: usize,
+    /// All three.
     pub owners: usize,
     /// All that leads to one of them. At most 32 each.
     pub names: usize,

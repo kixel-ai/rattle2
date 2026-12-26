@@ -7,6 +7,7 @@ members = [
   "mir2llvm",
   "mir2llvm-tv",
   "mir2rs",
+  "mir2rs-rt",
   "mir2wasmgc",
   "model",
   "mux",
@@ -53,6 +54,7 @@ getrandom = "0.4"
 kio = "0.7.3"
 mir2llvm = { path = "mir2llvm" }
 mir2rs = { path = "mir2rs" }
+mir2wasmgc = { path = "mir2wasmgc" }
 rattle-fixtures = { path = "rattle-ir/fixtures" }
 rattle-ir = { path = "rattle-ir" }
 rattle-lower = { path = "rattle-lower" }

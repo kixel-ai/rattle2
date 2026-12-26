@@ -3,9 +3,9 @@
 # Where a crate's Rust is tested, unless its own file says.
 targets = ["host", "asan", "wasm32", "armv7"]
 
-# The repository whose releases have the standard library and the MIR. Public reads need no login.
-# Set mir_url to an HTTPS object store to read there and publish to R2 instead.
+# The repository and public HTTPS object store holding the standard library and MIR. Public reads need no login.
 repository = "kixel-ai/rattle2"
+mir_url = "https://mir.moq.dev"
 
 # The folders in rattle/ with crates that are proved another way: with programs that others wrote, or with another library.
 skipped = ["corpus", "stdlib32"]
@@ -67,7 +67,7 @@ h264 = "df83e17e3e0e6193c0e7d907cd8e5b763989aae9"
 h264-kernels = "0fce471e53f72eb0ce1f019874ea9d7c5425a2c9"
 # What the spikes of its decoder are compared with, and run inside.
 h264-decoder = "e42b779facce8d9442ea578d11028d198cffe6a3"
-parsers = "17f1035e79815a7bc54e1acd9493c00362af6ce7"
+parsers = "d640172b92d25071eb54654c1d228330b40d1583"
 syntax = "17f1035e79815a7bc54e1acd9493c00362af6ce7"
 
 # An AAC decoder in safe Rust (MIT), of which the release 0.2.0 is this commit.

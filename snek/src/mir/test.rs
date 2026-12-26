@@ -3,38 +3,6 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use tempfile::TempDir;
 
-/// GitHub's command line, with a folder for each release.
-const GH: &str = include_str!("gh.sh");
-
-struct GitHub {
-    folder: TempDir,
-    gh: PathBuf,
-}
-
-impl GitHub {
-    fn new() -> Self {
-        let folder = TempDir::new().unwrap();
-        let gh = folder.path().join("gh");
-        fs::write(&gh, GH).unwrap();
-        fs::write(folder.path().join("state"), "uploaded").unwrap();
-        GitHub { folder, gh }
-    }
-
-    fn releases(&self) -> Releases<'_> {
-        Releases {
-            repository: "o/r",
-            base: None,
-            // A test that runs a file that it wrote fails if another one forks in between.
-            gh: ["bash".into(), self.gh.clone().into()].into(),
-        }
-    }
-
-    fn asset(&self, digest: Digest) -> PathBuf {
-        let release = self.folder.path().join(release_of(digest));
-        release.join(Kind::Mir.asset(digest))
-    }
-}
-
 /// The caches of two hosts, the first with the MIR of these programs.
 fn hosts(programs: &[&str]) -> ([Mirs; 2], Named, TempDir) {
     let folder = TempDir::new().unwrap();
@@ -76,11 +44,7 @@ fn public_fetch_verifies_and_uses_user_agent_then_cache_is_offline() {
         stream.write_all(&packed).unwrap();
     });
     let base = format!("http://{address}");
-    let releases = Releases {
-        repository: "o/r",
-        base: Some(&base),
-        gh: vec![],
-    };
+    let releases = Releases { base: None }.or_base(Some(&base));
     let wanted = Named::from([("p".to_owned(), digest)]);
     assert_eq!(releases.fetch(&wanted, &mirs).unwrap(), ["p"]);
     worker.join().unwrap();
@@ -90,19 +54,31 @@ fn public_fetch_verifies_and_uses_user_agent_then_cache_is_offline() {
 }
 
 #[test]
+fn missing_mir_url_is_refused() {
+    let folder = TempDir::new().unwrap();
+    let mirs = Mirs::new(folder.path(), Kind::Mir);
+    let digest = Digest::of(b"missing");
+    let wanted = Named::from([("p".to_owned(), digest)]);
+    let releases = Releases { base: None };
+    for err in [
+        releases.fetch(&wanted, &mirs).unwrap_err(),
+        releases.check(&wanted, Kind::Mir).unwrap_err(),
+        releases.upload(&wanted, &mirs).unwrap_err(),
+    ] {
+        assert!(err.to_string().contains("mir_url"), "{err:#}");
+    }
+}
+
+#[test]
 fn lines_are_no_mir_even_with_the_same_hash() {
-    let (github, ([first, second], named, folder)) = (GitHub::new(), hosts(&["p"]));
-    let releases = github.releases();
-    releases.upload(&named, &first).unwrap();
+    let ([first, second], named, folder) = hosts(&["p"]);
     let ours = Mirs::new(&folder.path().join("a"), Kind::Lines);
     assert!(ours.read(named["p"]).is_none());
     ours.add(b"the MIR of p").unwrap();
-    assert_eq!(releases.upload(&named, &ours).unwrap(), ["p"]);
+    assert_eq!(ours.read(named["p"]).unwrap(), b"the MIR of p");
+    assert_eq!(first.read(named["p"]).unwrap(), b"the MIR of p");
     assert!(second.read(named["p"]).is_none());
-    let lines = github
-        .asset(named["p"])
-        .with_file_name(Kind::Lines.asset(named["p"]));
-    verify(&lines, named["p"], std::io::sink()).unwrap();
+    assert_ne!(Kind::Mir.asset(named["p"]), Kind::Lines.asset(named["p"]));
 }
 
 #[test]
@@ -120,22 +96,10 @@ fn shared_objects_transfer_once() {
 }
 
 #[test]
-fn an_upload_replaces_nothing() {
-    let (github, ([first, _], named, _folder)) = (GitHub::new(), hosts(&["p"]));
-    let releases = github.releases();
-    releases.upload(&named, &first).unwrap();
-    fs::write(github.asset(named["p"]), "another's").unwrap();
-    assert!(releases.upload(&named, &first).unwrap().is_empty());
-    assert_eq!(fs::read(github.asset(named["p"])).unwrap(), b"another's");
-}
-
-#[test]
 fn a_changed_byte_is_refused() {
-    let (github, ([first, _], named, _folder)) = (GitHub::new(), hosts(&["p"]));
-    let releases = github.releases();
-    releases.upload(&named, &first).unwrap();
-    let asset = github.asset(named["p"]);
-    let whole = fs::read(&asset).unwrap();
+    let ([first, _], named, folder) = hosts(&["p"]);
+    let asset = folder.path().join("asset.rpkg.zst");
+    let whole = fs::read(first.path(named["p"])).unwrap();
     for index in 0..whole.len() {
         let mut bytes = whole.clone();
         bytes[index] ^= 1;
@@ -153,26 +117,6 @@ fn a_changed_byte_is_refused() {
     fs::write(&asset, zstd::encode_all(&b"the MIR of q"[..], 1).unwrap()).unwrap();
     let refused = verify(&asset, named["p"], std::io::sink()).unwrap_err();
     assert!(refused.to_string().contains("SHA-256"));
-}
-
-#[test]
-fn an_upload_that_was_cut_off_counts_as_none() {
-    let (github, ([first, _], named, _folder)) = (GitHub::new(), hosts(&["p"]));
-    fs::write(github.folder.path().join("state"), "starter").unwrap();
-    let releases = github.releases();
-    let refused = format!("{:#}", releases.upload(&named, &first).unwrap_err());
-    assert!(
-        refused.contains("isn't whole in the release mir-"),
-        "{refused}"
-    );
-    assert_eq!(
-        releases.assets(&release_of(named["p"])).unwrap().unwrap()[&Kind::Mir.asset(named["p"])]
-            .state,
-        "starter"
-    );
-    // Nor does the next one take what that left for whole.
-    let refused = format!("{:#}", releases.upload(&named, &first).unwrap_err());
-    assert!(refused.contains("delete it there"), "{refused}");
 }
 
 #[test]

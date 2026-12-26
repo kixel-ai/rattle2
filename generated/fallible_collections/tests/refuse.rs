@@ -25,8 +25,14 @@ thread_local! {
     static LIVE: Cell<isize> = const { Cell::new(0) };
 }
 
-/// Only what the collection itself asks for counts, and may be refused.
-fn is_refused() -> bool {
+/// More than any script needs. ASan and Miri abort at a block that no machine has, and a 32-bit host may well have it.
+const MOST: usize = 1 << 24;
+
+/// Any block over `MOST` is refused. Else, only what the collection itself asks for counts, and may be refused.
+fn is_refused(size: usize) -> bool {
+    if size > MOST {
+        return true;
+    }
     if !COUNTS.get() {
         return false;
     }
@@ -48,7 +54,7 @@ fn given(block: *mut u8) -> *mut u8 {
 // SAFETY: null is how an allocator refuses, and `System` does the rest.
 unsafe impl GlobalAlloc for Refusing {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if is_refused() {
+        if is_refused(layout.size()) {
             return std::ptr::null_mut();
         }
         // SAFETY: the caller's.
@@ -62,7 +68,7 @@ unsafe impl GlobalAlloc for Refusing {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        if is_refused() {
+        if is_refused(layout.size()) {
             return std::ptr::null_mut();
         }
         // SAFETY: the caller's.
@@ -70,7 +76,7 @@ unsafe impl GlobalAlloc for Refusing {
     }
 
     unsafe fn realloc(&self, block: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        if is_refused() {
+        if is_refused(size) {
             return std::ptr::null_mut();
         }
         // SAFETY: the caller's.
@@ -167,7 +173,7 @@ fn deque_script() {
 fn map_script() {
     let mut ours = ByteMap::new(1, 2);
     let mut rusts: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
-    for (random, value) in steps(160) {
+    for (step, (random, value)) in steps(if cfg!(miri) { 64 } else { 160 }).enumerate() {
         let key = vec![(random % 61) as u8; 2];
         match random / 61 % 8 {
             0..=3 => {
@@ -197,6 +203,10 @@ fn map_script() {
             }
         }
         assert_eq!((ours.len(), ours.is_empty()), (rusts.len(), rusts.is_empty()));
+        // Miri takes milliseconds for a lookup.
+        if cfg!(miri) && step % 8 != 7 {
+            continue;
+        }
         for number in 0..61 {
             let key = [number; 2];
             assert_eq!(ours.get(&key), rusts.get(&key[..]).map(Vec::as_slice));

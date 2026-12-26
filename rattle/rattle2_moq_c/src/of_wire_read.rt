@@ -17,7 +17,7 @@ pub unsafe fn rattle2_moq_wire_Read_free(c_self: Option<rattle2_moq_wire_Read>)
 {
     let Some(c_self) = c_self else { return };
     let rattle2_moq_wire_Read { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn rattle2_moq_wire_Read_debug(c_self: &mut rattle2_moq_wire_Read_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_String>

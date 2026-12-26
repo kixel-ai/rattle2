@@ -17,7 +17,7 @@ pub unsafe fn sessions_Bytes_free(c_self: Option<sessions_Bytes>)
 {
     let Some(c_self) = c_self else { return };
     let sessions_Bytes { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn sessions_Bytes_as_ref(c_self: Option<&sessions_Bytes>, c_status: Option<&mut i32>) -> sessions_Bytes_ref

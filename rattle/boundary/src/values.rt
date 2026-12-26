@@ -242,6 +242,7 @@ pub struct Noisy {
 
 impl Drop for Noisy {
     #[partial]
+    #[never_panics]
     fn drop(&mut self) {
         crate::deposit(0);
     }

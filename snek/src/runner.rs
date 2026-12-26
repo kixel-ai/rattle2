@@ -57,9 +57,11 @@ pub enum Action {
 impl Action {
     pub fn of(mode: &Mode) -> Self {
         match mode {
-            Mode::Prove { .. } | Mode::Linked(_) | Mode::Joined { axioms: Some(_), .. } => {
-                Action::Prove
-            }
+            Mode::Prove { .. }
+            | Mode::Linked(_)
+            | Mode::Joined {
+                axioms: Some(_), ..
+            } => Action::Prove,
             Mode::Trial { .. } => Action::Check,
             Mode::Tests => Action::Tests,
             _ => Action::Build,
@@ -152,7 +154,9 @@ impl Answer {
     fn bytes(&mut self) -> Result<Vec<u8>> {
         let count = u64::try_from(self.number()?)?;
         let mut bytes = Vec::new();
-        let read = Read::by_ref(&mut self.0).take(count).read_to_end(&mut bytes)?;
+        let read = Read::by_ref(&mut self.0)
+            .take(count)
+            .read_to_end(&mut bytes)?;
         ensure!(
             u64::try_from(read)? == count,
             "the runner's message ends too early"
@@ -295,8 +299,7 @@ impl Program {
         };
         // `snek prove snek_runner` replaces its own program.
         let path = store.scratch().join("runner");
-        std::fs::copy(&found, &path)
-            .with_context(|| format!("can't copy {}", found.display()))?;
+        std::fs::copy(&found, &path).with_context(|| format!("can't copy {}", found.display()))?;
         let mut host = Message::default();
         let places = sandbox.places().iter();
         places.for_each(|it| host.text(it.as_encoded_bytes()));
@@ -320,7 +323,8 @@ impl Program {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn();
-        let mut child = Started(child.with_context(|| format!("can't start {}", self.path.display()))?);
+        let mut child =
+            Started(child.with_context(|| format!("can't start {}", self.path.display()))?);
         write(child.0.stdin.as_mut().context("no stdin")?, &self.host)?;
         Ok(child)
     }
@@ -443,7 +447,10 @@ fn write(to: &mut ChildStdin, message: &Message) -> Result<()> {
 }
 
 fn send(to: Sender<'_>, message: &Message) -> Result<()> {
-    write(&mut to.lock().unwrap_or_else(PoisonError::into_inner), message)
+    write(
+        &mut to.lock().unwrap_or_else(PoisonError::into_inner),
+        message,
+    )
 }
 
 /// The runner's next message with its tag, or an error once it is gone.
@@ -519,7 +526,8 @@ impl Runner<'_> {
         let done = thread::scope(|scope| {
             // The threads that look end when this does.
             let asker = asker;
-            let count = thread::available_parallelism().map_or(1, |it| it.get().min(drive::LOOKERS));
+            let count =
+                thread::available_parallelism().map_or(1, |it| it.get().min(drive::LOOKERS));
             for _ in 0..count {
                 scope.spawn(|| {
                     let next = || {
@@ -578,7 +586,8 @@ impl Runner<'_> {
                         let step = steps.get(id).context("no such step")?.1;
                         let to = &to;
                         scope.spawn(move || {
-                            let done = self.take(step, files, &kept, is_kept.then_some(key), toolchain);
+                            let done =
+                                self.take(step, files, &kept, is_kept.then_some(key), toolchain);
                             let mut out = Message::tagged(MADE);
                             out.number(id);
                             out.text(done.err().map_or(String::new(), |it| format!("{it:#}")));
@@ -604,7 +613,9 @@ impl Runner<'_> {
                             _ => ("BROKEN", Ended::Broken(text), String::new()),
                         };
                         let step = steps.get(id).context("no such step")?.1;
-                        let took = starts.remove(&id).map_or(0.0, |it| it.elapsed().as_secs_f64());
+                        let took = starts
+                            .remove(&id)
+                            .map_or(0.0, |it| it.elapsed().as_secs_f64());
                         eprintln!("{word} {took:6.1} s  {}", step.name());
                         told.ended.insert(id, (key, ended));
                         told.texts.insert(id, text);
@@ -726,8 +737,11 @@ impl Runner<'_> {
         } else {
             out.text("");
         }
-        let numbers: BTreeMap<StepId, usize> =
-            plan.steps().enumerate().map(|(at, it)| (it.0, at)).collect();
+        let numbers: BTreeMap<StepId, usize> = plan
+            .steps()
+            .enumerate()
+            .map(|(at, it)| (it.0, at))
+            .collect();
         let number = |id: &StepId| numbers.get(id).copied().context("a step that isn't there");
         let mut names = HashMap::new();
         out.number(numbers.len());

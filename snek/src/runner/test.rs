@@ -81,16 +81,17 @@ impl World {
         let policy = Policy::Reuse;
         let session = Session::weighted(plan, toolchain, policy, drive::BUDGET, drive::weight);
         let folders = BTreeMap::new();
-        let done = self.host.drive(session, action, asks, &folders, |_| Ok(None));
+        let done = self
+            .host
+            .drive(session, action, asks, &folders, |_| Ok(None));
         let (session, printed, verdicts) = done.expect("an answer");
         // What `cargo test` shows of one that fails.
         for (id, text) in &printed.texts {
             println!("{}: {text}", plan.step(*id).expect("a step").name());
         }
         let last = plan.aims().last().expect("a claim");
-        let has_passed = |it: &StepId| {
-            matches!(session.state(*it), State::Passed(_) | State::Reused(_))
-        };
+        let has_passed =
+            |it: &StepId| matches!(session.state(*it), State::Passed(_) | State::Reused(_));
         let has_passed = last.needs.iter().all(has_passed);
         let mut said = verdicts.expect(NEEDS).0;
         (said.pop().expect("a verdict"), has_passed)
@@ -105,11 +106,16 @@ fn an_honest_plan_is_believed() {
     // Twice, as the second finds the receipts of the first.
     for _ in 0..2 {
         let (said, has_passed) = world.says(&plan, &asks, Action::Prove);
-        assert!(has_passed && matches!(said, Verdict::Proven(Some(_))), "{said:?}");
+        assert!(
+            has_passed && matches!(said, Verdict::Proven(Some(_))),
+            "{said:?}"
+        );
     }
     let session = Session::new(&plan, world.host.toolchain.clone(), Policy::OnlyLook, 1);
     let folders = BTreeMap::new();
-    let done = world.host.drive(session, Action::Status, &asks, &folders, |_| Ok(None));
+    let done = world
+        .host
+        .drive(session, Action::Status, &asks, &folders, |_| Ok(None));
     let (session, _, verdicts) = done.expect("an answer");
     for (at, aim) in plan.aims().iter().enumerate() {
         let standing = snek::ledger::standing(&session, aim, None);
@@ -138,11 +144,15 @@ fn a_plan_for_other_crates_is_wrong() {
         }),
         ("swaps a hash of the library", |world, it| {
             let other = world.host.store.add_bytes(b"pub fn two() -> u8 { 3 }\n");
-            it[0].files.insert("src/inner.rt".to_owned(), other.expect("a file"));
+            it[0]
+                .files
+                .insert("src/inner.rt".to_owned(), other.expect("a file"));
         }),
         ("swaps a hash of the program", |world, it| {
             let other = world.host.store.add_bytes(b"fn main() -> u8 { 1 }\n");
-            it[1].files.insert("src/main.rt".to_owned(), other.expect("a file"));
+            it[1]
+                .files
+                .insert("src/main.rt".to_owned(), other.expect("a file"));
         }),
     ];
     let world = World::new(TWO);
@@ -211,7 +221,10 @@ fn a_trial_is_no_proof() {
         }
         step.command.push("--trial".to_owned());
         let (said, _) = world.says(&plan.replaced(id, step), &asks, Action::Prove);
-        assert!(matches!(said, Verdict::Wrong | Verdict::Failed(..)), "{said:?}");
+        assert!(
+            matches!(said, Verdict::Wrong | Verdict::Failed(..)),
+            "{said:?}"
+        );
         trials += 1;
     }
     assert!(trials > 0);

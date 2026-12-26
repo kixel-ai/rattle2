@@ -92,6 +92,11 @@ rs-inspect *args:
 test-prove: toolchain
     quest gate rattle/test.sh
 
+# Test the native program that decides for `snek` where `SNEK_RUNNER` names it, also with all of `just test-prove`.
+[group('test')]
+test-runner: toolchain
+    quest gate rattle/test_runner.sh rattle/test.sh
+
 # Test `snek` with Rattle on a crate that uses those of other repositories, which stand on this host.
 [group('test')]
 test-external: toolchain

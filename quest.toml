@@ -88,6 +88,8 @@ if [ "$(uname -sm)" = "Linux x86_64" ]; then
   rattle/toolchain.sh
   rattle/zlib/check.sh
   rattle/snek.sh prove --check
+  # After it, as both write the same files. What proves, it tests: the lies of a plan, and that both ways to decide say the same.
+  rattle/test_runner.sh
 else
   rattle/snek.sh fetch
 fi
@@ -116,6 +118,7 @@ paths = [
   "rattle/*/*.txt",
   "rattle/native_*/src/foreign.rt",
   "rattle/native_ffi/native_ffi.verdict.axioms",
+  "rattle/snek_runner/src/step.sh",
   "rust-toolchain.toml",
   "snek/src/**",
   "snek/tests/**",
@@ -154,6 +157,7 @@ paths = [
   "rattle/native_ffi/native_ffi.verdict.axioms",
   "rattle/rbsp/mir/**",
   "rattle/slab/mir/**",
+  "rattle/snek_runner/src/step.sh",
   "rattle/spike/mir/**",
   "record/**",
   "rust-toolchain.toml",
@@ -194,6 +198,7 @@ paths = [
   "rattle/snek_ledger/snek.toml",
   "rattle/snek_plan/mir/**",
   "rattle/snek_plan/snek.toml",
+  "rattle/snek_runner/src/step.sh",
   "rattle/snek_schedule/mir/**",
   "rattle/snek_schedule/snek.toml",
   "rattle/snek_standing/mir/**",
@@ -396,6 +401,7 @@ paths = [
   "rattle/moq_wire_c/**",
   "rattle/slab/mir/**",
   "rattle/slab_c/**",
+  "rattle/snek_runner/src/step.sh",
   "rust-toolchain.toml",
   "snek-ffi/**",
   "snek-std/include/**",
@@ -429,6 +435,7 @@ paths = [
   "rattle/rattle2_moq_c/**",
   "rattle/sessions_c/**",
   "rattle/slab/mir/**",
+  "rattle/snek_runner/src/step.sh",
   "rust-toolchain.toml",
   "snek-ffi/**",
   "snek-std/include/**",
@@ -450,6 +457,7 @@ paths = [
   "rattle-ir/**",
   "rattle/**/mir/**",
   "rattle/**/snek.toml",
+  "rattle/snek_runner/src/step.sh",
   "rust-toolchain.toml",
   "snek.toml",
   "snek/**",
@@ -607,6 +615,7 @@ paths = [
   "rattle/*/*.s16le",
   "rattle/*/*.txt",
   "rattle/snek.sh",
+  "rattle/snek_runner/src/step.sh",
   "record/**",
   "rust-toolchain.toml",
   "slab/**",
@@ -641,6 +650,7 @@ paths = [
   "rattle/moq_wire/mir/**",
   "rattle/slab/mir/**",
   "rattle/snek.sh",
+  "rattle/snek_runner/src/step.sh",
   "rattle/spike/mir/**",
   "rust-toolchain.toml",
   "snek-ffi/**",

@@ -28,7 +28,7 @@ Implementation:
 - **Add missing scoped local fast-path recipes:**
   - `just tv *crates`: builds `mir2llvm-tv` and runs `nix develop .#tv --command "${CARGO_TARGET_DIR:-target}/debug/mir2llvm-tv" {{ crates }}` (leveraging [`mir2llvm-tv/src/main.rs`](/mir2llvm-tv/src/main.rs)'s existing `[CRATE]...` CLI filter; add `just tv-unit *args` for `cargo test -p mir2llvm-tv`).
   - `just test-fast *crates`: runs `quest gate rattle/snek.sh test --target debug {{ crates }}` (single-target fast path).
-  - `just js-test *args` and `just wasmgc-test *args`: runs scoped `cargo test -p mir2js` / `cargo test -p mir2wasmgc` with optional `MIR2JS_ENGINE=node` / `MIR2WASMGC_FAST=1` env support in [`mir2js/tests/run/mod.rs`](/mir2js/tests/run/mod.rs) and [`mir2wasmgc/tests/run/mod.rs`](/mir2wasmgc/tests/run/mod.rs) (defaulting to full Node+Bun+Chromium when unset so gate CI stays unchanged).
+  - `just wasmgc-test *args`: runs scoped `cargo test -p mir2wasmgc` with optional `MIR2WASMGC_FAST=1` env support in [`mir2wasmgc/tests/run/mod.rs`](/mir2wasmgc/tests/run/mod.rs) (defaulting to full Node+Bun+Chromium when unset so gate CI stays unchanged).
   - `just clippy *pkgs`: runs `cargo clippy --all-targets -- -D warnings` scoped to explicit `-p` packages, or when omitted, automatically resolves changed workspace packages from `git diff --name-only origin/main` (falling back to `--workspace` if root manifests changed).
   - `just emit *crates`: runs `snek rs emit` for specified crates (or all `[rs]` crates in parallel when omitted).
   - `just fmt-check *files`: checks formatting on changed files (or given paths) without copying the entire repo.

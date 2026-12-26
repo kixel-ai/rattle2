@@ -87,11 +87,12 @@ def translate(crate, kind, is_whole=False):
     return path
 
 
-def moq_js():
-    """Bundle the handwritten varint implementation from moq/js."""
-    found = OUT / "moq-js.js"
-    run("bun", "build", "--minify", "--format=esm", "--target=browser", f"--outfile={found}", HERE / "moq.ts")
+def moq_js(name):
+    """Bundles what a benchmark calls of `moq/js`'s handwritten varints."""
+    found = OUT / f"moq-{name}.js"
+    run("bun", "build", "--minify", "--format=esm", "--target=browser", f"--outfile={found}", HERE / f"moq-{name}.ts")
     return found
+
 
 def rust(crate, profile):
     """The WebAssembly that rustc makes of `mir2rs`'s Rust, and what `wasm-opt` makes of that."""
@@ -112,34 +113,25 @@ COLLECTION = re.compile(r"\] +(\d+) ms: .*?([\d.]+) \([\d.]+\) -> ([\d.]+) \([\d
 
 
 def web_files():
-    """The modules that `web.mjs` times: both backends' of the same MIR."""
+    """The modules that `web.mjs` times, and `moq/js`'s varints."""
     with_frames = f"with={HERE / 'frames.mir'}"
-    # What has each function and the flags for `translate`.
+    # What has each function, and the flags for `translate`.
     wanted = {
-        "wire": ("moq_wire", [with_frames, *(f"only={it}" for it in FRAMES)], None),
-        "mux": ("moq_mux_core", ["only=moq_mux_core::annexb::next_unit"], "next_unit"),
-        "read": ("moq_wire", ["only=moq_wire::messages::read"], "read"),
+        "wire": ("moq_wire", [with_frames, *(f"only={it}" for it in FRAMES)]),
+        "mux": ("moq_mux_core", ["only=moq_mux_core::annexb::next_unit"]),
+        "read": ("moq_wire", ["only=moq_wire::messages::read"]),
     }
     examples = REPO / os.environ.get("CARGO_TARGET_DIR", "target") / "release/examples"
 
     def one(name):
-        crate, flags, kept = wanted[name]
-        module, script = OUT / f"web-{name}.wasm", OUT / f"web-{name}.js"
+        crate, flags = wanted[name]
+        module = OUT / f"web-{name}.wasm"
         run(examples / "translate", REPO / "rattle" / crate, module, "hybrid", "opt", *flags)
         optimize(module, "-O3", module)
-        folder = OUT / f"web-{name}"
-        if kept is None:
-            run(examples / "joined", REPO / "rattle" / crate, HERE / "frames.mir", folder, *FRAMES)
-            source = folder / "index.ts"
-        else:
-            run(REPO / "rattle/snek.sh", "js", crate, "--out", folder)
-            source = folder / "some.ts"
-            source.write_text(f'export {{ {kept} }} from "./{crate}/index.ts";\n')
-        run("bun", "build", "--minify", "--format=esm", "--target=browser", f"--outfile={script}", source)
-        return {"js": str(script), "gc": str(module)}
+        return str(module)
 
     with ThreadPoolExecutor() as pool:
-        return dict(zip(wanted, pool.map(one, wanted)))
+        return {"js": str(moq_js("headers")), **dict(zip(wanted, pool.map(one, wanted)))}
 
 
 def heaps(text):
@@ -208,8 +200,12 @@ def web():
                     "size": first["size"],
                     "time": middle([it[variant]["median"] for it in all_]),
                     "p99": middle([it[variant]["p99"] for it in all_]),
-                    "beside plain": middle([it[variant]["median"] / it["none"]["median"] for it in all_]),
                 }
+                # `moq/js` has no part in the loops that need more than its varints.
+                if "js" in first["times"]:
+                    # Each run's quickest way with those, as `js + reuse` saves the buffers that `linear` does too.
+                    ways = [it for it in first["times"] if it.split()[0] == "js"]
+                    own[variant]["beside js"] = middle([it[variant]["median"] / min(it[way]["median"] for way in ways) for it in all_])
         found["copies"][engine] = {
             size: {it: middle([one["copies"][size][it] for one in runs]) for it in own} for size, own in runs[0]["copies"].items()
         }
@@ -221,12 +217,13 @@ def web():
 
     print("load average", *loads)
     for engine, loops in found["loops"].items():
-        print(f"{engine}: µs for a frame, its 99th percentile, GB/s, and the time beside the plain loop and its quickest in {WEB_RUNS} runs")
+        print(f"{engine}: µs for a frame, its 99th percentile, GB/s, and the time beside the quickest way with moq/js's varints in {WEB_RUNS} runs")
         for name, own in loops.items():
             for variant, it in own.items():
-                time, beside = it["time"]["median"], it["beside plain"]
+                time = it["time"]["median"]
                 line = f"  {name:16} {variant:17} {time / 1e3:9.2f} {it['p99']['median'] / 1e3:9.1f} {it['size'] / time if time else 0:7.2f}"
-                line += f"   {beside['median']:5.2f} ({beside['least']:.2f} to {beside['most']:.2f})"
+                if (beside := it.get("beside js")) is not None:
+                    line += f"   {beside['median']:5.2f} ({beside['least']:.2f} to {beside['most']:.2f})"
                 heap_ = found["heap"].get(engine, {}).get(name, {}).get(variant)
                 if heap_ is not None:
                     line += f"   heap {heap_['heap']:7.0f} B, buffers {heap_['buffers']:7.0f} B, collector {heap_['pause'] / 1e3:6.2f} µs"
@@ -262,12 +259,12 @@ def main():
         ours = {(crate, kind): pool.submit(translate, crate, kind) for crate in crates for kind in KINDS}
         ours |= {("collections", kind): pool.submit(translate, "collections", kind) for kind in TIMED}
         whole = {(crate, kind): pool.submit(translate, crate, kind, True) for crate in crates for kind in KINDS}
-        moq = pool.submit(moq_js)
+        moq = pool.submit(moq_js, "varint")
         natives = {(crate, it): pool.submit(rust, crate, it) for crate in crates for it in ("release", "small")}
         ours, whole, natives = ({key: it.result() for key, it in all.items()} for all in (ours, whole, natives))
         moq = moq.result()
 
-    # With what puts bytes into a module. That of Rust needs the same, and TypeScript nothing.
+    # With what puts bytes into a module. That of Rust needs the same, and JavaScript nothing.
     sizes = {}
     for crate in crates:
         own = sizes[crate] = {}
@@ -308,7 +305,7 @@ def main():
                 kinds = next(iter(functions.values()))["given"]
                 for kind in kinds:
                     total = sum(it["given"][kind] for it in functions.values()) / 1e6
-                    beside = mean([it["given"][kind] / it["given"]["rust - O3"] for it in functions.values()])
+                    beside = mean([it["given"][kind] / it["given"]["rust -O3"] for it in functions.values()])
                     print(f"  {crate:11} {'all cases':16} {kind:12} {total:9.2f} ms {beside:6.2f}x")
                 continue
             for function, ways in functions.items():

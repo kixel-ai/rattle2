@@ -1,12 +1,13 @@
 // run.mjs web.mjs JSON
 //
-// Times MoQ's receive and publish loops through real streams and, in Chromium, real WebCodecs objects. JSON is `{ glue, mode, wire,
-// mux, read }`: where the glue is, what to do, and the files of frames.mir, of `next_unit` and of `messages::read`.
+// Times MoQ's receive and publish loops through real streams and, in Chromium, real WebCodecs objects. JSON is `{ glue, mode, js,
+// wire, mux, read }`: where the glue is, what to do, and the files of moq-headers.ts, of frames.mir, of `next_unit` and of `messages::read`.
 //
 // `mode` is `time`, or `heap` for the same work between two full collections, whose `--trace-gc` lines run.py reads. Each workload
 // first has every variant give the bytes that it should, or this throws. The variants of a workload take turns.
 //
 // - `none` has no codec: it knows each header already.
+// - `js` reads and writes a header with the handwritten varints of `moq/js`. It has no part in `control` and `scan`.
 // - `whole` lends mir2wasmgc all bytes, `header` only those of a header, and `linear` has each payload in the module's memory.
 // - `+ transfer` gives an `EncodedVideoChunk` each buffer that the loop has made, and `+ byob` reads into one buffer again and again.
 // - `+ reuse` copies each chunk of a stream to one buffer of JavaScript's, in the very loop that `linear` has for the module's memory.
@@ -16,7 +17,6 @@ const hasCodecs = typeof EncodedVideoChunk !== "undefined";
 const HEAD = 18;
 /** A datagram's type, subscription and timestamp. */
 const DATAGRAM_HEAD = 27;
-const EMPTY = new Uint8Array(0);
 const VIDEO = { P8k: 8_192, P64k: 65_536, K256k: 262_144 };
 const AUDIO = 200;
 const DATAGRAM = 1_200;
@@ -86,10 +86,10 @@ function js(own) {
 	return {
 		enter() {},
 		leave() {},
-		frame: (bytes, at, end) => say(own.bench_frame(bytes, at, Math.min(HEAD, end - at))),
-		datagram: (bytes, at, end) => say(own.bench_datagram(bytes, at, end - at)),
-		putFrame: (out, first, size) => own.bench_put_frame(out, 0, HEAD, first, size, EMPTY, 0, 0),
-		putDatagram: (out, first, second) => own.bench_put_datagram(out, 0, DATAGRAM_HEAD, first, second, EMPTY, 0, 0),
+		frame: (bytes, at, end) => own.frame(found, bytes, at, end),
+		datagram: (bytes, at, end) => own.datagram(found, bytes, at, end),
+		putFrame: own.putFrame,
+		putDatagram: own.putDatagram,
 	};
 }
 
@@ -459,7 +459,7 @@ function datagramsOut(count, { js: own, gc, lender, region }) {
 	return { all, count, size: DATAGRAM, wanted, kept: joined };
 }
 
-function controlling(size, each, count, { js: own, gc, lender, region }) {
+function controlling(size, each, count, { gc, lender, region }) {
 	const [kind, message] = MESSAGES[size];
 	const chunk = joined(Array(each).fill(message));
 	const chunks = Array(count / each).fill(chunk);
@@ -471,10 +471,6 @@ function controlling(size, each, count, { js: own, gc, lender, region }) {
 		none: one(
 			(value) => (out.set(value), (written) => out.subarray(0, written)),
 			() => [size, size],
-		),
-		js: one(
-			() => (written) => out.subarray(0, written),
-			(value, at, written) => own.bench_turn(out, written, out.length - written, kind, value, at, value.length - at),
 		),
 		whole: one(
 			(value) => {
@@ -498,7 +494,7 @@ function controlling(size, each, count, { js: own, gc, lender, region }) {
 }
 
 /** Looks for the units of a frame, of which it has 4. */
-function scanning(size, count, { muxJs, muxGc, muxLender, muxRegion }) {
+function scanning(size, count, { muxGc, muxLender, muxRegion }) {
 	const data = content(size, 1);
 	for (let it = 0; it < 4; it++) data.set([0, 0, 0, 1], (size / 4) * it);
 	const chunk = encoded(false, 0, data);
@@ -525,10 +521,6 @@ function scanning(size, count, { muxJs, muxGc, muxLender, muxRegion }) {
 		return Number(it[1]) === 1 ? [Number(it[2]), Number(it[3])] : null;
 	};
 	let at = 0;
-	const js = one(
-		() => {},
-		(start, rest) => span(muxJs.next_unit(buffer, start, rest, true)),
-	);
 	const lent = one(
 		() => (at = muxLender.lend(buffer)),
 		(start, rest) => span(muxGc.next_unit(at + start, rest, 1)),
@@ -552,7 +544,7 @@ function scanning(size, count, { muxJs, muxGc, muxLender, muxRegion }) {
 		keep?.push(Uint8Array.from(units.flatMap((it) => [it >> 16, it >> 8, it])));
 	};
 	const wanted = Uint8Array.from(units.flatMap((it) => [it >> 16, it >> 8, it]));
-	return { all: { none: known, js, whole: lent, linear }, count, size, wanted, kept: joined };
+	return { all: { none: known, whole: lent, linear }, count, size, wanted, kept: joined };
 }
 
 function workloads(own) {
@@ -668,17 +660,15 @@ function copies({ region }) {
 }
 
 /** `messages::read` of a GROUP, which gives the fields of every message there is, beside a call that gives three numbers. */
-function results({ readJs, readGc, readLender, js: own, gc, lender }) {
+function results({ readGc, readLender, gc, lender }) {
 	const bytes = Uint8Array.from([4, 7, 0x83, 0x84, 3]);
 	// The seventh version is moq-lite-07, and the first kind a GROUP.
 	const runs = {
-		"js, all messages": () => readJs.read(6, 0, bytes, 0, bytes.length),
 		"gc, all messages": () => {
 			const it = readGc.read(6, 0, readLender.lend(bytes), bytes.length);
 			readLender.end();
 			return it;
 		},
-		"js, three numbers": () => own.bench_frame(bytes, 0, bytes.length),
 		"gc, three numbers": () => {
 			const it = gc.frame(lender.lend(bytes), bytes.length);
 			lender.end();
@@ -686,11 +676,9 @@ function results({ readJs, readGc, readLender, js: own, gc, lender }) {
 		},
 	};
 	const counts = Object.fromEntries(Object.entries(runs).map(([name, run]) => [name, run().length]));
-	// Both have the variants of the result and of the message first, and then a GROUP's fields.
-	for (const name of ["js, all messages", "gc, all messages"]) {
-		const it = runs[name]().slice(0, 5).map(Number);
-		if (it.join() !== "0,0,7,900,3") throw new Error(`${name} gives ${it}`);
-	}
+	// It has the variants of the result and of the message first, and then a GROUP's fields.
+	const it = runs["gc, all messages"]().slice(0, 5).map(Number);
+	if (it.join() !== "0,0,7,900,3") throw new Error(`the message is ${it}`);
 	return { counts, times: spun(runs) };
 }
 
@@ -699,10 +687,10 @@ async function opened(file, host) {
 }
 
 export async function main([json], host) {
-	const { glue, mode, wire, mux, read } = JSON.parse(json);
+	const { glue, mode, js, wire, mux, read } = JSON.parse(json);
 	const { Lender } = await host.load(glue);
-	const [gc, muxGc, readGc] = [await opened(wire.gc, host), await opened(mux.gc, host), await opened(read.gc, host)];
-	const own = { js: await host.load(wire.js), muxJs: await host.load(mux.js), readJs: await host.load(read.js), gc, muxGc, readGc };
+	const [gc, muxGc, readGc] = [await opened(wire, host), await opened(mux, host), await opened(read, host)];
+	const own = { js: await host.load(js), gc, muxGc, readGc };
 	const most = VIDEO.K256k;
 	const [lender, muxLender, readLender] = [gc, muxGc, readGc].map((it) => new Lender(it));
 	// A receiver has room for what is left of a frame and for the next chunk.

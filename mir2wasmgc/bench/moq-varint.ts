@@ -1,8 +1,8 @@
-// What `rattle/varint` exports, over the handwritten varints of `moq/js`. `written` isn't here: it hashes, which `moq/js` doesn't.
-// These take QUIC's form only, which is all that bench.mjs asks for.
+// What `rattle/varint` exports, over the handwritten varints of `moq/js`, but for `written`: it hashes, which `moq/js` doesn't. These
+// take QUIC's form only, which is all that bench.mjs asks for.
 
-import { decodeBigInt } from "../../.tmp/wire/moq/js/net/src/varint.ts";
 import { lengthQuic } from "../../.tmp/wire/moq/js/net/src/util/varint.ts";
+import { decodeBigInt } from "../../.tmp/wire/moq/js/net/src/varint.ts";
 
 /** The number that is read. */
 export function value(bytes: Uint8Array): bigint {

@@ -2,7 +2,7 @@
 
 ## Goal
 
-Eliminate `rattle-ir`'s 76-crate / 18-gate rebuild fan-out by splitting [`rattle-ir`](/rattle-ir) into three cycle-free workspace crates — `rattle-ir` (core MIR package, syntax, types, layout, arms, join, marks, and surface/written helpers), `rattle-typed` (`typed/*` pointer/flow analysis used only by `mir2js` and `mir2wasmgc`), and `rattle-lower` (`mono/*`, `export`, `binding`, and `lines` used by `mir2llvm`, `mir2js`, `snek-ffi`, and `snek`, with zero dependency on `rattle-typed`) — and scoping [`quest.toml`](/quest.toml) paths per crate so edits to web typed-memory analysis or lowering/ABI stop recompiling `mir2rs` (`-O3`) and all 57 `generated/*` build scripts.
+Eliminate `rattle-ir`'s 76-crate / 18-gate rebuild fan-out by splitting [`rattle-ir`](/rattle-ir) into three cycle-free workspace crates — `rattle-ir` (core MIR package, syntax, types, layout, arms, join, marks, and surface/written helpers), `rattle-typed` (`typed/*` pointer/flow analysis used only by `mir2wasmgc`), and `rattle-lower` (`mono/*`, `export`, `binding`, and `lines` used by `mir2llvm`, `snek-ffi`, and `snek`, with zero dependency on `rattle-typed`) — and scoping [`quest.toml`](/quest.toml) paths per crate so edits to web typed-memory analysis or lowering/ABI stop recompiling `mir2rs` (`-O3`) and all 57 `generated/*` build scripts.
 
 Non-goals: changing any lowered IR, `ExportSchema`, `MonoProgram`, or `typed` semantics; migrating `mir2rs` onto `rattle-lower` (owned by [`mir2rs-on-rattle-ir`](/quest/m13/mir2rs-on-rattle-ir.md)); or altering `rattle-ir/fixtures` (owned by `fixtures-drop-syn`).
 
@@ -27,18 +27,16 @@ Implementation:
   - `mir2rs` and `rattle-fixtures`: keep depending **only** on `rattle-ir` (verify with `cargo tree` that neither `rattle-typed` nor `rattle-lower` enters their dependency graphs).
   - `mir2wasmgc`: depend on `rattle-ir` + `rattle-typed` (no `rattle-lower`).
   - `mir2llvm`, `mir2llvm-tv` (transitively via `mir2llvm`), `snek-ffi`, `snek`: depend on `rattle-ir` + `rattle-lower` (no `rattle-typed`).
-  - `mir2js`: depend on `rattle-ir` + `rattle-typed` + `rattle-lower`.
 - **Scope [`quest.toml`](/quest.toml) paths per layer:**
   - `[tests.crates]`, `[tests.emit]`, `[tests.ffi]`: watch only `rattle-ir/**` (drop `rattle-typed/**` and `rattle-lower/**`).
   - `[tests.mir2wasmgc]`: watch `rattle-ir/**` and `rattle-typed/**` (no `rattle-lower/**`).
   - `[tests.mir2llvm]`, `[tests.mir2llvm-tv]`, `[tests.snek-ffi]`, `[tests.snek-ffi-c]`, `[tests.snek-ffi-libraries]`, `[tests.snek-ffi-python]`, `[tests.prove]`, `[tests.plans]` (or `[tests.plans]` + `[tests.plans-standing]` if split): watch `rattle-ir/**` and `rattle-lower/**` (no `rattle-typed/**`).
-  - `[tests.mir2js]`: watch `rattle-ir/**`, `rattle-typed/**`, and `rattle-lower/**`.
   - `[tests.tools]`: add `-p rattle-typed -p rattle-lower` alongside `-p rattle-ir` and include both in `paths`.
-  - If `[setup.snek]` already exists from [`cargo-lock-convoy-and-setup`](/quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md), include `rattle-typed/**` and `rattle-lower/**` in `[setup.snek]` `inputs` (for `snek` + `mir2js` + `mir2llvm` + `snek-ffi`).
+  - If `[setup.snek]` already exists from [`cargo-lock-convoy-and-setup`](/quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md), include `rattle-typed/**` and `rattle-lower/**` in `[setup.snek]` `inputs` (for `snek` + `mir2llvm` + `snek-ffi`).
   - If `snek/build.rs`'s `SNEK_TRANSLATOR_DIGEST` already exists from `packaging-and-rpkg-compat`, leave both `rattle-lower` and `rattle-typed` out of `SNEK_TRANSLATOR_DIGEST` (since `mir2rs` depends on neither until [`mir2rs-on-rattle-ir`](/quest/m13/mir2rs-on-rattle-ir.md)).
 - **Verification (tested, not proven):**
   - Confirm `cargo tree -p mir2rs` contains neither `rattle-typed` nor `rattle-lower`, and `cargo tree -p rattle-lower` and `cargo tree -p mir2llvm-tv` do not contain `rattle-typed`.
-  - Confirm via `quest test --explain-key` that touching a file in `rattle-typed/src/` invalidates only `tools`, `clippy`, `mir2js`, and `mir2wasmgc` (never `crates`, `emit`, `mir2llvm`, `mir2llvm-tv`, or `snek-ffi*`), and touching `rattle-lower/src/` still invalidates `mir2llvm` and `mir2llvm-tv` while never invalidating `crates`, `emit`, `ffi`, or `mir2wasmgc`.
+  - Confirm via `quest test --explain-key` that touching a file in `rattle-typed/src/` invalidates only `tools`, `clippy`, and `mir2wasmgc` (never `crates`, `emit`, `mir2llvm`, `mir2llvm-tv`, or `snek-ffi*`), and touching `rattle-lower/src/` still invalidates `mir2llvm` and `mir2llvm-tv` while never invalidating `crates`, `emit`, `ffi`, or `mir2wasmgc`.
   - Run `just ci`.
 
 ## Related

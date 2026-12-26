@@ -9,7 +9,7 @@ Non-goals: changing the generated Rust package names (`generated/slab`, `generat
 ## Plan
 
 Decided 2026-12-25:
-- ✅ Keep `rattle/slab` and `rattle/kuic_base` as the `[rs]`/`[js]` program facades that depend on `slab_store` and `kuic_varint` respectively and re-export their public items (using `mir2rs`'s existing multi-crate `[rs] exports` support and `kuic_base/src/plain.rt`'s existing wrappers), so zero downstream Rust, `ffi/`, `snek-ffi`, `mir2js`, or `moq` consumers break (rejected: creating new `generated/slab_store` / `generated/kuic_varint` packages or renaming public Rust/FFI symbols).
+- ✅ Keep `rattle/slab` and `rattle/kuic_base` as the `[rs]` program facades that depend on `slab_store` and `kuic_varint` respectively and re-export their public items (using `mir2rs`'s existing multi-crate `[rs] exports` support and `kuic_base/src/plain.rt`'s existing wrappers), so zero downstream Rust, `ffi/`, `snek-ffi`, `mir2wasmgc`, or `moq` consumers break (rejected: creating new `generated/slab_store` / `generated/kuic_varint` packages or renaming public Rust/FFI symbols).
 - ✅ Update only `rattle/slab/api.json`'s `"crates"` provenance array if `snek-ffi` records `"slab_store"` alongside `"slab"`, verifying that all exported record/object/function paths (`["slab", "StreamSlab"]`, `["slab", "SliceRef"]`, etc.) and generated C/C++/Go/Python/TypeScript APIs stay identical.
 
 Implementation:

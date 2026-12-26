@@ -435,7 +435,7 @@ fn in_callee<'a>(callee: &'a Callee, read: &mut Vec<&'a Operand>) {
 }
 
 /// The operands of an operator on vectors.
-pub fn in_vector<'a>(vector: &'a Vector, read: &mut Vec<&'a Operand>) {
+fn in_vector<'a>(vector: &'a Vector, read: &mut Vec<&'a Operand>) {
     match vector {
         Vector::EachLane(it) | Vector::AllOnesIf(it) => in_rvalue(it, read),
         Vector::FromArray(it) | Vector::ToArray(it) | Vector::ToBitmask(it) => read.push(it),

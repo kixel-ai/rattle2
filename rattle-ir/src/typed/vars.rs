@@ -207,19 +207,6 @@ impl<U: Unit> Vars<U> {
         }
     }
 
-    /// Says that something goes on from there by values of this, so what this leads to has to be just that, over and over.
-    pub fn count_by(&mut self, var: Var, unit: &U) -> Result<()> {
-        if let Some(it) = self.target(var).filter(|it| it.unit != *unit) {
-            return Err(format!(
-                "a pointer to {} goes on by {}",
-                it.unit.shown(),
-                unit.shown()
-            ));
-        }
-        self.count(var);
-        Ok(())
-    }
-
     /// Numbers all that the program has one of, which may change no more from here on. Two that lead to the same types all the way
     /// have the same number, also if one of them is a part of the other.
     pub fn settle(&mut self) {

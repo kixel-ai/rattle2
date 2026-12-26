@@ -30,13 +30,12 @@ cp snek.toml "$work/one"
 # Only the scripts of this test need it.
 cp rattle/sandbox.sh "$work/one/rattle"
 printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$snek" >"$work/one/rattle/snek.sh"
-# Its releases are folders.
-mkdir "$work/github"
-cp snek/src/mir/gh.sh "$work/github/gh"
-ln -s gh "$work/github/curl"
-chmod +x "$work/one/rattle/snek.sh" "$work/github/gh"
-echo uploaded >"$work/github/state"
-PATH=$work/github:$PATH
+# Its object store is a folder served by a curl stub.
+mkdir "$work/store"
+cp snek/src/mir/curl.sh "$work/store/curl"
+chmod +x "$work/one/rattle/snek.sh" "$work/store/curl"
+export SNEK_R2_ENDPOINT=https://r2.test SNEK_R2_BUCKET=bucket SNEK_R2_ACCESS_KEY_ID=testid SNEK_R2_SECRET_ACCESS_KEY=testsecret
+PATH=$work/store:$PATH
 cd "$work/one"
 for crate in test_double test_program test_shipped; do
 	mkdir -p "rattle/$crate"/{src,proofs}
@@ -207,7 +206,7 @@ CARGO_MANIFEST_DIR=$work/clone elsewhere status || fail "a status after a fetch"
 says 'rattle/test_shipped mir: unknown'
 silent 'proven'
 
-asset=$(echo "$work"/github/mir-*/*.rpkg.zst)
+asset=$(echo "$work"/store/*.rpkg.zst)
 cp "$asset" "$work/asset"
 printf X | dd of="$asset" bs=1 seek="$(($(stat -c %s "$asset") / 2))" conv=notrunc status=none
 rm -r "$work/elsewhere/snek"

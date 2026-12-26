@@ -444,8 +444,9 @@ impl<'a, L: Language> Walk<'a, L> {
                         self.probe(ty, got, &known)
                     }
                     None if is_name(value) => {
-                        self.remember(value, ty, got, false);
-                        self.probe(ty, got, got)
+                        // Compare the saved copy even when no later call uses this name.
+                        let kept = self.remember(value, ty, got, false);
+                        self.probe(ty, got, &kept)
                     }
                     // The interpreter shows nothing of it.
                     None if *value == json!({}) => self.probe(ty, got, got),
@@ -898,18 +899,19 @@ impl<'a, L: Language> Walk<'a, L> {
     }
 
     /// Keeps a value for later calls, by what they call it.
-    fn remember(&mut self, value: &Value, ty: &Type, got: &str, is_borrow: bool) {
+    fn remember(&mut self, value: &Value, ty: &Type, got: &str, is_borrow: bool) -> String {
         let c = match (ty, is_borrow) {
             (Type::Object(i), true) => reference(*i),
             (ty, _) => ty.clone(),
         };
         let variable = self.language.bind(&mut self.text, &c, got, true);
         let named = Named {
-            variable,
+            variable: variable.clone(),
             ty: ty.clone(),
             is_borrow,
         };
         self.named.insert(value.to_string(), named);
+        variable
     }
 
     /// Frees what has a name.

@@ -23,10 +23,6 @@ Steps once [moq-dev/kodecs#539](https://github.com/moq-dev/kodecs/issues/539) la
 
 - moq-dev/kodecs: [Graduate kodecs-h265 and rbsp from rattle2 as native Rattle](https://github.com/moq-dev/kodecs/issues/539) lands on `moq-dev/kodecs` `main` (with `rbsp` + `kodecs_h265` proven via `snek`, `.crate` verified without `snek`, and unique `parity/kodecs` H.265 vectors migrated). Check that issue `#539` is closed and `kodecs-h265` builds from Rattle on `moq-dev/kodecs` `main`.
 
-## Required
-
-- [Cut rattle2 over from GitHub Releases to mir.moq.dev](/quest/m9/graduate/r2-bucket-cutover.md) - provides `mir.moq.dev` for `kodecs` MIR fetch/upload
-
 ## Hosts
 
 - linux - re-proving remaining `rbsp` dependents requires x86-64 Linux

@@ -1,8 +1,7 @@
-"""Public reads, GitHub migration and a create-only S3 endpoint, all on loopback."""
+"""Public HTTPS reads and toolchain verification, all on loopback."""
 
 from compression.zstd import compress as packed
 import hashlib
-import hmac
 import io
 import os
 from pathlib import Path
@@ -20,25 +19,6 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def check_signature(request, body):
-    headers = request.headers
-    assert headers["If-None-Match"] == "*"
-    assert headers["x-amz-content-sha256"] == sha(body)
-    stamp = headers["x-amz-date"]
-    scope = stamp[:8] + "/auto/s3/aws4_request"
-    auth = headers["Authorization"]
-    prefix = f"AWS4-HMAC-SHA256 Credential=testid/{scope}, SignedHeaders="
-    assert auth.startswith(prefix)
-    names, signature = auth[len(prefix):].split(", Signature=")
-    fields = "".join(f"{name}:{headers[name]}\n" for name in names.split(";"))
-    canonical = f"PUT\n{request.path}\n\n{fields}\n{names}\n{sha(body)}"
-    message = f"AWS4-HMAC-SHA256\n{stamp}\n{scope}\n{sha(canonical.encode())}"
-    key = b"AWS4testsecret"
-    for field in scope.split("/"):
-        key = hmac.digest(key, field.encode(), "sha256")
-    assert signature == hmac.digest(key, message.encode(), "sha256").hex()
-
-
 class Stub(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -49,22 +29,11 @@ class Stub(BaseHTTPRequestHandler):
             assert "snek_probe=" in urlsplit(self.path).query
         calls.append((self.command, path))
         assert self.headers["User-Agent"] == agent
-        if self.command == "PUT":
-            data = self.rfile.read(int(self.headers["Content-Length"]))
-            check_signature(self, data)
-            assert path.startswith("/bucket/")
-            target = path.replace("/bucket/", "/public/")
-            if target in objects:
-                code = 412
-            else:
-                objects[target] = data
-                code = 200
-        else:
-            assert "Authorization" not in self.headers
-            if parallel and self.command == "GET" and path.endswith(".rpkg.zst"):
-                # Neither response can start until both requests arrive.
-                both.wait()
-            code = errors.get(path, 200 if path in objects else 404)
+        assert "Authorization" not in self.headers
+        if parallel and self.command == "GET" and path.endswith(".rpkg.zst"):
+            # Neither response can start until both requests arrive.
+            both.wait()
+        code = 200 if path in objects else 404
         body = objects.get(path, b"")
         self.send_response(code)
         self.send_header("Content-Length", str(len(body)))
@@ -72,39 +41,34 @@ class Stub(BaseHTTPRequestHandler):
         if self.command == "GET":
             self.wfile.write(body)
 
-    do_PUT = do_HEAD = do_GET = handle_one
+    do_HEAD = do_GET = handle_one
 
 
-def run(*args, error=None, write=False):
-    env = dict(environment)
-    if write:
-        env.update(SNEK_R2_ENDPOINT="https://r2.test", SNEK_R2_BUCKET="bucket",
-                   SNEK_R2_ACCESS_KEY_ID="testid", SNEK_R2_SECRET_ACCESS_KEY="testsecret")
-    result = subprocess.run([binary, *args], cwd=root, env=env, capture_output=True, text=True)
+def run(*args, error=None):
+    result = subprocess.run([binary, *args], cwd=root, env=environment, capture_output=True, text=True)
     output = result.stdout + result.stderr
-    assert "testsecret" not in output and "testid" not in output
     assert (result.returncode == 0 if error is None else result.returncode and error in output), output
 
 
 binary = Path(sys.argv[1]).resolve()
 agent = "snek/" + subprocess.check_output([binary, "--version"], text=True).split()[1]
-objects, errors, calls = {}, {}, []
+objects, calls = {}, []
 both = threading.Barrier(2)
 parallel = True
 with tempfile.TemporaryDirectory() as work, ThreadingHTTPServer(("127.0.0.1", 0), Stub) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     root = Path(work)
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-    # Route the three HTTPS origins to a local HTTP stub only inside the test.
+    # Route the HTTPS origin to a local HTTP stub only inside the test.
     curl = root / "curl"
     curl.write_text("""#!/usr/bin/env bash
 set -eu
 url=${!#}
 case "$url" in
-https://github.com/*|https://r2.test/*|https://store.test/*) ;;
+https://store.test/*) ;;
 *) exit 1 ;;
 esac
-[[ " $* " == *" --proto =https "* && "$*" != *testsecret* && "$*" != *testid* ]]
+[[ " $* " == *" --proto =https "* ]]
 exec "$REAL_CURL" "${@:1:$#-1}" --noproxy '*' --proto =http "$LOOPBACK/${url#https://*/}"
 """)
     curl.chmod(0o755)
@@ -172,27 +136,7 @@ exec "$REAL_CURL" "${@:1:$#-1}" --noproxy '*' --proto =http "$LOOPBACK/${url#htt
     assert not (root / "rattle2" / commit / ("stdlib-" + sha(bundle))).exists()
     config.write_text(pins)
     run("toolchain")
-    expected = objects.copy()
-    objects.clear()
-    for path, data in expected.items():
-        name = Path(path).name
-        release = "pinned/stdlib.tar.zst" if path == stdlib else f"mir-{name[0]}/{name}"
-        objects["/o/r/releases/download/" + release] = data
-    errors[stdlib] = 403
-    run("upload", "--backfill", error="HTTP 403", write=True)
-    assert stdlib not in objects
-    errors.clear()
-    run("upload", "--backfill", write=True)
-    assert all(objects[path] == data for path, data in expected.items())
-    calls.clear()
-    run("upload", "--backfill")
-    assert sorted(calls) == [("HEAD", path) for path in sorted(expected)]
-    # The public edge can still miss an object created by another publisher.
-    errors["/public/" + key] = 404
-    errors[stdlib] = 404
-    calls.clear()
-    run("upload", "--backfill", write=True)
-    assert sorted(path for method, path in calls if method == "PUT") == [
-        "/bucket/" + key, "/bucket/" + Path(stdlib).name]
-    assert all(objects[path] == data for path, data in expected.items())
+    # Missing mir_url is refused instead of falling back to GitHub Releases.
+    config.write_text(base.replace('mir_url = "https://store.test/public/"\n', ""))
+    run("upload", "--check", error="mir_url")
     server.shutdown()

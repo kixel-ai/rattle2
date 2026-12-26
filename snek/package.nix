@@ -9,7 +9,6 @@
   bubblewrap,
   binaryen,
   curl,
-  gh,
   git,
   gnutar,
   python3,
@@ -90,7 +89,6 @@ in
         --suffix PATH : ${
           lib.makeBinPath [
             curl
-            gh
             git
             gnutar
             python3

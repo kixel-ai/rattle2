@@ -2,6 +2,6 @@
 
 use super::super::*;
 
-pub(crate) fn run(crates: Vec<String>, check: bool, backfill: bool) -> Result<ExitCode> {
-    upload(&crates, check, backfill)
+pub(crate) fn run(crates: Vec<String>, check: bool) -> Result<ExitCode> {
+    upload(&crates, check)
 }

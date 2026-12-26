@@ -11,6 +11,9 @@ mir2wasm: toolchain
     quest gate rattle/mir2wasm.sh
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
+# To publish a new pin to mir.moq.dev (create-only), PUT `.tmp/stdlib.tar.zst` to
+# `$SNEK_R2_ENDPOINT/$SNEK_R2_BUCKET/stdlib-$(sha256sum .tmp/stdlib.tar.zst | awk '{print $1}').tar.zst`
+# with `curl --aws-sigv4 aws:amz:auto:s3 --header 'If-None-Match: *'`.
 [group('spikes')]
 stdlib:
     mkdir -p .tmp

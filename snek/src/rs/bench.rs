@@ -241,7 +241,9 @@ impl<'a> Base<'a> {
             Some(it) => it,
             None => {
                 let tree = Tree::of(self.repo, self.commit.clone())?;
-                fetch_mir(&tree.repo()?).with_context(|| format!("can't build {}", self.commit))?;
+                let fallback = self.repo.manifest()?.root().mir_url.clone();
+                fetch_mir(&tree.repo()?, fallback.as_deref())
+                    .with_context(|| format!("can't build {}", self.commit))?;
                 tree
             }
         };
@@ -279,10 +281,11 @@ pub(super) fn harness<'a>(crates: &[(&str, &'a snek::manifest::Bench)]) -> Resul
 }
 
 /// Gets the MIR that a commit's builds read, which has the hashes that it says.
-pub(super) fn fetch_mir(repo: &Repo) -> Result<()> {
+/// When an older commit predates `mir_url` in `snek.toml`, falls back to the current checkout's `mir_url`.
+pub(super) fn fetch_mir(repo: &Repo, fallback_mir_url: Option<&str>) -> Result<()> {
     let manifest = repo.manifest()?;
     let folders = crate::programs(&manifest, &[])?;
-    let releases = Releases::of(manifest.root());
+    let releases = Releases::of(manifest.root()).or_base(fallback_mir_url);
     let mirs = Mirs::new(&crate::cache()?, Kind::Mir);
     releases.fetch(
         &crate::committed(repo, &manifest, &folders, Kind::Mir)?,

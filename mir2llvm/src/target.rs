@@ -1,6 +1,8 @@
 //! The targets that a module can be for. Each has 64 bits, as Rattle proves its library for no other.
 
-use crate::Options;
+use crate::{Module, Options, Request, translate};
+use rattle_ir::proof;
+use std::path::Path;
 
 /// The x86-64 processors of LLVM's without `ssse3`, which no new one lacks. What `llc -mcpu=help` lists and this doesn't has it, or can't
 /// run 64 bits.
@@ -224,4 +226,113 @@ impl Target {
             _ => ("macos", "12.3"),
         }
     }
+}
+
+/// Translates the proven arithmetic helpers that LLVM calls for wide operations.
+/// Their public wrappers are renamed to the ABI symbols LLVM emits. Library
+/// internalization makes them hidden when they are linked into a caller.
+pub(crate) fn wide(root: &Path, options: &Options) -> Result<Module, String> {
+    let folder = root.join("rattle/mir2llvm_wide");
+    let package = proof::package(&folder)?;
+    let exports = [
+        "mir2llvm_wide::__udivti3",
+        "mir2llvm_wide::__umodti3",
+        "mir2llvm_wide::__divti3",
+        "mir2llvm_wide::__modti3",
+        "mir2llvm_wide::__floatuntidf",
+        "mir2llvm_wide::__floatuntisf",
+        "mir2llvm_wide::__floattidf",
+        "mir2llvm_wide::__floattisf",
+        "mir2llvm_wide::roundeven",
+        "mir2llvm_wide::roundevenf",
+    ]
+    .map(String::from);
+    let request = Request {
+        exports: &exports,
+        interface: Some(&package.interface),
+        ..Request::default()
+    };
+    let mut module = translate(&package.program, &request, options)?;
+    for name in [
+        "__udivti3",
+        "__umodti3",
+        "__divti3",
+        "__modti3",
+        "__floatuntidf",
+        "__floatuntisf",
+        "__floattidf",
+        "__floattisf",
+        "roundeven",
+        "roundevenf",
+    ] {
+        let from = format!("@mir2llvm_wide_{name}");
+        let to = format!("@{name}");
+        module.text = module.text.replace(&from, &to);
+    }
+    // Rattle's C ABI uses pointer returns for values wider than 64 bits. LLVM's
+    // builtins use the native i128 calling convention, so expose thin wrappers
+    // with that exact ABI and keep the generated C-ABI wrappers out of the way.
+    let wide = [
+        ("__udivti3", "i128", "i128, i128"),
+        ("__umodti3", "i128", "i128, i128"),
+        ("__divti3", "i128", "i128, i128"),
+        ("__modti3", "i128", "i128, i128"),
+        ("__floatuntidf", "double", "i128"),
+        ("__floatuntisf", "float", "i128"),
+        ("__floattidf", "double", "i128"),
+        ("__floattisf", "float", "i128"),
+    ];
+    for (name, result, arguments) in wide {
+        let marker = format!("; mir2llvm_wide::{name}");
+        let start = module
+            .text
+            .find(&marker)
+            .ok_or_else(|| format!("wide helper {name} is missing"))?;
+        let define = module.text[start..]
+            .lines()
+            .find(|line| line.starts_with("define internal fastcc "))
+            .ok_or_else(|| format!("wide helper {name} has no body"))?;
+        let at = define
+            .find('@')
+            .ok_or_else(|| format!("wide helper {name} has no symbol"))?;
+        let symbol_end = if define[at + 1..].starts_with('"') {
+            let end = define[at + 2..]
+                .find('"')
+                .ok_or_else(|| format!("wide helper {name} has an unterminated symbol"))?;
+            at + 2 + end + 1
+        } else {
+            let end = define[at..]
+                .find('(')
+                .ok_or_else(|| format!("wide helper {name} has no arguments"))?;
+            at + end
+        };
+        let callee = define[at..symbol_end].to_owned();
+        module.text = module
+            .text
+            .replace(&format!("@{name}("), &format!("@mir2llvm_wide_abi_{name}("));
+        let args = if arguments.contains(",") {
+            "i128 %a0, i128 %a1"
+        } else {
+            "i128 %a0"
+        };
+        let passed = if arguments.contains(",") {
+            "i128 %a0, i128 %a1"
+        } else {
+            "i128 %a0"
+        };
+        module.text.push_str(&format!(
+            "\ndefine hidden {result} @{name}({args}) {{ %result = call fastcc {result} {callee}({passed})\n  ret {result} %result\n}}\n"
+        ));
+    }
+    for (name, result) in [("roundeven", "double"), ("roundevenf", "float")] {
+        module.text = module.text.replace(
+            &format!("define {result} @{name}("),
+            &format!("define hidden {result} @{name}("),
+        );
+    }
+    module.text.push_str(
+        "\n@llvm.used = appending global [10 x ptr] [ptr @__udivti3, ptr @__umodti3, ptr @__divti3, ptr @__modti3, ptr @__floatuntidf, ptr @__floatuntisf, ptr @__floattidf, ptr @__floattisf, ptr @roundeven, ptr @roundevenf]\n",
+    );
+    module.needs_wide = false;
+    Ok(module)
 }

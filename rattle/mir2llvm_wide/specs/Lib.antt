@@ -1,0 +1,13 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, ℕ, ℤ, leb, ltb, pos, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌^◌, true, false
+from Rattle.mir2llvm_wide.types use Limbs
+from std.Path use refl
+
+abbrev pub wide : Limbs → ℕ
+wide value = value.hi * 2 ^ 64 + value.lo
+
+abbrev pub loop : (of by : ℕ) (input divisor quotient rest : Limbs) (at : ℕ) → Type 0
+loop of by input divisor quotient rest at =
+    (at ≤ 128)
+    × (wide input / 2 ^ at ≡ wide quotient * by + wide rest)
+    × (wide rest < by)

@@ -5,7 +5,7 @@
 
 use crate::system::{Part, linker, stand_ins};
 use crate::tools::{self, run_within, save};
-use crate::{Binding, Module, Options, RUNTIME, Request, Target, WIDE, WINDOWS, translate};
+use crate::{Binding, Module, Options, RUNTIME, Request, Target, WINDOWS, translate};
 use rattle_ir::proof;
 use rattle_lower::lines::{LINES, Lines};
 use std::collections::BTreeSet;
@@ -86,8 +86,28 @@ impl Library<'_> {
         std::fs::create_dir_all(&work).map_err(|it| format!("{}: {it}", work.display()))?;
         let run = |command: &mut Command| run_within(command, self.limit);
 
+        let mut modules = self.modules.clone();
+        let mut exports = self.exports.clone();
+        if modules.iter().any(|it| it.needs_wide) {
+            modules.push(crate::target::wide(self.root, options)?);
+            exports.extend(
+                [
+                    "__udivti3",
+                    "__umodti3",
+                    "__divti3",
+                    "__modti3",
+                    "__floatuntidf",
+                    "__floatuntisf",
+                    "__floattidf",
+                    "__floattisf",
+                    "roundeven",
+                    "roundevenf",
+                ]
+                .map(String::from),
+            );
+        }
         let mut parts = Vec::new();
-        for (index, own) in self.modules.iter().enumerate() {
+        for (index, own) in modules.iter().enumerate() {
             let module = save(work.join(format!("module{index}.ll")), &own.text)?;
             let passes = tools::pipeline(self.level, options);
             if passes.is_empty() {
@@ -98,10 +118,7 @@ impl Library<'_> {
             run(&mut tools::passes(&passes, &module, &output))?;
             parts.push(output);
         }
-        let mut sources = vec![save(work.join("runtime.c"), RUNTIME)?];
-        if self.modules.iter().any(|it| it.needs_wide) {
-            sources.push(save(work.join("wide.c"), WIDE)?);
-        }
+        let sources = [save(work.join("runtime.c"), RUNTIME)?];
         let headers = match options.has_debug {
             true => run(tools::plain_clang(target).arg("-print-resource-dir"))?,
             false => String::new(),
@@ -134,7 +151,7 @@ impl Library<'_> {
         let (whole, only) = (work.join("whole.bc"), work.join("only.bc"));
         // It refuses two public functions of one name.
         run(Command::new("llvm-link").args(&parts).arg("-o").arg(&whole))?;
-        let exports: Vec<&str> = self.exports.iter().map(String::as_str).collect();
+        let exports: Vec<&str> = exports.iter().map(String::as_str).collect();
         let mut opt = tools::passes("internalize,globaldce", &whole, &only);
         opt.arg(format!(
             "-internalize-public-api-list={}",
@@ -166,7 +183,10 @@ impl Library<'_> {
             let all = printed.lines().map(str::trim);
             Ok(all.filter(|it| !is_constant(it)).map(name).collect())
         };
-        self.check_names(names("--defined-only")?)?;
+        self.check_names(
+            names("--defined-only")?,
+            &exports.iter().map(|it| (*it).to_owned()).collect(),
+        )?;
         self.check_calls(options, &names("--undefined-only")?)?;
 
         let shared = self.link(options, folder)?;
@@ -330,8 +350,8 @@ impl Library<'_> {
     }
 
     /// Compares what the object shows with the list.
-    fn check_names(&self, own: BTreeSet<String>) -> Result<()> {
-        if own == self.exports {
+    fn check_names(&self, own: BTreeSet<String>, expected: &BTreeSet<String>) -> Result<()> {
+        if own == *expected {
             return Ok(());
         }
         let of = |left: &BTreeSet<String>, right: &BTreeSet<String>| {
@@ -340,8 +360,8 @@ impl Library<'_> {
         };
         Err(format!(
             "the library exports other names than its list has. It lacks: {}. Nobody asked for: {}",
-            of(&self.exports, &own),
-            of(&own, &self.exports)
+            of(expected, &own),
+            of(&own, expected)
         ))
     }
 }

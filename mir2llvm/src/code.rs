@@ -181,7 +181,7 @@ pub struct Code<'o> {
     pub scope: Option<Scope<'o>>,
     /// Where the next instruction is written. There is one for each if there is a scope.
     pub place: Option<Node>,
-    /// Whether LLVM may call a function of [`WIDE`](crate::WIDE) for an instruction.
+    /// Whether LLVM may call a function of the proven wide helper crate for an instruction.
     pub needs_wide: bool,
 }
 

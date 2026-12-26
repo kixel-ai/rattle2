@@ -95,8 +95,17 @@ static void comparison(void) {
 
 // ---- Numbers of 128 bits
 
-// This file has its own copy, as the names are only for LLVM.
-#include "../../src/wide.c"
+typedef unsigned __int128 wide;
+extern wide __udivti3(wide of, wide by);
+extern wide __umodti3(wide of, wide by);
+extern __int128 __divti3(__int128 of, __int128 by);
+extern __int128 __modti3(__int128 of, __int128 by);
+extern double __floatuntidf(wide value);
+extern float __floatuntisf(wide value);
+extern double __floattidf(__int128 value);
+extern float __floattisf(__int128 value);
+
+static wide size(__int128 value) { return value < 0 ? -(wide)value : (wide)value; }
 
 static uint64_t next(void) {
   static uint64_t state;

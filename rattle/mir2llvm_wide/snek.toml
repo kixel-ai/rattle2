@@ -1,0 +1,16 @@
+deps = []
+
+[rs]
+targets = []
+exports = [
+  "mir2llvm_wide::__udivti3",
+  "mir2llvm_wide::__umodti3",
+  "mir2llvm_wide::__divti3",
+  "mir2llvm_wide::__modti3",
+  "mir2llvm_wide::__floatuntidf",
+  "mir2llvm_wide::__floatuntisf",
+  "mir2llvm_wide::__floattidf",
+  "mir2llvm_wide::__floattisf",
+  "mir2llvm_wide::roundeven",
+  "mir2llvm_wide::roundevenf",
+]

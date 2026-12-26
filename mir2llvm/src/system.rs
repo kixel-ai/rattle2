@@ -33,7 +33,7 @@ const UNIX: &[&str] = &[
     "sched_yield",
     "write",
 ];
-/// What LLVM calls for an operator that a processor has no instruction for. `roundeven` is in [`WIDE`](crate::WIDE), as not each system has it.
+/// What LLVM calls for an operator that a processor has no instruction for. `roundeven` is in the proven wide helper crate, as not each system has it.
 const MATH: &[&str] = &[
     "ceil", "ceilf", "floor", "floorf", "fma", "fmaf", "fmod", "fmodf", "round", "roundf", "trunc",
     "truncf",

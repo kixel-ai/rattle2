@@ -54,10 +54,6 @@ pub use target::Target;
 /// with the compiler, so `clang` compiles it for each target.
 pub const RUNTIME: &str = include_str!("runtime.c");
 
-/// What LLVM calls for numbers of 128 bits, and for a half that goes to the even number where a processor has no instruction. A
-/// library has it beside [`RUNTIME`] if [`Module::needs_wide`].
-pub const WIDE: &str = include_str!("wide.c");
-
 /// What a shared library or a program for Windows has in place of Visual Studio's own library.
 pub const WINDOWS: &str = include_str!("windows.c");
 
@@ -105,7 +101,7 @@ pub struct Options {
 pub struct Module {
     /// LLVM's IR.
     pub text: String,
-    /// Whether LLVM may call a function of [`WIDE`] for it.
+    /// Whether LLVM may call a function of the proven wide helper crate for it.
     pub needs_wide: bool,
     /// For `has_simd_report`, what goes lane by lane, by function and statement.
     pub scalarized: Vec<Scalarized>,

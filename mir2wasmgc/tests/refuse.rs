@@ -195,6 +195,24 @@ fn memory_of_two_types() {
 }
 
 #[test]
+fn pointer_arithmetic_and_object_copy_refuse_partial_values() {
+    refuse(&[
+        (
+            "with_storage _6: t0 { _0 = size_of u32 _7 = bulk copy_bytes(_6, _6, _0) }",
+            "no translation for a part of a value in memory",
+        ),
+        (
+            "with_storage _6: t0 { _0 = size_of t1 _7 = bulk copy_bytes(_6, _6, _0) }",
+            "no translation for a part of a value in memory",
+        ),
+        (
+            "with_storage _6: t0 { _8 = address_of *(_6: t0).0.1 _8 = intrinsic offset(_8, 1:isize) }",
+            "no translation for a part of a value in memory",
+        ),
+    ]);
+}
+
+#[test]
 fn operators_without_a_rule() {
     refuse(&[
         ("_2 = neg u32 _2", "the operator `Neg` on `u32`"),

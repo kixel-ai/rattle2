@@ -1395,37 +1395,52 @@ impl<'t, 'p> Emitter<'t, 'p> {
             return Err("no translation for a size of memory that nothing says the type of".into());
         };
         let own = own as i64;
-        let mut all: Option<Expr> = None;
-        let mut add = |it: Expr| {
-            all = Some(match all.take() {
-                None => it,
-                Some(all) => Expr::op(I::I32Add, [all, it]),
-            });
-        };
+        if bytes.more % own != 0 {
+            return Err("no translation for a part of a value in memory".into());
+        }
+        if bytes.terms.iter().all(|(_, times)| times % own == 0) {
+            let mut all = Vec::new();
+            if bytes.more != 0 {
+                all.push(Expr::I32((bytes.more / own) as i32));
+            }
+            for (name, times) in &bytes.terms {
+                let it = named
+                    .get(name)
+                    .ok_or_else(|| format!("a number of bytes is of {name}, which has no code"))?;
+                let it = Expr::op(I::I32WrapI64, [it.clone()]);
+                let it = match times / own {
+                    1 => it,
+                    times => Expr::op(I::I32Mul, [it, Expr::I32(times as i32)]),
+                };
+                all.push(it);
+            }
+            return all
+                .into_iter()
+                .reduce(|a, b| Expr::op(I::I32Add, [a, b]))
+                .ok_or("a size of nothing".into());
+        }
+        let mut all = Vec::new();
+        if bytes.more != 0 {
+            all.push(Expr::I64(bytes.more));
+        }
         for (name, times) in &bytes.terms {
             let it = named
                 .get(name)
                 .ok_or_else(|| format!("a number of bytes is of {name}, which has no code"))?;
-            let low = |it: Expr| Expr::op(I::I32WrapI64, [it]);
-            let times_of = |it: Expr, times: i64| match times {
-                1 => it,
-                _ => Expr::op(I::I32Mul, [it, Expr::I32(times as i32)]),
-            };
-            add(match times % own {
-                0 => times_of(low(it.clone()), times / own),
-                _ => {
-                    let bytes = Expr::op(I::I64Mul, [it.clone(), Expr::I64(*times)]);
-                    low(Expr::op(I::I64DivS, [bytes, Expr::I64(own)]))
-                }
-            });
+            let term = Expr::op(I::I64Mul, [it.clone(), Expr::I64(*times)]);
+            all.push(term);
         }
-        if bytes.more % own != 0 {
-            return Err("no translation for a part of a value in memory".into());
-        }
-        if bytes.more != 0 {
-            add(Expr::I32((bytes.more / own) as i32));
-        }
-        all.ok_or("a size of nothing".into())
+        let all = all
+            .into_iter()
+            .reduce(|a, b| Expr::op(I::I64Add, [a, b]))
+            .ok_or("a size of nothing")?;
+        let remainder = Expr::op(I::I64RemS, [all.clone(), Expr::I64(own)]);
+        // A non-divisible runtime sum cannot be represented as an element index. Make the
+        // divisor zero in that case so the generated module traps instead of truncating it.
+        let divisible = Expr::op(I::I64ExtendI32U, [Expr::op(I::I64Eqz, [remainder])]);
+        let divisor = Expr::op(I::I64Mul, [Expr::I64(own), divisible]);
+        let count = Expr::op(I::I64DivS, [all, divisor]);
+        Ok(Expr::op(I::I32WrapI64, [count]))
     }
 
     /// The place that a pointer leads to, for a value of a type.

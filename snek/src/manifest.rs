@@ -2,6 +2,7 @@
 
 use crate::Digest;
 use crate::answers::Wanted;
+use crate::names;
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
@@ -478,8 +479,8 @@ pub enum Error {
     },
     /// Two crates have this name, or two have a package of this name.
     Same(String, [String; 2]),
-    /// This crate uses one that isn't there.
-    NoDep(String, String),
+    /// This crate uses one that isn't there. Those that there are come with it.
+    NoDep(String, String, Vec<String>),
     /// This crate uses itself, through these.
     Cycle(Vec<String>),
     /// This crate has a stand-in for one that it doesn't use.
@@ -519,8 +520,12 @@ impl fmt::Display for Error {
                 write!(f, "two crates that `{program}` needs are named `{name}`")
             }
             Error::Same(name, [a, b]) => write!(f, "`{a}` and `{b}` are both `{name}`"),
-            Error::NoDep(it, dep) => {
-                write!(f, "`{it}` uses `{dep}`, which has no snek.toml")
+            Error::NoDep(it, dep, known) => {
+                write!(
+                    f,
+                    "`{it}` uses `{dep}`, which has no snek.toml{}",
+                    suggestion(known, dep)
+                )
             }
             Error::Duplicate(it, dep) => write!(f, "`{it}` repeats `{dep}` in program-deps"),
             Error::Cycle(it) => write!(f, "these crates use each other: {}", it.join(", ")),
@@ -570,18 +575,43 @@ impl fmt::Display for Error {
             Error::Unknown(it, known) => {
                 write!(
                     f,
-                    "no crate is named `{it}`; there are {}",
-                    known.join(", ")
+                    "no crate is named `{it}`{} (run `snek status` to list all crates)",
+                    suggestion(known, it)
                 )
             }
             Error::NoPin(it, known) => {
-                write!(f, "no pin is named `{it}`; there are {}", known.join(", "))
+                write!(
+                    f,
+                    "no pin is named `{it}`{} (check the [upstream.*.pins] tables in the root snek.toml)",
+                    suggestion(known, it)
+                )
             }
         }
     }
 }
 
 impl core::error::Error for Error {}
+
+fn suggestion(known: &[String], wanted: &str) -> String {
+    let names = known.iter().cloned().collect();
+    let near = names::near(&names, wanted);
+    if !near.is_close {
+        return String::new();
+    }
+    // A shared prefix works for --only, but a manifest needs the whole name.
+    let found: Vec<_> = near
+        .prefixes
+        .iter()
+        .filter(|it| names.contains(*it))
+        .take(5)
+        .map(|it| format!("`{it}`"))
+        .collect();
+    if found.is_empty() {
+        String::new()
+    } else {
+        format!("; did you mean {}?", found.join(", "))
+    }
+}
 
 /// The name that Rattle has for the crate in this folder.
 pub fn name_of(folder: &str) -> &str {
@@ -933,7 +963,8 @@ impl Manifest {
             let entry = entry.filter(|_| is_deep || !all.outside.contains_key(folder));
             for dep in entry.into_iter().flat_map(|it| &it.deps).chain(extra) {
                 if !all.crates.contains_key(dep) {
-                    return Err(Error::NoDep(folder.to_owned(), dep.clone()));
+                    let known = all.crates.keys().cloned().collect();
+                    return Err(Error::NoDep(folder.to_owned(), dep.clone(), known));
                 }
                 visit(all, is_deep, &[], dep, open, found)?;
             }

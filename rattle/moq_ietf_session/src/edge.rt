@@ -35,6 +35,8 @@ pub enum Event {
     Refused(Stream, u32),
     /// Close the connection with this code. All of its subscriptions are over.
     Close(u32),
+    /// The peer sent GOAWAY. Read [`Endpoint::goaway`] for its URI and timeout.
+    GoAway,
     /// Something was done. Ask again.
     Busy,
     /// Nothing is left until something comes in.
@@ -205,6 +207,7 @@ impl Endpoint {
                 Action::Done(it, Outcome::Unsubscribed) => Event::Unsubscribed(Stream::new(it)),
                 Action::Done(it, Outcome::Refused(code)) => Event::Refused(Stream::new(it), code),
                 Action::Close(code) => Event::Close(code),
+                Action::GoAway => Event::GoAway,
             },
         }
     }
@@ -219,6 +222,11 @@ impl Endpoint {
     pub fn is_quiet(&self) -> bool {
         let Some(it) = self.it() else { return true };
         it.session.is_quiet()
+    }
+
+    /// The peer's redirect URI and timeout from its most recent GOAWAY.
+    pub fn goaway(&self) -> Option<(&str, u64)> {
+        self.it()?.session.goaway()
     }
 
     // ---- The tracks that it publishes and subscribes to

@@ -280,7 +280,7 @@ So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, wi
 | `lite`: fills and what a track says of itself | 2,107, with the FETCH of old versions | 1 | the engine | What a track says of itself is [done](/README.md#sessions), and the rest comes with [the ranges we ask for](/quest/m11/moq-lite-session/ranges-asked-feed.md) |
 | `lite`: datagrams | 793 | [`session_datagrams`](/rattle/session_datagrams) | [`track_datagrams`](/rattle/track_datagrams) | [Done](/README.md#sessions), in 877 lines with [the session's part](/rattle/moq_session/src/datagrams.rt) |
 | `ietf`: one path as steps | | [`ietf_tracks`](/rattle/ietf_tracks), [`moq_ietf_session`](/rattle/moq_ietf_session) | | [Done](/README.md#one-path-of-moq-transport), in 2,624 lines |
-| `ietf`: setup, requests and their updates | 4,071 | 3 | that path | |
+| `ietf`: setup, request IDs, and request updates | 4,071 | [`ietf_setup`], [`ietf_requests`], [`moq_ietf_session`] | that path | Setup and bounded request admission are done. GOAWAY drain and the remaining request lifecycle are left for the next session quest |
 | `ietf`: namespaces | 1,696 | 1 to 2 | setup and requests | |
 | `ietf`: SUBSCRIBE and TRACK_STATUS, beyond that path | 4,855 with it | 2 | setup and requests, [`track_subscriber`](/rattle/track_subscriber) | |
 | `ietf`: PUBLISH and the list of tracks | 1,473 | 1 | namespaces | |

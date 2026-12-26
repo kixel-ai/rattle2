@@ -1,0 +1,34 @@
+//! The bounded options and role checks in the IETF SETUP exchange.
+
+use moq_coding::coding::Encoder;
+use moq_coding::{Version, ietf};
+use moq_framing::handshake::Setup;
+use moq_ietf::{Parameters, option};
+
+/// The largest number of request updates advertised by this driver.
+pub const MAX_REQUEST_UPDATES: u64 = 16;
+
+/// Builds the parameters carried by our SETUP. `None` means the bounded encoder
+/// could not represent the options, so the session must fail before opening IO.
+pub fn options() -> Option<Vec<u8>> {
+    let mut parameters = Parameters::default();
+    parameters.set_varint(option::MAX_REQUEST_UPDATES, MAX_REQUEST_UPDATES);
+    let mut writer = Encoder::new(Vec::new(), Version::Ietf(ietf::Version::Draft23).form());
+    if parameters.encode(&mut writer).is_ok() {
+        Some(writer.finish())
+    } else {
+        None
+    }
+}
+
+/// Checks the route options in a peer SETUP and reports the protocol error precisely.
+pub fn route(is_client: bool, has_path: bool, has_authority: bool) -> Result<(), moq_coding::SessionError> {
+    if is_client && has_path {
+        Err(moq_ietf::error::session::INVALID_PATH)
+    } else if is_client && has_authority {
+        Err(moq_ietf::error::session::INVALID_AUTHORITY)
+    } else {
+        Ok(())
+    }
+}
+

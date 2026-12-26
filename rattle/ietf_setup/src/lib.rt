@@ -1,0 +1,5 @@
+//! SETUP options shared by every IETF moq-transport session.
+#![total]
+#![never_panics]
+
+pub mod setup;

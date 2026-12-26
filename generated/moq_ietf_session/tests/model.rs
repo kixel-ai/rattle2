@@ -484,3 +484,34 @@ fn an_early_reset_is_found() {
     .expect_err("the bug passes");
     assert_eq!(error.rule(), Some(NOTHING_SAID), "{error}");
 }
+
+/// Two endpoints exhaust the smallest supported stream share and still drain the subscription.
+#[test]
+fn two_endpoint_stream_limit_scene() {
+    holds(
+        Scene {
+            streams: 12,
+            before: 0,
+            later: 0,
+            is_over: true,
+            ..SCENE
+        },
+        &[Ended::Complete],
+    );
+}
+
+/// A bounded request stream share is exercised with several peer groups, so admission and
+/// request cleanup cannot rely on an unbounded request table.
+#[test]
+fn two_endpoint_request_limit_scene() {
+    holds(
+        Scene {
+            streams: 12,
+            before: 1,
+            later: 2,
+            is_over: true,
+            ..SCENE
+        },
+        &[Ended::Complete],
+    );
+}

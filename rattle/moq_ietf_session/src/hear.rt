@@ -2,6 +2,7 @@
 
 use crate::session::{Session, void};
 use crate::stream::{Role, Stream, theirs};
+use ietf_requests::is_peer;
 use ietf_tracks::group_in::{GroupIn, Kind, head};
 use ietf_tracks::publish::{Publication, Pumped};
 use ietf_tracks::subscribe::refused;
@@ -28,9 +29,6 @@ use track_ledger::table::Id;
 
 /// The name of one track was given to another. The draft's code for that.
 const DUPLICATE_TRACK_ALIAS: SessionError = SessionError::Unknown(0x5);
-
-/// The first number that no request can have.
-const REQUESTS_END: u64 = 1 << 62;
 
 /// What a message did.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -430,8 +428,12 @@ impl Session {
         let mut r = Decoder::new(msg.parameters, VERSION.form());
         let Ok(options) = Parameters::decode(&mut r, VERSION) else { return Err(SessionError::ProtocolViolation) };
         // Only a client says where it wants to go.
-        if self.is_client && (options.get_bytes(option::PATH).is_some() || options.get_bytes(option::AUTHORITY).is_some()) {
-            return Err(SessionError::ProtocolViolation);
+        if let Err(error) = ietf_setup::setup::route(
+            self.is_client,
+            options.get_bytes(option::PATH).is_some(),
+            options.get_bytes(option::AUTHORITY).is_some(),
+        ) {
+            return Err(error);
         }
         stream.inbox.skip(count);
         if let Role::Setup(is_heard) = &mut stream.role {
@@ -440,7 +442,7 @@ impl Session {
         Ok(Heard::More)
     }
 
-    /// Only a GOAWAY follows a SETUP. We don't act on it.
+    /// Only a GOAWAY follows a SETUP. It drains the session of new requests.
     fn hear_goaway(&mut self, id: Id, kind: u64, start: usize) -> Result<Heard, SessionError> {
         let Some(stream) = self.streams.get_mut(id) else { return Ok(Heard::Enough) };
         if kind != GoAway::ID {
@@ -449,17 +451,51 @@ impl Session {
         let mut r = Decoder::new(after(&stream.inbox, start), VERSION.form());
         let read: Result<GoAway<'_>, DecodeError> = decode(&mut r, VERSION);
         let count = r.position();
-        if let Err(error) = read {
-            return wrong(error);
-        }
+        let (uri, timeout) = match read {
+            Ok(it) => (String::from(it.new_session_uri), it.timeout),
+            Err(error) => return wrong(error),
+        };
         stream.inbox.skip(start.saturating_add(count));
+        self.peer_goaway = true;
+        self.peer_goaway_uri = uri;
+        self.peer_goaway_timeout = timeout;
+        self.tell_goaway = true;
         Ok(Heard::More)
     }
 
-    /// Whether the peer may give a request this number.
-    fn is_theirs(&self, request: u64) -> Result<(), SessionError> {
-        let is_right = request < REQUESTS_END && (request % 2 == 1) == self.is_client;
-        if is_right { Ok(()) } else { Err(code::INVALID_REQUEST_ID) }
+    /// Claims a peer request ID for this stream, rejecting reuse while either stream is active.
+    fn claim_peer(&mut self, request: u64, id: Id) -> Result<(), SessionError> {
+        if !is_peer(request, self.is_client) {
+            return Err(code::INVALID_REQUEST_ID);
+        }
+        for (_, owned) in self.peer_requests.iter() {
+            if *owned == request {
+                return Err(code::INVALID_REQUEST_ID);
+            }
+        }
+        self.peer_requests.insert(id.serial(), request);
+        Ok(())
+    }
+
+    /// Claims the next request ID for this stream. IDs may be interleaved across streams, but
+    /// each stream's request sequence is strictly increasing and no live stream shares an ID.
+    fn claim_update(&mut self, request: u64, id: Id) -> Result<(), SessionError> {
+        if !is_peer(request, self.is_client) {
+            return Err(code::INVALID_REQUEST_ID);
+        }
+        let Some(previous) = self.peer_requests.get(&id.serial()).copied() else {
+            return Err(code::INVALID_REQUEST_ID);
+        };
+        if request <= previous {
+            return Err(code::INVALID_REQUEST_ID);
+        }
+        for (stream, owned) in self.peer_requests.iter() {
+            if *stream != id.serial() && *owned == request {
+                return Err(code::INVALID_REQUEST_ID);
+            }
+        }
+        self.peer_requests.insert(id.serial(), request);
+        Ok(())
     }
 
     fn hear_request(&mut self, engine: &mut Engine, id: Id, kind: u64, start: usize) -> Result<Heard, SessionError> {
@@ -472,18 +508,29 @@ impl Session {
             }
             _ => return Err(SessionError::ProtocolViolation),
         }
-        let Some(stream) = self.streams.get(id) else { return Ok(Heard::Enough) };
-        let mut r = Decoder::new(after(&stream.inbox, start), VERSION.form());
-        let read: Result<Subscribe<'_>, DecodeError> = decode(&mut r, VERSION);
-        let count = r.position();
-        let msg = match read {
-            Ok(it) => it,
-            Err(error) => return wrong(error),
+        let (count, request, track_namespace, track_name, filter, priority, has_fill, is_paused, has_ranges) = {
+            let Some(stream) = self.streams.get(id) else { return Ok(Heard::Enough) };
+            let mut r = Decoder::new(after(&stream.inbox, start), VERSION.form());
+            let read: Result<Subscribe<'_>, DecodeError> = decode(&mut r, VERSION);
+            let count = r.position();
+            let msg = match read {
+                Ok(it) => it,
+                Err(error) => return wrong(error),
+            };
+            (
+                count,
+                msg.request_id.0,
+                msg.track_namespace.clone(),
+                String::from(msg.track_name),
+                msg.filter,
+                msg.subscriber_priority,
+                msg.fill.is_some(),
+                !msg.forward,
+                msg.range_filters,
+            )
         };
-        self.is_theirs(msg.request_id.0)?;
-        let track = self.find(&msg.track_namespace, msg.track_name);
-        let (request, filter, priority) = (msg.request_id.0, msg.filter, msg.subscriber_priority);
-        let (has_fill, is_paused, has_ranges) = (msg.fill.is_some(), !msg.forward, msg.range_filters);
+        self.claim_peer(request, id)?;
+        let track = self.find(&track_namespace, track_name.as_str());
         let Some(track) = track else {
             self.refuse(id, moq_ietf::error::to_code(&Error::Stream(StreamError::NotFound), Asks::Subscribe));
             return Ok(Heard::Enough);
@@ -548,7 +595,7 @@ impl Session {
             Ok(it) => it,
             Err(error) => return wrong(error),
         };
-        self.is_theirs(msg.request_id.0)?;
+        self.claim_update(msg.request_id.0, id)?;
         let Some(stream) = self.streams.get_mut(id) else { return Ok(Heard::Enough) };
         stream.inbox.skip(start.saturating_add(count));
         let Role::Publication(it) = &mut stream.role else { return Ok(Heard::Enough) };
@@ -841,10 +888,19 @@ impl Session {
 
     /// Says what changed of one of our subscriptions, and ends it if it waited for long enough.
     fn work_subscription(&mut self, engine: &mut Engine, id: Id) {
-        let request = self.request;
+        let Some(it) = self.subscription(id) else { return };
+        if !it.needs_update() {
+            self.settle(engine, id);
+            return;
+        }
+        let Some(next) = self.requests.peek() else {
+            self.fail(SessionError::TooManyRequests);
+            return;
+        };
+        let request = moq_ietf::RequestId(next);
         let Some(it) = self.subscription(id) else { return };
         let is_told = it.tell(request);
-        if is_told && self.request.increment().is_none() {
+        if is_told && !self.requests.advance() {
             // It has used up its numbers.
             self.fail(SessionError::TooManyRequests);
         }

@@ -2,6 +2,7 @@
 //! something is wrong, and that says what.
 
 use crate::edge::{Endpoint, Event, Group, Limits, Reader, Start, Step, Stream, Track};
+use ietf_requests::Ids;
 use session_checks::pair::{End, Event as Happened, Pair, write};
 use session_checks::script::{self, Script, Talk, groups, limits};
 
@@ -19,6 +20,7 @@ impl End<()> for Endpoint {
             Event::Unsubscribed(it) => Happened::Unsubscribed(it),
             Event::Refused(it, code) => Happened::Refused(it, code),
             Event::Close(code) => Happened::Close(code),
+            Event::GoAway => Happened::Busy,
             Event::Busy => Happened::Busy,
             Event::Idle => Happened::Idle,
         }
@@ -168,4 +170,21 @@ pub fn peer_cases(bytes: &[u8]) -> u64 {
         Ok(hash) => hash.max(100),
         Err(why) => why,
     }
+}
+
+/// Exercises both request parities and the final ID in each bounded namespace.
+/// This is run by the interpreter and by the translated Rust cases.
+pub fn request_cases(bytes: &[u8]) -> u64 {
+    let is_client = bytes.len() % 2 == 0;
+    let mut ids = Ids::new(is_client);
+    let Some(first) = ids.peek() else { return 0 };
+    if !ids.owns(first) || !ids.advance() {
+        return 0;
+    }
+    let mut last = Ids::last(is_client);
+    let Some(final_id) = last.peek() else { return 0 };
+    if !last.owns(final_id) || !last.advance() || last.peek().is_some() || final_id >= (1 << 62) {
+        return 0;
+    }
+    100
 }

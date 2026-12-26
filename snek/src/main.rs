@@ -1603,7 +1603,7 @@ fn mir_of(repo: &Repo, manifest: &Manifest, name: &str) -> Result<Vec<u8>> {
     let folder = repo.root.join("rattle").join(manifest.folder(name)?);
     let bytes = Mirs::new(&cache()?, mir::Kind::Mir).read(mir::committed(&folder)?);
     bytes.with_context(|| {
-        format!("this host lacks the MIR of {name}, which `just fetch {name}` gets")
+        format!("this host lacks the MIR of {name}, which `snek fetch {name}` gets")
     })
 }
 

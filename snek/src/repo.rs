@@ -456,7 +456,7 @@ fn is_below(file: &str, folder: &str) -> bool {
 /// Whether this file of a crate is only of the package of Rust in the same folder, which Rattle sees nothing of. So neither a new
 /// version of that nor `snek rs materialize` makes the MIR stale.
 pub fn is_of_cargo(part: &str) -> bool {
-    part.ends_with(".rs") || ["Cargo.toml", "Cargo.lock"].contains(&part)
+    part.ends_with(".rs") || ["Cargo.toml", "Cargo.lock", "src/generated/snek.toml"].contains(&part)
 }
 
 /// What the manifests say that decides a program's MIR and answers, and nothing of the rest.

@@ -25,7 +25,10 @@ const ALL: Duration = Duration::from_secs(1200);
 fn more(target: Target) -> &'static [Part] {
     match target {
         _ if target.is_windows() => &[
-            ("ucrtbase.dll", &["exit", "fesetround", "puts"]),
+            (
+                "ucrtbase.dll",
+                &["exit", "fegetround", "fesetround", "puts"],
+            ),
             (
                 "kernel32.dll",
                 &[
@@ -42,6 +45,7 @@ fn more(target: Target) -> &'static [Part] {
             &[
                 "backtrace",
                 "exit",
+                "fegetround",
                 "fesetround",
                 "pthread_create",
                 "pthread_join",
@@ -50,7 +54,7 @@ fn more(target: Target) -> &'static [Part] {
             ],
         )],
         _ if target.is_android() => &[
-            ("libm.so", &["fesetround"]),
+            ("libm.so", &["fegetround", "fesetround"]),
             (
                 "libc.so",
                 &[
@@ -65,7 +69,7 @@ fn more(target: Target) -> &'static [Part] {
             ),
         ],
         _ => &[
-            ("libm.so.6", &["fesetround"]),
+            ("libm.so.6", &["fegetround", "fesetround"]),
             (
                 "libc.so.6",
                 &[

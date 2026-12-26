@@ -62,7 +62,7 @@ static bool is_same(double a, double b) { return a == b && __builtin_signbit(a) 
 
 // However this thread rounds.
 static bool rounds(int way) {
-  if (fesetround(way) != 0) return false;
+  if (fesetround(way) != 0 || fegetround() != way) return false;
   bool is_right = true;
   for (int it = 0; it < WHOLE; it++) {
     double f64 = whole[it][0];

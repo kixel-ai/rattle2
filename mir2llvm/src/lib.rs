@@ -12,7 +12,7 @@
 //! Each thread that calls in has to have the floating-point environment that C starts with: it rounds to the nearest, a half to even,
 //! and neither flushes a subnormal result to zero (FTZ) nor takes a subnormal operand as zero (DAZ). LLVM assumes that of all
 //! arithmetic, and Rattle proves its floats for it. Nothing here looks, so in another one a result may differ from the proven one.
-//! Only rounding to a whole number doesn't depend on it.
+//! Only rounding to a whole number, a half to even, never depends on how the thread rounds.
 //!
 //! Each of the other exports, which only tests use, takes and gives a number, a `bool` or a pointer by value, and any other type by
 //! the address of memory with the size and alignment that `rattle-ir` says. The address for the result comes first, and nothing else
@@ -54,7 +54,8 @@ pub use target::Target;
 /// with the compiler, so `clang` compiles it for each target.
 pub const RUNTIME: &str = include_str!("runtime.c");
 
-/// What LLVM calls for numbers of 128 bits, which a library has beside [`RUNTIME`] if it has such numbers.
+/// What LLVM calls for numbers of 128 bits, and for a half that goes to the even number where a processor has no instruction. A
+/// library has it beside [`RUNTIME`] if [`Module::needs_wide`].
 pub const WIDE: &str = include_str!("wide.c");
 
 /// What a shared library or a program for Windows has in place of Visual Studio's own library.

@@ -33,7 +33,7 @@ pub enum Type {
     Never,
     /// A `bool`, a `char` or an integer.
     Scalar(String),
-    /// It can't be a NaN.
+    /// It may be a NaN, such as one that C passes. Only a `strict` operator never gives one, which the proof shows.
     Float(Format),
     MaybeNan(Format),
     Reference {

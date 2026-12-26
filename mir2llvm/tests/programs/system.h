@@ -11,8 +11,11 @@ _Noreturn void exit(int code);
 
 // How this thread rounds. To the nearest is 0 on each system.
 int fesetround(int way);
+int fegetround(void);
 #ifdef _WIN32
 #define TOWARD_ZERO 0x300
+#elif defined(__ANDROID__) && defined(__aarch64__)
+#define TOWARD_ZERO 3
 #elifdef __aarch64__
 #define TOWARD_ZERO 0xc00000
 #else

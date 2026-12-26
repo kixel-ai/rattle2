@@ -17,7 +17,7 @@ pub unsafe fn rattle2_moq_auth_Fields_free(c_self: Option<rattle2_moq_auth_Field
 {
     let Some(c_self) = c_self else { return };
     let rattle2_moq_auth_Fields { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn rattle2_moq_auth_Fields_read(c_self: Option<&rattle2_moq_auth_Fields>, c_out: &mut Slot<Option<rattle2_moq_auth_Permissions>>, c_err: &mut Slot<Option<rattle2_moq_auth_Refused>>, c_status: Option<&mut i32>) -> bool

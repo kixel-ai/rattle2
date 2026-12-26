@@ -4,7 +4,7 @@
 
 Eliminate the monolithic root [`justfile`](/justfile) merge-conflict hotspot (46 merge conflicts in the last 100 PRs) by splitting recipes into domain files under `just/*.just` via `just`'s `import` (preserving every existing top-level `just <recipe>` command), and close the missing local inner-loop fast paths (`just tv`, `just test-fast`, `just js-test`, `just wasmgc-test`, `just clippy`, `just emit`, `just fmt-check`, `just check-changed`, `just prove-changed`, plus crate/language selectors in `snek-ffi` and `ffi` test scripts) so localized edits never force full-repo verification during development.
 
-Non-goals: changing `just ci`'s default full gate sweep (`quest test --tier gate --all`), relaxing any gate check matrix, or duplicating `[tests.emit]`/`[tests.format]` gate changes owned by [`cargo-lock-convoy-and-setup`](/quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md).
+Non-goals: changing `just ci`'s default full gate sweep (`quest test --tier gate --all`), relaxing any gate check matrix, or duplicating `[tests.emit]`/`[tests.format]` gate changes.
 
 ## Plan
 
@@ -41,8 +41,3 @@ Implementation:
   - Run `just --list` and diff against pre-split recipe names to confirm zero missing or renamed recipes.
   - Exercise at least one scoped fast-path call per added recipe (`just tv rattle/varint`, `just test-fast varint`, `just clippy rattle-ir`, `just snek-ffi-c boundary`, `just snek-ffi-libraries sessions`, `just ffi-test python`, `just js-test varint`, `just wasmgc-test varint`).
   - Run `just ci` (including `shellcheck` in `[tests.lint]` and `treefmt` in `[tests.format]`).
-
-## Related
-
-- [Break Cargo and snek-ffi lock convoys with prebuilt snek setup and per-task target dirs](/quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md) - complementary CI-level `emit`/`format` speedups
-- [Speed up mir2js and mir2wasmgc test harnesses and fix Chromium timeout](/quest/m9/ci-speedup/mir2js-and-wasmgc-harness.md) - complementary full-matrix JS/WasmGC harness parallelism

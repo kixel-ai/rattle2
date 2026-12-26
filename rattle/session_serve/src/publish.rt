@@ -388,9 +388,14 @@ impl Publication {
             if !self.answers.start(span.id, start, largest(engine, self.track), VERSION) {
                 return Err(StreamError::Internal);
             }
+            // Where it asks for keys in the time of a group that ended, it starts behind them, and has to hear of them too.
+            let low = match span.start() {
+                From::Group(from) if from < span.end() && engine.span_over(self.track, from).is_some() => Some(from),
+                _ => start,
+            };
             if let Some(span) = self.ranges.get_mut(at) {
                 if !span.is_answered() {
-                    span.answer(start);
+                    span.answer(low);
                 }
             }
             if !self.opened.is_empty() {
@@ -401,8 +406,8 @@ impl Publication {
                 // Whoever joins at the live edge may want to start with a new group.
                 self.want(next);
             }
-            if let Some(start) = start {
-                self.holes = hull(self.holes, start, span.end().saturating_sub(1));
+            if let Some(low) = low {
+                self.holes = hull(self.holes, low, span.end().saturating_sub(1));
             }
         }
         Ok(true)

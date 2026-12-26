@@ -3,7 +3,7 @@ from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
 pub from Rattle.core.specs.Threads.Algebra.Halves use count
 from Rattle.core.specs.Threads.Algebra.Parts use Owned
 from Rattle.ffi_runtime.specs.Gate use
-    Event, Phase, Refusal, State, alone, bit, encode, fills, holds, is_borrowed, is_exclusive, is_loan, is_moved, is_outlived, leaves, lent, limit, moved, refuses, releases, renews, replay, returns, shares, taken, takes
+    Event, Phase, Refusal, State, alone, bit, encode, fills, holds, is_borrowed, is_exclusive, is_loan, is_moved, is_outlived, is_used, leaves, lent, limit, moved, refuses, releases, renews, replay, returns, shares, taken, takes
 from Rattle.ffi_runtime.specs.Life use Life, Piece
 from Rattle.ffi_runtime.specs.Owners use IsNobody, name_of
 from Rattle.ffi_runtime.types use
@@ -222,6 +222,12 @@ Lends rest turn fresh uses =
 abbrev pub names_in : Option Gate → Names
 names_in none = record { log = 0; life = 0; turn = 0; link = 0; block = 0 }
 names_in (some gate) = names gate
+
+-- What is under the lock is there, and a handle is parked only while a use goes on. So none is left behind.
+abbrev pub IsLocked : {Parked : Type 0} → Option Gate → Option (Option Parked) → Type 0
+IsLocked (some _) (some none) = Unit {0}
+IsLocked (some gate) (some (some _)) = is_used (now gate).phase ≡ true
+IsLocked _ _ = ⊥
 
 -- At some time while the call ran, this happened to the node, after all that had by then. What its caller had seen is part of that.
 abbrev pub Happened : Names → (since : Log) → Event → Log → Type 0

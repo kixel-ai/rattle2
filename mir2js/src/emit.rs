@@ -11,15 +11,15 @@ use crate::form::{Form, Forms, Leaf, Part, Unit};
 use crate::lines::Lines;
 use crate::ops::{self, Literal};
 use rattle_ir::layout::{Layout, Width};
-use rattle_ir::mono::{
+use rattle_ir::syntax::{Callee, Constant, Format, Int, Projection, Statement};
+use rattle_ir::types::{Environment, Id, Result, Type};
+use rattle_lower::mono::{
     CallTarget, ConstantTarget, FuncKind, HeapOp, LoweredUnit, MonoFunc, MonoFuncId, MonoSignature,
     RuntimeHook, Scope, StaticId, TypeTable,
 };
-use rattle_ir::syntax::{Callee, Constant, Format, Int, Projection, Statement};
-use rattle_ir::typed::facts::{Facts, Sum};
-use rattle_ir::typed::flow::{self, Flow};
-use rattle_ir::typed::vars::{Target, Var, Vars};
-use rattle_ir::types::{Environment, Id, Result, Type};
+use rattle_typed::facts::{Facts, Sum};
+use rattle_typed::flow::{self, Flow};
+use rattle_typed::vars::{Target, Var, Vars};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt::Write;
 use std::rc::Rc;
@@ -723,7 +723,7 @@ impl<'t> Emitter<'t> {
             [one] => one.clone(),
             all => format!("[{}]", all.join(", ")),
         };
-        if lines.contains(rattle_ir::typed::facts::ADDRESS) {
+        if lines.contains(rattle_typed::facts::ADDRESS) {
             return Err("no translation for an address as a number".into());
         }
         written.push(Written {

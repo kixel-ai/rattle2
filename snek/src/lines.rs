@@ -9,8 +9,8 @@ use crate::repo::{self, Repo};
 use crate::report::Outcome;
 use crate::{Answers, Host, kept};
 use anyhow::{Context, Result, anyhow, ensure};
-use rattle_ir::lines::{LINES, Lines};
 use rattle_ir::{marks, pkg};
+use rattle_lower::lines::{LINES, Lines};
 use snek::Digest;
 use snek::manifest::name_of;
 use snek::plan::{Kind, Mode, Plan};
@@ -25,7 +25,7 @@ pub fn path(repo: &Repo, folder: &str) -> PathBuf {
 
 /// The hash that Git has of them.
 pub fn committed(repo: &Repo, folder: &str) -> Result<Digest> {
-    let hash = rattle_ir::lines::committed(&repo.root.join("rattle").join(folder));
+    let hash = rattle_lower::lines::committed(&repo.root.join("rattle").join(folder));
     Ok(hash.map_err(|it| anyhow!(it))?.parse()?)
 }
 
@@ -70,7 +70,7 @@ pub fn keep(host: &Host, folder: &str, answers: Answers, outcome: &mut Outcome) 
 fn found(host: &Host, folder: &str) -> Result<String> {
     let digest = host.lines.add(of(host, folder)?.text().as_bytes())?;
     let place = host.repo.root.join("rattle").join(folder);
-    rattle_ir::lines::hash_file(&place, &digest.to_string()).map_err(|it| anyhow!(it))
+    rattle_lower::lines::hash_file(&place, &digest.to_string()).map_err(|it| anyhow!(it))
 }
 
 /// Compiles the program with marks, and says where each statement of its proven MIR is written.

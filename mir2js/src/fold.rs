@@ -1,6 +1,6 @@
-//! Writes functions that do the same only once, as [`rattle_ir::typed::fold`] finds them.
+//! Writes functions that do the same only once, as [`rattle_typed::fold`] finds them.
 
-use rattle_ir::typed::fold as same;
+use rattle_typed::fold as same;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::ops::Range;

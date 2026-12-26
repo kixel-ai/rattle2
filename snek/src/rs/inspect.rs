@@ -10,7 +10,7 @@ use crate::upstream;
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use mir2rs::Map;
-use rattle_ir::lines::{self, Lines as Written};
+use rattle_lower::lines::{self, Lines as Written};
 use snek::bench::paired;
 use std::collections::BTreeMap;
 use std::fs;

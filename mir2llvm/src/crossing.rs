@@ -9,12 +9,12 @@ use crate::emit::Emitter;
 use crate::entering::{aborts_if, clears_none, is_borrow_missing, is_missing};
 use crate::form::{Form, Valid};
 use crate::value::{self, at};
-use rattle_ir::binding::{CALLED, numbers};
-use rattle_ir::export::Exposure;
 use rattle_ir::interface::{self, Access, MUT_SLICE, SLICE, Shape, Signature};
 use rattle_ir::layout::Layout;
-use rattle_ir::mono::MonoSignature;
 use rattle_ir::types::{Id, Result, Type};
+use rattle_lower::binding::{CALLED, numbers};
+use rattle_lower::export::Exposure;
+use rattle_lower::mono::MonoSignature;
 
 /// A parameter on its way to or from C.
 struct Crossing {
@@ -795,7 +795,7 @@ impl<'t> Emitter<'t> {
         let signature = self.signature(&parameters, result)?;
         let name = self.function(id);
         let form = self.form(result)?;
-        let mut code = Code::new(self.options);
+        let mut code = self.code(symbol, symbol, None);
         let (mut own, mut arguments) = (Vec::new(), Vec::new());
         let returned = match &boundary.convention.result {
             Way::Address(attributes) => {
@@ -834,14 +834,14 @@ impl<'t> Emitter<'t> {
                 if it.slice.is_some() {
                     taken.extend(registers);
                 } else if it.lent == Some(Lent::Pointer) {
-                    let room = code.value(format_args!("alloca ptr, align 8"));
+                    let room = code.alloca("ptr", 8);
                     code.line(format_args!(
                         "store ptr {}, ptr {room}, align 8",
                         registers[0]
                     ));
                     arguments.push(format!("ptr {room}"));
                 } else if it.lent == Some(Lent::Maybe) {
-                    let room = code.value(format_args!("alloca ptr, align 8"));
+                    let room = code.alloca("ptr", 8);
                     let own = &registers[0];
                     code.line(format_args!("store ptr {own}, ptr {room}, align 8"));
                     let is_none = code.value(format_args!("icmp eq ptr {own}, null"));
@@ -923,13 +923,12 @@ impl<'t> Emitter<'t> {
                 value::returns(&mut code, &typed);
             }
         }
-        let text = format!(
-            "\n; {path}\ndefine {} @{symbol}({}) #0 {{\nentry:\n{}}}\n",
+        let head = format!(
+            "\n; {path}\ndefine {} @{symbol}({}) #0",
             result_text(way),
-            own.join(", "),
-            code.text
+            own.join(", ")
         );
-        Ok(self.defined(None, symbol, symbol, text))
+        Ok(self.defined(&head, code))
     }
 
     // ---- We call C
@@ -937,11 +936,12 @@ impl<'t> Emitter<'t> {
     /// The body of a function that a crate only declares: it calls C's, in the place of the program's model.
     pub fn import_text(
         &mut self,
+        mut code: Code<'t>,
         path: &str,
         symbol: &str,
         parameters: &[Id],
         result: Id,
-    ) -> Result<String> {
+    ) -> Result<Code<'t>> {
         let source = self.unit.exports.import(path);
         let source = source.ok_or("its interface lacks it")?;
         // C's function is one of its arguments, and doesn't get itself.
@@ -966,7 +966,6 @@ impl<'t> Emitter<'t> {
         }
         let signature = self.signature(parameters, result)?;
         let form = self.form(result)?;
-        let mut code = Code::new(self.options);
         let (mut declared, mut given) = (Vec::new(), Vec::new());
         let returned = match (&boundary.convention.result, signature.is_result_in_memory) {
             (_, true) => "%a0".to_string(),
@@ -1054,7 +1053,7 @@ impl<'t> Emitter<'t> {
                 declared.join(", ")
             ));
         }
-        Ok(code.text)
+        Ok(code)
     }
 
     fn check_written(&mut self, code: &mut Code, written: Vec<(Id, String)>) -> Result<()> {
@@ -1214,11 +1213,8 @@ fn end(parts: &[Part]) -> u64 {
 
 /// New memory for a value, with at least this size and alignment.
 fn room(code: &mut Code, layout: &Layout, bytes: u64, align: u64) -> String {
-    code.value(format_args!(
-        "alloca [{} x i8], align {}",
-        layout.size.max(bytes),
-        layout.align.max(align)
-    ))
+    let size = layout.size.max(bytes);
+    code.alloca(&format!("[{size} x i8]"), layout.align.max(align))
 }
 
 /// Where a value is that ours has in these registers, or at the address in the only one.

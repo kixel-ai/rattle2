@@ -4,6 +4,7 @@ use rattle_ir::interface::Interface;
 use rattle_ir::syntax::Program;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
+use std::path::Path;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -55,6 +56,29 @@ pub fn numbers(text: &str) -> Result<(u32, u64)> {
             "`{text}` is no array of numbers, such as `[u64; 2]`"
         )),
     }
+}
+
+/// Compares the axioms file in this folder with the contracts of the MIR. A crate that calls nothing in C has no such file.
+pub fn check_axioms(folder: &Path, binding: &Binding, interface: &Interface) -> Result<()> {
+    let path = folder.join(AXIOMS);
+    let is_there = path.exists();
+    if binding.imports.is_empty() {
+        return match is_there {
+            true => Err(format!(
+                "{} is of no use, as nothing is called in C",
+                path.display()
+            )),
+            false => Ok(()),
+        };
+    }
+    let committed = if is_there {
+        rattle_ir::proof::read(&path)?
+    } else {
+        String::new()
+    };
+    binding
+        .check_axioms(interface, &committed)
+        .map_err(|it| format!("{}: {it}", path.display()))
 }
 
 impl Binding {

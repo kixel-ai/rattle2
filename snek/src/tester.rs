@@ -20,7 +20,7 @@ use passes::Passes;
 use process::{Environment, Processes, inherited};
 use scratch::Scratch;
 use snek::Digest;
-use snek::testing::targets::{Host, INTERPRETER, TOOLS, Target, Tool, choose, named};
+use snek::testing::targets::{Host, INTERPRETER, Target, Tool, choose, named};
 use snek::testing::workspace::TRANSLATOR;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
@@ -139,7 +139,7 @@ fn packages(checkout: &Checkout, words: &[String]) -> Result<BTreeSet<String>> {
             })?
         };
         ensure!(
-            name == TRANSLATOR || !TOOLS.contains(&name),
+            name == TRANSLATOR || !checkout.workspace.is_tool(name),
             "`{name}` has no test that a target is about; run `cargo test -p {name}`"
         );
         ensure!(
@@ -179,8 +179,37 @@ fn parts(
     packages: &BTreeSet<String>,
 ) -> Result<BTreeSet<Part>> {
     let is_chosen = |it: &str| packages.is_empty() || packages.contains(it);
-    let crates = target.crates(&checkout.manifest, &checkout.workspace.members())?;
-    let only_built = target.only_built(&crates)?;
+    let members = checkout.workspace.members();
+    let tools: BTreeSet<_> = members
+        .iter()
+        .filter(|it| checkout.workspace.is_tool(it))
+        .cloned()
+        .collect();
+    let without: BTreeSet<_> = members
+        .iter()
+        .filter(|it| {
+            let selected = checkout.workspace.metadata_targets(it);
+            !selected.is_empty() && !selected.iter().any(|name| name == target.name)
+        })
+        .cloned()
+        .collect();
+    let crates = target.crates_with_tools(&checkout.manifest, &members, &tools, &without)?;
+    let run: BTreeSet<_> = matches!(target.name, "wasm32" | "armv7")
+        .then(|| {
+            members
+                .iter()
+                .filter(|it| {
+                    checkout
+                        .workspace
+                        .folder(it)
+                        .ok()
+                        .is_some_and(|folder| checkout.manifest.test_32bit(folder))
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    let only_built = target.only_built(&crates, &run)?;
     let mut parts: BTreeSet<_> = crates
         .into_iter()
         .filter(|it| is_chosen(it))

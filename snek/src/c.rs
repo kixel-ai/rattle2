@@ -6,6 +6,7 @@ use clap::Args;
 use mir2llvm::library::{self, Library};
 use mir2llvm::{Binding, Facts, Options, Target};
 use rattle_ir::interface::Interface;
+use rattle_lower::binding;
 use snek::manifest::{C, Manifest};
 use std::collections::BTreeSet;
 use std::fs;
@@ -185,5 +186,5 @@ fn binding(c: &C) -> Binding {
 
 /// Compares what a new proof takes as given of C, which this interface has, with the file in the crate's folder.
 pub fn check(folder: &Path, c: &C, interface: &Interface) -> Result<()> {
-    library::check_axioms(folder, &binding(c), interface).map_err(|it| anyhow!(it))
+    binding::check_axioms(folder, &binding(c), interface).map_err(|it| anyhow!(it))
 }

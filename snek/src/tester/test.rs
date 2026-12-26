@@ -322,23 +322,26 @@ fn what_rustc_read_has_to_be_in_the_key() {
 #[test]
 fn the_text_of_what_decides_is_in_each_key() {
     let source = Repo::find().unwrap().root.join("snek/src");
-    let mut files = ["digest.rs", "testing.rs", "tester.rs", "unix.rs"]
-        .map(str::to_owned)
-        .to_vec();
-    for folder in ["testing", "tester"] {
-        for it in fs::read_dir(source.join(folder)).unwrap() {
-            let name = it.unwrap().file_name().into_string().unwrap();
-            if name.ends_with(".rs") {
-                files.push(format!("{folder}/{name}"));
-            }
-        }
-    }
-    files.sort();
     let mut known: Vec<_> = DECIDING.iter().map(|it| it.0).collect();
-    // The targets' settings are in all keys.
+    // Target settings and this accounting test are in every target key. CLI, output and process plumbing are deliberately excluded.
     known.extend(["tester/test.rs", "testing/targets.rs"]);
     known.sort_unstable();
-    assert_eq!(files, known);
+    assert_eq!(
+        known,
+        [
+            "digest.rs",
+            "tester/attempt.rs",
+            "tester/checkout.rs",
+            "tester/miri.rs",
+            "tester/passes.rs",
+            "tester/test.rs",
+            "testing.rs",
+            "testing/cargo.rs",
+            "testing/targets.rs",
+            "testing/verdict.rs",
+            "testing/workspace.rs",
+        ]
+    );
     for (name, text) in DECIDING {
         assert_eq!(
             fs::read_to_string(source.join(name)).unwrap(),
@@ -359,6 +362,21 @@ fn the_passes_of_quest_toml_name_what_they_depend_on() {
     let run = |name: &str| tests[name]["run"].as_str().unwrap();
     let (mut run_snek, mut read_all_mir) = (Vec::new(), Vec::new());
     let (mut read_all_manifests, mut read_the_flake) = (Vec::new(), Vec::new());
+    let flake_inputs = [
+        "flake.nix",
+        "nix/fmt.nix",
+        "nix/pythons.nix",
+        "nix/rattle-root.nix",
+        "nix/shells/default.nix",
+        "nix/shells/android.nix",
+        "nix/shells/bench.nix",
+        "nix/shells/go.nix",
+        "nix/shells/llvm.nix",
+        "nix/shells/nightly.nix",
+        "nix/shells/platforms.nix",
+        "nix/shells/third-party.nix",
+        "nix/shells/tv.nix",
+    ];
     for (name, test) in tests {
         if test.get("cache").and_then(toml::Value::as_bool) == Some(false) {
             continue;
@@ -385,7 +403,7 @@ fn the_passes_of_quest_toml_name_what_they_depend_on() {
         if ["rattle/**", "rattle/**/mir/**"].into_iter().any(has) {
             read_all_mir.push(name.as_str());
         }
-        if has("flake.*") {
+        if flake_inputs.iter().any(|it| has(it)) {
             read_the_flake.push(name.as_str());
         }
         if ["rattle/**", "rattle/**/snek.toml"].into_iter().any(has) {

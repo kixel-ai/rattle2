@@ -1,4 +1,5 @@
 deps = ["kio", "rand_pcg"]
+test-32bit = true
 
 # What it is a port of.
 [oracle.files."moq.kongest"]

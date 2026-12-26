@@ -60,7 +60,7 @@ if [ "$package" = rattle-root ]; then
 	root=$("$repo/rattle/snek.sh" toolchain --root)
 else
 	# Nix takes a while to say where the root is, and says the same for the same flake on the same kind of host.
-	flake=$({ uname -m && sha256sum <"$repo/flake.nix" && sha256sum <"$repo/flake.lock"; } | sha256sum)
+	flake=$({ uname -m && sha256sum <"$repo/nix/rattle-root.nix" && sha256sum <"$repo/flake.lock"; } | sha256sum)
 	# Nix remembers this path as what keeps the root from its garbage collection, so no other link may lead to it.
 	link=$(realpath "$roots")/$package-${flake%% *}
 	if [ ! -e "$link" ]; then

@@ -3,6 +3,7 @@ program-deps = ["record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
+test-32bit = true
 # What safe Rust can call.
 exports = [
   "slab::cache::impl-Cache::advance",

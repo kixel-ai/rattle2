@@ -186,6 +186,9 @@ pub struct Entry {
     /// that those use.
     #[serde(default)]
     pub deps: Vec<String>,
+    /// Whether its hand-written/generated tests also run on 32-bit targets.
+    #[serde(default, rename = "test-32bit")]
+    pub test_32bit: bool,
     /// Crates used only when this crate is the root program. They are not part of its library.
     #[serde(default, rename = "program-deps")]
     pub program_deps: Vec<String>,
@@ -281,6 +284,9 @@ pub struct Rs {
     pub avx2: bool,
     /// Where it is tested, if not in the places that the root's file has.
     pub targets: Option<Vec<Runner>>,
+    /// Whether this crate's tests also run on 32-bit targets.
+    #[serde(default)]
+    pub test_32bit: bool,
     /// The packages by hand around it, and where each is tested.
     #[serde(default)]
     pub wrappers: BTreeMap<String, Vec<Runner>>,
@@ -1065,6 +1071,13 @@ impl Manifest {
     /// The Rust that is made of this folder's crate, if any is.
     pub fn rs(&self, folder: &str) -> Option<&Rs> {
         self.crates.get(folder)?.rs.as_ref()
+    }
+
+    /// Whether this crate's tests run on 32-bit targets.
+    pub fn test_32bit(&self, folder: &str) -> bool {
+        self.crates.get(folder).is_some_and(|entry| {
+            entry.test_32bit || entry.rs.as_ref().is_some_and(|rs| rs.test_32bit)
+        })
     }
 
     /// The library that C calls of this folder's crate, if there is one.

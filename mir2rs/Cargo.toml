@@ -19,3 +19,15 @@ tempfile = { workspace = true }
 
 [lints]
 workspace = true
+[package.metadata.snek]
+role = "tool"
+inputs = [
+  "rattle/boundary/mir/rpkg.sha256",
+  "rattle/boundary/snek.toml",
+  "rattle/loudness/mir/rpkg.sha256",
+  "rattle/loudness/snek.toml",
+  "rattle/rbsp/mir/rpkg.sha256",
+  "rattle/rbsp/snek.toml",
+  "rattle/slab/mir/rpkg.sha256",
+  "rattle/slab/snek.toml",
+]

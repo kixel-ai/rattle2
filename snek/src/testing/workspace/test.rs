@@ -7,8 +7,8 @@ const METADATA: &str = r#"{
   "workspace_root": "/w", "workspace_members": ["app#1", "low#1", "mir2rs#1", "record#1"],
   "packages": [
     {"id": "app#1", "name": "app", "version": "0.0.0", "manifest_path": "/w/app/Cargo.toml"},
-    {"id": "low#1", "name": "low", "version": "0.0.0", "manifest_path": "/w/generated/low/Cargo.toml"},
-    {"id": "mir2rs#1", "name": "mir2rs", "version": "0.0.0", "manifest_path": "/w/mir2rs/Cargo.toml"},
+    {"id": "low#1", "name": "low", "version": "0.0.0", "manifest_path": "/w/generated/low/Cargo.toml", "metadata": {"snek": {"inputs": ["generated/sorted.rs"]}}},
+    {"id": "mir2rs#1", "name": "mir2rs", "version": "0.0.0", "manifest_path": "/w/mir2rs/Cargo.toml", "metadata": {"snek": {"inputs": ["rattle/boundary/mir/rpkg.sha256", "rattle/boundary/snek.toml", "rattle/loudness/mir/rpkg.sha256", "rattle/loudness/snek.toml", "rattle/rbsp/mir/rpkg.sha256", "rattle/rbsp/snek.toml", "rattle/slab/mir/rpkg.sha256", "rattle/slab/snek.toml"]}}},
     {"id": "record#1", "name": "record", "version": "0.0.0", "manifest_path": "/w/record/Cargo.toml"},
     {"id": "low#9", "name": "low", "version": "9.0.0", "manifest_path": "/home/low/Cargo.toml"},
     {"id": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0", "name": "serde", "version": "1.0.0", "manifest_path": "/home/serde/Cargo.toml"},
@@ -151,6 +151,7 @@ fn a_key_has_each_file_that_a_test_reads() {
         "app/Cargo.toml",
         "app/src/lib.rs",
         "app/tests/app.rs",
+        "generated/sorted.rs",
         "rattle/record/src/calls.rt",
         "record/src/lib.rs",
     ]));

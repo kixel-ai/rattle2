@@ -13,6 +13,7 @@ deps = [
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
+test-32bit = true
 # What safe Rust can call.
 exports = [
   "moq_mux_fmp4::cases::write",

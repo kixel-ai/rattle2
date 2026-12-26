@@ -26,3 +26,6 @@ record = { workspace = true }
 
 [lints]
 workspace = true
+
+[package.metadata.snek]
+inputs = ["generated/kuic_tls.rs"]

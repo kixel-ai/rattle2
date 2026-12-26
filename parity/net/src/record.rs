@@ -191,3 +191,40 @@ pub fn print_model() {
         );
     }
 }
+
+/// The same selectors as the interpreter, with moq-net's full answers and
+/// its rules for fields an endpoint drops when it writes a message back.
+pub fn web() {
+    for line in include_str!("../../../rattle/moq_wire/mir/cases.txt").lines() {
+        let mut parts = line.split(' ');
+        let target = match parts.next().unwrap() {
+            "lite_cases" => "lite",
+            "ietf_cases" => "ietf",
+            "announces_cases" => "announce",
+            _ => continue,
+        };
+        let data = unhex(parts.next().unwrap());
+        let hash = parts.next().unwrap();
+        if target == "announce" {
+            let (&version, bytes) = data.split_first().unwrap();
+            if version == 7 {
+                let events = announces(bytes, true);
+                assert_eq!(mix(1, &events).to_string(), hash);
+                println!(
+                    "{}",
+                    serde_json::json!([target, hex(&events), moq_net::fuzz::record(target, bytes)])
+                );
+            }
+        } else if let [version, kind, ..] = &data[..] {
+            assert_eq!(answer(target, &data).to_string(), hash);
+            println!(
+                "{}",
+                serde_json::json!([
+                    target,
+                    [version, kind],
+                    moq_net::fuzz::record(target, &data)
+                ])
+            );
+        }
+    }
+}

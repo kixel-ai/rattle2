@@ -45,7 +45,6 @@ Non-goals: redesigning `RegionPool` or zero-copy diagnostics (owned by [`wasmgc-
 
 ## Related
 
-- [Wrap and verify MoQ's proven cores for the web](/quest/m14/web-cores.md) - exercises `mir2wasmgc` and `web.mjs` on MoQ cores
 - [Add zero-copy diagnostics and WebCodecs RegionPool to mir2wasmgc](/quest/m14/wasmgc-zero-copy-diagnostics.md) - extends `web.mjs` `Region` APIs on top of corrected stride/alignment checks
 
 ## Hosts

@@ -39,7 +39,6 @@ Proven vs tested: Rattle proves 64-bit MIR; `.d.ts` and dispatch-table generatio
 
 - [Migrate mir2rs onto rattle-ir's LoweredUnit and sever snek-ffi's mir2rs dependency](/quest/m13/mir2rs-on-rattle-ir.md) - complementary backend decoupling
 - [Node and React Native by snek ffi](/quest/m13/ffi-node-and-react-native.md) - co-consumer of `snek-ts`
-- [Wrap and verify MoQ's proven cores for the web](/quest/m14/web-cores.md) - consumer of `mir2wasmgc` TypeScript output
 
 ## Hosts
 

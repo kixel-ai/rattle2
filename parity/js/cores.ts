@@ -1,3 +1,4 @@
+import { scripts, run, undrained } from "./track-scripts.ts";
 import { Reader, Writer } from "../../.tmp/auth/moq/js/net/src/stream.ts";
 import { Version } from "../../.tmp/auth/moq/js/net/src/lite/version.ts";
 import { Datagram } from "../../.tmp/auth/moq/js/net/src/lite/datagram.ts";
@@ -122,7 +123,8 @@ export function checksForWeb(api, web, measure) {
 				}
 			}
 			return `wire ${reads} reads (${accepted} accepted, ${wider} wide), ${writes} writes (${skipped} wide excluded), ` +
-				await qmux(api, folder, host, measure) + ", " + await traces(api, folder, host);
+				await qmux(api, folder, host, measure) + ", " + await traces(api, folder, host, measure) + ", " + await applications(api, folder, host) +
+				", no caller-facing moq/js operation for slab; moq_json and moq_msf use application fixtures";
 		},
 	};
 }
@@ -132,11 +134,46 @@ function withoutKind({ kind, ...body }, expected) {
 	return body;
 }
 
+// Five seeded late scripts also disagree on group delivery, end-of-track or
+// write success. Pin the exact edits in trace words at the first six bytes of
+// each seed, so another difference even in the same script fails the check.
+const lateEdits: Record<string, [number, string, string][]> = {
+	"2366688134f8": [[102, "", "1,2,2,3"], [150, "", "3,2"]],
+	"9964b9294df7": [[148, "6,0", "7,0"]],
+	"a549a9f09e34": [[156, "22,1", "22,0"]],
+	"55192be28c07": [[36, "", "2,0"], [74, "", "2,14"], [78, "", "2,0"], [156, "22,1", "22,0"], [166, "22,1", "22,0"], [170, "2,1,2,2", ""], [178, "2,1,2,2", ""]],
+	"a6884227c527": [[118, "22,1", "22,0"], [148, "2,1", ""]],
+};
+
+function knownLate(hex, ours, theirs) {
+	const edits = lateEdits[hex.slice(0, 12)];
+	if (!edits) return false;
+	const expected = [...ours];
+	for (const [at, before, after] of edits.toReversed()) {
+		const count = before ? before.split(",").length : 0;
+		const removed = expected.splice(at, count, ...(after ? after.split(",").map(BigInt) : []));
+		if (String(removed) !== before) return false;
+	}
+	return String(expected) === String(theirs);
+}
+
 // Each trace holds the replies and state written by the script as it runs.
 // Comparing every byte checks intermediate states even when the end agrees.
-async function traces(api, folder, host) {
+async function traces(api, folder, host, measure) {
 	const lines = (await host.text(folder + "/traces.txt")).trimEnd().split("\n");
 	const seen = new Set();
+	const paired = { asked: [], datagram: [], late: [] };
+	let drained = 0, different = 0;
+	function wasm({ name, bytes }) {
+		const trace = api.moq_track[name + "_trace"](api.copy(bytes));
+		const out = Uint8Array.from(api.copyOut(trace));
+		api.end();
+		const view = new DataView(out.buffer);
+		// The final datagram byte count belongs to the Rust cache only.
+		const count = out.length / 8 - (name === "datagram" ? 2 : 0);
+		return Array.from({ length: count }, (_, i) => view.getBigUint64(i * 8, true));
+	}
+	const js = ({ name, bytes }) => run(scripts[name], bytes);
 	let total = 0;
 	for (const line of lines) {
 		const [core, name, hex, expected] = line.split(" ");
@@ -149,12 +186,48 @@ async function traces(api, folder, host) {
 		const at = bytes.findIndex((v, i) => v !== want[i]);
 		if (at !== -1 || bytes.length !== want.length)
 			throw new Error(name + " " + hex + " differs at trace byte " + (at === -1 ? bytes.length : at));
+		if (Object.hasOwn(paired, name)) {
+			// js/net receives all groups from a session. The script selects that mode with bit 5.
+			const input = { name, bytes: bytesOf(name === "late" ? hex.padEnd(12, "0") : hex) };
+			if (name === "late") input.bytes[5] |= 32;
+			const a = wasm(input), b = await js(input);
+			if (String(a) === String(b)) paired[name].push(input);
+			else if (name === "late" && String(undrained(a)) === String(undrained(b))) drained++;
+			else if (name === "late" && knownLate(hex, a, b)) different++;
+			else throw new Error(name + " " + hex + " " + String(a).slice(0, 260) + " vs " + String(b).slice(0, 260));
+		}
 		seen.add(name);
 		total += bytes.length;
 		host.goes();
 	}
 	if (seen.size !== 13 || !total) throw new Error("missing trace families");
-	return lines.length + " scripts, " + total + " trace bytes";
+	for (const [name, inputs] of Object.entries(paired)) measure("track_" + name, inputs, wasm, js);
+	return lines.length + " scripts, " + total + " trace bytes, JS track " +
+		Object.entries(paired).map(([name, inputs]) => inputs.length + " " + name).join(", ") + ", " + drained + " dropped-group differences, " + different + " other late differences";
+}
+
+/** Replay the application fixtures for JSON and MSF in each engine. */
+async function applications(api, folder, host) {
+	const cases = [
+		["moq_json", ["frames_cases", "window_cases"], "json-cases.txt"],
+		["moq_msf", ["inits_cases", "tracks_cases", "values_cases"], "msf-cases.txt"],
+	] as const;
+	let total = 0;
+	for (const [crate, names, file] of cases) {
+		const allowed = new Set(names);
+		const seen = new Set<string>();
+		for (const line of (await host.text(folder + "/" + file)).trimEnd().split("\n")) {
+			const [name, hex, answer] = line.split(" ");
+			if (!allowed.has(name) || !hex || !answer) throw new Error(`${crate} malformed case ${line}`);
+			const got = api[crate][name](api.copy(bytesOf(hex)));
+			api.end();
+			if (got !== BigInt(answer)) throw new Error(`${crate} ${name} ${hex}: ${got} != ${answer}`);
+			seen.add(name);
+			total++;
+		}
+		if (seen.size !== names.length) throw new Error(`${crate} missing application case family`);
+	}
+	return `${total} JSON/MSF application cases`;
 }
 
 async function qmux(api, folder, host, measure) {
@@ -162,6 +235,9 @@ async function qmux(api, folder, host, measure) {
 	const values = [];
 	for (const line of (await host.text(folder + "/qmux.txt")).trimEnd().split("\n")) {
 		const {call, args} = JSON.parse(line);
+		if (call === "VarInt::from_u32") {
+			if (own.get(own.from_u32(args[0])) !== VarInt.from(args[0]).value) throw new Error(line);
+		}
 		if (call === "VarInt::new" || call === "VarInt::from_u32") values.push(BigInt(args[0]));
 	}
 	if (!values.length) throw new Error("no recorded QMux integers");

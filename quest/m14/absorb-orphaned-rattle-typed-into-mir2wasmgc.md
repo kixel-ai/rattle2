@@ -38,7 +38,6 @@ Proven vs tested: Rattle proves 64-bit MIR; `mir2wasmgc` and its absorbed analys
 ## Related
 
 - [Retire mir2wasmgc pure-WasmGC mode and collapse 4-mode test matrix](/quest/m14/retire-wasmgc-pure-mode.md) - complementary dead-code removal in `mir2wasmgc`
-- [Wrap and verify MoQ's proven cores for the web](/quest/m14/web-cores.md) - primary consumer of `mir2wasmgc`
 
 ## Hosts
 

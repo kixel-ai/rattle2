@@ -4,7 +4,7 @@
 
 Fix [`mir2wasmgc/src/describe.rs`](/mir2wasmgc/src/describe.rs) (lines 94–106 and 393–403), [`mir2wasmgc/src/typescript.rs`](/mir2wasmgc/src/typescript.rs) (line 25), [`mir2wasmgc/web.mjs`](/mir2wasmgc/web.mjs) (lines 10, 98, and 127), and [`mir2wasmgc/tests/replay.mjs`](/mir2wasmgc/tests/replay.mjs) (lines 98 and 180) so `MaybeNan<f32>` / `MaybeNan<f64>` and plain `f32` / `f64` arguments accept `NaN` across the JS/WasmGC binding, matching `mir2rs`, `mir2llvm`, the Wasm core, and Rattle's interface contract.
 
-Non-goals: adding `char` export support (currently excluded before description generation at [`rattle-ir/src/surface.rs`](/rattle-ir/src/surface.rs) line 212 and [`mir2llvm/src/crossing.rs`](/mir2llvm/src/crossing.rs) line 630), or changing the higher-level TypeScript `Api` / `.d.ts` wrapper (owned by [`web-cores.md`](/quest/m14/web-cores.md)).
+Non-goals: adding `char` export support (currently excluded before description generation at [`rattle-ir/src/surface.rs`](/rattle-ir/src/surface.rs) line 212 and [`mir2llvm/src/crossing.rs`](/mir2llvm/src/crossing.rs) line 630), or changing the higher-level TypeScript `Api` / `.d.ts` wrapper.
 
 ## Plan
 
@@ -37,10 +37,6 @@ pub fn is_maybe_nan(x: MaybeNan<f64>) -> bool { x.is_nan() }
   - Handle `"maybe_single"` alongside `"single"` and `"maybe_double"` alongside `"double"` in both `take` and `show` so existing `comb` replay tests keep matching the interpreter.
 - Add end-to-end JS/Wasm tests in [`mir2wasmgc/tests/web.rs`](/mir2wasmgc/tests/web.rs) and [`mir2wasmgc/tests/web.mjs`](/mir2wasmgc/tests/web.mjs) covering plain `f32` / `f64` and `MaybeNan<f32>` / `MaybeNan<f64>` accepting and returning `NaN`.
 - **Proven vs tested:** Rattle proves 64-bit MIR; `mir2wasmgc`, `describe.rs`, `web.mjs`, `replay.mjs`, and JS/Wasm engines are tested only. Run `just ci` on `linux` or `macos`.
-
-## Related
-
-- [Wrap and verify MoQ's proven cores for the web](/quest/m14/web-cores.md) - caller-facing TypeScript wrapper consumes `Description` / `web.mjs`
 
 ## Hosts
 

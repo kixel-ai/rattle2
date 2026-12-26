@@ -38,7 +38,6 @@ Proven vs tested: Rattle proves 64-bit MIR; `mir2wasmgc` and its JS/WasmGC harne
 ## Related
 
 - [Absorb orphaned rattle-typed into mir2wasmgc and delete dead mir2js abstractions](/quest/m14/absorb-orphaned-rattle-typed-into-mir2wasmgc.md) - complementary dead-code removal in `mir2wasmgc`
-- [Wrap and verify MoQ's proven cores for the web](/quest/m14/web-cores.md) - primary consumer of `mir2wasmgc`
 
 ## Hosts
 

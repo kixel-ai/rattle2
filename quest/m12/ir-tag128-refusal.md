@@ -2,17 +2,17 @@
 
 ## Goal
 
-Refuse 16-byte enum tags (`#[repr(u128)]` / `#[repr(i128)]`) cleanly in [`rattle-ir/src/layout.rs`](/rattle-ir/src/layout.rs) and [`mir2llvm/src/body.rs`](/mir2llvm/src/body.rs) (matching [`mir2llvm-tv/src/layout.rs`](/mir2llvm-tv/src/layout.rs), line 504) instead of shifting `1u128 << 128`, which panics in debug builds and wraps to `1` in release builds, silently collapsing discriminants to `0`.
+Refuse 16-byte enum tags (`#[repr(u128)]` / `#[repr(i128)]`) cleanly in `rattle-ir/src/layout.rs` and `mir2llvm/src/body.rs` (matching `mir2llvm-tv/src/layout.rs`, line 504) instead of shifting `1u128 << 128`, which panics in debug builds and wraps to `1` in release builds, silently collapsing discriminants to `0`.
 
-Non-goals: adding 128-bit enum tag support to the backends, changing `rattle-lower`'s `NEEDS_64BIT` census rules (where `usize` switch keys are valid on 32-bit per [`rattle/stdlib32/narrow.patch`](/rattle/stdlib32/narrow.patch)), or restructuring `rattle-ir` AST node IDs (owned by [`rattle-ir-typed-invariants-and-ids.md`](/quest/m13/rattle-ir-typed-invariants-and-ids.md)).
+Non-goals: adding 128-bit enum tag support to the backends, changing `rattle-lower`'s `NEEDS_64BIT` census rules (where `usize` switch keys are valid on 32-bit per `rattle/stdlib32/narrow.patch`), or restructuring `rattle-ir` AST node IDs (owned by [`rattle-ir-typed-invariants-and-ids.md`](/quest/m13/rattle-ir-typed-invariants-and-ids.md)).
 
 ## Plan
 
 ### Verified divergence
 
-- [`rattle-ir/src/parse.rs`](/rattle-ir/src/parse.rs) (line 337) parses any `Int` (including `u128` / `i128`) into `repr.tag`.
-- [`rattle-ir/src/layout.rs`](/rattle-ir/src/layout.rs) (lines 104–106, 286, 289, and 361–363) passes `size = 16` into `numbers(size) = 1 << (8 * size)` = `1u128 << 128`. Line 504 already guards `repr.valid` with `numbers(plan.size.min(8))`, and [`mir2llvm-tv/src/layout.rs`](/mir2llvm-tv/src/layout.rs) (lines 503–506) explicitly refuses `Some(it) if it.bits() > 64 => return Err(format!("{name} has a tag of 16 bytes"))`, but `rattle-ir/src/layout.rs` (shared by `mir2rs`, `mir2llvm`, and `mir2wasmgc`) has no such check.
-- In debug builds this panics with shift overflow; in release builds `1u128 << 128` wraps to `1`, so `rem_euclid(1)` collapses every discriminant to `0`. For a single-variant `#[repr(u128)]` enum, `used.windows(2)` finds no duplicate, so `layout.tags` silently becomes `[Some(0)]` instead of `5` (and [`mir2llvm/src/body.rs`](/mir2llvm/src/body.rs), lines 1294–1295 and 1308, also computes `1u128 << (8 * size)` without guarding `size <= 8`, evaluating `modulus = 1` so `is_even` is trivially true modulo 1).
+- `rattle-ir/src/parse.rs` (line 337) parses any `Int` (including `u128` / `i128`) into `repr.tag`.
+- `rattle-ir/src/layout.rs` (lines 104–106, 286, 289, and 361–363) passes `size = 16` into `numbers(size) = 1 << (8 * size)` = `1u128 << 128`. Line 504 already guards `repr.valid` with `numbers(plan.size.min(8))`, and `mir2llvm-tv/src/layout.rs` (lines 503–506) explicitly refuses `Some(it) if it.bits() > 64 => return Err(format!("{name} has a tag of 16 bytes"))`, but `rattle-ir/src/layout.rs` (shared by `mir2rs`, `mir2llvm`, and `mir2wasmgc`) has no such check.
+- In debug builds this panics with shift overflow; in release builds `1u128 << 128` wraps to `1`, so `rem_euclid(1)` collapses every discriminant to `0`. For a single-variant `#[repr(u128)]` enum, `used.windows(2)` finds no duplicate, so `layout.tags` silently becomes `[Some(0)]` instead of `5` (and `mir2llvm/src/body.rs`, lines 1294–1295 and 1308, also computes `1u128 << (8 * size)` without guarding `size <= 8`, evaluating `modulus = 1` so `is_even` is trivially true modulo 1).
 
 Minimal parseable MIR reproducer (requesting layout of `test::Tag128`):
 
@@ -32,10 +32,10 @@ Expected results are listed outside the MIR so the fixture remains parseable.
 
 ### Implementation
 
-- In [`rattle-ir/src/layout.rs`](/rattle-ir/src/layout.rs):
-  - In `aggregate` (before calling `plan` at line 497), reject `repr.tag` with `it.bits() > 64` with `Err(format!("the type {name} has a tag of 16 bytes"))`, matching [`mir2llvm-tv/src/layout.rs`](/mir2llvm-tv/src/layout.rs) (line 504).
+- In `rattle-ir/src/layout.rs`:
+  - In `aggregate` (before calling `plan` at line 497), reject `repr.tag` with `it.bits() > 64` with `Err(format!("the type {name} has a tag of 16 bytes"))`, matching `mir2llvm-tv/src/layout.rs` (line 504).
   - Add `debug_assert!(size <= 8)` in `numbers(size)` (lines 104–106) so `1u128 << (8 * size)` can never shift by 128.
-- In [`mir2llvm/src/body.rs`](/mir2llvm/src/body.rs) (`Body::variant`, lines 1284–1311):
+- In `mir2llvm/src/body.rs` (`Body::variant`, lines 1284–1311):
   - Reject `size > 8` with `Err` before evaluating `1u128 << (8 * size)` so `mir2llvm` is defense-in-depth independent of `rattle-ir`.
 - Add unit tests:
   - `rattle-ir` layout test parsing `type test::Tag128 { variant() discriminants [5] tag u128 }` (plus `tag i128` and 2-variant cases) and requesting layout, asserting `Err` containing `"tag of 16 bytes"`.

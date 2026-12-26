@@ -2,7 +2,7 @@
 
 What stops [Rattle](https://github.com/anthropics/rattle) from accepting `kuic`, `moq`'s QUIC stack, how much there is to prove, where Rust has to stay, and which parts to prove first. It follows [PORTING.md](PORTING.md), which does the same for `moq-net` and `kixel-net`.
 
-**This records compiler and prover measurements.** The first six targets [below](#6-what-to-prove-first) and the queue of connection IDs are since ported and proven, in [`rattle/kuic_varint`](kuic_varint), [`rattle/kuic_base`](kuic_base), [the crates of the wire](../README.md#quic-wire), [`rattle/kuic_buffer`](kuic_buffer), [those of IDs, tokens and settings](../README.md#quic-ids-and-settings) and [those of recovery](../README.md#quic-recovery). `connection/mux` with the `streams` that it drives is ported too, [as QMux](../README.md#qmux), and so are the `streams` and `datagram` [of QUIC](../README.md#quic-streams), and [a connection](../README.md#quic-connection), on one path or several, which [Rust can call](../README.md#a-connection-for-rust).
+**This records compiler and prover measurements.** The first six targets [below](#6-what-to-prove-first) and the queue of connection IDs are since ported and proven, in [`rattle/kuic_varint`](kuic_varint), [`rattle/kuic_base`](kuic_base), the crates of the wire, [`rattle/kuic_buffer`](kuic_buffer), those of IDs, tokens and settings and those of recovery. `connection/mux` with the `streams` that it drives is ported too, as QMux, and so are the `streams` and `datagram` of QUIC, and a connection, on one path or several, which Rust can call.
 
 ## Summary
 
@@ -16,7 +16,7 @@ What stops [Rattle](https://github.com/anthropics/rattle) from accepting `kuic`,
 ## Scope and trust
 
 - **Target:** [`moq-dev/moq@f202ec52`](https://github.com/moq-dev/moq/tree/f202ec52f4ed79b1f88422e94bfc18b2d07e5789/rs/kuic), `kuic` 0.1.3 with default features and no tests: 70 files, 25,037 lines of code and 1,761 functions.
-- **Tools:** Rattle `3237c149`, run only in [`sandbox.sh`](sandbox.sh) with `--offline`, and this repository's [`migrate`](../README.md#proving-a-crate).
+- **Tools:** Rattle `3237c149`, run only in `sandbox.sh` with `--offline`, and this repository's `migrate`.
 - **Compiled:** every file, with `crypto/rustls.rs` and `crypto/provider.rs` replaced by stubs. The 13 `thiserror` types were written out by hand, and 16 dependencies were stand-ins with the right signatures. `rustc` accepts the same tree, so an error below is Rattle's and not the harness's. A type error planted in a stand-in is refused.
 - **Measured:** the `theorem` step reported what is open. It wrote no theorem, so nothing about `kuic` is proven.
 - **What would stay tested after a port:** Rattle's proof covers its MIR. `mir2rs`, the Rust wrapper, the stand-ins' contracts, `rustls`, `rind` and `rustc` are tested at most.
@@ -63,7 +63,7 @@ A map's key also has to be a native type with a lawful `Eq` and `Hash`, so a sta
 | Raw pointers owe a proof by hand | `replace_inner` in `connection/forward.rs:28`, 2 places | `Option::take`, or `std::slot::Slot` |
 | 6 more statements that Rattle can't generate yet: 4 want `'static` bounds or `Unconditional` | `packet.rs` (`cid_parser`), `connection/packet_builder.rs` (2), `connection/streams/state.rs:57`, `coding.rs`, a static in `connection/spaces.rs` | Name the type or add the bound, crate by crate |
 
-So `Route`, which lets one connection type serve one path or many, is the costliest thing to carry over. The port needs no such trait: [`Route`](kuic_route/src/route.rt) is a plain struct of one path with its IDs. [`Core`](kuic_core/src/core.rt) has the one in use inline, and the others in a `Vec`, which is empty for one path. What only several paths do is in [`kuic_multipath`](kuic_multipath).
+So `Route`, which lets one connection type serve one path or many, is the costliest thing to carry over. The port needs no such trait: `Route` is a plain struct of one path with its IDs. `Core` has the one in use inline, and the others in a `Vec`, which is empty for one path. What only several paths do is in [`kuic_multipath`](kuic_multipath).
 
 ### `just migrate` on the untouched crate
 
@@ -84,7 +84,7 @@ What still crosses it, and has to move:
 | Randomness | `entropy.rs`, `cid_generator.rs`, `token.rs`, `transport_parameters.rs` | A seed handed in by Rust, expanded by the proved [`rand_pcg`](rand_pcg) where it needn't be secret. Tokens, reset keys and connection IDs need the provider's secure bytes. |
 | Wall clock | `token.rs`, `endpoint.rs:1105`, `connection/mod.rs:5692` | An argument, as `Instant` already is |
 
-A proof then takes the traits' contracts as given. State only what the core uses: `decrypt` fails or returns the payload in place, shorter by the tag; `encrypt` writes only its buffer, and asks for a nonce that its key never had ([`SealingKey`](/README.md#the-key-that-seals) keeps that); `tag_len` and `sample_size` are constant and bounded; none panic. The Rust side has to be tested against those, bad lengths included. Secrecy and authenticity stay assumptions.
+A proof then takes the traits' contracts as given. State only what the core uses: `decrypt` fails or returns the payload in place, shorter by the tag; `encrypt` writes only its buffer, and asks for a nonce that its key never had (`SealingKey` keeps that); `tag_len` and `sample_size` are constant and bounded; none panic. The Rust side has to be tested against those, bad lengths included. Secrecy and authenticity stay assumptions.
 
 ### Other dependencies
 
@@ -95,16 +95,16 @@ A proof then takes the traits' contracts as given. State only what the core uses
 | `kio` | Done: [`rattle/kio`](kio)'s clock, and [`wait`](wait) in place of `Waiter` |
 | `slab`, `lru-slab`, `tinyvec` | Small native crates over `std::slot::Slots` |
 | `rustc-hash` | Native, for the maps in the next section only |
-| `siphasher` | Done: [`siphash.rt`](kuic_tokens/src/siphash.rt), tested against the crate. It signs connection IDs in `cid_generator.rs`. |
+| `siphasher` | Done: `siphash.rt`, tested against the crate. It signs connection IDs in `cid_generator.rs`. |
 | `fastbloom` | Rust, behind the `TokenLog` trait that already hides it |
 | `qlog`, `tracing` | Rust, and macros that do nothing |
-| `thiserror` | [`rattle/thiserror`](thiserror/src/lib.rt), by the same attributes |
+| `thiserror` | `rattle/thiserror`, by the same attributes |
 
 ### Hash maps
 
 `kuic` already picks its hashers by who chooses the key, and a port must not lose that: Rattle's `HashMap::new()` has a fixed seed.
 
-- **Seed:** the maps that use the standard `HashMap`, since most of their keys come from peers. In `endpoint.rs` these are `connection_ids_initial`, `incoming_connection_remotes`, `incoming_attempt_remotes`, `outgoing_connection_remotes` and both levels of `ResetTokenTable`. `token_memory_cache.rs`'s `lookup` uses it too, keyed by the server's name. Done: they are [`Routes`](kuic_tables/src/routes.rt), one table whose names start with their kind, and [`TokenCache`](kuic_tables/src/tokens.rt). So are the demux's pins and its queue's sources. All are [`Names`](moq_dial/src/names.rt), which hashes a SipHash-2-4 tag of the name and compares the name, as `SeededState::tag` does, but with a hash that is proven here and a key that the caller draws.
+- **Seed:** the maps that use the standard `HashMap`, since most of their keys come from peers. In `endpoint.rs` these are `connection_ids_initial`, `incoming_connection_remotes`, `incoming_attempt_remotes`, `outgoing_connection_remotes` and both levels of `ResetTokenTable`. `token_memory_cache.rs`'s `lookup` uses it too, keyed by the server's name. Done: they are `Routes`, one table whose names start with their kind, and `TokenCache`. So are the demux's pins and its queue's sources. All are `Names`, which hashes a SipHash-2-4 tag of the name and compares the name, as `SeededState::tag` does, but with a hash that is proven here and a key that the caller draws.
 - **Can stay unseeded:** the `FxHashMap`s. Their keys are connection IDs that we issue, our own handles, or stream IDs, which the stream limits bound. Make "the key is below the limit" an invariant, so this doesn't rest on a comment.
 
 ## 3. How much there is to prove
@@ -190,7 +190,7 @@ What the reading shows is that the safety of a parser often rests on a check in 
 
 - `scan_*` should return a type that says it was scanned, so that `AckIter` and `ReceiveTimestamps` owe nothing.
 - `VarInt`'s bound of 2^62 should be its type invariant. That removes 3 `unsafe` blocks that skip the check in `send_buffer.rs` and `connection/mod.rs`, one in `stream.rs`, and most `VarInt::from_u64(..).unwrap()`s. The fifth and last `unsafe` is `replace_inner`.
-- `NewConnectionId` should carry `retire_prior_to ≤ sequence`. In [`kuic_frame`](kuic_frame/src/control.rt) it does.
+- `NewConnectionId` should carry `retire_prior_to ≤ sequence`. In `kuic_frame` it does.
 
 ## 5. The split
 
@@ -215,7 +215,7 @@ Imports to cut first, best done in the Rust upstream:
 - `bandwidth_probe`, `paths`, `packet_crypto` and `spaces` use `Conn`, `Route` or `StreamsState`. Pass what they need as arguments.
 - The `mtud` and `ack_frequency` settings live in `config`. In the port, the plain settings are in [`kuic_settings`](kuic_settings), below all that uses them.
 
-In the port, the first three are cut too: [`kuic_resend`](kuic_resend) has the queues, [`kuic_sent`](kuic_sent) has `SentPacket`, and [`kuic_probe`](kuic_probe), [`kuic_spaces`](kuic_spaces) and [`kuic_paths`](kuic_paths) take the streams as a trait and the rest as arguments. Step 3 became seven crates, and step 4 four, beside the three that it shares with QMux: [`kuic_receive`](kuic_receive), [`kuic_send`](kuic_send), [`kuic_stream_state`](kuic_stream_state) and [`kuic_streams`](kuic_streams). Step 5 begins with [`kuic_keys`](kuic_keys), every key of a connection, [`kuic_loss`](kuic_loss), what `connection` has of recovery: what an ACK does, finding losses, and the timer, [`kuic_frames_out`](kuic_frames_out) and [`kuic_packets_out`](kuic_packets_out), what it sends, [`kuic_packets_in`](kuic_packets_in), how it reads what comes, and [a connection](../README.md#quic-connection) in six crates: [`kuic_life`](kuic_life), [`kuic_handshake`](kuic_handshake), [`kuic_route`](kuic_route), [`kuic_core`](kuic_core), [`kuic_multipath`](kuic_multipath) and [`kuic_conn`](kuic_conn). [`kuic_connection`](kuic_connection) is that for Rust, with [`kuic_crypto`](kuic_crypto) and [`kuic_provider`](kuic_provider) for its TLS. Step 6 is [`kuic_tables`](kuic_tables), [`kuic_demux`](kuic_demux), which has `kuic-sock`'s part of it, and [`kuic_endpoint`](../README.md#an-endpoint-for-rust). So all of `kuic` that does no IO is ported, but for `qlog` and the crypto providers.
+In the port, the first three are cut too: [`kuic_resend`](kuic_resend) has the queues, [`kuic_sent`](kuic_sent) has `SentPacket`, and [`kuic_probe`](kuic_probe), [`kuic_spaces`](kuic_spaces) and [`kuic_paths`](kuic_paths) take the streams as a trait and the rest as arguments. Step 3 became seven crates, and step 4 four, beside the three that it shares with QMux: [`kuic_receive`](kuic_receive), [`kuic_send`](kuic_send), [`kuic_stream_state`](kuic_stream_state) and [`kuic_streams`](kuic_streams). Step 5 begins with [`kuic_keys`](kuic_keys), every key of a connection, [`kuic_loss`](kuic_loss), what `connection` has of recovery: what an ACK does, finding losses, and the timer, [`kuic_frames_out`](kuic_frames_out) and [`kuic_packets_out`](kuic_packets_out), what it sends, [`kuic_packets_in`](kuic_packets_in), how it reads what comes, and a connection in six crates: [`kuic_life`](kuic_life), [`kuic_handshake`](kuic_handshake), [`kuic_route`](kuic_route), [`kuic_core`](kuic_core), [`kuic_multipath`](kuic_multipath) and [`kuic_conn`](kuic_conn). [`kuic_connection`](kuic_connection) is that for Rust, with [`kuic_crypto`](kuic_crypto) and [`kuic_provider`](kuic_provider) for its TLS. Step 6 is [`kuic_tables`](kuic_tables), [`kuic_demux`](kuic_demux), which has `kuic-sock`'s part of it, and `kuic_endpoint`. So all of `kuic` that does no IO is ported, but for `qlog` and the crypto providers.
 
 ## 6. What to prove first
 
@@ -225,11 +225,11 @@ In order. Each takes a peer's bytes or numbers, and is small enough to prove on 
 |---|---:|---|---|
 | **1. `varint`, `coding`** ([done](kuic_varint)) | 3 / 3 | Never panics; decoding what was encoded gives it back; at most 8 bytes are read | `VarInt` with an invariant. `from_be_bytes` in place of casts. |
 | **2. `range_set`** ([done](kuic_base)) | 6 / 18 | Ranges stay sorted, disjoint and apart; `insert` and `remove` are union and difference; the array and tree versions agree | [`rattle/rangemap`](/rattle/rangemap)'s invariants, which are the same ones. The tree version should be that crate. The array one is an inline array that spills to a `Vec`, as its ranges are plain numbers. |
-| **3. `frame`, `packet`, `transport_parameters`** ([done](../README.md#quic-wire)) | 40 / 140 | Never panics on any bytes, always ends, reads only its input; what `scan_*` accepts, the iterators can walk | Borrowed slices, with `#[total]` on each decoder. `chunks` for "the rest of the input". `zlib`'s pattern of checking the slack once suits writing a packet, not parsing. |
+| **3. `frame`, `packet`, `transport_parameters`** (done) | 40 / 140 | Never panics on any bytes, always ends, reads only its input; what `scan_*` accepts, the iterators can walk | Borrowed slices, with `#[total]` on each decoder. `chunks` for "the rest of the input". `zlib`'s pattern of checking the slack once suits writing a packet, not parsing. |
 | **4. `assembler`** ([done](kuic_buffer)) | 20 / 62 | Bytes come out in order, once, and are those that arrived; memory stays within the granted window; both stores behave alike | `Slots` for the dense store's bytes, which then needn't be zeroed. Its bitmap stays, as code has to ask what has arrived, and is proved to match the full slots. `chunks` for merging runs, `zlib`'s slack loop for copying them. |
 | **5. `send_buffer`** ([done](kuic_buffer)) | 9 / 26 | Sent, unsent and acknowledged ranges partition the stream; `get` returns only what is retained; an acknowledgement frees only what it covers | `rangemap` for `acks` and `retransmits`, the slab for segments |
-| **6. `spaces`, `slots`, `sent_packets`** ([done](../README.md#quic-recovery)) | 28 / 50 | A packet number is accepted at most once; numbers sent only grow; the bytes in flight are the sum of what is outstanding | `Slots` for each 64-entry chunk, with its mask proved to match. `Dedup` is pure bit arithmetic, so prove its window against a set of numbers. |
-| **7. `cid_queue`** ([done](kuic_cids)), **`endpoint` maps** ([done](../README.md#an-endpoint-for-rust)) | 39 / 115 | The queue always has an active ID; an ID routes to one connection | An array of `Slot`s for the queue, [`Names`](moq_dial/src/names.rt) for peers' keys |
+| **6. `spaces`, `slots`, `sent_packets`** (done) | 28 / 50 | A packet number is accepted at most once; numbers sent only grow; the bytes in flight are the sum of what is outstanding | `Slots` for each 64-entry chunk, with its mask proved to match. `Dedup` is pure bit arithmetic, so prove its window against a set of numbers. |
+| **7. `cid_queue`** ([done](kuic_cids)), **`endpoint` maps** (done) | 39 / 115 | The queue always has an active ID; an ID routes to one connection | An array of `Slot`s for the queue, `Names` for peers' keys |
 
 `assembler` is the best single target: a peer picks the order, overlap and size of what goes in, its goals are the most of any small module, and it had no Kani proof or `klaw` model. The first two come before it because every other crate needs them.
 

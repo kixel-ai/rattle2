@@ -1,0 +1,48 @@
+# The standing in Rattle
+
+<!-- proven -->
+| Claim | How we know |
+|---|---|
+| [`snek_standing`](#the-standing-in-rattle) calls a crate `conditional` only if the plan is also a whole proof of the crates that it is given, with the foreign code that was asked for, and names what that takes as given. No record of an earlier run makes a crate `proven` or `conditional` | **Proven** by Rattle, about its MIR, for any plan and any record, [in detail](#the-standing-in-rattle) |
+| Whether a crate declares foreign code, and which files only its program has, it reads from their bytes. It misses no `extern` that isn't clearly Rattle's own, and marks no file that is outside of `src/` or that the library names | **Proven** by Rattle, about its MIR, for any bytes, [in detail](#the-standing-in-rattle) |
+<!-- /proven -->
+
+[`snek_standing`](.) says what is known of a crate: what a run shows, what of it may be `conditional` and on which axioms, and what the record of an earlier run adds. **The Rust `ledger` and `explain` still decide.**
+
+**`conditional`** needs a plan that is a whole proof, as [`proven` does](../snek_plan/README.md#the-plan-in-rattle), of the crates and in the role that were asked for: a library, a program with foreign code of its own, or one that is added to an image. A plan that isn't is `Wrong`, which is never `unknown` or `stale`. For any plan and any history of runs:
+
+| Theorem | If it says `conditional`, then |
+|---|---|
+| `nothing_is_stale` | A process that finished read each file of the crates' proofs as it is now, and its command was that of a step of the proof |
+| `the_list_is_its` | The list of axioms that the claim names was written by the verdict of this program, which may take those of its foreign crates, or those that were asked for, and no others |
+| `the_image_is_current` | The program's own image was linked by the script that was asked for, from each source as it is now |
+
+Each has the ledger's one exception, two texts with the same SHA-256.
+
+**Names of axioms** come from that list, once its hash is the one that the verdict wrote. `every_axiom` says that the name on each line of the form that Rattle prints is among them. That Rattle prints this form is what we read in its lists, and nothing proves it.
+
+**What a crate is** comes from the bytes of its files, and never from who planned it:
+
+| Theorem | It says |
+|---|---|
+| `none_declared` | A source declares no foreign code exactly if each `extern` in it, also one in a comment, only starts a longer word, or has `"Rattle"` after it with nothing but ASCII spaces between |
+| `root_kept`, `named_kept` | In a crate that is a library too, neither the library's root nor a source that a file of the library names, by `mod` or by the file's name, is ever marked as only the program's |
+| `outside_kept` | Nor is a file outside of `src/` |
+
+A source is named if the text says so outside of comments, which is a definition to read, and no theorem about how Rattle finds modules. Too few marks are safe, as a file without one has to be in the proof.
+
+**A record of an earlier run** is only words:
+
+| Theorem | It says |
+|---|---|
+| `never_makes_proven`, `never_makes_conditional` | If a crate is shown as either, then the plan of this run says so by itself, whatever the record has |
+| `nothing_changed` | If no change is named, then the compiler, the command and every file are those of then, and none is gone |
+| `none_is_left_out`, `each_is_one` | A new record has each step that the claim needs and whose inputs were there, and no other |
+
+| It trusts | For |
+|---|---|
+| Whoever asks | The crates, their role and their foreign code, which it takes from what was asked for and never from the plan. That it hands over each file with its text, and passes on what `snek_standing` says of them |
+| Whoever hashes the list of axioms | That the hash is that of this text |
+| All that the plan's check trusts | The same |
+
+**What is only tested** is that it says `conditional`, `stale` and each reason when it should. A test gives the same to both: every crate here in every mode that proves, random crates with foreign code whose plans, roles, claims and files are spoiled, several runs after another with damaged records, and damaged lists of axioms. It also compares what both say of the sources of every crate here, of 10,000 made-up crates, and of `extern` before each byte. Another has a planner that lies: it omits a file, says that only the program has it, swaps a hash, hides an `extern` from a library's claim, or puts a trial in place of a proof. Every step then passes, and the Rattle refuses each such plan. The first found that the Rust ended a line of such a list at `\r\n` too, which it no longer does. We planted 20 mistakes: 11 in the Rattle, 5 in it and its specification alike, and 4 in the Rust. The proof refused 12 of them, and the comparison saw the other 8. How a record is written to a file, and what `snek` prints of one, is still only in Rust.

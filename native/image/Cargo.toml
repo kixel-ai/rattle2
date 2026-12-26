@@ -11,6 +11,6 @@ publish = false
 [dependencies]
 rattle-native = { path = ".." }
 
-# What the size in the README is of.
+# What the size in rattle/native_ffi/README.md is of.
 [profile.release]
 strip = "symbols"

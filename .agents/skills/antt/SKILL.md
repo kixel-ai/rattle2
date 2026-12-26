@@ -6,7 +6,7 @@ license: Apache-2.0
 
 # AnTT
 
-AnTT is a proof checker: dependent types, Agda-like syntax, a cubical core. A proof is a term. There are no tactic scripts: `rw`, `simp`, `omega` and `grind` are terms that stand where a proof is expected. Lean and Agda habits give wrong text often, so read the tables below before writing. Adapted from Rattle's own skill ([NOTICE](NOTICE)).
+AnTT is a proof checker: dependent types, Agda-like syntax, a cubical core. A proof is a term. There are no tactic scripts: `rw`, `simp`, `omega` and `grind` are terms that stand where a proof is expected. Lean and Agda habits give wrong text often, so read the tables below before writing. Adapted from Rattle's own skill (NOTICE).
 
 `$A` is `~/.cache/rattle2/3237c1496bb7566637d2bacf51c67d8c984d4e56/src/antt`, which `just toolchain` fills on x86-64 Linux. Read and search it, but never build or run anything there. The [`rattle`](../rattle/SKILL.md) skill has the import block, how goals are named, and the errors that you will hit first.
 

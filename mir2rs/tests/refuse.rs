@@ -1438,7 +1438,7 @@ fn elements_without_room() {
 }
 
 /// Rattle's MIR has an `async fn` as a type for what it keeps, and a `poll` that goes on from a label.
-/// `rattle/cancellation` has a real one, and its README section says why we don't translate them.
+/// `rattle/cancellation` has a real one, and its README says why we don't translate them.
 #[test]
 fn coroutines() {
     let poll = |entry: &str, label: &str| {

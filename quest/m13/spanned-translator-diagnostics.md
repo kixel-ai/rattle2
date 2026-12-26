@@ -16,14 +16,14 @@ Rollout order:
 
 Implementation:
 
-- **Diagnostic-only spans in [`rattle/mirtext`](/rattle/mirtext/src/interface.rt) (`Whole.metadata.spans`):**
-  - Emit an optional `metadata: { spans: { "<item_path>": { file, line, column }, ... } }` entry on the top-level package object in [`rattle/mirtext/src/main.rt`](/rattle/mirtext/src/main.rt) / [`interface.rt`](/rattle/mirtext/src/interface.rt) (workspace-relative `.rt` paths for exported functions and types), leaving `interface`, `targets`, and `program` schemas unchanged and `SCHEMA_VERSION = 1`. Update `SCHEMA_VERSION`'s doc comment in [`rattle/mirtext/src/main.rt`](/rattle/mirtext/src/main.rt) to state that only `metadata` accepts additive non-safety-critical diagnostic fields under version `1`, while any change to `program`, `interface`, or `targets` still requires bumping `SCHEMA_VERSION`.
-- **Span fallback and monomorphization call chains in [`rattle-lower`](/rattle-lower/src/mono/lower.rs) and [`mir2rs`](/mir2rs/src/boundary.rs):**
+- **Diagnostic-only spans in `rattle/mirtext` (`Whole.metadata.spans`):**
+  - Emit an optional `metadata: { spans: { "<item_path>": { file, line, column }, ... } }` entry on the top-level package object in `rattle/mirtext/src/main.rt` / `interface.rt` (workspace-relative `.rt` paths for exported functions and types), leaving `interface`, `targets`, and `program` schemas unchanged and `SCHEMA_VERSION = 1`. Update `SCHEMA_VERSION`'s doc comment in `rattle/mirtext/src/main.rt` to state that only `metadata` accepts additive non-safety-critical diagnostic fields under version `1`, while any change to `program`, `interface`, or `targets` still requires bumping `SCHEMA_VERSION`.
+- **Span fallback and monomorphization call chains in `rattle-lower` and `mir2rs`:**
   - Populate `rattle_ir::diagnostic::Location` from `Whole.metadata.spans` whenever statement-level `Lines` data is absent (falling back cleanly to `None` on older spanless packages).
   - Add `call_chain: Vec<String>` to `rattle_ir::diagnostic::Diagnostic` and record the active export -> caller -> callee monomorphization stack in `rattle-lower` (`mono/lower.rs` and `export.rs`) and `mir2rs` body lowering whenever a transitive helper (such as `usize::MAX` or an unsupported intrinsic in an internal helper) triggers a refusal.
 - **Verification (proven vs tested):**
   - **Proven:** only input 64-bit Rattle MIR. **Tested only:** `rattle/mirtext` (`#![dialect(Rust)]`), `rattle-ir` decoding/diagnostics, and `mir2rs`.
-  - Rebuild `mirtext` on x86-64 Linux, verify existing `.rpkg.zst` bundles without `metadata` decode cleanly, and add tests in `rattle-ir` and [`mir2rs/tests/refuse.rs`](/mir2rs/tests/refuse.rs) confirming:
+  - Rebuild `mirtext` on x86-64 Linux, verify existing `.rpkg.zst` bundles without `metadata` decode cleanly, and add tests in `rattle-ir` and `mir2rs/tests/refuse.rs` confirming:
     - Refusals on a crate with `Whole.metadata.spans` and no `lines.sha256` include `.rt` `file:line:col` spans.
     - A transitive lowering refusal inside a helper includes the export -> caller -> callee monomorphization call chain.
     - `rattle-ir/tests/pkg.rs::no_field_can_be_left_out_or_added` still passes with every safety-bearing struct fail-closed.

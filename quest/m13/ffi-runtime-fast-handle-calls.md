@@ -4,7 +4,7 @@
 
 A C call that borrows the bytes of a value, and a handle that is made and freed, each cost about what they did through Rust's `snek-std`: 12 ns / 104 instructions and 26 ns / 304, against 33 / 205 and 62 / 385 in [`rattle/ffi_runtime`](/rattle/ffi_runtime) as [#342](https://github.com/kixel-ai/rattle2/issues/342) measured them.
 
-Calls that only read a handle's own value are done: they take [the lane](/rattle/ffi_runtime/src/lane.rt) past the lock, at a third of the time. A read through a borrow that a call lent, and bytes or text as an argument, still lock twice. Also done are getters under one lock, and holds in C's own room.
+Calls that only read a handle's own value are done: they take the lane past the lock, at a third of the time. A read through a borrow that a call lent, and bytes or text as an argument, still lock twice. Also done are getters under one lock, and holds in C's own room.
 
 Non-goals: a table of readers for many threads on one handle, until a crate has such a handle, or changing what a free during a use does.
 

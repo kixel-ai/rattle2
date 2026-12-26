@@ -17,6 +17,11 @@ fix:
     quest fmt
 
 # Each keeps the names of its recipes, as `import` adds no prefix.
+# Write the generated proven catalog and documentation index.
+[group('core')]
+docs:
+    python3 docs/catalog.py
+
 import 'just/core.just'
 import 'just/test.just'
 import 'just/llvm.just'

@@ -25,7 +25,7 @@ watch() {
 	replace "$1" "$2$3$4" "$2$3$4"$'\n\t\tlet result = self.'"$3_alone($5)$await"$';\n\t\t#[cfg(test)]\n\t\t'"$6"$'\n\t\tresult\n\t}\n\n\t'"${async}fn $3_alone$4"
 }
 # What moq-hls gets wrong, and the port doesn't: it hides the open segment if the one before covers it, but only compares the two
-# times if they have the same scale, and with the segment's line instead of its first group. The README says so.
+# times if they have the same scale, and with the segment's line instead of its first group. rattle/hls_export/README.md says so.
 #
 # It also says `EXT-X-ENDLIST` too early: if the catalog drops a rendition whose track it has just replaced, the older track may still
 # list a segment, but players never load that playlist again.

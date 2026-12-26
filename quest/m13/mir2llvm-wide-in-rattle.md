@@ -2,7 +2,7 @@
 
 ## Goal
 
-Replace the 134 lines of unproved C in [`mir2llvm/src/wide.c`](/mir2llvm/src/wide.c) (`__udivti3`, `__umodti3`, `__divti3`, `__modti3`, `__floatuntidf`, `__floatuntisf`, `__floattidf`, `__floattisf`, and `roundeven`/`roundevenf`) with a proven native Rattle crate compiled by `mir2llvm`, keeping only OS allocator/futex/write shims in [`mir2llvm/src/runtime.c`](/mir2llvm/src/runtime.c).
+Replace the 134 lines of unproved C in `mir2llvm/src/wide.c` (`__udivti3`, `__umodti3`, `__divti3`, `__modti3`, `__floatuntidf`, `__floatuntisf`, `__floattidf`, `__floattisf`, and `roundeven`/`roundevenf`) with a proven native Rattle crate compiled by `mir2llvm`, keeping only OS allocator/futex/write shims in `mir2llvm/src/runtime.c`.
 
 Non-goals: replacing OS-specific `futex`/`WaitOnAddress`/`dispatch_semaphore`/`malloc` syscalls in `runtime.c`, or proving LLVM's backend lowering.
 

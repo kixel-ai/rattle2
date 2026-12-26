@@ -2,7 +2,7 @@
 
 ## Goal
 
-Fix [`mir2wasmgc/src/body.rs`](/mir2wasmgc/src/body.rs) (lines 2162–2176) so `Intrinsic::Transmute` only takes the no-op identity path when source and destination types have provably identical byte representations (including `repr.orders` field offsets and nested enum tags/discriminants), refusing layout-divergent same-shape transmutes loudly instead of silently returning wrong values.
+Fix `mir2wasmgc/src/body.rs` (lines 2162–2176) so `Intrinsic::Transmute` only takes the no-op identity path when source and destination types have provably identical byte representations (including `repr.orders` field offsets and nested enum tags/discriminants), refusing layout-divergent same-shape transmutes loudly instead of silently returning wrong values.
 
 Non-goals: implementing general byte-serialization transmutes for arbitrary structs/enums in WasmGC, or changing `mir2rs` / `mir2llvm`.
 
@@ -10,9 +10,9 @@ Non-goals: implementing general byte-serialization transmutes for arbitrary stru
 
 ### Verified divergence
 
-- [`mir2wasmgc/src/body.rs`](/mir2wasmgc/src/body.rs) (line 2170) short-circuits `Intrinsic::Transmute` whenever `own.shape == form.shape && !(form.is_enum && value.ty != to)` and `from_size == to_size`, returning `value` unchanged with its type relabeled to `to`.
-- However, [`mir2wasmgc/src/shape.rs`](/mir2wasmgc/src/shape.rs) (lines 437–505, `Shapes::named`) interns `Shape::Fields { is_enum, variants }` strictly by declaration-order field shapes, omitting `repr.orders` (memory field offsets), `repr.discriminants`, `layout.tags`, and `layout.untagged`.
-- Meanwhile [`mir2llvm/src/intrinsic.rs`](/mir2llvm/src/intrinsic.rs) (lines 344–367), [`mir2rs/src/body.rs`](/mir2rs/src/body.rs) (lines 1447–1459) + [`mir2rs-rt/src/rt.rs`](/mir2rs-rt/src/rt.rs) (lines 338–343), and [`mir2llvm-tv/src/source.rs`](/mir2llvm-tv/src/source.rs) (lines 1218–1226) all reinterpret the underlying bytes according to `Layout`.
+- `mir2wasmgc/src/body.rs` (line 2170) short-circuits `Intrinsic::Transmute` whenever `own.shape == form.shape && !(form.is_enum && value.ty != to)` and `from_size == to_size`, returning `value` unchanged with its type relabeled to `to`.
+- However, `mir2wasmgc/src/shape.rs` (lines 437–505, `Shapes::named`) interns `Shape::Fields { is_enum, variants }` strictly by declaration-order field shapes, omitting `repr.orders` (memory field offsets), `repr.discriminants`, `layout.tags`, and `layout.untagged`.
+- Meanwhile `mir2llvm/src/intrinsic.rs` (lines 344–367), `mir2rs/src/body.rs` (lines 1447–1459) + `mir2rs-rt/src/rt.rs` (lines 338–343), and `mir2llvm-tv/src/source.rs` (lines 1218–1226) all reinterpret the underlying bytes according to `Layout`.
 
 Two verified silent wrong-code cases:
 
@@ -50,7 +50,7 @@ Two verified silent wrong-code cases:
 
 ### Implementation
 
-- In [`mir2wasmgc/src/body.rs`](/mir2wasmgc/src/body.rs) (`Body::transmute`, lines 2162–2176), replace `own.shape == form.shape && !(form.is_enum && value.ty != to)` with `own.shape == form.shape && self.same_representation(value.ty, to)?`:
+- In `mir2wasmgc/src/body.rs` (`Body::transmute`, lines 2162–2176), replace `own.shape == form.shape && !(form.is_enum && value.ty != to)` with `own.shape == form.shape && self.same_representation(value.ty, to)?`:
   - `same_representation(from, to)` returns `true` when `from == to`, or when both have equal `layout.size` and:
     - Unwrap `MaybeUninit<T>` and single-nonzero-field transparent structs (where the sole sized field sits at byte offset `0`) recursively on either side.
     - Match identical leaves or representation-identical scalar pairs (`Float(f) <-> MaybeNan(f)`, `Usize <-> U64`, `Isize <-> I64`, `RawPointer <-> NonNull`, `Int(U128) <-> Int(I128)` — only where the signedness/Wasm representation is identical; note `u8`/`i8` and `u16`/`i16` differ in sign extension in Wasm locals so keep `Leaf` equality strict for sub-word ints).
@@ -59,7 +59,7 @@ Two verified silent wrong-code cases:
     - For two structs (`!form_a.is_enum && !form_b.is_enum`): identical `layout.offsets[0]` for every sized field (verifying memory order matches declaration order pairwise!) and pairwise `same_representation` for each sized field.
     - For enums (`form_a.is_enum || form_b.is_enum`): require `from == to` (after unwrapping `MaybeUninit`/transparent wrappers), or identical `layout.tag`, `layout.tags`, `layout.untagged`, `layout.offsets`, and pairwise `same_representation` for every variant's fields.
   - Any other same-shape transmute falls through to the explicit refusal error (`"no translation for a `transmute` from ... to ..."`).
-- Add refusal tests in [`mir2wasmgc/tests/refuse.rs`](/mir2wasmgc/tests/refuse.rs) covering both `COrder -> DefaultOrder` and `S1(E1) -> S2(E2)` (as well as multi-field `struct W1 { e: E1, x: u8 } -> struct W2 { e: E2, x: u8 }`), and confirm existing valid transmutes (`MaybeUninit<T> <-> T`, `Float <-> MaybeNan`, `RawPointer <-> NonNull`, `#[repr(C)]` identical-layout newtypes/structs, `[u8; N] <-> int`, tag enum `-> int`) still pass in [`mir2wasmgc/tests/programs.rs`](/mir2wasmgc/tests/programs.rs) and [`mir2wasmgc/tests/crates.rs`](/mir2wasmgc/tests/crates.rs).
+- Add refusal tests in `mir2wasmgc/tests/refuse.rs` covering both `COrder -> DefaultOrder` and `S1(E1) -> S2(E2)` (as well as multi-field `struct W1 { e: E1, x: u8 } -> struct W2 { e: E2, x: u8 }`), and confirm existing valid transmutes (`MaybeUninit<T> <-> T`, `Float <-> MaybeNan`, `RawPointer <-> NonNull`, `#[repr(C)]` identical-layout newtypes/structs, `[u8; N] <-> int`, tag enum `-> int`) still pass in `mir2wasmgc/tests/programs.rs` and `mir2wasmgc/tests/crates.rs`.
 - **Proven vs tested:** Rattle proves 64-bit MIR; `mir2wasmgc`, `mir2rs`, and JS/Wasm engines are tested only. Run `just ci` on `linux` or `macos`.
 
 ## Related

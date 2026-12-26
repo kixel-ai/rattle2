@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # run.sh
 #
-# What each way to share, to wake and to reply costs, for the README's "Threads and debts": the Rattle programs at `-O3`, and
+# What each way to share, to wake and to reply costs, for rattle/doorbell/README.md: the Rattle programs at `-O3`, and
 # our doorbell beside what moq has. It takes about a minute, and needs `perf` and an AMD CPU of Zen 3 or later.
 set -euo pipefail
 

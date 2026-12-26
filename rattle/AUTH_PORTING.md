@@ -2,7 +2,7 @@
 
 A trial of what stops [Rattle](https://github.com/anthropics/rattle) from taking `moq-auth`'s claims, grants, paths, wire decisions, rates and leases, what it would leave to prove, and which authorization theorems to aim for.
 
-**The port is done:** [`moq_auth`](moq_auth), with all seven theorems below and the contracts on leases and the wire proven. [The README](/README.md#authorization) says what is proven and what is only tested.
+**The port is done:** [`moq_auth`](moq_auth), with all seven theorems below and the contracts on leases and the wire proven. [The README](/rattle/moq_auth/README.md#authorization) says what is proven and what is only tested.
 
 The rest of this file is from the trial before it, which shipped no port and no proof. Every "proves" below is about a throwaway slice on stand-ins, which isn't in this repository.
 
@@ -16,7 +16,7 @@ The rest of this file is from the trial before it, which shipped no port and no 
 ## Scope
 
 - **Source:** `moq-dev/moq` at `f202ec52f4ed79b1f88422e94bfc18b2d07e5789`, `rs/moq-auth` 0.22.3 with no features. Its [`path/strip.rs`](https://github.com/moq-dev/moq/blob/f202ec52f4ed79b1f88422e94bfc18b2d07e5789/rs/moq-auth/src/path/strip.rs) and `kixel-net`'s `path/parts.rs` are byte for byte what [`paths`](paths/README.md) proves.
-- **Rattle:** `3237c1496bb7566637d2bacf51c67d8c984d4e56`, only inside [`sandbox.sh`](sandbox.sh) `--offline`, on x86-64 Linux.
+- **Rattle:** `3237c1496bb7566637d2bacf51c67d8c984d4e56`, only inside `sandbox.sh` `--offline`, on x86-64 Linux.
 - **The slice:** 162 functions in three crates.
 
 | Crate | Functions | What it is |
@@ -37,7 +37,7 @@ The unmodified crate stops at its first proc macros, in either dialect.
 |---|---|---|
 | `Serialize`, `Deserialize`, `#[serde(..)]` | `access`, `claims`, `grant`, `rate`, `refusal`, `token_id`, `wire` | Keep in thin Rust |
 | `#[serde_with::skip_serializing_none]`, `#[serde_as]` | `wire`, `refusal` | The same |
-| `thiserror::Error` | `error`, `rate`, `refusal`, `token_id` | [`rattle/thiserror`](thiserror/src/lib.rt) derives it. The port wrote `Display`, `Error` and `From` by hand |
+| `thiserror::Error` | `error`, `rate`, `refusal`, `token_id` | `rattle/thiserror` derives it. The port wrote `Display`, `Error` and `From` by hand |
 | `kio::wrapper` | 4 `poll_*` in `lease`, only with `async` | Goes away with the feature |
 
 ### The language and the library
@@ -156,7 +156,7 @@ We read each `unwrap`, `expect`, index, slice and unchecked operator outside tes
 
 ## 5. The theorems
 
-`grants S p` says that some member of the set `S` starts the path `p`, segment by segment, where `partition` of [`paths`](paths/proofs/Agreement.antt) gives the segments. `r ++ q` joins two paths.
+`grants S p` says that some member of the set `S` starts the path `p`, segment by segment, where `partition` of `paths` gives the segments. `r ++ q` joins two paths.
 
 ### Prefix confinement and delegation
 
@@ -170,7 +170,7 @@ We read each `unwrap`, `expect`, index, slice and unchecked operator outside tes
 | 6 | `authorize claims path = Ok it` implies `grants it.publish q ↔ grants claims.publish (path ++ q)` from the claims' root, and the same for `subscribe` | 717,784 |
 | 7 | `allows scope claims` and `authorize claims path = Ok it` imply that whatever `it` grants, `scope` does, **in the same role** | 286,442 |
 
-**In the trial, all seven were tested and none was proven.** Now [`kixel_net`](kixel_net/src/prefix.rt) proves 1 to 5 and [`moq_auth`](moq_auth/src/claims.rt) 6 and 7. We ran moq's own code against a separate splitter on short strings over `a`, `b`, `.`, `/` and `\`, and four planted mistakes, in `contains`, `rebase`, `strip_prefix` and the roles of `allows`, each fail it. For number 2 it compares members and not paths. **Don't leave out number 5:** without it our test passed a `contains` that drops `aa` beside `a`.
+**In the trial, all seven were tested and none was proven.** Now `kixel_net` proves 1 to 5 and `moq_auth` 6 and 7. We ran moq's own code against a separate splitter on short strings over `a`, `b`, `.`, `/` and `\`, and four planted mistakes, in `contains`, `rebase`, `strip_prefix` and the roles of `allows`, each fail it. For number 2 it compares members and not paths. **Don't leave out number 5:** without it our test passed a `contains` that drops `aa` beside `a`.
 
 Prove them in this order:
 
@@ -214,4 +214,4 @@ We wrote these as contracts on the slice. **`auto` proved each with no help, on 
 
 All of it is one or two crates, far below what Rattle can prove at once: proving the slice took seconds. The counts are from the slice.
 
-Before step 4 ships, run moq's own `claims/algebra.rs` and `corpus.json` on the translation, as [`kongest`](/README.md#inside-moq) does.
+Before step 4 ships, run moq's own `claims/algebra.rs` and `corpus.json` on the translation, as [`kongest`](/rattle/kongest/README.md#inside-moq) does.

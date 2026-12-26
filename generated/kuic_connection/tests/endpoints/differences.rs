@@ -1,5 +1,5 @@
 //! What ours does where `kuic` does something else, or did before `parity/kuic_connection/patch.sh` changed its copy: one test for each entry
-//! of the README's lists.
+//! of the lists in rattle/kuic_connection/README.md.
 
 use kuic_connection::{Congestion, Lost, Mark, VarInt, Wake};
 

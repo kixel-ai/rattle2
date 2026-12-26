@@ -34,9 +34,9 @@ if pushed, let chunk = try cache.asRef().chunk(group, 0) {
 
 Rattle's proof covers the MIR, including the C entry points under their caller
 requirements. The LLVM translation and the bindings are only tested.
-[The tests](test.sh) replay both crates' recorded calls and cases through a
+The tests replay both crates' recorded calls and cases through a
 separate client with AddressSanitizer. On macOS only Swift is instrumented
-because Apple Swift and LLVM ship different sanitizer runtimes. [The lifetime test](handles.swift)
+because Apple Swift and LLVM ship different sanitizer runtimes. The lifetime test
 also runs with ThreadSanitizer on Swift. It drops the Swift owner while another
 thread holds the bytes. ARC defers the C free until the reference goes away.
 

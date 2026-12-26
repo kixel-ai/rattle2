@@ -8,8 +8,8 @@ Deleting the repository isn't part of this. That can't be undone, so it is the m
 
 ## Plan
 
-- **The web:** `rattle2-moq`'s TypeScript comes from `snek js`. Move [`ffi/test.ts`](/ffi/test.ts) and `ffi/measure.*` to it. Drop the `wasm32-wasip1` build of the bindings, and the facade in Rust that only rust2 still needed. [`snek ffi pack`](/quest/m13/ffi-release.md) packs it for npm.
-- **The flake:** remove the `rust2` input and `rust2-ffi` from [`flake.nix`](/flake.nix), and what [`ffi`](/ffi) and [`snek-ffi/python/measure.sh`](/snek-ffi/python/measure.sh) still run of it. `git grep rust2` then finds only text about where code came from.
+- **The web:** `rattle2-moq`'s TypeScript comes from `snek js`. Move `ffi/test.ts` and `ffi/measure.*` to it. Drop the `wasm32-wasip1` build of the bindings, and the facade in Rust that only rust2 still needed. [`snek ffi pack`](/quest/m13/ffi-release.md) packs it for npm.
+- **The flake:** remove the `rust2` input and `rust2-ffi` from `flake.nix`, and what [`ffi`](/ffi) and `snek-ffi/python/measure.sh` still run of it. `git grep rust2` then finds only text about where code came from.
 - Run `just ci` on Linux and on macOS, and build every package again.
 - **The ledger:** go through [the table](/quest/m13/README.md#where-rust2s-parts-go) once more against rust2's `main`. Port or name whatever landed there since `4c9ccf9e`.
 - **Who else uses it:** search the repositories of `kixel-ai`, `moq-dev` and `kixelated`. On 2026-12-23 these did:
@@ -17,7 +17,7 @@ Deleting the repository isn't part of this. That can't be undone, so it is the m
   - `moq-dev/moq` previously planned its 0.23 [bindings](https://github.com/moq-dev/moq/blob/main/quest/0.23/ffi-exporter.md) and [JavaScript](https://github.com/moq-dev/moq/blob/main/quest/0.23/rust2-wasm/README.md) on rust2. On 2026-12-25 the maintainer decided to replace both with `rattle2` ([moq-dev/moq#13782](https://github.com/moq-dev/moq/issues/13782)): `snek js` replaces `rust2-wasm` now, and `moq-ffi` stays on UniFFI until [`snek ffi` v2](/quest/m18/README.md) replaces UniFFI directly. Confirm those `0.23` rust2 quests are retired in `moq-dev/moq` when auditing remaining consumers.
   - `kixel-ai/quest` [waits for `rust2-release`](https://github.com/kixel-ai/quest/blob/main/quest/m1/rust2-stable-releases.md), and our agents' rules name `vango test`.
 - File one issue in `kixel-ai/rust2` with the ledger, each user that is left, and what each needs. It calls rust2 ready to delete only if no user is left, and then recommends archiving it first, so that old pins and links still resolve.
-- Update the README, which names rust2 in its table of what is trusted and under [other languages](/README.md#other-languages).
+- Update [`docs/mir2rs.md`](/docs/mir2rs.md), which names rust2 in its table of what is trusted, and [other languages](/docs/rust2.md#other-languages).
 
 **Decisions**
 

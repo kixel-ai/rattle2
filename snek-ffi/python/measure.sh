@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # measure.sh
 #
-# Measures the calls of the README's table through what `snek ffi` writes and through rust2's Python, in one process and in turn,
+# Measures the calls of docs/snek-ffi.md's table through what `snek ffi` writes and through rust2's Python, in one process and in turn,
 # and then the former without a GIL. Nothing here fails on a number.
 set -euo pipefail
 

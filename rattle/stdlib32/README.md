@@ -2,7 +2,7 @@
 
 **The pinned `core` can't be proved for 32 bits, so `mir2rs` keeps its overflow checks on wasm32 and armv7.** Few functions are in the way, and most of our programs use none of them, but no program can get a 32-bit verdict from this Rattle.
 
-`just stdlib32` measures all of this again and rewrites [`catalog.txt`](catalog.txt), which has every name and error. It takes 20 to 30 minutes, and only a new Rattle needs it.
+`just stdlib32` measures all of this again and rewrites `catalog.txt`, which has every name and error. It takes 20 to 30 minutes, and only a new Rattle needs it.
 
 `just stdlib32-programs NAME` prints which functions of a program that we translate need 64 bits, or of all without a name. It takes seconds for them all, as it only reads each program's MIR and what the catalog says of the library. No file has its answer.
 
@@ -12,8 +12,8 @@
 | --- | --- |
 | At 64 bits, the functions that the theorems of the pinned `core`, `alloc` and `std` have meet their contracts | **Proven** by Rattle, about their MIR, if what they use of other crates does too. Only a program's verdict checks that, down to its allocator |
 | At 32 bits, `alloc`'s do too, with the same condition | **Proven**, as `alloc`'s theorem takes any valid target. `core`'s and `std`'s need 64 bits, for the sake of the functions below, so they say nothing about 32 |
-| Those are all the functions in the theorems that need 64 bits | **Tested**: Rattle's own compiler prints them, with [a patch](census.patch). [`rattle-lower`](../../rattle-lower/src/mono/effects.rs) finds the same ones in the MIR of our programs, for `snek inspect wide` |
-| Just what is listed below fails at 32 bits | **Tested**, with [a compiler that we patched](narrow.patch). Its proofs justify no code |
+| Those are all the functions in the theorems that need 64 bits | **Tested**: Rattle's own compiler prints them, with a patch. `rattle-ir` finds the same ones in the MIR of our programs, for `snek inspect wide` |
+| Just what is listed below fails at 32 bits | **Tested**, with a compiler that we patched. Its proofs justify no code |
 | A program does at 32 bits what Rattle's interpreter does at 64 | **Tested**, on the inputs that `just ci` runs. Arithmetic that overflows there aborts |
 
 ## What needs 64 bits
@@ -33,10 +33,10 @@ Most of our programs have none of these in their MIR. `just stdlib32-programs` n
 
 ## What fails at 32 bits
 
-[`narrow.patch`](narrow.patch) makes a compiler whose `usize` has 32 bits, and turns the logic's premise of 64 bits into one of 32. With it, the library as it is stops at the first of these. Each patch only serves to see what is behind the error.
+`narrow.patch` makes a compiler whose `usize` has 32 bits, and turns the logic's premise of 64 bits into one of 32. With it, the library as it is stops at the first of these. Each patch only serves to see what is behind the error.
 
-1. **`wide` in [`AtomicTypes.antt:108`](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/core/specs/Lemmas/Threads/AtomicTypes.antt#L108)** shows that the host has atomics of 8 bytes from its pointers having 8. That is false for 32 bits, and all of `core`'s contracts wait for it. A host would have to state it, as wasm32 and armv7 could. [`atomics.patch`](atomics.patch) proves the lemma from two such facts, which `narrow.patch` adds to the premise.
-2. **`InnerIsize::MIN` in [`nonzero.rt:194`](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/core/src/num/nonzero.rt#L194)**: the prover "can't generate a proof yet" for a static with a negative `isize` of 32 bits. [`nonzero.patch`](nonzero.patch) changes that constant to `MAX`, so it is no fix.
+1. **`wide` in [`AtomicTypes.antt:108`](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/core/specs/Lemmas/Threads/AtomicTypes.antt#L108)** shows that the host has atomics of 8 bytes from its pointers having 8. That is false for 32 bits, and all of `core`'s contracts wait for it. A host would have to state it, as wasm32 and armv7 could. `atomics.patch` proves the lemma from two such facts, which `narrow.patch` adds to the premise.
+2. **`InnerIsize::MIN` in [`nonzero.rt:194`](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/core/src/num/nonzero.rt#L194)**: the prover "can't generate a proof yet" for a static with a negative `isize` of 32 bits. `nonzero.patch` changes that constant to `MAX`, so it is no fix.
 
 With both patches, `core`, `alloc`, `global`, `os`, `access` and `std` are proved. `heap`, Rattle's allocator, fails in two proofs that write down the order of a struct's fields, which the compiler chooses by their sizes: `Laws/Shapes.antt:377` and `Shared.antt:182`. `mir2rs` uses Rust's allocator instead.
 

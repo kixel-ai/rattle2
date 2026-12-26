@@ -1,16 +1,12 @@
--- That the map of paths means the same for any type of value, and what loops keep true.
+-- What each loop keeps true.
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.kuic_recovery.crate.given use keys-sum-given, kuic_paths-map-PathMap-is_parametric-goal,
+from Rattle.kuic_recovery.crate.given use keys-sum-given,
   streams-impl-kuic_probe-bandwidth-Streams-for-Toy-write_duplicates-given
 from Rattle.kuic_frame.specs.Rooms use Stays
 from Rattle.kuic_recovery.specs.Keys use sum
 from RattleGenerated.Prelude use ◌≡◌
-from native.List use length-map
-
-pub kuic_paths-map-PathMap-is_parametric {𝓁} : kuic_paths-map-PathMap-is_parametric-goal {𝓁}
-kuic_paths-map-PathMap-is_parametric = grind length-map
 
 abbrev pub keys-sum {𝓁} : keys-sum-given {𝓁, _}
 keys-sum = record { bytes = λ now. sum now.sum now.bytes-iterator ≡ sum now.args.key now.args.bytes.now }

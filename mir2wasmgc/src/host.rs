@@ -12,9 +12,9 @@ use crate::module::Export;
 use crate::shape::{At, Leaf, Shape, ShapeId, Unit};
 use rattle_ir::interface::Interface;
 use rattle_ir::surface::Surface;
-use rattle_ir::typed::vars::Var;
-use rattle_ir::typed::written::id_of;
 use rattle_ir::types::{Id, Result, Type};
+use rattle_ir::written::id_of;
+use rattle_typed::vars::Var;
 use std::collections::{BTreeMap, HashMap};
 use wasm_encoder::{Instruction as I, ValType};
 

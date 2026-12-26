@@ -66,20 +66,6 @@ impl Ref {
         Self::slice(text as *const [u8], lend)
     }
 
-    /// Text that the caller has, and keeps where it is, or `None` if it isn't UTF-8.
-    ///
-    /// # Safety
-    /// `ptr` points at `len` readable bytes.
-    pub unsafe fn view(ptr: *const u8, len: usize) -> Option<Self> {
-        let bytes = match len {
-            0 => &[],
-            // SAFETY: the caller's contract.
-            len => unsafe { std::slice::from_raw_parts(ptr, len) },
-        };
-        let text = std::str::from_utf8(bytes).ok()?;
-        Some(Self::text(text, Lend::STATIC))
-    }
-
     pub fn is_none(self) -> bool {
         self.ptr.is_null()
     }

@@ -1,6 +1,5 @@
-"""Prints scripts, each as hexadecimal: those in `moq.txt`, which `just record moq_relay` wrote with the real relay's answers, and random ones."""
+"""Prints random scripts, each as hexadecimal."""
 
-import pathlib
 import random
 
 
@@ -13,9 +12,7 @@ def script(steps, first=None):
 
 
 random.seed(1)
-recorded = pathlib.Path(__file__).with_name("moq.txt")
-cases = [line.split()[1] for line in recorded.read_text().splitlines()] if recorded.exists() else []
-cases += ["00", "80", "05"]
+cases = ["00", "80", "05"]
 for _ in range(300):
     # A drain, a relay that is replaced, one that takes over, and a link.
     cases.append(script([0, 0, 1, 2, 2, 2, 2, 3, 4, 5, 6, 7]).hex())

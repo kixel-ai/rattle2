@@ -15,6 +15,53 @@ fn joined(axiom: Option<&str>) -> Mode {
     }
 }
 
+/// Runs the step that compares a verdict's axioms with the committed ones, on these files.
+fn compares(committed: Option<&str>, listed: &str) -> Result<(), String> {
+    let plan = plan(&[library("a"), program("b")], &Mode::Linked(foreign()));
+    let step = step(&plan, "b.axioms");
+    let folder = tempfile::tempdir().unwrap();
+    let (ours, theirs) = (folder.path().join("ours"), folder.path().join("theirs"));
+    if let Some(it) = committed {
+        std::fs::write(&ours, it).unwrap();
+    }
+    std::fs::write(&theirs, listed).unwrap();
+    let (program, words) = step.command.split_first().unwrap();
+    let (script, _paths) = words.split_at(words.len() - 2);
+    let mut command = std::process::Command::new(program);
+    let output = command.args(script).args([ours, theirs]).output().unwrap();
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(String::from_utf8(output.stderr).unwrap())
+}
+
+#[test]
+fn only_the_committed_axioms_pass() {
+    let listed = "head\n\naxiom a::f\n    pub fn f();\n";
+    let committed = "head\n\naxiom a::f\n    // Why: it does.\n    pub fn f();\n";
+    // One that has nothing but a reason has no axiom.
+    let reason = "    // Why: it does.\n";
+    for (ours, theirs) in [
+        (committed, listed),
+        (listed, listed),
+        ("", ""),
+        (reason, ""),
+    ] {
+        assert_eq!(compares(Some(ours), theirs), Ok(()));
+    }
+    for (ours, theirs) in [
+        (Some(committed), "head\n"),
+        (Some("head\n"), listed),
+        (None, listed),
+        (None, ""),
+    ] {
+        let said = compares(ours, theirs).unwrap_err();
+        assert!(said.contains("rests on other axioms"), "{said}");
+    }
+    // It says what is new, so that someone can commit that.
+    assert!(compares(None, listed).unwrap_err().contains("> axiom a::f"));
+}
+
 #[test]
 fn a_verdict_takes_only_the_axioms_that_it_was_given() {
     let axioms = |mode: &Mode| {
@@ -196,7 +243,9 @@ fn printing_sees_the_types_of_the_crates_below() {
 fn the_interpreter_sees_only_what_a_function_reaches() {
     let mut plan = Plan::new();
     let mut printing = printing();
-    printing.wanted.interpreted.push("b::m::g_cases".to_owned());
+    let more = "b::m::g_cases".to_owned();
+    printing.wanted.interpreted.push(more.clone());
+    printing.cases.insert(more, file("more"));
     let crates = stacked(&[library("a"), program("b")]);
     plan.add(&crates, &PROVE, &logic(), &tools(), Some(&printing))
         .unwrap();
@@ -211,7 +260,8 @@ fn the_interpreter_sees_only_what_a_function_reaches() {
         panic!()
     };
     assert!(steps.iter().map(|it| it.0).eq(ran.iter().map(|it| it.0)));
-    for ((id, step), name) in steps.into_iter().zip(["f_cases", "g_cases"]) {
+    let each = [("f_cases", "cases"), ("g_cases", "more")];
+    for ((id, step), (name, cases)) in steps.into_iter().zip(each) {
         let slice = format!("/proofs/b.{name}.slice");
         let sees: Vec<_> = step.inputs.keys().map(String::as_str).collect();
         let expected = [
@@ -222,6 +272,7 @@ fn the_interpreter_sees_only_what_a_function_reaches() {
         ];
         assert_eq!(sees, expected);
         assert_eq!(step.inputs[&slice], From::Step(print));
+        assert_eq!(step.inputs["/proofs/cases.txt"], From::File(file(cases)));
         assert!(plan.aims().last().unwrap().needs.contains(&id));
     }
 }
@@ -457,8 +508,7 @@ fn only_a_count_outlives_its_run() {
     let programs = Programs {
         crate_name: "b".to_owned(),
         programs: ["now", "base"].map(crate::simulate::file).into(),
-        cases: crate::simulate::file("cases"),
-        entries: 2,
+        cases: ["f", "g"].map(crate::simulate::file).into(),
         lacks: vec![1],
     };
     let mut plan = Plan::new();
@@ -477,7 +527,10 @@ fn only_a_count_outlives_its_run() {
         assert_eq!(step.kind.is_reusable(), is_reusable);
         assert!(step.kind.proof().is_none() && step.outputs == [MEASURED]);
         let inputs: Vec<_> = step.inputs.keys().map(String::as_str).collect();
-        assert_eq!(inputs, ["/cases.txt", "/programs/0", "/programs/1"]);
+        assert_eq!(
+            inputs,
+            ["/cases/0.txt", "/cases/1.txt", "/programs/0", "/programs/1"]
+        );
     }
 }
 

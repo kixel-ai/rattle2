@@ -1,0 +1,150 @@
+//! How a path ends (RFC 10069, section 3.4).
+
+use kongest::Controller;
+use kuic_base::varint::VarInt;
+use kuic_core::Core;
+use kuic_fields::{PathId, PathStatus};
+use kuic_frame::Code;
+use kuic_keys::OpenKey;
+use kuic_packet::{HeaderKey, PacketKey};
+use kuic_route::{Event, Idle, Reason};
+use kuic_timing::Timer;
+
+use crate::many::{Env, Many, has};
+use crate::open::OpenError;
+
+ghost { use Rattle.kuic_core.specs as core_specs };
+ghost { from Rattle.kuic_life.specs use Waits };
+
+impl Many {
+    /// Abandons a path for the application, if another can take over.
+    pub fn leave<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, path: PathId) -> Result<(), OpenError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        if !self.go(core, path) {
+            return Err(OpenError::Unknown);
+        }
+        let done = if core.route().is_abandoned() {
+            Err(OpenError::Unknown)
+        } else if !core.can_leave(None) {
+            Err(OpenError::Last)
+        } else {
+            self.abandon(core, env, Reason::Local, Code::APPLICATION_ABANDON_PATH);
+            env.wake();
+            Ok(())
+        };
+        self.home(core);
+        done
+    }
+
+    /// Tells the peer how we want a path used. One that either end calls a backup has the data only while no other answers.
+    pub fn set_status<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, path: PathId, status: PathStatus) -> Result<(), OpenError>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        if !self.go(core, path) {
+            return Err(OpenError::Unknown);
+        }
+        if core.route().is_abandoned() {
+            self.home(core);
+            return Err(OpenError::Unknown);
+        }
+        let mut sequence = None;
+        if let Some(more) = core.more_mut() && more.status != status {
+            more.status = status;
+            more.sequence = more.sequence.saturating_add(1);
+            sequence = Some(more.sequence);
+        }
+        if let Some(sequence) = sequence {
+            self.due.status(path, sequence);
+            self.rank(core, env);
+            env.wake();
+        }
+        self.home(core);
+        Ok(())
+    }
+
+    /// Abandons the path in use, and tells the peer. It only acknowledges the peer's last packets, by way of another, until it's freed.
+    pub(crate) fn abandon<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, reason: Reason, code: Code)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        if core.route().is_abandoned() {
+            return;
+        }
+        let path = core.route().id;
+        core.abandon(env.now, reason, &mut env.shared);
+        // The rate may have held back its probe.
+        if !core.has_probe() {
+            env.timers.stop(Timer::KeepAliveProbe);
+        }
+        env.shared.packets.data.pending.forget_path(path);
+        self.requeue_sent(core);
+        self.due.forget_path(path);
+        self.due.abandon(path, VarInt::from(code));
+        self.unanswered.push(path);
+        self.arm_ids(core, env.timers);
+        self.report(core);
+        self.rank(core, env);
+    }
+
+    /// Frees an abandoned path, whose last packets had their time. The path with the data is in use after that.
+    pub(crate) fn discard<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, path: PathId)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        self.home(core);
+        let Some(gone) = core.remove(path) else { return };
+        env.shared.frequency.forget_path(path);
+        self.counted.add(&gone.path.counters);
+        let is_unreported = match gone.more.as_deref() {
+            Some(it) => it.is_unreported,
+            None => false,
+        };
+        if is_unreported && let Some((reason, _)) = gone.abandoned {
+            if self.freed.len() >= self.paths.get() as usize {
+                self.freed.pop_front();
+            }
+            self.freed.push_back((path, reason));
+        }
+        self.retire(core, env, path);
+        // Its number counts until the peer knows that we abandoned it too.
+        if !has(&self.unanswered, path) {
+            self.raise(core);
+        }
+        // One that is alone has no other to give way to.
+        if core.others().is_empty() && let Some(more) = core.more_mut() {
+            more.idle = Idle::Off;
+        }
+    }
+
+    /// Forgets all about a path number that is spent.
+    pub(crate) fn retire<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&mut self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>, path: PathId)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        self.collect(core);
+        core.give_up(path);
+        let _ = self.take_spare(path);
+        self.statuses.retain(|it| it.0.0 != path.0);
+        env.shared.packets.data.pending.forget_path(path);
+        self.due.forget_path(path);
+        self.events.push_back(Event::Gone { path });
+        self.arm_ids(core, env.timers);
+    }
+
+    /// The peer knows that we abandoned the path, so another number may take the place of its own once it's freed.
+    pub(crate) fn on_abandon_heard<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>, path: PathId)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        if !has(&self.unanswered, path) {
+            return;
+        }
+        self.unanswered.retain(|it| it.0 != path.0);
+        if core.path(path).is_none() {
+            self.raise(core);
+        }
+    }
+}

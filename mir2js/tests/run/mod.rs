@@ -132,8 +132,8 @@ pub fn called(path: &str) -> String {
     }
 }
 
-/// The functions of a crate that the interpreter gave the lines of `cases.txt`, each as the file with its answers and the export
-/// that has to give them.
+/// The functions of a crate that the interpreter ran on the lines of `cases.txt`, each as its name there and the export that has
+/// to give the same answers.
 #[track_caller]
 pub fn cases(name: &str, own: &Source) -> Vec<String> {
     let text = std::fs::read_to_string(source(name).join("snek.toml")).expect("a snek.toml");

@@ -95,24 +95,16 @@ fn agrees_with_rust(name: &str, functions: &[Cases], count: usize) {
     let mut random = Random(functions.len() as u64);
     let inputs: Vec<Vec<u8>> = (0..count).map(|_| random.bytes(80)).collect();
     let folder = tempfile::tempdir().expect("a folder");
-    let mut files = Vec::new();
     let mut text = String::new();
-    for it in &inputs {
-        it.iter()
-            .for_each(|byte| write!(text, "{byte:02x}").expect("text"));
-        text.push('\n');
-    }
-    files.push(("mir/cases.txt".to_string(), text));
     let mut cases = Vec::new();
     for (function, answer) in functions {
-        let answers = inputs
-            .iter()
-            .map(|it| format!("{}\n", answer(it)))
-            .collect();
-        files.push((format!("mir/{function}.txt"), answers));
+        for it in &inputs {
+            let hex: String = it.iter().map(|byte| format!("{byte:02x}")).collect();
+            writeln!(text, "{function} {hex} {}", answer(it)).expect("text");
+        }
         cases.push(format!("{function}={function}"));
     }
-    run::write(folder.path(), &files);
+    run::write(folder.path(), &[("mir/cases.txt".into(), text)]);
     let own = Source::read(&source(name)).expect("its proof");
     let left = replays(&own, folder.path(), &cases, |_, _| {});
     assert!(left.skipped.is_empty(), "{left:?}");
@@ -259,7 +251,7 @@ const REFUSED: &[(&str, &str, &[&str])] = &[
         "a call through a `dyn`",
         &[
             "boundary::aliases::asked",
-            "boundary::count_if",
+            "boundary::cases::count_if",
             "boundary::values::chosen",
             "boundary::values::piped",
             "boundary::values::sent",
@@ -269,23 +261,31 @@ const REFUSED: &[(&str, &str, &[&str])] = &[
         "boundary",
         "the intrinsic `SpinLoop`",
         &[
-            "boundary::deposit",
-            "boundary::levels",
-            "boundary::deposit_cases",
+            "boundary::cases::deposit",
+            "boundary::cases::levels",
+            "boundary::cases::deposit_cases",
             "boundary::owned::owned_cases",
             "boundary::owned::impl-Vault::deposit",
             "boundary::values::impl-Noisy::amount",
             "boundary::values::impl-Noisy::new",
         ],
     ),
-    ("boundary", "a float from bits", &["boundary::operators"]),
-    ("boundary", "a vector's `Select`", &["boundary::vectors"]),
+    (
+        "boundary",
+        "a float from bits",
+        &["boundary::cases::operators"],
+    ),
+    (
+        "boundary",
+        "a vector's `Select`",
+        &["boundary::cases::vectors"],
+    ),
     (
         "boundary",
         "a `dyn`",
         &[
-            "boundary::zoo",
-            "boundary::count_cases",
+            "boundary::cases::zoo",
+            "boundary::cases::count_cases",
             "boundary::values::values_cases",
         ],
     ),

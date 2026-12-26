@@ -119,5 +119,5 @@ pairs = [
 [oracle]
 harness = "parity/net"
 checkout = "moq.net"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 100000

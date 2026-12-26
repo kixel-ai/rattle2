@@ -1,6 +1,7 @@
-"""Prints the inputs in `moq.txt`, which `just record moq_mux_fmp4` wrote with the real crates' answers, each as hexadecimal."""
+"""An init segment that moq-mux fails on and the port refuses. The two say that in other bytes, so `just record` can't take moq-mux's
+answer. `parity/mux` checks that both refuse it."""
 
-import pathlib
+from pathlib import Path
 
-lines = pathlib.Path(__file__).with_name("moq.txt").read_text().splitlines()
-print(*dict.fromkeys(line.split()[1] for line in lines), sep="\n")
+PINNED = Path(__file__).resolve().parents[2] / "parity/mux/pinned/pass-opus-family-0-table.hex"
+print(f"pass_cases {PINNED.read_text().strip()} keep")

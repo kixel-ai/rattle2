@@ -1,0 +1,185 @@
+-- What a lane computes in 16 bits is what the standard's equation does in ℤ.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.core.specs.Numbers.Simd as Simd
+from Rattle.h264_mc_spike.specs use IsByte, IsSum, clip, half, half_of_halves, lanes, mean, taps
+from RattleIntegers.Integer use floor_div, modulo, negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌≤ℤ◌
+from RattleLanguage.Operators use clamp, wrap
+from RattleLanguage.Syntax use IntTy
+from native.List use drop, get_or, length, replicate, take
+from std.Logic use inl, inr, ◌⊎◌
+from std.List use List, [], map, zip_with, ◌∷◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lists of lanes
+
+pub zips : {A B C : Type 0} (n : ℕ) {f : A → B → C} {p : ℕ → A} {q : ℕ → B} {a : List A} {b : List B}
+    → a ≡ lanes n p → b ≡ lanes n q → zip_with f a b ≡ lanes n (λ i. f (p i) (q i))
+unfolding zip_with
+zips {A} {B} {C} n {f} {p} {q} is-a is-b = ap₂ (zip_with f) is-a is-b ∙ go n p q
+  where
+    go : (n : ℕ) (p : ℕ → A) (q : ℕ → B) → zip_with f (lanes n p) (lanes n q) ≡ lanes n (λ i. f (p i) (q i))
+    go zero p q = refl
+    go (suc n) p q = ap (λ it. f (p 0) (q 0) ∷ it) (go n (λ i. p (suc i)) (λ i. q (suc i)))
+
+pub maps : {A B : Type 0} (n : ℕ) {f : A → B} {p : ℕ → A} {a : List A} → a ≡ lanes n p → map f a ≡ lanes n (λ i. f (p i))
+unfolding map
+maps {A} {B} n {f} {p} is-a = ap (map f) is-a ∙ go n p
+  where
+    go : (n : ℕ) (p : ℕ → A) → map f (lanes n p) ≡ lanes n (λ i. f (p i))
+    go zero p = refl
+    go (suc n) p = ap (λ it. f (p 0) ∷ it) (go n (λ i. p (suc i)))
+
+pub splats : {A : Type 0} (n : ℕ) (x : A) → replicate n x ≡ lanes n (λ _. x)
+unfolding replicate
+splats zero x = refl
+splats (suc n) x = ap (λ it. x ∷ it) (splats n x)
+
+pub same : {A : Type 0} (n : ℕ) {p q : ℕ → A} → ((i : ℕ) → p i ≡ q i) → lanes n p ≡ lanes n q
+same n each = λ j. lanes n (λ i. each i j)
+
+front : (n : ℕ) (xs : List ℕ) → n ≤ length xs → take n xs ≡ lanes n (λ i. get_or xs i 0)
+unfolding take get_or
+front zero xs _ = grind
+front (suc n) [] within = absurd (omega within)
+front (suc n) (x ∷ xs) within = ap (λ it. x ∷ it) (front n xs (omega within))
+
+pub taken : (n at : ℕ) (xs : List ℕ) → at + n ≤ length xs → take n (drop at xs) ≡ lanes n (λ i. get_or xs (at + i) 0)
+unfolding drop get_or
+taken n zero xs within = front n xs (omega within) ∙ same n (λ i. ap (λ at. get_or xs at 0) omega)
+taken zero (suc at) [] within = absurd (omega within)
+taken (suc n) (suc at) [] within = absurd (omega within)
+taken n (suc at) (x ∷ xs) within = taken n at xs (omega within) ∙ same n (λ i. grind)
+
+-- ---- One lane
+
+pub taps16 : (a b c d e f : ℤ) → IsByte a → IsByte b → IsByte c → IsByte d → IsByte e → IsByte f
+    → Simd.i16.add (Simd.i16.add a f) (Simd.i16.mul (Simd.i16.sub (Simd.i16.mul (Simd.i16.add c d) (pos 4)) (Simd.i16.add b e)) (pos 5))
+      ≡ taps a b c d e f
+taps16 a b c d e f a' b' c' d' e' f' = grind
+
+pub taps-bound : (a b c d e f : ℤ) → IsByte a → IsByte b → IsByte c → IsByte d → IsByte e → IsByte f → IsSum (taps a b c d e f)
+taps-bound a b c d e f a' b' c' d' e' f' = grind
+
+pub clip16 : (v : ℤ) → Simd.u8.from_number (Simd.i16.min (Simd.i16.max v (pos 0)) (pos 255)) ≡ clip v
+clip16 v = grind
+
+pub clip-small : (v : ℤ) → clip v < 256
+clip-small v = grind
+
+pub half-small : (v : ℤ) → half v < 256
+half-small v = clip-small (floor_div (v +ℤ pos 16) 32)
+
+pub center-small : (v : ℤ) → half_of_halves v < 256
+center-small v = clip-small (floor_div (v +ℤ pos 512) 1024)
+
+pub half16 : (v : ℤ) → IsSum v → clip (Simd.i16.shr (Simd.i16.add v (pos 16)) (pos 5)) ≡ half v
+half16 v v' =
+    let step : Simd.i16.shr (Simd.i16.add v (pos 16)) (pos 5) ≡ floor_div (v +ℤ pos 16) 32 = grind in
+    ap clip step
+
+-- The second pass, by its three sums of two.
+abbrev centered : (o m n : ℤ) → ℕ
+centered o m n =
+    let sum = Simd.i16.saturating_add (Simd.i16.sub (Simd.i16.shr (Simd.i16.sub o m) (pos 2)) m) n in
+    clip (Simd.i16.shr (Simd.i16.add (Simd.i16.add (Simd.i16.shr sum (pos 2)) n) (pos 32)) (pos 6))
+
+ordered : (a b c d e f : ℤ) → (a +ℤ f) -ℤ pos 5 *ℤ (b +ℤ e) +ℤ pos 20 *ℤ (c +ℤ d) ≡ taps a b c d e f
+ordered a b c d e f =
+    let p = pos 5 *ℤ b in
+    let q = pos 5 *ℤ e in
+    let r = pos 20 *ℤ c in
+    let s = pos 20 *ℤ d in
+    ap₂ (λ x y. (a +ℤ f) -ℤ x +ℤ y) (five b e) (twenty c d) ∙ ap (λ x. x +ℤ (r +ℤ s)) (paired a f p q)
+    ∙ inside (a -ℤ p) (f -ℤ q) r s ∙ last (a -ℤ p +ℤ r +ℤ s) f q
+  where
+    five : (x y : ℤ) → pos 5 *ℤ (x +ℤ y) ≡ pos 5 *ℤ x +ℤ pos 5 *ℤ y
+    five x y = grind
+    twenty : (x y : ℤ) → pos 20 *ℤ (x +ℤ y) ≡ pos 20 *ℤ x +ℤ pos 20 *ℤ y
+    twenty x y = grind
+    paired : (a f p q : ℤ) → (a +ℤ f) -ℤ (p +ℤ q) ≡ (a -ℤ p) +ℤ (f -ℤ q)
+    paired a f p q = grind
+    inside : (u v r s : ℤ) → (u +ℤ v) +ℤ (r +ℤ s) ≡ (u +ℤ r +ℤ s) +ℤ v
+    inside u v r s = grind
+    last : (w f q : ℤ) → w +ℤ (f -ℤ q) ≡ w -ℤ q +ℤ f
+    last w f q = grind
+
+abbrev IsPair : ℤ → Type 0
+IsPair v = (negsuc 5099 ≤ℤ v) × (v ≤ℤ pos 21420)
+
+clamp-high : (v : ℤ) → pos 32767 ≤ℤ v → clamp IntTy.i16 v ≡ pos 32767
+clamp-high v p = grind
+
+clamp-low : (v : ℤ) → v ≤ℤ negsuc 32767 → clamp IntTy.i16 v ≡ negsuc 32767
+clamp-low v p = grind
+
+clamp-id : (v : ℤ) → v ≤ℤ pos 32767 → negsuc 32767 ≤ℤ v → clamp IntTy.i16 v ≡ v
+clamp-id v p q = grind
+
+-- A sum that saturates is one whose sample is clipped.
+above : (n : ℤ) → pos 21000 ≤ℤ n → IsPair n
+    → clip (Simd.i16.shr (Simd.i16.add (Simd.i16.add (Simd.i16.shr (pos 32767) (pos 2)) n) (pos 32)) (pos 6)) ≡ 255
+above n p n' = grind
+
+below : (n : ℤ) → n ≤ℤ negsuc 4000 → IsPair n
+    → clip (Simd.i16.shr (Simd.i16.add (Simd.i16.add (Simd.i16.shr (negsuc 32767) (pos 2)) n) (pos 32)) (pos 6)) ≡ 0
+below n p n' = grind
+
+at-most-255 : (v : ℤ) → pos 261120 ≤ℤ v → half_of_halves v ≡ 255
+at-most-255 v p = grind
+
+at-least-0 : (v : ℤ) → v ≤ℤ negsuc 512 → half_of_halves v ≡ 0
+at-least-0 v p = grind
+
+exact : (v n : ℤ) → v ≤ℤ pos 32767 → negsuc 32767 ≤ℤ v → IsPair n
+    → Simd.i16.shr (Simd.i16.add (Simd.i16.add (Simd.i16.shr v (pos 2)) n) (pos 32)) (pos 6) ≡ floor_div (floor_div v 4 +ℤ n +ℤ pos 32) 64
+exact v n p q n' =
+    let one : Simd.i16.add (Simd.i16.shr v (pos 2)) n ≡ floor_div v 4 +ℤ n = grind in
+    let two : Simd.i16.add (floor_div v 4 +ℤ n) (pos 32) ≡ floor_div v 4 +ℤ n +ℤ pos 32 = grind in
+    ap (λ it. floor_div it 64) (ap (λ it. Simd.i16.add it (pos 32)) one ∙ two)
+
+shifted : (o m n sum : ℤ) → sum ≡ floor_div (o -ℤ m) 4 -ℤ m +ℤ n
+    → floor_div (floor_div sum 4 +ℤ n +ℤ pos 32) 64 ≡ floor_div (o -ℤ pos 5 *ℤ m +ℤ pos 20 *ℤ n +ℤ pos 512) 1024
+shifted o m n sum is = grind
+
+core : (o m n : ℤ) → IsPair o → IsPair m → IsPair n → centered o m n ≡ half_of_halves (o -ℤ pos 5 *ℤ m +ℤ pos 20 *ℤ n)
+core o m n o' m' n' =
+    let x : Simd.i16.sub o m ≡ o -ℤ m = grind only (o', m') in
+    let y : Simd.i16.shr (Simd.i16.sub o m) (pos 2) ≡ floor_div (o -ℤ m) 4 = ap (λ v. floor_div v 4) x in
+    let z : Simd.i16.sub (floor_div (o -ℤ m) 4) m ≡ floor_div (o -ℤ m) 4 -ℤ m = grind only (o', m') in
+    let sum = floor_div (o -ℤ m) 4 -ℤ m +ℤ n in
+    let all = ap (λ v. Simd.i16.saturating_add (Simd.i16.sub v m) n) y ∙ ap (λ v. Simd.i16.saturating_add v n) z in
+    ap (λ v. clip (Simd.i16.shr (Simd.i16.add (Simd.i16.add (Simd.i16.shr v (pos 2)) n) (pos 32)) (pos 6))) all
+    ∙ last o m n sum refl o' m' n'
+  where
+    last : (o m n sum : ℤ) → sum ≡ floor_div (o -ℤ m) 4 -ℤ m +ℤ n → IsPair o → IsPair m → IsPair n
+        → clip (Simd.i16.shr (Simd.i16.add (Simd.i16.add (Simd.i16.shr (clamp IntTy.i16 sum) (pos 2)) n) (pos 32)) (pos 6))
+          ≡ half_of_halves (o -ℤ pos 5 *ℤ m +ℤ pos 20 *ℤ n)
+    last o m n sum is o' m' n' =
+        let cases : (pos 32767 ≤ℤ sum) ⊎ (sum ≤ℤ negsuc 32767) ⊎ ((sum ≤ℤ pos 32767) × (negsuc 32767 ≤ℤ sum)) = grind only in
+        elim cases [
+          | inl high ↦ ap (λ v. clip (Simd.i16.shr (Simd.i16.add (Simd.i16.add (Simd.i16.shr v (pos 2)) n) (pos 32)) (pos 6))) (clamp-high sum high)
+              ∙ above n (grind only (is, high, o', m')) n' ∙ sym (at-most-255 (o -ℤ pos 5 *ℤ m +ℤ pos 20 *ℤ n) (grind only (is, high, o', m', n')))
+          | inr (inl low) ↦ ap (λ v. clip (Simd.i16.shr (Simd.i16.add (Simd.i16.add (Simd.i16.shr v (pos 2)) n) (pos 32)) (pos 6))) (clamp-low sum low)
+              ∙ below n (grind only (is, low, o', m')) n' ∙ sym (at-least-0 (o -ℤ pos 5 *ℤ m +ℤ pos 20 *ℤ n) (grind only (is, low, o', m', n')))
+          | inr (inr (high, low)) ↦ ap (λ v. clip (Simd.i16.shr (Simd.i16.add (Simd.i16.add (Simd.i16.shr v (pos 2)) n) (pos 32)) (pos 6))) (clamp-id sum high low)
+              ∙ ap clip (exact sum n high low n') ∙ ap clip (shifted o m n sum is)
+        ]
+
+pub center16 : (a b c d e f : ℤ) → IsSum a → IsSum b → IsSum c → IsSum d → IsSum e → IsSum f
+    → let outer = Simd.i16.add a f in
+      let middle = Simd.i16.add b e in
+      let inner = Simd.i16.add c d in
+      let sum = Simd.i16.saturating_add (Simd.i16.sub (Simd.i16.shr (Simd.i16.sub outer middle) (pos 2)) middle) inner in
+      clip (Simd.i16.shr (Simd.i16.add (Simd.i16.add (Simd.i16.shr sum (pos 2)) inner) (pos 32)) (pos 6))
+      ≡ half_of_halves (taps a b c d e f)
+center16 a b c d e f a' b' c' d' e' f' =
+    let o : Simd.i16.add a f ≡ a +ℤ f = grind only (a', f') in
+    let m : Simd.i16.add b e ≡ b +ℤ e = grind only (b', e') in
+    let n : Simd.i16.add c d ≡ c +ℤ d = grind only (c', d') in
+    (λ i. centered (o i) (m i) (n i)) ∙ core (a +ℤ f) (b +ℤ e) (c +ℤ d) (grind only (a', f')) (grind only (b', e')) (grind only (c', d'))
+      ∙ ap half_of_halves (ordered a b c d e f)
+
+pub mean8 : (a b : ℕ) → a < 256 → b < 256
+    → Simd.u8.from_number (pos (Simd.u16.shr (Simd.u16.add (Simd.u16.add (Simd.u16.from_number (pos a)) (Simd.u16.from_number (pos b))) 1) 1)) ≡ mean a b
+mean8 a b a' b' = grind

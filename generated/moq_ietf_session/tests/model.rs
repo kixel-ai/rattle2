@@ -20,8 +20,10 @@ use moq_ietf_session::{Endpoint, Event, Limits, Reader, Start, Stream, Track};
 
 #[path = "../../session_model.rs"]
 mod session_model;
+#[path = "../../session_scenes.rs"]
+mod session_scenes;
 
-use session_model::{Ended, Lane, NOTHING_SAID, Name, PUBLISHER, SUBSCRIBER, group};
+use session_model::{Ended, FEW, Lane, NOTHING_SAID, Name, PUBLISHER, SUBSCRIBER, group};
 
 /// What the publisher calls the first stream that has a group, after the one with its SETUP.
 const FIRST_GROUP: u64 = 1;

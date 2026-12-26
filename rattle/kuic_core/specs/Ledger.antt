@@ -1,0 +1,20 @@
+-- Which numbers of paths are spent.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_core.types use ledger-Ledger
+from Rattle.kuic_fields.types use id-PathId
+from Rattle.kuic_keys.specs use Keys, sent
+from Rattle.kuic_packet.specs.Nonces use next
+from Rattle.kuic_packet.types use SpaceId
+from RattleGenerated.Prelude use Bool, List, [], eqb, false, leb, not, ◌&&◌, ◌||◌, ◌∷◌, ◌≡◌
+
+abbrev pub is_among : List id-PathId → (path : ℕ) → Bool
+is_among [] path = false
+is_among (it ∷ rest) path = eqb it.field-0 path || is_among rest path
+
+-- A path had this number, so none gets it again.
+abbrev pub is_spent : ledger-Ledger → (path : ℕ) → Bool
+is_spent ledger path = leb path ledger.through && not (is_among ledger.unused path)
+
+-- No key sealed a packet of a path that is still to be opened.
+unfoldable pub Unopened : {O : Type 0} → ledger-Ledger → Keys O → Type 0
+Unopened ledger keys = (path : ℕ) (space : SpaceId) → is_spent ledger path ≡ false → next (sent keys space) path ≡ 0

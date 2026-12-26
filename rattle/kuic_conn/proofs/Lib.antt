@@ -1,6 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Opens
+
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.kuic_conn.specs.Lemmas.Steps use acts_data, acts_early, acts_handshake, acts_heard, acts_plain, acts_still, gives_whole, heard_new, heard_refl, heard_retry, heard_then, heard_waits, tells_theirs
 from Rattle.kuic_core.specs.Lemmas.Dated use empty

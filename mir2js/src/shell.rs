@@ -32,6 +32,8 @@ pub struct Place {
     pub part: usize,
     /// Its class, such as `Vec`.
     pub class: String,
+    /// Whether it is lent as a `&mut`.
+    pub is_mut: bool,
     /// The type of its elements, unless it is a `String`.
     pub element: Option<String>,
     /// The parts that have to be these numbers of variants for it to be there.
@@ -71,11 +73,12 @@ pub fn pieces(
     let schema = &emitter.unit.exports;
     let own = schema.ty(of);
     let form = emitter.form(own.ty)?;
-    let place = |class: &str, element: Option<Id>| -> Result<Place> {
+    let place = |class: &str, is_mut: bool, element: Option<Id>| -> Result<Place> {
         let name = |it| names.get(&it).cloned();
         Ok(Place {
             part: first,
             class: class.into(),
+            is_mut,
             element: match element {
                 Some(it) => Some(name(it).ok_or("nothing names the element of a `Vec`")?),
                 None => None,
@@ -91,11 +94,11 @@ pub fn pieces(
         Structure::Vec(element) => {
             let element = schema.ty(*element).ty;
             lead(emitter, vars, element)?;
-            return Ok(vec![Piece::Owned(place("Vec", Some(element))?)]);
+            return Ok(vec![Piece::Owned(place("Vec", false, Some(element))?)]);
         }
         Structure::String => {
             lead(emitter, vars, emitter.types.known.u8)?;
-            return Ok(vec![Piece::Owned(place("RattleString", None)?)]);
+            return Ok(vec![Piece::Owned(place("RattleString", false, None)?)]);
         }
         Structure::Reference(target) if is_held(schema, *target) => {
             let target = schema.ty(*target);
@@ -103,8 +106,10 @@ pub fn pieces(
             let is_mut = matches!(own.written, Surface::Reference { is_mut: true, .. });
             let end = if is_mut { "RefMut" } else { "Ref" };
             let place = match target.structure {
-                Ok(Structure::Vec(it)) => place(&format!("Vec{end}"), Some(schema.ty(it).ty))?,
-                _ => place(&format!("RattleString{end}"), None)?,
+                Ok(Structure::Vec(it)) => {
+                    place(&format!("Vec{end}"), is_mut, Some(schema.ty(it).ty))?
+                }
+                _ => place(&format!("RattleString{end}"), is_mut, None)?,
             };
             return Ok(vec![Piece::Lent(place)]);
         }
@@ -194,10 +199,12 @@ fn safe(name: &str) -> String {
 impl Shell {
     /// Its text, where `inner` is the name of the function that it calls.
     pub fn write(&self, emitter: &mut Emitter, inner: &str, known: &Known) -> Result<String> {
-        let (mut declared, mut takes, mut looks, mut given) =
-            (Vec::new(), String::new(), String::new(), Vec::new());
+        let (mut declared, mut given) = (Vec::new(), Vec::new());
+        let (mut takes, mut looks, mut apart) = (String::new(), String::new(), String::new());
         let mut vars = &self.vars[..];
         let mut held = 0;
+        // The name of each value that is lent, and whether it is as a `&mut`.
+        let mut lent: Vec<(String, bool)> = Vec::new();
         for it in &self.parameters {
             let form = emitter.form(it.id)?;
             let (own, rest) = vars.split_at(form.pointers);
@@ -254,6 +261,12 @@ impl Shell {
                             false => format!("rs.headerIf({}, {name})", place.test(of)),
                         };
                         let _ = writeln!(looks, "\tconst {own} = {value};");
+                        for (other, is_mut) in &lent {
+                            if *is_mut || place.is_mut {
+                                let _ = writeln!(apart, "\trs.apart({other}, {name});");
+                            }
+                        }
+                        lent.push((name.clone(), place.is_mut));
                         given.push(own);
                         given.push(match place.when.is_empty() {
                             true => format!("{name}.index"),
@@ -316,7 +329,7 @@ impl Shell {
         // A value that is taken for one parameter can't also be lent for another.
         let _ = write!(
             text,
-            "export function {}({}): {ty} {{\n{takes}{looks}{call}}}\n\n",
+            "export function {}({}): {ty} {{\n{takes}{looks}{apart}{call}}}\n\n",
             self.name,
             declared.join(", ")
         );

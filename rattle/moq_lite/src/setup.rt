@@ -43,7 +43,7 @@ pub const DEFAULT_COST: u64 = 1;
 ///
 /// Monotonic: a higher level implies every lower one. An unknown (future) value decodes as the highest level we understand, so
 /// a peer that gains a new level is treated as at least [`Increase`](ProbeLevel::Increase).
-#[derive(Debug, Clone, Copy, Default, Drop, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, Default, Drop, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ProbeLevel {
     /// No probing. Equivalent to omitting the parameter.
     #[default]
@@ -84,7 +84,7 @@ impl ProbeLevel {
 ///
 /// A session is bidirectional by default, which the wire says by omitting the parameter. `Option<Role>` mirrors that: `None` is
 /// the default, and it's also what a client that predates the parameter decodes to.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub enum Role {
     /// The client will publish tracks (ingest); the server must consume.
     Publisher,

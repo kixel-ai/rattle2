@@ -1,4 +1,4 @@
-//! The path of a connection with its keys and its life: all that decides which packets may be sealed, and which are the peer's.
+//! The paths of a connection with its keys and its life: all that decides which packets may be sealed, and which are the peer's.
 //!
 //! It follows `kuic::connection`, without its streams, its settings and its events. Those are lent to each call.
 //!
@@ -6,15 +6,22 @@
 //! - [`hear`] is what the peer's packets do.
 //! - [`shake`] is the levels of the handshake: their keys, and the end of each.
 //! - [`send`] is what goes out.
+//! - [`paths`] is which paths there are, of which one at a time is in use, and [`ledger`] which there were.
+//! - [`rank`] is which of them is to have the data.
 
 #![never_panics]
 #![total]
 
+mod all;
 pub mod core;
 pub mod hear;
+pub mod ledger;
+pub mod paths;
+pub mod rank;
 pub mod send;
 pub mod shake;
 
 pub use crate::core::{Core, Fired};
 pub use hear::Opening;
-pub use send::{Header, Lent};
+pub use ledger::Ledger;
+pub use send::{Common, Header, Lent};

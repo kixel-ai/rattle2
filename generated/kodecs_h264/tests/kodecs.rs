@@ -4,33 +4,36 @@ use kodecs_h264::{Error, Nalu, NaluType, Parser, Unit};
 
 mod said;
 
-const RECORDED: &str = include_str!("../../../rattle/kodecs_h264/kodecs.txt");
+const CASES: &str = include_str!("../../../rattle/kodecs_h264/mir/cases.txt");
 
-/// The stream of a line, and what kodecs says of it.
-fn input(line: &str) -> (Box<[u8]>, u64) {
-    let [_, hex, answer] = line.split(' ').collect::<Vec<_>>()[..] else {
-        panic!("{line} has other than 3 parts")
-    };
-    let bytes = (0..hex.len() / 2)
-        .map(|it| u8::from_str_radix(&hex[2 * it..2 * it + 2], 16).expect("hexadecimal"));
-    (bytes.collect(), answer.parse().expect("a hash"))
-}
-
+/// The shortest stream that has a slice after its sets.
 fn first() -> Box<[u8]> {
-    input(RECORDED.lines().next().expect("a stream")).0
+    let mut inputs = record::every(CASES, "stream").map(|it| it.input);
+    let has_slice = |bytes: &[u8]| {
+        let mut parser = Parser::new(said::MAX_BYTES);
+        let mut stream = bytes;
+        while let (Ok(Some(unit)), rest) = parser.next(stream) {
+            if matches!(unit, Unit::Slice { .. }) {
+                return true;
+            }
+            stream = rest;
+        }
+        false
+    };
+    inputs
+        .find(|it| has_slice(it))
+        .expect("a stream with a slice")
 }
 
+/// All that kodecs says of a stream, of which `stream_cases` answers another hash.
 #[test]
-fn real_h264_agrees() {
-    let list = include_str!("miri/real_h264_agrees.txt");
-    for [line] in chosen::lines(list, &[[RECORDED]], chosen::of_script) {
-        let (bytes, answer) = input(line);
-        let said = said::stream(&bytes);
-        assert_eq!(said::hash(said.as_bytes()), answer, "{bytes:02x?}\n{said}");
-    }
+fn stream() {
+    record::replay(CASES, "stream", |bytes| {
+        said::hash(said::stream(bytes).as_bytes())
+    });
 }
 
-/// As a caller would, with the first stream of kodecs' tests.
+/// As a caller would, with one of kodecs' streams.
 #[test]
 fn slices_need_their_sets() {
     let bytes = first();

@@ -1,0 +1,14 @@
+// Written by `snek ffi`. Do not edit.
+
+use lent_raw::calls::*;
+use lent_raw::types::*;
+use ffi_runtime::call;
+
+#[unsafe(defines(lent_raw::calls::lent_Tally_add_then_call))]
+fn lent_Tally_add_then_call(_function: &lent_Tally_add_then, _data: Option<&lent_Tally_add_then_data>) {
+}
+
+#[unsafe(defines(lent_raw::calls::lent_sum_after_then_call))]
+fn lent_sum_after_then_call(_function: &lent_sum_after_then, _data: Option<&lent_sum_after_then_data>) {
+}
+

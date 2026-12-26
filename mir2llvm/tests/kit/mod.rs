@@ -48,6 +48,8 @@ pub fn foreign(folder: &Path) -> Result<Foreign, String> {
             opaque: list("opaque").into_iter().collect(),
             handles: list("handles").into_iter().collect(),
             pointers: list("pointers").into_iter().collect(),
+            borrows: list("borrows").into_iter().collect(),
+            values: names("values"),
         },
         sources: list("sources").iter().map(|it| folder.join(it)).collect(),
         host: list("host").into_iter().collect(),
@@ -99,12 +101,9 @@ impl Crate {
         })
     }
 
-    /// The functions that Rattle's interpreter ran on each line of `mir/cases.txt`, but those that only a program of the tests has.
+    /// The functions that Rattle's interpreter ran on lines of `mir/cases.txt`, but those that only a program of the tests has.
     pub fn recorded(&self) -> Result<Vec<String>, String> {
-        let is_recorded = |it: &&String| {
-            let file = self.folder.join(format!("mir/{}.txt", end(it)));
-            file.exists() && self.package.program.functions.contains_key(*it)
-        };
+        let is_recorded = |it: &&String| self.package.program.functions.contains_key(*it);
         Ok(self
             .interpreted
             .iter()

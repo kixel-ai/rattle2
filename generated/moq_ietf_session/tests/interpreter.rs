@@ -1,36 +1,8 @@
-//! Compares the translation with the answers of Rattle's interpreter, which `rattle/mir.sh` wrote.
+//! Compares the translation with the answers of Rattle's interpreter, which `just mir` wrote.
 
-/// On each case, in a block of its own so that a sanitizer sees a read past the end. Miri would take hours for all, so it
-/// has only every `every`th.
-#[track_caller]
-fn agrees(answers: &str, function: fn(&[u8]) -> u64, every: usize) {
-    let cases = include_str!("../../../rattle/moq_ietf_session/mir/cases.txt");
-    assert_eq!(cases.lines().count(), answers.lines().count());
-    assert!(answers.lines().count() > 100);
-    for (index, (case, answer)) in cases.lines().zip(answers.lines()).enumerate() {
-        if cfg!(miri) && (index % every != 0 || case.len() > 2 * 60) {
-            continue;
-        }
-        let bytes: Box<[u8]> = (0..case.len() / 2)
-            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        assert_eq!(function(&bytes).to_string(), answer, "{case}");
-    }
-}
+const CASES: &str = include_str!("../../../rattle/moq_ietf_session/mir/cases.txt");
 
-macro_rules! agree {
-    ($($name:ident / $every:literal)*) => {$(
-        #[test]
-        fn $name() {
-            let answers = include_str!(concat!("../../../rattle/moq_ietf_session/mir/", stringify!($name), ".txt"));
-            agrees(answers, moq_ietf_session::$name, $every);
-        }
-    )*};
-}
-
-agree! {
-    pair_cases / 40 peer_cases / 24
-}
+record::agree! { CASES, moq_ietf_session: pair_cases peer_cases }
 
 /// Few in a build without optimizations, for which `snek test` sets the variable.
 const COUNT: u32 = if option_env!("SNEK_SMOKE").is_some() {

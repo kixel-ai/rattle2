@@ -24,19 +24,22 @@ static void fails(const char *name, const char *how, unsigned line) {
 
 static uint8_t nibble(char it) { return (uint8_t)(it <= '9' ? it - '0' : it - 'a' + 10); }
 
-// Each input is a line of hexadecimal digits, and each answer one of decimal digits.
-static void compare(const char *name, uint64_t (*function)(const struct bytes *), const char *input, const char *answer) {
+// Each line has an input as hexadecimal digits, a space, and the answer as decimal digits. What else it has is for other tests.
+static void compare(const char *name, uint64_t (*function)(const struct bytes *), const char *it) {
   static uint8_t room[1 << 16];
-  for (unsigned line = 1; *input != 0; line += 1) {
+  if (*it == 0) return fails(name, "no cases", 0);
+  for (unsigned line = 1; *it != 0; line += 1) {
     struct bytes bytes = {room, 0};
-    for (; *input != '\n'; input += 2) {
+    for (; *it != ' '; it += 2) {
       if (bytes.size == sizeof room) return fails(name, "the input is too large", line);
-      room[bytes.size++] = (uint8_t)(nibble(input[0]) << 4 | nibble(input[1]));
+      room[bytes.size++] = (uint8_t)(nibble(it[0]) << 4 | nibble(it[1]));
     }
-    input += 1;
+    it += 1;
+    if (*it < '0' || *it > '9') return fails(name, "no answer", line);
     uint64_t expected = 0;
-    for (; *answer >= '0'; answer += 1) expected = 10 * expected + (uint64_t)(*answer - '0');
-    if (*answer++ != '\n') return fails(name, "no answer", line);
+    for (; *it >= '0' && *it <= '9'; it += 1) expected = 10 * expected + (uint64_t)(*it - '0');
+    while (*it++ != '\n') {
+    }
     long before = blocks;
     if (function(&bytes) != expected) return fails(name, "differs from the interpreter", line);
     if (blocks == before) continue;
@@ -45,5 +48,4 @@ static void compare(const char *name, uint64_t (*function)(const struct bytes *)
     if (function(&bytes) != expected) return fails(name, "differs the second time", line);
     if (blocks != before) return fails(name, "leaks a block", line);
   }
-  if (*answer != 0) fails(name, "more answers than inputs", 0);
 }

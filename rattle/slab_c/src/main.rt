@@ -1,0 +1,17 @@
+// Written by `snek ffi`. Do not edit.
+//! The C functions of slab, which Rattle proves with them. `just c` makes the library.
+#![targets("x86_64-linux")]
+#![never_panics]
+
+pub mod functions;
+pub mod library;
+pub mod of_bytes;
+pub mod of_cache;
+pub mod of_frame;
+pub mod of_group_id;
+pub mod of_slice_ref;
+pub mod of_stream_slab;
+pub mod of_track_id;
+pub mod types;
+
+fn main() {}

@@ -12,6 +12,7 @@ path = "../lib.rs"
 mir2rs = { workspace = true }
 
 [dev-dependencies]
+record = { workspace = true }
 siphasher = { workspace = true }
 
 [lints]

@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use snek::Digest;
 use snek::answers::Wanted;
+use snek::cases::{self, Case};
 use snek::explain::Record;
 use snek::ledger::Target;
 use snek::manifest::{self, Entry, Manifest, Root};
@@ -279,20 +280,14 @@ impl Repo {
         Ok(in_sandbox(files))
     }
 
-    /// The inputs for the interpreter, which a script of ours prints.
-    pub fn cases(&self, folder: &str) -> Result<String> {
-        let own = self.root.join(folder).join("cases.py");
-        let script = if own.exists() {
-            own
-        } else {
-            self.root.join("rattle/cases.py")
-        };
-        output(
-            Command::new("python3")
-                .arg("-I")
-                .arg(script)
-                .current_dir(&self.root),
-        )
+    /// The recorded cases of this folder's program. A new one has none.
+    pub fn cases(&self, folder: &str) -> Result<Vec<Case>> {
+        let path = self.root.join("rattle").join(folder).join(cases::PATH);
+        if !path.exists() {
+            return Ok(Vec::new());
+        }
+        let shown = || format!("can't read {}", path.display());
+        cases::read(&fs::read_to_string(&path).with_context(shown)?).with_context(shown)
     }
 
     /// The files that Git knows or would add, whose changes make a program's MIR and answers stale.
@@ -434,13 +429,8 @@ impl Sources<'_> {
                 self.of_programs.insert(it.clone(), found);
             }
         }
-        let own_cases = format!("rattle/{folder}/cases.py");
-        let has_own_cases = self.files.contains(&own_cases);
         let is_source = |file: &str| {
             let inside = file.strip_prefix("rattle/").unwrap_or(file);
-            if inside == "cases.py" {
-                return !has_own_cases;
-            }
             if PRINTING
                 .iter()
                 .any(|it| inside == *it || is_below(inside, it))
@@ -467,6 +457,8 @@ impl Sources<'_> {
             let is_other = [
                 "api.json",
                 "snek.toml",
+                // `just record` picks inputs with it.
+                "cases.py",
                 "LICENSE",
                 mir2llvm::AXIOMS,
                 rattle_ir::lines::LINES,
@@ -524,7 +516,7 @@ fn is_below(file: &str, folder: &str) -> bool {
 /// Whether this file of a crate is only of the package of Rust in the same folder, which Rattle sees nothing of. So neither a new
 /// version of that nor `snek rs materialize` makes the MIR stale.
 pub fn is_of_cargo(part: &str) -> bool {
-    part.ends_with(".rs") || ["Cargo.toml", "Cargo.lock"].contains(&part)
+    part.ends_with(".rs") || ["Cargo.toml", "Cargo.lock", "src/generated/snek.toml"].contains(&part)
 }
 
 /// What the manifests say that decides a program's MIR and answers, and nothing of the rest.

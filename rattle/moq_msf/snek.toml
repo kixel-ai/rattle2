@@ -55,7 +55,7 @@ package = "parity/msf"
 [oracle]
 harness = "parity/msf"
 checkout = "moq.msf"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 4000000
 
 [oracle.files."moq.msf"]

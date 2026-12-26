@@ -187,7 +187,7 @@ fn main() {
         let answer = real(&script, !is_record);
         let hexadecimal: String = script.iter().map(|it| format!("{it:02x}")).collect();
         if is_record {
-            println!("{hexadecimal} {}", hash(&answer));
+            println!("reconnect_cases {hexadecimal} {}", hash(&answer));
             continue;
         }
         for word in answer

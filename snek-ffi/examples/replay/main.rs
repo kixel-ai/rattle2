@@ -13,11 +13,10 @@ mod c;
 mod cpp;
 mod go;
 mod python;
-#[path = "../../replay/refused.rs"]
-mod refused;
 mod walk;
 
 use serde_json::{Value, json};
+use snek_ffi::Caller;
 use snek_ffi::abi::Abi;
 use snek_ffi::ir::{Api, Function, Int, Type};
 use std::collections::BTreeSet;
@@ -111,13 +110,14 @@ fn of_library(folder: &Path, api: &Api) -> Result<Vec<Recorded>, Error> {
 fn of_crate(
     folder: &Path,
     language: &str,
-    refused: &[&'static str],
+    caller: Caller,
+    refused: &[&str],
 ) -> Result<Vec<Recorded>, Error> {
     let mut one = recorded(folder, None)?;
     if folder.ends_with("boundary") {
-        let mut paths = refused.to_vec();
-        paths.extend(refused::left_out());
-        let names = paths.iter().map(|it| {
+        let left_out = snek_ffi::refused(folder, caller)?;
+        let left_out = left_out.iter().map(String::as_str);
+        let names = refused.iter().copied().chain(left_out).map(|it| {
             let mut parts = it.rsplit("::");
             let name = parts.next().unwrap_or_default();
             let owner = parts.next().map(|it| it.trim_start_matches("impl-"));
@@ -127,11 +127,11 @@ fn of_crate(
             }
         });
         let names: Vec<String> = names.collect();
-        // Each of what no language gets, `LATER` and the drop of a `Loan`.
+        // Each of what no language gets, `LATER` and the drop of a `Loan`. Only Python has the 11 of a `Reader` or a `Slip`.
         let count = match language {
-            "go" => 25,
+            "go" => 36,
             "python" => 28,
-            _ => 19,
+            _ => 30,
         };
         leave_out(&mut one, count, |_, name| names.iter().any(|it| it == name))?;
     }
@@ -146,10 +146,11 @@ fn write() -> Result<(), Error> {
     let language = words.next().ok_or(usage)?;
     let folder = PathBuf::from(words.next().ok_or(usage)?);
     let is_boundary = folder.ends_with("boundary");
-    let library = match is_boundary {
-        true => refused::boundary(&folder, None)?,
-        false => snek_ffi::read(&folder)?,
+    let caller = match language.starts_with("python") {
+        true => Caller::Rust,
+        false => Caller::C,
     };
+    let library = snek_ffi::read(&folder, caller)?;
     if is_outline {
         let outline = match language.as_str() {
             "c" => library.outline()?,
@@ -168,12 +169,14 @@ fn write() -> Result<(), Error> {
     };
     let calls = match folder.join(snek_ffi::MANIFEST).exists() {
         true => of_library(&folder, &library.api)?,
-        false => of_crate(&folder, language, refused)?,
+        false => of_crate(&folder, language, caller, refused)?,
     };
-    // The functions that have a file in `mir/` with an answer for each line of `cases.txt`.
+    // The functions that `cases.txt` has lines of.
+    let cases = std::fs::read_to_string(folder.join("mir/cases.txt")).unwrap_or_default();
     let mut answered: Vec<&Function> = Vec::new();
     for it in &library.api.functions {
-        let has_answers = folder.join(format!("mir/{}.txt", it.name())).exists();
+        let name = it.name();
+        let has_answers = cases.lines().any(|it| it.split(' ').next() == Some(name));
         if has_answers && it.params.len() == 1 && it.ok == Type::Int(Int::U64) {
             answered.push(it);
         }

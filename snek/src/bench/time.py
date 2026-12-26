@@ -19,7 +19,7 @@ def run(program, entry, passes):
     path = f"/programs/{program}"
     out = (os.POSIX_SPAWN_OPEN, 1, "/tmp/total", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     start = time.monotonic_ns()
-    child = os.posix_spawn(path, [path, "/cases.txt", str(entry), str(passes)], {}, file_actions=[out])
+    child = os.posix_spawn(path, [path, f"/cases/{entry}.txt", str(entry), str(passes)], {}, file_actions=[out])
     _, status, used = os.wait4(child, 0)
     elapsed = time.monotonic_ns() - start
     if status:

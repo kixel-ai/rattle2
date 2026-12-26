@@ -1,4 +1,5 @@
-"""Prints the inputs that the interpreter and the translation both run, each as a line of hexadecimal."""
+"""Prints inputs for the functions of a crate that has no others, each as a line of hexadecimal. `just record` picks from them, and
+takes all with `keep`."""
 
 import random
 
@@ -10,5 +11,8 @@ edges = [b"", b"\0", b"\xff", b"\x7f\x80", bytes(range(256)), bytes(range(255)) 
 edges += [b"\xff" * 2, b"\xff" * 257, b"\xff" * 258]
 edges += [bytes([byte]) * 5 for byte in (1, 2, 3, 4, 9, 10, 32, 254)]
 lengths = [random.randrange(1, 80) for _ in range(180)] + [random.randrange(80, 600) for _ in range(6)]
-for case in edges + [random.randbytes(length) for length in lengths]:
-    print(case.hex())
+for case in edges:
+    # Miri would take minutes for the long ones, so they are only there if they reach more.
+    print(case.hex() + (" keep" if len(case) <= 5 else ""))
+for length in lengths:
+    print(random.randbytes(length).hex())

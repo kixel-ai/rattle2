@@ -1,0 +1,32 @@
+//! When each address last got a stateless reset.
+//!
+//! With one time for all, anyone could keep others from theirs, by one packet that seems to come from anywhere. Here it takes as many
+//! addresses as there are slots, since a key says which slot an address has. The table never grows.
+
+use kuic_tokens::siphash::siphash24;
+
+const SLOTS: usize = 256;
+
+#[derive(Drop)]
+pub struct Resets {
+    key: (u64, u64),
+    last: [Option<u64>; SLOTS],
+}
+
+impl Resets {
+    pub fn new(key: (u64, u64)) -> Resets {
+        Resets { key, last: [None; SLOTS] }
+    }
+
+    /// Whether this address may get one now. If so, it can't again for as long as `interval`.
+    pub fn may(&mut self, ip: &[u8], now: u64, interval: u64) -> bool {
+        let slot = (siphash24(self.key, ip) % SLOTS as u64) as usize;
+        if let Some(last) = self.last[slot] {
+            if last.saturating_add(interval) > now {
+                return false;
+            }
+        }
+        self.last[slot] = Some(now);
+        true
+    }
+}

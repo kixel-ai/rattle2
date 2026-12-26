@@ -1,0 +1,494 @@
+-- What holds of every path as paths come, go, and take turns.
+mod Books {𝓁} where
+
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_core.specs.Books {𝓁} use Alike, AllAlike, Apart, Distinct, gone, has, held
+from Rattle.kuic_core.specs.Calls use Fresh, Lasts, LastsHere, context
+from Rattle.kuic_core.specs.Ledger use Unopened, is_among, is_spent
+from Rattle.kuic_core.specs.Lemmas.Dated {𝓁} use dated_new
+from Rattle.kuic_core.specs.Lemmas.Numbers {𝓁} use counted_new, fresh_keys
+from Rattle.kuic_core.specs.Lemmas.Watched {𝓁} use watches_closed, watches_new, watches_stays
+from Rattle.kuic_core.specs.State {𝓁} use AllHold, Continues, Counted, Each, Empty, Holds, Watched, Watches
+from Rattle.kuic_core.types {𝓁} use core-Core, ledger-Ledger
+from Rattle.kuic_fields.types use id-PathId, stream-Side
+from Rattle.kuic_keys.specs use Keys, NoneNew, sent as sealed
+from Rattle.kuic_life.specs.Lemmas.Life use stays_refl
+from Rattle.kuic_life.specs.Life use Stays
+from Rattle.kuic_life.types use life-Life
+from Rattle.kuic_loss.specs {𝓁} use Timed
+from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_packet.specs.Nonces use next
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_in.specs use is_gone
+from Rattle.kuic_packets_out.specs.Step {𝓁} use Moves, state
+from Rattle.kuic_paths.types {𝓁} use path-Path
+from Rattle.kuic_route.specs {𝓁} use is_left
+from Rattle.kuic_route.types {𝓁} use route-Route
+from Rattle.kuic_spaces.specs.Spaces use next_of
+from Rattle.kuic_timing.specs use at, path_timer, rank
+from Rattle.kuic_timing.types use state-Phase, timer-PathTimer
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, not, refl, take, true, ◌&&◌, ◌||◌, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌<◌
+from native.List use get_elem?, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub each_all : {A : Type 0} (P : A → Type 0) (all : List A) → ((j : ℕ) (x : A) → j < length all → get_elem? all j ≡ Some x → P x) → Each P all
+each_all P [] holds = tt
+each_all P (first ∷ rest) holds = (holds zero first omega refl, each_all P rest (λ j x less at. holds (suc j) x (omega (less)) at))
+
+-- ---- Which paths there are
+
+two : (a b p : ℕ) → eqb a b ≡ false → (x y z : Bool) → cond (eqb a p) x (cond (eqb b p) y z) ≡ cond (eqb b p) y (cond (eqb a p) x z)
+two a b p apart x y z = grind
+
+flip : (a b : ℕ) → eqb a b ≡ false → eqb b a ≡ false
+flip a b apart = grind
+
+mod _ {C : Type 0} where
+  has_not : (others : List (route-Route C)) (i path : ℕ) (it : route-Route C) → get_elem? others i ≡ Some it → has others path ≡ false → eqb it.id.field-0 path ≡ false
+  has_not [] i path it at none = absurd (grind only (at))
+  has_not (first ∷ rest) zero path it at none = grind (at, none)
+  has_not (first ∷ rest) (suc i) path it at none = has_not rest i path it at (grind only (none))
+
+  drop_has : (others : List (route-Route C)) (i path : ℕ) (it : route-Route C) → get_elem? others i ≡ Some it
+      → has (drop i others) path ≡ (eqb it.id.field-0 path || has (drop (suc i) others) path)
+  drop_has [] i path it at = absurd (grind only (at))
+  drop_has (first ∷ rest) zero path it at = grind only (at)
+  drop_has (first ∷ rest) (suc i) path it at = drop_has rest i path it at
+
+  pub has_drop : (others : List (route-Route C)) (i path : ℕ) (it : route-Route C) → get_elem? others i ≡ Some it
+      → has (drop i others) path ≡ (eqb it.id.field-0 path || has (drop (i + 1) others) path)
+  has_drop others i path it at =
+      let next : suc i ≡ i + 1 = omega in
+      subst (λ (n : ℕ). has (drop i others) path ≡ (eqb it.id.field-0 path || has (drop n others) path)) next (drop_has others i path it at)
+
+  pub has_end : (others : List (route-Route C)) (i path : ℕ) → length others ≤ i → has (drop i others) path ≡ false
+  has_end [] i path over = grind
+  has_end (first ∷ rest) zero path over = absurd (omega (over))
+  has_end (first ∷ rest) (suc i) path over = has_end rest i path (omega (over))
+
+  has_set : (others : List (route-Route C)) (i path : ℕ) (it : route-Route C) → has others path ≡ false → eqb it.id.field-0 path ≡ false → has (set others i it) path ≡ false
+  has_set [] i path it none apart = refl
+  has_set (first ∷ rest) zero path it none apart = grind only (none, apart)
+  has_set (first ∷ rest) (suc i) path it none apart = grind only (none, has_set rest i path it (grind only (none)) apart)
+
+  swap_distinct : (ledger : ledger-Ledger) (route it : route-Route C) (others : List (route-Route C)) (i : ℕ) → get_elem? others i ≡ Some it
+      → Distinct ledger (route ∷ others) → Distinct ledger (it ∷ set others i route)
+  swap_distinct ledger route it [] i at _ = absurd (grind only (at))
+  swap_distinct ledger route it (first ∷ rest) zero at (none, spent, (none_, spent_, others)) =
+      let is : first ≡ it = grind only (at) in
+      subst (λ it. Distinct ledger (it ∷ route ∷ rest)) is
+        (grind (flip first.id.field-0 route.id.field-0, none, none_), spent_, (grind only (none), spent, others))
+  swap_distinct ledger route it (first ∷ rest) (suc i) at (none, spent, (none_, spent_, others)) =
+      let (none__, spent__, others__) = swap_distinct ledger route it rest i at (grind only (none), spent, others) in
+      let apart : eqb first.id.field-0 it.id.field-0 ≡ false = flip it.id.field-0 first.id.field-0 (has_not rest i first.id.field-0 it at none_) in
+      let other : eqb route.id.field-0 first.id.field-0 ≡ false = flip first.id.field-0 route.id.field-0 (grind only (none)) in
+      (grind only (apart, none__), spent__, (has_set rest i first.id.field-0 route none_ other, spent_, others__))
+
+  swap_held : (ledger : ledger-Ledger) (route it : route-Route C) (others : List (route-Route C)) (i : ℕ) → get_elem? others i ≡ Some it
+      → Distinct ledger (route ∷ others) → (spent : Bool) (path : ℕ) (space : SpaceId) (n : ℕ)
+      → held (it ∷ set others i route) spent path space n ≡ held (route ∷ others) spent path space n
+  swap_held ledger route it [] i at _ spent path space n = absurd (grind only (at))
+  swap_held ledger route it (first ∷ rest) zero at (none, _, _) spent path space n =
+      let is : first ≡ it = grind only (at) in
+      subst (λ it. held (it ∷ route ∷ rest) spent path space n ≡ held (route ∷ first ∷ rest) spent path space n) is
+        (two first.id.field-0 route.id.field-0 path (grind only (none)) (is_gone first.path.spaces space n) (is_gone route.path.spaces space n) (held rest spent path space n))
+  swap_held ledger route it (first ∷ rest) (suc i) at (none, spent_, (none_, spent__, others)) spent path space n =
+      let apart : eqb it.id.field-0 first.id.field-0 ≡ false = has_not rest i first.id.field-0 it at none_ in
+      two it.id.field-0 first.id.field-0 path apart (is_gone it.path.spaces space n) (is_gone first.path.spaces space n) (held (set rest i route) spent path space n)
+        ∙ ap (cond (eqb first.id.field-0 path) (is_gone first.path.spaces space n)) (swap_held ledger route it rest i at (grind only (none), spent_, others) spent path space n)
+        ∙ two first.id.field-0 route.id.field-0 path (grind only (none)) (is_gone first.path.spaces space n) (is_gone route.path.spaces space n) (held rest spent path space n)
+
+  pub apart_swap : (ledger : ledger-Ledger) (route it : route-Route C) (others : List (route-Route C)) (i : ℕ) → get_elem? others i ≡ Some it
+      → Apart ledger route others → Apart ledger it (set others i route)
+  unfolding Apart
+  apart_swap ledger route it others i at apart = swap_distinct ledger route it others i at apart
+
+  pub lasts_swap : (life : life-Life) (ledger : ledger-Ledger) (route it : route-Route C) (others : List (route-Route C)) (i : ℕ) → get_elem? others i ≡ Some it
+      → Apart ledger route others → Lasts life life (gone route others ledger) (gone it (set others i route) ledger)
+  unfolding Apart Lasts gone
+  lasts_swap life ledger route it others i at apart =
+      (stays_refl life, λ path space n was. swap_held ledger route it others i at apart (is_spent ledger path) path space n ∙ was)
+
+  -- ---- A path comes
+
+  -- A spent number stays spent, and another is spent for the new path.
+  more_spent : (old new : ledger-Ledger) (others : List (route-Route C)) → ((path : ℕ) → is_spent old path ≡ true → is_spent new path ≡ true) → Distinct old others → Distinct new others
+  more_spent old new [] more _ = tt
+  more_spent old new (it ∷ rest) more (none, spent, others) = (none, more it.id.field-0 spent, more_spent old new rest more others)
+
+  has_push : (others : List (route-Route C)) (it : route-Route C) (path : ℕ) → has others path ≡ false → eqb it.id.field-0 path ≡ false → has (others ++ [ it ]) path ≡ false
+  has_push [] it path none apart = grind only (apart)
+  has_push (first ∷ rest) it path none apart = grind only (none, has_push rest it path (grind only (none)) apart)
+
+  -- No path that there is has a number which isn't spent.
+  has_spent : (ledger : ledger-Ledger) (others : List (route-Route C)) (path : ℕ) → Distinct ledger others → is_spent ledger path ≡ false → has others path ≡ false
+  has_spent ledger [] path _ is = refl
+  has_spent ledger (it ∷ rest) path (_, spent, others) is =
+      let apart : eqb it.id.field-0 path ≡ false = by (eqb it.id.field-0 path) refl in
+      grind only (apart, has_spent ledger rest path others is)
+    where
+      by : (same : Bool) → eqb it.id.field-0 path ≡ same → eqb it.id.field-0 path ≡ false
+      by false same = same
+      by true same = absurd (grind (same, spent, is))
+
+  push_distinct : (ledger : ledger-Ledger) (others : List (route-Route C)) (it : route-Route C) → Distinct ledger others → has others it.id.field-0 ≡ false
+      → is_spent ledger it.id.field-0 ≡ true → Distinct ledger (others ++ [ it ])
+  push_distinct ledger [] it _ none spent = (refl, spent, tt)
+  push_distinct ledger (first ∷ rest) it (none_, spent_, others) none spent =
+      let apart : eqb it.id.field-0 first.id.field-0 ≡ false = flip first.id.field-0 it.id.field-0 (grind only (none)) in
+      (has_push rest it first.id.field-0 none_ apart, spent_, push_distinct ledger rest it others (grind only (none)) spent)
+
+  push_held : (others : List (route-Route C)) (it : route-Route C) (before after : Bool) (path : ℕ) (space : SpaceId) (n : ℕ) → (has others path ≡ false → before ≡ true → eqb it.id.field-0 path ≡ false)
+      → (before ≡ true → after ≡ true) → held others before path space n ≡ true → held (others ++ [ it ]) after path space n ≡ true
+  push_held [] it before after path space n apart more was = grind only (apart refl was, more was)
+  push_held (first ∷ rest) it before after path space n apart more was =
+      by (push_held rest it before after path space n) (eqb first.id.field-0 path) refl
+    where
+      by : ((has rest path ≡ false → before ≡ true → eqb it.id.field-0 path ≡ false) → (before ≡ true → after ≡ true) → held rest before path space n ≡ true
+            → held (rest ++ [ it ]) after path space n ≡ true)
+          → (same : Bool) → eqb first.id.field-0 path ≡ same → held (first ∷ (rest ++ [ it ])) after path space n ≡ true
+      by _ true same = grind only (same, was)
+      by next false same =
+        let rest_ : held (rest ++ [ it ]) after path space n ≡ true =
+          next (λ none is. apart (grind only (same, none)) is) more (grind only (same, was)) in
+        grind only (same, rest_)
+
+  -- What `Ledger::spend` says.
+  Spends : (old new : ledger-Ledger) (path : ℕ) → Type 0
+  Spends old new path = (other : ℕ) → is_spent new other ≡ (eqb other path || is_spent old other)
+
+  spends_more : (old new : ledger-Ledger) (path : ℕ) → Spends old new path → (other : ℕ) → is_spent old other ≡ true → is_spent new other ≡ true
+  unfolding Spends
+  spends_more old new path spends other was = spends other ∙ grind only (was)
+
+  pub apart_push : (old new : ledger-Ledger) (route it : route-Route C) (others : List (route-Route C)) → ((other : ℕ) → is_spent new other ≡ (eqb other it.id.field-0 || is_spent old other))
+      → is_spent old it.id.field-0 ≡ false → Apart old route others → Apart new route (others ++ [ it ])
+  unfolding Apart Spends
+  apart_push old new route it others spends free apart =
+      push_distinct new (route ∷ others) it (more_spent old new (route ∷ others) (spends_more old new it.id.field-0 spends) apart) (has_spent old (route ∷ others) it.id.field-0 apart free)
+        (spends it.id.field-0 ∙ grind)
+
+  pub lasts_push : (life : life-Life) (old new : ledger-Ledger) (route it : route-Route C) (others : List (route-Route C)) → ((other : ℕ) → is_spent new other ≡ (eqb other it.id.field-0 || is_spent old other))
+      → is_spent old it.id.field-0 ≡ false → Apart old route others → Lasts life life (gone route others old) (gone route (others ++ [ it ]) new)
+  unfolding Lasts Spends gone
+  lasts_push life old new route it others spends free apart = (stays_refl life, λ path space n was.
+      push_held (route ∷ others) it (is_spent old path) (is_spent new path) path space n
+        (λ _ spent. by path spent (eqb it.id.field-0 path) refl) (spends_more old new it.id.field-0 spends path) was)
+    where
+      by : (path : ℕ) → is_spent old path ≡ true → (same : Bool) → eqb it.id.field-0 path ≡ same → eqb it.id.field-0 path ≡ false
+      by path spent false same = same
+      by path spent true same = absurd (grind (same, spent, free))
+
+  -- ---- Only the ledger changed
+
+  pub apart_ledger : (old new : ledger-Ledger) (route : route-Route C) (others : List (route-Route C)) → ((path : ℕ) → is_spent old path ≡ true → is_spent new path ≡ true)
+      → Apart old route others → Apart new route others
+  unfolding Apart
+  apart_ledger old new route others more apart = more_spent old new (route ∷ others) more apart
+
+  held_more : (others : List (route-Route C)) (before after : Bool) (path : ℕ) (space : SpaceId) (n : ℕ) → (before ≡ true → after ≡ true) → held others before path space n ≡ true → held others after path space n ≡ true
+  held_more [] before after path space n more was = more was
+  held_more (it ∷ rest) before after path space n more was = by (held_more rest before after path space n more) (eqb it.id.field-0 path) was
+    where
+      by : (held rest before path space n ≡ true → held rest after path space n ≡ true) → (same : Bool) → cond same (is_gone it.path.spaces space n) (held rest before path space n) ≡ true → cond same (is_gone it.path.spaces space n) (held rest after path space n) ≡ true
+      by _ true was = was
+      by next false was = next was
+
+  pub lasts_ledger : (life : life-Life) (old new : ledger-Ledger) (route : route-Route C) (others : List (route-Route C)) → ((path : ℕ) → is_spent old path ≡ true → is_spent new path ≡ true)
+      → Lasts life life (gone route others old) (gone route others new)
+  unfolding Lasts gone
+  lasts_ledger life old new route others more = (stays_refl life, λ path space n was. held_more (route ∷ others) (is_spent old path) (is_spent new path) path space n (more path) was)
+
+  -- ---- A path goes
+
+  has_rest : (others : List (route-Route C)) (i path : ℕ) → has others path ≡ false → has (take i others ++ drop (suc i) others) path ≡ false
+  has_rest [] zero path none = refl
+  has_rest [] (suc i) path none = refl
+  has_rest (it ∷ rest) zero path none = grind only (none)
+  has_rest (it ∷ rest) (suc i) path none = grind only (none, has_rest rest i path (grind only (none)))
+
+  rest_distinct : (ledger : ledger-Ledger) (others : List (route-Route C)) (i : ℕ) → Distinct ledger others → Distinct ledger (take i others ++ drop (suc i) others)
+  rest_distinct ledger [] zero _ = tt
+  rest_distinct ledger [] (suc i) _ = tt
+  rest_distinct ledger (it ∷ rest) zero (_, _, others) = others
+  rest_distinct ledger (it ∷ rest) (suc i) (none, spent, others) = (has_rest rest i it.id.field-0 none, spent, rest_distinct ledger rest i others)
+
+  -- Its number is spent, so nothing of it is ever taken again.
+  no_more : (others : List (route-Route C)) (path : ℕ) (space : SpaceId) (n : ℕ) → has others path ≡ false → held others true path space n ≡ true
+  no_more [] path space n none = refl
+  no_more (it ∷ rest) path space n none =
+      let apart : eqb it.id.field-0 path ≡ false = grind only (none) in
+      grind only (apart, no_more rest path space n (grind only (none)))
+
+  rest_held : (ledger : ledger-Ledger) (others : List (route-Route C)) (i path : ℕ) (space : SpaceId) (n : ℕ) → Distinct ledger others
+      → held others (is_spent ledger path) path space n ≡ true → held (take i others ++ drop (suc i) others) (is_spent ledger path) path space n ≡ true
+  rest_held ledger [] zero path space n _ was = was
+  rest_held ledger [] (suc i) path space n _ was = was
+  rest_held ledger (it ∷ rest) zero path space n (none, spent, _) was = by (eqb it.id.field-0 path) refl
+    where
+      by : (same : Bool) → eqb it.id.field-0 path ≡ same → held rest (is_spent ledger path) path space n ≡ true
+      by false same = grind only (same, was)
+      by true same =
+        let is : it.id.field-0 ≡ path = grind (same) in
+        let gone_ : is_spent ledger path ≡ true = subst (λ path. is_spent ledger path ≡ true) is spent in
+        subst (λ spent. held rest spent path space n ≡ true) (sym gone_) (no_more rest path space n (subst (λ path. has rest path ≡ false) is none))
+  rest_held ledger (it ∷ rest) (suc i) path space n (_, _, others) was = by (rest_held ledger rest i path space n others) (eqb it.id.field-0 path) was
+    where
+      by : (held rest (is_spent ledger path) path space n ≡ true → held (take i rest ++ drop (suc i) rest) (is_spent ledger path) path space n ≡ true) → (same : Bool) → cond same (is_gone it.path.spaces space n) (held rest (is_spent ledger path) path space n) ≡ true
+          → cond same (is_gone it.path.spaces space n) (held (take i rest ++ drop (suc i) rest) (is_spent ledger path) path space n) ≡ true
+      by _ true was = was
+      by next false was = next was
+
+  pub apart_rest : (ledger : ledger-Ledger) (route : route-Route C) (others : List (route-Route C)) (i : ℕ) → Apart ledger route others → Apart ledger route (take i others ++ drop (i + 1) others)
+  unfolding Apart
+  apart_rest ledger route others i apart =
+      let next : suc i ≡ i + 1 = omega in
+      subst (λ (n : ℕ). Distinct ledger (route ∷ (take i others ++ drop n others))) next (rest_distinct ledger (route ∷ others) (suc i) apart)
+
+  pub lasts_rest : (life : life-Life) (ledger : ledger-Ledger) (route : route-Route C) (others : List (route-Route C)) (i : ℕ) → Apart ledger route others
+      → Lasts life life (gone route others ledger) (gone route (take i others ++ drop (i + 1) others) ledger)
+  unfolding Apart Lasts gone
+  lasts_rest life ledger route others i apart = (stays_refl life, λ path space n was.
+      let next : suc i ≡ i + 1 = omega in
+      subst (λ (k : ℕ). held (route ∷ (take i others ++ drop k others)) (is_spent ledger path) path space n ≡ true) next
+        (rest_held ledger (route ∷ others) (suc i) path space n apart was))
+
+  pub apart_new : (ledger : ledger-Ledger) (route : route-Route C) → is_spent ledger route.id.field-0 ≡ true → Apart ledger route []
+  unfolding Apart
+  apart_new ledger route spent = (refl, spent, tt)
+
+  -- The path in use changed, but not its number.
+  pub apart_same : (ledger : ledger-Ledger) (route new : route-Route C) (others : List (route-Route C)) → Apart ledger route others → new.id ≡ route.id → Apart ledger new others
+  unfolding Apart
+  apart_same ledger route new others (none, spent, rest) same =
+      (subst (λ id. has others id.field-0 ≡ false) (sym same) none, subst (λ id. is_spent ledger id.field-0 ≡ true) (sym same) spent, rest)
+
+-- ---- What holds of each
+
+pub each_set : {A : Type 0} (holds : A → Type 0) (all : List A) (i : ℕ) (it : A) → Each holds all → holds it → Each holds (set all i it)
+each_set holds [] i it _ is = tt
+each_set holds (first ∷ rest) zero it (_, others) is = (is, others)
+each_set holds (first ∷ rest) (suc i) it (first_, others) is = (first_, each_set holds rest i it others is)
+
+pub each_at : {A : Type 0} (holds : A → Type 0) (all : List A) (i : ℕ) (it : A) → Each holds all → get_elem? all i ≡ Some it → holds it
+each_at holds [] i it _ at = absurd (grind only (at))
+each_at holds (first ∷ rest) zero it (is, _) at = subst holds (grind only (at)) is
+each_at holds (first ∷ rest) (suc i) it (_, others) at = each_at holds rest i it others at
+
+each_push : {A : Type 0} (holds : A → Type 0) (all : List A) (it : A) → Each holds all → holds it → Each holds (all ++ [ it ])
+each_push holds [] it _ is = (is, tt)
+each_push holds (first ∷ rest) it (first_, others) is = (first_, each_push holds rest it others is)
+
+each_rest : {A : Type 0} (holds : A → Type 0) (all : List A) (i : ℕ) → Each holds all → Each holds (take i all ++ drop (suc i) all)
+each_rest holds [] zero _ = tt
+each_rest holds [] (suc i) _ = tt
+each_rest holds (first ∷ rest) zero (_, others) = others
+each_rest holds (first ∷ rest) (suc i) (is, others) = (is, each_rest holds rest i others)
+
+mod _ {C O : Type 0} where
+  pub all_new : (phase : state-Phase Unit) (confirmed : Bool) (keys : Keys O) → AllHold {C = C} phase confirmed keys []
+  unfolding AllHold
+  all_new phase confirmed keys = tt
+
+  -- What holds of the path in use holds of it still when another is.
+  pub holds : (phase : state-Phase Unit) (confirmed : Bool) (keys : Keys O) (it : route-Route C) → Timed it.path → Watched phase confirmed (is_left it.abandoned) it.path
+      → Fresh it.id.field-0 keys it.path.spaces → Counted it.path.tracked it.path.spaces → Holds phase confirmed keys it
+  unfolding Holds
+  holds phase confirmed keys it timed watched fresh counted = (timed, watched, fresh, counted)
+
+  pub all_set : (phase : state-Phase Unit) (confirmed : Bool) (keys : Keys O) (others : List (route-Route C)) (i : ℕ) (it : route-Route C)
+      → AllHold phase confirmed keys others → Timed it.path → Watched phase confirmed (is_left it.abandoned) it.path
+      → Fresh it.id.field-0 keys it.path.spaces → Counted it.path.tracked it.path.spaces → AllHold phase confirmed keys (set others i it)
+  unfolding AllHold
+  all_set phase confirmed keys others i it all timed watched fresh counted =
+      each_set (Holds phase confirmed keys) others i it all (holds phase confirmed keys it timed watched fresh counted)
+
+  pub all_at : (phase : state-Phase Unit) (confirmed : Bool) (keys : Keys O) (others : List (route-Route C)) (i : ℕ) (it : route-Route C)
+      → AllHold phase confirmed keys others → get_elem? others i ≡ Some it
+      → Timed it.path × Watched phase confirmed (is_left it.abandoned) it.path × Fresh it.id.field-0 keys it.path.spaces × Counted it.path.tracked it.path.spaces
+  unfolding AllHold Holds
+  all_at phase confirmed keys others i it all at = each_at (Holds phase confirmed keys) others i it all at
+
+  -- A new path sent nothing, and no key sealed anything of it.
+  pub all_push : (phase : state-Phase Unit) (confirmed : Bool) (keys : Keys O) (old : ledger-Ledger) (others : List (route-Route C)) (it : route-Route C)
+      → AllHold phase confirmed keys others → Empty it.path.tracked → Unopened old keys → is_spent old it.id.field-0 ≡ false → AllHold phase confirmed keys (others ++ [ it ])
+  unfolding AllHold Fresh Holds Unopened
+  all_push phase confirmed keys old others it all empty unopened free =
+      each_push (Holds phase confirmed keys) others it all
+        (dated_new it.path.tracked it.path.spaces empty, watches_new _ confirmed _ _ _ _ it.path.tracked empty,
+         (λ space. let none : next (sealed keys space) it.id.field-0 ≡ 0 = unopened it.id.field-0 space free in omega (none)), counted_new it.path.tracked it.path.spaces empty)
+
+  pub all_rest : (phase : state-Phase Unit) (confirmed : Bool) (keys : Keys O) (others : List (route-Route C)) (i : ℕ) → AllHold phase confirmed keys others
+      → AllHold phase confirmed keys (take i others ++ drop (i + 1) others)
+  unfolding AllHold
+  all_rest phase confirmed keys others i all =
+      let next : suc i ≡ i + 1 = omega in
+      subst (λ (n : ℕ). Each (Holds phase confirmed keys) (take i others ++ drop n others)) next (each_rest (Holds phase confirmed keys) others i all)
+
+  -- Keys come and go, and seal nothing.
+  pub all_keys : (phase : state-Phase Unit) (confirmed : Bool) (keys keys_ : Keys O) (others : List (route-Route C)) → AllHold phase confirmed keys others → NoneNew keys keys_
+      → AllHold phase confirmed keys_ others
+  unfolding AllHold Holds
+  all_keys phase confirmed keys keys_ [] _ none = tt
+  all_keys phase confirmed keys keys_ (it ∷ rest) ((timed, watched, fresh, counted), others) none =
+      ((timed, watched, fresh_keys it.id.field-0 keys keys_ it.path.spaces fresh none, counted), all_keys phase confirmed keys keys_ rest others none)
+
+  -- The connection may have closed, for which no path waits.
+  pub all_stays : (old new : life-Life) (confirmed : Bool) (keys : Keys O) (others : List (route-Route C)) → AllHold old.state.phase confirmed keys others → Stays old new
+      → AllHold new.state.phase confirmed keys others
+  unfolding AllHold Holds
+  all_stays old new confirmed keys [] _ stays = tt
+  all_stays old new confirmed keys (it ∷ rest) ((timed, watched, fresh, counted), others) stays =
+      ((timed, watches_stays old new confirmed (is_left it.abandoned) _ _ _ _ it.path.tracked watched stays, fresh, counted), all_stays old new confirmed keys rest others stays)
+
+  -- Packets went out on the path in use, which are none of the others'.
+  pub all_moves : (phase : state-Phase Unit) (confirmed : Bool) (context : timer-Context) (old new : path-Path C) (keys keys_ : Keys O) (ledger : ledger-Ledger) (route : route-Route C) (others : List (route-Route C))
+      → AllHold phase confirmed keys others → Apart ledger route others → context.path ≡ route.id → Moves context (state old keys None) (state new keys_ None) → AllHold phase confirmed keys_ others
+  unfolding AllHold Apart Fresh Holds Moves
+  all_moves phase confirmed context old new keys keys_ ledger route others all (none, _, _) id moves = by others all none
+    where
+      by : (others : List (route-Route C)) → Each (Holds phase confirmed keys) others → has others route.id.field-0 ≡ false → Each (Holds phase confirmed keys_) others
+      by [] _ none = tt
+      by (it ∷ rest) ((timed, watched, fresh, counted), rest_) none =
+        let apart : it.id.field-0 ≢ context.path.field-0 = λ same. grind (none, same, id) in
+        ((timed, watched, (λ space. omega (fresh space, moves.2 space it.id.field-0 apart)), counted), by rest rest_ (grind only (none)))
+
+  -- The close may have gone with them.
+  pub all_sent : (life life_ : life-Life) (confirmed : Bool) (context : timer-Context) (old new : path-Path C) (keys keys_ : Keys O) (ledger : ledger-Ledger) (route : route-Route C) (others : List (route-Route C))
+      → AllHold life.state.phase confirmed keys others → Apart ledger route others → context.path ≡ route.id → Moves context (state old keys None) (state new keys_ None) → Stays life life_
+      → AllHold life_.state.phase confirmed keys_ others
+  all_sent life life_ confirmed context old new keys keys_ ledger route others all apart id moves stays =
+      all_stays life life_ confirmed keys_ others (all_moves life.state.phase confirmed context old new keys keys_ ledger route others all apart id moves) stays
+
+  pub unopened_moves : (context : timer-Context) (old new : path-Path C) (keys keys_ : Keys O) (ledger : ledger-Ledger) (route : route-Route C) (others : List (route-Route C))
+      → Unopened ledger keys → Apart ledger route others → context.path ≡ route.id → Moves context (state old keys None) (state new keys_ None) → Unopened ledger keys_
+  unfolding Apart Moves Unopened
+  unopened_moves context old new keys keys_ ledger route others unopened (_, spent, _) id moves path space free =
+      let apart : path ≢ context.path.field-0 = λ same. grind (spent, free, same, id) in
+      omega (unopened path space free, moves.2 space path apart)
+
+-- ---- What stays alike
+
+mod _ {C : Type 0} where
+  pub alike_refl : (it : route-Route C) → Alike it it
+  unfolding Alike
+  alike_refl it = (refl, refl, refl)
+
+  pub alike_by : (old new : route-Route C) → new.id ≡ old.id → is_left new.abandoned ≡ is_left old.abandoned → new.path ≡ record old.path { timers = new.path.timers } → Alike old new
+  unfolding Alike
+  alike_by old new id left path = (id, left, path)
+
+  pub alike_id : (old new : route-Route C) → Alike old new → new.id ≡ old.id
+  unfolding Alike
+  alike_id old new alike = alike.0
+
+  pub all_alike_refl : (others : List (route-Route C)) → AllAlike others others
+  all_alike_refl [] = tt
+  all_alike_refl (it ∷ rest) = (alike_refl it, all_alike_refl rest)
+
+  alike_then : (one two three : route-Route C) → Alike one two → Alike two three → Alike one three
+  unfolding Alike
+  alike_then one two three (id, left, path) (id_, left_, path_) = (id_ ∙ id, left_ ∙ left, grind only (path, path_))
+
+  pub alike_set : (old new : List (route-Route C)) (i : ℕ) (it it_ : route-Route C) → AllAlike old new → get_elem? new i ≡ Some it → Alike it it_ → AllAlike old (set new i it_)
+  alike_set [] [] i it it_ _ at _ = absurd (grind only (at))
+  alike_set [] (_ ∷ _) i it it_ bad at _ = absurd bad
+  alike_set (_ ∷ _) [] i it it_ bad at _ = absurd bad
+  alike_set (a ∷ old) (b ∷ new) zero it it_ (first, rest) at alike =
+      let is : b ≡ it = grind only (at) in
+      (alike_then a b it_ first (subst (λ b. Alike b it_) (sym is) alike), rest)
+  alike_set (a ∷ old) (b ∷ new) (suc i) it it_ (first, rest) at alike = (first, alike_set old new i it it_ rest at alike)
+
+  alike_has : (old new : List (route-Route C)) (path : ℕ) → AllAlike old new → has new path ≡ has old path
+  unfolding Alike
+  alike_has [] [] path _ = refl
+  alike_has [] (_ ∷ _) path bad = absurd bad
+  alike_has (_ ∷ _) [] path bad = absurd bad
+  alike_has (a ∷ old) (b ∷ new) path ((id, _, _), rest) = grind only (id, alike_has old new path rest)
+
+  alike_distinct : (ledger : ledger-Ledger) (old new : List (route-Route C)) → AllAlike old new → Distinct ledger old → Distinct ledger new
+  unfolding Alike
+  alike_distinct ledger [] [] _ _ = tt
+  alike_distinct ledger [] (_ ∷ _) bad _ = absurd bad
+  alike_distinct ledger (_ ∷ _) [] bad _ = absurd bad
+  alike_distinct ledger (a ∷ old) (b ∷ new) ((id, _, _), rest) (none, spent, others) =
+      (subst (λ id. has new id.field-0 ≡ false) (sym id) (alike_has old new a.id.field-0 rest ∙ none), subst (λ id. is_spent ledger id.field-0 ≡ true) (sym id) spent,
+       alike_distinct ledger old new rest others)
+
+  alike_held : (old new : List (route-Route C)) (spent : Bool) (path : ℕ) (space : SpaceId) (n : ℕ) → AllAlike old new → held new spent path space n ≡ held old spent path space n
+  unfolding Alike
+  alike_held [] [] spent path space n _ = refl
+  alike_held [] (_ ∷ _) spent path space n bad = absurd bad
+  alike_held (_ ∷ _) [] spent path space n bad = absurd bad
+  alike_held (a ∷ old) (b ∷ new) spent path space n ((id, _, same), rest) =
+      let spaces : b.path.spaces ≡ a.path.spaces = ap (λ path. path.spaces) same in
+      grind only (id, spaces, alike_held old new spent path space n rest)
+
+  pub apart_alike : (ledger : ledger-Ledger) (route route_ : route-Route C) (old new : List (route-Route C)) → Apart ledger route old → route_.id ≡ route.id → AllAlike old new → Apart ledger route_ new
+  unfolding Apart
+  apart_alike ledger route route_ old new (none, spent, others) id alike =
+      (subst (λ id. has new id.field-0 ≡ false) (sym id) (alike_has old new route.id.field-0 alike ∙ none), subst (λ id. is_spent ledger id.field-0 ≡ true) (sym id) spent,
+       alike_distinct ledger old new alike others)
+
+  pub lasts_alike : (old new : life-Life) (ledger : ledger-Ledger) (route route_ : route-Route C) (others others_ : List (route-Route C)) → Stays old new → Alike route route_ → AllAlike others others_
+      → Lasts old new (gone route others ledger) (gone route_ others_ ledger)
+  unfolding Lasts gone
+  lasts_alike old new ledger route route_ others others_ stays alike all =
+      (stays, λ path space n was. alike_held (route ∷ others) (route_ ∷ others_) (is_spent ledger path) path space n (alike, all) ∙ was)
+
+  -- A closed connection needs no timer on any path.
+  pub all_closed : {O : Type 0} (phase phase_ : state-Phase Unit) (confirmed : Bool) (keys : Keys O) (old new : List (route-Route C)) → AllHold phase confirmed keys old → AllAlike old new → leb 2 (rank phase_) ≡ true
+      → AllHold phase_ confirmed keys new
+  unfolding AllHold Alike Fresh Holds
+  all_closed phase phase_ confirmed keys [] [] _ _ closed = tt
+  all_closed phase phase_ confirmed keys [] (_ ∷ _) _ bad closed = absurd bad
+  all_closed phase phase_ confirmed keys (_ ∷ _) [] _ bad closed = absurd bad
+  all_closed phase phase_ confirmed keys (a ∷ old) (b ∷ new) ((timed, _, fresh, counted), others) ((id, _, same), rest) closed =
+      ((subst Timed (sym same) timed,
+        subst (λ is. Watches (is || is_left b.abandoned) confirmed (at b.path.timers.table.deadlines (path_timer timer-PathTimer.LossDetection)) b.path.«data».validated b.path.«data».total_recvd b.path.«data».total_sent b.path.tracked)
+          (sym closed) (watches_closed confirmed _ _ _ _ b.path.tracked),
+        subst (λ id. (space : SpaceId) → next (sealed keys space) id.field-0 ≤ next_of b.path.spaces space) (sym id)
+          (subst (λ (path : path-Path C). (space : SpaceId) → next (sealed keys space) a.id.field-0 ≤ next_of path.spaces space) (sym same) fresh),
+        subst (λ (path : path-Path C). Counted path.tracked path.spaces) (sym same) counted),
+       all_closed phase phase_ confirmed keys old new others rest closed)
+
+  pub quiet : {O : Type 0} (phase : state-Phase Unit) (confirmed : Bool) (keys : Keys O) (old new : route-Route C)
+      → Timed old.path → Watched phase confirmed (is_left old.abandoned) old.path → Fresh old.id.field-0 keys old.path.spaces → Counted old.path.tracked old.path.spaces
+      → Alike old new → leb 2 (rank phase) ≡ true
+      → Timed new.path × Watched phase confirmed (is_left new.abandoned) new.path × Fresh new.id.field-0 keys new.path.spaces × Counted new.path.tracked new.path.spaces
+  unfolding AllHold Holds
+  quiet phase confirmed keys old new timed watched fresh counted alike closed =
+      (all_closed phase phase confirmed keys [ old ] [ new ] ((timed, watched, fresh, counted), tt) (alike, tt) closed).0
+
+  -- What lasts on the path in use lasts on all, if nothing came or went on the others.
+  pub lasts_both : {H S O : Type 0} (old new : core-Core C H S O) → LastsHere old.life new.life old.route.path.spaces new.route.path.spaces → new.route.id ≡ old.route.id
+      → AllAlike old.others new.others → new.ledger ≡ old.ledger → Continues old new
+  unfolding Lasts LastsHere gone
+  lasts_both old new (stays, kept) id others ledger =
+      (stays, λ path space n was. grind only (id, ledger, kept space n, alike_held old.others new.others (is_spent old.ledger path) path space n others, was))
+
+  -- The same of each path, which is how a loop has it.
+  pub all_get : {O : Type 0} (phase : state-Phase Unit) (confirmed : Bool) (keys : Keys O) (others : List (route-Route C)) → AllHold phase confirmed keys others
+      → (i : ℕ) (it : route-Route C) → get_elem? others i ≡ Some it → Holds phase confirmed keys it
+  unfolding AllHold
+  all_get phase confirmed keys others all i it at = each_at (Holds phase confirmed keys) others i it all at
+
+  pub all_from : {O : Type 0} (phase : state-Phase Unit) (confirmed : Bool) (keys : Keys O) (others : List (route-Route C)) (i : ℕ) → length others ≤ i
+      → ((j : ℕ) (it : route-Route C) → j < i → get_elem? others j ≡ Some it → Holds phase confirmed keys it) → AllHold phase confirmed keys others
+  unfolding AllHold
+  all_from phase confirmed keys others i over all = each_all (Holds phase confirmed keys) others (λ j it under at. all j it (omega (over, under)) at)
+
+  -- Its timer is set again, now that the handshake is confirmed.
+  pub armed_holds : {O : Type 0} (phase : state-Phase Unit) (confirmed : Bool) (keys : Keys O) (old new : route-Route C) → Holds phase confirmed keys old → Alike old new
+      → Watched phase true (is_left new.abandoned) new.path → Holds phase true keys new
+  unfolding AllHold Alike Fresh Holds
+  armed_holds phase confirmed keys old new (timed, _, fresh, counted) (id, _, same) watched =
+      (subst Timed (sym same) timed, watched,
+       subst (λ id. (space : SpaceId) → next (sealed keys space) id.field-0 ≤ next_of new.path.spaces space) (sym id)
+         (subst (λ (path : path-Path C). (space : SpaceId) → next (sealed keys space) old.id.field-0 ≤ next_of path.spaces space) (sym same) fresh),
+       subst (λ (path : path-Path C). Counted path.tracked path.spaces) (sym same) counted)
+
+  pub holds_timed : {O : Type 0} (phase : state-Phase Unit) (confirmed : Bool) (keys : Keys O) (it : route-Route C) → Holds phase confirmed keys it → Timed it.path
+  unfolding Holds
+  holds_timed phase confirmed keys it holds = holds.0

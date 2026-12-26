@@ -1,0 +1,115 @@
+//! Blocks of chroma.
+
+ghost { from native.List use get_or };
+
+use crate::rows::write;
+use crate::{Block, Write};
+use core::slice::copy_chunk_at;
+use std::simd::{LaneCount, SupportedLaneCount, prelude::*};
+
+#[inline(always)]
+fn row<const W: usize>(src: &[u8], at: usize) -> Simd<u16, W>
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { at + W ≤ length src.now }
+    ensures { result ≡ specs.lanes W (λ i. get_or src.now (at + i) 0) }
+{
+    Simd::from_array(copy_chunk_at::<u8, W>(src, at)).cast()
+}
+
+/// A fraction along one axis, whose other samples are `next` further on.
+#[inline(always)]
+fn line<const W: usize>(dst: &mut [u8], src: &[u8], block: Block, next: usize, part: u8, average: bool)
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { (0 < block.height) × specs.Fits W 1 dst.old src.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { (next ≡ 1 ⊎ next ≡ block.src_stride) × (part < 8) }
+    ensures { dst.new ≡ specs.painted average (specs.along part next src.now) W block.dst_stride block.src_stride block.height dst.old 0 block.at }
+{
+    let Block { dst_stride, src_stride, at, width: _, height } = block;
+    let (near, far) = (Simd::splat(8 - part).cast::<u16>(), Simd::splat(part).cast::<u16>());
+    let (mut from, mut to, mut left) = (at, 0, height);
+    'rows: while left > 0 {
+        let sums = row::<W>(src, from) * near + row(src, from + next) * far;
+        write(dst, to, ((sums + Simd::splat(4)) >> Simd::splat(3)).cast(), average);
+        from += src_stride;
+        to += dst_stride;
+        left -= 1;
+    }
+}
+
+#[inline(always)]
+fn both<const W: usize>(dst: &mut [u8], src: &[u8], block: Block, across: u8, down: u8, average: bool)
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { (0 < block.height) × specs.Fits W 1 dst.old src.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { (across < 8) × (down < 8) }
+    ensures { dst.new ≡ specs.painted average (specs.eighth across down src.now block.src_stride) W block.dst_stride block.src_stride block.height dst.old 0 block.at }
+{
+    let Block { dst_stride, src_stride, at, width: _, height } = block;
+    let a = Simd::splat((8 - across) * (8 - down)).cast::<u16>();
+    let b = Simd::splat(across * (8 - down)).cast::<u16>();
+    let c = Simd::splat((8 - across) * down).cast::<u16>();
+    let d = Simd::splat(across * down).cast::<u16>();
+    let (mut near, mut far) = (row::<W>(src, at), row::<W>(src, at + 1));
+    let (mut from, mut to, mut left) = (at, 0, height);
+    'rows: while left > 0 {
+        from += src_stride;
+        let (below, beyond) = (row::<W>(src, from), row::<W>(src, from + 1));
+        let sums = near * a + far * b + below * c + beyond * d;
+        write(dst, to, ((sums + Simd::splat(32)) >> Simd::splat(6)).cast(), average);
+        near = below;
+        far = beyond;
+        to += dst_stride;
+        left -= 1;
+    }
+}
+
+#[inline(always)]
+fn whole<const W: usize>(dst: &mut [u8], src: &[u8], block: Block, average: bool)
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { (0 < block.height) × specs.Fits W 1 dst.old src.now block.dst_stride block.src_stride 0 block.at block.height }
+    ensures { dst.new ≡ specs.painted average (λ at. get_or src.now at 0) W block.dst_stride block.src_stride block.height dst.old 0 block.at }
+{
+    let Block { dst_stride, src_stride, at, width: _, height } = block;
+    let (mut from, mut to, mut left) = (at, 0, height);
+    'rows: while left > 0 {
+        write(dst, to, Simd::from_array(copy_chunk_at::<u8, W>(src, from)), average);
+        from += src_stride;
+        to += dst_stride;
+        left -= 1;
+    }
+}
+
+#[inline(always)]
+fn filtered<const W: usize>(dst: &mut [u8], src: &[u8], block: Block, across: u8, down: u8, average: bool)
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { (0 < block.height) × specs.Fits W 1 dst.old src.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { (across < 8) × (down < 8) }
+    ensures { dst.new ≡ specs.painted average (specs.eighth across down src.now block.src_stride) W block.dst_stride block.src_stride block.height dst.old 0 block.at }
+{
+    if across == 0 && down == 0 {
+        whole::<W>(dst, src, block, average)
+    } else if down == 0 {
+        line::<W>(dst, src, block, 1, across, average)
+    } else if across == 0 {
+        line::<W>(dst, src, block, block.src_stride, down, average)
+    } else {
+        both::<W>(dst, src, block, across, down, average)
+    }
+}
+
+pub fn put<const W: usize>(dst: &mut [u8], src: &[u8], block: Block, across: u8, down: u8, write: Write)
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { (0 < block.height) × specs.Fits W 1 dst.old src.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { (across < 8) × (down < 8) }
+    ensures { dst.new ≡ specs.painted (specs.averages write) (specs.eighth across down src.now block.src_stride) W block.dst_stride block.src_stride block.height dst.old 0 block.at }
+{
+    match write {
+        Write::Put => filtered::<W>(dst, src, block, across, down, false),
+        Write::Average => filtered::<W>(dst, src, block, across, down, true),
+    }
+}

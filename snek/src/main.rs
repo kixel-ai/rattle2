@@ -53,9 +53,11 @@ use report::{Failure, Line, Note, Outcome};
 use sandbox::Sandbox;
 use seen::Seen;
 use serde::Serialize;
+use snek::cases::{self, Case};
 use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, name_of};
+use snek::modules::needs_image;
 use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools};
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
@@ -244,9 +246,10 @@ enum Task {
     ///
     /// Gets each original from its pinned commit. Exits with 1 if any differs.
     Parity(oracle::Parity),
-    /// Record what the originals answer, which `just ci` compares with the ports
+    /// Pick the cases in `mir/cases.txt` again, and record what the originals answer to them
     ///
-    /// Without a CRATE, does so for all that have `answers` in their snek.toml.
+    /// Those reach all the code that random inputs do. The interpreter answers the others in `prove --write`, which fails if it
+    /// answers one of an original's otherwise. Without a CRATE, does so for all. This needs x86-64 Linux.
     Record {
         #[arg(value_name = "CRATE")]
         crates: Vec<String>,
@@ -379,7 +382,7 @@ enum Answers {
 struct Before {
     folder: String,
     sources: String,
-    cases: String,
+    cases: Vec<Case>,
 }
 
 /// All that a command needs of this checkout and host.
@@ -496,8 +499,25 @@ impl Host {
         Ok((Mode::Linked(foreign), missing))
     }
 
-    /// The same standing with the names of its axioms, if it has a list of them.
-    fn named(&self, standing: Standing) -> Result<Standing> {
+    /// The same standing of this folder with the names of its axioms, if it has a list of them, or if C has functions in the place of
+    /// proven bodies. `keep_answers` compares the contracts of those with their list.
+    fn named(&self, folder: &str, standing: Standing) -> Result<Standing> {
+        let ours = folder.strip_prefix("rattle/");
+        let c = ours.and_then(|it| self.manifest.c(it));
+        if let (Standing::Proven(it), Some(c)) = (&standing, c)
+            && it.mir().is_some()
+            && !c.imports.is_empty()
+        {
+            // Without one, the comparison says what belongs there.
+            let path = self.repo.root.join(folder).join(mir2llvm::AXIOMS);
+            let list = if path.exists() {
+                fs::read(path)?
+            } else {
+                Vec::new()
+            };
+            let axioms = c.imports.keys().cloned().collect();
+            return Ok(standing.with_imports(axioms, snek::Digest::of(&list)));
+        }
         let list = match &standing {
             Standing::Conditional(it) => it.list(),
             _ => None,
@@ -520,8 +540,8 @@ impl Host {
             match crates.last() {
                 Some(last)
                     if is_program
-                        && crates.iter().any(|it| it.is_foreign)
-                        && self.declared(&chain).is_none() =>
+                        && self.declared(&chain).is_none()
+                        && self.need_image(&crates)? =>
                 {
                     notes.push(Note {
                         step: last.name().to_owned(),
@@ -532,6 +552,19 @@ impl Host {
             }
         }
         Ok((kept, notes))
+    }
+
+    /// Whether any of these may call C or Rust. One that only declares functions of Rattle's own needs no image, as the verdict of a
+    /// program refuses each that no crate has a body for.
+    fn need_image(&self, crates: &[Crate]) -> Result<bool> {
+        for it in crates.iter().filter(|it| it.is_foreign) {
+            for (_, digest) in it.files.iter().filter(|it| it.0.starts_with("src/")) {
+                if needs_image(&fs::read(self.store.file(*digest)?)?) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// Reads a chain for steps that may run.
@@ -600,7 +633,7 @@ impl Host {
             {
                 standing = ledger::standing(&session, aim, Some(&record));
             }
-            let standing = self.named(standing)?;
+            let standing = self.named(&folder, standing)?;
             // Nobody tested most crates.
             if standing != Standing::Unknown || target == Target::Mir {
                 lines.push(Line {
@@ -626,10 +659,25 @@ impl Host {
             // Before the crates are read, so that an edit after this shows below.
             let printing = match &chain.program {
                 Some(folder) if answers != Answers::Skip => {
-                    let cases = self.repo.cases(&format!("rattle/{folder}"))?;
+                    let wanted = repo::wanted(&self.manifest, folder)?;
+                    let cases = self.repo.cases(folder)?;
+                    let mut inputs = BTreeMap::new();
+                    for (function, short) in
+                        wanted.interpreted.iter().zip(cases::functions(&wanted))
+                    {
+                        let own = cases::inputs(&cases, short);
+                        // Before a crate's first MIR, nothing can pick any.
+                        ensure!(
+                            !own.is_empty() || answers == Answers::Write,
+                            "rattle/{folder}/{} has no input of {function}. Run `just record {}`",
+                            cases::PATH,
+                            name_of(folder)
+                        );
+                        inputs.insert(function.clone(), self.store.add_bytes(own.as_bytes())?);
+                    }
                     let printing = Printing {
-                        wanted: repo::wanted(&self.manifest, folder)?,
-                        cases: self.store.add_bytes(cases.as_bytes())?,
+                        wanted,
+                        cases: inputs,
                     };
                     befores.push(Before {
                         folder: folder.clone(),
@@ -749,7 +797,7 @@ impl Host {
         let mut recorded = BTreeMap::new();
         for aim in plan.aims() {
             let target = ledger::target_of(&aim.claim);
-            let standing = ledger::settle(&session, aim);
+            let standing = self.named(&aim.folder, ledger::settle(&session, aim))?;
             // A sandbox that didn't work says nothing about the crate.
             let is_clear = !aim
                 .needs
@@ -778,7 +826,7 @@ impl Host {
             outcome.crates.push(Line {
                 folder: aim.folder.clone(),
                 target,
-                standing: self.named(standing)?,
+                standing,
             });
         }
         for ((_, target), (_, aim, was)) in recorded {
@@ -894,7 +942,7 @@ impl Host {
             sources_after == before.sources,
             "a source of {folder} changed while it was proved, so prove it again"
         );
-        let mut beside = vec![("cases.txt".to_owned(), before.cases.clone())];
+        let mut beside = Vec::new();
         if let Some(c) = self.manifest.c(&before.folder) {
             c::check(&self.repo.root.join(&folder), c, &package.interface)?;
         }
@@ -903,12 +951,26 @@ impl Host {
             beside.push(("shown.mir".to_owned(), text));
         }
         let program = self.mirs.add(&json)?;
-        for ((_, name), ran) in wanted.ran().zip(ran) {
+        let mut answered = BTreeMap::new();
+        for ((function, name), ran) in wanted.ran().zip(ran) {
             let text = read(ran)?;
-            if name == "calls.txt" {
+            if wanted.calls.as_ref() == Some(function) {
                 check_calls(&wanted, &folder, &text)?;
+                beside.push((name, text));
+            } else {
+                let short = answers::short(function);
+                let is_new = answered.insert(short.to_owned(), text).is_none();
+                ensure!(
+                    is_new,
+                    "{folder} has two functions `{short}`, whose cases look the same"
+                );
             }
-            beside.push((name, text));
+        }
+        let mut cases = before.cases.clone();
+        cases::answer(&mut cases, &answered)
+            .with_context(|| format!("{folder}/{}", cases::PATH))?;
+        if !cases.is_empty() {
+            beside.push((cases::FILE.to_owned(), cases::write(&cases)));
         }
         beside.push((repo::SOURCES_FILE.to_owned(), before.sources.clone()));
         // This comes last, so that it stands beside no older files if this stops before.
@@ -1541,7 +1603,7 @@ fn mir_of(repo: &Repo, manifest: &Manifest, name: &str) -> Result<Vec<u8>> {
     let folder = repo.root.join("rattle").join(manifest.folder(name)?);
     let bytes = Mirs::new(&cache()?, mir::Kind::Mir).read(mir::committed(&folder)?);
     bytes.with_context(|| {
-        format!("this host lacks the MIR of {name}, which `just fetch {name}` gets")
+        format!("this host lacks the MIR of {name}, which `snek fetch {name}` gets")
     })
 }
 

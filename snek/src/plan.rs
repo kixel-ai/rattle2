@@ -38,7 +38,7 @@ pub struct Crate {
     pub files: BTreeMap<String, Digest>,
     /// The names of the crates that it can use, and of all that those use.
     pub below: Vec<String>,
-    /// Whether it may declare functions of C or Rust. Its proof takes their contracts as given.
+    /// Whether it may declare functions that it has no body for, of C, of Rust or of Rattle. Its proof takes their contracts as given.
     pub is_foreign: bool,
     /// Those of its files that only its program has, if it is a library too.
     pub of_program: BTreeSet<String>,
@@ -422,8 +422,8 @@ pub struct Tools {
 pub struct Printing {
     /// Which functions.
     pub wanted: Wanted,
-    /// The inputs for the interpreter.
-    pub cases: Digest,
+    /// The inputs of each function that has some, by its path.
+    pub cases: BTreeMap<String, Digest>,
 }
 
 /// The steps, each after those that it needs, and what they show.
@@ -480,7 +480,7 @@ fn below(it: &Crate, planned: &[Planned]) -> Vec<Planned> {
     used.cloned().collect()
 }
 
-/// The names of the crates that may declare foreign functions: one and those that it uses.
+/// The names of the crates that may declare functions without a body: one and those that it uses.
 fn foreign_of<'a>(below: &'a [Planned], own: impl IntoIterator<Item = &'a Planned>) -> Vec<String> {
     let foreign = below.iter().chain(own).filter(|it| it.is_foreign);
     foreign.map(|it| it.name.clone()).collect()
@@ -1111,7 +1111,7 @@ impl Plan {
 
         let committed = format!("{}/{}", at(last), foreign.axioms.0);
         let script = concat!(
-            "if ! changes=$(diff <(grep -v '^    // Why: ' \"$1\") \"$2\"); then ",
+            "if ! changes=$({ test -f \"$1\" && sed '/^    \\/\\/ Why: /d' \"$1\"; } | diff - \"$2\"); then ",
             "printf 'error: the verdict rests on other axioms than this file has. Read each that is new, say why it holds, ",
             "and test it\\n --> %s:1:1\\n%s\\n' \"$1\" \"$changes\" >&2; exit 1; fi"
         );
@@ -1261,14 +1261,14 @@ impl Plan {
 
     /// Counts the instructions of one program, for each of its entries, with this Valgrind.
     pub fn count(&mut self, it: &Programs, valgrind: &str) -> StepId {
-        let entries = it.entries.to_string();
+        let entries = it.cases.len().to_string();
         let command = ["bash", "-c", bench::COUNT, "count", valgrind, &entries];
         self.measure(it, Kind::Count, words(command))
     }
 
     /// Times these programs in turns, for each of their entries.
     pub fn time(&mut self, it: &Programs) -> StepId {
-        let (programs, entries) = (it.programs.len().to_string(), it.entries.to_string());
+        let (programs, entries) = (it.programs.len().to_string(), it.cases.len().to_string());
         let mut command = words(["python3", "-Ic", bench::TIME, &programs, &entries]);
         command.extend(it.lacks.iter().map(usize::to_string));
         self.measure(it, Kind::Time, command)
@@ -1277,12 +1277,13 @@ impl Plan {
     fn measure(&mut self, it: &Programs, kind: Kind, command: Vec<String>) -> StepId {
         let programs = it.programs.iter().enumerate();
         let programs = programs.map(|(index, it)| (format!("/programs/{index}"), From::File(*it)));
-        let cases = ("/cases.txt".to_owned(), From::File(it.cases));
+        let cases = it.cases.iter().enumerate();
+        let cases = cases.map(|(entry, it)| (format!("/cases/{entry}.txt"), From::File(*it)));
         self.push(Step {
             kind,
             crate_name: it.crate_name.clone(),
             command,
-            inputs: programs.chain([cases]).collect(),
+            inputs: programs.chain(cases).collect(),
             outputs: words([MEASURED]),
             has_checkout: false,
             kept: None,
@@ -1466,9 +1467,9 @@ impl Plan {
         let mut ran = Vec::new();
         for (function, name, slice) in slices {
             let output = own.file(&name);
-            // One that makes its own calls has no cases.
-            let has_cases = wanted.calls.as_ref() != Some(function);
-            let cases = if has_cases { " /proofs/cases.txt" } else { "" };
+            // One that makes its own calls has none.
+            let own_cases = printing.cases.get(function);
+            let cases = own_cases.map_or("", |_| " /proofs/cases.txt");
             let run = format!("bash /ours/interpret.sh \"$@\"{cases} >{output}");
             let mut draft = Draft {
                 kind: Kind::Answers,
@@ -1478,11 +1479,9 @@ impl Plan {
             };
             draft.command.extend([slice.clone(), function.clone()]);
             draft.inputs.extend(script("/ours/interpret.sh"));
-            if has_cases {
-                draft
-                    .inputs
-                    .insert("/proofs/cases.txt".to_owned(), From::File(printing.cases));
-            }
+            // Only its own, so that a new one for another function leaves its answers as they were.
+            let own_cases = own_cases.map(|it| ("/proofs/cases.txt".to_owned(), From::File(*it)));
+            draft.inputs.extend(own_cases);
             draft
                 .reads(Some(print), slice)
                 .reads(Some(interpret), "/proofs/interpret".to_owned());

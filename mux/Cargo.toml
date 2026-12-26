@@ -7,5 +7,8 @@ publish.workspace = true
 [dependencies]
 moq_mux_core = { path = "../generated/moq_mux_core" }
 
+[dev-dependencies]
+record = { workspace = true }
+
 [lints]
 workspace = true

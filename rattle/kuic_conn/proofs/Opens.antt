@@ -1,0 +1,29 @@
+-- What opening a packet does to the numbers of all paths.
+from RattleGenerated.Prelude use ThisTarget
+mod Opens ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_conn.crate.needs use hear-impl-Connection-C-H-S-O-N-R-T-F-open-returns-clause-gives-goal
+from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden, string-String-read-Hidden
+from Rattle.rangemap.contracts use runs-Runs-read-Hidden
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.kuic_keys.contracts use keyring-Keyring-kept_invariants-Hidden, keyring-Keyring-read-Hidden
+from Rattle.kuic_conn.specs use Brings, books
+from Rattle.kuic_conn.specs.Lemmas.Opens use brings, brings_on
+from RattleGenerated.Prelude use inl, inr, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub hear-impl-Connection-C-H-S-O-N-R-T-F-open-returns-clause-gives {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ → hear-impl-Connection-C-H-S-O-N-R-T-F-open-returns-clause-gives-goal {𝓁}
+hear-impl-Connection-C-H-S-O-N-R-T-F-open-returns-clause-gives generics known =
+    let old = known.args.self.old.core in
+    let mid = known.borrow-open.new in
+    let step = known.open-step.result in
+    let rest = known.open-step.ensures.rest in
+    let gives : Brings (books {𝓁} old) (books {𝓁} mid) step =
+      brings {𝓁} old.route mid.route old.others mid.others old.ledger mid.ledger (ap (λ it. it.route.id) rest) (ap (λ it. it.others) rest) (ap (λ it. it.ledger) rest)
+        step known.open-step.ensures.gives in
+    let last : Brings (books {𝓁} old) (books {𝓁} known.after-match.self-core) step = elim known.after-match.branch [
+        inl way ↦ subst (λ core. Brings (books {𝓁} old) (books {𝓁} core) step) (sym way.self-core-is)
+          (brings_on {𝓁} mid.life way.borrow-on_phase.new.life (books {𝓁} old) (books {𝓁} mid) (books {𝓁} way.borrow-on_phase.new) step gives way.on_phase.ensures.lasts)
+        | inr way ↦ subst (λ core. Brings (books {𝓁} old) (books {𝓁} core) step) (sym way.self-core-is) gives
+      ] in
+    subst (λ core. Brings (books {𝓁} old) (books {𝓁} core) step) (sym (ap (λ it. it.core) known.end-self)) last

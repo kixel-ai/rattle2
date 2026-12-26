@@ -1,0 +1,14 @@
+deps = [
+  "kio",
+  "kuic_base",
+  "kuic_fields",
+  "kuic_tokens",
+  "rangemap",
+  "moq_data",
+  "moq_dial",
+]
+
+# What it is a port of.
+[oracle.files."moq.quic-recovery"]
+"rs/kuic-sock/src/admission.rs" = "5b8d8efd5442747062bca88368318db116cda97f"
+"rs/kuic-sock/src/demux.rs" = "6c3dc83a0434c27a5b8baf7e9bf67f227f52f232"

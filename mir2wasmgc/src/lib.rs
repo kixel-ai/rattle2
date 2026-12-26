@@ -21,6 +21,7 @@ mod module;
 mod ops;
 mod package;
 mod shape;
+mod typescript;
 
 pub use config::{Options, Source, describe, generate, translate};
 pub use package::package;

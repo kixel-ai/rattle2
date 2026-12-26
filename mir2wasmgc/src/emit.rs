@@ -879,7 +879,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
     }
 
     /// Whether a program can change a value of this type that others see.
-    fn can_change(&mut self, ty: Id) -> bool {
+    pub fn can_change(&mut self, ty: Id) -> bool {
         let (mut seen, mut open) = (HashSet::from([ty]), vec![ty]);
         while let Some(it) = open.pop() {
             let more = match self.types.get(it).clone() {

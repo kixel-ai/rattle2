@@ -1,6 +1,6 @@
 //! Reads a proven crate, and writes its module. The `[rs]` in a crate's `snek.toml` says what a host gets of it.
 
-use crate::describe::{Describer, Description};
+use crate::describe::{Describer, Description, borrowed};
 use crate::emit::Emitter;
 use crate::host::{self, Entry, Shared};
 use crate::ir;
@@ -11,7 +11,7 @@ use rattle_ir::proof::{self, read};
 use rattle_ir::surface::Surface;
 use rattle_ir::syntax::Program;
 use rattle_ir::types::{Result, Types};
-use rattle_ir::written::{check, whole};
+use rattle_ir::written::{check, id_of, whole};
 use rattle_typed::instead;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
@@ -223,6 +223,21 @@ fn module_of(
             for (i, vars) in it.vars.iter().enumerate() {
                 let surface = &it.surfaces[i];
                 if i < it.parameters.len() {
+                    if let Surface::Reference {
+                        target,
+                        is_mut: false,
+                        ..
+                    } = surface
+                    {
+                        let target = id_of(emitter.types, target)?;
+                        if emitter.can_change(target) {
+                            return Err(format!(
+                                "in {}: no web binding for shared reference to `{}` that can change",
+                                it.path,
+                                surface.rust()
+                            ));
+                        }
+                    }
                     web_argument(surface).map_err(|err| format!("in {}: {err}", it.path))?;
                 } else if surface.has_reference() {
                     return Err(format!(
@@ -298,8 +313,10 @@ fn web_argument(surface: &Surface) -> Result<()> {
         } => match &**element {
             Surface::Scalar(name) => name == "u8",
             Surface::Named { .. } => !is_mut,
+            _ if borrowed(element) => false,
             _ => false,
         },
+        Surface::Vec(element) if borrowed(element) => false,
         _ => {
             for part in surface.parts() {
                 web_argument(part)?;

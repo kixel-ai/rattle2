@@ -79,6 +79,21 @@ fn separate() {
 }
 
 #[test]
+fn refuses_shared_mutable_reference() {
+    let path = source("boundary");
+    let mut counter = Source::read(&path).unwrap();
+    counter
+        .exports
+        .retain(|path| path.ends_with("Counter::new") || path.ends_with("Counter::add"));
+    let folder = tempfile::tempdir().unwrap();
+    let error = package(vec![counter], folder.path()).unwrap_err();
+    assert!(
+        error.contains("shared reference") && error.contains("can change"),
+        "{error}"
+    );
+}
+
+#[test]
 fn aliases() {
     let folder = tempfile::tempdir().unwrap();
     let mut journal = Source::read(&source("boundary")).unwrap();

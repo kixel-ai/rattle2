@@ -1,0 +1,157 @@
+//! Reads crates as they are on the disk. All that a claim is about comes from here, and nothing of it from who planned it.
+
+use sha256::sha256;
+use snek_key::request::Digest;
+use snek_plan::crates::{Crate, File, Logic};
+use snek_standing::foreign::declares_foreign;
+use snek_standing::modules::{Read, of_program};
+use std::cmp::Ordering;
+use std::fs;
+use std::io::Read as _;
+use std::path::Path;
+
+/// The folders of a crate that Rattle sees.
+const PARTS: [&str; 4] = ["src", "specs", "lemmas", "proofs"];
+
+/// Where a crate is, and the names of all that it can use.
+pub struct Place {
+    pub folder: String,
+    pub below: Vec<Vec<u8>>,
+}
+
+pub fn bytes(path: &str) -> Result<Vec<u8>, String> {
+    fs::read(path).map_err(|it| format!("can't read {path}: {it}"))
+}
+
+pub fn hash(path: &str) -> Result<Digest, String> {
+    let failed = |it| format!("can't read {path}: {it}");
+    let mut file = fs::File::open(path).map_err(failed)?;
+    let size = file.metadata().map_err(failed)?.len() as usize;
+    // With room for the padding, so that the hash copies nothing.
+    let mut bytes = Vec::with_capacity(size + 128);
+    file.read_to_end(&mut bytes).map_err(failed)?;
+    Ok(sha256(bytes))
+}
+
+/// The name that Rattle has for the crate in this folder.
+pub fn name_of(folder: &str) -> &str {
+    folder.rsplit('/').next().unwrap_or(folder)
+}
+
+/// Reads a crate, with what the proven checks say of its sources: whether it declares foreign code, and what only its program has.
+pub fn read(place: &Place) -> Result<Crate, String> {
+    if !fs::metadata(&place.folder).is_ok_and(|it| it.is_dir()) {
+        return Err(format!("{} is no folder", place.folder));
+    }
+    let mut found = Vec::new();
+    for part in PARTS {
+        if fs::symlink_metadata(&format!("{}/{part}", place.folder)).is_ok() {
+            walk(&place.folder, part, &mut found)?;
+        }
+    }
+    found.retain(|it| !is_of_cargo(it));
+    found.sort_by(|a, b| by_folder(a, b));
+    let mut texts = Vec::new();
+    for path in &found {
+        texts.push(bytes(&format!("{}/{path}", place.folder))?);
+    }
+    let (mut reads, mut is_foreign) = (Vec::new(), false);
+    for (path, text) in found.iter().zip(&texts) {
+        if path.starts_with("src/") {
+            is_foreign = is_foreign || declares_foreign(text);
+        }
+        reads.push(Read { path: path.as_bytes(), text });
+    }
+    let marks = of_program(&reads);
+    let mut files = Vec::new();
+    for ((path, text), is_of_program) in found.into_iter().zip(texts).zip(marks) {
+        files.push(File { path: path.into_bytes(), digest: sha256(text), is_of_program });
+    }
+    Ok(Crate {
+        name: name_of(&place.folder).as_bytes().to_vec(),
+        files,
+        below: place.below.clone(),
+        is_foreign,
+        is_tested: false,
+    })
+}
+
+/// Rattle has always been given a folder's files before what sorts after its name.
+fn by_folder(a: &str, b: &str) -> Ordering {
+    let (mut a, mut b) = (a.split('/'), b.split('/'));
+    loop {
+        return match (a.next(), b.next()) {
+            (Some(one), Some(other)) if one == other => continue,
+            (Some(one), Some(other)) => one.as_bytes().cmp(other.as_bytes()),
+            (Some(_), None) => Ordering::Greater,
+            (None, Some(_)) => Ordering::Less,
+            (None, None) => Ordering::Equal,
+        };
+    }
+}
+
+/// Files of the package of Rust in the same folder, as `is_of_cargo` in `snek/src/repo.rs` has them.
+fn is_of_cargo(path: &str) -> bool {
+    path.ends_with(".rs") || path == "src/generated/snek.toml"
+}
+
+/// Adds the paths of all files at or below this path. A link could name anything on this host, so it is refused.
+fn walk(root: &str, path: &str, to: &mut Vec<String>) -> Result<(), String> {
+    let whole = format!("{root}/{path}");
+    let failed = |it| format!("can't read {whole}: {it}");
+    let kind = fs::symlink_metadata(&whole).map_err(failed)?.file_type();
+    if kind.is_file() {
+        to.push(String::from(path));
+        return Ok(());
+    }
+    if !kind.is_dir() {
+        return Err(format!("{whole} is no file or folder"));
+    }
+    for entry in fs::read_dir(&whole).map_err(failed)? {
+        let name = entry.map_err(failed)?.file_name();
+        let Some(name) = name.to_str() else { return Err(format!("a name in {whole} isn't UTF-8")) };
+        // Python's own, which no step reads.
+        if name != "__pycache__" {
+            walk(root, &format!("{path}/{name}"), to)?;
+        }
+    }
+    Ok(())
+}
+
+/// The hashes of all files at or below these paths of the checkout, in the order of their paths.
+pub fn sources(root: &str, paths: &[String]) -> Result<Vec<File>, String> {
+    let mut found = Vec::new();
+    for path in paths {
+        // Git still knows one that was just deleted.
+        if fs::symlink_metadata(&format!("{root}/{path}")).is_ok() {
+            walk(root, path, &mut found)?;
+        }
+    }
+    found.sort();
+    found.dedup();
+    let mut files = Vec::new();
+    for path in found {
+        let digest = hash(&format!("{root}/{path}"))?;
+        files.push(File { path: path.into_bytes(), digest, is_of_program: false });
+    }
+    Ok(files)
+}
+
+pub fn exists(path: &str) -> bool {
+    Path::new(path).exists()
+}
+
+/// The names of the logic's libraries, from the pinned standard library.
+pub fn logic(stdlib: &str) -> Result<Logic, String> {
+    Ok(Logic { crates: names(&format!("{stdlib}/logic.hashes"))?, linux: names(&format!("{stdlib}/linux_logic.hashes"))? })
+}
+
+fn names(path: &str) -> Result<Vec<Vec<u8>>, String> {
+    let text = String::from_utf8(bytes(path)?).map_err(|_| format!("{path} isn't UTF-8"))?;
+    let mut names = Vec::new();
+    for line in text.lines() {
+        let Some(name) = line.split_whitespace().next() else { return Err(format!("{path} has an empty line")) };
+        names.push(name.as_bytes().to_vec());
+    }
+    Ok(names)
+}

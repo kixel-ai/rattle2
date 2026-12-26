@@ -1,0 +1,61 @@
+//! Starts processes, each of which a thread waits for.
+
+use crate::foreign;
+use std::fs::File;
+use std::io::{BufReader, PipeReader, pipe};
+use std::os::fd::AsRawFd;
+
+/// The words as C takes them. One with a NUL would be two there, and not what the step's key has.
+fn joined(words: &[Vec<u8>]) -> Result<Vec<u8>, String> {
+    let mut all = Vec::new();
+    for it in words {
+        if it.contains(&0) {
+            return Err(String::from("a word of a command has a NUL"));
+        }
+        all.extend_from_slice(it);
+        all.push(0);
+    }
+    Ok(all)
+}
+
+fn name(words: &[Vec<u8>]) -> String {
+    words.first().map(|it| String::from_utf8_lossy(it).into_owned()).unwrap_or_default()
+}
+
+fn start(words: &[Vec<u8>], output: i32, errors: &File, cores: &Option<File>) -> Result<i32, String> {
+    let cores = cores.as_ref().map(|it| it.as_raw_fd()).unwrap_or(-1);
+    let child = foreign::spawn(&joined(words)?, output, errors.as_raw_fd(), cores);
+    if child <= 0 { Err(format!("can't start {}: error {}", name(words), 0 - child as i64)) } else { Ok(child) }
+}
+
+fn wait(child: i32) -> Result<(), String> {
+    match foreign::wait(child) {
+        0 => Ok(()),
+        it if it < 0 => Err(format!("can't wait for it: error {}", 0 - it as i64)),
+        it if it >= 256 => Err(format!("signal {}", it - 256)),
+        it => Err(format!("exit status: {it}")),
+    }
+}
+
+/// Runs a program whose output and errors both go to this file. The error is how it ended, if that wasn't well.
+pub fn run(words: &[Vec<u8>], to: &File) -> Result<(), String> {
+    wait(start(words, to.as_raw_fd(), to, &None)?)
+}
+
+/// Runs a program and gives its output to `read`, which may stop before its end. Returns that and how the program ended.
+pub fn read<T>(
+    words: &[Vec<u8>],
+    errors: &File,
+    cores: &Option<File>,
+    read: impl FnOnce(&mut BufReader<PipeReader>) -> T,
+) -> Result<(T, Result<(), String>), String> {
+    let (reader, writer) = pipe().map_err(|it| format!("can't make a pipe: {it}"))?;
+    let child = start(words, writer.as_raw_fd(), errors, cores)?;
+    // The end comes only once nobody can write.
+    drop(writer);
+    let mut reader = BufReader::with_capacity(1 << 20, reader);
+    let done = read(&mut reader);
+    // The program ends when nobody reads what it sends.
+    drop(reader);
+    Ok((done, wait(child)))
+}

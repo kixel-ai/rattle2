@@ -122,15 +122,21 @@ pub fn share<T: Sync + 'static>(handle: &Handle<T>) -> Result<Nearby<T>, Status>
     }
 }
 
-/// Read a copyable field while the shared check is held, so the fast path has
-/// one critical section instead of beginning and ending a separate borrow.
+/// Reads a field that C gets as it is.
 #[inline]
 #[partial]
 pub fn copy<T: Sync + 'static, U: Copy + Drop, F: FnOnce(&T) -> U + Unconditional + Drop>(
     handle: &Handle<T>,
     field: F,
 ) -> Result<U, Status> {
-    handle.object().copy(field)
+    match handle.object().pass() {
+        Err(status) => Err(status),
+        Ok(passing) => {
+            let value = field(passing.get());
+            passing.end();
+            Ok(value)
+        }
+    }
 }
 
 /// A use of a value that it may have changed ends, and lends a part of it to read.
@@ -332,6 +338,8 @@ pub struct Hold {
     held: Slot<Held>,
 }
 
+#[inline]
+#[total]
 fn vacant() -> Slot<Held>
     ensures { result ≡ None }
 {
@@ -339,13 +347,16 @@ fn vacant() -> Slot<Held>
     slot
 }
 
-/// Keeps what lent a borrow until [`release`]. Nothing lent C's own bytes, so it keeps nothing for those. The caller has all of the
-/// borrow, of which C passes no more than the node and the epoch.
-#[partial]
+/// C's room for a hold, which keeps nothing yet.
+#[inline]
+#[total]
 pub fn empty(out: &mut MaybeUninit<Hold>) {
     out.write(Hold { held: vacant() });
 }
 
+/// Keeps what lent a borrow until [`release`]. Nothing lent C's own bytes, so it keeps nothing for those. The caller has all of the
+/// borrow, of which C passes no more than the node and the epoch.
+#[partial]
 pub fn hold(
     node: Option<&'static Node>,
     epoch: u64,

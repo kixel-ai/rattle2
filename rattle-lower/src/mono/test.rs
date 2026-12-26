@@ -27,7 +27,7 @@ fn calls(unit: &LoweredUnit, id: MonoFuncId) -> Vec<Result<CallTarget>> {
         if let Statement::Call(_, callee, _)
         | Statement::Assign(_, Rvalue::FunctionPointer(callee)) = it
         {
-            all.push(own.scope.call(&callee));
+            all.push(own.scope.call(callee));
         }
     });
     all

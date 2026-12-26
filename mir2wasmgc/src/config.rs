@@ -239,6 +239,11 @@ fn module_of(
                         }
                     }
                     web_argument(surface).map_err(|err| format!("in {}: {err}", it.path))?;
+                } else if borrowed_list(surface) {
+                    return Err(format!(
+                        "in {}: no web binding for a returned container of borrowed slices",
+                        it.path
+                    ));
                 } else if surface.has_reference() {
                     return Err(format!(
                         "in {}: no web binding for a returned reference",
@@ -301,6 +306,16 @@ fn module_of(
     }
     let module = module::write(emitter, &exports, options.has_names)?;
     Ok((module, description))
+}
+
+// A list whose elements borrow can retain a pointer into a directly lent region.
+fn borrowed_list(surface: &Surface) -> bool {
+    match surface {
+        Surface::Vec(element) | Surface::Slice { element, .. } => {
+            borrowed(element) || borrowed_list(element)
+        }
+        _ => surface.parts().into_iter().any(borrowed_list),
+    }
 }
 
 // A mutable object may not store a reference to another argument. The binding does

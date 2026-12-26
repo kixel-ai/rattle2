@@ -171,11 +171,7 @@ export async function instantiate(wasm, json) {
 			const ref = types[p.of].reference;
 			if (p.is_changed && ref !== undefined) handles.get(args[i]).values = invoke(memories[ref].load, ...given[i], 0);
 		});
-		// An input loan lives only as long as a returned borrowed value. An owned
-		// result cannot keep the caller's object borrowed for the next call.
-		const retained = borrowed.includes(fn.result) ? loans : [];
-		if (retained.length === 0) loans.forEach((loan) => { loan.ended = true; });
-		return wrap(fn.result, result, retained);
+		return wrap(fn.result, result, loans);
 	}
 
 	function make(of, tag, ...fields) {

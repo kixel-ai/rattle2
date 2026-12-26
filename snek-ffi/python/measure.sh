@@ -26,4 +26,4 @@ LD_PRELOAD=$out/copies.so "$pythons/newest/bin/python3" snek-ffi/python/measure.
 echo
 "$pythons/newest/bin/python3" snek-ffi/python/measure.py time
 echo
-env -u RUST2 PYTHONPATH=$out/abi3t "$pythons/free-threaded/bin/python3" snek-ffi/python/measure.py time
+env -u RUST2 PYTHONPATH="$out/abi3t" "$pythons/free-threaded/bin/python3" snek-ffi/python/measure.py time

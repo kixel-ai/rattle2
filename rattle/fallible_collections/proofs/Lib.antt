@@ -4,7 +4,9 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Deque
 pub mod Elements
 pub mod Lists
+pub mod Probes
 pub mod Round
+pub mod Tables
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.fallible_collections.crate.proofs.Elements use on_rings

@@ -7,6 +7,7 @@
   zstd,
   rust-bin,
   bubblewrap,
+  binaryen,
   curl,
   gh,
   git,
@@ -38,6 +39,7 @@ in
         ../flake.nix
         ../mir2llvm
         ../mir2rs
+        ../mir2wasmgc
         # Its hash is in `snek`, once there.
         (lib.fileset.maybeMissing ../mir2rs-rt)
         ../rattle-ir
@@ -87,6 +89,7 @@ in
             git
             gnutar
             python3
+            binaryen
           ]
         }
     '';

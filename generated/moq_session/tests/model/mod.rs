@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
+use klaw::{Disabled, Error, Fair, Fairness, Machine, Property, Stats, Trace};
 use moq_session as session;
 use moq_session::{
     Announced, Config, DatagramReader, DatagramTrack, Endpoint, Event, Found, Head, HeadersReader,
@@ -956,13 +956,8 @@ impl World {
         }
         self.closed = Some(code);
     }
-}
 
-impl Machine for World {
-    type Event = Act;
-    type Output = ();
-
-    fn step(&mut self, event: Act, _: &mut Vec<()>) -> Result<(), Disabled> {
+    fn apply(&mut self, event: Act) -> Result<(), Disabled> {
         if !self.can(&event) {
             return Err(Disabled);
         }
@@ -1027,12 +1022,6 @@ impl Machine for World {
         Ok(())
     }
 
-    fn invariant(&self) -> Result<(), &'static str> {
-        self.broken.map_or(Ok(()), Err)
-    }
-}
-
-impl World {
     /// Whether this may happen now, but for a stream that the receiver has no room for yet, and a timer that isn't set.
     fn can(&self, act: &Act) -> bool {
         let scene = &self.scene;
@@ -1124,7 +1113,20 @@ impl World {
     }
 }
 
-impl Explore for World {
+impl Machine for World {
+    type Event = Act;
+
+    fn step(&self, event: Act, cx: &mut klaw::Step<'_, Self>) -> Result<(), Disabled> {
+        let mut next = self.clone();
+        next.apply(event)?;
+        cx.replace(next);
+        Ok(())
+    }
+
+    fn invariant(&self) -> Result<(), &'static str> {
+        self.broken.map_or(Ok(()), Err)
+    }
+
     fn events(&self, out: &mut Vec<Act>) {
         self.acts(out);
         out.push(Act::Close);
@@ -1134,7 +1136,7 @@ impl Explore for World {
         for at in 0..self.wire.len() {
             out.extend([Act::Arrive(at, false), Act::Arrive(at, true), Act::Lose(at)]);
         }
-        // To refuse one has `klaw` compare whole states.
+        // Skip events known to be disabled before cloning the world.
         out.retain(|it| self.can(it));
     }
 
@@ -1227,33 +1229,38 @@ impl Explore for World {
 impl Fair for World {
     type Class = Act;
 
-    fn fairness(&self, event: &Act) -> Option<Act> {
-        match event {
-            Act::Close | Act::Leave | Act::Update | Act::Depart | Act::Arrive(_, true) => None,
-            _ => Some(*event),
+    fn fairness(&self, event: &Act, _: &Self, out: &mut Vec<Fairness<Act>>) {
+        if !matches!(
+            event,
+            Act::Close | Act::Leave | Act::Update | Act::Depart | Act::Arrive(_, true)
+        ) {
+            out.push(Fairness::Weak(*event));
         }
-    }
-
-    fn strong(_: &Act) -> bool {
-        false
     }
 }
 
-/// What a run may come to, told whether nothing more can happen.
-pub type Goal = Box<dyn Fn(&World, bool) -> bool + Sync>;
+/// What a run may reach along the way or only once nothing more can happen.
+pub enum Goal {
+    State(Box<dyn Fn(&World) -> bool>),
+    Quiet(Box<dyn Fn(&World) -> bool>),
+}
 
-pub fn live(scene: Scene) -> Result<Stats, Error<World>> {
+pub fn live(scene: Scene) -> Result<Stats, Error<Trace<World>>> {
     comes_to(scene, vec![])
 }
 
 /// Some run comes to each of `goals` too. The search that checks the rules looks for them, as each search of its own would
 /// cost as much again.
-fn comes_to(scene: Scene, goals: Vec<Goal>) -> Result<Stats, Error<World>> {
+fn comes_to(scene: Scene, goals: Vec<Goal>) -> Result<Stats, Error<Trace<World>>> {
     const NAMES: [&str; 5] = ["1", "2", "3", "4", "5"];
     assert!(goals.len() <= NAMES.len());
-    let mut checker = klaw::checker(World::new(scene)).cover("any state", |_, _| true);
+    // Some scenes visit hundreds of thousands of worlds, each with both input histories.
+    let mut checker = klaw::checker(World::new(scene)).fingerprint();
     for (name, goal) in NAMES.into_iter().zip(goals) {
-        checker = checker.cover(name, goal);
+        checker = match goal {
+            Goal::State(test) => checker.cover(name, test),
+            Goal::Quiet(test) => checker.cover_quiet(name, test),
+        };
     }
     let covered = checker.live(&[Property::eventually(
         "the subscription ends and both endpoints come to rest",
@@ -1272,7 +1279,7 @@ pub fn passes(scene: Scene, goals: Vec<Goal>) {
 pub fn holds(scene: Scene, outcomes: &[Ended]) {
     let ends = |it: &Ended| -> Goal {
         let outcome = Some(*it);
-        Box::new(move |it, is_quiet| is_quiet && it.outcome == outcome)
+        Goal::Quiet(Box::new(move |it| it.outcome == outcome))
     };
     passes(scene, outcomes.iter().map(ends).collect());
 }

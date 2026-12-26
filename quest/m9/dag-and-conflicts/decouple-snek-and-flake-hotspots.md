@@ -41,7 +41,3 @@ Implementation:
 
 - linux - verifies Unix `snek` feature builds, `rattle/sandbox.sh --root`, `nix` shell evaluations, and `just ci`
 - x86_64
-
-## Related
-
-- [Eliminate snek test translation, cross-compile, and cache-bust overhead](/quest/m9/ci-speedup/snek-test-caching-and-rt.md) - complementary `snek test` caching and `mir2rs-rt` extraction

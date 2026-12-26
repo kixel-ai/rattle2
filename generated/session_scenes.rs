@@ -94,13 +94,12 @@ fn a_subscriber_can_ask_for_less() {
     holds(scene, &[Ended::Complete]);
 }
 
-/// The model keeps `klaw`'s own rules, and no two states share a fingerprint.
+/// Audit the model with exact state matching.
 #[test]
 fn the_model_is_sound() {
     let scene = Scene { later: 0, ..SCENE };
     klaw::checker(World::new(scene))
         .audit()
-        .exact()
         .check()
         .unwrap_or_else(|error| panic!("{error}"));
 }

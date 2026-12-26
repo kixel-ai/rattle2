@@ -455,3 +455,18 @@ fn no_run_sweeps_one_that_starts() {
         }
     });
 }
+
+#[test]
+fn lazy_bytes_are_written_when_something_asks() {
+    let root = TempDir::new().unwrap();
+    let store = open(root.path());
+    let digest = store.add_lazy(b"a source".to_vec());
+    assert_eq!(digest, Digest::of(b"a source"));
+    let path = store.scratch.path().join(digest.to_string());
+    assert!(!path.exists());
+    for _ in 0..2 {
+        assert_eq!(fs::read(store.file(digest).unwrap()).unwrap(), b"a source");
+        // Each crate reads those below it again.
+        assert_eq!(store.add_lazy(b"a source".to_vec()), digest);
+    }
+}

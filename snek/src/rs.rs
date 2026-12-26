@@ -104,7 +104,7 @@ pub fn run(task: Task, limits: Limits) -> Result<()> {
                 let folder = folder(&repo, &manifest, &program)?;
                 let out = it.out;
                 let out = out.unwrap_or_else(|| repo.root.join(".tmp/generated").join(&program));
-                let files = rust(&folder, &program, goal, exports, limits)?.files;
+                let files = rust(&folder, &program, goal, exports, Some(limits))?.files;
                 fs::create_dir_all(&out)?;
                 for (name, text) in files {
                     let path = out.join(name);
@@ -124,7 +124,7 @@ pub fn run(task: Task, limits: Limits) -> Result<()> {
         Task::Materialize { program } => {
             let (manifest, repo) = open()?;
             let folder = folder(&repo, &manifest, &program)?;
-            let made = rust(&folder, &program, Goal::Speed, None, limits)?;
+            let made = rust(&folder, &program, Goal::Speed, None, Some(limits))?;
             let out = package::materialize(&folder, &package::packaged(made, TRANSLATOR))?;
             println!("wrote {}", shown(&out, &repo.root));
             Ok(())
@@ -132,7 +132,7 @@ pub fn run(task: Task, limits: Limits) -> Result<()> {
         Task::VerifyPackage { program } => {
             let (manifest, repo) = open()?;
             let folder = folder(&repo, &manifest, &program)?;
-            let made = rust(&folder, &program, Goal::Speed, None, limits)?;
+            let made = rust(&folder, &program, Goal::Speed, None, Some(limits))?;
             let size = package::verify(&folder, &package::packaged(made, TRANSLATOR))?;
             println!(
                 "tested the package of {program}, which has {size} bytes, without snek. This proves nothing"
@@ -188,11 +188,16 @@ pub fn program(json: &[u8], entry: &str) -> Result<Vec<(&'static str, String)>> 
     Ok(files)
 }
 
-/// Writes what the build of the crate in this folder makes, for `snek test`.
+/// Gets the cached Rust for a crate without writing it into a per-run directory.
 #[cfg(unix)]
-pub fn write(folder: &Path, out: &Path, is_for_size: bool) -> Result<()> {
+pub fn cached_files(folder: &Path, program: &str, is_for_size: bool) -> Result<cache::Files> {
     let goal = if is_for_size { Goal::Size } else { Goal::Speed };
-    mir2rs::write(folder, out, goal, None).map_err(|it| anyhow!(it))
+    Ok(rust(folder, program, goal, None, None)?.files)
+}
+
+pub fn tidy(limits: Limits) -> Result<()> {
+    cache::Cache::new(&crate::cache()?).collect(limits, SystemTime::now(), false)?;
+    Ok(())
 }
 
 fn folder(repo: &Repo, manifest: &Manifest, program: &str) -> Result<PathBuf> {
@@ -214,7 +219,7 @@ fn rust(
     program: &str,
     goal: Goal,
     exports: Option<&[String]>,
-    limits: Limits,
+    limits: Option<Limits>,
 ) -> Result<Made> {
     let mir = mir::committed(folder)?;
     let path = folder.join("snek.toml");
@@ -257,7 +262,9 @@ fn rust(
         folder.display()
     );
     cache.put(key, &files)?;
-    cache.collect(limits, SystemTime::now(), false)?;
+    if let Some(limits) = limits {
+        cache.collect(limits, SystemTime::now(), false)?;
+    }
     Ok(Made {
         files,
         mir,

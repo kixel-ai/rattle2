@@ -17,7 +17,9 @@
 //! - That an `alloca` is apart from all memory that MIR has. Where MIR gives a local an address, LLVM's own is that one.
 //! - That a function which goes on forever, or runs out of stack, does so in both. An induction over the rounds of each loop shows only
 //!   that whatever comes of one is the same.
-//! - That an operator on floats gives the same bits in both, also which NaN: they are functions that nothing is known of.
+//! - That an operator on floats gives the same bits in both, also which NaN: in [`smt`] they are functions that nothing is known of. So
+//!   integers, memory and control flow are exact, and of floats it shows only that both sides do the same operators on the same operands,
+//!   and nothing of what IEEE 754 says they give.
 //! - That the runtime allocates, waits and writes as `mir2llvm` declares it.
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

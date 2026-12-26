@@ -123,6 +123,8 @@ impl Link {
 /// An endpoint at an address, and all its connections.
 pub struct Host {
     pub at: Address,
+    /// Where its other sockets are, by the numbers that `open_path` has for them.
+    pub sockets: Vec<Address>,
     pub endpoint: Endpoint,
     pub policy: Policy,
     pub config: Config,
@@ -141,6 +143,7 @@ impl Host {
     pub fn new(at: Address, endpoint: Endpoint, make: Make) -> Host {
         Host {
             at,
+            sockets: Vec::new(),
             endpoint,
             policy: Policy::Accept,
             config: defaults(),
@@ -153,12 +156,25 @@ impl Host {
         }
     }
 
+    /// The settings of a connection that begins.
+    fn config_of(&self, begun: &Begun) -> Config {
+        Config {
+            max_paths: begun.max_paths,
+            ..self.config
+        }
+    }
+
+    fn listens(&self, at: Address) -> bool {
+        self.at == at || self.sockets.contains(&at)
+    }
+
     /// Starts a connection, with a token from an earlier one.
     pub fn dial(&mut self, now: u64, to: Address, token: Vec<u8>) -> Result<u64, NoDial> {
         let mut begun = self.endpoint.dial(to, now)?;
         begun.start.token = token;
         let id = begun.id;
-        let made = (self.make)(begun, &self.config);
+        let config = self.config_of(&begun);
+        let made = (self.make)(begun, &config);
         let conn = self.endpoint.dialed(id, made);
         self.link(now, id, conn.expect("valid settings"), false);
         Ok(id)
@@ -200,7 +216,8 @@ impl Host {
         match taken {
             Taken::Nothing => {}
             Taken::Answer => self.answer(it.from, out),
-            Taken::Connection(id) => {
+            Taken::Connection(id, path) => {
+                let arrived = Arrived { path, ..arrived };
                 let link = self.links.get_mut(&id).expect("a connection that is there");
                 link.conn.receive(&mut { it.bytes }, arrived);
                 self.follow(now, id);
@@ -229,7 +246,8 @@ impl Host {
         let begun = self.endpoint.accept(id, now, &mut out);
         let (begun, first) = begun.unwrap_or_else(|why| panic!("not accepted: {why:?}"));
         let (remote, is_validated) = (begun.start.remote, begun.start.is_validated);
-        let made = (self.make)(begun, &self.config);
+        let config = self.config_of(&begun);
+        let made = (self.make)(begun, &config);
         match self.endpoint.join(id, made, first, &mut out) {
             Ok(conn) => self.link(now, id, conn, is_validated),
             Err(Unmade::Unknown) => panic!("it was just accepted"),
@@ -263,8 +281,9 @@ impl Host {
                 continue;
             }
             while let Some(it) = link.conn.transmit(now, 10, &mut out) {
+                let socket = it.socket.map(|it| self.sockets[it as usize]);
                 all.extend(out.chunks(it.segment).map(|bytes| Datagram {
-                    from: self.at,
+                    from: socket.unwrap_or(self.at),
                     to: it.remote,
                     bytes: bytes.to_vec(),
                 }));
@@ -294,6 +313,8 @@ pub struct Net<const N: usize> {
     pub now: u64,
     pub hosts: [Host; N],
     pub flights: Vec<(u64, Datagram)>,
+    /// All that goes from or to there is lost.
+    pub dead: Vec<Address>,
 }
 
 impl<const N: usize> Net<N> {
@@ -302,6 +323,7 @@ impl<const N: usize> Net<N> {
             now: START,
             hosts,
             flights: Vec::new(),
+            dead: Vec::new(),
         }
     }
 
@@ -323,8 +345,11 @@ impl<const N: usize> Net<N> {
             self.now = due.max(self.now);
             let come: Vec<_> = self.flights.extract_if(.., |it| it.0 <= due).collect();
             for (_, it) in come {
+                if self.dead.contains(&it.from) || self.dead.contains(&it.to) {
+                    continue;
+                }
                 // To no other address does anyone listen.
-                if let Some(host) = self.hosts.iter_mut().find(|host| host.at == it.to) {
+                if let Some(host) = self.hosts.iter_mut().find(|host| host.listens(it.to)) {
                     host.receive(self.now, it);
                 }
             }
@@ -341,8 +366,9 @@ pub fn is_empty(it: &Endpoint) -> bool {
     (
         it.connections,
         it.attempts,
+        it.paths,
         it.owners,
         it.names,
         it.buffered,
-    ) == (0, 0, 0, 0, 0)
+    ) == (0, 0, 0, 0, 0, 0)
 }

@@ -1,0 +1,550 @@
+-- That each path is its connection's until it ends, and that all its names end with it.
+from RattleGenerated.Prelude use ThisTarget
+mod Linking ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_tables.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher, same_nat
+from Rattle.kuic_tables.crate.proofs.Joining use lent_same
+from Rattle.kuic_tables.crate.proofs.Kept use held_unlisted
+from Rattle.kuic_tables.specs.Lists use first_listed, length_without, same_own
+from Rattle.kuic_tables.specs.Members use
+    Counts, Reaches, SameKeys, Split, first_side, linked, links, one, side_in, side_or, unlinked, whose
+from Rattle.kuic_tables.specs.Routes use
+    at, first_in, held, held_by, is_some, lists, other_than, owner_of, role_before, same_bytes, same_id, without
+from Rattle.kuic_tables.types use
+    attempts-Attempt as Attempt, members-Linked as Linked, members-Opened as Opened, members-Side as Side, routes-Held as Held
+from Rattle.moq_dial.specs.Lemmas use lent
+from Rattle.moq_dial.types use names-Names as Names
+from Rattle.std.contracts use collections-hash_map-map-HashMap-kept_invariants-Hidden, collections-hash_map-map-HashMap-read-Hidden
+from RattleOwnership.References use MutValue
+from native.Bool use ltb
+from native.List use length, length-append
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lists of paths
+
+no_side : (path owner : ℕ) (list : List Opened) → side_in path list ≡ none → links list path owner ≡ false
+no_side _ _ [] _ = refl
+no_side path owner (first ∷ rest) e = by_bool (same_id first.path path)
+    (λ here. absurd (grind only (here, e)))
+    λ here. grind only (here, no_side path owner rest (grind only (here, e)))
+
+nobody : (list : List Opened) → first_side list ≡ none → list ≡ []
+nobody [] _ = refl
+nobody (_ ∷ _) e = absurd (grind only e)
+
+links_append : (list : List Opened) (own : Opened) (path owner : ℕ) → links list path owner ≡ true → links (list ++ [ own ]) path owner ≡ true
+links_append [] _ _ _ e = absurd (grind only e)
+links_append (first ∷ rest) own path owner e = by_bool (same_id first.path path)
+    (λ a. by_bool (same_id first.owner owner)
+      (λ b. grind only (a, b))
+      λ b. grind only (a, b, links_append rest own path owner (grind only (a, b, e))))
+    λ a. grind only (a, links_append rest own path owner (grind only (a, e)))
+
+links_last : (list : List Opened) (path owner : ℕ) → links (list ++ [ record { path = path; owner = owner } ]) path owner ≡ true
+links_last [] path owner = grind only (same_own path, same_own owner)
+links_last (first ∷ rest) path owner = by_bool (same_id first.path path)
+    (λ a. by_bool (same_id first.owner owner)
+      (λ b. grind only (a, b))
+      λ b. grind only (a, b, links_last rest path owner))
+    λ a. grind only (a, links_last rest path owner)
+
+-- Another owner stays on the list.
+links_unlinked : (gone : ℕ) (list : List Opened) (path owner : ℕ) → same_id gone owner ≡ false → links list path owner ≡ true
+    → links (unlinked gone list) path owner ≡ true
+links_unlinked _ [] _ _ _ e = absurd (grind only e)
+links_unlinked gone (first ∷ rest) path owner apart e = by_bool (same_id first.owner gone)
+    (λ here.
+      let other : same_id first.owner owner ≡ false = ap (λ n. same_id n owner) (same_nat first.owner gone here) ∙ apart in
+      grind only (here, links_unlinked gone rest path owner apart (grind only (other, e))))
+    λ here. by_bool (same_id first.path path)
+      (λ a. by_bool (same_id first.owner owner)
+        (λ b. grind only (here, a, b))
+        λ b. grind only (here, a, b, links_unlinked gone rest path owner apart (grind only (a, b, e))))
+      λ a. grind only (here, a, links_unlinked gone rest path owner apart (grind only (a, e)))
+
+length_unlinked : (gone : ℕ) (list : List Opened) → length (unlinked gone list) ≤ length list
+length_unlinked _ [] = omega
+length_unlinked gone (first ∷ rest) = by_bool (same_id first.owner gone)
+    (λ e. grind only (e, length_unlinked gone rest))
+    λ e. grind only (e, length_unlinked gone rest)
+
+first_shorter : (gone : ℕ) (list : List Opened) → first_side list ≡ some gone → length (unlinked gone list) < length list
+first_shorter _ [] e = absurd (grind only e)
+first_shorter gone (first ∷ rest) e =
+    let is : first.owner ≡ gone = grind only e in
+    grind only (ap (λ n. same_id n gone) is ∙ same_own gone, length_unlinked gone rest)
+
+side_shorter : (path gone : ℕ) (list : List Opened) → side_in path list ≡ some gone → length (unlinked gone list) < length list
+side_shorter _ _ [] e = absurd (grind only e)
+side_shorter path gone (first ∷ rest) e = by_bool (same_id first.owner gone)
+    (λ here. grind only (here, length_unlinked gone rest))
+    λ here. by_bool (same_id first.path path)
+      (λ a.
+        let is : first.owner ≡ gone = grind only (a, e) in
+        absurd (grind only (here, ap (λ n. same_id n gone) is ∙ same_own gone)))
+      λ a. grind only (here, side_shorter path gone rest (grind only (a, e)))
+
+-- ---- What always holds
+
+one_most : {V : Type 0} (it : Option V) → one it ≤ 1
+one_most none = omega
+one_most (some _) = omega
+
+mod _ {T : Type 0} {owners : List (ℕ × List Held)} {attempts : List (ℕ × Attempt T)} {connections : List (ℕ × Linked)} {paths : List (ℕ × Side)}
+    (it : Split owners attempts connections paths) where
+  -- What an ended path leaves of the other tables, or none if it wasn't there.
+  forgotten : {owners2 : List (ℕ × List Held)} {connections2 : List (ℕ × Linked)} {paths2 : List (ℕ × Side)} (id gone : ℕ)
+      → ((other : ℕ) → linked (owner_of connections2 other)
+        ≡ cond (same_id id other) (unlinked gone (linked (owner_of connections other))) (linked (owner_of connections other)))
+      → SameKeys connections connections2
+      → ((other : ℕ) → owner_of paths2 other ≡ cond (same_id gone other) none (owner_of paths other))
+      → length paths2 + one (owner_of paths gone) ≡ length paths
+      → ((other : ℕ) → one (owner_of owners2 other) + cond (same_id gone other) (one (owner_of paths gone)) 0 ≡ one (owner_of owners other))
+      → length owners2 + one (owner_of paths gone) ≡ length owners
+      → Split owners2 attempts connections2 paths2
+  forgotten {owners2} {connections2} {paths2} id gone lists_ keys each_path fewer each_owner less = record {
+    each = λ other. by_bool (same_id gone other)
+      (λ e.
+        let is = same_nat gone other e in
+        let here : one (owner_of paths gone) ≡ one (owner_of paths other) = ap (λ n. one (owner_of paths n)) is in
+        let none_left : one (owner_of paths2 other) ≡ 0 = grind only (each_path other, e) in
+        let left : one (owner_of owners2 other) + one (owner_of paths gone) ≡ one (owner_of owners other) = grind only (each_owner other, e) in
+        omega only (here, none_left, left, it.each other, keys.keys other))
+      λ e.
+        let same : one (owner_of paths2 other) ≡ one (owner_of paths other) = grind only (each_path other, e) in
+        let left : one (owner_of owners2 other) ≡ one (owner_of owners other) = grind only (each_owner other, e) in
+        omega only (same, left, it.each other, keys.keys other);
+    all = omega only (fewer, less, keys.size, it.all);
+    belongs = λ owner side there. by_bool (same_id gone owner)
+      (λ e. absurd (grind only (each_path owner, e, there)))
+      λ e.
+        let was = it.belongs owner side (sym (grind only (each_path owner, e)) ∙ there) in
+        by_bool (same_id id side.id)
+          (λ mine. ap (λ l. links l side.path owner) (lists_ side.id ∙ ap (λ b. cond b (unlinked gone (linked (owner_of connections side.id))) (linked (owner_of connections side.id))) mine)
+            ∙ links_unlinked gone (linked (owner_of connections side.id)) side.path owner e was)
+          λ apart. ap (λ l. links l side.path owner) (lists_ side.id ∙ ap (λ b. cond b (unlinked gone (linked (owner_of connections side.id))) (linked (owner_of connections side.id))) apart)
+            ∙ was;
+    few = λ other. by_bool (same_id id other)
+      (λ e. grind only (lists_ other, e, length_unlinked gone (linked (owner_of connections other)), it.few other))
+      λ e. grind only (lists_ other, e, it.few other);
+  }
+
+  -- What ends with an owner that is one of the paths.
+  counted : {owners2 : List (ℕ × List Held)} (gone : ℕ) → Counts gone 0 owners owners2 → one (owner_of paths gone) ≡ 1
+      → ((other : ℕ) → one (owner_of owners2 other) + cond (same_id gone other) (one (owner_of paths gone)) 0 ≡ one (owner_of owners other))
+        × (length owners2 + one (owner_of paths gone) ≡ length owners)
+  counted {owners2} gone counts there =
+      let was : one (owner_of owners gone) ≡ 1 = omega only (it.each gone, there, one_most (owner_of owners gone)) in
+      ( λ other. by_bool (same_id gone other)
+          (λ e.
+            let here : one (owner_of owners other) ≡ 1 = ap (λ n. one (owner_of owners n)) (sym (same_nat gone other e)) ∙ was in
+            grind only (counts.keys other, e, here, there))
+          λ e. grind only (counts.keys other, e)
+      , omega only (counts.size, was, there) )
+
+  -- A new path of a connection that is there.
+  opened : {owners2 : List (ℕ × List Held)} {connections2 : List (ℕ × Linked)} {paths2 : List (ℕ × Side)} (id path new : ℕ) (side : Side)
+      → side.id ≡ id → side.path ≡ path
+      → one (owner_of owners new) ≡ 0 → Counts new 1 owners owners2
+      → length (linked (owner_of connections id)) < 255
+      → ((other : ℕ) → linked (owner_of connections2 other)
+        ≡ cond (same_id id other) (linked (owner_of connections other) ++ [ record { path = path; owner = new } ]) (linked (owner_of connections other)))
+      → SameKeys connections connections2
+      → ((other : ℕ) → owner_of paths2 other ≡ cond (same_id new other) (some side) (owner_of paths other))
+      → length paths2 + one (owner_of paths new) ≡ length paths + 1
+      → Split owners2 attempts connections2 paths2
+  opened {owners2} {connections2} {paths2} id path new side is_id is_path free counts room lists_ keys each_path more = record {
+    each = λ other. by_bool (same_id new other)
+      (λ e.
+        let was : one (owner_of owners other) ≡ 0 = ap (λ n. one (owner_of owners n)) (sym (same_nat new other e)) ∙ free in
+        let now : one (owner_of owners2 other) ≡ 1 = grind only (counts.keys other, e) in
+        let here : one (owner_of paths2 other) ≡ 1 = grind only (each_path other, e) in
+        omega only (was, now, here, it.each other, keys.keys other))
+      λ e.
+        let now : one (owner_of owners2 other) ≡ one (owner_of owners other) = grind only (counts.keys other, e) in
+        let here : one (owner_of paths2 other) ≡ one (owner_of paths other) = grind only (each_path other, e) in
+        omega only (now, here, it.each other, keys.keys other);
+    all = omega only (it.all, it.each new, free, counts.size, keys.size, more);
+    belongs = λ owner own there. by_bool (same_id new owner)
+      (λ e.
+        let is : own ≡ side = grind only (each_path owner, e, there) in
+        let mine : same_id id own.id ≡ true = ap (same_id id) (ap (λ s. s.id) is ∙ is_id) ∙ same_own id in
+        let list = linked (owner_of connections own.id) in
+        ap (λ l. links l own.path owner) (listed own.id mine)
+          ∙ ap (λ p. links (list ++ [ record { path = path; owner = new } ]) p owner) (ap (λ s. s.path) is ∙ is_path)
+          ∙ ap (λ n. links (list ++ [ record { path = path; owner = new } ]) path n) (sym (same_nat new owner e))
+          ∙ links_last list path new)
+      λ e.
+        let was = it.belongs owner own (sym (grind only (each_path owner, e)) ∙ there) in
+        by_bool (same_id id own.id)
+          (λ mine. ap (λ l. links l own.path owner) (listed own.id mine)
+            ∙ links_append (linked (owner_of connections own.id)) (record { path = path; owner = new }) own.path owner was)
+          λ apart. ap (λ l. links l own.path owner) (unchanged own.id apart) ∙ was;
+    few = λ other. by_bool (same_id id other)
+      (λ mine.
+        let short : length (linked (owner_of connections other)) < 255 =
+          subst (λ n. length (linked (owner_of connections n)) < 255) (same_nat id other mine) room in
+        subst (λ l. length l ≤ 255) (sym (listed other mine))
+          (omega only (length-append (linked (owner_of connections other)) [ record { path = path; owner = new } ], short)))
+      λ apart. subst (λ l. length l ≤ 255) (sym (unchanged other apart)) (it.few other);
+  }
+    where
+      listed : (other : ℕ) → same_id id other ≡ true
+          → linked (owner_of connections2 other) ≡ linked (owner_of connections other) ++ [ record { path = path; owner = new } ]
+      listed other e = lists_ other
+        ∙ ap (λ b. cond b (linked (owner_of connections other) ++ [ record { path = path; owner = new } ]) (linked (owner_of connections other))) e
+      unchanged : (other : ℕ) → same_id id other ≡ false → linked (owner_of connections2 other) ≡ linked (owner_of connections other)
+      unchanged other e = lists_ other
+        ∙ ap (λ b. cond b (linked (owner_of connections other) ++ [ record { path = path; owner = new } ]) (linked (owner_of connections other))) e
+
+  -- A connection ends that has no other path left.
+  alone : {owners2 : List (ℕ × List Held)} {connections2 : List (ℕ × Linked)} (id : ℕ)
+      → linked (owner_of connections id) ≡ []
+      → ((other : ℕ) → owner_of connections2 other ≡ cond (same_id id other) none (owner_of connections other))
+      → length connections2 + one (owner_of connections id) ≡ length connections
+      → ((other : ℕ) → one (owner_of owners2 other) + cond (same_id id other) (one (owner_of connections id)) 0 ≡ one (owner_of owners other))
+      → length owners2 + one (owner_of connections id) ≡ length owners
+      → Split owners2 attempts connections2 paths
+  alone {owners2} {connections2} id empty each_one fewer each_owner less = record {
+    each = λ other. by_bool (same_id id other)
+      (λ e.
+        let here : one (owner_of connections id) ≡ one (owner_of connections other) = ap (λ n. one (owner_of connections n)) (same_nat id other e) in
+        let none_left : one (owner_of connections2 other) ≡ 0 = grind only (each_one other, e) in
+        let left : one (owner_of owners2 other) + one (owner_of connections id) ≡ one (owner_of owners other) = grind only (each_owner other, e) in
+        omega only (here, none_left, left, it.each other))
+      λ e.
+        let same : one (owner_of connections2 other) ≡ one (owner_of connections other) = grind only (each_one other, e) in
+        let left : one (owner_of owners2 other) ≡ one (owner_of owners other) = grind only (each_owner other, e) in
+        omega only (same, left, it.each other);
+    all = omega only (fewer, less, it.all);
+    belongs = λ owner side there. ap (λ l. links l side.path owner) (same_list side.id) ∙ it.belongs owner side there;
+    few = λ other. subst (λ l. length l ≤ 255) (sym (same_list other)) (it.few other);
+  }
+    where
+      same_list : (other : ℕ) → linked (owner_of connections2 other) ≡ linked (owner_of connections other)
+      same_list other = by_bool (same_id id other)
+        (λ e. ap linked (each_one other ∙ ap (λ b. cond b none (owner_of connections other)) e)
+          ∙ sym (ap (λ n. linked (owner_of connections n)) (sym (same_nat id other e)) ∙ empty))
+        λ e. ap linked (each_one other ∙ ap (λ b. cond b none (owner_of connections other)) e)
+
+  -- The same for one that is a connection.
+  counted_one : {owners2 : List (ℕ × List Held)} (id : ℕ) → Counts id 0 owners owners2 → one (owner_of connections id) ≡ 1
+      → ((other : ℕ) → one (owner_of owners2 other) + cond (same_id id other) (one (owner_of connections id)) 0 ≡ one (owner_of owners other))
+        × (length owners2 + one (owner_of connections id) ≡ length owners)
+  counted_one {owners2} id counts there =
+      let was : one (owner_of owners id) ≡ 1 = omega only (it.each id, there, one_most (owner_of owners id)) in
+      ( λ other. by_bool (same_id id other)
+          (λ e.
+            let here : one (owner_of owners other) ≡ 1 = ap (λ n. one (owner_of owners n)) (sym (same_nat id other e)) ∙ was in
+            grind only (counts.keys other, e, here, there))
+          λ e. grind only (counts.keys other, e)
+      , omega only (counts.size, was, there) )
+
+  -- What isn't on a connection's list is no path of it, so a name that leads to it leads to its path 0.
+  only_zero : (id path owner : ℕ) → links (linked (owner_of connections id)) path owner ≡ false → whose paths owner ≡ (id, path)
+      → (owner ≡ id) × (path ≡ 0)
+  only_zero id path owner free is = go (owner_of paths owner) refl (ap (λ p. p.0) is) (ap (λ p. p.1) is)
+    where
+      go : (found : Option Side) → owner_of paths owner ≡ found → (side_or owner found).0 ≡ id → (side_or owner found).1 ≡ path
+          → (owner ≡ id) × (path ≡ 0)
+      go none _ a b = (a, sym b)
+      go (some side) there a b =
+          let listed : links (linked (owner_of connections id)) path owner ≡ true =
+            ap (λ n. links (linked (owner_of connections n)) path owner) (sym a)
+              ∙ ap (λ n. links (linked (owner_of connections side.id)) n owner) (sym b) ∙ it.belongs owner side there in
+          absurd (grind only (free, listed))
+
+-- ---- The goals of `members.rt`
+
+pub members-side_in-returns {𝓁} : needs.members-side_in-returns-goal {𝓁}
+members-side_in-returns known =
+    let done : known.loop-it.it-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None.is) in
+    sym (known.loop-it.invariant ∙ ap (side_in known.args.path) done)
+
+-- One more is looked at, and kept or not.
+kept_step : (gone : ℕ) (left : List Opened) (first : Opened) (rest : List Opened) → ¬ (first.owner ≡ gone)
+    → (left ++ [ first ]) ++ unlinked gone rest ≡ left ++ unlinked gone (first ∷ rest)
+kept_step gone left first rest apart = by_bool (same_id first.owner gone)
+    (λ e. absurd (apart (same_nat first.owner gone e)))
+    λ e. append_assoc left [ first ] (unlinked gone rest) ∙ ap (λ b. left ++ cond b (unlinked gone rest) (first ∷ unlinked gone rest)) (sym e)
+
+gone_step : (gone : ℕ) (left : List Opened) (first : Opened) (rest : List Opened) → first.owner ≡ gone
+    → left ++ unlinked gone rest ≡ left ++ unlinked gone (first ∷ rest)
+gone_step gone left first rest is =
+    ap (λ b. left ++ cond b (unlinked gone rest) (first ∷ unlinked gone rest)) (sym (ap (λ n. same_id n gone) is ∙ same_own gone))
+
+pub members-unlink-loop-it-preserved {𝓁} : needs.members-unlink-loop-it-preserved-goal {𝓁}
+members-unlink-loop-it-preserved known =
+    let gone = known.args.owner in
+    let first = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let left = known.loop-it.left in
+    let next : known.loop-it.it-iterator ≡ first ∷ rest = grind only (known.next.ensures.value, known.in-Some.is) in
+    let before : left ++ unlinked gone (first ∷ rest) ≡ unlinked gone known.args.paths.old =
+      ap (λ l. left ++ unlinked gone l) (sym next) ∙ known.loop-it.invariant in
+    elim known.if-owner-owner.branch [
+      | inl way ↦ ap (λ l. l ++ unlinked gone rest) (way.left-is ∙ way.push.ensures.value) ∙ kept_step gone left first rest way.if-owner-owner.is ∙ before
+      | inr way ↦ ap (λ l. l ++ unlinked gone rest) way.left-is ∙ gone_step gone left first rest way.if-owner-owner.is ∙ before
+    ]
+
+pub members-unlink-returns {𝓁} : needs.members-unlink-returns-goal {𝓁}
+members-unlink-returns known =
+    let done : known.loop-it.it-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None.is) in
+    known.end-paths ∙ sym (append-nil known.loop-it.left)
+      ∙ ap (λ l. known.loop-it.left ++ unlinked known.args.owner l) (sym done) ∙ known.loop-it.invariant
+
+-- A connection whose list changed, and no other.
+relinked : (id : ℕ) (old new : List (ℕ × Linked)) (got : MutValue Linked) (list : List Opened → List Opened)
+    → owner_of old id ≡ some got.old
+    → ((other : ℕ) → owner_of new other ≡ cond (same_id id other) (some got.new) (owner_of old other))
+    → got.new.paths ≡ list got.old.paths
+    → (other : ℕ) → linked (owner_of new other) ≡ cond (same_id id other) (list (linked (owner_of old other))) (linked (owner_of old other))
+relinked id old new got list there each changed other = by_bool (same_id id other)
+    (λ e.
+      let was : owner_of old other ≡ some got.old = ap (owner_of old) (sym (same_nat id other e)) ∙ there in
+      ap linked (each other ∙ ap (λ b. cond b (some got.new) (owner_of old other)) e) ∙ changed
+        ∙ ap (λ o. list (linked o)) (sym was)
+        ∙ ap (λ b. cond b (list (linked (owner_of old other))) (linked (owner_of old other))) (sym e))
+    λ e. ap linked (each other ∙ ap (λ b. cond b (some got.new) (owner_of old other)) e)
+      ∙ ap (λ b. cond b (list (linked (owner_of old other))) (linked (owner_of old other))) (sym e)
+
+same_keys : {V : Type 0} {old new : List (ℕ × V)} → new ≡ old → SameKeys old new
+same_keys e = record { keys = λ other. ap (λ m. one (owner_of m other)) e; size = ap length e }
+
+mod _ {𝓁} ⦃the-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}⦄
+    ⦃the-kept : collections-hash_map-map-HashMap-kept_invariants-Hidden {𝓁}⦄ where
+  pub members-impl-Members-T-forget-invariant_of-self : needs.members-impl-Members-T-forget-invariant_of-self-goal {𝓁}
+  members-impl-Members-T-forget-invariant_of-self generics known =
+      let id = known.args.id in
+      let gone = known.args.owner in
+      let old = known.args.self.old in
+      let valid = known.ranges.self-invariant.valid in
+      let left = known.borrow-get_mut.new in
+      let lists_ : ((other : ℕ) → linked (owner_of left other)
+          ≡ cond (same_id id other) (unlinked gone (linked (owner_of old.connections other))) (linked (owner_of old.connections other)))
+          × SameKeys old.connections left =
+        elim known.after-match-get_mut.branch [
+          | inl way ↦
+            let got = way.in-Some.field-0 in
+            let lends = lent _ got (known.get_mut.ensures.value default_hasher) way.in-Some.is in
+            ( relinked id old.connections left got (unlinked gone) lends.0 lends.1.lookups (ap (λ r. r.paths) way.end-it ∙ way.unlink.ensures.value)
+            , lent_same id got _ _ _ (known.get_mut.ensures.value default_hasher) way.in-Some.is )
+          | inr way ↦
+            let free : owner_of old.connections id ≡ none = grind (default_hasher) in
+            let same : left ≡ old.connections = grind (default_hasher) in
+            ( λ other. ap (λ m. linked (owner_of m other)) same ∙ by_bool (same_id id other)
+                (λ e.
+                  let empty : linked (owner_of old.connections other) ≡ [] = ap linked (ap (owner_of old.connections) (sym (same_nat id other e)) ∙ free) in
+                  empty ∙ ap (unlinked gone) (sym empty)
+                    ∙ ap (λ b. cond b (unlinked gone (linked (owner_of old.connections other))) (linked (owner_of old.connections other))) (sym e))
+                λ e. ap (λ b. cond b (unlinked gone (linked (owner_of old.connections other))) (linked (owner_of old.connections other))) (sym e)
+            , same_keys same )
+        ] in
+      let removed = known.remove.ensures.value default_hasher in
+      let routes : ((other : ℕ) → one (owner_of known.if-is_some.self-routes.owners other) + cond (same_id gone other) (one (owner_of old.paths gone)) 0
+            ≡ one (owner_of old.routes.owners other))
+          × (length known.if-is_some.self-routes.owners + one (owner_of old.paths gone) ≡ length old.routes.owners) =
+        elim known.if-is_some.branch [
+          | inl way ↦
+            let there : one (owner_of old.paths gone) ≡ 1 = grind only (removed.0, known.is_some.ensures.value, way.if-is_some.is) in
+            subst (λ r. ((other : ℕ) → one (owner_of r.owners other) + cond (same_id gone other) (one (owner_of old.paths gone)) 0
+                  ≡ one (owner_of old.routes.owners other)) × (length r.owners + one (owner_of old.paths gone) ≡ length old.routes.owners))
+              (sym way.self-routes-is) (counted valid gone way.end.ensures.counts there)
+          | inr way ↦
+            let free : one (owner_of old.paths gone) ≡ 0 = grind only (removed.0, known.is_some.ensures.value, way.if-is_some.is) in
+            let same = way.self-routes-is in
+            ( λ other. by_bool (same_id gone other)
+                (λ e. grind only (e, free, same))
+                λ e. grind only (e, free, same)
+            , omega only (free, ap (λ r. length r.owners) same) )
+        ] in
+      let fewer : length known.borrow-remove.new + one (owner_of old.paths gone) ≡ length old.paths = shorter (owner_of old.paths gone) removed.1.count in
+      record { valid = forgotten valid id gone lists_.0 lists_.1 removed.1.lookups fewer routes.0 routes.1 }
+    where
+      shorter : {V : Type 0} {new old : ℕ} (it : Option V) → new + cond (is_some it) 1 0 ≡ old + 0 → new + one it ≡ old
+      shorter none e = omega only e
+      shorter (some _) e = omega only e
+
+  pub members-impl-Members-T-forget-returns : needs.members-impl-Members-T-forget-returns-goal {𝓁}
+  members-impl-Members-T-forget-returns generics known =
+      ap (λ m. linked (owner_of m.connections known.args.id)) known.end-self ∙ elim known.after-match-get_mut.branch [
+        | inl way ↦
+          let got = way.in-Some.field-0 in
+          let lends = lent _ got (known.get_mut.ensures.value default_hasher) way.in-Some.is in
+          relinked known.args.id known.args.self.old.connections known.borrow-get_mut.new got (unlinked known.args.owner) lends.0 lends.1.lookups
+              (ap (λ r. r.paths) way.end-it ∙ way.unlink.ensures.value) known.args.id
+            ∙ ap (λ b. cond b (unlinked known.args.owner (linked (owner_of known.args.self.old.connections known.args.id)))
+              (linked (owner_of known.args.self.old.connections known.args.id))) (same_own known.args.id)
+        | inr way ↦
+          let free : owner_of known.args.self.old.connections known.args.id ≡ none = grind (default_hasher) in
+          let same : known.borrow-get_mut.new ≡ known.args.self.old.connections = grind (default_hasher) in
+          ap (λ m. linked (owner_of m known.args.id)) same ∙ ap linked free ∙ ap (λ o. unlinked known.args.owner (linked o)) (sym free)
+      ]
+
+  pub members-impl-Members-T-open-invariant_of-self-2 : needs.members-impl-Members-T-open-invariant_of-self-2-goal {𝓁}
+  members-impl-Members-T-open-invariant_of-self-2 generics known =
+      let id = known.args.id in
+      let new = known.in_ok-owner.field-0 in
+      let old = known.args.self.old in
+      let valid = known.ranges.self-invariant.valid in
+      let got = known.in-Some-get_mut.field-0 in
+      let lends = lent _ got (known.get_mut-it.ensures.value default_hasher) known.in-Some-get_mut.is in
+      let begun = known.begin-owner.ensures.some new known.in_ok-owner.is in
+      let free : one (owner_of old.routes.owners new) ≡ 0 = ap one begun.0 in
+      let unused : owner_of old.paths new ≡ none = nothing_at (owner_of old.paths new) (omega only (free, valid.each new)) in
+      let put = known.insert.ensures.value default_hasher in
+      let was : owner_of old.connections id ≡ some known.in-Some-get.field-0.now = grind (default_hasher) in
+      let room : length (linked (owner_of old.connections id)) < 255 =
+        subst (λ o. length (linked o) < 255) (sym was) (grind only (known.if-len-ge255.is, known.len.ensures.value)) in
+      let own : Side = record { id = id; path = known.args.path; kept = 0 } in
+      let more : length known.borrow-insert.new + one (owner_of old.paths new) ≡ length old.paths + 1 = longer (owner_of old.paths new) unused put.1.count in
+      record { valid = opened valid id known.args.path new own refl refl free (known.begin-owner.ensures.counts new known.in_ok-owner.is) room
+        (relinked id old.connections known.borrow-get_mut.new got (λ l. l ++ [ record { path = known.args.path; owner = new } ]) lends.0 lends.1.lookups
+          (ap (λ r. r.paths) known.end-it ∙ known.push.ensures.value))
+        (lent_same id got _ _ _ (known.get_mut-it.ensures.value default_hasher) known.in-Some-get_mut.is)
+        put.1.lookups more }
+    where
+      nothing_at : {V : Type 0} (it : Option V) → one it ≡ 0 → it ≡ none
+      nothing_at none _ = refl
+      nothing_at (some _) e = absurd (omega only e)
+      longer : {V : Type 0} {new old : ℕ} (it : Option V) → it ≡ none → new + cond (is_some it) 1 0 ≡ old + 1 → new + one it ≡ old + 1
+      longer none _ e = omega only e
+      longer (some _) free _ = absurd (grind only free)
+
+  pub members-impl-Members-T-end-sides-smaller : needs.members-impl-Members-T-end-sides-smaller-goal {𝓁}
+  members-impl-Members-T-end-sides-smaller generics known =
+      let list = linked (owner_of known.sides.self.connections known.args.id) in
+      subst (λ l. length l < length list) (sym known.forget.ensures.value)
+        (first_shorter known.in-Some.field-0 list (sym known.any_side.ensures.value ∙ known.in-Some.is))
+
+  pub members-impl-Members-T-close-sides-smaller : needs.members-impl-Members-T-close-sides-smaller-goal {𝓁}
+  members-impl-Members-T-close-sides-smaller generics known =
+      let list = linked (owner_of known.sides.self.connections known.args.id) in
+      subst (λ l. length l < length list) (sym known.forget.ensures.value)
+        (side_shorter known.args.path known.in-Some.field-0 list (sym known.side.ensures.value ∙ known.in-Some.is))
+
+  pub members-impl-Members-T-close-returns-clause-gone : needs.members-impl-Members-T-close-returns-clause-gone-goal {𝓁}
+  members-impl-Members-T-close-returns-clause-gone generics known apart (_, owner, _, is) =
+      let id = known.args.id in
+      let path = known.args.path in
+      let free = no_side path owner (linked (owner_of known.sides.self.connections id)) (sym known.side.ensures.value ∙ known.in-None.is) in
+      let zero = only_zero known.ranges-sides.self-invariant.valid id path owner free
+        (ap (λ m. whose m.paths owner) (sym known.end-self) ∙ is) in
+      apart zero.1
+
+  pub members-impl-Members-T-end-invariant_of-self : needs.members-impl-Members-T-end-invariant_of-self-goal {𝓁}
+  members-impl-Members-T-end-invariant_of-self generics known =
+      let id = known.args.id in
+      let at_end = known.sides.self in
+      let removed = known.remove.ensures.value default_hasher in
+      let free : owner_of at_end.connections id ≡ none = grind only (removed.0, known.is_none.ensures.value, known.if-is_none.is) in
+      let nothing_there : one (owner_of at_end.connections id) ≡ 0 = ap one free in
+      record { valid = alone known.ranges-sides.self-invariant.valid id (ap linked free) removed.1.lookups
+        (grind only (removed.1.count, free))
+        (λ other. by_bool (same_id id other) (λ e. grind only (e, nothing_there)) λ e. grind only e)
+        (omega only nothing_there) }
+
+  pub members-impl-Members-T-end-returns-then-is_none-clause-gone : needs.members-impl-Members-T-end-returns-then-is_none-clause-gone-goal {𝓁}
+  members-impl-Members-T-end-returns-then-is_none-clause-gone generics known never = absurd (grind only never)
+
+  pub members-impl-Members-T-end-invariant_of-self-2 : needs.members-impl-Members-T-end-invariant_of-self-2-goal {𝓁}
+  members-impl-Members-T-end-invariant_of-self-2 generics known =
+      let id = known.args.id in
+      let at_end = known.sides.self in
+      let valid = known.ranges-sides.self-invariant.valid in
+      let removed = known.remove.ensures.value default_hasher in
+      let there : one (owner_of at_end.connections id) ≡ 1 = grind only (removed.0, known.is_none.ensures.value, known.if-is_none.is) in
+      let empty = nobody (linked (owner_of at_end.connections id)) (sym known.any_side.ensures.value ∙ known.in-None.is) in
+      let routes = counted_one valid id known.end.ensures.counts there in
+      record { valid = alone valid id empty removed.1.lookups (grind only (removed.1.count, there, removed.0, known.is_none.ensures.value, known.if-is_none.is)) routes.0 routes.1 }
+
+  pub members-impl-Members-T-end-returns-clause-gone : needs.members-impl-Members-T-end-returns-clause-gone-goal {𝓁}
+  members-impl-Members-T-end-returns-clause-gone generics known _ path (name, owner, leads, is) =
+      let id = known.args.id in
+      let empty = nobody (linked (owner_of known.sides.self.connections id)) (sym known.any_side.ensures.value ∙ known.in-None.is) in
+      let zero = only_zero known.ranges-sides.self-invariant.valid id path owner (ap (λ l. links l path owner) empty)
+        (ap (λ m. whose m.paths owner) (sym known.end-self) ∙ is) in
+      let to_id : at known.borrow-end.new.names name ≡ some id =
+        ap (λ m. at m.routes.names name) (sym known.end-self) ∙ leads ∙ ap some zero.0 in
+      other_never id (at known.sides.self.routes.names name) (sym (known.end.ensures.names name) ∙ to_id)
+    where
+      other_never : (id : ℕ) (it : Option ℕ) → other_than id it ≡ some id → ⊥
+      other_never id none e = absurd (grind only e)
+      other_never id (some own) e = by_bool (same_id id own)
+        (λ here. absurd (grind only (here, e)))
+        λ here. let is : own ≡ id = grind only (here, e) in absurd (grind only (here, ap (same_id id) is ∙ same_own id))
+
+-- ---- Clearing an owner's names
+
+role_first : (end role : ℕ) (list : List Held) → role_before end list ≡ some role → is_some (first_in role list) ≡ true
+role_first _ _ [] e = absurd (grind only e)
+role_first end role (first ∷ rest) e = by_bool (same_id first.role role)
+    (λ here. grind only here)
+    λ here. by_bool (ltb first.role end)
+      (λ less.
+        let is : first.role ≡ role = grind only (less, e) in
+        absurd (grind only (here, ap (λ n. same_id n role) is ∙ same_own role)))
+      λ less. grind only (here, role_first end role rest (grind only (less, e)))
+
+no_role : (end : ℕ) (list : List Held) → role_before end list ≡ none → (role : ℕ) → role < end → first_in role list ≡ none
+no_role _ [] _ _ _ = refl
+no_role end (first ∷ rest) e role below = by_bool (ltb first.role end)
+    (λ less. absurd (grind only (less, e)))
+    λ less.
+      let after = no_role end rest (grind only (less, e)) role below in
+      by_bool (same_id first.role role)
+        (λ here.
+          let is = same_nat first.role role here in
+          absurd (grind only (less, is, below)))
+        λ here. grind only (here, after)
+
+fewer_names : (name : List ℕ) (list : List Held) → lists list name ≡ true → length (without name list) < length list
+fewer_names _ [] e = absurd (grind only e)
+fewer_names name (first ∷ rest) e = by_bool (same_bytes first.name name)
+    (λ here. grind only (here, length_without name rest))
+    λ here. grind only (here, fewer_names name rest (grind only (here, e)))
+
+pub routes-impl-Routes-role_before-returns {𝓁} : needs.routes-impl-Routes-role_before-returns-goal {𝓁}
+routes-impl-Routes-role_before-returns known =
+    let own : held_by known.args.self.now.owners known.args.id ≡ known.in_ok-held.field-0.now = grind (default_hasher) in
+    let done : known.loop-it.it-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None.is) in
+    sym (ap (role_before known.args.end) own ∙ known.loop-it.invariant ∙ ap (role_before known.args.end) done)
+
+pub routes-impl-Routes-clear-roles-init {𝓁} : needs.routes-impl-Routes-clear-roles-init-goal {𝓁}
+routes-impl-Routes-clear-roles-init _ = same_keys refl
+
+pub routes-impl-Routes-clear-roles-preserved {𝓁} : needs.routes-impl-Routes-clear-roles-preserved-goal {𝓁}
+routes-impl-Routes-clear-roles-preserved known =
+    let before = known.roles.invariant in
+    let now = known.retire.ensures.counts in
+    record { keys = λ other. now.keys other ∙ before.keys other; size = now.size ∙ before.size }
+
+pub routes-impl-Routes-clear-roles-smaller {𝓁} : needs.routes-impl-Routes-clear-roles-smaller-goal {𝓁}
+routes-impl-Routes-clear-roles-smaller known =
+    let list = held_by known.roles.self.owners known.args.id in
+    let role = known.in-Some.field-0 in
+    let there = role_first known.args.end role list (sym known.role_before.ensures.value ∙ known.in-Some.is) in
+    let (name, found) = some_of (first_in role list) there in
+    let left = (known.retire.ensures.some name (known.retire.ensures.value ∙ found)).2 known.args.id in
+    subst (λ l. length l < length list) (sym (ap held left ∙ held_unlisted name (owner_of known.roles.self.owners known.args.id)))
+      (fewer_names name list (first_listed role list name found))
+  where
+    some_of : (it : Option (List ℕ)) → is_some it ≡ true → (name : List ℕ) × (it ≡ some name)
+    some_of none e = absurd (grind only e)
+    some_of (some name) _ = (name, refl)
+
+pub routes-impl-Routes-clear-returns-clause-gone {𝓁} : needs.routes-impl-Routes-clear-returns-clause-gone-goal {𝓁}
+routes-impl-Routes-clear-returns-clause-gone known role below =
+    ap (λ r. first_in role (held_by r.owners known.args.id)) known.end-self
+      ∙ no_role known.args.end (held_by known.roles.self.owners known.args.id) (sym known.role_before.ensures.value ∙ known.in-None.is) role below
+
+pub routes-impl-Routes-clear-returns-clause-counts {𝓁} : needs.routes-impl-Routes-clear-returns-clause-counts-goal {𝓁}
+routes-impl-Routes-clear-returns-clause-counts known =
+    subst (λ r. SameKeys known.args.self.old.owners r.owners) (sym known.end-self) known.roles.invariant

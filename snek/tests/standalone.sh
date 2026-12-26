@@ -91,6 +91,17 @@ says 'c_abi_raw::is_odd'
 run status c_abi_models --target mir
 says 'proofs/rt/c_abi_models mir: conditional'
 says 'c_abi_raw::is_odd'
+# A whole check sees this crates_dir. A link outside a proof only rules out taking a pass.
+unset RATTLE2_NO_CACHE
+run prove --check
+run prove --check
+says 'nothing changed since this host checked all of this'
+ln -s ../../../snek.toml proofs/rt/c_abi_models/LICENSE
+run prove --check
+if grep -qF 'nothing changed since' "$work/log"; then fail "a link took a pass"; fi
+ln -s main.rt proofs/rt/c_abi_models/src/link.rt
+if "$snek" prove --check >"$work/log" 2>&1; then fail "a link in a source was taken"; fi
+says 'link.rt is no file or folder'
 cd "$work/other"
 rm -r rattle/{slab,slab_c,spike}
 mkdir -p rattle/doubled/{src,proofs}

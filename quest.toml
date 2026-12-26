@@ -24,6 +24,9 @@ inputs = [
   "generated/*/Cargo.toml",
   "mir2llvm/**",
   "mir2rs/**",
+  "mir2wasmgc/src/**",
+  "mir2wasmgc/*.mjs",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle-lower/**",
   "rattle-typed/**",
@@ -43,6 +46,12 @@ run = '''
 cargo build -q --target-dir .tmp/targets/setup -p snek --bin snek
 .tmp/targets/setup/debug/snek fetch
 '''
+
+[tests.remote-sync]
+tier = "gate"
+phase = "fast"
+paths = ["rattle/on.sh", "rattle/test_on.sh"]
+run = "rattle/test_on.sh"
 
 [tests.lint]
 tier = "gate"
@@ -196,6 +205,9 @@ paths = [
   "generated/lib.rs",
   "mir2llvm/src/**",
   "mir2rs/**",
+  "mir2wasmgc/src/**",
+  "mir2wasmgc/*.mjs",
+  "mir2rs-rt/**",
   "parity/*",
   "parity/*/Cargo.toml",
   "parity/*/run.sh",
@@ -243,7 +255,7 @@ paths = [
 ]
 after = ["mir"]
 # `plans` and `plans-standing` have those of `parity`.
-run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/tools" cargo test -p mir2rs -p rattle-fixtures -p rattle-ir -p rattle-lower -p rattle-typed -p record -p snek'
+run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/tools" cargo test -p mir2rs -p mir2rs-rt -p rattle-fixtures -p rattle-ir -p rattle-lower -p rattle-typed -p record -p snek'
 
 # What `just migrate` runs, which has a workspace of its own, so that nothing else builds its parser of Rust.
 [tests.migrate]
@@ -265,6 +277,7 @@ paths = [
   "generated/lib.rs",
   "mir2llvm/src/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "parity/*",
   "parity/*/Cargo.toml",
   "parity/src/**",
@@ -315,6 +328,7 @@ paths = [
   "generated/lib.rs",
   "mir2llvm/src/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "parity/*",
   "parity/*/Cargo.toml",
   "parity/src/**",
@@ -376,6 +390,7 @@ paths = [
   "mir2llvm/src/**",
   "mir2llvm/tests/**",
   "mir2rs/src/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle-lower/**",
   "rattle/boundary/mir/**",
@@ -477,6 +492,7 @@ paths = [
   "ffi/library.toml",
   "generated/*/Cargo.toml",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle-lower/**",
   "rattle/**/api.json",
@@ -503,6 +519,7 @@ paths = [
   "flake.*",
   "mir2llvm/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle-lower/**",
   "rattle/**/snek.toml",
@@ -556,6 +573,7 @@ paths = [
   "flake.*",
   "mir2llvm/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle-lower/**",
   "rattle/**/snek.toml",
@@ -605,6 +623,7 @@ paths = [
   "Cargo.*",
   "generated/*/Cargo.toml",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle/**/mir/**",
   "rattle/**/snek.toml",
@@ -648,15 +667,32 @@ paths = [
   "Cargo.*",
   "generated/*/Cargo.toml",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "mir2wasmgc/**",
   "rattle-ir/**",
   "rattle-typed/**",
+  "rattle/boundary/mir/**",
+  "rattle/boundary/snek.toml",
+  "rattle/h264_mc_spike/mir/**",
+  "rattle/h264_mc_spike/snek.toml",
   "rattle/collections/mir/**",
   "rattle/collections/snek.toml",
   "rattle/comb/mir/**",
   "rattle/comb/snek.toml",
   "rattle/moq_auth/mir/**",
   "rattle/moq_auth/snek.toml",
+  "rattle/moq_json/mir/**",
+  "rattle/moq_json/snek.toml",
+  "rattle/moq_msf/mir/**",
+  "rattle/moq_msf/snek.toml",
+  "rattle/moq_route/mir/**",
+  "rattle/moq_route/snek.toml",
+  "rattle/moq_track/mir/**",
+  "rattle/moq_track/snek.toml",
+  "rattle/qmux/mir/**",
+  "rattle/qmux/snek.toml",
+  "rattle/slab/mir/**",
+  "rattle/slab/snek.toml",
   "rattle/moq_model/mir/**",
   "rattle/moq_model/snek.toml",
   "rattle/moq_mux_core/mir/**",
@@ -671,8 +707,8 @@ after = ["mir"]
 # Each file of tests at once, and all tests of one in one process, as they share what they generate and a browser.
 run = """
 export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2wasmgc"
-cargo test -p mir2wasmgc --no-run
-(cd mir2wasmgc/tests && printf -- '--test=%s\\n' *.rs) | sed 's/\\.rs$//;1i --lib' | xargs -P 0 -n 1 cargo test --no-fail-fast -p mir2wasmgc
+env -u MIR2WASMGC_FAST cargo test -p mir2wasmgc --no-run
+(cd mir2wasmgc/tests && printf -- '--test=%s\\n' *.rs) | sed 's/\\.rs$//;1i --lib' | xargs -P 0 -n 1 env -u MIR2WASMGC_FAST cargo test --no-fail-fast -p mir2wasmgc
 """
 
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
@@ -710,6 +746,7 @@ paths = [
   "json/**",
   "kuic_buffer/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "model/**",
   "mux/**",
   "priority/**",
@@ -766,6 +803,7 @@ paths = [
   "generated/slab/**",
   "generated/spike/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "rattle-ir/**",
   "rattle-lower/**",
   "rattle/**/snek.toml",
@@ -818,6 +856,7 @@ paths = [
   "generated/moq_wire/**",
   "generated/slab/**",
   "mir2rs/**",
+  "mir2rs-rt/**",
   "parity/auth/src/inputs.rs",
   "parity/mux/src/inputs.rs",
   "rattle-ir/**",

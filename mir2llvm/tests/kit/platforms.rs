@@ -25,7 +25,10 @@ const ALL: Duration = Duration::from_secs(1200);
 fn more(target: Target) -> &'static [Part] {
     match target {
         _ if target.is_windows() => &[
-            ("ucrtbase.dll", &["exit", "puts"]),
+            (
+                "ucrtbase.dll",
+                &["exit", "fegetround", "fesetround", "puts"],
+            ),
             (
                 "kernel32.dll",
                 &[
@@ -42,36 +45,44 @@ fn more(target: Target) -> &'static [Part] {
             &[
                 "backtrace",
                 "exit",
+                "fegetround",
+                "fesetround",
                 "pthread_create",
                 "pthread_join",
                 "puts",
                 "sleep",
             ],
         )],
-        _ if target.is_android() => &[(
-            "libc.so",
-            &[
-                "__libc_init",
-                "backtrace",
-                "exit",
-                "pthread_create",
-                "pthread_join",
-                "puts",
-                "sleep",
-            ],
-        )],
-        _ => &[(
-            "libc.so.6",
-            &[
-                "__libc_start_main",
-                "backtrace",
-                "exit",
-                "pthread_create",
-                "pthread_join",
-                "puts",
-                "sleep",
-            ],
-        )],
+        _ if target.is_android() => &[
+            ("libm.so", &["fegetround", "fesetround"]),
+            (
+                "libc.so",
+                &[
+                    "__libc_init",
+                    "backtrace",
+                    "exit",
+                    "pthread_create",
+                    "pthread_join",
+                    "puts",
+                    "sleep",
+                ],
+            ),
+        ],
+        _ => &[
+            ("libm.so.6", &["fegetround", "fesetround"]),
+            (
+                "libc.so.6",
+                &[
+                    "__libc_start_main",
+                    "backtrace",
+                    "exit",
+                    "pthread_create",
+                    "pthread_join",
+                    "puts",
+                    "sleep",
+                ],
+            ),
+        ],
     }
 }
 
@@ -245,7 +256,14 @@ impl Programs {
         let source = root.join("mir2llvm/tests/programs/runtime.c");
         let mut inputs = vec![self.c(&source, &["-O1"])?];
         inputs.extend(self.counted(root, "counted_runtime", mir2llvm::RUNTIME)?);
-        self.link("runtime".into(), &inputs)
+        self.link("runtime".into(), &inputs)?;
+        if self.target.is_apple() {
+            let older = format!("#define MIR2LLVM_OLD_APPLE 1\n{}", mir2llvm::RUNTIME);
+            inputs.truncate(1);
+            inputs.extend(self.counted(root, "older", &older)?);
+            self.link("runtime-older".into(), &inputs)?;
+        }
+        Ok(())
     }
 
     /// The random functions that cross to C and back.
@@ -544,7 +562,13 @@ pub fn shipped(
 ) -> Result<(Built, BTreeSet<String>)> {
     let own = root.join("rattle/c_abi_models");
     let foreign = foreign(&own)?;
-    let wide = ["wide::unsigned", "wide::signed", "wide::floats"].map(String::from);
+    let wide = [
+        "wide::unsigned",
+        "wide::signed",
+        "wide::floats",
+        "wide::rounds",
+    ]
+    .map(String::from);
     let request = Request {
         exports: &wide,
         ..Request::default()

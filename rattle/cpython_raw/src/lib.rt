@@ -1,4 +1,4 @@
-//! Four functions of CPython's stable ABI, and its rules about them as types and contracts. `mir2llvm` calls CPython's own, with no
+//! Functions of CPython's stable ABI, and its rules about them as types and contracts. `mir2llvm` calls CPython's own, with no
 //! C of ours in between.
 //!
 //! - A strong reference is an [`Owned`], which has to be used up: given back once, or passed on.
@@ -54,6 +54,11 @@ pub struct Python<'py> {
     held: PhantomData<&'py *mut ()>,
 }
 
+/// Opaque in the library. A saved thread state belongs to the current thread and must be restored once.
+pub struct ThreadState {
+    here: PhantomData<*mut ()>,
+}
+
 /// That an exception is set. It has no bytes either. [`PyErr_Clear`] takes it, or a function that gives it to Python does.
 pub struct Raised {
     set: (),
@@ -82,6 +87,15 @@ impl Length {
 }
 
 unsafe extern "Rattle" {
+    /// `PyThreadState *PyEval_SaveThread(void)`: detach this thread, which is attached.
+    #[never_panics]
+    pub fn PyEval_SaveThread(python: Python<'_>) -> Box<ThreadState>
+        requires { ⊤ };
+
+    /// `void PyEval_RestoreThread(PyThreadState *)`: reattach this thread with its saved state.
+    #[never_panics]
+    pub safe fn PyEval_RestoreThread(state: Box<ThreadState>);
+
     /// `PyObject *PyBytes_FromStringAndSize(const char *, Py_ssize_t)`: a new object with a copy of these bytes. Null is the `Err`.
     #[never_panics]
     pub safe fn PyBytes_FromStringAndSize(python: Python<'_>, bytes: &[u8]) -> Result<Owned, Raised>
@@ -102,18 +116,26 @@ unsafe extern "Rattle" {
 }
 
 /// What the models of those functions are made of. All of it is `unsafe`, as a crate that calls it can forge what the types stand for:
-/// that it holds the GIL, or that an exception is set. No proof and no translator would notice.
+/// that it holds the GIL, or that an exception is set. Only the interpreter may use these functions. The object helpers need the
+/// layout of an opaque type. The rest call a declaration that has no entry in the library's imports, even if the helper is inlined.
 pub mod model {
-    use super::{Length, Object, Owned, Python, Raised};
+    use super::{Length, Object, Owned, Python, Raised, ThreadState};
     use core::marker::PhantomData;
+
+    unsafe extern "Rattle" {
+        #[total]
+        pub safe fn only_in_models();
+    }
 
     #[total]
     pub unsafe fn python() -> Python<'static> {
+        only_in_models();
         Python { held: PhantomData }
     }
 
     #[total]
     pub unsafe fn clear(raised: Raised) {
+        only_in_models();
         let Raised { set: _ } = raised;
     }
 
@@ -121,7 +143,18 @@ pub mod model {
     pub unsafe fn length(number: isize) -> Length
         ensures { result.number ≡ number }
     {
+        only_in_models();
         Length { number }
+    }
+
+    pub unsafe fn save() -> Box<ThreadState> {
+        only_in_models();
+        Box::new(ThreadState { here: PhantomData })
+    }
+
+    pub unsafe fn restore(state: Box<ThreadState>) {
+        only_in_models();
+        let ThreadState { here: _ } = Box::into_inner(state);
     }
 
     pub unsafe fn object(bytes: Option<Vec<u8>>) -> Owned

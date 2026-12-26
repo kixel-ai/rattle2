@@ -17,6 +17,17 @@ axiom cpython_raw::PyErr_Clear, of the symbol `PyErr_Clear`
     #[never_panics]
     pub safe fn PyErr_Clear(python: Python<'_>, raised: Raised);
 
+axiom cpython_raw::PyEval_RestoreThread, of the symbol `PyEval_RestoreThread`
+    // Why: the detached thread passes back its saved state and returns attached, with the GIL where there is one.
+    #[never_panics]
+    pub safe fn PyEval_RestoreThread(state: Box<ThreadState>);
+
+axiom cpython_raw::PyEval_SaveThread, of the symbol `PyEval_SaveThread`
+    // Why: an attached thread detaches, releasing the GIL where there is one. The result is its non-null thread state.
+    #[never_panics]
+    pub fn PyEval_SaveThread(python: Python<'_>) -> Box<ThreadState>
+        requires { ⊤ };
+
 axiom cpython_raw::Py_DecRef, of the symbol `Py_DecRef`
     // Why: it takes one reference, and frees the object with the last. That may run code of Python's, so nothing says that it ends.
     #[never_panics]

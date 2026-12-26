@@ -4,10 +4,19 @@ deps = ["cpython_bytes", "record"]
 [c]
 # It prints a line for each call in `mir/calls.txt`.
 calls = "cpython_models::recorded"
+# Only the interpreter driver asks for the token. Keep its constructor for the translator refusal test.
+shown = ["cpython_raw::model::python"]
 # Only CPython knows what is in one. The proven crates have its address, and code that needs more is refused.
-opaque = ["cpython_raw::Object"]
+opaque = ["cpython_raw::Object", "cpython_raw::ThreadState"]
 # The names that only the process has which loads the library.
-host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "Py_DecRef"]
+host = [
+  "PyBytes_FromStringAndSize",
+  "PyBytes_Size",
+  "PyErr_Clear",
+  "PyEval_RestoreThread",
+  "PyEval_SaveThread",
+  "Py_DecRef",
+]
 
 # What Python can call, and its name there.
 [c.exports]
@@ -20,4 +29,6 @@ host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "Py_DecRef"]
 "cpython_raw::PyBytes_FromStringAndSize" = "PyBytes_FromStringAndSize"
 "cpython_raw::PyBytes_Size" = "PyBytes_Size"
 "cpython_raw::PyErr_Clear" = "PyErr_Clear"
+"cpython_raw::PyEval_RestoreThread" = "PyEval_RestoreThread"
+"cpython_raw::PyEval_SaveThread" = "PyEval_SaveThread"
 "cpython_raw::Py_DecRef" = "Py_DecRef"

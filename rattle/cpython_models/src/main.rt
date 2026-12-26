@@ -6,9 +6,22 @@
 
 #![targets("x86_64-linux")]
 
-use cpython_raw::{Length, Object, Owned, Python, Raised, model};
+use cpython_raw::{Length, Object, Owned, Python, Raised, ThreadState, model};
 
 mod calls;
+
+#[unsafe(defines(cpython_raw::model::only_in_models))]
+fn only_in_models() {}
+
+#[unsafe(defines(cpython_raw::PyEval_SaveThread))]
+unsafe fn save(_python: Python<'_>) -> Box<ThreadState> {
+    unsafe { model::save() }
+}
+
+#[unsafe(defines(cpython_raw::PyEval_RestoreThread))]
+fn restore(state: Box<ThreadState>) {
+    unsafe { model::restore(state) }
+}
 
 #[unsafe(defines(cpython_raw::PyBytes_FromStringAndSize))]
 fn from_string_and_size(_python: Python<'_>, bytes: &[u8]) -> Result<Owned, Raised> {

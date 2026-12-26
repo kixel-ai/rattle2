@@ -778,6 +778,28 @@ fn a_model_of_an_object_is_refused() {
     }
 }
 
+/// These helpers don't touch an opaque object. They still mustn't make a GIL token or length or consume an exception in a library.
+#[test]
+fn only_the_models_can_call_the_token_helpers() {
+    let folder = folder("cpython_models");
+    let Package { program, interface } = proof::package(&folder).expect("`just fetch` gets it");
+    for helper in ["python", "clear", "length", "save", "restore"] {
+        let path = format!("cpython_raw::model::{helper}");
+        let request = Request {
+            exports: std::slice::from_ref(&path),
+            binding: Some(&Binding::default()),
+            interface: Some(&interface),
+            ..Request::default()
+        };
+        let error = mir2llvm::translate(&program, &request, &Options::default())
+            .expect_err("a model-only call");
+        assert!(
+            error.contains("extern-only_in_models") && error.contains("only declares"),
+            "{path}: {error}"
+        );
+    }
+}
+
 /// What C makes of a `t::f` that takes a `t::T` as `written` says and gives a number, where `binding` says what C has for it.
 fn crosses(
     ty: &str,

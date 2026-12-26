@@ -2,9 +2,9 @@
 
 use crate::classes;
 use crate::types::*;
-use cpython::arguments::arguments;
-use cpython::error::{fail, raise_known, str, unexpected};
-use cpython::number::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
 use cpython_glue::kept;
 use cpython_glue::lent::{again, checked};
 use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};

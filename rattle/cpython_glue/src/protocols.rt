@@ -1,8 +1,8 @@
 //! What Python's own protocols ask of a value: its `==` and its hash, and the members of an enumeration.
 
 use crate::module::Cell;
-use cpython::error::{kind, raise_known, unexpected};
-use cpython::number::{known, take_i64};
+use cpython_values::error::{kind, raise_known, unexpected};
+use cpython_values::number::{known, take_i64};
 use cpython_raw::{Known, Object, Owned, Py_NewRef, Python, Raised, mir2llvm_py_is, mir2llvm_py_type};
 
 /// The numbers that CPython has for `==` and `!=`.

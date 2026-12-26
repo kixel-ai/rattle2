@@ -2,9 +2,9 @@
 
 ghost { use Rattle.core.specs.Unsafe.Slot as slot };
 
-use cpython::arguments::arguments;
-use cpython::error::{str, unexpected};
-use cpython::number::{give_bool, give_u32, give_unit, known, take_u32};
+use cpython_values::arguments::arguments;
+use cpython_values::error::{str, unexpected};
+use cpython_values::number::{give_bool, give_u32, give_unit, known, take_u32};
 use cpython_cases_raw::{Value, store, value};
 use cpython_glue::refused;
 use cpython_glue::view::{Exporter, Items, view_u32};

@@ -66,7 +66,7 @@ axiom cpython_raw::PyEval_SaveThread, of the symbol `PyEval_SaveThread`
         requires { ⊤ };
 
 axiom cpython_raw::PyFloat_AsDouble, of the symbol `PyFloat_AsDouble`
-    // Why: it reads the number of a `float`. It could raise for another object, which `cpython` never passes.
+    // Why: it reads the number of a `float`. It could raise for another object, which `cpython_values` never passes.
     #[never_panics]
     pub safe fn PyFloat_AsDouble(python: Python<'_>, object: &Object) -> MaybeNan<f64>;
 
@@ -86,7 +86,7 @@ axiom cpython_raw::PyIndex_Check, of the symbol `PyIndex_Check`
     pub safe fn PyIndex_Check(object: &Object) -> i32;
 
 axiom cpython_raw::PyLong_AsLongLongAndOverflow, of the symbol `PyLong_AsLongLongAndOverflow`
-    // Why: it writes 0, 1 or -1 to its last argument and gives a number. It gives -1 with an exception only for an object that is no `int` and has no `__index__`, which `cpython` never passes.
+    // Why: it writes 0, 1 or -1 to its last argument and gives a number. It gives -1 with an exception only for an object that is no `int` and has no `__index__`, which `cpython_values` never passes.
     #[never_panics]
     pub safe fn PyLong_AsLongLongAndOverflow(python: Python<'_>, object: &Object, overflow: &mut i32) -> i64;
 
@@ -343,7 +343,7 @@ axiom cpython_raw::mir2llvm_py_text, of the symbol `mir2llvm_py_text`
         requires { ⊤ };
 
 axiom cpython_raw::mir2llvm_py_type, of the symbol `mir2llvm_py_type`
-    // Why: each object has a reference to its class, which nobody changes for one that `cpython` asks about.
+    // Why: each object has a reference to its class, which nobody changes for one that `cpython_values` asks about.
     #[never_panics]
     pub safe fn mir2llvm_py_type(object: &Object) -> &Object;
 

@@ -27,9 +27,9 @@ pub fn raw_of(library: &str) -> String {
 const USES: &str = "\
 use crate::classes;
 use crate::types::*;
-use cpython::arguments::arguments;
-use cpython::error::{fail, raise_known, str, unexpected};
-use cpython::number::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
 use cpython_glue::kept;
 use cpython_glue::lent::{again, checked};
 use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
@@ -46,8 +46,8 @@ use std::slice::from_ref;
 /// What the module of conversions uses beside that.
 const TYPES: &str = "\
 use crate::classes;
-use cpython::error::unexpected;
-use cpython::number::*;
+use cpython_values::error::unexpected;
+use cpython_values::number::*;
 use cpython_glue::Cell;
 use cpython_glue::kept::{Keeping, Kept, Parts};
 use cpython_glue::lent::{Lent, Slice, Str, again, checked, take};
@@ -1399,7 +1399,7 @@ ghost {{ use Rattle.core.specs.Unsafe.Slot as slot }};
 
 use crate::classes;
 use crate::types::end;
-use cpython::error::unexpected;
+use cpython_values::error::unexpected;
 use cpython_glue::module::{{RUST_ERROR, add, class, enumeration, errors, exception}};
 use cpython_raw::{{Buffer, Object, Python, Raised}};
 use {raw}::{{Value, value}};
@@ -1444,7 +1444,7 @@ pub fn execute(python: Python<'_>, module: &Object) -> i32 {{
         deps.extend(["cpython_glue", "cpython_raw", "ffi_runtime", "history"]);
         let deps_of = |all: &BTreeSet<&str>| list("deps", all.iter().map(|it| it.to_string()));
         let below = deps_of(&deps);
-        deps.extend(["cpython", "ffi_free", &raw]);
+        deps.extend(["cpython", "cpython_values", "ffi_free", &raw]);
         let mut manifest = format!(
             "# Written by `snek ffi`. Do not edit.\n{}\n[c]\nhandles = [\"{raw}::Value\"]\nopaque = [\n  \"cpython_raw::ModuleDef\",\n  \"cpython_raw::Object\",\n  \"cpython_raw::ThreadState\",\n]\n\n",
             deps_of(&deps)

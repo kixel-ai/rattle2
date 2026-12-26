@@ -23,6 +23,13 @@ host = [
   "Py_DecRef",
 ]
 
+# What `import cpython_bytes` gives. The test also calls the exports below by their names.
+[c.python]
+name = "cpython_bytes"
+functions = [
+  { name = "measured", passes = "one", path = "cpython_bytes::measured", docs = "measured(object, /)\n--\n\nLength in little-endian bytes." },
+]
+
 # What Python can call, and its name there.
 [c.exports]
 "cpython::init" = "cpython_init"

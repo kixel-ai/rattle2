@@ -92,10 +92,7 @@ fn shapes_that_one_caller_does_not_get() {
                 Caller::C => "borrow",
                 Caller::Python => path.rsplit("::").next().unwrap_or_default(),
             };
-            assert!(
-                error.contains(why),
-                "{path}: {error}"
-            );
+            assert!(error.contains(why), "{path}: {error}");
         }
     }
 }

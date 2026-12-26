@@ -1,8 +1,8 @@
 //! What an extension makes as it loads.
 
 use core::sync::SetOnce;
-use cpython::error::{raise_known, set, str};
-use cpython::number::{give_i64, put, tuple};
+use cpython_values::error::{raise_known, set, str};
+use cpython_values::number::{give_i64, put, tuple};
 use cpython_raw::{
     Known, Object, Owned, PyDict_New, PyImport_Import, PyObject_Call, PyObject_GetAttr, PyObject_SetItem, Py_DecRef, Python, Raised,
     mir2llvm_py_class, mir2llvm_py_exception, mir2llvm_py_is_main, mir2llvm_py_known, mir2llvm_py_method,

@@ -2,8 +2,8 @@
 //! for as long as Python reads it.
 
 use core::num::MaybeNan;
-use cpython::error::{raise_known, str, unexpected};
-use cpython::number::{not_utf8, utf8};
+use cpython_values::error::{raise_known, str, unexpected};
+use cpython_values::number::{not_utf8, utf8};
 use cpython_raw::{
     Buffer, Known, Object, Owned, PyBuffer_FillInfo, PyBuffer_IsContiguous, PyBuffer_Release, PyObject_GetAttr, PyObject_GetBuffer,
     PyMemoryView_FromObject, Py_DecRef, Py_NewRef, Python, Raised, mir2llvm_py_format, mir2llvm_py_is_bytes, mir2llvm_py_is_view, mir2llvm_py_items_f32,

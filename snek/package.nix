@@ -48,6 +48,7 @@ in
         ../rattle/cpython
         ../rattle/cpython_glue
         ../rattle/cpython_raw
+        ../rattle/cpython_values
         ../rattle/ffi_free
         ../rattle/ffi_parked
         ../rattle/ffi_runtime

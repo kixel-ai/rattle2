@@ -30,10 +30,11 @@ const HOME: &str = "rattle";
 
 /// The crates that those of any repository can use, by the folders that `deps` name: `record`, with which any other can print its
 /// calls, and what the functions of `snek ffi` need.
-pub const CRATES: [&str; 8] = [
+pub const CRATES: [&str; 9] = [
     "cpython",
     "cpython_glue",
     "cpython_raw",
+    "cpython_values",
     "ffi_free",
     "ffi_parked",
     "ffi_runtime",

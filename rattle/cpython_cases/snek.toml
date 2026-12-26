@@ -3,6 +3,7 @@ deps = [
   "cpython_cases_raw",
   "cpython_glue",
   "cpython_raw",
+  "cpython_values",
   "ffi_free",
   "ffi_runtime",
   "history",

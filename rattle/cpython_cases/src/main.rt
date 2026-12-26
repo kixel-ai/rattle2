@@ -8,7 +8,7 @@ mod models;
 
 use cpython_cases_raw::Value;
 use cpython_glue::module::{class, errors};
-use cpython::error::set;
+use cpython_values::error::set;
 use cpython_raw::{Object, Owned, Python, Raised};
 use numbers::{EXPORTER, NUMBERS, NUMBERS_REF};
 use std::slot::Slot;

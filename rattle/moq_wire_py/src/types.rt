@@ -3,8 +3,8 @@
 //! What makes a value of an object, and an object of a value.
 
 use crate::classes;
-use cpython::error::unexpected;
-use cpython::number::*;
+use cpython_values::error::unexpected;
+use cpython_values::number::*;
 use cpython_glue::Cell;
 use cpython_glue::kept::{Keeping, Kept, Parts};
 use cpython_glue::lent::{Lent, Slice, Str, again, checked, take};

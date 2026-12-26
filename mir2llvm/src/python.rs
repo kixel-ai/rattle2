@@ -21,7 +21,9 @@ impl std::str::FromStr for Abi {
         match name {
             "abi3" => Ok(Abi::Abi3),
             "abi3t" => Ok(Abi::Abi3t),
-            _ => Err(format!("CPython has a stable ABI abi3 and abi3t, and not `{name}`")),
+            _ => Err(format!(
+                "CPython has a stable ABI abi3 and abi3t, and not `{name}`"
+            )),
         }
     }
 }
@@ -420,11 +422,16 @@ impl Extension {
         };
         match abi {
             Abi::Abi3 => {
-                let init =
-                    own.symbol("cpython::init", &[Want::Python, Want::Definition], Want::MaybeStatic)?;
+                let init = own.symbol(
+                    "cpython::init",
+                    &[Want::Python, Want::Definition],
+                    Want::MaybeStatic,
+                )?;
                 let init = init.to_string();
                 let slots = match &execute {
-                    Some(it) => format!("[2 x %py.slot] [%py.slot {{ i32 2, ptr @{it} }}, %py.slot zeroinitializer]"),
+                    Some(it) => format!(
+                        "[2 x %py.slot] [%py.slot {{ i32 2, ptr @{it} }}, %py.slot zeroinitializer]"
+                    ),
                     None => "[1 x %py.slot] zeroinitializer".into(),
                 };
                 let _ = writeln!(
@@ -493,7 +500,10 @@ define ptr @{export}() {{ ret ptr @py.slots }}"
                 own.out += &text.replace("BYTES", &bytes.to_string());
             }
         }
-        if !self.classes.is_empty() || own.imports("mir2llvm_py_value") || own.imports("mir2llvm_py_store") {
+        if !self.classes.is_empty()
+            || own.imports("mir2llvm_py_value")
+            || own.imports("mir2llvm_py_store")
+        {
             own.out += match abi {
                 Abi::Abi3 => DATA,
                 Abi::Abi3t => DATA_T,
@@ -514,7 +524,8 @@ define ptr @{export}() {{ ret ptr @py.slots }}"
             own.out += &CLASS.replace("SIZE", size);
         }
         let known = binding.imports.values();
-        let mut unknown = known.filter(|it| it.starts_with(PREFIX) && !own.out.contains(&format!("@{it}(")));
+        let mut unknown =
+            known.filter(|it| it.starts_with(PREFIX) && !own.out.contains(&format!("@{it}(")));
         if let Some(it) = unknown.next() {
             return Err(format!("nothing is known as {it}"));
         }
@@ -541,7 +552,8 @@ define ptr @{export}() {{ ret ptr @py.slots }}"
         if self.classes.is_empty() {
             return Ok(());
         }
-        let end = (self.end.as_deref()).ok_or("nothing drops what the instances of the classes have")?;
+        let end =
+            (self.end.as_deref()).ok_or("nothing drops what the instances of the classes have")?;
         let end = own.symbol(end, &[Want::Python, Want::Room], Want::Nothing)?;
         let end = DEALLOC.replace("END", end);
         own.out += &end;
@@ -887,9 +899,8 @@ const HOST: &[(&str, &str)] = &[
 
 /// Adds the text to the module, which may have declared what that defines, or what it only calls.
 fn join(module: &mut String, own: &str, host: &mut BTreeSet<String>) {
-    let is_ours = |line: &&str| {
-        line.starts_with("declare ") && line.contains(&format!("@{PREFIX}"))
-    };
+    let is_ours =
+        |line: &&str| line.starts_with("declare ") && line.contains(&format!("@{PREFIX}"));
     let kept: Vec<&str> = module.lines().filter(|it| !is_ours(it)).collect();
     let mut all = kept.join("\n") + "\n";
     let is_there = |all: &str, name: &str| {

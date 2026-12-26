@@ -14,7 +14,7 @@ pub mod view;
 
 pub use module::Cell;
 
-use cpython::error::raise;
+use cpython_values::error::raise;
 use cpython_raw::{Python, Raised};
 use ffi_runtime::call;
 use ffi_runtime::gate::Status;

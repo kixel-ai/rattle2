@@ -597,6 +597,7 @@ fn spike(root: &Path, folder: &Path, options: &Options) -> Result<Code> {
         sources: Vec::new(),
         exports: exports.iter().map(|it| mir2llvm::symbol(it)).collect(),
         host: BTreeSet::new(),
+        may_take: BTreeSet::new(),
         level: 0,
         limit: LIMIT,
     };

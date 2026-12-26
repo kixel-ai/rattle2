@@ -6,7 +6,7 @@ ghost { use Rattle.core.specs.Unsafe.Slot as slot };
 
 use crate::classes;
 use crate::types::end;
-use cpython::error::unexpected;
+use cpython_values::error::unexpected;
 use cpython_glue::module::{RUST_ERROR, add, class, enumeration, errors, exception};
 use cpython_raw::{Buffer, Object, Python, Raised};
 use rattle2_moq_pyraw::{Value, value};

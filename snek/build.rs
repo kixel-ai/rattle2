@@ -10,7 +10,7 @@ use std::path::Path;
 use std::{env, fs, io};
 
 /// Files and folders, by their paths in this repository.
-const BUNDLED: [&str; 18] = [
+const BUNDLED: [&str; 19] = [
     // A step of a proof sees these, or what they compile.
     "rattle/corpus/join",
     "rattle/interpret",
@@ -23,6 +23,7 @@ const BUNDLED: [&str; 18] = [
     "rattle/cpython",
     "rattle/cpython_glue",
     "rattle/cpython_raw",
+    "rattle/cpython_values",
     "rattle/ffi_free",
     "rattle/ffi_parked",
     "rattle/ffi_runtime",

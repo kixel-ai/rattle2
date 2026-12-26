@@ -12,6 +12,7 @@ trap 'rm -rf "$work"' EXIT
 snek=$work/snek
 cp "$1" "$snek"
 cd "$(dirname "$0")/../.."
+ours=$PWD
 fail() {
 	cat "$work/log" >&2 || true
 	echo "FAIL: $*" >&2
@@ -76,6 +77,20 @@ says 'rattle/slab_c: proven'
 run prove rattle/slab_c rattle/slab
 says 'rattle/slab_c: proven'
 says 'rattle/slab: proven'
+# What C has to keep is named wherever the crates are, by a run and by a look.
+mkdir -p "$work/placed/proofs/rt"
+cp -r "$ours"/rattle/{c_abi,c_abi_raw,c_abi_models} "$work/placed/proofs/rt"
+cd "$work/placed"
+sed -i '/^# What it is a port of/,$d' proofs/rt/c_abi*/snek.toml
+git init -q
+printf 'repository = "kixel-ai/rattle2"\ncrates_dir = "proofs/rt"\n' >snek.toml
+run prove --write c_abi_models
+says 'proofs/rt/c_abi_models: conditional'
+says 'c_abi_raw::is_odd'
+run status c_abi_models --target mir
+says 'proofs/rt/c_abi_models mir: conditional'
+says 'c_abi_raw::is_odd'
+cd "$work/other"
 rm -r rattle/{slab,slab_c,spike}
 mkdir -p rattle/doubled/{src,proofs}
 echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >rattle/doubled/proofs/Lib.antt

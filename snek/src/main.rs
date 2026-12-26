@@ -522,7 +522,7 @@ impl Host {
     /// The same standing of this folder with the names of its axioms, if it has a list of them, or if C has functions in the place of
     /// proven bodies. `keep_answers` compares the contracts of those with their list.
     fn named(&self, folder: &str, standing: Standing) -> Result<Standing> {
-        let ours = folder.strip_prefix("rattle/");
+        let ours = self.repo.inside(folder);
         let c = ours.and_then(|it| self.manifest.c(it));
         if let (Standing::Proven(it), Some(c)) = (&standing, c)
             && it.mir().is_some()

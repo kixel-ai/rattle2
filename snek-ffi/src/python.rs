@@ -15,6 +15,7 @@ use crate::name::snake;
 use crate::package::{Files, Library};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::Path;
 
 #[cfg(test)]
 mod test;
@@ -25,7 +26,7 @@ type Result<T> = std::result::Result<T, String>;
 pub struct Paths {
     /// The folder of `snek-python`.
     pub runtime: String,
-    /// The folder with a package for each crate of the API.
+    /// The folder with a package for each crate of the API. If it is relative, it is in the extension's, which then is a workspace.
     pub crates: String,
 }
 
@@ -117,6 +118,9 @@ fn manifest(library: &Library, paths: &Paths) -> String {
         "snek-python = {{ path = {:?}, default-features = false }}",
         paths.runtime
     );
+    if Path::new(&paths.crates).is_relative() {
+        out += "\n[workspace]\n";
+    }
     out
 }
 

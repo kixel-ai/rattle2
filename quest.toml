@@ -1,6 +1,6 @@
 # `just ci` runs the gate tier. A test's `paths` are the files it reads, so `quest test` skips a test no change reaches
 # and reuses its pass for the same files. A test without `paths` reads every file. The dev shell is in each key already, so only a
-# test that uses another output of the flake names `flake.*`.
+# test that uses another output of the flake, or `snek` with the flake that is bundled in it, names `flake.*`.
 # Cargo loads the manifest of every member of the workspace, whichever it builds, so each test that runs it has them all there.
 #
 # Our hosts share these passes, by repository, OS, architecture, dev shell and files. So a test whose result depends on
@@ -118,12 +118,23 @@ cache = false
 run = """
 export SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek"
 if [ "$(uname -sm)" = "Linux x86_64" ]; then
-  rattle/toolchain.sh
+  rattle/snek.sh toolchain
   rattle/zlib/check.sh
   rattle/snek.sh prove --check
 else
   rattle/snek.sh fetch
 fi
+"""
+
+# That `snek` alone does it in a repository with none of our scripts, where it proves a crate on x86-64 Linux and translates it.
+[tests.standalone]
+tier = "gate"
+after = ["mir"]
+# As above, and other hosts translate what the releases have.
+cache = false
+run = """
+cargo build -q -p snek
+snek/tests/standalone.sh "${CARGO_TARGET_DIR:-target}/debug/snek"
 """
 
 [tests.clippy]
@@ -150,8 +161,26 @@ paths = [
   "rattle/native_*/src/foreign.rt",
   "rattle/native_ffi/native_ffi.verdict.axioms",
   "rust-toolchain.toml",
+  "snek/build.rs",
   "snek/src/**",
   "snek/tests/**",
+  # What is bundled in `snek`.
+  "flake.*",
+  "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
+  "rattle/ffi_runtime/**",
+  "rattle/history/**",
+  "rattle/interpret.sh",
+  "rattle/interpret/**",
+  "rattle/lines/**",
+  "rattle/mirtext/**",
+  "rattle/print.sh",
+  "rattle/record/**",
+  "rattle/steps.py",
+  "snek-python/**",
+  "snek-std/**",
+  "snek.toml",
 ]
 after = ["mir"]
 run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/clippy" cargo clippy --workspace --all-targets -- -D warnings'
@@ -195,6 +224,21 @@ paths = [
   "snek-ffi/*/Cargo.toml",
   "snek.toml",
   "snek/**",
+  # What is bundled in `snek`.
+  "flake.*",
+  "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
+  "rattle/ffi_runtime/**",
+  "rattle/history/**",
+  "rattle/interpret/**",
+  "rattle/lines/**",
+  "rattle/mirtext/**",
+  "rattle/print.sh",
+  "rattle/record/**",
+  "rattle/steps.py",
+  "snek-python/**",
+  "snek-std/**",
 ]
 after = ["mir"]
 # `plans` and `plans-standing` have those of `parity`.
@@ -238,6 +282,22 @@ paths = [
   "snek-ffi/*/Cargo.toml",
   "snek.toml",
   "snek/**",
+  # What is bundled in `snek`.
+  "flake.*",
+  "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
+  "rattle/ffi_runtime/**",
+  "rattle/history/**",
+  "rattle/interpret.sh",
+  "rattle/interpret/**",
+  "rattle/lines/**",
+  "rattle/mirtext/**",
+  "rattle/print.sh",
+  "rattle/record/**",
+  "rattle/steps.py",
+  "snek-python/**",
+  "snek-std/**",
 ]
 after = ["mir"]
 run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/plans" cargo test -p parity --lib --bins --test ledger --test plan --test recorded --test scale --test schedule'
@@ -274,6 +334,22 @@ paths = [
   "snek-ffi/*/Cargo.toml",
   "snek.toml",
   "snek/**",
+  # What is bundled in `snek`.
+  "flake.*",
+  "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
+  "rattle/ffi_runtime/**",
+  "rattle/history/**",
+  "rattle/interpret.sh",
+  "rattle/interpret/**",
+  "rattle/lines/**",
+  "rattle/mirtext/**",
+  "rattle/print.sh",
+  "rattle/record/**",
+  "rattle/steps.py",
+  "snek-python/**",
+  "snek-std/**",
 ]
 after = ["mir"]
 run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/plans-standing" cargo test -p parity --test standing'
@@ -440,9 +516,23 @@ paths = [
   "rattle/slab_c/**",
   "rust-toolchain.toml",
   "snek-ffi/**",
-  "snek-std/include/**",
+  "snek-std/**",
   "snek.toml",
   "snek/**",
+  # What is bundled in `snek`.
+  "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
+  "rattle/ffi_runtime/**",
+  "rattle/history/**",
+  "rattle/interpret.sh",
+  "rattle/interpret/**",
+  "rattle/lines/**",
+  "rattle/mirtext/**",
+  "rattle/print.sh",
+  "rattle/record/**",
+  "rattle/steps.py",
+  "snek-python/**",
 ]
 after = ["snek", "mir"]
 run = '''
@@ -479,9 +569,23 @@ paths = [
   "rattle/slab/mir/**",
   "rust-toolchain.toml",
   "snek-ffi/**",
-  "snek-std/include/**",
+  "snek-std/**",
   "snek.toml",
   "snek/**",
+  # What is bundled in `snek`.
+  "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
+  "rattle/ffi_runtime/**",
+  "rattle/history/**",
+  "rattle/interpret.sh",
+  "rattle/interpret/**",
+  "rattle/lines/**",
+  "rattle/mirtext/**",
+  "rattle/print.sh",
+  "rattle/record/**",
+  "rattle/steps.py",
+  "snek-python/**",
 ]
 after = ["snek", "mir"]
 run = '''
@@ -506,6 +610,22 @@ paths = [
   "rust-toolchain.toml",
   "snek.toml",
   "snek/**",
+  # What is bundled in `snek`.
+  "flake.*",
+  "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
+  "rattle/ffi_runtime/**",
+  "rattle/history/**",
+  "rattle/interpret.sh",
+  "rattle/interpret/**",
+  "rattle/lines/**",
+  "rattle/mirtext/**",
+  "rattle/print.sh",
+  "rattle/record/**",
+  "rattle/steps.py",
+  "snek-python/**",
+  "snek-std/**",
 ]
 after = ["snek", "mir"]
 run = '''
@@ -610,6 +730,22 @@ paths = [
   "track/**",
   "wait/**",
   "worker/**",
+  # What is bundled in `snek`.
+  "flake.*",
+  "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
+  "rattle/ffi_runtime/**",
+  "rattle/history/**",
+  "rattle/interpret.sh",
+  "rattle/interpret/**",
+  "rattle/lines/**",
+  "rattle/mirtext/**",
+  "rattle/print.sh",
+  "rattle/record/**",
+  "rattle/steps.py",
+  "snek-python/**",
+  "snek-std/**",
 ]
 after = ["snek", "mir"]
 run = 'SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh test'
@@ -644,6 +780,19 @@ paths = [
   "snek.toml",
   "snek/**",
   "stand-ins/**",
+  # What is bundled in `snek`.
+  "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
+  "rattle/ffi_runtime/**",
+  "rattle/history/**",
+  "rattle/interpret.sh",
+  "rattle/interpret/**",
+  "rattle/lines/**",
+  "rattle/mirtext/**",
+  "rattle/print.sh",
+  "rattle/record/**",
+  "rattle/steps.py",
 ]
 after = ["snek", "mir"]
 run = '''

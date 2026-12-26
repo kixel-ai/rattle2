@@ -196,7 +196,7 @@ pub fn write(folder: &Path, out: &Path, is_for_size: bool) -> Result<()> {
 }
 
 fn folder(repo: &Repo, manifest: &Manifest, program: &str) -> Result<PathBuf> {
-    Ok(repo.root.join("rattle").join(manifest.folder(program)?))
+    Ok(repo.folder(manifest.folder(program)?))
 }
 
 /// The files that `mir2rs` writes for a crate, and what they are of.

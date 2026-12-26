@@ -3,7 +3,7 @@
 # Build the pinned Rattle from source instead, and check that it is the file we download. Takes hours and 32 GiB.
 [group('spikes')]
 bootstrap:
-    quest gate --timeout 12h rattle/toolchain.sh --build
+    quest gate --timeout 12h rattle/bootstrap.sh
 
 # Prove rattle/mir2wasm with the pinned Rattle, and rewrite and test the modules that it makes of Rattle's MIR.
 [group('spikes')]

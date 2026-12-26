@@ -6,6 +6,9 @@ targets = ["host", "asan", "wasm32", "armv7"]
 # The repository whose releases have the standard library and the MIR. Getting them takes `gh auth login`.
 repository = "kixel-ai/rattle2"
 
+# The folders in rattle/ with crates that are proved another way: with programs that others wrote, or with another library.
+skipped = ["corpus", "stdlib32"]
+
 # The Rattle that proves all of them. `just bootstrap` built the compiler from that commit, and others got the same file:
 # https://github.com/anthropics/rattle/issues/13
 [rattle]

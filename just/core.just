@@ -3,7 +3,7 @@
 # Download the pinned Rattle and its proven standard library to ~/.cache/rattle2, or reuse them. Only x86-64 Linux runs them.
 [group('core')]
 toolchain:
-    rattle/toolchain.sh
+    rattle/snek.sh toolchain
 
 # Try the proofs of a crate in seconds, or with `--only NAME,NAME` those of some functions. It proves nothing.
 [group('core')]

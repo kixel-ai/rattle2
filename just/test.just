@@ -38,6 +38,12 @@ fmt-check *files:
 test-prove: toolchain
     quest gate rattle/test.sh
 
+# Test an executable of `snek` in a repository with none of our scripts, as others use it: this checkout's, or `nix build .#snek`'s.
+[group('test')]
+test-standalone snek="":
+    {{ if snek == "" { "cargo build -q -p snek" } else { "" } }}
+    quest gate snek/tests/standalone.sh {{ if snek == "" { '"${CARGO_TARGET_DIR:-target}/debug/snek"' } else { quote(snek) } }}
+
 # Test `snek` with Rattle on a crate that uses those of other repositories, which stand on this host.
 [group('test')]
 test-external: toolchain

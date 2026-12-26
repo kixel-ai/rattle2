@@ -134,6 +134,8 @@ paths = [
   # What is bundled in `snek`.
   "flake.*",
   "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
   "rattle/history/**",
   "rattle/interpret.sh",
@@ -191,6 +193,8 @@ paths = [
   # What is bundled in `snek`.
   "flake.*",
   "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
   "rattle/history/**",
   "rattle/interpret/**",
@@ -247,6 +251,8 @@ paths = [
   # What is bundled in `snek`.
   "flake.*",
   "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
   "rattle/history/**",
   "rattle/interpret.sh",
@@ -297,6 +303,8 @@ paths = [
   # What is bundled in `snek`.
   "flake.*",
   "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
   "rattle/history/**",
   "rattle/interpret.sh",
@@ -475,6 +483,8 @@ paths = [
   "snek/**",
   # What is bundled in `snek`.
   "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
   "rattle/history/**",
   "rattle/interpret.sh",
@@ -521,6 +531,8 @@ paths = [
   "snek/**",
   # What is bundled in `snek`.
   "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
   "rattle/history/**",
   "rattle/interpret.sh",
@@ -554,6 +566,8 @@ paths = [
   # What is bundled in `snek`.
   "flake.*",
   "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
   "rattle/history/**",
   "rattle/interpret.sh",
@@ -732,6 +746,8 @@ paths = [
   # What is bundled in `snek`.
   "flake.*",
   "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
   "rattle/history/**",
   "rattle/interpret.sh",
@@ -779,6 +795,8 @@ paths = [
   "stand-ins/**",
   # What is bundled in `snek`.
   "rattle/corpus/join/**",
+  "rattle/ffi_free/**",
+  "rattle/ffi_parked/**",
   "rattle/ffi_runtime/**",
   "rattle/history/**",
   "rattle/interpret.sh",

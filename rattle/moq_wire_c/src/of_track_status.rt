@@ -17,7 +17,7 @@ pub unsafe fn moq_wire_TrackStatus_free(c_self: Option<moq_wire_TrackStatus>)
 {
     let Some(c_self) = c_self else { return };
     let moq_wire_TrackStatus { handle } = c_self;
-    let _ = call::free(handle);
+    ffi_free::free(handle);
 }
 
 pub unsafe fn moq_wire_TrackStatus_from_fields(c_authorization_token: Option<&moq_wire_Token>, c_request_id: u64, c_track_namespace: Option<&moq_wire_String>, c_track_name: Option<&moq_wire_String>, c_properties_wanted: bool, c_status: Option<&mut i32>) -> Option<moq_wire_TrackStatus>

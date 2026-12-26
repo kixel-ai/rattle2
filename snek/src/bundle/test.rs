@@ -50,19 +50,25 @@ fn only_a_crate_that_uses_one_of_snek_brings_it() {
     let glue = || {
         (
             "a_c".to_owned(),
-            own("deps = [\"ffi_runtime\", \"history\"]"),
+            own("deps = [\"ffi_free\", \"ffi_runtime\", \"history\"]"),
         )
     };
     assert_eq!(
         names(vec![glue()]).unwrap(),
-        ["a_c", "ffi_runtime", "history"]
+        ["a_c", "ffi_free", "ffi_runtime", "history", "ffi_parked"]
     );
-    let runtime = || ("ffi_runtime".to_owned(), own("deps = [\"history\"]"));
     let history = || ("history".to_owned(), own(""));
     let said = names(vec![history(), glue()]).unwrap_err().to_string();
     assert!(said.contains("the `history` of snek"), "{said}");
-    let all = names(vec![history(), runtime(), glue()]).unwrap();
-    assert_eq!(all, ["history", "ffi_runtime", "a_c"]);
+    // A repository with all of them, as ours, uses its own.
+    let all = ["ffi_free", "ffi_parked", "ffi_runtime", "history"];
+    let mut whole: Vec<_> = all
+        .iter()
+        .map(|it| ((*it).to_owned(), entry(it).unwrap()))
+        .collect();
+    whole.iter_mut().for_each(|it| it.1.is_brought = false);
+    whole.push(glue());
+    assert_eq!(names(whole).unwrap(), [&all[..], &["a_c"]].concat());
     for taken in ["mirtext", "interpret/a"] {
         let said = names(vec![(taken.to_owned(), own(""))]).unwrap_err();
         assert!(said.to_string().contains(&format!("`{taken}`")), "{said}");

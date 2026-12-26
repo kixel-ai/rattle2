@@ -42,6 +42,8 @@ in
         (lib.fileset.maybeMissing ../mir2rs-rt)
         ../rattle-ir
         ../rattle/corpus/join
+        ../rattle/ffi_free
+        ../rattle/ffi_parked
         ../rattle/ffi_runtime
         ../rattle/history
         ../rattle/interpret

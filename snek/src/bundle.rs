@@ -30,7 +30,7 @@ const HOME: &str = "rattle";
 
 /// The crates that those of any repository can use, by the folders that `deps` name: `record`, with which any other can print its
 /// calls, and what the C functions of `snek ffi` need.
-pub const CRATES: [&str; 3] = ["ffi_runtime", "history", "record"];
+pub const CRATES: [&str; 5] = ["ffi_free", "ffi_parked", "ffi_runtime", "history", "record"];
 
 /// The crate whose TypeScript all other packages of `snek js` import.
 pub const JS_STD: &str = "js_std";

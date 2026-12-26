@@ -47,7 +47,10 @@ run js spike --out "$work/js"
 run fetch slab slab_c
 run ffi slab --lang c,python --out "$work/ffi"
 diff -r --exclude=mir "$work/ffi/rattle/slab_c" rattle/slab_c >"$work/log" || fail "it writes other C functions than ours"
-grep -q '  rattle/ffi_runtime/src/lib.rt$' rattle/slab_c/mir/sources.sha256 || fail "the sources lack the runtime"
+for it in ffi_free ffi_parked ffi_runtime history; do
+	[ ! -e "rattle/$it" ] || fail "it wrote $it here"
+	grep -q "  rattle/$it/src/lib.rt\$" rattle/slab_c/mir/sources.sha256 || fail "the sources lack $it"
+done
 # It builds with nothing else of ours.
 export CARGO_TARGET_DIR=$work/target
 cargo check -q --manifest-path "$work/ffi/python/Cargo.toml" >"$work/log" 2>&1 || fail "the extension doesn't compile"

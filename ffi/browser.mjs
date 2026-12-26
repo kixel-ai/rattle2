@@ -1,15 +1,33 @@
 // Runs the caller-facing differential corpus in Node, Bun and headless Chromium.
 // `test.ts` replays the generated binding on its recorded vectors.
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
-import { extname, join } from "node:path";
+import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { agree } from "./test.ts";
+
+// This path needs no rust2 installation. Use the file loaders and worker of
+// the interpreter tests so every engine runs the very same bundle.
+if (process.argv[2] === "--cores") {
+	const folder = resolve(process.argv[3]);
+	const runner = resolve("mir2wasmgc/tests/run");
+	const results = ["node", "bun", "chromium"].map((engine) => {
+		const browser = engine === "chromium";
+		const out = execFileSync(browser ? "node" : engine, [
+			join(runner, browser ? "browser.mjs" : "run.mjs"), join(folder, "compare.mjs"), folder,
+		], { encoding: "utf8" });
+		console.log(engine + " passed");
+		return JSON.parse(out);
+	});
+	if (new Set(results).size !== 1) throw new Error(results.join("\n"));
+	console.log(results[0]);
+	process.exit(0);
+}
+const { agree } = await import("./test.ts");
 
 const vectors = readFileSync(process.argv[2]);
 const MIME = { ".js": "text/javascript", ".ts": "text/javascript", ".wasm": "application/wasm" };

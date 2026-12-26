@@ -38,6 +38,13 @@ CASES = {
         f"{it}_cases"
         for it in "lite ietf message clock ledger paths times codes objects options ranges requests adverts sessions announces".split()
     ],
+    "moq_route": [f"{it}_cases" for it in "mesh hub drain tree moved".split()],
+    "moq_mux_core": [f"{it}_cases" for it in "annexb av1 fmp4 times".split()],
+    "slab": [f"{it}_cases" for it in "cache store".split()],
+    "moq_track": [f"{it}_cases" for it in "ahead asked datagram heads late moves engine quiet cache wanted".split()],
+    "qmux": [f"{it}_cases" for it in "pair wire".split()],
+    "moq_json": [f"{it}_cases" for it in "frames window".split()],
+    "moq_msf": [f"{it}_cases" for it in "inits tracks values".split()],
 }
 FEATURES = "gc reference-types simd bulk-memory multivalue nontrapping-float-to-int sign-ext mutable-globals".split()
 # Those that `mir2wasmgc` is timed as. V0 is as translated, V1 has no destructors that only free memory, and V2 went
@@ -94,9 +101,18 @@ def moq_js(name):
     return found
 
 
+def player_read():
+    """The production player entrypoint, kept separate to measure issue #173's tree-shaking question."""
+    path = OUT / "moq-wire-player-read.wasm"
+    program = REPO / os.environ.get("CARGO_TARGET_DIR", "target") / "release/examples/translate"
+    run(program, REPO / "rattle/moq_wire", path, "hybrid", "opt", "only=moq_wire::messages::read")
+    optimize(path, "-O3", path)
+    return path
+
+
 def rust(crate, profile):
     """The WebAssembly that rustc makes of `mir2rs`'s Rust, and what `wasm-opt` makes of that."""
-    folder = HERE if crate.startswith("moq_") else REPO / "rattle/mir2wasm/bench"
+    folder = HERE if crate not in ("comb", "varint") else REPO / "rattle/mir2wasm/bench"
     target = REPO / f".tmp/gc-bench-target/{crate}-{profile}"
     command = ["cargo", "build", "-q", "--manifest-path", folder / "Cargo.toml", "--target", "wasm32-wasip1", "--locked"]
     run(*command, "--profile", profile, "--features", crate, env=os.environ | {"CARGO_TARGET_DIR": str(target)})
@@ -253,7 +269,7 @@ def main():
     run("bun", "build", "--minify", "--format=esm", f"--outfile={glue}", HERE.parent / "glue.mjs")
     micro = OUT / "micro.wasm"
     run("wasm-as", *(f"--enable-{it}" for it in FEATURES), HERE / "micro.wat", "-o", micro)
-    crates = ["varint", "comb", "moq_auth", "moq_wire"]
+    crates = ["varint", "comb", "moq_auth", "moq_wire", "moq_route", "moq_mux_core", "slab", "moq_track", "qmux", "moq_json", "moq_msf"]
     with ThreadPoolExecutor(8) as pool:
         ours = {(crate, kind): pool.submit(translate, crate, kind) for crate in crates for kind in KINDS}
         ours |= {("collections", kind): pool.submit(translate, "collections", kind) for kind in TIMED}
@@ -262,6 +278,8 @@ def main():
         natives = {(crate, it): pool.submit(rust, crate, it) for crate in crates for it in ("release", "small")}
         ours, whole, natives = ({key: it.result() for key, it in all.items()} for all in (ours, whole, natives))
         moq = moq.result()
+
+    player = player_read()
 
     # With what puts bytes into a module. That of Rust needs the same, and JavaScript nothing.
     sizes = {}
@@ -279,6 +297,8 @@ def main():
     for crate, own in sizes.items():
         for kind, it in own.items():
             print(f"  {crate:9} {kind:12} {it['same exports']:8} {it.get('all', ''):8}")
+    sizes["moq_wire player read"] = {"gc V1 -O3": {"same exports": gzipped(player, glue)}}
+    print(f"  moq_wire player read {sizes['moq_wire player read']['gc V1 -O3']['same exports']:8} (issue #173 remains open until this subset is reviewed)")
 
     work = {}
     for crate in [*crates, "collections"]:
@@ -300,7 +320,7 @@ def main():
         print(f"{engine}: nanoseconds, and for moq the geometric mean of each function's time beside mir2rs's")
         micro_ = found.pop("micro")
         for crate, functions in found.items():
-            if crate.startswith("moq_"):
+            if crate not in ("comb", "varint", "collections"):
                 kinds = next(iter(functions.values()))["given"]
                 for kind in kinds:
                     total = sum(it["given"][kind] for it in functions.values()) / 1e6

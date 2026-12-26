@@ -5102,6 +5102,8 @@ What is left are the sources that a run reads, and its notes for `just status`. 
 
 **`snek prove --check` of everything takes the last pass of the same files.** It keeps what a run said that passed in `~/.cache/snek/checked`, for a day, by the hash of all that decides it: the running `snek`, the toolchain and the sandbox, each file in `rattle/`, and what foreign code is built from. It reads all of those again each time, and never takes another host's pass. `--recheck` or `RATTLE2_NO_CACHE=1` checks each file in the cache again, as any edit does. A pass that is taken leaves `.tmp/proofs` as it was. Wall time, as the median of three runs in turn on a busy host with 32 threads, before and after:
 
+When `SNEK_RUNNER` is set, `--check` runs the native decider every time instead of taking this Rust-only pass.
+
 | | Before | After |
 |---|---|---|
 | `snek prove --check`, nothing changed | 6.5 s | 0.31 s |
@@ -5245,7 +5247,7 @@ The Rust `snek` still reads each `snek.toml`, plans the steps, keeps the files o
 | The host | `bwrap`, `git`, what is in `/nix/store`, and the unpacked standard library, whose folder has its hash as its name. It does hash the compiler |
 | The cache | That a receipt there is of a step that ran. A hash finds damage, not a lie |
 
-**It is off by default because small runs are slower,** all with nothing to prove again:
+**It is off by default because small runs are slower,** all with nothing to prove again. The native runner also reruns unchanged `--check` commands so it can verify the compiler and settle the plan:
 
 | | Rust | `snek_runner` |
 |---|---|---|

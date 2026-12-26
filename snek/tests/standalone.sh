@@ -24,7 +24,7 @@ run() { "$snek" "$@" >"$work/log" 2>&1 || fail "snek $*"; }
 # `cargo` sets it, and `snek` would take our repository for the one that it is in.
 unset CARGO_MANIFEST_DIR
 mkdir -p "$work/other/rattle"
-cp -r rattle/{slab,slab_c,spike} "$work/other/rattle"
+cp -r rattle/{slab,slab_store,slab_c,spike} "$work/other/rattle"
 cd "$work/other"
 # This repository pins no original, and what a crate ports isn't in its MIR.
 sed -i.old '/^# What it is a port of/,$d' rattle/slab/snek.toml && rm rattle/slab/snek.toml.old

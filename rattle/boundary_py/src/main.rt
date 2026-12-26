@@ -1,0 +1,47 @@
+// Written by `snek ffi`. Do not edit.
+
+//! The CPython extension of boundary, which Rattle proves with them. `snek c boundary_py --python abi3` makes the library.
+
+#![targets("x86_64-linux")]
+
+pub mod classes;
+pub mod functions;
+mod models;
+pub mod module;
+pub mod of_acked;
+pub mod of_address;
+pub mod of_bag;
+pub mod of_bytes;
+pub mod of_code;
+pub mod of_column;
+pub mod of_counter;
+pub mod of_event;
+pub mod of_journal;
+pub mod of_kind;
+pub mod of_message;
+pub mod of_no_code;
+pub mod of_noisy;
+pub mod of_only;
+pub mod of_reader;
+pub mod of_route;
+pub mod of_sample;
+pub mod of_scale;
+pub mod of_shelf;
+pub mod of_signal;
+pub mod of_slip;
+pub mod of_stamp;
+pub mod of_string;
+pub mod of_vault;
+pub mod of_vec_acked;
+pub mod of_vec_sample;
+pub mod of_vec_shelf;
+pub mod of_vec_stamp;
+pub mod of_vec_string;
+pub mod of_vec_tuple_u16_bool;
+pub mod of_vec_u32;
+pub mod of_vec_wide;
+pub mod of_weight;
+pub mod of_wide;
+pub mod types;
+
+fn main() {}

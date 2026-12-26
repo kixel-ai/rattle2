@@ -120,14 +120,15 @@ impl Api {
         true
     }
 
-    /// What differs for a library whose code is Rattle's and not its Rust: nothing writes the text of a float, and each process has the
-    /// same hashes.
-    pub fn of_rattle(&mut self) {
-        let types = (self.records.iter_mut().map(|it| &mut it.methods))
-            .chain(self.enums.iter_mut().map(|it| &mut it.methods))
-            .chain(self.objects.iter_mut().map(|it| &mut it.methods));
-        for it in types.flatten().filter(|it| it.access == Access::Hash) {
-            it.docs = "A hash, the same for any two that are equal. It has no secret, so whoever picks the values can have them collide.".into();
+    /// Rattle has no float debug formatting. Only C-family callers use fixed hash keys.
+    pub fn of_rattle(&mut self, fixed_hash: bool) {
+        if fixed_hash {
+            let types = (self.records.iter_mut().map(|it| &mut it.methods))
+                .chain(self.enums.iter_mut().map(|it| &mut it.methods))
+                .chain(self.objects.iter_mut().map(|it| &mut it.methods));
+            for it in types.flatten().filter(|it| it.access == Access::Hash) {
+                it.docs = "A hash, the same for any two that are equal. It has no secret, so whoever picks the values can have them collide.".into();
+            }
         }
 
         let types = (0..self.records.len()).map(Type::Record);

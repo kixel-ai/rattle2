@@ -1,0 +1,356 @@
+the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C
+
+axiom cpython_raw::PyBuffer_FillInfo, of the symbol `PyBuffer_FillInfo`
+    // Why: it fills in the buffer with a reference to the object, and gives 0. For a consumer that wants to write to what is read only it gives -1 with a `BufferError`.
+    #[never_panics]
+    pub safe fn PyBuffer_FillInfo(
+        python: Python<'_>,
+        buffer: &mut Buffer,
+        object: &Object,
+        at: *const u8,
+        bytes: isize,
+        is_readonly: i32,
+        flags: i32,
+    ) -> Done;
+
+axiom cpython_raw::PyBuffer_IsContiguous, of the symbol `PyBuffer_IsContiguous`
+    // Why: it only reads the buffer, which `PyObject_GetBuffer` filled in, and gives 0 or 1.
+    #[never_panics]
+    pub safe fn PyBuffer_IsContiguous(buffer: &Buffer, order: i8) -> i32;
+
+axiom cpython_raw::PyBuffer_Release, of the symbol `PyBuffer_Release`
+    // Why: it gives back what the buffer has of its exporter, once, and does nothing for one that has nothing.
+    #[never_panics]
+    pub safe fn PyBuffer_Release(python: Python<'_>, buffer: &mut Buffer);
+
+axiom cpython_raw::PyBytes_FromStringAndSize, of the symbol `PyBytes_FromStringAndSize`
+    // Why: its documentation says that it gives a new reference to an object with a copy, which nobody changes later, or null with an exception that is set. It only reads the bytes.
+    #[never_panics]
+    pub safe fn PyBytes_FromStringAndSize(python: Python<'_>, bytes: &[u8]) -> Result<Owned, Raised>
+        ensures { elim result [ Ok object ↦ object ≡ Some bytes.now | Err _ ↦ ⊤ ] };
+
+axiom cpython_raw::PyDict_New, of the symbol `PyDict_New`
+    // Why: it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyDict_New(python: Python<'_>) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyErr_Clear, of the symbol `PyErr_Clear`
+    // Why: it drops the exception. That may run code of Python's, so nothing says that it ends.
+    #[never_panics]
+    pub safe fn PyErr_Clear(python: Python<'_>, raised: Raised);
+
+axiom cpython_raw::PyErr_Occurred, of the symbol `PyErr_Occurred`
+    // Why: it gives the class of the exception that is set, a borrowed reference that this thread keeps for as long as that is, or null.
+    #[never_panics]
+    pub safe fn PyErr_Occurred(python: Python<'_>) -> Option<&Object>;
+
+axiom cpython_raw::PyErr_SetObject, of the symbol `PyErr_SetObject`
+    // Why: an exception is set after it, whatever became of its arguments, to which it takes references of its own. The `Raised` that it gives has no bytes, and C's function gives nothing.
+    #[never_panics]
+    pub safe fn PyErr_SetObject(python: Python<'_>, class: &Object, value: &Object) -> Raised;
+
+axiom cpython_raw::PyEval_RestoreThread, of the symbol `PyEval_RestoreThread`
+    // Why: the detached thread passes back its saved state and returns attached, with the GIL where there is one.
+    #[never_panics]
+    pub safe fn PyEval_RestoreThread(state: Box<ThreadState>);
+
+axiom cpython_raw::PyEval_SaveThread, of the symbol `PyEval_SaveThread`
+    // Why: an attached thread detaches, releasing the GIL where there is one. The result is its non-null thread state.
+    #[never_panics]
+    pub fn PyEval_SaveThread(python: Python<'_>) -> Box<ThreadState>
+        requires { ⊤ };
+
+axiom cpython_raw::PyFloat_AsDouble, of the symbol `PyFloat_AsDouble`
+    // Why: it reads the number of a `float`. It could raise for another object, which `cpython_values` never passes.
+    #[never_panics]
+    pub safe fn PyFloat_AsDouble(python: Python<'_>, object: &Object) -> MaybeNan<f64>;
+
+axiom cpython_raw::PyFloat_FromDouble, of the symbol `PyFloat_FromDouble`
+    // Why: it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyFloat_FromDouble(python: Python<'_>, number: MaybeNan<f64>) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyImport_Import, of the symbol `PyImport_Import`
+    // Why: it may run code of Python's. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyImport_Import(python: Python<'_>, name: &Object) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyIndex_Check, of the symbol `PyIndex_Check`
+    // Why: it only reads the class of an object, and gives 0 or 1.
+    #[never_panics]
+    pub safe fn PyIndex_Check(object: &Object) -> i32;
+
+axiom cpython_raw::PyLong_AsLongLongAndOverflow, of the symbol `PyLong_AsLongLongAndOverflow`
+    // Why: it writes 0, 1 or -1 to its last argument and gives a number. It gives -1 with an exception only for an object that is no `int` and has no `__index__`, which `cpython_values` never passes.
+    #[never_panics]
+    pub safe fn PyLong_AsLongLongAndOverflow(python: Python<'_>, object: &Object, overflow: &mut i32) -> i64;
+
+axiom cpython_raw::PyLong_AsUnsignedLongLong, of the symbol `PyLong_AsUnsignedLongLong`
+    // Why: it gives a number, or the largest with an exception that is set, for which `unsigned` looks.
+    #[never_panics]
+    pub safe fn PyLong_AsUnsignedLongLong(python: Python<'_>, object: &Object) -> u64;
+
+axiom cpython_raw::PyLong_FromLongLong, of the symbol `PyLong_FromLongLong`
+    // Why: it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyLong_FromLongLong(python: Python<'_>, number: i64) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyLong_FromUnsignedLongLong, of the symbol `PyLong_FromUnsignedLongLong`
+    // Why: it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyLong_FromUnsignedLongLong(python: Python<'_>, number: u64) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyMemoryView_FromObject, of the symbol `PyMemoryView_FromObject`
+    // Why: it may run code of Python's. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyMemoryView_FromObject(python: Python<'_>, object: &Object) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyModuleDef_Init, of the symbol `PyModuleDef_Init`
+    // Why: CPython initializes a static module definition and returns that object or null. The definition lives for the process.
+    #[never_panics]
+    pub safe fn PyModuleDef_Init(python: Python<'_>, definition: &'static ModuleDef) -> Option<&'static Object>;
+
+axiom cpython_raw::PyNumber_And, of the symbol `PyNumber_And`
+    // Why: it may run code of Python's. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyNumber_And(python: Python<'_>, left: &Object, right: &Object) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyNumber_Index, of the symbol `PyNumber_Index`
+    // Why: it may run code of Python's. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyNumber_Index(python: Python<'_>, object: &Object) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyNumber_Lshift, of the symbol `PyNumber_Lshift`
+    // Why: it may run code of Python's. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyNumber_Lshift(python: Python<'_>, left: &Object, right: &Object) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyNumber_Or, of the symbol `PyNumber_Or`
+    // Why: it may run code of Python's. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyNumber_Or(python: Python<'_>, left: &Object, right: &Object) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyNumber_Rshift, of the symbol `PyNumber_Rshift`
+    // Why: it may run code of Python's. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyNumber_Rshift(python: Python<'_>, left: &Object, right: &Object) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyObject_Call, of the symbol `PyObject_Call`
+    // Why: it may run code of Python's. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyObject_Call(python: Python<'_>, callable: &Object, arguments: &Object, named: &Object) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyObject_CallObject, of the symbol `PyObject_CallObject`
+    // Why: it may run code of Python's. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyObject_CallObject(python: Python<'_>, callable: &Object, arguments: Option<&Object>) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyObject_GetAttr, of the symbol `PyObject_GetAttr`
+    // Why: it may run code of Python's. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyObject_GetAttr(python: Python<'_>, object: &Object, name: &Object) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyObject_GetBuffer, of the symbol `PyObject_GetBuffer`
+    // Why: it fills in the buffer and gives 0, or gives -1 with an exception that is set and leaves nothing to release.
+    #[never_panics]
+    pub safe fn PyObject_GetBuffer(python: Python<'_>, object: &Object, buffer: &mut Buffer, flags: i32) -> Done;
+
+axiom cpython_raw::PyObject_SetAttr, of the symbol `PyObject_SetAttr`
+    // Why: it gives 0, or -1 with an exception that is set. It keeps no borrowed argument but as a reference of its own.
+    #[never_panics]
+    pub safe fn PyObject_SetAttr(python: Python<'_>, object: &Object, name: &Object, value: &Object) -> Done;
+
+axiom cpython_raw::PyObject_SetItem, of the symbol `PyObject_SetItem`
+    // Why: it gives 0, or -1 with an exception that is set. It keeps no borrowed argument but as a reference of its own.
+    #[never_panics]
+    pub safe fn PyObject_SetItem(python: Python<'_>, object: &Object, key: &Object, value: &Object) -> Done;
+
+axiom cpython_raw::PyTuple_GetItem, of the symbol `PyTuple_GetItem`
+    // Why: it gives a borrowed reference, which the tuple keeps for as long as it lives, as no item of one that others have ever changes. Otherwise it gives null with an exception that is set.
+    #[never_panics]
+    pub fn PyTuple_GetItem(tuple: &Object, at: isize) -> Option<&Object>
+        requires { ⊤ };
+
+axiom cpython_raw::PyTuple_New, of the symbol `PyTuple_New`
+    // Why: it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes. Nobody else has the tuple until each of its items is set.
+    #[never_panics]
+    pub safe fn PyTuple_New(python: Python<'_>, len: isize) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyTuple_SetItem, of the symbol `PyTuple_SetItem`
+    // Why: it takes the reference to the item, also if it fails, and then gives -1 with an exception that is set.
+    #[never_panics]
+    pub safe fn PyTuple_SetItem(python: Python<'_>, tuple: &Object, at: isize, item: Owned) -> Done;
+
+axiom cpython_raw::PyTuple_Size, of the symbol `PyTuple_Size`
+    // Why: it gives the length of a tuple. It could raise for another object, for which it gives -1.
+    #[never_panics]
+    pub safe fn PyTuple_Size(python: Python<'_>, tuple: &Object) -> Length;
+
+axiom cpython_raw::PyType_GetFlags, of the symbol `PyType_GetFlags`
+    // Why: it reads a number of a class, which is alive.
+    #[never_panics]
+    pub safe fn PyType_GetFlags(class: &Object) -> u64;
+
+axiom cpython_raw::PyType_GetName, of the symbol `PyType_GetName`
+    // Why: it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyType_GetName(python: Python<'_>, class: &Object) -> Result<Owned, Raised>;
+
+axiom cpython_raw::PyUnicode_FromStringAndSize, of the symbol `PyUnicode_FromStringAndSize`
+    // Why: it copies the bytes, which have to be UTF-8, and otherwise raises. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn PyUnicode_FromStringAndSize(python: Python<'_>, utf8: &[u8]) -> Result<Owned, Raised>;
+
+axiom cpython_raw::Py_DecRef, of the symbol `Py_DecRef`
+    // Why: it takes one reference, and frees the object with the last. That may run code of Python's, so nothing says that it ends.
+    #[never_panics]
+    pub safe fn Py_DecRef(python: Python<'_>, object: Owned);
+
+axiom cpython_raw::Py_NewRef, of the symbol `Py_NewRef`
+    // Why: it adds a reference to an object that is alive and gives that object, which the caller has to give back.
+    #[never_panics]
+    pub safe fn Py_NewRef(python: Python<'_>, object: &Object) -> Owned;
+
+axiom cpython_raw::mir2llvm_py_class, of the symbol `mir2llvm_py_class`
+    // Why: `PyType_FromSpecWithBases` copies what the static tables say of a class. The caller asks only for a place in the table, and for the size of what `store` puts there. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn mir2llvm_py_class(python: Python<'_>, at: usize, base: Option<&Object>, size: usize) -> Result<Owned, Raised>;
+
+axiom cpython_raw::mir2llvm_py_exception, of the symbol `mir2llvm_py_exception`
+    // Why: `PyErr_NewExceptionWithDoc` reads static text. The caller asks only for a place in the table. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn mir2llvm_py_exception(python: Python<'_>, at: usize, base: &Object) -> Result<Owned, Raised>;
+
+axiom cpython_raw::mir2llvm_py_format, of the symbol `mir2llvm_py_format`
+    // Why: it only reads the format of a buffer that is filled in, which ends with a zero, or is null for bytes.
+    #[never_panics]
+    pub safe fn mir2llvm_py_format(buffer: &Buffer) -> i32;
+
+axiom cpython_raw::mir2llvm_py_is, of the symbol `mir2llvm_py_is`
+    // Why: it compares two addresses.
+    #[never_panics]
+    pub safe fn mir2llvm_py_is(left: &Object, right: &Object) -> bool;
+
+axiom cpython_raw::mir2llvm_py_is_bytes, of the symbol `mir2llvm_py_is_bytes`
+    // Why: it compares the address of a class.
+    #[never_panics]
+    pub safe fn mir2llvm_py_is_bytes(object: &Object) -> bool;
+
+axiom cpython_raw::mir2llvm_py_is_float, of the symbol `mir2llvm_py_is_float`
+    // Why: it compares the address of a class, and otherwise asks `PyType_IsSubtype`.
+    #[never_panics]
+    pub safe fn mir2llvm_py_is_float(object: &Object) -> bool;
+
+axiom cpython_raw::mir2llvm_py_is_main, of the symbol `mir2llvm_py_is_main`
+    // Why: it only asks for the interpreter of this thread, which has one while it is attached, and its number.
+    #[never_panics]
+    pub safe fn mir2llvm_py_is_main(python: Python<'_>) -> bool;
+
+axiom cpython_raw::mir2llvm_py_is_view, of the symbol `mir2llvm_py_is_view`
+    // Why: it compares the address of a class.
+    #[never_panics]
+    pub safe fn mir2llvm_py_is_view(object: &Object) -> bool;
+
+axiom cpython_raw::mir2llvm_py_items_f32, of the symbol `mir2llvm_py_items_f32`
+    // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
+    #[never_panics]
+    pub fn mir2llvm_py_items_f32(buffer: &Buffer) -> Option<&'static [MaybeNan<f32>]>
+        requires { ⊤ };
+
+axiom cpython_raw::mir2llvm_py_items_f64, of the symbol `mir2llvm_py_items_f64`
+    // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
+    #[never_panics]
+    pub fn mir2llvm_py_items_f64(buffer: &Buffer) -> Option<&'static [MaybeNan<f64>]>
+        requires { ⊤ };
+
+axiom cpython_raw::mir2llvm_py_items_i16, of the symbol `mir2llvm_py_items_i16`
+    // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
+    #[never_panics]
+    pub fn mir2llvm_py_items_i16(buffer: &Buffer) -> Option<&'static [i16]>
+        requires { ⊤ };
+
+axiom cpython_raw::mir2llvm_py_items_i32, of the symbol `mir2llvm_py_items_i32`
+    // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
+    #[never_panics]
+    pub fn mir2llvm_py_items_i32(buffer: &Buffer) -> Option<&'static [i32]>
+        requires { ⊤ };
+
+axiom cpython_raw::mir2llvm_py_items_i64, of the symbol `mir2llvm_py_items_i64`
+    // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
+    #[never_panics]
+    pub fn mir2llvm_py_items_i64(buffer: &Buffer) -> Option<&'static [i64]>
+        requires { ⊤ };
+
+axiom cpython_raw::mir2llvm_py_items_i8, of the symbol `mir2llvm_py_items_i8`
+    // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
+    #[never_panics]
+    pub fn mir2llvm_py_items_i8(buffer: &Buffer) -> Option<&'static [i8]>
+        requires { ⊤ };
+
+axiom cpython_raw::mir2llvm_py_items_isize, of the symbol `mir2llvm_py_items_isize`
+    // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
+    #[never_panics]
+    pub fn mir2llvm_py_items_isize(buffer: &Buffer) -> Option<&'static [isize]>
+        requires { ⊤ };
+
+axiom cpython_raw::mir2llvm_py_items_u16, of the symbol `mir2llvm_py_items_u16`
+    // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
+    #[never_panics]
+    pub fn mir2llvm_py_items_u16(buffer: &Buffer) -> Option<&'static [u16]>
+        requires { ⊤ };
+
+axiom cpython_raw::mir2llvm_py_items_u32, of the symbol `mir2llvm_py_items_u32`
+    // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
+    #[never_panics]
+    pub fn mir2llvm_py_items_u32(buffer: &Buffer) -> Option<&'static [u32]>
+        requires { ⊤ };
+
+axiom cpython_raw::mir2llvm_py_items_u64, of the symbol `mir2llvm_py_items_u64`
+    // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
+    #[never_panics]
+    pub fn mir2llvm_py_items_u64(buffer: &Buffer) -> Option<&'static [u64]>
+        requires { ⊤ };
+
+axiom cpython_raw::mir2llvm_py_items_u8, of the symbol `mir2llvm_py_items_u8`
+    // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
+    #[never_panics]
+    pub fn mir2llvm_py_items_u8(buffer: &Buffer) -> Option<&'static [u8]>
+        requires { ⊤ };
+
+axiom cpython_raw::mir2llvm_py_items_usize, of the symbol `mir2llvm_py_items_usize`
+    // Why: it only reads a buffer that is filled in, whose memory the caller keeps, and gives none if its address isn't aligned for these numbers.
+    #[never_panics]
+    pub fn mir2llvm_py_items_usize(buffer: &Buffer) -> Option<&'static [usize]>
+        requires { ⊤ };
+
+axiom cpython_raw::mir2llvm_py_known, of the symbol `mir2llvm_py_known`
+    // Why: it only reads CPython's own data for one of the numbers of the enum. CPython never frees those objects.
+    #[never_panics]
+    pub safe fn mir2llvm_py_known(which: Known) -> &'static Object;
+
+axiom cpython_raw::mir2llvm_py_method, of the symbol `mir2llvm_py_method`
+    // Why: `PyDescr_NewMethod` and `PyCFunction_NewEx` keep the address of an entry in a static table. The caller asks only for a place in that. it gives a new reference, which the caller owns, or null with an exception that is set. It keeps no reference to its arguments but in what it makes.
+    #[never_panics]
+    pub safe fn mir2llvm_py_method(python: Python<'_>, class: &Object, at: usize) -> Result<Owned, Raised>;
+
+axiom cpython_raw::mir2llvm_py_text, of the symbol `mir2llvm_py_text`
+    // Why: `PyUnicode_AsUTF8AndSize` gives the address of the UTF-8 that a `str` keeps, and its length, or null with an exception that is set.
+    #[never_panics]
+    pub fn mir2llvm_py_text(object: &Object) -> Option<&'static [u8]>
+        requires { ⊤ };
+
+axiom cpython_raw::mir2llvm_py_type, of the symbol `mir2llvm_py_type`
+    // Why: each object has a reference to its class, which nobody changes for one that `cpython_values` asks about.
+    #[never_panics]
+    pub safe fn mir2llvm_py_type(object: &Object) -> &Object;
+
+axiom waits_pyraw::store, of the symbol `mir2llvm_py_store`
+    // Why: CPython makes an instance with room for so many bytes, as `mir2llvm_py_class` asked for, and the value moves there before anyone else has the instance. Without memory for one an exception is set, and the value stays.
+    #[never_panics]
+    pub safe fn store(python: Python<'_>, class: &Object, value: &mut Slot<Value>, size: usize) -> Result<Owned, Raised>
+        ensures { elim result [ Ok _ ↦ value.new ≡ None | Err _ ↦ value.new ≡ value.old ] };
+
+axiom waits_pyraw::value, of the symbol `mir2llvm_py_value`
+    // Why: the class of each instance that `store` made, and of no other object, has the `dealloc` of this extension, by which `mir2llvm` tells it. The value is there from then until that runs, and nobody else writes to it.
+    #[never_panics]
+    pub safe fn value(object: &Object) -> Option<&Value>;

@@ -1,0 +1,21 @@
+// Written by `snek ffi`. Do not edit.
+
+//! The CPython extension of waits, which Rattle proves with them. `snek c waits_py --python abi3` makes the library.
+
+#![targets("x86_64-linux")]
+
+pub mod classes;
+pub mod functions;
+mod models;
+pub mod module;
+pub mod of_count;
+pub mod of_exporter;
+pub mod of_gate;
+pub mod of_guest;
+pub mod of_phase;
+pub mod of_ticket;
+pub mod of_vec_isize;
+pub mod of_vec_usize;
+pub mod types;
+
+fn main() {}

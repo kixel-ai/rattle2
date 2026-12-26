@@ -1,0 +1,1479 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f302_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.__repr__", "Message.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f303_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.which", "Message.which() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Message::Group { .. } => 0, moq_wire::messages::Message::Probe { .. } => 1, moq_wire::messages::Message::Datagram { .. } => 2, moq_wire::messages::Message::AuthError { .. } => 3, moq_wire::messages::Message::Control { .. } => 4, moq_wire::messages::Message::Data { .. } => 5, moq_wire::messages::Message::Client { .. } => 6, moq_wire::messages::Message::Server { .. } => 7, moq_wire::messages::Message::Setup { .. } => 8, moq_wire::messages::Message::SessionInfo { .. } => 9, moq_wire::messages::Message::AnnounceRequest { .. } => 10, moq_wire::messages::Message::AnnounceInit { .. } => 11, moq_wire::messages::Message::AnnounceOk { .. } => 12, moq_wire::messages::Message::Announce { .. } => 13, moq_wire::messages::Message::Subscribe { .. } => 14, moq_wire::messages::Message::SubscribeUpdate { .. } => 15, moq_wire::messages::Message::SubscribeResponse { .. } => 16, moq_wire::messages::Message::Fetch { .. } => 17, moq_wire::messages::Message::Track { .. } => 18, moq_wire::messages::Message::TrackInfo { .. } => 19, moq_wire::messages::Message::TrackProperties { .. } => 20, moq_wire::messages::Message::Tracks { .. } => 21, moq_wire::messages::Message::TracksEvent { .. } => 22, moq_wire::messages::Message::Datagrams { .. } => 23, moq_wire::messages::Message::DatagramsUpdate { .. } => 24, moq_wire::messages::Message::DatagramsInfo { .. } => 25, moq_wire::messages::Message::Goaway { .. } => 26, moq_wire::messages::Message::Auth { .. } => 27, moq_wire::messages::Message::AuthReply { .. } => 28, moq_wire::messages::Message::DatagramsResponse { .. } => 29, };
+        own.end();
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::Message_Kind_members, given)
+}
+
+pub fn f304_new_group(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_group", &["value"], given, names)?;
+    let a0 = take_Group(python, o0, "Message.new_group() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::Message::Group { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f305_get_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_group", "Message.get_group() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Message::Group { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Group(python, it) }
+}
+
+pub fn f306_into_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_group", "Message.into_group() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Group { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Group { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Group(python, it) }
+}
+
+pub fn f307_new_probe(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_probe", &["value"], given, names)?;
+    let a0 = take_Probe(python, o0, "Message.new_probe() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::Message::Probe { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f308_get_probe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_probe", "Message.get_probe() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Message::Probe { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Probe(python, it) }
+}
+
+pub fn f309_into_probe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_probe", "Message.into_probe() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Probe { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Probe { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Probe(python, it) }
+}
+
+pub fn f310_new_datagram(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_datagram", &["value"], given, names)?;
+    let a0 = taken_Datagram(python, o0, "Message.new_datagram", "Message.new_datagram() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::Datagram { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f311_get_datagram(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_datagram", "Message.get_datagram() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::Datagram { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_datagram", Status::Outlived));
+    };
+    give_DatagramRef(python, given, keeper(python, this))
+}
+
+pub fn f312_into_datagram(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_datagram", "Message.into_datagram() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Datagram { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Datagram { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Datagram(python, it) }
+}
+
+pub fn f313_new_auth_error(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_auth_error", &["value"], given, names)?;
+    let a0 = taken_AuthError(python, o0, "Message.new_auth_error", "Message.new_auth_error() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::AuthError { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f314_get_auth_error(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_auth_error", "Message.get_auth_error() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::AuthError { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_auth_error", Status::Outlived));
+    };
+    give_AuthErrorRef(python, given, keeper(python, this))
+}
+
+pub fn f315_into_auth_error(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_auth_error", "Message.into_auth_error() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::AuthError { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::AuthError { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_AuthError(python, it) }
+}
+
+pub fn f316_new_control(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_control", &["value"], given, names)?;
+    let a0 = take_ControlType(python, o0, "Message.new_control() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::Message::Control { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f317_get_control(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_control", "Message.get_control() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Message::Control { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_ControlType(python, it) }
+}
+
+pub fn f318_into_control(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_control", "Message.into_control() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Control { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Control { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_ControlType(python, it) }
+}
+
+pub fn f319_new_data(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_data", &["value"], given, names)?;
+    let a0 = take_DataType(python, o0, "Message.new_data() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::Message::Data { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f320_get_data(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_data", "Message.get_data() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Message::Data { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_DataType(python, it) }
+}
+
+pub fn f321_into_data(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_data", "Message.into_data() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Data { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Data { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_DataType(python, it) }
+}
+
+pub fn f322_new_client(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_client", &["value"], given, names)?;
+    let a0 = taken_Client(python, o0, "Message.new_client", "Message.new_client() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::Client { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f323_get_client(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_client", "Message.get_client() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::Client { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_client", Status::Outlived));
+    };
+    give_ClientRef(python, given, keeper(python, this))
+}
+
+pub fn f324_into_client(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_client", "Message.into_client() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Client { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Client { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Client(python, it) }
+}
+
+pub fn f325_new_server(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_server", &["value"], given, names)?;
+    let a0 = taken_Server(python, o0, "Message.new_server", "Message.new_server() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::Server { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f326_get_server(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_server", "Message.get_server() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::Server { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_server", Status::Outlived));
+    };
+    give_ServerRef(python, given, keeper(python, this))
+}
+
+pub fn f327_into_server(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_server", "Message.into_server() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Server { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Server { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Server(python, it) }
+}
+
+pub fn f328_new_setup(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_setup", &["value"], given, names)?;
+    let a0 = taken_Setup(python, o0, "Message.new_setup", "Message.new_setup() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::Setup { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f329_get_setup(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_setup", "Message.get_setup() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::Setup { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_setup", Status::Outlived));
+    };
+    give_SetupRef(python, given, keeper(python, this))
+}
+
+pub fn f330_into_setup(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_setup", "Message.into_setup() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Setup { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Setup { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Setup(python, it) }
+}
+
+pub fn f331_new_session_info(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_session_info", &["value"], given, names)?;
+    let a0 = take_SessionInfo(python, o0, "Message.new_session_info() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::Message::SessionInfo { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f332_get_session_info(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_session_info", "Message.get_session_info() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Message::SessionInfo { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_SessionInfo(python, it) }
+}
+
+pub fn f333_into_session_info(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_session_info", "Message.into_session_info() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::SessionInfo { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::SessionInfo { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_SessionInfo(python, it) }
+}
+
+pub fn f334_new_announce_request(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_announce_request", &["value"], given, names)?;
+    let a0 = taken_AnnounceRequest(python, o0, "Message.new_announce_request", "Message.new_announce_request() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::AnnounceRequest { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f335_get_announce_request(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_announce_request", "Message.get_announce_request() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::AnnounceRequest { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_announce_request", Status::Outlived));
+    };
+    give_AnnounceRequestRef(python, given, keeper(python, this))
+}
+
+pub fn f336_into_announce_request(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_announce_request", "Message.into_announce_request() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::AnnounceRequest { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::AnnounceRequest { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_AnnounceRequest(python, it) }
+}
+
+pub fn f337_new_announce_init(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_announce_init", &["value"], given, names)?;
+    let a0 = taken_Vec_String(python, o0, "Message.new_announce_init", "Message.new_announce_init() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::AnnounceInit { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f338_get_announce_init(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_announce_init", "Message.get_announce_init() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::AnnounceInit { 0: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_Vec_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f339_into_announce_init(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_announce_init", "Message.into_announce_init() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::AnnounceInit { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::AnnounceInit { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Vec_String(python, it) }
+}
+
+pub fn f340_new_announce_ok(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_announce_ok", &["value"], given, names)?;
+    let a0 = take_AnnounceOk(python, o0, "Message.new_announce_ok() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::Message::AnnounceOk { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f341_get_announce_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_announce_ok", "Message.get_announce_ok() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Message::AnnounceOk { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_AnnounceOk(python, it) }
+}
+
+pub fn f342_into_announce_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_announce_ok", "Message.into_announce_ok() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::AnnounceOk { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::AnnounceOk { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_AnnounceOk(python, it) }
+}
+
+pub fn f343_new_announce(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_announce", &["value"], given, names)?;
+    let a0 = taken_Announce(python, o0, "Message.new_announce", "Message.new_announce() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::Announce { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f344_get_announce(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_announce", "Message.get_announce() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::Announce { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_announce", Status::Outlived));
+    };
+    give_AnnounceRef(python, given, keeper(python, this))
+}
+
+pub fn f345_into_announce(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_announce", "Message.into_announce() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Announce { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Announce { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Announce(python, it) }
+}
+
+pub fn f346_new_subscribe(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_subscribe", &["value"], given, names)?;
+    let a0 = taken_Subscribe(python, o0, "Message.new_subscribe", "Message.new_subscribe() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::Subscribe { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f347_get_subscribe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_subscribe", "Message.get_subscribe() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::Subscribe { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_subscribe", Status::Outlived));
+    };
+    give_SubscribeRef(python, given, keeper(python, this))
+}
+
+pub fn f348_into_subscribe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_subscribe", "Message.into_subscribe() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Subscribe { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Subscribe { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Subscribe(python, it) }
+}
+
+pub fn f349_new_subscribe_update(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_subscribe_update", &["value"], given, names)?;
+    let a0 = taken_SubscribeUpdate(python, o0, "Message.new_subscribe_update", "Message.new_subscribe_update() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::SubscribeUpdate { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f350_get_subscribe_update(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_subscribe_update", "Message.get_subscribe_update() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::SubscribeUpdate { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_subscribe_update", Status::Outlived));
+    };
+    give_SubscribeUpdateRef(python, given, keeper(python, this))
+}
+
+pub fn f351_into_subscribe_update(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_subscribe_update", "Message.into_subscribe_update() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::SubscribeUpdate { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::SubscribeUpdate { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_SubscribeUpdate(python, it) }
+}
+
+pub fn f352_new_subscribe_response(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_subscribe_response", &["value"], given, names)?;
+    let a0 = taken_SubscribeResponse(python, o0, "Message.new_subscribe_response", "Message.new_subscribe_response() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::SubscribeResponse { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f353_get_subscribe_response(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_subscribe_response", "Message.get_subscribe_response() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::SubscribeResponse { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_subscribe_response", Status::Outlived));
+    };
+    give_SubscribeResponseRef(python, given, keeper(python, this))
+}
+
+pub fn f354_into_subscribe_response(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_subscribe_response", "Message.into_subscribe_response() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::SubscribeResponse { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::SubscribeResponse { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_SubscribeResponse(python, it) }
+}
+
+pub fn f355_new_fetch(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_fetch", &["value"], given, names)?;
+    let a0 = taken_Fetch(python, o0, "Message.new_fetch", "Message.new_fetch() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::Fetch { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f356_get_fetch(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_fetch", "Message.get_fetch() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::Fetch { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_fetch", Status::Outlived));
+    };
+    give_FetchRef(python, given, keeper(python, this))
+}
+
+pub fn f357_into_fetch(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_fetch", "Message.into_fetch() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Fetch { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Fetch { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Fetch(python, it) }
+}
+
+pub fn f358_new_track(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_track", &["value"], given, names)?;
+    let a0 = taken_Track(python, o0, "Message.new_track", "Message.new_track() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::Track { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f359_get_track(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_track", "Message.get_track() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::Track { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_track", Status::Outlived));
+    };
+    give_TrackRef(python, given, keeper(python, this))
+}
+
+pub fn f360_into_track(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_track", "Message.into_track() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Track { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Track { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Track(python, it) }
+}
+
+pub fn f361_new_track_info(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_track_info", &["value"], given, names)?;
+    let a0 = take_TrackInfo(python, o0, "Message.new_track_info() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::Message::TrackInfo { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f362_get_track_info(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_track_info", "Message.get_track_info() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Message::TrackInfo { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_TrackInfo(python, it) }
+}
+
+pub fn f363_into_track_info(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_track_info", "Message.into_track_info() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::TrackInfo { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::TrackInfo { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_TrackInfo(python, it) }
+}
+
+pub fn f364_new_track_properties(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_track_properties", &["value"], given, names)?;
+    let a0 = match if is_none(o0) { Ok(None) } else { match taken_TrackProperties(python, o0, "Message.new_track_properties", "Message.new_track_properties() argument 'value'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a0 = match a0 { None => None, Some(it) => Some(it.into_value()) };
+        let given = moq_wire::messages::Message::TrackProperties { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f365_get_track_properties(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_track_properties", "Message.get_track_properties() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::TrackProperties { 0: it, .. } => match it { None => None, Some(it) => Some(it) }, _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_track_properties", Status::Outlived));
+    };
+    give_TrackPropertiesRef(python, given, keeper(python, this))
+}
+
+pub fn f366_into_track_properties(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_track_properties", "Message.into_track_properties() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::TrackProperties { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::TrackProperties { 0: f0 } => Some((f0,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0,)) => { let it = tuple(python, 1)?; let it = put(python, it, 0, match r0 { None => Ok(known(python, Known::None)), Some(it) => give_TrackProperties(python, it) })?; Ok(it) },
+    }
+}
+
+pub fn f367_new_tracks(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_tracks", &["value"], given, names)?;
+    let a0 = taken_Tracks(python, o0, "Message.new_tracks", "Message.new_tracks() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::Tracks { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f368_get_tracks(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_tracks", "Message.get_tracks() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::Tracks { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_tracks", Status::Outlived));
+    };
+    give_TracksRef(python, given, keeper(python, this))
+}
+
+pub fn f369_into_tracks(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_tracks", "Message.into_tracks() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Tracks { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Tracks { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Tracks(python, it) }
+}
+
+pub fn f370_new_tracks_event(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_tracks_event", &["value"], given, names)?;
+    let a0 = taken_TracksEvent(python, o0, "Message.new_tracks_event", "Message.new_tracks_event() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::TracksEvent { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f371_get_tracks_event(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_tracks_event", "Message.get_tracks_event() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::TracksEvent { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_tracks_event", Status::Outlived));
+    };
+    give_TracksEventRef(python, given, keeper(python, this))
+}
+
+pub fn f372_into_tracks_event(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_tracks_event", "Message.into_tracks_event() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::TracksEvent { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::TracksEvent { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_TracksEvent(python, it) }
+}
+
+pub fn f373_new_datagrams(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_datagrams", &["value"], given, names)?;
+    let a0 = taken_Datagrams(python, o0, "Message.new_datagrams", "Message.new_datagrams() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::Datagrams { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f374_get_datagrams(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_datagrams", "Message.get_datagrams() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::Datagrams { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_datagrams", Status::Outlived));
+    };
+    give_DatagramsRef(python, given, keeper(python, this))
+}
+
+pub fn f375_into_datagrams(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_datagrams", "Message.into_datagrams() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Datagrams { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Datagrams { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Datagrams(python, it) }
+}
+
+pub fn f376_new_datagrams_update(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_datagrams_update", &["value"], given, names)?;
+    let a0 = take_DatagramsUpdate(python, o0, "Message.new_datagrams_update() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::Message::DatagramsUpdate { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f377_get_datagrams_update(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_datagrams_update", "Message.get_datagrams_update() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Message::DatagramsUpdate { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_DatagramsUpdate(python, it) }
+}
+
+pub fn f378_into_datagrams_update(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_datagrams_update", "Message.into_datagrams_update() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::DatagramsUpdate { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::DatagramsUpdate { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_DatagramsUpdate(python, it) }
+}
+
+pub fn f379_new_datagrams_info(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_datagrams_info", &["value"], given, names)?;
+    let a0 = take_DatagramsInfo(python, o0, "Message.new_datagrams_info() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::Message::DatagramsInfo { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f380_get_datagrams_info(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_datagrams_info", "Message.get_datagrams_info() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::Message::DatagramsInfo { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_DatagramsInfo(python, it) }
+}
+
+pub fn f381_into_datagrams_info(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_datagrams_info", "Message.into_datagrams_info() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::DatagramsInfo { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::DatagramsInfo { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_DatagramsInfo(python, it) }
+}
+
+pub fn f382_new_goaway(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_goaway", &["value"], given, names)?;
+    let a0 = taken_String(python, o0, "Message.new_goaway", "Message.new_goaway() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::Goaway { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f383_get_goaway(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_goaway", "Message.get_goaway() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend_text(move |it| match match it { moq_wire::messages::Message::Goaway { 0: it, .. } => Some(it.as_str()), _ => None } {
+            None => "",
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f384_into_goaway(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_goaway", "Message.into_goaway() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Goaway { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Goaway { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_String(python, it) }
+}
+
+pub fn f385_new_auth(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_auth", &["value"], given, names)?;
+    let a0 = taken_Bytes(python, o0, "Message.new_auth", "Message.new_auth() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::Auth { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f386_get_auth(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_auth", "Message.get_auth() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::Auth { 0: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_BytesRef(python, given, keeper(python, this))
+}
+
+pub fn f387_into_auth(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_auth", "Message.into_auth() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::Auth { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::Auth { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Bytes(python, it) }
+}
+
+pub fn f388_new_auth_reply(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_auth_reply", &["value"], given, names)?;
+    let a0 = taken_AuthReply(python, o0, "Message.new_auth_reply", "Message.new_auth_reply() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::AuthReply { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f389_get_auth_reply(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_auth_reply", "Message.get_auth_reply() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::AuthReply { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_auth_reply", Status::Outlived));
+    };
+    give_AuthReplyRef(python, given, keeper(python, this))
+}
+
+pub fn f390_into_auth_reply(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_auth_reply", "Message.into_auth_reply() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::AuthReply { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::AuthReply { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_AuthReply(python, it) }
+}
+
+pub fn f391_new_datagrams_response(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.new_datagrams_response", &["value"], given, names)?;
+    let a0 = taken_DatagramsResponse(python, o0, "Message.new_datagrams_response", "Message.new_datagrams_response() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::Message::DatagramsResponse { 0: a0 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f392_get_datagrams_response(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_datagrams_response", "Message.get_datagrams_response() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::Message::DatagramsResponse { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_datagrams_response", Status::Outlived));
+    };
+    give_DatagramsResponseRef(python, given, keeper(python, this))
+}
+
+pub fn f393_into_datagrams_response(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_datagrams_response", "Message.into_datagrams_response() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::Message::DatagramsResponse { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::Message::DatagramsResponse { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_DatagramsResponse(python, it) }
+}
+
+pub fn f394_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.clone", "Message.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_Message(python, given)
+}
+
+pub fn f395_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Message(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_Message(python, this, "Message.__eq__", "Message.__eq__() argument 'self'")?;
+    let a0 = match read_Message(python, o0, "Message.__eq__", "Message.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f396_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_Message(python, this, "Message.__hash__", "Message.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f396_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f396_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Message(python, this, "Message.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Message.free", status)),
+    }
+    give_unit(python, ())
+}
+

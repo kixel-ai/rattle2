@@ -12,6 +12,7 @@ use kit::replay::{self, SUBJECTS, Subject};
 use kit::tools::Runtimes;
 use kit::{Crate, Foreign, caller, cases, lines, packaged, tools};
 use mir2llvm::library::{self, Built, Library};
+use mir2llvm::python::Abi;
 use mir2llvm::{Binding, Facts, Module, Options, Request, Target};
 use rattle_ir::interface::Interface;
 use rattle_ir::pkg::Package;
@@ -434,15 +435,37 @@ fn foreign<'t>(root: &'t Path, runtimes: &'t Runtimes) -> Vec<Job<'t>> {
             }
         }),
     });
-    jobs.push(Job {
-        name: "cpython-header".into(),
-        run: Box::new(move |folder| header(root, folder, |_| ())),
-    });
+    // `boundary_py` calls every import of an extension that `snek ffi` writes.
+    for program in ["cpython_models", "boundary_py"] {
+        jobs.push(Job {
+            name: format!("cpython-header-{program}"),
+            run: Box::new(move |folder| header(root, program, folder, |_| ())),
+        });
+    }
+    for variant in [tested(), all()] {
+        jobs.push(Job {
+            name: format!("cpython_cases-{}", variant.name),
+            run: Box::new(move |folder| {
+                let own = root.join("rattle/cpython_cases");
+                let program = "cpython_cases.py";
+                loaded(
+                    root,
+                    &own,
+                    "cpython_cases",
+                    program,
+                    &[],
+                    folder,
+                    &variant,
+                    |_| (),
+                )
+            }),
+        });
+    }
     jobs.push(seen(
         "cpython-another",
         "CPython's PyErr_Occurred is `-> ptr`, and not `-> void`",
         move |folder| {
-            header(root, folder, |it| {
+            header(root, "cpython_models", folder, |it| {
                 let imports = &mut it.binding.imports;
                 imports.insert("cpython_raw::PyErr_Clear".into(), "PyErr_Occurred".into());
             })
@@ -455,7 +478,7 @@ fn foreign<'t>(root: &'t Path, runtimes: &'t Runtimes) -> Vec<Job<'t>> {
     }));
     jobs.push(seen(
         "cpython-uncalled",
-        "doesn't take PyBytes_AsString from",
+        "`host` has PyBytes_AsString, which no import is",
         move |folder| {
             python(root, folder, &all(), |it| {
                 it.host.insert("PyBytes_AsString".into());
@@ -587,7 +610,8 @@ fn used(root: &Path, folder: &Path, variant: &Variant) -> Result<String> {
     Ok(String::new())
 }
 
-/// Makes the library of a crate with a `[c]`, as it is after these changes.
+/// Makes the library of a crate with a `[c]`, as it is after these changes. If it has tables for CPython, those are of the ABI with a
+/// GIL.
 fn library(
     own: &Path,
     name: &str,
@@ -596,14 +620,30 @@ fn library(
     changes: impl Fn(&mut Foreign),
 ) -> Result<(Built, Interface, Foreign)> {
     let options = &variant.options;
-    let (module, interface, foreign) = bound(own, options, changes)?;
+    let (mut module, interface, foreign) = bound(own, options, changes)?;
+    let mut exports: BTreeSet<_> = foreign.binding.exports.values().cloned().collect();
+    let (mut host, mut may_take) = (foreign.host.clone(), BTreeSet::new());
+    if let Some(tables) = &foreign.python {
+        let entry = tables.add(
+            &mut module,
+            &foreign.binding,
+            &interface,
+            &foreign.host,
+            Abi::Abi3,
+        )?;
+        exports.insert(entry.export);
+        // Whether each is called is what `header` checks.
+        may_take = entry.host;
+        host.clear();
+    }
     let library = Library {
         name,
         root: root_of(own),
         modules: vec![module],
         sources: foreign.sources.clone(),
-        exports: foreign.binding.exports.values().cloned().collect(),
-        host: foreign.host.clone(),
+        exports,
+        host,
+        may_take,
         level: variant.level,
         limit: tools::LIMIT,
     };
@@ -643,10 +683,37 @@ fn python(
     changes: impl Fn(&mut Foreign),
 ) -> Result<String> {
     let own = root.join("rattle/cpython_models");
-    let (built, _, _) = library(&own, "cpython_bytes", folder, variant, changes)?;
+    let calls = own.join("mir/calls.txt");
+    loaded(
+        root,
+        &own,
+        "cpython_bytes",
+        "cpython.py",
+        &[&calls],
+        folder,
+        variant,
+        changes,
+    )
+}
+
+/// CPython runs this program of ours with the library of a crate.
+#[allow(clippy::too_many_arguments)]
+fn loaded(
+    root: &Path,
+    own: &Path,
+    name: &str,
+    program: &str,
+    arguments: &[&Path],
+    folder: &Path,
+    variant: &Variant,
+    changes: impl Fn(&mut Foreign),
+) -> Result<String> {
+    let (built, _, _) = library(own, name, folder, variant, changes)?;
     let mut python = Command::new("python3");
-    python.arg("-I").arg(root.join("mir2llvm/tests/cpython.py"));
-    python.arg(&built.shared).arg(own.join("mir/calls.txt"));
+    python
+        .arg("-I")
+        .arg(root.join("mir2llvm/tests").join(program));
+    python.arg(&built.shared).args(arguments);
     if variant.options.is_sanitized {
         sanitize(&mut python)?;
         // Or the sanitizer sees only the blocks that hold many of CPython's.
@@ -657,16 +724,23 @@ fn python(
 }
 
 /// Compares how we call each of CPython's functions with what `clang` makes of the declarations in CPython's own header.
-fn header(root: &Path, folder: &Path, changes: impl Fn(&mut Foreign)) -> Result<String> {
+fn header(
+    root: &Path,
+    program: &str,
+    folder: &Path,
+    changes: impl Fn(&mut Foreign),
+) -> Result<String> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let options = tested().options;
-    let own = root.join("rattle/cpython_models");
+    let own = root.join("rattle").join(program);
     let (module, _, foreign) = bound(&own, &options, changes)?;
     let names: BTreeSet<&str> = foreign
         .binding
         .imports
         .values()
         .map(String::as_str)
+        // `mir2llvm` writes these itself.
+        .filter(|it| !it.starts_with("mir2llvm_py_"))
         .collect();
     let print = "import sysconfig; print(sysconfig.get_path('include'))";
     let include = tools::run(Command::new("python3").args(["-I", "-c", print]))?;
@@ -681,16 +755,25 @@ fn header(root: &Path, folder: &Path, changes: impl Fn(&mut Foreign)) -> Result<
     clang.arg(include.trim()).arg(&source);
     let theirs = cases::signatures(&tools::run(&mut clang)?, |it| names.contains(it));
     let ours = cases::signatures(&module.text, |it| names.contains(it));
+    let mut uncalled = Vec::new();
     for it in &names {
-        let (Some(own), Some(header)) = (ours.get(*it), theirs.get(*it)) else {
-            return Err(format!("{it} isn't declared in both"));
+        let Some(header) = theirs.get(*it) else {
+            return Err(format!("CPython's header has no {it}"));
+        };
+        let Some(own) = ours.get(*it) else {
+            uncalled.push(*it);
+            continue;
         };
         if !cases::are_same(options.target, own, header) {
             let (own, header) = (own.join(", "), header.join(", "));
             return Err(format!("CPython's {it} is `{header}`, and not `{own}`"));
         }
     }
-    Ok(format!(" ({} functions)", names.len()))
+    // What nothing calls has a contract for nothing.
+    match uncalled.is_empty() {
+        true => Ok(format!(" ({} functions)", names.len())),
+        false => Err(format!("{program} never calls {}", uncalled.join(", "))),
+    }
 }
 
 /// Loads AddressSanitizer before a program that wasn't built with it.

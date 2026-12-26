@@ -108,10 +108,17 @@ pub(super) fn parts(
     Ok(parts)
 }
 
-/// Tests what didn't pass before, prints what it did, and says whether all is well.
+/// Tests what didn't pass before and returns the verdict data.
 pub(super) struct GateReport {
+    pub name: &'static str,
     pub good: bool,
-    pub text: String,
+    pub count: usize,
+    pub cached: usize,
+    pub passed: Vec<Part>,
+    pub tests: usize,
+    pub only_built: bool,
+    pub problems: Vec<String>,
+    pub changed: bool,
 }
 
 pub(super) fn gate(
@@ -137,25 +144,35 @@ pub(super) fn gate(
     }
     let count = keys.len();
     keys.retain(|_, it| !passes.has(*it));
+    let cached = count.saturating_sub(keys.len());
     let name = target.name;
     if keys.is_empty() {
         return Ok(GateReport {
+            name,
             good: true,
-            text: format!("{name}: all {count} passed before"),
+            count,
+            cached: count,
+            passed: Vec::new(),
+            tests: 0,
+            only_built: target.is_only_built,
+            problems: Vec::new(),
+            changed: false,
         });
     }
     let mut tried = Tried::default();
     for part in keys.keys() {
         match part {
-            Part::Crate(it) => {
-                tried.crates.insert(it.clone());
+            Part::Crate(it) => tried.crates.insert(it.clone()),
+            Part::Build(it) => tried.only_built.insert(it.clone()),
+            Part::Runtime => {
+                tried.has_runtime = true;
+                false
             }
-            Part::Build(it) => {
-                tried.only_built.insert(it.clone());
+            Part::Refusal(it) => {
+                tried.refused = Some(it);
+                false
             }
-            Part::Runtime => tried.has_runtime = true,
-            Part::Refusal(it) => tried.refused = Some(it),
-        }
+        };
     }
     let outcome = tester.attempt(target, &tried, own)?;
     let mut passed: Vec<_> = outcome
@@ -180,31 +197,18 @@ pub(super) fn gate(
     }
     let changed = !checkout.is_unchanged() && !passed.is_empty();
     let mut problems = outcome.problems;
-    // Whatever went wrong, what didn't pass is never taken for a pass.
     if problems.is_empty() && passed.len() != keys.len() {
         problems.push(format!("only {} of {} passed", passed.len(), keys.len()));
     }
-    if !problems.is_empty() {
-        return Ok(GateReport {
-            good: false,
-            text: format!("{name}: FAILED\n{}", problems.join("\n")),
-        });
-    }
-    let did = if target.is_only_built {
-        "built".to_owned()
-    } else {
-        format!("{} tests of", outcome.count)
-    };
-    let shown: Vec<_> = passed.iter().map(Part::to_string).collect();
-    let mut text = format!(
-        "{name}: {did} {}. {} others passed before",
-        shown.join(", "),
-        count.saturating_sub(keys.len())
-    );
-    if changed {
-        text.push_str(&format!(
-            "\n{name}: a file changed meanwhile, so none of these passes count for a later run"
-        ));
-    }
-    Ok(GateReport { good: true, text })
+    Ok(GateReport {
+        name,
+        good: problems.is_empty(),
+        count,
+        cached,
+        passed,
+        tests: usize::try_from(outcome.count)?,
+        only_built: target.is_only_built,
+        problems,
+        changed,
+    })
 }

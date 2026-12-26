@@ -30,13 +30,10 @@ pub(crate) fn run(command: Cache, limits: Limits) -> Result<ExitCode> {
         } => {
             let now = SystemTime::now();
             let mut done = store::collect(&cache()?, limits, now, dry_run)?;
-            #[cfg(feature = "rs")]
-            {
-                let rust = rs::cache::Cache::new(&cache()?).collect(limits, now, dry_run)?;
-                done.copies = done.copies.saturating_add(rust.files);
-                done.freed = done.freed.saturating_add(rust.freed);
-                done.left = done.left.saturating_add(rust.left);
-            }
+            let rust = rs_cache::Cache::new(&cache()?).collect(limits, now, dry_run)?;
+            done.copies = done.copies.saturating_add(rust.files);
+            done.freed = done.freed.saturating_add(rust.freed);
+            done.left = done.left.saturating_add(rust.left);
             if is_json {
                 println!("{}", json(&done)?);
             } else {

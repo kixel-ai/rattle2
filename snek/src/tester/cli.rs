@@ -1,6 +1,6 @@
 //! Command-line parsing and process execution for `snek test`.
 
-use super::process::{Environment, inherited};
+use super::environment::{Environment, inherited};
 use super::{miri, process};
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail, ensure};

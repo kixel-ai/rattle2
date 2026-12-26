@@ -5,6 +5,7 @@ mod attempt;
 mod checkout;
 mod cli;
 mod deciding;
+mod environment;
 mod miri;
 mod passes;
 mod process;
@@ -18,9 +19,10 @@ use anyhow::{Context, Result, anyhow, ensure};
 use attempt::Tester;
 use checkout::Checkout;
 pub use cli::Words;
-use deciding::Part;
+use deciding::{GateReport, Part};
+use environment::inherited;
 use passes::Passes;
-use process::{Processes, inherited};
+use process::Processes;
 use scratch::Scratch;
 use snek::testing::targets::{Tool, choose};
 use snek::testing::workspace::TRANSLATOR;
@@ -29,6 +31,36 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::thread;
+
+impl GateReport {
+    fn text(&self) -> String {
+        if !self.good {
+            return format!("{}: FAILED\n{}", self.name, self.problems.join("\n"));
+        }
+        if self.passed.is_empty() {
+            return format!("{}: all {} passed before", self.name, self.count);
+        }
+        let did = if self.only_built {
+            "built".to_owned()
+        } else {
+            format!("{} tests of", self.tests)
+        };
+        let shown: Vec<_> = self.passed.iter().map(Part::to_string).collect();
+        let mut text = format!(
+            "{}: {did} {}. {} others passed before",
+            self.name,
+            shown.join(", "),
+            self.cached
+        );
+        if self.changed {
+            text.push_str(&format!(
+                "\n{}: a file changed meanwhile, so none of these passes count for a later run",
+                self.name
+            ));
+        }
+        text
+    }
+}
 
 #[cfg(test)]
 use checkout::Written;
@@ -122,7 +154,13 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
     let results: Vec<_> = thread::scope(|scope| {
         let (tester, passes, written) = (&tester, &passes, &written);
         let lanes = jobs.into_iter().map(|(target, parts)| {
-            let lane = scope.spawn(move || deciding::gate(tester, passes, target, parts, written));
+            let lane = scope.spawn(move || {
+                let report = deciding::gate(tester, passes, target, parts, written);
+                if let Ok(report) = &report {
+                    println!("{}", report.text());
+                }
+                report
+            });
             (target.name, lane)
         });
         let lanes: Vec<_> = lanes.collect();
@@ -136,10 +174,7 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
     let (mut is_good, mut broken) = (true, Vec::new());
     for it in results {
         match it {
-            Ok(it) => {
-                println!("{}", it.text);
-                is_good &= it.good;
-            }
+            Ok(it) => is_good &= it.good,
             Err(error) => broken.push(format!("{error:#}")),
         }
     }

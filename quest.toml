@@ -590,6 +590,8 @@ paths = [
   "rattle/steps.py",
   "snek-python/**",
   "nix/rattle-root.nix",
+  "nix/shells/llvm.nix",
+  "nix/shells/go.nix",
   "flake.nix",
   "nix/shells/default.nix",
 ]
@@ -648,6 +650,8 @@ paths = [
   "rattle/steps.py",
   "snek-python/**",
   "nix/rattle-root.nix",
+  "nix/shells/llvm.nix",
+  "nix/shells/go.nix",
   "flake.nix",
   "nix/shells/default.nix",
 ]
@@ -870,6 +874,7 @@ paths = [
   "snek-ffi/**",
   "snek-python/**",
   "nix/rattle-root.nix",
+  "nix/pythons.nix",
   "snek-std/**",
   "snek.toml",
   "snek/**",

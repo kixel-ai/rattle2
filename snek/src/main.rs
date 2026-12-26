@@ -41,6 +41,8 @@ mod repo;
 mod report;
 #[cfg(feature = "rs")]
 mod rs;
+#[path = "rs/cache.rs"]
+mod rs_cache;
 mod runner;
 mod sandbox;
 mod seen;

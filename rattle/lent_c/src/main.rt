@@ -10,7 +10,6 @@ pub mod of_bytes;
 pub mod of_mark;
 pub mod of_page;
 pub mod of_scale;
-pub mod of_string;
 pub mod of_tally;
 pub mod of_vec_mark;
 

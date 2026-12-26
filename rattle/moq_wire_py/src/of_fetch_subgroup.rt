@@ -1,0 +1,115 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f260_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_FetchSubgroup(python, this, "FetchSubgroup.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f261_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_FetchSubgroup(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_FetchSubgroup(python, this, "FetchSubgroup.__eq__() argument 'self'")?;
+    let a0 = take_FetchSubgroup(python, o0, "FetchSubgroup.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f262_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = take_FetchSubgroup(python, this, "FetchSubgroup.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, &own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f262_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f262_hash_of(python, this))
+}
+
+pub fn f263_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_FetchSubgroup(python, this, "FetchSubgroup.which() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_ietf::FetchSubgroup::Zero => 0, moq_ietf::FetchSubgroup::Prior => 1, moq_ietf::FetchSubgroup::PriorPlusOne => 2, moq_ietf::FetchSubgroup::Explicit { .. } => 3, moq_ietf::FetchSubgroup::Datagram => 4, };
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::FetchSubgroup_Kind_members, given)
+}
+
+pub fn f264_new_zero(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_ietf::FetchSubgroup::Zero;
+        given
+    };
+    give_FetchSubgroup(python, given)
+}
+
+pub fn f265_new_prior(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_ietf::FetchSubgroup::Prior;
+        given
+    };
+    give_FetchSubgroup(python, given)
+}
+
+pub fn f266_new_prior_plus_one(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_ietf::FetchSubgroup::PriorPlusOne;
+        given
+    };
+    give_FetchSubgroup(python, given)
+}
+
+pub fn f267_new_explicit(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "FetchSubgroup.new_explicit", &["value"], given, names)?;
+    let a0 = take_u64(python, o0, "FetchSubgroup.new_explicit() argument 'value'")?;
+    let given = {
+        let given = moq_ietf::FetchSubgroup::Explicit { 0: a0 };
+        given
+    };
+    give_FetchSubgroup(python, given)
+}
+
+pub fn f268_get_explicit(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_FetchSubgroup(python, this, "FetchSubgroup.get_explicit() argument 'self'")?;
+    let given = {
+        let given = match &own { moq_ietf::FetchSubgroup::Explicit { 0: it, .. } => Some(it.clone()), _ => None };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f269_new_datagram(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_ietf::FetchSubgroup::Datagram;
+        given
+    };
+    give_FetchSubgroup(python, given)
+}
+

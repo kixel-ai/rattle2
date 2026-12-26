@@ -12,7 +12,7 @@ pub struct Header {
 }
 
 /// The types that every header shares.
-pub const STD: &str = include_str!("../../snek-std/include/snek/std.h");
+pub const STD: &str = include_str!("../include/snek/std.h");
 
 /// How many words of 8 bytes C has as room for a hold. The crate with the C functions doesn't build if the runtime needs another number.
 pub const HOLD_WORDS: usize = 4;

@@ -6,7 +6,6 @@
 //! leaks, or is used after it ends. It refuses by name what the runtime has no way to do.
 
 use crate::abi::{Abi, Own, Sig, Ty};
-use crate::call::ident;
 use crate::collect::Sources;
 use crate::header::HOLD_WORDS;
 use crate::ir::{Access, Arg, Closure, Field, Form, Function, Mutability, Type, Variant};
@@ -18,6 +17,7 @@ use std::fmt::Write;
 
 mod functions;
 pub mod names;
+pub mod python;
 #[cfg(test)]
 mod test;
 mod types;
@@ -45,21 +45,7 @@ pub fn files(
     contract: u64,
     may_panic: bool,
 ) -> Result<Files> {
-    let mut writer = Writer {
-        never_panics: !may_panic,
-        abi,
-        sources,
-        names,
-        crates: RefCell::default(),
-        callbacks: BTreeMap::new(),
-        types: String::new(),
-        modules: BTreeMap::new(),
-        exports: BTreeMap::new(),
-        pointers: BTreeSet::new(),
-        borrows: BTreeSet::new(),
-        values: BTreeMap::new(),
-        generics: BTreeSet::new(),
-    };
+    let mut writer = Writer::new(abi, sources, names, may_panic);
     writer.library(contract);
     writer.plain()?;
     let mut refused = Vec::new();
@@ -114,6 +100,8 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 ";
 
 struct Writer<'a> {
+    /// Whether it writes what Python calls, and not C.
+    for_python: bool,
     /// Whether no function of the crates panics. If one may, no contract here says when a function of ours does.
     never_panics: bool,
     abi: &'a Abi<'a>,
@@ -134,6 +122,8 @@ struct Writer<'a> {
     values: BTreeMap<String, String>,
     /// The runtime's types with an invariant that some function here has at a type of its own, of which Rattle asks a proof then.
     generics: BTreeSet<&'static str>,
+    /// Whether Python glue keeps a retained borrow in a `Kept` value.
+    has_kept: bool,
 }
 
 /// What a `Borrow` or a `Near` has inside.
@@ -160,16 +150,22 @@ struct Pass {
     lender: Lender,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum Lender {
     No,
-    /// A `Near` that no use began of, whose `lend` gets a closure that only reads a field.
-    Field,
+    /// A C getter lends a field under one lock. Its refusal uses the signature’s empty result.
+    Field {
+        fail: String,
+    },
     /// `ffi_runtime`'s `Nearby`, whose closure gets a `&T`, or a `Reading`, whose closure gets a `&[T]`.
     Shared,
     /// An `Owned`, whose closure gets a `&mut T`, or a `&mut Exclusive<T>`.
     Owned {
         is_exclusive: bool,
+    },
+    /// `cpython_glue`'s `Keeping`, whose closure gets the rest of the value and its items. What the call gets is made of the two.
+    Kept {
+        value: String,
     },
 }
 
@@ -181,6 +177,28 @@ impl Pass {
             end: None,
             ready: None,
             lender: Lender::No,
+        }
+    }
+}
+
+impl<'a> Writer<'a> {
+    fn new(abi: &'a Abi<'a>, sources: &'a Sources, names: &'a Names, may_panic: bool) -> Self {
+        Self {
+            for_python: false,
+            never_panics: !may_panic,
+            abi,
+            sources,
+            names,
+            crates: RefCell::default(),
+            callbacks: BTreeMap::new(),
+            types: String::new(),
+            modules: BTreeMap::new(),
+            exports: BTreeMap::new(),
+            pointers: BTreeSet::new(),
+            borrows: BTreeSet::new(),
+            values: BTreeMap::new(),
+            generics: BTreeSet::new(),
+            has_kept: false,
         }
     }
 }
@@ -319,8 +337,8 @@ impl Writer<'_> {
             (format!("{name}/proofs/Lib.antt"), TACTIC.into()),
         ]);
         // Rattle has no such goal of a type that no function uses, and refuses a file that names one.
-        if !self.generics.is_empty() {
-            let text = invariants(&name, &self.generics);
+        if !self.generics.is_empty() || self.has_kept {
+            let text = invariants(&name, &self.generics, self.has_kept);
             files.push((format!("{name}/proofs/Invariants.antt"), text));
         }
         let sources = modules
@@ -595,11 +613,14 @@ fn raw(name: &str) -> String {
     format!("c_{name}")
 }
 
-fn invariants(name: &str, generics: &BTreeSet<&str>) -> String {
-    let goals: Vec<String> = generics
+fn invariants(name: &str, generics: &BTreeSet<&str>, has_kept: bool) -> String {
+    let mut goals: Vec<String> = generics
         .iter()
         .map(|it| format!("ffi_runtime-{it}-is_parametric-goal"))
         .collect();
+    if has_kept {
+        goals.push("cpython_glue-kept-State-is_parametric-goal".into());
+    }
     let mut text = format!(
         "{INVARIANTS}from Rattle.{name}.crate.given use {}\nfrom Rattle.std.contracts use sync-keyed_mutex-KeyedMutex-read-Hidden\n\
          from Rattle.history.contracts use Ledger-read-Hidden, Seen-read-Hidden\n",
@@ -613,7 +634,7 @@ fn invariants(name: &str, generics: &BTreeSet<&str>) -> String {
             ""
         }
     };
-    if generics.iter().any(|it| !with(it).is_empty()) {
+    if has_kept || generics.iter().any(|it| !with(it).is_empty()) {
         text += "from native.List use length-map\n";
     }
     for it in generics {
@@ -624,5 +645,19 @@ fn invariants(name: &str, generics: &BTreeSet<&str>) -> String {
             with(it)
         );
     }
+    if has_kept {
+        text += "\npub cpython_glue-kept-State-is_parametric {𝓁} :\n  ⦃the-Seen-read : Seen-read-Hidden {𝓁}⦄ → ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → cpython_glue-kept-State-is_parametric-goal {𝓁}\ncpython_glue-kept-State-is_parametric = grind length-map\n";
+    }
     text
+}
+
+/// An identifier of Rattle's, raw where it is a keyword.
+fn ident(name: &str) -> String {
+    const WORDS: &str = " abstract as async await become box break const continue do dyn else enum extern false final fn for gen \
+        if impl in let loop macro match mod move mut override priv pub ref return static struct trait true try type typeof unsafe \
+        unsized use virtual where while yield ";
+    match WORDS.contains(&format!(" {name} ")) {
+        true => format!("r#{name}"),
+        false => name.into(),
+    }
 }

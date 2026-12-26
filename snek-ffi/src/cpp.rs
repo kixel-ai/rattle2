@@ -30,7 +30,7 @@ pub fn files(library: &Library) -> Result<Files, String> {
 }
 
 fn runtime() -> String {
-    include_str!("../../snek-std/include/snek/std.hpp").to_string()
+    include_str!("../include/snek/std.hpp").to_string()
 }
 
 fn header(abi: &Abi) -> String {

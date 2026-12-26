@@ -1,0 +1,178 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f889_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3] = arguments(python, "PublishNamespaceUpdate.from_fields", &["request_id", "hops", "cost", "authorization_token"], given, names)?;
+    let a0 = take_u64(python, o0, "PublishNamespaceUpdate.from_fields() argument 'request_id'")?;
+    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "PublishNamespaceUpdate.from_fields() argument 'cost'")?) };
+    let a1 = match if is_none(o1) { Ok(None) } else { match taken_Vec_u64(python, o1, "PublishNamespaceUpdate.from_fields", "PublishNamespaceUpdate.from_fields() argument 'hops'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            return Err(raised);
+        }
+    };
+    let a3 = match if is_none(o3) { Ok(None) } else { match taken_Token(python, o3, "PublishNamespaceUpdate.from_fields", "PublishNamespaceUpdate.from_fields() argument 'authorization_token'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            match a1 { None => {}, Some(it) => { it.undo(); } }
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a1 = match a1 { None => None, Some(it) => Some(it.into_value()) };
+        let a3 = match a3 { None => None, Some(it) => Some(it.into_value()) };
+        let given = moq_wire::drafts::PublishNamespaceUpdate { request_id: a0, hops: a1, cost: a2, authorization_token: a3 };
+        given
+    };
+    give_PublishNamespaceUpdate(python, given)
+}
+
+pub fn f890_get_request_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_PublishNamespaceUpdate(python, this, "PublishNamespaceUpdate.get_request_id", "PublishNamespaceUpdate.get_request_id() argument 'self'")?;
+    let given = {
+        let given = own.get().request_id.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f891_get_hops(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_PublishNamespaceUpdate(python, this, "PublishNamespaceUpdate.get_hops", "PublishNamespaceUpdate.get_hops() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match &it.hops { None => None, Some(it) => Some(it.as_slice()) } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_Vec_u64Ref(python, given, keeper(python, this))
+}
+
+pub fn f892_get_cost(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_PublishNamespaceUpdate(python, this, "PublishNamespaceUpdate.get_cost", "PublishNamespaceUpdate.get_cost() argument 'self'")?;
+    let given = {
+        let given = own.get().cost.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f893_get_authorization_token(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_PublishNamespaceUpdate(python, this, "PublishNamespaceUpdate.get_authorization_token", "PublishNamespaceUpdate.get_authorization_token() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match &it.authorization_token { None => None, Some(it) => Some(it) } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "PublishNamespaceUpdate.get_authorization_token", Status::Outlived));
+    };
+    give_TokenRef(python, given, keeper(python, this))
+}
+
+pub fn f894_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_PublishNamespaceUpdate(python, this, "PublishNamespaceUpdate.into_fields", "PublishNamespaceUpdate.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::drafts::PublishNamespaceUpdate { request_id: f0, hops: f1, cost: f2, authorization_token: f3 } = own; (f0, f1, f2, f3,) };
+        given
+    };
+    let (r0, r1, r2, r3,) = given;
+    { let it = tuple(python, 4)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, match r1 { None => Ok(known(python, Known::None)), Some(it) => give_Vec_u64(python, it) })?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 3, match r3 { None => Ok(known(python, Known::None)), Some(it) => give_Token(python, it) })?; Ok(it) }
+}
+
+pub fn f895_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_PublishNamespaceUpdate(python, this, "PublishNamespaceUpdate.clone", "PublishNamespaceUpdate.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_PublishNamespaceUpdate(python, given)
+}
+
+pub fn f896_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_PublishNamespaceUpdate(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_PublishNamespaceUpdate(python, this, "PublishNamespaceUpdate.__eq__", "PublishNamespaceUpdate.__eq__() argument 'self'")?;
+    let a0 = match read_PublishNamespaceUpdate(python, o0, "PublishNamespaceUpdate.__eq__", "PublishNamespaceUpdate.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f897_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_PublishNamespaceUpdate(python, this, "PublishNamespaceUpdate.__hash__", "PublishNamespaceUpdate.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f897_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f897_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_PublishNamespaceUpdate(python, this, "PublishNamespaceUpdate.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "PublishNamespaceUpdate.free", status)),
+    }
+    give_unit(python, ())
+}
+

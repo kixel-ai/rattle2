@@ -26,4 +26,4 @@ Non-goals: changing Python FFI runtime semantics or relaxing any allocation or r
 ## Related
 
 - [Diagnose and fix free-threaded Python FFI watchdog exhaustion](/quest/m9/fix-python-abi3t-watchdog.md) - sibling test-harness reliability fix in `snek-ffi/python/test.py`
-- [Write Python's extension in Rattle](/quest/m13/ffi-glue-direct.md) - edits other tests in `snek-ffi/python/test.py` (does not touch `allocations.c` or `test_stays`)
+- [Write Python's extension in Rattle](https://github.com/kixel-ai/rattle2/pull/427) - edits other tests in `snek-ffi/python/test.py` (does not touch `allocations.c` or `test_stays`)

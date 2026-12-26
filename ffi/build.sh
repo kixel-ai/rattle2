@@ -3,7 +3,8 @@
 #
 # Has rust2 write the Python and TypeScript bindings to the new folder OUT, and builds each. OUT/ffi/python is the module,
 # and OUT/web the TypeScript with its .wasm. All of OUT is new, but Cargo keeps what it compiled in
-# .tmp/target-ffi, which one run uses at a time. With languages, it only builds those.
+# .tmp/target-ffi, which one run uses at a time. With languages, it only builds those. Only the
+# measurements still call its Python: what test.py calls is of `snek ffi`.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

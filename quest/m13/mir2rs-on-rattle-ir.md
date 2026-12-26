@@ -2,7 +2,7 @@
 
 ## Goal
 
-Once `m9/graduate` finishes Slice #1 `crates.io` graduation, migrate [`mir2rs`](/mir2rs) onto `rattle-ir`'s frozen width-independent `MonoProgram`, dual 32/64-bit `LayoutTable`, structural IR deduplication, `EffectTable`, and `ExportSchema` — deleting `mir2rs`'s duplicated monomorphizer, full-emitter `tables` retry loop (`mir2rs/src/emit.rs`), text-rewriting item deduplication in `mir2rs/src/fold.rs` (keeping only Rust-specific statement line maps and AVX2 clone dispatch), and `mir2rs/src/api.rs`, and severing `snek-ffi`'s `Cargo.toml` dependency on `mir2rs` so all four backends (`mir2rs`, `mir2llvm`, `mir2js`, `snek-ffi`) are thin stateless emitters over `&LoweredUnit`.
+Once `m9/graduate` finishes Slice #1 `crates.io` graduation, migrate [`mir2rs`](/mir2rs) onto `rattle-ir`'s frozen width-independent `MonoProgram`, dual 32/64-bit `LayoutTable`, structural IR deduplication, `EffectTable`, and `ExportSchema` — deleting `mir2rs`'s duplicated monomorphizer, full-emitter `tables` retry loop (`mir2rs/src/emit.rs`), text-rewriting item deduplication in `mir2rs/src/fold.rs` (keeping only Rust-specific statement line maps and AVX2 clone dispatch), and `mir2rs/src/api.rs`, and severing `snek-ffi`'s `Cargo.toml` dependency on `mir2rs` so all three backends (`mir2rs`, `mir2llvm`, `snek-ffi`) are thin stateless emitters over `&LoweredUnit`.
 
 Non-goals: changing the public Rust API generated for any crate, relaxing 32-bit checked-arithmetic safety, or degrading `wasm32` size or AVX2/native benchmark performance.
 

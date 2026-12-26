@@ -22,7 +22,6 @@ inputs = [
   "*/Cargo.toml",
   "Cargo.*",
   "generated/*/Cargo.toml",
-  "mir2js/**",
   "mir2llvm/**",
   "mir2rs/**",
   "rattle-ir/**",
@@ -519,66 +518,6 @@ git grep --untracked -lz '^\[rs\]' -- 'rattle/**/snek.toml' |
   ' _
 '''
 
-# The TypeScript of `mir2js`, in Node, Bun and headless Chromium, against what Rattle's interpreter recorded and what `mir2rs`'s
-# Rust gives, and that a value goes from one package into another.
-[tests.mir2js]
-tier = "gate"
-paths = [
-  "*/Cargo.toml",
-  "Cargo.*",
-  "generated/*/Cargo.toml",
-  "generated/build.rs",
-  "generated/lib.rs",
-  "mir2js/**",
-  "mir2rs/**",
-  "rattle-ir/**",
-  "rattle-lower/**",
-  "rattle-typed/**",
-  "rattle/boundary/mir/**",
-  "rattle/boundary/snek.toml",
-  "rattle/collections/mir/**",
-  "rattle/collections/snek.toml",
-  "rattle/comb/mir/**",
-  "rattle/comb/snek.toml",
-  "rattle/js_std/mir/**",
-  "rattle/js_std/snek.toml",
-  "rattle/kuic_base/mir/**",
-  "rattle/kuic_base/snek.toml",
-  "rattle/moq_auth/mir/**",
-  "rattle/moq_auth/snek.toml",
-  "rattle/moq_json/mir/**",
-  "rattle/moq_json/snek.toml",
-  "rattle/moq_msf/mir/**",
-  "rattle/moq_msf/snek.toml",
-  "rattle/moq_mux_core/mir/**",
-  "rattle/moq_mux_core/snek.toml",
-  "rattle/moq_route/mir/**",
-  "rattle/moq_route/snek.toml",
-  "rattle/moq_track/mir/**",
-  "rattle/moq_track/snek.toml",
-  "rattle/moq_wire/mir/**",
-  "rattle/moq_wire/snek.toml",
-  "rattle/qmux/mir/**",
-  "rattle/qmux/snek.toml",
-  "rattle/slab/mir/**",
-  "rattle/slab/snek.toml",
-  "rattle/spike/mir/**",
-  "rattle/spike/snek.toml",
-  "rattle/varint/mir/**",
-  "rattle/varint/snek.toml",
-  "rattle/record/src/calls.rt",
-  "record/**",
-  "rust-toolchain.toml",
-  "stand-ins/**",
-]
-after = ["mir"]
-# Each file of tests at once, and all tests of one in one process, as they share what they generate and a browser.
-run = """
-export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2js"
-cargo test -p mir2js --no-run
-(cd mir2js/tests && printf -- '--test=%s\\n' *.rs) | sed 's/\\.rs$//;1i --lib' | xargs -P 0 -n 1 cargo test --no-fail-fast -p mir2js
-"""
-
 # The WebAssembly of `mir2wasmgc`, in Node, Bun and headless Chromium, against what Rattle's interpreter recorded and what `mir2rs`'s
 # Rust gives, and that it refuses the rest by name.
 [tests.mir2wasmgc]
@@ -587,7 +526,6 @@ paths = [
   "*/Cargo.toml",
   "Cargo.*",
   "generated/*/Cargo.toml",
-  "mir2js/tests/run/**",
   "mir2rs/**",
   "mir2wasmgc/**",
   "rattle-ir/**",

@@ -1,4 +1,4 @@
-//! What Rust gives, by `mir2rs`, for random inputs of functions in MIR of our own. `mir2wasmgc`'s tests have it too.
+//! What Rust gives, by `mir2rs`, for random inputs of functions in MIR of our own.
 
 use super::engines::succeeds;
 use super::write;
@@ -20,8 +20,6 @@ pub struct Case {
     pub body: String,
     /// What Rattle would have proved of the inputs, in Rust.
     pub requires: String,
-    /// The least and the greatest of each input, which the MIR looks at first. Without any, an input is anything.
-    pub ranges: Vec<[i128; 2]>,
 }
 
 impl Case {
@@ -33,7 +31,6 @@ impl Case {
             result: result.into(),
             body,
             requires: requires.into(),
-            ranges: Vec::new(),
         }
     }
 
@@ -50,26 +47,13 @@ impl Case {
             .collect();
         let result = named(&self.result);
         let count = parameters.len();
-        let mut tests = String::new();
-        for (at, (range, ty)) in self.ranges.iter().zip(&self.parameters).enumerate() {
-            for (op, end) in ["lt", "gt"].into_iter().zip(range) {
-                let bits = *end as u128 & (u128::MAX >> (128 - bits(ty)));
-                let test = format!("_{} = {op} {ty} _{at}, {bits}:{ty}", count + 1);
-                let _ = write!(tests, "{test} cond _{} {{ unreachable }} ", count + 1);
-            }
-        }
         format!(
-            "fn {0}({1}) -> {result} {{ let _{count}: {result} let _{2}: bool {tests}_{count} = {3} return _{count} }}\n",
+            "fn {0}({1}) -> {result} {{ let _{count}: {result} _{count} = {2} return _{count} }}\n",
             self.name,
             parameters.join(", "),
-            count + 1,
             self.body
         )
     }
-}
-
-fn bits(ty: &str) -> u32 {
-    ty[1..].parse().unwrap_or(64)
 }
 
 /// Every operator on every type that it is for.
@@ -246,12 +230,8 @@ pub fn caller(cases: &[Case]) -> String {
     for it in cases {
         let names = &["a", "b", "c"][..it.parameters.len()];
         let mut lets = String::new();
-        for (at, (name, ty)) in names.iter().zip(&it.parameters).enumerate() {
-            let given = match it.ranges.get(at) {
-                Some([least, greatest]) => format!("within({least}, {greatest}) as {ty}"),
-                None => "give()".into(),
-            };
-            let _ = write!(lets, "let {name}: {ty} = random.{given}; ");
+        for (name, ty) in names.iter().zip(&it.parameters) {
+            let _ = write!(lets, "let {name}: {ty} = random.give(); ");
         }
         let requires = if it.requires.is_empty() {
             "true"
@@ -304,15 +284,6 @@ impl Random {
             1 => self.pick(&[0.0, 0.5, 1.5, 2.5, 4503599627370495.5, 5e-324, f64::MAX, f64::MIN_POSITIVE, f64::INFINITY, f64::NAN]),
             2 => (self.next() % 100) as f64 / 4.0,
             _ => self.integer() as i128 as f64 * self.pick(&[1.0, 0.5, 0.1]),
-        }
-    }
-
-    /// At an end of the range half of the time.
-    fn within(&mut self, least: i128, greatest: i128) -> i128 {
-        match self.next() % 4 {
-            0 => least,
-            1 => greatest,
-            _ => least + self.next() as i128 % (greatest - least + 1),
         }
     }
 

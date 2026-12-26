@@ -1003,8 +1003,6 @@ paths = [
   "snek/**",
   # What is bundled in `snek`.
   "nix/rattle-root.nix",
-  "flake.lock",
-  "flake.nix",
   "nix/shells/default.nix",
   "rattle/corpus/join/**",
   "rattle/ffi_free/**",

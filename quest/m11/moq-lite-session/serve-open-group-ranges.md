@@ -4,7 +4,7 @@
 
 Fix the publisher range-serving bug where a subscription range starting inside an open group never learns that no group starts at the keys covered when that group later ends past the range's start: signal a bounded `holes` change in the track engine when an open group ends past its start, teach [`rattle/session_serve/src/sweep.rt`](/rattle/session_serve/src/sweep.rt) to emit `SKIP` via `span_over` and wake waiting `START` ranges, tighten the model in [`rattle/range_checks`](/rattle/range_checks), prove all contracts in AnTT, and lock in both reproducers in [`parity/wire/tests/session/ranges.rs`](/parity/wire/tests/session/ranges.rs).
 
-Non-goals: implementing subscriber-side range asking, which [`session_feed`](/rattle/session_feed) does, or fixing `Side::wait`'s `kio::Waiter` drop in `parity/wire` (owned by [`parity-wire-ranges-waiter`](/quest/m9/parity-wire-ranges-waiter.md)).
+Non-goals: implementing subscriber-side range asking, which [`session_feed`](/rattle/session_feed) does.
 
 ## Plan
 
@@ -25,16 +25,12 @@ Implementation:
   - Prove all touched Rattle crates (`track_parts`, `track_engine`, `session_serve`, `range_checks`, `moq_session`) on x86-64 Linux and refresh/upload MIR via `just mir --upload`.
 - **Regression tests & verification (proven vs tested):**
   - **Proven:** `#![never_panics]`, `#![total]`, bounded `Holes` invariants, and `session_serve` / `range_checks` / `moq_session` contracts at 64-bit Rattle MIR. **Tested only:** `mir2rs` translation, `generated/moq_session` tests, and `parity/wire` differential runs against `moq-net`.
-  - Add both reproducer cases from [#340](https://github.com/kixel-ai/rattle2/issues/340) (`is_timed: true`, `before: [Span(0, 100), Begin(140)]`, `ranges: [Asked::groups(150, 160)]` and `[Asked::groups(150, 1000)]`, `after: [Span(140, 160), Wait(2000), Span(200, 300), End, Fin]`) to [`parity/wire/tests/session/ranges.rs`](/parity/wire/tests/session/ranges.rs), add a deterministic closed-group `[15, 16)` / group 14 reproducer to [`generated/moq_session/tests/ranges.rs`](/generated/moq_session/tests/ranges.rs), and (if [PR #269](https://github.com/kixel-ai/rattle2/pull/269)'s `follow` test binary has landed) verify `SEED=2038770 cargo test --release -p moq_session --test follow both::readers_get_what_our_publisher_has`.
+  - Add both reproducer cases from [#340](https://github.com/kixel-ai/rattle2/issues/340) (`is_timed: true`, `before: [Span(0, 100), Begin(140)]`, `ranges: [Asked::groups(150, 160)]` and `[Asked::groups(150, 1000)]`, `after: [Span(140, 160), Wait(2000), Span(200, 300), End, Fin]`) to [`parity/wire/tests/session/ranges.rs`](/parity/wire/tests/session/ranges.rs), add a deterministic closed-group `[15, 16)` / group 14 reproducer to [`generated/moq_session/tests/ranges.rs`](/generated/moq_session/tests/ranges.rs), and take back the exception for this fault in `starts` of [`generated/moq_session/tests/follow/both.rs`](/generated/moq_session/tests/follow/both.rs), whose random tests then have to pass with `RUNS=100000`.
   - Run `just parity wire`, `just test moq_session`, `just rs-bench moq_session --base` (confirming no instruction regression on steady-state groups), and `just ci`.
 
 ## Closes
 
 - [session_serve: a range that starts in an open group never hears of the keys that this group covers](https://github.com/kixel-ai/rattle2/issues/340)
-
-## Related
-
-- [Keep kio::Waiter alive in parity/wire ranges test and prune stale exceptions](/quest/m9/parity-wire-ranges-waiter.md) - also edits `parity/wire/tests/session/ranges.rs`
 
 ## Hosts
 

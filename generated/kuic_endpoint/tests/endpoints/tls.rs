@@ -112,7 +112,7 @@ fn host(
             let ip = Ip::V4(ip.try_into().ok()?);
             Some(issue(keeper, random, ip, WALL + now))
         });
-        let session = session(&of, peers, says);
+        let session = session(&of, peers, says, true);
         Connection::new(begun.start, config, session, source(&of), tokens)
     };
     let at = if is_server { SERVER } else { CLIENT };

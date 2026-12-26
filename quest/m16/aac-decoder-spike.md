@@ -40,7 +40,7 @@ Implementation (zero `unsafe` in `.rt`, `#![total]`, `#![never_panics]`):
 - [kodecs-aac full codec tracking issue](https://github.com/moq-dev/kodecs/issues/556) - downstream consumer waiting on this spike's go/no-go report
 - [kodecs-h265 and rbsp graduation](https://github.com/moq-dev/kodecs/issues/539) - Vertical Slice #1 for `m9/graduate` in `kodecs`
 - [Graduate proven crates into their owning repositories](/quest/m9/graduate/README.md) - standalone `snek` and crates.io `.rs` materialization
-- [Benchmark mir2wasmgc against mir2js on real web APIs](/quest/m14/mir2wasmgc-web-api-bench.md) - web backend benchmark informing `@moq/browser`
+- [Benchmark mir2wasmgc against mir2js on real web APIs](/README.md#through-streams-and-webcodecs) - web backend benchmark (done) informing `@moq/browser`
 
 ## Hosts
 

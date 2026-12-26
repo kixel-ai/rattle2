@@ -2,41 +2,23 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Foreign ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.Nat use ◌+◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, has_some
 use Rattle.snek_standing.crate.needs as needs
-from Rattle.snek_standing.specs.Foreign use declares_foreign, is_foreign, is_here
-from Rattle.snek_standing.specs.Names use starts
+from Rattle.snek_standing.specs.Foreign use declares_foreign
+from Rattle.snek_standing.specs.Words use has_word
 from Rattle.snek_standing.types use foreign-EXTERN as EXTERN
-from native.List use drop, length
-from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
-from std.List use List, ◌∷◌
-from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
-
-and-false : (it : Bool) → it && false ≡ false
-and-false true = refl
-and-false false = refl
-
-not_here : (whole : List ℕ) (one : ℕ) (rest : List ℕ) → whole ≡ one ∷ rest → is_here whole ≡ false
-    → declares_foreign whole ≡ declares_foreign rest
-not_here whole one rest is isnt = ap declares_foreign is ∙ ap (λ it. it || declares_foreign rest) (ap is_here (sym is) ∙ isnt)
+from native.List use drop
+from std.Bool use false, ◌||◌
+from std.List use ◌∷◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
 pub foreign-declares_foreign-bytes-preserved {𝓁} : needs.foreign-declares_foreign-bytes-preserved-goal {𝓁}
 foreign-declares_foreign-bytes-preserved known =
-    let text = known.args.text.now in let i = known.bytes.i in let whole = known.index-rest.result.now in
+    let text = known.args.text.now in let i = known.bytes.i in let rest = drop (i + 1) text in
     let one = has_some text i omega in
-    let is : whole ≡ one.0 ∷ drop (i + 1) text = known.index-rest.ensures.value ∙ drop_next text i one.1 in
-    let same : known.starts_with.result ≡ starts whole EXTERN = grind_qf only known.starts_with.ensures.value in
-    let isnt : is_here whole ≡ false = elim known.if-starts_with.branch [
-      | inl way ↦
-        let later : is_foreign (drop (length EXTERN) whole) ≡ false =
-          ap is_foreign (sym (way.index.ensures.value ∙ ap (λ n. drop n whole) way.len-then-starts_with.ensures.value))
-            ∙ sym way.is_foreign.ensures.value ∙ way.if-is_foreign.is in
-        ap (λ it. starts whole EXTERN && it) later ∙ and-false (starts whole EXTERN)
-      | inr way ↦ ap (λ it. it && is_foreign (drop (length EXTERN) whole)) (sym same ∙ way.if-starts_with.is)
-    ] in
+    let next : drop i text ≡ one.0 ∷ rest = drop_next text i one.1 in
+    let isnt : has_word (one.0 ∷ rest) EXTERN ≡ false =
+      ap (λ it. has_word it EXTERN) (sym (known.index.ensures.value ∙ next)) ∙ sym known.has_word.ensures.value ∙ known.if-has_word.is in
     rw known.i.is
-      (known.bytes.invariant.0 ∙ ap declares_foreign (sym known.index-rest.ensures.value)
-        ∙ not_here whole one.0 (drop (i + 1) text) is isnt,
-        omega)
+      (known.bytes.invariant.0 ∙ ap declares_foreign next ∙ ap (λ it. it || declares_foreign rest) isnt, omega)

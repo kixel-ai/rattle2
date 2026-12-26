@@ -1,5 +1,6 @@
 //! All keys of a connection.
 
+use kio::clock::Instant;
 use kuic_fields::PathId;
 use kuic_packet::{HeaderKey, Packet, PacketKey, PartialDecode, PartialEncode, SpaceId};
 use std::marker::Model;
@@ -349,6 +350,37 @@ impl<H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Keyring<H, S, 
             return Err(Refused::ReservedBits);
         }
         Ok(Opened { number, payload_len, is_current: false, update_acked: false, is_update: false })
+    }
+
+    /// Whether a packet of 1-RTT is the peer's first on a path that isn't open yet. That spoils the packet's bytes, so give it a copy. It
+    /// neither follows the peer into another key phase nor takes the number, and a packet that doesn't open counts as in [`Self::open`].
+    #[cold]
+    pub fn admits(&mut self, read: &Packet, packet: &mut [u8], path: PathId, at: Instant) -> Result<bool, Refused>
+        requires { read.now.header_len ≤ length packet.old }
+        ensures { length packet.new ≡ length packet.old }
+        ensures same { self.new ≡ record self.old { failures = self.new.failures } }
+        ensures opened { result ≡ Ok true → specs.Admits O-OpenKey.opens self.old read.now.header path.field-0 read.now.header_len packet.old }
+        ensures behind { specs.NoneNew self.old self.new }
+    {
+        if read.header.space() != SpaceId::Data {
+            return Ok(false);
+        }
+        let Some(number) = read.header.number() else { return Ok(false) };
+        if self.failures > self.most_failures {
+            return Err(Refused::Exhausted);
+        }
+        let arrival = Arrival { path, highest: None, phase_start: None, at };
+        let is_opened = match &self.one_rtt {
+            Some(data) => data.admits(read, packet, number.expand(1), &arrival),
+            None => return Ok(false),
+        };
+        if !is_opened {
+            self.failures = self.failures.saturating_add(1);
+            if self.failures > self.most_failures {
+                return Err(Refused::Exhausted);
+            }
+        }
+        Ok(is_opened)
     }
 
     /// The connection is over.

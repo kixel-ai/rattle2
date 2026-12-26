@@ -2,8 +2,6 @@
 //! owns a value, and a `TRef`, which every `T` is too, may borrow one. `Bytes` also has a `BytesMut`, a `&mut [u8]`.
 
 use crate::module::add;
-#[cfg(feature = "abi3t")]
-use crate::view::EXPORTER;
 use crate::{Made, Obj, Object, Owned, Raised, Ref, ffi, none, raise, refused, unexpected};
 use std::ffi::{CStr, c_int, c_ulong, c_void};
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -32,9 +30,17 @@ impl Class {
         self.object().cast()
     }
 
-    /// Have this be `object`. A thread may still use what this was, so that stays alive.
-    pub(crate) fn set(&self, object: Owned) {
-        self.0.store(object.give(), Ordering::Release);
+    /// Have this be `object`, unless another import, which may run at the same time, was first. It never changes after that. No lock
+    /// would do: what makes a class may run Python, for which the thread that waits would have to detach.
+    pub(crate) fn publish(&self, object: Owned) {
+        let (new, null) = (object.get(), std::ptr::null_mut());
+        if (self.0)
+            .compare_exchange(null, new, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            // This has the reference now.
+            object.give();
+        }
     }
 }
 
@@ -80,21 +86,48 @@ unsafe fn of(object: Obj) -> *mut ffi::PyTypeObject {
     unsafe { ffi::Py_TYPE(object) }
 }
 
-/// Where the data of an instance starts: behind its header, whose size the stable ABI fixes where there is a GIL. Without one,
-/// only the interpreter knows. It is aligned for a handle, and may not be for each `T`.
+/// The class that an instance has its data from: its own, or the base that this module gave that.
+unsafe fn defining(object: Obj) -> *mut ffi::PyTypeObject {
+    // SAFETY: the caller's contract. Each class here is right below `object` or a class that is, and Python can't make an instance of
+    // one of its own below them.
+    unsafe {
+        let class = of(object);
+        let base = ffi::PyType_GetSlot(class, ffi::Py_tp_base);
+        match base == (&raw mut ffi::PyBaseObject_Type).cast() {
+            true => class,
+            false => base.cast(),
+        }
+    }
+}
+
+/// Where the data of an instance starts, which it has from `class`, itself or a base of its own: behind its header, whose size the
+/// stable ABI fixes where there is a GIL. Without one, only the interpreter knows. It is aligned for a handle, and may not be for
+/// each `T`.
 #[cfg(not(feature = "abi3t"))]
 #[inline(always)]
-pub(crate) unsafe fn data<T>(object: Obj) -> *mut T {
+pub(crate) unsafe fn data<T>(object: Obj, _: &Class) -> *mut T {
     // SAFETY: the caller's contract. `make` left room for a `T` there.
     unsafe { object.add(1).cast() }
 }
 
 #[cfg(feature = "abi3t")]
 #[inline(always)]
-pub(crate) unsafe fn data<T>(object: Obj) -> *mut T {
-    // SAFETY: the caller's contract. That is behind what the base of a class has, and each class here with data of its own is right
-    // below `object`, as the exporter's is.
-    unsafe { ffi::PyObject_GetTypeData(object, EXPORTER.get()).cast() }
+pub(crate) unsafe fn data<T>(object: Obj, class: &Class) -> *mut T {
+    // SAFETY: the caller's contract. `make` had that class ask for room for a `T`.
+    unsafe { ffi::PyObject_GetTypeData(object, class.get()).cast() }
+}
+
+/// The same of any instance that has a [`Held`], whatever handle it is of.
+unsafe fn any_held(object: Obj) -> *mut Held {
+    // SAFETY: the caller's contract.
+    unsafe {
+        // Only `abi3t` reads the class.
+        let class = match cfg!(feature = "abi3t") {
+            true => defining(object),
+            false => std::ptr::null_mut(),
+        };
+        data(object, &Class(AtomicPtr::new(class.cast())))
+    }
 }
 
 /// The size that a class says of its instances: of all, or for `abi3t` of its data alone, as a negative number.
@@ -155,7 +188,7 @@ unsafe fn make(
     };
     let base = base.map_or(&raw mut ffi::PyBaseObject_Type, Class::get);
     // SAFETY: the caller's contract. CPython copies the spec and its slots, and what those point to is `'static`.
-    class.set(unsafe { Owned::new(ffi::PyType_FromSpecWithBases(&mut raw, base.cast())) }?);
+    class.publish(unsafe { Owned::new(ffi::PyType_FromSpecWithBases(&mut raw, base.cast())) }?);
     Ok(())
 }
 
@@ -225,7 +258,7 @@ unsafe extern "C" fn drop_plain(object: Obj) {
 unsafe extern "C" fn drop_borrow(object: Obj) {
     // SAFETY: CPython calls this attached, once, as nothing else has the instance.
     unsafe {
-        drop(data::<Held>(object).read());
+        drop(any_held(object).read());
         release(object);
     }
 }
@@ -233,7 +266,7 @@ unsafe extern "C" fn drop_borrow(object: Obj) {
 unsafe extern "C" fn drop_own<H: Handle>(object: Obj) {
     // SAFETY: as above. So no call uses the handle, and no borrow or memoryview is left that needs it.
     unsafe {
-        let handle = data::<Held>(object).read().borrow.ptr;
+        let handle = data::<Held>(object, &H::classes().lent).read().borrow.ptr;
         end::<H>(|| Object::<H::Value>::free(handle));
         release(object);
     }
@@ -254,7 +287,7 @@ pub unsafe extern "C" fn free<H: Handle>(object: Obj, _: Obj) -> Obj {
     crate::called(|| {
         // SAFETY: CPython calls this attached, for an instance of the class that has it as a method, which owns its value.
         unsafe {
-            let handle = (*data::<Held>(object)).borrow.ptr;
+            let handle = held(object, &H::classes().lent).ptr;
             let mut freed = Ok(());
             end::<H>(|| freed = Object::<H::Value>::close(handle, "free"));
             freed.map_err(|it| refused(&format!("{}.free", H::NAME), it))?;
@@ -278,8 +311,9 @@ impl<H: Handle> Fresh<H> {
             if self.0.is_null() {
                 return none();
             }
-            let object = Owned::new(ffi::PyType_GenericAlloc(H::classes().own.get(), 0))?;
-            data::<Held>(object.get()).write(Held {
+            let classes = H::classes();
+            let object = Owned::new(ffi::PyType_GenericAlloc(classes.own.get(), 0))?;
+            data::<Held>(object.get(), &classes.lent).write(Held {
                 borrow: Ref::owned(std::mem::replace(&mut self.0, std::ptr::null())),
                 lender: None,
             });
@@ -317,7 +351,7 @@ pub(crate) unsafe fn lending(class: &Class, borrow: Ref, lender: Option<Owned>) 
     // SAFETY: the caller's contract. The data has no value yet.
     unsafe {
         let object = Owned::new(ffi::PyType_GenericAlloc(class.get(), 0))?;
-        data::<Held>(object.get()).write(Held { borrow, lender });
+        data::<Held>(object.get(), class).write(Held { borrow, lender });
         Ok(object)
     }
 }
@@ -326,24 +360,26 @@ pub(crate) unsafe fn lending(class: &Class, borrow: Ref, lender: Option<Owned>) 
 pub(crate) unsafe fn keeper(object: Obj) -> Owned {
     // SAFETY: the caller's contract.
     unsafe {
-        let lender = (*data::<Held>(object)).lender.as_ref();
+        let lender = (*any_held(object)).lender.as_ref();
         Owned::to(lender.map_or(object, Owned::get))
     }
 }
 
-/// The borrow that an instance is.
-pub(crate) unsafe fn held(object: Obj) -> Ref {
+/// The borrow that an instance is, which has it from `class`.
+#[inline(always)]
+pub(crate) unsafe fn held(object: Obj, class: &Class) -> Ref {
     // SAFETY: the caller's contract.
-    unsafe { (*data::<Held>(object)).borrow }
+    unsafe { (*data::<Held>(object, class)).borrow }
 }
 
 /// The handle of a `T`, for a call that moves the value out, changes it or keeps it borrowed.
 #[inline(always)]
 pub unsafe fn owned<H: Handle>(object: Obj, at: &str) -> Made<*const c_void> {
-    // SAFETY: the caller's contract.
+    let classes = H::classes();
+    // SAFETY: the caller's contract. An owned value has the data of its base.
     unsafe {
-        match of(object) == H::classes().own.get() {
-            true => Ok(held(object).ptr),
+        match of(object) == classes.own.get() {
+            true => Ok(held(object, &classes.lent).ptr),
             false => Err(unexpected(at, H::NAME, object)),
         }
     }
@@ -357,7 +393,7 @@ pub unsafe fn borrowed<H: Handle>(object: Obj, at: &str) -> Made<Ref> {
     unsafe {
         let class = of(object);
         match class == classes.own.get() || class == classes.lent.get() {
-            true => Ok(held(object)),
+            true => Ok(held(object, &classes.lent)),
             false => Err(unexpected(at, &format!("{0} or {0}Ref", H::NAME), object)),
         }
     }
@@ -365,10 +401,11 @@ pub unsafe fn borrowed<H: Handle>(object: Obj, at: &str) -> Made<Ref> {
 
 /// The borrow of a `BytesMut`.
 pub unsafe fn changing<H: Handle>(object: Obj, at: &str) -> Made<Ref> {
+    let class = &H::classes().changing;
     // SAFETY: the caller's contract.
     unsafe {
-        match of(object) == H::classes().changing.get() {
-            true => Ok(held(object)),
+        match of(object) == class.get() {
+            true => Ok(held(object, class)),
             false => Err(unexpected(at, &format!("{}Mut", H::NAME), object)),
         }
     }
@@ -379,7 +416,7 @@ pub unsafe fn value<T: Send + 'static>(class: &Class, value: T) -> Made<Owned> {
     // SAFETY: the caller's contract.
     unsafe {
         let object = Owned::new(ffi::PyType_GenericAlloc(class.get(), 0))?;
-        data::<T>(object.get()).write_unaligned(value);
+        data::<T>(object.get(), class).write_unaligned(value);
         Ok(object)
     }
 }
@@ -390,7 +427,7 @@ pub unsafe fn take<T: Send + 'static>(object: Obj, class: &Class, name: &str, at
     // SAFETY: the caller's contract. Nothing writes to it after `value` did, and a plain one may be there twice.
     unsafe {
         match of(object) == class.get() {
-            true => Ok(data::<T>(object).read_unaligned()),
+            true => Ok(data::<T>(object, class).read_unaligned()),
             false => Err(unexpected(at, name, object)),
         }
     }
@@ -407,15 +444,8 @@ pub unsafe fn compared(
     crate::called(|| {
         // SAFETY: CPython calls this attached, with an instance of the class that has it.
         unsafe {
-            let family = |it: Obj| {
-                let class = of(it);
-                let base = ffi::PyType_GetSlot(class, ffi::Py_tp_base);
-                match base == (&raw mut ffi::PyBaseObject_Type).cast() {
-                    true => class.cast(),
-                    false => base,
-                }
-            };
-            if family(object) != family(other) || !matches!(operation, ffi::Py_EQ | ffi::Py_NE) {
+            if defining(object) != defining(other) || !matches!(operation, ffi::Py_EQ | ffi::Py_NE)
+            {
                 return Ok(Owned::to(ffi::Py_NotImplemented()));
             }
             let Some(equal) = equal else {

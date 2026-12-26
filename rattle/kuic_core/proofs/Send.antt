@@ -1,0 +1,27 @@
+-- What sending does to the path, by the role that it had.
+from RattleGenerated.Prelude use ThisTarget
+mod Send ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_core.crate.needs as needs
+from Rattle.std.contracts use string-String-read-Hidden, collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
+from Rattle.rangemap.contracts use runs-Runs-read-Hidden
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.kuic_keys.contracts use keyring-Keyring-read-Hidden, keyring-Keyring-kept_invariants-Hidden
+from Rattle.kuic_packets_out.specs.Lemmas.Step use steps_refl
+from Rattle.kuic_packets_out.specs.Step use Steps, state
+from RattleGenerated.Prelude use None
+
+-- A path without an ID of the peer's sends nothing.
+pub send-impl-Core-C-H-S-O-transmit-returns-else-active-clause-sends {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ 
+    → needs.send-impl-Core-C-H-S-O-transmit-returns-else-active-clause-sends-goal {𝓁}
+unfolding Steps
+send-impl-Core-C-H-S-O-transmit-returns-else-active-clause-sends generics known =
+    let old = known.args.self.old in
+    let context = known.context-context.result in
+    let it = state old.route.path old.ring None in
+    (context.role, let still = (steps_refl context it).0 in grind only (still, known.context-context.ensures.value, known.end-self))
+
+pub send-impl-Core-C-H-S-O-transmit-returns-clause-sends {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ 
+    → needs.send-impl-Core-C-H-S-O-transmit-returns-clause-sends-goal {𝓁}
+send-impl-Core-C-H-S-O-transmit-returns-clause-sends generics known =
+    (known.context-context.result.role, grind only (known.transmit-outcome.ensures.value, known.context-context.ensures.value, known.end-self))

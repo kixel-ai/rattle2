@@ -1,5 +1,6 @@
 -- The names that the crate's clauses use.
 
+pub mod Comments
 pub mod Earlier
 pub mod Foreign
 pub mod Given
@@ -7,6 +8,7 @@ pub mod Lemmas
 pub mod Modules
 pub mod Names
 pub mod Words
+unfoldable pub from Comments use *
 unfoldable pub from Earlier use *
 unfoldable pub from Foreign use *
 unfoldable pub from Given use *

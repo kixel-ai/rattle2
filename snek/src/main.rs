@@ -1113,7 +1113,7 @@ impl Host {
         }
         let program = self.mirs.add(&json)?;
         let mut answered = BTreeMap::new();
-        for ((function, _), ran) in wanted.ran().zip(ran) {
+        for ((function, name), ran) in wanted.ran().zip(ran) {
             let text = read(ran)?;
             if wanted.calls.as_ref() == Some(function) {
                 check_calls(&wanted, &folder, &text)?;

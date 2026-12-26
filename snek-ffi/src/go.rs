@@ -77,18 +77,20 @@ static const uint64_t go_nothing = 0;
 
 // Go gets a constant of 64 bits as a negative number from Apple's compiler.
 static inline bool go_is_right(void) {{ return {library}_contract() == {upper}_CONTRACT; }}
-typedef struct {{ snek_status status; uintptr_t held; const void *at; }} go_held;
-static inline go_held go_hold(uintptr_t at, uintptr_t node, uint64_t epoch, bool is_mut) {{
+typedef struct {{ snek_status status; const void *at; }} go_held;
+static inline go_held go_hold(uintptr_t at, uintptr_t node, uint64_t epoch, bool is_mut, {library}_hold_room *held) {{
 	go_held r = {{0}};
-	r.held = {library}_hold((const void *)node, epoch, is_mut, &r.status);
+	{library}_hold((const void *)node, epoch, is_mut, &r.status, held);
 	if (!r.status) r.at = (const void *)at;
 	return r;
 }}
-static inline void go_release(uintptr_t node, uint64_t epoch, bool is_mut, uintptr_t held) {{
+static inline void go_release(uintptr_t node, uint64_t epoch, bool is_mut, {library}_hold_room *held) {{
 	{library}_release((const void *)node, epoch, is_mut, held);
 }}
 #cgo nocallback go_hold
+#cgo noescape go_hold
 #cgo nocallback go_release
+#cgo noescape go_release
 {shims}*/
 import "C"
 
@@ -100,14 +102,17 @@ func init() {{
 	}}
 }}
 
-// hold_ also gives `at` as a pointer, which it is while the hold lasts.
-func hold_(at, node uintptr, epoch uint64, is_mut bool) (uintptr, unsafe.Pointer, error) {{
-	c := C.go_hold(C.uintptr_t(at), C.uintptr_t(node), C.uint64_t(epoch), C.bool(is_mut))
-	return uintptr(c.held), c.at, failed_(int32(c.status))
+// held_ is room for a hold, which C finds only for as long as each call takes, so that it can be on Go's stack.
+type held_ = C.{library}_hold_room
+
+// hold_ gives `at` as a pointer, which it is while the hold lasts.
+func hold_(at, node uintptr, epoch uint64, is_mut bool, held *held_) (unsafe.Pointer, error) {{
+	c := C.go_hold(C.uintptr_t(at), C.uintptr_t(node), C.uint64_t(epoch), C.bool(is_mut), held)
+	return c.at, failed_(int32(c.status))
 }}
 
-func release_(node uintptr, epoch uint64, is_mut bool, held uintptr) {{
-	C.go_release(C.uintptr_t(node), C.uint64_t(epoch), C.bool(is_mut), C.uintptr_t(held))
+func release_(node uintptr, epoch uint64, is_mut bool, held *held_) {{
+	C.go_release(C.uintptr_t(node), C.uint64_t(epoch), C.bool(is_mut), held)
 }}
 
 func lift_ref_(c C.go_ref, lender *handle_) ref_ {{

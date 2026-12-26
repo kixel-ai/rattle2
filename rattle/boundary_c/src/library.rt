@@ -13,15 +13,19 @@ use std::mem::MaybeUninit;
 use std::slice::from_ref;
 use std::slot::Slot;
 
-use ffi_runtime::call::Held;
+use ffi_runtime::call::Hold;
 use ffi_runtime::node::Node;
 use history::Seen;
-use std::boxed::Box;
+use std::mem::{align_of, size_of};
+use std::process::abort;
+
+/// C's `boundary_hold_room` is as large and as aligned as what this writes there.
+const _: () = if size_of::<Hold>() != 4 * 8 || align_of::<Hold>() != 8 { abort() };
 
 pub unsafe fn boundary_contract() -> u64
     requires { ⊤ }
 {
-    0xec725c4422e0644f
+    0xd52d81a8f77e71dc
 }
 
 pub unsafe fn boundary_status_message(status: i32) -> *const u8
@@ -43,14 +47,15 @@ pub unsafe fn boundary_hold(
     seen: Seen,
     is_mut: bool,
     status: Option<&mut i32>,
-) -> Option<Box<Held>>
+    out: &mut MaybeUninit<Hold>,
+)
     requires { (it : _) → node ≡ Some it → IsLend it.now epoch seen }
 {
-    call::hold(node, epoch, seen, is_mut, status)
+    call::hold(node, epoch, seen, is_mut, status, out)
 }
 
-/// The rest says again what was held, which the block knows.
-pub unsafe fn boundary_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: bool, held: Option<Box<Held>>)
+/// The rest says again what was held, which the room knows.
+pub unsafe fn boundary_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: bool, held: &mut Hold)
     requires { ⊤ }
 {
     call::release(held);

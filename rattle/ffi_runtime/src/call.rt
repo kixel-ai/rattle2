@@ -1,16 +1,18 @@
 //! What each function that C calls does beside its own call: it refuses with a status, or ends the process if C gave nothing where
 //! it had to give something.
 
-use crate::cross::{Borrow, Loan, Nearby, Reading, Single};
+use crate::cross::{Borrow, Loan, Near, Nearby, Reading, Single};
+ghost { use Rattle.core.specs.Unsafe.Slot as slot };
 use crate::gate::{Status, unseen};
 use crate::lend::{Entered, Lend, Use};
 use crate::handle::{End, Handle};
-use crate::node::{Node, Reserved};
+use crate::node::{Node, Reserved, full};
 use crate::object::{Object, Owned};
 use history::Seen;
-use std::boxed::Box;
 use std::fmt::{Debug, Write};
 use std::marker::Unconditional;
+use std::mem::MaybeUninit;
+use std::slot::Slot;
 use std::process::abort;
 use std::str::from_utf8;
 
@@ -109,14 +111,34 @@ pub fn put_back<T>(owned: Owned<'_, T>) {
     let _ = owned.put_back(unseen());
 }
 
-/// A use of a handle's value begins that shares it.
+/// Lends what a handle's list has, under one lock.
 #[inline]
 #[partial]
-pub fn share<T: Sync + 'static>(handle: &Handle<T>) -> Result<Nearby<T>, Status> {
-    let (shared, _) = handle.object().share(unseen());
-    match shared {
+pub fn lend_whole<T: Sync + 'static, U: Sync + 'static, F: FnOnce(&T) -> &[U] + Unconditional + Drop>(
+    handle: &Handle<T>,
+    part: F,
+) -> Result<Borrow<U>, Status> {
+    match handle.object().lend(part) {
         Err(status) => Err(status),
-        Ok(shared) => Ok(Nearby::Whole(shared)),
+        Ok(lent) => Ok(Borrow::new(lent)),
+    }
+}
+
+/// The same for text.
+#[inline]
+#[partial]
+pub fn lend_whole_text<T: Sync + 'static, F: FnOnce(&T) -> &str + Unconditional + Drop>(
+    handle: &Handle<T>,
+    part: F,
+) -> Result<Text, Status> {
+    let lent = handle.object().lend(move |it|
+        ensures { specs.cross.IsUtf8 result.now }
+    {
+        part(it).as_bytes()
+    });
+    match lent {
+        Err(status) => Err(status),
+        Ok(lent) => Ok(Text { lent: Borrow::new(lent) }),
     }
 }
 
@@ -257,6 +279,28 @@ impl Text {
     }
 }
 
+impl<T: Sync + 'static> Near<T> {
+    /// Lends text of the value in one use, as `lend` does.
+    #[inline]
+    #[partial]
+    pub fn lend_text<F: FnOnce(&T) -> &str + Unconditional + Drop>(&mut self, part: F) -> Result<Text, Status>
+        requires { specs.cross.IsThere self.old }
+    {
+        match self {
+            Near::Whole(None) => unreachable!(),
+            Near::Whole(Some(handle)) => lend_whole_text(handle, part),
+            Near::Lent(_) => match self.begin() {
+                Err(status) => Err(status),
+                Ok(own) => {
+                    let (own, lent) = own.lend_text(part);
+                    own.end();
+                    Ok(lent)
+                }
+            },
+        }
+    }
+}
+
 impl<T: Sync + 'static> Nearby<T> {
     /// Lends text of it, for as long as what lent this one stays as it is.
     #[inline]
@@ -315,52 +359,67 @@ impl Words {
     }
 }
 
-/// What C has while it reads or writes borrowed bytes in place, in a block of its own.
-pub enum Held {
+/// What C has while it reads or writes borrowed bytes in place, in room of its own, so that a hold allocates nothing. C may write
+/// over it, or lose it. Then what lent the borrow stays held.
+#[derive(Drop)]
+pub struct Hold {
+    held: Slot<Held>,
+    ghost is_there: { slot.IsFull held },
+}
+
+enum Held {
+    Empty,
     Shared(Use),
     Alone(Entered),
 }
 
-/// Keeps what lent a borrow until [`release`]. Nothing lent C's own bytes, so it keeps nothing for those. The caller has all of the
-/// borrow, of which C passes no more than the node and the epoch.
+/// Keeps what lent a borrow until [`release`], and writes that to C's room, whatever was there. Nothing lent C's own bytes, so it
+/// keeps nothing for those, nor when it refuses. The caller has all of the borrow, of which C passes no more than the node and the
+/// epoch.
+#[inline]
 #[partial]
-pub fn hold(
-    node: Option<&'static Node>,
-    epoch: u64,
-    seen: Seen,
-    is_mut: bool,
-    status: Option<&mut i32>,
-) -> Option<Box<Held>>
+pub fn hold(node: Option<&'static Node>, epoch: u64, seen: Seen, is_mut: bool, status: Option<&mut i32>, out: &mut MaybeUninit<Hold>)
     requires { (it : _) → node ≡ Some it → specs.nodes.IsLend it.now epoch seen }
     panics_only_if { status ≡ None }
 {
-    let Some(node) = node else { return None };
-    let lend = Lend { node, epoch, seen };
-    if is_mut {
-        let (held, _) = lend.enter(unseen());
-        return match held {
-            Ok(held) => Some(Box::new(Held::Alone(held))),
-            Err(why) => {
-                refused(status, why);
-                None
-            }
-        };
-    }
-    let (held, _) = lend.hold(unseen());
+    let held = match node {
+        None => Ok(Held::Empty),
+        Some(node) => keep(Lend { node, epoch, seen }, is_mut),
+    };
     match held {
-        Ok(held) => Some(Box::new(Held::Shared(held))),
+        Ok(held) => {
+            out.write(Hold { held: full(held) });
+        }
         Err(why) => {
+            out.write(Hold { held: full(Held::Empty) });
             refused(status, why);
-            None
         }
     }
 }
 
-/// On any thread.
+#[inline]
 #[partial]
-pub fn release(held: Option<Box<Held>>) {
-    let Some(held) = held else { return };
-    match *held {
+fn keep(lend: Lend, is_mut: bool) -> Result<Held, Status> {
+    if is_mut {
+        let (held, _) = lend.enter(unseen());
+        return match held {
+            Ok(held) => Ok(Held::Alone(held)),
+            Err(why) => Err(why),
+        };
+    }
+    let (held, _) = lend.hold(unseen());
+    match held {
+        Ok(held) => Ok(Held::Shared(held)),
+        Err(why) => Err(why),
+    }
+}
+
+/// On any thread. The room has nothing then, so that releasing it again does nothing.
+#[inline]
+#[partial]
+pub fn release(held: &mut Hold) {
+    match std::mem::replace(held.held.get_mut(), Held::Empty) {
+        Held::Empty => {}
         Held::Shared(held) => {
             held.end(unseen());
         }

@@ -189,11 +189,12 @@ func (r span_[T]) in_place_(is_mut bool, use func([]T)) error {
 	defer r.lender.leave_()
 	at := r.own
 	if at == nil {
-		held, place, err := hold_(r.at, r.node, r.epoch, is_mut)
+		var held held_
+		place, err := hold_(r.at, r.node, r.epoch, is_mut, &held)
 		if err != nil {
 			return err
 		}
-		defer release_(r.node, r.epoch, is_mut, held)
+		defer release_(r.node, r.epoch, is_mut, &held)
 		at = (*T)(place)
 	}
 	use(unsafe.Slice(at, r.len))
@@ -204,7 +205,7 @@ func (r span_[T]) in_place_(is_mut bool, use func([]T)) error {
 type shared_[T any] struct{ span_[T] }
 
 // Read calls `read` with the items where they are. It must not change them, nor keep them once it returned. Copies
-// nothing. The C library has a small block for as long as it takes.
+// and allocates nothing.
 func (r shared_[T]) Read(read func([]T)) error {
 	return r.in_place_(false, read)
 }
@@ -218,8 +219,8 @@ func (r shared_[T]) Copy() (out []T, err error) {
 // text_ is a `&str`.
 type text_ struct{ span_[byte] }
 
-// Read calls `read` with the text where it is, which must not keep it once it returned. Copies nothing. The C
-// library has a small block for as long as it takes.
+// Read calls `read` with the text where it is, which must not keep it once it returned. Copies and allocates
+// nothing.
 func (r text_) Read(read func(string)) error {
 	return r.in_place_(false, func(it []byte) { read(unsafe.String(unsafe.SliceData(it), len(it))) })
 }
@@ -234,7 +235,7 @@ func (r text_) Copy() (out string, err error) {
 type changing_ struct{ span_[byte] }
 
 // Write calls `write` with the bytes where they are, to read and change, which must not keep them once it returned. Nothing else
-// uses them meanwhile. Copies nothing. The C library has a small block for as long as it takes.
+// uses them meanwhile. Copies and allocates nothing.
 func (r changing_) Write(write func([]byte)) error {
 	return r.in_place_(true, write)
 }

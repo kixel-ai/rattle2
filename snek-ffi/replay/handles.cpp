@@ -78,7 +78,8 @@ static void moves() {
 	Journal one = Journal::new_(), other = Journal::new_();
 	{
 		const Bytes_ref none = one.as_ref().bytes();
-		const uintptr_t held = boundary_hold(none.node, none.epoch, false, &status);
+		boundary_hold_room held;
+		boundary_hold(none.node, none.epoch, false, &status, &held);
 		CHECK(status == 0);
 		THROWS(one.append(std::move(other)), SNEK_STATUS_BORROWED);
 		THROWS(std::move(one).finish(), SNEK_STATUS_BORROWED);
@@ -88,17 +89,18 @@ static void moves() {
 		} catch (const snek::error &it) {
 			CHECK(std::string_view(it.what()).starts_with("boundary::Journal::push: "));
 		}
-		boundary_release(none.node, none.epoch, false, held);
+		boundary_release(none.node, none.epoch, false, &held);
 	}
 	{
 		// What is held outlives the object that owned it. LeakSanitizer sees that the release frees it.
 		std::optional<Journal> held_one = journal_of(5);
 		const Bytes_ref lent = held_one->as_ref().bytes();
-		const uintptr_t held = boundary_hold(lent.node, lent.epoch, false, &status);
+		boundary_hold_room held;
+		boundary_hold(lent.node, lent.epoch, false, &status, &held);
 		CHECK(status == 0);
 		held_one.reset();
 		CHECK(SAYS(lent, "\5"));
-		boundary_release(lent.node, lent.epoch, false, held);
+		boundary_release(lent.node, lent.epoch, false, &held);
 		THROWS(boundary::hash(lent), SNEK_STATUS_OUTLIVED);
 	}
 	other.push(7);

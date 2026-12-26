@@ -5,6 +5,8 @@ pub mod Block
 pub mod Exclusives
 pub mod Gates
 pub mod Kept
+pub mod Lane
+pub mod Lanes
 pub mod Lasting
 pub mod Lends
 pub mod Life
@@ -23,6 +25,12 @@ pub from Rattle.ffi_runtime.crate.proofs.Block {𝓁} use
 pub from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use
     kept-Kept-agrees-by_hand, kept-Kept-threads-by_hand, kept-Lent-agrees-by_hand, kept-Lent-threads-by_hand,
     kept-impl-Kept-T-new-by_hand, kept-impl-Copy-for-Lent-U-by_hand, kept-impl-Lent-U-get-by_hand, kept-impl-Lent-U-get_alone-by_hand, kept-impl-Kept-T-end-by_hand
+pub from Rattle.ffi_runtime.crate.proofs.Lane {𝓁} use
+    lane-Address-threads-by_hand, lane-Lane-threads-by_hand, lane-Standing-threads-by_hand,
+    lane-impl-Address-T-of-by_hand, lane-impl-Copy-for-Address-T-by_hand, lane-impl-Lane-T-enter-by_hand,
+    lane-impl-Lane-T-leave-by_hand, lane-impl-Lane-T-look-by_hand, lane-impl-Lane-T-new-by_hand,
+    lane-impl-Lane-T-open-by_hand, lane-impl-Lane-T-shut-by_hand, lane-impl-Standing-end-by_hand,
+    lane-impl-Standing-new-by_hand
 pub from Rattle.ffi_runtime.crate.proofs.Lasting {𝓁} use life-impl-Idle-outlasts-by_hand
 pub from Rattle.ffi_runtime.crate.proofs.Life {𝓁} use
     life-Ended-threads-by_hand, life-Idle-threads-by_hand, life-Life-threads-by_hand, life-Piece-threads-by_hand,

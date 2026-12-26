@@ -25,7 +25,7 @@ pub unsafe fn moq_wire_DraftDatagram_debug(c_self: &mut moq_wire_DraftDatagram_r
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -67,7 +67,7 @@ pub unsafe fn moq_wire_DraftDatagram_get_track_alias(c_self: &mut moq_wire_Draft
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;
@@ -84,7 +84,7 @@ pub unsafe fn moq_wire_DraftDatagram_get_group_id(c_self: &mut moq_wire_DraftDat
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;
@@ -101,7 +101,7 @@ pub unsafe fn moq_wire_DraftDatagram_get_object_id(c_self: &mut moq_wire_DraftDa
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_u64::None;
@@ -118,7 +118,7 @@ pub unsafe fn moq_wire_DraftDatagram_get_publisher_priority(c_self: &mut moq_wir
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_u8::None;
@@ -135,7 +135,7 @@ pub unsafe fn moq_wire_DraftDatagram_get_end_of_group(c_self: &mut moq_wire_Draf
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -152,23 +152,21 @@ pub unsafe fn moq_wire_DraftDatagram_get_properties(c_self: &mut moq_wire_DraftD
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let mut is_some = false;
+    let some = &mut is_some;
+    let lent = match c_self.lent.lend(move |it| match match &it.properties { None => None, Some(it) => Some(it.as_slice()) } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    }) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_Bytes_ref { lent: Borrow::none() };
         }
         Ok(it) => it,
     };
-    let mut is_some = false;
-    let some = &mut is_some;
-    let (own, lent) = own.lend(move |it| match match &it.properties { None => None, Some(it) => Some(it.as_slice()) } {
-        None => &[],
-        Some(it) => {
-            *some = true;
-            it
-        }
-    });
-    own.end();
     if !is_some { return moq_wire_Bytes_ref { lent: Borrow::none() }; }
     moq_wire_Bytes_ref { lent: lent }
 }
@@ -178,15 +176,13 @@ pub unsafe fn moq_wire_DraftDatagram_get_body(c_self: &mut moq_wire_DraftDatagra
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend(move |it| from_ref(&it.body)) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_DatagramBody_ref { lent: Near::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend(move |it| from_ref(&it.body));
-    own.end();
     moq_wire_DatagramBody_ref { lent: lent.near() }
 }
 
@@ -224,7 +220,7 @@ pub unsafe fn moq_wire_DraftDatagram_clone(c_self: &mut moq_wire_DraftDatagram_r
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -241,7 +237,7 @@ pub unsafe fn moq_wire_DraftDatagram_eq(c_self: &mut moq_wire_DraftDatagram_ref,
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -249,7 +245,7 @@ pub unsafe fn moq_wire_DraftDatagram_eq(c_self: &mut moq_wire_DraftDatagram_ref,
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -268,7 +264,7 @@ pub unsafe fn moq_wire_DraftDatagram_hash(c_self: &mut moq_wire_DraftDatagram_re
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

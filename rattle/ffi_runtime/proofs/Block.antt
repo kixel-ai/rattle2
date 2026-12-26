@@ -14,7 +14,7 @@ use Rattle.ffi_runtime.crate.src
 from Rattle.core.specs.Lemmas.Threads.Threadless {𝓁} use in_core
 from Rattle.core.specs.Lemmas.Written use asked_possible, fact_of, to_clause, with_clause
 from RattleContracts.Forms.Facts use by_fact
-from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use piece_shares, right_is_smaller, spot_means
+from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use is_grounded, piece_shares, right_is_smaller, spot_means
 from Rattle.ffi_runtime.specs.Block use Shelf, Spot, fover, head_in, hull_definition, returns, room_in, shelves, shelf_definition, shelf_of, spot_definition, spot_of
 from Rattle.ffi_runtime.specs.Kept use holding
 from Rattle.ffi_runtime.specs.Life use atom_in, idle_definition, is_going_on, lasting, name_in, now_in, piece_definition, piece_lent
@@ -160,14 +160,6 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
         points c q l (holding c p) ⊢ field ∗ (field -∗ points c q l (holding c p))
   its_pointer _ q l p shape =
       points_field _ _ shape (ptr p, tt) 0 refl ⨾ mono itself (picking _ (ptr p))
-
-  is_grounded : (T : Name) (m : Model) (p : Pointer)
-      → place T m p ⊢ truth (HasBlock p ⊎ (type_size (concrete_of T) ≡ 0))
-  is_grounded T m p = elim (ℕ_discrete (type_size (concrete_of T)) 0) [
-    | yes empty ↦ forget ⨾ give (inr empty)
-    | no bytes ↦ for_each λ v.
-        first _ ⨾ points_has_block _ whole p v (grind only bytes) ⨾ for_each λ has. give (inl has)
-  ]
 
   -- No bytes are at one address as well as at another.
   points_move : (c : Concrete) (p q : Pointer) (v : Value)

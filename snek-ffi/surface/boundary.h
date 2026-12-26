@@ -2,9 +2,13 @@ const char *boundary_status_message(snek_status status);
 
 const char *boundary_status_holder(void);
 
-uintptr_t boundary_hold(const void *node, uint64_t epoch, bool is_mut, snek_status *status);
+typedef struct boundary_hold_room {
+	uint64_t room[4];
+} boundary_hold_room;
 
-void boundary_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t held);
+void boundary_hold(const void *node, uint64_t epoch, bool is_mut, snek_status *status, boundary_hold_room *held);
+
+void boundary_release(const void *node, uint64_t epoch, bool is_mut, boundary_hold_room *held);
 
 typedef struct boundary_Journal boundary_Journal;
 

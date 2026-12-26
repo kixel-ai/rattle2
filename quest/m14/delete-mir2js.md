@@ -23,10 +23,6 @@ Decided 2026-12-26 (maintainer, /quest-run): ✅ delete `mir2js` now, before the
 - [mir2js: moq_route becomes 14.7 MB of TypeScript, with 1,053 copies of a drop](https://github.com/kixel-ai/rattle2/issues/390)
 - [mir2js: a slice may overlap a Vec taken by value, and a &mut slice may overlap anything](https://github.com/kixel-ai/rattle2/issues/395)
 
-## Required
-
-- [Speed up the harness of mir2js and mir2wasmgc](/quest/m9/ci-speedup/mir2js-and-wasmgc-harness.md) - [PR #371](https://github.com/kixel-ai/rattle2/pull/371) rewrites the harness that this moves
-
 ## Hosts
 
 - linux - for headless Chromium, and to prove `collections` again, whose comments name `mir2js`

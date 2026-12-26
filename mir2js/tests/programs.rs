@@ -20,7 +20,7 @@ fn compare(mir: &str, entries: &[&str], main: &str) {
             &module,
             &mir2js::translate(&program, entries, is_debug).expect("TypeScript"),
         );
-        run::check_types(&module, "index.ts");
+        run::check_types(&module, &["index.ts".into()]);
         for engine in run::ENGINES {
             let printed = run::script(engine, "compare.mjs", &[&module, &answers]);
             assert!(

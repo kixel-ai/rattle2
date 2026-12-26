@@ -846,8 +846,8 @@ fn a_range_in_the_time_of_an_open_group_starts_once_it_ends() {
     let edge = Edge::Largest(140, 0, true);
     let expected = [
         Answer::Start(0, None, edge),
-        Answer::Lost(Why::Skip, 150, 155),
         Answer::Start(1, Some(160), edge),
+        Answer::Lost(Why::Skip, 150, 155),
         Answer::Lost(Why::Skip, 155, 160),
     ];
     assert_eq!(peer.answers(at), expected);
@@ -893,6 +893,47 @@ fn the_time_of_a_group_that_a_range_cut_is_named() {
     assert!(peer.end.finish_at(open, 160));
     peer.drive();
     assert_eq!(named(&peer, at), [Answer::Lost(Why::Skip, 141, 160)]);
+}
+
+/// The same if both ranges are asked for after that. The second one starts behind the group, and hears of the keys before that once
+/// the stream of the first one's frames is over, as that says nothing of them.
+#[test]
+fn the_time_of_a_group_that_ended_is_named_once_its_stream_is_cut() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", timed(None), 0..0);
+    let group = put_until(&mut peer, track, 140, None);
+    assert_eq!(peer.end.write_at(group, 141, &[7], 0), Some(1));
+    assert!(peer.end.finish_at(group, 160));
+    let first = Asked {
+        end: Anchor::At(140, 1),
+        ..Asked::groups(140, 0)
+    };
+    let at = peer.ask("v", &[first, Asked::groups(150, 1000)]);
+    assert_eq!(heads(&peer), [140]);
+    let edge = Edge::Largest(140, 1, true);
+    let expected = [
+        Answer::Start(0, Some(140), edge),
+        Answer::Start(1, Some(160), edge),
+        Answer::Lost(Why::Skip, 150, 160),
+    ];
+    assert_eq!(peer.answers(at), expected);
+}
+
+/// Another range has some of the keys before the end of the group, so what is left is in two parts.
+#[test]
+fn a_range_hears_of_all_before_the_end_of_a_group() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", timed(None), 0..0);
+    put_until(&mut peer, track, 140, Some(160));
+    let at = peer.ask("v", &[Asked::groups(152, 155)]);
+    let edit = Edit {
+        add: vec![Asked::groups(150, 1000)],
+        ..Edit::default()
+    };
+    peer.change(at, &edit);
+    let lost = [(152, 155), (150, 152), (155, 160)];
+    let lost = lost.map(|(from, end)| Answer::Lost(Why::Skip, from, end));
+    assert_eq!(named(&peer, at), lost);
 }
 
 /// So many groups end while the peer doesn't read that the track forgets some of these changes. The peer hears of all once it does.

@@ -420,8 +420,13 @@ impl Audit {
         if has_other && !self.is_lossy {
             return Err(10);
         }
+        let from = match it.low() {
+            Some(low) if low < end && self.is_inside(low) => Some(low),
+            _ => msg.start,
+        };
         if let Some(it) = self.asked.get_mut(id) {
             it.answer = Some(msg.start);
+            it.from = from;
         }
         self.has_started = true;
         self.restop();
@@ -489,9 +494,7 @@ impl Audit {
             }
             let owner = if owner >= groups.start { owner } else { key };
             let theirs: Vec<Asked> = self.asked.iter().filter(|it| it.covers(key) || it.covers(owner)).cloned().collect();
-            // A range that starts behind the group with its first key hears of the keys before that too.
-            let is_before = is_skip && self.is_inside(key) && self.asked.iter().any(|it| it.asks(key));
-            if theirs.is_empty() && !is_before {
+            if theirs.is_empty() {
                 return Err(34);
             }
             let is_kept = !self.late.contains(&key);
@@ -727,7 +730,8 @@ impl Audit {
                 return Err(82);
             }
         }
-        'gone: for key in 0..self.next {
+        let reach = self.shown.values().filter_map(|it| if it.is_lost { None } else { it.end }).max().unwrap_or(0);
+        'gone: for key in 0..self.next.max(reach) {
             let is_told = self.sent.contains_key(&key) || self.named.contains(&key) || self.covered.contains(&key);
             if !is_told && self.is_gone(key) && !self.is_undecided(key) && self.asked.iter().any(|it| it.covers(key)) {
                 return Err(86);
@@ -783,8 +787,9 @@ impl Audit {
                 continue;
             }
             let Some(answer) = it.answer else { return Err(92) };
-            let Some(start) = answer else { continue };
-            'keys: for key in start..it.end().min(self.next) {
+            // A publisher that forgot the group before it can't tell that it is in there.
+            let Some(from) = (if self.is_lossy { answer } else { it.from }) else { continue };
+            'keys: for key in from..it.end().min(self.next) {
                 if !self.sent.contains_key(&key) && !self.covered.contains(&key) && !self.named.contains(&key) {
                     return Err(93);
                 }

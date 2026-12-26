@@ -128,18 +128,6 @@ impl Publication {
         Ok(true)
     }
 
-    /// A range that ends before `end` starts behind the group that has its first key, so nothing else says what became of the keys
-    /// up to there. That group may still say so itself if another range has it.
-    pub(crate) fn name_inside(&mut self, engine: &Engine, from: u64, end: u64) -> Result<(), StreamError>
-        ensures { specs.Goes self.old self.new }
-    {
-        let Some((_, stop)) = engine.span_over(self.track, from) else { return Ok(()) };
-        if from >= end || self.spoken_for(engine, from).is_some() {
-            return Ok(());
-        }
-        self.name(from, stop.min(end) - 1, Cause::Skip)
-    }
-
     /// Finds what got too late since the last time, for each range, and when more does. A group that nothing was said of is
     /// all that this looks at.
     pub(crate) fn expire(&mut self, engine: &Engine, next: u64)

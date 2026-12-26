@@ -642,9 +642,10 @@ impl<'o> Code<'o> {
                     Rounding::TowardNegative => "floor",
                     Rounding::TowardPositive => "ceil",
                     Rounding::TiesAway => "round",
-                    // It is the same here, as nothing in MIR changes how a thread rounds. Windows and Android have no `roundeven`.
-                    Rounding::TiesEven => "rint",
+                    Rounding::TiesEven => "roundeven",
                 };
+                // ARM64 has an instruction for each. For the others LLVM may call C, and not each system has a `roundeven`.
+                self.needs_wide |= way == Rounding::TiesEven && !self.options.target.is_arm();
                 self.intrinsic(name, scalar, &[a])
             }
             _ => return no_rule("the operator", op, scalar),

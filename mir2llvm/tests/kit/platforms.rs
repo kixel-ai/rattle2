@@ -25,7 +25,7 @@ const ALL: Duration = Duration::from_secs(1200);
 fn more(target: Target) -> &'static [Part] {
     match target {
         _ if target.is_windows() => &[
-            ("ucrtbase.dll", &["exit", "puts"]),
+            ("ucrtbase.dll", &["exit", "fesetround", "puts"]),
             (
                 "kernel32.dll",
                 &[
@@ -42,36 +42,43 @@ fn more(target: Target) -> &'static [Part] {
             &[
                 "backtrace",
                 "exit",
+                "fesetround",
                 "pthread_create",
                 "pthread_join",
                 "puts",
                 "sleep",
             ],
         )],
-        _ if target.is_android() => &[(
-            "libc.so",
-            &[
-                "__libc_init",
-                "backtrace",
-                "exit",
-                "pthread_create",
-                "pthread_join",
-                "puts",
-                "sleep",
-            ],
-        )],
-        _ => &[(
-            "libc.so.6",
-            &[
-                "__libc_start_main",
-                "backtrace",
-                "exit",
-                "pthread_create",
-                "pthread_join",
-                "puts",
-                "sleep",
-            ],
-        )],
+        _ if target.is_android() => &[
+            ("libm.so", &["fesetround"]),
+            (
+                "libc.so",
+                &[
+                    "__libc_init",
+                    "backtrace",
+                    "exit",
+                    "pthread_create",
+                    "pthread_join",
+                    "puts",
+                    "sleep",
+                ],
+            ),
+        ],
+        _ => &[
+            ("libm.so.6", &["fesetround"]),
+            (
+                "libc.so.6",
+                &[
+                    "__libc_start_main",
+                    "backtrace",
+                    "exit",
+                    "pthread_create",
+                    "pthread_join",
+                    "puts",
+                    "sleep",
+                ],
+            ),
+        ],
     }
 }
 
@@ -544,7 +551,13 @@ pub fn shipped(
 ) -> Result<(Built, BTreeSet<String>)> {
     let own = root.join("rattle/c_abi_models");
     let foreign = foreign(&own)?;
-    let wide = ["wide::unsigned", "wide::signed", "wide::floats"].map(String::from);
+    let wide = [
+        "wide::unsigned",
+        "wide::signed",
+        "wide::floats",
+        "wide::rounds",
+    ]
+    .map(String::from);
     let request = Request {
         exports: &wide,
         ..Request::default()

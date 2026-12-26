@@ -1,5 +1,5 @@
-// Calls the functions of wide.mir, for whose operators no processor has an instruction, and that of local.mir. The answers for the former
-// are Python's.
+// Calls the functions of wide.mir, for whose operators some processor has no instruction, and that of local.mir. The answers for the
+// former are Python's.
 
 #include "system.h"
 
@@ -8,6 +8,7 @@ typedef unsigned __int128 wide;
 
 uint32_t wide_unsigned(const wide *of, wide *by, wide *quotient);
 uint32_t wide_signed(const wide *of, wide *by, wide *quotient);
+uint32_t wide_rounds(double *f64, float *f32);
 uint32_t wide_floats(const wide *of, uint64_t *f64, uint64_t *signed_f64, uint32_t *f32, uint32_t *signed_f32);
 
 // A division leaves its remainder in place of the divisor.
@@ -44,6 +45,34 @@ static const struct {
     {WIDE(0x3099fdf5ab99254a, 0xe901e35cd47d380d), WIDE(0x0, 0x966baea148beab13), WIDE(0x0, 0x52b6f42aed743953), WIDE(0x0, 0x58f0b3fbaef885e4), WIDE(0x0, 0x52b6f42aed743953), WIDE(0x0, 0x58f0b3fbaef885e4), {0x47c84cfefad5cc93, 0x47c84cfefad5cc93}, {0x7e4267f8, 0x7e4267f8}},
 };
 
+// A half goes to the even one, and an infinity and a zero stay as they are. All but the last few are exact as an `f32` too.
+static const double whole[][2] = {
+    {0.0, 0.0}, {-0.0, -0.0}, {0.25, 0.0}, {0.5, 0.0}, {-0.5, -0.0}, {0.75, 1.0}, {-0.75, -1.0}, {1.0, 1.0},
+    {1.25, 1.0}, {1.5, 2.0}, {1.75, 2.0}, {2.5, 2.0}, {-2.5, -2.0}, {2.75, 3.0}, {3.5, 4.0}, {-3.5, -4.0},
+    {7.5, 8.0}, {0x1p-126, 0.0}, {-0x1p-149, -0.0}, {0x1.000002p-1, 1.0}, {0x1.fffffep-2, 0.0}, {4194303.5, 4194304.0},
+    {4194304.5, 4194304.0}, {4194305.5, 4194306.0}, {8388607.5, 8388608.0}, {8388609.0, 8388609.0}, {0x1.fffffep127, 0x1.fffffep127},
+    {__builtin_inf(), __builtin_inf()}, {-__builtin_inf(), -__builtin_inf()},
+    // Only as an `f64`.
+    {0x1.0000000000001p-1, 1.0}, {0x1.fffffffffffffp-2, 0.0}, {2251799813685248.5, 2251799813685248.0},
+    {4503599627370494.5, 4503599627370494.0}, {4503599627370495.5, 4503599627370496.0}, {4503599627370497.0, 4503599627370497.0},
+};
+enum { WHOLE = sizeof whole / sizeof *whole, DOUBLES = 6 };
+
+static bool is_same(double a, double b) { return a == b && __builtin_signbit(a) == __builtin_signbit(b); }
+
+// However this thread rounds.
+static bool rounds(int way) {
+  if (fesetround(way) != 0) return false;
+  bool is_right = true;
+  for (int it = 0; it < WHOLE; it++) {
+    double f64 = whole[it][0];
+    float f32 = it < WHOLE - DOUBLES ? (float)f64 : 0;
+    wide_rounds(&f64, &f32);
+    is_right &= is_same(f64, whole[it][1]) && (it >= WHOLE - DOUBLES || is_same(f32, whole[it][1]));
+  }
+  return fesetround(0) == 0 && is_right;
+}
+
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
 // Adds to a number that each thread has for itself, and gives the sum.
 uint32_t local_next(uint32_t more);
@@ -66,6 +95,7 @@ static bool is_local(void) { return true; }
 
 int main(void) {
   if (!is_local()) return puts("two threads have one number"), 3;
+  if (!rounds(0) || !rounds(TOWARD_ZERO)) return puts("another whole number"), 3;
   for (size_t it = 0; it < sizeof rows / sizeof *rows; it++) {
     wide rest = rows[it].by, quotient = 0;
     wide_unsigned(&rows[it].of, &rest, &quotient);

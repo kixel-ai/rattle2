@@ -729,9 +729,15 @@ impl<'e, 't> Body<'e, 't> {
             Bulk::Fill => code.line(format_args!(
                 "call void @llvm.memset.p0.i64(ptr {first}, i8 {second}, i64 {size}, i1 false)"
             )),
+            // C's `memcmp` takes no null pointer, also for no bytes, and MIR does. More bytes are never at null. LLVM knows `memcmp`, and
+            // writes a short one in place, so only a size that may be 0 goes to the runtime.
             Bulk::Compare => {
+                let name = match size.parse::<u64>() {
+                    Ok(1..) => "memcmp",
+                    _ => "mir2llvm_compare_bytes",
+                };
                 let order = code.value(format_args!(
-                    "call i32 @memcmp(ptr {first}, ptr {second}, i64 {size})"
+                    "call i32 @{name}(ptr {first}, ptr {second}, i64 {size})"
                 ));
                 let order = code.three_way(Scalar::integer(32, true), &order, "0");
                 let ty = self.emitter.types.known.i8;

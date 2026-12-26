@@ -393,6 +393,67 @@ fn noalias_on_what_is_compared() {
     );
 }
 
+/// Rattle compares no bytes at null, and C doesn't.
+#[test]
+fn a_memcmp_that_may_be_of_no_bytes() {
+    let mir = |size: &str| {
+        format!(
+            "fn t::f(_0: raw_pointer, _1: raw_pointer, _2: usize) -> u32 {{
+               let _3: i8
+               _3 = bulk compare_bytes(_0, _1, {size})
+               return 0:u32
+             }}"
+        )
+    };
+    let (from, to) = ("call i32 @mir2llvm_compare_bytes(", "call i32 @memcmp(");
+    catches(&mir("_2"), from, to, "first pointer isn't null");
+    catches(&mir("_2"), from, to, "second pointer isn't null");
+    catches(&mir("_2"), from, to, "has bytes to compare");
+    catches(&mir("0:usize"), from, to, "has bytes to compare");
+    // More bytes are never at null.
+    catches(&mir("1:usize"), "i64 1)", "i64 0)", "has bytes to compare");
+}
+
+#[test]
+fn a_memcpy_of_one_place_to_itself() {
+    catches(
+        "fn t::f(_0: non_null, _1: non_null) -> u32 {
+           term t0 = [u64; 8]
+           let _2: t0
+           _2 = load *(_0: t0)
+           store *(_1: t0) = _2
+           return 0:u32
+         }",
+        "ptr align 8 %a1, ptr align 8 %v1, i64 64",
+        "ptr align 8 %a1, ptr align 8 %a1, i64 64",
+        "`memcpy` between places that don't overlap",
+    );
+}
+
+/// `rint` rounds as the thread does.
+#[test]
+fn a_rounding_that_the_thread_chooses() {
+    let mir = "fn t::f(_0: non_null) -> u32 {
+           let _1: f64
+           _1 = load *(_0: f64)
+           _1 = to_whole.strict.ties_even f64 _1
+           store *(_0: f64) = _1
+           return 0:u32
+         }";
+    let module = translate(mir);
+    for it in verdicts(mir, &module) {
+        assert_eq!(it.kind, Kind::Validated, "{it:?}\n{module}");
+    }
+    let wrong = module.replace("llvm.roundeven.", "llvm.rint.");
+    assert_ne!(module, wrong);
+    let all = verdicts(mir, &wrong);
+    let found = all
+        .iter()
+        .find(|it| it.path == "t::f")
+        .expect("it is there");
+    assert_eq!(found.kind, Kind::Refused, "{found:?}");
+}
+
 /// The three words of an array, added up. An induction over the rounds has to see each of these.
 const LOOP: &str = "fn t::f(_0: non_null) -> u32 {
    term t0 = [u32; 3]

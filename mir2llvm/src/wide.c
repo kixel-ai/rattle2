@@ -1,5 +1,6 @@
 // What LLVM calls for a number of 128 bits: a division, and a float of one. Most systems leave that to a library of each compiler, which
-// a build for another system lacks. A library gets this file if its code has such a number.
+// a build for another system lacks. And what it calls to round to an even number on x86-64 without SSE4.1, which Windows, Android and
+// macOS don't have. A library gets this file if its code may need one of them.
 
 #include <stdint.h>
 
@@ -102,3 +103,32 @@ LLVM_CALLS float __floatuntisf(wide it) {
 }
 LLVM_CALLS double __floattidf(__int128 it) { return it < 0 ? -__floatuntidf(size(it)) : __floatuntidf(size(it)); }
 LLVM_CALLS float __floattisf(__int128 it) { return it < 0 ? -__floatuntisf(size(it)) : __floatuntisf(size(it)); }
+
+// ---- Rounding to a whole number, and a half to the even one
+
+// It works on the bits, as the processor's own rounding is the thread's to choose. `rint` would follow that.
+#define ROUNDS(name, type, word, fraction, bias)                                                                  \
+  LLVM_CALLS type name(type it) {                                                                                 \
+    word bits, one = 1;                                                                                           \
+    __builtin_memcpy(&bits, &it, sizeof bits);                                                                    \
+    word sign = bits & one << (8 * sizeof bits - 1), size = bits ^ sign;                                          \
+    word half = (word)(bias - 1) << fraction;                                                                     \
+    /* It is whole already, or infinite, or a NaN. */                                                             \
+    if (size >= (word)(bias + fraction) << fraction) return it;                                                   \
+    if (size <= half) {                                                                                           \
+      size = 0;                                                                                                   \
+    } else if (size < (word)bias << fraction) {                                                                   \
+      size = (word)bias << fraction;                                                                              \
+    } else {                                                                                                      \
+      int more = bias + fraction - (int)(size >> fraction);                                                       \
+      /* The last bit that stays. For 1 it is the exponent's last, which is set as the bias is odd. */            \
+      word is_odd = size >> more & 1;                                                                             \
+      /* What carries out of the fraction makes the exponent larger by one, as it should. */                      \
+      size = (size + (one << (more - 1)) - 1 + is_odd) >> more << more;                                           \
+    }                                                                                                             \
+    bits = sign | size;                                                                                           \
+    __builtin_memcpy(&it, &bits, sizeof it);                                                                      \
+    return it;                                                                                                    \
+  }
+ROUNDS(roundeven, double, uint64_t, 52, 1023)
+ROUNDS(roundevenf, float, uint32_t, 23, 127)

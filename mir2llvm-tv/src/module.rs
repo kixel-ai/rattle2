@@ -301,8 +301,8 @@ impl<'p> Module<'p> {
             "floor" => "down",
             "ceil" => "up",
             "round" => "ties away",
-            // Nothing changes how a thread rounds.
-            "rint" => "ties even",
+            // `rint` isn't here, as it rounds as the thread does.
+            "roundeven" => "ties even",
             _ => return None,
         })
     }

@@ -183,6 +183,7 @@ impl<U: 'static> Reading<U> {
     #[inline]
     #[partial]
     pub fn lend<V: Sync + 'static, F: FnOnce(&[U]) -> &[V] + Unconditional>(self, part: F) -> (Reading<U>, Borrow<V>)
+        ensures same { result.0 ≡ self }
         ensures {
             (items : _) × (specs.cross.leads_to result.1 ≡ Some items)
             × F-FnOnce.post part (record { now = specs.cross.read_by self }) (record { now = items })

@@ -8,8 +8,9 @@ use std::process::{Command, ExitStatus};
 
 /// What a test program may use, in seconds of CPU. With a mistake in `mir2rs` a loop may never end, and all of them together would
 /// keep the host busy until someone looks. The most that one uses is 40, for the runtime on armv7 in QEMU.
-pub type Environment = BTreeMap<OsString, OsString>;
 const MOST_CPU: u32 = 200;
+
+pub type Environment = BTreeMap<OsString, OsString>;
 
 /// This process's own variables, without what `cargo run` adds for the program that it runs, which would tell another Cargo and
 /// the tests that they are part of `snek`, and without what has tests take few inputs, which only a target says.

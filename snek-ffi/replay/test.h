@@ -23,8 +23,8 @@ static snek_status status;
 	do { \
 		CHECK(lib##_contract() == contract && strlen(lib##_status_message(SNEK_STATUS_MOVED)) > 0 && !lib##_status_holder()); \
 		/* Nothing ends what no value lent. */ \
-		const uintptr_t held = lib##_hold((const void *)1, 0, false, &status); \
-		lib##_release((const void *)1, 0, false, held); \
+		const uintptr_t held = lib##_hold(NULL, 0, false, &status); \
+		lib##_release(NULL, 0, false, held); \
 		CHECK(status == 0); \
 	} while (0)
 
@@ -43,6 +43,15 @@ extern "C"
 #endif
 int __sanitizer_install_malloc_and_free_hooks(
 	void (*)(const volatile void *, size_t), void (*)(const volatile void *));
+// Between these, what this thread allocates may leak.
+#ifdef __cplusplus
+extern "C" {
+#endif
+void __lsan_disable(void);
+void __lsan_enable(void);
+#ifdef __cplusplus
+}
+#endif
 // How many times anyone allocated, and how many of those were for `least` bytes or more.
 static size_t allocations, larges, least_large;
 HELPER void allocates(const volatile void *place, size_t size) {

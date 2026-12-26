@@ -152,6 +152,14 @@ impl AckFrequencyState {
         }
     }
 
+    /// The number of the last frame that was sent.
+    pub fn sequence(&self) -> Option<u64> {
+        match &self.latest {
+            Some(latest) => Some(latest.sequence.into_inner()),
+            None => None,
+        }
+    }
+
     /// The delay to ask for with these settings.
     pub fn candidate_max_ack_delay(&self, rtt: Duration, config: &transport::AckFrequency, peer: &Limits) -> Duration
         ensures { specs.nanos peer.now.min_ack_delay ≤ specs.nanos result }

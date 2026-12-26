@@ -30,7 +30,7 @@ Implementation:
 
 ## Related
 
-- [Sub-second snek status, O(V+E) weighted Rust scheduler, and multi-crate check](/quest/m9/snek-scale-status.md) - also touches `snek/src/ledger.rs` and `snek/src/main.rs`
+- Sub-second snek status, O(V+E) weighted Rust scheduler, and multi-crate check - also touches `snek/src/ledger.rs` and `snek/src/main.rs`
 - [Move snek's proof kernel to a native Rattle runner](/quest/m12/snek-native-rattle.md) - runs the proven `snek_ledger` kernel alongside `snek`'s Rust reporter
 
 ## Hosts

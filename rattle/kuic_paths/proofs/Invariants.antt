@@ -2,10 +2,12 @@
 from RattleGenerated.Prelude use ⊤, ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.kuic_paths.crate.given use map-PathMap-is_parametric-goal, map-count_to-given, map-position-given, path-spurious_loss-given, responses-impl-PathResponses-first_off-given, responses-impl-PathResponses-first_on-given, responses-impl-PathResponses-forget-given, responses-impl-PathResponses-pop_off_path-given, responses-impl-PathResponses-push-given
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.kuic_paths.crate.given use map-PathMap-is_parametric-goal, map-count_to-given, map-position-given, path-impl-Path-C-recount-given, path-spurious_loss-given, several-impl-Several-on_ack-given, responses-impl-PathResponses-first_off-given, responses-impl-PathResponses-first_on-given, responses-impl-PathResponses-forget-given, responses-impl-PathResponses-pop_off_path-given, responses-impl-PathResponses-push-given
 from Rattle.kuic_paths.specs.Map use Each, has, numbers
+from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
 from native.List use length-map
-from RattleGenerated.Prelude use drop, false, length, take, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use drop, false, length, take, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌, ◌^◌
 
 abbrev pub path-spurious_loss {𝓁} : path-spurious_loss-given {𝓁, _}
 path-spurious_loss = record {
@@ -59,3 +61,16 @@ map-count_to = record {
 
 pub map-PathMap-is_parametric {𝓁} : map-PathMap-is_parametric-goal {𝓁}
 map-PathMap-is_parametric = grind length-map
+
+abbrev pub path-impl-Path-C-recount {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ →
+    (generics : _) → path-impl-Path-C-recount-given {𝓁, _} generics
+path-impl-Path-C-recount generics = record {
+  packets-in-Some = λ now. ⊤;
+  packets-in-Some-measure = λ now. 2 ^ 64 - now.low;
+}
+
+abbrev pub several-impl-Several-on_ack {𝓁} : several-impl-Several-on_ack-given {𝓁, _}
+several-impl-Several-on_ack = record {
+  ranges = λ now. ⊤;
+  ranges-measure = λ now. length now.ranges.bytes.now;
+}

@@ -7,14 +7,10 @@ class Event;
 struct Event_ref;
 class Counter;
 struct Counter_ref;
-class Reader;
-struct Reader_ref;
 class Vault;
 struct Vault_ref;
 class Bag;
 struct Bag_ref;
-class Slip;
-struct Slip_ref;
 class Shelf;
 struct Shelf_ref;
 class Message;
@@ -57,7 +53,6 @@ public:
 	uint64_t finish() &&;
 	[[nodiscard]] static ::boundary::Journal new_();
 	void push(uint8_t byte);
-	[[nodiscard]] ::boundary::Reader reader() const;
 	[[nodiscard]] ::std::optional<::boundary::Journal> take();
 };
 struct Route_ref : ::boundary_Route_ref {
@@ -102,16 +97,6 @@ public:
 	Counter_ref as_ref() const { return Counter_ref(::boundary_Counter_as_ref(this->c_raw())); }
 	[[nodiscard]] static ::boundary::Counter new_();
 };
-struct Reader_ref : ::boundary_Reader_ref {
-	explicit Reader_ref(const ::boundary_Reader_ref &raw) noexcept : ::boundary_Reader_ref(raw) {}
-	::boundary::Bytes_ref rest() const;
-};
-class Reader : public ::snek::handle<::boundary_Reader, ::boundary_Reader_free> {
-public:
-	explicit Reader(::boundary_Reader *c_raw) noexcept : ::snek::handle<::boundary_Reader, ::boundary_Reader_free>(c_raw) {}
-	Reader_ref as_ref() const { return Reader_ref(::boundary_Reader_as_ref(this->c_raw())); }
-	::boundary_option_u8 next();
-};
 struct Vault_ref : ::boundary_Vault_ref {
 	explicit Vault_ref(const ::boundary_Vault_ref &raw) noexcept : ::boundary_Vault_ref(raw) {}
 	uint64_t deposit(uint64_t amount) const;
@@ -129,21 +114,6 @@ class Bag : public ::snek::handle<::boundary_Bag, ::boundary_Bag_free> {
 public:
 	explicit Bag(::boundary_Bag *c_raw) noexcept : ::snek::handle<::boundary_Bag, ::boundary_Bag_free>(c_raw) {}
 	Bag_ref as_ref() const { return Bag_ref(::boundary_Bag_as_ref(this->c_raw())); }
-};
-struct Slip_ref : ::boundary_Slip_ref {
-	explicit Slip_ref(const ::boundary_Slip_ref &raw) noexcept : ::boundary_Slip_ref(raw) {}
-	[[nodiscard]] ::boundary::String debug() const;
-	::boundary_Slip_Kind which() const;
-	::std::optional<::boundary::Bytes_ref> get_written_to() const;
-	::boundary_option_Stamp get_written_stamp() const;
-	[[nodiscard]] ::boundary::Slip clone() const;
-};
-class Slip : public ::snek::handle<::boundary_Slip, ::boundary_Slip_free> {
-public:
-	explicit Slip(::boundary_Slip *c_raw) noexcept : ::snek::handle<::boundary_Slip, ::boundary_Slip_free>(c_raw) {}
-	Slip_ref as_ref() const { return Slip_ref(::boundary_Slip_as_ref(this->c_raw())); }
-	[[nodiscard]] static ::boundary::Slip new_blank();
-	[[nodiscard]] static ::boundary::Slip new_written(const ::boundary::Bytes &to, ::boundary_Stamp stamp);
 };
 struct Shelf_ref : ::boundary_Shelf_ref {
 	explicit Shelf_ref(const ::boundary_Shelf_ref &raw) noexcept : ::boundary_Shelf_ref(raw) {}
@@ -404,7 +374,6 @@ bool Address_is_none(::boundary_Address self);
 ::boundary_Sample Sample_new(uint64_t at, int16_t level);
 void Sample_raise(::boundary_Sample & self, int16_t by);
 [[nodiscard]] ::boundary::String Sample_debug(::boundary_Sample self);
-[[nodiscard]] ::boundary::String Scale_debug(::boundary_Scale self);
 void Wide_grow(::boundary_Wide & self);
 uint64_t Wide_low(::boundary_Wide self);
 [[nodiscard]] ::boundary::String Wide_debug(::boundary_Wide self);
@@ -417,6 +386,7 @@ size_t Signal_size(::boundary_Signal self);
 [[nodiscard]] ::boundary::String Only_debug(::boundary_Only self);
 [[nodiscard]] ::boundary::String Fault_debug(::boundary_Fault self);
 [[nodiscard]] ::boundary::String NoCode_debug(::boundary_NoCode self);
+::boundary_tuple_bool_bool asked(::boundary_tuple_u16_bool first, ::boundary_tuple_u16_bool second, const ::snek::callback<bool(::boundary_tuple_u16_bool)> &ask);
 uint8_t mask(::boundary_Column column);
 uint64_t remaining(uint64_t now, uint64_t start, uint64_t timeout);
 size_t count_if(::boundary::Bytes_ref bytes, const ::snek::callback<bool(uint8_t)> &test);
@@ -427,7 +397,6 @@ uint64_t operators(::boundary::Bytes_ref bytes);
 uint64_t vectors(::boundary::Bytes_ref bytes);
 uint64_t zoo(::boundary::Bytes_ref bytes);
 uint64_t levels(::boundary::Bytes_ref bytes);
-::boundary_tuple_bool_bool asked(::boundary_tuple_u16_bool first, ::boundary_tuple_u16_bool second, const ::snek::callback<bool(::boundary_tuple_u16_bool)> &ask);
 uint32_t halvings(uint64_t number);
 size_t logged(::boundary::Journal &log, ::boundary::Bytes_ref line, ::boundary::Vec_tuple_u16_bool &&ports);
 [[nodiscard]] ::std::expected<::boundary::Route, ::boundary_tuple_u16_bool> opened(::boundary::Route &&route, uint16_t least);
@@ -458,8 +427,6 @@ uint64_t owned_cases(::boundary::Bytes_ref bytes);
 uint64_t parcels_cases(::boundary::Bytes_ref bytes);
 uint16_t price(::boundary_Weight weight);
 size_t put(::boundary::Bag &bag, ::boundary::Bytes_ref thing);
-[[nodiscard]] ::boundary::Slip slip(const ::boundary::Bytes &bytes);
-uint64_t slip_number(::boundary::Slip &&slip);
 [[nodiscard]] ::std::expected<::boundary_Weight, ::boundary_Fault> weighed(uint16_t grams);
 void add_sample(::boundary::Vec_Sample &samples, ::boundary_Sample sample);
 [[nodiscard]] ::boundary::Vec_Sample chosen(::boundary::Vec_Sample &&samples, const ::snek::callback<::boundary_option_Sample(::boundary_Sample, ::boundary_tuple_u8_array_u8_2)> &choose);

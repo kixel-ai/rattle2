@@ -34,18 +34,18 @@ fn real(case: &Case) -> Vec<u8> {
     let mut answers = KERNELS.iter().map(|kernels| {
         let mut dst = case.dst.clone();
         if case.is_chroma {
-            // Another plane beside it, which gets the samples one to the right.
             let mut other = case.dst.clone();
             kernels.chroma(
                 [&mut dst, &mut other],
                 case.dst_stride,
-                [&case.src, &case.src[1..]],
+                [&case.src, case.other()],
                 case.first(),
                 STRIDE,
                 size,
                 [case.across, case.down],
                 case.average,
             );
+            dst.append(&mut other);
         } else {
             let picture = Picture::new(16, 16, &case.src);
             let mv = [i32::from(case.across), i32::from(case.down)];

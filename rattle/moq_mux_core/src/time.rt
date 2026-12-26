@@ -9,7 +9,7 @@ const MAX_SCALE: u64 = 0x3fff_ffff_ffff_ffff;
 const MAX_VALUE: u64 = 0x1fff_ffff_ffff_ffff;
 
 /// The number of units per second.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub struct Timescale {
     units: u64,
     ghost fits: { (1 ≤ units) × (units ≤ 0x3fffffffffffffff) },
@@ -32,7 +32,7 @@ impl Timescale {
 }
 
 /// A time in some scale, of at most `2^61 - 1` units.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub struct Timestamp {
     value: u64,
     scale: Timescale,
@@ -40,7 +40,7 @@ pub struct Timestamp {
 }
 
 /// Why a time has no exact `trun` duration.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub enum DurationError {
     /// It is shorter than one tick.
     TooSmall,
@@ -110,13 +110,13 @@ impl Timestamp {
 }
 
 /// What a timebase adds to its timestamps to put them on the catalog's clock.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub struct Offset {
     micros: i64,
 }
 
 /// Why a timestamp can't be shifted.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub enum ShiftError {
     /// It lands before the clock's zero, or above 64 bits.
     Unmappable,

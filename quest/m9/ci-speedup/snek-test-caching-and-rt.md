@@ -4,7 +4,7 @@
 
 Cut warm `snek test` overhead from 12.8 s wall / 48.7 CPU-s to `<1.5 s`, single-crate `just test CRATE --target debug` from 8.6 s to `<1 s`, and cold/profile-edit `[tests.crates]` rebuilds by 5×+ by translating lazily via `snek`'s Rust cache, sharing one build across `no-avx2` and `no-fma`, extracting a zero-dependency `mir2rs-rt` crate, scoping `passes.rs` profile invalidation, and persisting locked per-target Cargo dirs.
 
-Non-goals: changing which targets or crates `snek test` covers, weakening `check_read`/`check_written` soundness checks, or fixing `moq_session`-specific slow tests (owned by [`moq-session-test-cpu`](/quest/m9/ci-speedup/moq-session-test-cpu.md)).
+Non-goals: changing which targets or crates `snek test` covers, weakening `check_read`/`check_written` soundness checks, or fixing `moq_session`-specific slow tests.
 
 ## Plan
 
@@ -17,7 +17,7 @@ Implementation:
 
 - **Lazy, cached translation in `snek test` ([`snek/src/tester.rs`](/snek/src/tester.rs), [`snek/src/tester/checkout.rs`](/snek/src/tester/checkout.rs), [`snek/src/rs.rs`](/snek/src/rs.rs)):**
   - Collect only the generated crates reachable in `packages`'s dependency closure (instead of unconditionally translating all 54 generated crates × 2 for `is_for_size = false, true`).
-  - Route `snek::rs::write` (or a dedicated `rs::digest_and_write`) through [`snek/src/rs.rs`](/snek/src/rs.rs)'s existing `cache::Cache`, computing `own_bytes()` once per `snek test` run rather than per crate, so cache-hit crates compute `(written_digest, is_documented)` without running `mir2rs` and without writing scratch files unless `check_written` needs them after a Cargo build.
+  - Route `snek::rs::write` (or a dedicated `rs::digest_and_write`) through [`snek/src/rs.rs`](/snek/src/rs.rs)'s existing `cache::Cache`, whose key has the build-time `SNEK_TRANSLATOR_DIGEST`, so cache-hit crates compute `(written_digest, is_documented)` without running `mir2rs` and without writing scratch files unless `check_written` needs them after a Cargo build.
 - **Share one build across `no-avx2` and `no-fma` ([`snek/src/testing/targets.rs`](/snek/src/testing/targets.rs), [`snek/src/tester/attempt.rs`](/snek/src/tester/attempt.rs), [`snek/src/tester.rs`](/snek/src/tester.rs)):**
   - `no-avx2` and `no-fma` compile with identical compiler flags (`opt-level=2`, no `RUSTFLAGS`, host triple) and differ only in `QEMU_CPU` (`qemu64` vs `Haswell-noTSX,-fma`). Build once into a shared target dir (`no-avx2-fma` or `host-simd-qemu`) and run the resulting test binaries under each `QEMU_CPU` without double-compiling.
 - **Extract zero-dependency `mir2rs-rt` ([`Cargo.toml`](/Cargo.toml), [`mir2rs/Cargo.toml`](/mir2rs/Cargo.toml), [`mir2rs/src/lib.rs`](/mir2rs/src/lib.rs), [`snek/src/testing/workspace.rs`](/snek/src/testing/workspace.rs), [`snek/src/tester/attempt.rs`](/snek/src/tester/attempt.rs), [`snek/src/testing/targets.rs`](/snek/src/testing/targets.rs), [`quest.toml`](/quest.toml), [`rattle/first_programs.sh`](/rattle/first_programs.sh), [`rattle/corpus.py`](/rattle/corpus.py), [`rattle/corpus/third_party.sh`](/rattle/corpus/third_party.sh), [`rattle/corpus/run.py`](/rattle/corpus/run.py), [`rattle/corpus/bench.py`](/rattle/corpus/bench.py)):**
@@ -39,7 +39,3 @@ Implementation:
 
 - linux - verifies `no-avx2`/`no-fma` QEMU, `tsan`, `armv7`, `neon`, and `wasm32` targets
 - x86_64
-
-## Related
-
-- [Bring moq_session debug range tests and release model tests under snek's CPU budget](/quest/m9/ci-speedup/moq-session-test-cpu.md) - orthogonal `moq_session` debug and release test CPU reduction

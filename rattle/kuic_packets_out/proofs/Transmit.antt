@@ -1,0 +1,22 @@
+-- What a call to send does as a whole.
+from RattleGenerated.Prelude use ThisTarget
+mod Transmit ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.kuic_keys.contracts use keyring-Keyring-kept_invariants-Hidden, keyring-Keyring-read-Hidden
+from Rattle.kuic_packets_out.crate.needs use transmit-transmit-returns-then-not-carries-goal
+from Rattle.kuic_packets_out.specs.Lemmas.Step use moves, steps_refl
+from Rattle.kuic_packets_out.specs.Step use state
+from Rattle.rangemap.contracts use runs-Runs-read-Hidden
+from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
+from RattleGenerated.Prelude use None, refl, true
+
+-- A path without the data doesn't send the close.
+pub transmit-transmit-returns-then-not-carries {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄
+    → transmit-transmit-returns-then-not-carries-goal {𝓁}
+transmit-transmit-returns-then-not-carries generics known =
+    let old = known.args.path.old in
+    let context = known.args.ask.now.context in
+    let keys = known.args.ring.old in
+    let still = moves context (state old keys None) old (record old { app_limited = true }) keys (steps_refl context (state old keys None)) refl refl refl refl refl omega in
+    grind only (still, known.end-path, known.end-ring)

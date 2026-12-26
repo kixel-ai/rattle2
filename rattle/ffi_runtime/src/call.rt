@@ -1,0 +1,382 @@
+//! What each function that C calls does beside its own call: it refuses with a status, or ends the process if C gave nothing where
+//! it had to give something.
+
+use crate::cross::{Borrow, Loan, Nearby, Reading, Single};
+use crate::gate::{Status, unseen};
+use crate::lend::{Entered, Lend, Use};
+use crate::handle::{End, Handle};
+use crate::node::{Node, Reserved};
+use crate::object::{Object, Owned};
+use history::Seen;
+use std::boxed::Box;
+use std::fmt::{Debug, Write};
+use std::marker::Unconditional;
+use std::process::abort;
+use std::str::from_utf8;
+
+/// The number that C has for it.
+#[inline]
+#[total]
+pub fn code(status: Status) -> i32 {
+    match status {
+        Status::Moved => 1,
+        Status::Exclusive => 2,
+        Status::Borrowed => 3,
+        Status::Outlived => 6,
+    }
+}
+
+/// Says why a call did nothing. A caller that gives no room for that can't go on.
+#[cold]
+#[partial]
+pub fn refused(status: Option<&mut i32>, why: Status)
+    panics_only_if { status ≡ None }
+{
+    match status {
+        None => abort(),
+        Some(status) => *status = code(why),
+    }
+}
+
+/// C gave null for what a call needs.
+#[cold]
+#[partial]
+pub fn missing() -> !
+    ensures { ⊥ }
+    panics_only_if { ⊤ }
+{
+    abort()
+}
+
+/// A value that a call takes or changes, which it has alone and hasn't touched. So a call that needs more may still give it back.
+pub struct Taken<'a, T> {
+    object: &'a Object<T>,
+    of: Reserved,
+    ghost fits: { of.node.now ≡ object.now.node.now },
+}
+
+#[inline]
+#[partial]
+pub fn take<T>(handle: &Handle<T>) -> Result<Taken<'_, T>, Status> {
+    let object = handle.object();
+    let (taken, _) = object.take(unseen());
+    match taken {
+        Err(status) => Err(status),
+        Ok(of) => Ok(Taken { object, of }),
+    }
+}
+
+impl<'a, T> Taken<'a, T> {
+    /// Another check of the call failed, so nothing happened.
+    #[inline]
+    #[partial]
+    pub fn undo(self) {
+        let Taken { object: _, of } = self;
+        of.give_back(unseen());
+    }
+
+    /// The use has the value, in its place.
+    #[inline]
+    #[partial]
+    pub fn own(self) -> Owned<'a, T> {
+        let Taken { object, of } = self;
+        object.own(of)
+    }
+
+    /// The value moves out, and the handle is empty.
+    #[inline]
+    #[partial]
+    pub fn into_value(self) -> T {
+        let (value, _) = self.own().move_out(unseen());
+        value
+    }
+}
+
+/// A use ends, and its value moves out. Its handle is empty then.
+#[inline]
+#[partial]
+pub fn move_out<T>(owned: Owned<'_, T>) -> T
+    ensures { result ≡ owned.spot.value }
+{
+    let (value, _) = owned.move_out(unseen());
+    value
+}
+
+/// A use of a value that it may have changed ends.
+#[inline]
+#[partial]
+pub fn put_back<T>(owned: Owned<'_, T>) {
+    let _ = owned.put_back(unseen());
+}
+
+/// A use of a handle's value begins that shares it.
+#[inline]
+#[partial]
+pub fn share<T: Sync + 'static>(handle: &Handle<T>) -> Result<Nearby<T>, Status> {
+    let (shared, _) = handle.object().share(unseen());
+    match shared {
+        Err(status) => Err(status),
+        Ok(shared) => Ok(Nearby::Whole(shared)),
+    }
+}
+
+/// A use of a value that it may have changed ends, and lends a part of it to read.
+#[inline]
+#[partial]
+pub fn lend<T: 'static, U: Sync + 'static, F: FnOnce(&mut T) -> &[U] + Unconditional>(owned: Owned<'_, T>, part: F) -> Borrow<U> {
+    Borrow::new(owned.lend(part, unseen()))
+}
+
+/// The same for text.
+#[inline]
+#[partial]
+pub fn lend_text<T: 'static, F: FnOnce(&mut T) -> &str + Unconditional>(owned: Owned<'_, T>, part: F) -> Text {
+    let lent = owned.lend(move |it|
+        ensures { specs.cross.IsUtf8 result.now }
+    {
+        part(it).as_bytes()
+    }, unseen());
+    Text { lent: Borrow::new(lent) }
+}
+
+/// The same for bytes to write. Nothing else uses the value until the next use of its handle, which ends this.
+#[inline]
+#[partial]
+pub fn lend_mut<T: 'static, F: FnOnce(&mut T) -> &mut [u8] + Unconditional>(owned: Owned<'_, T>, part: F) -> Loan {
+    let mut at = std::ptr::null_mut();
+    let mut len = 0;
+    let place = &mut at;
+    let count = &mut len;
+    let lend = owned.lend_mut(
+        move |it| {
+            let bytes = part(it);
+            *place = bytes.as_mut_ptr();
+            *count = bytes.len();
+            bytes
+        },
+        unseen(),
+    );
+    Loan::new(at, len, lend)
+}
+
+/// What `{:?}` writes. An implementation that gives up leaves what it had by then, where `format!` would panic.
+#[partial]
+pub fn debug<T: Debug>(value: &T) -> String {
+    let mut text = String::new();
+    let _ = write!(text, "{value:?}");
+    text
+}
+
+/// This many of a number for C to fill.
+#[partial]
+pub fn zeroed<T: Copy + Drop>(len: usize, zero: T) -> Vec<T> {
+    let mut all = Vec::with_capacity(len);
+    all.resize(len, zero);
+    all
+}
+
+/// A handle of this value.
+#[inline]
+#[partial]
+pub fn handle<T: Send>(value: T) -> Handle<T> {
+    let (handle, _) = Handle::new(value);
+    handle
+}
+
+/// C gives a handle up. What is left of its value comes out, for the caller to drop. If a call still has the value, C broke its
+/// contract, and the block stays.
+#[inline]
+#[partial]
+pub fn free<T>(handle: Handle<T>) -> Option<T> {
+    let (end, _) = handle.free(unseen());
+    match end {
+        None => None,
+        Some(End::Gone(value)) => value,
+        Some(End::Busy(handle, _)) => {
+            handle.leak();
+            None
+        }
+    }
+}
+
+/// A borrow of text. Only this module makes one, of bytes that are UTF-8.
+#[derive(Drop)]
+pub struct Text {
+    lent: Borrow<u8>,
+    ghost is_text: { specs.cross.IsText lent },
+}
+
+/// A use of one.
+pub struct Words {
+    held: Reading<u8>,
+    ghost is_text: { specs.cross.IsUtf8 (specs.cross.read_by held) },
+}
+
+impl Text {
+    #[inline]
+    #[total]
+    pub fn none() -> Text {
+        Text { lent: Borrow::none() }
+    }
+
+    #[inline]
+    #[total]
+    pub fn is_none(&self) -> bool
+        ensures some { result ≡ false → specs.cross.IsSome self.now.lent }
+        ensures none { result ≡ true → ¬ (specs.cross.IsSome self.now.lent) }
+    {
+        self.lent.is_none()
+    }
+
+    /// C's own, unless it isn't UTF-8.
+    #[partial]
+    pub fn view(bytes: &'static [u8]) -> Option<Text> {
+        match from_utf8(bytes) {
+            Err(_) => None,
+            Ok(_) => Some(Text { lent: Borrow::View(Some(bytes)) }),
+        }
+    }
+
+    #[inline]
+    #[partial]
+    pub fn begin(self) -> Result<Words, Status>
+        requires { specs.cross.IsSome self.lent }
+    {
+        let Text { lent } = self;
+        match lent.begin() {
+            Err(status) => Err(status),
+            Ok(held) => Ok(Words { held }),
+        }
+    }
+}
+
+impl<T: Sync + 'static> Nearby<T> {
+    /// Lends text of it, for as long as what lent this one stays as it is.
+    #[inline]
+    #[partial]
+    pub fn lend_text<F: FnOnce(&T) -> &str + Unconditional + Drop>(self, part: F) -> (Nearby<T>, Text) {
+        match self {
+            Nearby::Whole(shared) => {
+                let (shared, lent) = shared.lend(move |it|
+                    ensures { specs.cross.IsUtf8 result.now }
+                {
+                    part(it).as_bytes()
+                });
+                (Nearby::Whole(shared), Text { lent: Borrow::new(lent) })
+            }
+            Nearby::Lent(Single { held }) => {
+                let (held, lent) = held.lend(move |items|
+                    ensures { specs.cross.IsUtf8 result.now }
+                {
+                    match items {
+                        [it] => part(it).as_bytes(),
+                        _ => "".as_bytes(),
+                    }
+                });
+                (Nearby::Lent(Single { held }), Text { lent: Borrow::new(lent) })
+            }
+        }
+    }
+}
+
+impl<U: 'static> Reading<U> {
+    /// Lends text of it, for as long as what lent this one stays as it is.
+    #[inline]
+    #[partial]
+    pub fn lend_text<F: FnOnce(&[U]) -> &str + Unconditional>(self, part: F) -> (Reading<U>, Text) {
+        let (held, lent) = self.lend(move |items|
+            ensures { specs.cross.IsUtf8 result.now }
+        {
+            part(items).as_bytes()
+        });
+        (held, Text { lent })
+    }
+}
+
+impl Words {
+    #[inline]
+    #[total]
+    pub fn get(&self) -> &str {
+        unsafe { std::str::from_utf8_unchecked(self.held.get()) }
+    }
+
+    #[inline]
+    #[partial]
+    pub fn end(self) {
+        let Words { held } = self;
+        held.end();
+    }
+}
+
+/// What C has while it reads or writes borrowed bytes in place, in a block of its own.
+pub enum Held {
+    Shared(Use),
+    Alone(Entered),
+}
+
+/// Keeps what lent a borrow until [`release`]. Nothing lent C's own bytes, so it keeps nothing for those. The caller has all of the
+/// borrow, of which C passes no more than the node and the epoch.
+#[partial]
+pub fn hold(
+    node: Option<&'static Node>,
+    epoch: u64,
+    seen: Seen,
+    is_mut: bool,
+    status: Option<&mut i32>,
+) -> Option<Box<Held>>
+    requires { (it : _) → node ≡ Some it → specs.nodes.IsLend it.now epoch seen }
+    panics_only_if { status ≡ None }
+{
+    let Some(node) = node else { return None };
+    let lend = Lend { node, epoch, seen };
+    if is_mut {
+        let (held, _) = lend.enter(unseen());
+        return match held {
+            Ok(held) => Some(Box::new(Held::Alone(held))),
+            Err(why) => {
+                refused(status, why);
+                None
+            }
+        };
+    }
+    let (held, _) = lend.hold(unseen());
+    match held {
+        Ok(held) => Some(Box::new(Held::Shared(held))),
+        Err(why) => {
+            refused(status, why);
+            None
+        }
+    }
+}
+
+/// On any thread.
+#[partial]
+pub fn release(held: Option<Box<Held>>) {
+    let Some(held) = held else { return };
+    match *held {
+        Held::Shared(held) => {
+            held.end(unseen());
+        }
+        Held::Alone(held) => {
+            held.end(unseen());
+        }
+    }
+}
+
+/// What a status says broke, as C's text.
+#[total]
+pub fn message(status: i32) -> &'static [u8] {
+    match status {
+        1 => b"a handle's value was moved out\0",
+        2 => b"a handle is borrowed exclusively\0",
+        3 => b"a handle is already borrowed\0",
+        6 => b"a borrow is invalid, as what lent it was borrowed exclusively, moved out, or freed since: get it again\0",
+        _ => b"an unknown status\0",
+    }
+}
+
+/// Which handle a status is about, as C's text. None is known.
+#[total]
+pub fn holder() -> *const u8 {
+    std::ptr::null()
+}

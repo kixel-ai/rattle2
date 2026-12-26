@@ -14,6 +14,7 @@ mod boundary;
 mod config;
 mod emit;
 mod fold;
+mod fuse;
 mod library;
 mod map;
 mod modules;

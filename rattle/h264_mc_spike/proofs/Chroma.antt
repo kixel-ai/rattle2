@@ -21,17 +21,17 @@ two : (a b p q : ℕ) → a * p + b * q ≤ 2040
     → Simd.u8.from_number (pos (Simd.u16.shr (Simd.u16.add (Simd.u16.add (Simd.u16.mul a p) (Simd.u16.mul b q)) 4) 3)) ≡ (p * a + q * b + 4) / 8
 two a b p q small = omega small
 
-four : (a b c d p q r s : ℕ) → p * a + q * b + r * c + s * d ≤ 16320
+pub four : (a b c d p q r s : ℕ) → p * a + q * b + r * c + s * d ≤ 16320
     → Simd.u8.from_number (pos (Simd.u16.shr (Simd.u16.add (Simd.u16.add (Simd.u16.add (Simd.u16.add
         (Simd.u16.mul a p) (Simd.u16.mul b q)) (Simd.u16.mul c r)) (Simd.u16.mul d s)) 32) 6))
       ≡ (p * a + q * b + r * c + s * d + 32) / 64
 four a b c d p q r s small = omega small
 
 -- A weight of 8 bits is the same in 16.
-kept : (p : ℕ) → p ≤ 64 → Simd.u16.from_number (pos p) ≡ p
+pub kept : (p : ℕ) → p ≤ 64 → Simd.u16.from_number (pos p) ≡ p
 kept p small = mod-eq_of_lt (omega small)
 
-product : (x y : ℕ) → x ≤ 8 → y ≤ 8 → x * y ≤ 64
+pub product : (x y : ℕ) → x ≤ 8 → y ≤ 8 → x * y ≤ 64
 product x y p q = grind
 
 mod _ (a b p : ℕ) (a8 : a < 256) (b8 : b < 256) (p8 : p < 8) where
@@ -41,7 +41,7 @@ mod _ (a b p : ℕ) (a8 : a < 256) (b8 : b < 256) (p8 : p < 8) where
       go : (q p : ℕ) → q + p ≡ 8 → a * q + b * p ≤ 2040
       go q p all = omega (at-most q a a8, at-most p b b8, all)
 
-  along16 : Simd.u8.from_number (pos (Simd.u16.shr (Simd.u16.add (Simd.u16.add (Simd.u16.mul a (Simd.u16.from_number (pos (8 - p))))
+  pub along16 : Simd.u8.from_number (pos (Simd.u16.shr (Simd.u16.add (Simd.u16.add (Simd.u16.mul a (Simd.u16.from_number (pos (8 - p))))
       (Simd.u16.mul b (Simd.u16.from_number (pos p)))) 4) 3)) ≡ ((8 - p) * a + p * b + 4) / 8
   along16 =
       ap₂ (λ q p. Simd.u8.from_number (pos (Simd.u16.shr (Simd.u16.add (Simd.u16.add (Simd.u16.mul a q) (Simd.u16.mul b p)) 4) 3)))

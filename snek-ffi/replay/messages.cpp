@@ -5,7 +5,7 @@
 
 using moq_wire::Message;
 
-// Writes a message, reads it back, and has Rust compare the two. It gives the one that it read.
+// Writes a message, reads it back, and has the library compare the two. It gives the one that it read.
 static Message comes_back(moq_wire_Kind kind, Message message) {
 	const auto version = MOQ_WIRE_VERSION_LITE07;
 	const Message same = message.as_ref().clone();

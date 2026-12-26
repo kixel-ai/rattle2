@@ -6,7 +6,6 @@ deps = [
   "kuic_core",
   "kuic_fields",
   "kuic_frame",
-  "kuic_handshake",
   "kuic_keys",
   "kuic_life",
   "kuic_loss",
@@ -17,10 +16,8 @@ deps = [
   "kuic_probe",
   "kuic_resend",
   "kuic_route",
-  "kuic_settings",
   "kuic_spaces",
   "kuic_send",
-  "kuic_stream_state",
   "kuic_timing",
   "qmux_order",
 ]

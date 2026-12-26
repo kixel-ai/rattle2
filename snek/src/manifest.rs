@@ -186,6 +186,9 @@ pub struct Entry {
     /// that those use.
     #[serde(default)]
     pub deps: Vec<String>,
+    /// Crates used only when this crate is the root program. They are not part of its library.
+    #[serde(default, rename = "program-deps")]
+    pub program_deps: Vec<String>,
     /// What Rust is made of its MIR, if any is.
     pub rs: Option<Rs>,
     /// What C calls of it, and what it calls in C, if LLVM makes a library of its MIR.
@@ -483,6 +486,8 @@ pub enum Error {
     BadOracle(String, String),
     /// No upstream has a pin of this name. Those that there are come with it.
     NoPin(String, Vec<String>),
+    /// A program-only dependency was already declared.
+    Duplicate(String, String),
 }
 
 impl fmt::Display for Error {
@@ -499,6 +504,7 @@ impl fmt::Display for Error {
             Error::NoDep(it, dep) => {
                 write!(f, "`{it}` uses `{dep}`, which has no snek.toml")
             }
+            Error::Duplicate(it, dep) => write!(f, "`{it}` repeats `{dep}` in program-deps"),
             Error::Cycle(it) => write!(f, "these crates use each other: {}", it.join(", ")),
             Error::NoStandIn(it, name) => {
                 write!(
@@ -707,7 +713,7 @@ impl Manifest {
     pub fn new(root: Root, mut entries: Vec<(String, Entry)>) -> Result<Self, Error> {
         root.check()?;
         for (_, entry) in &mut entries {
-            for dep in &mut entry.deps {
+            for dep in entry.deps.iter_mut().chain(entry.program_deps.iter_mut()) {
                 if root.external.contains_key(dep) {
                     *dep = outside_folder(dep);
                 }
@@ -722,6 +728,12 @@ impl Manifest {
                 .as_ref()
                 .map(|it| it.package.as_deref().unwrap_or(name));
             package.map_or(Ok(()), check_name)?;
+            let mut seen = BTreeSet::new();
+            for dep in &entry.program_deps {
+                if entry.deps.contains(dep) || !seen.insert(dep) {
+                    return Err(Error::Duplicate(folder.clone(), dep.clone()));
+                }
+            }
             let same = |name: &str, before: &String| {
                 Error::Same(name.to_owned(), [before.clone(), folder.clone()])
             };
@@ -795,7 +807,7 @@ impl Manifest {
     /// Checks what each crate uses.
     fn check_uses(&self) -> Result<(), Error> {
         for (folder, entry) in &self.crates {
-            let chain = self.walk(folder, true)?;
+            let chain = self.walk(folder, true, &entry.program_deps)?;
             // It may be one that a crate uses of which nothing is known yet.
             if !self.is_resolved && chain.iter().any(|it| self.outside.contains_key(it)) {
                 continue;
@@ -880,10 +892,12 @@ impl Manifest {
     /// The folder and those that it uses, each after those that it uses itself.
     ///
     /// Without `is_deep`, it has what our own crates name of other repositories, and not what those use.
-    fn walk(&self, folder: &str, is_deep: bool) -> Result<Vec<String>, Error> {
+    /// Only the root can take extra dependencies for its program.
+    fn walk(&self, folder: &str, is_deep: bool, extra: &[String]) -> Result<Vec<String>, Error> {
         fn visit(
             all: &Manifest,
             is_deep: bool,
+            extra: &[String],
             folder: &str,
             open: &mut Vec<String>,
             found: &mut Vec<String>,
@@ -899,18 +913,18 @@ impl Manifest {
             }
             let entry = all.crates.get(folder);
             let entry = entry.filter(|_| is_deep || !all.outside.contains_key(folder));
-            for dep in entry.into_iter().flat_map(|it| &it.deps) {
+            for dep in entry.into_iter().flat_map(|it| &it.deps).chain(extra) {
                 if !all.crates.contains_key(dep) {
                     return Err(Error::NoDep(folder.to_owned(), dep.clone()));
                 }
-                visit(all, is_deep, dep, open, found)?;
+                visit(all, is_deep, &[], dep, open, found)?;
             }
             open.pop();
             found.push(folder.to_owned());
             Ok(())
         }
         let mut found = Vec::new();
-        visit(self, is_deep, folder, &mut Vec::new(), &mut found)?;
+        visit(self, is_deep, extra, folder, &mut Vec::new(), &mut found)?;
         Ok(found)
     }
 
@@ -933,7 +947,11 @@ impl Manifest {
     /// The files in rattle/ with what the originals of this crate and of those below it answer.
     pub fn answers(&self, folder: &str) -> Result<BTreeSet<String>, Error> {
         let mut found = BTreeSet::new();
-        for it in self.walk(folder, true)? {
+        let extra = self
+            .crates
+            .get(folder)
+            .map_or(&[][..], |it| &it.program_deps);
+        for it in self.walk(folder, true, extra)? {
             let answers = self.oracle(&it).and_then(|it| it.answers.as_ref());
             found.extend(answers.map(|answers| format!("{}/{answers}", self.path(&it))));
         }
@@ -968,15 +986,33 @@ impl Manifest {
 
     /// The folders that this folder's crate is proved with, its own last, if it has a `snek.toml`.
     pub fn chain(&self, folder: &str) -> Option<Vec<String>> {
-        self.crates.get(folder)?;
-        // `new` walked each of them.
-        self.walk(folder, true).ok()
+        let entry = self.crates.get(folder)?;
+        self.walk(folder, true, &entry.program_deps).ok()
     }
 
     /// The same without what only crates of other repositories use, which is the same whether those are here or not.
     pub fn declared(&self, folder: &str) -> Option<Vec<String>> {
+        let entry = self.crates.get(folder)?;
+        self.walk(folder, false, &entry.program_deps).ok()
+    }
+
+    /// What the manifest declares when this crate is used as a library, for the MIR source hash.
+    pub fn library_declared(&self, folder: &str) -> Option<Vec<String>> {
         self.crates.get(folder)?;
-        self.walk(folder, false).ok()
+        self.walk(folder, false, &[]).ok()
+    }
+
+    /// The chain of a crate as a library, excluding its program-only dependencies.
+    pub fn library_chain(&self, folder: &str) -> Option<Vec<String>> {
+        self.crates.get(folder)?;
+        self.walk(folder, true, &[]).ok()
+    }
+
+    /// The names a dependency or a library's tests can use.
+    pub fn library_below(&self, folder: &str) -> Option<Vec<String>> {
+        let mut chain = self.library_chain(folder)?;
+        chain.pop();
+        Some(chain.iter().map(|it| name_of(it).to_owned()).collect())
     }
 
     /// The names of the crates that this folder's crate can use.
@@ -990,7 +1026,7 @@ impl Manifest {
     /// sees just those that it names and that those use, so that an edit to another makes no proof of it stale. A list of folders
     /// can lack one of them, or have a crate with no `snek.toml`: then it sees all before it, as the last one always does.
     pub fn seen(&self, folder: Option<&str>, before: Vec<String>) -> Vec<String> {
-        let used = folder.and_then(|it| self.below(it));
+        let used = folder.and_then(|it| self.library_below(it));
         let used = used.filter(|it| it.iter().all(|it| before.contains(it)));
         used.unwrap_or(before)
     }

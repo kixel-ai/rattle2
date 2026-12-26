@@ -476,3 +476,74 @@ fn a_crate_of_another_repository_is_none_of_ours() {
         Err(Error::Cycle(_))
     ));
 }
+
+#[test]
+fn program_deps_stop_at_the_library_boundary() {
+    let manifest = of(&[
+        ("base", ""),
+        ("tools/record", "deps = ['base']\n[oracle]\nharness = 'parity/x'\ncheckout = 'moq.wire'\nanswers = 'cases.txt'"),
+        ("dual", "deps = ['base']\nprogram-deps = ['tools/record']\n[rs]\nexports = []\nstand-ins = { record = 'ours::record' }"),
+        ("consumer", "deps = ['dual']"),
+    ]).unwrap();
+    assert_eq!(
+        manifest.chain("dual").unwrap(),
+        ["base", "tools/record", "dual"]
+    );
+    assert_eq!(manifest.below("dual").unwrap(), ["base", "record"]);
+    assert_eq!(manifest.library_below("dual").unwrap(), ["base"]);
+    assert_eq!(
+        manifest.answers("dual").unwrap(),
+        ["rattle/tools/record/cases.txt".to_owned()].into()
+    );
+    assert!(manifest.answers("consumer").unwrap().is_empty());
+    assert_eq!(
+        manifest.chain("consumer").unwrap(),
+        ["base", "dual", "consumer"]
+    );
+    assert_eq!(manifest.below("consumer").unwrap(), ["base", "dual"]);
+    for folder in ["consumer", "dual"] {
+        assert_eq!(manifest.declared(folder), manifest.chain(folder));
+        assert_eq!(
+            manifest.library_declared(folder),
+            manifest.library_chain(folder)
+        );
+    }
+    // Even if a sibling brings record, the library alone still sees only base.
+    assert_eq!(
+        manifest.seen(
+            Some("dual"),
+            ["record".to_owned(), "base".to_owned()].into()
+        ),
+        ["base"]
+    );
+}
+
+#[test]
+fn program_deps_are_resolved_and_checked() {
+    let program = "program-deps = ['b']";
+    assert_eq!(
+        of(&[("a", program)]).unwrap_err(),
+        Error::NoDep("a".into(), "b".into())
+    );
+    assert_eq!(
+        of(&[("a", program), ("b", "deps = ['a']")]).unwrap_err(),
+        Error::Cycle(["a", "b", "a"].map(ToOwned::to_owned).into())
+    );
+    for duplicate in [
+        "deps = ['b']\nprogram-deps = ['b']",
+        "program-deps = ['b','b']",
+    ] {
+        assert_eq!(
+            of(&[("a", duplicate), ("b", "")]).unwrap_err(),
+            Error::Duplicate("a".into(), "b".into())
+        );
+    }
+    let root = with("b", "https://a.b/c", REV, "rattle/b");
+    let manifest = Manifest::new(
+        root,
+        [("a".into(), toml::from_str(program).unwrap())].into(),
+    )
+    .unwrap();
+    assert_eq!(manifest.declared("a").unwrap(), ["external/b", "a"]);
+    assert_eq!(manifest.library_declared("a").unwrap(), ["a"]);
+}

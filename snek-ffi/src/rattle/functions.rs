@@ -32,6 +32,7 @@ pub(super) fn inside(out: &mut String, passes: &[Pass], at: usize) -> Result<Vec
     inner[at] = match &passes[at].lender {
         Lender::No => return Err("it borrows from what can't lend".into()),
         Lender::Shared
+        | Lender::Field { .. }
         | Lender::Owned {
             is_exclusive: false,
         } => "it".into(),
@@ -75,12 +76,22 @@ pub(super) fn lend_for(
     let mut out = String::new();
     // What the closure gets has the name of the use, whose place it takes.
     let without = match (&passes[at].lender, is_mut) {
-        (Lender::Shared | Lender::Kept { .. }, true) => return Err("a `&` lends no `&mut`".into()),
+        (Lender::Shared | Lender::Field { .. } | Lender::Kept { .. }, true) => {
+            return Err("a `&` lends no `&mut`".into());
+        }
         (Lender::Kept { .. }, _) if is_text => return Err("it lends text of what it keeps".into()),
         (Lender::Kept { .. }, _) => {
             let _ = writeln!(
                 out,
                 "    let ({name}, lent) = {name}.lend(move |rest, it| {body});"
+            );
+            None
+        }
+        (Lender::Field { fail }, _) => {
+            let how = if is_text { "lend_text" } else { "lend" };
+            let _ = writeln!(
+                out,
+                "    let lent = match c_self.lent.{how}(move |it| {body}) {{\n        {fail}\n        Ok(it) => it,\n    }};"
             );
             None
         }
@@ -490,8 +501,19 @@ impl Writer<'_> {
                     })
                 }
                 Type::Object(_) => {
+                    // A use that lends nothing ends with its call, and takes no lock unless something else has the value.
+                    let lends = function.slots().any(|it| it.1 == Some(arg));
+                    if lends && !is_option && matches!(function.access, Access::Get(..)) {
+                        panics.push(format!("(¬ (IsThere {c}.old.lent))"));
+                        let _ = writeln!(checks, "    if {c}.lent.is_none() {{ missing() }}");
+                        return Ok(Pass {
+                            lender: Lender::Field { fail: fail.into() },
+                            ..Pass::plain("it")
+                        });
+                    }
+                    let how = if lends { "begin" } else { "pass" };
                     begin(
-                        &format!("{c}.lent.begin()"),
+                        &format!("{c}.lent.{how}()"),
                         &format!("{c}.lent.is_none()"),
                         &format!("(¬ (IsThere {c}.old.lent))"),
                         true,

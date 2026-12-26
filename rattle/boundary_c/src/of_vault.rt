@@ -25,7 +25,7 @@ pub unsafe fn boundary_Vault_deposit(c_self: &mut boundary_Vault_ref, c_amount: 
     requires { ⊤ }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

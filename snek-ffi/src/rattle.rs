@@ -153,6 +153,10 @@ struct Pass {
 #[derive(Clone, PartialEq, Eq)]
 enum Lender {
     No,
+    /// A C getter lends a field under one lock. Its refusal uses the signature’s empty result.
+    Field {
+        fail: String,
+    },
     /// `ffi_runtime`'s `Nearby`, whose closure gets a `&T`, or a `Reading`, whose closure gets a `&[T]`.
     Shared,
     /// An `Owned`, whose closure gets a `&mut T`, or a `&mut Exclusive<T>`.

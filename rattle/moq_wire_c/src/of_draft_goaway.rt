@@ -25,7 +25,7 @@ pub unsafe fn moq_wire_DraftGoaway_debug(c_self: &mut moq_wire_DraftGoaway_ref, 
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -58,15 +58,13 @@ pub unsafe fn moq_wire_DraftGoaway_get_uri(c_self: &mut moq_wire_DraftGoaway_ref
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let lent = match c_self.lent.lend_text(move |it| it.uri.as_str()) {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_String_ref { lent: Text::none() };
         }
         Ok(it) => it,
     };
-    let (own, lent) = own.lend_text(move |it| it.uri.as_str());
-    own.end();
     moq_wire_String_ref { lent: lent }
 }
 
@@ -75,7 +73,7 @@ pub unsafe fn moq_wire_DraftGoaway_get_timeout(c_self: &mut moq_wire_DraftGoaway
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;
@@ -92,7 +90,7 @@ pub unsafe fn moq_wire_DraftGoaway_get_request_id(c_self: &mut moq_wire_DraftGoa
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return moq_wire_option_u64::None;
@@ -130,7 +128,7 @@ pub unsafe fn moq_wire_DraftGoaway_clone(c_self: &mut moq_wire_DraftGoaway_ref, 
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return None;
@@ -147,7 +145,7 @@ pub unsafe fn moq_wire_DraftGoaway_eq(c_self: &mut moq_wire_DraftGoaway_ref, c_o
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return false;
@@ -155,7 +153,7 @@ pub unsafe fn moq_wire_DraftGoaway_eq(c_self: &mut moq_wire_DraftGoaway_ref, c_o
         Ok(it) => it,
     };
     if c_other.lent.is_none() { missing() }
-    let a0 = match c_other.lent.begin() {
+    let a0 = match c_other.lent.pass() {
         Err(why) => {
             own.end();
             refused(c_status, why);
@@ -174,7 +172,7 @@ pub unsafe fn moq_wire_DraftGoaway_hash(c_self: &mut moq_wire_DraftGoaway_ref, c
     panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
 {
     if c_self.lent.is_none() { missing() }
-    let own = match c_self.lent.begin() {
+    let own = match c_self.lent.pass() {
         Err(why) => {
             refused(c_status, why);
             return 0;

@@ -1,5 +1,6 @@
 //! Which programs a changed crate leaves with the MIR of older sources, for `snek prove --write --affected`.
 
+use crate::bundle;
 use crate::external;
 use crate::mir;
 use crate::repo::{self, Repo, Sources};
@@ -18,7 +19,7 @@ pub fn is_stale(
     sources: &mut Sources<'_>,
     folder: &str,
 ) -> Result<bool> {
-    let place = repo.root.join("rattle").join(folder).join("mir");
+    let place = repo.folder(folder).join("mir");
     let was = fs::read_to_string(place.join(repo::SOURCES_FILE)).unwrap_or_default();
     let now = sources.of(manifest, folder)?;
     if manifest.is_resolved() {
@@ -26,7 +27,7 @@ pub fn is_stale(
     }
     // A host that proves nothing never gets the other repositories. Their commits decide what is in them, so it is enough that
     // the MIR is of those commits.
-    let (outside, here): (Vec<_>, Vec<_>) = was
+    let (outside, mut here): (Vec<_>, Vec<_>) = was
         .split_inclusive('\n')
         .partition(|it| external::is_outside(it));
     let chain = manifest.declared(folder).context("it is a crate")?;
@@ -39,6 +40,15 @@ pub fn is_stale(
         Some(_) => wanted.all(has),
         None => outside.is_empty(),
     };
+    // Nor does it know which of the crates that `snek` can bring they use, so it takes one that is there whole and as it is now.
+    for it in bundle::CRATES {
+        if !outside.is_empty() && !chain.iter().any(|own| own == it) {
+            let lines = sources.below(manifest, it)?;
+            if lines.iter().all(|line| here.contains(&line.as_str())) {
+                here.retain(|line| !lines.iter().any(|it| it == line));
+            }
+        }
+    }
     Ok(here.concat() != now || !is_whole)
 }
 
@@ -60,7 +70,7 @@ pub fn folders(repo: &Repo, manifest: &Manifest, words: &[String]) -> Result<Vec
             continue;
         }
         if is_stale(repo, manifest, &mut sources, folder)?
-            || mir::committed(&repo.root.join("rattle").join(folder)).is_err()
+            || mir::committed(&repo.folder(folder)).is_err()
         {
             stale.push(name);
             found.push(folder.to_owned());
@@ -75,13 +85,13 @@ pub fn folders(repo: &Repo, manifest: &Manifest, words: &[String]) -> Result<Vec
     Ok(found)
 }
 
-/// The folder in rattle/ of a crate, by its name or by a path to it.
-fn named(repo: &Repo, manifest: &Manifest, word: &str) -> Result<String> {
+/// The folder of a crate, by its name or by a path to it.
+pub fn named(repo: &Repo, manifest: &Manifest, word: &str) -> Result<String> {
     let by_name = manifest.folder(word);
     if by_name.is_err()
         && word.contains('/')
         && let Ok(path) = fs::canonicalize(word)
-        && let Ok(inside) = path.strip_prefix(fs::canonicalize(&repo.root)?.join("rattle"))
+        && let Ok(inside) = path.strip_prefix(fs::canonicalize(&repo.root)?.join(&repo.crates_dir))
         && let Some(folder) = inside.to_str().filter(|it| manifest.has(it))
     {
         return Ok(folder.to_owned());

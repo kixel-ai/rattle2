@@ -67,18 +67,30 @@ fn a_real_tls_works() {
     talk(&mut pair, &mut now, START + 1000 * MILLI);
     assert!(pair.iter().all(|it| it.conn.is_confirmed()));
 
-    // Each says something, and then again with the next keys.
+    // Each says something, and then again with the next keys. The first time it's more than a connection sends before it changes its keys
+    // by itself, which is once, after up to 999 packets, so that this can't come right before one of the changes here.
     for round in 0..3 {
+        let len = if round == 0 { 2_000_000 } else { 100_000 };
         for (side, end) in pair.iter_mut().enumerate() {
-            end.say(vec![side as u8; 100_000]);
+            end.say(vec![side as u8; len]);
         }
         now += MILLI;
         let until = now + 5000 * MILLI;
         talk(&mut pair, &mut now, until);
         for (side, end) in pair.iter().enumerate() {
             let (_, bytes, is_over) = &end.reads[round];
-            assert!(*is_over && *bytes == vec![1 - side as u8; 100_000]);
+            assert!(*is_over && *bytes == vec![1 - side as u8; len]);
+            let sent = end.conn.stats().expect("open").path.sent_packets;
+            assert!(
+                sent > 1100,
+                "{sent} packets, so it may still change its keys by itself"
+            );
         }
+        // The peer has to acknowledge a packet with the keys of now before the next change (RFC 9001, section 6.1). An end that followed
+        // the other's change may have sent only acknowledgments with them, which nobody acknowledges.
+        pair[round % 2].conn.ping();
+        let until = now + 1000 * MILLI;
+        talk(&mut pair, &mut now, until);
         assert!(pair[round % 2].conn.update_keys());
     }
 

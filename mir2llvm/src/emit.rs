@@ -170,6 +170,7 @@ declare void @mir2llvm_holds(i1 zeroext) nounwind
 declare void @mir2llvm_wait(ptr, i32, i64, i1 zeroext) nounwind
 declare void @mir2llvm_wake(ptr, i32) nounwind
 declare i64 @mir2llvm_write(i32, ptr, i64) nounwind
+declare i32 @mir2llvm_compare_bytes(ptr, ptr, i64) nofree nounwind willreturn memory(argmem: read)
 declare i32 @memcmp(ptr, ptr, i64) nounwind
 ";
 

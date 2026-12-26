@@ -5,6 +5,7 @@
 //! the rest of the cache.
 
 use crate::repo::place;
+use crate::seen::{Reading, Seen, Stamp};
 use crate::store::copy;
 use anyhow::{Context, Result, bail, ensure};
 use rattle_ir::proof::PACKAGE;
@@ -17,7 +18,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 #[cfg(test)]
 mod test;
@@ -67,7 +68,7 @@ pub fn committed(folder: &Path) -> Result<Digest> {
     let names: Vec<_> = names.into_iter().collect();
     ensure!(
         text == expected,
-        "the files in {} aren't those that one proof wrote, as a merge can leave them: {}. On x86-64 Linux, `just mir` writes them again, and deletes any that is no longer made",
+        "the files in {} aren't those that one proof wrote, as a merge can leave them: {}. On x86-64 Linux, `snek prove --write` writes them again, and deletes any that is no longer made",
         folder.display(),
         names.join(", ")
     );
@@ -109,18 +110,18 @@ impl Kind {
         }
     }
 
-    /// The recipe of the `justfile` that makes it.
-    fn recipe(self) -> &'static str {
-        match self {
-            Kind::Mir => "mir",
-            Kind::Lines => "lines",
-        }
-    }
-
     /// What we call it.
     pub fn shown(self) -> &'static str {
         match self {
             Kind::Mir => "MIR",
+            Kind::Lines => "lines",
+        }
+    }
+
+    /// The command that makes it.
+    fn maker(self) -> &'static str {
+        match self {
+            Kind::Mir => "prove --write",
             Kind::Lines => "lines",
         }
     }
@@ -134,10 +135,23 @@ impl Kind {
     }
 }
 
+/// How old the last use that a file notes may get before a new one is noted, which has the next run read the file once more. Pruning
+/// goes by days.
+const RENEWED: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// All of one kind on this host.
 pub struct Mirs {
     folder: PathBuf,
     kind: Kind,
+    /// Those that a run read whole.
+    seen: Seen,
+}
+
+impl Drop for Mirs {
+    fn drop(&mut self) {
+        // Without it, the next run reads them again.
+        let _ = self.seen.save(|it| self.path(it).exists());
+    }
 }
 
 impl Mirs {
@@ -146,6 +160,7 @@ impl Mirs {
         Mirs {
             folder: cache.join("mir"),
             kind,
+            seen: Seen::new(cache.join("mir").join(format!("seen{}", kind.suffix()))),
         }
     }
 
@@ -164,14 +179,49 @@ impl Mirs {
     }
 
     /// Whether it is here. If so, `snek cache prune` takes it for used now.
-    fn renew(&self, digest: Digest) -> bool {
-        let is_there = self.read(digest).is_some();
-        if is_there {
-            // Without it, the file is only deleted earlier.
-            let file = fs::File::options().write(true).open(self.path(digest));
-            let _ = file.and_then(|it| it.set_modified(SystemTime::now()));
+    ///
+    /// One that nothing wrote to since this host read it whole isn't read again, by [`Seen`]. Who uses what is in it still
+    /// checks its bytes, with [`Self::read`].
+    pub fn renew(&self, digest: Digest) -> bool {
+        let is_there = self.is_seen(digest) || self.is_whole(digest);
+        if is_there && let Ok(file) = fs::File::options().write(true).open(self.path(digest)) {
+            let used = file.metadata().and_then(|it| it.modified());
+            let is_recent = used.is_ok_and(|it| it.elapsed().is_ok_and(|it| it < RENEWED));
+            if !is_recent {
+                // Without it, the file is only deleted earlier. This changes its stamp, so the next call reads it once more: a new
+                // stamp noted here could hide a write that came between.
+                let _ = file.set_modified(SystemTime::now());
+            }
         }
         is_there
+    }
+
+    /// Whether it is here, and Git has it for the program in this folder.
+    pub fn is_committed(&self, folder: &Path, digest: Digest) -> bool {
+        committed(folder).is_ok_and(|it| it == digest) && self.renew(digest)
+    }
+
+    fn is_seen(&self, digest: Digest) -> bool {
+        let stamp = fs::metadata(self.path(digest)).ok();
+        let stamp = stamp.and_then(|it| Stamp::of(&it));
+        self.seen.get(digest, stamp).is_some()
+    }
+
+    /// Reads all of it, and notes that if its hash is right.
+    fn is_whole(&self, digest: Digest) -> bool {
+        let Ok(file) = fs::File::open(self.path(digest)) else {
+            return false;
+        };
+        let reading = Reading::start(&file, SystemTime::now());
+        if self.read(digest).is_none() {
+            self.seen.forget(digest);
+            return false;
+        }
+        // If another file took its place meanwhile, this is the stamp of the old one, which the new one hasn't.
+        if let Ok(stamp) = reading.and_then(|it| it.end(&file)) {
+            self.seen.note(digest, stamp, digest);
+        }
+        true
     }
 
     /// Adds a program's.
@@ -357,11 +407,11 @@ impl Releases<'_> {
         if !lacking.is_empty() {
             let names = lacking.join(" ");
             bail!(
-                "{}no release of {} has the {} of {names}. On x86-64 Linux, `just {} {names}` makes that, and `just upload {names}` uploads it",
+                "{}no release of {} has the {} of {names}. On x86-64 Linux, `snek {} {names}` makes that, and `snek upload {names}` uploads it",
                 errors.concat(),
                 self.repository,
                 mirs.kind.shown(),
-                mirs.kind.recipe(),
+                mirs.kind.maker(),
             );
         }
         Ok(missing.into_keys().collect())
@@ -380,7 +430,7 @@ impl Releases<'_> {
         let lacking = lacking(wanted, |it| there.contains(&kind.asset(it)));
         ensure!(
             lacking.is_empty(),
-            "no release of {} has the {} of {names}, which other hosts need; `just upload {names}` uploads it",
+            "no release of {} has the {} of {names}, which other hosts need; `snek upload {names}` uploads it",
             self.repository,
             kind.shown(),
             names = lacking.join(" ")
@@ -404,7 +454,7 @@ impl Releases<'_> {
                 return Ok(Vec::new());
             }
             if there.is_none() {
-                let notes = "The MIR of our programs, which Rattle proved on the host that uploaded it, and where it was written, each file named by the SHA-256 hash of its content before compression. `just fetch` gets what a checkout needs, and accepts only the hashes that Git has. No file is ever replaced.";
+                let notes = "The MIR of our programs, which Rattle proved on the host that uploaded it, and where it was written, each file named by the SHA-256 hash of its content before compression. `snek fetch` gets what a checkout needs, and accepts only the hashes that Git has. No file is ever replaced.";
                 let words = [
                     "release",
                     "create",

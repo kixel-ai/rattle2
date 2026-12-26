@@ -60,11 +60,11 @@ impl<'a> Crates<'a> {
     /// This folder in rattle/, after those that it uses.
     pub fn chain(&self, folder: &str) -> Result<Chain> {
         let chain = self.manifest.chain(folder);
-        let chain = chain.with_context(|| format!("rattle/{folder} has no snek.toml"))?;
-        let ours = self.repo.root.join("rattle");
+        let chain =
+            chain.with_context(|| format!("{} has no snek.toml", self.repo.path(folder)))?;
         let place = |it: &String| match self.externals.place(it) {
             Some(place) => place.to_owned(),
-            None => ours.join(it),
+            None => self.repo.folder(it),
         };
         Ok(Chain {
             program: self.manifest.kept_in(folder).map(|_| folder.to_owned()),
@@ -107,7 +107,9 @@ impl<'a> Crates<'a> {
         if let Some(it) = self.externals.at(folder) {
             return Some(it);
         }
-        let inside = folder.strip_prefix(self.repo.root.join("rattle")).ok()?;
+        let inside = folder
+            .strip_prefix(self.repo.root.join(&self.repo.crates_dir))
+            .ok()?;
         inside.to_str().filter(|it| self.manifest.has(it))
     }
 

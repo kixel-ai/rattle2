@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # sandbox.sh [--offline] [--empty-home] [--build CHECKOUT] [--proofs | --read-proofs | --proofs-in FOLDER] [--bind | --ro-bind FROM TO]... COMMAND...
-# sandbox.sh --root
 #
 # Runs a command on the pinned Rattle, whose repository is code we don't trust. It sees the Nix store, the checkout at
 # /rattle and this folder at /ours (all read-only) and a home directory of its own, but not ours, our environment or the
@@ -12,8 +11,8 @@
 # last two add a folder of ours. That home directory is one for all our checkouts, and builds of Rattle run what is in
 # it, so third-party code gets --empty-home.
 #
-# It is for what our scripts run. `snek` starts its own steps, which see less, as snek/src/sandbox.rs has it. --root prints
-# where the /usr of both is, without --build.
+# It is for what our scripts run. `snek` starts its own steps, which see less, as snek/src/sandbox.rs has it, and says where
+# the /usr of both is, but for that of --build.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -26,7 +25,7 @@ package=rattle-root certificates=()
 folders=()
 home=(--bind "$RATTLE_CACHE/home" /home/build)
 ours=(--ro-bind "$repo/rattle" /ours)
-# They depend on the flake, and not on which Rattle is pinned.
+# The loader's cache depends on that /usr, and not on which Rattle is pinned.
 roots=${XDG_CACHE_HOME:-$HOME/.cache}/rattle2/roots
 # use (--bind | --ro-bind) FOLDER: gives the command this folder at /proofs, after any other that uses it, and the standard
 # library.
@@ -38,10 +37,6 @@ use() {
 }
 while :; do
 	case ${1:-} in
-	--root)
-		[ $# = 1 ]
-		break
-		;;
 	--offline) network=(--unshare-net) && shift ;;
 	--empty-home) home=(--tmpfs /home/build) && shift ;;
 	--build) checkout=(--bind "$2" /rattle) && package=rattle-bootstrap-root && shift 2 ;;
@@ -61,19 +56,20 @@ if [ -x /usr/bin/bwrap ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivil
 fi
 
 mkdir -p "$RATTLE_CACHE/home" "$roots"
-# Nix takes a while to say where the root is, and says the same for the same flake on the same kind of host.
-flake=$({ uname -m && sha256sum <"$repo/flake.nix" && sha256sum <"$repo/flake.lock"; } | sha256sum)
-# Nix remembers this path as what keeps the root from its garbage collection, so no other link may lead to it.
-link=$(realpath "$roots")/$package-${flake%% *}
-if [ ! -e "$link" ]; then
-	{
-		flock 6
-		[ -e "$link" ] || nix build --out-link "$link" "$repo#$package" 6>&-
-	} 6>"$link.lock"
-fi
-root=$(readlink "$link")
-if [ "${1:-}" = --root ]; then echo "$root" && exit; fi
-if [ "$package" = rattle-bootstrap-root ]; then
+if [ "$package" = rattle-root ]; then
+	root=$("$repo/rattle/snek.sh" toolchain --root)
+else
+	# Nix takes a while to say where the root is, and says the same for the same flake on the same kind of host.
+	flake=$({ uname -m && sha256sum <"$repo/flake.nix" && sha256sum <"$repo/flake.lock"; } | sha256sum)
+	# Nix remembers this path as what keeps the root from its garbage collection, so no other link may lead to it.
+	link=$(realpath "$roots")/$package-${flake%% *}
+	if [ ! -e "$link" ]; then
+		{
+			flock 6
+			[ -e "$link" ] || nix build --out-link "$link" "$repo#$package" 6>&-
+		} 6>"$link.lock"
+	fi
+	root=$(readlink "$link")
 	certificates=(--ro-bind "$root/etc/ssl" /etc/ssl --setenv SSL_CERT_FILE /etc/ssl/certs/ca-bundle.crt)
 fi
 # The loader looks up libraries only in a cache beside its own files.

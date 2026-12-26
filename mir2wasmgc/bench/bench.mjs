@@ -276,6 +276,17 @@ async function playerMessages(folder, host, mir) {
 		missing.delete(kind);
 	}
 	if (missing.size) throw new Error("missing player messages " + [...missing]);
+	// A trap invalidates the binding. Check each excluded operation on a fresh instance.
+	const probe = { Probe: { bitrate: null, rtt: null } };
+	for (const [name, args] of [["read", ["Lite07", "Probe", ""]], ["write", ["Lite07", probe]]]) {
+		const fresh = new Web(await instantiate(await host.bytes(folder + "/index.wasm"), json), JSON.parse(json));
+		try {
+			fresh.invoke("moq_wire", name, args);
+			throw new Error("player still includes Probe " + name);
+		} catch (error) {
+			if (!(error instanceof WebAssembly.RuntimeError)) throw error;
+		}
+	}
 }
 
 export async function main([json], host) {

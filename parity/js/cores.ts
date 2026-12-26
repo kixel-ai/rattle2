@@ -46,6 +46,17 @@ async function encode(draft, kind, it) {
 }
 
 export function checksForWeb(api, web, measure) {
+	const datagrams = [];
+	const wasm = ({ subscribe, timestamp, payload }) => {
+		const version = api.moq_coding.Version.make("Lite07", {});
+		const value = api.moq_wire.Datagram.make({
+			subscribe, timestamp, sequence: api.types.Option_u64.make("None", {}), payload: api.types.Vec_u8.make(payload),
+		});
+		const result = api.split(api.moq_wire.write(version, api.moq_wire.Message.make("Datagram", { _0: value })));
+		if (result.tag !== "Ok") throw new Error("datagram encoding failed");
+		return api.copyOut(result.fields[0]);
+	};
+	const js = ({ subscribe, timestamp, payload, draft }) => new Datagram(subscribe, undefined, timestamp, payload).encode(draft);
 	let reads = 0, accepted = 0, writes = 0, wider = 0, skipped = 0;
 	return {
 		async write({ version, message, answer }) {
@@ -64,6 +75,11 @@ export function checksForWeb(api, web, measure) {
 				if (error instanceof TypeError || error instanceof ReferenceError) throw error;
 			}
 			writes++;
+			if (kind === "Datagram" && version === "Lite07" && answer.bytes) {
+				const item = { subscribe: BigInt(body.subscribe), timestamp: BigInt(body.timestamp), payload: bytesOf(body.payload), draft };
+				if (hexOf(wasm(item)) !== answer.bytes || hexOf(js(item)) !== answer.bytes) throw new Error("datagram timing input");
+				datagrams.push(item);
+			}
 			if (theirs !== answer.bytes) throw new Error(JSON.stringify({ version, kind, answer, theirs, body }).slice(0, 350));
 		},
 		async read({ version, kind, bytes, answer }) {
@@ -94,6 +110,7 @@ export function checksForWeb(api, web, measure) {
 		},
 		async finish(folder, host) {
 			if (!reads || !accepted || !writes) throw new Error("missing wire corpus");
+			measure("datagram", datagrams, wasm, js);
 			let state = 1;
 			const next = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) >>> 24;
 			for (const version of ["Lite03", "Lite05", "Lite07"]) {

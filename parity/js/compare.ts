@@ -263,7 +263,7 @@ export async function main([folder]: string[], host: Json) {
 		if (it.op) {
 			if (it.op === "read") await more.read(it);
 			else if (it.op === "write") await more.write(it);
-			else continue;
+			else if (it.op !== "cache" && it.op !== "step") throw new Error(it.op);
 			continue;
 		}
 		const args = Object.fromEntries(Object.entries(it.args).map(([name, it]) => [name, plain(it)]));

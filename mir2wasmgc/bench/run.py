@@ -102,12 +102,14 @@ def moq_js(name):
 
 
 def player_sizes():
-    """The seven lite-07 kinds need the same two exports. Kind is a runtime argument."""
+    """Compare actual packages with a benchmark-only restriction of their dispatches."""
     program = REPO / os.environ.get("CARGO_TARGET_DIR", "target") / "release/examples/translate"
     sizes = {}
-    for name, exports in (("all", []), ("read", ["read"]), ("player", ["read", "write"])):
+    for name, exports in (("all", []), ("read", ["read"]), ("both", ["read", "write"]),
+                          ("seven-read", ["read"]), ("player", ["read", "write"])):
         folder = OUT / f"wire-{name}"
-        run(program, REPO / "rattle/moq_wire", folder, "package", *(f"only=moq_wire::messages::{it}" for it in exports))
+        flags = ["player"] if name in ("seven-read", "player") else []
+        run(program, REPO / "rattle/moq_wire", folder, "package", *flags, *(f"only=moq_wire::messages::{it}" for it in exports))
         files = [folder / f"index.{ext}" for ext in ("wasm", "mjs", "json")]
         sizes[name] = {"wasm": gzipped(files[0]), "runtime": gzipped(*files)}
     return sizes

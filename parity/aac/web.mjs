@@ -1,10 +1,8 @@
-// Times the kernels of AAC in the JavaScript engine that runs this, for `web.py`: `mir2js`'s TypeScript beside the WebAssembly of
-// `mir2rs` and, for the parsers, of `mir2wasmgc`. It refuses to time anything that doesn't give the same bits as the others.
+// Times AAC kernels in WebAssembly from `mir2rs` and, for the parsers, `mir2wasmgc`. It refuses to time anything that differs.
 
 import { readFileSync } from "node:fs";
 
-const [scriptPath, collectedPath, ...modulePaths] = process.argv.slice(2);
-const js = await import(scriptPath);
+const [scalar, simd, collectedPath] = process.argv.slice(2);
 
 /** Numbers of about the size that a decoder has. */
 function floats(count, seed) {
@@ -23,26 +21,6 @@ const bytes = Uint8Array.from({ length: 4096 }, () => {
 	state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
 	return state >>> 24;
 });
-
-/** The functions as TypeScript has them. A slice is an array, where it starts, and how long it is. */
-function script() {
-	const past = new Float32Array(1152);
-	const c = new Float32Array(2048);
-	const d = new Float32Array(2048);
-	const lines = new Int16Array(1024);
-	// As a decoder does, one for all frames.
-	const scratch = js.Scratch_new();
-	const qmf = js.QmfScratch_new();
-	return {
-		clear: () => past.fill(0),
-		synthesize: (window) => (js.synthesize(a, 0, 1024, window, 0, 1, past, 0, 1024, c, 0, 1024, scratch, 0), c),
-		analyze: (window) => (js.analyze(a, 0, 1024, a, 1024, 1024, window, 0, 1, c, 0, 1024, scratch, 0), c),
-		split: () => (js.split(a, 0, 1024, past, 0, 288, c, 0, 1024, c, 1024, 1024, qmf, 0), c),
-		join: () => (js.join(a, 0, 2048, b, 0, 2048, past, 0, 1152, d, 0, 2048, qmf, 0), d),
-		interleave: () => (js.interleave(a, 0, 1024, a, 1024, 1024, c, 0, 2048), c),
-		spectral: (book) => (js.spectral(bytes, 0, 4096, 0, book, lines, 0, 1024), lines),
-	};
-}
 
 async function wasm(path) {
 	const { instance } = await WebAssembly.instantiate(readFileSync(path));
@@ -112,7 +90,7 @@ function least(run) {
 	return (found / each) * 1e6;
 }
 
-const kinds = [script(), await collected(collectedPath), ...(await Promise.all(modulePaths.map(wasm)))];
+const kinds = [await wasm(scalar), await wasm(simd), await collected(collectedPath)];
 const found = {};
 for (const [name, argument, count] of works) {
 	const answers = kinds.map((it) => {

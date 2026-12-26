@@ -147,7 +147,8 @@ pub fn run(host: &Host, words: &Bench) -> Result<Report> {
             wanted.push((folder, entries));
         } else if !words.crates.is_empty() {
             bail!(
-                "rattle/{folder}/snek.toml has nothing `interpreted`, so there is nothing to run"
+                "{}/snek.toml has nothing `interpreted`, so there is nothing to run",
+                host.repo.path(&folder)
             );
         }
     }
@@ -199,7 +200,10 @@ fn program(host: &Host, folder: &str, native: Digest) -> Result<Program> {
         let answers: Option<Vec<_>> = own.map(|it| it.answer.clone()).collect();
         let answers = answers.filter(|it| !it.is_empty());
         let answers = answers.with_context(|| {
-            format!("rattle/{folder} hasn't an answer for each input of {function}")
+            format!(
+                "{} hasn't an answer for each input of {function}",
+                host.repo.path(folder)
+            )
         })?;
         totals.push(bench::total(&answers.join("\n"))?);
         cases.push(
@@ -239,7 +243,7 @@ fn build(host: &Host, wanted: &Wanted, has_mir: bool) -> Result<Vec<Built>> {
             .context("it has no src/main.rt")?;
         let source = fs::read_to_string(host.store.file(*main)?)?;
         let source = bench::driver(&source, name_of(folder), entries)
-            .with_context(|| format!("can't measure rattle/{folder}"))?;
+            .with_context(|| format!("can't measure {}", host.repo.path(folder)))?;
         *main = host.store.add_bytes(source.as_bytes())?;
         let mut add = |mode| plan.add(&crates, &mode, &host.logic, &host.tools, None);
         add(Mode::Unproved)?;
@@ -300,7 +304,7 @@ pub fn go(
 
 /// Compiles the programs that the commit has too, with its own sources and its own Rattle.
 fn at_base(tree: &Tree, store: &Store, programs: &mut [Program]) -> Result<()> {
-    let host = Host::at(tree.repo())?;
+    let host = Host::at(tree.repo()?)?;
     let mut shared = Vec::new();
     let mut wanted = Wanted::new();
     for it in programs {
@@ -477,7 +481,7 @@ fn report(
             let total = program.totals.get(index);
             ensure!(
                 total == Some(&own.total),
-                "Rattle's own binary gives other answers for {path} than its interpreter, which `just mir {}` asks again",
+                "Rattle's own binary gives other answers for {path} than its interpreter, which `snek prove --write {}` asks again",
                 name_of(&program.folder)
             );
             let other = program.other.as_ref();

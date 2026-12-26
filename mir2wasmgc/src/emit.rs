@@ -1,7 +1,7 @@
 //! Translates a program's functions and statics, from its exports on, with every generic argument filled in.
 //!
 //! A function has a copy for each thing that its callers want its pointers to lead to, where its types don't say that, and for
-//! each way to be a pointer. It is found in two walks, as in `mir2js`: the first finds what all pointers lead to, and the second
+//! each way to be a pointer. It is found in two walks: the first finds what all pointers lead to, and the second
 //! writes the code.
 
 use crate::body::{Body, Value};
@@ -11,10 +11,10 @@ use crate::ops;
 use crate::shape::{At, Class, Form, Info, Leaf, Shape, ShapeId, Shapes, Unit};
 use rattle_ir::layout::{Layout, Width};
 use rattle_ir::syntax::{self, Callee, Constant, Generic, Int, Term};
-use rattle_ir::typed::facts::{Facts, Sum};
-use rattle_ir::typed::flow::{self, Flow};
-use rattle_ir::typed::vars::{Target, Var, Vars};
 use rattle_ir::types::{Environment, HEAP, Held, Id, Result, Type, Types, lookup};
+use rattle_typed::facts::{Facts, Sum};
+use rattle_typed::flow::{self, Flow};
+use rattle_typed::vars::{Target, Var, Vars};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use wasm_encoder::{Instruction as I, ValType};

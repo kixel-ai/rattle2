@@ -7,8 +7,9 @@
 //!
 //! Both sides speak through its standard streams, in messages of numbers of 32 bits, and of texts and lists after how long they are.
 
+use crate::bundle;
+use crate::chains::Crates;
 use crate::drive::{self, Printed};
-use crate::external::Externals;
 use crate::image;
 use crate::repo::Repo;
 use crate::sandbox::Sandbox;
@@ -445,10 +446,9 @@ impl Verdicts {
 pub struct Runner<'a> {
     pub program: &'a Program,
     pub action: Action,
-    pub repo: &'a Repo,
+    pub crates: Crates<'a>,
     pub store: &'a Store,
     pub sandbox: &'a Sandbox,
-    pub externals: &'a Externals,
     /// The folder of each crate, by its name.
     pub folders: &'a BTreeMap<String, String>,
 }
@@ -684,13 +684,18 @@ impl Runner<'_> {
         ensure!(digests.len() == step.inputs.len(), "it reads other files");
         if step.kind == Kind::Image {
             let inputs = step.inputs.keys().cloned().zip(digests.iter().copied());
-            image::bring(&step.crate_name, &inputs.collect(), self.repo, self.store)?;
+            image::bring(
+                &step.crate_name,
+                &inputs.collect(),
+                self.crates.repo,
+                self.store,
+            )?;
             return Ok(None);
         }
         for it in digests {
             self.store.file(*it)?;
         }
-        let kept = drive::trial_cache(step, toolchain.digest(step), self.repo, self.folders);
+        let kept = drive::trial_cache(step, toolchain.digest(step), self.crates.repo, self.folders);
         match kept {
             Some(path) => drive::unpacked(&path, self.store),
             None => Ok(None),
@@ -714,7 +719,8 @@ impl Runner<'_> {
             digests.push(digest);
         }
         if !kept.is_empty() {
-            let to = drive::trial_cache(step, toolchain.digest(step), self.repo, self.folders);
+            let to =
+                drive::trial_cache(step, toolchain.digest(step), self.crates.repo, self.folders);
             if let Some(to) = to {
                 drive::pack(&to, &mut File::open(kept)?)?;
             }
@@ -743,7 +749,7 @@ impl Runner<'_> {
         });
         out.digest(toolchain.compiler);
         out.number(drive::BUDGET);
-        out.path(&self.repo.root);
+        out.path(&self.crates.repo.root);
         out.path(self.store.scratch());
         out.path(&self.store.steps());
         let has_answers = plan.steps().any(|it| it.1.kind == Kind::Answers);
@@ -767,10 +773,15 @@ impl Runner<'_> {
         }
         out.number(asks.crates.len());
         for (folder, below) in &asks.crates {
-            // One of another repository stands in the cache, in a folder with the same name.
-            match self.externals.place(folder) {
-                Some(it) => out.path(it),
-                None => out.text(folder),
+            // The runner reads each crate from disk, even one that only this executable has.
+            if let Some(place) = self.crates.externals.place(folder) {
+                out.path(place);
+            } else if let Some(name) = self.crates.repo.inside(folder)
+                && self.crates.manifest.is_brought(name)
+            {
+                out.path(&bundle::unpack_crate(name, self.store.scratch())?);
+            } else {
+                out.text(folder);
             }
             out.texts(below);
         }

@@ -53,14 +53,15 @@ fn suggest(host: &Host, chain: &Chain, prefix: &str) -> Result<Vec<String>> {
     {
         let found = functions(host, &host.chain(library)?)?;
         let is_there = found.iter().any(|it| it.starts_with(prefix));
-        let wrapper = folder.unwrap_or_default();
+        let wrapper = host.repo.path(folder.unwrap_or_default());
+        let library = host.repo.path(library);
         lines.push(if is_there {
             format!(
-                "this is rattle/{wrapper}, which wraps rattle/{library}, and that has it: just check rattle/{library} --only {prefix}"
+                "this is {wrapper}, which wraps {library}, and that has it: snek check {library} --only {prefix}"
             )
         } else {
             format!(
-                "this is rattle/{wrapper}, which wraps rattle/{library}: `just check rattle/{library}` tries that one"
+                "this is {wrapper}, which wraps {library}: `snek check {library}` tries that one"
             )
         });
         if is_there {
@@ -69,13 +70,13 @@ fn suggest(host: &Host, chain: &Chain, prefix: &str) -> Result<Vec<String>> {
         let there = names::near(&found, prefix);
         // All modules of the one say nothing beside a likely name in the other.
         if there.is_close || !near.is_close {
-            lines.extend(shown(&format!("rattle/{library}"), &there));
+            lines.extend(shown(&library, &there));
         }
         if there.is_close && !near.is_close {
             return Ok(lines);
         }
     }
-    let own = folder.map_or("this crate".to_owned(), |it| format!("rattle/{it}"));
+    let own = folder.map_or("this crate".to_owned(), |it| host.repo.path(it));
     lines.extend(shown(&own, &near));
     Ok(lines)
 }

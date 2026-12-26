@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # on.sh HOST COMMAND...
 #
-# Runs a command of this repository on another host, such as `on.sh azure-x64 rattle/toolchain.sh --build`, on a copy of
+# Runs a command of this repository on another host, such as `on.sh azure-x64 rattle/bootstrap.sh`, on a copy of
 # our files as they are now. What it writes to .tmp stays there, under ~/.cache/rattle2/remote.
 set -euo pipefail
 

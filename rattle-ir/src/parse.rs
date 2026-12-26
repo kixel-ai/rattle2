@@ -701,9 +701,12 @@ impl Parser {
                 self.expect(",")?;
                 Vector::Swizzle(table, self.operand()?)
             }
-            _ => {
+            "other" => {
                 let construct = self.next()?;
                 return self.refuse(&format!("vector {construct}"));
+            }
+            _ => {
+                return self.refuse(&format!("vector {word}"));
             }
         })
     }

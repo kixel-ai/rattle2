@@ -150,7 +150,7 @@ pub fn trial_cache(
     repo: &Repo,
     folders: &BTreeMap<String, String>,
 ) -> Option<PathBuf> {
-    let folder = folders.get(&step.crate_name).filter(|it| Repo::is_ours(it));
+    let folder = folders.get(&step.crate_name).filter(|it| repo.is_ours(it));
     let folder = folder.filter(|_| step.kind == Kind::Trial)?;
     Some(repo.trial_cache(folder, toolchain))
 }

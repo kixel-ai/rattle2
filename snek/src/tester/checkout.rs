@@ -146,7 +146,9 @@ impl Checkout {
         };
         let crates: Vec<_> = crates.into_iter().collect();
         let all = each(&crates, lanes, |it| {
-            let program = self.root.join("rattle").join(self.manifest.folder(it)?);
+            let program = self
+                .root
+                .join(self.manifest.path(self.manifest.folder(it)?));
             crate::rs::cached_files(&program, it, is_for_size).map(|mut files| {
                 files.sort_by(|left, right| left.0.cmp(&right.0));
                 let documented = files.iter().any(|(_, text)| has_example(text));

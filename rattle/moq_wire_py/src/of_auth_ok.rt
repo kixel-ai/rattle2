@@ -1,0 +1,145 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f1030_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_AuthOk(python, this, "AuthOk.__repr__", "AuthOk.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f1031_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "AuthOk.from_fields", &["publish", "subscribe", "expires"], given, names)?;
+    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "AuthOk.from_fields() argument 'expires'")?) };
+    let a0 = taken_Vec_String(python, o0, "AuthOk.from_fields", "AuthOk.from_fields() argument 'publish'")?;
+    let a1 = match taken_Vec_String(python, o1, "AuthOk.from_fields", "AuthOk.from_fields() argument 'subscribe'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a0 = a0.into_value();
+        let a1 = a1.into_value();
+        let given = moq_wire::messages::AuthOk { publish: a0, subscribe: a1, expires: a2 };
+        given
+    };
+    give_AuthOk(python, given)
+}
+
+pub fn f1032_get_publish(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_AuthOk(python, this, "AuthOk.get_publish", "AuthOk.get_publish() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| it.publish.as_slice());
+        own.end();
+        lent
+    };
+    give_Vec_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f1033_get_subscribe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_AuthOk(python, this, "AuthOk.get_subscribe", "AuthOk.get_subscribe() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| it.subscribe.as_slice());
+        own.end();
+        lent
+    };
+    give_Vec_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f1034_get_expires(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_AuthOk(python, this, "AuthOk.get_expires", "AuthOk.get_expires() argument 'self'")?;
+    let given = {
+        let given = own.get().expires.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f1035_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_AuthOk(python, this, "AuthOk.into_fields", "AuthOk.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::messages::AuthOk { publish: f0, subscribe: f1, expires: f2 } = own; (f0, f1, f2,) };
+        given
+    };
+    let (r0, r1, r2,) = given;
+    { let it = tuple(python, 3)?; let it = put(python, it, 0, give_Vec_String(python, r0))?; let it = put(python, it, 1, give_Vec_String(python, r1))?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; Ok(it) }
+}
+
+pub fn f1036_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_AuthOk(python, this, "AuthOk.clone", "AuthOk.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_AuthOk(python, given)
+}
+
+pub fn f1037_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_AuthOk(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_AuthOk(python, this, "AuthOk.__eq__", "AuthOk.__eq__() argument 'self'")?;
+    let a0 = match read_AuthOk(python, o0, "AuthOk.__eq__", "AuthOk.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f1038_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_AuthOk(python, this, "AuthOk.__hash__", "AuthOk.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f1038_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f1038_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_AuthOk(python, this, "AuthOk.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "AuthOk.free", status)),
+    }
+    give_unit(python, ())
+}
+

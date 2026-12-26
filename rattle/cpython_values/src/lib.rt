@@ -1,0 +1,9 @@
+//! Python's values as Rattle's, and back: what `snek ffi` writes takes each argument and gives each result with these. It has only
+//! CPython's stable ABI, which `cpython_raw` declares. `cpython` is apart, for a program that defines models of less than all of it.
+
+#![targets("x86_64-linux")]
+
+pub mod arguments;
+pub mod error;
+pub mod number;
+mod typed;

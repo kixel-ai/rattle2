@@ -1,0 +1,84 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f175_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_Policy(python, this, "wire_Policy.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f176_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_wire_Policy(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_wire_Policy(python, this, "wire_Policy.__eq__() argument 'self'")?;
+    let a0 = take_wire_Policy(python, o0, "wire_Policy.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f177_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = take_wire_Policy(python, this, "wire_Policy.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, &own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f177_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f177_hash_of(python, this))
+}
+
+pub fn f178_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "wire_Policy.from_fields", &["priority", "order"], given, names)?;
+    let a0 = take_i8(python, o0, "wire_Policy.from_fields() argument 'priority'")?;
+    let a1 = take_wire_Order(python, o1, "wire_Policy.from_fields() argument 'order'")?;
+    let given = {
+        let given = moq_lite::Policy { priority: a0, order: a1 };
+        given
+    };
+    give_wire_Policy(python, given)
+}
+
+pub fn f179_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_Policy(python, this, "wire_Policy.get_priority() argument 'self'")?;
+    let given = {
+        let given = own.priority.clone();
+        given
+    };
+    give_i8(python, given)
+}
+
+pub fn f180_get_order(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_Policy(python, this, "wire_Policy.get_order() argument 'self'")?;
+    let given = {
+        let given = own.order.clone();
+        given
+    };
+    give_wire_Order(python, given)
+}
+

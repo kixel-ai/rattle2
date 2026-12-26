@@ -26,12 +26,9 @@
 - Decided 2026-12-25: ✅ align the shared `.d.ts` with zero-cost `[Symbol.dispose]()` on `snek js` owned handles, branded `U53` (proven `<= 2^53 - 1`) vs `U64`/`I64`/`U128`/`I128`, and layout-erased `Vec<T>` in the shared runtime so `using` code is 100% portable across Web, Node, and React Native (rejected: keeping `[Symbol.dispose]` native-only).
 - Decided 2026-12-26: ✅ drop `number | Limbs` and standardize on branded `U53` (`number`, crossed via `f64`/`i32`) plus native `bigint` for general 64/128-bit integers across Web, Node, and React Native, resolving PR #443's surface conflict. A throwaway WasmGC benchmark across Node 24 (V8), Chromium (V8), and Bun 1.4.5 (JSC) measured native `bigint -> i64` beating `number | Limbs` by 1.8x–7.3x (5.3/3.1/15.4 ns small, 5.7/4.8/15.0 ns large vs 9.4–41.4 / 8.9–27.6 / 22.6–75.9 ns for `Limbs` over `i64` or split `(i32, i32)`), while `U53 -> f64` hit 3.8–4.8 ns everywhere (rejected: keeping `number | Limbs`).
 
-## Required
-
-- [Python's extension in Rattle](/quest/m13/ffi-glue-direct.md) - is the pattern for a module that a runtime loads
-
 ## Related
 
+- [Python's extension](/README.md#python) - is the pattern for a module that a runtime loads
 - [MoQ's cores for the web](/quest/m14/web-cores.md) - shares the TypeScript API
 
 ## Hosts

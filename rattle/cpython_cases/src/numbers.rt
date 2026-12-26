@@ -1,0 +1,266 @@
+//! The functions of a class with a list of numbers, in the form that `snek ffi` writes them.
+
+ghost { use Rattle.core.specs.Unsafe.Slot as slot };
+
+use cpython_values::arguments::arguments;
+use cpython_values::error::{str, unexpected};
+use cpython_values::number::{give_bool, give_u32, give_unit, known, take_u32};
+use cpython_cases_raw::{Value, store, value};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, view_u32};
+use cpython_glue::Cell;
+use cpython_raw::{Buffer, Known, Object, Owned, PyMemoryView_FromObject, Py_DecRef, Py_NewRef, Python, Raised};
+use ffi_runtime::call;
+use ffi_runtime::cross::{Borrow, Hold, Nearby, Reading};
+use ffi_runtime::gate::Status;
+use ffi_runtime::handle::Handle;
+use std::slot::Slot;
+use std::sync::Mutex;
+
+pub static NUMBERS_REF: Cell = Cell::new();
+pub static NUMBERS: Cell = Cell::new();
+pub static EXPORTER: Cell = Cell::new();
+
+/// What nothing has an instance for any more.
+fn end(python: Python<'_>, it: Value) {
+    match it {
+        Value::Numbers(handle) => ffi_free::free(handle),
+        Value::NumbersRef(_lent, lender) => Py_DecRef(python, lender),
+        Value::Exporter(it) => it.end(python),
+    }
+}
+
+/// CPython calls it as an instance goes, whose memory it frees after that.
+pub fn dropped(python: Python<'_>, it: &mut Slot<Value>)
+    requires { slot.IsFull it.old }
+{
+    end(python, it.take());
+}
+
+/// A new instance.
+fn made(python: Python<'_>, class: &Cell, it: Value) -> Result<Owned, Raised> {
+    let class = match class.get(python) {
+        Ok(it) => it,
+        Err(raised) => {
+            end(python, it);
+            return Err(raised);
+        }
+    };
+    let [mut slot] = std::slot::empty_array();
+    slot.put(it);
+    match store(python, class, &mut slot, size_of::<Value>()) {
+        Ok(object) => Ok(object),
+        Err(raised) => {
+            end(python, slot.take());
+            Err(raised)
+        }
+    }
+}
+
+fn own<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<Vec<u32>>, Raised> {
+    match value(object) {
+        Some(Value::Numbers(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Numbers", object)),
+    }
+}
+
+/// A use of the items of either.
+enum Use {
+    Whole(Nearby<Vec<u32>>),
+    Lent(Reading<u32>),
+}
+
+impl Use {
+    fn get(&self) -> &[u32] {
+        match self {
+            Use::Whole(it) => it.get().as_slice(),
+            Use::Lent(it) => it.get(),
+        }
+    }
+
+    fn end(self) {
+        match self {
+            Use::Whole(it) => it.end(),
+            Use::Lent(it) => it.end(),
+        }
+    }
+
+    fn hold(self) -> Hold {
+        match self {
+            Use::Whole(it) => it.hold(),
+            Use::Lent(it) => it.hold(),
+        }
+    }
+}
+
+fn read(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Use, Raised> {
+    let begun = match value(object) {
+        Some(Value::Numbers(it)) => match call::share(it) {
+            Ok(it) => Ok(Use::Whole(it)),
+            Err(status) => Err(status),
+        },
+        Some(Value::NumbersRef(lent, _)) => {
+            let mut lent = lent.lock();
+            let own = lent.again();
+            lent.unlock();
+            if own.is_none() {
+                Err(Status::Outlived)
+            } else {
+                match own.begin() {
+                    Ok(it) => Ok(Use::Lent(it)),
+                    Err(status) => Err(status),
+                }
+            }
+        }
+        _ => return Err(unexpected(python, at, "Numbers or NumbersRef", object)),
+    };
+    match begun {
+        Ok(it) => Ok(it),
+        Err(status) => Err(refused(python, what, status)),
+    }
+}
+
+/// What has to stay for a borrow of this instance: of one that borrows itself, its own lender.
+fn keeper(python: Python<'_>, object: &Object) -> Owned {
+    match value(object) {
+        Some(Value::NumbersRef(_, lender)) => Py_NewRef(python, lender.as_object()),
+        _ => Py_NewRef(python, object),
+    }
+}
+
+pub fn new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    made(python, &NUMBERS, Value::Numbers(call::handle(Vec::new())))
+}
+
+pub fn push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [a0] = arguments(python, "Numbers.push", &["number"], given, names)?;
+    let number = take_u32(python, a0, "Numbers.push() argument 'number'")?;
+    let mut own = match call::take(own(python, this, "Numbers.push() argument 'self'")?) {
+        Ok(it) => it.own(),
+        Err(status) => return Err(refused(python, "Numbers.push", status)),
+    };
+    own.get_mut().push(number);
+    call::put_back(own);
+    give_unit(python, ())
+}
+
+/// The largest, as code that may wait for another thread.
+pub fn largest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read(python, this, "Numbers.largest", "Numbers.largest() argument 'self'")?;
+    let (own, most) = cpython::detached(python, move || {
+        let mut most = None;
+        for it in own.get() {
+            if most.is_none_or(|own| own < *it) {
+                most = Some(*it);
+            }
+        }
+        (own, most)
+    });
+    own.end();
+    match most {
+        None => Ok(known(python, Known::None)),
+        Some(it) => give_u32(python, it),
+    }
+}
+
+/// All but the first.
+pub fn rest(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read(python, this, "Numbers.rest", "Numbers.rest() argument 'self'")?;
+    let lent = match own {
+        Use::Whole(it) => {
+            let (it, lent) = it.lend(|it| match it.as_slice() {
+                [_, rest @ ..] => rest,
+                [] => &[],
+            });
+            it.end();
+            lent
+        }
+        Use::Lent(it) => {
+            let (it, lent) = it.lend(|it| match it {
+                [_, rest @ ..] => rest,
+                [] => &[],
+            });
+            it.end();
+            lent
+        }
+    };
+    made(python, &NUMBERS_REF, Value::NumbersRef(Mutex::new(lent), keeper(python, this)))
+}
+
+pub fn memory(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read(python, this, "Numbers.read", "Numbers.read() argument 'self'")?;
+    let items = Items::of(own.get());
+    let it = Exporter::new(items, false, own.hold(), Some(keeper(python, this)));
+    let it = made(python, &EXPORTER, Value::Exporter(it))?;
+    let view = PyMemoryView_FromObject(python, it.as_object());
+    Py_DecRef(python, it);
+    view
+}
+
+pub fn view(python: Python<'_>, object: &Object) -> Result<Owned, Raised> {
+    let is_frozen = |it: &Object| match value(it) {
+        Some(Value::Exporter(it)) => it.is_frozen(),
+        _ => false,
+    };
+    let (items, lender) = view_u32(python, object, "view() argument", is_frozen)?;
+    made(python, &NUMBERS_REF, Value::NumbersRef(Mutex::new(Borrow::View(Some(items))), lender))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own(python, this, "Numbers.free() argument 'self'")?) {
+        Ok(it) => {
+            let _ = it.into_value();
+        }
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Numbers.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn len(python: Python<'_>, this: &Object) -> isize {
+    match read(python, this, "Numbers.__len__", "self") {
+        Err(raised) => raised.leave() as isize,
+        Ok(own) => {
+            let len = own.get().len();
+            own.end();
+            len.cast_signed()
+        }
+    }
+}
+
+pub fn repr(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read(python, this, "Numbers.__repr__", "self")?;
+    let text = call::debug(&own.get());
+    own.end();
+    str(python, &text)
+}
+
+pub fn equal(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    let is_ours = match value(other) {
+        Some(Value::Numbers(_)) => true,
+        Some(Value::NumbersRef(..)) => true,
+        _ => false,
+    };
+    if !is_ours || operation != 2 && operation != 3 {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read(python, this, "Numbers.__eq__", "self")?;
+    let other = match read(python, other, "Numbers.__eq__", "other") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let is_equal = own.get() == other.get();
+    own.end();
+    other.end();
+    give_bool(python, is_equal == (operation == 2))
+}
+
+pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -> i32 {
+    match value(this) {
+        Some(Value::Exporter(it)) => it.fill(python, this, out, flags),
+        _ => unexpected(python, "self", "an exporter", this).leave(),
+    }
+}

@@ -1,0 +1,50 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f1_is_open(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Phase(python, this, "Phase.is_open() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = waits::gate::Phase::is_open(own);
+        given
+    });
+    give_bool(python, given)
+}
+
+pub fn f2_of(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Phase.of", &["gate"], given, names)?;
+    let a0 = read_Gate(python, o0, "Phase.of", "Phase.of() argument 'gate'")?;
+    let given = cpython::detached(python, move || {
+        let given = waits::gate::Phase::of(a0.get());
+        a0.end();
+        given
+    });
+    give_Phase(python, given)
+}
+
+pub fn f3_or(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Phase.or_", &["other"], given, names)?;
+    let own = take_Phase(python, this, "Phase.or_() argument 'self'")?;
+    let a0 = take_Phase(python, o0, "Phase.or_() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = waits::gate::Phase::or(own, a0);
+        given
+    });
+    give_Phase(python, given)
+}
+

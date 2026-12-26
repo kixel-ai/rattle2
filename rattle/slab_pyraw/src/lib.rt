@@ -1,0 +1,44 @@
+// Written by `snek ffi`. Do not edit.
+
+//! What an instance of each class of slab has, and the two functions that reach it. `mir2llvm` writes them, as only CPython knows
+//! where an instance has its bytes.
+
+#![targets("x86_64-linux")]
+
+use cpython_glue::kept::Kept;
+use cpython_glue::lent::Lent;
+use cpython_glue::view::Exporter;
+use cpython_raw::{Object, Owned, Python, Raised};
+use ffi_runtime::call::Text;
+use ffi_runtime::cross::{Borrow, Loan, Packed};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::handle::Handle;
+use std::slot::Slot;
+
+/// The variant says which class it is of.
+pub enum Value {
+    Exporter_(Exporter),
+    GroupId(slab::arena::GroupId),
+    TrackId(slab::cache::TrackId),
+    Frame(slab::cache::Frame),
+    Cache(Handle<slab::cache::Cache>),
+    CacheRef(Lent<Packed<slab::cache::Cache>>),
+    SliceRef(Handle<slab::store::SliceRef>),
+    SliceRefRef(Lent<Packed<slab::store::SliceRef>>),
+    StreamSlab(Handle<slab::store::StreamSlab>),
+    StreamSlabRef(Lent<Packed<slab::store::StreamSlab>>),
+    Bytes(Handle<std::vec::Vec<u8>>),
+    BytesRef(Lent<Borrow<u8>>),
+    BytesMut(Lent<Loan>),
+}
+
+unsafe extern "Rattle" {
+    /// What an instance has, for as long as something has a reference to that. It is none for an object of any class but ours.
+    #[never_panics]
+    pub safe fn value(object: &Object) -> Option<&Value>;
+
+    /// A new instance of a class of ours. It takes the value unless there is no memory for one.
+    #[never_panics]
+    pub safe fn store(python: Python<'_>, class: &Object, value: &mut Slot<Value>, size: usize) -> Result<Owned, Raised>
+        ensures { elim result [ Ok _ ↦ value.new ≡ None | Err _ ↦ value.new ≡ value.old ] };
+}

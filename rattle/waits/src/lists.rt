@@ -1,0 +1,51 @@
+//! Lists of the numbers that an address has, which Python reads in place too, and a value that keeps a borrow of one while its calls
+//! wait. The names are those that a binding could take for its own: a word of Rattle's, and `Exporter`.
+
+use crate::gate::Gate;
+
+/// It reads on from a list.
+#[derive(Drop)]
+pub struct Exporter<'a> {
+    pub r#type: u8,
+    pub items: &'a [usize],
+}
+
+pub fn exporter<'a>(items: &'a [usize], number: u8) -> Exporter<'a> {
+    Exporter { r#type: number, items }
+}
+
+impl<'a> Exporter<'a> {
+    /// How many are left once the gate is open.
+    #[partial]
+    pub fn left(&self, gate: &Gate) -> usize {
+        gate.pass();
+        self.items.len()
+    }
+
+    /// The first one that is left, which then isn't.
+    pub fn next(&mut self) -> Option<usize> {
+        match self.items {
+            [first, rest @ ..] => {
+                self.items = rest;
+                Some(*first)
+            }
+            [] => None,
+        }
+    }
+}
+
+/// Whether both read on from as many.
+pub fn is_level(one: &Exporter<'_>, other: &Exporter<'_>) -> bool {
+    one.items.len() == other.items.len()
+}
+
+/// So many numbers, from 0 down.
+pub fn below(count: usize) -> Vec<isize> {
+    let mut all = Vec::new();
+    let mut number = 0isize;
+    for _ in 0..count {
+        all.push(number);
+        number = number.wrapping_sub(1);
+    }
+    all
+}

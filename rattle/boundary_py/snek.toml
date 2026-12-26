@@ -1,0 +1,2273 @@
+# Written by `snek ffi`. Do not edit.
+deps = [
+  "boundary",
+  "boundary_pyraw",
+  "cpython",
+  "cpython_glue",
+  "cpython_raw",
+  "cpython_values",
+  "ffi_free",
+  "ffi_runtime",
+  "history",
+  "parcel",
+]
+
+[c]
+handles = ["boundary_pyraw::Value"]
+opaque = [
+  "cpython_raw::ModuleDef",
+  "cpython_raw::Object",
+  "cpython_raw::ThreadState",
+]
+# What only CPython has.
+host = [
+  "PyBuffer_FillInfo",
+  "PyBuffer_IsContiguous",
+  "PyBuffer_Release",
+  "PyBytes_FromStringAndSize",
+  "PyDict_New",
+  "PyErr_Clear",
+  "PyErr_Occurred",
+  "PyErr_SetObject",
+  "PyEval_RestoreThread",
+  "PyEval_SaveThread",
+  "PyFloat_AsDouble",
+  "PyFloat_FromDouble",
+  "PyImport_Import",
+  "PyIndex_Check",
+  "PyLong_AsLongLongAndOverflow",
+  "PyLong_AsUnsignedLongLong",
+  "PyLong_FromLongLong",
+  "PyLong_FromUnsignedLongLong",
+  "PyMemoryView_FromObject",
+  "PyModuleDef_Init",
+  "PyNumber_And",
+  "PyNumber_Index",
+  "PyNumber_Lshift",
+  "PyNumber_Or",
+  "PyNumber_Rshift",
+  "PyObject_Call",
+  "PyObject_CallObject",
+  "PyObject_GetAttr",
+  "PyObject_GetBuffer",
+  "PyObject_SetAttr",
+  "PyObject_SetItem",
+  "PyTuple_GetItem",
+  "PyTuple_New",
+  "PyTuple_SetItem",
+  "PyTuple_Size",
+  "PyType_GetFlags",
+  "PyType_GetName",
+  "PyUnicode_FromStringAndSize",
+  "Py_DecRef",
+  "Py_NewRef",
+]
+
+[c.python]
+name = "_native"
+docs = "The extension of boundary, whose functions its package has."
+execute = "boundary_py::module::execute"
+end = "boundary_py::module::dropped"
+buffer = "boundary_py::module::buffer"
+
+[[c.python.exceptions]]
+name = "boundary.BorrowError"
+docs = "Rust's borrow checker would refuse this call, which did nothing."
+
+[[c.python.exceptions]]
+name = "boundary.RustError"
+docs = "A call returned an `Err`, whose value is `error`. A type of error with a name has a class below this."
+
+[[c.python.exceptions]]
+name = "boundary.NoCodeException"
+docs = "A call returned an `Err`, whose `NoCode` is `error`."
+
+[[c.python.exceptions]]
+name = "boundary.RefusedException"
+docs = "A call returned an `Err`, whose `Refused` is `error`."
+
+[[c.python.exceptions]]
+name = "boundary.FaultException"
+docs = "A call returned an `Err`, whose `Fault` is `error`."
+
+[[c.python.classes]]
+name = "boundary.Exporter"
+docs = "What a memoryview reads."
+has_buffer = true
+
+[[c.python.classes]]
+name = "boundary.Column"
+docs = "An integer below 8. Its invariant is proved, so a function that takes one needs no `requires`, and safe Rust can call it."
+compare = "boundary_py::of_column::incomparable_Column"
+
+[[c.python.classes.methods]]
+name = "into_u32"
+passes = "alone"
+path = "boundary_py::of_column::f0_into_u32"
+docs = "into_u32($self, /)\n--\n\nWhat `u32` makes of it.\n\nMoves self into the call, with no copy."
+
+[[c.python.classes.methods]]
+name = "try_from_u32"
+passes = "fast"
+path = "boundary_py::of_column::f1_try_from_u32"
+docs = "try_from_u32(value)\n--\n\nA `Column` of `value`, if it is one.\n\nPassing its values copies and allocates nothing.\n\nRaises `RustError` for an `Err`, whose `None` is its `error`."
+is_static = true
+
+[[c.python.classes]]
+name = "boundary.Acked"
+docs = "A packet that arrived. `unused` needs its invariant."
+compare = "boundary_py::of_acked::f5_eq"
+hash = "boundary_py::of_acked::f6_hash"
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "fast"
+path = "boundary_py::of_acked::f2_new"
+docs = "new(packet, size)\n--\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "packet"
+passes = "alone"
+path = "boundary_py::of_acked::f3_packet"
+docs = "packet($self, /)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "size"
+passes = "alone"
+path = "boundary_py::of_acked::f4_size"
+docs = "size($self, /)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "boundary.Address"
+docs = "Its fields say nothing of threads, and its `unsafe impl` has a proof."
+compare = "boundary_py::of_address::incomparable_Address"
+
+[[c.python.classes.methods]]
+name = "is_none"
+passes = "alone"
+path = "boundary_py::of_address::f7_is_none"
+docs = "is_none($self, /)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "none"
+passes = "alone"
+path = "boundary_py::of_address::f8_none"
+docs = "none()\n--\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes]]
+name = "boundary.Stamp"
+docs = "When something was sent. Its module is private, and only its crate's root exports it."
+repr = "boundary_py::of_stamp::f9_debug"
+compare = "boundary_py::of_stamp::f10_eq"
+hash = "boundary_py::of_stamp::f11_hash"
+
+[[c.python.classes.methods]]
+name = "from_fields"
+passes = "fast"
+path = "boundary_py::of_stamp::f12_from_fields"
+docs = "from_fields(is_paid, day)\n--\n\nA new `Stamp` of its fields.\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "get_is_paid"
+passes = "alone"
+path = "boundary_py::of_stamp::f13_get_is_paid"
+docs = "get_is_paid($self, /)\n--\n\nIts `is_paid`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_day"
+passes = "alone"
+path = "boundary_py::of_stamp::f14_get_day"
+docs = "get_day($self, /)\n--\n\nIts `day`.\n\nCounts from the first of January, which is 0.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "boundary.Weight"
+docs = "At most 30000 grams. `price` in `boundary` needs its invariant."
+compare = "boundary_py::of_weight::incomparable_Weight"
+
+[[c.python.classes]]
+name = "boundary.Sample"
+docs = "The compiler moves its fields around, and Rust has them in the same places."
+repr = "boundary_py::of_sample::f17_debug"
+compare = "boundary_py::of_sample::incomparable_Sample"
+
+[[c.python.classes.methods]]
+name = "moved"
+passes = "fast"
+path = "boundary_py::of_sample::f15_moved"
+docs = "moved($self, /, by)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "fast"
+path = "boundary_py::of_sample::f16_new"
+docs = "new(at, level)\n--\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "from_fields"
+passes = "fast"
+path = "boundary_py::of_sample::f18_from_fields"
+docs = "from_fields(is_last, at, level)\n--\n\nA new `Sample` of its fields.\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "get_is_last"
+passes = "alone"
+path = "boundary_py::of_sample::f19_get_is_last"
+docs = "get_is_last($self, /)\n--\n\nIts `is_last`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_at"
+passes = "alone"
+path = "boundary_py::of_sample::f20_get_at"
+docs = "get_at($self, /)\n--\n\nIts `at`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_level"
+passes = "alone"
+path = "boundary_py::of_sample::f21_get_level"
+docs = "get_level($self, /)\n--\n\nIts `level`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "boundary.Scale"
+docs = "Its fields have no names, so they keep their places in Rust, which aren't Rattle's."
+compare = "boundary_py::of_scale::incomparable_Scale"
+
+[[c.python.classes.methods]]
+name = "from_fields"
+passes = "fast"
+path = "boundary_py::of_scale::f22_from_fields"
+docs = "from_fields(value0, value1, value2)\n--\n\nA new `Scale` of its fields.\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "get_0"
+passes = "alone"
+path = "boundary_py::of_scale::f23_get_0"
+docs = "get_0($self, /)\n--\n\nIts `0`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_1"
+passes = "alone"
+path = "boundary_py::of_scale::f24_get_1"
+docs = "get_1($self, /)\n--\n\nIts `1`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_2"
+passes = "alone"
+path = "boundary_py::of_scale::f25_get_2"
+docs = "get_2($self, /)\n--\n\nIts `2`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "boundary.Wide"
+docs = "32-bit ARM aligns its number to 8 bytes in Rust."
+repr = "boundary_py::of_wide::f27_debug"
+compare = "boundary_py::of_wide::incomparable_Wide"
+
+[[c.python.classes.methods]]
+name = "low"
+passes = "alone"
+path = "boundary_py::of_wide::f26_low"
+docs = "low($self, /)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "from_fields"
+passes = "fast"
+path = "boundary_py::of_wide::f28_from_fields"
+docs = "from_fields(small, number)\n--\n\nA new `Wide` of its fields.\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "get_small"
+passes = "alone"
+path = "boundary_py::of_wide::f29_get_small"
+docs = "get_small($self, /)\n--\n\nIts `small`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_number"
+passes = "alone"
+path = "boundary_py::of_wide::f30_get_number"
+docs = "get_number($self, /)\n--\n\nIts `number`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "boundary.Code"
+docs = "Two bytes, of which the first is less."
+compare = "boundary_py::of_code::incomparable_Code"
+
+[[c.python.classes.methods]]
+name = "gap"
+passes = "alone"
+path = "boundary_py::of_code::f31_gap"
+docs = "gap($self, /)\n--\n\nIt can't overflow, by the invariant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "try_from_array_u8_2"
+passes = "fast"
+path = "boundary_py::of_code::f32_try_from_array_u8_2"
+docs = "try_from_array_u8_2(value)\n--\n\nA `Code` of `value`, if it is one.\n\nPassing its values copies and allocates nothing.\n\nRaises `NoCodeException` for an `Err`, whose `NoCode` is its `error`."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "into_tuple_u8_u8"
+passes = "alone"
+path = "boundary_py::of_code::f33_into_tuple_u8_u8"
+docs = "into_tuple_u8_u8($self, /)\n--\n\nWhat `(u8, u8)` makes of it.\n\nMoves self into the call, with no copy."
+
+[[c.python.classes.methods]]
+name = "try_from_bytes"
+passes = "fast"
+path = "boundary_py::of_code::f34_try_from_bytes"
+docs = "try_from_bytes(value)\n--\n\nA `Code` of `value`, if it is one.\n\nPassing its values copies and allocates nothing.\n\nRaises `NoCodeException` for an `Err`, whose `NoCode` is its `error`."
+is_static = true
+
+[[c.python.classes]]
+name = "boundary.Signal"
+docs = "It has each kind of field that is `Copy`."
+compare = "boundary_py::of_signal::incomparable_Signal"
+
+[[c.python.classes.methods]]
+name = "size"
+passes = "alone"
+path = "boundary_py::of_signal::f35_size"
+docs = "size($self, /)\n--\n\nHow many bytes `encode` adds.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "which"
+passes = "alone"
+path = "boundary_py::of_signal::f36_which"
+docs = "which($self, /)\n--\n\nWhich variant it is.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "new_idle"
+passes = "alone"
+path = "boundary_py::of_signal::f37_new_idle"
+docs = "new_idle()\n--\n\nA new `Signal::Idle`.\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "new_level"
+passes = "fast"
+path = "boundary_py::of_signal::f38_new_level"
+docs = "new_level(value)\n--\n\nA new `Signal::Level`.\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "get_level"
+passes = "alone"
+path = "boundary_py::of_signal::f39_get_level"
+docs = "get_level($self, /)\n--\n\nOf a `Level`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "new_span"
+passes = "fast"
+path = "boundary_py::of_signal::f40_new_span"
+docs = "new_span(start, len)\n--\n\nA new `Signal::Span`.\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "get_span_start"
+passes = "alone"
+path = "boundary_py::of_signal::f41_get_span_start"
+docs = "get_span_start($self, /)\n--\n\nOf a `Span`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_span_len"
+passes = "alone"
+path = "boundary_py::of_signal::f42_get_span_len"
+docs = "get_span_len($self, /)\n--\n\nOf a `Span`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "new_at"
+passes = "fast"
+path = "boundary_py::of_signal::f43_new_at"
+docs = "new_at(value)\n--\n\nA new `Signal::At`.\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "get_at"
+passes = "alone"
+path = "boundary_py::of_signal::f44_get_at"
+docs = "get_at($self, /)\n--\n\nOf a `At`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "new_near"
+passes = "fast"
+path = "boundary_py::of_signal::f45_new_near"
+docs = "new_near(value0, value1)\n--\n\nA new `Signal::Near`.\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "get_near_0"
+passes = "alone"
+path = "boundary_py::of_signal::f46_get_near_0"
+docs = "get_near_0($self, /)\n--\n\nOf a `Near`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_near_1"
+passes = "alone"
+path = "boundary_py::of_signal::f47_get_near_1"
+docs = "get_near_1($self, /)\n--\n\nOf a `Near`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "new_wide"
+passes = "fast"
+path = "boundary_py::of_signal::f48_new_wide"
+docs = "new_wide(value)\n--\n\nA new `Signal::Wide`.\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "get_wide"
+passes = "alone"
+path = "boundary_py::of_signal::f49_get_wide"
+docs = "get_wide($self, /)\n--\n\nOf a `Wide`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "boundary.Only"
+docs = "Rattle gives an enum with one variant no tag."
+repr = "boundary_py::of_only::f51_debug"
+compare = "boundary_py::of_only::incomparable_Only"
+
+[[c.python.classes.methods]]
+name = "which"
+passes = "alone"
+path = "boundary_py::of_only::f52_which"
+docs = "which($self, /)\n--\n\nWhich variant it is.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "new_pair"
+passes = "fast"
+path = "boundary_py::of_only::f53_new_pair"
+docs = "new_pair(value0, value1)\n--\n\nA new `Only::Pair`.\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "get_pair_0"
+passes = "alone"
+path = "boundary_py::of_only::f54_get_pair_0"
+docs = "get_pair_0($self, /)\n--\n\nOf a `Pair`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_pair_1"
+passes = "alone"
+path = "boundary_py::of_only::f55_get_pair_1"
+docs = "get_pair_1($self, /)\n--\n\nOf a `Pair`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "boundary.NoCode"
+docs = "Why bytes aren't a code."
+repr = "boundary_py::of_no_code::f59_debug"
+compare = "boundary_py::of_no_code::incomparable_NoCode"
+
+[[c.python.classes.methods]]
+name = "which"
+passes = "alone"
+path = "boundary_py::of_no_code::f60_which"
+docs = "which($self, /)\n--\n\nWhich variant it is.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "new_length"
+passes = "fast"
+path = "boundary_py::of_no_code::f61_new_length"
+docs = "new_length(value)\n--\n\nA new `NoCode::Length`.\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "get_length"
+passes = "alone"
+path = "boundary_py::of_no_code::f62_get_length"
+docs = "get_length($self, /)\n--\n\nOf a `Length`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "new_order"
+passes = "fast"
+path = "boundary_py::of_no_code::f63_new_order"
+docs = "new_order(low, high)\n--\n\nA new `NoCode::Order`.\n\nPassing its values copies and allocates nothing."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "get_order_low"
+passes = "alone"
+path = "boundary_py::of_no_code::f64_get_order_low"
+docs = "get_order_low($self, /)\n--\n\nOf a `Order`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_order_high"
+passes = "alone"
+path = "boundary_py::of_no_code::f65_get_order_high"
+docs = "get_order_high($self, /)\n--\n\nOf a `Order`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "boundary.JournalRef"
+docs = "`&Journal`: a borrow of a `Journal`, or one itself."
+is_base = true
+compare = "boundary_py::of_journal::incomparable_JournalRef"
+
+[[c.python.classes.methods]]
+name = "bytes"
+passes = "alone"
+path = "boundary_py::of_journal::f67_bytes"
+docs = "bytes($self, /)\n--\n\nWhat it lends is not a copy."
+
+[[c.python.classes]]
+name = "boundary.Journal"
+docs = "Bytes on the heap.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "append"
+passes = "fast"
+path = "boundary_py::of_journal::f66_append"
+docs = "append($self, /, other)\n--\n\nTakes the other, and drops what is left of it.\n\nMoves other into the call, with no copy."
+
+[[c.python.classes.methods]]
+name = "bytes_mut"
+passes = "alone"
+path = "boundary_py::of_journal::f68_bytes_mut"
+docs = "bytes_mut($self, /)\n--\n\nWhat it lends is not a copy.\nAny use of `self` ends what it lends."
+
+[[c.python.classes.methods]]
+name = "finish"
+passes = "alone"
+path = "boundary_py::of_journal::f69_finish"
+docs = "finish($self, /)\n--\n\nMoves self into the call, with no copy."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "alone"
+path = "boundary_py::of_journal::f70_new"
+docs = "new()\n--\n\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "push"
+passes = "fast"
+path = "boundary_py::of_journal::f71_push"
+docs = "push($self, /, byte)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "reader"
+passes = "alone"
+path = "boundary_py::of_journal::f72_reader"
+docs = "reader($self, /)\n--\n\nAllocates a handle for what it gives.\nWhat it returns keeps `self` borrowed, and alive, until it is freed."
+
+[[c.python.classes.methods]]
+name = "take"
+passes = "alone"
+path = "boundary_py::of_journal::f73_take"
+docs = "take($self, /)\n--\n\nTakes the bytes out, if there are any.\n\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_journal::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.RouteRef"
+docs = "`&Route`: a borrow of a `Route`, or one itself."
+is_base = true
+repr = "boundary_py::of_route::f74_debug"
+compare = "boundary_py::of_route::incomparable_RouteRef"
+
+[[c.python.classes.methods]]
+name = "get_port"
+passes = "alone"
+path = "boundary_py::of_route::f76_get_port"
+docs = "get_port($self, /)\n--\n\nIts `port`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_others"
+passes = "alone"
+path = "boundary_py::of_route::f77_get_others"
+docs = "get_others($self, /)\n--\n\nIts `others`.\n\nWhat it lends is not a copy."
+
+[[c.python.classes.methods]]
+name = "get_sample"
+passes = "alone"
+path = "boundary_py::of_route::f78_get_sample"
+docs = "get_sample($self, /)\n--\n\nIts `sample`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "boundary_py::of_route::f80_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes]]
+name = "boundary.Route"
+docs = "It names one in a field.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "from_fields"
+passes = "fast"
+path = "boundary_py::of_route::f75_from_fields"
+docs = "from_fields(port, others, sample)\n--\n\nA new `Route` of its fields.\n\nMoves others into the call, with no copy.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "into_fields"
+passes = "alone"
+path = "boundary_py::of_route::f79_into_fields"
+docs = "into_fields($self, /)\n--\n\nIts fields.\n\nMoves self into the call, with no copy.\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_route::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.EventRef"
+docs = "`&Event`: a borrow of a `Event`, or one itself."
+is_base = true
+compare = "boundary_py::of_event::incomparable_EventRef"
+
+[[c.python.classes.methods]]
+name = "which"
+passes = "alone"
+path = "boundary_py::of_event::f81_which"
+docs = "which($self, /)\n--\n\nWhich variant it is.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_data"
+passes = "alone"
+path = "boundary_py::of_event::f84_get_data"
+docs = "get_data($self, /)\n--\n\nOf a `Data`, or none if it is another variant.\n\nWhat it lends is not a copy."
+
+[[c.python.classes.methods]]
+name = "get_noted_journal"
+passes = "alone"
+path = "boundary_py::of_event::f87_get_noted_journal"
+docs = "get_noted_journal($self, /)\n--\n\nOf a `Noted`, or none if it is another variant.\n\nWhat it lends is not a copy."
+
+[[c.python.classes.methods]]
+name = "get_noted_signal"
+passes = "alone"
+path = "boundary_py::of_event::f88_get_noted_signal"
+docs = "get_noted_signal($self, /)\n--\n\nOf a `Noted`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "boundary.Event"
+docs = "It owns what it holds.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "new_closed"
+passes = "alone"
+path = "boundary_py::of_event::f82_new_closed"
+docs = "new_closed()\n--\n\nA new `Event::Closed`.\n\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "new_data"
+passes = "fast"
+path = "boundary_py::of_event::f83_new_data"
+docs = "new_data(value)\n--\n\nA new `Event::Data`.\n\nMoves value into the call, with no copy.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "into_data"
+passes = "alone"
+path = "boundary_py::of_event::f85_into_data"
+docs = "into_data($self, /)\n--\n\nThe fields of a `Event::Data`. If it is another variant, this gives none, and it stays as it is.\n\nMoves self into the call, with no copy.\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "new_noted"
+passes = "fast"
+path = "boundary_py::of_event::f86_new_noted"
+docs = "new_noted(journal, signal)\n--\n\nA new `Event::Noted`.\n\nMoves journal into the call, with no copy.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "into_noted"
+passes = "alone"
+path = "boundary_py::of_event::f89_into_noted"
+docs = "into_noted($self, /)\n--\n\nThe fields of a `Event::Noted`. If it is another variant, this gives none, and it stays as it is.\n\nMoves self into the call, with no copy.\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_event::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.CounterRef"
+docs = "`&Counter`: a borrow of a `Counter`, or one itself."
+is_base = true
+compare = "boundary_py::of_counter::incomparable_CounterRef"
+
+[[c.python.classes.methods]]
+name = "add"
+passes = "fast"
+path = "boundary_py::of_counter::f90_add"
+docs = "add($self, /, amount)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "boundary.Counter"
+docs = "It changes through a `&`, so only one thread at a time may have it.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "alone"
+path = "boundary_py::of_counter::f91_new"
+docs = "new()\n--\n\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_counter::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.ReaderRef"
+docs = "`&Reader`: a borrow of a `Reader`, or one itself."
+is_base = true
+compare = "boundary_py::of_reader::incomparable_ReaderRef"
+
+[[c.python.classes.methods]]
+name = "rest"
+passes = "alone"
+path = "boundary_py::of_reader::f93_rest"
+docs = "rest($self, /)\n--\n\nIt outlives the reader.\n\nWhat it lends is not a copy."
+
+[[c.python.classes]]
+name = "boundary.Reader"
+docs = "Borrows a journal.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "next"
+passes = "alone"
+path = "boundary_py::of_reader::f92_next"
+docs = "next($self, /)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_reader::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.VaultRef"
+docs = "`&Vault`: a borrow of a `Vault`, or one itself."
+is_base = true
+compare = "boundary_py::of_vault::incomparable_VaultRef"
+
+[[c.python.classes.methods]]
+name = "deposit"
+passes = "fast"
+path = "boundary_py::of_vault::f94_deposit"
+docs = "deposit($self, /, amount)\n--\n\nGives the total.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "boundary.Vault"
+docs = "Threads may share it.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "alone"
+path = "boundary_py::of_vault::f95_new"
+docs = "new()\n--\n\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_vault::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.BagRef"
+docs = "`&Bag`: a borrow of a `Bag`, or one itself."
+is_base = true
+compare = "boundary_py::of_bag::incomparable_BagRef"
+
+[[c.python.classes]]
+name = "boundary.Bag"
+docs = "It owns what is in it.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_bag::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.SlipRef"
+docs = "`&Slip`: a borrow of a `Slip`, or one itself."
+is_base = true
+repr = "boundary_py::of_slip::f96_debug"
+compare = "boundary_py::of_slip::incomparable_SlipRef"
+
+[[c.python.classes.methods]]
+name = "which"
+passes = "alone"
+path = "boundary_py::of_slip::f97_which"
+docs = "which($self, /)\n--\n\nWhich variant it is.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_written_to"
+passes = "alone"
+path = "boundary_py::of_slip::f100_get_written_to"
+docs = "get_written_to($self, /)\n--\n\nOf a `Written`, or none if it is another variant.\n\nWhere it goes.\n\nWhat it lends is not a copy."
+
+[[c.python.classes.methods]]
+name = "get_written_stamp"
+passes = "alone"
+path = "boundary_py::of_slip::f101_get_written_stamp"
+docs = "get_written_stamp($self, /)\n--\n\nOf a `Written`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "boundary_py::of_slip::f102_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes]]
+name = "boundary.Slip"
+docs = "What is written on a parcel, which it borrows.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "new_blank"
+passes = "alone"
+path = "boundary_py::of_slip::f98_new_blank"
+docs = "new_blank()\n--\n\nA new `Slip::Blank`.\n\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "new_written"
+passes = "fast"
+path = "boundary_py::of_slip::f99_new_written"
+docs = "new_written(to, stamp)\n--\n\nA new `Slip::Written`.\n\nAllocates a handle for what it gives.\nWhat it returns keeps `to` borrowed, and alive, until it is freed."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_slip::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.ShelfRef"
+docs = "`&Shelf`: a borrow of a `Shelf`, or one itself."
+is_base = true
+compare = "boundary_py::of_shelf::incomparable_ShelfRef"
+
+[[c.python.classes.methods]]
+name = "get_journal"
+passes = "alone"
+path = "boundary_py::of_shelf::f104_get_journal"
+docs = "get_journal($self, /)\n--\n\nIts `journal`.\n\nWhat it lends is not a copy."
+
+[[c.python.classes.methods]]
+name = "get_column"
+passes = "alone"
+path = "boundary_py::of_shelf::f105_get_column"
+docs = "get_column($self, /)\n--\n\nIts `column`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "boundary.Shelf"
+docs = "It holds types that Rust can't look into.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "from_fields"
+passes = "fast"
+path = "boundary_py::of_shelf::f103_from_fields"
+docs = "from_fields(journal, column)\n--\n\nA new `Shelf` of its fields.\n\nMoves journal into the call, with no copy.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "into_fields"
+passes = "alone"
+path = "boundary_py::of_shelf::f106_into_fields"
+docs = "into_fields($self, /)\n--\n\nIts fields.\n\nMoves self into the call, with no copy.\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_shelf::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.KindRef"
+docs = "`&Kind`: a borrow of a `Kind`, or one itself."
+is_base = true
+repr = "boundary_py::of_kind::f107_debug"
+compare = "boundary_py::of_kind::incomparable_KindRef"
+
+[[c.python.classes.methods]]
+name = "which"
+passes = "alone"
+path = "boundary_py::of_kind::f108_which"
+docs = "which($self, /)\n--\n\nWhich variant it is.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_tagged"
+passes = "alone"
+path = "boundary_py::of_kind::f111_get_tagged"
+docs = "get_tagged($self, /)\n--\n\nOf a `Tagged`, or none if it is another variant.\n\nWhat it lends is not a copy."
+
+[[c.python.classes.methods]]
+name = "get_levels_levels"
+passes = "alone"
+path = "boundary_py::of_kind::f114_get_levels_levels"
+docs = "get_levels_levels($self, /)\n--\n\nOf a `Levels`, or none if it is another variant.\n\nWhat it lends is not a copy."
+
+[[c.python.classes.methods]]
+name = "get_levels_pair"
+passes = "alone"
+path = "boundary_py::of_kind::f115_get_levels_pair"
+docs = "get_levels_pair($self, /)\n--\n\nOf a `Levels`, or none if it is another variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "boundary_py::of_kind::f117_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes]]
+name = "boundary.Kind"
+docs = "It owns its value."
+
+[[c.python.classes.methods]]
+name = "new_plain"
+passes = "alone"
+path = "boundary_py::of_kind::f109_new_plain"
+docs = "new_plain()\n--\n\nA new `Kind::Plain`.\n\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "new_tagged"
+passes = "fast"
+path = "boundary_py::of_kind::f110_new_tagged"
+docs = "new_tagged(value)\n--\n\nA new `Kind::Tagged`.\n\nMoves value into the call, with no copy.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "into_tagged"
+passes = "alone"
+path = "boundary_py::of_kind::f112_into_tagged"
+docs = "into_tagged($self, /)\n--\n\nThe fields of a `Kind::Tagged`. If it is another variant, this gives none, and it stays as it is.\n\nMoves self into the call, with no copy.\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "new_levels"
+passes = "fast"
+path = "boundary_py::of_kind::f113_new_levels"
+docs = "new_levels(levels, pair)\n--\n\nA new `Kind::Levels`.\n\nMoves levels into the call, with no copy.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "into_levels"
+passes = "alone"
+path = "boundary_py::of_kind::f116_into_levels"
+docs = "into_levels($self, /)\n--\n\nThe fields of a `Kind::Levels`. If it is another variant, this gives none, and it stays as it is.\n\nMoves self into the call, with no copy.\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_kind::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.MessageRef"
+docs = "`&Message`: a borrow of a `Message`, or one itself."
+is_base = true
+compare = "boundary_py::of_message::incomparable_MessageRef"
+
+[[c.python.classes.methods]]
+name = "number"
+passes = "alone"
+path = "boundary_py::of_message::f120_number"
+docs = "number($self, /)\n--\n\nIt reads what Rust still has.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_name"
+passes = "alone"
+path = "boundary_py::of_message::f123_get_name"
+docs = "get_name($self, /)\n--\n\nIts `name`.\n\nWhat it lends is not a copy."
+
+[[c.python.classes.methods]]
+name = "get_key"
+passes = "alone"
+path = "boundary_py::of_message::f124_get_key"
+docs = "get_key($self, /)\n--\n\nIts `key`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "get_body"
+passes = "alone"
+path = "boundary_py::of_message::f125_get_body"
+docs = "get_body($self, /)\n--\n\nIts `body`.\n\nWhat it lends is not a copy."
+
+[[c.python.classes.methods]]
+name = "get_samples"
+passes = "alone"
+path = "boundary_py::of_message::f126_get_samples"
+docs = "get_samples($self, /)\n--\n\nIts `samples`.\n\nWhat it lends is not a copy."
+
+[[c.python.classes.methods]]
+name = "get_kind"
+passes = "alone"
+path = "boundary_py::of_message::f127_get_kind"
+docs = "get_kind($self, /)\n--\n\nIts `kind`.\n\nWhat it lends is not a copy."
+
+[[c.python.classes.methods]]
+name = "get_route"
+passes = "alone"
+path = "boundary_py::of_message::f128_get_route"
+docs = "get_route($self, /)\n--\n\nIts `route`.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "boundary_py::of_message::f130_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes]]
+name = "boundary.Message"
+docs = "It has each kind of field.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "into_parts"
+passes = "alone"
+path = "boundary_py::of_message::f118_into_parts"
+docs = "into_parts($self, /)\n--\n\nMoves self into the call, with no copy.\nAllocates up to 3 handles for what it gives."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "fast"
+path = "boundary_py::of_message::f119_new"
+docs = "new(name, key)\n--\n\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "push"
+passes = "fast"
+path = "boundary_py::of_message::f121_push"
+docs = "push($self, /, byte)\n--\n\nAny of its blocks may move.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "from_fields"
+passes = "fast"
+path = "boundary_py::of_message::f122_from_fields"
+docs = "from_fields(name, key, body, samples, kind, route)\n--\n\nA new `Message` of its fields.\n\nMoves name and body and samples and kind into the call, with no copy.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "into_fields"
+passes = "alone"
+path = "boundary_py::of_message::f129_into_fields"
+docs = "into_fields($self, /)\n--\n\nIts fields.\n\nMoves self into the call, with no copy.\nAllocates up to 4 handles for what it gives."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_message::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.NoisyRef"
+docs = "`&Noisy`: a borrow of a `Noisy`, or one itself."
+is_base = true
+compare = "boundary_py::of_noisy::incomparable_NoisyRef"
+
+[[c.python.classes.methods]]
+name = "amount"
+passes = "alone"
+path = "boundary_py::of_noisy::f131_amount"
+docs = "amount($self, /)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes]]
+name = "boundary.Noisy"
+docs = "Its field is public, but its destructor has to run. So Rust can't look into it.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "fast"
+path = "boundary_py::of_noisy::f132_new"
+docs = "new(amount)\n--\n\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_noisy::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.Vec_tuple_u16_boolRef"
+docs = "`&Vec_tuple_u16_bool`: a borrow of a `Vec_tuple_u16_bool`, or one itself."
+is_base = true
+compare = "boundary_py::of_vec_tuple_u16_bool::f138_eq"
+hash = "boundary_py::of_vec_tuple_u16_bool::f139_hash"
+len = "boundary_py::of_vec_tuple_u16_bool::len"
+
+[[c.python.classes.methods]]
+name = "get"
+passes = "fast"
+path = "boundary_py::of_vec_tuple_u16_bool::f136_get"
+docs = "get($self, /, index)\n--\n\nThe item at `index`. It aborts if there is none: compare `index` with its length first.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "boundary_py::of_vec_tuple_u16_bool::f137_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes]]
+name = "boundary.Vec_tuple_u16_bool"
+docs = "A `Vec`.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "fast"
+path = "boundary_py::of_vec_tuple_u16_bool::f133_new"
+docs = "new(room)\n--\n\nOne without items, and with room for `room` of them.\n\nAllocates the room.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "push"
+passes = "fast"
+path = "boundary_py::of_vec_tuple_u16_bool::f134_push"
+docs = "push($self, /, item)\n--\n\nAdds `item` at its end.\n\nMay allocate more room, and then moves what is there."
+
+[[c.python.classes.methods]]
+name = "pop"
+passes = "alone"
+path = "boundary_py::of_vec_tuple_u16_bool::f135_pop"
+docs = "pop($self, /)\n--\n\nTakes its last item, if it has any.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_vec_tuple_u16_bool::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.BytesRef"
+docs = "`&Bytes`: a borrow of a `Bytes`, or one itself."
+is_base = true
+compare = "boundary_py::of_bytes::f142_eq"
+hash = "boundary_py::of_bytes::f143_hash"
+len = "boundary_py::of_bytes::len"
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "boundary_py::of_bytes::f141_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "read"
+passes = "alone"
+path = "boundary_py::of_bytes::read"
+docs = "read($self, /)\n--\n\nA `memoryview` of the numbers where they lie, with no copy. Until it is released, a call that would change, move or free them raises `BorrowError`."
+
+[[c.python.classes.methods]]
+name = "copy"
+passes = "alone"
+path = "boundary_py::of_bytes::copy"
+docs = "copy($self, /)\n--\n\nPython's own bytes: a copy, with an allocation."
+
+[[c.python.classes]]
+name = "boundary.Bytes"
+docs = "Bytes: a `Vec<u8>`.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "zeroed"
+passes = "fast"
+path = "boundary_py::of_bytes::f140_zeroed"
+docs = "zeroed(len)\n--\n\nOne of `len` zeros.\n\nAllocates the room.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_bytes::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes.methods]]
+name = "view"
+passes = "one"
+path = "boundary_py::of_bytes::view"
+docs = "view(object, /)\n--\n\nA borrow of Python's own numbers, with no copy: a `bytes`, or a `memoryview` of one or of what `read` gave. Of memory that may change, copy it first."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "as_mut"
+passes = "alone"
+path = "boundary_py::of_bytes::as_mut"
+docs = "as_mut($self, /)\n--\n\n`&mut` of all bytes, for a function that changes them. Any other use of `self` ends it."
+
+[[c.python.classes]]
+name = "boundary.BytesMut"
+docs = "`&mut [u8]`: a borrow of bytes that nothing else uses meanwhile."
+compare = "boundary_py::of_bytes::incomparable_BytesMut"
+len = "boundary_py::of_bytes::len_mut"
+
+[[c.python.classes.methods]]
+name = "write"
+passes = "alone"
+path = "boundary_py::of_bytes::write"
+docs = "write($self, /)\n--\n\nA `memoryview` that writes to the bytes where they lie. Until it is released, any other use of them raises `BorrowError`."
+
+[[c.python.classes]]
+name = "boundary.StringRef"
+docs = "`&String`: a borrow of a `String`, or one itself."
+is_base = true
+compare = "boundary_py::of_string::f145_eq"
+hash = "boundary_py::of_string::f146_hash"
+len = "boundary_py::of_string::len"
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "boundary_py::of_string::f144_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "copy"
+passes = "alone"
+path = "boundary_py::of_string::copy"
+docs = "copy($self, /)\n--\n\nPython's own text: a copy, with an allocation."
+
+[[c.python.classes]]
+name = "boundary.String"
+docs = "Text: a `String`.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_string::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes.methods]]
+name = "view"
+passes = "one"
+path = "boundary_py::of_string::view"
+docs = "view(object, /)\n--\n\nA borrow of Python's own text, with no copy. CPython makes UTF-8 of a text that isn't ASCII once, and keeps it."
+is_static = true
+
+[[c.python.classes]]
+name = "boundary.Vec_u32Ref"
+docs = "`&Vec_u32`: a borrow of a `Vec_u32`, or one itself."
+is_base = true
+compare = "boundary_py::of_vec_u32::f149_eq"
+hash = "boundary_py::of_vec_u32::f150_hash"
+len = "boundary_py::of_vec_u32::len"
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "boundary_py::of_vec_u32::f148_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "read"
+passes = "alone"
+path = "boundary_py::of_vec_u32::read"
+docs = "read($self, /)\n--\n\nA `memoryview` of the numbers where they lie, with no copy. Until it is released, a call that would change, move or free them raises `BorrowError`."
+
+[[c.python.classes]]
+name = "boundary.Vec_u32"
+docs = "A `Vec`.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "zeroed"
+passes = "fast"
+path = "boundary_py::of_vec_u32::f147_zeroed"
+docs = "zeroed(len)\n--\n\nOne of `len` zeros.\n\nAllocates the room.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_vec_u32::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes.methods]]
+name = "view"
+passes = "one"
+path = "boundary_py::of_vec_u32::view"
+docs = "view(object, /)\n--\n\nA borrow of Python's own numbers, with no copy: a `bytes`, or a `memoryview` of one or of what `read` gave. Of memory that may change, copy it first."
+is_static = true
+
+[[c.python.classes]]
+name = "boundary.Vec_SampleRef"
+docs = "`&Vec_Sample`: a borrow of a `Vec_Sample`, or one itself."
+is_base = true
+compare = "boundary_py::of_vec_sample::incomparable_Vec_SampleRef"
+len = "boundary_py::of_vec_sample::len"
+
+[[c.python.classes.methods]]
+name = "get"
+passes = "fast"
+path = "boundary_py::of_vec_sample::f154_get"
+docs = "get($self, /, index)\n--\n\nThe item at `index`. It aborts if there is none: compare `index` with its length first.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "boundary_py::of_vec_sample::f155_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes]]
+name = "boundary.Vec_Sample"
+docs = "A `Vec`.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "fast"
+path = "boundary_py::of_vec_sample::f151_new"
+docs = "new(room)\n--\n\nOne without items, and with room for `room` of them.\n\nAllocates the room.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "push"
+passes = "fast"
+path = "boundary_py::of_vec_sample::f152_push"
+docs = "push($self, /, item)\n--\n\nAdds `item` at its end.\n\nMay allocate more room, and then moves what is there."
+
+[[c.python.classes.methods]]
+name = "pop"
+passes = "alone"
+path = "boundary_py::of_vec_sample::f153_pop"
+docs = "pop($self, /)\n--\n\nTakes its last item, if it has any.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_vec_sample::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.Vec_AckedRef"
+docs = "`&Vec_Acked`: a borrow of a `Vec_Acked`, or one itself."
+is_base = true
+compare = "boundary_py::of_vec_acked::f161_eq"
+hash = "boundary_py::of_vec_acked::f162_hash"
+len = "boundary_py::of_vec_acked::len"
+
+[[c.python.classes.methods]]
+name = "get"
+passes = "fast"
+path = "boundary_py::of_vec_acked::f159_get"
+docs = "get($self, /, index)\n--\n\nThe item at `index`. It aborts if there is none: compare `index` with its length first.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "boundary_py::of_vec_acked::f160_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes]]
+name = "boundary.Vec_Acked"
+docs = "A `Vec`.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "fast"
+path = "boundary_py::of_vec_acked::f156_new"
+docs = "new(room)\n--\n\nOne without items, and with room for `room` of them.\n\nAllocates the room.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "push"
+passes = "fast"
+path = "boundary_py::of_vec_acked::f157_push"
+docs = "push($self, /, item)\n--\n\nAdds `item` at its end.\n\nMay allocate more room, and then moves what is there."
+
+[[c.python.classes.methods]]
+name = "pop"
+passes = "alone"
+path = "boundary_py::of_vec_acked::f158_pop"
+docs = "pop($self, /)\n--\n\nTakes its last item, if it has any.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_vec_acked::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.Vec_StampRef"
+docs = "`&Vec_Stamp`: a borrow of a `Vec_Stamp`, or one itself."
+is_base = true
+compare = "boundary_py::of_vec_stamp::f168_eq"
+hash = "boundary_py::of_vec_stamp::f169_hash"
+len = "boundary_py::of_vec_stamp::len"
+
+[[c.python.classes.methods]]
+name = "get"
+passes = "fast"
+path = "boundary_py::of_vec_stamp::f166_get"
+docs = "get($self, /, index)\n--\n\nThe item at `index`. It aborts if there is none: compare `index` with its length first.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "boundary_py::of_vec_stamp::f167_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes]]
+name = "boundary.Vec_Stamp"
+docs = "A `Vec`.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "fast"
+path = "boundary_py::of_vec_stamp::f163_new"
+docs = "new(room)\n--\n\nOne without items, and with room for `room` of them.\n\nAllocates the room.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "push"
+passes = "fast"
+path = "boundary_py::of_vec_stamp::f164_push"
+docs = "push($self, /, item)\n--\n\nAdds `item` at its end.\n\nMay allocate more room, and then moves what is there."
+
+[[c.python.classes.methods]]
+name = "pop"
+passes = "alone"
+path = "boundary_py::of_vec_stamp::f165_pop"
+docs = "pop($self, /)\n--\n\nTakes its last item, if it has any.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_vec_stamp::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.Vec_ShelfRef"
+docs = "`&Vec_Shelf`: a borrow of a `Vec_Shelf`, or one itself."
+is_base = true
+compare = "boundary_py::of_vec_shelf::incomparable_Vec_ShelfRef"
+len = "boundary_py::of_vec_shelf::len"
+
+[[c.python.classes.methods]]
+name = "get"
+passes = "fast"
+path = "boundary_py::of_vec_shelf::f173_get"
+docs = "get($self, /, index)\n--\n\nThe item at `index`. It aborts if there is none: compare `index` with its length first.\n\nWhat it lends is not a copy."
+
+[[c.python.classes]]
+name = "boundary.Vec_Shelf"
+docs = "A `Vec`.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "fast"
+path = "boundary_py::of_vec_shelf::f170_new"
+docs = "new(room)\n--\n\nOne without items, and with room for `room` of them.\n\nAllocates the room.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "push"
+passes = "fast"
+path = "boundary_py::of_vec_shelf::f171_push"
+docs = "push($self, /, item)\n--\n\nAdds `item` at its end.\n\nMoves item into the call, with no copy.\nMay allocate more room, and then moves what is there."
+
+[[c.python.classes.methods]]
+name = "pop"
+passes = "alone"
+path = "boundary_py::of_vec_shelf::f172_pop"
+docs = "pop($self, /)\n--\n\nTakes its last item, if it has any.\n\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_vec_shelf::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.Vec_StringRef"
+docs = "`&Vec_String`: a borrow of a `Vec_String`, or one itself."
+is_base = true
+compare = "boundary_py::of_vec_string::f179_eq"
+hash = "boundary_py::of_vec_string::f180_hash"
+len = "boundary_py::of_vec_string::len"
+
+[[c.python.classes.methods]]
+name = "get"
+passes = "fast"
+path = "boundary_py::of_vec_string::f177_get"
+docs = "get($self, /, index)\n--\n\nThe item at `index`. It aborts if there is none: compare `index` with its length first.\n\nWhat it lends is not a copy."
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "boundary_py::of_vec_string::f178_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes]]
+name = "boundary.Vec_String"
+docs = "A `Vec`.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "fast"
+path = "boundary_py::of_vec_string::f174_new"
+docs = "new(room)\n--\n\nOne without items, and with room for `room` of them.\n\nAllocates the room.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "push"
+passes = "fast"
+path = "boundary_py::of_vec_string::f175_push"
+docs = "push($self, /, item)\n--\n\nAdds `item` at its end.\n\nMoves item into the call, with no copy.\nMay allocate more room, and then moves what is there."
+
+[[c.python.classes.methods]]
+name = "pop"
+passes = "alone"
+path = "boundary_py::of_vec_string::f176_pop"
+docs = "pop($self, /)\n--\n\nTakes its last item, if it has any.\n\nAllocates a handle for what it gives."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_vec_string::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.classes]]
+name = "boundary.Vec_WideRef"
+docs = "`&Vec_Wide`: a borrow of a `Vec_Wide`, or one itself."
+is_base = true
+compare = "boundary_py::of_vec_wide::incomparable_Vec_WideRef"
+len = "boundary_py::of_vec_wide::len"
+
+[[c.python.classes.methods]]
+name = "get"
+passes = "fast"
+path = "boundary_py::of_vec_wide::f184_get"
+docs = "get($self, /, index)\n--\n\nThe item at `index`. It aborts if there is none: compare `index` with its length first.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "clone"
+passes = "alone"
+path = "boundary_py::of_vec_wide::f185_clone"
+docs = "clone($self, /)\n--\n\nAnother that is equal.\n\nCopies all of it, with an allocation for each part that has memory.\nAllocates a handle for what it gives."
+
+[[c.python.classes]]
+name = "boundary.Vec_Wide"
+docs = "A `Vec`.\n\nIt owns its value."
+
+[[c.python.classes.methods]]
+name = "new"
+passes = "fast"
+path = "boundary_py::of_vec_wide::f181_new"
+docs = "new(room)\n--\n\nOne without items, and with room for `room` of them.\n\nAllocates the room.\nAllocates a handle for what it gives."
+is_static = true
+
+[[c.python.classes.methods]]
+name = "push"
+passes = "fast"
+path = "boundary_py::of_vec_wide::f182_push"
+docs = "push($self, /, item)\n--\n\nAdds `item` at its end.\n\nMay allocate more room, and then moves what is there."
+
+[[c.python.classes.methods]]
+name = "pop"
+passes = "alone"
+path = "boundary_py::of_vec_wide::f183_pop"
+docs = "pop($self, /)\n--\n\nTakes its last item, if it has any.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.classes.methods]]
+name = "free"
+passes = "alone"
+path = "boundary_py::of_vec_wide::free"
+docs = "free($self, /)\n--\n\nDrops the value now, or raises `BorrowError` if something still borrows it. Each later use raises that too, but for another `free`, which does nothing."
+
+[[c.python.functions]]
+name = "mask"
+passes = "fast"
+path = "boundary_py::functions::f186_mask"
+docs = "mask(column)\n--\n\nThe shift needs the column's invariant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "remaining"
+passes = "fast"
+path = "boundary_py::functions::f187_remaining"
+docs = "remaining(now, start, timeout)\n--\n\nHow long until a timeout, by the clock that `clock` stands in for.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "deposit"
+passes = "fast"
+path = "boundary_py::functions::f188_deposit"
+docs = "deposit(amount)\n--\n\nAdds an amount to what every thread has deposited, and gives the total.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "first_digit"
+passes = "fast"
+path = "boundary_py::functions::f189_first_digit"
+docs = "first_digit(text)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "reverse"
+passes = "fast"
+path = "boundary_py::functions::f190_reverse"
+docs = "reverse(bytes)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "operators"
+passes = "fast"
+path = "boundary_py::functions::f191_operators"
+docs = "operators(bytes)\n--\n\nThe operators, each on random numbers.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "vectors"
+passes = "fast"
+path = "boundary_py::functions::f192_vectors"
+docs = "vectors(bytes)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "zoo"
+passes = "fast"
+path = "boundary_py::functions::f193_zoo"
+docs = "zoo(bytes)\n--\n\nOnly tests the translator: it has `Vec`, `Box`, `dyn`, closures, enums, and signed and floating-point numbers.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "levels"
+passes = "fast"
+path = "boundary_py::functions::f194_levels"
+docs = "levels(bytes)\n--\n\nHolds one lock while it takes another. Their levels let Rattle prove that this can't deadlock, and aren't in the MIR.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "halvings"
+passes = "fast"
+path = "boundary_py::functions::f195_halvings"
+docs = "halvings(number)\n--\n\nHalves a number until it is 1. It never ends for 0, so only the condition says that it does.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "logged"
+passes = "fast"
+path = "boundary_py::functions::f196_logged"
+docs = "logged(log, line, ports)\n--\n\nWhat a journal has, and how many ports there are.\n\nMoves ports into the call, with no copy.\nMoves each item of a list to a new block, as Rust and MIR lay them out in their own ways."
+
+[[c.python.functions]]
+name = "opened"
+passes = "fast"
+path = "boundary_py::functions::f197_opened"
+docs = "opened(route, least)\n--\n\nOpens each port of the route that has at least this number, and tells which was first.\n\nMoves route into the call, with no copy.\nAllocates a handle for what it gives.\nMoves each item of a list to a new block, as Rust and MIR lay them out in their own ways.\n\nRaises `RustError` for an `Err`, whose `tuple[int, bool]` is its `error`."
+
+[[c.python.functions]]
+name = "count_cases"
+passes = "fast"
+path = "boundary_py::functions::f198_count_cases"
+docs = "count_cases(bytes)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "deposit_cases"
+passes = "fast"
+path = "boundary_py::functions::f199_deposit_cases"
+docs = "deposit_cases(bytes)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "digit_cases"
+passes = "fast"
+path = "boundary_py::functions::f200_digit_cases"
+docs = "digit_cases(bytes)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "mask_cases"
+passes = "fast"
+path = "boundary_py::functions::f201_mask_cases"
+docs = "mask_cases(bytes)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "remaining_cases"
+passes = "fast"
+path = "boundary_py::functions::f202_remaining_cases"
+docs = "remaining_cases(bytes)\n--\n\nEach takes its numbers from bytes, for the interpreter to run too.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "reverse_cases"
+passes = "fast"
+path = "boundary_py::functions::f203_reverse_cases"
+docs = "reverse_cases(bytes)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "after"
+passes = "fast"
+path = "boundary_py::functions::f204_after"
+docs = "after(acks, count)\n--\n\nWithout the first ones.\n\nWhat it lends is not a copy."
+
+[[c.python.functions]]
+name = "crossing_cases"
+passes = "fast"
+path = "boundary_py::functions::f205_crossing_cases"
+docs = "crossing_cases(bytes)\n--\n\nDoes what the bytes say. `tests/crossing.rs` does the same from safe Rust, and has to get the same.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "cut"
+passes = "fast"
+path = "boundary_py::functions::f206_cut"
+docs = "cut(bytes, at)\n--\n\nTakes what comes after so many bytes, and gives back the room that both have left.\n\nAllocates a handle for what it gives."
+
+[[c.python.functions]]
+name = "decode"
+passes = "fast"
+path = "boundary_py::functions::f207_decode"
+docs = "decode(bytes)\n--\n\nMakes a signal from its kind and the bytes after that. Missing ones are zeros, but there has to be one.\n\nPassing its values copies and allocates nothing.\n\nRaises `RefusedException` for an `Err`, whose `Refused` is its `error`."
+
+[[c.python.functions]]
+name = "encode"
+passes = "fast"
+path = "boundary_py::functions::f208_encode"
+docs = "encode(signal, out)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "extended"
+passes = "fast"
+path = "boundary_py::functions::f209_extended"
+docs = "extended(first, second)\n--\n\nGrows the first one's block, which may be Rust's.\n\nMoves first into the call, with no copy.\nAllocates a handle for what it gives."
+
+[[c.python.functions]]
+name = "halve"
+passes = "fast"
+path = "boundary_py::functions::f210_halve"
+docs = "halve(acks)\n--\n\nHalves each size, and moves each packet by one.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "swapped"
+passes = "fast"
+path = "boundary_py::functions::f211_swapped"
+docs = "swapped(it)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "turned"
+passes = "fast"
+path = "boundary_py::functions::f212_turned"
+docs = "turned(event)\n--\n\nTurns bytes into a note and back.\n\nMoves event into the call, with no copy.\nAllocates a handle for what it gives."
+
+[[c.python.functions]]
+name = "unused"
+passes = "fast"
+path = "boundary_py::functions::f213_unused"
+docs = "unused(acks)\n--\n\nHow much more could have been in these packets.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "weight"
+passes = "fast"
+path = "boundary_py::functions::f214_weight"
+docs = "weight(event)\n--\n\nDrops the event.\n\nMoves event into the call, with no copy."
+
+[[c.python.functions]]
+name = "hash"
+passes = "fast"
+path = "boundary_py::functions::f215_hash"
+docs = "hash(bytes)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "joined"
+passes = "fast"
+path = "boundary_py::functions::f216_joined"
+docs = "joined(first, second)\n--\n\nEither may be missing.\n\nMoves first into the call, with no copy.\nAllocates a handle for what it gives."
+
+[[c.python.functions]]
+name = "owned_cases"
+passes = "fast"
+path = "boundary_py::functions::f217_owned_cases"
+docs = "owned_cases(bytes)\n--\n\nDoes what the bytes say to one of each. `tests/safe.rs` does the same from safe Rust, and has to get the same.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "bag"
+passes = "alone"
+path = "boundary_py::functions::f218_bag"
+docs = "bag()\n--\n\nAllocates a handle for what it gives."
+
+[[c.python.functions]]
+name = "last"
+passes = "fast"
+path = "boundary_py::functions::f219_last"
+docs = "last(bag)\n--\n\nWhat was put into the bag last.\n\nWhat it lends is not a copy."
+
+[[c.python.functions]]
+name = "latest"
+passes = "fast"
+path = "boundary_py::functions::f220_latest"
+docs = "latest(stamps)\n--\n\nThe latest day of the paid ones.\n\nPassing its values copies and allocates nothing.\n\nRaises `FaultException` for an `Err`, whose `Fault` is its `error`."
+
+[[c.python.functions]]
+name = "paid"
+passes = "fast"
+path = "boundary_py::functions::f221_paid"
+docs = "paid(stamp, days)\n--\n\nPays for it, and says for which day.\n\n```\nlet stamp = Stamp { is_paid: false, day: 3 };\nassert_eq!(paid(stamp, 4), Stamp { is_paid: true, day: 7 });\n```\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "parcels_cases"
+passes = "fast"
+path = "boundary_py::functions::f222_parcels_cases"
+docs = "parcels_cases(bytes)\n--\n\nDoes what the bytes say. `tests/parcels.rs` does the same from safe Rust, and has to get the same.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "price"
+passes = "fast"
+path = "boundary_py::functions::f223_price"
+docs = "price(weight)\n--\n\nThe cents to send something. It needs the weight's invariant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "put"
+passes = "fast"
+path = "boundary_py::functions::f224_put"
+docs = "put(bag, thing)\n--\n\nPuts a copy into the bag, and gives how many things that has.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "slip"
+passes = "fast"
+path = "boundary_py::functions::f225_slip"
+docs = "slip(bytes)\n--\n\nThe first byte is the day, and the others are where it goes. Without those it is blank.\n\nAllocates a handle for what it gives.\nWhat it returns keeps `bytes` borrowed, and alive, until it is freed."
+
+[[c.python.functions]]
+name = "slip_number"
+passes = "fast"
+path = "boundary_py::functions::f226_slip_number"
+docs = "slip_number(slip)\n--\n\nReads what `slip` gives.\n\nMoves slip into the call, with no copy."
+
+[[c.python.functions]]
+name = "weighed"
+passes = "fast"
+path = "boundary_py::functions::f227_weighed"
+docs = "weighed(grams)\n--\n\nWhat a parcel of so many grams weighs, if it isn't too heavy.\n\nPassing its values copies and allocates nothing.\n\nRaises `FaultException` for an `Err`, whose `Fault` is its `error`."
+
+[[c.python.functions]]
+name = "add_sample"
+passes = "fast"
+path = "boundary_py::functions::f228_add_sample"
+docs = "add_sample(samples, sample)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "last_shelf"
+passes = "fast"
+path = "boundary_py::functions::f229_last_shelf"
+docs = "last_shelf(shelves)\n--\n\nDrops all but the last one.\n\nMoves shelves into the call, with no copy.\nAllocates a handle for what it gives."
+
+[[c.python.functions]]
+name = "repeat"
+passes = "fast"
+path = "boundary_py::functions::f230_repeat"
+docs = "repeat(text)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "samples_number"
+passes = "fast"
+path = "boundary_py::functions::f231_samples_number"
+docs = "samples_number(samples)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "scaled"
+passes = "fast"
+path = "boundary_py::functions::f232_scaled"
+docs = "scaled(it)\n--\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "sentence"
+passes = "fast"
+path = "boundary_py::functions::f233_sentence"
+docs = "sentence(words)\n--\n\nMoves words into the call, with no copy.\nAllocates a handle for what it gives.\nMoves each item of a list to a new block, as Rust and MIR lay them out in their own ways."
+
+[[c.python.functions]]
+name = "shelves"
+passes = "fast"
+path = "boundary_py::functions::f234_shelves"
+docs = "shelves(bytes)\n--\n\nRust frees each of them.\n\nAllocates a handle for what it gives."
+
+[[c.python.functions]]
+name = "turn"
+passes = "fast"
+path = "boundary_py::functions::f235_turn"
+docs = "turn(kind)\n--\n\nGoes on to the next variant.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "values_cases"
+passes = "fast"
+path = "boundary_py::functions::f236_values_cases"
+docs = "values_cases(bytes)\n--\n\nDoes what the bytes say. `tests/values.rs` does the same from safe Rust, and has to get the same.\n\nPassing its values copies and allocates nothing."
+
+[[c.python.functions]]
+name = "widest"
+passes = "fast"
+path = "boundary_py::functions::f237_widest"
+docs = "widest(all)\n--\n\nMoves all into the call, with no copy.\nMoves each item of a list to a new block, as Rust and MIR lay them out in their own ways."
+
+[[c.python.functions]]
+name = "words"
+passes = "fast"
+path = "boundary_py::functions::f238_words"
+docs = "words(text)\n--\n\nEach needs a `String` of its own, which Rust has in another way.\n\nAllocates a handle for what it gives.\nMoves each item of a list to a new block, as Rust and MIR lay them out in their own ways."
+
+[c.exports]
+"cpython::init" = "cpython_init"
+"boundary_py::functions::f186_mask" = "boundary_py_functions_f186_mask"
+"boundary_py::functions::f187_remaining" = "boundary_py_functions_f187_remaining"
+"boundary_py::functions::f188_deposit" = "boundary_py_functions_f188_deposit"
+"boundary_py::functions::f189_first_digit" = "boundary_py_functions_f189_first_digit"
+"boundary_py::functions::f190_reverse" = "boundary_py_functions_f190_reverse"
+"boundary_py::functions::f191_operators" = "boundary_py_functions_f191_operators"
+"boundary_py::functions::f192_vectors" = "boundary_py_functions_f192_vectors"
+"boundary_py::functions::f193_zoo" = "boundary_py_functions_f193_zoo"
+"boundary_py::functions::f194_levels" = "boundary_py_functions_f194_levels"
+"boundary_py::functions::f195_halvings" = "boundary_py_functions_f195_halvings"
+"boundary_py::functions::f196_logged" = "boundary_py_functions_f196_logged"
+"boundary_py::functions::f197_opened" = "boundary_py_functions_f197_opened"
+"boundary_py::functions::f198_count_cases" = "boundary_py_functions_f198_count_cases"
+"boundary_py::functions::f199_deposit_cases" = "boundary_py_functions_f199_deposit_cases"
+"boundary_py::functions::f200_digit_cases" = "boundary_py_functions_f200_digit_cases"
+"boundary_py::functions::f201_mask_cases" = "boundary_py_functions_f201_mask_cases"
+"boundary_py::functions::f202_remaining_cases" = "boundary_py_functions_f202_remaining_cases"
+"boundary_py::functions::f203_reverse_cases" = "boundary_py_functions_f203_reverse_cases"
+"boundary_py::functions::f204_after" = "boundary_py_functions_f204_after"
+"boundary_py::functions::f205_crossing_cases" = "boundary_py_functions_f205_crossing_cases"
+"boundary_py::functions::f206_cut" = "boundary_py_functions_f206_cut"
+"boundary_py::functions::f207_decode" = "boundary_py_functions_f207_decode"
+"boundary_py::functions::f208_encode" = "boundary_py_functions_f208_encode"
+"boundary_py::functions::f209_extended" = "boundary_py_functions_f209_extended"
+"boundary_py::functions::f210_halve" = "boundary_py_functions_f210_halve"
+"boundary_py::functions::f211_swapped" = "boundary_py_functions_f211_swapped"
+"boundary_py::functions::f212_turned" = "boundary_py_functions_f212_turned"
+"boundary_py::functions::f213_unused" = "boundary_py_functions_f213_unused"
+"boundary_py::functions::f214_weight" = "boundary_py_functions_f214_weight"
+"boundary_py::functions::f215_hash" = "boundary_py_functions_f215_hash"
+"boundary_py::functions::f216_joined" = "boundary_py_functions_f216_joined"
+"boundary_py::functions::f217_owned_cases" = "boundary_py_functions_f217_owned_cases"
+"boundary_py::functions::f218_bag" = "boundary_py_functions_f218_bag"
+"boundary_py::functions::f219_last" = "boundary_py_functions_f219_last"
+"boundary_py::functions::f220_latest" = "boundary_py_functions_f220_latest"
+"boundary_py::functions::f221_paid" = "boundary_py_functions_f221_paid"
+"boundary_py::functions::f222_parcels_cases" = "boundary_py_functions_f222_parcels_cases"
+"boundary_py::functions::f223_price" = "boundary_py_functions_f223_price"
+"boundary_py::functions::f224_put" = "boundary_py_functions_f224_put"
+"boundary_py::functions::f225_slip" = "boundary_py_functions_f225_slip"
+"boundary_py::functions::f226_slip_number" = "boundary_py_functions_f226_slip_number"
+"boundary_py::functions::f227_weighed" = "boundary_py_functions_f227_weighed"
+"boundary_py::functions::f228_add_sample" = "boundary_py_functions_f228_add_sample"
+"boundary_py::functions::f229_last_shelf" = "boundary_py_functions_f229_last_shelf"
+"boundary_py::functions::f230_repeat" = "boundary_py_functions_f230_repeat"
+"boundary_py::functions::f231_samples_number" = "boundary_py_functions_f231_samples_number"
+"boundary_py::functions::f232_scaled" = "boundary_py_functions_f232_scaled"
+"boundary_py::functions::f233_sentence" = "boundary_py_functions_f233_sentence"
+"boundary_py::functions::f234_shelves" = "boundary_py_functions_f234_shelves"
+"boundary_py::functions::f235_turn" = "boundary_py_functions_f235_turn"
+"boundary_py::functions::f236_values_cases" = "boundary_py_functions_f236_values_cases"
+"boundary_py::functions::f237_widest" = "boundary_py_functions_f237_widest"
+"boundary_py::functions::f238_words" = "boundary_py_functions_f238_words"
+"boundary_py::module::buffer" = "boundary_py_module_buffer"
+"boundary_py::module::dropped" = "boundary_py_module_dropped"
+"boundary_py::module::execute" = "boundary_py_module_execute"
+"boundary_py::of_acked::f2_new" = "boundary_py_of_acked_f2_new"
+"boundary_py::of_acked::f3_packet" = "boundary_py_of_acked_f3_packet"
+"boundary_py::of_acked::f4_size" = "boundary_py_of_acked_f4_size"
+"boundary_py::of_acked::f5_eq" = "boundary_py_of_acked_f5_eq"
+"boundary_py::of_acked::f6_hash" = "boundary_py_of_acked_f6_hash"
+"boundary_py::of_address::f7_is_none" = "boundary_py_of_address_f7_is_none"
+"boundary_py::of_address::f8_none" = "boundary_py_of_address_f8_none"
+"boundary_py::of_address::incomparable_Address" = "boundary_py_of_address_incomparable_Address"
+"boundary_py::of_bag::free" = "boundary_py_of_bag_free"
+"boundary_py::of_bag::incomparable_BagRef" = "boundary_py_of_bag_incomparable_BagRef"
+"boundary_py::of_bytes::as_mut" = "boundary_py_of_bytes_as_mut"
+"boundary_py::of_bytes::copy" = "boundary_py_of_bytes_copy"
+"boundary_py::of_bytes::f140_zeroed" = "boundary_py_of_bytes_f140_zeroed"
+"boundary_py::of_bytes::f141_clone" = "boundary_py_of_bytes_f141_clone"
+"boundary_py::of_bytes::f142_eq" = "boundary_py_of_bytes_f142_eq"
+"boundary_py::of_bytes::f143_hash" = "boundary_py_of_bytes_f143_hash"
+"boundary_py::of_bytes::free" = "boundary_py_of_bytes_free"
+"boundary_py::of_bytes::incomparable_BytesMut" = "boundary_py_of_bytes_incomparable_BytesMut"
+"boundary_py::of_bytes::len" = "boundary_py_of_bytes_len"
+"boundary_py::of_bytes::len_mut" = "boundary_py_of_bytes_len_mut"
+"boundary_py::of_bytes::read" = "boundary_py_of_bytes_read"
+"boundary_py::of_bytes::view" = "boundary_py_of_bytes_view"
+"boundary_py::of_bytes::write" = "boundary_py_of_bytes_write"
+"boundary_py::of_code::f31_gap" = "boundary_py_of_code_f31_gap"
+"boundary_py::of_code::f32_try_from_array_u8_2" = "boundary_py_of_code_f32_try_from_array_u8_2"
+"boundary_py::of_code::f33_into_tuple_u8_u8" = "boundary_py_of_code_f33_into_tuple_u8_u8"
+"boundary_py::of_code::f34_try_from_bytes" = "boundary_py_of_code_f34_try_from_bytes"
+"boundary_py::of_code::incomparable_Code" = "boundary_py_of_code_incomparable_Code"
+"boundary_py::of_column::f0_into_u32" = "boundary_py_of_column_f0_into_u32"
+"boundary_py::of_column::f1_try_from_u32" = "boundary_py_of_column_f1_try_from_u32"
+"boundary_py::of_column::incomparable_Column" = "boundary_py_of_column_incomparable_Column"
+"boundary_py::of_counter::f90_add" = "boundary_py_of_counter_f90_add"
+"boundary_py::of_counter::f91_new" = "boundary_py_of_counter_f91_new"
+"boundary_py::of_counter::free" = "boundary_py_of_counter_free"
+"boundary_py::of_counter::incomparable_CounterRef" = "boundary_py_of_counter_incomparable_CounterRef"
+"boundary_py::of_event::f81_which" = "boundary_py_of_event_f81_which"
+"boundary_py::of_event::f82_new_closed" = "boundary_py_of_event_f82_new_closed"
+"boundary_py::of_event::f83_new_data" = "boundary_py_of_event_f83_new_data"
+"boundary_py::of_event::f84_get_data" = "boundary_py_of_event_f84_get_data"
+"boundary_py::of_event::f85_into_data" = "boundary_py_of_event_f85_into_data"
+"boundary_py::of_event::f86_new_noted" = "boundary_py_of_event_f86_new_noted"
+"boundary_py::of_event::f87_get_noted_journal" = "boundary_py_of_event_f87_get_noted_journal"
+"boundary_py::of_event::f88_get_noted_signal" = "boundary_py_of_event_f88_get_noted_signal"
+"boundary_py::of_event::f89_into_noted" = "boundary_py_of_event_f89_into_noted"
+"boundary_py::of_event::free" = "boundary_py_of_event_free"
+"boundary_py::of_event::incomparable_EventRef" = "boundary_py_of_event_incomparable_EventRef"
+"boundary_py::of_journal::f66_append" = "boundary_py_of_journal_f66_append"
+"boundary_py::of_journal::f67_bytes" = "boundary_py_of_journal_f67_bytes"
+"boundary_py::of_journal::f68_bytes_mut" = "boundary_py_of_journal_f68_bytes_mut"
+"boundary_py::of_journal::f69_finish" = "boundary_py_of_journal_f69_finish"
+"boundary_py::of_journal::f70_new" = "boundary_py_of_journal_f70_new"
+"boundary_py::of_journal::f71_push" = "boundary_py_of_journal_f71_push"
+"boundary_py::of_journal::f72_reader" = "boundary_py_of_journal_f72_reader"
+"boundary_py::of_journal::f73_take" = "boundary_py_of_journal_f73_take"
+"boundary_py::of_journal::free" = "boundary_py_of_journal_free"
+"boundary_py::of_journal::incomparable_JournalRef" = "boundary_py_of_journal_incomparable_JournalRef"
+"boundary_py::of_kind::f107_debug" = "boundary_py_of_kind_f107_debug"
+"boundary_py::of_kind::f108_which" = "boundary_py_of_kind_f108_which"
+"boundary_py::of_kind::f109_new_plain" = "boundary_py_of_kind_f109_new_plain"
+"boundary_py::of_kind::f110_new_tagged" = "boundary_py_of_kind_f110_new_tagged"
+"boundary_py::of_kind::f111_get_tagged" = "boundary_py_of_kind_f111_get_tagged"
+"boundary_py::of_kind::f112_into_tagged" = "boundary_py_of_kind_f112_into_tagged"
+"boundary_py::of_kind::f113_new_levels" = "boundary_py_of_kind_f113_new_levels"
+"boundary_py::of_kind::f114_get_levels_levels" = "boundary_py_of_kind_f114_get_levels_levels"
+"boundary_py::of_kind::f115_get_levels_pair" = "boundary_py_of_kind_f115_get_levels_pair"
+"boundary_py::of_kind::f116_into_levels" = "boundary_py_of_kind_f116_into_levels"
+"boundary_py::of_kind::f117_clone" = "boundary_py_of_kind_f117_clone"
+"boundary_py::of_kind::free" = "boundary_py_of_kind_free"
+"boundary_py::of_kind::incomparable_KindRef" = "boundary_py_of_kind_incomparable_KindRef"
+"boundary_py::of_message::f118_into_parts" = "boundary_py_of_message_f118_into_parts"
+"boundary_py::of_message::f119_new" = "boundary_py_of_message_f119_new"
+"boundary_py::of_message::f120_number" = "boundary_py_of_message_f120_number"
+"boundary_py::of_message::f121_push" = "boundary_py_of_message_f121_push"
+"boundary_py::of_message::f122_from_fields" = "boundary_py_of_message_f122_from_fields"
+"boundary_py::of_message::f123_get_name" = "boundary_py_of_message_f123_get_name"
+"boundary_py::of_message::f124_get_key" = "boundary_py_of_message_f124_get_key"
+"boundary_py::of_message::f125_get_body" = "boundary_py_of_message_f125_get_body"
+"boundary_py::of_message::f126_get_samples" = "boundary_py_of_message_f126_get_samples"
+"boundary_py::of_message::f127_get_kind" = "boundary_py_of_message_f127_get_kind"
+"boundary_py::of_message::f128_get_route" = "boundary_py_of_message_f128_get_route"
+"boundary_py::of_message::f129_into_fields" = "boundary_py_of_message_f129_into_fields"
+"boundary_py::of_message::f130_clone" = "boundary_py_of_message_f130_clone"
+"boundary_py::of_message::free" = "boundary_py_of_message_free"
+"boundary_py::of_message::incomparable_MessageRef" = "boundary_py_of_message_incomparable_MessageRef"
+"boundary_py::of_no_code::f59_debug" = "boundary_py_of_no_code_f59_debug"
+"boundary_py::of_no_code::f60_which" = "boundary_py_of_no_code_f60_which"
+"boundary_py::of_no_code::f61_new_length" = "boundary_py_of_no_code_f61_new_length"
+"boundary_py::of_no_code::f62_get_length" = "boundary_py_of_no_code_f62_get_length"
+"boundary_py::of_no_code::f63_new_order" = "boundary_py_of_no_code_f63_new_order"
+"boundary_py::of_no_code::f64_get_order_low" = "boundary_py_of_no_code_f64_get_order_low"
+"boundary_py::of_no_code::f65_get_order_high" = "boundary_py_of_no_code_f65_get_order_high"
+"boundary_py::of_no_code::incomparable_NoCode" = "boundary_py_of_no_code_incomparable_NoCode"
+"boundary_py::of_noisy::f131_amount" = "boundary_py_of_noisy_f131_amount"
+"boundary_py::of_noisy::f132_new" = "boundary_py_of_noisy_f132_new"
+"boundary_py::of_noisy::free" = "boundary_py_of_noisy_free"
+"boundary_py::of_noisy::incomparable_NoisyRef" = "boundary_py_of_noisy_incomparable_NoisyRef"
+"boundary_py::of_only::f51_debug" = "boundary_py_of_only_f51_debug"
+"boundary_py::of_only::f52_which" = "boundary_py_of_only_f52_which"
+"boundary_py::of_only::f53_new_pair" = "boundary_py_of_only_f53_new_pair"
+"boundary_py::of_only::f54_get_pair_0" = "boundary_py_of_only_f54_get_pair_0"
+"boundary_py::of_only::f55_get_pair_1" = "boundary_py_of_only_f55_get_pair_1"
+"boundary_py::of_only::incomparable_Only" = "boundary_py_of_only_incomparable_Only"
+"boundary_py::of_reader::f92_next" = "boundary_py_of_reader_f92_next"
+"boundary_py::of_reader::f93_rest" = "boundary_py_of_reader_f93_rest"
+"boundary_py::of_reader::free" = "boundary_py_of_reader_free"
+"boundary_py::of_reader::incomparable_ReaderRef" = "boundary_py_of_reader_incomparable_ReaderRef"
+"boundary_py::of_route::f74_debug" = "boundary_py_of_route_f74_debug"
+"boundary_py::of_route::f75_from_fields" = "boundary_py_of_route_f75_from_fields"
+"boundary_py::of_route::f76_get_port" = "boundary_py_of_route_f76_get_port"
+"boundary_py::of_route::f77_get_others" = "boundary_py_of_route_f77_get_others"
+"boundary_py::of_route::f78_get_sample" = "boundary_py_of_route_f78_get_sample"
+"boundary_py::of_route::f79_into_fields" = "boundary_py_of_route_f79_into_fields"
+"boundary_py::of_route::f80_clone" = "boundary_py_of_route_f80_clone"
+"boundary_py::of_route::free" = "boundary_py_of_route_free"
+"boundary_py::of_route::incomparable_RouteRef" = "boundary_py_of_route_incomparable_RouteRef"
+"boundary_py::of_sample::f15_moved" = "boundary_py_of_sample_f15_moved"
+"boundary_py::of_sample::f16_new" = "boundary_py_of_sample_f16_new"
+"boundary_py::of_sample::f17_debug" = "boundary_py_of_sample_f17_debug"
+"boundary_py::of_sample::f18_from_fields" = "boundary_py_of_sample_f18_from_fields"
+"boundary_py::of_sample::f19_get_is_last" = "boundary_py_of_sample_f19_get_is_last"
+"boundary_py::of_sample::f20_get_at" = "boundary_py_of_sample_f20_get_at"
+"boundary_py::of_sample::f21_get_level" = "boundary_py_of_sample_f21_get_level"
+"boundary_py::of_sample::incomparable_Sample" = "boundary_py_of_sample_incomparable_Sample"
+"boundary_py::of_scale::f22_from_fields" = "boundary_py_of_scale_f22_from_fields"
+"boundary_py::of_scale::f23_get_0" = "boundary_py_of_scale_f23_get_0"
+"boundary_py::of_scale::f24_get_1" = "boundary_py_of_scale_f24_get_1"
+"boundary_py::of_scale::f25_get_2" = "boundary_py_of_scale_f25_get_2"
+"boundary_py::of_scale::incomparable_Scale" = "boundary_py_of_scale_incomparable_Scale"
+"boundary_py::of_shelf::f103_from_fields" = "boundary_py_of_shelf_f103_from_fields"
+"boundary_py::of_shelf::f104_get_journal" = "boundary_py_of_shelf_f104_get_journal"
+"boundary_py::of_shelf::f105_get_column" = "boundary_py_of_shelf_f105_get_column"
+"boundary_py::of_shelf::f106_into_fields" = "boundary_py_of_shelf_f106_into_fields"
+"boundary_py::of_shelf::free" = "boundary_py_of_shelf_free"
+"boundary_py::of_shelf::incomparable_ShelfRef" = "boundary_py_of_shelf_incomparable_ShelfRef"
+"boundary_py::of_signal::f35_size" = "boundary_py_of_signal_f35_size"
+"boundary_py::of_signal::f36_which" = "boundary_py_of_signal_f36_which"
+"boundary_py::of_signal::f37_new_idle" = "boundary_py_of_signal_f37_new_idle"
+"boundary_py::of_signal::f38_new_level" = "boundary_py_of_signal_f38_new_level"
+"boundary_py::of_signal::f39_get_level" = "boundary_py_of_signal_f39_get_level"
+"boundary_py::of_signal::f40_new_span" = "boundary_py_of_signal_f40_new_span"
+"boundary_py::of_signal::f41_get_span_start" = "boundary_py_of_signal_f41_get_span_start"
+"boundary_py::of_signal::f42_get_span_len" = "boundary_py_of_signal_f42_get_span_len"
+"boundary_py::of_signal::f43_new_at" = "boundary_py_of_signal_f43_new_at"
+"boundary_py::of_signal::f44_get_at" = "boundary_py_of_signal_f44_get_at"
+"boundary_py::of_signal::f45_new_near" = "boundary_py_of_signal_f45_new_near"
+"boundary_py::of_signal::f46_get_near_0" = "boundary_py_of_signal_f46_get_near_0"
+"boundary_py::of_signal::f47_get_near_1" = "boundary_py_of_signal_f47_get_near_1"
+"boundary_py::of_signal::f48_new_wide" = "boundary_py_of_signal_f48_new_wide"
+"boundary_py::of_signal::f49_get_wide" = "boundary_py_of_signal_f49_get_wide"
+"boundary_py::of_signal::incomparable_Signal" = "boundary_py_of_signal_incomparable_Signal"
+"boundary_py::of_slip::f100_get_written_to" = "boundary_py_of_slip_f100_get_written_to"
+"boundary_py::of_slip::f101_get_written_stamp" = "boundary_py_of_slip_f101_get_written_stamp"
+"boundary_py::of_slip::f102_clone" = "boundary_py_of_slip_f102_clone"
+"boundary_py::of_slip::f96_debug" = "boundary_py_of_slip_f96_debug"
+"boundary_py::of_slip::f97_which" = "boundary_py_of_slip_f97_which"
+"boundary_py::of_slip::f98_new_blank" = "boundary_py_of_slip_f98_new_blank"
+"boundary_py::of_slip::f99_new_written" = "boundary_py_of_slip_f99_new_written"
+"boundary_py::of_slip::free" = "boundary_py_of_slip_free"
+"boundary_py::of_slip::incomparable_SlipRef" = "boundary_py_of_slip_incomparable_SlipRef"
+"boundary_py::of_stamp::f10_eq" = "boundary_py_of_stamp_f10_eq"
+"boundary_py::of_stamp::f11_hash" = "boundary_py_of_stamp_f11_hash"
+"boundary_py::of_stamp::f12_from_fields" = "boundary_py_of_stamp_f12_from_fields"
+"boundary_py::of_stamp::f13_get_is_paid" = "boundary_py_of_stamp_f13_get_is_paid"
+"boundary_py::of_stamp::f14_get_day" = "boundary_py_of_stamp_f14_get_day"
+"boundary_py::of_stamp::f9_debug" = "boundary_py_of_stamp_f9_debug"
+"boundary_py::of_string::copy" = "boundary_py_of_string_copy"
+"boundary_py::of_string::f144_clone" = "boundary_py_of_string_f144_clone"
+"boundary_py::of_string::f145_eq" = "boundary_py_of_string_f145_eq"
+"boundary_py::of_string::f146_hash" = "boundary_py_of_string_f146_hash"
+"boundary_py::of_string::free" = "boundary_py_of_string_free"
+"boundary_py::of_string::len" = "boundary_py_of_string_len"
+"boundary_py::of_string::view" = "boundary_py_of_string_view"
+"boundary_py::of_vault::f94_deposit" = "boundary_py_of_vault_f94_deposit"
+"boundary_py::of_vault::f95_new" = "boundary_py_of_vault_f95_new"
+"boundary_py::of_vault::free" = "boundary_py_of_vault_free"
+"boundary_py::of_vault::incomparable_VaultRef" = "boundary_py_of_vault_incomparable_VaultRef"
+"boundary_py::of_vec_acked::f156_new" = "boundary_py_of_vec_acked_f156_new"
+"boundary_py::of_vec_acked::f157_push" = "boundary_py_of_vec_acked_f157_push"
+"boundary_py::of_vec_acked::f158_pop" = "boundary_py_of_vec_acked_f158_pop"
+"boundary_py::of_vec_acked::f159_get" = "boundary_py_of_vec_acked_f159_get"
+"boundary_py::of_vec_acked::f160_clone" = "boundary_py_of_vec_acked_f160_clone"
+"boundary_py::of_vec_acked::f161_eq" = "boundary_py_of_vec_acked_f161_eq"
+"boundary_py::of_vec_acked::f162_hash" = "boundary_py_of_vec_acked_f162_hash"
+"boundary_py::of_vec_acked::free" = "boundary_py_of_vec_acked_free"
+"boundary_py::of_vec_acked::len" = "boundary_py_of_vec_acked_len"
+"boundary_py::of_vec_sample::f151_new" = "boundary_py_of_vec_sample_f151_new"
+"boundary_py::of_vec_sample::f152_push" = "boundary_py_of_vec_sample_f152_push"
+"boundary_py::of_vec_sample::f153_pop" = "boundary_py_of_vec_sample_f153_pop"
+"boundary_py::of_vec_sample::f154_get" = "boundary_py_of_vec_sample_f154_get"
+"boundary_py::of_vec_sample::f155_clone" = "boundary_py_of_vec_sample_f155_clone"
+"boundary_py::of_vec_sample::free" = "boundary_py_of_vec_sample_free"
+"boundary_py::of_vec_sample::incomparable_Vec_SampleRef" = "boundary_py_of_vec_sample_incomparable_Vec_SampleRef"
+"boundary_py::of_vec_sample::len" = "boundary_py_of_vec_sample_len"
+"boundary_py::of_vec_shelf::f170_new" = "boundary_py_of_vec_shelf_f170_new"
+"boundary_py::of_vec_shelf::f171_push" = "boundary_py_of_vec_shelf_f171_push"
+"boundary_py::of_vec_shelf::f172_pop" = "boundary_py_of_vec_shelf_f172_pop"
+"boundary_py::of_vec_shelf::f173_get" = "boundary_py_of_vec_shelf_f173_get"
+"boundary_py::of_vec_shelf::free" = "boundary_py_of_vec_shelf_free"
+"boundary_py::of_vec_shelf::incomparable_Vec_ShelfRef" = "boundary_py_of_vec_shelf_incomparable_Vec_ShelfRef"
+"boundary_py::of_vec_shelf::len" = "boundary_py_of_vec_shelf_len"
+"boundary_py::of_vec_stamp::f163_new" = "boundary_py_of_vec_stamp_f163_new"
+"boundary_py::of_vec_stamp::f164_push" = "boundary_py_of_vec_stamp_f164_push"
+"boundary_py::of_vec_stamp::f165_pop" = "boundary_py_of_vec_stamp_f165_pop"
+"boundary_py::of_vec_stamp::f166_get" = "boundary_py_of_vec_stamp_f166_get"
+"boundary_py::of_vec_stamp::f167_clone" = "boundary_py_of_vec_stamp_f167_clone"
+"boundary_py::of_vec_stamp::f168_eq" = "boundary_py_of_vec_stamp_f168_eq"
+"boundary_py::of_vec_stamp::f169_hash" = "boundary_py_of_vec_stamp_f169_hash"
+"boundary_py::of_vec_stamp::free" = "boundary_py_of_vec_stamp_free"
+"boundary_py::of_vec_stamp::len" = "boundary_py_of_vec_stamp_len"
+"boundary_py::of_vec_string::f174_new" = "boundary_py_of_vec_string_f174_new"
+"boundary_py::of_vec_string::f175_push" = "boundary_py_of_vec_string_f175_push"
+"boundary_py::of_vec_string::f176_pop" = "boundary_py_of_vec_string_f176_pop"
+"boundary_py::of_vec_string::f177_get" = "boundary_py_of_vec_string_f177_get"
+"boundary_py::of_vec_string::f178_clone" = "boundary_py_of_vec_string_f178_clone"
+"boundary_py::of_vec_string::f179_eq" = "boundary_py_of_vec_string_f179_eq"
+"boundary_py::of_vec_string::f180_hash" = "boundary_py_of_vec_string_f180_hash"
+"boundary_py::of_vec_string::free" = "boundary_py_of_vec_string_free"
+"boundary_py::of_vec_string::len" = "boundary_py_of_vec_string_len"
+"boundary_py::of_vec_tuple_u16_bool::f133_new" = "boundary_py_of_vec_tuple_u16_bool_f133_new"
+"boundary_py::of_vec_tuple_u16_bool::f134_push" = "boundary_py_of_vec_tuple_u16_bool_f134_push"
+"boundary_py::of_vec_tuple_u16_bool::f135_pop" = "boundary_py_of_vec_tuple_u16_bool_f135_pop"
+"boundary_py::of_vec_tuple_u16_bool::f136_get" = "boundary_py_of_vec_tuple_u16_bool_f136_get"
+"boundary_py::of_vec_tuple_u16_bool::f137_clone" = "boundary_py_of_vec_tuple_u16_bool_f137_clone"
+"boundary_py::of_vec_tuple_u16_bool::f138_eq" = "boundary_py_of_vec_tuple_u16_bool_f138_eq"
+"boundary_py::of_vec_tuple_u16_bool::f139_hash" = "boundary_py_of_vec_tuple_u16_bool_f139_hash"
+"boundary_py::of_vec_tuple_u16_bool::free" = "boundary_py_of_vec_tuple_u16_bool_free"
+"boundary_py::of_vec_tuple_u16_bool::len" = "boundary_py_of_vec_tuple_u16_bool_len"
+"boundary_py::of_vec_u32::f147_zeroed" = "boundary_py_of_vec_u32_f147_zeroed"
+"boundary_py::of_vec_u32::f148_clone" = "boundary_py_of_vec_u32_f148_clone"
+"boundary_py::of_vec_u32::f149_eq" = "boundary_py_of_vec_u32_f149_eq"
+"boundary_py::of_vec_u32::f150_hash" = "boundary_py_of_vec_u32_f150_hash"
+"boundary_py::of_vec_u32::free" = "boundary_py_of_vec_u32_free"
+"boundary_py::of_vec_u32::len" = "boundary_py_of_vec_u32_len"
+"boundary_py::of_vec_u32::read" = "boundary_py_of_vec_u32_read"
+"boundary_py::of_vec_u32::view" = "boundary_py_of_vec_u32_view"
+"boundary_py::of_vec_wide::f181_new" = "boundary_py_of_vec_wide_f181_new"
+"boundary_py::of_vec_wide::f182_push" = "boundary_py_of_vec_wide_f182_push"
+"boundary_py::of_vec_wide::f183_pop" = "boundary_py_of_vec_wide_f183_pop"
+"boundary_py::of_vec_wide::f184_get" = "boundary_py_of_vec_wide_f184_get"
+"boundary_py::of_vec_wide::f185_clone" = "boundary_py_of_vec_wide_f185_clone"
+"boundary_py::of_vec_wide::free" = "boundary_py_of_vec_wide_free"
+"boundary_py::of_vec_wide::incomparable_Vec_WideRef" = "boundary_py_of_vec_wide_incomparable_Vec_WideRef"
+"boundary_py::of_vec_wide::len" = "boundary_py_of_vec_wide_len"
+"boundary_py::of_weight::incomparable_Weight" = "boundary_py_of_weight_incomparable_Weight"
+"boundary_py::of_wide::f26_low" = "boundary_py_of_wide_f26_low"
+"boundary_py::of_wide::f27_debug" = "boundary_py_of_wide_f27_debug"
+"boundary_py::of_wide::f28_from_fields" = "boundary_py_of_wide_f28_from_fields"
+"boundary_py::of_wide::f29_get_small" = "boundary_py_of_wide_f29_get_small"
+"boundary_py::of_wide::f30_get_number" = "boundary_py_of_wide_f30_get_number"
+"boundary_py::of_wide::incomparable_Wide" = "boundary_py_of_wide_incomparable_Wide"
+
+[c.imports]
+"boundary_pyraw::store" = "mir2llvm_py_store"
+"boundary_pyraw::value" = "mir2llvm_py_value"
+"cpython_raw::PyBuffer_FillInfo" = "PyBuffer_FillInfo"
+"cpython_raw::PyBuffer_IsContiguous" = "PyBuffer_IsContiguous"
+"cpython_raw::PyBuffer_Release" = "PyBuffer_Release"
+"cpython_raw::PyBytes_FromStringAndSize" = "PyBytes_FromStringAndSize"
+"cpython_raw::PyDict_New" = "PyDict_New"
+"cpython_raw::PyErr_Clear" = "PyErr_Clear"
+"cpython_raw::PyErr_Occurred" = "PyErr_Occurred"
+"cpython_raw::PyErr_SetObject" = "PyErr_SetObject"
+"cpython_raw::PyEval_RestoreThread" = "PyEval_RestoreThread"
+"cpython_raw::PyEval_SaveThread" = "PyEval_SaveThread"
+"cpython_raw::PyFloat_AsDouble" = "PyFloat_AsDouble"
+"cpython_raw::PyFloat_FromDouble" = "PyFloat_FromDouble"
+"cpython_raw::PyImport_Import" = "PyImport_Import"
+"cpython_raw::PyIndex_Check" = "PyIndex_Check"
+"cpython_raw::PyLong_AsLongLongAndOverflow" = "PyLong_AsLongLongAndOverflow"
+"cpython_raw::PyLong_AsUnsignedLongLong" = "PyLong_AsUnsignedLongLong"
+"cpython_raw::PyLong_FromLongLong" = "PyLong_FromLongLong"
+"cpython_raw::PyLong_FromUnsignedLongLong" = "PyLong_FromUnsignedLongLong"
+"cpython_raw::PyMemoryView_FromObject" = "PyMemoryView_FromObject"
+"cpython_raw::PyModuleDef_Init" = "PyModuleDef_Init"
+"cpython_raw::PyNumber_And" = "PyNumber_And"
+"cpython_raw::PyNumber_Index" = "PyNumber_Index"
+"cpython_raw::PyNumber_Lshift" = "PyNumber_Lshift"
+"cpython_raw::PyNumber_Or" = "PyNumber_Or"
+"cpython_raw::PyNumber_Rshift" = "PyNumber_Rshift"
+"cpython_raw::PyObject_Call" = "PyObject_Call"
+"cpython_raw::PyObject_CallObject" = "PyObject_CallObject"
+"cpython_raw::PyObject_GetAttr" = "PyObject_GetAttr"
+"cpython_raw::PyObject_GetBuffer" = "PyObject_GetBuffer"
+"cpython_raw::PyObject_SetAttr" = "PyObject_SetAttr"
+"cpython_raw::PyObject_SetItem" = "PyObject_SetItem"
+"cpython_raw::PyTuple_GetItem" = "PyTuple_GetItem"
+"cpython_raw::PyTuple_New" = "PyTuple_New"
+"cpython_raw::PyTuple_SetItem" = "PyTuple_SetItem"
+"cpython_raw::PyTuple_Size" = "PyTuple_Size"
+"cpython_raw::PyType_GetFlags" = "PyType_GetFlags"
+"cpython_raw::PyType_GetName" = "PyType_GetName"
+"cpython_raw::PyUnicode_FromStringAndSize" = "PyUnicode_FromStringAndSize"
+"cpython_raw::Py_DecRef" = "Py_DecRef"
+"cpython_raw::Py_NewRef" = "Py_NewRef"
+"cpython_raw::mir2llvm_py_class" = "mir2llvm_py_class"
+"cpython_raw::mir2llvm_py_exception" = "mir2llvm_py_exception"
+"cpython_raw::mir2llvm_py_format" = "mir2llvm_py_format"
+"cpython_raw::mir2llvm_py_is" = "mir2llvm_py_is"
+"cpython_raw::mir2llvm_py_is_bytes" = "mir2llvm_py_is_bytes"
+"cpython_raw::mir2llvm_py_is_float" = "mir2llvm_py_is_float"
+"cpython_raw::mir2llvm_py_is_main" = "mir2llvm_py_is_main"
+"cpython_raw::mir2llvm_py_is_view" = "mir2llvm_py_is_view"
+"cpython_raw::mir2llvm_py_items_f32" = "mir2llvm_py_items_f32"
+"cpython_raw::mir2llvm_py_items_f64" = "mir2llvm_py_items_f64"
+"cpython_raw::mir2llvm_py_items_i16" = "mir2llvm_py_items_i16"
+"cpython_raw::mir2llvm_py_items_i32" = "mir2llvm_py_items_i32"
+"cpython_raw::mir2llvm_py_items_i64" = "mir2llvm_py_items_i64"
+"cpython_raw::mir2llvm_py_items_i8" = "mir2llvm_py_items_i8"
+"cpython_raw::mir2llvm_py_items_isize" = "mir2llvm_py_items_isize"
+"cpython_raw::mir2llvm_py_items_u16" = "mir2llvm_py_items_u16"
+"cpython_raw::mir2llvm_py_items_u32" = "mir2llvm_py_items_u32"
+"cpython_raw::mir2llvm_py_items_u64" = "mir2llvm_py_items_u64"
+"cpython_raw::mir2llvm_py_items_u8" = "mir2llvm_py_items_u8"
+"cpython_raw::mir2llvm_py_items_usize" = "mir2llvm_py_items_usize"
+"cpython_raw::mir2llvm_py_known" = "mir2llvm_py_known"
+"cpython_raw::mir2llvm_py_method" = "mir2llvm_py_method"
+"cpython_raw::mir2llvm_py_text" = "mir2llvm_py_text"
+"cpython_raw::mir2llvm_py_type" = "mir2llvm_py_type"

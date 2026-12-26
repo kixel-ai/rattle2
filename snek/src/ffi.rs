@@ -8,7 +8,7 @@ use clap::{Args, ValueEnum};
 use snek::manifest::{Manifest, name_of};
 use snek_ffi::lock::Lock;
 use snek_ffi::rattle::names::Names;
-use snek_ffi::{Caller, Files, Goal, Library};
+use snek_ffi::{Caller, Files, Library};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,7 +23,7 @@ enum Language {
     Go,
     /// Swift over the C ABI, with its Clang module
     Swift,
-    /// A CPython extension, which calls the Rust directly
+    /// A Python package, and the functions of its extension, as Rattle in `rattle/CRATE_py` and `rattle/CRATE_pyraw`
     Python,
 }
 
@@ -35,7 +35,7 @@ pub struct Task {
     /// What to write bindings for
     #[arg(long, value_delimiter = ',', required = true)]
     lang: Vec<Language>,
-    /// Write all of it there, instead of the C functions to rattle/ and the rest to .tmp/ffi/CRATE
+    /// Write all of it there, instead of what is Rattle to rattle/ and the rest to .tmp/ffi/CRATE
     #[arg(long, value_name = "FOLDER")]
     out: Option<PathBuf>,
     /// Also write what the crate exports now to its api.json, against which each later run compares it. This refuses a change
@@ -45,19 +45,12 @@ pub struct Task {
     /// Let it break them
     #[arg(long, requires = "lock")]
     breaking: bool,
-    /// Have the Rust under Python's extension be for size, if no folder of generated/ has it and this writes it
-    #[arg(long)]
-    size: bool,
 }
 
 pub fn run(task: Task) -> Result<()> {
     let repo = Repo::find()?;
     let several = repo.root.join(&task.program);
     let is_several = several.join(snek_ffi::MANIFEST).exists();
-    ensure!(
-        !is_several || !task.lang.contains(&Language::Python),
-        "no Python yet for a library of several crates"
-    );
     let manifest = repo.manifest()?;
     let folder = match (is_several, manifest.folder(&task.program)) {
         (true, Ok(_)) => bail!("both a crate and a library are called {}", task.program),
@@ -72,18 +65,6 @@ pub fn run(task: Task) -> Result<()> {
     let out = (task.out).unwrap_or_else(|| repo.root.join(".tmp/ffi").join(&task.program));
     let read = |caller| snek_ffi::read(&folder, caller).map_err(|it| anyhow!(it));
     let library = read(Caller::C)?;
-    // The package of the crate's Rust, which a repository can have, as ours does, and which this writes otherwise.
-    let packages = repo.root.join("generated");
-    let has_own = packages.join(&library.name).join("Cargo.toml").exists();
-    ensure!(
-        !task.size || task.lang.contains(&Language::Python),
-        "only Python's extension has Rust under it, which --size is for"
-    );
-    ensure!(
-        !task.size || !has_own,
-        "generated/{} has the Rust of this crate, so none is written here: `snek rs emit --size` does that",
-        library.name
-    );
     let lock = folder.join(snek_ffi::lock::FILE);
     if !task.breaking {
         check(&lock, &library)?;
@@ -94,7 +75,7 @@ pub fn run(task: Task) -> Result<()> {
                 write(&out, snek_ffi::files(&library))?;
                 let names = names(&repo, &manifest, &library)?;
                 let files = snek_ffi::crossing(&library, &names).map_err(|it| anyhow!(it))?;
-                forget(&glue, &library, &files)?;
+                forget(&glue, &snek_ffi::rattle::crate_of(&library.name), &files)?;
                 write(&glue, Ok(files))?;
             }
             Language::Cpp => {
@@ -111,23 +92,14 @@ pub fn run(task: Task) -> Result<()> {
                 write(&out, Ok(swift))?;
             }
             Language::Python => {
-                let out = out.join("python");
-                let crates = match has_own {
-                    true => packages.display().to_string(),
-                    false => {
-                        let own = out.join("crates").join(&library.name);
-                        let goal = if task.size { Goal::Size } else { Goal::Speed };
-                        write(&own, snek_ffi::plain(&folder, goal))?;
-                        "crates".to_owned()
-                    }
-                };
-                let paths = snek_ffi::python::Paths {
-                    runtime: bundle::runtime(&repo.root, "snek-python")?
-                        .display()
-                        .to_string(),
-                    crates,
-                };
-                write(&out, snek_ffi::python::files(&read(Caller::Rust)?, &paths))?;
+                let library = read(Caller::Python)?;
+                let names = names(&repo, &manifest, &library)?;
+                let files = snek_ffi::python::crossing(&library, &names);
+                let files = files.map_err(|it| anyhow!(it))?;
+                write(&out.join("python"), snek_ffi::python::files(&library))?;
+                let own = snek_ffi::rattle::python::crate_of(&library.name);
+                forget(&glue, &own, &files)?;
+                write(&glue, Ok(files))?;
             }
         }
     }
@@ -160,12 +132,10 @@ fn names(repo: &Repo, manifest: &Manifest, library: &Library) -> Result<Names> {
     Ok(names)
 }
 
-/// Deletes the proofs that an earlier run wrote, if the C functions need none now: Rattle refuses one that it didn't ask for.
-fn forget(glue: &Path, library: &Library, files: &Files) -> Result<()> {
-    let own = format!(
-        "{}/proofs/Invariants.antt",
-        snek_ffi::rattle::crate_of(&library.name)
-    );
+/// Deletes the proofs that an earlier run wrote for this crate, if its functions need none now: Rattle refuses one that it didn't ask
+/// for.
+fn forget(glue: &Path, name: &str, files: &Files) -> Result<()> {
+    let own = format!("{name}/proofs/Invariants.antt");
     let path = glue.join(&own);
     if files.iter().any(|it| it.0 == own) || !path.exists() {
         return Ok(());

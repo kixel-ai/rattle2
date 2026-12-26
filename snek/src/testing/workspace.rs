@@ -134,7 +134,7 @@ impl Workspace {
                     name.to_owned(),
                     recorded.map_err(|it| Error(format!("{it}")))?,
                 );
-                programs.insert(name.to_owned(), format!("rattle/{folder}"));
+                programs.insert(name.to_owned(), manifest.path(folder));
             }
         }
         Ok(Workspace {

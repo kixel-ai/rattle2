@@ -187,8 +187,9 @@ pub fn drift(root: &Path, manifest: &Manifest, files: &[Ported]) -> Result<Vec<S
                 false => "is gone, and was in",
             };
             lines.push(format!(
-                "{}, which rattle/{} ports, {what} {old}, as of {commit}",
-                it.path, it.folder
+                "{}, which {} ports, {what} {old}, as of {commit}",
+                it.path,
+                manifest.path(it.folder)
             ));
         }
     }

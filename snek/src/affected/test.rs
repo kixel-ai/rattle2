@@ -36,7 +36,7 @@ fn checkout() -> (TempDir, Repo) {
         .current_dir(&root)
         .status();
     assert!(git.unwrap().success());
-    let repo = Repo { root };
+    let repo = Repo::at(root).unwrap();
     for name in ["top", "inner/deep", "alone"] {
         prove(&repo, name);
     }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # stdlib.sh OUTPUT
 #
-# Builds the bundle that `toolchain.sh` downloads, from the pinned source: the compiler, the logic, and the standard
+# Builds the bundle that `snek toolchain` downloads, from the pinned source: the compiler, the logic, and the standard
 # library with its proofs. Two builds give the same bytes. OUTPUT is a .tar.zst file, which this replaces.
 set -euo pipefail
 

@@ -1,0 +1,20 @@
+-- What a ring keeps true, beside what Rattle's own `VecDeque` says of its slots.
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
+from Rattle.std.specs.Collections.Ring use slot
+from RattleOwnership.References use RefValue
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub IsRound : (capacity : ℕ) → Type 0
+IsRound capacity = (capacity ≡ 0) ⊎ IsPowerOfTwo capacity
+
+-- No slot from one index up to another has a value that could leak.
+abbrev pub AreVacant : {A : Type 0} → List (Option A) → (head start end : ℕ) → Type 0
+AreVacant slots head start end = (i : ℕ) → start ≤ i → i < end → slot slots head i ≡ some none
+
+abbrev pub seen : {A : Type 0} → Option (RefValue A) → Option A
+seen none = none
+seen (some it) = some it.now

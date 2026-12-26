@@ -1,0 +1,202 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f118_into_parts(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_parts", "Message.into_parts() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let own = own.into_value();
+        let given = boundary::values::Message::into_parts(own);
+        given
+    });
+    let (r0, r1, r2,) = given;
+    { let it = tuple(python, 3)?; let it = put(python, it, 0, give_String(python, r0))?; let it = put(python, it, 1, give_Bytes(python, r1))?; let it = put(python, it, 2, give_Kind(python, r2))?; Ok(it) }
+}
+
+pub fn f119_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Message.new", &["name", "key"], given, names)?;
+    let a1 = take_tuple_5(python, o1, "Message.new() argument 'key'")?;
+    let a0 = read_String(python, o0, "Message.new", "Message.new() argument 'name'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::values::Message::new(a0.get(), a1);
+        a0.end();
+        given
+    });
+    give_Message(python, given)
+}
+
+pub fn f120_number(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.number", "Message.number() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = boundary::values::Message::number(own.get());
+        own.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f121_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Message.push", &["byte"], given, names)?;
+    let a0 = take_u8(python, o0, "Message.push() argument 'byte'")?;
+    let own = taken_Message(python, this, "Message.push", "Message.push() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = boundary::values::Message::push(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f122_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3, o4, o5] = arguments(python, "Message.from_fields", &["name", "key", "body", "samples", "kind", "route"], given, names)?;
+    let a1 = take_tuple_5(python, o1, "Message.from_fields() argument 'key'")?;
+    let a5 = if is_none(o5) { None } else { Some(take_tuple_6(python, o5, "Message.from_fields() argument 'route'")?) };
+    let a0 = taken_String(python, o0, "Message.from_fields", "Message.from_fields() argument 'name'")?;
+    let a2 = match taken_Bytes(python, o2, "Message.from_fields", "Message.from_fields() argument 'body'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let a3 = match taken_Vec_Sample(python, o3, "Message.from_fields", "Message.from_fields() argument 'samples'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a2.undo();
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let a4 = match taken_Kind(python, o4, "Message.from_fields", "Message.from_fields() argument 'kind'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a3.undo();
+            a2.undo();
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a0 = a0.into_value();
+        let a2 = a2.into_value();
+        let a3 = a3.into_value();
+        let a4 = a4.into_value();
+        let given = boundary::values::Message { name: a0, key: a1, body: a2, samples: a3, kind: a4, route: a5 };
+        given
+    };
+    give_Message(python, given)
+}
+
+pub fn f123_get_name(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_name", "Message.get_name() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend_text(move |it| it.name.as_str());
+        own.end();
+        lent
+    };
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f124_get_key(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_key", "Message.get_key() argument 'self'")?;
+    let given = {
+        let given = own.get().key.clone();
+        own.end();
+        given
+    };
+    give_tuple_5(python, given)
+}
+
+pub fn f125_get_body(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_body", "Message.get_body() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| it.body.as_slice());
+        own.end();
+        lent
+    };
+    give_BytesRef(python, given, keeper(python, this))
+}
+
+pub fn f126_get_samples(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_samples", "Message.get_samples() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| it.samples.as_slice());
+        own.end();
+        lent
+    };
+    give_Vec_SampleRef(python, given, keeper(python, this))
+}
+
+pub fn f127_get_kind(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_kind", "Message.get_kind() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| from_ref(&it.kind));
+        own.end();
+        lent.packed()
+    };
+    let Some(given) = given else {
+        return Err(refused(python, "Message.get_kind", Status::Outlived));
+    };
+    give_KindRef(python, given, keeper(python, this))
+}
+
+pub fn f128_get_route(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.get_route", "Message.get_route() argument 'self'")?;
+    let given = {
+        let given = own.get().route.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_tuple_6(python, it) }
+}
+
+pub fn f129_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Message(python, this, "Message.into_fields", "Message.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let boundary::values::Message { name: f0, key: f1, body: f2, samples: f3, kind: f4, route: f5 } = own; (f0, f1, f2, f3, f4, f5,) };
+        given
+    };
+    let (r0, r1, r2, r3, r4, r5,) = given;
+    { let it = tuple(python, 6)?; let it = put(python, it, 0, give_String(python, r0))?; let it = put(python, it, 1, give_tuple_5(python, r1))?; let it = put(python, it, 2, give_Bytes(python, r2))?; let it = put(python, it, 3, give_Vec_Sample(python, r3))?; let it = put(python, it, 4, give_Kind(python, r4))?; let it = put(python, it, 5, match r5 { None => Ok(known(python, Known::None)), Some(it) => give_tuple_6(python, it) })?; Ok(it) }
+}
+
+pub fn f130_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Message(python, this, "Message.clone", "Message.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_Message(python, given)
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Message(python, this, "Message.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Message.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_MessageRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Message(other), operation)
+}
+

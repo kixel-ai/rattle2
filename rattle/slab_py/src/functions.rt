@@ -1,0 +1,41 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f45_cache_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "cache_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "cache_cases", "cache_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = slab::cases::cache_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f46_store_cases(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "store_cases", &["bytes"], given, names)?;
+    let a0 = read_Bytes(python, o0, "store_cases", "store_cases() argument 'bytes'")?;
+    let given = cpython::detached(python, move || {
+        let given = slab::cases::store_cases(a0.get());
+        a0.end();
+        given
+    });
+    give_u64(python, given)
+}
+

@@ -1,0 +1,109 @@
+// Written by `snek ffi`. Do not edit.
+
+//! What CPython calls as it loads the module, and as an instance goes.
+
+ghost { use Rattle.core.specs.Unsafe.Slot as slot };
+
+use crate::classes;
+use crate::types::end;
+use cpython_values::error::unexpected;
+use cpython_glue::module::{RUST_ERROR, add, class, enumeration, errors, exception};
+use cpython_raw::{Buffer, Object, Python, Raised};
+use boundary_pyraw::{Value, value};
+use std::slot::Slot;
+
+/// CPython calls it as an instance goes, whose memory it frees after that.
+pub fn dropped(python: Python<'_>, it: &mut Slot<Value>)
+    requires { slot.IsFull it.old }
+{
+    end(python, it.take());
+}
+
+pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -> i32 {
+    match value(this) {
+        Some(Value::Exporter_(it)) => it.fill(python, this, out, flags),
+        _ => unexpected(python, "self", "an exporter", this).leave(),
+    }
+}
+
+fn made(python: Python<'_>, module: &Object) -> Result<(), Raised> {
+    errors(python, module)?;
+    let size = size_of::<Value>();
+    class(python, &classes::Exporter_, 0, None, size)?;
+    enumeration(python, module, &classes::Refused, &classes::Refused_members, "boundary", "Refused", "Why some bytes aren't a signal. Rust sees these numbers.", &[("SHORT", 3), ("UNKNOWN", 7)], &[])?;
+    enumeration(python, module, &classes::Fault, &classes::Fault_members, "boundary", "Fault", "Why something can't be sent.", &[("UNPAID", 2), ("HEAVY", 5)], &[])?;
+    enumeration(python, module, &classes::Event_Kind, &classes::Event_Kind_members, "boundary", "Event_Kind", "Which variant a `Event` is.", &[("CLOSED", 0), ("DATA", 1), ("NOTED", 2)], &[])?;
+    enumeration(python, module, &classes::Slip_Kind, &classes::Slip_Kind_members, "boundary", "Slip_Kind", "Which variant a `Slip` is.", &[("BLANK", 0), ("WRITTEN", 1)], &[])?;
+    enumeration(python, module, &classes::Kind_Kind, &classes::Kind_Kind_members, "boundary", "Kind_Kind", "Which variant a `Kind` is.", &[("PLAIN", 0), ("TAGGED", 1), ("LEVELS", 2)], &[])?;
+    enumeration(python, module, &classes::Signal_Kind, &classes::Signal_Kind_members, "boundary", "Signal_Kind", "Which variant a `Signal` is.", &[("IDLE", 0), ("LEVEL", 1), ("SPAN", 2), ("AT", 3), ("NEAR", 4), ("WIDE", 5)], &[])?;
+    enumeration(python, module, &classes::Only_Kind, &classes::Only_Kind_members, "boundary", "Only_Kind", "Which variant a `Only` is.", &[("PAIR", 0)], &[])?;
+    enumeration(python, module, &classes::NoCode_Kind, &classes::NoCode_Kind_members, "boundary", "NoCode_Kind", "Which variant a `NoCode` is.", &[("LENGTH", 0), ("ORDER", 1)], &[])?;
+    add(python, module, &classes::Column, "Column", 1, None, size)?;
+    add(python, module, &classes::Acked, "Acked", 2, None, size)?;
+    add(python, module, &classes::Address, "Address", 3, None, size)?;
+    add(python, module, &classes::Stamp, "Stamp", 4, None, size)?;
+    add(python, module, &classes::Weight, "Weight", 5, None, size)?;
+    add(python, module, &classes::Sample, "Sample", 6, None, size)?;
+    add(python, module, &classes::Scale, "Scale", 7, None, size)?;
+    add(python, module, &classes::Wide, "Wide", 8, None, size)?;
+    add(python, module, &classes::Code, "Code", 9, None, size)?;
+    add(python, module, &classes::Signal, "Signal", 10, None, size)?;
+    add(python, module, &classes::Only, "Only", 11, None, size)?;
+    add(python, module, &classes::NoCode, "NoCode", 12, None, size)?;
+    add(python, module, &classes::JournalRef, "JournalRef", 13, None, size)?;
+    add(python, module, &classes::Journal, "Journal", 14, Some(&classes::JournalRef), size)?;
+    add(python, module, &classes::RouteRef, "RouteRef", 15, None, size)?;
+    add(python, module, &classes::Route, "Route", 16, Some(&classes::RouteRef), size)?;
+    add(python, module, &classes::EventRef, "EventRef", 17, None, size)?;
+    add(python, module, &classes::Event, "Event", 18, Some(&classes::EventRef), size)?;
+    add(python, module, &classes::CounterRef, "CounterRef", 19, None, size)?;
+    add(python, module, &classes::Counter, "Counter", 20, Some(&classes::CounterRef), size)?;
+    add(python, module, &classes::ReaderRef, "ReaderRef", 21, None, size)?;
+    add(python, module, &classes::Reader, "Reader", 22, Some(&classes::ReaderRef), size)?;
+    add(python, module, &classes::VaultRef, "VaultRef", 23, None, size)?;
+    add(python, module, &classes::Vault, "Vault", 24, Some(&classes::VaultRef), size)?;
+    add(python, module, &classes::BagRef, "BagRef", 25, None, size)?;
+    add(python, module, &classes::Bag, "Bag", 26, Some(&classes::BagRef), size)?;
+    add(python, module, &classes::SlipRef, "SlipRef", 27, None, size)?;
+    add(python, module, &classes::Slip, "Slip", 28, Some(&classes::SlipRef), size)?;
+    add(python, module, &classes::ShelfRef, "ShelfRef", 29, None, size)?;
+    add(python, module, &classes::Shelf, "Shelf", 30, Some(&classes::ShelfRef), size)?;
+    add(python, module, &classes::KindRef, "KindRef", 31, None, size)?;
+    add(python, module, &classes::Kind, "Kind", 32, Some(&classes::KindRef), size)?;
+    add(python, module, &classes::MessageRef, "MessageRef", 33, None, size)?;
+    add(python, module, &classes::Message, "Message", 34, Some(&classes::MessageRef), size)?;
+    add(python, module, &classes::NoisyRef, "NoisyRef", 35, None, size)?;
+    add(python, module, &classes::Noisy, "Noisy", 36, Some(&classes::NoisyRef), size)?;
+    add(python, module, &classes::Vec_tuple_u16_boolRef, "Vec_tuple_u16_boolRef", 37, None, size)?;
+    add(python, module, &classes::Vec_tuple_u16_bool, "Vec_tuple_u16_bool", 38, Some(&classes::Vec_tuple_u16_boolRef), size)?;
+    add(python, module, &classes::BytesRef, "BytesRef", 39, None, size)?;
+    add(python, module, &classes::Bytes, "Bytes", 40, Some(&classes::BytesRef), size)?;
+    add(python, module, &classes::BytesMut, "BytesMut", 41, None, size)?;
+    add(python, module, &classes::StringRef, "StringRef", 42, None, size)?;
+    add(python, module, &classes::String, "String", 43, Some(&classes::StringRef), size)?;
+    add(python, module, &classes::Vec_u32Ref, "Vec_u32Ref", 44, None, size)?;
+    add(python, module, &classes::Vec_u32, "Vec_u32", 45, Some(&classes::Vec_u32Ref), size)?;
+    add(python, module, &classes::Vec_SampleRef, "Vec_SampleRef", 46, None, size)?;
+    add(python, module, &classes::Vec_Sample, "Vec_Sample", 47, Some(&classes::Vec_SampleRef), size)?;
+    add(python, module, &classes::Vec_AckedRef, "Vec_AckedRef", 48, None, size)?;
+    add(python, module, &classes::Vec_Acked, "Vec_Acked", 49, Some(&classes::Vec_AckedRef), size)?;
+    add(python, module, &classes::Vec_StampRef, "Vec_StampRef", 50, None, size)?;
+    add(python, module, &classes::Vec_Stamp, "Vec_Stamp", 51, Some(&classes::Vec_StampRef), size)?;
+    add(python, module, &classes::Vec_ShelfRef, "Vec_ShelfRef", 52, None, size)?;
+    add(python, module, &classes::Vec_Shelf, "Vec_Shelf", 53, Some(&classes::Vec_ShelfRef), size)?;
+    add(python, module, &classes::Vec_StringRef, "Vec_StringRef", 54, None, size)?;
+    add(python, module, &classes::Vec_String, "Vec_String", 55, Some(&classes::Vec_StringRef), size)?;
+    add(python, module, &classes::Vec_WideRef, "Vec_WideRef", 56, None, size)?;
+    add(python, module, &classes::Vec_Wide, "Vec_Wide", 57, Some(&classes::Vec_WideRef), size)?;
+    exception(python, module, &classes::NoCodeException, "NoCodeException", 2, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::RefusedException, "RefusedException", 3, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::FaultException, "FaultException", 4, RUST_ERROR.get(python)?)?;
+    Ok(())
+}
+
+pub fn execute(python: Python<'_>, module: &Object) -> i32 {
+    match made(python, module) {
+        Ok(()) => 0,
+        Err(raised) => raised.leave(),
+    }
+}

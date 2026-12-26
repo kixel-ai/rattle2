@@ -1,0 +1,49 @@
+// Written by `snek ffi`. Do not edit.
+
+//! What an instance of each class of waits has, and the two functions that reach it. `mir2llvm` writes them, as only CPython knows
+//! where an instance has its bytes.
+
+#![targets("x86_64-linux")]
+
+use cpython_glue::kept::Kept;
+use cpython_glue::lent::Lent;
+use cpython_glue::view::Exporter;
+use cpython_raw::{Object, Owned, Python, Raised};
+use ffi_runtime::call::Text;
+use ffi_runtime::cross::{Borrow, Loan, Packed};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::handle::Handle;
+use std::slot::Slot;
+
+/// All of a `Exporter` but what it borrows.
+#[derive(Clone, Drop)]
+pub struct Exporter_rest {
+    pub r#type: u8,
+}
+
+/// The variant says which class it is of.
+pub enum Value {
+    Exporter_(Exporter),
+    Ticket(waits::gate::Ticket),
+    Count(Handle<Exclusive<waits::gate::Count>>),
+    Gate(Handle<waits::gate::Gate>),
+    GateRef(Lent<Packed<waits::gate::Gate>>),
+    Guest(Handle<waits::gate::Guest>),
+    GuestRef(Lent<Packed<waits::gate::Guest>>),
+    Exporter(Kept<usize, Exporter_rest>),
+    Vec_usize(Handle<std::vec::Vec<usize>>),
+    Vec_usizeRef(Lent<Borrow<usize>>),
+    Vec_isize(Handle<std::vec::Vec<isize>>),
+    Vec_isizeRef(Lent<Borrow<isize>>),
+}
+
+unsafe extern "Rattle" {
+    /// What an instance has, for as long as something has a reference to that. It is none for an object of any class but ours.
+    #[never_panics]
+    pub safe fn value(object: &Object) -> Option<&Value>;
+
+    /// A new instance of a class of ours. It takes the value unless there is no memory for one.
+    #[never_panics]
+    pub safe fn store(python: Python<'_>, class: &Object, value: &mut Slot<Value>, size: usize) -> Result<Owned, Raised>
+        ensures { elim result [ Ok _ ↦ value.new ≡ None | Err _ ↦ value.new ≡ value.old ] };
+}

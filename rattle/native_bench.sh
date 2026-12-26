@@ -13,7 +13,7 @@ sim | bench) ;;
 	exit 2
 	;;
 esac
-crates=(rattle/{history,kuic_varint,kuic_fields,kuic_packet,native_crypto,native_udp,native_bench})
+crates=(rattle/{history,kio,kuic_varint,kuic_fields,kuic_packet,kuic_seal,kuic_keys,native_crypto,native_udp,native_bench})
 rattle/snek.sh prove --foreign "${crates[@]}"
 env -u LIBURING_INCLUDE -u LIBURING_LIB rattle/native_cargo.sh bench cargo build --release -p native-bench-image
 rattle/snek.sh prove --unproved --image .tmp/native/bench/target/release/libnative_bench_image.so "${crates[@]}"

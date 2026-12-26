@@ -1,0 +1,108 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f181_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Vec_Wide.new", &["room"], given, names)?;
+    let a0 = take_usize(python, o0, "Vec_Wide.new() argument 'room'")?;
+    let given = {
+        let given = std::vec::Vec::with_capacity(a0);
+        given
+    };
+    give_Vec_Wide(python, given)
+}
+
+pub fn f182_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Vec_Wide.push", &["item"], given, names)?;
+    let a0 = take_Wide(python, o0, "Vec_Wide.push() argument 'item'")?;
+    let own = taken_Vec_Wide(python, this, "Vec_Wide.push", "Vec_Wide.push() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = own.get_mut().push(a0);
+        call::put_back(own);
+        given
+    };
+    give_unit(python, given)
+}
+
+pub fn f183_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Vec_Wide(python, this, "Vec_Wide.pop", "Vec_Wide.pop() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = own.get_mut().pop();
+        call::put_back(own);
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Wide(python, it) }
+}
+
+pub fn f184_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Vec_Wide.get", &["index"], given, names)?;
+    let own = read_Vec_Wide(python, this, "Vec_Wide.get", "Vec_Wide.get() argument 'self'")?;
+    let a0 = match index(python, o0, own.get().len(), "Vec_Wide.get() argument 'index'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let given = match own.get().get(a0) { None => None, Some(it) => Some(it.clone()) };
+        own.end();
+        given
+    };
+    match given {
+        None => Err(outside(python, "argument")),
+        Some(it) => give_Wide(python, it),
+    }
+}
+
+pub fn f185_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Vec_Wide(python, this, "Vec_Wide.clone", "Vec_Wide.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().to_vec();
+        own.end();
+        given
+    });
+    give_Vec_Wide(python, given)
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Vec_Wide(python, this, "Vec_Wide.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Vec_Wide.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn len(python: Python<'_>, this: &Object) -> isize {
+    match read_Vec_Wide(python, this, "Vec_Wide.__len__", "self") {
+        Err(raised) => raised.leave() as isize,
+        Ok(own) => {
+            let len = own.get().len();
+            own.end();
+            len.cast_signed()
+        }
+    }
+}
+
+pub fn incomparable_Vec_WideRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Vec_Wide(other), operation)
+}
+

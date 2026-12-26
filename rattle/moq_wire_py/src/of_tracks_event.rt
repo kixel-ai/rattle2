@@ -1,0 +1,296 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f696_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_TracksEvent(python, this, "TracksEvent.__repr__", "TracksEvent.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f697_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_TracksEvent(python, this, "TracksEvent.which", "TracksEvent.which() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::TracksEvent::Added { .. } => 0, moq_wire::messages::TracksEvent::Removed { .. } => 1, moq_wire::messages::TracksEvent::Finished { .. } => 2, moq_wire::messages::TracksEvent::Synced => 3, moq_wire::messages::TracksEvent::Incomplete => 4, };
+        own.end();
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::TracksEvent_Kind_members, given)
+}
+
+pub fn f698_new_added(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "TracksEvent.new_added", &["name", "info"], given, names)?;
+    let a1 = take_Listed(python, o1, "TracksEvent.new_added() argument 'info'")?;
+    let a0 = taken_String(python, o0, "TracksEvent.new_added", "TracksEvent.new_added() argument 'name'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::TracksEvent::Added { name: a0, info: a1 };
+        given
+    };
+    give_TracksEvent(python, given)
+}
+
+pub fn f699_get_added_name(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_TracksEvent(python, this, "TracksEvent.get_added_name", "TracksEvent.get_added_name() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend_text(move |it| match match it { moq_wire::messages::TracksEvent::Added { name: it, .. } => Some(it.as_str()), _ => None } {
+            None => "",
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f700_get_added_info(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_TracksEvent(python, this, "TracksEvent.get_added_info", "TracksEvent.get_added_info() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::TracksEvent::Added { info: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Listed(python, it) }
+}
+
+pub fn f701_into_added(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_TracksEvent(python, this, "TracksEvent.into_added", "TracksEvent.into_added() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::TracksEvent::Added { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::TracksEvent::Added { name: f0, info: f1 } => Some((f0, f1,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0, r1,)) => { let it = tuple(python, 2)?; let it = put(python, it, 0, give_String(python, r0))?; let it = put(python, it, 1, give_Listed(python, r1))?; Ok(it) },
+    }
+}
+
+pub fn f702_new_removed(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "TracksEvent.new_removed", &["kind", "name"], given, names)?;
+    let a0 = take_TrackKind(python, o0, "TracksEvent.new_removed() argument 'kind'")?;
+    let a1 = taken_String(python, o1, "TracksEvent.new_removed", "TracksEvent.new_removed() argument 'name'")?;
+    let given = {
+        let a1 = a1.into_value();
+        let given = moq_wire::messages::TracksEvent::Removed { kind: a0, name: a1 };
+        given
+    };
+    give_TracksEvent(python, given)
+}
+
+pub fn f703_get_removed_kind(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_TracksEvent(python, this, "TracksEvent.get_removed_kind", "TracksEvent.get_removed_kind() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::TracksEvent::Removed { kind: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_TrackKind(python, it) }
+}
+
+pub fn f704_get_removed_name(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_TracksEvent(python, this, "TracksEvent.get_removed_name", "TracksEvent.get_removed_name() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend_text(move |it| match match it { moq_wire::messages::TracksEvent::Removed { name: it, .. } => Some(it.as_str()), _ => None } {
+            None => "",
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f705_into_removed(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_TracksEvent(python, this, "TracksEvent.into_removed", "TracksEvent.into_removed() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::TracksEvent::Removed { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::TracksEvent::Removed { kind: f0, name: f1 } => Some((f0, f1,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0, r1,)) => { let it = tuple(python, 2)?; let it = put(python, it, 0, give_TrackKind(python, r0))?; let it = put(python, it, 1, give_String(python, r1))?; Ok(it) },
+    }
+}
+
+pub fn f706_new_finished(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "TracksEvent.new_finished", &["kind", "name"], given, names)?;
+    let a0 = take_TrackKind(python, o0, "TracksEvent.new_finished() argument 'kind'")?;
+    let a1 = taken_String(python, o1, "TracksEvent.new_finished", "TracksEvent.new_finished() argument 'name'")?;
+    let given = {
+        let a1 = a1.into_value();
+        let given = moq_wire::messages::TracksEvent::Finished { kind: a0, name: a1 };
+        given
+    };
+    give_TracksEvent(python, given)
+}
+
+pub fn f707_get_finished_kind(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_TracksEvent(python, this, "TracksEvent.get_finished_kind", "TracksEvent.get_finished_kind() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::TracksEvent::Finished { kind: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_TrackKind(python, it) }
+}
+
+pub fn f708_get_finished_name(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_TracksEvent(python, this, "TracksEvent.get_finished_name", "TracksEvent.get_finished_name() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend_text(move |it| match match it { moq_wire::messages::TracksEvent::Finished { name: it, .. } => Some(it.as_str()), _ => None } {
+            None => "",
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f709_into_finished(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_TracksEvent(python, this, "TracksEvent.into_finished", "TracksEvent.into_finished() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::TracksEvent::Finished { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::TracksEvent::Finished { kind: f0, name: f1 } => Some((f0, f1,)), _other => unreachable!() }
+        }
+    };
+    match given {
+        None => Ok(known(python, Known::None)),
+        Some((r0, r1,)) => { let it = tuple(python, 2)?; let it = put(python, it, 0, give_TrackKind(python, r0))?; let it = put(python, it, 1, give_String(python, r1))?; Ok(it) },
+    }
+}
+
+pub fn f710_new_synced(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_wire::messages::TracksEvent::Synced;
+        given
+    };
+    give_TracksEvent(python, given)
+}
+
+pub fn f711_new_incomplete(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_wire::messages::TracksEvent::Incomplete;
+        given
+    };
+    give_TracksEvent(python, given)
+}
+
+pub fn f712_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_TracksEvent(python, this, "TracksEvent.clone", "TracksEvent.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_TracksEvent(python, given)
+}
+
+pub fn f713_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_TracksEvent(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_TracksEvent(python, this, "TracksEvent.__eq__", "TracksEvent.__eq__() argument 'self'")?;
+    let a0 = match read_TracksEvent(python, o0, "TracksEvent.__eq__", "TracksEvent.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f714_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_TracksEvent(python, this, "TracksEvent.__hash__", "TracksEvent.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f714_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f714_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_TracksEvent(python, this, "TracksEvent.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "TracksEvent.free", status)),
+    }
+    give_unit(python, ())
+}
+

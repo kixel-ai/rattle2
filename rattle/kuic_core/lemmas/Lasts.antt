@@ -79,7 +79,7 @@ pub stays_before : (old mid new : life-Life) → Stays mid new → rank mid.stat
 stays_before old mid new second phase lost close = stays_then old mid new (stays old mid (omega (phase)) (λ _. (lost, inl close))) second
 
 -- A packet of the peer's came, whatever became of it.
-pub here_comes : {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (reading : open-Reading) (arrived : datagram-Arrived) (life life_ : life-Life)
+pub here_comes : {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ → Type 0) (reading : open-Reading) (arrived : datagram-Arrived) (life life_ : life-Life)
     (old new : State C O) (sealed : datagram-Sealed) (step : open-Step) → Comes opens reading arrived old new sealed step → Stays life life_
     → LastsHere life life_ old.path.spaces new.path.spaces
 here_comes opens reading arrived life life_ old new sealed step comes later =

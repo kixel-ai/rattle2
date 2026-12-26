@@ -29,6 +29,10 @@ impl Show<Here> for Raised {
 pub fn script() -> String {
     let mut log: Log<Here> = Log::empty();
     let python = unsafe { model::python() };
+    log.call("init");
+    log.returned(&cpython::init(python, unsafe { model::definition() }).is_some());
+    log.end();
+
     for bytes in [None, Some(&b""[..]), Some(b"a"), Some(b"sixteen bytes on"), Some(&[0u8, 255, 0])] {
         let object = unsafe { model::object(bytes.map(|it| it.to_vec())) };
 

@@ -1,0 +1,166 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f898_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3] = arguments(python, "SubscribeNamespace.from_fields", &["authorization_token", "request_id", "namespace", "hidden"], given, names)?;
+    let a1 = take_u64(python, o1, "SubscribeNamespace.from_fields() argument 'request_id'")?;
+    let a3 = take_bool(python, o3, "SubscribeNamespace.from_fields() argument 'hidden'")?;
+    let a0 = match if is_none(o0) { Ok(None) } else { match taken_Token(python, o0, "SubscribeNamespace.from_fields", "SubscribeNamespace.from_fields() argument 'authorization_token'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            return Err(raised);
+        }
+    };
+    let a2 = match taken_String(python, o2, "SubscribeNamespace.from_fields", "SubscribeNamespace.from_fields() argument 'namespace'") {
+        Ok(it) => it,
+        Err(raised) => {
+            match a0 { None => {}, Some(it) => { it.undo(); } }
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a0 = match a0 { None => None, Some(it) => Some(it.into_value()) };
+        let a2 = a2.into_value();
+        let given = moq_wire::drafts::SubscribeNamespace { authorization_token: a0, request_id: a1, namespace: a2, hidden: a3 };
+        given
+    };
+    give_SubscribeNamespace(python, given)
+}
+
+pub fn f899_get_authorization_token(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_SubscribeNamespace(python, this, "SubscribeNamespace.get_authorization_token", "SubscribeNamespace.get_authorization_token() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match &it.authorization_token { None => None, Some(it) => Some(it) } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "SubscribeNamespace.get_authorization_token", Status::Outlived));
+    };
+    give_TokenRef(python, given, keeper(python, this))
+}
+
+pub fn f900_get_request_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_SubscribeNamespace(python, this, "SubscribeNamespace.get_request_id", "SubscribeNamespace.get_request_id() argument 'self'")?;
+    let given = {
+        let given = own.get().request_id.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f901_get_namespace(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_SubscribeNamespace(python, this, "SubscribeNamespace.get_namespace", "SubscribeNamespace.get_namespace() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend_text(move |it| it.namespace.as_str());
+        own.end();
+        lent
+    };
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f902_get_hidden(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_SubscribeNamespace(python, this, "SubscribeNamespace.get_hidden", "SubscribeNamespace.get_hidden() argument 'self'")?;
+    let given = {
+        let given = own.get().hidden.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f903_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_SubscribeNamespace(python, this, "SubscribeNamespace.into_fields", "SubscribeNamespace.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::drafts::SubscribeNamespace { authorization_token: f0, request_id: f1, namespace: f2, hidden: f3 } = own; (f0, f1, f2, f3,) };
+        given
+    };
+    let (r0, r1, r2, r3,) = given;
+    { let it = tuple(python, 4)?; let it = put(python, it, 0, match r0 { None => Ok(known(python, Known::None)), Some(it) => give_Token(python, it) })?; let it = put(python, it, 1, give_u64(python, r1))?; let it = put(python, it, 2, give_String(python, r2))?; let it = put(python, it, 3, give_bool(python, r3))?; Ok(it) }
+}
+
+pub fn f904_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_SubscribeNamespace(python, this, "SubscribeNamespace.clone", "SubscribeNamespace.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_SubscribeNamespace(python, given)
+}
+
+pub fn f905_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_SubscribeNamespace(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_SubscribeNamespace(python, this, "SubscribeNamespace.__eq__", "SubscribeNamespace.__eq__() argument 'self'")?;
+    let a0 = match read_SubscribeNamespace(python, o0, "SubscribeNamespace.__eq__", "SubscribeNamespace.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f906_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_SubscribeNamespace(python, this, "SubscribeNamespace.__hash__", "SubscribeNamespace.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f906_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f906_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_SubscribeNamespace(python, this, "SubscribeNamespace.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "SubscribeNamespace.free", status)),
+    }
+    give_unit(python, ())
+}
+

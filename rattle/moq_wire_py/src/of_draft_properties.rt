@@ -1,0 +1,182 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f1057_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftProperties(python, this, "DraftProperties.__repr__", "DraftProperties.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f1058_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3, o4, o5, o6] = arguments(python, "DraftProperties.from_fields", &["max_cache_duration", "timescale", "priority", "group_order", "dynamic_groups", "compress", "unknown"], given, names)?;
+    let a0 = if is_none(o0) { None } else { Some(take_u64(python, o0, "DraftProperties.from_fields() argument 'max_cache_duration'")?) };
+    let a1 = if is_none(o1) { None } else { Some(take_u64(python, o1, "DraftProperties.from_fields() argument 'timescale'")?) };
+    let a2 = if is_none(o2) { None } else { Some(take_u8(python, o2, "DraftProperties.from_fields() argument 'priority'")?) };
+    let a3 = if is_none(o3) { None } else { Some(take_GroupOrder(python, o3, "DraftProperties.from_fields() argument 'group_order'")?) };
+    let a4 = take_bool(python, o4, "DraftProperties.from_fields() argument 'dynamic_groups'")?;
+    let a5 = take_bool(python, o5, "DraftProperties.from_fields() argument 'compress'")?;
+    let a6 = taken_Vec_Property(python, o6, "DraftProperties.from_fields", "DraftProperties.from_fields() argument 'unknown'")?;
+    let given = {
+        let a6 = a6.into_value();
+        let given = moq_wire::drafts::DraftProperties { max_cache_duration: a0, timescale: a1, priority: a2, group_order: a3, dynamic_groups: a4, compress: a5, unknown: a6 };
+        given
+    };
+    give_DraftProperties(python, given)
+}
+
+pub fn f1059_get_max_cache_duration(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftProperties(python, this, "DraftProperties.get_max_cache_duration", "DraftProperties.get_max_cache_duration() argument 'self'")?;
+    let given = {
+        let given = own.get().max_cache_duration.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f1060_get_timescale(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftProperties(python, this, "DraftProperties.get_timescale", "DraftProperties.get_timescale() argument 'self'")?;
+    let given = {
+        let given = own.get().timescale.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f1061_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftProperties(python, this, "DraftProperties.get_priority", "DraftProperties.get_priority() argument 'self'")?;
+    let given = {
+        let given = own.get().priority.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u8(python, it) }
+}
+
+pub fn f1062_get_group_order(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftProperties(python, this, "DraftProperties.get_group_order", "DraftProperties.get_group_order() argument 'self'")?;
+    let given = {
+        let given = own.get().group_order.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_GroupOrder(python, it) }
+}
+
+pub fn f1063_get_dynamic_groups(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftProperties(python, this, "DraftProperties.get_dynamic_groups", "DraftProperties.get_dynamic_groups() argument 'self'")?;
+    let given = {
+        let given = own.get().dynamic_groups.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f1064_get_compress(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftProperties(python, this, "DraftProperties.get_compress", "DraftProperties.get_compress() argument 'self'")?;
+    let given = {
+        let given = own.get().compress.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f1065_get_unknown(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftProperties(python, this, "DraftProperties.get_unknown", "DraftProperties.get_unknown() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| it.unknown.as_slice());
+        own.end();
+        lent
+    };
+    give_Vec_PropertyRef(python, given, keeper(python, this))
+}
+
+pub fn f1066_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftProperties(python, this, "DraftProperties.into_fields", "DraftProperties.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::drafts::DraftProperties { max_cache_duration: f0, timescale: f1, priority: f2, group_order: f3, dynamic_groups: f4, compress: f5, unknown: f6 } = own; (f0, f1, f2, f3, f4, f5, f6,) };
+        given
+    };
+    let (r0, r1, r2, r3, r4, r5, r6,) = given;
+    { let it = tuple(python, 7)?; let it = put(python, it, 0, match r0 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 1, match r1 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_u8(python, it) })?; let it = put(python, it, 3, match r3 { None => Ok(known(python, Known::None)), Some(it) => give_GroupOrder(python, it) })?; let it = put(python, it, 4, give_bool(python, r4))?; let it = put(python, it, 5, give_bool(python, r5))?; let it = put(python, it, 6, give_Vec_Property(python, r6))?; Ok(it) }
+}
+
+pub fn f1067_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftProperties(python, this, "DraftProperties.clone", "DraftProperties.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_DraftProperties(python, given)
+}
+
+pub fn f1068_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_DraftProperties(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_DraftProperties(python, this, "DraftProperties.__eq__", "DraftProperties.__eq__() argument 'self'")?;
+    let a0 = match read_DraftProperties(python, o0, "DraftProperties.__eq__", "DraftProperties.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f1069_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_DraftProperties(python, this, "DraftProperties.__hash__", "DraftProperties.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f1069_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f1069_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_DraftProperties(python, this, "DraftProperties.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "DraftProperties.free", status)),
+    }
+    give_unit(python, ())
+}
+

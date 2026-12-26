@@ -1,0 +1,74 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f63_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_SessionInfo(python, this, "wire_SessionInfo.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f64_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_wire_SessionInfo(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_wire_SessionInfo(python, this, "wire_SessionInfo.__eq__() argument 'self'")?;
+    let a0 = take_wire_SessionInfo(python, o0, "wire_SessionInfo.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f65_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = take_wire_SessionInfo(python, this, "wire_SessionInfo.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, &own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f65_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f65_hash_of(python, this))
+}
+
+pub fn f66_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "wire_SessionInfo.from_fields", &["bitrate"], given, names)?;
+    let a0 = if is_none(o0) { None } else { Some(take_u64(python, o0, "wire_SessionInfo.from_fields() argument 'bitrate'")?) };
+    let given = {
+        let given = moq_lite::SessionInfo { bitrate: a0 };
+        given
+    };
+    give_wire_SessionInfo(python, given)
+}
+
+pub fn f67_get_bitrate(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_wire_SessionInfo(python, this, "wire_SessionInfo.get_bitrate() argument 'self'")?;
+    let given = {
+        let given = own.bitrate.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+

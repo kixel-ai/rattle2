@@ -85,6 +85,15 @@ impl<'a> Reader<'a> {
         Some(*first)
     }
 
+    /// One of what it hasn't read yet. With this and the next, another crate keeps a reader beside the owner of what it borrows.
+    pub fn from_parts(rest: &'a [u8]) -> Reader<'a> {
+        Reader { rest }
+    }
+
+    pub fn into_parts(self) -> &'a [u8] {
+        self.rest
+    }
+
     /// It outlives the reader.
     pub fn rest(&self) -> &'a [u8] {
         self.rest

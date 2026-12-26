@@ -17,11 +17,11 @@ abbrev pub shown : Packet → List ℕ → Shown
 shown read bytes = record { header = read.header; header_len = read.header_len; bytes = bytes }
 
 -- The peer's next key phase begins only with a packet that its key opens.
-abbrev pub Turns : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (path : ℕ) (old new : Keys O) → Shown → Type 0
+abbrev pub Turns : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ → Type 0) (path : ℕ) (old new : Keys O) → Shown → Type 0
 Turns opens path old new it =
     SameHandshake old new × (new.failures ≡ old.failures) × (new.most_failures ≡ old.most_failures)
     × ((new.one_rtt ≡ old.one_rtt)
-      ⊎ OnData (λ a b. Stays a b ⊎ (Advanced a b × ((number len : ℕ) × (opens a.next path number it.header_len it.bytes ≡ Some len)))) old.one_rtt new.one_rtt)
+      ⊎ OnData (λ a b. Stays a b ⊎ (Advanced a b × ((number len : ℕ) × (opens a.next path number it.header_len it.bytes (Some len))))) old.one_rtt new.one_rtt)
 
 -- What becomes of a packet that the keys refuse.
 abbrev pub Refuses : Refused → Step → Type 0

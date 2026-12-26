@@ -1,0 +1,99 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f506_flush(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "mux_Splitter.flush", &["at"], given, names)?;
+    let a0 = take_mux_Timestamp(python, o0, "mux_Splitter.flush() argument 'at'")?;
+    let own = taken_mux_Splitter(python, this, "mux_Splitter.flush", "mux_Splitter.flush() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = moq_mux_core::av1::Splitter::flush(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f507_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = moq_mux_core::av1::Splitter::new();
+        given
+    };
+    give_mux_Splitter(python, given)
+}
+
+pub fn f508_next(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_mux_Splitter(python, this, "mux_Splitter.next", "mux_Splitter.next() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = moq_mux_core::av1::Splitter::next(own.get_mut());
+        call::put_back(own);
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_mux_TemporalUnit(python, it) }
+}
+
+pub fn f509_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "mux_Splitter.push", &["data", "at"], given, names)?;
+    let a1 = take_mux_Timestamp(python, o1, "mux_Splitter.push() argument 'at'")?;
+    let own = taken_mux_Splitter(python, this, "mux_Splitter.push", "mux_Splitter.push() argument 'self'")?;
+    let a0 = match read_Bytes(python, o0, "mux_Splitter.push", "mux_Splitter.push() argument 'data'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.undo();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = moq_mux_core::av1::Splitter::push(own.get_mut(), a0.get(), a1);
+        call::put_back(own);
+        a0.end();
+        given
+    });
+    match given {
+        Ok(it) => give_unit(python, it),
+        Err(it) => Err(fail(python, classes::mux_ObuErrorException.get(python)?, give_mux_ObuError(python, it))),
+    }
+}
+
+pub fn f510_reset(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_mux_Splitter(python, this, "mux_Splitter.reset", "mux_Splitter.reset() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = moq_mux_core::av1::Splitter::reset(own.get_mut());
+        call::put_back(own);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_mux_Splitter(python, this, "mux_Splitter.free() argument 'self'")?) {
+        Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "mux_Splitter.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_mux_SplitterRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_mux_Splitter(other), operation)
+}
+

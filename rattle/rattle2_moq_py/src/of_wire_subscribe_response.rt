@@ -1,0 +1,352 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f669_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.__repr__", "wire_SubscribeResponse.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f670_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.which", "wire_SubscribeResponse.which() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::SubscribeResponse::Ok { .. } => 0, moq_wire::messages::SubscribeResponse::Start { .. } => 1, moq_wire::messages::SubscribeResponse::End { .. } => 2, moq_wire::messages::SubscribeResponse::Drop { .. } => 3, moq_wire::messages::SubscribeResponse::Skip { .. } => 4, moq_wire::messages::SubscribeResponse::Old { .. } => 5, moq_wire::messages::SubscribeResponse::Path { .. } => 6, };
+        own.end();
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::wire_SubscribeResponse_Kind_members, given)
+}
+
+pub fn f671_new_ok(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "wire_SubscribeResponse.new_ok", &["value"], given, names)?;
+    let a0 = take_wire_SubscribeOk(python, o0, "wire_SubscribeResponse.new_ok() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::SubscribeResponse::Ok { 0: a0 };
+        given
+    };
+    give_wire_SubscribeResponse(python, given)
+}
+
+pub fn f672_get_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.get_ok", "wire_SubscribeResponse.get_ok() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::SubscribeResponse::Ok { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_SubscribeOk(python, it) }
+}
+
+pub fn f673_into_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.into_ok", "wire_SubscribeResponse.into_ok() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::SubscribeResponse::Ok { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::SubscribeResponse::Ok { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_SubscribeOk(python, it) }
+}
+
+pub fn f674_new_start(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "wire_SubscribeResponse.new_start", &["value"], given, names)?;
+    let a0 = take_wire_SubscribeStart(python, o0, "wire_SubscribeResponse.new_start() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::SubscribeResponse::Start { 0: a0 };
+        given
+    };
+    give_wire_SubscribeResponse(python, given)
+}
+
+pub fn f675_get_start(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.get_start", "wire_SubscribeResponse.get_start() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::SubscribeResponse::Start { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_SubscribeStart(python, it) }
+}
+
+pub fn f676_into_start(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.into_start", "wire_SubscribeResponse.into_start() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::SubscribeResponse::Start { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::SubscribeResponse::Start { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_SubscribeStart(python, it) }
+}
+
+pub fn f677_new_end(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "wire_SubscribeResponse.new_end", &["value"], given, names)?;
+    let a0 = take_wire_SubscribeEnd(python, o0, "wire_SubscribeResponse.new_end() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::SubscribeResponse::End { 0: a0 };
+        given
+    };
+    give_wire_SubscribeResponse(python, given)
+}
+
+pub fn f678_get_end(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.get_end", "wire_SubscribeResponse.get_end() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::SubscribeResponse::End { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_SubscribeEnd(python, it) }
+}
+
+pub fn f679_into_end(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.into_end", "wire_SubscribeResponse.into_end() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::SubscribeResponse::End { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::SubscribeResponse::End { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_SubscribeEnd(python, it) }
+}
+
+pub fn f680_new_drop(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "wire_SubscribeResponse.new_drop", &["value"], given, names)?;
+    let a0 = take_wire_SubscribeDrop(python, o0, "wire_SubscribeResponse.new_drop() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::SubscribeResponse::Drop { 0: a0 };
+        given
+    };
+    give_wire_SubscribeResponse(python, given)
+}
+
+pub fn f681_get_drop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.get_drop", "wire_SubscribeResponse.get_drop() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::SubscribeResponse::Drop { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_SubscribeDrop(python, it) }
+}
+
+pub fn f682_into_drop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.into_drop", "wire_SubscribeResponse.into_drop() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::SubscribeResponse::Drop { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::SubscribeResponse::Drop { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_SubscribeDrop(python, it) }
+}
+
+pub fn f683_new_skip(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "wire_SubscribeResponse.new_skip", &["value"], given, names)?;
+    let a0 = take_wire_SubscribeSkip(python, o0, "wire_SubscribeResponse.new_skip() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::SubscribeResponse::Skip { 0: a0 };
+        given
+    };
+    give_wire_SubscribeResponse(python, given)
+}
+
+pub fn f684_get_skip(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.get_skip", "wire_SubscribeResponse.get_skip() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::SubscribeResponse::Skip { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_SubscribeSkip(python, it) }
+}
+
+pub fn f685_into_skip(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.into_skip", "wire_SubscribeResponse.into_skip() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::SubscribeResponse::Skip { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::SubscribeResponse::Skip { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_SubscribeSkip(python, it) }
+}
+
+pub fn f686_new_old(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "wire_SubscribeResponse.new_old", &["value"], given, names)?;
+    let a0 = take_wire_SubscribeOld(python, o0, "wire_SubscribeResponse.new_old() argument 'value'")?;
+    let given = {
+        let given = moq_wire::messages::SubscribeResponse::Old { 0: a0 };
+        given
+    };
+    give_wire_SubscribeResponse(python, given)
+}
+
+pub fn f687_get_old(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.get_old", "wire_SubscribeResponse.get_old() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::SubscribeResponse::Old { 0: it, .. } => Some(it.clone()), _ => None };
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_SubscribeOld(python, it) }
+}
+
+pub fn f688_into_old(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.into_old", "wire_SubscribeResponse.into_old() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::SubscribeResponse::Old { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::SubscribeResponse::Old { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_SubscribeOld(python, it) }
+}
+
+pub fn f689_new_path(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "wire_SubscribeResponse.new_path", &["value"], given, names)?;
+    let a0 = taken_Vec_u64(python, o0, "wire_SubscribeResponse.new_path", "wire_SubscribeResponse.new_path() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::SubscribeResponse::Path { 0: a0 };
+        given
+    };
+    give_wire_SubscribeResponse(python, given)
+}
+
+pub fn f690_get_path(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.get_path", "wire_SubscribeResponse.get_path() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::SubscribeResponse::Path { 0: it, .. } => Some(it.as_slice()), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_Vec_u64Ref(python, given, keeper(python, this))
+}
+
+pub fn f691_into_path(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.into_path", "wire_SubscribeResponse.into_path() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::SubscribeResponse::Path { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::SubscribeResponse::Path { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Vec_u64(python, it) }
+}
+
+pub fn f692_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.clone", "wire_SubscribeResponse.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_wire_SubscribeResponse(python, given)
+}
+
+pub fn f693_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_wire_SubscribeResponse(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.__eq__", "wire_SubscribeResponse.__eq__() argument 'self'")?;
+    let a0 = match read_wire_SubscribeResponse(python, o0, "wire_SubscribeResponse.__eq__", "wire_SubscribeResponse.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f694_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.__hash__", "wire_SubscribeResponse.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f694_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f694_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_wire_SubscribeResponse(python, this, "wire_SubscribeResponse.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "wire_SubscribeResponse.free", status)),
+    }
+    give_unit(python, ())
+}
+

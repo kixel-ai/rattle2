@@ -1,0 +1,114 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f59_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_GroupHeader(python, this, "GroupHeader.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f60_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_GroupHeader(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_GroupHeader(python, this, "GroupHeader.__eq__() argument 'self'")?;
+    let a0 = take_GroupHeader(python, o0, "GroupHeader.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f61_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = take_GroupHeader(python, this, "GroupHeader.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, &own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f61_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f61_hash_of(python, this))
+}
+
+pub fn f62_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3, o4] = arguments(python, "GroupHeader.from_fields", &["track_alias", "group_id", "sub_group_id", "publisher_priority", "flags"], given, names)?;
+    let a0 = take_u64(python, o0, "GroupHeader.from_fields() argument 'track_alias'")?;
+    let a1 = take_u64(python, o1, "GroupHeader.from_fields() argument 'group_id'")?;
+    let a2 = take_u64(python, o2, "GroupHeader.from_fields() argument 'sub_group_id'")?;
+    let a3 = take_u8(python, o3, "GroupHeader.from_fields() argument 'publisher_priority'")?;
+    let a4 = take_GroupFlags(python, o4, "GroupHeader.from_fields() argument 'flags'")?;
+    let given = {
+        let given = moq_ietf::GroupHeader { track_alias: a0, group_id: a1, sub_group_id: a2, publisher_priority: a3, flags: a4 };
+        given
+    };
+    give_GroupHeader(python, given)
+}
+
+pub fn f63_get_track_alias(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_GroupHeader(python, this, "GroupHeader.get_track_alias() argument 'self'")?;
+    let given = {
+        let given = own.track_alias.clone();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f64_get_group_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_GroupHeader(python, this, "GroupHeader.get_group_id() argument 'self'")?;
+    let given = {
+        let given = own.group_id.clone();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f65_get_sub_group_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_GroupHeader(python, this, "GroupHeader.get_sub_group_id() argument 'self'")?;
+    let given = {
+        let given = own.sub_group_id.clone();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f66_get_publisher_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_GroupHeader(python, this, "GroupHeader.get_publisher_priority() argument 'self'")?;
+    let given = {
+        let given = own.publisher_priority.clone();
+        given
+    };
+    give_u8(python, given)
+}
+
+pub fn f67_get_flags(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_GroupHeader(python, this, "GroupHeader.get_flags() argument 'self'")?;
+    let given = {
+        let given = own.flags.clone();
+        given
+    };
+    give_GroupFlags(python, given)
+}
+

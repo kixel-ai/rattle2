@@ -4,13 +4,35 @@ deps = ["cpython_bytes", "record"]
 [c]
 # It prints a line for each call in `mir/calls.txt`.
 calls = "cpython_models::recorded"
+# Only the interpreter driver asks for the token. Keep its constructor for the translator refusal test.
+shown = ["cpython_raw::model::python"]
 # Only CPython knows what is in one. The proven crates have its address, and code that needs more is refused.
-opaque = ["cpython_raw::Object"]
+opaque = [
+  "cpython_raw::ModuleDef",
+  "cpython_raw::Object",
+  "cpython_raw::ThreadState",
+]
 # The names that only the process has which loads the library.
-host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "Py_DecRef"]
+host = [
+  "PyBytes_FromStringAndSize",
+  "PyBytes_Size",
+  "PyErr_Clear",
+  "PyEval_RestoreThread",
+  "PyEval_SaveThread",
+  "PyModuleDef_Init",
+  "Py_DecRef",
+]
+
+# What `import cpython_bytes` gives. The test also calls the exports below by their names.
+[c.python]
+name = "cpython_bytes"
+functions = [
+  { name = "measured", passes = "one", path = "cpython_bytes::measured", docs = "measured(object, /)\n--\n\nLength in little-endian bytes." },
+]
 
 # What Python can call, and its name there.
 [c.exports]
+"cpython::init" = "cpython_init"
 "cpython_bytes::is_kept" = "cpython_bytes_is_kept"
 "cpython_bytes::length_or" = "cpython_bytes_length_or"
 "cpython_bytes::measured" = "cpython_bytes_measured"
@@ -20,4 +42,7 @@ host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "Py_DecRef"]
 "cpython_raw::PyBytes_FromStringAndSize" = "PyBytes_FromStringAndSize"
 "cpython_raw::PyBytes_Size" = "PyBytes_Size"
 "cpython_raw::PyErr_Clear" = "PyErr_Clear"
+"cpython_raw::PyEval_RestoreThread" = "PyEval_RestoreThread"
+"cpython_raw::PyEval_SaveThread" = "PyEval_SaveThread"
+"cpython_raw::PyModuleDef_Init" = "PyModuleDef_Init"
 "cpython_raw::Py_DecRef" = "Py_DecRef"

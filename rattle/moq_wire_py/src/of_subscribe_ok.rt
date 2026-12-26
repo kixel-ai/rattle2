@@ -1,0 +1,104 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f88_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_SubscribeOk(python, this, "SubscribeOk.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f89_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_SubscribeOk(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_SubscribeOk(python, this, "SubscribeOk.__eq__() argument 'self'")?;
+    let a0 = take_SubscribeOk(python, o0, "SubscribeOk.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f90_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = take_SubscribeOk(python, this, "SubscribeOk.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, &own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f90_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f90_hash_of(python, this))
+}
+
+pub fn f91_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3] = arguments(python, "SubscribeOk.from_fields", &["priority", "max_delay", "start_group", "end_group"], given, names)?;
+    let a0 = take_i8(python, o0, "SubscribeOk.from_fields() argument 'priority'")?;
+    let a1 = take_u64(python, o1, "SubscribeOk.from_fields() argument 'max_delay'")?;
+    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "SubscribeOk.from_fields() argument 'start_group'")?) };
+    let a3 = if is_none(o3) { None } else { Some(take_u64(python, o3, "SubscribeOk.from_fields() argument 'end_group'")?) };
+    let given = {
+        let given = moq_wire::messages::SubscribeOk { priority: a0, max_delay: a1, start_group: a2, end_group: a3 };
+        given
+    };
+    give_SubscribeOk(python, given)
+}
+
+pub fn f92_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_SubscribeOk(python, this, "SubscribeOk.get_priority() argument 'self'")?;
+    let given = {
+        let given = own.priority.clone();
+        given
+    };
+    give_i8(python, given)
+}
+
+pub fn f93_get_max_delay(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_SubscribeOk(python, this, "SubscribeOk.get_max_delay() argument 'self'")?;
+    let given = {
+        let given = own.max_delay.clone();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f94_get_start_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_SubscribeOk(python, this, "SubscribeOk.get_start_group() argument 'self'")?;
+    let given = {
+        let given = own.start_group.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f95_get_end_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_SubscribeOk(python, this, "SubscribeOk.get_end_group() argument 'self'")?;
+    let given = {
+        let given = own.end_group.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+

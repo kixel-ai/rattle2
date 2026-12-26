@@ -1,12 +1,10 @@
-//! Data that is sent twice to find more bandwidth, and values by path.
+//! Data that is sent twice to find more bandwidth.
 
-use crate::log::{note_bytes, note_flag, note_some, note_time};
+use crate::log::{note_bytes, note_flag, note_time};
 use crate::sent::{plain, put};
 use crate::streams::{Toy, meta};
 use kio::clock::Instant;
-use kuic_fields::PathId;
 use kuic_frame::StreamMeta;
-use kuic_paths::PathMap;
 use kuic_probe::BandwidthProbe;
 use kuic_probe::bandwidth::{Path, Ready};
 use kuic_sent::SentPackets;
@@ -129,48 +127,5 @@ impl Probing {
         note_time(log, self.probe.poll_timeout());
         log.push(self.path.next);
         log.push(self.path.in_flight);
-    }
-}
-
-/// A number for each path.
-#[derive(Drop)]
-pub struct Numbers(PathMap<u64>);
-
-impl Numbers {
-    pub fn new(id: u32, value: u64) -> Numbers {
-        Numbers(PathMap::new(PathId(id), value))
-    }
-
-    pub fn insert(&mut self, id: u32, value: u64, log: &mut Vec<u64>) {
-        note_flag(log, self.0.insert(PathId(id), value).is_ok());
-    }
-
-    pub fn remove(&mut self, id: u32, log: &mut Vec<u64>) {
-        note_some(log, self.0.remove(PathId(id)));
-    }
-
-    pub fn add(&mut self, id: u32, more: u64) {
-        if let Some(it) = self.0.get_mut(PathId(id)) {
-            *it = (*it).saturating_add(more);
-        }
-    }
-
-    pub fn note(&self, id: u32, log: &mut Vec<u64>) {
-        let value = self.0.get(PathId(id));
-        note_some(log, match value {
-            Some(it) => Some(*it),
-            None => None,
-        });
-        log.push(self.0.len() as u64);
-        log.push(*self.0.first());
-        let mut at = Some(self.0.lowest());
-        'paths: while let Some(id) = at {
-            log.push(id.0 as u64);
-            at = self.0.after(id);
-        }
-        match self.0.after(PathId(id)) {
-            Some(id) => log.push(id.0 as u64),
-            None => log.push(99),
-        }
     }
 }

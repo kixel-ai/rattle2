@@ -44,6 +44,26 @@ fn a_tag_as_wide_as_the_room_before_a_field() {
 }
 
 #[test]
+fn refuses_a_tag_of_16_bytes() {
+    for (tag, variants, discriminants) in [
+        ("u128", "variant()", "[5]"),
+        ("i128", "variant()", "[-5]"),
+        ("u128", "variant() variant()", "[5, 9]"),
+    ] {
+        let mir = format!(
+            "type test::Tag128 {{ {variants} discriminants {discriminants} tag {tag} }} {NOTHING}"
+        );
+        let program = program(&mir);
+        let mut types = Types::new(&program);
+        let id = types.intern(Type::Named("test::Tag128".into(), Vec::new()));
+        let error = types
+            .layout(id, Width::Bits64)
+            .expect_err("16-byte enum tags are unsupported");
+        assert_eq!(error, "the type test::Tag128 has a tag of 16 bytes");
+    }
+}
+
+#[test]
 fn only_a_whole_word_is_another_in_rattle() {
     let program = program(NOTHING);
     let mut types = Types::new(&program);

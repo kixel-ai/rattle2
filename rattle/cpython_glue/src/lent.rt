@@ -1,0 +1,215 @@
+//! What an instance has that borrows, and the uses of what either kind of instance has.
+
+use cpython_raw::{Object, Owned, Py_DecRef, Py_NewRef, Python, Raised};
+use ffi_runtime::call::{self, Taken, Text, Words};
+use ffi_runtime::cross::{Borrow, Hold, Loan, Nearby, Packed, Reading, Writing};
+use ffi_runtime::gate::Status;
+use ffi_runtime::handle::Handle;
+use std::marker::Unconditional;
+use std::sync::Mutex;
+
+/// A borrow, which each use copies, and the instance that has to stay for it. Nothing is needed for what lives as long as the process.
+pub struct Lent<B> {
+    borrow: Mutex<B>,
+    lender: Option<Owned>,
+}
+
+/// Has a reference to an instance, or to none.
+pub fn again(python: Python<'_>, object: Option<&Object>) -> Option<Owned> {
+    match object {
+        None => None,
+        Some(it) => Some(Py_NewRef(python, it)),
+    }
+}
+
+/// Gives a reference back, if there is one.
+pub fn end(python: Python<'_>, object: Option<Owned>) {
+    if let Some(it) = object {
+        Py_DecRef(python, it);
+    }
+}
+
+impl<B: Send + Drop> Lent<B> {
+    #[inline]
+    pub fn new(borrow: B, lender: Option<Owned>) -> Lent<B> {
+        Lent { borrow: Mutex::new(borrow), lender }
+    }
+
+    /// What lent it, which also lends each part of it.
+    #[inline]
+    pub fn lender(&self) -> Option<&Object> {
+        match &self.lender {
+            None => None,
+            Some(it) => Some(it.as_object()),
+        }
+    }
+
+    pub fn end(self, python: Python<'_>) {
+        let Lent { borrow: _, lender } = self;
+        end(python, lender);
+    }
+}
+
+impl<U: Sync + Drop + 'static> Lent<Borrow<U>> {
+    #[inline]
+    pub fn begin(&self) -> Result<Reading<U>, Status> {
+        let mut borrow = self.borrow.lock();
+        let own = borrow.again();
+        borrow.unlock();
+        if own.is_none() { Err(Status::Outlived) } else { own.begin() }
+    }
+}
+
+impl Lent<Text> {
+    #[inline]
+    pub fn begin(&self) -> Result<Words, Status> {
+        let mut borrow = self.borrow.lock();
+        let own = borrow.again();
+        borrow.unlock();
+        if own.is_none() { Err(Status::Outlived) } else { own.begin() }
+    }
+}
+
+impl<T: Sync + Drop + 'static> Lent<Packed<T>> {
+    #[inline]
+    pub fn begin(&self) -> Result<Nearby<T>, Status> {
+        let mut borrow = self.borrow.lock();
+        let own = borrow.again();
+        borrow.unlock();
+        own.begin()
+    }
+}
+
+impl Lent<Loan> {
+    #[inline]
+    pub fn begin(&self) -> Result<Writing, Status> {
+        let mut borrow = self.borrow.lock();
+        let own = borrow.again();
+        borrow.unlock();
+        if own.is_none() { Err(Status::Outlived) } else { own.begin() }
+    }
+}
+
+/// A use of the items of a list, or of a part of one.
+pub enum Slice<U: 'static> {
+    Whole(Nearby<Vec<U>>),
+    Part(Reading<U>),
+}
+
+impl<U: Send + Sync + Drop + 'static> Slice<U> {
+    pub fn whole(handle: &Handle<Vec<U>>) -> Result<Slice<U>, Status> {
+        match call::share(handle) {
+            Ok(it) => Ok(Slice::Whole(it)),
+            Err(status) => Err(status),
+        }
+    }
+
+    pub fn part(lent: &Lent<Borrow<U>>) -> Result<Slice<U>, Status> {
+        match lent.begin() {
+            Ok(it) => Ok(Slice::Part(it)),
+            Err(status) => Err(status),
+        }
+    }
+
+    #[inline]
+    pub fn get(&self) -> &[U] {
+        match self {
+            Slice::Whole(it) => it.get().as_slice(),
+            Slice::Part(it) => it.get(),
+        }
+    }
+
+    pub fn end(self) {
+        match self {
+            Slice::Whole(it) => it.end(),
+            Slice::Part(it) => it.end(),
+        }
+    }
+
+    pub fn hold(self) -> Hold {
+        match self {
+            Slice::Whole(it) => it.hold(),
+            Slice::Part(it) => it.hold(),
+        }
+    }
+
+    /// Lends a part of it, for as long as what lent this one stays as it is.
+    pub fn lend<V: Sync + 'static, F: FnOnce(&[U]) -> &[V] + Unconditional + Drop>(self, part: F) -> (Slice<U>, Borrow<V>) {
+        match self {
+            Slice::Whole(it) => {
+                let (it, lent) = it.lend(move |all| part(all.as_slice()));
+                (Slice::Whole(it), lent)
+            }
+            Slice::Part(it) => {
+                let (it, lent) = it.lend(part);
+                (Slice::Part(it), lent)
+            }
+        }
+    }
+
+    /// The same for text.
+    pub fn lend_text<F: FnOnce(&[U]) -> &str + Unconditional + Drop>(self, part: F) -> (Slice<U>, Text) {
+        match self {
+            Slice::Whole(it) => {
+                let (it, lent) = it.lend_text(move |all| part(all.as_slice()));
+                (Slice::Whole(it), lent)
+            }
+            Slice::Part(it) => {
+                let (it, lent) = it.lend_text(part);
+                (Slice::Part(it), lent)
+            }
+        }
+    }
+}
+
+/// A use of a text, or of a part of one.
+pub enum Str {
+    Whole(Nearby<String>),
+    Part(Words),
+}
+
+impl Str {
+    pub fn whole(handle: &Handle<String>) -> Result<Str, Status> {
+        match call::share(handle) {
+            Ok(it) => Ok(Str::Whole(it)),
+            Err(status) => Err(status),
+        }
+    }
+
+    pub fn part(lent: &Lent<Text>) -> Result<Str, Status> {
+        match lent.begin() {
+            Ok(it) => Ok(Str::Part(it)),
+            Err(status) => Err(status),
+        }
+    }
+
+    #[inline]
+    pub fn get(&self) -> &str {
+        match self {
+            Str::Whole(it) => it.get().as_str(),
+            Str::Part(it) => it.get(),
+        }
+    }
+
+    pub fn end(self) {
+        match self {
+            Str::Whole(it) => it.end(),
+            Str::Part(it) => it.end(),
+        }
+    }
+}
+
+/// Has a value for one call that takes or changes it.
+#[inline]
+pub fn take<'a, T>(python: Python<'_>, what: &str, handle: &'a Handle<T>) -> Result<Taken<'a, T>, Raised> {
+    checked(python, what, call::take(handle))
+}
+
+/// Raises `BorrowError` for a use that didn't begin.
+#[inline]
+pub fn checked<T>(python: Python<'_>, what: &str, begun: Result<T, Status>) -> Result<T, Raised> {
+    match begun {
+        Ok(it) => Ok(it),
+        Err(status) => Err(crate::refused(python, what, status)),
+    }
+}

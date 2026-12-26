@@ -1,0 +1,98 @@
+// Written by `snek ffi`. Do not edit.
+
+//! What an instance of each class of boundary has, and the two functions that reach it. `mir2llvm` writes them, as only CPython knows
+//! where an instance has its bytes.
+
+#![targets("x86_64-linux")]
+
+use cpython_glue::kept::Kept;
+use cpython_glue::lent::Lent;
+use cpython_glue::view::Exporter;
+use cpython_raw::{Object, Owned, Python, Raised};
+use ffi_runtime::call::Text;
+use ffi_runtime::cross::{Borrow, Loan, Packed};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::handle::Handle;
+use std::slot::Slot;
+
+/// All of a `Reader` but what it borrows.
+#[derive(Clone, Drop)]
+pub struct Reader_rest {
+}
+
+/// All of a `Slip` but what it borrows.
+#[derive(Clone, Drop)]
+pub enum Slip_rest {
+    Blank,
+    Written { stamp: parcel::Stamp },
+}
+
+/// The variant says which class it is of.
+pub enum Value {
+    Exporter_(Exporter),
+    Column(boundary::Column),
+    Acked(boundary::crossing::Acked),
+    Address(boundary::owned::Address),
+    Stamp(parcel::Stamp),
+    Weight(parcel::Weight),
+    Sample(boundary::values::Sample),
+    Scale(boundary::values::Scale),
+    Wide(boundary::values::Wide),
+    Code(boundary::values::Code),
+    Signal(boundary::crossing::Signal),
+    Only(boundary::crossing::Only),
+    NoCode(boundary::values::NoCode),
+    Journal(Handle<boundary::owned::Journal>),
+    JournalRef(Lent<Packed<boundary::owned::Journal>>),
+    Route(Handle<boundary::aliases::Route>),
+    RouteRef(Lent<Packed<boundary::aliases::Route>>),
+    Event(Handle<boundary::crossing::Event>),
+    EventRef(Lent<Packed<boundary::crossing::Event>>),
+    Counter(Handle<Exclusive<boundary::owned::Counter>>),
+    Reader(Kept<u8, Reader_rest>),
+    Vault(Handle<boundary::owned::Vault>),
+    VaultRef(Lent<Packed<boundary::owned::Vault>>),
+    Bag(Handle<parcel::Bag>),
+    BagRef(Lent<Packed<parcel::Bag>>),
+    Slip(Kept<u8, Slip_rest>),
+    Shelf(Handle<boundary::values::Shelf>),
+    ShelfRef(Lent<Packed<boundary::values::Shelf>>),
+    Kind(Handle<boundary::values::Kind>),
+    KindRef(Lent<Packed<boundary::values::Kind>>),
+    Message(Handle<boundary::values::Message>),
+    MessageRef(Lent<Packed<boundary::values::Message>>),
+    Noisy(Handle<boundary::values::Noisy>),
+    NoisyRef(Lent<Packed<boundary::values::Noisy>>),
+    Vec_tuple_u16_bool(Handle<std::vec::Vec<(u16, bool, )>>),
+    Vec_tuple_u16_boolRef(Lent<Borrow<(u16, bool, )>>),
+    Bytes(Handle<std::vec::Vec<u8>>),
+    BytesRef(Lent<Borrow<u8>>),
+    BytesMut(Lent<Loan>),
+    String(Handle<std::string::String>),
+    StringRef(Lent<Text>),
+    Vec_u32(Handle<std::vec::Vec<u32>>),
+    Vec_u32Ref(Lent<Borrow<u32>>),
+    Vec_Sample(Handle<std::vec::Vec<boundary::values::Sample>>),
+    Vec_SampleRef(Lent<Borrow<boundary::values::Sample>>),
+    Vec_Acked(Handle<std::vec::Vec<boundary::crossing::Acked>>),
+    Vec_AckedRef(Lent<Borrow<boundary::crossing::Acked>>),
+    Vec_Stamp(Handle<std::vec::Vec<parcel::Stamp>>),
+    Vec_StampRef(Lent<Borrow<parcel::Stamp>>),
+    Vec_Shelf(Handle<std::vec::Vec<boundary::values::Shelf>>),
+    Vec_ShelfRef(Lent<Borrow<boundary::values::Shelf>>),
+    Vec_String(Handle<std::vec::Vec<std::string::String>>),
+    Vec_StringRef(Lent<Borrow<std::string::String>>),
+    Vec_Wide(Handle<std::vec::Vec<boundary::values::Wide>>),
+    Vec_WideRef(Lent<Borrow<boundary::values::Wide>>),
+}
+
+unsafe extern "Rattle" {
+    /// What an instance has, for as long as something has a reference to that. It is none for an object of any class but ours.
+    #[never_panics]
+    pub safe fn value(object: &Object) -> Option<&Value>;
+
+    /// A new instance of a class of ours. It takes the value unless there is no memory for one.
+    #[never_panics]
+    pub safe fn store(python: Python<'_>, class: &Object, value: &mut Slot<Value>, size: usize) -> Result<Owned, Raised>
+        ensures { elim result [ Ok _ ↦ value.new ≡ None | Err _ ↦ value.new ≡ value.old ] };
+}

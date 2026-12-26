@@ -4,6 +4,7 @@
 #![never_panics]
 
 mod provider;
+mod bridge;
 
 use native_crypto::{Keys, handshake, new_identity};
 use native_crypto::packet::{open, seal};
@@ -133,6 +134,8 @@ fn exchange(ip: IpAddr, from: &mut Keys, to: &Keys, coalesces: bool) -> bool
 fn main() -> u8 {
     let identity = new_identity();
     if !provider::check(&identity) { return 7; }
+    let status = bridge::check(&identity);
+    if status != 0 { return status; }
     let Some((mut client, mut server)) = handshake(&identity, b"from the client", b"from the server") else { return 1 };
     // Each exchange numbers its packets from 0, so it takes a key that sealed nothing.
     let Some((mut client_v6, mut server_v6)) = handshake(&identity, b"from the client", b"from the server") else { return 1 };

@@ -209,17 +209,22 @@ impl<H: HeaderKey, S: PacketKey, O: OpenKey> Keyring<H, S, O> {
 
 impl<H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Keyring<H, S, O> {
     /// The handshake gave the keys of a level. Those that it had before, as an Initial after a Retry, are gone.
-    pub fn install<N: NextKeys<S, O>>(&mut self, space: SpaceId, keys: LevelKeys<H, S, O>, session: &mut N)
+    pub fn install<N: NextKeys<S, O>>(&mut self, space: SpaceId, keys: LevelKeys<H, S, O>, session: &mut N) -> bool
         requires { S-PacketKey.sent keys.packet.seal ≡ [] }
-        ensures { specs.sent self.new space ≡ [] }
+        ensures { result ≡ true → specs.sent self.new space ≡ [] }
+        ensures refused { result ≡ false → (space ≡ specs.SpaceId.Data) × (self.new ≡ self.old) }
         ensures others { (other : specs.SpaceId) → other ≢ space → specs.level self.new other ≡ specs.level self.old other }
         ensures same { self.new.confirmed ≡ self.old.confirmed }
         ensures behind { specs.NoneNew self.old self.new }
     {
-        self.most_failures = keys.packet.limits.failures;
+        let failures = keys.packet.limits.failures;
         match space {
             SpaceId::Data => {
-                let new = Phases::new(keys, session.next_keys(), self.first_phase);
+                let Some(next) = session.next_keys() else {
+                    let LevelKeys { hide: _, show: _, packet: crate::level::PacketKeys { seal: _, open: _, limits: _ } } = keys;
+                    return false;
+                };
+                let new = Phases::new(keys, next, self.first_phase);
                 if let Some(old) = std::mem::replace(&mut self.one_rtt, Some(new)) {
                     old.retire();
                 }
@@ -227,6 +232,8 @@ impl<H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Keyring<H, S, 
             SpaceId::Initial => replace(&mut self.initial, Some(Level::new(keys))),
             SpaceId::Handshake => replace(&mut self.handshake, Some(Level::new(keys))),
         }
+        self.most_failures = failures;
+        true
     }
 
     /// The Initial keys are of no more use: a client sent its first Handshake packet, or a server read one.
@@ -247,9 +254,9 @@ impl<H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Keyring<H, S, 
         self.confirmed = true;
     }
 
-    /// Starts the next key phase now. Returns `false`, with no change, if RFC 9001, section 6.1, doesn't let us.
+    /// Starts the next key phase now. Returns `false`, with no change, if RFC 9001, section 6.1, doesn't let us or TLS has no next keys.
     pub fn update<N: NextKeys<S, O>>(&mut self, session: &mut N) -> bool
-        ensures { result ≡ specs.may_start self.old }
+        ensures { result ≡ true → specs.may_start self.old ≡ true }
         ensures started { result ≡ true → specs.Started self.old self.new }
         ensures same { result ≡ false → self.new ≡ self.old }
         ensures behind { specs.NoneNew self.old self.new }

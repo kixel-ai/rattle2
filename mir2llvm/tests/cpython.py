@@ -4,6 +4,7 @@ Loads the library that `mir2llvm` made of `cpython_bytes` into this CPython, mak
 its models, and compares the answers. Then it counts references and objects, which no recorded call has."""
 
 import ctypes
+import importlib.util
 import json
 import sys
 
@@ -37,6 +38,13 @@ count = 0
 with open(sys.argv[2], encoding="utf-8") as lines:
     for line in lines:
         it = json.loads(line)
+        if it["call"] == "init":
+            spec = importlib.util.spec_from_file_location("cpython_bytes", sys.argv[1])
+            extension = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(extension)
+            assert (extension is not None) == it["result"]
+            count += 1
+            continue
         first, *rest = it["args"]
         rest = [int(it) for it in rest]
         if it["call"] == "is_kept":
@@ -50,6 +58,13 @@ with open(sys.argv[2], encoding="utf-8") as lines:
         for arguments in choices:
             answer = call(it["call"], *arguments)
             assert answer == it["result"], f"{it['call']}{arguments} gave {answer}, and not {it['result']}"
+            if it["call"] == "measured":
+                try:
+                    measured = extension.measured(*arguments).hex()
+                except TypeError as error:
+                    assert str(error) == f"expected bytes, {type(arguments[0]).__name__} found", error
+                    measured = {"error": "raised"}
+                assert measured == it["result"]
             count += 1
 assert count > 0
 

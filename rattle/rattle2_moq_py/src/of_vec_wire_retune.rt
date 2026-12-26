@@ -1,0 +1,140 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f945_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Vec_wire_Retune.new", &["room"], given, names)?;
+    let a0 = take_usize(python, o0, "Vec_wire_Retune.new() argument 'room'")?;
+    let given = {
+        let given = std::vec::Vec::with_capacity(a0);
+        given
+    };
+    give_Vec_wire_Retune(python, given)
+}
+
+pub fn f946_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Vec_wire_Retune.push", &["item"], given, names)?;
+    let a0 = take_wire_Retune(python, o0, "Vec_wire_Retune.push() argument 'item'")?;
+    let own = taken_Vec_wire_Retune(python, this, "Vec_wire_Retune.push", "Vec_wire_Retune.push() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = own.get_mut().push(a0);
+        call::put_back(own);
+        given
+    };
+    give_unit(python, given)
+}
+
+pub fn f947_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Vec_wire_Retune(python, this, "Vec_wire_Retune.pop", "Vec_wire_Retune.pop() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = own.get_mut().pop();
+        call::put_back(own);
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_wire_Retune(python, it) }
+}
+
+pub fn f948_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Vec_wire_Retune.get", &["index"], given, names)?;
+    let own = read_Vec_wire_Retune(python, this, "Vec_wire_Retune.get", "Vec_wire_Retune.get() argument 'self'")?;
+    let a0 = match index(python, o0, own.get().len(), "Vec_wire_Retune.get() argument 'index'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let given = match own.get().get(a0) { None => None, Some(it) => Some(it.clone()) };
+        own.end();
+        given
+    };
+    match given {
+        None => Err(outside(python, "argument")),
+        Some(it) => give_wire_Retune(python, it),
+    }
+}
+
+pub fn f949_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Vec_wire_Retune(python, this, "Vec_wire_Retune.clone", "Vec_wire_Retune.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().to_vec();
+        own.end();
+        given
+    });
+    give_Vec_wire_Retune(python, given)
+}
+
+pub fn f950_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Vec_wire_Retune(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_Vec_wire_Retune(python, this, "Vec_wire_Retune.__eq__", "Vec_wire_Retune.__eq__() argument 'self'")?;
+    let a0 = match read_Vec_wire_Retune(python, o0, "Vec_wire_Retune.__eq__", "Vec_wire_Retune.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f951_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_Vec_wire_Retune(python, this, "Vec_wire_Retune.__hash__", "Vec_wire_Retune.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, &own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f951_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f951_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Vec_wire_Retune(python, this, "Vec_wire_Retune.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Vec_wire_Retune.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn len(python: Python<'_>, this: &Object) -> isize {
+    match read_Vec_wire_Retune(python, this, "Vec_wire_Retune.__len__", "self") {
+        Err(raised) => raised.leave() as isize,
+        Ok(own) => {
+            let len = own.get().len();
+            own.end();
+            len.cast_signed()
+        }
+    }
+}
+

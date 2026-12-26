@@ -1,0 +1,193 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f472_close(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "auth_Lease.close", &["reason", "sent", "received"], given, names)?;
+    let a1 = take_u64(python, o1, "auth_Lease.close() argument 'sent'")?;
+    let a2 = take_u64(python, o2, "auth_Lease.close() argument 'received'")?;
+    let own = taken_auth_Lease(python, this, "auth_Lease.close", "auth_Lease.close() argument 'self'")?;
+    let a0 = match read_String(python, o0, "auth_Lease.close", "auth_Lease.close() argument 'reason'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.undo();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = moq_auth::decide::Lease::close(own.get_mut(), a0.get(), a1, a2);
+        call::put_back(own);
+        a0.end();
+        given
+    });
+    give_auth_Closed(python, given)
+}
+
+pub fn f473_closed(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_auth_Lease(python, this, "auth_Lease.closed", "auth_Lease.closed() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = moq_auth::decide::Lease::closed(own.get());
+        own.end();
+        given
+    });
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_auth_Closed(python, it) }
+}
+
+pub fn f474_due(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "auth_Lease.due", &["now"], given, names)?;
+    let a0 = take_u64(python, o0, "auth_Lease.due() argument 'now'")?;
+    let own = taken_auth_Lease(python, this, "auth_Lease.due", "auth_Lease.due() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = moq_auth::decide::Lease::due(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_auth_Due(python, it) }
+}
+
+pub fn f475_epoch(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_auth_Lease(python, this, "auth_Lease.epoch", "auth_Lease.epoch() argument 'self'")?;
+    let given = {
+        let given = moq_auth::decide::Lease::epoch(own.get());
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f476_expires(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_auth_Lease(python, this, "auth_Lease.expires", "auth_Lease.expires() argument 'self'")?;
+    let given = {
+        let given = moq_auth::decide::Lease::expires(own.get());
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f477_failed(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "auth_Lease.failed", &["now", "jitter"], given, names)?;
+    let a0 = take_u64(python, o0, "auth_Lease.failed() argument 'now'")?;
+    let a1 = take_u32(python, o1, "auth_Lease.failed() argument 'jitter'")?;
+    let own = taken_auth_Lease(python, this, "auth_Lease.failed", "auth_Lease.failed() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = moq_auth::decide::Lease::failed(own.get_mut(), a0, a1);
+        call::put_back(own);
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f478_immediate(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_auth_Lease(python, this, "auth_Lease.immediate", "auth_Lease.immediate() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = moq_auth::decide::Lease::immediate(own.get_mut());
+        call::put_back(own);
+        given
+    };
+    give_unit(python, given)
+}
+
+pub fn f479_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3] = arguments(python, "auth_Lease.new", &["expires", "revalidate", "now", "wall"], given, names)?;
+    let a0 = if is_none(o0) { None } else { Some(take_u64(python, o0, "auth_Lease.new() argument 'expires'")?) };
+    let a1 = if is_none(o1) { None } else { Some(take_u64(python, o1, "auth_Lease.new() argument 'revalidate'")?) };
+    let a2 = take_u64(python, o2, "auth_Lease.new() argument 'now'")?;
+    let a3 = take_u64(python, o3, "auth_Lease.new() argument 'wall'")?;
+    let given = {
+        let given = moq_auth::decide::Lease::new(a0, a1, a2, a3);
+        given
+    };
+    give_auth_Lease(python, given)
+}
+
+pub fn f480_next(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_auth_Lease(python, this, "auth_Lease.next", "auth_Lease.next() argument 'self'")?;
+    let given = {
+        let given = moq_auth::decide::Lease::next(own.get());
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f481_refuse(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "auth_Lease.refuse", &["reason", "detail"], given, names)?;
+    let a0 = take_auth_Reason(python, o0, "auth_Lease.refuse() argument 'reason'")?;
+    let own = taken_auth_Lease(python, this, "auth_Lease.refuse", "auth_Lease.refuse() argument 'self'")?;
+    let a1 = match if is_none(o1) { Ok(None) } else { match read_String(python, o1, "auth_Lease.refuse", "auth_Lease.refuse() argument 'detail'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            own.undo();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = moq_auth::decide::Lease::refuse(own.get_mut(), a0, match &a1 { None => None, Some(it) => Some(it.get()) });
+        call::put_back(own);
+        match a1 { None => {}, Some(it) => { it.end(); } }
+        given
+    });
+    give_auth_Closed(python, given)
+}
+
+pub fn f482_renew(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3] = arguments(python, "auth_Lease.renew", &["expires", "revalidate", "now", "wall"], given, names)?;
+    let a0 = if is_none(o0) { None } else { Some(take_u64(python, o0, "auth_Lease.renew() argument 'expires'")?) };
+    let a1 = if is_none(o1) { None } else { Some(take_u64(python, o1, "auth_Lease.renew() argument 'revalidate'")?) };
+    let a2 = take_u64(python, o2, "auth_Lease.renew() argument 'now'")?;
+    let a3 = take_u64(python, o3, "auth_Lease.renew() argument 'wall'")?;
+    let own = taken_auth_Lease(python, this, "auth_Lease.renew", "auth_Lease.renew() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = moq_auth::decide::Lease::renew(own.get_mut(), a0, a1, a2, a3);
+        call::put_back(own);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f483_revalidate(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_auth_Lease(python, this, "auth_Lease.revalidate", "auth_Lease.revalidate() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = moq_auth::decide::Lease::revalidate(own.get_mut());
+        call::put_back(own);
+        given
+    };
+    give_unit(python, given)
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_auth_Lease(python, this, "auth_Lease.free() argument 'self'")?) {
+        Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "auth_Lease.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_auth_LeaseRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_auth_Lease(other), operation)
+}
+

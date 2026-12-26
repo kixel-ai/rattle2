@@ -1,0 +1,230 @@
+// Written by `snek ffi`. Do not edit.
+
+//! What CPython calls as it loads the module, and as an instance goes.
+
+ghost { use Rattle.core.specs.Unsafe.Slot as slot };
+
+use crate::classes;
+use crate::types::end;
+use cpython_values::error::unexpected;
+use cpython_glue::module::{RUST_ERROR, add, class, enumeration, errors, exception};
+use cpython_raw::{Buffer, Object, Python, Raised};
+use rattle2_moq_pyraw::{Value, value};
+use std::slot::Slot;
+
+/// CPython calls it as an instance goes, whose memory it frees after that.
+pub fn dropped(python: Python<'_>, it: &mut Slot<Value>)
+    requires { slot.IsFull it.old }
+{
+    end(python, it.take());
+}
+
+pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -> i32 {
+    match value(this) {
+        Some(Value::Exporter_(it)) => it.fill(python, this, out, flags),
+        _ => unexpected(python, "self", "an exporter", this).leave(),
+    }
+}
+
+fn made(python: Python<'_>, module: &Object) -> Result<(), Raised> {
+    errors(python, module)?;
+    let size = size_of::<Value>();
+    class(python, &classes::Exporter_, 0, None, size)?;
+    enumeration(python, module, &classes::wire_Version, &classes::wire_Version_members, "rattle2_moq", "wire_Version", "A lite protocol version.", &[("LITE01", 0), ("LITE02", 1), ("LITE03", 2), ("LITE04", 3), ("LITE05", 4), ("LITE06", 5), ("LITE07", 6), ("KIXEL", 7)], &[])?;
+    enumeration(python, module, &classes::wire_Kind, &classes::wire_Kind_members, "rattle2_moq", "wire_Kind", "Which message to read. The stream it comes on says so, and not its bytes.", &[("GROUP", 0), ("PROBE", 1), ("DATAGRAM", 2), ("AUTH_ERROR", 3), ("CONTROL", 4), ("DATA", 5), ("CLIENT", 6), ("SERVER", 7), ("SETUP", 8), ("SESSION_INFO", 9), ("ANNOUNCE_REQUEST", 10), ("ANNOUNCE_INIT", 11), ("ANNOUNCE_OK", 12), ("ANNOUNCE", 13), ("SUBSCRIBE", 14), ("SUBSCRIBE_UPDATE", 15), ("SUBSCRIBE_RESPONSE", 16), ("FETCH", 17), ("TRACK", 18), ("TRACK_INFO", 19), ("TRACK_PROPERTIES", 20), ("TRACKS", 21), ("TRACKS_EVENT", 22), ("DATAGRAMS", 23), ("DATAGRAMS_UPDATE", 24), ("DATAGRAMS_INFO", 25), ("GOAWAY", 26), ("AUTH", 27), ("AUTH_REPLY", 28), ("DATAGRAMS_RESPONSE", 29)], &[])?;
+    enumeration(python, module, &classes::wire_EncodeError, &classes::wire_EncodeError_members, "rattle2_moq", "wire_EncodeError", "An error that occurs during encoding.", &[("BOUNDS_EXCEEDED", 0), ("TOO_LARGE", 1), ("SHORT", 2), ("INVALID_STATE", 3), ("TOO_MANY", 4), ("VERSION", 5), ("UNSUPPORTED", 6)], &[])?;
+    enumeration(python, module, &classes::auth_Due, &classes::auth_Due_members, "rattle2_moq", "auth_Due", "What a lease has to do now.", &[("REVALIDATE", 0), ("EXPIRED", 1)], &[])?;
+    enumeration(python, module, &classes::auth_Reason, &classes::auth_Reason_members, "rattle2_moq", "auth_Reason", "Why the server refused.", &[("FORBIDDEN", 0), ("EXPIRED", 1), ("MALFORMED", 2), ("LIMIT", 3), ("REFUSED", 4)], &[])?;
+    enumeration(python, module, &classes::auth_Link, &classes::auth_Link_members, "rattle2_moq", "auth_Link", "Which kind of relay a link is to.", &[("PEER", 0), ("UPSTREAM", 1)], &[])?;
+    enumeration(python, module, &classes::mux_NalError, &classes::mux_NalError_members, "rattle2_moq", "mux_NalError", "Why Annex B or length-prefixed units can't be read.", &[("MISSING_START_CODE", 0), ("INVALID_START_CODE", 1), ("INVALID_LENGTH_SIZE", 2), ("TRUNCATED", 3), ("TOO_LARGE", 4)], &[])?;
+    enumeration(python, module, &classes::mux_Codec, &classes::mux_Codec_members, "rattle2_moq", "mux_Codec", "Whose units these are.", &[("H264", 0), ("H265", 1)], &[("delimiter", 0), ("is_slice", 1), ("of_parameter_set", 2), ("unit_type", 3)])?;
+    enumeration(python, module, &classes::mux_ObuError, &classes::mux_ObuError_members, "rattle2_moq", "mux_ObuError", "Why units can't be read.", &[("SIZE_TOO_LARGE", 0), ("HEADER", 1)], &[])?;
+    enumeration(python, module, &classes::mux_ShiftError, &classes::mux_ShiftError_members, "rattle2_moq", "mux_ShiftError", "Why a timestamp can't be shifted.", &[("UNMAPPABLE", 0), ("OVERFLOW", 1)], &[])?;
+    enumeration(python, module, &classes::mux_DurationError, &classes::mux_DurationError_members, "rattle2_moq", "mux_DurationError", "Why a time has no exact `trun` duration.", &[("TOO_SMALL", 0), ("INEXACT", 1), ("TOO_LARGE", 2)], &[])?;
+    enumeration(python, module, &classes::mux_FragmentError, &classes::mux_FragmentError_members, "rattle2_moq", "mux_FragmentError", "Why a fragment can't be read.", &[("MALFORMED", 0), ("BOX_TOO_LARGE", 1), ("TOO_MANY_SAMPLES", 2), ("NO_MOOF", 3), ("NO_MDAT", 4), ("NO_TRAF", 5), ("NO_TFDT", 6), ("NO_SAMPLES", 7), ("BASE_DATA_OFFSET", 8), ("DATA_OFFSET", 9), ("EMPTY_SAMPLE", 10), ("SAMPLE_OUT_OF_BOUNDS", 11), ("NO_DURATION", 12), ("TIME_OVERFLOW", 13)], &[])?;
+    enumeration(python, module, &classes::wire_ControlType, &classes::wire_ControlType_members, "rattle2_moq", "wire_ControlType", "What a bidirectional stream is for.", &[("SESSION", 0), ("ANNOUNCE", 1), ("SUBSCRIBE", 2), ("FETCH", 3), ("PROBE", 4), ("GOAWAY", 5), ("TRACK", 6), ("AUTH", 7), ("TRACKS", 8), ("DATAGRAMS", 9)], &[])?;
+    enumeration(python, module, &classes::wire_DataType, &classes::wire_DataType_members, "rattle2_moq", "wire_DataType", "What a unidirectional stream is for.", &[("GROUP", 0), ("SETUP", 1), ("ANNOUNCE", 2)], &[])?;
+    enumeration(python, module, &classes::auth_Code, &classes::auth_Code_members, "rattle2_moq", "auth_Code", "Which rule refused.", &[("USELESS_TOKEN", 0), ("USELESS_SCOPE", 1), ("INVALID_ROOT", 2), ("ROOT_MISMATCH", 3), ("NO_ACCESS", 4), ("SCOPE_EXCEEDED", 5), ("INVALID_PREFIX", 6), ("USELESS_GRANT", 7), ("UNBOUNDED_REVALIDATE", 8), ("SHORT_REVALIDATE", 9), ("GRANT_EXPIRED", 10), ("INVALID_GRANT", 11), ("INVALID_LABEL", 12), ("INVALID_TIER", 13), ("INVALID_METADATA", 14), ("INVALID_DETAIL", 15), ("INVALID_TOKEN_ID", 16), ("INVALID_LINK", 17), ("INVALID_RATE", 18), ("CONFLICT", 19), ("TOO_MANY_PREFIXES", 20)], &[])?;
+    enumeration(python, module, &classes::wire_ProbeLevel, &classes::wire_ProbeLevel_members, "rattle2_moq", "wire_ProbeLevel", "The probe capability an endpoint advertises in SETUP.\n\nMonotonic: a higher level implies every lower one. An unknown (future) value decodes as the highest level we understand, so\na peer that gains a new level is treated as at least [`Increase`](ProbeLevel::Increase).", &[("NONE", 0), ("REPORT", 1), ("INCREASE", 2)], &[])?;
+    enumeration(python, module, &classes::wire_Role, &classes::wire_Role_members, "rattle2_moq", "wire_Role", "The single direction a client intends to use the session for.\n\nA client advertises this in its SETUP so the server can reject a token that lacks the matching scope during the handshake,\ninstead of accepting a connection that then silently carries no media (a subscribe-only token used to publish, or vice\nversa). It only ever narrows what the server grants, so it is not a security boundary: the server still enforces the token's\nscope regardless.\n\nA session is bidirectional by default, which the wire says by omitting the parameter. `Option<Role>` mirrors that: `None` is\nthe default, and it's also what a client that predates the parameter decodes to.", &[("PUBLISHER", 0), ("SUBSCRIBER", 1)], &[])?;
+    enumeration(python, module, &classes::wire_Order, &classes::wire_Order_members, "rattle2_moq", "wire_Order", "In which order groups are delivered.", &[("ASCENDING", 0), ("DESCENDING", 1)], &[])?;
+    enumeration(python, module, &classes::wire_Compression, &classes::wire_Compression_members, "rattle2_moq", "wire_Compression", "How a track's frames are compressed, with the values TRACK_INFO's `Compression` field carries.", &[("NONE", 0), ("DEFLATE", 1)], &[])?;
+    enumeration(python, module, &classes::wire_Draft, &classes::wire_Draft_members, "rattle2_moq", "wire_Draft", "A draft of moq-transport.", &[("DRAFT18", 0), ("DRAFT20", 1), ("DRAFT22", 2), ("DRAFT23", 3)], &[])?;
+    enumeration(python, module, &classes::wire_TrackKind, &classes::wire_TrackKind_members, "rattle2_moq", "wire_TrackKind", "What a listed track sends.", &[("GROUPS", 0), ("DATAGRAMS", 1)], &[])?;
+    enumeration(python, module, &classes::wire_Message_Kind, &classes::wire_Message_Kind_members, "rattle2_moq", "wire_Message_Kind", "Which variant a `Message` is.", &[("GROUP", 0), ("PROBE", 1), ("DATAGRAM", 2), ("AUTH_ERROR", 3), ("CONTROL", 4), ("DATA", 5), ("CLIENT", 6), ("SERVER", 7), ("SETUP", 8), ("SESSION_INFO", 9), ("ANNOUNCE_REQUEST", 10), ("ANNOUNCE_INIT", 11), ("ANNOUNCE_OK", 12), ("ANNOUNCE", 13), ("SUBSCRIBE", 14), ("SUBSCRIBE_UPDATE", 15), ("SUBSCRIBE_RESPONSE", 16), ("FETCH", 17), ("TRACK", 18), ("TRACK_INFO", 19), ("TRACK_PROPERTIES", 20), ("TRACKS", 21), ("TRACKS_EVENT", 22), ("DATAGRAMS", 23), ("DATAGRAMS_UPDATE", 24), ("DATAGRAMS_INFO", 25), ("GOAWAY", 26), ("AUTH", 27), ("AUTH_REPLY", 28), ("DATAGRAMS_RESPONSE", 29)], &[])?;
+    enumeration(python, module, &classes::wire_Announce_Kind, &classes::wire_Announce_Kind_members, "rattle2_moq", "wire_Announce_Kind", "Which variant a `Announce` is.", &[("ACTIVE", 0), ("ENDED", 1), ("ENDED_ID", 2), ("UPDATE", 3), ("START", 4), ("CHANGE", 5), ("END", 6), ("SKIPPED", 7), ("SYNCED", 8), ("REQUEST", 9), ("OK", 10), ("ROUTE", 11), ("ROUTE_END", 12), ("DEAD", 13), ("DRAIN", 14), ("FLOOR", 15)], &[])?;
+    enumeration(python, module, &classes::wire_SubscribeResponse_Kind, &classes::wire_SubscribeResponse_Kind_members, "rattle2_moq", "wire_SubscribeResponse_Kind", "Which variant a `SubscribeResponse` is.", &[("OK", 0), ("START", 1), ("END", 2), ("DROP", 3), ("SKIP", 4), ("OLD", 5), ("PATH", 6)], &[])?;
+    enumeration(python, module, &classes::wire_TracksEvent_Kind, &classes::wire_TracksEvent_Kind_members, "rattle2_moq", "wire_TracksEvent_Kind", "Which variant a `TracksEvent` is.", &[("ADDED", 0), ("REMOVED", 1), ("FINISHED", 2), ("SYNCED", 3), ("INCOMPLETE", 4)], &[])?;
+    enumeration(python, module, &classes::wire_AuthReply_Kind, &classes::wire_AuthReply_Kind_members, "rattle2_moq", "wire_AuthReply_Kind", "Which variant a `AuthReply` is.", &[("OK", 0), ("ERROR", 1)], &[])?;
+    enumeration(python, module, &classes::wire_DatagramsResponse_Kind, &classes::wire_DatagramsResponse_Kind_members, "rattle2_moq", "wire_DatagramsResponse_Kind", "Which variant a `DatagramsResponse` is.", &[("INFO", 0), ("PATH", 1)], &[])?;
+    enumeration(python, module, &classes::wire_RangeEdit_Kind, &classes::wire_RangeEdit_Kind_members, "rattle2_moq", "wire_RangeEdit_Kind", "Which variant a `RangeEdit` is.", &[("REPLACE", 0), ("EDIT", 1)], &[])?;
+    enumeration(python, module, &classes::wire_Value_Kind, &classes::wire_Value_Kind_members, "rattle2_moq", "wire_Value_Kind", "Which variant a `Value` is.", &[("INT", 0), ("BYTES", 1)], &[])?;
+    enumeration(python, module, &classes::wire_ReadError_Kind, &classes::wire_ReadError_Kind_members, "rattle2_moq", "wire_ReadError_Kind", "Which variant a `ReadError` is.", &[("SHORT", 0), ("VERSION", 1), ("TOO_LARGE", 2), ("INVALID", 3)], &[])?;
+    enumeration(python, module, &classes::wire_Listed_Kind, &classes::wire_Listed_Kind_members, "rattle2_moq", "wire_Listed_Kind", "Which variant a `Listed` is.", &[("GROUPS", 0), ("DATAGRAMS", 1)], &[])?;
+    enumeration(python, module, &classes::wire_Anchor_Kind, &classes::wire_Anchor_Kind_members, "rattle2_moq", "wire_Anchor_Kind", "Which variant a `Anchor` is.", &[("ABSOLUTE", 0), ("TIME", 1), ("LIVE", 2), ("JOINED", 3)], &[])?;
+    enumeration(python, module, &classes::wire_Edge_Kind, &classes::wire_Edge_Kind_members, "rattle2_moq", "wire_Edge_Kind", "Which variant a `Edge` is.", &[("UNKNOWN", 0), ("EMPTY", 1), ("LARGEST", 2)], &[])?;
+    add(python, module, &classes::slab_GroupId, "slab_GroupId", 1, None, size)?;
+    add(python, module, &classes::slab_TrackId, "slab_TrackId", 2, None, size)?;
+    add(python, module, &classes::slab_Frame, "slab_Frame", 3, None, size)?;
+    add(python, module, &classes::mux_Timestamp, "mux_Timestamp", 4, None, size)?;
+    add(python, module, &classes::mux_Defaults, "mux_Defaults", 5, None, size)?;
+    add(python, module, &classes::mux_Track, "mux_Track", 6, None, size)?;
+    add(python, module, &classes::mux_Timescale, "mux_Timescale", 7, None, size)?;
+    add(python, module, &classes::mux_Offset, "mux_Offset", 8, None, size)?;
+    add(python, module, &classes::mux_Frame, "mux_Frame", 9, None, size)?;
+    add(python, module, &classes::mux_Sei, "mux_Sei", 10, None, size)?;
+    add(python, module, &classes::mux_Range, "mux_Range", 11, None, size)?;
+    add(python, module, &classes::wire_Group, "wire_Group", 12, None, size)?;
+    add(python, module, &classes::wire_Probe, "wire_Probe", 13, None, size)?;
+    add(python, module, &classes::wire_SessionInfo, "wire_SessionInfo", 14, None, size)?;
+    add(python, module, &classes::wire_AnnounceOk, "wire_AnnounceOk", 15, None, size)?;
+    add(python, module, &classes::wire_TrackInfo, "wire_TrackInfo", 16, None, size)?;
+    add(python, module, &classes::wire_DatagramsUpdate, "wire_DatagramsUpdate", 17, None, size)?;
+    add(python, module, &classes::wire_DatagramsInfo, "wire_DatagramsInfo", 18, None, size)?;
+    add(python, module, &classes::wire_NodeName, "wire_NodeName", 19, None, size)?;
+    add(python, module, &classes::wire_RouteHop, "wire_RouteHop", 20, None, size)?;
+    add(python, module, &classes::wire_Range, "wire_Range", 21, None, size)?;
+    add(python, module, &classes::wire_SubscribeOk, "wire_SubscribeOk", 22, None, size)?;
+    add(python, module, &classes::wire_SubscribeStart, "wire_SubscribeStart", 23, None, size)?;
+    add(python, module, &classes::wire_SubscribeEnd, "wire_SubscribeEnd", 24, None, size)?;
+    add(python, module, &classes::wire_SubscribeDrop, "wire_SubscribeDrop", 25, None, size)?;
+    add(python, module, &classes::wire_SubscribeSkip, "wire_SubscribeSkip", 26, None, size)?;
+    add(python, module, &classes::wire_SubscribeOld, "wire_SubscribeOld", 27, None, size)?;
+    add(python, module, &classes::wire_Refresh, "wire_Refresh", 28, None, size)?;
+    add(python, module, &classes::wire_Retune, "wire_Retune", 29, None, size)?;
+    add(python, module, &classes::wire_Groups, "wire_Groups", 30, None, size)?;
+    add(python, module, &classes::wire_Position, "wire_Position", 31, None, size)?;
+    add(python, module, &classes::wire_Policy, "wire_Policy", 32, None, size)?;
+    add(python, module, &classes::wire_Largest, "wire_Largest", 33, None, size)?;
+    add(python, module, &classes::wire_ReadError, "wire_ReadError", 34, None, size)?;
+    add(python, module, &classes::wire_Listed, "wire_Listed", 35, None, size)?;
+    add(python, module, &classes::wire_Anchor, "wire_Anchor", 36, None, size)?;
+    add(python, module, &classes::wire_Edge, "wire_Edge", 37, None, size)?;
+    add(python, module, &classes::wire_ReadRef, "wire_ReadRef", 38, None, size)?;
+    add(python, module, &classes::wire_Read, "wire_Read", 39, Some(&classes::wire_ReadRef), size)?;
+    add(python, module, &classes::wire_MessageRef, "wire_MessageRef", 40, None, size)?;
+    add(python, module, &classes::wire_Message, "wire_Message", 41, Some(&classes::wire_MessageRef), size)?;
+    add(python, module, &classes::slab_CacheRef, "slab_CacheRef", 42, None, size)?;
+    add(python, module, &classes::slab_Cache, "slab_Cache", 43, Some(&classes::slab_CacheRef), size)?;
+    add(python, module, &classes::auth_RefusedRef, "auth_RefusedRef", 44, None, size)?;
+    add(python, module, &classes::auth_Refused, "auth_Refused", 45, Some(&classes::auth_RefusedRef), size)?;
+    add(python, module, &classes::auth_ClaimsRef, "auth_ClaimsRef", 46, None, size)?;
+    add(python, module, &classes::auth_Claims, "auth_Claims", 47, Some(&classes::auth_ClaimsRef), size)?;
+    add(python, module, &classes::auth_PermissionsRef, "auth_PermissionsRef", 48, None, size)?;
+    add(python, module, &classes::auth_Permissions, "auth_Permissions", 49, Some(&classes::auth_PermissionsRef), size)?;
+    add(python, module, &classes::auth_FieldsRef, "auth_FieldsRef", 50, None, size)?;
+    add(python, module, &classes::auth_Fields, "auth_Fields", 51, Some(&classes::auth_FieldsRef), size)?;
+    add(python, module, &classes::auth_GrantRef, "auth_GrantRef", 52, None, size)?;
+    add(python, module, &classes::auth_Grant, "auth_Grant", 53, Some(&classes::auth_GrantRef), size)?;
+    add(python, module, &classes::auth_LeaseRef, "auth_LeaseRef", 54, None, size)?;
+    add(python, module, &classes::auth_Lease, "auth_Lease", 55, Some(&classes::auth_LeaseRef), size)?;
+    add(python, module, &classes::auth_ClosedRef, "auth_ClosedRef", 56, None, size)?;
+    add(python, module, &classes::auth_Closed, "auth_Closed", 57, Some(&classes::auth_ClosedRef), size)?;
+    add(python, module, &classes::auth_ScopeRef, "auth_ScopeRef", 58, None, size)?;
+    add(python, module, &classes::auth_Scope, "auth_Scope", 59, Some(&classes::auth_ScopeRef), size)?;
+    add(python, module, &classes::mux_SplitterRef, "mux_SplitterRef", 60, None, size)?;
+    add(python, module, &classes::mux_Splitter, "mux_Splitter", 61, Some(&classes::mux_SplitterRef), size)?;
+    add(python, module, &classes::mux_TemporalUnitRef, "mux_TemporalUnitRef", 62, None, size)?;
+    add(python, module, &classes::mux_TemporalUnit, "mux_TemporalUnit", 63, Some(&classes::mux_TemporalUnitRef), size)?;
+    add(python, module, &classes::mux_UnitsRef, "mux_UnitsRef", 64, None, size)?;
+    add(python, module, &classes::mux_Units, "mux_Units", 65, Some(&classes::mux_UnitsRef), size)?;
+    add(python, module, &classes::wire_DatagramRef, "wire_DatagramRef", 66, None, size)?;
+    add(python, module, &classes::wire_Datagram, "wire_Datagram", 67, Some(&classes::wire_DatagramRef), size)?;
+    add(python, module, &classes::wire_AuthErrorRef, "wire_AuthErrorRef", 68, None, size)?;
+    add(python, module, &classes::wire_AuthError, "wire_AuthError", 69, Some(&classes::wire_AuthErrorRef), size)?;
+    add(python, module, &classes::wire_ClientRef, "wire_ClientRef", 70, None, size)?;
+    add(python, module, &classes::wire_Client, "wire_Client", 71, Some(&classes::wire_ClientRef), size)?;
+    add(python, module, &classes::wire_ServerRef, "wire_ServerRef", 72, None, size)?;
+    add(python, module, &classes::wire_Server, "wire_Server", 73, Some(&classes::wire_ServerRef), size)?;
+    add(python, module, &classes::wire_SetupRef, "wire_SetupRef", 74, None, size)?;
+    add(python, module, &classes::wire_Setup, "wire_Setup", 75, Some(&classes::wire_SetupRef), size)?;
+    add(python, module, &classes::wire_AnnounceRequestRef, "wire_AnnounceRequestRef", 76, None, size)?;
+    add(python, module, &classes::wire_AnnounceRequest, "wire_AnnounceRequest", 77, Some(&classes::wire_AnnounceRequestRef), size)?;
+    add(python, module, &classes::wire_AnnounceRef, "wire_AnnounceRef", 78, None, size)?;
+    add(python, module, &classes::wire_Announce, "wire_Announce", 79, Some(&classes::wire_AnnounceRef), size)?;
+    add(python, module, &classes::wire_SubscribeRef, "wire_SubscribeRef", 80, None, size)?;
+    add(python, module, &classes::wire_Subscribe, "wire_Subscribe", 81, Some(&classes::wire_SubscribeRef), size)?;
+    add(python, module, &classes::wire_SubscribeUpdateRef, "wire_SubscribeUpdateRef", 82, None, size)?;
+    add(python, module, &classes::wire_SubscribeUpdate, "wire_SubscribeUpdate", 83, Some(&classes::wire_SubscribeUpdateRef), size)?;
+    add(python, module, &classes::wire_SubscribeResponseRef, "wire_SubscribeResponseRef", 84, None, size)?;
+    add(python, module, &classes::wire_SubscribeResponse, "wire_SubscribeResponse", 85, Some(&classes::wire_SubscribeResponseRef), size)?;
+    add(python, module, &classes::wire_FetchRef, "wire_FetchRef", 86, None, size)?;
+    add(python, module, &classes::wire_Fetch, "wire_Fetch", 87, Some(&classes::wire_FetchRef), size)?;
+    add(python, module, &classes::wire_TrackRef, "wire_TrackRef", 88, None, size)?;
+    add(python, module, &classes::wire_Track, "wire_Track", 89, Some(&classes::wire_TrackRef), size)?;
+    add(python, module, &classes::wire_TrackPropertiesRef, "wire_TrackPropertiesRef", 90, None, size)?;
+    add(python, module, &classes::wire_TrackProperties, "wire_TrackProperties", 91, Some(&classes::wire_TrackPropertiesRef), size)?;
+    add(python, module, &classes::wire_TracksRef, "wire_TracksRef", 92, None, size)?;
+    add(python, module, &classes::wire_Tracks, "wire_Tracks", 93, Some(&classes::wire_TracksRef), size)?;
+    add(python, module, &classes::wire_TracksEventRef, "wire_TracksEventRef", 94, None, size)?;
+    add(python, module, &classes::wire_TracksEvent, "wire_TracksEvent", 95, Some(&classes::wire_TracksEventRef), size)?;
+    add(python, module, &classes::wire_DatagramsRef, "wire_DatagramsRef", 96, None, size)?;
+    add(python, module, &classes::wire_Datagrams, "wire_Datagrams", 97, Some(&classes::wire_DatagramsRef), size)?;
+    add(python, module, &classes::wire_AuthReplyRef, "wire_AuthReplyRef", 98, None, size)?;
+    add(python, module, &classes::wire_AuthReply, "wire_AuthReply", 99, Some(&classes::wire_AuthReplyRef), size)?;
+    add(python, module, &classes::wire_DatagramsResponseRef, "wire_DatagramsResponseRef", 100, None, size)?;
+    add(python, module, &classes::wire_DatagramsResponse, "wire_DatagramsResponse", 101, Some(&classes::wire_DatagramsResponseRef), size)?;
+    add(python, module, &classes::wire_PathRefRef, "wire_PathRefRef", 102, None, size)?;
+    add(python, module, &classes::wire_PathRef, "wire_PathRef", 103, Some(&classes::wire_PathRefRef), size)?;
+    add(python, module, &classes::wire_IdentityRef, "wire_IdentityRef", 104, None, size)?;
+    add(python, module, &classes::wire_Identity, "wire_Identity", 105, Some(&classes::wire_IdentityRef), size)?;
+    add(python, module, &classes::wire_ClaimRef, "wire_ClaimRef", 106, None, size)?;
+    add(python, module, &classes::wire_Claim, "wire_Claim", 107, Some(&classes::wire_ClaimRef), size)?;
+    add(python, module, &classes::wire_InterestRef, "wire_InterestRef", 108, None, size)?;
+    add(python, module, &classes::wire_Interest, "wire_Interest", 109, Some(&classes::wire_InterestRef), size)?;
+    add(python, module, &classes::wire_OfferRef, "wire_OfferRef", 110, None, size)?;
+    add(python, module, &classes::wire_Offer, "wire_Offer", 111, Some(&classes::wire_OfferRef), size)?;
+    add(python, module, &classes::wire_RangeEditRef, "wire_RangeEditRef", 112, None, size)?;
+    add(python, module, &classes::wire_RangeEdit, "wire_RangeEdit", 113, Some(&classes::wire_RangeEditRef), size)?;
+    add(python, module, &classes::wire_PropertyRef, "wire_PropertyRef", 114, None, size)?;
+    add(python, module, &classes::wire_Property, "wire_Property", 115, Some(&classes::wire_PropertyRef), size)?;
+    add(python, module, &classes::wire_AuthOkRef, "wire_AuthOkRef", 116, None, size)?;
+    add(python, module, &classes::wire_AuthOk, "wire_AuthOk", 117, Some(&classes::wire_AuthOkRef), size)?;
+    add(python, module, &classes::wire_ValueRef, "wire_ValueRef", 118, None, size)?;
+    add(python, module, &classes::wire_Value, "wire_Value", 119, Some(&classes::wire_ValueRef), size)?;
+    add(python, module, &classes::StringRef, "StringRef", 120, None, size)?;
+    add(python, module, &classes::String, "String", 121, Some(&classes::StringRef), size)?;
+    add(python, module, &classes::Vec_StringRef, "Vec_StringRef", 122, None, size)?;
+    add(python, module, &classes::Vec_String, "Vec_String", 123, Some(&classes::Vec_StringRef), size)?;
+    add(python, module, &classes::BytesRef, "BytesRef", 124, None, size)?;
+    add(python, module, &classes::Bytes, "Bytes", 125, Some(&classes::BytesRef), size)?;
+    add(python, module, &classes::BytesMut, "BytesMut", 126, None, size)?;
+    add(python, module, &classes::Tuple_String_StringRef, "Tuple_String_StringRef", 127, None, size)?;
+    add(python, module, &classes::Tuple_String_String, "Tuple_String_String", 128, Some(&classes::Tuple_String_StringRef), size)?;
+    add(python, module, &classes::Vec_Tuple_String_StringRef, "Vec_Tuple_String_StringRef", 129, None, size)?;
+    add(python, module, &classes::Vec_Tuple_String_String, "Vec_Tuple_String_String", 130, Some(&classes::Vec_Tuple_String_StringRef), size)?;
+    add(python, module, &classes::Vec_mux_RangeRef, "Vec_mux_RangeRef", 131, None, size)?;
+    add(python, module, &classes::Vec_mux_Range, "Vec_mux_Range", 132, Some(&classes::Vec_mux_RangeRef), size)?;
+    add(python, module, &classes::Vec_u64Ref, "Vec_u64Ref", 133, None, size)?;
+    add(python, module, &classes::Vec_u64, "Vec_u64", 134, Some(&classes::Vec_u64Ref), size)?;
+    add(python, module, &classes::Vec_wire_InterestRef, "Vec_wire_InterestRef", 135, None, size)?;
+    add(python, module, &classes::Vec_wire_Interest, "Vec_wire_Interest", 136, Some(&classes::Vec_wire_InterestRef), size)?;
+    add(python, module, &classes::Vec_wire_RangeRef, "Vec_wire_RangeRef", 137, None, size)?;
+    add(python, module, &classes::Vec_wire_Range, "Vec_wire_Range", 138, Some(&classes::Vec_wire_RangeRef), size)?;
+    add(python, module, &classes::Vec_wire_PropertyRef, "Vec_wire_PropertyRef", 139, None, size)?;
+    add(python, module, &classes::Vec_wire_Property, "Vec_wire_Property", 140, Some(&classes::Vec_wire_PropertyRef), size)?;
+    add(python, module, &classes::Vec_wire_RouteHopRef, "Vec_wire_RouteHopRef", 141, None, size)?;
+    add(python, module, &classes::Vec_wire_RouteHop, "Vec_wire_RouteHop", 142, Some(&classes::Vec_wire_RouteHopRef), size)?;
+    add(python, module, &classes::Vec_wire_RetuneRef, "Vec_wire_RetuneRef", 143, None, size)?;
+    add(python, module, &classes::Vec_wire_Retune, "Vec_wire_Retune", 144, Some(&classes::Vec_wire_RetuneRef), size)?;
+    add(python, module, &classes::Vec_mux_FrameRef, "Vec_mux_FrameRef", 145, None, size)?;
+    add(python, module, &classes::Vec_mux_Frame, "Vec_mux_Frame", 146, Some(&classes::Vec_mux_FrameRef), size)?;
+    add(python, module, &classes::Vec_mux_SeiRef, "Vec_mux_SeiRef", 147, None, size)?;
+    add(python, module, &classes::Vec_mux_Sei, "Vec_mux_Sei", 148, Some(&classes::Vec_mux_SeiRef), size)?;
+    exception(python, module, &classes::mux_DurationErrorException, "mux_DurationErrorException", 2, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::mux_ShiftErrorException, "mux_ShiftErrorException", 3, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::auth_RefusedException, "auth_RefusedException", 4, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::mux_ObuErrorException, "mux_ObuErrorException", 5, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::wire_ReadErrorException, "wire_ReadErrorException", 6, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::wire_EncodeErrorException, "wire_EncodeErrorException", 7, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::mux_NalErrorException, "mux_NalErrorException", 8, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::mux_FragmentErrorException, "mux_FragmentErrorException", 9, RUST_ERROR.get(python)?)?;
+    Ok(())
+}
+
+pub fn execute(python: Python<'_>, module: &Object) -> i32 {
+    match made(python, module) {
+        Ok(()) => 0,
+        Err(raised) => raised.leave(),
+    }
+}

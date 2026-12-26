@@ -1,0 +1,132 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f66_append(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Journal.append", &["other"], given, names)?;
+    let own = taken_Journal(python, this, "Journal.append", "Journal.append() argument 'self'")?;
+    let a0 = match taken_Journal(python, o0, "Journal.append", "Journal.append() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.undo();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let a0 = a0.into_value();
+        let given = boundary::owned::Journal::append(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f67_bytes(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Journal(python, this, "Journal.bytes", "Journal.bytes() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| boundary::owned::Journal::bytes(it));
+        own.end();
+        lent
+    };
+    give_BytesRef(python, given, keeper(python, this))
+}
+
+pub fn f68_bytes_mut(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Journal(python, this, "Journal.bytes_mut", "Journal.bytes_mut() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let lent = call::lend_mut(own, move |it| boundary::owned::Journal::bytes_mut(it));
+        lent
+    };
+    give_BytesMut(python, given, keeper(python, this))
+}
+
+pub fn f69_finish(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Journal(python, this, "Journal.finish", "Journal.finish() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let own = own.into_value();
+        let given = boundary::owned::Journal::finish(own);
+        given
+    });
+    give_u64(python, given)
+}
+
+pub fn f70_new(python: Python<'_>, _this: &Object) -> Result<Owned, Raised> {
+    let given = {
+        let given = boundary::owned::Journal::new();
+        given
+    };
+    give_Journal(python, given)
+}
+
+pub fn f71_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Journal.push", &["byte"], given, names)?;
+    let a0 = take_u8(python, o0, "Journal.push() argument 'byte'")?;
+    let own = taken_Journal(python, this, "Journal.push", "Journal.push() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = boundary::owned::Journal::push(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f72_reader(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Journal(python, this, "Journal.reader", "Journal.reader() argument 'self'")?;
+    let given = {
+        let mut rest = None;
+        let some = &mut rest;
+        let (own, lent) = own.lend(move |it| {
+                let (rest, items) = split_Reader(boundary::owned::Journal::reader(it));
+                *some = Some(rest);
+                items
+            });
+        let made = kept::parts(lent, rest);
+        own.end();
+        made
+    };
+    let given = checked(python, "Journal.reader", given)?;
+    give_Reader(python, given, keeper(python, this))
+}
+
+pub fn f73_take(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Journal(python, this, "Journal.take", "Journal.take() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = boundary::owned::Journal::take(own.get_mut());
+        call::put_back(own);
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Journal(python, it) }
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Journal(python, this, "Journal.free() argument 'self'")?) {
+        Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Journal.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_JournalRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Journal(other), operation)
+}
+

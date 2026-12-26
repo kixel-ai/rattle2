@@ -67,7 +67,7 @@ h264 = "df83e17e3e0e6193c0e7d907cd8e5b763989aae9"
 h264-kernels = "0fce471e53f72eb0ce1f019874ea9d7c5425a2c9"
 # What the spikes of its decoder are compared with, and run inside.
 h264-decoder = "e42b779facce8d9442ea578d11028d198cffe6a3"
-parsers = "17f1035e79815a7bc54e1acd9493c00362af6ce7"
+parsers = "d640172b92d25071eb54654c1d228330b40d1583"
 syntax = "17f1035e79815a7bc54e1acd9493c00362af6ce7"
 
 # An AAC decoder in safe Rust (MIT), of which the release 0.2.0 is this commit.

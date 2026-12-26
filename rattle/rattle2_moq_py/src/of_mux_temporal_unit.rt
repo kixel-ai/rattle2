@@ -1,0 +1,62 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f511_at(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_mux_TemporalUnit(python, this, "mux_TemporalUnit.at", "mux_TemporalUnit.at() argument 'self'")?;
+    let given = {
+        let given = moq_mux_core::av1::TemporalUnit::at(own.get());
+        own.end();
+        given
+    };
+    give_mux_Timestamp(python, given)
+}
+
+pub fn f512_bytes(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_mux_TemporalUnit(python, this, "mux_TemporalUnit.bytes", "mux_TemporalUnit.bytes() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| moq_mux_core::av1::TemporalUnit::bytes(it));
+        own.end();
+        lent
+    };
+    give_BytesRef(python, given, keeper(python, this))
+}
+
+pub fn f513_is_keyframe(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_mux_TemporalUnit(python, this, "mux_TemporalUnit.is_keyframe", "mux_TemporalUnit.is_keyframe() argument 'self'")?;
+    let given = {
+        let given = moq_mux_core::av1::TemporalUnit::is_keyframe(own.get());
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_mux_TemporalUnit(python, this, "mux_TemporalUnit.free() argument 'self'")?) {
+        Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "mux_TemporalUnit.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_mux_TemporalUnitRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_mux_TemporalUnit(other), operation)
+}
+

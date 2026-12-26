@@ -68,6 +68,65 @@ fn each_operator_on_each_type() {
 }
 
 #[test]
+fn float_min_max_keep_first_signed_zero_and_ignore_nan() {
+    let mir = r#"
+        fn min_f32(_0: maybe_nan_f32, _1: maybe_nan_f32) -> u32 {
+            let _2: maybe_nan_f32 let _3: u32
+            _2 = min.any_nan maybe_nan_f32 _0, _1
+            _3 = bit_cast maybe_nan_f32 -> u32 _2
+            return _3
+        }
+        fn max_f32(_0: maybe_nan_f32, _1: maybe_nan_f32) -> u32 {
+            let _2: maybe_nan_f32 let _3: u32
+            _2 = max.any_nan maybe_nan_f32 _0, _1
+            _3 = bit_cast maybe_nan_f32 -> u32 _2
+            return _3
+        }
+        fn min_f64(_0: maybe_nan_f64, _1: maybe_nan_f64) -> u64 {
+            let _2: maybe_nan_f64 let _3: u64
+            _2 = min.any_nan maybe_nan_f64 _0, _1
+            _3 = bit_cast maybe_nan_f64 -> u64 _2
+            return _3
+        }
+        fn max_f64(_0: maybe_nan_f64, _1: maybe_nan_f64) -> u64 {
+            let _2: maybe_nan_f64 let _3: u64
+            _2 = max.any_nan maybe_nan_f64 _0, _1
+            _3 = bit_cast maybe_nan_f64 -> u64 _2
+            return _3
+        }
+    "#;
+    let calls = r#"
+        let zero = f32::from_bits(0); let negative_zero = f32::from_bits(0x80000000);
+        let nan = f32::from_bits(0x7fc00000); let one = f32::from_bits(1.0f32.to_bits());
+        println!("min_f32 {} {} {}", zero.shown(), negative_zero.shown(), mir::min_f32(zero, negative_zero).shown());
+        println!("min_f32 {} {} {}", negative_zero.shown(), zero.shown(), mir::min_f32(negative_zero, zero).shown());
+        println!("min_f32 {} {} {}", nan.shown(), one.shown(), mir::min_f32(nan, one).shown());
+        println!("min_f32 {} {} {}", one.shown(), nan.shown(), mir::min_f32(one, nan).shown());
+        println!("max_f32 {} {} {}", zero.shown(), negative_zero.shown(), mir::max_f32(zero, negative_zero).shown());
+        println!("max_f32 {} {} {}", negative_zero.shown(), zero.shown(), mir::max_f32(negative_zero, zero).shown());
+        println!("max_f32 {} {} {}", nan.shown(), one.shown(), mir::max_f32(nan, one).shown());
+        println!("max_f32 {} {} {}", one.shown(), nan.shown(), mir::max_f32(one, nan).shown());
+
+        let zero = f64::from_bits(0); let negative_zero = f64::from_bits(0x8000000000000000);
+        let nan = f64::from_bits(0x7ff8000000000000); let one = f64::from_bits(1.0f64.to_bits());
+        println!("min_f64 {} {} {}", zero.shown(), negative_zero.shown(), mir::min_f64(zero, negative_zero).shown());
+        println!("min_f64 {} {} {}", negative_zero.shown(), zero.shown(), mir::min_f64(negative_zero, zero).shown());
+        println!("min_f64 {} {} {}", nan.shown(), one.shown(), mir::min_f64(nan, one).shown());
+        println!("min_f64 {} {} {}", one.shown(), nan.shown(), mir::min_f64(one, nan).shown());
+        println!("max_f64 {} {} {}", zero.shown(), negative_zero.shown(), mir::max_f64(zero, negative_zero).shown());
+        println!("max_f64 {} {} {}", negative_zero.shown(), zero.shown(), mir::max_f64(negative_zero, zero).shown());
+        println!("max_f64 {} {} {}", nan.shown(), one.shown(), mir::max_f64(nan, one).shown());
+        println!("max_f64 {} {} {}", one.shown(), nan.shown(), mir::max_f64(one, nan).shown());
+    "#;
+    compare(
+        mir,
+        &["min_f32", "max_f32", "min_f64", "max_f64"],
+        calls,
+        &["min_f32", "max_f32", "min_f64", "max_f64"],
+    );
+}
+
+#[test]
 fn memory_and_control() {
     let mut own = IN_MEMORY.to_vec();
     for it in ["moved", "ordered_bytes"] {

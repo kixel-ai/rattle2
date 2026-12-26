@@ -1,0 +1,114 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f50_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_PublishOk(python, this, "PublishOk.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f51_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_PublishOk(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_PublishOk(python, this, "PublishOk.__eq__() argument 'self'")?;
+    let a0 = take_PublishOk(python, o0, "PublishOk.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f52_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = take_PublishOk(python, this, "PublishOk.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, &own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f52_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f52_hash_of(python, this))
+}
+
+pub fn f53_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3, o4] = arguments(python, "PublishOk.from_fields", &["forward", "subscriber_priority", "group_order", "filter", "new_group"], given, names)?;
+    let a0 = take_bool(python, o0, "PublishOk.from_fields() argument 'forward'")?;
+    let a1 = if is_none(o1) { None } else { Some(take_u8(python, o1, "PublishOk.from_fields() argument 'subscriber_priority'")?) };
+    let a2 = if is_none(o2) { None } else { Some(take_GroupOrder(python, o2, "PublishOk.from_fields() argument 'group_order'")?) };
+    let a3 = if is_none(o3) { None } else { Some(take_Filter(python, o3, "PublishOk.from_fields() argument 'filter'")?) };
+    let a4 = if is_none(o4) { None } else { Some(take_u64(python, o4, "PublishOk.from_fields() argument 'new_group'")?) };
+    let given = {
+        let given = moq_wire::drafts::PublishOk { forward: a0, subscriber_priority: a1, group_order: a2, filter: a3, new_group: a4 };
+        given
+    };
+    give_PublishOk(python, given)
+}
+
+pub fn f54_get_forward(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_PublishOk(python, this, "PublishOk.get_forward() argument 'self'")?;
+    let given = {
+        let given = own.forward.clone();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f55_get_subscriber_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_PublishOk(python, this, "PublishOk.get_subscriber_priority() argument 'self'")?;
+    let given = {
+        let given = own.subscriber_priority.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u8(python, it) }
+}
+
+pub fn f56_get_group_order(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_PublishOk(python, this, "PublishOk.get_group_order() argument 'self'")?;
+    let given = {
+        let given = own.group_order.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_GroupOrder(python, it) }
+}
+
+pub fn f57_get_filter(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_PublishOk(python, this, "PublishOk.get_filter() argument 'self'")?;
+    let given = {
+        let given = own.filter.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Filter(python, it) }
+}
+
+pub fn f58_get_new_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_PublishOk(python, this, "PublishOk.get_new_group() argument 'self'")?;
+    let given = {
+        let given = own.new_group.clone();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+

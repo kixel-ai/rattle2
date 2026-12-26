@@ -25,8 +25,8 @@ impl<'a> Outgoing<'a> {
 #[derive(Drop)]
 pub struct Encoder {
     max_chunk: usize,
-    // What was sent last on each chunk stream.
-    previous: [Option<Header>; 5],
+    // The first chunk of the last message on each chunk stream, including its format.
+    previous: [Option<(u8, Header)>; 5],
     ghost chunk: { (1 ≤ max_chunk) × (max_chunk < 2 ^ 31) },
 }
 
@@ -73,11 +73,11 @@ impl Encoder {
                 out.extend_from_slice(&header.field.to_be_bytes());
             }
         }
-        self.previous[slot] = Some(header);
+        self.previous[slot] = Some((format, header));
         true
     }
 
-    /// The shortest header that the peer can read, given what it surely has of this chunk stream.
+    /// Compress against the previous message on this chunk stream.
     fn compress(&self, slot: usize, message: Outgoing<'_>, uncompressed: bool) -> (u8, Header)
         requires { slot < 5 }
         requires { length message.data.now ≤ 0xffffff }
@@ -88,15 +88,20 @@ impl Encoder {
         if uncompressed {
             return (FULL, full);
         }
-        let Some(previous) = self.previous[slot] else { return (FULL, full) };
-        if stream != previous.stream {
+        let Some((format, previous)) = self.previous[slot] else { return (FULL, full) };
+        if stream != previous.stream || timestamp < previous.timestamp {
             return (FULL, full);
         }
+        // RTMP timestamps are only ordered within half a 32-bit cycle.
         let delta = timestamp.wrapping_sub(previous.timestamp);
+        if delta >= 1 << 31 {
+            return (FULL, full);
+        }
         let header = Header { timestamp, field: delta, length: full.length, kind, stream };
         if kind != previous.kind || full.length != previous.length {
             (NO_STREAM, header)
-        } else if delta != previous.field {
+        } else if delta != previous.field || (format == FULL && delta != 0) {
+            // Some peers treat the implicit delta after a full header as zero.
             (NO_LENGTH, header)
         } else {
             (EMPTY, header)

@@ -1,0 +1,30 @@
+//! A small library for what no other crate has: calls and drops that wait for another thread, a value that isn't `Sync`, one of a
+//! number of 128 bits, an enum without data that has functions, lists of addresses, and a value that keeps a borrow of one. A binding that keeps a lock of its language's across a wait
+//! waits forever, if the other thread needs that lock.
+#![targets("x86_64-linux")]
+#![never_panics]
+
+pub mod gate;
+pub mod lists;
+
+use gate::{Count, Gate, Phase, live, ticket};
+use lists::{below, exporter, is_level};
+
+#[partial]
+fn main() -> u8 {
+    let (gate, count) = (Gate::new(), Count::new());
+    if Phase::of(&gate).or(Phase::Closed).is_open() || gate.waiting() != 0 {
+        return 1;
+    }
+    gate.open();
+    gate.pass();
+    let mut guest = gate.guest();
+    let visits = guest.visit().wrapping_add(guest.visits());
+    let counted = count.after(&gate);
+    let (numbers, own) = ([7usize, 8], below(2));
+    let (mut one, other) = (exporter(&numbers, 1), exporter(&numbers, 2));
+    if !is_level(&one, &other) || one.next() != Some(7) || one.left(&gate) != 1 || is_level(&one, &other) || own.len() != 2 {
+        return 2;
+    }
+    if visits == 1 && guest.leave() == 1 && counted == 0 && live() == 0 && ticket(7).number() == 7 { 0 } else { 1 }
+}

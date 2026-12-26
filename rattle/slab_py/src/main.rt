@@ -1,0 +1,20 @@
+// Written by `snek ffi`. Do not edit.
+
+//! The CPython extension of slab, which Rattle proves with them. `snek c slab_py --python abi3` makes the library.
+
+#![targets("x86_64-linux")]
+
+pub mod classes;
+pub mod functions;
+mod models;
+pub mod module;
+pub mod of_bytes;
+pub mod of_cache;
+pub mod of_frame;
+pub mod of_group_id;
+pub mod of_slice_ref;
+pub mod of_stream_slab;
+pub mod of_track_id;
+pub mod types;
+
+fn main() {}

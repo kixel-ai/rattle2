@@ -1,0 +1,43 @@
+//! A small extension of CPython's, by hand, in the form that `snek ffi` writes one. `mir2llvm/tests/cpython_cases.py` runs it. So what
+//! breaks here is the runtime's, and not the generator's.
+
+#![targets("x86_64-linux")]
+
+pub mod numbers;
+mod models;
+
+use cpython_cases_raw::Value;
+use cpython_glue::module::{class, errors};
+use cpython_values::error::set;
+use cpython_raw::{Object, Owned, Python, Raised};
+use numbers::{EXPORTER, NUMBERS, NUMBERS_REF};
+use std::slot::Slot;
+
+#[unsafe(defines(cpython_cases_raw::value))]
+fn value(_object: &Object) -> Option<&Value> {
+    None
+}
+
+#[unsafe(defines(cpython_cases_raw::store))]
+fn store(_python: Python<'_>, _class: &Object, _value: &mut Slot<Value>, _size: usize) -> Result<Owned, Raised> {
+    unsafe { Err(cpython_raw::model::raise()) }
+}
+
+fn made(python: Python<'_>, module: &Object) -> Result<(), Raised> {
+    errors(python, module)?;
+    let size = size_of::<Value>();
+    class(python, &EXPORTER, 0, None, size)?;
+    class(python, &NUMBERS_REF, 1, None, size)?;
+    class(python, &NUMBERS, 2, Some(&NUMBERS_REF), size)?;
+    set(python, module, "NumbersRef", NUMBERS_REF.get(python)?)?;
+    set(python, module, "Numbers", NUMBERS.get(python)?)
+}
+
+pub fn execute(python: Python<'_>, module: &Object) -> i32 {
+    match made(python, module) {
+        Ok(()) => 0,
+        Err(raised) => raised.leave(),
+    }
+}
+
+fn main() {}

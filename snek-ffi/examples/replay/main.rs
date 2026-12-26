@@ -149,7 +149,7 @@ fn write() -> Result<(), Error> {
     let folder = PathBuf::from(words.next().ok_or(usage)?);
     let is_boundary = folder.ends_with("boundary");
     let caller = match language.starts_with("python") {
-        true => Caller::Rust,
+        true => Caller::Python,
         false => Caller::C,
     };
     let library = snek_ffi::read(&folder, caller)?;

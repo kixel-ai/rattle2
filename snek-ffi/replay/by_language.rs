@@ -11,17 +11,6 @@ pub fn refused_by(language: &str) -> &'static [&'static str] {
             "boundary::piped",
             "boundary::sent",
         ],
-        // Two change a plain value in place, and one has a `Result` in an `Option`.
-        "python" => &[
-            "boundary::asked",
-            "boundary::count_if",
-            "boundary::chosen",
-            "boundary::piped",
-            "boundary::sent",
-            "boundary::Sample::raise",
-            "boundary::Wide::grow",
-            "boundary::coded",
-        ],
         _ => &[],
     }
 }

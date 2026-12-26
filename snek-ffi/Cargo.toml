@@ -10,6 +10,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+mir2llvm = { workspace = true }
 mir2rs = { workspace = true }
 rattle-ir = { workspace = true }
 rattle-lower = { workspace = true }

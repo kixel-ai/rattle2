@@ -1,0 +1,68 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f31_gap(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Code(python, this, "Code.gap() argument 'self'")?;
+    let given = {
+        let given = boundary::values::Code::gap(&own);
+        given
+    };
+    give_u8(python, given)
+}
+
+pub fn f32_try_from_array_u8_2(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Code.try_from_array_u8_2", &["value"], given, names)?;
+    let a0 = take_tuple_1(python, o0, "Code.try_from_array_u8_2() argument 'value'")?;
+    let given = cpython::detached(python, move || {
+        let given = <boundary::values::Code as TryFrom<[u8; 2]>>::try_from(a0);
+        given
+    });
+    match given {
+        Ok(it) => give_Code(python, it),
+        Err(it) => Err(fail(python, classes::NoCodeException.get(python)?, give_NoCode(python, it))),
+    }
+}
+
+pub fn f33_into_tuple_u8_u8(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Code(python, this, "Code.into_tuple_u8_u8() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = <(u8, u8, ) as From<boundary::values::Code>>::from(own);
+        given
+    });
+    give_tuple_2(python, given)
+}
+
+pub fn f34_try_from_bytes(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Code.try_from_bytes", &["value"], given, names)?;
+    let a0 = read_Bytes(python, o0, "Code.try_from_bytes", "Code.try_from_bytes() argument 'value'")?;
+    let given = cpython::detached(python, move || {
+        let given = <boundary::values::Code as TryFrom<&[u8]>>::try_from(a0.get());
+        a0.end();
+        given
+    });
+    match given {
+        Ok(it) => give_Code(python, it),
+        Err(it) => Err(fail(python, classes::NoCodeException.get(python)?, give_NoCode(python, it))),
+    }
+}
+
+pub fn incomparable_Code(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Code(other), operation)
+}
+

@@ -1,0 +1,100 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f9_exact_ticks(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "mux_Timestamp.exact_ticks", &["to"], given, names)?;
+    let own = take_mux_Timestamp(python, this, "mux_Timestamp.exact_ticks() argument 'self'")?;
+    let a0 = take_mux_Timescale(python, o0, "mux_Timestamp.exact_ticks() argument 'to'")?;
+    let given = {
+        let given = moq_mux_core::time::Timestamp::exact_ticks(own, a0);
+        given
+    };
+    match given {
+        Ok(it) => give_u32(python, it),
+        Err(it) => Err(fail(python, classes::mux_DurationErrorException.get(python)?, give_mux_DurationError(python, it))),
+    }
+}
+
+pub fn f10_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "mux_Timestamp.new", &["value", "scale"], given, names)?;
+    let a0 = take_u64(python, o0, "mux_Timestamp.new() argument 'value'")?;
+    let a1 = take_mux_Timescale(python, o1, "mux_Timestamp.new() argument 'scale'")?;
+    let given = {
+        let given = moq_mux_core::time::Timestamp::new(a0, a1);
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_mux_Timestamp(python, it) }
+}
+
+pub fn f11_scale(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_mux_Timestamp(python, this, "mux_Timestamp.scale() argument 'self'")?;
+    let given = {
+        let given = moq_mux_core::time::Timestamp::scale(own);
+        given
+    };
+    give_mux_Timescale(python, given)
+}
+
+pub fn f12_ticks(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "mux_Timestamp.ticks", &["to"], given, names)?;
+    let own = take_mux_Timestamp(python, this, "mux_Timestamp.ticks() argument 'self'")?;
+    let a0 = take_mux_Timescale(python, o0, "mux_Timestamp.ticks() argument 'to'")?;
+    let given = {
+        let given = moq_mux_core::time::Timestamp::ticks(own, a0);
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f13_value(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_mux_Timestamp(python, this, "mux_Timestamp.value() argument 'self'")?;
+    let given = {
+        let given = moq_mux_core::time::Timestamp::value(own);
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f14_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_mux_Timestamp(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_mux_Timestamp(python, this, "mux_Timestamp.__eq__() argument 'self'")?;
+    let a0 = take_mux_Timestamp(python, o0, "mux_Timestamp.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f15_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = take_mux_Timestamp(python, this, "mux_Timestamp.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, &own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f15_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f15_hash_of(python, this))
+}
+

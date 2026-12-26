@@ -62,6 +62,20 @@ impl<U: 'static> Ref<U> {
 }
 
 impl<U: 'static> Using<U> {
+    /// Begin another use through the same lender and part.
+    #[inline]
+    #[partial]
+    pub fn again(&mut self) -> Result<Using<U>, Status>
+        ensures same { self.new ≡ self.old }
+        ensures held { (it : _) → result ≡ Ok it → it ≡ self.old }
+    {
+        let (held, _) = self.of.lend.again().hold(crate::gate::unseen());
+        match held {
+            Err(status) => Err(status),
+            Ok(of) => Ok(Using { of, part: self.part }),
+        }
+    }
+
     #[inline]
     #[total]
     pub fn get(&self) -> &[U]
@@ -83,6 +97,15 @@ impl<U: 'static> Using<U> {
         let by = lend.again();
         let (part, piece) = whole.part(piece, part);
         (Using { of: Use { lend, piece }, part: whole }, Ref { lend: by, part })
+    }
+
+    #[inline]
+    #[total]
+    pub(crate) fn into_use(self) -> Use
+        ensures { result ≡ self.of }
+    {
+        let Using { of, part: _ } = self;
+        of
     }
 
     /// It ends, on any thread.

@@ -18,13 +18,9 @@ from RattleOwnership.References use MutValue
 from native.List use set
 from std.Path use ap, subst, sym, ◌∙◌
 
-some_len : (it : Option ℕ) → it ≢ None → (len : ℕ) × (it ≡ Some len)
-some_len (Some len) _ = (len, refl)
-some_len None never = absurd (never refl)
-
-mod _ {O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (path : ℕ) where
+mod _ {O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ → Type 0) (path : ℕ) where
   turned : (a b : _) (it : Shown) (opened : Opened) → OnData (λ a b. Follows opens a b path it.header_len it.bytes (Ok opened)) a b
-      → OnData (λ a b. Stays a b ⊎ (Advanced a b × ((number len : ℕ) × (opens a.next path number it.header_len it.bytes ≡ Some len)))) a b
+      → OnData (λ a b. Stays a b ⊎ (Advanced a b × ((number len : ℕ) × (opens a.next path number it.header_len it.bytes (Some len))))) a b
   turned (Some a) (Some b) it opened (inl (_, stays)) = inl stays
   turned (Some a) (Some b) it opened (inr (_, advanced, by)) = inr (advanced, (opened.number, opened.payload_len, by))
   turned None None it opened _ = tt
@@ -42,7 +38,7 @@ mod _ {O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option �
       → bit new ≡ bit old
   same_phase old new it opened phases stays = grind_qf only (phases.1, stays)
 
-mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (reading : open-Reading) (arrived : datagram-Arrived) where
+mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ → Type 0) (reading : open-Reading) (arrived : datagram-Arrived) where
   pub read_of : (old : State C O) (it : Shown) (high : Option ℕ) (opened : Opened) → high ≡ highest old.path.spaces (space_of it.header)
       → Tells opens old.keys it.header reading.context.path.field-0 high it.header_len it.bytes (Ok opened)
       → Read opens reading arrived old it opened.number opened.payload_len
@@ -77,8 +73,7 @@ mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option 
   by_peer : (old : State C O) (it : Shown) (high : Option ℕ) (number : ℕ) → high ≡ highest old.path.spaces (space_of it.header) → Numbers it.header high number
       → IsOpened (tries opens reading.context.path.field-0 number it.header_len it.bytes) (Of old.keys (space_of it.header) (phase_of it.header))
       → (number len : ℕ) × Read opens reading arrived old it number len
-  by_peer old it high number is names (key, of, opened) =
-      let (len, by) = some_len (tries opens reading.context.path.field-0 number it.header_len it.bytes key) opened in
+  by_peer old it high number is names (key, of, (len, by)) =
       (number, len, (subst (λ high. Numbers it.header high number) is names, (key, of, by)))
 
   -- One that the keys refuse, or a call that needed none of them.

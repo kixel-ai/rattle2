@@ -1,0 +1,74 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f33_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_DatagramsUpdate(python, this, "DatagramsUpdate.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f34_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_DatagramsUpdate(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = take_DatagramsUpdate(python, this, "DatagramsUpdate.__eq__() argument 'self'")?;
+    let a0 = take_DatagramsUpdate(python, o0, "DatagramsUpdate.__eq__() argument 'other'")?;
+    let given = cpython::detached(python, move || {
+        let given = &own == &a0;
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f35_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = take_DatagramsUpdate(python, this, "DatagramsUpdate.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, &own);
+        given
+    });
+    Ok(given)
+}
+
+pub fn f35_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f35_hash_of(python, this))
+}
+
+pub fn f36_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "DatagramsUpdate.from_fields", &["priority"], given, names)?;
+    let a0 = take_i8(python, o0, "DatagramsUpdate.from_fields() argument 'priority'")?;
+    let given = {
+        let given = moq_lite::DatagramsUpdate { priority: a0 };
+        given
+    };
+    give_DatagramsUpdate(python, given)
+}
+
+pub fn f37_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_DatagramsUpdate(python, this, "DatagramsUpdate.get_priority() argument 'self'")?;
+    let given = {
+        let given = own.priority.clone();
+        given
+    };
+    give_i8(python, given)
+}
+

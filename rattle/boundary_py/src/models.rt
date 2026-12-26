@@ -1,0 +1,345 @@
+// Written by `snek ffi`. Do not edit.
+//! A body for each function that `cpython_raw` declares, so that the program has no part that is missing. None of them does what
+//! CPython does: no contract says that, and no call here is recorded. `mir2llvm` puts CPython's own in the place of each.
+
+use core::num::MaybeNan;
+use cpython_raw::{Buffer, Done, Known, Length, ModuleDef, Object, Owned, Python, Raised, ThreadState, model};
+
+#[unsafe(defines(cpython_raw::model::only_in_models))]
+fn only_in_models() {}
+
+#[unsafe(defines(cpython_raw::PyEval_SaveThread))]
+unsafe fn PyEval_SaveThread(_python: Python<'_>) -> Box<ThreadState> {
+    unsafe { model::save() }
+}
+
+#[unsafe(defines(cpython_raw::PyEval_RestoreThread))]
+fn PyEval_RestoreThread(state: Box<ThreadState>) {
+    unsafe { model::restore(state) }
+}
+
+#[unsafe(defines(cpython_raw::PyBytes_FromStringAndSize))]
+fn PyBytes_FromStringAndSize(_python: Python<'_>, bytes: &[u8]) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(Some(bytes.to_vec()))) }
+}
+
+#[unsafe(defines(cpython_raw::PyModuleDef_Init))]
+fn PyModuleDef_Init(_python: Python<'_>, definition: &'static ModuleDef) -> Option<&'static Object> {
+    Some(unsafe { model::initialized(definition) })
+}
+
+#[unsafe(defines(cpython_raw::Py_DecRef))]
+fn Py_DecRef(_python: Python<'_>, object: Owned) {
+    unsafe { model::free(object) }
+}
+
+#[unsafe(defines(cpython_raw::PyErr_Clear))]
+fn PyErr_Clear(_python: Python<'_>, raised: Raised) {
+    unsafe { model::clear(raised) }
+}
+
+#[unsafe(defines(cpython_raw::Py_NewRef))]
+fn Py_NewRef(_python: Python<'_>, object: &Object) -> Owned {
+    unsafe { model::object(None) }
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_known))]
+fn mir2llvm_py_known(_which: Known) -> &'static Object {
+    unsafe { model::object(None).keep() }
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_type))]
+fn mir2llvm_py_type(object: &Object) -> &Object {
+    object
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_is_main))]
+fn mir2llvm_py_is_main(_python: Python<'_>) -> bool {
+    false
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_class))]
+fn mir2llvm_py_class(_python: Python<'_>, _at: usize, _base: Option<&Object>, _size: usize) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_exception))]
+fn mir2llvm_py_exception(_python: Python<'_>, _at: usize, _base: &Object) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_is))]
+fn mir2llvm_py_is(_left: &Object, _right: &Object) -> bool {
+    false
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_method))]
+fn mir2llvm_py_method(_python: Python<'_>, _class: &Object, _at: usize) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_text))]
+unsafe fn mir2llvm_py_text(_object: &Object) -> Option<&'static [u8]> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_is_bytes))]
+fn mir2llvm_py_is_bytes(_object: &Object) -> bool {
+    false
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_is_view))]
+fn mir2llvm_py_is_view(_object: &Object) -> bool {
+    false
+}
+
+#[unsafe(defines(cpython_raw::PyObject_GetBuffer))]
+fn PyObject_GetBuffer(_python: Python<'_>, _object: &Object, _buffer: &mut Buffer, _flags: i32) -> Done {
+    unsafe { model::done(0) }
+}
+
+#[unsafe(defines(cpython_raw::PyBuffer_Release))]
+fn PyBuffer_Release(_python: Python<'_>, _buffer: &mut Buffer) {}
+
+#[unsafe(defines(cpython_raw::PyBuffer_IsContiguous))]
+fn PyBuffer_IsContiguous(_buffer: &Buffer, _order: i8) -> i32 {
+    0
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_format))]
+fn mir2llvm_py_format(_buffer: &Buffer) -> i32 {
+    0
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_items_u8))]
+unsafe fn mir2llvm_py_items_u8(_buffer: &Buffer) -> Option<&'static [u8]> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_items_u16))]
+unsafe fn mir2llvm_py_items_u16(_buffer: &Buffer) -> Option<&'static [u16]> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_items_u32))]
+unsafe fn mir2llvm_py_items_u32(_buffer: &Buffer) -> Option<&'static [u32]> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_items_u64))]
+unsafe fn mir2llvm_py_items_u64(_buffer: &Buffer) -> Option<&'static [u64]> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_items_i8))]
+unsafe fn mir2llvm_py_items_i8(_buffer: &Buffer) -> Option<&'static [i8]> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_items_i16))]
+unsafe fn mir2llvm_py_items_i16(_buffer: &Buffer) -> Option<&'static [i16]> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_items_i32))]
+unsafe fn mir2llvm_py_items_i32(_buffer: &Buffer) -> Option<&'static [i32]> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_items_i64))]
+unsafe fn mir2llvm_py_items_i64(_buffer: &Buffer) -> Option<&'static [i64]> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_items_usize))]
+unsafe fn mir2llvm_py_items_usize(_buffer: &Buffer) -> Option<&'static [usize]> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_items_isize))]
+unsafe fn mir2llvm_py_items_isize(_buffer: &Buffer) -> Option<&'static [isize]> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_items_f32))]
+unsafe fn mir2llvm_py_items_f32(_buffer: &Buffer) -> Option<&'static [MaybeNan<f32>]> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_items_f64))]
+unsafe fn mir2llvm_py_items_f64(_buffer: &Buffer) -> Option<&'static [MaybeNan<f64>]> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::PyErr_SetObject))]
+fn PyErr_SetObject(_python: Python<'_>, _class: &Object, _value: &Object) -> Raised {
+    unsafe { model::raise() }
+}
+
+#[unsafe(defines(cpython_raw::PyErr_Occurred))]
+fn PyErr_Occurred(_python: Python<'_>) -> Option<&Object> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::PyType_GetFlags))]
+fn PyType_GetFlags(_class: &Object) -> u64 {
+    0
+}
+
+#[unsafe(defines(cpython_raw::PyType_GetName))]
+fn PyType_GetName(_python: Python<'_>, _class: &Object) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyUnicode_FromStringAndSize))]
+fn PyUnicode_FromStringAndSize(_python: Python<'_>, _utf8: &[u8]) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyLong_FromLongLong))]
+fn PyLong_FromLongLong(_python: Python<'_>, _number: i64) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyLong_FromUnsignedLongLong))]
+fn PyLong_FromUnsignedLongLong(_python: Python<'_>, _number: u64) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyLong_AsLongLongAndOverflow))]
+fn PyLong_AsLongLongAndOverflow(_python: Python<'_>, _object: &Object, _overflow: &mut i32) -> i64 {
+    0
+}
+
+#[unsafe(defines(cpython_raw::PyLong_AsUnsignedLongLong))]
+fn PyLong_AsUnsignedLongLong(_python: Python<'_>, _object: &Object) -> u64 {
+    0
+}
+
+#[unsafe(defines(cpython_raw::PyIndex_Check))]
+fn PyIndex_Check(_object: &Object) -> i32 {
+    0
+}
+
+#[unsafe(defines(cpython_raw::PyNumber_Index))]
+fn PyNumber_Index(_python: Python<'_>, object: &Object) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyNumber_Lshift))]
+fn PyNumber_Lshift(_python: Python<'_>, _left: &Object, _right: &Object) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyNumber_Rshift))]
+fn PyNumber_Rshift(_python: Python<'_>, _left: &Object, _right: &Object) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyNumber_And))]
+fn PyNumber_And(_python: Python<'_>, _left: &Object, _right: &Object) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyNumber_Or))]
+fn PyNumber_Or(_python: Python<'_>, _left: &Object, _right: &Object) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::mir2llvm_py_is_float))]
+fn mir2llvm_py_is_float(_object: &Object) -> bool {
+    false
+}
+
+#[unsafe(defines(cpython_raw::PyFloat_FromDouble))]
+fn PyFloat_FromDouble(_python: Python<'_>, _number: MaybeNan<f64>) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyFloat_AsDouble))]
+fn PyFloat_AsDouble(_python: Python<'_>, _object: &Object) -> MaybeNan<f64> {
+    MaybeNan::<f64>::new(0.0)
+}
+
+#[unsafe(defines(cpython_raw::PyTuple_New))]
+fn PyTuple_New(_python: Python<'_>, _len: isize) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyTuple_SetItem))]
+fn PyTuple_SetItem(_python: Python<'_>, _tuple: &Object, _at: isize, item: Owned) -> Done {
+    unsafe {
+        model::free(item);
+        model::done(0)
+    }
+}
+
+#[unsafe(defines(cpython_raw::PyTuple_Size))]
+fn PyTuple_Size(_python: Python<'_>, _tuple: &Object) -> Length {
+    unsafe { model::length(0) }
+}
+
+#[unsafe(defines(cpython_raw::PyTuple_GetItem))]
+unsafe fn PyTuple_GetItem(_tuple: &Object, _at: isize) -> Option<&Object> {
+    None
+}
+
+#[unsafe(defines(cpython_raw::PyDict_New))]
+fn PyDict_New(_python: Python<'_>) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyObject_SetItem))]
+fn PyObject_SetItem(_python: Python<'_>, _object: &Object, _key: &Object, _value: &Object) -> Done {
+    unsafe { model::done(0) }
+}
+
+#[unsafe(defines(cpython_raw::PyObject_GetAttr))]
+fn PyObject_GetAttr(_python: Python<'_>, object: &Object, _name: &Object) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyObject_SetAttr))]
+fn PyObject_SetAttr(_python: Python<'_>, _object: &Object, _name: &Object, _value: &Object) -> Done {
+    unsafe { model::done(0) }
+}
+
+#[unsafe(defines(cpython_raw::PyObject_CallObject))]
+fn PyObject_CallObject(_python: Python<'_>, _callable: &Object, _arguments: Option<&Object>) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyObject_Call))]
+fn PyObject_Call(_python: Python<'_>, _callable: &Object, _arguments: &Object, _named: &Object) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyImport_Import))]
+fn PyImport_Import(_python: Python<'_>, _name: &Object) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyMemoryView_FromObject))]
+fn PyMemoryView_FromObject(_python: Python<'_>, object: &Object) -> Result<Owned, Raised> {
+    unsafe { Ok(model::object(None)) }
+}
+
+#[unsafe(defines(cpython_raw::PyBuffer_FillInfo))]
+fn PyBuffer_FillInfo(_python: Python<'_>, _buffer: &mut Buffer, _object: &Object, _at: *const u8, _bytes: isize, _is_readonly: i32, _flags: i32) -> Done {
+    unsafe { model::done(0) }
+}
+
+#[unsafe(defines(boundary_pyraw::value))]
+fn value(_object: &Object) -> Option<&boundary_pyraw::Value> {
+    None
+}
+
+#[unsafe(defines(boundary_pyraw::store))]
+fn store(
+    _python: Python<'_>,
+    _class: &Object,
+    _value: &mut std::slot::Slot<boundary_pyraw::Value>,
+    _size: usize,
+) -> Result<Owned, Raised> {
+    unsafe { Err(model::raise()) }
+}

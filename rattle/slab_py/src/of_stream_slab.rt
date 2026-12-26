@@ -1,0 +1,245 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f30_allocated(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_StreamSlab(python, this, "StreamSlab.allocated", "StreamSlab.allocated() argument 'self'")?;
+    let given = {
+        let given = slab::store::StreamSlab::allocated(own.get());
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f31_append(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "StreamSlab.append", &["bytes"], given, names)?;
+    let own = taken_StreamSlab(python, this, "StreamSlab.append", "StreamSlab.append() argument 'self'")?;
+    let a0 = match read_Bytes(python, o0, "StreamSlab.append", "StreamSlab.append() argument 'bytes'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.undo();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = slab::store::StreamSlab::append(own.get_mut(), a0.get());
+        call::put_back(own);
+        a0.end();
+        given
+    });
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_SliceRef(python, it) }
+}
+
+pub fn f32_append_whole(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "StreamSlab.append_whole", &["bytes"], given, names)?;
+    let own = taken_StreamSlab(python, this, "StreamSlab.append_whole", "StreamSlab.append_whole() argument 'self'")?;
+    let a0 = match read_Bytes(python, o0, "StreamSlab.append_whole", "StreamSlab.append_whole() argument 'bytes'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.undo();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = slab::store::StreamSlab::append_whole(own.get_mut(), a0.get());
+        call::put_back(own);
+        a0.end();
+        given
+    });
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_SliceRef(python, it) }
+}
+
+pub fn f33_extend(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "StreamSlab.extend", &["piece", "bytes"], given, names)?;
+    let own = taken_StreamSlab(python, this, "StreamSlab.extend", "StreamSlab.extend() argument 'self'")?;
+    let a0 = match taken_SliceRef(python, o0, "StreamSlab.extend", "StreamSlab.extend() argument 'piece'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.undo();
+            return Err(raised);
+        }
+    };
+    let a1 = match read_Bytes(python, o1, "StreamSlab.extend", "StreamSlab.extend() argument 'bytes'") {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            own.undo();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let mut a0 = a0.own();
+        let given = slab::store::StreamSlab::extend(own.get_mut(), a0.get_mut(), a1.get());
+        call::put_back(own);
+        call::put_back(a0);
+        a1.end();
+        given
+    });
+    give_u32(python, given)
+}
+
+pub fn f34_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "StreamSlab.get", &["piece"], given, names)?;
+    let own = read_StreamSlab(python, this, "StreamSlab.get", "StreamSlab.get() argument 'self'")?;
+    let a0 = match read_SliceRef(python, o0, "StreamSlab.get", "StreamSlab.get() argument 'piece'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let p1 = a0.get();
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match slab::store::StreamSlab::get(it, p1) {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        a0.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_BytesRef(python, given, keeper(python, this))
+}
+
+pub fn f35_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "StreamSlab.new", &["size", "limit"], given, names)?;
+    let a0 = take_u32(python, o0, "StreamSlab.new() argument 'size'")?;
+    let a1 = take_u32(python, o1, "StreamSlab.new() argument 'limit'")?;
+    let given = {
+        let given = slab::store::StreamSlab::new(a0, a1);
+        given
+    };
+    give_StreamSlab(python, given)
+}
+
+pub fn f36_publish(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "StreamSlab.publish", &["count"], given, names)?;
+    let a0 = take_u32(python, o0, "StreamSlab.publish() argument 'count'")?;
+    let own = taken_StreamSlab(python, this, "StreamSlab.publish", "StreamSlab.publish() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = slab::store::StreamSlab::publish(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_SliceRef(python, it) }
+}
+
+pub fn f37_release(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "StreamSlab.release", &["piece"], given, names)?;
+    let own = taken_StreamSlab(python, this, "StreamSlab.release", "StreamSlab.release() argument 'self'")?;
+    let a0 = match taken_SliceRef(python, o0, "StreamSlab.release", "StreamSlab.release() argument 'piece'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.undo();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let a0 = a0.into_value();
+        let given = slab::store::StreamSlab::release(own.get_mut(), a0);
+        call::put_back(own);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn f38_slice(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2] = arguments(python, "StreamSlab.slice", &["piece", "start", "len"], given, names)?;
+    let a1 = take_u32(python, o1, "StreamSlab.slice() argument 'start'")?;
+    let a2 = take_u32(python, o2, "StreamSlab.slice() argument 'len'")?;
+    let own = taken_StreamSlab(python, this, "StreamSlab.slice", "StreamSlab.slice() argument 'self'")?;
+    let a0 = match read_SliceRef(python, o0, "StreamSlab.slice", "StreamSlab.slice() argument 'piece'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let mut own = own.own();
+        let given = slab::store::StreamSlab::slice(own.get_mut(), a0.get(), a1, a2);
+        call::put_back(own);
+        a0.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_SliceRef(python, it) }
+}
+
+pub fn f39_tail(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "StreamSlab.tail", &["least"], given, names)?;
+    let a0 = take_u32(python, o0, "StreamSlab.tail() argument 'least'")?;
+    let own = taken_StreamSlab(python, this, "StreamSlab.tail", "StreamSlab.tail() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let mut is_some = false;
+        let some = &mut is_some;
+        let lent = call::lend_mut(own, move |it| match slab::store::StreamSlab::tail(it, a0) {
+            None => &mut [],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        (is_some, lent)
+    });
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_BytesMut(python, given, keeper(python, this))
+}
+
+pub fn f40_trim(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_StreamSlab(python, this, "StreamSlab.trim", "StreamSlab.trim() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let mut own = own.own();
+        let given = slab::store::StreamSlab::trim(own.get_mut());
+        call::put_back(own);
+        given
+    });
+    give_unit(python, given)
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_StreamSlab(python, this, "StreamSlab.free() argument 'self'")?) {
+        Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "StreamSlab.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn incomparable_StreamSlabRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_StreamSlab(other), operation)
+}
+

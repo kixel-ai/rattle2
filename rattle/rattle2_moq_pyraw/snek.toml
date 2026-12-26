@@ -1,0 +1,13 @@
+# Written by `snek ffi`. Do not edit.
+deps = [
+  "cpython_glue",
+  "cpython_raw",
+  "ffi_runtime",
+  "history",
+  "moq_auth",
+  "moq_coding",
+  "moq_lite",
+  "moq_mux_core",
+  "moq_wire",
+  "slab",
+]

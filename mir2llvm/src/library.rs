@@ -29,6 +29,8 @@ pub struct Library<'t> {
     /// The names in C that it calls and only the process has which loads it. Any other that nothing has is refused, and on Windows
     /// each of these too, as a library there says which file has a name.
     pub host: BTreeSet<String>,
+    /// More of these, of which it may take only some, as an extension of CPython's does of what its tables and its crates know.
+    pub may_take: BTreeSet<String>,
     /// Where the paths in debug information start. Those of the sources have to be below it.
     pub root: &'t Path,
     /// How far LLVM optimizes the modules, from 0 to 3.
@@ -244,7 +246,7 @@ impl Library<'_> {
                 // A packager may give it a longer name.
                 linker.args(["-dylib", "-dead_strip", "-headerpad_max_install_names"]);
                 linker.args(["-install_name", &format!("@rpath/{file}")]);
-                for it in &self.host {
+                for it in self.host.iter().chain(&self.may_take) {
                     linker.args(["-U", &format!("_{it}")]);
                 }
                 if options.has_debug {
@@ -300,7 +302,8 @@ impl Library<'_> {
                 "the library doesn't take {it} from the program that loads it"
             ));
         }
-        if let (true, Some(it)) = (target.is_windows(), self.host.first()) {
+        let theirs = self.host.first().or(self.may_take.first());
+        if let (true, Some(it)) = (target.is_windows(), theirs) {
             return Err(format!(
                 "a library for Windows has to say which file has {it}, and not only that its process does"
             ));
@@ -310,6 +313,7 @@ impl Library<'_> {
         let is_there = |it: &&String| {
             system.contains(it.as_str())
                 || self.host.contains(*it)
+                || self.may_take.contains(*it)
                 || (options.is_sanitized
                     && (it.starts_with("__asan_") || LINKER_NAMES.contains(&it.as_str())))
                 || (target.is_windows() && WINDOWS_NAMES.contains(&it.as_str()))

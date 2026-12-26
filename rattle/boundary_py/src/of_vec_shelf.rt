@@ -1,0 +1,117 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f170_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Vec_Shelf.new", &["room"], given, names)?;
+    let a0 = take_usize(python, o0, "Vec_Shelf.new() argument 'room'")?;
+    let given = {
+        let given = std::vec::Vec::with_capacity(a0);
+        given
+    };
+    give_Vec_Shelf(python, given)
+}
+
+pub fn f171_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Vec_Shelf.push", &["item"], given, names)?;
+    let own = taken_Vec_Shelf(python, this, "Vec_Shelf.push", "Vec_Shelf.push() argument 'self'")?;
+    let a0 = match taken_Shelf(python, o0, "Vec_Shelf.push", "Vec_Shelf.push() argument 'item'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let mut own = own.own();
+        let a0 = a0.into_value();
+        let given = own.get_mut().push(a0);
+        call::put_back(own);
+        given
+    };
+    give_unit(python, given)
+}
+
+pub fn f172_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Vec_Shelf(python, this, "Vec_Shelf.pop", "Vec_Shelf.pop() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = own.get_mut().pop();
+        call::put_back(own);
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Shelf(python, it) }
+}
+
+pub fn f173_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Vec_Shelf.get", &["index"], given, names)?;
+    let own = read_Vec_Shelf(python, this, "Vec_Shelf.get", "Vec_Shelf.get() argument 'self'")?;
+    let a0 = match index(python, o0, own.get().len(), "Vec_Shelf.get() argument 'index'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it.get(a0) { None => None, Some(it) => Some(it) } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Err(outside(python, "Vec_Shelf.get() argument 'index'"));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "Vec_Shelf.get", Status::Outlived));
+    };
+    give_ShelfRef(python, given, keeper(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Vec_Shelf(python, this, "Vec_Shelf.free() argument 'self'")?) {
+        Ok(it) => cpython::detached(python, move || { let _ = it.into_value(); }),
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Vec_Shelf.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn len(python: Python<'_>, this: &Object) -> isize {
+    match read_Vec_Shelf(python, this, "Vec_Shelf.__len__", "self") {
+        Err(raised) => raised.leave() as isize,
+        Ok(own) => {
+            let len = own.get().len();
+            own.end();
+            len.cast_signed()
+        }
+    }
+}
+
+pub fn incomparable_Vec_ShelfRef(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Vec_Shelf(other), operation)
+}
+

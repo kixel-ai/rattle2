@@ -485,13 +485,13 @@ static void refuses(void) {
 	FAILS(lent_Scale_count(&scale, lent_Page_as_ref(page), &status), SNEK_STATUS_MOVED);
 	CHECK(scale.count == 7 && scale.factor == 2);
 	lent_Tally_free(tallied), lent_Page_free(page);
-	lent_String_ref text;
-	CHECK(lent_String_view("text", 4, &text) && !lent_String_view("\377", 1, &text));
-	CHECK(lent_String_view("text", 4, &text));
-	lent_String *copied = lent_String_clone(text, &status);
-	const lent_String_ref same = lent_String_as_ref(copied, &status);
-	CHECK(lent_String_eq(text, same, &status) && lent_String_hash(text, &status) == lent_String_hash(same, &status) && status == 0);
-	lent_String_free(copied);
+	boundary_String_ref text;
+	CHECK(boundary_String_view("text", 4, &text) && !boundary_String_view("\377", 1, &text));
+	CHECK(boundary_String_view("text", 4, &text));
+	boundary_String *copied = boundary_String_clone(text, &status);
+	const boundary_String_ref same = boundary_String_as_ref(copied, &status);
+	CHECK(boundary_String_eq(text, same, &status) && boundary_String_hash(text, &status) == boundary_String_hash(same, &status) && status == 0);
+	boundary_String_free(copied);
 }
 
 // A list that a call only looks at, and one that goes into it.

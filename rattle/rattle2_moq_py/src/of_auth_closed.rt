@@ -1,0 +1,168 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f484_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_auth_Closed(python, this, "auth_Closed.__repr__", "auth_Closed.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f485_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3] = arguments(python, "auth_Closed.from_fields", &["reason", "sent", "received", "detail"], given, names)?;
+    let a1 = take_u64(python, o1, "auth_Closed.from_fields() argument 'sent'")?;
+    let a2 = take_u64(python, o2, "auth_Closed.from_fields() argument 'received'")?;
+    let a0 = taken_String(python, o0, "auth_Closed.from_fields", "auth_Closed.from_fields() argument 'reason'")?;
+    let a3 = match if is_none(o3) { Ok(None) } else { match taken_String(python, o3, "auth_Closed.from_fields", "auth_Closed.from_fields() argument 'detail'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            a0.undo();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a0 = a0.into_value();
+        let a3 = match a3 { None => None, Some(it) => Some(it.into_value()) };
+        let given = moq_auth::decide::Closed { reason: a0, sent: a1, received: a2, detail: a3 };
+        given
+    };
+    give_auth_Closed(python, given)
+}
+
+pub fn f486_get_reason(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_auth_Closed(python, this, "auth_Closed.get_reason", "auth_Closed.get_reason() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend_text(move |it| it.reason.as_str());
+        own.end();
+        lent
+    };
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f487_get_sent(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_auth_Closed(python, this, "auth_Closed.get_sent", "auth_Closed.get_sent() argument 'self'")?;
+    let given = {
+        let given = own.get().sent.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f488_get_received(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_auth_Closed(python, this, "auth_Closed.get_received", "auth_Closed.get_received() argument 'self'")?;
+    let given = {
+        let given = own.get().received.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f489_get_detail(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_auth_Closed(python, this, "auth_Closed.get_detail", "auth_Closed.get_detail() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend_text(move |it| match match &it.detail { None => None, Some(it) => Some(it.as_str()) } {
+            None => "",
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_StringRef(python, given, keeper(python, this))
+}
+
+pub fn f490_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_auth_Closed(python, this, "auth_Closed.into_fields", "auth_Closed.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_auth::decide::Closed { reason: f0, sent: f1, received: f2, detail: f3 } = own; (f0, f1, f2, f3,) };
+        given
+    };
+    let (r0, r1, r2, r3,) = given;
+    { let it = tuple(python, 4)?; let it = put(python, it, 0, give_String(python, r0))?; let it = put(python, it, 1, give_u64(python, r1))?; let it = put(python, it, 2, give_u64(python, r2))?; let it = put(python, it, 3, match r3 { None => Ok(known(python, Known::None)), Some(it) => give_String(python, it) })?; Ok(it) }
+}
+
+pub fn f491_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_auth_Closed(python, this, "auth_Closed.clone", "auth_Closed.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_auth_Closed(python, given)
+}
+
+pub fn f492_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_auth_Closed(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_auth_Closed(python, this, "auth_Closed.__eq__", "auth_Closed.__eq__() argument 'self'")?;
+    let a0 = match read_auth_Closed(python, o0, "auth_Closed.__eq__", "auth_Closed.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f493_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_auth_Closed(python, this, "auth_Closed.__hash__", "auth_Closed.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f493_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f493_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_auth_Closed(python, this, "auth_Closed.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "auth_Closed.free", status)),
+    }
+    give_unit(python, ())
+}
+

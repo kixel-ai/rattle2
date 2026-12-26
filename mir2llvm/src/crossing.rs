@@ -56,6 +56,7 @@ impl<'t> Emitter<'t> {
         parameters: &[Id],
         result: Id,
         skipped: usize,
+        is_import: bool,
     ) -> Result<Boundary> {
         let written = source.receiver.iter();
         let written: Vec<_> = written
@@ -75,7 +76,12 @@ impl<'t> Emitter<'t> {
         if lent.iter().any(Option::is_some) {
             Self::check_leaves_nothing(source)?;
         }
-        self.check_address(result, &source.result, false)?;
+        // Of a slice that C gives, what matters is where its elements are.
+        let given = match self.maybe_slice(result) {
+            Some(_) => option_of(&source.result).unwrap_or(&source.result),
+            None => &source.result,
+        };
+        self.check_address(result, given, false)?;
         let mut crossings = Vec::new();
         for ((&ty, lent), target) in parameters.iter().zip(lent).zip(targets) {
             crossings.push(match lent {
@@ -100,7 +106,18 @@ impl<'t> Emitter<'t> {
             _ if self.slice_of(result).is_some() => {
                 return Err(self.no_type(result, "C can't return a slice"));
             }
-            _ => Some(self.c_value(result)?),
+            _ => match self.maybe_slice(result) {
+                Some(_) if !is_import => {
+                    return Err(self.no_type(result, "only an import can return a slice"));
+                }
+                Some(_) => Some(Value {
+                    size: 16,
+                    align: 8,
+                    scalars: vec![(0, POINTER), (8, U64)],
+                    is_aggregate: true,
+                }),
+                None => Some(self.c_value(result)?),
+            },
         };
         let mut values: Vec<Value> = Vec::new();
         for it in crossings.iter().skip(skipped) {
@@ -410,6 +427,16 @@ impl<'t> Emitter<'t> {
         }
     }
 
+    /// The elements of a slice that may be missing. C has a struct of the address, which is null then, and the length.
+    fn maybe_slice(&self, ty: Id) -> Option<Id> {
+        match self.types.get(ty) {
+            Type::Named(path, arguments) if path == OPTION => {
+                arguments.first().and_then(|&it| self.slice_of(it))
+            }
+            _ => None,
+        }
+    }
+
     fn no_type(&self, ty: Id, why: &str) -> String {
         format!("no translation for {} in C: {why}", self.types.name(ty))
     }
@@ -591,7 +618,11 @@ impl<'t> Emitter<'t> {
         loop {
             ty = match ty {
                 Of::Pointer { .. } => return Ok(()),
-                Of::Reference { target, .. } => target,
+                // What is there isn't next to anything, whatever has the address.
+                Of::Reference { target, .. } => {
+                    is_indexed = false;
+                    target
+                }
                 Of::MaybeUninit(it) => it,
                 Of::Array(it, _) => {
                     is_indexed = true;
@@ -791,7 +822,7 @@ impl<'t> Emitter<'t> {
         let MonoSignature { parameters, result } = own;
         let source = self.unit.exports.signature(path);
         let source = source.ok_or("its interface lacks it")?;
-        let boundary = self.boundary(source, &parameters, result, 0)?;
+        let boundary = self.boundary(source, &parameters, result, 0, false)?;
         let signature = self.signature(&parameters, result)?;
         let name = self.function(id);
         let form = self.form(result)?;
@@ -958,7 +989,7 @@ impl<'t> Emitter<'t> {
                 ));
             }
         }
-        let boundary = self.boundary(source, parameters, result, usize::from(is_called))?;
+        let boundary = self.boundary(source, parameters, result, usize::from(is_called), true)?;
         if boundary.parameters.iter().any(|it| it.lent.is_some()) {
             return Err(
                 "C only borrows what it calls ours with, and not the other way around".into(),

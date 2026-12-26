@@ -114,12 +114,3 @@ pub struct lent_Vec_Mark_ref {
     pub lent: Borrow<lent::Mark>,
 }
 
-pub struct lent_String {
-    pub handle: Handle<std::string::String>,
-}
-
-#[derive(Drop)]
-pub struct lent_String_ref {
-    pub lent: Text,
-}
-

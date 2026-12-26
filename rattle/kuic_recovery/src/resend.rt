@@ -47,7 +47,7 @@ pub fn carry(sent: &mut Retransmits, kind: u8, a: u64, b: u64) {
             let _ = sent.retire_range(PathId((a % 4) as u32), first..first + 1, 100);
         }
         14 => if a % 2 == 0 { sent.ack_frequency = true } else { sent.handshake_done = true },
-        _ => sent.new_tokens.push(address((a % 4) as u8, 443)),
+        _ => sent.new_tokens.push((address((a % 4) as u8, 443), 0)),
     }
 }
 
@@ -86,7 +86,7 @@ pub fn note_queue(log: &mut Vec<u64>, it: &Retransmits) {
     log.push(it.retired() as u64);
     note_flag(log, it.ack_frequency);
     note_flag(log, it.handshake_done);
-    for remote in it.new_tokens.iter() {
+    for (remote, _) in it.new_tokens.iter() {
         if let IpAddr::V4(ip) = remote.ip() {
             note_bytes(log, &ip.octets());
         }

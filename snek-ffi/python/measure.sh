@@ -15,17 +15,15 @@ rm -rf "$out"
 mkdir -p "$out"/{abi3,abi3t}
 
 pythons=$(nix build --no-link --print-out-paths "$PWD#pythons")
-export PROFILE=release
-crates=(moq_auth moq_mux_core moq_wire slab)
 {
-	for abi in abi3 abi3t; do snek-ffi/python/build.sh "$out/$abi" "$abi" "${crates[@]}"; done
+	for abi in abi3 abi3t; do snek-ffi/python/build.sh "$out/$abi" "$abi" ffi; done
 	# As build.sh has it for the others.
 	CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 ffi/build.sh "$out/rust2"
 	cc -O1 -fno-builtin -shared -fPIC ffi/copies.c -o "$out/copies.so"
 } >&2
-export PYTHONPATH=$out/abi3:$out/rust2/ffi/python
+export PYTHONPATH=$out/abi3 RUST2=$out/rust2/ffi/python
 LD_PRELOAD=$out/copies.so "$pythons/newest/bin/python3" snek-ffi/python/measure.py count
 echo
 "$pythons/newest/bin/python3" snek-ffi/python/measure.py time
 echo
-PYTHONPATH=$out/abi3t "$pythons/free-threaded/bin/python3" snek-ffi/python/measure.py time
+env -u RUST2 PYTHONPATH="$out/abi3t" "$pythons/free-threaded/bin/python3" snek-ffi/python/measure.py time

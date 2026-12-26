@@ -208,3 +208,46 @@ pub fn fuzz_announces(count: u64) {
     }
     println!("announcements: the same answers to {count} streams, with {events} bytes of events");
 }
+
+/// Every observable step of the real route and track scripts, including
+/// replies which the interpreter's fixtures reduce to a single hash.
+pub fn web() {
+    use crate::run::{mix, unhex};
+    use rand::Rng;
+    let mut random = Pcg64Mcg::seed_from_u64(54);
+    for (core, scripts, cases) in [
+        (
+            "moq_route",
+            &ROUTES[..],
+            include_str!("../../../rattle/moq_route/mir/cases.txt"),
+        ),
+        (
+            "moq_track",
+            &TRACK[..],
+            include_str!("../../../rattle/moq_track/mir/cases.txt"),
+        ),
+    ] {
+        for &(name, real, port) in scripts {
+            let prefix = format!("{name}_cases ");
+            let mut count = 0;
+            for line in cases.lines().filter_map(|it| it.strip_prefix(&prefix)) {
+                let (input, rest) = line.split_once(' ').unwrap();
+                let mut bytes = unhex(input);
+                // Pair every recording with a fresh script of the same length.
+                for recorded in [true, false] {
+                    if !recorded {
+                        random.fill_bytes(&mut bytes);
+                    }
+                    let answer = real(&bytes);
+                    assert_eq!(answer, port(&bytes), "{name} {}", hex(&bytes));
+                    if recorded {
+                        assert_eq!(mix(1, &answer).to_string(), rest.split(' ').next().unwrap());
+                    }
+                    println!("{core} {name} {} {}", hex(&bytes), hex(&answer));
+                }
+                count += 1;
+            }
+            assert_ne!(count, 0, "{name} has no scripts");
+        }
+    }
+}

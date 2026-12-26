@@ -1,0 +1,14 @@
+//! Shared QUIC routing and admission. Native code uses a Router and lends
+//! it an owned provider. The translated program also exports Endpoint.
+#![never_panics]
+#![total]
+
+pub mod endpoint;
+mod ids;
+mod names;
+pub mod packets;
+pub mod provider;
+pub mod queue;
+mod resets;
+mod secret;
+pub mod types;

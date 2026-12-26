@@ -1,0 +1,244 @@
+// Written by `snek ffi`. Do not edit.
+
+//! What CPython calls as it loads the module, and as an instance goes.
+
+ghost { use Rattle.core.specs.Unsafe.Slot as slot };
+
+use crate::classes;
+use crate::types::end;
+use cpython_values::error::unexpected;
+use cpython_glue::module::{RUST_ERROR, add, class, enumeration, errors, exception};
+use cpython_raw::{Buffer, Object, Python, Raised};
+use moq_wire_pyraw::{Value, value};
+use std::slot::Slot;
+
+/// CPython calls it as an instance goes, whose memory it frees after that.
+pub fn dropped(python: Python<'_>, it: &mut Slot<Value>)
+    requires { slot.IsFull it.old }
+{
+    end(python, it.take());
+}
+
+pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -> i32 {
+    match value(this) {
+        Some(Value::Exporter_(it)) => it.fill(python, this, out, flags),
+        _ => unexpected(python, "self", "an exporter", this).leave(),
+    }
+}
+
+fn made(python: Python<'_>, module: &Object) -> Result<(), Raised> {
+    errors(python, module)?;
+    let size = size_of::<Value>();
+    class(python, &classes::Exporter_, 0, None, size)?;
+    enumeration(python, module, &classes::Version, &classes::Version_members, "moq_wire", "Version", "A lite protocol version.", &[("LITE01", 0), ("LITE02", 1), ("LITE03", 2), ("LITE04", 3), ("LITE05", 4), ("LITE06", 5), ("LITE07", 6), ("KIXEL", 7)], &[])?;
+    enumeration(python, module, &classes::Kind, &classes::Kind_members, "moq_wire", "Kind", "Which message to read. The stream it comes on says so, and not its bytes.", &[("GROUP", 0), ("PROBE", 1), ("DATAGRAM", 2), ("AUTH_ERROR", 3), ("CONTROL", 4), ("DATA", 5), ("CLIENT", 6), ("SERVER", 7), ("SETUP", 8), ("SESSION_INFO", 9), ("ANNOUNCE_REQUEST", 10), ("ANNOUNCE_INIT", 11), ("ANNOUNCE_OK", 12), ("ANNOUNCE", 13), ("SUBSCRIBE", 14), ("SUBSCRIBE_UPDATE", 15), ("SUBSCRIBE_RESPONSE", 16), ("FETCH", 17), ("TRACK", 18), ("TRACK_INFO", 19), ("TRACK_PROPERTIES", 20), ("TRACKS", 21), ("TRACKS_EVENT", 22), ("DATAGRAMS", 23), ("DATAGRAMS_UPDATE", 24), ("DATAGRAMS_INFO", 25), ("GOAWAY", 26), ("AUTH", 27), ("AUTH_REPLY", 28), ("DATAGRAMS_RESPONSE", 29)], &[])?;
+    enumeration(python, module, &classes::EncodeError, &classes::EncodeError_members, "moq_wire", "EncodeError", "An error that occurs during encoding.", &[("BOUNDS_EXCEEDED", 0), ("TOO_LARGE", 1), ("SHORT", 2), ("INVALID_STATE", 3), ("TOO_MANY", 4), ("VERSION", 5), ("UNSUPPORTED", 6)], &[])?;
+    enumeration(python, module, &classes::Draft, &classes::Draft_members, "moq_wire", "Draft", "A draft of moq-transport.", &[("DRAFT18", 0), ("DRAFT20", 1), ("DRAFT22", 2), ("DRAFT23", 3)], &[])?;
+    enumeration(python, module, &classes::DraftKind, &classes::DraftKind_members, "moq_wire", "DraftKind", "Which message to read. For a control message [`message_id`] has the number that says so on the wire, before its bytes.", &[("SETUP", 0), ("GOAWAY", 1), ("REQUEST_OK", 2), ("REQUEST_ERROR", 3), ("SUBSCRIBE", 4), ("SUBSCRIBE_OK", 5), ("SUBSCRIBE_UPDATE", 6), ("PUBLISH", 7), ("PUBLISH_OK", 8), ("PUBLISH_DONE", 9), ("FETCH", 10), ("FETCH_OK", 11), ("TRACK_STATUS", 12), ("TRACK_STATUS_OK", 13), ("PUBLISH_NAMESPACE", 14), ("PUBLISH_NAMESPACE_UPDATE", 15), ("SUBSCRIBE_NAMESPACE", 16), ("NAMESPACE", 17), ("NAMESPACE_DONE", 18), ("SUBSCRIBE_TRACKS", 19), ("PUBLISH_SKIPPED", 20), ("GROUP_HEADER", 21), ("FETCH_HEADER", 22), ("FETCH_OBJECT", 23), ("DATAGRAM", 24)], &[])?;
+    enumeration(python, module, &classes::Error, &classes::Error_members, "moq_wire", "Error", "Why a string is not a valid [`Path`] or [`Relative`].", &[("TOO_LONG", 0), ("EMPTY_SEGMENT", 1), ("INVALID_ESCAPE", 2), ("TOO_DEEP", 3), ("WILDCARD", 4), ("NAVIGATION", 5), ("CONTROL_CHAR", 6)], &[])?;
+    enumeration(python, module, &classes::ControlType, &classes::ControlType_members, "moq_wire", "ControlType", "What a bidirectional stream is for.", &[("SESSION", 0), ("ANNOUNCE", 1), ("SUBSCRIBE", 2), ("FETCH", 3), ("PROBE", 4), ("GOAWAY", 5), ("TRACK", 6), ("AUTH", 7), ("TRACKS", 8), ("DATAGRAMS", 9)], &[])?;
+    enumeration(python, module, &classes::DataType, &classes::DataType_members, "moq_wire", "DataType", "What a unidirectional stream is for.", &[("GROUP", 0), ("SETUP", 1), ("ANNOUNCE", 2)], &[])?;
+    enumeration(python, module, &classes::ProbeLevel, &classes::ProbeLevel_members, "moq_wire", "ProbeLevel", "The probe capability an endpoint advertises in SETUP.\n\nMonotonic: a higher level implies every lower one. An unknown (future) value decodes as the highest level we understand, so\na peer that gains a new level is treated as at least [`Increase`](ProbeLevel::Increase).", &[("NONE", 0), ("REPORT", 1), ("INCREASE", 2)], &[])?;
+    enumeration(python, module, &classes::Role, &classes::Role_members, "moq_wire", "Role", "The single direction a client intends to use the session for.\n\nA client advertises this in its SETUP so the server can reject a token that lacks the matching scope during the handshake,\ninstead of accepting a connection that then silently carries no media (a subscribe-only token used to publish, or vice\nversa). It only ever narrows what the server grants, so it is not a security boundary: the server still enforces the token's\nscope regardless.\n\nA session is bidirectional by default, which the wire says by omitting the parameter. `Option<Role>` mirrors that: `None` is\nthe default, and it's also what a client that predates the parameter decodes to.", &[("PUBLISHER", 0), ("SUBSCRIBER", 1)], &[])?;
+    enumeration(python, module, &classes::Order, &classes::Order_members, "moq_wire", "Order", "In which order groups are delivered.", &[("ASCENDING", 0), ("DESCENDING", 1)], &[])?;
+    enumeration(python, module, &classes::Compression, &classes::Compression_members, "moq_wire", "Compression", "How a track's frames are compressed, with the values TRACK_INFO's `Compression` field carries.", &[("NONE", 0), ("DEFLATE", 1)], &[])?;
+    enumeration(python, module, &classes::TrackKind, &classes::TrackKind_members, "moq_wire", "TrackKind", "What a listed track sends.", &[("GROUPS", 0), ("DATAGRAMS", 1)], &[])?;
+    enumeration(python, module, &classes::GroupOrder, &classes::GroupOrder_members, "moq_wire", "GroupOrder", "In which order a subscriber wants the groups.", &[("ANY", 0), ("ASCENDING", 1), ("DESCENDING", 2)], &[])?;
+    enumeration(python, module, &classes::Message_Kind, &classes::Message_Kind_members, "moq_wire", "Message_Kind", "Which variant a `Message` is.", &[("GROUP", 0), ("PROBE", 1), ("DATAGRAM", 2), ("AUTH_ERROR", 3), ("CONTROL", 4), ("DATA", 5), ("CLIENT", 6), ("SERVER", 7), ("SETUP", 8), ("SESSION_INFO", 9), ("ANNOUNCE_REQUEST", 10), ("ANNOUNCE_INIT", 11), ("ANNOUNCE_OK", 12), ("ANNOUNCE", 13), ("SUBSCRIBE", 14), ("SUBSCRIBE_UPDATE", 15), ("SUBSCRIBE_RESPONSE", 16), ("FETCH", 17), ("TRACK", 18), ("TRACK_INFO", 19), ("TRACK_PROPERTIES", 20), ("TRACKS", 21), ("TRACKS_EVENT", 22), ("DATAGRAMS", 23), ("DATAGRAMS_UPDATE", 24), ("DATAGRAMS_INFO", 25), ("GOAWAY", 26), ("AUTH", 27), ("AUTH_REPLY", 28), ("DATAGRAMS_RESPONSE", 29)], &[])?;
+    enumeration(python, module, &classes::DraftMessage_Kind, &classes::DraftMessage_Kind_members, "moq_wire", "DraftMessage_Kind", "Which variant a `DraftMessage` is.", &[("SETUP", 0), ("GOAWAY", 1), ("REQUEST_OK", 2), ("REQUEST_ERROR", 3), ("SUBSCRIBE", 4), ("SUBSCRIBE_OK", 5), ("SUBSCRIBE_UPDATE", 6), ("PUBLISH", 7), ("PUBLISH_OK", 8), ("PUBLISH_DONE", 9), ("FETCH", 10), ("FETCH_OK", 11), ("TRACK_STATUS", 12), ("TRACK_STATUS_OK", 13), ("PUBLISH_NAMESPACE", 14), ("PUBLISH_NAMESPACE_UPDATE", 15), ("SUBSCRIBE_NAMESPACE", 16), ("NAMESPACE", 17), ("NAMESPACE_DONE", 18), ("SUBSCRIBE_TRACKS", 19), ("PUBLISH_SKIPPED", 20), ("GROUP_HEADER", 21), ("FETCH_HEADER", 22), ("FETCH_OBJECT", 23), ("DATAGRAM", 24)], &[])?;
+    enumeration(python, module, &classes::Announce_Kind, &classes::Announce_Kind_members, "moq_wire", "Announce_Kind", "Which variant a `Announce` is.", &[("ACTIVE", 0), ("ENDED", 1), ("ENDED_ID", 2), ("UPDATE", 3), ("START", 4), ("CHANGE", 5), ("END", 6), ("SKIPPED", 7), ("SYNCED", 8), ("REQUEST", 9), ("OK", 10), ("ROUTE", 11), ("ROUTE_END", 12), ("DEAD", 13), ("DRAIN", 14), ("FLOOR", 15)], &[])?;
+    enumeration(python, module, &classes::SubscribeResponse_Kind, &classes::SubscribeResponse_Kind_members, "moq_wire", "SubscribeResponse_Kind", "Which variant a `SubscribeResponse` is.", &[("OK", 0), ("START", 1), ("END", 2), ("DROP", 3), ("SKIP", 4), ("OLD", 5), ("PATH", 6)], &[])?;
+    enumeration(python, module, &classes::TracksEvent_Kind, &classes::TracksEvent_Kind_members, "moq_wire", "TracksEvent_Kind", "Which variant a `TracksEvent` is.", &[("ADDED", 0), ("REMOVED", 1), ("FINISHED", 2), ("SYNCED", 3), ("INCOMPLETE", 4)], &[])?;
+    enumeration(python, module, &classes::AuthReply_Kind, &classes::AuthReply_Kind_members, "moq_wire", "AuthReply_Kind", "Which variant a `AuthReply` is.", &[("OK", 0), ("ERROR", 1)], &[])?;
+    enumeration(python, module, &classes::DatagramsResponse_Kind, &classes::DatagramsResponse_Kind_members, "moq_wire", "DatagramsResponse_Kind", "Which variant a `DatagramsResponse` is.", &[("INFO", 0), ("PATH", 1)], &[])?;
+    enumeration(python, module, &classes::FetchObject_Kind, &classes::FetchObject_Kind_members, "moq_wire", "FetchObject_Kind", "Which variant a `FetchObject` is.", &[("OBJECT", 0), ("END_OF_RANGE", 1), ("END_OF_GROUP", 2)], &[])?;
+    enumeration(python, module, &classes::RangeEdit_Kind, &classes::RangeEdit_Kind_members, "moq_wire", "RangeEdit_Kind", "Which variant a `RangeEdit` is.", &[("REPLACE", 0), ("EDIT", 1)], &[])?;
+    enumeration(python, module, &classes::Value_Kind, &classes::Value_Kind_members, "moq_wire", "Value_Kind", "Which variant a `Value` is.", &[("INT", 0), ("BYTES", 1)], &[])?;
+    enumeration(python, module, &classes::FetchType_Kind, &classes::FetchType_Kind_members, "moq_wire", "FetchType_Kind", "Which variant a `FetchType` is.", &[("STANDALONE", 0), ("RELATIVE_JOINING", 1), ("ABSOLUTE_JOINING", 2), ("FILTERED", 3)], &[])?;
+    enumeration(python, module, &classes::DatagramBody_Kind, &classes::DatagramBody_Kind_members, "moq_wire", "DatagramBody_Kind", "Which variant a `DatagramBody` is.", &[("PAYLOAD", 0), ("STATUS", 1)], &[])?;
+    enumeration(python, module, &classes::ReadError_Kind, &classes::ReadError_Kind_members, "moq_wire", "ReadError_Kind", "Which variant a `ReadError` is.", &[("SHORT", 0), ("VERSION", 1), ("TOO_LARGE", 2), ("INVALID", 3)], &[])?;
+    enumeration(python, module, &classes::Listed_Kind, &classes::Listed_Kind_members, "moq_wire", "Listed_Kind", "Which variant a `Listed` is.", &[("GROUPS", 0), ("DATAGRAMS", 1)], &[])?;
+    enumeration(python, module, &classes::Filter_Kind, &classes::Filter_Kind_members, "moq_wire", "Filter_Kind", "Which variant a `Filter` is.", &[("UNFILTERED", 0), ("NEXT_OBJECT", 1), ("RELATIVE", 2), ("ABSOLUTE", 3)], &[])?;
+    enumeration(python, module, &classes::FetchSubgroup_Kind, &classes::FetchSubgroup_Kind_members, "moq_wire", "FetchSubgroup_Kind", "Which variant a `FetchSubgroup` is.", &[("ZERO", 0), ("PRIOR", 1), ("PRIOR_PLUS_ONE", 2), ("EXPLICIT", 3), ("DATAGRAM", 4)], &[])?;
+    enumeration(python, module, &classes::Anchor_Kind, &classes::Anchor_Kind_members, "moq_wire", "Anchor_Kind", "Which variant a `Anchor` is.", &[("ABSOLUTE", 0), ("TIME", 1), ("LIVE", 2), ("JOINED", 3)], &[])?;
+    enumeration(python, module, &classes::Edge_Kind, &classes::Edge_Kind_members, "moq_wire", "Edge_Kind", "Which variant a `Edge` is.", &[("UNKNOWN", 0), ("EMPTY", 1), ("LARGEST", 2)], &[])?;
+    add(python, module, &classes::Group, "Group", 1, None, size)?;
+    add(python, module, &classes::Probe, "Probe", 2, None, size)?;
+    add(python, module, &classes::SessionInfo, "SessionInfo", 3, None, size)?;
+    add(python, module, &classes::AnnounceOk, "AnnounceOk", 4, None, size)?;
+    add(python, module, &classes::TrackInfo, "TrackInfo", 5, None, size)?;
+    add(python, module, &classes::DatagramsUpdate, "DatagramsUpdate", 6, None, size)?;
+    add(python, module, &classes::DatagramsInfo, "DatagramsInfo", 7, None, size)?;
+    add(python, module, &classes::RequestOk, "RequestOk", 8, None, size)?;
+    add(python, module, &classes::PublishOk, "PublishOk", 9, None, size)?;
+    add(python, module, &classes::GroupHeader, "GroupHeader", 10, None, size)?;
+    add(python, module, &classes::NodeName, "NodeName", 11, None, size)?;
+    add(python, module, &classes::RouteHop, "RouteHop", 12, None, size)?;
+    add(python, module, &classes::Range, "Range", 13, None, size)?;
+    add(python, module, &classes::SubscribeOk, "SubscribeOk", 14, None, size)?;
+    add(python, module, &classes::SubscribeStart, "SubscribeStart", 15, None, size)?;
+    add(python, module, &classes::SubscribeEnd, "SubscribeEnd", 16, None, size)?;
+    add(python, module, &classes::SubscribeDrop, "SubscribeDrop", 17, None, size)?;
+    add(python, module, &classes::SubscribeSkip, "SubscribeSkip", 18, None, size)?;
+    add(python, module, &classes::SubscribeOld, "SubscribeOld", 19, None, size)?;
+    add(python, module, &classes::Refresh, "Refresh", 20, None, size)?;
+    add(python, module, &classes::Location, "Location", 21, None, size)?;
+    add(python, module, &classes::Fill, "Fill", 22, None, size)?;
+    add(python, module, &classes::GroupFlags, "GroupFlags", 23, None, size)?;
+    add(python, module, &classes::Retune, "Retune", 24, None, size)?;
+    add(python, module, &classes::Groups, "Groups", 25, None, size)?;
+    add(python, module, &classes::EndLocation, "EndLocation", 26, None, size)?;
+    add(python, module, &classes::Position, "Position", 27, None, size)?;
+    add(python, module, &classes::Policy, "Policy", 28, None, size)?;
+    add(python, module, &classes::Largest, "Largest", 29, None, size)?;
+    add(python, module, &classes::ReadError, "ReadError", 30, None, size)?;
+    add(python, module, &classes::Listed, "Listed", 31, None, size)?;
+    add(python, module, &classes::Filter, "Filter", 32, None, size)?;
+    add(python, module, &classes::FetchSubgroup, "FetchSubgroup", 33, None, size)?;
+    add(python, module, &classes::Anchor, "Anchor", 34, None, size)?;
+    add(python, module, &classes::Edge, "Edge", 35, None, size)?;
+    add(python, module, &classes::DecodedRef, "DecodedRef", 36, None, size)?;
+    add(python, module, &classes::Decoded, "Decoded", 37, Some(&classes::DecodedRef), size)?;
+    add(python, module, &classes::ReadRef, "ReadRef", 38, None, size)?;
+    add(python, module, &classes::Read, "Read", 39, Some(&classes::ReadRef), size)?;
+    add(python, module, &classes::MessageRef, "MessageRef", 40, None, size)?;
+    add(python, module, &classes::Message, "Message", 41, Some(&classes::MessageRef), size)?;
+    add(python, module, &classes::DraftReadRef, "DraftReadRef", 42, None, size)?;
+    add(python, module, &classes::DraftRead, "DraftRead", 43, Some(&classes::DraftReadRef), size)?;
+    add(python, module, &classes::DraftMessageRef, "DraftMessageRef", 44, None, size)?;
+    add(python, module, &classes::DraftMessage, "DraftMessage", 45, Some(&classes::DraftMessageRef), size)?;
+    add(python, module, &classes::TraceRef, "TraceRef", 46, None, size)?;
+    add(python, module, &classes::Trace, "Trace", 47, Some(&classes::TraceRef), size)?;
+    add(python, module, &classes::DatagramRef, "DatagramRef", 48, None, size)?;
+    add(python, module, &classes::Datagram, "Datagram", 49, Some(&classes::DatagramRef), size)?;
+    add(python, module, &classes::AuthErrorRef, "AuthErrorRef", 50, None, size)?;
+    add(python, module, &classes::AuthError, "AuthError", 51, Some(&classes::AuthErrorRef), size)?;
+    add(python, module, &classes::ClientRef, "ClientRef", 52, None, size)?;
+    add(python, module, &classes::Client, "Client", 53, Some(&classes::ClientRef), size)?;
+    add(python, module, &classes::ServerRef, "ServerRef", 54, None, size)?;
+    add(python, module, &classes::Server, "Server", 55, Some(&classes::ServerRef), size)?;
+    add(python, module, &classes::SetupRef, "SetupRef", 56, None, size)?;
+    add(python, module, &classes::Setup, "Setup", 57, Some(&classes::SetupRef), size)?;
+    add(python, module, &classes::AnnounceRequestRef, "AnnounceRequestRef", 58, None, size)?;
+    add(python, module, &classes::AnnounceRequest, "AnnounceRequest", 59, Some(&classes::AnnounceRequestRef), size)?;
+    add(python, module, &classes::AnnounceRef, "AnnounceRef", 60, None, size)?;
+    add(python, module, &classes::Announce, "Announce", 61, Some(&classes::AnnounceRef), size)?;
+    add(python, module, &classes::SubscribeRef, "SubscribeRef", 62, None, size)?;
+    add(python, module, &classes::Subscribe, "Subscribe", 63, Some(&classes::SubscribeRef), size)?;
+    add(python, module, &classes::SubscribeUpdateRef, "SubscribeUpdateRef", 64, None, size)?;
+    add(python, module, &classes::SubscribeUpdate, "SubscribeUpdate", 65, Some(&classes::SubscribeUpdateRef), size)?;
+    add(python, module, &classes::SubscribeResponseRef, "SubscribeResponseRef", 66, None, size)?;
+    add(python, module, &classes::SubscribeResponse, "SubscribeResponse", 67, Some(&classes::SubscribeResponseRef), size)?;
+    add(python, module, &classes::FetchRef, "FetchRef", 68, None, size)?;
+    add(python, module, &classes::Fetch, "Fetch", 69, Some(&classes::FetchRef), size)?;
+    add(python, module, &classes::TrackRef, "TrackRef", 70, None, size)?;
+    add(python, module, &classes::Track, "Track", 71, Some(&classes::TrackRef), size)?;
+    add(python, module, &classes::TrackPropertiesRef, "TrackPropertiesRef", 72, None, size)?;
+    add(python, module, &classes::TrackProperties, "TrackProperties", 73, Some(&classes::TrackPropertiesRef), size)?;
+    add(python, module, &classes::TracksRef, "TracksRef", 74, None, size)?;
+    add(python, module, &classes::Tracks, "Tracks", 75, Some(&classes::TracksRef), size)?;
+    add(python, module, &classes::TracksEventRef, "TracksEventRef", 76, None, size)?;
+    add(python, module, &classes::TracksEvent, "TracksEvent", 77, Some(&classes::TracksEventRef), size)?;
+    add(python, module, &classes::DatagramsRef, "DatagramsRef", 78, None, size)?;
+    add(python, module, &classes::Datagrams, "Datagrams", 79, Some(&classes::DatagramsRef), size)?;
+    add(python, module, &classes::AuthReplyRef, "AuthReplyRef", 80, None, size)?;
+    add(python, module, &classes::AuthReply, "AuthReply", 81, Some(&classes::AuthReplyRef), size)?;
+    add(python, module, &classes::DatagramsResponseRef, "DatagramsResponseRef", 82, None, size)?;
+    add(python, module, &classes::DatagramsResponse, "DatagramsResponse", 83, Some(&classes::DatagramsResponseRef), size)?;
+    add(python, module, &classes::PropertyRef, "PropertyRef", 84, None, size)?;
+    add(python, module, &classes::Property, "Property", 85, Some(&classes::PropertyRef), size)?;
+    add(python, module, &classes::DraftGoawayRef, "DraftGoawayRef", 86, None, size)?;
+    add(python, module, &classes::DraftGoaway, "DraftGoaway", 87, Some(&classes::DraftGoawayRef), size)?;
+    add(python, module, &classes::RequestErrorRef, "RequestErrorRef", 88, None, size)?;
+    add(python, module, &classes::RequestError, "RequestError", 89, Some(&classes::RequestErrorRef), size)?;
+    add(python, module, &classes::DraftSubscribeRef, "DraftSubscribeRef", 90, None, size)?;
+    add(python, module, &classes::DraftSubscribe, "DraftSubscribe", 91, Some(&classes::DraftSubscribeRef), size)?;
+    add(python, module, &classes::DraftSubscribeOkRef, "DraftSubscribeOkRef", 92, None, size)?;
+    add(python, module, &classes::DraftSubscribeOk, "DraftSubscribeOk", 93, Some(&classes::DraftSubscribeOkRef), size)?;
+    add(python, module, &classes::DraftSubscribeUpdateRef, "DraftSubscribeUpdateRef", 94, None, size)?;
+    add(python, module, &classes::DraftSubscribeUpdate, "DraftSubscribeUpdate", 95, Some(&classes::DraftSubscribeUpdateRef), size)?;
+    add(python, module, &classes::PublishRef, "PublishRef", 96, None, size)?;
+    add(python, module, &classes::Publish, "Publish", 97, Some(&classes::PublishRef), size)?;
+    add(python, module, &classes::PublishDoneRef, "PublishDoneRef", 98, None, size)?;
+    add(python, module, &classes::PublishDone, "PublishDone", 99, Some(&classes::PublishDoneRef), size)?;
+    add(python, module, &classes::DraftFetchRef, "DraftFetchRef", 100, None, size)?;
+    add(python, module, &classes::DraftFetch, "DraftFetch", 101, Some(&classes::DraftFetchRef), size)?;
+    add(python, module, &classes::FetchOkRef, "FetchOkRef", 102, None, size)?;
+    add(python, module, &classes::FetchOk, "FetchOk", 103, Some(&classes::FetchOkRef), size)?;
+    add(python, module, &classes::TrackStatusRef, "TrackStatusRef", 104, None, size)?;
+    add(python, module, &classes::TrackStatus, "TrackStatus", 105, Some(&classes::TrackStatusRef), size)?;
+    add(python, module, &classes::TrackStatusOkRef, "TrackStatusOkRef", 106, None, size)?;
+    add(python, module, &classes::TrackStatusOk, "TrackStatusOk", 107, Some(&classes::TrackStatusOkRef), size)?;
+    add(python, module, &classes::PublishNamespaceRef, "PublishNamespaceRef", 108, None, size)?;
+    add(python, module, &classes::PublishNamespace, "PublishNamespace", 109, Some(&classes::PublishNamespaceRef), size)?;
+    add(python, module, &classes::PublishNamespaceUpdateRef, "PublishNamespaceUpdateRef", 110, None, size)?;
+    add(python, module, &classes::PublishNamespaceUpdate, "PublishNamespaceUpdate", 111, Some(&classes::PublishNamespaceUpdateRef), size)?;
+    add(python, module, &classes::SubscribeNamespaceRef, "SubscribeNamespaceRef", 112, None, size)?;
+    add(python, module, &classes::SubscribeNamespace, "SubscribeNamespace", 113, Some(&classes::SubscribeNamespaceRef), size)?;
+    add(python, module, &classes::NamespaceRef, "NamespaceRef", 114, None, size)?;
+    add(python, module, &classes::Namespace, "Namespace", 115, Some(&classes::NamespaceRef), size)?;
+    add(python, module, &classes::SubscribeTracksRef, "SubscribeTracksRef", 116, None, size)?;
+    add(python, module, &classes::SubscribeTracks, "SubscribeTracks", 117, Some(&classes::SubscribeTracksRef), size)?;
+    add(python, module, &classes::PublishSkippedRef, "PublishSkippedRef", 118, None, size)?;
+    add(python, module, &classes::PublishSkipped, "PublishSkipped", 119, Some(&classes::PublishSkippedRef), size)?;
+    add(python, module, &classes::FetchObjectRef, "FetchObjectRef", 120, None, size)?;
+    add(python, module, &classes::FetchObject, "FetchObject", 121, Some(&classes::FetchObjectRef), size)?;
+    add(python, module, &classes::DraftDatagramRef, "DraftDatagramRef", 122, None, size)?;
+    add(python, module, &classes::DraftDatagram, "DraftDatagram", 123, Some(&classes::DraftDatagramRef), size)?;
+    add(python, module, &classes::PathRefRef, "PathRefRef", 124, None, size)?;
+    add(python, module, &classes::PathRef, "PathRef", 125, Some(&classes::PathRefRef), size)?;
+    add(python, module, &classes::IdentityRef, "IdentityRef", 126, None, size)?;
+    add(python, module, &classes::Identity, "Identity", 127, Some(&classes::IdentityRef), size)?;
+    add(python, module, &classes::ClaimRef, "ClaimRef", 128, None, size)?;
+    add(python, module, &classes::Claim, "Claim", 129, Some(&classes::ClaimRef), size)?;
+    add(python, module, &classes::InterestRef, "InterestRef", 130, None, size)?;
+    add(python, module, &classes::Interest, "Interest", 131, Some(&classes::InterestRef), size)?;
+    add(python, module, &classes::OfferRef, "OfferRef", 132, None, size)?;
+    add(python, module, &classes::Offer, "Offer", 133, Some(&classes::OfferRef), size)?;
+    add(python, module, &classes::RangeEditRef, "RangeEditRef", 134, None, size)?;
+    add(python, module, &classes::RangeEdit, "RangeEdit", 135, Some(&classes::RangeEditRef), size)?;
+    add(python, module, &classes::AuthOkRef, "AuthOkRef", 136, None, size)?;
+    add(python, module, &classes::AuthOk, "AuthOk", 137, Some(&classes::AuthOkRef), size)?;
+    add(python, module, &classes::ValueRef, "ValueRef", 138, None, size)?;
+    add(python, module, &classes::Value, "Value", 139, Some(&classes::ValueRef), size)?;
+    add(python, module, &classes::TokenRef, "TokenRef", 140, None, size)?;
+    add(python, module, &classes::Token, "Token", 141, Some(&classes::TokenRef), size)?;
+    add(python, module, &classes::DraftPropertiesRef, "DraftPropertiesRef", 142, None, size)?;
+    add(python, module, &classes::DraftProperties, "DraftProperties", 143, Some(&classes::DraftPropertiesRef), size)?;
+    add(python, module, &classes::FetchTypeRef, "FetchTypeRef", 144, None, size)?;
+    add(python, module, &classes::FetchType, "FetchType", 145, Some(&classes::FetchTypeRef), size)?;
+    add(python, module, &classes::RouteRef, "RouteRef", 146, None, size)?;
+    add(python, module, &classes::Route, "Route", 147, Some(&classes::RouteRef), size)?;
+    add(python, module, &classes::DatagramBodyRef, "DatagramBodyRef", 148, None, size)?;
+    add(python, module, &classes::DatagramBody, "DatagramBody", 149, Some(&classes::DatagramBodyRef), size)?;
+    add(python, module, &classes::StringRef, "StringRef", 150, None, size)?;
+    add(python, module, &classes::String, "String", 151, Some(&classes::StringRef), size)?;
+    add(python, module, &classes::Vec_StringRef, "Vec_StringRef", 152, None, size)?;
+    add(python, module, &classes::Vec_String, "Vec_String", 153, Some(&classes::Vec_StringRef), size)?;
+    add(python, module, &classes::BytesRef, "BytesRef", 154, None, size)?;
+    add(python, module, &classes::Bytes, "Bytes", 155, Some(&classes::BytesRef), size)?;
+    add(python, module, &classes::BytesMut, "BytesMut", 156, None, size)?;
+    add(python, module, &classes::Vec_PropertyRef, "Vec_PropertyRef", 157, None, size)?;
+    add(python, module, &classes::Vec_Property, "Vec_Property", 158, Some(&classes::Vec_PropertyRef), size)?;
+    add(python, module, &classes::Vec_u64Ref, "Vec_u64Ref", 159, None, size)?;
+    add(python, module, &classes::Vec_u64, "Vec_u64", 160, Some(&classes::Vec_u64Ref), size)?;
+    add(python, module, &classes::Vec_InterestRef, "Vec_InterestRef", 161, None, size)?;
+    add(python, module, &classes::Vec_Interest, "Vec_Interest", 162, Some(&classes::Vec_InterestRef), size)?;
+    add(python, module, &classes::Vec_RangeRef, "Vec_RangeRef", 163, None, size)?;
+    add(python, module, &classes::Vec_Range, "Vec_Range", 164, Some(&classes::Vec_RangeRef), size)?;
+    add(python, module, &classes::Vec_RouteHopRef, "Vec_RouteHopRef", 165, None, size)?;
+    add(python, module, &classes::Vec_RouteHop, "Vec_RouteHop", 166, Some(&classes::Vec_RouteHopRef), size)?;
+    add(python, module, &classes::Vec_RetuneRef, "Vec_RetuneRef", 167, None, size)?;
+    add(python, module, &classes::Vec_Retune, "Vec_Retune", 168, Some(&classes::Vec_RetuneRef), size)?;
+    exception(python, module, &classes::ReadErrorException, "ReadErrorException", 2, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::EncodeErrorException, "EncodeErrorException", 3, RUST_ERROR.get(python)?)?;
+    exception(python, module, &classes::ErrorException, "ErrorException", 4, RUST_ERROR.get(python)?)?;
+    Ok(())
+}
+
+pub fn execute(python: Python<'_>, module: &Object) -> i32 {
+    match made(python, module) {
+        Ok(()) => 0,
+        Err(raised) => raised.leave(),
+    }
+}

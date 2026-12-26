@@ -2,6 +2,122 @@
 
 use super::*;
 
+/// A call that gives a borrow.
+pub(super) struct Lending {
+    /// The call and what comes after it. If it may give none, `is_some` says then whether it did.
+    pub lines: String,
+    /// The borrow, as a [`Borrow`](../../../rattle/ffi_runtime/src/cross.rt) or what stands for one of text or to write.
+    pub lent: String,
+    pub is_option: bool,
+    /// Whether it lives as long as the process. Then the borrow itself says whether it is one.
+    pub is_static: bool,
+    /// Whether it is of one value, and so of a list of that.
+    pub is_one: bool,
+    pub is_mut: bool,
+    pub object: usize,
+}
+
+/// Ends the use of each argument but one.
+pub(super) fn ends(out: &mut String, passes: &[Pass], without: Option<usize>) {
+    for (n, it) in passes.iter().enumerate() {
+        if let Some(end) = it.end.as_ref().filter(|_| Some(n) != without) {
+            let _ = writeln!(out, "    {end}");
+        }
+    }
+}
+
+/// What a call gets for each argument in a closure that has the value of the argument `at` as `it`, and no other use as such.
+pub(super) fn inside(out: &mut String, passes: &[Pass], at: usize) -> Result<Vec<String>> {
+    let mut inner: Vec<String> = passes.iter().map(|it| it.value.clone()).collect();
+    inner[at] = match &passes[at].lender {
+        Lender::No => return Err("it borrows from what can't lend".into()),
+        Lender::Shared
+        | Lender::Field { .. }
+        | Lender::Owned {
+            is_exclusive: false,
+        } => "it".into(),
+        Lender::Owned { is_exclusive: true } => "it.get_mut()".into(),
+        Lender::Kept { value } => value.clone(),
+    };
+    for (n, value) in inner.iter_mut().enumerate() {
+        if n != at && value.contains(['.', '&', ' ']) {
+            let _ = writeln!(out, "    let p{n} = {value};");
+            *value = format!("p{n}");
+        }
+    }
+    Ok(inner)
+}
+
+/// Has the argument `at` lend what `body` finds in it, as `lent`, and ends the use of each.
+pub(super) fn lend(
+    args: &[(Arg, Type)],
+    passes: &[Pass],
+    at: usize,
+    body: &str,
+    is_text: bool,
+    is_mut: bool,
+) -> Result<String> {
+    lend_for(args, passes, at, body, (is_text, is_mut), "")
+}
+
+/// The same with a line `then` between, while what lent it is still in use.
+pub(super) fn lend_for(
+    args: &[(Arg, Type)],
+    passes: &[Pass],
+    at: usize,
+    body: &str,
+    (is_text, is_mut): (bool, bool),
+    then: &str,
+) -> Result<String> {
+    let name = match args[at].0 {
+        Arg::Param(n) => format!("a{n}"),
+        _ => "own".into(),
+    };
+    let mut out = String::new();
+    // What the closure gets has the name of the use, whose place it takes.
+    let without = match (&passes[at].lender, is_mut) {
+        (Lender::Shared | Lender::Field { .. } | Lender::Kept { .. }, true) => {
+            return Err("a `&` lends no `&mut`".into());
+        }
+        (Lender::Kept { .. }, _) if is_text => return Err("it lends text of what it keeps".into()),
+        (Lender::Kept { .. }, _) => {
+            let _ = writeln!(
+                out,
+                "    let ({name}, lent) = {name}.lend(move |rest, it| {body});"
+            );
+            None
+        }
+        (Lender::Field { fail }, _) => {
+            let how = if is_text { "lend_text" } else { "lend" };
+            let _ = writeln!(
+                out,
+                "    let lent = match c_self.lent.{how}(move |it| {body}) {{\n        {fail}\n        Ok(it) => it,\n    }};"
+            );
+            None
+        }
+        (Lender::Shared, _) => {
+            let how = if is_text { "lend_text" } else { "lend" };
+            let _ = writeln!(
+                out,
+                "    let ({name}, lent) = {name}.{how}(move |it| {body});"
+            );
+            None
+        }
+        (_, _) => {
+            let how = match (is_mut, is_text) {
+                (true, _) => "lend_mut",
+                (_, true) => "lend_text",
+                _ => "lend",
+            };
+            let _ = writeln!(out, "    let lent = call::{how}({name}, move |it| {body});");
+            Some(at)
+        }
+    };
+    out += then;
+    ends(&mut out, passes, without);
+    Ok(out)
+}
+
 impl Writer<'_> {
     /// The closure of ours that calls a function of C's, whose declaration has this name.
     pub(super) fn closure(&mut self, name: &str, closure: &Closure) -> Result<String> {
@@ -391,7 +507,7 @@ impl Writer<'_> {
                         panics.push(format!("(¬ (IsThere {c}.old.lent))"));
                         let _ = writeln!(checks, "    if {c}.lent.is_none() {{ missing() }}");
                         return Ok(Pass {
-                            lender: Lender::Field,
+                            lender: Lender::Field { fail: fail.into() },
                             ..Pass::plain("it")
                         });
                     }
@@ -455,87 +571,97 @@ impl Writer<'_> {
         passes: &[Pass],
     ) -> Result<String> {
         let mut out = String::new();
-        let ends = |out: &mut String, without: Option<usize>| {
-            for (n, it) in passes.iter().enumerate() {
-                if let Some(end) = it.end.as_ref().filter(|_| Some(n) != without) {
-                    let _ = writeln!(out, "    {end}");
-                }
-            }
-        };
-        let borrowed: Vec<(usize, Option<Arg>)> = function
-            .slots()
-            .enumerate()
-            .filter(|(_, it)| it.0.some().is_ref())
-            .map(|(n, it)| (n, it.1))
-            .collect();
-        let values: Vec<String> = passes.iter().map(|it| it.value.clone()).collect();
-        let [(_, lender)] = borrowed[..] else {
-            if !borrowed.is_empty() {
-                return Err("it gives more than one borrow".into());
-            }
+        let Some(lending) = self.lending(function, owner, args, passes)? else {
             if let (Access::Take(Some(variant)), Some(Type::Object(_))) = (&function.access, owner)
             {
-                return self.taken(function, owner, sig, variant);
+                let nothing = format!("return {};", self.nothing(&sig.ret)?);
+                out = self.taken(owner, variant, function.is_group(), &nothing)?;
+                out += &self.give(function, sig, "given")?;
+                return Ok(out);
             }
+            let values: Vec<String> = passes.iter().map(|it| it.value.clone()).collect();
             let value = self.value(function, owner, &values)?;
             let _ = writeln!(out, "    let given = {value};");
-            ends(&mut out, None);
+            ends(&mut out, passes, None);
             out += &self.give(function, sig, "given")?;
             return Ok(out);
+        };
+        out += &lending.lines;
+        let (ret, lent) = (self.c(&sig.ret)?, &lending.lent);
+        if lending.is_option && !lending.is_static {
+            let none = match function.access == Access::Item {
+                true => "missing()".to_string(),
+                false => format!("return {}", self.nothing(&sig.ret)?),
+            };
+            let _ = writeln!(out, "    if !is_some {{ {none}; }}");
+        }
+        let lent = if lending.is_one {
+            format!("{lent}.near()")
+        } else {
+            lent.clone()
+        };
+        let _ = writeln!(out, "    {ret} {{ lent: {lent} }}");
+        Ok(out)
+    }
+
+    /// The call of a function that gives a borrow, and what comes after it. It is none for any other.
+    pub(super) fn lending(
+        &self,
+        function: &Function,
+        owner: Option<&Type>,
+        args: &[(Arg, Type)],
+        passes: &[Pass],
+    ) -> Result<Option<Lending>> {
+        let mut out = String::new();
+        let borrowed: Vec<Option<Arg>> = function
+            .slots()
+            .filter(|it| it.0.some().is_ref())
+            .map(|it| it.1)
+            .collect();
+        let values: Vec<String> = passes.iter().map(|it| it.value.clone()).collect();
+        let [lender] = borrowed[..] else {
+            return match borrowed.is_empty() {
+                true => Ok(None),
+                false => Err("it gives more than one borrow".into()),
+            };
         };
         if function.err.is_some() || function.oks().len() != 1 || function.is_group() {
             return Err("it gives a borrow beside another value".into());
         }
         let ty = &function.ok;
-        let is_item = function.access == Access::Item;
-        let (is_option, lent) = (is_item || ty.some() != ty, ty.some());
-        let Type::Ref(m, target) = lent else {
+        let is_option = function.access == Access::Item || ty.some() != ty;
+        let Type::Ref(m, target) = ty.some() else {
             return Err("it gives no borrow".into());
         };
-        let ret = self.c(&sig.ret)?;
         let (Type::Object(i) | Type::Slice(i)) = &**target else {
             return Err("it gives a borrow of a plain value".into());
         };
-        let form = &self.abi.api.objects[*i].form;
-        let is_text = *form == Form::String;
+        let is_text = self.abi.api.objects[*i].form == Form::String;
         let is_one = matches!(**target, Type::Object(_));
+        let made = |lines: String, lent: String, is_static: bool| Lending {
+            lines,
+            lent,
+            is_option,
+            is_static,
+            is_one,
+            object: *i,
+            is_mut: *m == Mutability::Mut,
+        };
         let at = match lender {
             None | Some(Arg::Static) => {
                 let value = self.value(function, owner, &values)?;
                 let _ = writeln!(out, "    let given = {value};");
-                ends(&mut out, None);
+                ends(&mut out, passes, None);
                 if is_text || is_one || *m == Mutability::Mut {
                     return Err("it gives a `'static` borrow that isn't of a list".into());
                 }
                 let given = if is_option { "given" } else { "Some(given)" };
-                let _ = writeln!(out, "    {ret} {{ lent: Borrow::View({given}) }}");
-                return Ok(out);
+                return Ok(Some(made(out, format!("Borrow::View({given})"), true)));
             }
             Some(it) => args.iter().position(|own| own.0 == it),
         };
         let at = at.ok_or("it borrows from no argument")?;
-        let name = match args[at].0 {
-            Arg::Param(n) => format!("a{n}"),
-            _ => "own".into(),
-        };
-        // What the closure gets has the name of the use, whose place it takes.
-        let mut inner = values.clone();
-        let is_shared = matches!(passes[at].lender, Lender::Shared | Lender::Field);
-        inner[at] = match passes[at].lender {
-            Lender::No => return Err("it borrows from what can't lend".into()),
-            Lender::Shared
-            | Lender::Field
-            | Lender::Owned {
-                is_exclusive: false,
-            } => "it".into(),
-            Lender::Owned { is_exclusive: true } => "it.get_mut()".into(),
-        };
-        for (n, value) in inner.iter_mut().enumerate() {
-            if n != at && value.contains(['.', '&', ' ']) {
-                let _ = writeln!(out, "    let p{n} = {value};");
-                *value = format!("p{n}");
-            }
-        }
+        let inner = inside(&mut out, passes, at)?;
         let call = self.value(function, owner, &inner)?;
         let one = |it: &str| match is_one {
             true => format!("from_ref({it})"),
@@ -550,70 +676,23 @@ impl Writer<'_> {
             true => {
                 out += "    let mut is_some = false;\n    let some = &mut is_some;\n";
                 format!(
-                    "move |it| match {call} {{\n        None => {none},\n        Some(it) => {{\n            *some = true;\n            {}\n        }}\n    }}",
+                    "match {call} {{\n        None => {none},\n        Some(it) => {{\n            *some = true;\n            {}\n        }}\n    }}",
                     one("it")
                 )
             }
-            false => format!("move |it| {}", one(&call)),
+            false => one(&call),
         };
-        let lent = match (is_shared, m) {
-            (true, Mutability::Mut) => return Err("a `&` lends no `&mut`".into()),
-            (true, _) => {
-                let how = if is_text { "lend_text" } else { "lend" };
-                let _ = match passes[at].lender {
-                    Lender::Field => writeln!(
-                        out,
-                        "    let lent = match {}.lent.{how}({closure}) {{\n        Err(why) => {{\n            refused(c_status, why);\n            return {};\n        }}\n        Ok(it) => it,\n    }};",
-                        raw("self"),
-                        self.nothing(&sig.ret)?
-                    ),
-                    _ => writeln!(out, "    let ({name}, lent) = {name}.{how}({closure});"),
-                };
-                ends(&mut out, None);
-                "lent".to_string()
-            }
-            (false, Mutability::Mut) => {
-                let _ = writeln!(out, "    let lent = call::lend_mut({name}, {closure});");
-                ends(&mut out, Some(at));
-                "lent".into()
-            }
-            (false, _) => {
-                let how = if is_text {
-                    "call::lend_text"
-                } else {
-                    "call::lend"
-                };
-                let _ = writeln!(out, "    let lent = {how}({name}, {closure});");
-                ends(&mut out, Some(at));
-                "lent".into()
-            }
-        };
-        let lent = if is_one {
-            format!("{lent}.near()")
-        } else {
-            lent
-        };
-        let _ = match is_option {
-            true => writeln!(
-                out,
-                "    if !is_some {{ {}; }}\n    {ret} {{ lent: {lent} }}",
-                match is_item {
-                    true => "missing()".to_string(),
-                    false => format!("return {}", self.nothing(&sig.ret)?),
-                }
-            ),
-            false => writeln!(out, "    {ret} {{ lent: {lent} }}"),
-        };
-        Ok(out)
+        out += &lend(args, passes, at, &closure, is_text, *m == Mutability::Mut)?;
+        Ok(Some(made(out, "lent".into(), false)))
     }
 
-    /// Takes one variant apart, or leaves any other where it is.
+    /// Has `given` be the parts of one variant of a handle's value in a `Some`, or runs `nothing` and leaves any other where it is.
     pub(super) fn taken(
         &self,
-        function: &Function,
         owner: Option<&Type>,
-        sig: &Sig,
         variant: &str,
+        is_group: bool,
+        nothing: &str,
     ) -> Result<String> {
         let own = owner.ok_or("it has no type")?;
         let Type::Object(i) = own else {
@@ -631,7 +710,7 @@ impl Writer<'_> {
             .map(|(field, name)| format!("{}: {name}", ident(&field.name)))
             .collect();
         let whole = match &names[..] {
-            [it] if !function.is_group() => it.clone(),
+            [it] if !is_group => it.clone(),
             _ => format!("({},)", names.join(", ")),
         };
         let (get, inner) = match object.sync {
@@ -642,15 +721,12 @@ impl Writer<'_> {
             1 => "",
             _ => ", _other => unreachable!()",
         };
-        let mut out = format!(
-            "    let is_it = match own.{get} {{ {path} {{ .. }} => true{} }};\n    if !is_it {{\n        call::put_back(own);\n        return {};\n    }}\n    \
+        Ok(format!(
+            "    let is_it = match own.{get} {{ {path} {{ .. }} => true{} }};\n    if !is_it {{\n        call::put_back(own);\n        {nothing}\n    }}\n    \
              let given = match call::move_out(own){inner} {{ {path} {{ {} }} => Some({whole}){other} }};\n",
             if all.len() == 1 { "" } else { ", _ => false" },
-            self.nothing(&sig.ret)?,
             fields.join(", ")
-        );
-        out += &self.give(function, sig, "given")?;
-        Ok(out)
+        ))
     }
 
     /// The new handle of a value.
@@ -741,6 +817,8 @@ impl Writer<'_> {
         let api = self.abi.api;
         let all = pass.join(", ");
         let first = pass.first().map_or("", String::as_str);
+        // Whose field it is: a `&` before it would be the field's.
+        let owner_place = first.strip_prefix('&').unwrap_or(first);
         let form = match owner {
             Some(Type::Object(i)) => Some(api.objects[*i].form.clone()),
             Some(Type::Record(i)) => Some(Form::Struct(api.records[*i].fields.clone())),
@@ -803,16 +881,22 @@ impl Writer<'_> {
                 _ => return Err("no such type".into()),
             },
             Access::Which => {
-                let (Some(Form::Enum(variants)), Some(kind)) = (form, self.kind(function)) else {
+                let Some(Form::Enum(variants)) = form else {
                     return Err("no such type".into());
                 };
+                let kind = self.kind(function).ok_or("it gives no enumeration")?;
                 let path = path()?;
                 let arms: String = variants
                     .iter()
-                    .map(|it| {
+                    .enumerate()
+                    .map(|(n, it)| {
                         let name = ident(&it.name);
                         let rest = if it.fields.is_empty() { "" } else { " { .. }" };
-                        format!("{path}::{name}{rest} => {kind}::{name}, ")
+                        let own = match self.for_python {
+                            true => n.to_string(),
+                            false => format!("{kind}::{name}"),
+                        };
+                        format!("{path}::{name}{rest} => {own}, ")
                     })
                     .collect();
                 format!("match {all} {{ {arms}}}")
@@ -842,11 +926,11 @@ impl Writer<'_> {
             Access::Get(variant, n) => match form {
                 Some(Form::Struct(fields)) => self.lend(
                     &fields[*n].ty,
-                    &format!("{first}.{}", ident(&fields[*n].name)),
+                    &format!("{owner_place}.{}", ident(&fields[*n].name)),
                     false,
                 ),
-                Some(Form::Tuple(all)) => self.lend(&all[*n], &format!("{first}.{n}"), false),
-                Some(Form::Array(_, it)) => self.lend(it, &format!("{first}[{n}]"), false),
+                Some(Form::Tuple(all)) => self.lend(&all[*n], &format!("{owner_place}.{n}"), false),
+                Some(Form::Array(_, it)) => self.lend(it, &format!("{owner_place}[{n}]"), false),
                 Some(Form::Enum(all)) => {
                     let it = variant_of(all, variant).ok_or("no such variant")?;
                     let field = &it.fields[*n];
@@ -883,7 +967,7 @@ impl Writer<'_> {
             Access::Item => match form {
                 Some(Form::List(it)) => {
                     let lent = self.lend(it, "it", true);
-                    match it.is_plain() {
+                    match it.is_plain() && !self.for_python {
                         true => format!(
                             "match {first}.get({}) {{ None => missing(), Some(it) => {lent} }}",
                             pass[1]
@@ -900,14 +984,21 @@ impl Writer<'_> {
             Access::Clone => match form {
                 Some(Form::String) => format!("std::string::String::from({first})"),
                 Some(Form::List(_)) => format!("{first}.to_vec()"),
-                _ => format!("{first}.clone()"),
+                _ => format!("{owner_place}.clone()"),
             },
             Access::Eq => format!("{first} == {}", pass[1]),
-            // A list is no type by itself there.
-            Access::Hash if form.is_some_and(Form::is_sliced) => {
-                format!("std::hash::hash_one(&{first})")
+            Access::Hash => {
+                let borrow = if form.is_some_and(Form::is_sliced) {
+                    "&"
+                } else {
+                    ""
+                };
+                if self.for_python {
+                    format!("cpython_glue::protocols::hash(keys, {borrow}{first})")
+                } else {
+                    format!("std::hash::hash_one({borrow}{first})")
+                }
             }
-            Access::Hash => format!("std::hash::hash_one({first})"),
             Access::Debug if form.is_some_and(Form::is_sliced) => format!("call::debug(&{first})"),
             Access::Debug => format!("call::debug({first})"),
         })
@@ -935,6 +1026,8 @@ impl Writer<'_> {
         };
         match ty {
             ty if ty.is_plain() => format!("{place}.clone()"),
+            Type::Ref(..) if is_ref => format!("*{place}"),
+            Type::Ref(..) => place.to_string(),
             Type::Option(it) => {
                 let target = if is_ref {
                     place.to_string()

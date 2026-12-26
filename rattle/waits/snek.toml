@@ -1,0 +1,26 @@
+# What safe Rust can call. Only `snek-ffi/python/test.py` does, through Python.
+[rs]
+targets = []
+exports = [
+  "waits::gate::live",
+  "waits::gate::ticket",
+  "waits::gate::impl-Count::after",
+  "waits::gate::impl-Count::new",
+  "waits::gate::impl-Gate::guest",
+  "waits::gate::impl-Gate::new",
+  "waits::gate::impl-Gate::open",
+  "waits::gate::impl-Gate::pass",
+  "waits::gate::impl-Gate::waiting",
+  "waits::gate::impl-Guest::leave",
+  "waits::gate::impl-Guest::visit",
+  "waits::gate::impl-Guest::visits",
+  "waits::gate::impl-Phase::is_open",
+  "waits::gate::impl-Phase::of",
+  "waits::gate::impl-Phase::or",
+  "waits::gate::impl-Ticket::number",
+  "waits::lists::below",
+  "waits::lists::exporter",
+  "waits::lists::is_level",
+  "waits::lists::impl-Exporter-a::left",
+  "waits::lists::impl-Exporter-a::next",
+]

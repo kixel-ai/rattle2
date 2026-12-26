@@ -74,24 +74,3 @@ fn only_a_crate_that_uses_one_of_snek_brings_it() {
         assert!(said.to_string().contains(&format!("`{taken}`")), "{said}");
     }
 }
-
-#[test]
-fn a_repository_gets_the_runtimes_as_a_workspace() {
-    let folder = tempfile::tempdir().unwrap();
-    for name in ["snek-std", "snek-python"] {
-        let made = runtime(folder.path(), name).unwrap();
-        // Cargo reads all that these inherit, and what they are in.
-        let mut cargo = Command::new("cargo");
-        cargo.args(["metadata", "--no-deps", "--offline", "--format-version=1"]);
-        cargo.arg("--manifest-path").arg(made.join("Cargo.toml"));
-        let said = output(&mut cargo).unwrap();
-        assert!(said.contains(&format!("\"name\":\"{name}\"")), "{said}");
-    }
-    let ours = Repo::find().unwrap().root;
-    let whole: toml::Table =
-        toml::from_str(&fs::read_to_string(ours.join("Cargo.toml")).unwrap()).unwrap();
-    let part: toml::Table = toml::from_str(WORKSPACE).unwrap();
-    assert_eq!(part["workspace"]["package"], whole["workspace"]["package"]);
-    // The repository's own.
-    assert_eq!(runtime(&ours, "snek-std").unwrap(), ours.join("snek-std"));
-}

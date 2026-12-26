@@ -340,9 +340,9 @@ enum Task {
     /// Compile proven crates into one WebAssembly GC package. The translation and glue are only tested.
     #[cfg(feature = "wasmgc")]
     Js(js::Task),
-    /// Write bindings that call the Rust that `mir2rs` makes of a proven crate from another language
+    /// Write bindings and the Rattle functions that C or CPython calls
     ///
-    /// They are tested, and no proof covers them.
+    /// Prove the generated MIR with `snek prove`. The translation and foreign bindings are tested.
     #[cfg(feature = "ffi")]
     Ffi(ffi::Task),
     /// Make a shared and a static library that C calls, of the MIR of proven crates, by LLVM and with no Rust

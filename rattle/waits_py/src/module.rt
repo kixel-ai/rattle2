@@ -1,0 +1,55 @@
+// Written by `snek ffi`. Do not edit.
+
+//! What CPython calls as it loads the module, and as an instance goes.
+
+ghost { use Rattle.core.specs.Unsafe.Slot as slot };
+
+use crate::classes;
+use crate::types::end;
+use cpython_values::error::unexpected;
+use cpython_glue::module::{RUST_ERROR, add, class, enumeration, errors, exception};
+use cpython_raw::{Buffer, Object, Python, Raised};
+use waits_pyraw::{Value, value};
+use std::slot::Slot;
+
+/// CPython calls it as an instance goes, whose memory it frees after that.
+pub fn dropped(python: Python<'_>, it: &mut Slot<Value>)
+    requires { slot.IsFull it.old }
+{
+    end(python, it.take());
+}
+
+pub fn buffer(python: Python<'_>, this: &Object, out: &mut Buffer, flags: i32) -> i32 {
+    match value(this) {
+        Some(Value::Exporter_(it)) => it.fill(python, this, out, flags),
+        _ => unexpected(python, "self", "an exporter", this).leave(),
+    }
+}
+
+fn made(python: Python<'_>, module: &Object) -> Result<(), Raised> {
+    errors(python, module)?;
+    let size = size_of::<Value>();
+    class(python, &classes::Exporter_, 0, None, size)?;
+    enumeration(python, module, &classes::Phase, &classes::Phase_members, "waits", "Phase", "Where a gate is.", &[("CLOSED", 0), ("OPEN", 1)], &[("is_open", 0), ("of", 1), ("or_", 2)])?;
+    add(python, module, &classes::Ticket, "Ticket", 1, None, size)?;
+    add(python, module, &classes::CountRef, "CountRef", 2, None, size)?;
+    add(python, module, &classes::Count, "Count", 3, Some(&classes::CountRef), size)?;
+    add(python, module, &classes::GateRef, "GateRef", 4, None, size)?;
+    add(python, module, &classes::Gate, "Gate", 5, Some(&classes::GateRef), size)?;
+    add(python, module, &classes::GuestRef, "GuestRef", 6, None, size)?;
+    add(python, module, &classes::Guest, "Guest", 7, Some(&classes::GuestRef), size)?;
+    add(python, module, &classes::ExporterRef, "ExporterRef", 8, None, size)?;
+    add(python, module, &classes::Exporter, "Exporter", 9, Some(&classes::ExporterRef), size)?;
+    add(python, module, &classes::Vec_usizeRef, "Vec_usizeRef", 10, None, size)?;
+    add(python, module, &classes::Vec_usize, "Vec_usize", 11, Some(&classes::Vec_usizeRef), size)?;
+    add(python, module, &classes::Vec_isizeRef, "Vec_isizeRef", 12, None, size)?;
+    add(python, module, &classes::Vec_isize, "Vec_isize", 13, Some(&classes::Vec_isizeRef), size)?;
+    Ok(())
+}
+
+pub fn execute(python: Python<'_>, module: &Object) -> i32 {
+    match made(python, module) {
+        Ok(()) => 0,
+        Err(raised) => raised.leave(),
+    }
+}

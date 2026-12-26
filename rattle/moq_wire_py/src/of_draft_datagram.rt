@@ -1,0 +1,209 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f954_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftDatagram(python, this, "DraftDatagram.__repr__", "DraftDatagram.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f955_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3, o4, o5, o6] = arguments(python, "DraftDatagram.from_fields", &["track_alias", "group_id", "object_id", "publisher_priority", "end_of_group", "properties", "body"], given, names)?;
+    let a0 = take_u64(python, o0, "DraftDatagram.from_fields() argument 'track_alias'")?;
+    let a1 = take_u64(python, o1, "DraftDatagram.from_fields() argument 'group_id'")?;
+    let a2 = if is_none(o2) { None } else { Some(take_u64(python, o2, "DraftDatagram.from_fields() argument 'object_id'")?) };
+    let a3 = if is_none(o3) { None } else { Some(take_u8(python, o3, "DraftDatagram.from_fields() argument 'publisher_priority'")?) };
+    let a4 = take_bool(python, o4, "DraftDatagram.from_fields() argument 'end_of_group'")?;
+    let a5 = match if is_none(o5) { Ok(None) } else { match taken_Bytes(python, o5, "DraftDatagram.from_fields", "DraftDatagram.from_fields() argument 'properties'") { Ok(it) => Ok(Some(it)), Err(raised) => Err(raised) } } {
+        Ok(it) => it,
+        Err(raised) => {
+            return Err(raised);
+        }
+    };
+    let a6 = match taken_DatagramBody(python, o6, "DraftDatagram.from_fields", "DraftDatagram.from_fields() argument 'body'") {
+        Ok(it) => it,
+        Err(raised) => {
+            match a5 { None => {}, Some(it) => { it.undo(); } }
+            return Err(raised);
+        }
+    };
+    let given = {
+        let a5 = match a5 { None => None, Some(it) => Some(it.into_value()) };
+        let a6 = a6.into_value();
+        let given = moq_wire::drafts::DraftDatagram { track_alias: a0, group_id: a1, object_id: a2, publisher_priority: a3, end_of_group: a4, properties: a5, body: a6 };
+        given
+    };
+    give_DraftDatagram(python, given)
+}
+
+pub fn f956_get_track_alias(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftDatagram(python, this, "DraftDatagram.get_track_alias", "DraftDatagram.get_track_alias() argument 'self'")?;
+    let given = {
+        let given = own.get().track_alias.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f957_get_group_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftDatagram(python, this, "DraftDatagram.get_group_id", "DraftDatagram.get_group_id() argument 'self'")?;
+    let given = {
+        let given = own.get().group_id.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f958_get_object_id(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftDatagram(python, this, "DraftDatagram.get_object_id", "DraftDatagram.get_object_id() argument 'self'")?;
+    let given = {
+        let given = own.get().object_id.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) }
+}
+
+pub fn f959_get_publisher_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftDatagram(python, this, "DraftDatagram.get_publisher_priority", "DraftDatagram.get_publisher_priority() argument 'self'")?;
+    let given = {
+        let given = own.get().publisher_priority.clone();
+        own.end();
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u8(python, it) }
+}
+
+pub fn f960_get_end_of_group(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftDatagram(python, this, "DraftDatagram.get_end_of_group", "DraftDatagram.get_end_of_group() argument 'self'")?;
+    let given = {
+        let given = own.get().end_of_group.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f961_get_properties(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftDatagram(python, this, "DraftDatagram.get_properties", "DraftDatagram.get_properties() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match &it.properties { None => None, Some(it) => Some(it.as_slice()) } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                it
+            }
+        });
+        own.end();
+        (is_some, lent)
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    give_BytesRef(python, given, keeper(python, this))
+}
+
+pub fn f962_get_body(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftDatagram(python, this, "DraftDatagram.get_body", "DraftDatagram.get_body() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| from_ref(&it.body));
+        own.end();
+        lent.packed()
+    };
+    let Some(given) = given else {
+        return Err(refused(python, "DraftDatagram.get_body", Status::Outlived));
+    };
+    give_DatagramBodyRef(python, given, keeper(python, this))
+}
+
+pub fn f963_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_DraftDatagram(python, this, "DraftDatagram.into_fields", "DraftDatagram.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::drafts::DraftDatagram { track_alias: f0, group_id: f1, object_id: f2, publisher_priority: f3, end_of_group: f4, properties: f5, body: f6 } = own; (f0, f1, f2, f3, f4, f5, f6,) };
+        given
+    };
+    let (r0, r1, r2, r3, r4, r5, r6,) = given;
+    { let it = tuple(python, 7)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_u64(python, r1))?; let it = put(python, it, 2, match r2 { None => Ok(known(python, Known::None)), Some(it) => give_u64(python, it) })?; let it = put(python, it, 3, match r3 { None => Ok(known(python, Known::None)), Some(it) => give_u8(python, it) })?; let it = put(python, it, 4, give_bool(python, r4))?; let it = put(python, it, 5, match r5 { None => Ok(known(python, Known::None)), Some(it) => give_Bytes(python, it) })?; let it = put(python, it, 6, give_DatagramBody(python, r6))?; Ok(it) }
+}
+
+pub fn f964_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_DraftDatagram(python, this, "DraftDatagram.clone", "DraftDatagram.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_DraftDatagram(python, given)
+}
+
+pub fn f965_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_DraftDatagram(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_DraftDatagram(python, this, "DraftDatagram.__eq__", "DraftDatagram.__eq__() argument 'self'")?;
+    let a0 = match read_DraftDatagram(python, o0, "DraftDatagram.__eq__", "DraftDatagram.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f966_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_DraftDatagram(python, this, "DraftDatagram.__hash__", "DraftDatagram.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f966_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f966_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_DraftDatagram(python, this, "DraftDatagram.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "DraftDatagram.free", status)),
+    }
+    give_unit(python, ())
+}
+

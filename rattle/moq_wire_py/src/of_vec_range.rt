@@ -1,0 +1,140 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f1145_new(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Vec_Range.new", &["room"], given, names)?;
+    let a0 = take_usize(python, o0, "Vec_Range.new() argument 'room'")?;
+    let given = {
+        let given = std::vec::Vec::with_capacity(a0);
+        given
+    };
+    give_Vec_Range(python, given)
+}
+
+pub fn f1146_push(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Vec_Range.push", &["item"], given, names)?;
+    let a0 = take_Range(python, o0, "Vec_Range.push() argument 'item'")?;
+    let own = taken_Vec_Range(python, this, "Vec_Range.push", "Vec_Range.push() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = own.get_mut().push(a0);
+        call::put_back(own);
+        given
+    };
+    give_unit(python, given)
+}
+
+pub fn f1147_pop(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Vec_Range(python, this, "Vec_Range.pop", "Vec_Range.pop() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let given = own.get_mut().pop();
+        call::put_back(own);
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_Range(python, it) }
+}
+
+pub fn f1148_get(python: Python<'_>, this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "Vec_Range.get", &["index"], given, names)?;
+    let own = read_Vec_Range(python, this, "Vec_Range.get", "Vec_Range.get() argument 'self'")?;
+    let a0 = match index(python, o0, own.get().len(), "Vec_Range.get() argument 'index'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = {
+        let given = match own.get().get(a0) { None => None, Some(it) => Some(it.clone()) };
+        own.end();
+        given
+    };
+    match given {
+        None => Err(outside(python, "argument")),
+        Some(it) => give_Range(python, it),
+    }
+}
+
+pub fn f1149_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Vec_Range(python, this, "Vec_Range.clone", "Vec_Range.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().to_vec();
+        own.end();
+        given
+    });
+    give_Vec_Range(python, given)
+}
+
+pub fn f1150_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Vec_Range(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_Vec_Range(python, this, "Vec_Range.__eq__", "Vec_Range.__eq__() argument 'self'")?;
+    let a0 = match read_Vec_Range(python, o0, "Vec_Range.__eq__", "Vec_Range.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f1151_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_Vec_Range(python, this, "Vec_Range.__hash__", "Vec_Range.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, &own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f1151_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f1151_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Vec_Range(python, this, "Vec_Range.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Vec_Range.free", status)),
+    }
+    give_unit(python, ())
+}
+
+pub fn len(python: Python<'_>, this: &Object) -> isize {
+    match read_Vec_Range(python, this, "Vec_Range.__len__", "self") {
+        Err(raised) => raised.leave() as isize,
+        Ok(own) => {
+            let len = own.get().len();
+            own.end();
+            len.cast_signed()
+        }
+    }
+}
+

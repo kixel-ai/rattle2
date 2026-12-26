@@ -596,6 +596,7 @@ pub fn shipped(
         sources: foreign.sources,
         exports: exports.clone(),
         host: foreign.host,
+        may_take: BTreeSet::new(),
         level,
         limit: LIMIT,
     };

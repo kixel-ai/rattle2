@@ -618,17 +618,18 @@ fn float_binary(code: &mut Code, op: Binary, format: Format, a: Expr, b: Expr) -
         }
         Binary::Mul(mode) if has_rule(mode) => own(I::F64Mul, I::F32Mul, a, b),
         Binary::Div(mode) if has_rule(mode) => own(I::F64Div, I::F32Div, a, b),
-        // Of a NaN and a number, these give the number.
+        // Of a NaN and a number, these give the number. Equal operands, including signed zeroes,
+        // keep the first operand, as MIR's other backends do.
         Binary::Min | Binary::Max => {
             let a = code.hold(leaf.value(), a);
             let b = code.hold(leaf.value(), b);
-            let both = match op {
-                Binary::Min => own(I::F64Min, I::F32Min, a.clone(), b.clone()),
-                _ => own(I::F64Max, I::F32Max, a.clone(), b.clone()),
-            };
             let is_nan = |it: &Expr| own(I::F64Ne, I::F32Ne, it.clone(), it.clone());
-            let first = select(is_nan(&b), a.clone(), both);
-            select(is_nan(&a), b, first)
+            let takes_second = match op {
+                Binary::Min => own(I::F64Lt, I::F32Lt, b.clone(), a.clone()),
+                Binary::Max => own(I::F64Lt, I::F32Lt, a.clone(), b.clone()),
+                _ => unreachable!(),
+            };
+            select(op2(I::I32Or, is_nan(&a), takes_second), b, a)
         }
         Binary::Minimum => own(I::F64Min, I::F32Min, a, b),
         Binary::Maximum => own(I::F64Max, I::F32Max, a, b),

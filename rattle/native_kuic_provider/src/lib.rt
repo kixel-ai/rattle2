@@ -7,6 +7,9 @@
 #![never_panics]
 #![total]
 
+pub mod endpoint;
+pub mod connection;
+
 use kuic_base::coding::Reader;
 use kuic_tokens::{Payload, Token};
 use kuic_tokens::part::Part;

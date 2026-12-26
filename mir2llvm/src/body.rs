@@ -1282,6 +1282,10 @@ impl<'e, 't> Body<'e, 't> {
             });
         };
         let (offset, size) = layout.tag;
+        if size > 8 {
+            let name = self.emitter.types.name(ty);
+            return Err(format!("{name} has a tag of {size} bytes"));
+        }
         let scalar = Scalar::integer(8 * size as u32, false);
         let own = scalar.text();
         let from = value::at(&mut self.code, pointer, offset);

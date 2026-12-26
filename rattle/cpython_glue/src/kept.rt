@@ -1,0 +1,283 @@
+//! Values that keep a borrow for as long as they live. Rattle has no value that borrows from another one of its own type, so what an
+//! instance has is the borrow, as a use of what lent it that goes on, and beside that the rest of the value. Each call makes the value
+//! of the two. What `ffi_runtime` proves of a use holds for the items: they stay as they were lent until it ends.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use Reads, lender, using };
+ghost { from Rattle.ffi_runtime.types use gate-Status as Status };
+ghost { use Rattle.core.specs.Unsafe.Slot as slot };
+
+use cpython_raw::{Owned, Python};
+use ffi_runtime::cross::{Borrow, Reading};
+use ffi_runtime::gate::Status;
+use ffi_runtime::life::{Idle, Life, Piece, Vacant};
+use std::cell::{HasKey, Seen};
+use std::marker::Unconditional;
+use std::slot::{Slot, from_array};
+use std::sync::{KeyedMutex, Mutex};
+
+/// Only the active use is kept. A shared call borrows directly from it.
+pub struct Parts<U: 'static, R> {
+    pub rest: R,
+    pub items: Reading<U>,
+}
+
+enum Phase<U: 'static, R> {
+    Here(Parts<U, R>),
+    Used,
+    Moved,
+}
+
+/// Both slots are full between visits. The key identifies exactly which calls can return pieces here.
+#[derive_where(Drop)]
+struct State<U: 'static, R> {
+    phase: Slot<Phase<U, R>>,
+    users: usize,
+    life: Slot<Life>,
+    name: Seen<Vacant>,
+    ghost full: { slot.IsFull phase },
+    ghost counted: { (it : _) × (life ≡ Some it) × (it.name ≡ name.1) × (it.out ≡ users) },
+}
+
+impl<U: 'static, R> HasKey for State<U, R> {
+    ghost Key = { ℕ };
+    ghost key = { λ it. it.name.1 };
+}
+
+pub struct Kept<U: 'static, R> {
+    state: KeyedMutex<State<U, R>>,
+    owner: Mutex<Option<Owned>>,
+}
+
+pub struct Sharing<'a, U: 'static, R> {
+    of: &'a Kept<U, R>,
+    pub parts: Parts<U, R>,
+    piece: Piece,
+    ghost counted: { piece.name ≡ of.now.state.first.name.1 },
+}
+
+pub struct Keeping<'a, U: 'static, R> {
+    of: &'a Kept<U, R>,
+    pub parts: Parts<U, R>,
+}
+
+impl<U: Send + Sync + Drop + 'static, R: Send + Clone + Drop> Kept<U, R> {
+    pub fn new(parts: Parts<U, R>, lender: Option<Owned>) -> Kept<U, R>
+        ensures { (result.state.first.users ≡ 0) × (result.state.first.phase ≡ Some (types.kept-Phase.Here parts)) }
+    {
+        let vacant = Vacant::new();
+        let name = Seen::of(&vacant);
+        let [life] = from_array([Life::new(vacant, Idle::new())]);
+        let [phase] = from_array([Phase::Here(parts)]);
+        Kept { state: KeyedMutex::new(State { phase, users: 0, life, name }), owner: Mutex::new(lender) }
+    }
+
+    /// Each successful call has a new use of the same items and a piece of this instance.
+    pub fn share(&self) -> Result<Sharing<'_, U, R>, Status>
+        ensures { (it : _) → result ≡ Ok it → it.piece.name ≡ self.now.state.first.name.1 }
+    {
+        let shared = self.state.with(|state|
+            ensures key { state.new.name ≡ state.old.name }
+            ensures held { (it : _) → result ≡ Ok it → (original : _) → state.old.phase ≡ Some (types.kept-Phase.Here original) → it.0.items ≡ original.items }
+            ensures counted { (it : _) → result ≡ Ok it → (it.1.name ≡ state.old.name.1) × (state.new.users ≡ state.old.users + 1) }
+            ensures refused { (e : _) → result ≡ Err e → state.new.users ≡ state.old.users }
+        {
+            match state.phase.get_mut() {
+                Phase::Here(parts) => match state.users.checked_add(1) {
+                    None => Err(Status::Borrowed),
+                    Some(more) => match parts.share() {
+                        Err(status) => Err(status),
+                        Ok(copy) => {
+                            let (life, piece) = state.life.take().split();
+                            state.life.put(life);
+                            state.users = more;
+                            Ok((copy, piece))
+                        }
+                    },
+                },
+                Phase::Used => Err(Status::Exclusive),
+                Phase::Moved => Err(Status::Moved),
+            }
+        });
+        match shared {
+            Err(status) => Err(status),
+            Ok((parts, piece)) => Ok(Sharing { of: self, parts, piece }),
+        }
+    }
+
+    /// The count is checked under the lock, at the instant the value leaves it.
+    pub fn take(&self) -> Result<Keeping<'_, U, R>, Status> {
+        let taken = self.state.with(|state|
+            ensures key { state.new.name ≡ state.old.name }
+            ensures alone { (it : _) → result ≡ Ok it → (state.old.users ≡ 0) × (state.old.phase ≡ Some (types.kept-Phase.Here it)) × (state.new.phase ≡ Some types.kept-Phase.Used) }
+            ensures busy { 0 < state.old.users → result ≡ Err Status.Borrowed }
+        {
+            if state.users != 0 {
+                return Err(Status::Borrowed);
+            }
+            let (after, taken) = match state.phase.take() {
+                Phase::Here(parts) => (Phase::Used, Ok(parts)),
+                Phase::Used => (Phase::Used, Err(Status::Exclusive)),
+                Phase::Moved => (Phase::Moved, Err(Status::Moved)),
+            };
+            state.phase.put(after);
+            taken
+        });
+        match taken {
+            Err(status) => Err(status),
+            Ok(parts) => Ok(Keeping { of: self, parts }),
+        }
+    }
+
+    pub fn end(self, python: Python<'_>) {
+        let Kept { state, owner } = self;
+        let old = state.with(|state|
+            ensures key { state.new.name ≡ state.old.name }
+            ensures removed { (state.old.phase ≡ Some result) × (state.new.phase ≡ Some types.kept-Phase.Moved) }
+        {
+            let old = state.phase.take();
+            state.phase.put(Phase::Moved);
+            old
+        });
+        old.end();
+        crate::lent::end(python, owner.into_inner());
+    }
+}
+
+impl<U: Sync + Drop + 'static, R: Clone + Drop> Phase<U, R> {
+    fn end(self) {
+        match self {
+            Phase::Here(parts) => parts.end(),
+            Phase::Used => {}
+            Phase::Moved => {}
+        }
+    }
+}
+
+impl<U: Sync + Drop + 'static, R: Clone + Drop> Parts<U, R> {
+    fn share(&mut self) -> Result<Parts<U, R>, Status>
+        ensures same { self.new ≡ self.old }
+        ensures reads { (it : _) → result ≡ Ok it → it.items ≡ self.old.items }
+    {
+        match self.items.again() {
+            Ok(items) => Ok(Parts { rest: self.rest.clone(), items }),
+            Err(status) => Err(status),
+        }
+    }
+
+    fn end(self) {
+        let Parts { rest: _, items } = self;
+        items.end();
+    }
+}
+
+impl<'a, U: Send + Sync + Drop + 'static, R: Send + Clone + Drop> Sharing<'a, U, R> {
+    /// Pin the exporter while this call still prevents a concurrent move.
+    pub fn owner(&self, python: Python<'_>) -> Option<Owned> {
+        let owner = self.of.owner.lock();
+        let copy = crate::lent::again(python, owner.as_ref().map(|it| it.as_object()));
+        owner.unlock();
+        copy
+    }
+
+    pub fn end(self) {
+        let Sharing { of, parts, piece } = self;
+        parts.end();
+        of.state.with(move |state|
+            requires { piece.name ≡ state.old.name.1 }
+            ensures key { state.new.name ≡ state.old.name }
+            ensures less { state.new.users + 1 ≡ state.old.users }
+        {
+            let life = state.life.take().join(piece);
+            state.life.put(life);
+            state.users -= 1;
+        });
+    }
+
+    /// A clone or other retained result must acquire a use of this very lender.
+    pub fn retain<V: Sync + Drop + 'static, S: Drop>(&self, lent: Borrow<V>, rest: Option<S>) -> Result<Parts<V, S>, Status>
+        requires { lender lent ≡ using self.now.parts.items }
+        ensures { (it : _) → result ≡ Ok it → using it.items ≡ using self.now.parts.items }
+    {
+        parts(lent, rest)
+    }
+
+    /// Lends items that `body` finds in the value, for as long as what lent it stays as it is.
+    pub fn lend<V: Sync + Drop + 'static, F: for<'b> FnOnce(R, &'b [U]) -> &'b [V] + Unconditional + Drop>(self, body: F) -> (Sharing<'a, U, R>, Borrow<V>)
+        ensures same { result.0 ≡ self }
+        ensures source { lender result.1 ≡ using self.parts.items }
+    {
+        let Sharing { of, parts: Parts { rest, items }, piece } = self;
+        let own = rest.clone();
+        let (items, lent) = items.lend(move |all| body(own, all));
+        (Sharing { of, parts: Parts { rest, items }, piece }, lent)
+    }
+}
+
+impl<'a, U: Send + Sync + Drop + 'static, R: Send + Clone + Drop> Keeping<'a, U, R> {
+    /// The call didn't take the value, which it may have changed.
+    pub fn put_back(self) {
+        let Keeping { of, parts } = self;
+        replace(of, Phase::Here(parts));
+    }
+
+    /// The call took the value, and what lent it is free.
+    pub fn finish(self) -> Option<Owned> {
+        let Keeping { of, parts } = self;
+        replace(of, Phase::Moved);
+        parts.end();
+        release(of)
+    }
+
+    /// Has `body` make the value of the items and the rest, use it, and give the items that it has then. The use of the new ones begins
+    /// before that of the old ones ends, so nothing changes what lent them in between.
+    pub fn change<F: for<'b, 'c> FnOnce(R, &'b [U], &'c mut Option<R>) -> &'b [U] + Unconditional + Drop>(self, body: F) -> Result<Keeping<'a, U, R>, (Status, Option<Owned>)>
+        ensures { (it : _) → result ≡ Ok it → (it.of ≡ self.of) × (using it.parts.items ≡ using self.parts.items) }
+    {
+        let Keeping { of, parts: Parts { rest, items } } = self;
+        let mut after = None;
+        let place = &mut after;
+        let (items, lent) = items.lend(move |all| body(rest, all, place));
+        let made = self::parts(lent, after);
+        items.end();
+        match made {
+            Ok(parts) => Ok(Keeping { of, parts }),
+            Err(status) => {
+                replace(of, Phase::Moved);
+                Err((status, release(of)))
+            }
+        }
+    }
+}
+
+/// Transfer the reference for decref after reattaching to Python, outside both locks.
+fn release<U: 'static, R>(of: &Kept<U, R>) -> Option<Owned> {
+    let mut held = of.owner.lock();
+    let owner = held.take();
+    held.unlock();
+    owner
+}
+
+fn replace<U: Send + Sync + Drop + 'static, R: Send + Clone + Drop>(of: &Kept<U, R>, phase: Phase<U, R>) {
+    of.state.with(move |state|
+        ensures key { state.new.name ≡ state.old.name }
+        ensures installed { (state.new.phase ≡ Some phase) × (state.new.users ≡ state.old.users) }
+    {
+        let old = state.phase.take();
+        state.phase.put(phase);
+        old
+    }).end();
+}
+
+/// Each new instance (including a clone) owns an independent use of the supplied borrow.
+pub fn parts<U: Sync + Drop + 'static, R: Drop>(lent: Borrow<U>, rest: Option<R>) -> Result<Parts<U, R>, Status>
+    ensures { (it : _) → result ≡ Ok it → Reads lent (Ok it.items) }
+{
+    let Some(rest) = rest else { return Err(Status::Outlived) };
+    if lent.is_none() {
+        return Err(Status::Outlived);
+    }
+    match lent.begin() {
+        Ok(items) => Ok(Parts { rest, items }),
+        Err(status) => Err(status),
+    }
+}

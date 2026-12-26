@@ -8,15 +8,15 @@ use kuic_packet::{HeaderKey, Packet, PartialDecode};
 
 /// Opens the packets of one key of the peer. The contract is trusted, as no proof here covers a crypto provider.
 pub trait OpenKey {
-    /// How many bytes a packet has without its header and tag, or none if this key didn't seal it: of its path, its number, how long
-    /// its header is, and its bytes.
-    ghost opens: { Self → ℕ → ℕ → ℕ → List ℕ → Option ℕ };
+    /// Relates the actual result to this key and packet. A deterministic implementation
+    /// can specify equality. A checked provider need only justify the bounds above the cipher.
+    ghost opens: { Self → ℕ → ℕ → ℕ → List ℕ → Option ℕ → Type 0 };
 
     /// Decrypts all after the header. If the packet isn't of this key, the payload may have any bytes after.
     fn decrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize>
         requires { header_len ≤ length packet.old }
         ensures { (length packet.new ≡ length packet.old) × (elim result [ Some it ↦ header_len + it ≤ length packet.old | None ↦ ⊤ ]) }
-        ensures opens { result ≡ opens self.now path.field-0 number header_len packet.old };
+        ensures opens { opens self.now path.field-0 number header_len packet.old result };
 
     /// Whether a packet ends with this token, in a time that doesn't depend on the bytes.
     fn ends_with(packet: &[u8], token: &[u8; 16]) -> bool;

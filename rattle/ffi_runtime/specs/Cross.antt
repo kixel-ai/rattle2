@@ -5,7 +5,7 @@ from Rattle.ffi_runtime.specs.Handles use Shelves
 from Rattle.ffi_runtime.specs.Kept use Stays
 from Rattle.ffi_runtime.specs.Lane use Addresses, Lanes
 from Rattle.ffi_runtime.specs.Life use Piece
-from Rattle.ffi_runtime.specs.Nodes use Names
+from Rattle.ffi_runtime.specs.Nodes use Lend, Names
 from Rattle.ffi_runtime.specs.Objects use Loans
 from Rattle.ffi_runtime.specs.Refs use Part
 pub from Rattle.core.specs.utf8 use IsUtf8
@@ -54,10 +54,19 @@ mod _ {T : Type 0} where
   read_by (cross-Reading.View items) = items.now
   read_by (cross-Reading.Lent held) = held.part.value
 
-  -- A use reads what the borrow leads to.
+  -- A foreign view has no runtime lender. Otherwise identity includes the node, epoch and history.
+  abbrev pub lender : Borrow T → Option Lend
+  lender (cross-Borrow.View _) = none
+  lender (cross-Borrow.Lent it) = some it.lend
+
+  abbrev pub using : Reading T → Option Lend
+  using (cross-Reading.View _) = none
+  using (cross-Reading.Lent held) = some held.of.lend
+
+  -- A use reads what the borrow leads to and holds that lender's linear use.
   abbrev pub Reads : Borrow T → Result (Reading T) Status → Type 0
   Reads _ (Err _) = Unit {0}
-  Reads it (Ok held) = leads_to it ≡ some (read_by held)
+  Reads it (Ok held) = (leads_to it ≡ some (read_by held)) × (using held ≡ lender it)
 
 abbrev pub IsLoan : Loan → Type 0
 IsLoan (cross-Loan.View none) = ⊥

@@ -1,0 +1,196 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f727_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_AuthReply(python, this, "AuthReply.__repr__", "AuthReply.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f728_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_AuthReply(python, this, "AuthReply.which", "AuthReply.which() argument 'self'")?;
+    let given = {
+        let given = match own.get() { moq_wire::messages::AuthReply::Ok { .. } => 0, moq_wire::messages::AuthReply::Error { .. } => 1, };
+        own.end();
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::AuthReply_Kind_members, given)
+}
+
+pub fn f729_new_ok(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "AuthReply.new_ok", &["value"], given, names)?;
+    let a0 = taken_AuthOk(python, o0, "AuthReply.new_ok", "AuthReply.new_ok() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::AuthReply::Ok { 0: a0 };
+        given
+    };
+    give_AuthReply(python, given)
+}
+
+pub fn f730_get_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_AuthReply(python, this, "AuthReply.get_ok", "AuthReply.get_ok() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::AuthReply::Ok { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "AuthReply.get_ok", Status::Outlived));
+    };
+    give_AuthOkRef(python, given, keeper(python, this))
+}
+
+pub fn f731_into_ok(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_AuthReply(python, this, "AuthReply.into_ok", "AuthReply.into_ok() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::AuthReply::Ok { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::AuthReply::Ok { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_AuthOk(python, it) }
+}
+
+pub fn f732_new_error(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0] = arguments(python, "AuthReply.new_error", &["value"], given, names)?;
+    let a0 = taken_AuthError(python, o0, "AuthReply.new_error", "AuthReply.new_error() argument 'value'")?;
+    let given = {
+        let a0 = a0.into_value();
+        let given = moq_wire::messages::AuthReply::Error { 0: a0 };
+        given
+    };
+    give_AuthReply(python, given)
+}
+
+pub fn f733_get_error(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_AuthReply(python, this, "AuthReply.get_error", "AuthReply.get_error() argument 'self'")?;
+    let given = {
+        let mut is_some = false;
+        let some = &mut is_some;
+        let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::AuthReply::Error { 0: it, .. } => Some(it), _ => None } {
+            None => &[],
+            Some(it) => {
+                *some = true;
+                from_ref(it)
+            }
+        });
+        own.end();
+        (is_some, lent.packed())
+    };
+    let (is_some, given) = given;
+    if !(is_some) {
+        return Ok(known(python, Known::None));
+    }
+    let Some(given) = given else {
+        return Err(refused(python, "AuthReply.get_error", Status::Outlived));
+    };
+    give_AuthErrorRef(python, given, keeper(python, this))
+}
+
+pub fn f734_into_error(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_AuthReply(python, this, "AuthReply.into_error", "AuthReply.into_error() argument 'self'")?;
+    let given = {
+        let mut own = own.own();
+        let is_it = match own.get_mut() { moq_wire::messages::AuthReply::Error { .. } => true, _ => false };
+        if !is_it {
+            call::put_back(own);
+            None
+        } else {
+            match call::move_out(own) { moq_wire::messages::AuthReply::Error { 0: f0 } => Some(f0), _other => unreachable!() }
+        }
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_AuthError(python, it) }
+}
+
+pub fn f735_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_AuthReply(python, this, "AuthReply.clone", "AuthReply.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_AuthReply(python, given)
+}
+
+pub fn f736_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_AuthReply(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_AuthReply(python, this, "AuthReply.__eq__", "AuthReply.__eq__() argument 'self'")?;
+    let a0 = match read_AuthReply(python, o0, "AuthReply.__eq__", "AuthReply.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f737_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_AuthReply(python, this, "AuthReply.__hash__", "AuthReply.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f737_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f737_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_AuthReply(python, this, "AuthReply.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "AuthReply.free", status)),
+    }
+    give_unit(python, ())
+}
+

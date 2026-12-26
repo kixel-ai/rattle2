@@ -1,0 +1,300 @@
+// Written by `snek ffi`. Do not edit.
+
+//! What makes a value of an object, and an object of a value.
+
+use crate::classes;
+use cpython_values::error::unexpected;
+use cpython_values::number::*;
+use cpython_glue::Cell;
+use cpython_glue::kept::{Keeping, Kept, Parts, Sharing};
+use cpython_glue::lent::{Lent, Slice, Str, again, checked, take};
+use cpython_glue::protocols::{chosen, member};
+use cpython_glue::view::Exporter;
+use cpython_raw::{Known, Object, Owned, Py_NewRef, Python, Raised};
+use ffi_runtime::call::{self, Taken, Text};
+use ffi_runtime::cross::{Borrow, Loan, Nearby, Packed, Writing};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::handle::Handle;
+use std::slot::Slot;
+use slab_pyraw::*;
+
+/// What nothing has an instance for any more.
+pub fn end(python: Python<'_>, it: Value) {
+    match it {
+        Value::Exporter_(it) => it.end(python),
+        Value::GroupId(_) => {}
+        Value::TrackId(_) => {}
+        Value::Frame(_) => {}
+        Value::Cache(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::CacheRef(it) => it.end(python),
+        Value::SliceRef(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::SliceRefRef(it) => it.end(python),
+        Value::StreamSlab(it) => cpython::detached(python, move || ffi_free::free(it)),
+        Value::StreamSlabRef(it) => it.end(python),
+        Value::Bytes(it) => ffi_free::free(it),
+        Value::BytesRef(it) => it.end(python),
+        Value::BytesMut(it) => it.end(python),
+    }
+}
+
+/// A new instance.
+pub fn made(python: Python<'_>, class: &Cell, it: Value) -> Result<Owned, Raised> {
+    let class = match class.get(python) {
+        Ok(it) => it,
+        Err(raised) => {
+            end(python, it);
+            return Err(raised);
+        }
+    };
+    let [mut slot] = std::slot::empty_array();
+    slot.put(it);
+    match store(python, class, &mut slot, size_of::<Value>()) {
+        Ok(object) => Ok(object),
+        Err(raised) => {
+            end(python, slot.take());
+            Err(raised)
+        }
+    }
+}
+
+/// What has to stay for a borrow of this instance: of one that borrows itself, what lent it.
+pub fn keeper(python: Python<'_>, object: &Object) -> Option<Owned> {
+    match value(object) {
+        Some(Value::CacheRef(it)) => again(python, it.lender()),
+        Some(Value::SliceRefRef(it)) => again(python, it.lender()),
+        Some(Value::StreamSlabRef(it)) => again(python, it.lender()),
+        Some(Value::BytesRef(it)) => again(python, it.lender()),
+        Some(Value::BytesMut(it)) => again(python, it.lender()),
+        _ => Some(Py_NewRef(python, object)),
+    }
+}
+
+/// Whether this shows memory of ours to which nobody can write through it.
+pub fn is_frozen(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Exporter_(it)) => it.is_frozen(),
+        _ => false,
+    }
+}
+
+/// A `memoryview` of what this shows.
+pub fn exported(python: Python<'_>, it: Exporter) -> Result<Owned, Raised> {
+    cpython_glue::view::memory(python, made(python, &classes::Exporter_, Value::Exporter_(it))?)
+}
+
+pub fn is_GroupId(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::GroupId(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_GroupId(python: Python<'_>, value: slab::arena::GroupId) -> Result<Owned, Raised> {
+    made(python, &classes::GroupId, Value::GroupId(value))
+}
+
+pub fn take_GroupId(python: Python<'_>, object: &Object, at: &str) -> Result<slab::arena::GroupId, Raised> {
+    match value(object) {
+        Some(Value::GroupId(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "GroupId", object)),
+    }
+}
+
+pub fn is_TrackId(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::TrackId(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_TrackId(python: Python<'_>, value: slab::cache::TrackId) -> Result<Owned, Raised> {
+    made(python, &classes::TrackId, Value::TrackId(value))
+}
+
+pub fn take_TrackId(python: Python<'_>, object: &Object, at: &str) -> Result<slab::cache::TrackId, Raised> {
+    match value(object) {
+        Some(Value::TrackId(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "TrackId", object)),
+    }
+}
+
+pub fn is_Frame(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Frame(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn give_Frame(python: Python<'_>, value: slab::cache::Frame) -> Result<Owned, Raised> {
+    made(python, &classes::Frame, Value::Frame(value))
+}
+
+pub fn take_Frame(python: Python<'_>, object: &Object, at: &str) -> Result<slab::cache::Frame, Raised> {
+    match value(object) {
+        Some(Value::Frame(it)) => Ok(it.clone()),
+        _ => Err(unexpected(python, at, "Frame", object)),
+    }
+}
+
+pub fn own_Cache<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<slab::cache::Cache>, Raised> {
+    match value(object) {
+        Some(Value::Cache(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Cache", object)),
+    }
+}
+
+pub fn taken_Cache<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, slab::cache::Cache>, Raised> {
+    take(python, what, own_Cache(python, object, at)?)
+}
+
+pub fn give_Cache(python: Python<'_>, value: slab::cache::Cache) -> Result<Owned, Raised> {
+    made(python, &classes::Cache, Value::Cache(call::handle(value)))
+}
+
+pub fn is_Cache(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Cache(..)) => true,
+        Some(Value::CacheRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Cache(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<slab::cache::Cache>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Cache(it)) => call::share(it),
+        Some(Value::CacheRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "Cache or CacheRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_CacheRef(python: Python<'_>, borrow: Packed<slab::cache::Cache>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::CacheRef, Value::CacheRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_SliceRef<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<slab::store::SliceRef>, Raised> {
+    match value(object) {
+        Some(Value::SliceRef(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "SliceRef", object)),
+    }
+}
+
+pub fn taken_SliceRef<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, slab::store::SliceRef>, Raised> {
+    take(python, what, own_SliceRef(python, object, at)?)
+}
+
+pub fn give_SliceRef(python: Python<'_>, value: slab::store::SliceRef) -> Result<Owned, Raised> {
+    made(python, &classes::SliceRef, Value::SliceRef(call::handle(value)))
+}
+
+pub fn is_SliceRef(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::SliceRef(..)) => true,
+        Some(Value::SliceRefRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_SliceRef(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<slab::store::SliceRef>, Raised> {
+    let begun = match value(object) {
+        Some(Value::SliceRef(it)) => call::share(it),
+        Some(Value::SliceRefRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "SliceRef or SliceRefRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_SliceRefRef(python: Python<'_>, borrow: Packed<slab::store::SliceRef>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::SliceRefRef, Value::SliceRefRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_StreamSlab<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<slab::store::StreamSlab>, Raised> {
+    match value(object) {
+        Some(Value::StreamSlab(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "StreamSlab", object)),
+    }
+}
+
+pub fn taken_StreamSlab<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, slab::store::StreamSlab>, Raised> {
+    take(python, what, own_StreamSlab(python, object, at)?)
+}
+
+pub fn give_StreamSlab(python: Python<'_>, value: slab::store::StreamSlab) -> Result<Owned, Raised> {
+    made(python, &classes::StreamSlab, Value::StreamSlab(call::handle(value)))
+}
+
+pub fn is_StreamSlab(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::StreamSlab(..)) => true,
+        Some(Value::StreamSlabRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_StreamSlab(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Nearby<slab::store::StreamSlab>, Raised> {
+    let begun = match value(object) {
+        Some(Value::StreamSlab(it)) => call::share(it),
+        Some(Value::StreamSlabRef(it)) => it.begin(),
+        _ => return Err(unexpected(python, at, "StreamSlab or StreamSlabRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_StreamSlabRef(python: Python<'_>, borrow: Packed<slab::store::StreamSlab>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::StreamSlabRef, Value::StreamSlabRef(Lent::new(borrow, lender)))
+}
+
+pub fn own_Bytes<'a>(python: Python<'_>, object: &'a Object, at: &str) -> Result<&'a Handle<std::vec::Vec<u8>>, Raised> {
+    match value(object) {
+        Some(Value::Bytes(it)) => Ok(it),
+        _ => Err(unexpected(python, at, "Bytes", object)),
+    }
+}
+
+pub fn taken_Bytes<'a>(python: Python<'_>, object: &'a Object, what: &str, at: &str) -> Result<Taken<'a, std::vec::Vec<u8>>, Raised> {
+    take(python, what, own_Bytes(python, object, at)?)
+}
+
+pub fn give_Bytes(python: Python<'_>, value: std::vec::Vec<u8>) -> Result<Owned, Raised> {
+    made(python, &classes::Bytes, Value::Bytes(call::handle(value)))
+}
+
+pub fn is_Bytes(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::Bytes(..)) => true,
+        Some(Value::BytesRef(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn read_Bytes(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Slice<u8>, Raised> {
+    let begun = match value(object) {
+        Some(Value::Bytes(it)) => Slice::whole(it),
+        Some(Value::BytesRef(it)) => Slice::part(it),
+        _ => return Err(unexpected(python, at, "Bytes or BytesRef", object)),
+    };
+    checked(python, what, begun)
+}
+
+pub fn give_BytesRef(python: Python<'_>, borrow: Borrow<u8>, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::BytesRef, Value::BytesRef(Lent::new(borrow, lender)))
+}
+
+pub fn is_BytesMut(object: &Object) -> bool {
+    match value(object) {
+        Some(Value::BytesMut(..)) => true,
+        _ => false,
+    }
+}
+
+pub fn write_Bytes(python: Python<'_>, object: &Object, what: &str, at: &str) -> Result<Writing, Raised> {
+    match value(object) {
+        Some(Value::BytesMut(it)) => checked(python, what, it.begin()),
+        _ => Err(unexpected(python, at, "BytesMut", object)),
+    }
+}
+
+pub fn give_BytesMut(python: Python<'_>, borrow: Loan, lender: Option<Owned>) -> Result<Owned, Raised> {
+    made(python, &classes::BytesMut, Value::BytesMut(Lent::new(borrow, lender)))
+}
+

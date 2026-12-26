@@ -1,0 +1,70 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f51_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Only(python, this, "Only.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(&own);
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f52_which(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Only(python, this, "Only.which() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::crossing::Only::Pair { .. } => 0, };
+        given
+    };
+    cpython_glue::protocols::member(python, &classes::Only_Kind_members, given)
+}
+
+pub fn f53_new_pair(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1] = arguments(python, "Only.new_pair", &["value0", "value1"], given, names)?;
+    let a0 = take_u8(python, o0, "Only.new_pair() argument 'value0'")?;
+    let a1 = take_u32(python, o1, "Only.new_pair() argument 'value1'")?;
+    let given = {
+        let given = boundary::crossing::Only::Pair { 0: a0, 1: a1 };
+        given
+    };
+    give_Only(python, given)
+}
+
+pub fn f54_get_pair_0(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Only(python, this, "Only.get_pair_0() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::crossing::Only::Pair { 0: it, .. } => Some(it.clone()) };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u8(python, it) }
+}
+
+pub fn f55_get_pair_1(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = take_Only(python, this, "Only.get_pair_1() argument 'self'")?;
+    let given = {
+        let given = match &own { boundary::crossing::Only::Pair { 1: it, .. } => Some(it.clone()) };
+        given
+    };
+    match given { None => Ok(known(python, Known::None)), Some(it) => give_u32(python, it) }
+}
+
+pub fn incomparable_Only(python: Python<'_>, this: &Object, other: &Object, operation: i32) -> Result<Owned, Raised> {
+    incomparable(python, this, is_Only(other), operation)
+}
+

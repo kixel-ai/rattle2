@@ -1,11 +1,11 @@
 //! The packets that an endpoint sends itself. Each function replaces what is in `out`.
 
 use crate::ids::word;
-use crate::secret::{Keys, Secret};
-use kuic_crypto::Chance;
+use crate::provider::Provider;
 use kuic_fields::{ConnectionId, Field, PathId, ResetToken};
 use kuic_frame::Close;
-use kuic_numbers::Random;
+use kuic_keys::OpenKey;
+use kuic_packet::PartialDecode;
 use kuic_packet::{Header, HeaderKey, PacketKey, PacketNumber, VERSION};
 use kuic_varint::varint::VarInt;
 
@@ -25,22 +25,30 @@ pub fn versions(out: &mut Vec<u8>, random: u8, to: ConnectionId, from: Connectio
 }
 
 /// Asks a client to come back with a token. `asked` is where its packet went, and `from` where the next should go.
-pub fn retry(out: &mut Vec<u8>, secret: Secret, to: ConnectionId, from: ConnectionId, asked: &ConnectionId, token: &[u8]) {
+pub fn retry<P: Provider>(out: &mut Vec<u8>, secret: &P, to: ConnectionId, from: ConnectionId, asked: &ConnectionId, token: &[u8]) -> bool {
     out.clear();
     Header::Retry { dst_cid: to, src_cid: from, version: VERSION }.write(out, &[], 0);
     out.extend_from_slice(token);
-    let tag = secret.retry_tag(asked, out);
+    let Some(tag) = secret.tag(asked, out) else { out.clear(); return false };
     out.extend_from_slice(&tag);
+    true
+}
+
+/// The first Initial must authenticate before the endpoint stores an attempt.
+pub fn authentic<H: HeaderKey, O: OpenKey>(decode: PartialDecode, packet: &mut [u8], show: &H, open: &O) -> bool
+    requires { (length packet.old ≡ decode.len) × (0 < decode.len) }
+{
+    let Ok(read) = decode.finish(packet, Some(show)) else { return false };
+    let Header::Initial { number, .. } = read.header else { return false };
+    read.reserved_bits_valid(packet[0]) && open.decrypt(PathId(0), number.expand(0), packet, read.header_len).is_some()
 }
 
 /// Ends a connection that never started, in an Initial packet.
-pub fn close(out: &mut Vec<u8>, keys: Keys, to: ConnectionId, from: ConnectionId, close: &Close<'_>)
-    requires { keys.seal.sent ≡ [] }
+pub fn close<H: HeaderKey, S: PacketKey>(out: &mut Vec<u8>, hide: &H, seal: &mut S, to: ConnectionId, from: ConnectionId, close: &Close<'_>)
+    requires { S-PacketKey.sent seal.old ≡ [] }
     requires short { length (frame_specs.reason close.now) < 2 ^ 62 }
 {
     let Some(number) = PacketNumber::new(0, 0) else { unreachable!() };
-    let Keys { hide, show: _, seal, open: _ } = keys;
-    let mut seal = seal;
     out.clear();
     let header = Header::Initial { dst_cid: to, src_cid: from, token_at: 0, token_len: 0, number, version: VERSION };
     let header = header.write(out, &[], MAX_LEN);
@@ -54,7 +62,7 @@ pub fn close(out: &mut Vec<u8>, keys: Keys, to: ConnectionId, from: ConnectionId
         out.resize(least, 0);
     }
     out.resize(out.len() + tag, 0);
-    header.finish(out, &hide, Some((PathId(0), 0, &mut seal)));
+    header.finish(out, hide, Some((PathId(0), 0, seal)));
 }
 
 /// The least that is before the token, so that it looks like a packet, and how much is enough for that.
@@ -66,17 +74,21 @@ pub const TOO_SHORT: usize = 16 + LEAST;
 
 /// Tells a client that its connection is gone, in fewer bytes than it sent, so that two endpoints can't do this forever. False if those
 /// were too few.
-pub fn reset(out: &mut Vec<u8>, chance: &mut Chance, token: ResetToken, asked: usize) -> bool
+pub fn reset<P: Provider>(out: &mut Vec<u8>, chance: &mut P, token: ResetToken, asked: usize) -> bool
     ensures { result ≡ true → length out.new < asked }
 {
     if asked <= TOO_SHORT {
         return false;
     }
     let most = asked - 17;
-    let len = if most <= ENOUGH { most } else { ENOUGH + chance.random_to((most - ENOUGH - 1) as u64) as usize };
+    let len = if most <= ENOUGH { most } else {
+        let Some(n) = chance.draw((most - ENOUGH - 1) as u64) else { return false };
+        ENOUGH + n as usize
+    };
     out.clear();
     'padding: while out.len() < len {
-        out.extend_from_slice(&word(chance).to_le_bytes());
+        let Some(next) = word(chance) else { out.clear(); return false };
+        out.extend_from_slice(&next.to_le_bytes());
     }
     out.truncate(len);
     out[0] = 0x40 | out[0] >> 2;

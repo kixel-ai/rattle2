@@ -19,7 +19,8 @@ const BASE: &str = "https://example.com/base.git";
 impl World {
     fn new() -> Self {
         let it = World {
-            folder: TempDir::new().unwrap(),
+            // Match the physical paths that child processes see through macOS's /tmp symlink.
+            folder: TempDir::new_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap(),
         };
         for name in ["codecs", "base"] {
             let work = it.path(name);

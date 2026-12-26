@@ -1,0 +1,193 @@
+// Written by `snek ffi`. Do not edit.
+
+use crate::classes;
+use crate::types::*;
+use cpython_values::arguments::arguments;
+use cpython_values::error::{fail, raise_known, str, unexpected};
+use cpython_values::number::*;
+use cpython_glue::kept;
+use cpython_glue::lent::{again, checked};
+use cpython_glue::protocols::{compares, hashed, holds, incomparable, outside};
+use cpython_glue::refused;
+use cpython_glue::view::{Exporter, Items, memory};
+use cpython_raw::{Buffer, Known, Object, Owned, PyBytes_FromStringAndSize, Python, Raised};
+use ffi_runtime::call::{self, missing};
+use ffi_runtime::cross::Borrow;
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::Status;
+use std::slice::from_ref;
+
+pub fn f984_debug(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Claim(python, this, "Claim.__repr__", "Claim.__repr__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = call::debug(own.get());
+        own.end();
+        given
+    });
+    str(python, &given)
+}
+
+pub fn f985_from_fields(python: Python<'_>, _this: &Object, given: &[&Object], names: Option<&Object>) -> Result<Owned, Raised> {
+    let [o0, o1, o2, o3, o4, o5, o6, o7] = arguments(python, "Claim.from_fields", &["epoch", "above", "cost", "priority", "draining", "unavailable", "chain", "marked"], given, names)?;
+    let a0 = take_u64(python, o0, "Claim.from_fields() argument 'epoch'")?;
+    let a1 = take_u64(python, o1, "Claim.from_fields() argument 'above'")?;
+    let a2 = take_u64(python, o2, "Claim.from_fields() argument 'cost'")?;
+    let a3 = take_i8(python, o3, "Claim.from_fields() argument 'priority'")?;
+    let a4 = take_bool(python, o4, "Claim.from_fields() argument 'draining'")?;
+    let a5 = take_bool(python, o5, "Claim.from_fields() argument 'unavailable'")?;
+    let a7 = take_bool(python, o7, "Claim.from_fields() argument 'marked'")?;
+    let a6 = taken_Vec_u64(python, o6, "Claim.from_fields", "Claim.from_fields() argument 'chain'")?;
+    let given = {
+        let a6 = a6.into_value();
+        let given = moq_wire::messages::Claim { epoch: a0, above: a1, cost: a2, priority: a3, draining: a4, unavailable: a5, chain: a6, marked: a7 };
+        given
+    };
+    give_Claim(python, given)
+}
+
+pub fn f986_get_epoch(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Claim(python, this, "Claim.get_epoch", "Claim.get_epoch() argument 'self'")?;
+    let given = {
+        let given = own.get().epoch.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f987_get_above(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Claim(python, this, "Claim.get_above", "Claim.get_above() argument 'self'")?;
+    let given = {
+        let given = own.get().above.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f988_get_cost(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Claim(python, this, "Claim.get_cost", "Claim.get_cost() argument 'self'")?;
+    let given = {
+        let given = own.get().cost.clone();
+        own.end();
+        given
+    };
+    give_u64(python, given)
+}
+
+pub fn f989_get_priority(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Claim(python, this, "Claim.get_priority", "Claim.get_priority() argument 'self'")?;
+    let given = {
+        let given = own.get().priority.clone();
+        own.end();
+        given
+    };
+    give_i8(python, given)
+}
+
+pub fn f990_get_draining(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Claim(python, this, "Claim.get_draining", "Claim.get_draining() argument 'self'")?;
+    let given = {
+        let given = own.get().draining.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f991_get_unavailable(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Claim(python, this, "Claim.get_unavailable", "Claim.get_unavailable() argument 'self'")?;
+    let given = {
+        let given = own.get().unavailable.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f992_get_chain(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Claim(python, this, "Claim.get_chain", "Claim.get_chain() argument 'self'")?;
+    let given = {
+        let (own, lent) = own.lend(move |it| it.chain.as_slice());
+        own.end();
+        lent
+    };
+    give_Vec_u64Ref(python, given, keeper(python, this))
+}
+
+pub fn f993_get_marked(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Claim(python, this, "Claim.get_marked", "Claim.get_marked() argument 'self'")?;
+    let given = {
+        let given = own.get().marked.clone();
+        own.end();
+        given
+    };
+    give_bool(python, given)
+}
+
+pub fn f994_into_fields(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = taken_Claim(python, this, "Claim.into_fields", "Claim.into_fields() argument 'self'")?;
+    let given = {
+        let own = own.into_value();
+        let given = { let moq_wire::messages::Claim { epoch: f0, above: f1, cost: f2, priority: f3, draining: f4, unavailable: f5, chain: f6, marked: f7 } = own; (f0, f1, f2, f3, f4, f5, f6, f7,) };
+        given
+    };
+    let (r0, r1, r2, r3, r4, r5, r6, r7,) = given;
+    { let it = tuple(python, 8)?; let it = put(python, it, 0, give_u64(python, r0))?; let it = put(python, it, 1, give_u64(python, r1))?; let it = put(python, it, 2, give_u64(python, r2))?; let it = put(python, it, 3, give_i8(python, r3))?; let it = put(python, it, 4, give_bool(python, r4))?; let it = put(python, it, 5, give_bool(python, r5))?; let it = put(python, it, 6, give_Vec_u64(python, r6))?; let it = put(python, it, 7, give_bool(python, r7))?; Ok(it) }
+}
+
+pub fn f995_clone(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    let own = read_Claim(python, this, "Claim.clone", "Claim.clone() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = own.get().clone();
+        own.end();
+        given
+    });
+    give_Claim(python, given)
+}
+
+pub fn f996_eq(python: Python<'_>, this: &Object, o0: &Object, operation: i32) -> Result<Owned, Raised> {
+    if !compares(is_Claim(o0), operation) {
+        return Ok(known(python, Known::NotImplemented));
+    }
+    let own = read_Claim(python, this, "Claim.__eq__", "Claim.__eq__() argument 'self'")?;
+    let a0 = match read_Claim(python, o0, "Claim.__eq__", "Claim.__eq__() argument 'other'") {
+        Ok(it) => it,
+        Err(raised) => {
+            own.end();
+            return Err(raised);
+        }
+    };
+    let given = cpython::detached(python, move || {
+        let given = own.get() == a0.get();
+        own.end();
+        a0.end();
+        given
+    });
+    give_bool(python, holds(given, operation))
+}
+
+fn f997_hash_of(python: Python<'_>, this: &Object) -> Result<u64, Raised> {
+    let keys = cpython_glue::module::hash_keys(python)?;
+    let own = read_Claim(python, this, "Claim.__hash__", "Claim.__hash__() argument 'self'")?;
+    let given = cpython::detached(python, move || {
+        let given = cpython_glue::protocols::hash(keys, own.get());
+        own.end();
+        given
+    });
+    Ok(given)
+}
+
+pub fn f997_hash(python: Python<'_>, this: &Object) -> isize {
+    hashed(f997_hash_of(python, this))
+}
+
+pub fn free(python: Python<'_>, this: &Object) -> Result<Owned, Raised> {
+    match call::take(own_Claim(python, this, "Claim.free() argument 'self'")?) {
+        Ok(it) => { let _ = it.into_value(); },
+        Err(Status::Moved) => {}
+        Err(status) => return Err(refused(python, "Claim.free", status)),
+    }
+    give_unit(python, ())
+}
+

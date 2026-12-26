@@ -8,6 +8,9 @@ if [ "$(uname)" = Darwin ]; then
 	target="$(uname -m)-apple-macosx26.0"
 	# Apple Swift has its own sanitizer runtime and no LeakSanitizer.
 	unset ASAN_OPTIONS
+	# Nix's apple-sdk sets these to an SDK without Swift. Use Apple's compiler
+	# with its own SDK selection, while leaving the shell environment unchanged.
+	swiftc() { env -u DEVELOPER_DIR -u SDKROOT /usr/bin/swiftc "$@"; }
 	libraries=$out/plain
 	extension=dylib
 else

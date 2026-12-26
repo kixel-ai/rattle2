@@ -1,2 +1,8 @@
 deps = ["snek_standing"]
 
+# It is proven only if what it assumes of this C holds. An edit of any of it makes that proof stale.
+[foreign]
+image = "rattle/snek_runner/image.sh"
+sources = ["flake.lock", "flake.nix", "rattle/sandbox.sh", "rattle/snek_runner/process.c"]
+axioms = "snek_runner.verdict.axioms"
+stack = 1048576

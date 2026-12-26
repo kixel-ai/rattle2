@@ -1,0 +1,305 @@
+//! Runs a plan: does what the schedule says, and tells it how that went.
+//!
+//! `snek` in Rust keeps the files of the cache. It is asked for them by hash, and whatever it gives is hashed here before a step reads
+//! it. The receipts, which say what a run with some key wrote, are read and written here alone.
+
+use crate::entry;
+use crate::entry::hex;
+use crate::job::{Done, How, Job, Shared};
+use crate::seal::Sealed;
+use crate::wire::{Reader, Writer, receive};
+use snek_key::request::{Digest, Entry};
+use snek_ledger::ledger::Step;
+use snek_schedule::schedule::{Ended, Found, Order, Schedule};
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread;
+
+/// What the schedule doesn't ask of a step.
+pub struct Extra {
+    /// What people call it.
+    pub name: String,
+    /// The folder that it keeps for the next run.
+    pub kept: Option<Vec<u8>>,
+    pub lends_cores: bool,
+    /// The program whose foreign code it links with a script of ours, outside of a sandbox.
+    pub links: Option<String>,
+}
+
+/// Where a run finds everything.
+pub struct Run {
+    pub extras: Vec<Extra>,
+    pub sealed: Sealed,
+    pub bwrap: String,
+    pub root: String,
+    /// The folder with the receipts.
+    pub steps: String,
+    pub shared: Arc<Shared>,
+}
+
+/// What this waits for.
+pub enum Event {
+    /// `snek` said something.
+    Told(Reader),
+    /// A step is over.
+    Over(usize, Result<Done, String>),
+    /// `snek` is gone.
+    Gone(String),
+}
+
+const LOOK: u8 = 1;
+const WANT: u8 = 2;
+const MADE: u8 = 3;
+const FOUND: u8 = 4;
+const ENDED: u8 = 5;
+
+/// The ends of the queue with all that this waits for, in which a thread puts what `snek` says.
+pub fn listen() -> (Sender<Event>, Receiver<Event>) {
+    let (sender, events) = channel();
+    let told: Sender<Event> = sender.clone();
+    thread::spawn(move || {
+        let mut from = io::stdin();
+        loop {
+            match receive(&mut from) {
+                Ok(it) => {
+                    if told.send(Event::Told(it)).is_err() {
+                        return;
+                    }
+                }
+                Err(why) => {
+                    let _ = told.send(Event::Gone(why));
+                    return;
+                }
+            }
+        }
+    });
+    (sender, events)
+}
+
+/// Runs all that the schedule wants.
+pub fn run(schedule: &mut Schedule, run: &Run, sender: &Sender<Event>, events: &Receiver<Event>) -> Result<(), String> {
+    let mut ended: HashMap<usize, (u8, Vec<Entry>, Vec<u8>)> = HashMap::new();
+    let mut busy = 0_usize;
+    loop {
+        while let Some(order) = schedule.next() {
+            busy += 1;
+            match order {
+                Order::Look(id) => {
+                    let mut out = Writer::new(LOOK);
+                    out.number(id);
+                    out.digest(&key(schedule, id)?);
+                    out.send()?;
+                }
+                Order::Run(id) => {
+                    let mut out = Writer::new(WANT);
+                    out.number(id);
+                    let digests: Vec<Digest> = inputs(schedule, id)?.into_iter().map(|it| it.digest).collect();
+                    out.number(digests.len());
+                    for it in &digests {
+                        out.digest(it);
+                    }
+                    out.send()?;
+                }
+            }
+        }
+        if busy == 0 {
+            return Ok(());
+        }
+        let event = events.recv().map_err(|_| String::from("nothing is left to wait for"))?;
+        match event {
+            Event::Gone(why) => return Err(why),
+            Event::Over(id, done) => match done {
+                Err(why) => {
+                    busy -= 1;
+                    end(schedule, id, Ended::Broken, 2, why.as_bytes())?;
+                }
+                Ok(done) => {
+                    // `snek` takes the files from this run's folder, and keeps them for others if the step passed.
+                    let mut out = Writer::new(MADE);
+                    out.number(id);
+                    out.flag(done.status == 0 && is_reusable(schedule, id));
+                    out.digest(&key(schedule, id)?);
+                    out.number(done.outputs.len());
+                    let mut entries = Vec::new();
+                    for it in done.outputs {
+                        out.digest(&it.digest);
+                        out.text(it.place.as_bytes());
+                        entries.push(Entry { path: it.path, digest: it.digest });
+                    }
+                    out.text(done.kept.unwrap_or_default().as_bytes());
+                    out.send()?;
+                    ended.insert(id, (done.status, entries, done.text));
+                }
+            },
+            Event::Told(mut from) => match from.byte()? {
+                LOOK => {
+                    let id = from.number()?;
+                    let is_whole = from.flag()?;
+                    let why = from.text()?;
+                    busy -= 1;
+                    look(schedule, run, id, is_whole, why)?;
+                }
+                WANT => {
+                    let id = from.number()?;
+                    let error = from.text()?;
+                    let before = from.text()?;
+                    if !error.is_empty() {
+                        busy -= 1;
+                        end(schedule, id, Ended::Broken, 2, error.as_bytes())?;
+                        continue;
+                    }
+                    let job = job(schedule, run, id, before)?;
+                    let (sender, shared) = (sender.clone(), run.shared.clone());
+                    thread::spawn(move || {
+                        // Nobody listens only once this ends.
+                        let _ = sender.send(Event::Over(id, job.run(&shared)));
+                    });
+                }
+                MADE => {
+                    let id = from.number()?;
+                    let error = from.text()?;
+                    let Some((status, entries, text)) = ended.remove(&id) else {
+                        return Err(format!("nothing was made by step {id}"));
+                    };
+                    busy -= 1;
+                    if !error.is_empty() {
+                        end(schedule, id, Ended::Broken, 2, error.as_bytes())?;
+                    } else if status != 0 {
+                        end(schedule, id, Ended::Refused, 1, &text)?;
+                    } else {
+                        if is_reusable(schedule, id) {
+                            keep(schedule, run, id, &entries)?;
+                        }
+                        end(schedule, id, Ended::Passed(entries), 0, &text)?;
+                    }
+                }
+                tag => return Err(format!("snek says {tag}, which means nothing")),
+            },
+        }
+    }
+}
+
+/// What a step reads, once all of it is there.
+fn inputs(schedule: &Schedule, id: usize) -> Result<Vec<Entry>, String> {
+    match schedule.ledger.asked(id) {
+        Some(it) => Ok(it.files),
+        None => Err(format!("step {id} lacks what it reads")),
+    }
+}
+
+fn key(schedule: &Schedule, id: usize) -> Result<Digest, String> {
+    match schedule.ledger.keys(id) {
+        Some(it) => Ok(it.key),
+        None => Err(format!("step {id} has no key yet")),
+    }
+}
+
+/// Whether another run may use what a step made. What starts from a folder of an earlier run has that in no key.
+fn is_reusable(schedule: &Schedule, id: usize) -> bool {
+    schedule.kinds[id].is_reusable && !schedule.ledger.steps[id].is_kept
+}
+
+/// Takes what the cache has for a step.
+fn look(schedule: &mut Schedule, run: &Run, id: usize, is_whole: bool, why: String) -> Result<(), String> {
+    let key = key(schedule, id)?;
+    let mut damage = why;
+    let mut found = None;
+    if is_whole {
+        // `snek` has pinned it, and all the files that it names are as they were.
+        let read = fs::read(&format!("{}/{}", run.steps, hex(&key)));
+        match read.map_err(|it| format!("can't read its entry: {it}")).and_then(|it| entry::read(&key, it)) {
+            Ok(files) => found = Some(files),
+            Err(why) => damage = why,
+        }
+    }
+    let mut out = Writer::new(FOUND);
+    out.number(id);
+    out.digest(&key);
+    out.text(damage.as_bytes());
+    out.flag(found.is_some());
+    let found = match found {
+        Some(files) => {
+            out.entries(&files);
+            Found::Whole(files)
+        }
+        None => Found::Nothing,
+    };
+    if schedule.found(id, found).is_none() {
+        return Err(format!("snek answers about step {id}, which nobody asked for"));
+    }
+    out.send()
+}
+
+/// Tells how a step ended: 0 if it passed, 1 if it was refused, or 2 if it broke, with what it printed or why.
+fn end(schedule: &mut Schedule, id: usize, ended: Ended, tag: u8, text: &[u8]) -> Result<(), String> {
+    let mut out = Writer::new(ENDED);
+    out.number(id);
+    out.digest(&key(schedule, id)?);
+    out.bytes.push(tag);
+    match &ended {
+        Ended::Passed(files) => out.entries(files),
+        _ => out.number(0),
+    }
+    out.text(text);
+    if schedule.ended(id, ended).is_none() {
+        return Err(format!("step {id} ended, and never ran"));
+    }
+    out.send()
+}
+
+/// Writes the receipt of a run that passed.
+fn keep(schedule: &Schedule, run: &Run, id: usize, files: &[Entry]) -> Result<(), String> {
+    let key = key(schedule, id)?;
+    let text = entry::write(&key, &run.extras[id].name, files)?;
+    let (new, place) = (format!("{}/entry.{id}", run.shared.scratch), format!("{}/{}", run.steps, hex(&key)));
+    let written = fs::write(&new, text.as_bytes()).and_then(|()| fs::rename(&new, &place));
+    written.map_err(|it| format!("can't write {place}: {it}"))
+}
+
+fn job(schedule: &Schedule, run: &Run, id: usize, before: String) -> Result<Job, String> {
+    let (step, extra): (&Step, &Extra) = (&schedule.ledger.steps[id], &run.extras[id]);
+    let files = inputs(schedule, id)?;
+    let how = match &extra.links {
+        Some(program) => {
+            let [script] = step.command.as_slice() else { return Err(String::from("an image is made by one script")) };
+            let script = String::from_utf8(script.clone()).map_err(|_| String::from("a script's path isn't UTF-8"))?;
+            let mut places = Vec::new();
+            for it in &files {
+                let path = String::from_utf8(it.path.clone()).map_err(|_| String::from("a source's path isn't UTF-8"))?;
+                // `snek` has put there what Rattle wrote, where the script expects it.
+                let place = match path.strip_prefix("/proofs/") {
+                    Some(name) => format!("{}/.tmp/proofs/{program}.foreign/{name}", run.root),
+                    None => format!("{}/{path}", run.root),
+                };
+                places.push((place, it.digest));
+            }
+            How::Script { root: run.root.clone(), script, files: places }
+        }
+        None => {
+            let shown: Vec<(String, Vec<u8>)> =
+                files.iter().map(|it| (run.shared.place(&it.digest), it.path.clone())).collect();
+            let before = if before.is_empty() { None } else { Some(before) };
+            let mut words = run.sealed.start(&run.bwrap, step.has_checkout, &shown, &before);
+            words.push(extra.kept.clone().unwrap_or_default());
+            words.push(step.outputs.len().to_string().into_bytes());
+            words.extend(step.outputs.iter().cloned());
+            words.extend(step.command.iter().cloned());
+            How::Sealed { words, lends_cores: extra.lends_cores }
+        }
+    };
+    // The script reads the checkout itself.
+    let inputs = if extra.links.is_some() { Vec::new() } else { files.into_iter().map(|it| it.digest).collect() };
+    Ok(Job { id, inputs, outputs: step.outputs.clone(), kept: extra.kept.clone(), how })
+}
+
+/// The pipe of the cores, by its name, open for both ends so that it never ends.
+pub fn cores(path: &str) -> Result<Option<File>, String> {
+    if path.is_empty() {
+        return Ok(None);
+    }
+    let pipe = File::options().read(true).write(true).open(path);
+    pipe.map(Some).map_err(|it| format!("can't open {path}: {it}"))
+}

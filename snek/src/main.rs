@@ -25,12 +25,12 @@ mod lookup;
 mod measure;
 mod mir;
 mod misses;
-mod native_runner;
 mod older;
 mod oracle;
 mod repo;
 mod report;
 mod rs;
+mod runner;
 mod sandbox;
 mod seen;
 mod store;
@@ -51,6 +51,7 @@ use older::Older;
 use rattle_ir::pkg::{self, Package};
 use repo::{Reader, Repo};
 use report::{Failure, Line, Note, Outcome};
+use runner::{Action, Asks, Runner, Verdicts};
 use sandbox::Sandbox;
 use seen::Seen;
 use serde::Serialize;
@@ -591,10 +592,9 @@ impl Host {
         let (mut plan, mut wanted) = (Plan::new(), Vec::new());
         let (mut folders, reader) = (BTreeMap::new(), Reader::Look(&self.seen));
         let mut known = self.crates().read_all(&chains, reader)?;
-        let mut native_crates = Vec::new();
+        let mut asks = Asks::default();
         for chain in &chains {
             let crates = self.crates().read(chain, &mut known, reader)?;
-            native_crates.extend(crates.iter().cloned());
             let Some(last) = crates.last() else { continue };
             folders.extend(
                 crates
@@ -612,30 +612,31 @@ impl Host {
                     _ => continue,
                 };
                 plan.add(&crates, &mode, &self.logic, &self.tools, None)?;
+                asks.note(&plan, &crates, &mode, self.declared(chain).map(|it| it.1))?;
                 wanted.push((last.folder.clone(), *target, plan.newest()));
             }
         }
-        native_runner::validate(&self.repo.root, &native_crates, "status")?;
-        let toolchain = self.toolchain.clone();
-        let mut session = Session::new(&plan, toolchain, Policy::OnlyLook, drive::JOBS);
-        drive::run(
-            &mut session,
-            &self.repo,
-            &self.store,
-            &self.sandbox,
-            &folders,
-        );
+        let session = Session::new(&plan, self.toolchain.clone(), Policy::OnlyLook, drive::JOBS);
+        let record = |aim: &Aim| {
+            let target = ledger::target_of(&aim.claim);
+            target.map_or(Ok(None), |it| self.repo.record(&aim.folder, it))
+        };
+        let (session, _, verdicts) =
+            self.drive(session, Action::Status, &asks, &folders, record)?;
         // Without it, the next look reads those files again.
         let _ = self.seen.save(|_| true);
         let mut lines = Vec::new();
-        for (folder, target, aim) in wanted {
-            let aim = plan.aims().get(aim).context("every plan has an aim")?;
+        for (folder, target, at) in wanted {
+            let aim = plan.aims().get(at).context("every plan has an aim")?;
             let mut standing = ledger::standing(&session, aim, None);
             // What the last run showed says nothing more of one that holds, and takes a while to read.
             if !standing.is_good()
                 && let Some(record) = self.repo.record(&folder, target)?
             {
                 standing = ledger::standing(&session, aim, Some(&record));
+            }
+            if let Some(it) = &verdicts {
+                it.agree(&plan, at, &standing)?;
             }
             let standing = self.named(&folder, standing)?;
             // Nobody tested most crates.
@@ -650,6 +651,32 @@ impl Host {
         Ok((lines, folders))
     }
 
+    /// Runs what this session wants: with the runner, which also says what it shows of each claim, if there is one for this host.
+    fn drive<'p>(
+        &self,
+        mut session: Session<'p>,
+        action: Action,
+        asks: &Asks,
+        folders: &BTreeMap<String, String>,
+        record: impl FnMut(&Aim) -> Result<Option<Record>>,
+    ) -> Result<(Session<'p>, drive::Printed, Option<Verdicts>)> {
+        let (repo, store, sandbox) = (&self.repo, &self.store, &self.sandbox);
+        let Some(program) = runner::find()? else {
+            let printed = drive::run(&mut session, repo, store, sandbox, folders);
+            return Ok((session, printed, None));
+        };
+        let runner = Runner {
+            program: &program,
+            action,
+            repo,
+            store,
+            sandbox,
+            folders,
+        };
+        let (printed, verdicts) = runner.run(&mut session, &self.toolchain, asks, record)?;
+        Ok((session, printed, Some(verdicts)))
+    }
+
     fn run(
         &self,
         chains: &[Chain],
@@ -659,7 +686,7 @@ impl Host {
     ) -> Result<(Outcome, BTreeMap<String, String>)> {
         let (mut known, mut plan, mut folders) = (BTreeMap::new(), Plan::new(), BTreeMap::new());
         let (mut sources, mut befores) = (self.repo.sources()?, Vec::new());
-        let mut native_crates = Vec::new();
+        let mut asks = Asks::default();
         for chain in chains {
             // Before the crates are read, so that an edit after this shows below.
             let printing = match &chain.program {
@@ -694,7 +721,6 @@ impl Host {
                 _ => None,
             };
             let crates = self.read(chain, &mut known)?;
-            native_crates.extend(crates.iter().cloned());
             for it in &crates {
                 let before = folders.insert(it.name().to_owned(), it.folder.clone());
                 ensure!(
@@ -718,16 +744,8 @@ impl Host {
                 _ => mode.clone(),
             };
             plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;
+            asks.note(&plan, &crates, &own, self.declared(chain).map(|it| it.1))?;
         }
-        native_runner::validate(
-            &self.repo.root,
-            &native_crates,
-            if matches!(mode, Mode::Trial { .. }) {
-                "check"
-            } else {
-                "prove"
-            },
-        )?;
         // What fails leaves no older result behind, not even an executable that this run wouldn't make.
         let mut older = Older::default();
         for export in plan.exports() {
@@ -738,14 +756,10 @@ impl Host {
         }
 
         let toolchain = self.toolchain.clone();
-        let mut session = Session::weighted(&plan, toolchain, policy, drive::BUDGET, drive::weight);
-        let printed = drive::run(
-            &mut session,
-            &self.repo,
-            &self.store,
-            &self.sandbox,
-            &folders,
-        );
+        let session = Session::weighted(&plan, toolchain, policy, drive::BUDGET, drive::weight);
+        let action = Action::of(mode);
+        let (session, printed, verdicts) =
+            self.drive(session, action, &asks, &folders, |_| Ok(None))?;
         let mut outcome = Outcome {
             ok: true,
             is_narrow: matches!(mode, Mode::Trial { only } if !only.is_empty()),
@@ -810,9 +824,13 @@ impl Host {
         }
         // Of the aims that are about one crate, the record is of the one that `status` would ask about.
         let mut recorded = BTreeMap::new();
-        for aim in plan.aims() {
+        for (at, aim) in plan.aims().iter().enumerate() {
             let target = ledger::target_of(&aim.claim);
-            let standing = self.named(&aim.folder, ledger::settle(&session, aim))?;
+            let standing = ledger::settle(&session, aim);
+            if let Some(it) = &verdicts {
+                it.agree(&plan, at, &standing)?;
+            }
+            let standing = self.named(&aim.folder, standing)?;
             // A sandbox that didn't work says nothing about the crate.
             let is_clear = !aim
                 .needs

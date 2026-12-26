@@ -1,0 +1,303 @@
+//! What is asked of a plan that is over: each crate as the disk has it, in the role that it was asked for.
+
+use crate::disk::{self, Place};
+use crate::process;
+use crate::wire::{Reader, Writer};
+use snek_builds::foreign::{Foreign, Joining};
+use snek_key::request::{Digest, Entry, Keys};
+use snek_ledger::ledger::Source;
+use snek_ledger::settle::{Aim, Claim, Place as Output};
+use snek_plan::covers::Subject;
+use snek_plan::crates::{Crate, File as Source_, Logic};
+use snek_plan::memo::Checked;
+use snek_schedule::schedule::Schedule;
+use snek_standing::assumes::Role;
+use snek_standing::records::{Called, Record, Stale, Status, StepRecord, Was, Why, with_record};
+use snek_standing::standing::{Standing, settle};
+use std::fs::File;
+
+/// What the command may show. No other claim is taken from a plan for it.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Action {
+    Prove,
+    Check,
+    Status,
+    Tests,
+    /// It compiles or links something, and proves nothing of the program.
+    Build,
+}
+
+impl Action {
+    pub fn of(word: &str) -> Option<Action> {
+        Some(match word {
+            "prove" => Action::Prove,
+            "check" => Action::Check,
+            "status" => Action::Status,
+            "tests" => Action::Tests,
+            "build" => Action::Build,
+            _ => return None,
+        })
+    }
+
+    fn allows(self, claim: &Claim) -> bool {
+        match claim {
+            Claim::Proven(_) | Claim::Conditional(_) => true,
+            Claim::Trial => self == Action::Check || self == Action::Status,
+            Claim::Tested(_) => self == Action::Tests || self == Action::Status,
+            Claim::Unproved => self == Action::Build,
+            Claim::Answered => self == Action::Prove,
+        }
+    }
+}
+
+/// The part that a program with foreign code has, which comes from its `snek.toml` or the command line.
+enum Part {
+    Library,
+    /// Its script, the paths of its sources and of its list of axioms, and its stack.
+    Linked { image: String, sources: Vec<String>, axioms: String, stack: usize },
+    Joined(Joining),
+}
+
+/// One claim to settle.
+pub struct Ask {
+    /// The places of its crates among all, each after those that it uses.
+    chain: Vec<usize>,
+    /// Whether the last of them was asked for itself, as a program if it is one, and not only as what another uses.
+    is_last: bool,
+    part: Part,
+    aim: Aim,
+}
+
+pub fn ask(from: &mut Reader) -> Result<Ask, String> {
+    Ok(Ask {
+        chain: from.list(|it| it.number())?,
+        is_last: from.flag()?,
+        part: part(from)?,
+        aim: aim(from)?,
+    })
+}
+
+fn part(from: &mut Reader) -> Result<Part, String> {
+    Ok(match from.byte()? {
+        0 => Part::Library,
+        1 => Part::Linked {
+            image: from.text()?,
+            sources: from.list(|it| it.text())?,
+            axioms: from.text()?,
+            stack: from.number()?,
+        },
+        2 => {
+            let (image, stack) = (Source::File(from.digest()?), from.number()? as u64);
+            Part::Joined(Joining { image, stack, axioms: from.words()? })
+        }
+        it => return Err(format!("{it} is no part of a program")),
+    })
+}
+
+fn output(from: &mut Reader) -> Result<Output, String> {
+    Ok(Output { step: from.number()?, path: from.bytes()? })
+}
+
+fn aim(from: &mut Reader) -> Result<Aim, String> {
+    let claim = match from.byte()? {
+        0 => Claim::Proven(None),
+        1 => Claim::Proven(Some(output(from)?)),
+        2 => Claim::Conditional(None),
+        3 => Claim::Conditional(Some(output(from)?)),
+        4 => Claim::Tested(output(from)?),
+        5 => Claim::Trial,
+        6 => Claim::Unproved,
+        7 => Claim::Answered,
+        it => return Err(format!("{it} is no claim")),
+    };
+    Ok(Aim { claim, needs: from.list(|it| it.number())? })
+}
+
+/// What an earlier run wrote of a crate.
+pub fn record(from: &mut Reader) -> Result<Record, String> {
+    let was = match from.byte()? {
+        0 => Was::OnceProven,
+        1 => Was::OnceConditional,
+        2 => Was::OnceTested,
+        3 => Was::OnceTried,
+        4 => Was::OnceFailed,
+        it => return Err(format!("{it} is no word of a record")),
+    };
+    let only = from.words()?;
+    let steps = from.list(|it| {
+        Ok(StepRecord {
+            name: it.bytes()?,
+            keys: Keys { toolchain: it.digest()?, command: it.digest()?, key: it.digest()? },
+            files: it.list(|it| Ok(Entry { path: it.bytes()?, digest: it.digest()? }))?,
+            has_failed: it.flag()?,
+            // Why it ran then says nothing of now.
+            why: Why::New,
+        })
+    })?;
+    Ok(Record { was, only, steps })
+}
+
+/// What is known of the crates on the disk.
+pub struct Disk {
+    pub root: String,
+    pub places: Vec<Place>,
+    pub crates: Vec<Crate>,
+    pub logic: Logic,
+}
+
+/// Settles each claim by this run alone.
+pub fn settle_all(action: Action, schedule: &Schedule, disk: &Disk, asks: &[Ask]) -> Result<Vec<Standing>, String> {
+    let mut checked = Checked::new(&schedule.ledger, &disk.logic);
+    let mut standings = Vec::new();
+    for ask in asks {
+        if !action.allows(&ask.aim.claim) {
+            standings.push(Standing::Wrong);
+            continue;
+        }
+        let of = subject(ask, disk)?;
+        let foreign = foreign(ask, disk)?;
+        let role = match (&ask.part, &foreign) {
+            (Part::Joined(it), _) => Role::Joined(it),
+            (_, Some(it)) => Role::Linked(it),
+            _ => Role::Library,
+        };
+        standings.push(settle(&mut checked, &ask.aim, &of, &role));
+    }
+    Ok(standings)
+}
+
+/// Whether a record of an earlier run may say more.
+pub fn is_open(it: &Standing) -> bool {
+    matches!(it, Standing::Unknown | Standing::Failed { .. })
+}
+
+/// Writes what holds of each claim, with these records if there may be any, and returns whether the plan was wrong about one.
+pub fn say_all(
+    action: Action,
+    schedule: &Schedule,
+    called: &[Called],
+    asks: &[Ask],
+    standings: Vec<Standing>,
+    records: &[Option<Record>],
+    out: &mut Writer,
+) -> bool {
+    let mut is_wrong = false;
+    out.number(asks.len());
+    for (i, (ask, now)) in asks.iter().zip(standings).enumerate() {
+        let known = match records.get(i) {
+            Some(record) if action == Action::Status => with_record(now, &schedule.ledger, &ask.aim, called, record),
+            _ => Status::Now(now),
+        };
+        is_wrong = say(&known, out) || is_wrong;
+    }
+    is_wrong
+}
+
+fn subject(ask: &Ask, disk: &Disk) -> Result<Subject, String> {
+    let mut chain = Vec::new();
+    for at in &ask.chain {
+        let Some(it) = disk.crates.get(*at) else { return Err(format!("there is no crate {at}")) };
+        chain.push(Crate {
+            name: it.name.clone(),
+            files: files(&it.files),
+            below: it.below.clone(),
+            is_foreign: it.is_foreign,
+            is_tested: it.is_tested,
+        });
+    }
+    let logic = Logic { crates: disk.logic.crates.clone(), linux: disk.logic.linux.clone() };
+    let has_main = chain.last().is_some_and(|it: &Crate| it.files.iter().any(|it| it.path == b"src/main.rt"));
+    Ok(Subject { logic, chain, as_program: ask.is_last && has_main })
+}
+
+fn files(them: &[Source_]) -> Vec<Source_> {
+    them.iter().map(|it| Source_ { path: it.path.clone(), digest: it.digest, is_of_program: it.is_of_program }).collect()
+}
+
+/// The foreign code of a program as it is now, with all files that Git knows or would add below the paths that it names.
+fn foreign(ask: &Ask, disk: &Disk) -> Result<Option<Foreign>, String> {
+    let Part::Linked { image, sources, axioms, stack } = &ask.part else { return Ok(None) };
+    let Some(place) = ask.chain.last().and_then(|at| disk.places.get(*at)) else {
+        return Err(String::from("a claim is about no crate"));
+    };
+    let mut words: Vec<Vec<u8>> = Vec::new();
+    for it in ["git", "-C", &disk.root, "--literal-pathspecs", "ls-files", "-coz", "--exclude-standard", "--"] {
+        words.push(it.as_bytes().to_vec());
+    }
+    for it in sources.iter().chain([image]) {
+        words.push(it.as_bytes().to_vec());
+    }
+    let null = File::options().write(true).open("/dev/null").map_err(|it| format!("can't open /dev/null: {it}"))?;
+    let (listed, ended) = process::read(&words, &null, &None, |from| {
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(from, &mut bytes).map(|_| bytes)
+    })?;
+    ended.map_err(|it| format!("git ls-files failed: {it}"))?;
+    let listed = listed.map_err(|it| format!("can't read from git: {it}"))?;
+    let listed = String::from_utf8(listed).map_err(|_| String::from("the name of a source isn't UTF-8"))?;
+    let paths: Vec<String> = listed.split('\0').filter(|it| !it.is_empty()).map(String::from).collect();
+    let list = format!("{}/{axioms}", place.folder);
+    Ok(Some(Foreign {
+        image: image.as_bytes().to_vec(),
+        sources: disk::sources(&disk.root, &paths)?,
+        axioms: axioms.as_bytes().to_vec(),
+        list: if disk::exists(&list) { Some(disk::hash(&list)?) } else { None },
+        stack: *stack as u64,
+    }))
+}
+
+/// Writes what is known of a claim, and returns whether the plan was wrong about it.
+fn say(it: &Status, out: &mut Writer) -> bool {
+    let now = match it {
+        Status::Now(it) => it,
+        Status::Stale(Stale { was, step, changed }) => {
+            out.bytes.push(9);
+            out.bytes.push(match was {
+                Was::OnceProven => 0,
+                Was::OnceConditional => 1,
+                Was::OnceTested => 2,
+                Was::OnceTried => 3,
+                Was::OnceFailed => 4,
+            });
+            out.text(step);
+            out.words(changed);
+            return false;
+        }
+    };
+    match now {
+        Standing::Proven(mir) => {
+            out.bytes.push(0);
+            hash(mir, out);
+        }
+        Standing::Conditional(given) => {
+            out.bytes.push(1);
+            out.words(&given.foreign);
+            hash(&given.list, out);
+        }
+        Standing::Tested(report) => {
+            out.bytes.push(2);
+            out.digest(report);
+        }
+        Standing::Trial => out.bytes.push(3),
+        Standing::Unproved => out.bytes.push(4),
+        Standing::Answered => out.bytes.push(5),
+        Standing::Failed { steps, blocked } => {
+            out.bytes.push(6);
+            out.numbers(steps);
+            out.numbers(blocked);
+        }
+        Standing::Unknown => out.bytes.push(7),
+        Standing::Wrong => {
+            out.bytes.push(8);
+            return true;
+        }
+    }
+    false
+}
+
+fn hash(it: &Option<Digest>, out: &mut Writer) {
+    out.flag(it.is_some());
+    if let Some(it) = it {
+        out.digest(it);
+    }
+}

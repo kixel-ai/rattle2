@@ -1,4 +1,0 @@
--- The runner's observable boundary is intentionally small. It accepts only
--- the six kernel crate names and checks every listed file against disk before
--- returning success. The detailed source classifications are specified by
--- snek_standing's proven modules and foreign predicates.

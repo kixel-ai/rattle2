@@ -1,170 +1,195 @@
-//! The native trust-boundary check for `snek`.
+//! Runs a plan that `snek` made, and says what holds then: the part of `snek` that a wrong `proven` could come from.
 //!
-//! The Rust front end supplies a complete candidate file manifest on stdin. This
-//! program re-enumerates the checkout, reads every file itself, computes the
-//! hashes and the two source classifications, and refuses any difference. The
-//! protocol is deliberately boring so it can be produced by an untrusted
-//! planner without giving that planner authority over a verdict.
-
+//! `snek` in Rust reads the `snek.toml`s and plans the steps, and nothing here believes that plan. This reads the crates from the disk
+//! itself, hashes them, starts each step in its sandbox, reads and writes the receipts of steps in the cache, and settles each claim
+//! with `snek_standing`, whose theorem says that `proven` needs all steps of a proof of just those crates.
+//!
+//! `snek` starts it, as `snek_runner ACTION`, and speaks to it through its standard streams, as `snek/src/runner.rs` has it. It exits
+//! with 0 once it has settled all, or with 2 if the plan claims what its steps can't show, or if anything else is wrong.
+//!
+//! The kernel crates are proven to do what they say. Of what is here, it is only proven that it is safe, given the two axioms about
+//! `process.c`, and tests compare it with the Rust.
 #![dialect(Rust)]
 #![targets("x86_64-linux")]
 
-use snek_standing::foreign::declares_foreign;
-use snek_standing::modules::{Read, of_program};
-use sha256::sha256;
-use std::fs::{self, File};
-use std::io::{self, Read as IoRead};
-use std::path::Path;
+mod ask;
+mod disk;
+mod drive;
+mod entry;
+mod foreign;
+mod job;
+mod process;
+mod seal;
+mod wire;
+
+use crate::ask::{Action, Ask, Disk, ask, is_open, record, say_all, settle_all};
+use crate::disk::Place;
+use crate::drive::{Event, Extra, Run, listen};
+use crate::job::Shared;
+use crate::seal::{Host, Sealed};
+use crate::wire::{Reader, Writer, receive};
+use snek_ledger::ledger::{Input, Source, Step, Toolchain};
+use snek_plan::crates::Crate;
+use snek_schedule::schedule::{Kind, Policy, Schedule};
+use snek_standing::records::Called;
+use std::collections::HashSet;
+use std::io;
 use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
 
-struct Expected {
-    crate_name: String,
-    path: String,
-    digest: [u8; 32],
-    foreign: bool,
-    program: bool,
-}
+const VERDICTS: u8 = 6;
+const TOOLCHAIN: u8 = 7;
+const RECORDS: u8 = 8;
+/// How many threads read crates.
+const READERS: usize = 8;
 
-struct Actual {
-    path: String,
-    digest: [u8; 32],
-}
-
-#[unconfined]
 fn main() -> ExitCode {
-    let mut args = std::env::args();
-    args.next();
-    let Some(root) = args.next() else {
-        eprintln!("usage: snek-runner ROOT [prove|check|status|explain]");
+    let word = std::env::args().nth(1).unwrap_or_default();
+    let Some(action) = Action::of(&word) else {
+        eprintln!("usage: snek_runner prove|check|status|tests|build, which only snek starts");
         return ExitCode::from(2);
     };
-    let action = args.next().unwrap_or_else(|| String::from("validate"));
-    if !matches!(action.as_str(), "prove" | "check" | "status" | "explain" | "validate") {
-        eprintln!("snek-runner: unsupported action {action}");
-        return ExitCode::from(2);
-    }
-    let mut input = Vec::new();
-    if io::stdin().read_to_end(&mut input).is_err() {
-        eprintln!("snek-runner: can't read the candidate manifest");
-        return ExitCode::from(2);
-    }
-    match validate(&root, &input) {
-        Ok(count) => {
-            println!("ok {action} {count}");
-            ExitCode::SUCCESS
-        }
+    match settle(action) {
+        Ok(false) => ExitCode::SUCCESS,
+        Ok(true) => ExitCode::from(2),
         Err(error) => {
-            eprintln!("snek-runner: {error}");
+            eprintln!("error: snek_runner: {error}");
             ExitCode::from(2)
         }
     }
 }
 
-#[unconfined]
-fn validate(root: &str, input: &[u8]) -> Result<usize, String> {
-    let text = String::from_utf8(input.to_vec()).map_err(|_| String::from("manifest is not UTF-8"))?;
-    let mut lines = text.lines();
-    let Some(header) = lines.next() else { return Err(String::from("manifest is empty")) };
-    if header != "snek-runner-v1" { return Err(String::from("unknown manifest version")); }
-    let mut expected = Vec::new();
-    for line in lines {
-        let Some(rest) = line.strip_prefix("file\t") else {
-            return Err(String::from("manifest has a non-file record"));
+/// Does all that it is asked, and returns whether the plan was wrong.
+fn settle(action: Action) -> Result<bool, String> {
+    // First what is known before there is a plan, as the compiler takes the longest to hash.
+    let mut first = receive(&mut io::stdin())?;
+    let host = Host::read(&mut first)?;
+    let compiler = format!("{}/rattle", host.stdlib);
+    let compiler = thread::spawn(move || disk::hash(&compiler));
+    let sealed = Sealed::new(&host)?;
+    let logic = disk::logic(&host.stdlib)?;
+
+    let mut from = receive(&mut io::stdin())?;
+    let policy = match from.byte()? {
+        0 => Policy::Reuse,
+        1 => Policy::Afresh,
+        2 => Policy::OnlyLook,
+        it => return Err(format!("{it} is no policy")),
+    };
+    // A status runs nothing, whatever the plan says.
+    let policy = if action == Action::Status { Policy::OnlyLook } else { policy };
+    let budget = from.number()?;
+    let (root, scratch, steps, cores) = (from.text()?, from.text()?, from.text()?, from.text()?);
+    let mut extras = Vec::new();
+    let mut called = Vec::new();
+    let mut kinds = Vec::new();
+    let plan = from.list(|it| {
+        let (step, kind, extra, is_trial) = step(it)?;
+        called.push(Called { name: extra.name.as_bytes().to_vec(), is_trial });
+        extras.push(extra);
+        kinds.push(kind);
+        Ok(step)
+    })?;
+    let places = from.list(|it| Ok(Place { folder: it.text()?, below: it.words()? }))?;
+    let asks: Vec<Ask> = from.list(ask)?;
+    if !from.is_empty() {
+        return Err(String::from("snek says more than this knows"));
+    }
+
+    let (places, crates) = read_all(places)?;
+    let Ok(compiler) = compiler.join() else { return Err(String::from("the thread that hashes the compiler panicked")) };
+    let compiler = compiler?;
+    let sandbox = sealed.digest();
+    let mut out = Writer::new(TOOLCHAIN);
+    out.digest(&compiler);
+    out.digest(&sandbox);
+    out.send()?;
+    let toolchain =
+        Toolchain { compiler, stdlib: host.stdlib_hash.clone().into_bytes(), checkout: host.commit.clone().into_bytes(), sandbox };
+    let Some(mut schedule) = Schedule::new(toolchain, plan, kinds, policy, budget) else {
+        return Err(String::from("a step reads from one after it"));
+    };
+    let shared = Shared { scratch, checked: Mutex::new(HashSet::new()), cores: drive::cores(&cores)? };
+    let run = Run { extras, sealed, bwrap: host.bwrap.clone(), root: root.clone(), steps, shared: Arc::new(shared) };
+    let (sender, events) = listen();
+    drive::run(&mut schedule, &run, &sender, &events)?;
+
+    let disk = Disk { root, places, crates, logic };
+    let standings = settle_all(action, &schedule, &disk, &asks)?;
+    // Most need no record, and those take a while to read.
+    let mut records = Vec::new();
+    if action == Action::Status {
+        let mut out = Writer::new(RECORDS);
+        let open: Vec<bool> = standings.iter().map(is_open).collect();
+        out.number(open.len());
+        for it in open {
+            out.flag(it);
+        }
+        out.send()?;
+        let mut from = match events.recv() {
+            Ok(Event::Told(it)) => it,
+            Ok(Event::Gone(why)) => return Err(why),
+            _ => return Err(String::from("a step is over that never ran")),
         };
-        let fields: Vec<&str> = rest.split('\t').collect();
-        if fields.len() != 5 { return Err(String::from("file record has the wrong number of fields")); }
-        expected.push(Expected {
-            crate_name: fields[0].to_owned(),
-            path: fields[1].to_owned(),
-            digest: parse_digest(fields[2])?,
-            foreign: flag(fields[3])?,
-            program: flag(fields[4])?,
-        });
+        records = from.list(|it| it.maybe(record))?;
     }
-    if expected.is_empty() { return Err(String::from("manifest names no files")); }
-
-    let mut crates = Vec::new();
-    for item in &expected {
-        if !crates.iter().any(|it| it == &item.crate_name) { crates.push(item.crate_name.clone()); }
-    }
-    let mut checked = 0;
-    for crate_name in crates {
-        let folder = Path::new(root).join(&crate_name);
-        let actual = enumerate(&folder, &crate_name)?;
-        let sources: Vec<(String, Vec<u8>)> = actual.iter().filter(|it| it.path.starts_with("src/")).map(|it| {
-            let bytes = read(&folder.join(&it.path))?;
-            Ok::<_, String>((it.path.clone(), bytes))
-        }).collect::<Result<_, _>>()?;
-        let reads: Vec<Read<'_>> = sources.iter().map(|it| Read { path: it.0.as_bytes(), text: &it.1 }).collect();
-        let marks = of_program(&reads);
-        let foreign = sources.iter().any(|it| declares_foreign(&it.1));
-        if expected.iter().filter(|it| it.crate_name == crate_name).count() != actual.len() {
-            return Err(format!("{crate_name}: file list is incomplete or has extra files"));
-        }
-        for file in actual {
-            let Some(want) = expected.iter().find(|it| it.crate_name == crate_name && it.path == file.path) else {
-                return Err(format!("{crate_name}: omitted or unknown file {}", file.path));
-            };
-            let index = reads.iter().position(|it| it.path == file.path.as_bytes());
-            let is_program = index.and_then(|it| marks.get(it)).copied().unwrap_or(false);
-            if want.digest != file.digest { return Err(format!("{crate_name}/{}: hash mismatch", file.path)); }
-            if want.foreign != foreign { return Err(format!("{crate_name}: foreign declaration mismatch")); }
-            if want.program != is_program { return Err(format!("{crate_name}/{}: is_of_program mismatch", file.path)); }
-            checked += 1;
-        }
-    }
-    Ok(checked)
+    let mut out = Writer::new(VERDICTS);
+    let is_wrong = say_all(action, &schedule, &called, &asks, standings, &records, &mut out);
+    out.send()?;
+    Ok(is_wrong)
 }
 
-fn enumerate(folder: &Path, crate_name: &str) -> Result<Vec<Actual>, String> {
-    let mut out = Vec::new();
-    for part in ["src", "specs", "lemmas", "proofs"] {
-        let path = folder.join(part);
-        if path.as_path().is_dir() { walk(&path, folder, crate_name, &mut out)?; }
+/// A step, what the schedule and what else has to know of it, and whether it is a trial.
+fn step(from: &mut Reader) -> Result<(Step, Kind, Extra, bool), String> {
+    let name = from.text()?;
+    let about = from.number()?;
+    let command = from.words()?;
+    let inputs = from.list(|it| {
+        let path = it.bytes()?;
+        let source = if it.flag()? { Source::Step(it.number()?) } else { Source::File(it.digest()?) };
+        Ok(Input { path, source })
+    })?;
+    let outputs = from.words()?;
+    let has_checkout = from.flag()?;
+    let kept = from.maybe(|it| it.bytes())?;
+    let is_foreign = from.flag()?;
+    let is_trial = from.flag()?;
+    let kind = Kind { rank: from.number()?, weight: from.number()?, is_reusable: from.flag()? };
+    let lends_cores = from.flag()?;
+    let links = from.maybe(|it| it.text())?;
+    // No step of a proof has just one word, so what a script of ours made is never taken for what a sandbox did.
+    if links.is_some() && (!is_foreign || command.len() != 1) {
+        return Err(format!("{name} runs outside of the sandbox, and isn't the link of foreign code"));
     }
-    Ok(out)
+    let step = Step { about, command, inputs, outputs, has_checkout, is_kept: kept.is_some(), is_foreign };
+    Ok((step, kind, Extra { name, kept, lends_cores, links }, is_trial))
 }
 
-fn walk(path: &Path, folder: &Path, crate_name: &str, out: &mut Vec<Actual>) -> Result<(), String> {
-    let entries = fs::read_dir(path).map_err(|error| format!("can't enumerate {crate_name}: {error}"))?;
-    for entry in entries {
-        let entry = entry.map_err(|error| format!("can't enumerate {crate_name}: {error}"))?;
-        let kind = entry.file_type().map_err(|error| format!("can't inspect {crate_name}: {error}"))?;
-        let child = entry.path();
-        if kind.is_dir() {
-            walk(&child, folder, crate_name, out)?;
-        } else if kind.is_file() {
-            let relative = child.as_path().strip_prefix(folder).map_err(|_| format!("{crate_name}: bad path"))?;
-            let relative = relative.to_str().ok_or_else(|| format!("{crate_name}: non-UTF-8 path"))?;
-            let digest = sha256(read(&child)?);
-            out.push(Actual { path: relative.to_owned(), digest });
-        } else {
-            return Err(format!("{crate_name}: unsupported non-file entry {child:?}"));
+/// Reads all crates, on some threads.
+fn read_all(places: Vec<Place>) -> Result<(Vec<Place>, Vec<Crate>), String> {
+    let count = places.len();
+    let places = Arc::new(places);
+    let mut readers: Vec<JoinHandle<Result<Vec<(usize, Crate)>, String>>> = Vec::new();
+    for reader in 0..READERS {
+        let places = places.clone();
+        readers.push(thread::spawn(move || {
+            let mut read = Vec::new();
+            for at in (reader..places.len()).step_by(READERS) {
+                read.push((at, disk::read(&places[at])?));
+            }
+            Ok(read)
+        }));
+    }
+    let mut crates: Vec<Option<Crate>> = Vec::new();
+    crates.resize_with(count, || None);
+    for it in readers {
+        let Ok(read) = it.join() else { return Err(String::from("a thread that reads crates panicked")) };
+        for (at, one) in read? {
+            crates[at] = Some(one);
         }
     }
-    Ok(())
-}
-
-fn read(path: &Path) -> Result<Vec<u8>, String> {
-    let mut file = File::open(path).map_err(|error| format!("can't read {}: {error}", path.display()))?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).map_err(|error| format!("can't read {}: {error}", path.display()))?;
-    Ok(bytes)
-}
-
-fn flag(value: &str) -> Result<bool, String> {
-    match value { "0" => Ok(false), "1" => Ok(true), _ => Err(String::from("flag is not 0 or 1")) }
-}
-
-fn parse_digest(value: &str) -> Result<[u8; 32], String> {
-    if value.len() != 64 { return Err(String::from("digest is not SHA-256")); }
-    let mut out = [0; 32];
-    for (at, pair) in value.as_bytes().chunks(2).enumerate() {
-        out[at] = (hex(pair[0])? << 4) | hex(pair[1])?;
-    }
-    Ok(out)
-}
-
-fn hex(value: u8) -> Result<u8, String> {
-    match value { b'0'..=b'9' => Ok(value - b'0'), b'a'..=b'f' => Ok(value - b'a' + 10), b'A'..=b'F' => Ok(value - b'A' + 10), _ => Err(String::from("digest is not hexadecimal")) }
+    let crates: Vec<Crate> = crates.into_iter().flatten().collect();
+    let Ok(places) = Arc::try_unwrap(places) else { return Err(String::from("a thread still reads crates")) };
+    Ok((places, crates))
 }

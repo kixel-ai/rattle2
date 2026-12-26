@@ -10,9 +10,11 @@ use snek::plan::{Kind, Step, StepId};
 use snek::session::{Ended, Found, Order, Outputs, Policy, Resolved, Session};
 use std::collections::BTreeMap;
 use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::Instant;
+use tempfile::NamedTempFile;
 
 /// How many of the heaviest steps may run at once, as in `rattle/steps.py`. The largest theorems take 8 GB.
 pub const JOBS: usize = 5;
@@ -36,7 +38,7 @@ pub fn weight(step: &Step) -> usize {
 }
 
 /// How many threads look steps up.
-const LOOKERS: usize = 16;
+pub const LOOKERS: usize = 16;
 
 /// What a plan's steps printed.
 #[derive(Default)]
@@ -141,6 +143,39 @@ fn execute(
     (ended, text)
 }
 
+/// Where a trial has AnTT's cache of an earlier one. No other step has any, and nothing that a trial makes is kept for anything else.
+pub fn trial_cache(
+    step: &Step,
+    toolchain: Digest,
+    repo: &Repo,
+    folders: &BTreeMap<String, String>,
+) -> Option<PathBuf> {
+    let folder = folders.get(&step.crate_name).filter(|it| Repo::is_ours(it));
+    let folder = folder.filter(|_| step.kind == Kind::Trial)?;
+    Some(repo.trial_cache(folder, toolchain))
+}
+
+/// What that has, if there is any.
+pub fn unpacked(path: &Path, store: &Store) -> Result<Option<NamedTempFile>> {
+    let Ok(packed) = File::open(path) else {
+        return Ok(None);
+    };
+    let mut file = store.temporary()?;
+    // One that was cut off only makes the trial slower.
+    let is_whole = zstd::Decoder::new(packed).is_ok_and(|mut it| copy(&mut it, &mut file).is_ok());
+    Ok(is_whole.then_some(file))
+}
+
+/// Replaces it.
+pub fn pack(path: &Path, kept: &mut File) -> Result<()> {
+    place(path, |file| {
+        let mut encoder = zstd::Encoder::new(file, 1)?;
+        copy(kept, &mut encoder)?;
+        encoder.finish()?;
+        Ok(())
+    })
+}
+
 fn try_execute(
     step: &Step,
     resolved: &Resolved,
@@ -149,21 +184,11 @@ fn try_execute(
     sandbox: &Sandbox,
     folders: &BTreeMap<String, String>,
 ) -> Result<(u8, Outputs, String)> {
-    // Only a trial has AnTT's cache of an earlier one, and nothing that it makes is kept for anything else.
-    let folder = folders.get(&step.crate_name).filter(|it| Repo::is_ours(it));
-    let kept_at = folder
-        .filter(|_| step.kind == Kind::Trial)
-        .map(|it| repo.trial_cache(it, resolved.toolchain));
-    let mut before = None;
-    if let Some(path) = &kept_at
-        && let Ok(packed) = File::open(path)
-    {
-        let mut file = store.temporary()?;
-        // One that was cut off only makes the trial slower.
-        if zstd::Decoder::new(packed).is_ok_and(|mut it| copy(&mut it, &mut file).is_ok()) {
-            before = Some(file);
-        }
-    }
+    let kept_at = trial_cache(step, resolved.toolchain, repo, folders);
+    let before = match &kept_at {
+        Some(path) => unpacked(path, store)?,
+        None => None,
+    };
     let done = match step.kind {
         Kind::Image => {
             let ([script], [output]) = (&step.command[..], &step.outputs[..]) else {
@@ -181,12 +206,7 @@ fn try_execute(
         _ => sandbox.run(step, resolved, store, before.as_ref().map(|it| it.path()))?,
     };
     if let (Some(path), Some(kept)) = (kept_at, done.kept) {
-        place(&path, |file| {
-            let mut encoder = zstd::Encoder::new(file, 1)?;
-            copy(&mut kept.reopen()?, &mut encoder)?;
-            encoder.finish()?;
-            Ok(())
-        })?;
+        pack(&path, &mut kept.reopen()?)?;
     }
     if done.status == 0 && step.kind.is_reusable() {
         store.keep(resolved.key, &step.name(), &done.outputs)?;

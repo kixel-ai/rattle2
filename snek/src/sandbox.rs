@@ -19,7 +19,7 @@ use tempfile::NamedTempFile;
 #[cfg(test)]
 mod test;
 
-const SCRIPT: &str = include_str!("step.sh");
+const SCRIPT: &str = include_str!("../../rattle/snek_runner/src/step.sh");
 /// Far more than any header takes.
 const LONGEST_HEADER: u64 = 1 << 16;
 /// Where a step that asks for it sees the pinned Rattle's repository.
@@ -31,6 +31,8 @@ pub struct Sandbox {
     bwrap: PathBuf,
     sealed: Sealed,
     checkout: PathBuf,
+    /// Where all of that is on this host, in the order in which `rattle/snek_runner/src/seal.rt` reads it.
+    places: Vec<OsString>,
     /// What the steps that run the interpreter share.
     cores: Cores,
 }
@@ -158,20 +160,42 @@ impl Sandbox {
             let digest = store.add_bytes(bytes)?;
             Ok::<_, anyhow::Error>((store.file(digest)?, digest))
         };
-        let sealed = Sealed::new(&Shown {
+        let shown = Shown {
             root: &root,
             glibc,
             libraries: own(&libraries)?,
             passwd: own(format!("build:x:{user}:{group}::/home/build:/bin/bash\n").as_bytes())?,
             hosts: own(b"127.0.0.1 localhost\n")?,
             stdlib: (&pins.stdlib, &pins.stdlib_hash),
-        });
+        };
+        let places: [&OsStr; 10] = [
+            bwrap.as_ref(),
+            root.as_ref(),
+            glibc.as_ref(),
+            shown.libraries.0.as_ref(),
+            shown.passwd.0.as_ref(),
+            shown.hosts.0.as_ref(),
+            pins.stdlib.as_ref(),
+            pins.stdlib_hash.as_ref(),
+            pins.checkout.as_ref(),
+            pins.commit.as_ref(),
+        ];
         Ok(Sandbox {
+            places: places.map(OsStr::to_owned).into(),
+            sealed: Sealed::new(&shown),
             bwrap,
-            sealed,
             checkout: pins.checkout.clone(),
             cores: Cores::new(thread::available_parallelism()?.get())?,
         })
+    }
+
+    /// Where this host has what the sandboxes show, for the runner.
+    pub fn places(&self) -> &[OsString] {
+        &self.places
+    }
+
+    pub fn cores(&self) -> &Cores {
+        &self.cores
     }
 
     /// What decides how a step runs, besides the step.

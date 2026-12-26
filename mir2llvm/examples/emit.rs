@@ -13,8 +13,19 @@ mod kit;
 
 use mir2llvm::{Facts, Options, Target};
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
-fn main() -> Result<(), String> {
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("error: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), String> {
     let mut options = Options::default();
     let mut exports = Vec::new();
     let (mut folder, mut mir, mut rust, mut package) = (None, None, None, None);

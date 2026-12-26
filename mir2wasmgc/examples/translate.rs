@@ -8,8 +8,19 @@ use mir2wasmgc::{Options, Source, describe, generate, translate};
 use rattle_ir::{parse, proof};
 use rattle_typed::instead;
 use std::path::Path;
+use std::process::ExitCode;
 
-fn main() -> Result<(), String> {
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("error: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), String> {
     let all: Vec<String> = std::env::args().skip(1).collect();
     let [folder, out, flags @ ..] = &all[..] else {
         return Err("it takes a crate's folder and a file".into());

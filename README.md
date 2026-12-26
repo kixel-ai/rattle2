@@ -2122,6 +2122,7 @@ let Ok(had) = peers.try_insert(id, peer) else { return refuse() };
 | The deque holds the list that its operations say, from either end | **Proven** ([`Rings.antt`](rattle/fallible_collections/specs/Rings.antt)) |
 | **The map has each key once,** `get`, `get_mut` and `remove` find a key exactly if it is there, and no operation changes what another key has | **Proven** ([`Maps.antt`](rattle/fallible_collections/specs/Maps.antt)). Its order isn't specified |
 | Dropping either one empties it first, so nothing in a slot leaks | **Proven** |
+| After `try_reserve(n)`, `n` more need no memory | **Tested** only, [with an allocator that refuses all](generated/fallible_collections/tests/refuse.rs). No contract says it, so a proof still has to handle each error |
 | No panic, no overflow and no index out of bounds, each function ends, and none makes a system call but for memory | **Proven**, for a 32-bit and a 64-bit `usize`, though `core`'s own proof is only about 64 bits |
 | A tag is the SipHash-2-4 of a key's bytes under the seed | **Proven**, by [`kuic_tokens`](rattle/kuic_tokens/src/siphash.rt). That a peer who doesn't know the seed can't pick keys that collide is **trusted** to SipHash, and that the seed is random and secret is up to the host |
 | The translation does what Rattle's interpreter does | **Tested** on [its inputs](rattle/fallible_collections/mir/cases.txt) in debug, release and AddressSanitizer, on [some of them](#which-cases-miri-runs) in Miri, and by hand on wasm32 and armv7, for which `just ci` [only builds it](#which-tests-run-on-32-bits) |
@@ -2131,7 +2132,7 @@ let Ok(had) = peers.try_insert(id, peer) else { return refuse() };
 - **A key is its bytes.** [`MapKey`](rattle/fallible_collections/src/key.rt) gives them for `u32`, `u64`, `u128`, `[u8; N]`, `Vec<u8>` and `&[u8]`, so a borrowed key finds an owned one. Two types with the same bytes are the same key, so don't mix them in one map.
 - **Churn takes no memory.** A removal moves later entries back instead of leaving a mark, so only growth allocates. A quarter of the table stays free. A key that is new is probed for twice.
 - **Growth copies.** `Slots::try_grow` may abort by its own contract, so both take a new block and move all to it, and have two blocks for that long.
-- **Not here:** iteration, shrinking and an entry API. Nothing bounds how much a peer makes you hold, so [the caller has to](rattle/GUIDE.md#memory). How long a probe gets isn't proven, and we haven't measured either against Rust's.
+- **Not here:** iteration, `retain`, shrinking and an entry API, nor the deque's `back`, `front_mut`, `back_mut`, `insert`, `remove` and access by index, which some users of `VecDeque` need first. Neither has a `destroy_empty`, so it has to hold values that are `Drop` to go away. Nothing bounds how much a peer makes you hold, so [the caller has to](rattle/GUIDE.md#memory). How long a probe gets isn't proven, and we haven't measured either against Rust's.
 - `mir2rs` exports no type parameters, so Rust gets [`ByteDeque` and `ByteMap`](rattle/fallible_collections/src/exported.rt), of byte strings.
 
 ## Workers

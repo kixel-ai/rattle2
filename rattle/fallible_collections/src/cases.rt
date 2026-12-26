@@ -25,7 +25,7 @@ fn copy(bytes: &[u8], len: usize) -> Vec<u8> {
     all
 }
 
-/// Each step on a deque, and its length after it.
+/// Each step on a deque, and its length after it, and whether it is empty.
 pub fn deque_cases(bytes: &[u8]) -> u64 {
     let mut deque = ByteDeque::new();
     let mut hash: u64 = 0xcbf29ce484222325;
@@ -41,7 +41,7 @@ pub fn deque_cases(bytes: &[u8]) -> u64 {
             6 => fold_all(hash, deque.front()),
             _ => fold(hash, deque.try_reserve(number) as u64),
         };
-        hash = fold(hash, deque.len() as u64);
+        hash = fold(fold(hash, deque.len() as u64), deque.is_empty() as u64);
     }
     'left: for _ in bytes.iter() {
         hash = fold_all(hash, deque.pop_front().as_deref());
@@ -49,7 +49,7 @@ pub fn deque_cases(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// Each step on a map, and its length after it. There are 32 keys, of up to 3 bytes.
+/// Each step on a map, and its length after it, and whether it is empty. There are 32 keys, of up to 3 bytes.
 pub fn map_cases(bytes: &[u8]) -> u64 {
     let mut map = ByteMap::new(0x0706050403020100, 0x0f0e0d0c0b0a0908);
     let mut hash: u64 = 0xcbf29ce484222325;
@@ -76,7 +76,7 @@ pub fn map_cases(bytes: &[u8]) -> u64 {
             6 => fold_all(hash, map.get(key)),
             _ => fold(hash, map.try_reserve(number as usize) as u64),
         };
-        hash = fold(hash, map.len() as u64);
+        hash = fold(fold(hash, map.len() as u64), map.is_empty() as u64);
     }
     'keys: for number in 0..32u8 {
         let name = [number; 3];

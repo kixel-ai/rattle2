@@ -22,10 +22,6 @@ impl ByteDeque {
         self.items.is_empty()
     }
 
-    pub fn capacity(&self) -> usize {
-        self.items.capacity()
-    }
-
     pub fn front(&self) -> Option<&[u8]> {
         match self.items.front() {
             Some(first) => Some(first),

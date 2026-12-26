@@ -292,6 +292,7 @@ fn make_room<K: MapKey, V>(slots: &mut Cells<K, V>, len: usize, seeds: SeededSta
 fn grown<K: MapKey, V>(slots: &mut Cells<K, V>, len: usize, seeds: SeededState, needed: usize) -> Result<Cells<K, V>, AllocError>
     requires is_map { specs.IsMap K-MapKey.bytes seeds slots.old len }
     requires more { len ≤ needed }
+    requires some { 0 < needed }
     ensures refuses { elim result [ Ok _ ↦ specs.size (specs.contents slots.new) ≡ 0 | Err _ ↦ slots.new ≡ slots.old ] }
     ensures grows {
         (made : List (Option (Option (specs.Entry K V)))) → result ≡ Ok made
@@ -300,7 +301,7 @@ fn grown<K: MapKey, V>(slots: &mut Cells<K, V>, len: usize, seeds: SeededState, 
     }
 {
     // A quarter stays free, so that probes are short.
-    let room = needed.checked_add(needed / 3 + 1).ok_or(AllocError)?;
+    let room = needed.checked_add(needed.div_ceil(3)).ok_or(AllocError)?;
     let mut made = free_cells(round_up(room)?)?;
     let mut at = 0;
     'entries: while at < slots.capacity() {

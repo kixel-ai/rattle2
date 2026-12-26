@@ -7,7 +7,6 @@ exports = [
   "fallible_collections::cases::deque_cases",
   "fallible_collections::cases::map_cases",
   "fallible_collections::cases::number_cases",
-  "fallible_collections::exported::impl-ByteDeque::capacity",
   "fallible_collections::exported::impl-ByteDeque::front",
   "fallible_collections::exported::impl-ByteDeque::is_empty",
   "fallible_collections::exported::impl-ByteDeque::len",

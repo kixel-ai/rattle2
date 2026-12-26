@@ -10,7 +10,6 @@ from Rattle.core.specs.Unsafe.Slot use AreFull, contents, filled, get_elem?, set
 from Rattle.core.specs.Numbers.Unsigned use IsPowerOfTwo
 from Rattle.fallible_collections.crate.proofs.Cells use cell_at, slot_at, unsome, whole_is, whole_set, whole_size
 from Rattle.fallible_collections.crate.proofs.Growing use IsGrowing, grows_by, grows_from, grows_past, has_grown, is_new, is_tagged
-from Rattle.fallible_collections.crate.proofs.Growing use IsGrowing, grows_by, grows_from, grows_past, has_grown, is_new, is_tagged
 from Rattle.fallible_collections.crate.proofs.Kept use absent, all_pairs, blank, found_at, holed, inserted, map_len, map_unique, moved, removed, replaced, restate, stores
 from Rattle.fallible_collections.crate.proofs.Tables use same_or_other
 from Rattle.fallible_collections.specs.Maps use IsAbsent, IsAt, IsHoledAt, IsMap, IsOpenAt, IsTableOf, hash_by, pairs
@@ -536,7 +535,7 @@ map-grown-entries-init g known =
       known.in_ok-round_up.is known.round_up.ensures.value in
     let is : known.in_ok-made.field-0 ≡ filled (vacant known.in_ok-round_up.field-0) =
       subst (λ r. elim r [ Ok made ↦ made ≡ filled (vacant known.in_ok-round_up.field-0) | Err _ ↦ ⊤ ]) known.in_ok-made.is known.free_cells-made.ensures.value in
-    let more : known.args.needed < known.in_ok-room.field-0 = grind only (known.ok_or-room.ensures.value, known.in_ok-room.is, known.checked_add.ensures.value) in
+    let more : known.args.needed < known.in_ok-room.field-0 = grind only (known.ok_or-room.ensures.value, known.in_ok-room.is, known.checked_add.ensures.value, known.div_ceil.ensures.value, known.requires.some) in
     grows_from g.K-MapKey.bytes known.args.seeds known.args.slots.old known.args.needed known.args.len known.in_ok-round_up.field-0 _
       known.requires.is_map is round (omega (more, enough))
 

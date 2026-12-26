@@ -23,6 +23,7 @@ thread_local! {
     static COUNTS: Cell<bool> = const { Cell::new(false) };
     static ASKED: Cell<usize> = const { Cell::new(0) };
     static LIVE: Cell<isize> = const { Cell::new(0) };
+    static LARGEST: Cell<usize> = const { Cell::new(0) };
 }
 
 /// More than any script needs. ASan and Miri abort at a block that no machine has, and a 32-bit host may well have it.
@@ -36,6 +37,7 @@ fn is_refused(size: usize) -> bool {
     if !COUNTS.get() {
         return false;
     }
+    LARGEST.set(LARGEST.get().max(size));
     let number = ASKED.replace(ASKED.get() + 1);
     match REFUSE.get() {
         Refuse::Nothing => false,
@@ -157,9 +159,6 @@ fn deque_script() {
                 let more = (random / 9 % 40) as usize;
                 let (is_there, refused) = asks(|| ours.try_reserve(more));
                 assert_eq!(is_there, !refused);
-                if is_there {
-                    assert!(ours.capacity() >= ours.len() + more);
-                }
             }
         }
         assert_eq!(
@@ -257,6 +256,22 @@ fn reserved_room_is_there() {
         REFUSE.set(Refuse::Nothing);
         assert!(all, "{count} more");
         assert_eq!(ASKED.get(), 0);
+    }
+}
+
+/// Three quarters of a table can be full, so a table of 4, 8, 16 or 32 has room for as many as that, and for no more.
+#[test]
+fn a_table_is_no_larger_than_it_has_to_be() {
+    let block = |count| {
+        LARGEST.set(0);
+        let (is_there, _) = asks(|| ByteMap::new(9, 10).try_reserve(count));
+        assert!(is_there);
+        LARGEST.get()
+    };
+    for quarter in [1, 2, 4, 8] {
+        let full = 3 * quarter;
+        assert_eq!(block(full), quarter * block(1));
+        assert_eq!(block(full + 1), 2 * block(full));
     }
 }
 

@@ -44,7 +44,7 @@ pub fn deque_cases(bytes: &[u8]) -> u64 {
             6 => fold_all(hash, deque.front().map(Vec::as_slice)),
             _ => fold(hash, 1),
         };
-        hash = fold(hash, deque.len() as u64);
+        hash = fold(fold(hash, deque.len() as u64), deque.is_empty().into());
     }
     bytes
         .iter()
@@ -69,7 +69,7 @@ pub fn map_cases(bytes: &[u8]) -> u64 {
             6 => fold_all(hash, map.get(&key).map(Vec::as_slice)),
             _ => fold(hash, 1),
         };
-        hash = fold(hash, map.len() as u64);
+        hash = fold(fold(hash, map.len() as u64), map.is_empty().into());
     }
     (0..32).fold(hash, |hash, number| {
         fold_all(hash, map.get(&name(number)).map(Vec::as_slice))

@@ -1,0 +1,43 @@
+-- What an opened packet does to the numbers of all paths.
+mod Opens {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_conn.specs.Steps use Brings, Takes
+from Rattle.kuic_core.specs.Books {𝓁} use gone
+from Rattle.kuic_core.specs.Calls use Books, Lasts
+from Rattle.kuic_core.types use ledger-Ledger
+from Rattle.kuic_life.types use life-Life
+from Rattle.kuic_packets_in.specs.Once use Gives, TakesNew
+from Rattle.kuic_packets_in.types use open-Step as Step
+from Rattle.kuic_route.types {𝓁} use route-Route
+from RattleGenerated.Prelude use List, ◌≡◌, eqb, refl, true
+
+eqb_refl : (n : ℕ) → eqb n n ≡ true
+eqb_refl n = grind
+
+mod _ {C : Type 0} (old new : route-Route C) (others others_ : List (route-Route C)) (ledger ledger_ : ledger-Ledger) (same : new.id ≡ old.id) (rest : others_ ≡ others) (spent : ledger_ ≡ ledger) where
+  takes : TakesNew old.path.spaces new.path.spaces → Takes (gone old others ledger) (gone new others_ ledger_)
+  unfolding gone
+  takes (space, n, was, is) = (old.id.field-0, space, n, grind only (was, eqb_refl old.id.field-0), grind only (is, same, eqb_refl old.id.field-0))
+
+  pub brings : (step : Step) → Gives old.path.spaces new.path.spaces step → Brings (gone old others ledger) (gone new others_ ledger_) step
+  brings (Step.Dropped _) gives = tt
+  brings (Step.Locked _) gives = tt
+  brings Step.Early gives = tt
+  brings Step.Reset gives = tt
+  brings (Step.Plain _) gives = tt
+  brings (Step.Handshake _) (it, whole) = (takes it, whole)
+  brings (Step.Data _) (it, whole) = (takes it, whole)
+  brings (Step.Fault _) gives = tt
+
+-- What follows undoes nothing of that.
+pub brings_on : (one two : life-Life) (before between after : Books) (step : Step) → Brings before between step → Lasts one two between after → Brings before after step
+unfolding Lasts
+brings_on one two before between after (Step.Handshake _) ((path, space, n, was, is), whole) lasts = ((path, space, n, was, lasts.1 path space n is), whole)
+brings_on one two before between after (Step.Data _) ((path, space, n, was, is), whole) lasts = ((path, space, n, was, lasts.1 path space n is), whole)
+brings_on one two before between after (Step.Dropped _) gives lasts = tt
+brings_on one two before between after (Step.Locked _) gives lasts = tt
+brings_on one two before between after Step.Early gives lasts = tt
+brings_on one two before between after Step.Reset gives lasts = tt
+brings_on one two before between after (Step.Plain _) gives lasts = tt
+brings_on one two before between after (Step.Fault _) gives lasts = tt

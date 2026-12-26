@@ -20,6 +20,12 @@ fn main() {
         }
         return;
     }
+    // Another `snek` may write other Rust.
+    let folders = env::var_os("PATH").unwrap_or_default();
+    let mut found = env::split_paths(&folders).map(|it| it.join("snek"));
+    if let Some(snek) = found.find(|it| it.is_file()) {
+        println!("cargo::rerun-if-changed={}", snek.display());
+    }
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("generated");
     let mut snek = Command::new("snek");
     snek.args(["rs", "emit", name, "--out"]).arg(out);

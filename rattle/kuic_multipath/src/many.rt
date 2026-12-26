@@ -1,0 +1,420 @@
+//! What a connection keeps besides its paths.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_base::varint::VarInt;
+use kuic_cids::CidState;
+use kuic_core::{Common, Core};
+use kuic_probe::BandwidthProbe;
+use qmux_order::Wake;
+use kuic_fields::{PathId, PathStatus};
+use kuic_frame::{Code, Frame, TransportError};
+use kuic_keys::OpenKey;
+use kuic_loss::Shared;
+use kuic_packet::{HeaderKey, PacketKey};
+use kuic_resend::PathFrames;
+use kuic_route::{Around, Event, Ids, Reason, State};
+use kuic_timing::stats::{PathCounters, PathFrameStats};
+use kuic_timing::{Timer, TimerTable, earlier};
+use std::collections::VecDeque;
+use std::net::SocketAddr;
+use std::num::NonZeroU8;
+use std::time::Duration;
+
+ghost { use Rattle.kuic_core.specs as core_specs };
+ghost { from Rattle.kuic_life.specs use Waits };
+
+/// All paths, the lowest number first.
+pub(crate) fn all<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(core: &Core<C, H, S, O>) -> Vec<PathId> {
+    let mut all = Vec::new();
+    all.push(core.route().id);
+    'others: for it in core.others() {
+        all.push(it.id);
+    }
+    all.sort_unstable_by_key(|it| it.0);
+    all
+}
+
+/// The connection's parts that a call may change, besides its paths.
+#[derive_where(Drop)]
+pub struct Env<'a, R, F> {
+    pub now: Instant,
+    pub shared: Shared<'a>,
+    pub timers: &'a mut TimerTable,
+    pub around: Around<'a, R, F>,
+    /// How many of our IDs the peer takes at once, for each path.
+    pub most_ids: u16,
+    /// The longest DATAGRAM frame that the peer takes.
+    pub max_datagram: Option<u64>,
+    /// The number of the next address that the peer is told, if it's told any.
+    pub reports: Option<&'a mut u64>,
+    pub probe: &'a mut BandwidthProbe,
+}
+
+impl<R, F> Env<'_, R, F> {
+    /// There may be something to send.
+    pub(crate) fn wake(&mut self) {
+        self.shared.streams.waits.wake_for(Wake::Transmit);
+    }
+}
+
+/// The state that all paths share. The number of paths that we allow bounds each of its lists.
+#[derive(Drop)]
+pub struct Many {
+    /// How many paths there may be at once.
+    pub(crate) paths: NonZeroU8,
+    /// The highest path number that the peer lets us use, and what that was at first.
+    pub(crate) remote_max: PathId,
+    pub(crate) first_max: PathId,
+    /// The paths whose PATH_ABANDON the peer hasn't acknowledged. Another may take the place of one only after that.
+    pub(crate) unanswered: Vec<PathId>,
+    /// We issued IDs for the path numbers up to this one.
+    pub(crate) through: PathId,
+    /// The IDs of path numbers that nobody opened yet.
+    pub(crate) spare: Vec<Ids>,
+    /// How the peer wants paths used, and the number of the PATH_STATUS that said so. It may come before the path opens.
+    pub(crate) statuses: Vec<(PathId, u64, PathStatus)>,
+    /// The frames about paths that are due.
+    pub(crate) due: PathFrames,
+    pub(crate) sent: PathFrameStats,
+    pub(crate) received: PathFrameStats,
+    /// The paths that are gone before the application heard that they were abandoned.
+    pub(crate) freed: VecDeque<(PathId, Reason)>,
+    /// What the paths that are gone counted.
+    pub(crate) counted: PathCounters,
+    /// What the endpoint has to do, of all paths in its order.
+    pub(crate) events: VecDeque<Event>,
+    /// Where the handshake reached the peer.
+    pub(crate) remote: SocketAddr,
+    /// How our IDs are.
+    pub(crate) cid_len: usize,
+    pub(crate) lifetime: Option<Duration>,
+    /// The abandoned paths whose ACKs just went out on another.
+    pub(crate) told: Vec<PathId>,
+    ghost ids: { cid_len ≤ 20 },
+}
+
+pub(crate) fn violation(reason: &str) -> TransportError {
+    TransportError::new(Code::PROTOCOL_VIOLATION, reason)
+}
+
+pub(crate) fn has(paths: &[PathId], path: PathId) -> bool {
+    'paths: for it in paths {
+        if it.0 == path.0 {
+            return true;
+        }
+    }
+    false
+}
+
+impl Many {
+    /// Both ends allow several paths, and the handshake is complete. Path 0 is in use. We allow `paths` at once, and the peer path numbers up
+    /// to `remote_max`.
+    pub fn new<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(
+        core: &mut Core<C, H, S, O>,
+        env: &mut Env<'_, R, F>,
+        paths: NonZeroU8,
+        remote_max: PathId,
+    ) -> Many
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let heard = core.life().liveness.heard;
+        core.begin(heard);
+        if let Some(more) = core.more_mut() {
+            // Its pacer has its own timer from now on.
+            more.pacing = env.timers.get(Timer::Pacing);
+        }
+        env.timers.stop(Timer::Pacing);
+        let (cid_len, lifetime) = (core.route().ids.ours().cid_len(), core.route().ids.ours().lifetime());
+        let mut it = Many {
+            paths,
+            remote_max,
+            first_max: remote_max,
+            unanswered: Vec::new(),
+            through: PathId(0),
+            spare: Vec::new(),
+            statuses: Vec::new(),
+            due: PathFrames::new(),
+            sent: PathFrameStats::ZERO,
+            received: PathFrameStats::ZERO,
+            freed: VecDeque::new(),
+            counted: PathCounters::ZERO,
+            events: VecDeque::new(),
+            remote: core.route().path.data.remote,
+            cid_len,
+            lifetime,
+            told: Vec::new(),
+        };
+        'paths: for _ in 1..paths.get() {
+            core.raise();
+        }
+        it.collect(core);
+        it.issue(core);
+        it
+    }
+
+    /// What sending lends of it.
+    pub fn common(&mut self) -> Common<'_> {
+        Common {
+            due: &mut self.due,
+            unanswered: &self.unanswered,
+            remote_max: self.remote_max,
+            stats: &mut self.sent,
+            spare: &self.spare,
+            told: &mut self.told,
+        }
+    }
+
+    /// How many paths there may be at once.
+    pub fn paths(&self) -> u64 {
+        self.paths.get() as u64
+    }
+
+    /// A frame came.
+    pub fn count(&mut self, frame: &Frame<'_>) {
+        self.received.record(frame);
+    }
+
+    /// How many frames about paths were sent, and how many were received.
+    pub fn stats(&self) -> (&PathFrameStats, &PathFrameStats) {
+        (&self.sent, &self.received)
+    }
+
+    /// What the paths that are gone counted.
+    pub fn counted(&self) -> &PathCounters {
+        &self.counted
+    }
+
+    /// The highest path number that the peer lets us use.
+    pub fn remote_max(&self) -> PathId {
+        self.remote_max
+    }
+
+    // ---- Which path is in use
+
+    /// Takes what the endpoint has to do for the path in use.
+    pub(crate) fn collect<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+        ensures life { core.new.life ≡ core.old.life }
+        ensures rest { self.new ≡ record self.old { events = self.new.events } }
+    {
+        self.take(core.ids_mut().take_events());
+    }
+
+    pub(crate) fn take(&mut self, events: VecDeque<Event>)
+        ensures { self.new ≡ record self.old { events = self.new.events } }
+    {
+        'events: for it in events {
+            self.events.push_back(it);
+        }
+    }
+
+    /// Takes another path into use, and says whether it's there. Without it the one of now stays.
+    pub fn go<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>, path: PathId) -> bool
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+        ensures life { core.new.life ≡ core.old.life }
+        ensures at { result ≡ true → core.new.route.id.field-0 ≡ path.field-0 }
+    {
+        self.collect(core);
+        core.focus(path)
+    }
+
+    /// Takes the path with the data into use, as it is between the connection's calls.
+    pub fn home<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+        ensures life { core.new.life ≡ core.old.life }
+    {
+        let to = core.carrier();
+        self.go(core, to);
+    }
+
+    /// What the endpoint has to do next.
+    pub fn next_event<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>) -> Option<Event>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        self.collect(core);
+        self.events.pop_front()
+    }
+
+    /// A path whose state changed since the application last heard of it, with where it stands. Changes in between count as one.
+    pub fn next_change<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>) -> Option<(PathId, State)>
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        if let Some((path, reason)) = self.freed.pop_front() {
+            return Some((path, State::Abandoned(reason)));
+        }
+        let at = core.route().id;
+        'paths: for path in all(core) {
+            self.go(core, path);
+            let state = core.route().state();
+            if let Some(more) = core.more_mut() && more.is_unreported {
+                more.is_unreported = false;
+                self.go(core, at);
+                return Some((path, state));
+            }
+        }
+        self.go(core, at);
+        None
+    }
+
+    /// The application is to hear of the path in use.
+    pub(crate) fn report<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&self, core: &mut Core<C, H, S, O>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        if let Some(more) = core.more_mut() {
+            more.is_unreported = true;
+        }
+    }
+
+    // ---- Path numbers and their IDs
+
+    /// Whether a path's number is spent, and the path gone.
+    pub fn is_retired<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&self, core: &Core<C, H, S, O>, path: PathId) -> bool {
+        core.ledger().is_spent(path) && core.path(path).is_none()
+    }
+
+    /// The path that a frame names. It has to be one that we allow (RFC 10069, section 4).
+    pub fn named<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&self, core: &Core<C, H, S, O>, path: VarInt) -> Result<PathId, TransportError> {
+        match PathId::from_varint(path) {
+            Some(it) if it.0 <= core.ledger().through().0 => Ok(it),
+            _ => Err(violation("path ID above the limit")),
+        }
+    }
+
+    /// Where the IDs of a path are that nobody opened yet.
+    pub(crate) fn spare_at(&self, path: PathId) -> Option<usize>
+        ensures { elim result [ Some at ↦ at < length self.now.spare | None ↦ ⊤ ] }
+    {
+        let at = self.spare.iter().position(|it| it.path().0 == path.0)?;
+        if at < self.spare.len() { Some(at) } else { None }
+    }
+
+    /// Takes the IDs of a path that is to open.
+    pub(crate) fn take_spare(&mut self, path: PathId) -> Option<Ids> {
+        let at = self.spare_at(path)?;
+        Some(self.spare.remove(at))
+    }
+
+    /// The IDs of a path that nobody opened yet, whose number isn't spent. The peer may issue its own before we do.
+    pub(crate) fn reserve(&mut self, path: PathId) -> usize
+        ensures { result < length self.new.spare }
+    {
+        if let Some(at) = self.spare_at(path) {
+            return at;
+        }
+        self.spare.push(Ids::unopened(path, CidState::reserved(self.cid_len, self.lifetime)));
+        self.spare.len() - 1
+    }
+
+    /// Issues an ID for every path number that both ends allow and that has none, by which the peer may open the path (RFC 10069, section
+    /// 3.2.1).
+    pub(crate) fn issue<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &Core<C, H, S, O>) {
+        let most = core.ledger().through().0.min(self.remote_max.0);
+        'unused: for it in core.ledger().unused() {
+            if it.0 > self.through.0 && it.0 <= most {
+                let at = self.reserve(*it);
+                self.spare[at].issue_one();
+                let events = self.spare[at].take_events();
+                self.take(events);
+            }
+        }
+        self.through = PathId(self.through.0.max(most));
+    }
+
+    /// Allows one more path, in the place of one whose number is spent.
+    pub(crate) fn raise<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        self.collect(core);
+        if core.raise().is_some() {
+            self.due.max_path_id = true;
+        }
+        self.issue(core);
+    }
+
+    /// Sets when our oldest IDs are to be replaced, of whichever path.
+    pub(crate) fn arm_ids<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&self, core: &Core<C, H, S, O>, timers: &mut TimerTable) {
+        let mut first = core.ids_timeout();
+        'spare: for it in &self.spare {
+            first = earlier(first, it.ours().next_timeout());
+        }
+        match first {
+            Some(at) => timers.set(Timer::PushNewCid, at),
+            None => timers.stop(Timer::PushNewCid),
+        }
+    }
+
+    // ---- Frames that go again
+
+    /// Queues again what a packet carried about paths, but what is of no more use.
+    pub(crate) fn requeue<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &Core<C, H, S, O>, frames: PathFrames) {
+        'abandon: for (path, code) in &frames.abandon {
+            if has(&self.unanswered, *path) {
+                self.due.abandon(*path, *code);
+            }
+        }
+        if frames.max_path_id {
+            self.due.max_path_id = true;
+        }
+        if frames.paths_blocked {
+            self.due.paths_blocked = true;
+        }
+        'blocked: for path in &frames.cids_blocked {
+            if let Some(it) = core.path(*path) && !it.is_abandoned() && !it.ids.can_send() {
+                self.due.cids_blocked(*path);
+            }
+        }
+        'status: for (path, sequence) in &frames.status {
+            if let Some(it) = core.path(*path) && !it.is_abandoned() && let Some(more) = it.more.as_deref() && more.sequence == *sequence {
+                self.due.status(*path, *sequence);
+            }
+        }
+    }
+
+    pub(crate) fn requeue_all<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &Core<C, H, S, O>, all: Vec<PathFrames>) {
+        'frames: for it in all {
+            self.requeue(core, it);
+        }
+    }
+
+    /// Queues again what lost packets of the path in use carried.
+    pub fn requeue_lost<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let lost = core.take_lost();
+        self.requeue_all(core, lost);
+    }
+
+    /// The same of all that the path in use has in flight, as another is to carry it.
+    pub(crate) fn requeue_sent<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(&mut self, core: &mut Core<C, H, S, O>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let sent = match core.several_mut() {
+            Some(it) => it.take_sent(),
+            None => return,
+        };
+        self.requeue_all(core, sent);
+    }
+
+    /// The path in use tells the peer its address, if we do that.
+    pub(crate) fn report_address<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, R, F>(&self, core: &mut Core<C, H, S, O>, env: &mut Env<'_, R, F>)
+        ensures lasts { core_specs.Continues core.old core.new }
+        ensures waits { Waits core.old.life core.new.life }
+    {
+        let Some(count) = &mut env.reports else { return };
+        if let Some(sequence) = VarInt::from_u64(**count).ok() {
+            **count = count.saturating_add(1);
+            core.report(sequence);
+        }
+    }
+}

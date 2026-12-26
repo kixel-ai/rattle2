@@ -2,7 +2,6 @@
 
 use kio::clock::Instant;
 use kongest::Controller;
-use kuic_cids::CidState;
 use kuic_fields::PathId;
 use kuic_frame::StreamMeta;
 use kuic_frame::kind;
@@ -21,10 +20,11 @@ use kuic_timing::stats::FrameStats;
 use std::net::IpAddr;
 use std::time::Duration;
 
-use crate::acks::{Room, write_acks};
+use crate::acks::{Room, Subject, write_acks};
 use crate::crypto::write_crypto;
-use crate::ids::{Tokens, write_given, write_retired, write_tokens};
+use crate::ids::{Named, Tokens, write_given, write_retired, write_tokens};
 use crate::paths::{write_challenge, write_report, write_responses};
+use crate::several::Others;
 use crate::signals::{Asking, write_ack_frequency, write_handshake_done, write_pings};
 
 ghost { use Rattle.kuic_spaces.specs as space_specs };
@@ -61,7 +61,12 @@ pub struct Sources<'a, T> {
     pub probe: &'a mut BandwidthProbe,
     /// When packets came, if the peer wants to know.
     pub arrivals: Option<&'a mut Arrivals>,
-    pub ids: &'a CidState,
+    /// Whether the path has the connection's data. Any other sends only what is its own.
+    pub carries: bool,
+    /// The IDs of each path that isn't abandoned.
+    pub ids: &'a [Named<'a>],
+    /// The other paths, if there may be any, and this one has the data.
+    pub others: Option<Others<'a>>,
     pub tokens: &'a mut T,
     pub stats: &'a mut FrameStats,
 }
@@ -148,7 +153,7 @@ pub fn fill<C: Controller, T: Tokens>(path: &mut Path<C>, sources: &mut Sources<
     ensures rest {
         path.new ≡ record path.old {
             «data» = record path.old.«data» { challenge = path.new.«data».challenge; report = path.new.«data».report; congestion = path.new.«data».congestion };
-            spaces = path.new.spaces; responses = path.new.responses
+            spaces = path.new.spaces; responses = path.new.responses; several = path.new.several
         }
     }
     ensures timely { space_specs.SameDates path.old.spaces path.new.spaces }
@@ -159,22 +164,30 @@ pub fn fill<C: Controller, T: Tokens>(path: &mut Path<C>, sources: &mut Sources<
     let start = out.len();
     let request = write_front(path, sources, &plan, &mut carried, out);
     let acks = out.len();
-    let acks = write_due_acks(path, sources, &plan, &mut carried, out).saturating_sub(acks);
+    write_due_acks(path, sources, &plan, &mut carried, out);
+    if is_data && sources.carries && let Some(others) = &mut sources.others {
+        let reserve = if plan.asks { plan.end.saturating_sub(out.len()) / 2 } else { 0 };
+        others.write_acks(plan.now, true, sources.stats, plan.end.saturating_sub(reserve), out);
+    }
+    let acks = out.len().saturating_sub(acks);
     if !plan.asks {
         return carried;
     }
     if is_data {
         write_path_frames(path, sources, &plan, &mut carried, out);
     }
-    if let Some(packets) = sources.packets.get_mut(plan.space) {
+    if sources.carries && let Some(packets) = sources.packets.get_mut(plan.space) {
         write_crypto(&mut packets.pending, &mut carried.retransmits, sources.stats, plan.end, out);
     }
-    if is_data {
+    if is_data && sources.carries {
         write_data(path, sources, &plan, start, &mut carried, out);
     }
     carried.asks = out.len().saturating_sub(acks) > start;
     if carried.asks {
         bundle_acks(path, sources, &plan, &mut carried, out);
+        if is_data && sources.carries && let Some(others) = &mut sources.others {
+            others.write_acks(plan.now, false, sources.stats, plan.end, out);
+        }
     } else if out.len() < plan.end {
         write_var(out, kind::PING);
         sources.stats.ping = sources.stats.ping.saturating_add(1);
@@ -200,25 +213,25 @@ fn write_front<C: Controller, T>(path: &mut Path<C>, sources: &mut Sources<'_, T
     let packets = sources.packets.get_mut(plan.space)?;
     let numbers = path.spaces.get_mut(plan.space)?;
     let is_data = plan.space == SpaceId::Data;
-    if is_data {
+    let carries = is_data && sources.carries;
+    if carries {
         write_handshake_done(&mut packets.pending, &mut carried.retransmits, sources.stats, plan.end, out);
     }
     // A probe can fill what it may have in flight before the peer owes an ACK. To wait for the peer's timer would measure that.
-    if is_data && sources.limits.is_some() && sources.probe.sampling(numbers.largest_acked) {
+    if carries && sources.limits.is_some() && sources.probe.sampling(numbers.largest_acked) {
         numbers.immediate_ack_pending = true;
     }
     write_pings(numbers, plan.space, &packets.pending, sources.stats, plan.end, out);
-    if !is_data {
+    if !carries {
         return None;
     }
     let asking = Asking { config: sources.config.ack_frequency.as_ref(), limits: sources.limits, frequency: sources.frequency };
     write_ack_frequency(&path.data, asking, plan.path, plan.number, &mut packets.pending, &mut carried.retransmits, sources.stats, plan.end, out)
 }
 
-/// Writes an ACK that is due, or nearly. Returns the length after it.
-fn write_due_acks<C: Controller, T>(path: &Path<C>, sources: &mut Sources<'_, T>, plan: &Plan, carried: &mut Carried, out: &mut Vec<u8>) -> usize
+/// Writes an ACK that is due, or nearly.
+fn write_due_acks<C: Controller, T>(path: &Path<C>, sources: &mut Sources<'_, T>, plan: &Plan, carried: &mut Carried, out: &mut Vec<u8>)
     ensures { specs.Stays plan.now.end out.old out.new }
-    ensures after { result ≡ length out.new }
     ensures asks { carried.new.asks ≡ carried.old.asks }
 {
     if let Some(numbers) = path.spaces.get(plan.space) && let Some(end) = acks_end(numbers, sources, plan, out.len()) {
@@ -227,7 +240,6 @@ fn write_due_acks<C: Controller, T>(path: &Path<C>, sources: &mut Sources<'_, T>
         let room = Room { end, reserve, trim: is_data && !plan.asks };
         write_one(numbers, path.receiving_ecn, sources, plan, room, carried, out);
     }
-    out.len()
 }
 
 /// Writes an ACK behind the other frames, if there wasn't one yet. In 1-RTT those are spaced out, as one with each packet would be a waste.
@@ -249,7 +261,7 @@ fn write_one<T>(numbers: &NumberSpace, ecn: bool, sources: &mut Sources<'_, T>, 
     ensures asks { carried.new.asks ≡ carried.old.asks }
 {
     let arrivals = if plan.space == SpaceId::Data { sources.arrivals.as_deref_mut() } else { None };
-    if let Some(largest) = write_acks(numbers, ecn, arrivals, plan.now, room, out) {
+    if let Some(largest) = write_acks(Subject::new(plan.path, plan.space, numbers, ecn), arrivals, plan.now, room, out) {
         carried.largest_acked = Some(largest);
         sources.stats.acks = sources.stats.acks.saturating_add(1);
     }
@@ -260,20 +272,24 @@ fn write_path_frames<C: Controller, T>(path: &mut Path<C>, sources: &mut Sources
     ensures rest {
         path.new ≡ record path.old {
             «data» = record path.old.«data» { challenge = path.new.«data».challenge; report = path.new.«data».report };
-            responses = path.new.responses
+            responses = path.new.responses; several = path.new.several
         }
     }
 {
     let (remote, stats) = (path.data.remote, &mut *sources.stats);
     carried.path_challenge = write_challenge(&mut path.data.challenge, stats, plan.end, out);
     let answered = write_responses(&mut path.responses, remote, plan.local, stats, plan.end, out);
+    if answered && let Some(several) = path.several.as_deref_mut() {
+        several.on_response_sent(plan.number);
+    }
     carried.requires_padding = carried.path_challenge || answered;
     write_report(&mut path.data.report, remote, plan.number, stats, plan.end, out);
 }
 
 /// Writes what is the connection's own, then its streams. The packet's frames began at `start`.
-fn write_data<C: Controller, T: Tokens>(path: &Path<C>, sources: &mut Sources<'_, T>, plan: &Plan, start: usize, carried: &mut Carried, out: &mut Vec<u8>)
+fn write_data<C: Controller, T: Tokens>(path: &mut Path<C>, sources: &mut Sources<'_, T>, plan: &Plan, start: usize, carried: &mut Carried, out: &mut Vec<u8>)
     ensures { specs.Stays plan.now.end out.old out.new }
+    ensures rest { path.new ≡ record path.old { several = path.new.several } }
 {
     let (end, stats) = (plan.end, &mut *sources.stats);
     let (pending, sent) = (&mut sources.packets.data.pending, &mut carried.retransmits);
@@ -282,8 +298,14 @@ fn write_data<C: Controller, T: Tokens>(path: &Path<C>, sources: &mut Sources<'_
         count_control(sent, stats);
     }
     write_given(sources.ids, pending, sent, stats, end, out);
-    write_retired(pending, sent, stats, end, out);
-    write_tokens(sources.tokens, path.data.remote, pending, sent, stats, end, out);
+    write_retired(sources.ids, pending, sent, stats, end, out);
+    write_tokens(sources.tokens, path.data.remote, sources.others.as_ref(), pending, sent, stats, end, out);
+    if let Some(others) = &mut sources.others && let Some(several) = path.several.as_deref_mut() && !others.due.is_empty() {
+        let frames = others.write_frames(sources.ids, end, out);
+        if !frames.is_empty() {
+            several.carry(plan.number, frames);
+        }
+    }
     let datagrams = sources.streams.write_frames(out, start, end, sources.config.send_fairness, &mut carried.stream_frames);
     if plan.bandwidth_probe && carried.stream_frames.is_empty() && let Some(tracked) = path.tracked().packets(SpaceId::Data) {
         carried.stream_frames = sources.probe.write(tracked, sources.streams, out, end);

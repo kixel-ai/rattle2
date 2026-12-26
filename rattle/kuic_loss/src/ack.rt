@@ -40,6 +40,10 @@ pub struct Heard {
     pub heard_us: Option<Instant>,
     /// What became of the streams that someone observes. Pass them on before any task runs that was woken.
     pub reports: Vec<Report>,
+    /// The path answers again, which was silent.
+    pub is_back: bool,
+    /// The peer validated the path too, by what this ACK is the first to show.
+    pub is_validated: bool,
 }
 
 /// What the packets have in common that an ACK is the first to acknowledge.
@@ -159,6 +163,9 @@ fn deliver(packet: &SentPacket, shared: &mut Shared<'_>) {
 fn take<C: Controller>(path: &mut Path<C>, id: PathId, space: SpaceId, number: u64, ack: &Ack<'_>, times: &[(u64, u64)], batch: &mut Batch, shared: &mut Shared<'_>)
     ensures { specs.Drained path.old path.new }
 {
+    if space == SpaceId::Data && let Some(several) = path.several.as_deref_mut() {
+        several.take_acked(number);
+    }
     let Some((packet, acked)) = path.on_acked(space, number, receive_time(times, number)) else { return };
     let is_here = packet.generation == path.tracked().current().generation();
     batch.asks |= packet.ack_eliciting;
@@ -242,7 +249,7 @@ fn heard_us<C: Controller>(path: &Path<C>, now: Instant, space: SpaceId, number:
 }
 
 /// Compares the peer's counts of marks with what it acknowledged (RFC 9000, section 13.4.2).
-fn check_marks<C: Controller>(path: &mut Path<C>, now: Instant, it: &Received<'_>, largest: Largest, batch: &Batch)
+fn check_marks<C: Controller>(path: &mut Path<C>, now: Instant, it: &Received<'_>, largest: Largest, batch: &Batch, is_open: bool)
     ensures { specs.Drained path.old path.new }
 {
     let Some(numbers) = path.spaces.get_mut(it.space) else { return };
@@ -250,7 +257,7 @@ fn check_marks<C: Controller>(path: &mut Path<C>, now: Instant, it: &Received<'_
     if numbers.marks.prior_forgotten() != 0 {
         numbers.marks.on_forgotten_marks(it.ack.ecn);
     }
-    if !path.data.sending_ecn {
+    if !is_open || !path.data.sending_ecn {
         return;
     }
     let Some(counts) = it.ack.ecn else {
@@ -279,21 +286,38 @@ fn check_marks<C: Controller>(path: &mut Path<C>, now: Instant, it: &Received<'_
     }
 }
 
+/// The peer acknowledged something new. Says whether the path was silent before.
+fn answers<C>(path: &mut Path<C>, space: SpaceId) -> bool
+    ensures { path.new ≡ record path.old { several = path.new.several } }
+{
+    match path.several.as_deref_mut() {
+        Some(several) if space == SpaceId::Data => several.on_acked(),
+        _ => false,
+    }
+}
+
 /// An ACK of nothing new. With a new largest number it still tells of losses, as that may be of a probe that was forgotten.
-fn on_nothing_new<C: Controller>(path: &mut Path<C>, context: Context, it: &Received<'_>, largest: Largest, shared: &mut Shared<'_>) -> Heard
+fn on_nothing_new<C: Controller>(path: &mut Path<C>, context: Context, it: &Received<'_>, largest: Largest, is_validated: bool, shared: &mut Shared<'_>) -> Heard
     requires { specs.Timed path.old }
     requires armed { specs.Armed context path.old }
     ensures { specs.Drained path.old path.new }
     ensures armed { specs.Armed context path.new }
 {
-    let mut heard = Heard { black_hole: false, ack_heard: false, heard_us: None, reports: Vec::new() };
+    let mut heard = Heard { black_hole: false, ack_heard: false, heard_us: None, reports: Vec::new(), is_back: false, is_validated };
     if let Some(numbers) = path.spaces.get_mut(it.space) {
         if numbers.marks.prior_forgotten() != 0 {
             numbers.marks.on_forgotten_marks(it.ack.ecn);
         }
     }
-    if largest.is_new {
+    if largest.is_new && !context.closed {
         heard.black_hole = detect(path, context.now, it.space, true, context.path, shared);
+        // It may be of probes alone that were forgotten. `kuic` keeps the backoff of a connection with one path, so that it sends the same.
+        if it.space == SpaceId::Data && path.several.is_some() {
+            heard.is_back = answers(path, it.space);
+            if peer_validated(context, &path.spaces) {
+                path.pto_count = 0;
+            }
+        }
         if it.space == SpaceId::Data && path.forgot_probe(it.ack.largest()) {
             heard.heard_us = Some(context.now);
         }
@@ -318,13 +342,16 @@ pub fn on_ack<C: Controller>(path: &mut Path<C>, context: Context, it: &Received
     let number = it.ack.largest();
     let Some(largest) = raise_largest(path, it.space, number) else { return Err(violation("unsent packet acked")) };
     let times = receive_times(it.ack, shared.config)?;
-    if path.spurious_loss(it.ack, it.space, largest.before) {
+    // One that is abandoned has no losses to detect, as what it had in flight went again elsewhere, nor a controller to feed.
+    let is_open = !context.closed;
+    if is_open && path.spurious_loss(it.ack, it.space, largest.before) {
         path.counters.spurious_congestion_events = path.counters.spurious_congestion_events.saturating_add(1);
         path.data.congestion.on_spurious_loss();
     }
+    let is_validated = it.space == SpaceId::Data && path.is_response_heard(it.ack);
     let Some(newly) = newly_acked(path, it.space, it.ack) else { return Err(violation("unsent packet acked")) };
     if newly.is_empty() {
-        return Ok(on_nothing_new(path, context, it, largest, shared));
+        return Ok(on_nothing_new(path, context, it, largest, is_validated, shared));
     }
     let batch = take_all(path, context.path, it.space, &newly, it.ack, &times, shared);
     shared.streams.end_ack_batch();
@@ -333,18 +360,21 @@ pub fn on_ack<C: Controller>(path: &mut Path<C>, context: Context, it: &Received
         sample_rtt(path, it, shared.frequency);
     }
     // The losses reach the controller before the ACK, and with the backoff of before.
-    let black_hole = detect(path, now, it.space, true, context.path, shared);
-    let mut event = Acks::new(now, &batch.acked, path.tracked().current().bytes(), path.data.rtt.get());
-    event.app_limited = path.app_limited;
-    path.data.delivery.on_ack(&event);
-    path.data.congestion.on_ack(&event, &mut path.data.delivery);
+    let black_hole = is_open && detect(path, now, it.space, true, context.path, shared);
+    if is_open {
+        let mut event = Acks::new(now, &batch.acked, path.tracked().current().bytes(), path.data.rtt.get());
+        event.app_limited = path.app_limited;
+        path.data.delivery.on_ack(&event);
+        path.data.congestion.on_ack(&event, &mut path.data.delivery);
+    }
+    let is_back = answers(path, it.space);
     if peer_validated(context, &path.spaces) {
         path.pto_count = 0;
     }
-    let heard_us = heard_us(path, now, it.space, number, largest, batch.asks);
-    check_marks(path, now, it, largest, &batch);
+    let heard_us = if is_open { heard_us(path, now, it.space, number, largest, batch.asks) } else { None };
+    check_marks(path, now, it, largest, &batch, is_open);
     arm(path, context, shared.frequency);
-    Ok(Heard { black_hole, ack_heard: batch.ack_heard, heard_us, reports })
+    Ok(Heard { black_hole, ack_heard: batch.ack_heard, heard_us, reports, is_back, is_validated })
 }
 
 /// Queues an ACK_FREQUENCY frame if the path would have the peer acknowledge otherwise than it was last asked to.

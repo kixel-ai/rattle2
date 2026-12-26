@@ -53,6 +53,7 @@ use snek::cases::{self, Case};
 use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, name_of};
+use snek::modules::needs_image;
 use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools};
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
@@ -476,8 +477,25 @@ impl Host {
         Ok((Mode::Linked(foreign), missing))
     }
 
-    /// The same standing with the names of its axioms, if it has a list of them.
-    fn named(&self, standing: Standing) -> Result<Standing> {
+    /// The same standing of this folder with the names of its axioms, if it has a list of them, or if C has functions in the place of
+    /// proven bodies. `keep_answers` compares the contracts of those with their list.
+    fn named(&self, folder: &str, standing: Standing) -> Result<Standing> {
+        let ours = folder.strip_prefix("rattle/");
+        let c = ours.and_then(|it| self.manifest.c(it));
+        if let (Standing::Proven(it), Some(c)) = (&standing, c)
+            && it.mir().is_some()
+            && !c.imports.is_empty()
+        {
+            // Without one, the comparison says what belongs there.
+            let path = self.repo.root.join(folder).join(mir2llvm::AXIOMS);
+            let list = if path.exists() {
+                fs::read(path)?
+            } else {
+                Vec::new()
+            };
+            let axioms = c.imports.keys().cloned().collect();
+            return Ok(standing.with_imports(axioms, snek::Digest::of(&list)));
+        }
         let list = match &standing {
             Standing::Conditional(it) => it.list(),
             _ => None,
@@ -500,8 +518,8 @@ impl Host {
             match crates.last() {
                 Some(last)
                     if is_program
-                        && crates.iter().any(|it| it.is_foreign)
-                        && self.declared(&chain).is_none() =>
+                        && self.declared(&chain).is_none()
+                        && self.need_image(&crates)? =>
                 {
                     notes.push(Note {
                         step: last.name().to_owned(),
@@ -512,6 +530,19 @@ impl Host {
             }
         }
         Ok((kept, notes))
+    }
+
+    /// Whether any of these may call C or Rust. One that only declares functions of Rattle's own needs no image, as the verdict of a
+    /// program refuses each that no crate has a body for.
+    fn need_image(&self, crates: &[Crate]) -> Result<bool> {
+        for it in crates.iter().filter(|it| it.is_foreign) {
+            for (_, digest) in it.files.iter().filter(|it| it.0.starts_with("src/")) {
+                if needs_image(&fs::read(self.store.file(*digest)?)?) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// Finds the crates that these words name.
@@ -622,7 +653,7 @@ impl Host {
         let mut lines = Vec::new();
         for (folder, target, record, aim) in wanted {
             let aim = plan.aims().get(aim).context("every plan has an aim")?;
-            let standing = self.named(ledger::standing(&session, aim, record.as_ref()))?;
+            let standing = self.named(&folder, ledger::standing(&session, aim, record.as_ref()))?;
             // Nobody tested most crates.
             if standing != Standing::Unknown || target == Target::Mir {
                 lines.push(Line {
@@ -784,7 +815,7 @@ impl Host {
         let mut recorded = BTreeMap::new();
         for aim in plan.aims() {
             let target = ledger::target_of(&aim.claim);
-            let standing = ledger::settle(&session, aim);
+            let standing = self.named(&aim.folder, ledger::settle(&session, aim))?;
             // A sandbox that didn't work says nothing about the crate.
             let is_clear = !aim
                 .needs
@@ -813,7 +844,7 @@ impl Host {
             outcome.crates.push(Line {
                 folder: aim.folder.clone(),
                 target,
-                standing: self.named(standing)?,
+                standing,
             });
         }
         for ((_, target), (_, aim, was)) in recorded {

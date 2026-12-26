@@ -17,6 +17,16 @@ pub enum Tls {
     Foreign { session: Handle, side: Side },
 }
 
+impl Tls {
+    /// Whether several paths may share its keys. Ask only if there may be some.
+    pub fn multipath(&self) -> bool {
+        match self {
+            Tls::Toy(_) => true,
+            Tls::Foreign { session, .. } => kuic_provider::multipath(session.id()),
+        }
+    }
+}
+
 fn toy_keys(both: (u64, u64), toy: &Toy) -> PacketKeys<Seal, Opener>
     ensures { result.seal.sent ≡ [] }
 {

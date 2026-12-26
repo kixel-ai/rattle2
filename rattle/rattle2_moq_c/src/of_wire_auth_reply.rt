@@ -1,0 +1,243 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn rattle2_moq_wire_AuthReply_free(c_self: Option<rattle2_moq_wire_AuthReply>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let rattle2_moq_wire_AuthReply { handle } = c_self;
+    let _ = call::free(handle);
+}
+
+pub unsafe fn rattle2_moq_wire_AuthReply_debug(c_self: &mut rattle2_moq_wire_AuthReply_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_String>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = call::debug(own.get());
+    own.end();
+    Some(rattle2_moq_String { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_AuthReply_which(c_self: &mut rattle2_moq_wire_AuthReply_ref, c_status: Option<&mut i32>) -> rattle2_moq_wire_AuthReply_Kind
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_wire_AuthReply_Kind::Ok;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::messages::AuthReply::Ok { .. } => rattle2_moq_wire_AuthReply_Kind::Ok, moq_wire::messages::AuthReply::Error { .. } => rattle2_moq_wire_AuthReply_Kind::Error, };
+    own.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_wire_AuthReply_new_ok(c_value: Option<&rattle2_moq_wire_AuthOk>, c_status: Option<&mut i32>) -> Option<rattle2_moq_wire_AuthReply>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_value ≡ None) }
+{
+    let a0 = match c_value { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = moq_wire::messages::AuthReply::Ok { 0: a0 };
+    Some(rattle2_moq_wire_AuthReply { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_AuthReply_get_ok(c_self: &mut rattle2_moq_wire_AuthReply_ref, c_status: Option<&mut i32>) -> rattle2_moq_wire_AuthOk_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_wire_AuthOk_ref { lent: Near::none() };
+        }
+        Ok(it) => it,
+    };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::AuthReply::Ok { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    });
+    own.end();
+    if !is_some { return rattle2_moq_wire_AuthOk_ref { lent: Near::none() }; }
+    rattle2_moq_wire_AuthOk_ref { lent: lent.near() }
+}
+
+pub unsafe fn rattle2_moq_wire_AuthReply_into_ok(c_self: Option<&rattle2_moq_wire_AuthReply>, c_status: Option<&mut i32>) -> Option<rattle2_moq_wire_AuthOk>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::messages::AuthReply::Ok { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return None;
+    }
+    let given = match call::move_out(own) { moq_wire::messages::AuthReply::Ok { 0: f0 } => Some(f0), _other => unreachable!() };
+    match given { None => None, Some(it) => Some(rattle2_moq_wire_AuthOk { handle: call::handle(it) }) }
+}
+
+pub unsafe fn rattle2_moq_wire_AuthReply_new_error(c_value: Option<&rattle2_moq_wire_AuthError>, c_status: Option<&mut i32>) -> Option<rattle2_moq_wire_AuthReply>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_value ≡ None) }
+{
+    let a0 = match c_value { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = moq_wire::messages::AuthReply::Error { 0: a0 };
+    Some(rattle2_moq_wire_AuthReply { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_AuthReply_get_error(c_self: &mut rattle2_moq_wire_AuthReply_ref, c_status: Option<&mut i32>) -> rattle2_moq_wire_AuthError_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_wire_AuthError_ref { lent: Near::none() };
+        }
+        Ok(it) => it,
+    };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::AuthReply::Error { 0: it, .. } => Some(it), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            from_ref(it)
+        }
+    });
+    own.end();
+    if !is_some { return rattle2_moq_wire_AuthError_ref { lent: Near::none() }; }
+    rattle2_moq_wire_AuthError_ref { lent: lent.near() }
+}
+
+pub unsafe fn rattle2_moq_wire_AuthReply_into_error(c_self: Option<&rattle2_moq_wire_AuthReply>, c_status: Option<&mut i32>) -> Option<rattle2_moq_wire_AuthError>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::messages::AuthReply::Error { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return None;
+    }
+    let given = match call::move_out(own) { moq_wire::messages::AuthReply::Error { 0: f0 } => Some(f0), _other => unreachable!() };
+    match given { None => None, Some(it) => Some(rattle2_moq_wire_AuthError { handle: call::handle(it) }) }
+}
+
+pub unsafe fn rattle2_moq_wire_AuthReply_clone(c_self: &mut rattle2_moq_wire_AuthReply_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_wire_AuthReply>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().clone();
+    own.end();
+    Some(rattle2_moq_wire_AuthReply { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_AuthReply_eq(c_self: &mut rattle2_moq_wire_AuthReply_ref, c_other: &mut rattle2_moq_wire_AuthReply_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.begin() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_wire_AuthReply_hash(c_self: &mut rattle2_moq_wire_AuthReply_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(own.get());
+    own.end();
+    given
+}
+

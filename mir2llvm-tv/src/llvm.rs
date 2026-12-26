@@ -322,10 +322,10 @@ pub struct Module {
 
 /// What the runtime has. Its attributes are assumed of it, so they have to be just these.
 const DECLARATIONS: [&str; 10] = [
-    r#"declare noalias ptr @mir2llvm_allocate(i64, i64 allocalign) nounwind allockind("alloc,uninitialized,aligned") allocsize(0) "alloc-family"="mir2llvm""#,
-    r#"declare noalias ptr @mir2llvm_allocate_zeroed(i64, i64 allocalign) nounwind allockind("alloc,zeroed,aligned") allocsize(0) "alloc-family"="mir2llvm""#,
+    "declare noalias ptr @mir2llvm_allocate(i64, i64 allocalign) nounwind allocsize(0)",
+    "declare noalias ptr @mir2llvm_allocate_zeroed(i64, i64 allocalign) nounwind allocsize(0)",
     "declare ptr @mir2llvm_reallocate(ptr, i64, i64, i64) nounwind",
-    r#"declare void @mir2llvm_deallocate(ptr allocptr, i64, i64) nounwind allockind("free") "alloc-family"="mir2llvm""#,
+    "declare void @mir2llvm_deallocate(ptr, i64, i64) nounwind",
     "declare void @mir2llvm_abort() noreturn nounwind cold",
     "declare void @mir2llvm_holds(i1 zeroext) nounwind",
     "declare void @mir2llvm_wait(ptr, i32, i64, i1 zeroext) nounwind",

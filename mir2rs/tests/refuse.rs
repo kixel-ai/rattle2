@@ -824,7 +824,7 @@ fn references_to_structs_that_rust_lays_out_itself() {
         |ty: &str| format!("{DERIVED}field \"a\" \"{ty}\" public\nfield \"b\" \"Vec<u8>\" public");
     let api = takes_struct("&T", &field("String"), "variant(t6, t3)").expect("one for the call");
     assert!(
-        api.contains("core::ptr::read(a0)") && !api.contains("core::ptr::write"),
+        api.contains("T__ref_into_mir(a0)") && !api.contains("core::ptr::"),
         "{api}"
     );
     let api = takes_struct("&mut T", &field("Cell"), "variant(t4, t3)").expect("one for the call");

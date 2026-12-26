@@ -4,7 +4,7 @@ mod specs {𝓁} where
 pub mod Calls
 pub mod Steps
 pub mod Lemmas
-pub from Calls {𝓁} use Does, Hears
-pub from Steps use Ends, Tells, Whole, is_answered
+pub from Calls {𝓁} use Does, Hears, books
+pub from Steps use Brings, Ends, Tells, Whole, is_answered
 pub from Rattle.kuic_handshake.specs use Refuses
 pub from Rattle.kuic_life.specs use Waits

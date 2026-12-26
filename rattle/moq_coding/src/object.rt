@@ -1,7 +1,7 @@
 //! Private relay metadata; public readers see only the frame or datagram payload.
 
 /// A property's value.
-#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Debug, Drop, PartialEq, Eq, Hash)]
 pub enum Value {
     /// A varint, under an even number.
     Int(u64),
@@ -10,7 +10,7 @@ pub enum Value {
 }
 
 /// One property.
-#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Debug, Drop, PartialEq, Eq, Hash)]
 pub struct Property {
     /// Which property it is.
     pub id: u64,

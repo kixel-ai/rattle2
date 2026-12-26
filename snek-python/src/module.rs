@@ -82,7 +82,7 @@ pub unsafe fn exception(
         if class.object().is_null() {
             let (name, docs) = (name.as_ptr(), docs.as_ptr());
             let made = ffi::PyErr_NewExceptionWithDoc(name, docs, base, null_mut());
-            class.set(Owned::new(made)?);
+            class.publish(Owned::new(made)?);
         }
         add(module, name, class)
     }
@@ -141,11 +141,14 @@ pub unsafe fn enumeration<const N: usize>(
                 }
                 functions = functions.add(1);
             }
-            for (member, (name, _)) in members.iter().zip(&variants) {
-                let it = ffi::PyObject_GetAttrString(made.get(), name.as_ptr());
-                member.set(Owned::new(it)?);
+            class.publish(made);
+        }
+        // Another import may have made the class and not be here yet. The members are those of that class for each.
+        for (member, (name, _)) in members.iter().zip(&variants) {
+            if member.object().is_null() {
+                let it = ffi::PyObject_GetAttrString(class.object(), name.as_ptr());
+                member.publish(Owned::new(it)?);
             }
-            class.set(made);
         }
         add(module, name, class)
     }

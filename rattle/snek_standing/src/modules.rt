@@ -1,8 +1,8 @@
 //! Which files of a crate only its program has, when it is a library too, by what is in them alone. A proof of the library may leave
 //! those out, so who plans it can't choose them.
 
-use crate::names::NEWLINE;
-use crate::words::{SLASH, from_word, goes_on, has_word, is_letter, name_of};
+use crate::comments::code;
+use crate::words::{from_word, goes_on, has_word, is_letter, name_of};
 use snek_plan::crates::SRC;
 use snek_plan::steps::{LIB_ROOT, MAIN_ROOT};
 
@@ -135,28 +135,6 @@ fn follow(files: &[Read<'_>], code: &[u8], marks: &mut [Mark])
         }
         i += 1;
     }
-}
-
-/// A text without its comments, which can name any file.
-fn code(text: &[u8]) -> Vec<u8>
-    ensures { result ≡ specs.code text.now }
-{
-    let mut out = Vec::new();
-    let mut is_comment = false;
-    let mut i = 0;
-    'bytes: while i < text.len() {
-        let it = text[i];
-        if it == NEWLINE {
-            is_comment = false;
-        } else if it == SLASH && i + 1 < text.len() && text[i + 1] == SLASH {
-            is_comment = true;
-        }
-        if !is_comment {
-            out.push(it);
-        }
-        i += 1;
-    }
-    out
 }
 
 /// Whether this code names the file at this path: as a module, or by the file's name as `#[path]` and `include!` do.

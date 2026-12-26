@@ -1,0 +1,106 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_multipath.crate.given use
+    carry-impl-Many-abandon_expired-given, every-impl-Many-on_confirmed-given, every-impl-Many-forget_phases-given, every-impl-Many-on_ack_frequency-given, every-impl-Many-set_congestion-given, every-impl-Many-observe-given, every-impl-Many-arm_keep_alive-given, every-impl-Many-on_ids_expired-given, every-impl-Many-on_sent-given, hear-impl-Many-on_ack_here-given, many-impl-Many-new-given, many-impl-Many-next_change-given, open-impl-Many-start_idle-given, time-impl-Many-on_timeout-given, time-impl-Many-on_failed-given
+from Rattle.kuic_core.specs use Continues
+from Rattle.kuic_life.specs use Waits
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.kuic_keys.contracts use keyring-Keyring-kept_invariants-Hidden, keyring-Keyring-read-Hidden
+from Rattle.rangemap.contracts use runs-Runs-read-Hidden
+from Rattle.std.contracts use
+    collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden, string-String-read-Hidden
+from RattleGenerated.Prelude use ◌≡◌, ◌≤◌
+
+abbrev pub carry-impl-Many-abandon_expired {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → carry-impl-Many-abandon_expired-given {𝓁, _} generics
+carry-impl-Many-abandon_expired generics = record {
+  paths = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.self.old.cid_len ≤ 20);
+}
+
+abbrev pub every-impl-Many-on_confirmed {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → every-impl-Many-on_confirmed-given {𝓁, _} generics
+every-impl-Many-on_confirmed generics = record {
+  paths = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.self.old.cid_len ≤ 20);
+}
+
+abbrev pub every-impl-Many-forget_phases {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → every-impl-Many-forget_phases-given {𝓁, _} generics
+every-impl-Many-forget_phases generics = record {
+  paths = λ now. (now.core.old.life ≡ now.args.core.old.life) × Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.self.old.cid_len ≤ 20);
+}
+
+abbrev pub every-impl-Many-on_ack_frequency {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → every-impl-Many-on_ack_frequency-given {𝓁, _} generics
+every-impl-Many-on_ack_frequency generics = record {
+  paths = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.self.old.cid_len ≤ 20);
+}
+
+abbrev pub every-impl-Many-set_congestion {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → every-impl-Many-set_congestion-given {𝓁, _} generics
+every-impl-Many-set_congestion generics = record {
+  paths = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.self.old.cid_len ≤ 20);
+}
+
+abbrev pub every-impl-Many-observe {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → every-impl-Many-observe-given {𝓁, _} generics
+every-impl-Many-observe generics = record {
+  paths = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.core.old.life ≡ now.args.core.old.life) × (now.self.old.cid_len ≤ 20);
+}
+
+abbrev pub every-impl-Many-arm_keep_alive {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → every-impl-Many-arm_keep_alive-given {𝓁, _} generics
+every-impl-Many-arm_keep_alive generics = record {
+  paths = λ now. Continues {𝓁} now.args.core.old now.core.old × (now.self.old.cid_len ≤ 20);
+}
+
+abbrev pub every-impl-Many-on_ids_expired {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → every-impl-Many-on_ids_expired-given {𝓁, _} generics
+every-impl-Many-on_ids_expired generics = record {
+  paths = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.self.old.cid_len ≤ 20);
+}
+
+abbrev pub every-impl-Many-on_sent {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → every-impl-Many-on_sent-given {𝓁, _} generics
+every-impl-Many-on_sent generics = record {
+  told = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.self.old.cid_len ≤ 20);
+  paths = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.self.old.cid_len ≤ 20);
+}
+
+abbrev pub hear-impl-Many-on_ack_here {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → hear-impl-Many-on_ack_here-given {𝓁, _} generics
+hear-impl-Many-on_ack_here generics = record {
+  reports = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.self.old.cid_len ≤ 20);
+  abandons = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.self.old.cid_len ≤ 20);
+}
+
+abbrev pub many-impl-Many-new {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → many-impl-Many-new-given {𝓁, _} generics
+many-impl-Many-new generics = record {
+  paths = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life;
+}
+
+abbrev pub many-impl-Many-next_change {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → many-impl-Many-next_change-given {𝓁, _} generics
+many-impl-Many-next_change generics = record {
+  paths = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.self.old.cid_len ≤ 20);
+}
+
+abbrev pub open-impl-Many-start_idle {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → open-impl-Many-start_idle-given {𝓁, _} generics
+open-impl-Many-start_idle generics = record {
+  paths = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.self.old.cid_len ≤ 20);
+}
+
+abbrev pub time-impl-Many-on_timeout {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → time-impl-Many-on_timeout-given {𝓁, _} generics
+time-impl-Many-on_timeout generics = record {
+  paths = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.self.old.cid_len ≤ 20);
+}
+
+abbrev pub time-impl-Many-on_failed {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → time-impl-Many-on_failed-given {𝓁, _} generics
+time-impl-Many-on_failed generics = record {
+  paths = λ now. Continues {𝓁} now.args.core.old now.core.old × Waits now.args.core.old.life now.core.old.life × (now.self.old.cid_len ≤ 20);
+}

@@ -26,8 +26,8 @@ abbrev pub is_client : Side → Bool
 is_client Side.Client = true
 is_client Side.Server = false
 
--- Whether the peer may send a frame in 1-RTT, where all types may be. `size` is how many bytes it took. No frame of RFC 10069 may come, as
--- there is just one path.
+-- Whether the peer may send a frame in 1-RTT, where all types may be. `size` is how many bytes it took. A frame of RFC 10069 may
+-- come only if both ends allow several paths.
 abbrev pub may_send : Rules → Frame → (size : ℕ) → Bool
 may_send rules (Frame.Ack it) size = not (some it.timestamps) || rules.timestamps
 may_send rules (Frame.ResetStream it) size = not (some it.reliable_size) || rules.reset_stream_at
@@ -35,12 +35,12 @@ may_send rules (Frame.NewToken it) size = is_client rules.side && not (eqb (leng
 may_send rules Frame.HandshakeDone size = is_client rules.side
 may_send rules (Frame.Datagram it) size = elim rules.datagram [ Some most ↦ leb size most | None ↦ false ]
 may_send rules (Frame.ObservedAddress it) size = rules.address
-may_send rules (Frame.PathAck it) size = false
-may_send rules (Frame.PathAbandon it) size = false
-may_send rules (Frame.PathStatus _ _ _) size = false
-may_send rules (Frame.MaxPathId it) size = false
-may_send rules (Frame.PathsBlocked it) size = false
-may_send rules (Frame.PathCidsBlocked _ _) size = false
+may_send rules (Frame.PathAck it) size = rules.multipath && elim it.timestamps [ Some count ↦ rules.timestamps && leb count rules.most_times | None ↦ true ]
+may_send rules (Frame.PathAbandon it) size = rules.multipath
+may_send rules (Frame.PathStatus _ _ _) size = rules.multipath
+may_send rules (Frame.MaxPathId it) size = rules.multipath
+may_send rules (Frame.PathsBlocked it) size = rules.multipath
+may_send rules (Frame.PathCidsBlocked _ _) size = rules.multipath
 may_send _ _ _ = true
 
 -- Whether the peer waits for an ACK of a packet with this frame (RFC 9002, section 2).
@@ -51,13 +51,13 @@ asks (Frame.PathAck it) = false
 asks (Frame.Close it) = false
 asks _ = true
 
--- Whether it may go in a packet that only probes a path (RFC 9000, section 9.1).
+-- Whether it may go in a packet that only probes a path (RFC 9000, section 9.1). PATH_NEW_CONNECTION_ID may not.
 abbrev pub probes : Frame → Bool
 probes Frame.Padding = true
 probes (Frame.PathChallenge it) = true
 probes (Frame.PathResponse it) = true
 probes (Frame.ObservedAddress it) = true
-probes (Frame.NewConnectionId it) = true
+probes (Frame.NewConnectionId it) = not (some it.path)
 probes _ = false
 
 -- The same of what a handshake's packet says.

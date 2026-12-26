@@ -1,9 +1,14 @@
 -- What an address says of itself.
 from Prim.Native.Nat use ℕ
 from Rattle.kuic_paths.types use address-Challenge
-from RattleGenerated.Prelude use None, Option, Some, ◌≡◌
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, true, ◌≡◌
 
 -- It's what the address was asked for, so the peer has what went there (RFC 9000, section 8.2.3).
 abbrev pub Proves : Option address-Challenge → (answer : ℕ) → Type 0
 Proves (Some it) answer = it.token ≡ answer
 Proves None answer = ⊥
+
+-- Whether the path is abandoned.
+abbrev pub is_left : {A : Type 0} → Option A → Bool
+is_left (Some _) = true
+is_left None = false

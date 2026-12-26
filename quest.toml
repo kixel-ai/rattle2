@@ -103,6 +103,7 @@ paths = [
   "mir2llvm/tests/*.mir",
   "mir2llvm/tests/programs/**",
   "mir2llvm/tests/small.*",
+  "mir2llvm/tests/stops.*",
   "native/src/udp.c",
   "parity/*.txt",
   "rattle/**/calls.rt",
@@ -312,7 +313,7 @@ nix develop .#tv --command cargo test -p mir2llvm-tv
 nix develop .#tv --command "${CARGO_TARGET_DIR:-target}/debug/mir2llvm-tv"
 """
 
-# That each `api.json` is of its crate's MIR, what a leaf call is, and the runtime that the C glue of all crates shares.
+# That each `api.json` is of its crate's MIR and the C functions in rattle/ are what `snek ffi` writes now, what a leaf call is, and the runtime of Python's glue.
 [tests.snek-ffi]
 tier = "gate"
 paths = [
@@ -326,11 +327,10 @@ paths = [
   "rattle-ir/**",
   "rattle/**/api.json",
   "rattle/**/snek.toml",
-  "rattle/boundary/mir/**",
-  "rattle/moq_auth/mir/**",
-  "rattle/moq_mux_core/mir/**",
-  "rattle/moq_wire/mir/**",
-  "rattle/slab/mir/**",
+  "rattle/*/mir/**",
+  "rattle/*/src/**",
+  "rattle/*_c/**",
+  "rattle/*_raw/**",
   "rust-toolchain.toml",
   "snek-ffi/**",
   "snek-std/**",
@@ -340,38 +340,36 @@ paths = [
 after = ["mir"]
 run = "cargo test -p snek-ffi -p snek-std"
 
-# Every exported function of three crates, called from C, C++ and Go, with AddressSanitizer.
+# Every C function of four crates, called from C, C++ and Go, with AddressSanitizer. LLVM makes the libraries of proven MIR.
 [tests.snek-ffi-c]
 tier = "gate"
 paths = [
   "*/Cargo.toml",
   "Cargo.*",
   "flake.*",
-  "generated/*/Cargo.toml",
-  "generated/build.rs",
-  "generated/lib.rs",
-  "generated/boundary/**",
-  "generated/moq_wire/**",
-  "generated/slab/**",
+  "mir2llvm/**",
   "mir2rs/**",
   "rattle-ir/**",
   "rattle/**/snek.toml",
-  "rattle/snek.sh",
+  "rattle/**/src/lib.rt",
   "rattle/boundary/mir/**",
+  "rattle/boundary_c/**",
+  "rattle/lent/mir/**",
+  "rattle/lent_c/**",
   "rattle/moq_wire/mir/**",
+  "rattle/moq_wire_c/**",
   "rattle/slab/mir/**",
+  "rattle/slab_c/**",
   "rust-toolchain.toml",
   "snek-ffi/**",
-  "snek-std/**",
+  "snek-std/include/**",
   "snek.toml",
   "snek/**",
-  "stand-ins/**",
 ]
 after = ["mir"]
 run = "snek-ffi/test.sh"
 
-# Two libraries of several crates each: `ffi`'s, of which it calls every function from C, C++ and Go with AddressSanitizer, and one
-# whose crates share a type.
+# Two libraries of several crates each: `ffi`'s, of which it calls every function from C, C++ and Go, and one whose crates share a type.
 [tests.snek-ffi-libraries]
 tier = "gate"
 paths = [
@@ -382,23 +380,24 @@ paths = [
   "ffi/test.c",
   "ffi/test.cpp",
   "flake.*",
-  "generated/*/Cargo.toml",
+  "mir2llvm/**",
   "mir2rs/**",
   "rattle-ir/**",
   "rattle/**/snek.toml",
+  "rattle/**/src/lib.rt",
   "rattle/moq_auth/mir/**",
   "rattle/moq_ietf_session/mir/**",
   "rattle/moq_mux_core/mir/**",
   "rattle/moq_session/mir/**",
   "rattle/moq_wire/mir/**",
+  "rattle/rattle2_moq_c/**",
+  "rattle/sessions_c/**",
   "rattle/slab/mir/**",
-  "rattle/snek.sh",
   "rust-toolchain.toml",
   "snek-ffi/**",
-  "snek-std/**",
+  "snek-std/include/**",
   "snek.toml",
   "snek/**",
-  "stand-ins/**",
 ]
 after = ["mir"]
 run = "snek-ffi/libraries.sh"
@@ -491,6 +490,7 @@ paths = [
   "rattle/comb/mir/**",
   "rattle/moq_auth/mir/**",
   "rattle/moq_model/mir/**",
+  "rattle/moq_mux_core/mir/**",
   "rattle/moq_wire/mir/**",
   "rattle/varint/mir/**",
   "rust-toolchain.toml",

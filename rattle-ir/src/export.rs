@@ -182,6 +182,10 @@ pub enum Exposure {
     Handle,
     /// Only the program, and C has the one address that it is.
     Pointer,
+    /// Only the program, and C copies it, as an address, a length, the address of what lent it and an epoch.
+    Borrow,
+    /// Only the program, and C copies it, as so many numbers.
+    Value,
 }
 
 /// The type of a signature in the source, if the one of its MIR is another.
@@ -262,6 +266,8 @@ impl<'p> ExportSchema<'p> {
             Some(it) if it.opaque.contains(path) => Exposure::Opaque,
             Some(it) if it.handles.contains(path) => Exposure::Handle,
             Some(it) if it.pointers.contains(path) => Exposure::Pointer,
+            Some(it) if it.borrows.contains(path) => Exposure::Borrow,
+            Some(it) if it.values.contains_key(path) => Exposure::Value,
             _ => Exposure::Shared,
         }
     }
@@ -357,7 +363,12 @@ impl<'p> ExportSchema<'p> {
 
     fn is_owned_at(&self, path: &str) -> bool {
         let own = |it: &Shape| it.drop.is_some() || it.is_linear();
-        self.exposure(path) != Exposure::Shared || self.shape(path).is_some_and(own)
+        match self.exposure(path) {
+            Exposure::Opaque | Exposure::Handle | Exposure::Pointer => true,
+            // C copies one as it likes.
+            Exposure::Borrow | Exposure::Value => false,
+            Exposure::Shared => self.shape(path).is_some_and(own),
+        }
     }
 
     /// [`Self::crossing`] of a type that only C may have.
@@ -656,8 +667,10 @@ impl<'p> ExportSchema<'p> {
                 paths.insert(path);
             }
         }
-        let own = self.binding.iter();
-        paths.extend(own.flat_map(|it| it.opaque.iter().chain(&it.handles).chain(&it.pointers)));
+        if let Some(it) = self.binding {
+            paths.extend(it.opaque.iter().chain(&it.handles).chain(&it.pointers));
+            paths.extend(it.borrows.iter().chain(it.values.keys()));
+        }
         for it in paths {
             types.intern(Type::Named(it.clone(), Vec::new()));
         }

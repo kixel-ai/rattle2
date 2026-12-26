@@ -2,19 +2,23 @@
 
 use kio::clock::Instant;
 use kongest::Controller;
-use kuic_frame::{Ack, AckFrequency, Code, Frame, ObservedAddress, TransportError};
+use kuic_base::varint::VarInt;
+use kuic_fields::PathId;
+use kuic_frame::{Ack, AckFrequency, Code, Frame, ObservedAddress, PathAck, TransportError};
 use kuic_frames_out::Tokens;
 use kuic_handshake::Session;
 use kuic_keys::OpenKey;
 use kuic_loss::Received;
+use kuic_multipath::Env;
 use kuic_numbers::Random;
 use kuic_packet::{HeaderKey, PacketKey, SpaceId};
 use kuic_packets_in::DataPacket;
-use kuic_route::Answer;
+use kuic_route::{Answer, Around};
+use kuic_send::Report;
 use kuic_route::moves::Controllers;
 use qmux_order::Wake;
 
-use crate::conn::{Connection, Event};
+use crate::conn::{Connection, Event, env};
 
 ghost { use Rattle.kuic_core.specs as core_specs };
 
@@ -27,8 +31,8 @@ const MOST_STREAMS: u64 = 1 << 60;
 impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: Session<H, S, O> + Drop, R: Random + Drop, T: Tokens + Drop, F: Controllers<C> + Drop>
     Connection<C, H, S, O, N, R, T, F>
 {
-    /// An ACK came in a datagram that arrived `at` that time.
-    pub(crate) fn on_ack(&mut self, now: Instant, at: Instant, space: SpaceId, ack: &Ack<'_>) -> Result<(), TransportError>
+    /// An ACK came for a path, in a datagram that arrived `at` that time.
+    pub(crate) fn on_ack(&mut self, now: Instant, at: Instant, space: SpaceId, path: PathId, ack: &Ack<'_>) -> Result<(), TransportError>
         ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
     {
@@ -36,19 +40,66 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             Some(peer) => peer.ack_delay_exponent,
             None => ACK_DELAY_EXPONENT,
         };
-        let limits = self.names.limits();
         let received = Received { ack, space, at, exponent };
-        let (heard, is_live) = self.core.on_ack(now, &received, &mut self.parts.shared(), limits.as_ref())?;
+        let (reports, is_live) = match self.many.as_deref_mut() {
+            Some(many) => {
+                let mut reports = Vec::new();
+                let done = many.on_ack(&mut self.core, &mut env!(self, now), path, &received, &mut reports);
+                (reports, done?)
+            }
+            None => self.on_ack_here(now, &received)?,
+        };
         if is_live {
             self.parts.streams.waits.wake_for(Wake::Stale);
         }
-        if heard.black_hole {
-            self.drop_oversized();
-        }
-        'reports: for report in heard.reports {
+        'reports: for report in reports {
             self.events.push_back(Event::Report(report));
         }
         Ok(())
+    }
+
+    /// The same for the only path. Says what became of streams that someone observes, and whether the peer counts as stale no longer.
+    fn on_ack_here(&mut self, now: Instant, received: &Received<'_>) -> Result<(Vec<Report>, bool), TransportError>
+        requires { received.now.exponent ≤ 20 }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let heard = self.core.on_ack(now, received, &mut self.parts.shared())?;
+        let is_live = match heard.heard_us {
+            Some(heard_us) => self.core.on_progress(now, heard_us, &self.parts.frequency),
+            None => false,
+        };
+        self.check_frequency();
+        if heard.black_hole {
+            self.drop_oversized();
+        }
+        Ok((heard.reports, is_live))
+    }
+
+    /// Asks the peer for other ACKs, if the path would have them.
+    pub(crate) fn check_frequency(&mut self)
+        ensures core { self.new.core ≡ self.old.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        if let Some(limits) = self.names.limits() {
+            self.core.check_frequency(&limits, &mut self.parts.shared());
+        }
+    }
+
+    /// The path that a frame of several paths names.
+    fn named(&self, path: VarInt) -> Result<PathId, TransportError> {
+        match self.many.as_deref() {
+            Some(many) => many.named(&self.core, path),
+            None => Err(TransportError::new(Code::PROTOCOL_VIOLATION, "multipath frame without multipath")),
+        }
+    }
+
+    /// The same, or path 0 if it names none.
+    fn named_or_first(&self, path: Option<VarInt>) -> Result<PathId, TransportError> {
+        match path {
+            Some(path) => self.named(path),
+            None => Ok(PathId(0)),
+        }
     }
 
     /// Does what a frame of a 1-RTT packet says. [`Rules`](kuic_packets_in::Rules) let it through.
@@ -61,7 +112,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         match frame {
             Frame::Padding | Frame::Ping | Frame::DataBlocked { .. } => {}
             Frame::Stream(it) => streams.on_stream(it.id, it.offset.into_inner(), it.bytes, it.fin, pending)?,
-            Frame::Ack(ack) => self.on_ack(now, packet.arrived().at, SpaceId::Data, &ack)?,
+            // It's path 0's, whichever path it came on.
+            Frame::Ack(ack) => self.on_ack(now, packet.arrived().at, SpaceId::Data, PathId(0), &ack)?,
             Frame::Crypto(it) => self.read_crypto(SpaceId::Data, &it)?,
             Frame::Datagram(it) => {
                 if let Some(budget) = self.parts.config.datagram.receive_buffer {
@@ -86,16 +138,34 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             }
 
             Frame::NewConnectionId(it) => {
-                let side = self.core.side();
-                self.core.ids_mut().on_new_id(&it, side, pending, 1)?;
+                let path = self.named_or_first(it.path())?;
+                match self.many.as_deref_mut() {
+                    Some(many) => many.on_new_id(&mut self.core, &mut env!(self, now), path, &it)?,
+                    None => {
+                        let side = self.core.side();
+                        self.core.ids_mut().on_new_id(&it, side, &mut self.parts.packets.data.pending, 1)?;
+                    }
+                }
             }
-            Frame::RetireConnectionId(it) => self.core.ids_mut().on_retired_id(it.sequence.into_inner(), &mut self.timers)?,
+            Frame::RetireConnectionId(it) => {
+                let path = self.named_or_first(it.path)?;
+                match self.many.as_deref_mut() {
+                    Some(many) => many.on_retired_id(&mut self.core, &mut env!(self, now), path, it.sequence)?,
+                    None => {
+                        self.core.ids_mut().on_retired_id(it.sequence.into_inner(), false, &mut self.timers)?;
+                    }
+                }
+            }
             Frame::PathChallenge(token) => {
                 let (number, arrived, size) = (packet.number(), packet.arrived(), packet.take_size());
                 let knows_frequency = self.names.limits().is_some();
                 self.core.on_challenge(token, number, &arrived, size as u64, knows_frequency);
             }
             Frame::PathResponse(token) => {
+                if let Some(many) = self.many.as_deref_mut() {
+                    many.on_response(&mut self.core, &mut env!(self, now), token, &packet.arrived());
+                    return Ok(());
+                }
                 let answer = self.core.on_response(now, token, &packet.arrived(), &mut self.parts.shared(), &mut self.random);
                 if answer == Answer::Validated {
                     self.report_address();
@@ -104,19 +174,47 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
             Frame::AckFrequency(it) => self.on_ack_frequency(&it)?,
             Frame::ImmediateAck => self.core.on_immediate_ack(now, &self.parts.frequency, self.names.limits().is_some()),
-            Frame::ObservedAddress(it) => self.on_observed(it),
+            Frame::ObservedAddress(it) => {
+                if self.core.route().id.0 == 0 {
+                    self.on_observed(it);
+                }
+            }
             Frame::NewToken(it) => self.events.push_back(Event::Token(it.token.to_vec())),
             Frame::HandshakeDone => self.confirm(now),
-            // The caller keeps a close until the packet's end, and the rules refuse those of several paths.
-            Frame::Close(_)
-            | Frame::PathAck(_)
-            | Frame::PathAbandon(_)
-            | Frame::PathStatus { .. }
-            | Frame::MaxPathId(_)
-            | Frame::PathsBlocked(_)
-            | Frame::PathCidsBlocked { .. } => {}
+            Frame::PathAck(ack) => self.on_path_ack(now, packet.arrived().at, &ack)?,
+            Frame::PathAbandon(_) | Frame::PathStatus { .. } | Frame::MaxPathId(_) | Frame::PathsBlocked(_) | Frame::PathCidsBlocked { .. } => {
+                self.on_path_frame(now, &frame)?;
+            }
+            // The caller keeps it until the packet's end.
+            Frame::Close(_) => {}
         }
         Ok(())
+    }
+
+    /// An ACK came that names its path. Its times aren't kept, and the rules refuse more of them than we asked for.
+    fn on_path_ack(&mut self, now: Instant, at: Instant, ack: &PathAck<'_>) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let path = self.named(ack.path)?;
+        let ack = Ack { delay: ack.delay, blocks: ack.blocks, ecn: ack.ecn, timestamps: None };
+        self.on_ack(now, at, SpaceId::Data, path, &ack)
+    }
+
+    /// A frame about a path. The rules refuse them unless there may be several.
+    fn on_path_frame(&mut self, now: Instant, frame: &Frame<'_>) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let Some(many) = self.many.as_deref_mut() else { return Ok(()) };
+        match frame {
+            Frame::PathAbandon(it) => many.on_abandon(&mut self.core, &mut env!(self, now), it.path, it.error_code),
+            Frame::PathStatus { path, sequence, status } => many.on_status(&mut self.core, &mut env!(self, now), *path, *sequence, *status),
+            Frame::MaxPathId(most) => many.on_max_path_id(&mut self.core, *most),
+            Frame::PathsBlocked(most) => many.on_paths_blocked(&self.core, *most),
+            Frame::PathCidsBlocked { path, next } => many.on_cids_blocked(&self.core, *path, *next),
+            _ => Ok(()),
+        }
     }
 
     /// The peer asks for ACKs less or more often.
@@ -129,7 +227,11 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             Err(error) => return Err(TransportError::new(Code::PROTOCOL_VIOLATION, error.reason())),
         };
         if is_newer {
-            self.core.on_ack_frequency(frame, self.parts.frequency.max_ack_delay());
+            let delay = self.parts.frequency.max_ack_delay();
+            match self.many.as_deref_mut() {
+                Some(many) => many.on_ack_frequency(&mut self.core, frame, delay),
+                None => self.core.on_ack_frequency(frame, delay),
+            }
         }
         Ok(())
     }

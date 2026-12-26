@@ -39,7 +39,6 @@ Implementation:
 ## Related
 
 - [Trim Cargo features, Nix flake inputs, snek rustix, and workspace dep pins](/quest/m9/dep-trim/manifest-and-flake-trims.md) - centralizes `klaw` in root `[workspace.dependencies]` and adds the missing 64-bit cfg guard on `generated/moq_relay`
-- [Bring moq_session debug range tests and release model tests under snek's CPU budget](/quest/m9/ci-speedup/moq-session-test-cpu.md) - also edits `generated/moq_session/tests/model.rs`
 
 ## Hosts
 

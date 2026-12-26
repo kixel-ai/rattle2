@@ -2,26 +2,31 @@
 
 use std::sync::Arc;
 
-use kuic_connection::{Connection, Lost, VarInt, defaults};
+use kuic_connection::{Connection, Invalid, Lost, Open, VarInt, defaults};
 use stand_ins::provider;
 
-use crate::net::{Datagram, End, LATENCY, MILLI, START, Setup, start};
+use crate::net::{Datagram, End, LATENCY, MILLI, SERVER_AT, START, Setup, start};
 use crate::session::{configs, session, source};
 
 /// Both ends of a connection.
 fn ends(trusts: bool) -> [End; 2] {
+    try_ends(trusts, None, false).map(|it| it.unwrap_or_else(|_| panic!("valid settings")))
+}
+
+fn try_ends(trusts: bool, max_paths: Option<u8>, multipath: bool) -> [Result<End, Invalid>; 2] {
     let provider = Arc::new(rind_rustls::default_provider());
     let (client, server) = configs(&provider, trusts);
     let mut setup = Setup::new();
     setup.config = defaults();
+    setup.config.max_paths = max_paths;
     [false, true].map(|is_server| {
         let (from, says) = start(START, is_server, &setup);
         let peers = if is_server { Err(&server) } else { Ok(&client) };
-        let session = session(&provider, peers, says);
+        let session = session(&provider, peers, says, multipath);
         let random = source(&provider);
         let tokens = provider::add_tokens(|_, _| None);
         let conn = Connection::new(from, &setup.config, session, random, tokens);
-        End::new(conn.unwrap_or_else(|_| panic!("valid settings")), is_server)
+        conn.map(|it| End::new(it, is_server))
     })
 }
 
@@ -88,6 +93,36 @@ fn a_real_tls_works() {
     );
     // Nothing is left of the keys, the sessions and the sources of random numbers.
     drop(pair);
+    assert_eq!(provider::entries(), 0);
+
+    // With keys that take the path into the nonce, there may be another, which then has all alone.
+    let mut pair = try_ends(true, Some(2), true).map(|it| it.unwrap_or_else(|_| panic!("valid")));
+    let mut now = START;
+    talk(&mut pair, &mut now, START + 1000 * MILLI);
+    let open = Open {
+        socket: Some(1),
+        remote: SERVER_AT,
+        is_backup: false,
+    };
+    assert_eq!(pair[0].conn.open_path(now, open), Ok(1));
+    pair[0].follow(now);
+    let until = now + 1000 * MILLI;
+    talk(&mut pair, &mut now, until);
+    assert!(pair[0].conn.abandon_path(now, 0).is_ok());
+    for (side, end) in pair.iter_mut().enumerate() {
+        end.say(vec![side as u8; 100_000]);
+    }
+    let until = now + 5000 * MILLI;
+    talk(&mut pair, &mut now, until);
+    for (side, end) in pair.iter().enumerate() {
+        assert_eq!(end.conn.paths(), [1]);
+        assert!(end.reads[0].2 && end.reads[0].1 == vec![1 - side as u8; 100_000]);
+    }
+    drop(pair);
+    // With others both ends refuse, as packets of two paths would have the same nonces.
+    for end in try_ends(true, Some(2), false) {
+        assert!(matches!(end, Err(Invalid::Paths)));
+    }
     assert_eq!(provider::entries(), 0);
 
     // A client that doesn't trust the server says why it ends.

@@ -4,7 +4,7 @@
 
 Insulate the 22 GB `~/.cache/snek` proof cache from unrelated `nixpkgs` updates to bootstrap-only tools (`curl`, `git`, `cacert`, `rustup`, `zip`/`unzip`/`xz`), cut `mir2llvm check gate` wall time ~2× (from 63.3 s to ~25–35 s) by reusing compiled `runtime.o` objects and raising its 8-lane cap, and make `.githooks/pre-push` diff-scoped so doc-only and narrow-area pushes skip untouched gate tasks.
 
-Non-goals: deduplicating `flake.nix` `.follows` inputs (owned by [`manifest-and-flake-trims`](/quest/m9/dep-trim/manifest-and-flake-trims.md)), changing `just ci`'s default `--all` behavior for explicit full sweeps, or weakening sandbox isolation.
+Non-goals: deduplicating `flake.nix` `.follows` inputs (completed separately), changing `just ci`'s default `--all` behavior for explicit full sweeps, or weakening sandbox isolation.
 
 ## Plan
 
@@ -32,7 +32,3 @@ Implementation:
 
 - linux - verifies minimal `rattle-root` sandbox with Rattle proofs and `mir2llvm` LLVM gate on x86-64 Linux
 - x86_64
-
-## Related
-
-- [Trim Cargo features, Nix flake inputs, snek rustix, and workspace dep pins](/quest/m9/dep-trim/manifest-and-flake-trims.md) - deduplicates `flake.lock` inputs separately

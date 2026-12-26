@@ -15,7 +15,7 @@ rattle-ir = { workspace = true }
 [dev-dependencies]
 rattle-fixtures = { workspace = true }
 mir2rs = { workspace = true }
-serde_json = "1"
+serde_json = { workspace = true }
 tempfile = { workspace = true }
 toml = { workspace = true }
 

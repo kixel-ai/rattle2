@@ -11,8 +11,10 @@ path = "../lib.rs"
 [build-dependencies]
 mir2rs = { workspace = true }
 
+[target.'cfg(target_pointer_width = "64")'.dev-dependencies]
+klaw = { workspace = true }
+
 [dev-dependencies]
-klaw = "0.6"
 record = { workspace = true }
 
 [lints]

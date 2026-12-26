@@ -83,11 +83,41 @@ pub fn answers(program: &str, lines: Vec<String>) -> Vec<String> {
 }
 
 /// Bytes as these programs read them.
+/// Encode bytes as lowercase hexadecimal without pulling in a formatting crate.
+pub fn encode_hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        text.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        text.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+    }
+    text
+}
+
+/// Decode the hexadecimal emitted by `encode_hex`.
+pub fn decode_hex(text: &str) -> Vec<u8> {
+    fn digit(byte: u8) -> u8 {
+        match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            b'A'..=b'F' => byte - b'A' + 10,
+            _ => panic!("the program writes hex"),
+        }
+    }
+    let bytes = text.as_bytes();
+    assert!(bytes.len() % 2 == 0, "the program writes hex");
+    bytes
+        .chunks_exact(2)
+        .map(|it| digit(it[0]) << 4 | digit(it[1]))
+        .collect()
+}
+
+/// Bytes as these programs read them. `-` is their sentinel for empty input.
 pub fn hex(bytes: &[u8]) -> String {
     if bytes.is_empty() {
         "-".into()
     } else {
-        hex::encode(bytes)
+        encode_hex(bytes)
     }
 }
 
@@ -95,6 +125,6 @@ pub fn unhex(text: &str) -> Vec<u8> {
     if text == "-" {
         Vec::new()
     } else {
-        hex::decode(text).expect("the program writes hex")
+        decode_hex(text)
     }
 }

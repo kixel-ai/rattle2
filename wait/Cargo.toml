@@ -9,9 +9,8 @@ wait = { path = "../generated/wait" }
 
 [dev-dependencies]
 kio = { workspace = true }
-klaw = "0.6"
-swole = "=0.2.0"
-
+klaw = { workspace = true }
+swole = { workspace = true }
 [[bench]]
 name = "wait"
 harness = false

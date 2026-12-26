@@ -1,3 +1,5 @@
+#![cfg(target_pointer_width = "64")]
+
 //! Checks every schedule of two relays that hand sockets over, with `klaw`. The states hold the translated relays themselves. Between
 //! them is a stream socket: what one sent arrives in order, also if it exited since, and then the other sees the end.
 

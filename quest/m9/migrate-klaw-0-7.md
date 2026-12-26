@@ -9,12 +9,12 @@ Non-goals: changing any Rattle `.rt` source or AnTT proof, or altering the proto
 ## Plan
 
 Decided 2026-12-25:
-- ✅ Keep this quest blocked under `## Waiting` until `klaw 0.7.0` is published on crates.io ([kixel-ai/klaw#85](https://github.com/kixel-ai/klaw/pull/85)), then migrate all eight machines in seven crates in one coherent workspace bump (using the centralized workspace `klaw` dependency if [`manifest-and-flake-trims`](/quest/m9/dep-trim/manifest-and-flake-trims.md) has already landed) so `Cargo.lock` never carries two `klaw` major versions (rejected: pointing Cargo at a git commit of `klaw` before `0.7.0` publishes; rejected: migrating crates piecemeal across two `klaw` versions).
+- ✅ Keep this quest blocked under `## Waiting` until `klaw 0.7.0` is published on crates.io ([kixel-ai/klaw#85](https://github.com/kixel-ai/klaw/pull/85)), then migrate all eight machines in seven crates in one coherent workspace bump (using the centralized workspace `klaw` dependency) so `Cargo.lock` never carries two `klaw` major versions (rejected: pointing Cargo at a git commit of `klaw` before `0.7.0` publishes; rejected: migrating crates piecemeal across two `klaw` versions).
 
 Implementation:
 
 - **Bump dependency pins ([`Cargo.toml`](/Cargo.toml), [`wait/Cargo.toml`](/wait/Cargo.toml), and the six `generated/*/Cargo.toml` manifests):**
-  - Update `klaw = "0.6"` (or `[workspace.dependencies] klaw` if centralized by [`manifest-and-flake-trims`](/quest/m9/dep-trim/manifest-and-flake-trims.md)) to `klaw = "0.7"`.
+  - Update `klaw = "0.6"` (or the centralized `[workspace.dependencies] klaw` pin) to `klaw = "0.7"`.
   - Keep `klaw` gated under `[target.'cfg(target_pointer_width = "64")'.dev-dependencies]` on the 64-bit `generated/` crates.
 - **Port all eight `klaw` machines across seven crates (`wait/tests/{payload,tasks}.rs` plus the six `generated/` crates) to the 0.7 API (following [klaw's skill](https://github.com/kixel-ai/klaw/blob/main/skills/klaw/SKILL.md)):**
   - Move `Explore` methods into `impl Machine` and delete `type Output`.
@@ -35,10 +35,6 @@ Implementation:
 ## Closes
 
 - [Migrate to klaw 0.7](https://github.com/kixel-ai/rattle2/issues/324)
-
-## Related
-
-- [Trim Cargo features, Nix flake inputs, snek rustix, and workspace dep pins](/quest/m9/dep-trim/manifest-and-flake-trims.md) - centralizes `klaw` in root `[workspace.dependencies]` and adds the missing 64-bit cfg guard on `generated/moq_relay`
 
 ## Hosts
 

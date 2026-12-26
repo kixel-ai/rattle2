@@ -1,5 +1,6 @@
 use super::passes::{DECIDING, cargo_configs, settings};
 use super::*;
+use crate::unix::{Signal, kill_process};
 use snek::testing::cargo::{Built, Message};
 use std::fs;
 use std::io::Read;
@@ -467,7 +468,7 @@ fn a_test_ends_as_it_says() {
     assert_eq!(process::of_signal(-6), "\nsignal: 6, SIGABRT\n");
     // `ulimit` gives the limit in seconds.
     assert_eq!(run("ulimit -S -t; ulimit -c", false).output, "200\n0\n");
-    let limit = process::of_signal(-rustix::process::Signal::XCPU.as_raw());
+    let limit = process::of_signal(-Signal::XCPU.as_raw());
     assert!(limit.contains("200 seconds of CPU"), "{limit}");
 }
 
@@ -541,12 +542,12 @@ fn what_it_started_ends_with_it() {
     };
     wait(&|| mark.exists());
     let started = fs::read_to_string(&mark).unwrap();
-    let started = rustix::process::Pid::from_raw(started.trim().parse().unwrap()).unwrap();
-    let own = rustix::process::Pid::from_child(&child);
-    rustix::process::kill_process(own, rustix::process::Signal::TERM).unwrap();
+    let started: i32 = started.trim().parse().unwrap();
+    let own = i32::try_from(child.id()).unwrap();
+    kill_process(own, Signal::TERM).unwrap();
     let child = std::cell::RefCell::new(child);
     let ended = || child.borrow_mut().try_wait().unwrap();
     wait(&|| ended().is_some());
     assert_eq!(ended().unwrap().code(), Some(143));
-    wait(&|| rustix::process::test_kill_process(started).is_err());
+    wait(&|| kill_process(started, Signal::ZERO).is_err());
 }

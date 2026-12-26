@@ -37,6 +37,8 @@ mod store;
 mod test;
 #[cfg(unix)]
 mod tester;
+#[cfg(unix)]
+mod unix;
 mod upstream;
 mod wide;
 

@@ -20,7 +20,7 @@ comb = { path = "../generated/comb" }
 kuic_base = { path = "../generated/kuic_base" }
 mir2rs = { workspace = true }
 record = { workspace = true }
-serde_json = "1"
+serde_json = { workspace = true }
 spike = { workspace = true }
 tempfile = { workspace = true }
 varint = { path = "../generated/varint" }

@@ -79,6 +79,9 @@ pub struct Failure {
     /// The crate that the step is of.
     #[serde(skip)]
     pub crate_name: String,
+    /// Whether that is with its tests, which `check` leaves out.
+    #[serde(skip)]
+    pub has_tests: bool,
     /// The sandbox's own error, which says nothing about the crate.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub broken: Option<String>,
@@ -261,14 +264,22 @@ fn answers(text: &mut String, crate_name: &str, it: &Problem, shown: &[Goal]) {
 }
 
 /// How many goals of each function of each crate are shown without what they may use.
-type Hidden<'a> = BTreeMap<&'a str, BTreeMap<&'a str, usize>>;
+type Hidden<'a> = BTreeMap<(&'a str, bool), BTreeMap<&'a str, usize>>;
 
 /// Says which functions have those, and how to see them.
 fn hint(text: &mut String, hidden: &Hidden<'_>) {
-    for (crate_name, functions) in hidden {
+    for ((crate_name, has_tests), functions) in hidden {
         let _ = writeln!(text, "{crate_name} has goals without their facts above:");
         for (function, count) in functions {
             let _ = writeln!(text, "  {function}: {count}");
+        }
+        if *has_tests {
+            // Any of them may be a test, which no `--only` finds.
+            let _ = writeln!(
+                text,
+                "to see them: read the log, as `just check` skips tests"
+            );
+            continue;
         }
         let names: Vec<_> = functions.keys().copied().collect();
         let _ = writeln!(
@@ -301,7 +312,7 @@ pub fn ended(step: &str, status: u8, command: &[String]) -> String {
 /// Prints an error, and what each of its goals may use while there is room for more goals.
 fn problem<'a>(
     text: &mut String,
-    crate_name: &'a str,
+    failure: &'a Failure,
     it: &'a Problem,
     room: &mut Room,
     hidden: &mut Hidden<'a>,
@@ -336,11 +347,13 @@ fn problem<'a>(
         }
     }
     if !shown.is_empty() {
-        answers(text, crate_name, it, shown);
+        answers(text, &failure.crate_name, it, shown);
     }
     if !rest.is_empty() {
         if let Some(function) = &it.function {
-            let functions = hidden.entry(crate_name).or_default();
+            let functions = hidden
+                .entry((&failure.crate_name, failure.has_tests))
+                .or_default();
             let count = functions.entry(function).or_default();
             *count = count.saturating_add(rest.len());
         }
@@ -375,7 +388,7 @@ impl Outcome {
             }
             for it in &failure.report.problems {
                 if said.insert((&it.text, &it.details)) {
-                    problem(&mut text, &failure.crate_name, it, &mut room, &mut hidden);
+                    problem(&mut text, failure, it, &mut room, &mut hidden);
                 }
             }
             if failure.report.omitted > 0 {

@@ -785,9 +785,12 @@ impl Host {
             }
             report::move_outside(&mut report, &folders);
             let log = report::log(&self.repo, &step.name(), &text)?;
+            // A plan's crate with its tests has its own name.
+            let tested = step.crate_name.strip_suffix("-tests");
             outcome.failures.push(Failure {
                 step: step.name(),
-                crate_name: step.crate_name.clone(),
+                crate_name: tested.unwrap_or(&step.crate_name).to_owned(),
+                has_tests: tested.is_some(),
                 broken,
                 report,
                 log,

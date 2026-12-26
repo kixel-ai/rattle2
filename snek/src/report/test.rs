@@ -7,6 +7,7 @@ fn outcome(crate_name: &str, printed: &str, is_narrow: bool) -> Outcome {
     let failure = Failure {
         step: format!("{crate_name}.trial"),
         crate_name: crate_name.to_owned(),
+        has_tests: false,
         broken: None,
         report,
         log: ".tmp/snek/log/it.trial.txt".to_owned(),
@@ -104,6 +105,26 @@ fn a_whole_crate_shows_only_its_first_goals_in_full() {
     let command = format!("just check track_parts --only {}\n", names.join(","));
     assert!(broad.contains(&command), "{broad}");
     assert!(!narrow.contains("just check"));
+}
+
+#[test]
+fn each_crate_with_hidden_goals_has_a_command_of_its_own() {
+    let mut both = outcome("track_parts", TRACK_PARTS, false);
+    let closure = CLOSURE.replace("/closure/", "/other/");
+    let other = outcome("other", &closure, false).failures.remove(0);
+    both.failures.push(other);
+    let text = both.text(&BTreeMap::new());
+    assert!(text.contains("just check other --only f,g\n"), "{text}");
+    assert_eq!(text.matches("just check track_parts --only ").count(), 1);
+
+    // No trial has a function that is a test.
+    both.failures[1].has_tests = true;
+    let text = both.text(&BTreeMap::new());
+    assert!(!text.contains("just check other"), "{text}");
+    assert!(
+        text.contains("other has goals without their facts above:\n  f: 1\n  g: 5\n"),
+        "{text}"
+    );
 }
 
 #[test]

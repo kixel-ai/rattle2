@@ -221,7 +221,7 @@ static void reads(void *data) {
 	*(int *)data = (int)lent_sum_after(lent_Page_as_ref(page), changes, data, &status);
 	CHECK(status == 0);
 }
-static void frees(void *data) {
+static void lets_go(void *data) {
 	lent_Page_free(data);
 }
 // A page that a call reads after it called C can't change before that.
@@ -241,20 +241,20 @@ static void lends(void) {
 	count = 0;
 	CHECK(lent_sum_after(own, reads, &count, &status) == 15 && status == 0 && count == 15);
 	// A call goes on with what it reads if C frees the handle meanwhile. LeakSanitizer sees that its end frees the value.
-	CHECK(lent_sum_after(own, frees, page, &status) == 15 && status == 0);
+	CHECK(lent_sum_after(own, lets_go, page, &status) == 15 && status == 0);
 }
 
 // Many read a page while another thread changes it. No sum is of a page half changed.
 #define READS 3000
 static atomic_int reading;
-static void nothing(void *data) {
+static void idle(void *data) {
 	(void)data;
 }
 static void *sums(void *data) {
 	uint64_t last = 0;
 	for (int n = 0; n < READS; n++) {
 		snek_status status = 0;
-		const uint64_t sum = lent_sum_after(lent_Page_as_ref(data), nothing, NULL, &status);
+		const uint64_t sum = lent_sum_after(lent_Page_as_ref(data), idle, NULL, &status);
 		CHECK(status == SNEK_STATUS_EXCLUSIVE || (status == 0 && sum >= last));
 		if (status == 0) last = sum;
 	}
@@ -290,7 +290,7 @@ static void calls(void) {
 	}
 	for (int n = 0; n < 4; n++) CHECK(pthread_join(all[n], NULL) == 0);
 	status = 0;
-	CHECK(lent_sum_after(lent_Page_as_ref(many), nothing, NULL, &status) == pushed && status == 0);
+	CHECK(lent_sum_after(lent_Page_as_ref(many), idle, NULL, &status) == pushed && status == 0);
 	lent_Page_free(many);
 
 	// The call and the free end it at once, so either may be the last.

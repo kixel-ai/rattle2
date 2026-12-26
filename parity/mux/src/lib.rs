@@ -399,6 +399,7 @@ pub fn run() {
                     fixtures(target);
                 }
                 if target.name == "pass" {
+                    inits::pinned(target.port, target.real);
                     inits::files(target.port, target.real);
                 }
                 streams::compare(target.name, target.port, target.real);

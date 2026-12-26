@@ -120,7 +120,7 @@ fn describe(standing: &Standing, folders: &BTreeMap<String, String>) -> String {
             None => "proven (Rattle's MIR)".to_owned(),
         },
         Standing::Conditional(it) if it.list().is_none() => format!(
-            "conditional (Rattle's MIR, if the contracts of the foreign functions in {} hold)",
+            "conditional (Rattle's MIR, if the contracts of the functions without a body in {} hold)",
             it.foreign().join(" and ")
         ),
         Standing::Conditional(it) => format!(

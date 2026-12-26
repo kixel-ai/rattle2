@@ -21,7 +21,7 @@ use std::boxed::Box;
 pub unsafe fn boundary_contract() -> u64
     requires { ⊤ }
 {
-    0xa89b918bd003f7c5
+    0x9abe0feae241a504
 }
 
 pub unsafe fn boundary_status_message(status: i32) -> *const u8

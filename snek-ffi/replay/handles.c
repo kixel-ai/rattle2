@@ -297,6 +297,21 @@ static void borrows(void) {
 	CHECK(boundary_hash(boundary_Bytes_view(NULL, 0), &status) == boundary_hash(BYTES(boundary, ""), &status) && status == 0);
 	boundary_String_ref text;
 	CHECK(boundary_String_view(NULL, 0, &text) && !boundary_String_view("\377", 1, &text));
+	const boundary_Vec_u32_ref none = boundary_Vec_u32_view(NULL, 0);
+	CHECK(none.ptr && (uintptr_t)none.ptr % _Alignof(uint32_t) == 0 && none.len == 0);
+	CHECK(boundary_Vec_u32_eq(none, boundary_Vec_u32_view((const uint32_t[]){1}, 0), &status) && status == 0);
+	boundary_Vec_u32 *copied = boundary_Vec_u32_clone(none, &status);
+	CHECK(status == 0 && boundary_Vec_u32_as_ref(copied, &status).len == 0 && status == 0);
+	boundary_Vec_u32_free(copied);
+	const boundary_Bytes_mut nothing_to_change = boundary_Bytes_view_mut(NULL, 0);
+	CHECK(nothing_to_change.ptr && nothing_to_change.len == 0);
+	boundary_reverse(nothing_to_change, &status);
+	CHECK(status == 0);
+	// But it can't say that there are some.
+	CHECK(!boundary_Vec_u32_view(NULL, 4).ptr && !boundary_Bytes_view(NULL, 4).ptr && !boundary_Bytes_view_mut(NULL, 4).ptr);
+	ABORTS(boundary_Vec_u32_hash(boundary_Vec_u32_view(NULL, 4), &status));
+	ABORTS(boundary_hash(boundary_Bytes_view(NULL, 4), &status));
+	ABORTS(boundary_reverse(boundary_Bytes_view_mut(NULL, 4), &status));
 }
 
 static lent_Tally *tally;

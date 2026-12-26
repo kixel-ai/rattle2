@@ -4,6 +4,7 @@
 
 #include <pthread.h>
 #include <sched.h>
+#include <signal.h>
 #include <stdalign.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -11,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 enum { OK, MOVED, EXCLUSIVE, BORROWED, OUTLIVED = 6 };
 
@@ -559,6 +562,27 @@ static void threads(void) {
 	for (int n = 0; n < THREADS; n++) CHECK(pthread_join(all[n], NULL) == 0);
 }
 
+// No borrow has elements at null without a lender. Ours would take one as none, and say that it was moved.
+static void bytes_missing(void) {
+	uint32_t why = 0;
+	(void)bytes_total((Lent){NULL, 4, NULL, 0}, &why);
+}
+static void journal_missing(void) {
+	uint32_t why = 0;
+	(void)journal_bytes((JournalRef){NULL, 4, NULL, 0}, &why);
+}
+static void aborts(void (*call)(void)) {
+	const pid_t child = fork();
+	CHECK(child >= 0);
+	if (child == 0) {
+		call();
+		_Exit(0);
+	}
+	int status;
+	CHECK(waitpid(child, &status, 0) == child);
+	CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+}
+
 // A borrow is a struct of C's own.
 static void passes(void) {
 	uint32_t why = 0;
@@ -576,6 +600,12 @@ static void passes(void) {
 	CHECK(bytes_total((Lent){NULL, 0, NULL, 0}, &why) == 0 && why == MOVED);
 	(void)journal_bytes((JournalRef){NULL, 0, NULL, 0}, &why);
 	CHECK(why == MOVED);
+	aborts(bytes_missing), aborts(journal_missing);
+	// None from here is none again, whatever the stack had where its length goes.
+	const Lent none = journal_bytes((JournalRef){NULL, 0, NULL, 0}, &why);
+	CHECK(!none.ptr && none.len == 0 && !none.node && none.epoch == 0);
+	why = 0;
+	CHECK(bytes_total(none, &why) == 0 && why == MOVED);
 
 	why = 0;
 	Room room = journal_room(journal, &why);

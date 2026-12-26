@@ -17,6 +17,8 @@ use std::fmt::Write;
 
 mod functions;
 pub mod names;
+#[cfg(test)]
+mod test;
 mod types;
 
 use names::Names;
@@ -55,6 +57,7 @@ pub fn files(
         pointers: BTreeSet::new(),
         borrows: BTreeSet::new(),
         values: BTreeMap::new(),
+        generics: BTreeSet::new(),
     };
     writer.library(contract);
     writer.plain()?;
@@ -128,7 +131,14 @@ struct Writer<'a> {
     borrows: BTreeSet<String>,
     /// The types that C copies and never looks into: the bytes of each unit, and how many.
     values: BTreeMap<String, String>,
+    /// The runtime's types with an invariant that some function here has at a type of its own, of which Rattle asks a proof then.
+    generics: BTreeSet<&'static str>,
 }
+
+/// What a `Borrow` or a `Near` has inside.
+const PACKED: &str = "cross-Packed";
+/// What a `Nearby` has inside.
+const NEARBY: [&str; 2] = ["cross-Single", "object-Shared"];
 
 struct Callback {
     signature: String,
@@ -303,9 +313,13 @@ impl Writer<'_> {
         files.extend([
             (format!("{name}/snek.toml"), manifest),
             (format!("{name}/src/main.rt"), main),
-            (format!("{name}/proofs/Invariants.antt"), invariants(&name)),
             (format!("{name}/proofs/Lib.antt"), TACTIC.into()),
         ]);
+        // Rattle has no such goal of a type that no function uses, and refuses a file that names one.
+        if !self.generics.is_empty() {
+            let text = invariants(&name, &self.generics);
+            files.push((format!("{name}/proofs/Invariants.antt"), text));
+        }
         let sources = modules
             .into_iter()
             .map(|(it, text)| (format!("{name}/src/{it}.rt"), text));
@@ -340,6 +354,22 @@ impl Writer<'_> {
         }
         if !clauses.contains("requires") {
             clauses = format!("    requires {{ ⊤ }}\n{clauses}");
+        }
+        for ty in sig.params.iter().map(|it| &it.1).chain([&sig.ret]) {
+            if let Ty::Ref(i) = ty
+                && self.abi.api.objects[*i].form != Form::String
+            {
+                self.generics.insert(PACKED);
+            }
+        }
+        for (_, ty) in &sig.params {
+            // It begins a use of what a `Near` leads to, unless each use has to have that alone.
+            if let Ty::Ref(i) = ty
+                && self.abi.api.objects[*i].sync
+                && !self.abi.api.objects[*i].form.is_sliced()
+            {
+                self.generics.extend(NEARBY);
+            }
         }
         let ret = match &sig.ret {
             Ty::Void => String::new(),
@@ -490,6 +520,7 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
                     if !object.sync {
                         return Err(format!("{name} is a list of what isn't `Sync`"));
                     }
+                    self.generics.extend(NEARBY);
                     format!(
                         "    let Some(c_self) = c_self else {{ missing() }};\n    let own = match call::share(&c_self.handle) {{\n        \
                          Err(why) => {{\n            refused(c_status, why);\n            return {borrow} {{ lent: {none} }};\n        }}\n        \
@@ -554,26 +585,33 @@ fn raw(name: &str) -> String {
     format!("c_{name}")
 }
 
-fn invariants(name: &str) -> String {
-    const TYPES: [(&str, &str); 3] = [
-        ("cross-Packed", ""),
-        ("cross-Single", " length-map"),
-        ("object-Shared", ""),
-    ];
-    let goals: Vec<String> = TYPES
+fn invariants(name: &str, generics: &BTreeSet<&str>) -> String {
+    let goals: Vec<String> = generics
         .iter()
-        .map(|it| format!("ffi_runtime-{}-is_parametric-goal", it.0))
+        .map(|it| format!("ffi_runtime-{it}-is_parametric-goal"))
         .collect();
     let mut text = format!(
         "{INVARIANTS}from Rattle.{name}.crate.given use {}\nfrom Rattle.std.contracts use sync-keyed_mutex-KeyedMutex-read-Hidden\n\
-         from Rattle.history.contracts use Ledger-read-Hidden, Seen-read-Hidden\nfrom native.List use length-map\n",
+         from Rattle.history.contracts use Ledger-read-Hidden, Seen-read-Hidden\n",
         goals.join(", ")
     );
-    for (it, with) in TYPES {
+    // A `Single` speaks of a length.
+    let with = |it: &str| {
+        if it == "cross-Single" {
+            " length-map"
+        } else {
+            ""
+        }
+    };
+    if generics.iter().any(|it| !with(it).is_empty()) {
+        text += "from native.List use length-map\n";
+    }
+    for it in generics {
         let _ = write!(
             text,
             "\npub ffi_runtime-{it}-is_parametric {{𝓁}} :\n  ⦃the-Seen-read : Seen-read-Hidden {{𝓁}}⦄ → ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {{𝓁}}⦄ → ⦃the-Ledger-read : Ledger-read-Hidden {{𝓁}}⦄ → ffi_runtime-{it}-is_parametric-goal {{𝓁}}\n\
-             ffi_runtime-{it}-is_parametric = grind{with}\n"
+             ffi_runtime-{it}-is_parametric = grind{}\n",
+            with(it)
         );
     }
     text
